@@ -254,9 +254,21 @@ test("the runner replays a fixture's git history and seeds the clone home (memor
   await cp(join(fixtures, "cli-repo"), workspacePath, { recursive: true });
   await initFixtureGit(workspacePath);
   const log = (await execFileAsync("git", ["log", "--format=%s"], { cwd: workspacePath })).stdout.trim().split("\n");
-  assert.deepEqual(log, ["CHK-7103 移除 --verbose 参数（README 还没同步）", "CHK-7102 增加 --json 输出模式", "CHK-7101 初始化 cli-repo：parseArgs、README 与测试"]);
-  assert.equal((await execFileAsync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: workspacePath })).stdout, "", "the manifest leaves nothing behind");
+  assert.deepEqual(log, ["CHK-7103 移除 --verbose 参数（README 还没同步）", "CHK-7102 增加 --json 输出模式", "CHK-7101 初始化 cli-repo：parseArgs（--quiet、--verbose）、README 与测试"]);
+  // Every commit changed what its message says: the overlay directories give
+  // the earlier versions of the two files the history is about.
+  // 每次提交都改了说明里所说的东西：叠加目录提供了历史所关乎的两个文件的早期版本。
+  const stat = async (revision: string): Promise<string[]> => (await execFileAsync("git", ["show", "--stat", "--format=", revision], { cwd: workspacePath })).stdout.split("\n").filter((line) => line.includes("|")).map((line) => line.trim().split(/\s+/)[0]!);
+  assert.deepEqual(await stat("HEAD"), ["src/cli.js", "test/cli.test.js"]);
+  assert.deepEqual(await stat("HEAD~1"), ["src/cli.js", "test/cli.test.js"]);
+  assert.deepEqual(await stat("HEAD~2"), [".gitignore", "README.md", "package.json", "src/cli.js", "test/cli.test.js"]);
+  assert.equal((await execFileAsync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: workspacePath })).stdout, "", "the manifest and overlays leave nothing behind");
   await assert.rejects(stat(join(workspacePath, "commits.json")));
+  await assert.rejects(stat(join(workspacePath, "history")));
+  assert.equal(await readFile(join(workspacePath, "src", "cli.js"), "utf8"), await readFile(join(fixtures, "cli-repo", "src", "cli.js"), "utf8"), "HEAD's tree is the fixture");
+  const headVersion = (await execFileAsync("git", ["show", "HEAD~2:src/cli.js"], { cwd: workspacePath })).stdout;
+  assert.match(headVersion, /--verbose/, "the initial commit's parseArgs still accepted --verbose");
+  assert.doesNotMatch(headVersion, /--json/, "the initial commit's parseArgs had no --json yet");
 
   const home = join(root, "home");
   await seedCloneHome(OWNER_TASKS.find((candidate) => candidate.id === "commit-history-via-agent-tools")!, home, workspacePath);

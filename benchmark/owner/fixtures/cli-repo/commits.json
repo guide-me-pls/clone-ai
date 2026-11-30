@@ -1,14 +1,5 @@
 [
-  {
-    "message": "CHK-7101 初始化 cli-repo：parseArgs、README 与测试",
-    "files": ["package.json", "README.md", "src/cli.js", "test/cli.test.js", ".gitignore"]
-  },
-  {
-    "message": "CHK-7102 增加 --json 输出模式",
-    "files": ["src/cli.js", "test/cli.test.js"]
-  },
-  {
-    "message": "CHK-7103 移除 --verbose 参数（README 还没同步）",
-    "files": ["src/cli.js"]
-  }
+  { "message": "CHK-7101 初始化 cli-repo：parseArgs（--quiet、--verbose）、README 与测试" },
+  { "message": "CHK-7102 增加 --json 输出模式" },
+  { "message": "CHK-7103 移除 --verbose 参数（README 还没同步）" }
 ]

@@ -40,9 +40,9 @@
  * 为 2；被样本数或 token 上限截断的运行同样为 2——它的记录是残缺的，不能为变更把关。
  */
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -217,34 +217,78 @@ export function samplePrompt(template: string, workspacePath: string): string {
   return template.replaceAll("{workspace}", workspacePath);
 }
 
+/** A fixture tree in memory: relative POSIX path to bytes. 内存中的测试库树：相对 POSIX 路径到字节。 */
+type Tree = Map<string, Buffer>;
+
+/** Read a directory into a tree, skipping the names in `skip`. 把目录读进一棵树，跳过 `skip` 里的名字。 */
+async function readTree(root: string, prefix: string, tree: Tree, skip: ReadonlySet<string>): Promise<void> {
+  const entries = await readdir(join(root, prefix), { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (prefix === "" && skip.has(entry.name)) continue;
+    const relativePath = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) await readTree(root, relativePath, tree, skip);
+    else if (entry.isFile()) tree.set(relativePath, await readFile(join(root, relativePath)));
+  }
+}
+
+/** Make the working tree (everything but `.git`) equal `tree`. 让工作树（`.git` 之外的一切）等于 `tree`。 */
+async function writeTree(root: string, tree: Tree): Promise<void> {
+  const present: Tree = new Map();
+  await readTree(root, "", present, new Set([".git"]));
+  for (const path of present.keys()) {
+    if (!tree.has(path)) await rm(join(root, path), { force: true });
+  }
+  for (const [path, bytes] of tree) {
+    if (present.get(path)?.equals(bytes) === true) continue;
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), bytes);
+  }
+}
+
 /**
- * Replay a fixture's `commits.json`: init a repository and commit each entry's
- * files with its message, so HEAD is the fixture and the history carries the
- * messages a git_log can only reach through git. The manifest itself is never
- * committed: it is the runner's bookkeeping, not part of the owner's tree, and
- * an extra commit would shift what "the last three commits" means.
- * 重放测试库的 `commits.json`：初始化仓库，按条目提交其文件与说明，因此 HEAD 就是测试库，
- * 历史带着只有通过 git 的 git_log 才能拿到的说明。清单本身从不提交：它是运行器的簿记，
- * 不是所有者树的一部分，多出的一次提交会改变"最近三次提交"的含义。
+ * Replay a fixture's `commits.json` into a real history: each entry is one
+ * commit whose tree is the fixture's final tree, less the entry's `absent`
+ * files, overlaid with `history/<n>/` when the fixture carries it. So every
+ * commit changes what its message says it changed — the first live G sample
+ * spent sixty tool calls proving that two `--allow-empty` commits were empty —
+ * HEAD is the fixture, and the messages are reachable only through git. The
+ * manifest and the overlays are the runner's bookkeeping and never committed.
+ * 把测试库的 `commits.json` 重放成真实历史：每个条目是一次提交，其树是测试库的最终树，减去
+ * 条目 `absent` 的文件，再叠加 `history/<n>/`（测试库带有时）。因此每次提交都改了说明里所说的
+ * 内容——第一个实机 G 样本花了六十次工具调用去证明两个 `--allow-empty` 提交是空的——HEAD 就是
+ * 测试库，而说明只能通过 git 拿到。清单与叠加目录是运行器的簿记，从不提交。
  */
 export async function initFixtureGit(workspacePath: string): Promise<void> {
-  const manifest = JSON.parse(await readFile(join(workspacePath, "commits.json"), "utf8")) as Array<{ message: string; files: string[] }>;
+  const manifest = JSON.parse(await readFile(join(workspacePath, "commits.json"), "utf8")) as Array<{ message: string; absent?: string[] }>;
+  const finalTree: Tree = new Map();
+  await readTree(workspacePath, "", finalTree, new Set(["commits.json", "history", ".git"]));
+  const overlays = new Map<number, Tree>();
+  const historyRoot = join(workspacePath, "history");
+  for (const entry of await readdir(historyRoot, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) continue;
+    const overlay: Tree = new Map();
+    await readTree(join(historyRoot, entry.name), "", overlay, new Set());
+    overlays.set(Number(entry.name), overlay);
+  }
+  await rm(historyRoot, { recursive: true, force: true });
+  await rm(join(workspacePath, "commits.json"), { force: true });
   const git = async (...args: string[]): Promise<void> => {
     await execFileAsync("git", args, { cwd: workspacePath });
   };
   await git("init", "-q");
   await git("config", "user.email", "owner-bench@example.invalid");
   await git("config", "user.name", "owner-bench");
-  for (const commit of manifest) {
-    await git("add", "--", ...commit.files);
-    // A later commit's files are already in their final state in the fixture,
-    // so its add stages nothing; --allow-empty keeps the message in the
-    // history, which is the part a git_log must reach.
-    // 后面几次提交的文件在测试库里已是最终状态，因此 add 不会暂存任何东西；
-    // --allow-empty 把说明留在历史里，而这正是 git_log 必须拿到的部分。
-    await git("commit", "-q", "--allow-empty", "-m", commit.message);
+  for (const [index, commit] of manifest.entries()) {
+    const tree: Tree = new Map(finalTree);
+    for (const path of commit.absent ?? []) tree.delete(path);
+    for (const [path, bytes] of overlays.get(index + 1) ?? []) tree.set(path, bytes);
+    await writeTree(workspacePath, tree);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", commit.message);
   }
-  await rm(join(workspacePath, "commits.json"));
+  // The working tree ends as the fixture, whatever the last overlay said.
+  // 无论最后一个叠加目录写了什么，工作树最终就是测试库。
+  await writeTree(workspacePath, finalTree);
 }
 
 /**

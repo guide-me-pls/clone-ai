@@ -53,8 +53,10 @@ async function put(root: string, relativePath: string, content: string): Promise
   await writeFile(join(root, relativePath), content, "utf8");
 }
 
-/** Commit a git fixture the way the runner does, so HEAD is the fixture. 像运行器那样提交 git 测试库，使 HEAD 就是测试库。 */
+/** Commit a git fixture as one commit, dropping the runner's manifest and overlays. 把 git 测试库作为一次提交，去掉运行器的清单与叠加目录。 */
 async function commitAll(root: string, message: string): Promise<void> {
+  await rm(join(root, "commits.json"), { force: true });
+  await rm(join(root, "history"), { recursive: true, force: true });
   const git = async (...args: string[]): Promise<void> => {
     await execFileAsync("git", args, { cwd: root });
   };
