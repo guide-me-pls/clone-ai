@@ -26,6 +26,124 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-11-30 —— eval 套件围绕变异分数、有记录的 live 运行与所有者标注重建
+
+- **目标 / 假设：** 所有者问这套 eval 是否成熟到可以在面试里展示。审计的结论是确定性那一层
+  是真的，live 那一层不是：通过率接近 100% 而每格只有 1 到 10 个样本，没有一个结果文件记录
+  commit、temperature 或 seed，benchmark 无论通过率多少都 exit 0，任何地方都没有所有者标注。
+  假设：有了带种子的变异分数、带来源信息的运行记录、测试质量检查、对照所有者标注的评分器
+  校准，以及一套所有者任务集，面试官会问的每个问题都能有带证据的答案；只删除满足取证条件
+  的 eval，可以去掉死重量而不丢掉任何保护。
+- **取舍：** [eval 套件围绕可测的敏感度、有记录的 live 运行与所有者标注重建](../architecture/trade-offs.zh-CN.md#2026-11-30--eval-套件围绕可测的敏感度有记录的-live-运行与所有者标注重建)。
+- **变更：**（1）删除 30 项：两份逐字节相同的测试副本、一个没有测试的测试文件、两个恒真断言、
+  `src/eval/adversarial-probes.ts` 里的四个探针、`benchmark/memory-consistency.ts`，以及
+  `benchmark/results/` 下的 19 个结果文件。（2）`scripts/mutation.mjs` 与
+  `src/eval/mutation.ts`。（3）`benchmark/run-record.ts`、`benchmark/compare.ts`、扩展后的
+  `benchmark/stats.ts` 与 `benchmark/main-agent.ts`；`src/main-agent/native-runtime.ts` 只有在
+  环境变量设置时才发送 temperature 与 seed。（4）`scripts/lint-tests.mjs`、
+  `src/eval/test-lint.ts`，并移除 `test/whatsapp-bridge.test.ts` 里的固定端口。（5）
+  `benchmark/owner/`：13 个任务、fixture、检查器与运行器。（6）`src/eval/agreement.ts`、
+  `src/eval/grader-rubric.ts`、`scripts/audit-label.mjs`、`benchmark/grader-calibration.ts`，
+  以及 `src/core/runtime.ts` 写入的 `verification.judged` 事件。（7）gate 里的 routing 与
+  cassette 套件（`src/eval/regression-gate.ts`、`src/eval/cassette.ts`、
+  `npm run traces -- cassette`），`ownerVerdict` 改名为 `expectedVerdict`。（8）78 条规则由在
+  变异体下确认变红过的测试或断言钉住，位于 d82501b、47049d2、3176935、7526a23 以及四个
+  钉住分支的合并提交。文档对在 `docs/engineering/` 下：`mutation`、`benchmark-protocol`、
+  `grader-calibration`、`incident-cassettes`、`owner-task-set`。
+- **Eval：** 无 Provider，确定性。
+
+  | 指标 | 变更前 | 变更后 |
+  |---|---|---|
+  | `npm test` | 1209 条；所有者的 bridge 占着 4318 时失败 1 条 | 1381 条，1381 通过 |
+  | gate 套件 / baseline 条目 | 4 / 80 | 6 / 122 |
+  | 记录了 commit、temperature、seed 的结果文件 | 54 个里 0 个 | 每份新记录；共 36 个文件 |
+  | `bench:main` 退出码 | 任何通过率都是 0 | REGRESSION 为 1，无效运行为 2（假端点测试） |
+  | 测试里的固定监听端口 | 1 | 0（`npm run lint:tests`，182 个文件干净） |
+  | 对抗探针 | 15 | 11（两个不调用生产代码，一个守的运行时已无调用者，一个与单测重复） |
+  | 由在变异体下变红过的测试或断言钉住的规则 | 0 | 78（30 + 9 + 7 + 32） |
+  | 变异分数 | 没有记录 | 52.1%，278/534，Wilson 95% 区间 47.8% 到 56.3% |
+
+  命令：`npm test`、`npm run typecheck`（0 错误；现在包含 `benchmark/`）、
+  `npm run lint:tests`、`npm run gate`（PASS，baseline 不变）、
+  `npm run mutation -- --dry-run --seed 20261130 --sample 20` 跑两次后 `diff`。
+  钉住这些规则并没有移动分数：早先的原型运行是 48.5%（33/68，区间 37% 到 60%），两个区间重叠。
+- **Benchmark run（变异分数）：** 命令 `npm run mutation -- --seed 20261130 --sample 770
+  --validate --jobs 3 --append-history --json
+  /tmp/clone-eval-audit-20261130/mutation-official.json`。无 Provider、无模型。候选：commit
+  03f26db 上 `src/**/*.ts` 的 9,141 个单 token 位点；种子 20261130；无放回抽取 770 个；无切分。
+  评分：过不了 typecheck 的变异体排除；一次击杀是指一个新的、非基础设施的失败测试，且重跑其
+  测试文件时能复现，或者 gate 非零；Wilson 95% 区间；测试选择为 `imports`，用那 60 个设计
+  变异体核对为 28/29（唯一未复现的是一个已被 gate 重建删掉的记录行，不是选择漏掉）。机器：
+  所有者的 MacBook，macOS，Node v26.8.1，三个并行临时副本；所有者任务集的构建在部分时间里
+  共用这台机器，其控制运行出现 3 个负载敏感的失败，已从击杀中排除。结果：
+  `docs/engineering/mutation-scores.jsonl` 第 1 行（JSON 报告未提交）：有效 534、击杀 278、
+  挂起 6、3,499 秒。按目录：`src/eval` 37/54、`src/core` 37/64、`companion-server.ts`
+  29/57、`main-agent/` 40/120、`planning/` 3/14。没有用同一工具做的变更前运行来门禁这次变更；
+  第一个值就是基线。
+- **Benchmark run（所有者任务集）：** 命令在工作区提交 8c83354 及之后执行，现以
+  `npm run bench:owner` 暴露：
+  `node --experimental-strip-types benchmark/owner/run.ts --suite smoke --repeat 2 --label smoke --out /tmp/owner-runs/smoke --max-tokens 1400000`，
+  随后 `--only commit-history-via-agent-tools --repeat 1`、`--only
+  readme-drop-verbose-flag,continue-spec-split,standing-kebab-filename,ask-before-clearing-out,missing-spec-input,missing-retro-input --repeat 1`、
+  `--only missing-retro-input --repeat 2`、`--only standup-window-lookup --repeat 2`，各带
+  `--label` 与 `--out /tmp/owner-runs/<name>`。Provider：本地 OpenAI 兼容端点
+  `http://127.0.0.1:3425`；模型 `deepseek/deepseek-v4.1-flash`；强度未设置；temperature 为
+  Provider 默认（未发送）；seed 未发送。任务集 `owner-v0`，13 个任务，冒烟套件 6 个，无切分。
+  评分：基于状态的检查器；已提交记录里的原因由 8c83354 处的检查器写出，复核用的是 71ee131a
+  处的检查器，经 `benchmark/owner/recheck.ts` 离线执行。机器：同一台 MacBook；一次带三份并行
+  测试的变异运行在部分时间里共用它。结果：
+  `benchmark/results/owner/owner-2026-11-30T12-52-25-123Z.json`，记录为 **10/12**（83.3%，
+  Wilson 95% 区间 55.2% 到 95.3%），607,377 token，98 次模型调用；复核为 **12/12**。五次运行
+  合计：29 个样本，1,438,148 token（留下的记录对应 23 个样本、1,236,450 token，一份日志对应
+  4 个样本、93,052 token，其余 2 个样本、108,646 token 为估计），模型时间 23.5 分钟。对全部
+  已记录样本的复核结果是 22 通过、0 失败、1 无法判定。没有变更前运行来门禁这次变更；这份
+  冒烟记录是第一个基线，而且这套任务集在天花板上。
+- **Benchmark run（评分器校准，仅为冒烟）：** 命令
+  `CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_BENCH_MAIN_MODEL=my-provider/deepseek/deepseek-v4.1-flash node --experimental-strip-types benchmark/grader-calibration.ts --judge real --repeat 1 --home <临时 journal> --min-labels 9 --max-calls 9`。
+  Provider 与模型同上；temperature 为 Provider 默认；seed 未发送；临时 journal 里 9 条带标注的
+  合成运行；重复 1 次。结果（未提交）：G2 规则 judge 一致率 88.9%（Wilson 95% 区间 56.5% 到
+  98.0%），kappa 0.77，因 n 小于 59 而为 ADVISORY。该工作线共 20 次 judge 调用、8,097 token，
+  其中所引用的这次运行用了 9 次。这些标注是规则作者自己写的，所以它只说明这条路径能走通，
+  对 judge 本身不说明任何问题。
+- **执行链路：**（1）一次设计的变异探针：6 个 agent 选出 60 个单行变异体；仓库外一次
+  60 × 15 秒的运行找出 30 个存活体；28 个 agent 分诊；钉住工作在主会话里完成，并对每个变异体
+  重新套用验证。（2）一次 33 条线的 eval 审计（267 个 agent；每条实质发现由两名独立 skeptic
+  复核）。（3）一次就绪评估（85 个 agent）提出 78 条删改；独立复核支持 30 条删除、否决 11 条。
+  （4）先写取舍条目。（5）六条构建线在隔离的 worktree 里进行（16 个 agent：6 个构建、6 个
+  review、4 轮修复），逐个合并；一个冲突在 `test/self-check.test.ts`，保留更强的断言解决。
+  （6）四个 worktree 分诊第一次无偏运行的 35 个存活体（4 个 agent）。（7）所有者任务集
+  （3 个 agent）和一轮收紧（2 个 agent）。合计 411 个 agent，约 2,370 万 subagent token，agent
+  时间合计约 6.9 小时且大量重叠，live 模型约 145 万 token，两次变异运行分别为 40 和 58 分钟。
+  失败：Provider 限流（HTTP 400）使最早几个 workflow 里的 4 个复核 agent 和 1 个分诊组终止，
+  于是 7 个存活体改在后续一轮处理；六条构建线里有 4 条被 review 退回（变异报告里的候选总数
+  错了、被超时杀掉的 gate 被算作击杀、合并后白名单行号失效、标注器接受未完成的运行、脚本
+  删了而 npm 入口还在）；第一个无偏采样器误把 `test/` 和 `benchmark/` 也采了进去，其 27 个
+  非 `src/` 变异体已排除；主会话曾把五个新测试块放错到锚点之后，并写出一个含未转义引号的
+  gate 用例，都在提交前被套件发现。
+- **优点：** 每条工作线都有一个独立 reviewer 在自己的检出里重跑命令，这套 review 在合入 main
+  之前拦下五个真实缺陷。worktree 隔离让六个写入者同时工作而只有一个很小的冲突。基于取证的
+  删除否决了 41 条建议里的 11 条，所以清理删掉 30 项而没有丢掉保护。无偏抽样找到了设计探针
+  没去看的缺口（`ask_owner` 的 `allowOther` 被反转、文件读取器提前停止、审计路由匹配错方法）。
+  live 任务集第一次运行就发现了产品缺陷：只要任务描述提到 `npm test`，意图分类器就拒绝派发；
+  原生 worker 没有 shell，所以改代码的任务总是停在 `waiting_review`。
+- **缺点 / 下次：** 逐条钉住存活体不会移动一个在 9,141 个位点上抽取的分数；下一轮应该按模块
+  整块覆盖 `main-agent/`、`planning/` 和 `application/`。所有者任务集停在天花板上（23 个已记录
+  样本里 22 个通过），每个任务只有 1 到 3 个样本，而且有两条检查规则是在看过 live 输出之后才
+  改的；随后的收紧做了离线复核，没有样本从通过变成失败，但下一次 live 运行之前需要先写下
+  干净的规则，而且要加入更难的任务，这套任务集才能给不同版本排名。检查器仍会放过错误的运行
+  （问一个关于请求输出的问题就能通过删除任务；README 被砍成一行也能通过）。token 上限
+  （150 万）只够一次冒烟和其余任务各过一遍，不够重复 3 次。`bench:compare` 与运行记录的测试
+  在一次三份并行的控制运行里失败、单独跑则通过，说明它们对负载敏感。lint 的白名单是按行号
+  写的。cassette 套件只靠一条手工组装的 cassette。`npm run gate -- --audit <file>` 对着已提交
+  的 baseline 永远报 `dataset_changed`，所以所有者校准不重新生成 baseline 就不可能通过（已发现，
+  未修）。`src/authority/seatbelt.ts:54` 在没有写入根时会生成一条不带路径的
+  `(allow file-write*)`；在 `sandbox-exec` 下实测无效，未修。没做：渲染后的 UI 测试、真实的
+  所有者标注、从真实运行裁出的 cassette。
+- **推翻条件：** 若一次运行在给出 ±5 个百分点区间的样本量下无法在 90 分钟内完成，或同一
+  种子的两次运行列出的变异体不同，推翻变异命令（在第一次正式记录用了 58 分钟之前，上限是
+  30 分钟）；若非零退出拦住正常工作的次数多于抓到回归的次数，推翻它；若所有者标注达不到
+  59 个已完成的运行，推翻校准；任何被删除的项被后来的事故重新带回时，恢复它。
+
 ### 2026-11-25 —— 目录按钮改为留白里的 34px 图标
 
 - **目标 / 假设：** 所有者在 1240px 默认窗口的截图里，「目录」胶囊压在回合的「查看审计」链接上。

@@ -42,6 +42,13 @@ differs from what was first written, the text says so.
    The one fixed port in the suite is removed. It runs in CI.
 5. An owner task set whose checkers read journal events, disk and git state
    rather than the model's prose, with difficulty kept away from 100%.
+   As built: 13 tasks over seven areas, and a first live pass of 29 samples
+   that almost everything passed (22 of 23 recorded samples under the final
+   checkers, 1 inconclusive), so the set is a floor that catches breakage and
+   not yet a ruler that ranks builds. Two checker rules were changed after the
+   live outputs had been seen; the later tightening was re-checked offline and
+   no sample turned from pass to fail. The next live run needs harder tasks
+   and rules fixed before it starts.
 6. Grader calibration: owner labels recorded through a CLI, a pure agreement
    module (Wilson interval, Cohen's kappa with a bootstrap interval, an exact
    bound on false passes), and a judge eval that must catch a judge which is

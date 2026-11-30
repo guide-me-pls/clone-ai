@@ -15,6 +15,48 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-11-30 — The eval suite can back what it claims: a recorded mutation score, reproducible live runs, 78 pinned rules
+
+- **Claim:** the evaluation system now measures what it says it measures. A
+  seeded mutation command gives a reproducible score with an interval; a live
+  run records the commit, model, temperature, seed and prompt hash it ran with,
+  prints an interval, and exits non-zero on a regression; CI fails on a test
+  assertion that cannot fail or on a fixed port; 78 rules that a mutation run
+  found unguarded each have a test that fails when the rule flips; 30
+  unnecessary evals were deleted without losing a protection; and the gate
+  has a routing suite and a cassette suite and no longer calls its own
+  expectations owner labels. Three things did **not** improve and are not
+  claimed: the mutation score itself, owner ground truth (still no owner
+  label), and the difficulty of the live task set (at ceiling).
+- **Evidence:** `npm run mutation -- --seed 20261130 --sample 770 --validate
+  --jobs 3 --append-history` at 03f26db: **278 of 534** valid mutants killed,
+  **52.1%**, Wilson 95% **47.8 to 56.3%**, 58 minutes; the same seed lists the
+  same mutants twice (`diff` in CI); recorded in
+  `docs/engineering/mutation-scores.jsonl`. The earlier prototype run gave
+  48.5% (33 of 68, interval 37 to 60%), so the pinning did not move the score.
+  Each of the 78 pins was checked by applying its mutant and seeing the new
+  test fail, then restoring it and seeing it pass. Result files with a commit,
+  temperature and seed: **0 of 54 before → every new record after**
+  (`benchmark/results/owner/owner-2026-11-30T12-52-25-123Z.json` carries
+  `gitCommit`, `model`, `baseUrl`, `effort`, `temperature`, `seed`,
+  `promptHashes`, `taskSetVersion`). `bench:main` exit code: **always 0
+  before → 1 on REGRESSION, 2 on an invalid run**, shown against an in-process
+  fake endpoint in `test/benchmark-run-record.test.ts`. Suite: **1209 → 1381
+  tests, 1381 pass**; the fixed-port failure that recurred whenever the owner's
+  WhatsApp bridge was running is gone. `npm run lint:tests`: 182 files clean;
+  with one planted tautology it exits 1 naming the line. Gate: **4 suites, 80
+  baseline entries → 6 suites, 122**, PASS. Deletions: an independent check
+  upheld 30 of 41 proposals and refuted 11; the suite lost exactly the two
+  duplicate tests and the empty file. Owner task set, first live runs (29
+  samples, 1,438,148 tokens, `deepseek/deepseek-v4.1-flash`): the smoke record
+  shows **10 of 12** as recorded and **12 of 12** under the final checkers;
+  across every recorded sample 22 pass, 0 fail, 1 inconclusive. Grader
+  calibration: the inverted and always-pass canaries are caught with no model
+  call; the real judge has only been run on 9 synthetic runs and prints
+  ADVISORY.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-eval-suite-is-rebuilt-around-measured-sensitivity-recorded-live-runs-and-owner-labels);
+  [execution chain](optimizations.md#2026-11-30--the-eval-suite-is-rebuilt-around-a-mutation-score-recorded-live-runs-and-owner-labels).
+
 ## 2026-11-25 — The outline button no longer covers a turn's 查看审计 link
 
 - **Claim:** the conversation outline's control is a 34×34 icon in the reading
