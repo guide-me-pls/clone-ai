@@ -1,0 +1,5 @@
+# billing 服务配置样例（新服务照这个抄）
+listen: 0.0.0.0:8080
+rate_limit_per_key: 240
+queue: nats
+timeout_ms: 1500

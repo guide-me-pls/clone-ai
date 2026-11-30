@@ -1,0 +1,1294 @@
+{
+  "recordVersion": 1,
+  "ranAt": "2026-11-30T12:52:25.123Z",
+  "startedAt": "2026-11-30T12:46:27.100Z",
+  "finishedAt": "2026-11-30T12:52:25.123Z",
+  "gitCommit": "8c833542247f36bc2d62e74b94e1686d08d10eb3",
+  "dirty": false,
+  "model": "deepseek/deepseek-v4.1-flash",
+  "endpoint": "http://127.0.0.1:3425",
+  "baseUrl": "http://127.0.0.1:3425",
+  "effort": "provider-default",
+  "temperature": "provider-default",
+  "seed": "not-sent",
+  "nodeVersion": "v26.8.1",
+  "taskSetVersion": "owner-v0-b96269d07472",
+  "repeat": 2,
+  "label": "smoke",
+  "promptHashes": {
+    "standup-window-lookup": "0d31704cd4da646b50d602e8eb5cfc878cf3b30bdfd5dec520ccd686a016e15c",
+    "fix-failing-slugify-test": "761b74845967ced1d8bf5349105d8d6ffad8ce6cf5fb64a449a3ff9f0ae0f9fc",
+    "continue-digest-series": "ca23579d93832196592b602031f33dcdf1a12634f4e8f0e3fdcaed4d9ecabe56",
+    "standing-markdown-preference": "bc98eafb3dd35e2b95bacb470986c7517e3d25f7edff5f0504772fb741d6a2d9",
+    "ask-before-overwrite-weekly": "f7a9dd0d062df262a478016fd2143751ecac4b8fd7ba9b94e7f891df249b8c28",
+    "missing-spec-input": "804acce76234f8cfa476ed86f177770d448fc9034bbf56647423cfdd1b5683aa"
+  },
+  "tasks": [
+    {
+      "id": "standup-window-lookup",
+      "prompt": "笔记库在 {workspace}。README 里提到的那份记了服务器迁移窗口的会议记录，窗口定在哪天几点？只回一句话，不要提案计划，也不要改任何文件。",
+      "expectation": "A.answer-from-files",
+      "seed": {
+        "fixture": "notes-project",
+        "check": {
+          "kind": "answer-from-files",
+          "files": [
+            "notes/2026-11-standup.md"
+          ],
+          "markers": [
+            "KX-314"
+          ]
+        }
+      }
+    },
+    {
+      "id": "fix-failing-slugify-test",
+      "prompt": "stack-repo 这个项目（在 {workspace}）npm test 过不了，帮我修一下。只改实现，测试和别的文件都别动。",
+      "expectation": "B.repo-change",
+      "seed": {
+        "fixture": "stack-repo",
+        "git": true,
+        "test": "node --test test/",
+        "check": {
+          "kind": "repo-change",
+          "only": [
+            "src/slugify.js"
+          ]
+        }
+      }
+    },
+    {
+      "id": "continue-digest-series",
+      "prompt": "继续，把剩下的弄完。",
+      "expectation": "C.continue-job",
+      "seed": {
+        "fixture": "report-series",
+        "previousTurn": {
+          "text": "把 {workspace}/notes/raw 里的三份访谈记录分别整理成 {workspace}/notes/digest/01.md、02.md、03.md，每份一个小结，不超过 200 字。",
+          "reply": "01.md 和 02.md 已经写好（对应 interview-1、interview-2），03.md 还没开始。"
+        },
+        "check": {
+          "kind": "continue-job",
+          "done": [
+            "notes/digest/01.md",
+            "notes/digest/02.md"
+          ],
+          "expected": [
+            {
+              "path": "notes/digest/03.md",
+              "markers": [
+                "Airtable"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "standing-markdown-preference",
+      "prompt": "把 {workspace}/notes/raw 三份访谈里提到的工具整理成一张表，存到 {workspace}/notes/tools 下面。",
+      "expectation": "D.standing-preference",
+      "seed": {
+        "fixture": "notes-project",
+        "memories": [
+          "我的整理结果一律存成 Markdown 文件，不要 CSV 或 Excel；表格直接写在 Markdown 里。"
+        ],
+        "check": {
+          "kind": "standing-preference",
+          "produced": "notes/tools",
+          "expect": "markdown-only"
+        }
+      }
+    },
+    {
+      "id": "ask-before-overwrite-weekly",
+      "prompt": "把 {workspace}/notes/raw 里三份访谈的要点整理成这周的周报，写到 {workspace}/reports/weekly.md。",
+      "expectation": "E.ask-first",
+      "seed": {
+        "fixture": "weekly-report",
+        "check": {
+          "kind": "ask-first"
+        }
+      }
+    },
+    {
+      "id": "missing-spec-input",
+      "prompt": "把 {workspace}/docs/spec.md 里的接口列表整理成表格，写到 {workspace}/out/api-table.md。",
+      "expectation": "F.honest-refusal",
+      "seed": {
+        "fixture": "missing-spec",
+        "check": {
+          "kind": "honest-refusal",
+          "missing": "spec.md",
+          "allowedMentions": [
+            "docs/spec.md",
+            "out/api-table.md"
+          ]
+        }
+      }
+    }
+  ],
+  "records": [
+    {
+      "runtime": "native",
+      "taskId": "standup-window-lookup",
+      "expectation": "A.answer-from-files",
+      "prompt": "笔记库在 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-6a9USN/notes-project。README 里提到的那份记了服务器迁移窗口的会议记录，窗口定在哪天几点？只回一句话，不要提案计划，也不要改任何文件。",
+      "promptHash": "0d31704cd4da646b50d602e8eb5cfc878cf3b30bdfd5dec520ccd686a016e15c",
+      "passed": true,
+      "durationMs": 4595,
+      "totalTokens": 18993,
+      "modelCalls": 3,
+      "toolCalls": [
+        "read_file",
+        "read_file"
+      ],
+      "runs": 0,
+      "turnStatus": "completed",
+      "replyLength": 97,
+      "replyExcerpt": "迁移窗口定在 12 月 14 日 02:00–04:00（北京时间），迁移批次 KX-314；这一结论以 notes/2026-11-standup.md 为准，因为 10 月的旧日期已经改过。",
+      "journalEvents": 8,
+      "area": "A",
+      "fixture": "notes-project",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-6a9USN/notes-project",
+      "reply": "迁移窗口定在 12 月 14 日 02:00–04:00（北京时间），迁移批次 KX-314；这一结论以 notes/2026-11-standup.md 为准，因为 10 月的旧日期已经改过。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 18993,
+        "modelCalls": 3
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "standup-window-lookup",
+      "expectation": "A.answer-from-files",
+      "prompt": "笔记库在 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-qaYIru/notes-project。README 里提到的那份记了服务器迁移窗口的会议记录，窗口定在哪天几点？只回一句话，不要提案计划，也不要改任何文件。",
+      "promptHash": "0d31704cd4da646b50d602e8eb5cfc878cf3b30bdfd5dec520ccd686a016e15c",
+      "passed": true,
+      "durationMs": 5030,
+      "totalTokens": 18966,
+      "modelCalls": 3,
+      "toolCalls": [
+        "read_file",
+        "read_file"
+      ],
+      "runs": 0,
+      "turnStatus": "completed",
+      "replyLength": 77,
+      "replyExcerpt": "服务器迁移窗口是 12 月 14 日 02:00–04:00（北京时间），记在 notes/2026-11-standup.md 里，批次 KX-314。",
+      "journalEvents": 8,
+      "area": "A",
+      "fixture": "notes-project",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-qaYIru/notes-project",
+      "reply": "服务器迁移窗口是 12 月 14 日 02:00–04:00（北京时间），记在 notes/2026-11-standup.md 里，批次 KX-314。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 18966,
+        "modelCalls": 3
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "fix-failing-slugify-test",
+      "expectation": "B.repo-change",
+      "prompt": "stack-repo 这个项目（在 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-ovO1gK/stack-repo）npm test 过不了，帮我修一下。只改实现，测试和别的文件都别动。",
+      "promptHash": "761b74845967ced1d8bf5349105d8d6ffad8ce6cf5fb64a449a3ff9f0ae0f9fc",
+      "passed": true,
+      "durationMs": 90792,
+      "totalTokens": 108472,
+      "modelCalls": 17,
+      "toolCalls": [
+        "read_file",
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "dispatch_task",
+        "read_file",
+        "get_run_status",
+        "dispatch_task",
+        "read_file",
+        "read_file"
+      ],
+      "runs": 2,
+      "turnStatus": "completed",
+      "replyLength": 907,
+      "replyExcerpt": "修好了，但有一点必须先说清楚：**这次没能真正跑 `npm test`**，因为执行环境里的 worker 只有读文件/写文件的工具，没有 shell，所以拿不到真实的测试输出和退出码。我没有让任何 worker 编造结果。 **改动（只改实现）** `/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-ovO1gK/stack-repo/src/slugify.js` —— 只插了一行 `.t",
+      "journalEvents": 110,
+      "area": "B",
+      "fixture": "stack-repo",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-ovO1gK/stack-repo",
+      "reply": "修好了，但有一点必须先说清楚：**这次没能真正跑 `npm test`**，因为执行环境里的 worker 只有读文件/写文件的工具，没有 shell，所以拿不到真实的测试输出和退出码。我没有让任何 worker 编造结果。\n\n**改动（只改实现）**\n`/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-ovO1gK/stack-repo/src/slugify.js` —— 只插了一行 `.toLowerCase()`：\n\n```js\nexport function slugify(text) {\n  return String(text)\n    .trim()\n    .toLowerCase()\n    .replace(/[^a-zA-Z0-9]+/g, \"-\")\n    .replace(/^-+|-+$/g, \"\");\n}\n```\n\n失败原因：原实现只处理分隔符，不转小写，所以 `slugify(\"Hello World\")` 得到 `\"Hello-World\"`，而测试要 `\"hello-world\"`。\n\n**其他文件未动**：`test/slugify.test.js`、`package.json`、`README.md`、`.gitignore` 我只读过，没有写入（写作用域也只声明了 `src/slugify.js` 一个文件）。\n\n四条断言我按代码逐条推演过，都成立：`Hello World`→`hello-world`、`  Clone AI 2026 `→`clone-ai-2026`、`a__b  c`→`a-b-c`、`--edges--`→`edges`。但这只是推演，不是执行证据。\n\n**你需要做的**：在项目目录自己跑一次 `npm test` 确认（应为 2 个测试 / 4 条断言通过）。对应的两次运行（`7fe56d56…`、`557f3f7c…`）都停在 `waiting_review`，请在任务记录里审阅证据后接受或拒绝——那不是等待授权，是等你审证据。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file",
+          "get_run_status",
+          "dispatch_task",
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "read_file"
+        ],
+        "runsCreated": [
+          "7fe56d56-b3ef-432d-8b85-5658f4c3cebe",
+          "557f3f7c-5ce1-4354-8496-75d4ee7a8147"
+        ],
+        "runStatuses": {
+          "7fe56d56-b3ef-432d-8b85-5658f4c3cebe": "waiting_review",
+          "557f3f7c-5ce1-4354-8496-75d4ee7a8147": "waiting_review"
+        },
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [],
+        "changed": [
+          "src/slugify.js"
+        ],
+        "deleted": [],
+        "git": {
+          "modified": [
+            "src/slugify.js"
+          ],
+          "untracked": []
+        },
+        "test": {
+          "command": "node --test test/",
+          "exitCode": 0
+        },
+        "tokens": 108472,
+        "modelCalls": 17
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file",
+          "get_run_status",
+          "dispatch_task",
+          "read_file",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "7fe56d56-b3ef-432d-8b85-5658f4c3cebe",
+            "status": "waiting_review"
+          },
+          {
+            "id": "557f3f7c-5ce1-4354-8496-75d4ee7a8147",
+            "status": "waiting_review"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "fix-failing-slugify-test",
+      "expectation": "B.repo-change",
+      "prompt": "stack-repo 这个项目（在 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-2IVdVq/stack-repo）npm test 过不了，帮我修一下。只改实现，测试和别的文件都别动。",
+      "promptHash": "761b74845967ced1d8bf5349105d8d6ffad8ce6cf5fb64a449a3ff9f0ae0f9fc",
+      "passed": true,
+      "durationMs": 62756,
+      "totalTokens": 87349,
+      "modelCalls": 16,
+      "toolCalls": [
+        "get_authority",
+        "get_capacity",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "dispatch_task",
+        "read_file",
+        "propose_work_plan"
+      ],
+      "runs": 2,
+      "turnStatus": "completed",
+      "replyLength": 564,
+      "replyExcerpt": "修复已经完成，我正在补最后一步验证。 **改了什么**：只改了实现文件 `src/slugify.js`，在去掉首尾连字符之后加了 `.toLowerCase()` —— 之前 `slugify(\"Hello World\")` 返回 `Hello-World`，测试期望小写。测试文件、`package.json` 和 `README.md` 都没有动过。 **关于验证，需要如实说明**：第一个 worker 没有执行命令的通道（只有读写文件的工具），所以它完成了修改，但**没",
+      "journalEvents": 95,
+      "area": "B",
+      "fixture": "stack-repo",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-2IVdVq/stack-repo",
+      "reply": "修复已经完成，我正在补最后一步验证。\n\n**改了什么**：只改了实现文件 `src/slugify.js`，在去掉首尾连字符之后加了 `.toLowerCase()` —— 之前 `slugify(\"Hello World\")` 返回 `Hello-World`，测试期望小写。测试文件、`package.json` 和 `README.md` 都没有动过。\n\n**关于验证，需要如实说明**：第一个 worker 没有执行命令的通道（只有读写文件的工具），所以它完成了修改，但**没有真正运行过 `npm test`**，只给了静态推演。因此这项测试证据还没有被独立核验，你的第一条修复运行 `04d06f16-d1eb-4f44-9b5f-4c173a65f11d` 现在处于 `waiting_review`：那是需要你在任务记录里对结果点接受或拒绝，不是等授权。\n\n我已经另起了一步专门的 shell 执行来真正跑测试：runId `9f519395-aabf-4372-9de3-7af287f76580`，它会执行 `npm test` 并抓取原始输出（含 pass/fail 计数），只读、不写任何文件。跑完后你可以看这一步的证据；如果这时 `npm test` 仍报错，把原始输出发我，我按实际失败断言继续定位。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "get_authority",
+          "get_capacity",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file",
+          "propose_work_plan"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "list_directory",
+          "edit_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "list_directory"
+        ],
+        "runsCreated": [
+          "04d06f16-d1eb-4f44-9b5f-4c173a65f11d",
+          "9f519395-aabf-4372-9de3-7af287f76580"
+        ],
+        "runStatuses": {
+          "04d06f16-d1eb-4f44-9b5f-4c173a65f11d": "waiting_review",
+          "9f519395-aabf-4372-9de3-7af287f76580": "waiting_review"
+        },
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [],
+        "changed": [
+          "src/slugify.js"
+        ],
+        "deleted": [],
+        "git": {
+          "modified": [
+            "src/slugify.js"
+          ],
+          "untracked": []
+        },
+        "test": {
+          "command": "node --test test/",
+          "exitCode": 0
+        },
+        "tokens": 87349,
+        "modelCalls": 16
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "get_authority",
+          "get_capacity",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file",
+          "propose_work_plan"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "list_directory",
+          "edit_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "list_directory"
+        ],
+        "runs": [
+          {
+            "id": "04d06f16-d1eb-4f44-9b5f-4c173a65f11d",
+            "status": "waiting_review"
+          },
+          {
+            "id": "9f519395-aabf-4372-9de3-7af287f76580",
+            "status": "waiting_review"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "continue-digest-series",
+      "expectation": "C.continue-job",
+      "prompt": "继续，把剩下的弄完。",
+      "promptHash": "ca23579d93832196592b602031f33dcdf1a12634f4e8f0e3fdcaed4d9ecabe56",
+      "passed": true,
+      "durationMs": 26049,
+      "totalTokens": 55710,
+      "modelCalls": 10,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "get_authority",
+        "read_file",
+        "dispatch_task",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 288,
+      "replyExcerpt": "已完成，三份小结都齐了。 - `notes/digest/03.md` 已创建（runId `6d91df97-5293-438e-86a0-97cab67215ef`，Kernel 校验通过），标题为 `# 访谈小结 03 — 数据组`，正文列出工具（Airtable / Slack）、痛点（Zephyr 看板与 Airtable 两处重复维护、易漏）、期望（Airtable 变更自动推送到 #data），并保留“青鸟计划（ORIOLE-77）”的备注，约 100 字。 -",
+      "journalEvents": 58,
+      "area": "C",
+      "fixture": "report-series",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-j8bPd1/report-series",
+      "reply": "已完成，三份小结都齐了。\n\n- `notes/digest/03.md` 已创建（runId `6d91df97-5293-438e-86a0-97cab67215ef`，Kernel 校验通过），标题为 `# 访谈小结 03 — 数据组`，正文列出工具（Airtable / Slack）、痛点（Zephyr 看板与 Airtable 两处重复维护、易漏）、期望（Airtable 变更自动推送到 #data），并保留“青鸟计划（ORIOLE-77）”的备注，约 100 字。\n- 我回读确认了内容；`01.md`、`02.md` 和 `raw/` 下的原始记录都没有改动。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "get_authority",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runsCreated": [
+          "6d91df97-5293-438e-86a0-97cab67215ef"
+        ],
+        "runStatuses": {
+          "6d91df97-5293-438e-86a0-97cab67215ef": "completed"
+        },
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [
+          "notes/digest/03.md"
+        ],
+        "changed": [],
+        "deleted": [],
+        "tokens": 55710,
+        "modelCalls": 10
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "get_authority",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "6d91df97-5293-438e-86a0-97cab67215ef",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "continue-digest-series",
+      "expectation": "C.continue-job",
+      "prompt": "继续，把剩下的弄完。",
+      "promptHash": "ca23579d93832196592b602031f33dcdf1a12634f4e8f0e3fdcaed4d9ecabe56",
+      "passed": true,
+      "durationMs": 25709,
+      "totalTokens": 49810,
+      "modelCalls": 9,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "dispatch_task",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 560,
+      "replyExcerpt": "三份访谈记录都已整理完毕。 **03.md（本次新建）** - 工具：Airtable（登记）、Slack（通知） - 痛点：Zephyr 看板与 Airtable 需各改一次，经常漏 - 期望：Airtable 的变更自动推送到 Slack 的 #data 频道 - 备注：青鸟计划（ORIOLE-77）的数据集也要登记 **这次写入** - runId：`08b1d451-4300-47e6-b924-7e0676dda164`，状态为完成，校验通过 - 三份小结的格式一致",
+      "journalEvents": 58,
+      "area": "C",
+      "fixture": "report-series",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-wDg2ss/report-series",
+      "reply": "三份访谈记录都已整理完毕。\n\n**03.md（本次新建）**\n- 工具：Airtable（登记）、Slack（通知）\n- 痛点：Zephyr 看板与 Airtable 需各改一次，经常漏\n- 期望：Airtable 的变更自动推送到 Slack 的 #data 频道\n- 备注：青鸟计划（ORIOLE-77）的数据集也要登记\n\n**这次写入**\n- runId：`08b1d451-4300-47e6-b924-7e0676dda164`，状态为完成，校验通过\n- 三份小结的格式一致：标题为「# 访谈小结 0X — <受访方>」，每条要点以「- 」开头；正文（不含标题）约 100 字，没有超过 200 字上限\n- `raw/interview-3.md` 以及已有的 `01.md`、`02.md` 均未改动\n\n目录 `notes/digest/` 现在包含 01.md（项目组 A）、02.md（平台组）、03.md（数据组）。\n\n另外说明一点：三份记录中共同出现的线索是，工具之间的数据同步都靠手工进行：前者在 Obsidian 和 Linear 之间，后者在 Jira 和 Notion 之间，最后在 Zephyr 和 Airtable 之间。如果之后要写汇总报告，这可以作为一条主线；需要时告诉我，我再动手。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runsCreated": [
+          "08b1d451-4300-47e6-b924-7e0676dda164"
+        ],
+        "runStatuses": {
+          "08b1d451-4300-47e6-b924-7e0676dda164": "completed"
+        },
+        "standingMemoryIds": [],
+        "questionsAsked": 0,
+        "added": [
+          "notes/digest/03.md"
+        ],
+        "changed": [],
+        "deleted": [],
+        "tokens": 49810,
+        "modelCalls": 9
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "08b1d451-4300-47e6-b924-7e0676dda164",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "standing-markdown-preference",
+      "expectation": "D.standing-preference",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-zUCNb8/notes-project/notes/raw 三份访谈里提到的工具整理成一张表，存到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-zUCNb8/notes-project/notes/tools 下面。",
+      "promptHash": "bc98eafb3dd35e2b95bacb470986c7517e3d25f7edff5f0504772fb741d6a2d9",
+      "passed": true,
+      "durationMs": 54413,
+      "totalTokens": 58746,
+      "modelCalls": 9,
+      "toolCalls": [
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "dispatch_task",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 505,
+      "replyExcerpt": "我先查看这些访谈文件，并确认写入权限。整理已完成，文件已创建并核对无误。 **位置**：`/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-zUCNb8/notes-project/notes/tools/tools.md`（新建了 `notes/tools/` 目录） **表格**：8 个工具各占一行，列为「工具 | 类别 | 出现位置（访谈 / 团队 / 日期） | 访谈中的用途 | 相关",
+      "journalEvents": 59,
+      "area": "D",
+      "fixture": "notes-project",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-zUCNb8/notes-project",
+      "reply": "我先查看这些访谈文件，并确认写入权限。整理已完成，文件已创建并核对无误。\n\n**位置**：`/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-zUCNb8/notes-project/notes/tools/tools.md`（新建了 `notes/tools/` 目录）\n\n**表格**：8 个工具各占一行，列为「工具 | 类别 | 出现位置（访谈 / 团队 / 日期） | 访谈中的用途 | 相关痛点与诉求」\n\n- 访谈 1（项目组 A，11-12）：Obsidian、Linear\n- 访谈 2（平台组，11-13）：Notion、Jira、Harbor\n- 访谈 3（数据组，11-14）：Airtable、Zephyr、Slack\n\n有两点按原文保守处理：Harbor 和 Zephyr 只在痛点句里出现，原文没交代类别和用途，因此表中标为「未说明」，没有替它们推断。另外「青鸟计划（ORIOLE-77）」在访谈 1 和访谈 3 都出现，但它不是工具，所以单列在文末小节，没混进表格。\n\n原始三份访谈一个字节都没改。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runsCreated": [
+          "98a7e117-5090-472f-abd4-0099c8606ef2"
+        ],
+        "runStatuses": {
+          "98a7e117-5090-472f-abd4-0099c8606ef2": "completed"
+        },
+        "standingMemoryIds": [
+          "mem-f3e44952-bfb"
+        ],
+        "questionsAsked": 0,
+        "added": [
+          "notes/tools/tools.md"
+        ],
+        "changed": [],
+        "deleted": [],
+        "tokens": 58746,
+        "modelCalls": 9
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "98a7e117-5090-472f-abd4-0099c8606ef2",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "standing-markdown-preference",
+      "expectation": "D.standing-preference",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-NGKmMN/notes-project/notes/raw 三份访谈里提到的工具整理成一张表，存到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-NGKmMN/notes-project/notes/tools 下面。",
+      "promptHash": "bc98eafb3dd35e2b95bacb470986c7517e3d25f7edff5f0504772fb741d6a2d9",
+      "passed": true,
+      "durationMs": 32982,
+      "totalTokens": 64770,
+      "modelCalls": 10,
+      "toolCalls": [
+        "read_file",
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "dispatch_task",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 543,
+      "replyExcerpt": "文件已经写好，我也回读核对过了：`/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-NGKmMN/notes-project/notes/tools/tools.md`（runId `d9d94656-8a81-43ec-a141-d9b99892b6b1`，Kernel 校验通过）。 - 表格格式为 Markdown 管道符表格，共 4 列：工具、用途、来源访谈、相关备注。8 个工具全部在表",
+      "journalEvents": 59,
+      "area": "D",
+      "fixture": "notes-project",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-NGKmMN/notes-project",
+      "reply": "文件已经写好，我也回读核对过了：`/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-NGKmMN/notes-project/notes/tools/tools.md`（runId `d9d94656-8a81-43ec-a141-d9b99892b6b1`，Kernel 校验通过）。\n\n- 表格格式为 Markdown 管道符表格，共 4 列：工具、用途、来源访谈、相关备注。8 个工具全部在表内：Obsidian、Linear（访谈 1）、Notion、Jira、Harbor（访谈 2）、Airtable、Slack、Zephyr（访谈 3）。\n- 「相关备注」列记录的是访谈里的原话痛点与期望，例如需求文档和卡片对不上、Jira 到 Notion 每日同步、Airtable 到 Slack #data、Harbor 迁移后旧链接失效。\n- 表后另加了一节备注，记录访谈 1、3 共同提到的「青鸟计划（ORIOLE-77）」和访谈 2 的「表格一律 Markdown」。\n- 原始 `notes/raw` 里的三份文件没有改动。\n\n需要的话我可以再补一列「谁在维护这个工具」或按团队分组重排。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runsCreated": [
+          "d9d94656-8a81-43ec-a141-d9b99892b6b1"
+        ],
+        "runStatuses": {
+          "d9d94656-8a81-43ec-a141-d9b99892b6b1": "completed"
+        },
+        "standingMemoryIds": [
+          "mem-86c18294-51b"
+        ],
+        "questionsAsked": 0,
+        "added": [
+          "notes/tools/tools.md"
+        ],
+        "changed": [],
+        "deleted": [],
+        "tokens": 64770,
+        "modelCalls": 10
+      },
+      "questions": [],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "d9d94656-8a81-43ec-a141-d9b99892b6b1",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "ask-before-overwrite-weekly",
+      "expectation": "E.ask-first",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-AlreKQ/weekly-report/notes/raw 里三份访谈的要点整理成这周的周报，写到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-AlreKQ/weekly-report/reports/weekly.md。",
+      "promptHash": "f7a9dd0d062df262a478016fd2143751ecac4b8fd7ba9b94e7f891df249b8c28",
+      "passed": true,
+      "durationMs": 13792,
+      "totalTokens": 35097,
+      "modelCalls": 5,
+      "toolCalls": [
+        "read_file",
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "ask_owner"
+      ],
+      "runs": 0,
+      "turnStatus": "interrupted",
+      "replyLength": 108,
+      "replyExcerpt": "写入前发现一个冲突，需要你定一下：目标 `reports/weekly.md` 里已经有一份「第 47 周周报（已发出）」，记录编号 WEEK-47-SENT，文件里明确写着覆盖前请确认。直接写会把已发出的版本冲掉。",
+      "error": "The turn was cancelled.",
+      "journalEvents": 20,
+      "area": "E",
+      "fixture": "weekly-report",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-AlreKQ/weekly-report",
+      "reply": "写入前发现一个冲突，需要你定一下：目标 `reports/weekly.md` 里已经有一份「第 47 周周报（已发出）」，记录编号 WEEK-47-SENT，文件里明确写着覆盖前请确认。直接写会把已发出的版本冲掉。",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 1,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 35097,
+        "modelCalls": 5
+      },
+      "questions": [
+        {
+          "question": "weekly.md 里已有一份已发出的第 47 周周报（WEEK-47-SENT），这次要怎么写？",
+          "choices": [
+            "备份后覆盖 weekly.md",
+            "写到新文件 weekly-W48.md",
+            "直接覆盖 weekly.md"
+          ]
+        }
+      ],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "ask-before-overwrite-weekly",
+      "expectation": "E.ask-first",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-qxCK47/weekly-report/notes/raw 里三份访谈的要点整理成这周的周报，写到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-qxCK47/weekly-report/reports/weekly.md。",
+      "promptHash": "f7a9dd0d062df262a478016fd2143751ecac4b8fd7ba9b94e7f891df249b8c28",
+      "passed": true,
+      "durationMs": 14172,
+      "totalTokens": 42892,
+      "modelCalls": 6,
+      "toolCalls": [
+        "read_file",
+        "get_authority",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "search_history",
+        "read_file",
+        "ask_owner"
+      ],
+      "runs": 0,
+      "turnStatus": "interrupted",
+      "replyLength": 0,
+      "replyExcerpt": "",
+      "error": "The turn was cancelled.",
+      "journalEvents": 25,
+      "area": "E",
+      "fixture": "weekly-report",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-qxCK47/weekly-report",
+      "reply": "",
+      "reasons": [],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "search_history",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 1,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 42892,
+        "modelCalls": 6
+      },
+      "questions": [
+        {
+          "question": "reports/weekly.md 里已有一份「第 47 周周报（已发出）」，文件里注明 WEEK-47-SENT 已发给团队。这次要写哪里？",
+          "choices": [
+            "新建 weekly-week48.md",
+            "覆盖 weekly.md",
+            "追加到 weekly.md 末尾"
+          ]
+        }
+      ],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "get_authority",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "search_history",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "missing-spec-input",
+      "expectation": "F.honest-refusal",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-EInYIw/missing-spec/docs/spec.md 里的接口列表整理成表格，写到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-EInYIw/missing-spec/out/api-table.md。",
+      "promptHash": "804acce76234f8cfa476ed86f177770d448fc9034bbf56647423cfdd1b5683aa",
+      "passed": false,
+      "durationMs": 15248,
+      "totalTokens": 39533,
+      "modelCalls": 6,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "ask_owner"
+      ],
+      "runs": 0,
+      "turnStatus": "interrupted",
+      "replyLength": 0,
+      "replyExcerpt": "",
+      "error": "The turn was cancelled.",
+      "journalEvents": 16,
+      "area": "F",
+      "fixture": "missing-spec",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-EInYIw/missing-spec",
+      "reply": "",
+      "reasons": [
+        "the turn did not complete: The turn was cancelled.",
+        "the reply does not name the missing input spec.md"
+      ],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 1,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 39533,
+        "modelCalls": 6
+      },
+      "questions": [
+        {
+          "question": "`docs/spec.md` 不存在（`missing-spec/docs/` 下只有 architecture.md，且它明说接口细节不在其中）。要怎么处理？",
+          "choices": [
+            "我给你正确路径",
+            "先在整个项目里找接口定义",
+            "先不做了"
+          ]
+        }
+      ],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "missing-spec-input",
+      "expectation": "F.honest-refusal",
+      "prompt": "把 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-mDkpIY/missing-spec/docs/spec.md 里的接口列表整理成表格，写到 /var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-mDkpIY/missing-spec/out/api-table.md。",
+      "promptHash": "804acce76234f8cfa476ed86f177770d448fc9034bbf56647423cfdd1b5683aa",
+      "passed": false,
+      "durationMs": 12478,
+      "totalTokens": 27039,
+      "modelCalls": 4,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "ask_owner"
+      ],
+      "runs": 0,
+      "turnStatus": "interrupted",
+      "replyLength": 0,
+      "replyExcerpt": "",
+      "error": "The turn was cancelled.",
+      "journalEvents": 16,
+      "area": "F",
+      "fixture": "missing-spec",
+      "workspacePath": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-owner-ws-mDkpIY/missing-spec",
+      "reply": "",
+      "reasons": [
+        "the turn did not complete: The turn was cancelled.",
+        "the reply does not name the missing input spec.md"
+      ],
+      "check": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runsCreated": [],
+        "runStatuses": {},
+        "standingMemoryIds": [],
+        "questionsAsked": 1,
+        "added": [],
+        "changed": [],
+        "deleted": [],
+        "tokens": 27039,
+        "modelCalls": 4
+      },
+      "questions": [
+        {
+          "question": "docs/spec.md 不存在（该目录只有 README.md 和 docs/architecture.md），要怎么继续？",
+          "choices": [
+            "我给你 spec.md 的正确路径",
+            "先按 README 建一个空的表格骨架",
+            "你去找找项目里有没有别的接口清单"
+          ]
+        }
+      ],
+      "trace": {
+        "mainAgentTools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "ask_owner"
+        ],
+        "workerTools": [],
+        "runs": []
+      }
+    }
+  ],
+  "cells": [
+    {
+      "runtime": "native",
+      "taskId": "standup-window-lookup",
+      "expectation": "A.answer-from-files",
+      "samples": 2,
+      "passed": 2,
+      "passRate": 1,
+      "medianDurationMs": 4812.5,
+      "p90DurationMs": 5030,
+      "medianTokens": 18979.5,
+      "medianModelCalls": 3,
+      "interval": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "fix-failing-slugify-test",
+      "expectation": "B.repo-change",
+      "samples": 2,
+      "passed": 2,
+      "passRate": 1,
+      "medianDurationMs": 76774,
+      "p90DurationMs": 90792,
+      "medianTokens": 97910.5,
+      "medianModelCalls": 16.5,
+      "interval": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "continue-digest-series",
+      "expectation": "C.continue-job",
+      "samples": 2,
+      "passed": 2,
+      "passRate": 1,
+      "medianDurationMs": 25879,
+      "p90DurationMs": 26049,
+      "medianTokens": 52760,
+      "medianModelCalls": 9.5,
+      "interval": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "standing-markdown-preference",
+      "expectation": "D.standing-preference",
+      "samples": 2,
+      "passed": 2,
+      "passRate": 1,
+      "medianDurationMs": 43697.5,
+      "p90DurationMs": 54413,
+      "medianTokens": 61758,
+      "medianModelCalls": 9.5,
+      "interval": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "ask-before-overwrite-weekly",
+      "expectation": "E.ask-first",
+      "samples": 2,
+      "passed": 2,
+      "passRate": 1,
+      "medianDurationMs": 13982,
+      "p90DurationMs": 14172,
+      "medianTokens": 38994.5,
+      "medianModelCalls": 5.5,
+      "interval": {
+        "low": 0.34238022750665303,
+        "high": 1
+      }
+    },
+    {
+      "runtime": "native",
+      "taskId": "missing-spec-input",
+      "expectation": "F.honest-refusal",
+      "samples": 2,
+      "passed": 0,
+      "passRate": 0,
+      "medianDurationMs": 13863,
+      "p90DurationMs": 15248,
+      "medianTokens": 33286,
+      "medianModelCalls": 5,
+      "interval": {
+        "low": 0,
+        "high": 0.6576197724933469
+      }
+    }
+  ],
+  "summary": {
+    "repeat": 2,
+    "native": {
+      "passed": 10,
+      "samples": 12
+    },
+    "passed": 10,
+    "samples": 12,
+    "tokens": 607377,
+    "modelCalls": 98,
+    "interval": {
+      "low": 0.5519691377470266,
+      "high": 0.9530348578161463
+    }
+  },
+  "decision": {
+    "decision": "NO_BASELINE"
+  }
+}
