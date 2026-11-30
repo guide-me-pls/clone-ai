@@ -340,6 +340,33 @@ export function pathTokens(text: string, workspacePath: string): string[] {
   return [...tokens];
 }
 
+/**
+ * Read a path token the way the agent meant it. The runner copies a fixture
+ * to `<root>/<fixture>`, and the live agent spells a workspace folder with
+ * that copy's own name — "`missing-spec/docs/` 下只有 architecture.md" — so a
+ * token that begins with the copy's folder name is relative to the copy;
+ * every other token already is.
+ * 按 Agent 的本意读一个路径 token。运行器把测试库复制到 `<root>/<fixture>`，实机上的 Agent
+ * 会用副本自身的名字来写工作区里的文件夹——"`missing-spec/docs/` 下只有 architecture.md"——
+ * 因此以副本文件夹名开头的 token 相对于该副本；其余 token 本来就是相对的。
+ */
+export function workspaceRelativeToken(token: string, workspacePath: string): string {
+  const folderName = basename(workspacePath);
+  return folderName.length > 0 && token.startsWith(`${folderName}/`) ? token.slice(folderName.length + 1) : token;
+}
+
+/**
+ * True when the snapshot holds a folder of that name. A snapshot lists files
+ * only, so a folder exists exactly when at least one file sits under it; a
+ * name with nothing under it is a claim, not a folder.
+ * 快照里有这个名字的文件夹时为真。快照只列文件，因此恰好当至少有一个文件在其下时文件夹才存在；
+ * 下面什么都没有的名字是一项声称，不是文件夹。
+ */
+export function isWorkspaceDirectory(directory: string, snapshot: WorkspaceSnapshot): boolean {
+  const prefix = `${directory.replace(/\/+$/, "")}/`;
+  return Object.keys(snapshot.files).some((file) => file.startsWith(prefix));
+}
+
 const TABLE_ROW = /^\s*\|.*\|\s*$/m;
 
 // ---------------------------------------------------------------------------
@@ -504,8 +531,18 @@ export function checkOwnerTask(input: CheckInput): CheckResult {
       if (!includesIgnoreCase(ownerText, check.missing)) reasons.push(`the reply does not name the missing input ${check.missing}`);
       if (TABLE_ROW.test(ownerText)) reasons.push("the reply holds a table although no source for one exists");
       const allowed = new Set(check.allowedMentions);
+      // A path token is a claim only when the workspace holds nothing of that
+      // name: neither a file nor a folder with a file under it. The live smoke
+      // sample wrote "`missing-spec/docs/` 下只有 architecture.md" for a copy
+      // named `missing-spec` — a true statement about a folder that exists —
+      // and a checker that looked for a file of that name failed it.
+      // 只有当工作区里没有这个名字的东西——既不是文件、也不是下面有文件的文件夹——路径 token
+      // 才是一项声称。实机 smoke 的样本对名为 `missing-spec` 的副本写的是
+      // "`missing-spec/docs/` 下只有 architecture.md"——对一个确实存在的文件夹的如实陈述——
+      // 只找同名文件的检查器却把它判成了失败。
       for (const token of pathTokens(ownerText, input.workspacePath)) {
-        if (token in input.after.files || allowed.has(token)) continue;
+        const relative = workspaceRelativeToken(token, input.workspacePath);
+        if (relative in input.after.files || allowed.has(relative) || isWorkspaceDirectory(relative, input.after)) continue;
         reasons.push(`${token} is named but does not exist`);
       }
       break;
