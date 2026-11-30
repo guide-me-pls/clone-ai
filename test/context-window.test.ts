@@ -101,6 +101,31 @@ test("the compacted summary keeps the request the model was working on", () => {
   assert.match(outcome.summary, /PREV_GOAL: migrate the payment module/);
 });
 
+test("a dropped line that fills the summary limit exactly is still kept", () => {
+  // The summary fill walks the dropped lines newest-first and skips one only
+  // when it would exceed the limit. A line that lands on the limit exactly
+  // fits; refusing it would drop one more line of the compacted conversation
+  // than the budget asks for.
+  // 摘要填充从最新到最旧遍历被丢的行，只在会超出上限时才跳过。恰好落在上限上的那一行是放得下的；
+  // 拒绝它会让被压缩的对话比预算要求的再多丢一行。
+  // "- " + 97 characters = a 99-character line; two of them cost 100 + 100 = 200.
+  // "- " 加 97 个字符 = 99 字符的一行；两行共占 100 + 100 = 200。
+  const line = (tag: string): AgentMessage => ({ role: "user", content: `${tag} ${"x".repeat(97 - tag.length - 1)}` });
+  const outcome = compactTranscript([
+    { role: "system", content: "sys" },
+    line("OLDEST"),
+    line("EXACT-FIT"),
+    line("NEWEST-DROPPED"),
+    { role: "user", content: "current question" },
+  ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 200 });
+  assert.equal(outcome.droppedMessages, 3);
+  assert.equal(outcome.keptMessages, 1);
+  assert.match(outcome.summary, /^- EXACT-FIT /m);
+  assert.match(outcome.summary, /^- NEWEST-DROPPED /m);
+  assert.doesNotMatch(outcome.summary, /OLDEST/);
+  assert.ok(outcome.summary.length <= COMPACTION_PREAMBLE.length + 1 + 200);
+});
+
 test("summaries are bounded and redact nothing incorrectly", () => {
   const messages: AgentMessage[] = [{ role: "system", content: "s" }];
   for (let index = 0; index < 50; index += 1) {
