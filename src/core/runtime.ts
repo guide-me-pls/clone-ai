@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -1805,23 +1805,40 @@ export class CloneRuntime {
     }
 
     const criteria = missing.map((item) => item.description ?? item.id);
+    const judgeInput: ArtifactJudgeInput = {
+      objective: input.workOrder.objective,
+      title: input.workOrder.title,
+      missing: missing.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        description: item.description,
+      })),
+      evidence: evidence.slice(-8).map((item) => ({
+        kind: item.kind,
+        summary: item.summary,
+        ...(item.locator === undefined ? {} : { locator: item.locator }),
+      })),
+      ...(completionSummary === undefined ? {} : { completion: completionSummary }),
+    };
     const verdict: ArtifactJudgeResult = this.#artifactJudge === undefined
       ? { decision: "review", reason: "No artifact judge is configured.", unavailable: true }
-      : await this.#artifactJudge({
-        objective: input.workOrder.objective,
-        title: input.workOrder.title,
-        missing: missing.map((item) => ({
-          id: item.id,
-          kind: item.kind,
-          description: item.description,
-        })),
-        evidence: evidence.slice(-8).map((item) => ({
-          kind: item.kind,
-          summary: item.summary,
-          ...(item.locator === undefined ? {} : { locator: item.locator }),
-        })),
-        ...(completionSummary === undefined ? {} : { completion: completionSummary }),
-      });
+      : await this.#artifactJudge(judgeInput);
+    // One event per consultation, whatever came back: the eval must see that the
+    // judge was asked even when it accepted, and an unreachable judge must be
+    // recorded as unreachable rather than leave no trace.
+    // 每次询问一个事件，无论结果如何：即使裁判接受了，评估也必须看到它被问过；
+    // 不可达的裁判要记成不可达，而不是不留痕迹。
+    await this.record({
+      type: "verification.judged",
+      taskId: input.task.id,
+      runId: input.run.id,
+      payload: {
+        decision: verdict.decision,
+        reason: verdict.reason,
+        unavailable: verdict.unavailable === true,
+        inputDigest: judgeInputDigest(judgeInput),
+      },
+    });
     if (verdict.decision === "accept") {
       const verification = await save({
         ...base,
@@ -2408,6 +2425,30 @@ function summarizeIsolatedApply(result: {
     ? ""
     : ` Not copied: ${result.skipped.map((item) => `${item.path} (${item.reason})`).join("; ")}.`;
   return `${copied} ${leftover}${skipped} Inspect ${result.isolatedPath}.`;
+}
+
+/**
+ * sha256 over the judge's input, canonicalised by sorted keys, so a later
+ * reader can check which evidence the verdict was about without storing the
+ * whole prompt twice.
+ * 对裁判输入按键排序规范化后的 sha256，使后来的读者无需把整段提示词再存一份，也能核对
+ * 这个判定针对的是哪些证据。
+ */
+function judgeInputDigest(input: ArtifactJudgeInput): string {
+  const hash = createHash("sha256");
+  hash.update(stableJudgeJson(input));
+  return hash.digest("hex");
+}
+
+function stableJudgeJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJudgeJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJudgeJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 function assertBudget(order: SubagentWorkOrder): void {
