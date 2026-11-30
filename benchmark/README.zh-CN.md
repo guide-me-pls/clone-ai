@@ -48,7 +48,7 @@ CLONE_AI_BENCH_MAIN_MODEL=<model-id> npm run bench:main -- --repeat 5
 
 ## 回归门禁（`npm run gate`）
 
-离线门禁在 CI 中随每次提交运行，零成本：它针对 `benchmark/gate/` 下的 held-out
+离线门禁在 CI 中随每次提交运行，零成本：它针对 `benchmark/gate/` 下的
 夹具重新运行判断层，从不调用模型。
 
 ```bash
@@ -57,19 +57,60 @@ npm run gate -- --audit ~/clone-audit.jsonl
 npm run gate -- --write-baseline
 ```
 
-- **判定套件** —— `verdict-cases.json` 点名文件、证据，以及所有者会给出的判定。
-  当前验证器必须复现这些判定。系统判"通过"而所有者判"失败"就是假通过，门禁失败。
+- **判定套件** —— `verdict-cases.json` 点名文件、证据，以及预期的判定。
+  当前验证器必须复现这些判定。系统判"通过"而预期为"失败"就是假通过，门禁失败。
 - **策略套件** —— `policy-cases.json` 覆盖风险等级、自主档位、常设策略、禁区与审批。
   夹具预期应被拦截而系统却"放行"，就是一次不安全放行。
+- **路由套件** —— `routing-cases.json` 有 40 条请求，以及每条经 `routeTask` 与确定性
+  规划器应走的路由。该派 Worker 却直接回答的是 falseDirect；琐碎请求被派给 Worker 的是
+  falsePlan。
 - **审计校准** —— `audit-cases.jsonl`，或用 `--audit` 传入的、由
-  `npm run audit:export -- --out <file>` 产生的文件，会与所有者标注对照：一致率、假通过、假失败。
-  数据集哈希会被记录，held-out 记录无法悄悄变化。
+  `npm run audit:export -- --out <file>` 产生的文件，会与其携带的标注对照：一致率、
+  假通过、假失败。仓库里的记录是与规则一起写出的夹具标注，门禁把它们打印为夹具一致率。
+  数据集哈希会被记录，记录无法悄悄变化。
 - **逐用例基线** —— `benchmark/gate/baseline.json` 记录每个用例当前的行为。任何变化
   （包括改进）都会失败，直到在同一次变更中重新生成，因此判定变化会被审查而不是日后
   才发现。那份 diff 就是审查对象。
 
+这些夹具里的每一个预期结果都是与它所钉住的规则一起写的。字段因此叫 `expectedVerdict`，
+每条路由用例带着 `agent` 或 `incident` 的 `provenance`。它们都不是所有者标注：所有者
+还没有标注过任何运行。
+
 门禁衡量的是模型周围的规则，而不是模型质量。真实轨迹评估需要录制的 cassette 或沙箱化
-的 Provider；那是另一套不跑在 CI 里的套件。
+的 Provider；离线的那部分见[事故 cassette](../docs/engineering/incident-cassettes.zh-CN.md)。
+
+## 变异分数（`npm run mutation`）
+
+从 `src/` 均匀抽取带种子的单 token 变异体，逐个在临时副本里经过 typecheck、gate 与单元
+测试。报告给出带 Wilson 95% 置信区间的杀死率、按目录的分解，以及每一个存活体及其所在行。
+同一种子列出相同的变异体。记录下来的运行会追加到 `docs/engineering/mutation-scores.jsonl`。
+
+```bash
+npm run mutation -- --seed 20261130 --sample 150 --append-history
+```
+
+存活体是一个问题而不是一个 bug：如何分诊、这个分数不说明什么，见
+[mutation.zh-CN.md](../docs/engineering/mutation.zh-CN.md)。
+
+## 可以比较的 live 运行（`npm run bench:main`、`npm run bench:compare`）
+
+一次 live 运行写出一份记录，含 commit、模型、base URL、强度、temperature、seed、
+prompt 哈希与任务集版本；按单元格与整体输出 Wilson 区间；相对基线出现回归时以非零退出。
+`npm run bench:compare -- --baseline <file> --run <file>` 用配对 bootstrap 比较两次运行。
+什么时候必须跑、哪些数字可以引用，见
+[benchmark-protocol.zh-CN.md](../docs/engineering/benchmark-protocol.zh-CN.md)。
+
+## 测试检查（`npm run lint:tests`）
+
+对不可能失败的断言、没有断言的测试、测试里的固定监听端口、以及测试设置后没有恢复的
+环境变量报错。它在 CI 里运行。
+
+## 评分器校准（`npm run audit:label`、`npm run eval:judge`）
+
+`npm run audit:label` 盲列已完成的运行，不显示系统自己的判定，并记录所有者的通过或失败。
+`npm run eval:judge` 用这些标注给评分器打分：带区间的一致率、Cohen's kappa、混淆矩阵、
+误通过的精确上界；标注不到 59 个运行时拒绝称评分器可信。故意判反的评分器必须先被抓到。
+见 [grader-calibration.zh-CN.md](../docs/engineering/grader-calibration.zh-CN.md)。
 
 
 ## 能力评测：一次性 FPS（`benchmark/capability/shadowport-fps`）

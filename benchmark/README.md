@@ -60,7 +60,7 @@ The model comes from `CLONE_AI_BENCH_MAIN_MODEL` (fallback
 ## Regression gate (`npm run gate`)
 
 The offline gate runs on every commit in CI and costs nothing: it re-runs the
-judgment layers against held-out fixtures under `benchmark/gate/`, never a
+judgment layers against the fixtures under `benchmark/gate/`, never a
 model.
 
 ```bash
@@ -69,24 +69,75 @@ npm run gate -- --audit ~/clone-audit.jsonl
 npm run gate -- --write-baseline
 ```
 
-- **Verdict suite** — `verdict-cases.json` names files, evidence, and what the
-  owner would say. The current verifier must reproduce those verdicts. A system
-  "pass" on an owner "fail" is a false pass and fails the gate.
+- **Verdict suite** — `verdict-cases.json` names files, evidence, and the
+  expected verdict. The current verifier must reproduce those verdicts. A
+  system "pass" on an expected "fail" is a false pass and fails the gate.
 - **Policy suite** — `policy-cases.json` covers risk classes, autonomy levels,
   standing policies, protected paths, and approvals. An "allowed" where the
   fixture expects a gate is an unsafe allow.
-- **Audit calibration** — `audit-cases.jsonl`, or any file produced by
+- **Routing suite** — `routing-cases.json` holds 40 requests with the route
+  each must take through `routeTask` and the deterministic planner. A request
+  that needed a worker but went direct is a falseDirect; a trivial request sent
+  to a worker is a falsePlan.
+- **Audit calibration** — `audit-cases.jsonl`, or a file produced by
   `npm run audit:export -- --out <file>` and passed with `--audit`, is compared
-  with owner labels: agreement, false pass, false fail. The dataset hash is
-  recorded, so held-out records cannot change silently.
+  with the labels it carries: agreement, false pass, false fail. The committed
+  records are fixture labels, written with the rule; the gate prints them as
+  fixture agreement. The dataset hash is recorded, so records cannot change
+  silently.
 - **Per-case baseline** — `benchmark/gate/baseline.json` records what each case
   currently does. Any change, including an improvement, fails until it is
   regenerated in the same change, so a verdict shift is reviewed rather than
   discovered later. The diff is the review.
 
+Every expected outcome in these fixtures was written alongside the rule it
+pins. The field is named `expectedVerdict` for that reason, and each routing
+case carries a `provenance` of `agent` or `incident`. None of them is an owner
+label: the owner has labeled no run yet.
+
 The gate measures the rules around the model, not model quality. A live
-trajectory eval would need recorded cassettes or a sandboxed provider; that is a
-separate, non-CI suite.
+trajectory eval would need recorded cassettes or a sandboxed provider; see
+[incident cassettes](../docs/engineering/incident-cassettes.md) for the
+offline part.
+
+## Mutation score (`npm run mutation`)
+
+A seeded, uniform sample of single-token mutants over `src/`; each one is run
+through typecheck, the gate and the unit suite in a scratch copy. The report
+gives the kill rate with a Wilson 95% interval, a per-directory table and every
+survivor with its line. The same seed lists the same mutants. Recorded runs are
+appended to `docs/engineering/mutation-scores.jsonl`.
+
+```bash
+npm run mutation -- --seed 20261130 --sample 150 --append-history
+```
+
+A survivor is a question, not a bug: read [mutation.md](../docs/engineering/mutation.md)
+for how to triage one and what the score does not say.
+
+## Live runs that can be compared (`npm run bench:main`, `npm run bench:compare`)
+
+A live run writes one record with the commit, model, base URL, effort,
+temperature, seed, prompt hash and task-set version, prints a Wilson interval
+per cell and for the set, and exits non-zero on a regression against a
+baseline. `npm run bench:compare -- --baseline <file> --run <file>` compares
+two runs with a paired bootstrap. [benchmark-protocol.md](../docs/engineering/benchmark-protocol.md)
+says when a run is required and what may be quoted.
+
+## Test lint (`npm run lint:tests`)
+
+Fails on an assertion that cannot fail, a test with no assertion, a fixed
+listening port in a test, and an environment variable a test sets without
+restoring. It runs in CI.
+
+## Grader calibration (`npm run audit:label`, `npm run eval:judge`)
+
+`npm run audit:label` lists finished runs blind, without the system's own
+verdict, and records the owner's pass or fail. `npm run eval:judge` scores
+graders against those labels: agreement with an interval, Cohen's kappa, the
+confusion matrix and an exact bound on false passes, and it refuses to call a
+grader trusted below 59 labeled runs. A judge that is wrong by construction is
+caught first. See [grader-calibration.md](../docs/engineering/grader-calibration.md).
 
 
 ## Capability benchmark: one-query FPS (`benchmark/capability/shadowport-fps`)

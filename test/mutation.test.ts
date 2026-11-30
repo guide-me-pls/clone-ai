@@ -325,13 +325,20 @@ test("a designed mutant whose line moved is relocated by its text, and a no-op i
   const known = JSON.parse(readFileSync(join(root, "test/fixtures/mutation-known-answer.json"), "utf8")) as { mutants: DesignedMutant[] };
   const shifted = known.mutants.find((mutant) => mutant.id === "audit-run-audit-01");
   assert.ok(shifted);
-  const applied = applyDesignedMutant(readFileSync(join(root, shifted.file), "utf8"), shifted);
+  // The live line is found by its text, never by a fixed number: other changes
+  // move lines in this file, and the relocation is what is under test.
+  // 现网行按文本查找，而不是写死行号：其他变更会移动这个文件里的行，被测的是重定位本身。
+  const source = readFileSync(join(root, shifted.file), "utf8").split("\n");
+  const expectedLine = source.findIndex((line) => line.trim() === shifted.original.trim()) + 1;
+  assert.ok(expectedLine > 0, "the recorded original line still exists in the live file");
+  assert.notEqual(expectedLine, shifted.line, "the recorded line has moved, so this is a relocation");
+  const applied = applyDesignedMutant(source.join("\n"), shifted);
   assert.equal(applied.ok, true);
   assert.equal(applied.how, "relocated-trimmed");
-  assert.equal(applied.line, 160);
+  assert.equal(applied.line, expectedLine);
   // The probe recorded two extra spaces of indent; the live file keeps its own.
   // 探针记录的缩进多了两个空格；现网文件保留自己的缩进。
-  assert.equal(applied.text?.split("\n")[159], '    if (p.verdict === "pass") {');
+  assert.equal(applied.text?.split("\n")[expectedLine - 1]?.trim(), 'if (p.verdict === "pass") {');
 });
 
 test("applyMutant refuses an offset that no longer holds the token", () => {

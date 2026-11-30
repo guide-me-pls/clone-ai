@@ -29,8 +29,12 @@
     "selfcheck": "node --experimental-strip-types scripts/selfcheck.mjs",
     "repair": "node --experimental-strip-types scripts/repair.mjs",
     "audit:export": "node --experimental-strip-types scripts/audit-export.mjs",
+    "audit:label": "node --experimental-strip-types scripts/audit-label.mjs",
     "bench:journal": "node --experimental-strip-types benchmark/journal-stress.ts",
-    "bench:consistency": "node --experimental-strip-types benchmark/memory-consistency.ts"
+    "bench:compare": "node --experimental-strip-types benchmark/compare.ts",
+    "eval:judge": "node --experimental-strip-types benchmark/grader-calibration.ts",
+    "mutation": "node --experimental-strip-types scripts/mutation.mjs",
+    "lint:tests": "node --experimental-strip-types scripts/lint-tests.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",

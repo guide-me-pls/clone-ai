@@ -16,4 +16,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+      - run: npm run lint:tests
       - run: npm run gate
+      # The same seed must list the same mutants every time, or a recorded
+      # score cannot be compared with the next one.
+      # 同一种子每次必须列出相同的变异体，否则记录下来的分数无法与下一次比较。
+      - run: npm run mutation -- --dry-run --seed 20261130 --sample 20 > /tmp/mutation-a.txt
+      - run: npm run mutation -- --dry-run --seed 20261130 --sample 20 > /tmp/mutation-b.txt
+      - run: diff /tmp/mutation-a.txt /tmp/mutation-b.txt

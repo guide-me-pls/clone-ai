@@ -23,6 +23,10 @@ const documentPairs = [
   ["docs/engineering/optimization-results.md", "docs/engineering/optimization-results.zh-CN.md"],
   ["docs/architecture/trade-offs.md", "docs/architecture/trade-offs.zh-CN.md"],
   ["docs/architecture/recursive-self-improvement.md", "docs/architecture/recursive-self-improvement.zh-CN.md"],
+  ["docs/engineering/mutation.md", "docs/engineering/mutation.zh-CN.md"],
+  ["docs/engineering/benchmark-protocol.md", "docs/engineering/benchmark-protocol.zh-CN.md"],
+  ["docs/engineering/grader-calibration.md", "docs/engineering/grader-calibration.zh-CN.md"],
+  ["docs/engineering/incident-cassettes.md", "docs/engineering/incident-cassettes.zh-CN.md"],
   ["benchmark/README.md", "benchmark/README.zh-CN.md"],
   ["apps/desktop/README.md", "apps/desktop/README.zh-CN.md"],
 ] as const;
