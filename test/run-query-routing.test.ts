@@ -10,6 +10,7 @@ import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
 import { defaultWorkerProfiles } from "../src/config/worker-settings.ts";
 import { createScriptedAgentRegistry, ScriptedExecutionAdapter } from "./fixtures/scripted-adapter.ts";
 import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
+import { workspaceExecutionLock } from "../src/core/workspace-lock.ts";
 
 /**
  * Reads the journal through the same seam the writers use.
@@ -279,4 +280,37 @@ test("a caller that stops waiting aborts the run it started", async (t) => {
     false,
     "an aborted run must not report completion",
   );
+});
+
+test("a shutdown signal ends the post-run extraction wait instead of blocking behind the lock", async (t) => {
+  // The daemon passes its shutdown signal as memorySignal. Without it the
+  // extraction step queued behind another holder of the extraction lock would
+  // wait with no deadline, and close() would stay blocked until SIGKILL.
+  // Daemon 把关停信号作为 memorySignal 传入。没有它，排在提炼锁持有者后面的提炼步骤会无限期
+  // 等待，close() 会被阻塞到 SIGKILL。
+  const dataDirectory = await home(t);
+  let release!: () => void;
+  const held = workspaceExecutionLock.run(join(dataDirectory, "memory-extraction-lock"), () => new Promise<void>((resolve) => { release = resolve; }));
+  t.after(async () => {
+    release();
+    await held;
+  });
+  const shutdown = new AbortController();
+  shutdown.abort(new Error("The daemon is shutting down."));
+  let timer: NodeJS.Timeout | undefined;
+  const outcome = await Promise.race([
+    runQuery(
+      dataDirectory,
+      "请让 worker 复核这份材料",
+      {},
+      undefined,
+      { agents: createScriptedAgentRegistry(), workspacePath: dataDirectory, memorySignal: shutdown.signal },
+    ).then((result) => ({ status: result.status, proposed: result.memoryCandidatesProposed })),
+    new Promise<"blocked">((resolve) => { timer = setTimeout(() => resolve("blocked"), 4_000); }),
+  ]);
+  clearTimeout(timer);
+  assert.notEqual(outcome, "blocked", "an aborted memorySignal must end the extraction wait");
+  assert.ok(typeof outcome === "object", "the run must settle once the wait ends");
+  assert.equal(outcome.status, "completed");
+  assert.equal(outcome.proposed, 0);
 });

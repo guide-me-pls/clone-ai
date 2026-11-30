@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,7 +15,7 @@ import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 import { companionFetch } from "./helpers/companion-api.ts";
 import { beginInvocation, invocationLedgerPath } from "../src/audit/invocation-ledger.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
-import { createJournalStore } from "../src/core/sqlite-journal.ts";
+import { createJournalStore, SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 
 async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string }> {
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-control-"));
@@ -976,4 +977,321 @@ test("a new request is routed to an existing or a new Main Agent", async (t) => 
   } finally {
     (journal as { close?: () => void }).close?.();
   }
+});
+
+/**
+ * Starts a daemon over a clone home that `seed` has already prepared, so a
+ * test can put journal events or files in place before the server opens them.
+ * 启动一个基于 `seed` 已准备好的 clone home 的 Daemon，使测试能在 Server 打开之前
+ * 放好 Journal 事件或文件。
+ */
+async function companionOver(t: TestContext, seed: (dataDirectory: string) => Promise<void>): Promise<{ url: string; token: string; dataDirectory: string }> {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-control-seeded-"));
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-control-seeded-ws-"));
+  let server: RunningCompanionServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(workspacePath, { recursive: true, force: true });
+  });
+  await seed(dataDirectory);
+  server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
+  return { url: server.url, token: server.token, dataDirectory };
+}
+
+/**
+ * Journals one run that settles in `status`. With `providerId` the run also
+ * executes one step on that provider, which gives the audit record an
+ * execution with a closed time window.
+ * 写入一个以 `status` 落定的 Run。给定 `providerId` 时，Run 还会在该 Provider 上执行一步，
+ * 使审计记录带一个时间窗口已闭合的执行。
+ */
+async function seedFinishedRun(
+  dataDirectory: string,
+  spec: { runId: string; title: string; status: "completed" | "failed"; providerId?: string },
+): Promise<{ startedAt?: string; endedAt: string }> {
+  const journal = new SqliteJournalStore(join(dataDirectory, "journal.sqlite3"));
+  const taskId = `task-${spec.runId}`;
+  try {
+    await journal.append({
+      type: "trigger.received",
+      payload: { id: `trigger-${spec.runId}`, kind: "query", summary: spec.title, payload: { source: "desktop-client" } },
+    });
+    await journal.append({
+      type: "task.created",
+      taskId,
+      payload: { id: taskId, triggerId: `trigger-${spec.runId}`, title: spec.title, objective: spec.title, acceptanceCriteria: [], createdAt: new Date().toISOString() },
+    });
+    await journal.append({
+      type: "run.created",
+      taskId,
+      runId: spec.runId,
+      payload: { id: spec.runId, taskId, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    });
+    let startedAt: string | undefined;
+    if (spec.providerId !== undefined) {
+      startedAt = (await journal.append({
+        type: "execution.started",
+        taskId,
+        runId: spec.runId,
+        payload: { stepId: `step-${spec.runId}`, adapterId: "worker", providerId: spec.providerId },
+      })).occurredAt;
+    }
+    const settled = await journal.append({
+      type: "run.status_changed",
+      taskId,
+      runId: spec.runId,
+      payload: { status: spec.status, ...(spec.status === "failed" ? { reason: "worker exited before answering" } : {}) },
+    });
+    return { startedAt, endedAt: settled.occurredAt };
+  } finally {
+    journal.close();
+  }
+}
+
+const jsonPost = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+test("audit apply and revert each reach their own action", async (t) => {
+  // Applying and reverting share one guard and one error path, so a route that
+  // reached the wrong action would still answer with the other action's shape.
+  // The response key and the configuration both say which one ran.
+  // 应用与撤销共用同一道守卫和同一条错误路径，因此走错动作的路由仍会以另一个动作的形状作答。
+  // 响应键与配置值共同说明实际运行的是哪一个。
+  const { url, token, dataDirectory } = await companionOver(t, async (directory) => {
+    await writeFile(join(directory, "audit-review.json"), JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      summary: "One action.",
+      findings: [],
+      ai: false,
+      actions: [{
+        id: "action-model",
+        kind: "main-agent-model",
+        value: "reviewed-model",
+        title: "Main Agent model",
+        reason: "The configured model is not installed.",
+      }],
+    }));
+  });
+  const configModel = async (): Promise<unknown> => {
+    const response = await companionFetch(url, token, "/api/config");
+    assert.equal(response.status, 200);
+    return (await response.json() as { config: { mainAgentModel?: string } }).config.mainAgentModel;
+  };
+
+  const applied = await companionFetch(url, token, "/api/audit/apply", jsonPost({ actionId: "action-model" }));
+  assert.equal(applied.status, 200, await applied.clone().text());
+  const appliedBody = await applied.json() as { applied?: { to: string }; reverted?: unknown };
+  assert.equal(appliedBody.applied?.to, "reviewed-model");
+  assert.equal(appliedBody.reverted, undefined);
+  assert.equal(await configModel(), "reviewed-model");
+
+  const reverted = await companionFetch(url, token, "/api/audit/revert", jsonPost({ actionId: "action-model" }));
+  assert.equal(reverted.status, 200, await reverted.clone().text());
+  const revertedBody = await reverted.json() as { applied?: unknown; reverted?: { to: string } };
+  assert.equal(revertedBody.applied, undefined);
+  assert.equal(revertedBody.reverted?.to, "");
+  assert.notEqual(await configModel(), "reviewed-model");
+});
+
+test("labelling a run reloads its record without consulting the usage gateway", async (t) => {
+  // The label response only has to show the verdict on the row. Gateway usage
+  // is fetched from another process with a timeout; the audit list accepts
+  // that wait, a click does not.
+  // 标注响应只需在行上显示判定。网关用量要带超时地从另一个进程拉取；审计列表可以接受
+  // 这次等待，一次点击不行。
+  let gatewayRequests = 0;
+  let usageRowTime = "";
+  const gateway = createServer((request, response) => {
+    gatewayRequests += 1;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ rows: [{ t: usageRowTime, agent: "codex", status: 200, in: 10, out: 5 }] }));
+  });
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  const address = gateway.address();
+  if (address === null || typeof address === "string") throw new Error("The fake gateway did not bind a port.");
+  const savedEndpoint = process.env.MAGPIE_GATEWAY_URL;
+  process.env.MAGPIE_GATEWAY_URL = `http://127.0.0.1:${address.port}`;
+  t.after(async () => {
+    gateway.closeAllConnections?.();
+    await new Promise<void>((resolve) => gateway.close(() => resolve()));
+    if (savedEndpoint === undefined) delete process.env.MAGPIE_GATEWAY_URL;
+    else process.env.MAGPIE_GATEWAY_URL = savedEndpoint;
+  });
+  const { url, token } = await companionOver(t, async (directory) => {
+    const window = await seedFinishedRun(directory, { runId: "run-labelled", title: "整理周报", status: "completed", providerId: "codex-cli" });
+    assert.ok(window.startedAt !== undefined, "the seeded run must have executed a step");
+    usageRowTime = window.startedAt;
+  });
+
+  const labelled = await companionFetch(url, token, "/api/audit/run-labelled/label", jsonPost({ verdict: "pass", note: "done" }));
+  assert.equal(labelled.status, 200, await labelled.clone().text());
+  const record = (await labelled.json() as { record: { executions: Array<{ gatewayUsage?: unknown }> } }).record;
+  assert.equal(record.executions[0]?.gatewayUsage, undefined);
+  assert.equal(gatewayRequests, 0, "a label must not wait on the gateway");
+
+  // The same run does carry usage once the audit list, which opts in, reads it.
+  // 同一个 Run 在选择拉取用量的审计列表里确实带上用量。
+  const listed = await companionFetch(url, token, "/api/audit");
+  assert.equal(listed.status, 200);
+  const listedRecord = (await listed.json() as { records: Array<{ executions: Array<{ gatewayUsage?: { calls?: number } }> }> }).records[0];
+  assert.equal(listedRecord?.executions[0]?.gatewayUsage?.calls, 1);
+  assert.equal(gatewayRequests, 1);
+});
+
+test("the audit export is a download and the audit list stays JSON", async (t) => {
+  // Both are GET /api/audit… routes; an export that swallowed the list, or a
+  // list that swallowed the export, would hand the owner a file where they
+  // expected a page or the reverse.
+  // 两者都是 GET /api/audit… 路由；导出吞掉列表、或列表吞掉导出，都会把文件递给想要页面的人，
+  // 或者反过来。
+  const { url, token } = await companionOver(t, async (directory) => {
+    await seedFinishedRun(directory, { runId: "run-export", title: "导出审计", status: "completed" });
+  });
+
+  const exported = await companionFetch(url, token, "/api/audit/export");
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get("content-type") ?? "", /application\/x-ndjson/);
+  assert.match(exported.headers.get("content-disposition") ?? "", /^attachment;/);
+  const lines = (await exported.text()).trim().split("\n");
+  assert.deepEqual(lines.map((line) => (JSON.parse(line) as { runId: string }).runId), ["run-export"]);
+
+  const listed = await companionFetch(url, token, "/api/audit");
+  assert.equal(listed.status, 200);
+  assert.match(listed.headers.get("content-type") ?? "", /application\/json/);
+  assert.equal(listed.headers.get("content-disposition"), null);
+  const body = await listed.json() as { summary: unknown; records: Array<{ runId: string }> };
+  assert.deepEqual(body.records.map((record) => record.runId), ["run-export"]);
+  assert.notEqual(body.summary, undefined);
+});
+
+test("the context view answers only its own route", async (t) => {
+  // /api/context is one exact match in a long chain of them. Flipped, every
+  // unknown GET would open the owner's context instead of a 404, and the
+  // context request itself would fall through.
+  // /api/context 是一长串精确匹配中的一条。一旦翻转，每个未知 GET 都会打开所有者的上下文
+  // 而不是 404，而上下文请求本身却会落空。
+  const { url, token } = await companion(t);
+
+  const context = await companionFetch(url, token, "/api/context");
+  assert.equal(context.status, 200);
+  const view = await context.json() as { directory: string; conversations: unknown[] };
+  assert.equal(typeof view.directory, "string");
+  assert.ok(view.directory.length > 0);
+  assert.deepEqual(view.conversations, []);
+
+  const missing = await companionFetch(url, token, "/api/nothing-here");
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json() as { error: string }).error, "The local companion endpoint was not found.");
+});
+
+test("only failed tasks are grouped as duplicates; finished tasks each keep a row", async (t) => {
+  // Grouping exists for a legacy loop that re-created the same failed task.
+  // Two tasks that both finished are two results the owner asked for; merging
+  // them would hide one behind a count.
+  // 聚合是为旧版本反复重建同一失败任务的循环而设。两个都完成的任务是所有者要的两份结果；
+  // 合并会把其中一个藏进计数里。
+  const { url, token } = await companionOver(t, async (directory) => {
+    await seedFinishedRun(directory, { runId: "run-done-a", title: "整理周报", status: "completed" });
+    await seedFinishedRun(directory, { runId: "run-done-b", title: "整理周报", status: "completed" });
+    await seedFinishedRun(directory, { runId: "run-failed-a", title: "发送日报", status: "failed" });
+    await seedFinishedRun(directory, { runId: "run-failed-b", title: "发送日报", status: "failed" });
+  });
+  const response = await companionFetch(url, token, "/api/dashboard");
+  assert.equal(response.status, 200);
+  const sessions = (await response.json() as { sessions: Array<{ id: string; status: string }> }).sessions;
+  const ids = sessions.map((session) => session.id);
+  assert.equal(sessions.find((session) => session.id === "run-done-a")?.status, "completed");
+  assert.equal(sessions.find((session) => session.id === "run-done-b")?.status, "completed");
+  assert.equal(ids.filter((id) => id === "run-failed-a" || id === "run-failed-b").length, 1);
+});
+
+test("a run the owner cancelled while it awaited review drops the review from its subagent row", async (t) => {
+  // The row offers accept/reject only while the run is waiting_review and the
+  // verification still needs the owner. A cancelled run keeps its last
+  // verification record; offering a decision on finished work is a decision
+  // about nothing.
+  // 只有 Run 处于 waiting_review 且验证仍需要所有者时，行才提供接受/拒绝。被取消的 Run 保留
+  // 最后一条验证记录；对已结束的工作提供决定，是对空白的决定。
+  const RUN_ID = "run-review-cancel";
+  const SUBAGENT_ID = "agent-review-cancel";
+  const CONVERSATION_ID = "main-agent-conversation";
+  const { url, token, dataDirectory } = await companionOver(t, async (directory) => {
+    const journal = new SqliteJournalStore(join(directory, "journal.sqlite3"));
+    try {
+      await journal.append({
+        type: "trigger.received",
+        payload: { id: "trigger-review-cancel", kind: "query", summary: "准备本地交付物", payload: { source: "main-agent", conversationId: CONVERSATION_ID } },
+      });
+      await journal.append({
+        type: "task.created",
+        taskId: "task-review-cancel",
+        payload: { id: "task-review-cancel", triggerId: "trigger-review-cancel", title: "准备本地交付物", objective: "准备本地交付物", acceptanceCriteria: [], createdAt: "2026-11-24T00:00:01.000Z" },
+      });
+      await journal.append({
+        type: "run.created",
+        taskId: "task-review-cancel",
+        runId: RUN_ID,
+        payload: { id: RUN_ID, taskId: "task-review-cancel", status: "waiting_review", createdAt: "2026-11-24T00:00:02.000Z", updatedAt: "2026-11-24T00:00:05.000Z" },
+      });
+      await journal.append({
+        type: "subagent.dispatched",
+        taskId: "task-review-cancel",
+        runId: RUN_ID,
+        payload: { id: SUBAGENT_ID, runId: RUN_ID, stepId: "step-review", workOrderId: "order-review", agentId: "native-worker", providerId: "native", role: "worker", title: "准备本地交付物", status: "completed", attempt: 1, startedAt: "2026-11-24T00:00:03.000Z", updatedAt: "2026-11-24T00:00:04.000Z" },
+      });
+      await journal.append({
+        type: "verification.completed",
+        taskId: "task-review-cancel",
+        runId: RUN_ID,
+        payload: { runId: RUN_ID, passed: false, needsReview: true, unverifiedCriteria: ["summary.md"], summary: "The promised artifact is missing: summary.md. The owner decides.", checkedEvidenceIds: [], createdAt: "2026-11-24T00:00:05.000Z" },
+      });
+    } finally {
+      journal.close();
+    }
+  });
+  type View = { subagents: Array<{ id: string; review?: { runId: string } }>; reviews: unknown[] };
+  const read = async (): Promise<View> => {
+    const response = await companionFetch(url, token, `/api/sessions/${CONVERSATION_ID}`);
+    assert.equal(response.status, 200);
+    return await response.json() as View;
+  };
+
+  const waiting = await read();
+  assert.equal(waiting.subagents[0]?.id, SUBAGENT_ID);
+  assert.equal(waiting.subagents[0]?.review?.runId, RUN_ID);
+
+  // Cancelling resolves the configured workers first; the run is not
+  // executing, so a placeholder native endpoint is enough and nothing is
+  // called.
+  // 取消前会先解析已配置的 Worker；Run 并未在执行，因此占位的 native 端点就够了，
+  // 什么都不会被调用。
+  const savedNative = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
+  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
+  process.env.CLONE_AI_NATIVE_BASE_URL = "http://127.0.0.1:9";
+  let cancelled: Response;
+  try {
+    cancelled = await companionFetch(url, token, `/api/runs/${RUN_ID}/cancel`, { method: "POST" });
+  } finally {
+    if (savedNative.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
+    else process.env.CLONE_AI_NATIVE_MODEL = savedNative.model;
+    if (savedNative.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
+    else process.env.CLONE_AI_NATIVE_BASE_URL = savedNative.base;
+  }
+  assert.equal(cancelled.status, 200, await cancelled.clone().text());
+  assert.equal((await cancelled.json() as { status: string }).status, "cancelled");
+
+  const after = await read();
+  assert.equal(after.subagents[0]?.id, SUBAGENT_ID);
+  assert.equal(after.subagents[0]?.review, undefined);
+  assert.deepEqual(after.reviews, []);
+  // The journal still holds the verification that needed the owner; only the
+  // run's state moved on.
+  // Journal 中仍留着需要所有者的验证记录；变的只是 Run 的状态。
+  const events = await createJournalStore(dataDirectory).list();
+  const verification = events.find((event) => event.type === "verification.completed");
+  assert.equal((verification?.payload as { needsReview?: boolean }).needsReview, true);
 });
