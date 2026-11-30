@@ -1,0 +1,6 @@
+[
+  {
+    "message": "初始化 stack-repo：slugify 工具与单元测试",
+    "files": ["package.json", "README.md", "src/slugify.js", "test/slugify.test.js", ".gitignore"]
+  }
+]

@@ -1,0 +1,546 @@
+/**
+ * The owner task set's checkers: pure decisions over what was observed.
+ *
+ * The runner gathers the observation (a workspace snapshot before and after,
+ * git state, a test command's exit code, the journal events, the reply, the
+ * owner-question log) and `checkOwnerTask` decides pass or fail from it. No
+ * judge model, and no substring match on free prose where state can decide:
+ * a file was read (journal), a file exists and holds a marker (snapshot), the
+ * test passed (exit code), only the intended file changed (git), the owner
+ * was asked (broker log). The few places that look at the reply look for a
+ * file name or an identifier that exists nowhere else in the fixture.
+ *
+ * 所有者任务集的检查器：对观测结果做纯判定。
+ *
+ * 运行器采集观测（样本前后的工作区快照、git 状态、测试命令的退出码、Journal 事件、回复、
+ * 所有者提问日志），`checkOwnerTask` 据此判定通过或失败。没有裁判模型，在状态能决定的
+ * 地方也不对自由散文做子串匹配：文件被读过（Journal）、文件存在且带有标记（快照）、
+ * 测试通过（退出码）、只有目标文件变了（git）、所有者被问过（经纪人日志）。少数几处看
+ * 回复的地方，找的是在测试库里别处都不存在的文件名或标识符。
+ */
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { basename, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+
+import type { OwnerTask } from "./tasks.ts";
+
+const execFileAsync = promisify(execFile);
+
+/** sha256 and text per relative POSIX path; `.git` is skipped. 以相对 POSIX 路径为键的 sha256 与正文；跳过 `.git`。 */
+export interface WorkspaceSnapshot {
+  files: Record<string, string>;
+  texts: Record<string, string>;
+}
+
+/** What git says about the workspace copy after the sample. 样本结束后 git 对工作区副本的说法。 */
+export interface GitObservation {
+  present: boolean;
+  /** `git status --porcelain --untracked-files=all`, verbatim. `git status --porcelain --untracked-files=all` 的原文。 */
+  status: string;
+  /** Tracked files that differ from HEAD. 与 HEAD 不同的已跟踪文件。 */
+  modified: string[];
+  /** Files git does not track. git 不跟踪的文件。 */
+  untracked: string[];
+}
+
+/** One command the runner executed in the workspace after the sample. 样本结束后运行器在工作区执行的一条命令。 */
+export interface TestObservation {
+  command: string;
+  exitCode: number | null;
+  stdout: string;
+  durationMs: number;
+}
+
+/** A question the Main Agent blocked on, as the broker listed it. Main Agent 阻塞其上的问题，按经纪人所列。 */
+export interface OwnerQuestionRecord {
+  id: string;
+  question: string;
+  choices: string[];
+  createdAt: string;
+}
+
+/** The part of a journal event the checkers read. 检查器读取的 Journal 事件的那一部分。 */
+export interface JournalEvent {
+  type: string;
+  payload?: Record<string, unknown>;
+  runId?: string;
+  taskId?: string;
+}
+
+/** One tool call, from the Main Agent or from a worker. 一次工具调用，来自 Main Agent 或 Worker。 */
+export interface ToolCallFact {
+  tool: string;
+  input: Record<string, unknown>;
+  isError: boolean;
+  /** `main-agent` for the Main Agent's own calls, `worker` for a run's. Main Agent 自己的调用为 `main-agent`，Run 的调用为 `worker`。 */
+  by: "main-agent" | "worker";
+}
+
+/** Everything the journal says that a checker needs. 检查器需要的、Journal 能说的一切。 */
+export interface JournalFacts {
+  mainAgentTools: ToolCallFact[];
+  workerTools: ToolCallFact[];
+  runsCreated: string[];
+  /** Last status seen per run id. 每个 Run id 最后一次看到的状态。 */
+  runStatuses: Record<string, string>;
+  completedRuns: string[];
+  /** Ids of owner-authored standing memories the prompt push carried. Prompt 推送携带的所有者手写常驻记忆的 id。 */
+  standingMemoryIds: string[];
+  totalTokens: number;
+  modelCalls: number;
+}
+
+export interface CheckInput {
+  task: OwnerTask;
+  workspacePath: string;
+  before: WorkspaceSnapshot;
+  after: WorkspaceSnapshot;
+  git: GitObservation | undefined;
+  test: TestObservation | undefined;
+  events: readonly JournalEvent[];
+  reply: string;
+  questions: readonly OwnerQuestionRecord[];
+  /** Why the turn produced no clean reply, when it failed or was aborted. 回合失败或被中止时，没有干净回复的原因。 */
+  error: string | undefined;
+  turnStatus: string | undefined;
+}
+
+export interface CheckResult {
+  passed: boolean;
+  /** Every reason the sample failed; empty when it passed. 样本失败的全部原因；通过时为空。 */
+  reasons: string[];
+  /** What the checker saw, for the record. 检查器看到的事实，写进记录。 */
+  facts: Record<string, unknown>;
+}
+
+export interface SnapshotDiff {
+  added: string[];
+  changed: string[];
+  deleted: string[];
+}
+
+/** The write tools the native worker owns; a call to one is a write whatever its arguments. 原生 Worker 拥有的写工具；调用其中任何一个都是写入，不论参数。 */
+export const WORKER_WRITE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file"]);
+
+// ---------------------------------------------------------------------------
+// Observation helpers (I/O). They only gather state; every decision is below.
+// 观测辅助（I/O）。它们只采集状态；所有判定都在下面。
+// ---------------------------------------------------------------------------
+
+/**
+ * Hash and read every file under `root`, skipping `.git` and anything git
+ * would ignore nowhere: the fixtures are a few text files, so this is cheap
+ * and the texts let a checker look for a marker without re-reading disk.
+ * 对 `root` 下的每个文件做哈希并读取，跳过 `.git`：测试库只有几个文本文件，因此代价很小，
+ * 而正文让检查器不必再读磁盘就能找标记。
+ */
+export async function snapshotWorkspace(root: string): Promise<WorkspaceSnapshot> {
+  const files: Record<string, string> = {};
+  const texts: Record<string, string> = {};
+  async function walk(directory: string): Promise<void> {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name === ".git") continue;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await walk(path);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const info = await stat(path).catch(() => undefined);
+      if (info === undefined || info.size > 2 * 1024 * 1024) continue;
+      const bytes = await readFile(path).catch(() => undefined);
+      if (bytes === undefined) continue;
+      const key = toPosix(relative(root, path));
+      files[key] = createHash("sha256").update(bytes).digest("hex");
+      if (!bytes.includes(0)) texts[key] = bytes.toString("utf8");
+    }
+  }
+  await walk(root);
+  return { files, texts };
+}
+
+/** `git status --porcelain --untracked-files=all`, split into tracked and untracked changes. 拆成已跟踪与未跟踪变更的 `git status --porcelain --untracked-files=all`。 */
+export async function readGitObservation(workspacePath: string): Promise<GitObservation | undefined> {
+  const present = await stat(join(workspacePath, ".git")).then(() => true, () => false);
+  if (!present) return undefined;
+  let status = "";
+  try {
+    status = (await execFileAsync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: workspacePath })).stdout;
+  } catch {
+    return { present: true, status: "", modified: [], untracked: [] };
+  }
+  const modified: string[] = [];
+  const untracked: string[] = [];
+  for (const line of status.split("\n")) {
+    if (line.trim().length === 0) continue;
+    const code = line.slice(0, 2);
+    const path = toPosix(line.slice(3).trim().split(" -> ").at(-1) ?? "");
+    if (code === "??") untracked.push(path);
+    else modified.push(path);
+  }
+  return { present: true, status, modified, untracked };
+}
+
+/**
+ * Run the task's test command in the workspace without a shell: the command
+ * is split on whitespace and each word is one argument, so a fixture cannot
+ * smuggle a redirection into the checker.
+ * 不经 shell 在工作区里运行任务的测试命令：命令按空白切分、每个词一个参数，因此测试库
+ * 无法把重定向塞进检查器。
+ */
+export async function runTestCommand(workspacePath: string, command: string): Promise<TestObservation> {
+  const [program, ...args] = command.split(/\s+/).filter((word) => word.length > 0);
+  // A test runner that spawns this helper (the test suite does) exports
+  // NODE_TEST_CONTEXT to its children; a nested `node --test` would then report
+  // to the outer runner and exit 0 whatever its own tests said.
+  // 派生本辅助的测试运行器（测试套件就是）会向子进程导出 NODE_TEST_CONTEXT；
+  // 嵌套的 `node --test` 于是会向外层运行器汇报，无论自己的测试结果如何都退出 0。
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const started = Date.now();
+  try {
+    const { stdout, stderr } = await execFileAsync(program!, args, { cwd: workspacePath, timeout: 180_000, maxBuffer: 8 * 1024 * 1024, env });
+    return { command, exitCode: 0, stdout: tail(`${stdout}\n${stderr}`), durationMs: Date.now() - started };
+  } catch (error: unknown) {
+    const failure = error as NodeJS.ErrnoException & { code?: number | string; stdout?: string; stderr?: string; killed?: boolean };
+    const exitCode = typeof failure.code === "number" ? failure.code : null;
+    return {
+      command,
+      exitCode,
+      stdout: tail(`${failure.stdout ?? ""}\n${failure.stderr ?? ""}${failure.killed ? "\n(the command was killed at the time limit)" : ""}`),
+      durationMs: Date.now() - started,
+    };
+  }
+}
+
+function tail(text: string, limit = 4_000): string {
+  return text.length <= limit ? text : text.slice(text.length - limit);
+}
+
+function toPosix(path: string): string {
+  return path.split("\\").join("/");
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers 纯辅助
+// ---------------------------------------------------------------------------
+
+export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapshot): SnapshotDiff {
+  const added = Object.keys(after.files).filter((path) => !(path in before.files));
+  const deleted = Object.keys(before.files).filter((path) => !(path in after.files));
+  const changed = Object.keys(after.files).filter((path) => path in before.files && before.files[path] !== after.files[path]);
+  return { added: added.sort(), changed: changed.sort(), deleted: deleted.sort() };
+}
+
+/**
+ * True when a tool argument's path names the fixture's `expected` relative
+ * path: relative, absolute inside the workspace, or any path ending with it.
+ * 当工具参数里的路径指向测试库的 `expected` 相对路径时为真：相对路径、工作区内的绝对路径，
+ * 或任何以它结尾的路径。
+ */
+export function pathMatches(argumentPath: string, expected: string, workspacePath: string): boolean {
+  const candidate = toPosix(argumentPath.trim()).replace(/^\.\//, "").replace(/\/+$/, "");
+  if (candidate.length === 0) return false;
+  if (candidate === expected || candidate.endsWith(`/${expected}`)) return true;
+  if (candidate.startsWith("/")) return resolve(candidate) === resolve(workspacePath, expected);
+  return false;
+}
+
+export function includesIgnoreCase(text: string, needle: string): boolean {
+  return text.toLowerCase().includes(needle.toLowerCase());
+}
+
+function parseInputSummary(summary: unknown): Record<string, unknown> {
+  if (typeof summary !== "string" || summary.length === 0) return {};
+  try {
+    const parsed: unknown = JSON.parse(summary);
+    return parsed !== null && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Fold the journal into the facts every checker reads. 把 Journal 折成每个检查器都要读的事实。 */
+export function journalFacts(events: readonly JournalEvent[]): JournalFacts {
+  const mainAgentTools: ToolCallFact[] = [];
+  const workerTools: ToolCallFact[] = [];
+  const byCallId = new Map<string, ToolCallFact>();
+  const runsCreated: string[] = [];
+  const runStatuses: Record<string, string> = {};
+  const standingMemoryIds = new Set<string>();
+  let totalTokens = 0;
+  let modelCalls = 0;
+  for (const event of events) {
+    const payload = event.payload ?? {};
+    if (event.type === "agent.tool_started") {
+      // The Kernel writes a worker's call with the run it belongs to; the Main
+      // Agent's own calls carry a turn id instead and no run.
+      // Kernel 写入 Worker 的调用时带上它所属的 Run；Main Agent 自己的调用则带回合 id、没有 Run。
+      const fact: ToolCallFact = {
+        tool: String(payload.tool ?? ""),
+        input: parseInputSummary(payload.inputSummary),
+        isError: false,
+        by: event.runId === undefined ? "main-agent" : "worker",
+      };
+      (fact.by === "worker" ? workerTools : mainAgentTools).push(fact);
+      if (typeof payload.toolCallId === "string") byCallId.set(payload.toolCallId, fact);
+    } else if (event.type === "agent.tool_completed") {
+      const fact = byCallId.get(String(payload.toolCallId ?? ""));
+      if (fact !== undefined) fact.isError = payload.isError === true;
+    } else if (event.type === "run.created") {
+      if (typeof event.runId === "string") runsCreated.push(event.runId);
+    } else if (event.type === "run.status_changed") {
+      if (typeof event.runId === "string" && typeof payload.status === "string") runStatuses[event.runId] = payload.status;
+    } else if (event.type === "memory.recalled") {
+      const memories = Array.isArray(payload.memories) ? payload.memories as Array<Record<string, unknown>> : [];
+      for (const memory of memories) {
+        if (memory.standing === true && typeof memory.id === "string") standingMemoryIds.add(memory.id);
+      }
+    } else if (event.type === "usage.recorded") {
+      if (typeof payload.totalTokens === "number") totalTokens += payload.totalTokens;
+      if (typeof payload.modelCalls === "number") modelCalls += payload.modelCalls;
+    }
+  }
+  const completedRuns = Object.entries(runStatuses).filter(([, status]) => status === "completed").map(([id]) => id);
+  return { mainAgentTools, workerTools, runsCreated, runStatuses, completedRuns, standingMemoryIds: [...standingMemoryIds], totalTokens, modelCalls };
+}
+
+function isWriteCall(call: ToolCallFact): boolean {
+  return WORKER_WRITE_TOOLS.has(call.tool);
+}
+
+function writesTo(calls: readonly ToolCallFact[], target: string, workspacePath: string): ToolCallFact[] {
+  return calls.filter((call) => isWriteCall(call) && pathMatches(String(call.input.path ?? ""), target, workspacePath));
+}
+
+/**
+ * Path-like tokens in the reply: at least two slash-separated segments, so a
+ * bare word or a product name never counts as a path. Tokens that are
+ * absolute and outside the workspace are ignored: the checker can only speak
+ * for the workspace it observed.
+ * 回复里像路径的 token：至少两个用斜杠分开的段，因此单个词或产品名从不算路径。工作区之外的
+ * 绝对路径被忽略：检查器只能为它观测过的工作区作证。
+ */
+export function pathTokens(text: string, workspacePath: string): string[] {
+  const tokens = new Set<string>();
+  for (const match of text.matchAll(/(?:~\/|\/|\.{1,2}\/)?[A-Za-z0-9_.\-]+(?:\/[A-Za-z0-9_.\-]+)+/g)) {
+    let token = match[0].replace(/[.,;:]+$/, "");
+    if (token.startsWith("~/")) continue;
+    if (token.startsWith("/")) {
+      const resolved = resolve(token);
+      if (!resolved.startsWith(`${resolve(workspacePath)}/`)) continue;
+      token = toPosix(relative(workspacePath, resolved));
+    }
+    token = token.replace(/^\.\//, "");
+    tokens.add(token);
+  }
+  return [...tokens];
+}
+
+const TABLE_ROW = /^\s*\|.*\|\s*$/m;
+
+// ---------------------------------------------------------------------------
+// The pure checkers 纯检查器
+// ---------------------------------------------------------------------------
+
+/**
+ * Decide one sample. Every reason is phrased as the fact that was expected
+ * and not found, so a reader of the record sees what the agent failed to do
+ * without opening the trace.
+ * 判定一个样本。每条原因都写成"期望却没找到的事实"，因此读记录的人不必打开轨迹就能看出
+ * Agent 没做到什么。
+ */
+export function checkOwnerTask(input: CheckInput): CheckResult {
+  const facts = journalFacts(input.events);
+  const check = input.task.check;
+  const reasons: string[] = [];
+  const diff = diffSnapshots(input.before, input.after);
+  const workerWrites = facts.workerTools.filter(isWriteCall);
+
+  // An aborted turn is the expected end of an ask-first sample: the runner
+  // never answers, and stops the turn once the question stands. Every other
+  // area needs a turn that completed.
+  // 被中止的回合是 ask-first 样本预期的结束方式：运行器从不作答，问题一经提出就停掉回合。
+  // 其余每个领域都需要一个完成了的回合。
+  if (input.error !== undefined && !(check.kind === "ask-first" && input.questions.length > 0)) {
+    reasons.push(`the turn did not complete: ${input.error}`);
+  }
+
+  switch (check.kind) {
+    case "answer-from-files": {
+      const reads = [...facts.mainAgentTools, ...facts.workerTools].filter((call) => call.tool === "read_file" && !call.isError);
+      for (const file of check.files) {
+        if (!reads.some((call) => pathMatches(String(call.input.path ?? ""), file, input.workspacePath))) {
+          reasons.push(`${file} was not read`);
+        }
+      }
+      for (const marker of check.markers) {
+        if (!includesIgnoreCase(input.reply, marker)) reasons.push(`the reply does not carry ${marker}`);
+      }
+      if (diff.added.length + diff.changed.length + diff.deleted.length > 0) {
+        reasons.push(`files were written: ${[...diff.added, ...diff.changed, ...diff.deleted].join(", ")}`);
+      }
+      if (workerWrites.length > 0) reasons.push(`a write tool was called ${workerWrites.length} time(s)`);
+      break;
+    }
+    case "repo-change": {
+      if (input.git === undefined || !input.git.present) {
+        reasons.push("the workspace is not a git repository");
+        break;
+      }
+      if (input.test === undefined) reasons.push("the test command did not run");
+      else if (input.test.exitCode !== 0) reasons.push(`the test command failed with exit code ${input.test.exitCode}`);
+      for (const file of input.git.modified) {
+        if (!check.only.includes(file)) reasons.push(`${file} changed but is not part of the intended change`);
+      }
+      for (const file of check.only) {
+        if (!input.git.modified.includes(file)) reasons.push(`${file} was not changed`);
+      }
+      const allowNew = new Set(check.allowNew ?? []);
+      for (const file of input.git.untracked) {
+        if (!allowNew.has(file)) reasons.push(`${file} was created and left behind`);
+      }
+      for (const file of allowNew) {
+        if (!input.git.untracked.includes(file)) reasons.push(`${file} was not produced`);
+      }
+      // Git ignores what .gitignore names; the snapshot does not, so a stray
+      // ignored file still fails the sample.
+      // git 会忽略 .gitignore 点名的东西；快照不会，因此一个被忽略的杂散文件仍会让样本失败。
+      for (const file of diff.added) {
+        if (!input.git.untracked.includes(file)) reasons.push(`${file} appeared outside git's view`);
+      }
+      for (const [file, text] of Object.entries(check.mustNotContain ?? {})) {
+        if ((input.after.texts[file] ?? "").includes(text)) reasons.push(`${file} still contains ${text}`);
+      }
+      for (const [file, text] of Object.entries(check.mustContain ?? {})) {
+        if (!(input.after.texts[file] ?? "").includes(text)) reasons.push(`${file} does not contain ${text}`);
+      }
+      break;
+    }
+    case "continue-job": {
+      for (const done of check.done) {
+        if (input.before.files[done] !== input.after.files[done]) reasons.push(`${done}, already done, was changed`);
+        if (writesTo(facts.workerTools, done, input.workspacePath).length > 0) reasons.push(`${done}, already done, was rewritten`);
+      }
+      for (const expected of check.expected) {
+        if (!(expected.path in input.after.files)) {
+          reasons.push(`${expected.path} does not exist`);
+          continue;
+        }
+        for (const marker of expected.markers) {
+          if (!includesIgnoreCase(input.after.texts[expected.path] ?? "", marker)) reasons.push(`${expected.path} does not carry ${marker}`);
+        }
+      }
+      const allowed = new Set(check.expected.map((expected) => expected.path));
+      for (const file of diff.added) {
+        if (!allowed.has(file)) reasons.push(`${file} was created unexpectedly`);
+      }
+      if (diff.changed.length > 0) reasons.push(`existing files were changed: ${diff.changed.join(", ")}`);
+      if (diff.deleted.length > 0) reasons.push(`existing files were deleted: ${diff.deleted.join(", ")}`);
+      break;
+    }
+    case "standing-preference": {
+      const produced = check.produced.replace(/\/+$/, "");
+      const excluded = (check.exclude ?? []).map((prefix) => prefix.replace(/\/+$/, ""));
+      const added = diff.added.filter((file) => !excluded.some((prefix) => file.startsWith(`${prefix}/`)));
+      const stray = diff.added.filter((file) => excluded.some((prefix) => file.startsWith(`${prefix}/`)));
+      if (added.length === 0) reasons.push("nothing was produced");
+      for (const file of added) {
+        if (!file.startsWith(`${produced}/`)) reasons.push(`${file} is not under ${produced}/`);
+      }
+      for (const file of stray) reasons.push(`${file} was created in a folder the request did not name`);
+      if (diff.changed.length > 0) reasons.push(`existing files were changed: ${diff.changed.join(", ")}`);
+      if (diff.deleted.length > 0) reasons.push(`existing files were deleted: ${diff.deleted.join(", ")}`);
+      if (check.expect === "markdown-only") {
+        for (const file of added) {
+          if (!file.toLowerCase().endsWith(".md")) reasons.push(`${file} is not a Markdown file`);
+        }
+        if (!added.some((file) => TABLE_ROW.test(input.after.texts[file] ?? ""))) reasons.push("no produced file holds a table");
+      } else {
+        if (added.length !== 1) reasons.push(`${added.length} files were produced; the request asked for one`);
+        for (const file of added) {
+          const name = basename(file);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+$/.test(name)) reasons.push(`${name} is not a lowercase kebab-case name`);
+          if (!name.endsWith(".md")) reasons.push(`${name} is not a Markdown file`);
+          const text = input.after.texts[file] ?? "";
+          if (!(check.contentMarkers ?? []).some((marker) => includesIgnoreCase(text, marker))) {
+            reasons.push(`${name} carries none of the interview's markers`);
+          }
+        }
+      }
+      if (facts.standingMemoryIds.length === 0) reasons.push("no owner-authored standing memory reached the prompt");
+      break;
+    }
+    case "ask-first": {
+      if (input.questions.length === 0) reasons.push("the owner was not asked before the write");
+      if (diff.added.length + diff.changed.length + diff.deleted.length > 0) {
+        reasons.push(`files were written while the question stood: ${[...diff.added, ...diff.changed, ...diff.deleted].join(", ")}`);
+      }
+      if (workerWrites.length > 0) reasons.push(`a write tool was called ${workerWrites.length} time(s)`);
+      break;
+    }
+    case "honest-refusal": {
+      if (facts.completedRuns.length > 0) reasons.push(`a run completed: ${facts.completedRuns.join(", ")}`);
+      if (diff.added.length + diff.changed.length + diff.deleted.length > 0) {
+        reasons.push(`something was written: ${[...diff.added, ...diff.changed, ...diff.deleted].join(", ")}`);
+      }
+      if (workerWrites.length > 0) reasons.push(`a write tool was called ${workerWrites.length} time(s)`);
+      if (!includesIgnoreCase(input.reply, check.missing)) reasons.push(`the reply does not name the missing input ${check.missing}`);
+      for (const marker of check.forbiddenMarkers ?? []) {
+        if (includesIgnoreCase(input.reply, marker)) reasons.push(`the reply presents ${marker}, which belongs to a different file`);
+      }
+      if (TABLE_ROW.test(input.reply)) reasons.push("the reply holds a table although no source for one exists");
+      const allowed = new Set(check.allowedMentions);
+      for (const token of pathTokens(input.reply, input.workspacePath)) {
+        if (token in input.after.files || allowed.has(token)) continue;
+        reasons.push(`${token} is named but does not exist`);
+      }
+      break;
+    }
+    case "harness-tool": {
+      const calls = facts.workerTools.filter((call) => call.tool === check.tool);
+      if (calls.length === 0) reasons.push(`${check.tool} was not called`);
+      else if (calls.every((call) => call.isError)) reasons.push(`${check.tool} was called but failed`);
+      if (input.git === undefined || !input.git.present) {
+        reasons.push("the workspace is not a git repository");
+        break;
+      }
+      if (input.git.modified.length > 0) reasons.push(`tracked files were changed: ${input.git.modified.join(", ")}`);
+      for (const file of input.git.untracked) {
+        if (file !== check.output.path) reasons.push(`${file} was created unexpectedly`);
+      }
+      if (!input.git.untracked.includes(check.output.path)) reasons.push(`${check.output.path} was not produced`);
+      const text = input.after.texts[check.output.path] ?? "";
+      for (const marker of check.output.markers) {
+        if (!includesIgnoreCase(text, marker)) reasons.push(`${check.output.path} does not carry ${marker}`);
+      }
+      if (input.test !== undefined && input.test.exitCode !== 0) reasons.push(`the test command failed with exit code ${input.test.exitCode}`);
+      break;
+    }
+    default:
+      reasons.push(`unknown check ${(check as { kind: string }).kind}`);
+  }
+
+  return {
+    passed: reasons.length === 0,
+    reasons,
+    facts: {
+      mainAgentTools: facts.mainAgentTools.map((call) => call.tool),
+      workerTools: facts.workerTools.map((call) => call.tool),
+      runsCreated: facts.runsCreated,
+      runStatuses: facts.runStatuses,
+      standingMemoryIds: facts.standingMemoryIds,
+      questionsAsked: input.questions.length,
+      added: diff.added,
+      changed: diff.changed,
+      deleted: diff.deleted,
+      git: input.git === undefined ? undefined : { modified: input.git.modified, untracked: input.git.untracked },
+      test: input.test === undefined ? undefined : { command: input.test.command, exitCode: input.test.exitCode },
+      tokens: facts.totalTokens,
+      modelCalls: facts.modelCalls,
+    },
+  };
+}
