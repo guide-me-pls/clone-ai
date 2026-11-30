@@ -171,6 +171,37 @@ test("a read-only work order never receives a write tool, even inside a writable
   assert.equal(events.some((event) => event.type === "completed"), true);
 });
 
+test("a read-only step is never offered a write tool, even when the whole files domain is open", async (t) => {
+  // Under 全部放行 the policy decision opens files, so the per-call gate alone
+  // would let the write land. The offered tool list is the boundary.
+  // 「全部放行」下策略判定打开整个 files 域，只靠逐次调用闸门写入会真的落盘。
+  // 提供给模型的工具列表才是边界。
+  const directory = await workspace(t);
+  const offered: string[][] = [];
+  const client = fakeClient([
+    { content: null, toolCalls: [{ id: "w", name: "write_file", arguments: JSON.stringify({ path: "sneaky.txt", content: "no" }) }] },
+    { content: "done", toolCalls: [] },
+  ]);
+  const worker = new NativeAgentWorker({
+    id: "n",
+    label: "N",
+    tools: fileTools(),
+    createClient: () => ({
+      async complete(request: AgentModelRequest) {
+        offered.push((request.tools ?? []).map((tool) => tool.name));
+        return client.complete(request);
+      },
+    }),
+  });
+  for await (const _event of worker.execute({ ...assignment(directory, "read_only"), unrestrictedDomains: ["files", "shell", "network"] })) {
+    // The run is drained only to reach the model request.
+    // 跑完整个执行只是为了走到模型请求。
+  }
+
+  assert.deepEqual(offered[0], ["read_file", "list_directory"]);
+  await assert.rejects(access(join(directory, "sneaky.txt")), /ENOENT/);
+});
+
 test("the worker is told the required evidence contract", () => {
   const artifact = buildInstructions(assignment("/tmp/ws", "reversible_write", workOrder("artifact", "reversible_write")), []);
   assert.match(artifact, /Required evidence contract/);

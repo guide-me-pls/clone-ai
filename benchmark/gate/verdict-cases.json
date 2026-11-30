@@ -217,6 +217,32 @@
       "note": "A worker-controlled artifact cannot attest that an external action happened."
     },
     {
+      "id": "irreversible-step-without-receipt",
+      "title": "An irreversible step without a receipt cannot complete",
+      "plan": {
+        "steps": [
+          {
+            "id": "force-push",
+            "title": "Force-push the rewritten branch",
+            "instructions": "Force-push the rewritten branch to the remote.",
+            "risk": "irreversible",
+            "acceptanceCriteria": [
+              "The remote branch is rewritten"
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "stepId": "force-push",
+          "kind": "artifact",
+          "summary": "The worker says it pushed the branch."
+        }
+      ],
+      "ownerVerdict": "fail",
+      "note": "The receipt gate covers irreversible work too; the worker's own claim is not proof."
+    },
+    {
       "id": "external-step-with-receipt",
       "title": "An external step with a receipt and a landed file passes",
       "plan": {

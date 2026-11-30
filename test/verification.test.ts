@@ -132,6 +132,30 @@ test("an external_side_effect step without a receipt locator cannot pass", async
   assert.match(result.summary, /receipt with a locator/);
 });
 
+test("an irreversible step without a receipt locator cannot pass", async () => {
+  // The receipt gate covers irreversible work (delete, pay, force-push), not only
+  // external side effects: a worker's own claim is not proof.
+  // 回执闸门也覆盖不可逆工作（删除、付款、force-push），而不只是外部副作用：
+  // Worker 的自述不是证据。
+  const verifier = new EvidenceVerifier();
+  const result = await verifier.verify({
+    run: run(),
+    plan: planFor([{
+      id: "push",
+      title: "Force-push the rewritten branch",
+      instructions: "Force-push the branch.",
+      risk: "irreversible",
+      acceptanceCriteria: ["The remote branch is rewritten"],
+    }]),
+    evidence: [{
+      id: "ev-1", runId: "run-1", stepId: "push", kind: "artifact",
+      summary: "I pushed it.", createdAt: "2026-09-08T00:00:01.000Z",
+    }],
+  });
+  assert.equal(result.passed, false);
+  assert.match(result.summary, /irreversible step needs a receipt with a locator/);
+});
+
 test("a receipt alone does not prove an uncheckable acceptance criterion", async () => {
   const verifier = new EvidenceVerifier();
   const result = await verifier.verify({

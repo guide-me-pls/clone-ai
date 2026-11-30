@@ -135,6 +135,26 @@ test("evaluation compares only runs the system judged, and labels need a finishe
   assert.equal(labeled.digest, record!.digest, "a label is judgement, so it must not change the digest");
 });
 
+test("a false pass and a false fail are counted in opposite directions", () => {
+  // falsePass (system completed, owner failed) is the dangerous one and lights the
+  // 误判通过 badge; one disagreement of each kind, alone, must land in its own counter.
+  // falsePass（系统判完成、所有者判失败）是危险的那个，点亮「误判通过」标记；
+  // 每种各一个不一致，单独出现时必须落进各自的计数器。
+  const base = { plan: [], policy: [], executions: [], evidence: [], basis: { events: 1, firstSequence: 1, lastSequence: 1 }, digest: "d", outcome: { status: "x", failureStage: "none" as const } };
+  const at = new Date().toISOString();
+  const rec = (runId: string, status: string, verdict: "pass" | "fail") => ({ ...base, runId, status, createdAt: at, label: { verdict, labeledAt: at } });
+  const falsePass = summarizeAudits([rec("a", "completed", "fail")]).evaluation;
+  assert.deepEqual(
+    { labeled: falsePass.labeled, agree: falsePass.agree, falsePass: falsePass.falsePass, falseFail: falsePass.falseFail },
+    { labeled: 1, agree: 0, falsePass: 1, falseFail: 0 },
+  );
+  const falseFail = summarizeAudits([rec("b", "failed", "pass")]).evaluation;
+  assert.deepEqual(
+    { labeled: falseFail.labeled, agree: falseFail.agree, falsePass: falseFail.falsePass, falseFail: falseFail.falseFail },
+    { labeled: 1, agree: 0, falsePass: 0, falseFail: 1 },
+  );
+});
+
 class UsageAdapter implements RuntimeAdapter {
   readonly id = "native-worker";
   readonly providerId = "native";

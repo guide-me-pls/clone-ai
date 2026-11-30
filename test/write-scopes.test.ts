@@ -75,6 +75,20 @@ test("read-only and external steps are left alone", () => {
   assert.equal(external?.scopes, undefined);
 });
 
+test("an irreversible step gets no scope even when the request names a path after a write cue", () => {
+  // A purchase that names a file is still irreversible work: a Kernel-added write
+  // scope would let it run under 全部放行 and record an approval the owner never gave.
+  // 点名了文件的购买仍是不可逆工作：Kernel 补上的写 Scope 会让它在「全部放行」下直接执行，
+  // 并记下一次所有者从未给出的批准。
+  const requestText = "购买域名 example.com，然后把证书保存到 /tmp/cert.pem";
+  assert.deepEqual(declaredWriteTargets(requestText), ["/tmp/cert.pem"]);
+  const [scoped] = ensureWriteScopes(
+    [step({ id: "purchase", title: "购买域名", instructions: "购买域名 example.com。", risk: "irreversible" })],
+    { requestText },
+  );
+  assert.equal(scoped?.scopes, undefined);
+});
+
 test("declared targets are bounded and keep their order", () => {
   const text = `write to ${Array.from({ length: 12 }, (_, index) => `/tmp/out-${index}.md`).join(" ")}`;
   assert.equal(declaredWriteTargets(text).length, 8);

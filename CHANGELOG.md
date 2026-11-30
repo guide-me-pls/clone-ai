@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Four owner-protecting rules gain the eval that was missing
+
+A mutation probe found four rules that no test or gate case would notice losing: an irreversible step was given a Kernel-added write scope when the request named a path, so it could run under 全部放行 without the owner's confirmation; an irreversible step passed on the worker's own claim without a receipt; a read-only step was offered `write_file` when the whole files domain was open; and the audit's 误判通过 / 误判失败 counters could be swapped. Each now has a test that fails when the rule flips, and the receipt rule also has a gate case (`irreversible-step-without-receipt`). No behavior changes.
+
+### 四条保护所有者的规则补上了缺失的 eval
+
+变异探针发现四条规则丢失后没有任何测试或 gate 用例会察觉：请求里点名了路径时，不可逆步骤会被 Kernel 补上写 Scope，从而在「全部放行」下无需所有者确认就执行；不可逆步骤仅凭 Worker 自述、没有回执也能通过；整个 files 域开放时，只读步骤会拿到 `write_file`；审计的「误判通过 / 误判失败」计数可以对调。现在每条规则都有一个在规则翻转时失败的测试，回执规则另有一个 gate 用例（`irreversible-step-without-receipt`）。行为不变。
+
 ### The outline button is a compact icon that clears the turn's audit link
 
 The conversation outline's 目录 button was a labeled pill whose width followed its text; at the desktop window's default size it covered the last turn's 查看审计 link. It is now a 34×34 icon in the reading column's right gutter, still above 回到底部, with the label kept as its accessible name and tooltip and shown beside the icon on keyboard focus; the panel opens in the same place. In a narrow window or with a wide sidebar, where the column reaches the icon, the turn's 查看审计 link reserves a 44 px lane so the icon never covers it. `test/ui-structure.test.ts` new case 0/1 before → 1/1 after; affected suites 59/59; `npm test` 1183/1184 (the one failure is the existing `EADDRINUSE 127.0.0.1:4318` while the desktop daemon holds the port); `npm run typecheck` 0; `npm run gate` PASS.
