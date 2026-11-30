@@ -6,6 +6,84 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-11-30 — The mutation score is raised by covering whole modules; the triage seed differs from the recorded seed
+
+**Decision.** The score is raised where it is lowest by covering modules, not by
+pinning lines. Written before the first test of this pass.
+
+1. **One module at a time, weakest first.** `src/planning` (3 of 14 killed in
+   the recorded run), `src/application` (1 of 5), `src/agent` (3 of 9),
+   `src/scheduling` (2 of 7), then `src/main-agent/` (40 of 120) and
+   `src/companion-server.ts` (29 of 57). A module pass enumerates its mutants
+   with `npm run mutation -- --directory <module> --seed 1`: every mutant for
+   the four small modules (177, 110, 192 and 152 candidates) and a sample for
+   the two large ones (2,035 and 1,316).
+2. **Every survivor is classified, with its reason,** as a real gap (the
+   behavior changes for an input a default install can produce and no test
+   notices), a configuration-dependent gap, unreachable by default, or
+   equivalent (no observable difference for any input). Each is reproduced by
+   applying the mutant and observing the difference before it is classified;
+   "equivalent" needs the reason, not a failure to find one.
+3. **One test per real gap, seen red.** A test counts only if it failed with
+   its mutant applied and passed with the line restored. No existing test is
+   weakened or deleted, and nothing in `src/` changes in this pass.
+4. **The recorded sample is not the triage list.** The recorded score comes
+   from seed 20261130; every enumeration in this pass uses seed 1. For
+   `main-agent/` and `companion-server.ts`, which hold 108 of the 250
+   survivors, the mutants that decide the recorded number are therefore a
+   separate draw from the ones the tests were written from. The four small
+   modules are enumerated completely, so their recorded mutants are among them
+   by construction; what keeps that from being pinning is the kind of test —
+   it asserts what the module returns for an input, not what a line says.
+5. **The comparison is fixed before the run.** One full run, `--seed 20261130
+   --sample 770 --validate --jobs 3 --append-history`, at a clean commit. A
+   measurable change means the new Wilson 95% interval excludes the old score
+   of 52.1%. The log also reports the paired counts — survivors that became
+   kills and kills that became survivors — because both runs list the same
+   mutants and that is the sharper comparison. If the interval still contains
+   52.1%, the log says "no measurable change", the evidence for each module is
+   its own `--directory` run before and after, and no results entry is written.
+
+**Alternatives rejected.** (a) Write a test for each of the 250 survivors in the
+baseline report: the fewest tests for the largest movement, but the recorded
+run would then re-measure the list its tests were written from. A second full
+seed would tell coverage from memory and costs another hour; a triage seed
+that differs from the recorded seed gives that distinction where most of the
+score is. (b) Raise the number by changing the measurement (`--select full`,
+more operators, a narrower pool): a score compares only with a run of the same
+pool, seed and sample, so the measurement stays exactly as it was. (c)
+Refactor `src/` to remove equivalent mutants: every edit to `src/` moves the
+pool and the same seed no longer lists the same mutants, which loses the
+before/after; the equivalents found here are the list for a later source pass.
+(d) More pins: 78 rules were pinned earlier the same day and the score stayed
+inside the earlier run's interval, because 78 lines are under one percent of
+9,141 sites.
+
+**Evidence.** Line 1 of `docs/engineering/mutation-scores.jsonl`: commit
+03f26db, 770 sampled, 534 valid, 278 killed, 52.1%, Wilson 95% 47.8 to 56.3%.
+`src/` is unchanged between that commit and this entry, so the pool is the
+same 9,141 candidates. By directory, killed of valid: planning 3 of 14,
+application 1 of 5, agent 3 of 9, scheduling 2 of 7, main-agent 40 of 120,
+companion-server 29 of 57, mcp 19 of 39, workers 14 of 27. The 35 survivors of
+the first unbiased run were triaged one by one: 25 real gaps, 3
+configuration-dependent, 4 unreachable by default, 3 equivalent. **Assumption,
+marked as such:** the six modules hold 134 of the 250 survivors, and the new
+interval needs at least 23 more kills among the same 534 mutants to exclude
+52.1% (301 kills), 46 to clear the old interval's upper bound (324); how many
+of the 134 are real gaps is what the triage finds out, and the result may be
+no measurable change.
+
+**Reversal condition.** (1) If the full run's interval still contains 52.1%
+after the modules are covered, the uniform 770-mutant sample is too coarse to
+settle module work: from then on a module pass is gated by its own
+`--directory` run, same pool and seed before and after, and the full run only
+keeps the history line current. (2) If a module's new tests kill the survivors
+they were written from and little else in the same file, the pass is pinning
+under another name; start the next module from its behavior instead of its
+survivors. (3) Allow `src/` changes when the equivalents outnumber the real
+gaps in a module: then removing them from the source is the cheaper half, and
+the comparison moves to a fresh baseline line.
+
 ## 2026-11-30 — The eval suite is rebuilt around measured sensitivity, recorded live runs and owner labels
 
 **Decision.** Eight changes, each behind its own command. Where what was built

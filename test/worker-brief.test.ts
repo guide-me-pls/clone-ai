@@ -7,7 +7,7 @@ import { attachMainAgentBrief, normalizeWorkerBrief, WORKER_BRIEF_MAX_CHARS } fr
 import { MAIN_AGENT_CHARTER, MAIN_AGENT_CHARTER_VERSION } from "../src/main-agent/prompt.ts";
 import { validateDispatchTask } from "../src/main-agent/tools/dispatch-task.ts";
 import { ensureWriteScopes } from "../src/authority/write-scopes.ts";
-import type { ExecutionAssignment, SubagentWorkOrder } from "../src/core/contracts.ts";
+import type { ExecutionAssignment, PlanStep, SubagentWorkOrder } from "../src/core/contracts.ts";
 import { buildInstructions } from "../src/workers/native-agent-worker.ts";
 import { systemPrompt } from "../src/workers/native-worker-prompt.ts";
 
@@ -329,4 +329,90 @@ test("the charter names the brief contract and its version moved", () => {
   assert.match(MAIN_AGENT_CHARTER, /Never resume another task's run/);
   assert.match(MAIN_AGENT_CHARTER, /call ask_owner with a short question/);
   assert.match(MAIN_AGENT_CHARTER, /the turn pauses, the owner clicks in the chat/);
+});
+
+test("a brief of exactly the limit is accepted and one character more is not", () => {
+  // "At most" includes the limit itself.
+  // "至多"包含上限本身。
+  const atLimit = "x".repeat(WORKER_BRIEF_MAX_CHARS);
+  assert.equal(normalizeWorkerBrief(atLimit), atLimit);
+  assert.throws(() => normalizeWorkerBrief(`${atLimit}x`), /at most/);
+});
+
+/** One executor step without work orders. 一个不带工作单的执行步骤。 */
+function singleStep(id: string, risk: PlanStep["risk"]): PlanStep {
+  return { id, title: id, instructions: `${id}.`, risk, acceptanceCriteria: [`${id} is done.`] };
+}
+
+/** One read-only work order; `risk` and `role` say what it may do. 一个只读工作单；`risk` 与 `role` 说明它能做什么。 */
+function workOrder(id: string, risk: SubagentWorkOrder["risk"] = "read_only", role: SubagentWorkOrder["role"] = "custom"): SubagentWorkOrder {
+  return {
+    id, role, title: id, objective: `${id}.`, inputs: [], requiredCapabilities: ["research"],
+    expectedArtifacts: [{ id: `${id}-note`, kind: "observation", description: "A note", required: true, locatorRequired: true }],
+    acceptanceCriteria: [`${id} is read.`], risk, budget: { maxDurationMs: 1_000, maxAttempts: 1 },
+  };
+}
+
+/** One step supervising the given work orders. 一个监管给定工作单的步骤。 */
+function supervisingStep(id: string, orders: SubagentWorkOrder[]): PlanStep {
+  return { ...singleStep(id, orders.some((candidate) => candidate.risk !== "read_only") ? "reversible_write" : "read_only"), subagents: orders };
+}
+
+/** Where each step, then each order, carries the brief. 每个步骤、然后每个工作单是否带着简报。 */
+function briefTargets(steps: PlanStep[]): string[] {
+  return steps.flatMap((step) => [
+    ...(step.workerBrief === undefined ? [] : [`step ${step.id}`]),
+    ...(step.subagents ?? []).filter((order) => order.workerBrief !== undefined).map((order) => `order ${order.id}`),
+  ]);
+}
+
+test("a brief follows the single write-capable step, whatever write risk it carries", () => {
+  // The brief describes a task that changes something. A read-only step in
+  // front of it must not receive it, and every write risk counts, including
+  // the one the owner must approve separately.
+  // 简报描述的是会改变什么的任务。它前面的只读步骤不该收到它；每一种写入风险都算，
+  // 包括需要所有者单独批准的那一种。
+  for (const risk of ["reversible_write", "external_side_effect", "irreversible"] as const) {
+    assert.deepEqual(briefTargets(attachMainAgentBrief([singleStep("lookup", "read_only"), singleStep("commit", risk)], "BRIEF")), [`step commit`], risk);
+  }
+  // First in the plan, with a later step that supervises orders.
+  // 排在计划最前，后面跟着一个监管工作单的步骤。
+  const first = attachMainAgentBrief([singleStep("write", "reversible_write"), supervisingStep("research", [workOrder("research")])], "BRIEF");
+  assert.deepEqual(briefTargets(first), ["step write"]);
+});
+
+test("the maker order is the brief's target, even when it is first", () => {
+  // A maker at the first position, with a later read-only order that happens
+  // to be called draft.
+  // maker 排在第一位，后面有一个恰好叫 draft 的只读工作单。
+  const makerFirst = attachMainAgentBrief(
+    [supervisingStep("prepare", [workOrder("write", "reversible_write", "maker"), workOrder("draft")])], "BRIEF",
+  );
+  assert.deepEqual(briefTargets(makerFirst), ["order write"]);
+
+  // The deterministic plan for a delivery that is then sent: the draft order is
+  // first, and the approval-gated step after it must stay without a brief.
+  // 先交付再发送的确定性计划：draft 工作单在前，其后需审批的步骤不得带简报。
+  const plan = buildFallbackPlan("写一份报告并发给团队", new Set(["worker", "external-operator"]));
+  assert.deepEqual(briefTargets(attachMainAgentBrief(plan.steps, "BRIEF")), ["order draft"]);
+
+  // An order whose only write marker is its risk.
+  // 唯一的写入标记只有 risk 的工作单。
+  const byRisk = attachMainAgentBrief([supervisingStep("act", [workOrder("research"), workOrder("pay", "irreversible")])], "BRIEF");
+  assert.deepEqual(briefTargets(byRisk), ["order pay"]);
+});
+
+test("without a writing order or step, the brief goes to the first step that supervises orders", () => {
+  // Among read-only orders the one called draft is the target.
+  // 在只读工作单之间，叫 draft 的那个是目标。
+  const named = attachMainAgentBrief([supervisingStep("prepare", [workOrder("context"), workOrder("draft")])], "BRIEF");
+  assert.deepEqual(briefTargets(named), ["order draft"]);
+  // Without one, the first order.
+  // 没有时取第一个工作单。
+  const unnamed = attachMainAgentBrief([supervisingStep("prepare", [workOrder("context"), workOrder("review")])], "BRIEF");
+  assert.deepEqual(briefTargets(unnamed), ["order context"]);
+  // A step with no orders supervises nothing, so the first step keeps the brief.
+  // 没有工作单的步骤什么都不监管，因此第一步保留简报。
+  const empty = attachMainAgentBrief([singleStep("lookup", "read_only"), supervisingStep("none", [])], "BRIEF");
+  assert.deepEqual(briefTargets(empty), ["step lookup"]);
 });
