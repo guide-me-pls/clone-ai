@@ -68,6 +68,48 @@ export interface NativeMainAgentEndpoint {
 }
 
 /**
+ * The sampling parameters a benchmark run asks the provider for. Both fields
+ * are optional: absent means the request body carries no such field and the
+ * provider's own default applies.
+ * 基准运行要求 Provider 采用的采样参数。两个字段都是可选的：缺省表示请求体不带该字段，
+ * 由 Provider 自己的默认值生效。
+ */
+export interface BenchSamplingParameters {
+  temperature?: number;
+  seed?: number;
+}
+
+/**
+ * Read `CLONE_AI_BENCH_TEMPERATURE` and `CLONE_AI_BENCH_SEED`. A benchmark
+ * sets them so two runs sample the same way; unset, the request body is
+ * byte-identical to a turn that never heard of them. A value that is set but
+ * not a usable number throws before the first model call, so a typo cannot
+ * turn into a silently different run.
+ * 读取 `CLONE_AI_BENCH_TEMPERATURE` 与 `CLONE_AI_BENCH_SEED`。基准设置它们，使两次运行
+ * 以相同方式采样；不设置时，请求体与从未听说过它们的回合逐字节相同。设置了但不是可用
+ * 数字的值在第一次模型调用之前抛出，因此拼写错误不会悄悄变成另一次运行。
+ */
+export function benchSamplingParameters(environment: NodeJS.ProcessEnv = process.env): BenchSamplingParameters {
+  const temperature = benchSamplingNumber(environment.CLONE_AI_BENCH_TEMPERATURE, "CLONE_AI_BENCH_TEMPERATURE", false);
+  const seed = benchSamplingNumber(environment.CLONE_AI_BENCH_SEED, "CLONE_AI_BENCH_SEED", true);
+  return {
+    ...(temperature === undefined ? {} : { temperature }),
+    ...(seed === undefined ? {} : { seed }),
+  };
+}
+
+function benchSamplingNumber(raw: string | undefined, name: string, integer: boolean): number | undefined {
+  const text = raw?.trim();
+  if (text === undefined || text.length === 0) return undefined;
+  const value = Number(text);
+  const valid = Number.isFinite(value) && value >= 0 && (!integer || Number.isInteger(value));
+  if (!valid) {
+    throw new Error(`${name} must be a finite non-negative ${integer ? "integer" : "number"}; got ${JSON.stringify(raw)}.`);
+  }
+  return value;
+}
+
+/**
  * How many completed turns the model's history carries by default. The desktop
  * log shows this number beside the context assembly, so both sides name the
  * same window.
@@ -281,6 +323,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 回合携带所有者在输入框中的显式选择（如果有）。它只覆盖本回合的设置默认值；没有选择时，
   // WhatsApp 与定时回合继续使用持久化/环境值。
   const effort = options.effort ?? await readMainAgentEffortPreference(options.dataDirectory, environment);
+  // A benchmark run names its sampling parameters through the environment;
+  // without them nothing below changes. Read once so every call of the turn
+  // sends the same values.
+  // 基准运行通过环境变量指定采样参数；不设置时下面的一切都不变。只读一次，使本回合的
+  // 每次调用发送相同的值。
+  const sampling = benchSamplingParameters(environment);
   const conversationId = conversationIdOf(options.conversationId);
   const compiled = await compileMainAgentPrompt({
     dataDirectory: options.dataDirectory,
@@ -405,7 +453,7 @@ ${listing}`;
   let agentResult: AgentLoopResult;
   try {
     agentResult = await runAgentLoop({
-      model: nativeChatModel(endpoint, options.fetchImpl ?? fetch, effort),
+      model: nativeChatModel(endpoint, options.fetchImpl ?? fetch, effort, sampling),
       tools: [...nativeAgentTools(tools), ...extraTools],
       messages,
       maxRounds,
@@ -599,7 +647,12 @@ function agentExtraTools(
 }
 
 /** Adapt the streaming chat function to the shared loop's model contract. 把流式 chat 适配到共享循环的模型契约。 */
-function nativeChatModel(endpoint: NativeMainAgentEndpoint, fetchImpl: typeof fetch, effort?: string): AgentModel {
+function nativeChatModel(
+  endpoint: NativeMainAgentEndpoint,
+  fetchImpl: typeof fetch,
+  effort?: string,
+  sampling?: BenchSamplingParameters,
+): AgentModel {
   return {
     async complete(request) {
       const reply = await chat(
@@ -610,6 +663,7 @@ function nativeChatModel(endpoint: NativeMainAgentEndpoint, fetchImpl: typeof fe
         request.onDelta,
         request.signal,
         effort,
+        sampling,
       );
       // The provider saw derived names; the loop resolves real tools by name.
       // Provider 看到的是派生名；循环按真实名字解析工具。
@@ -663,7 +717,14 @@ async function chat(
   onDelta?: (delta: string) => void,
   signal?: AbortSignal,
   effort?: string,
+  sampling?: BenchSamplingParameters,
 ): Promise<NativeReply> {
+  // Nothing below adds a field unless a benchmark asked for it: an ordinary
+  // turn serializes exactly the body it serialized before the parameters
+  // existed.
+  // 下面除非基准要求，否则不会新增字段：普通回合序列化的请求体与这些参数出现之前完全相同。
+  const temperature = sampling?.temperature;
+  const seed = sampling?.seed;
   const response = await fetchImpl(`${endpoint.baseUrl}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -695,6 +756,8 @@ async function chat(
       // setting decorative. 所有者选择（或设置默认）的强度必须送达 Provider；
       // 只写进回合台账而不发送，会让这个设置变成摆设。
       ...(effort === undefined ? {} : { reasoning_effort: effort }),
+      ...(temperature === undefined ? {} : { temperature }),
+      ...(seed === undefined ? {} : { seed }),
       stream: true,
       stream_options: { include_usage: true },
     }),
