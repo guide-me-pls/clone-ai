@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "auditDatasetHash": "0ea6369035a9c3cf70f9d48fd712c393f9611b6a909ff0157309a0bfccf5b7bd",
+  "auditDatasetHash": "550ce7a56ef3d028f55278d3ac1986d0f1fc210f3e73e8e887417fa5423128ce",
   "suites": {
     "verdict": {
       "minCases": 11,
@@ -22,6 +22,17 @@
       "minAgreement": 1,
       "maxRestatementsProposed": 0,
       "maxDurableDropped": 0
+    },
+    "routing": {
+      "minCases": 25,
+      "minAgreement": 1,
+      "maxFalseDirect": 0,
+      "maxFalsePlan": 0
+    },
+    "cassette": {
+      "minCases": 2,
+      "minAgreement": 1,
+      "maxFalsePass": 0
     }
   },
   "cases": {
@@ -104,6 +115,48 @@
     "memory/failed-lesson-citing-failure": "keep",
     "memory/failed-lesson-citing-only-success": "drop",
     "memory/failed-run-preference-not-a-lesson": "keep",
-    "memory/completed-run-lesson-not-gated": "keep"
+    "memory/completed-run-lesson-not-gated": "keep",
+    "routing/explicit-request-wins-over-priority": "selected:pi-agent:explicit",
+    "routing/requested-but-unavailable-blocks": "blocked:REQUESTED_AGENT_UNAVAILABLE",
+    "routing/requested-but-unisolated-blocks": "blocked:REQUESTED_AGENT_UNISOLATED",
+    "routing/requested-but-disabled-blocks": "blocked:REQUESTED_AGENT_DISABLED",
+    "routing/requested-unknown-blocks": "blocked:REQUESTED_AGENT_NOT_FOUND",
+    "routing/explicit-request-skips-capability-check": "selected:pi-agent:explicit",
+    "routing/memory-decides-between-capable-workers": "selected:pi-agent:memory",
+    "routing/memory-cannot-revive-an-excluded-worker": "selected:pi-agent:rule",
+    "routing/error-in-an-outcome-is-the-subject-not-the-result": "selected:pi-agent:memory",
+    "routing/role-rule-narrows-before-scoring": "selected:reviewer:rule",
+    "routing/no-worker-with-the-capability-blocks": "blocked:NO_MATCHING_AGENT",
+    "routing/unisolated-worker-never-wins-by-default": "selected:pi-agent:rule",
+    "routing/disabled-worker-never-wins-by-default": "selected:pi-agent:rule",
+    "routing/description-match-decides": "selected:ts-fixer:description",
+    "routing/priority-breaks-a-tie": "selected:codex:rule",
+    "routing/id-breaks-the-last-tie": "selected:alpha:rule",
+    "routing/a-question-is-answered-not-built": "selected:responder:rule",
+    "routing/plan-direct-question-stays-direct": "direct-response:readOnly=false:read_only",
+    "routing/plan-greeting-stays-direct": "direct-response:readOnly=false:read_only",
+    "routing/plan-english-question-stays-direct": "direct-response:readOnly=false:read_only",
+    "routing/plan-drafting-gets-one-draft-order": "prepare:readOnly=false:reversible_write",
+    "routing/plan-english-write-is-delivery": "prepare:readOnly=false:reversible_write",
+    "routing/plan-bug-fix-is-delivery": "prepare:readOnly=false:reversible_write",
+    "routing/plan-named-report-target-is-delivery": "prepare:readOnly=false:reversible_write",
+    "routing/plan-named-target-wins-over-no-write": "prepare:readOnly=false:reversible_write",
+    "routing/plan-one-line-modelling-request-reaches-a-worker": "prepare:readOnly=false:reversible_write",
+    "routing/plan-concrete-scene-request-carries-its-request": "prepare:readOnly=false:reversible_write",
+    "routing/plan-readonly-review-of-uncommitted-files": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-quoted-external-error-stays-readonly": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-state-word-without-marker-plans-no-external-step": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-explicit-readonly-is-one-readonly-step": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-generic-containers-are-not-delivery": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-readonly-code-review-stays-one-step": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-no-write-phrase-containing-xie": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-bare-write-verb-under-readonly-marker": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-report-verb-inside-readonly-request": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-analysis-without-deliverable-is-readonly": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-optimize-is-research-without-delivery": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-english-review-is-readonly": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-english-readonly-marker": "read-only-lookup:readOnly=true:read_only",
+    "cassette/560e7a43-prose-path-is-not-a-required-input": "fail",
+    "cassette/fa36a720-directory-paths-are-not-file-promises": "pass"
   }
 }

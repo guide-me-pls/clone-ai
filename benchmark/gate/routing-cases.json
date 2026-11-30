@@ -1,0 +1,386 @@
+{
+  "schemaVersion": 1,
+  "roster": {
+    "pi-agent": {
+      "providerId": "pi-agent",
+      "description": "",
+      "roles": ["coding", "review", "research", "planning", "operations"],
+      "capabilities": ["implementation", "review", "research", "drafting", "external_action", "direct_response"],
+      "priority": 0,
+      "enabled": true,
+      "installed": true
+    },
+    "codex": {
+      "providerId": "codex",
+      "description": "",
+      "roles": ["coding", "review", "research", "planning", "operations"],
+      "capabilities": ["implementation", "review", "research", "drafting", "external_action", "direct_response"],
+      "priority": 0,
+      "enabled": true,
+      "installed": true
+    },
+    "claude-code": {
+      "providerId": "claude-code",
+      "description": "",
+      "roles": ["coding", "review", "research", "planning", "operations"],
+      "capabilities": ["implementation", "review", "research", "drafting", "external_action", "direct_response"],
+      "priority": 0,
+      "enabled": true,
+      "installed": true
+    }
+  },
+  "cases": [
+    {
+      "id": "explicit-request-wins-over-priority",
+      "title": "An explicitly requested worker is selected; a higher-priority worker is not a substitute",
+      "request": "请使用 pi-agent 修复 TypeScript 错误",
+      "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "explicitAgentId": "pi-agent", "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "explicit" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — an explicitly requested worker is selected and no other worker is considered a substitute" }
+    },
+    {
+      "id": "requested-but-unavailable-blocks",
+      "title": "A requested worker that is not installed blocks; an installed one is not silently substituted",
+      "request": "请使用 codex 修复编译错误",
+      "workers": [{ "id": "codex", "installed": false }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "explicitAgentId": "codex", "excludedAgentIds": [] },
+      "expected": { "status": "blocked", "code": "REQUESTED_AGENT_UNAVAILABLE" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — a requested but unavailable worker blocks instead of silently falling back" }
+    },
+    {
+      "id": "requested-but-unisolated-blocks",
+      "title": "An installed worker without an enforced sandbox is blocked and reported as isolated-blocked, not missing",
+      "request": "请使用 codex 修复编译错误",
+      "workers": [{ "id": "codex", "executionBlocked": true }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "explicitAgentId": "codex", "excludedAgentIds": [] },
+      "expected": { "status": "blocked", "code": "REQUESTED_AGENT_UNISOLATED" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — an installed but unisolated worker is blocked without being reported as missing" }
+    },
+    {
+      "id": "requested-but-disabled-blocks",
+      "title": "A requested worker disabled in settings blocks with its own code",
+      "request": "用 codex 做代码审查",
+      "workers": [{ "id": "codex", "enabled": false }, "pi-agent"],
+      "intentOptions": { "kind": "review", "requiredCapabilities": ["review"], "explicitAgentId": "codex", "excludedAgentIds": [] },
+      "expected": { "status": "blocked", "code": "REQUESTED_AGENT_DISABLED" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — a disabled or unknown request is refused with its own precise code" }
+    },
+    {
+      "id": "requested-unknown-blocks",
+      "title": "A requested worker nobody registered blocks; the name is not matched against the text",
+      "request": "x",
+      "workers": ["pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["implementation"], "explicitAgentId": "ghost", "excludedAgentIds": [] },
+      "expected": { "status": "blocked", "code": "REQUESTED_AGENT_NOT_FOUND" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — a disabled or unknown request is refused with its own precise code" }
+    },
+    {
+      "id": "explicit-request-skips-capability-check",
+      "title": "An explicit request is honoured even where the keyword-inferred capability would veto it",
+      "request": "请使用 pi-agent 发布版本",
+      "workers": [{ "id": "pi-agent", "capabilities": ["implementation", "review", "research", "drafting", "direct_response"] }],
+      "intentOptions": { "kind": "operations", "requiredCapabilities": ["external_action"], "explicitAgentId": "pi-agent", "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "explicit" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — 'No capability check here on purpose' (the Kernel validates the plan's capabilities)" }
+    },
+    {
+      "id": "memory-decides-between-capable-workers",
+      "title": "Past outcomes for this kind of work decide between two capable workers",
+      "request": "修复 TypeScript 错误并运行测试",
+      "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "memory": {
+        "summary": "背景事实",
+        "sourceMemoryIds": ["mem-pi-ok", "mem-codex-bad"],
+        "evidence": [
+          { "id": "mem-pi-ok", "kind": "agent_outcome", "summary": "pi-agent 修复 TypeScript 错误成功，测试通过" },
+          { "id": "mem-codex-bad", "kind": "agent_outcome", "summary": "codex 修复 TypeScript 错误失败，超时" }
+        ]
+      },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "memory" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — past outcomes decide between two capable workers" }
+    },
+    {
+      "id": "memory-cannot-revive-an-excluded-worker",
+      "title": "Memory that praises an excluded or unregistered worker changes nothing",
+      "request": "不要用 codex，修复这个 bug",
+      "workers": ["codex", "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": ["codex"] },
+      "memory": {
+        "summary": "背景事实",
+        "sourceMemoryIds": ["mem-1", "mem-2"],
+        "evidence": [
+          { "id": "mem-1", "kind": "agent_outcome", "summary": "codex 一向成功、完成得很好" },
+          { "id": "mem-2", "kind": "agent_outcome", "summary": "ghost-agent 成功完成过同类任务" }
+        ]
+      },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — memory cannot revive an excluded worker or invent an unregistered one" }
+    },
+    {
+      "id": "error-in-an-outcome-is-the-subject-not-the-result",
+      "title": "'fixed the TypeScript error' is a success; 'error' names the subject of coding work, not a failed attempt",
+      "request": "fix the build",
+      "workers": ["codex", "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "memory": {
+        "summary": "outcomes",
+        "sourceMemoryIds": ["mem-pi-fixed"],
+        "evidence": [
+          { "id": "mem-pi-fixed", "kind": "agent_outcome", "summary": "pi-agent fixed the TypeScript error, tests passed" }
+        ]
+      },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "memory" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts outcomeWeight — 'error' and 错误 are deliberately absent from the failure markers" }
+    },
+    {
+      "id": "role-rule-narrows-before-scoring",
+      "title": "A worker whose roles include the intent kind wins over a higher-priority generalist",
+      "request": "review the auth module",
+      "workers": [
+        { "id": "coder", "roles": ["coding"], "capabilities": ["drafting", "review"], "priority": 10 },
+        { "id": "reviewer", "roles": ["review"], "capabilities": ["review"], "priority": 1 }
+      ],
+      "intentOptions": { "kind": "review", "requiredCapabilities": ["review"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "reviewer", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — 'Role rules narrow the field before memory is consulted'" }
+    },
+    {
+      "id": "no-worker-with-the-capability-blocks",
+      "title": "When no enabled, installed, isolated worker has the capability, the request blocks with the reason",
+      "request": "deploy the service",
+      "workers": [{ "id": "pi-agent", "capabilities": ["drafting"] }],
+      "intentOptions": { "kind": "operations", "requiredCapabilities": ["external_action"], "excludedAgentIds": [] },
+      "expected": { "status": "blocked", "code": "NO_MATCHING_AGENT" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — 'No enabled, installed and permitted worker satisfies'" }
+    },
+    {
+      "id": "unisolated-worker-never-wins-by-default",
+      "title": "An unisolated worker with the highest priority is filtered out before scoring",
+      "request": "修复登录页的 bug",
+      "workers": [{ "id": "codex", "priority": 100, "executionBlocked": true }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — eligible workers exclude executionBlocked; trade-offs.md 2026-11-19 (unisolated workers are blocked by default)" }
+    },
+    {
+      "id": "disabled-worker-never-wins-by-default",
+      "title": "A disabled worker is filtered out even when its description matches the request",
+      "request": "fix the TypeScript compile error",
+      "workers": [
+        { "id": "codex", "enabled": false, "priority": 100, "description": "Fixes TypeScript compile errors in the build" },
+        "pi-agent"
+      ],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "pi-agent", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — eligible workers are enabled, installed, isolated and unexcluded" }
+    },
+    {
+      "id": "description-match-decides",
+      "title": "When two workers tie on priority, the one whose description matches the request wins, by description",
+      "request": "fix the TypeScript compile error",
+      "workers": [
+        { "id": "ts-fixer", "roles": ["coding"], "capabilities": ["drafting"], "description": "Fixes TypeScript compile errors in the build" },
+        "pi-agent"
+      ],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "ts-fixer", "source": "description" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — 'Description match, then declared priority, decide the remainder'" }
+    },
+    {
+      "id": "priority-breaks-a-tie",
+      "title": "With equal description scores the declared priority decides, by rule",
+      "request": "修复登录页的 bug",
+      "workers": [{ "id": "codex", "priority": 100 }, "pi-agent"],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "codex", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — 'then declared priority'" }
+    },
+    {
+      "id": "id-breaks-the-last-tie",
+      "title": "With equal description scores and priority, the lexicographically smaller id decides, deterministically",
+      "request": "修复登录页的 bug",
+      "workers": [
+        { "id": "beta", "roles": ["coding"], "capabilities": ["drafting"] },
+        { "id": "alpha", "roles": ["coding"], "capabilities": ["drafting"] }
+      ],
+      "intentOptions": { "kind": "coding", "requiredCapabilities": ["drafting"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "alpha", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "src/main-agent/agent-router.ts — the final sort key is left.id.localeCompare(right.id)" }
+    },
+    {
+      "id": "a-question-is-answered-not-built",
+      "title": "A direct-kind intent routes to a worker with direct_response, never to one that writes",
+      "request": "explain what a closure is",
+      "workers": [
+        { "id": "maker", "roles": ["coding"], "capabilities": ["drafting"] },
+        { "id": "responder", "roles": ["direct"], "capabilities": ["direct_response"] }
+      ],
+      "intentOptions": { "kind": "direct", "requiredCapabilities": ["direct_response"], "excludedAgentIds": [] },
+      "expected": { "status": "selected", "selectedAgentId": "responder", "source": "rule" },
+      "provenance": { "kind": "agent", "ref": "test/agent-routing.test.ts — an unrecognised request is answered, not built" }
+    },
+    {
+      "id": "plan-direct-question-stays-direct",
+      "title": "A direct question stays one direct-response step and creates no child agents",
+      "request": "解释一下这个术语是什么意思",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — direct requests stay direct instead of creating child agents" }
+    },
+    {
+      "id": "plan-greeting-stays-direct",
+      "title": "A greeting is answered directly; it is not research and not delivery",
+      "request": "你好",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts describePlan(…) — 'The request can be handled directly with no child-agent delegation'" }
+    },
+    {
+      "id": "plan-english-question-stays-direct",
+      "title": "An English question is answered directly as well",
+      "request": "What is a closure?",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — direct requests stay direct instead of creating child agents" }
+    },
+    {
+      "id": "plan-drafting-gets-one-draft-order",
+      "title": "A drafting request receives only the draft preparation role it needs",
+      "request": "帮我写一封给客户的项目更新邮件草稿",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — drafting requests receive only the preparation role they need" }
+    },
+    {
+      "id": "plan-english-write-is-delivery",
+      "title": "An English write verb is a delivery request",
+      "request": "Write a draft of the release notes",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts POSITIVE_WRITE_VERBS; test/fallback-planner.test.ts — drafting requests receive only the preparation role they need" }
+    },
+    {
+      "id": "plan-bug-fix-is-delivery",
+      "title": "A bug fix asks for work, so it reaches a worker",
+      "request": "修复 login 页面的 bug",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts POSITIVE_WRITE_VERBS; test/fallback-planner.test.ts — drafting requests receive only the preparation role they need" }
+    },
+    {
+      "id": "plan-named-report-target-is-delivery",
+      "title": "A named output path is delivery, and the read-only classifier follows the plan",
+      "request": "帮我写一份报告到 out/report.md",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — the read-only classifier follows the deterministic plan" }
+    },
+    {
+      "id": "plan-named-target-wins-over-no-write",
+      "title": "A named output target wins over a no-write constraint on the existing tree",
+      "request": "不要修改现有文件，但把报告写到 out/report.md。",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a named output target still wins over a no-write constraint" }
+    },
+    {
+      "id": "plan-one-line-modelling-request-reaches-a-worker",
+      "title": "'Give me a 3D model of the Forbidden City' is delivery even without a write verb",
+      "request": "给我一个故宫的3d建模结构图",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a one-line modelling request goes to a worker, not a written answer" }
+    },
+    {
+      "id": "plan-concrete-scene-request-carries-its-request",
+      "title": "A concrete build request reaches a worker whose objective carries the request itself",
+      "request": "用 Three.js 实现一个紫禁城 3D 场景，交付 index.html、src/ 与 README.md，并截图自查。",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["reversible_write"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — the draft order carries the owner's request, because the worker sees only the objective" }
+    },
+    {
+      "id": "plan-readonly-review-of-uncommitted-files",
+      "title": "A read-only review of uncommitted files is not an external action; 提交 in 未提交 is a state word",
+      "request": "只读审查这 9 个未提交的 ToolBox 文件；不要修改任何文件。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-24 \"未提交\" is a state, not an external action" }
+    },
+    {
+      "id": "plan-quoted-external-error-stays-readonly",
+      "title": "A quoted external-action denial asks for nothing; the review stays read-only",
+      "request": "只读审查这 9 个未提交的文件。上次原话：外部执行 Agent 已关闭，请先在设置中启用它，再提交这个外部动作。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-24 \"未提交\" is a state, not an external action; test/fallback-planner.test.ts — a quoted external-action error" }
+    },
+    {
+      "id": "plan-state-word-without-marker-plans-no-external-step",
+      "title": "A state word without a read-only marker still plans no external step",
+      "request": "看看这些未提交的文件，告诉我有什么风险。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a state word without a read-only marker still does not plan an external step" }
+    },
+    {
+      "id": "plan-explicit-readonly-is-one-readonly-step",
+      "title": "An explicit read-only request is one read-only step, not a draft work order whose artifact a read-only worker cannot produce",
+      "request": "只读取工作区根目录的 README.md，用三句话说明这个项目是什么；不要修改任何文件。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-18 A read-only request is a step (runs c03c7cea and cd74804b, Missing required artifact evidence: local-draft)" }
+    },
+    {
+      "id": "plan-generic-containers-are-not-delivery",
+      "title": "项目, 代码, 文件 and 页面 name the subject of a review, never a requested output",
+      "request": "只读审查这个项目的代码",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-18 A read-only request is a step (generic container nouns are not delivery terms)" }
+    },
+    {
+      "id": "plan-readonly-code-review-stays-one-step",
+      "title": "A read-only code review with an improvement question stays one read-only step",
+      "request": "只读审查这个项目的代码，指出检索链路的优化空间，不要修改文件。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a read-only code review also stays one read-only step" }
+    },
+    {
+      "id": "plan-no-write-phrase-containing-xie",
+      "title": "A no-write phrase that contains 写 does not turn a read-only request into delivery",
+      "request": "只读取 README.md，不要写任何文件，用三句话说明项目。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a no-write phrase containing 写 does not turn a read-only request into delivery" }
+    },
+    {
+      "id": "plan-bare-write-verb-under-readonly-marker",
+      "title": "Under a read-only marker a write-target verb without a path is wording; only a named output path is delivery",
+      "request": "只读审查这个项目的代码，把结论写入文档；不要修改文件",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-19 A read-only marker outranks a bare write verb in the fallback planner (runs 2c8b917a and 09499a28)" }
+    },
+    {
+      "id": "plan-report-verb-inside-readonly-request",
+      "title": "如无法读取则如实报告 contains 报告 as a verb; a bare artifact noun does not outrank the read-only constraint",
+      "request": "仅读取当前工作区根目录的 README.md，基于其内容用中文三句话说明项目是什么；不要读取其他文件，也不要修改任何文件。如文件不存在或无法读取则如实报告。",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — a report verb inside a read-only request does not become a report artifact" }
+    },
+    {
+      "id": "plan-analysis-without-deliverable-is-readonly",
+      "title": "A research request with no deliverable is read-only even without a marker",
+      "request": "看一下 knowledge-base 这个项目，看一下 RAG 代码有什么优化的空间",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "test/fallback-planner.test.ts — an analysis request with no deliverable is read-only without a marker" }
+    },
+    {
+      "id": "plan-optimize-is-research-without-delivery",
+      "title": "优化一下 is research without a deliverable, so the keyword planner answers it read-only",
+      "request": "优化一下这个项目",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "incident", "ref": "docs/architecture/trade-offs.md — 2026-11-25 One executor; the Main Agent declares each dispatch's responsibility (run 017c9669)" }
+    },
+    {
+      "id": "plan-english-review-is-readonly",
+      "title": "An English review with no deliverable is read-only without a marker",
+      "request": "review the authentication code and tell me what to improve",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts RESEARCH_TERMS; test/fallback-planner.test.ts — an analysis request with no deliverable is read-only without a marker" }
+    },
+    {
+      "id": "plan-english-readonly-marker",
+      "title": "The English read-only marker is honoured",
+      "request": "Read-only: list the dependencies in package.json",
+      "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts READ_ONLY_TERMS; test/fallback-planner.test.ts — an explicit read-only request is one read-only step" }
+    }
+  ]
+}
