@@ -210,6 +210,27 @@ test("a tool-call budget skips later calls but keeps every result paired", async
   assert.match(String(toolMessages[1]!.content), /budget/);
 });
 
+
+test("the tool-call budget counts the whole turn, not one batch", async () => {
+  // Calls already run in earlier rounds are part of the budget.
+  // 前几轮已经执行的调用同样计入预算。
+  let executed = 0;
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("a", "one")] },
+    { content: null, toolCalls: [call("b", "one")] },
+    { content: null, toolCalls: [call("c", "one")] },
+    { content: "Done.", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("one", async () => { executed += 1; return { content: "one" }; }, true)],
+    messages: [userMessage("run")],
+    maxToolCalls: 2,
+  });
+  assert.equal(executed, 2);
+  assert.equal(result.terminalReason, "budget_exhausted");
+});
+
 test("abort stops the turn and marks the in-flight tool cancelled", async () => {
   const controller = new AbortController();
   let started = false;

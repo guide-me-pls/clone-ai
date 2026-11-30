@@ -22,6 +22,16 @@ function worker(overrides: Partial<WorkerDescriptor> & { id: string }): WorkerDe
   };
 }
 
+
+test("an unrecognised request is answered, not built", () => {
+  // Guessing "write code" would hand a plain question to a worker that edits
+  // the workspace.
+  // 猜成写代码会把一个普通问题交给会改动工作区的 Worker。
+  const intent = classifyIntent("你好", { knownAgentIds: KNOWN_IDS });
+  assert.equal(intent.kind, "direct");
+  assert.deepEqual(intent.requiredCapabilities, ["direct_response"]);
+});
+
 // --- 1. 显式路由 / Explicit routing ---
 
 test("an explicitly requested worker is selected and no other worker is considered a substitute", () => {

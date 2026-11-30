@@ -63,6 +63,20 @@ test("a plan spanning three roles keeps three different workers", () => {
   assert.match(routed.assignments[1]!.reason, /draft-maker/);
 });
 
+
+test("a worker that is installed but blocked is never chosen for a step", () => {
+  // A worker the planner named is not dispatched when its execution is
+  // blocked; the step moves to an authorized worker that can run it.
+  // 计划点名的 Worker 若执行受阻就不会被派发；步骤转给能执行的已授权 Worker。
+  const blocked = worker("cli-writer", ["drafting", "filesystem_write"], { executionBlocked: true });
+  const plan = { summary: "Write", steps: [step("s1", "cli-writer", ["drafting", "filesystem_write"])] };
+
+  const routed = assignWorkersPerStep(plan, decision("context-researcher"), [...WORKERS, blocked]);
+
+  assert.equal(routed.plan.steps[0]!.agentId, "draft-maker");
+  assert.match(routed.assignments[0]!.reason, /cannot run this step/);
+});
+
 test("a step the planner misassigned is moved to a worker that can run it", () => {
   // The planner asked a research worker to write files. Dispatching that would
   // fail on a capability the owner never chose.

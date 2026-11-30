@@ -102,6 +102,17 @@ test("a no-write phrase containing 写 does not turn a read-only request into de
   assert.equal(plan.steps[0]?.subagents, undefined);
 });
 
+
+test("a bare write-target verb does not outrank a read-only marker", () => {
+  // Under a read-only marker a write-target verb without a path is wording;
+  // only a named output path counts as delivery.
+  // 只读标记之下，不带路径的"写入"只是措辞；只有点名了输出路径才算交付。
+  const plan = buildFallbackPlan("只读审查这个项目的代码，把结论写入文档；不要修改文件");
+  assert.equal(plan.steps.length, 1);
+  assert.equal(plan.steps[0]?.id, "read-only-lookup");
+  assert.equal(plan.steps[0]?.risk, "read_only");
+});
+
 test("a named output target still wins over a no-write constraint", () => {
   // "不要修改现有文件" constrains the existing tree, not the requested report.
   // "不要修改现有文件"约束的是已有文件，而不是被请求的报告。

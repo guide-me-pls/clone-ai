@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The last seven probe survivors are classified and pinned
+
+Seven surviving mutants from the mutation probe had not been examined. Each was reproduced against the current code, and each does flip a stated rule, so each now has a test that fails when the rule flips: a bare write verb no longer outranks a read-only marker, a blocked worker is never chosen for a step, a run left verifying fails instead of requeueing, a risky work order stays single-shot, a four-step plan is accepted, the tool-call budget counts the whole turn, and an unrecognised request is answered rather than built. No behavior changes.
+
+### 探针剩下的七个存活变异体已分类并钉住
+
+变异探针有七个存活变异体此前没有检查。这次逐个在当前代码上复现，确认每一个都会翻转一条明写的规则，因此各补了一个在规则翻转时失败的测试：裸的写入动词不再压过只读标记、受阻的 Worker 不会被步骤选中、停在验证中的运行失败而不是重新排队、高风险工作单保持单次执行、四步的计划被接受、工具调用预算按整回合计算、无法识别的请求按回答处理。行为不变。
+
 ### Ten more rules gain the eval that was missing
 
 The same mutation probe found ten further rules whose loss no eval noticed, each now with a test that fails when the rule flips; the worker-brief deliverable rule also gets the gate case `brief-only-file-missing`. On a default install they cover: the compacted summary keeping the request the model was working on, `ask_owner` waiting thirty minutes, a step still executing not shown as completed, and a cancelled run staying out of the pass rate. The rest guard the receipt-free review path, a read scope not counting as a write root, a corrupt policy record failing closed, and two floors inside the gate itself. No behavior changes.

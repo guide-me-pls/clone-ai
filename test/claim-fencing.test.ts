@@ -23,6 +23,32 @@ test("orphan recovery leaves a fresh planning run without a claim alone", async 
   assert.equal(runtime.getRun(run.id).status, "planning");
 });
 
+
+test("orphan recovery fails a run left verifying instead of requeueing the work", async (t) => {
+  // The work happened and the verdict did not; a retry would run the work
+  // again for a verdict nobody can reconstruct.
+  // 工作已经发生而判定没有；重跑是为了一个无人能重建的判定。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-orphan-verifying-"));
+  const journal = new SqliteJournalStore(join(directory, "journal.sqlite3"));
+  t.after(async () => { journal.close(); await rm(directory, { recursive: true, force: true }); });
+  const runtime = new CloneRuntime({ journal, policy: new DefaultPolicyEngine(), verifier: new EvidenceVerifier(), memory: new MemoryPipeline(journal) });
+  const { run } = await runtime.acceptTrigger({ kind: "manual", summary: "died while verifying", payload: {} });
+  await runtime.attachPlan(run.id, {
+    summary: "Read and answer",
+    steps: [{ id: "read", title: "Read", instructions: "Read the file.", risk: "read_only", acceptanceCriteria: ["answered"], agentId: "reviewer", requiredCapabilities: ["review"] }],
+  });
+  await journal.append({ type: "run.status_changed", taskId: run.taskId, runId: run.id, payload: { status: "verifying" } });
+  await runtime.refresh();
+  assert.equal(runtime.getRun(run.id).status, "verifying");
+
+  const recovered = await runtime.recoverOrphanedRuns();
+
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0]?.action, "failed");
+  assert.match(recovered[0]?.reason ?? "", /executor died while verifying/);
+  assert.equal(runtime.getRun(run.id).status, "failed");
+});
+
 test("orphan recovery leaves an aged planning run with a live claim alone", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-claimed-planning-"));

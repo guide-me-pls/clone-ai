@@ -73,6 +73,49 @@ test("LLM planner rejects an external work order without a durable receipt", asy
   );
 });
 
+
+test("a risky work order is single-shot while an ordinary one may retry", async () => {
+  // Retrying an external action can duplicate a real-world effect.
+  // 重试外部动作可能重复真实世界的副作用。
+  const external = {
+    summary: "Publish a note.",
+    steps: [{
+      id: "publish", title: "Publish", instructions: "Publish the approved note.",
+      risk: "external_side_effect", acceptanceCriteria: ["A receipt exists."],
+      execution: {
+        kind: "subagents", agentId: null, requiredCapabilities: [],
+        orders: [{
+          id: "publish-note", agentId: null, role: "custom", title: "Publish note", objective: "Publish a note.",
+          requiredCapabilities: ["review"],
+          expectedArtifacts: [
+            { id: "note", kind: "artifact", description: "A note", required: true, locatorRequired: false },
+            { id: "receipt", kind: "receipt", description: "The gateway receipt", required: true, locatorRequired: true },
+          ],
+          acceptanceCriteria: ["It is published."], risk: "external_side_effect", dependsOn: [],
+        }],
+      },
+    }],
+  };
+  const publish = await new LlmWorkPlanner(new ScriptedPlannerModel([external]))
+    .plan({ query: "发布", recalledMemories: [], availableAgents: agents });
+  assert.equal(publish.steps[0]?.subagents?.[0]?.budget.maxAttempts, 1);
+
+  const research = await new LlmWorkPlanner(new ScriptedPlannerModel([researchPlan()]))
+    .plan({ query: "调研这个主题", recalledMemories: [], availableAgents: agents });
+  assert.equal(research.steps[0]?.subagents?.[0]?.budget.maxAttempts, 2);
+});
+
+test("a proposal with four steps is accepted", async () => {
+  // The bound is eight steps; a four-step plan is a valid plan.
+  // 上限是八个步骤；四步的计划是合法计划。
+  const proposal = { summary: "Four steps.", steps: [1, 2, 3, 4].map((index) => ({ ...directPlan().steps[0], id: `answer-${index}` })) };
+
+  const plan = await new LlmWorkPlanner(new ScriptedPlannerModel([proposal]))
+    .plan({ query: "解释术语", recalledMemories: [], availableAgents: agents });
+
+  assert.equal(plan.steps.length, 4);
+});
+
 test("LLM planner permits a first-wave work order with no dependencies", async () => {
   const planner = new LlmWorkPlanner(new ScriptedPlannerModel([researchPlan()]));
 
