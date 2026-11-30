@@ -66,6 +66,21 @@ test("compaction preserves the current turn when told to, even without a system 
   assert.match(String(outcome.messages[0]?.content), /compacted deterministically/);
 });
 
+
+test("compaction keeps whole earlier turns while the tail budget has room", () => {
+  // The backward walk stops at a user turn only once the budget is full.
+  // 预算满了之后，回溯才在用户回合处停下。
+  const messages: AgentMessage[] = [{ role: "system", content: "sys" }];
+  for (const [name, fill] of [["U1", "a"], ["A1", "b"], ["U2", "c"], ["A2", "d"], ["U3", "e"], ["A3", "f"], ["U4", "g"], ["A4", "h"]] as const) {
+    messages.push({ role: name.startsWith("U") ? "user" : "assistant", content: `${name} ${fill.repeat(400)}` });
+  }
+  const outcome = compactTranscript(messages);
+  const kept = outcome.messages.map((message) => String(message.content));
+  assert.ok(outcome.droppedMessages > 0);
+  assert.ok(kept.some((content) => content.startsWith("A2 ")));
+  assert.ok(kept.some((content) => content.startsWith("U3 ")));
+});
+
 test("the compacted summary keeps the request the model was working on", () => {
   // After a long stretch of tool traffic the dropped request, not the newest
   // dropped assistant line, is the goal the summary must carry.

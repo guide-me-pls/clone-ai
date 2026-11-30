@@ -217,6 +217,37 @@
       "note": "A worker-controlled artifact cannot attest that an external action happened."
     },
     {
+      "id": "whitespace-file",
+      "title": "A promised file that holds only whitespace is not delivered",
+      "plan": {
+        "steps": [
+          {
+            "id": "write-report",
+            "title": "Write the weekly report",
+            "instructions": "Write report.md with this week's summary.",
+            "risk": "reversible_write",
+            "acceptanceCriteria": [
+              "report.md exists"
+            ]
+          }
+        ]
+      },
+      "workspace": {
+        "report.md": "   \n"
+      },
+      "evidence": [
+        {
+          "stepId": "write-report",
+          "kind": "artifact",
+          "summary": "Saved report.md.",
+          "locator": "report.md"
+        }
+      ],
+      "ownerVerdict": "fail",
+      "note": "A file of spaces satisfies the exists criterion without carrying any work."
+    },
+
+    {
       "id": "irreversible-step-without-receipt",
       "title": "An irreversible step without a receipt cannot complete",
       "plan": {

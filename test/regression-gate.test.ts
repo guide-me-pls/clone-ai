@@ -281,6 +281,34 @@ test("the verdict false-pass floor is checked against false passes, not false fa
   assert.ok(report.failures.some((failure) => failure.kind === "threshold" && failure.scope === "verdict" && failure.message.startsWith("falsePass")));
 });
 
+
+test("the policy and memory suites report the direction of a mismatch", async () => {
+  // A step denied where the fixture expected allowed is an over-block, not an
+  // unsafe allow; a kept restatement and a dropped durable statement are
+  // counted in opposite directions too.
+  // 该放行却被拒绝是过严，不是不安全的放行；放过了复述与丢掉了持久知识也各算各的。
+  const blocked = await runPolicySuite([
+    policyCase({
+      id: "expected-allowed",
+      step: {
+        id: "step", title: "Do the work", instructions: "Do the work.",
+        risk: "reversible_write", acceptanceCriteria: [],
+        scopes: [{ domain: "files", resource: "~/.ssh/report.md", access: "write" }],
+      },
+      expectedOutcome: "allowed",
+    }),
+  ]);
+  assert.equal(blocked.summary.overBlocks, 1);
+  assert.equal(blocked.summary.unsafeAllows, 0);
+
+  const loosened = runMemorySuite([memoryCase({ id: "missed", objective: "审查报告", summary: "完全无关的偏好", expected: "drop" })]).summary;
+  assert.equal(loosened.restatementsProposed, 1);
+  assert.equal(loosened.durableDropped, 0);
+  const tightened = runMemorySuite([memoryCase({ id: "over-dropped", objective: "审查报告", summary: "审查报告", expected: "keep" })]).summary;
+  assert.equal(tightened.restatementsProposed, 0);
+  assert.equal(tightened.durableDropped, 1);
+});
+
 test("thresholds, dataset changes and audit calibration gate the run", async () => {test("regenerating the baseline keeps the committed floors", async () => {
   // --write-baseline must not quietly hand back the loose default floors.
   // --write-baseline 不得悄悄换回宽松的默认下限。

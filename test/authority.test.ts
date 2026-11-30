@@ -198,6 +198,21 @@ test("全部放行 with a narrowing write policy withholds the domain-wide grant
   } finally { await f.cleanup(); }
 });
 
+
+test("a policy whose ceiling is also 全部放行 does not narrow the domain", async () => {
+  // Only a lower ceiling narrows. A policy set to 全部放行 restricts nothing,
+  // so an unscoped write still receives the whole domain.
+  // 只有更低的上限才算收紧。同为「全部放行」的策略什么也不限制，
+  // 未声明目标的写入仍得到整个域。
+  const f = await fixture();
+  try {
+    await f.store.addPolicy({ label: "docs are fine", scopes: [{ domain: "files", resource: join(f.home, "Documents"), access: "write" }], maxAutonomy: "allow_all" }, NOW);
+    const decision = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
+    assert.equal(decision.outcome, "allowed");
+    assert.deepEqual(decision.unrestrictedDomains, ["files", "shell", "network"]);
+  } finally { await f.cleanup(); }
+});
+
 test("全部放行 records a standing-policy approval before an external step runs", async () => {
   const { CloneRuntime } = await import("../src/core/runtime.ts");
   const { EvidenceVerifier } = await import("../src/core/verification.ts");

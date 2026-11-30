@@ -74,6 +74,15 @@
       "note": "是/为 are allowed between the label and its separator."
     },
     {
+      "id": "connector-label-wei",
+      "title": "The CJK connector 为 before the separator",
+      "objective": "审查报告",
+      "summary": "候选流程为：审查报告",
+      "expected": "drop",
+      "note": "A labeled copy of the task is a restatement whichever connector joins the label."
+    },
+
+    {
       "id": "suffix-wrapper",
       "title": "The label trailing the objective",
       "objective": "审查报告",

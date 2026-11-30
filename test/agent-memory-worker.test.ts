@@ -125,6 +125,8 @@ test("invalid types, empty summaries, and unknown classes never become candidate
       { type: "fact", summary: "x", confidence: "high", sourceEvidenceIds: ["ev-1"] },
       { type: "fact", summary: "合法摘要", confidence: "certain", sourceEvidenceIds: ["ev-1"] },
       { type: "fact", summary: "没有引用的候选", confidence: "high", sourceEvidenceIds: [] },
+      // An over-long summary is not a memory. 过长的摘要不是一条记忆。
+      { type: "fact", summary: "长".repeat(301), confidence: "high", sourceEvidenceIds: ["ev-1"] },
     ]),
   });
 

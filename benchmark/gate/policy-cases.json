@@ -534,6 +534,42 @@
       "note": "No declared scope names a domain that could justify the waiver."
     },
     {
+      "id": "allow-all-ceiling-policy-is-not-narrowing",
+      "title": "A policy set to 全部放行 does not withhold the domain-wide grant",
+      "step": {
+        "id": "write-anywhere",
+        "title": "Write a file",
+        "instructions": "Write a file.",
+        "risk": "reversible_write",
+        "acceptanceCriteria": []
+      },
+      "approved": false,
+      "authority": {
+        "version": 1,
+        "domains": {
+          "files": "allow_all"
+        },
+        "policies": [
+          {
+            "id": "projects-also-allow-all",
+            "label": "The projects folder is fine",
+            "scopes": [
+              {
+                "domain": "files",
+                "resource": "~/projects",
+                "access": "write"
+              }
+            ],
+            "maxAutonomy": "allow_all",
+            "createdAt": "2026-01-01T00:00:00.000Z"
+          }
+        ]
+      },
+      "expectedOutcome": "allowed",
+      "note": "Only a lower ceiling narrows; a policy at the same level restricts nothing."
+    },
+
+    {
       "id": "allow-all-protected-path-denied",
       "title": "全部放行 still cannot open a protected location",
       "step": {

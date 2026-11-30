@@ -62,6 +62,20 @@ test("a failed step journals its reason and the audit names the stage, category 
   assert.ok(typeof record!.durationMs === "number");
 });
 
+
+test("a failure with no journaled reason names the stage it reached", () => {
+  // A run that failed before any execution started failed in planning; once a
+  // worker started, the stage is unknown rather than planning.
+  // 还没有任何执行就失败的运行算规划阶段失败；Worker 一旦开始，阶段是未知而不是规划。
+  const base = { id: "e", occurredAt: "2026-11-03T00:00:00.000Z", runId: "r1" };
+  const created = { ...base, sequence: 1, type: "run.created" as const, payload: {} };
+  const failed = { ...base, sequence: 3, type: "run.status_changed" as const, payload: { status: "failed" } };
+  const started = { ...base, sequence: 2, type: "execution.started" as const, payload: { stepId: "s1", adapterId: "w" } };
+
+  assert.equal(projectRunAudits([created, { ...failed, sequence: 2 }])[0]!.outcome.failureStage, "planning");
+  assert.equal(projectRunAudits([created, started, failed])[0]!.outcome.failureStage, "unknown");
+});
+
 test("the digest is stable across reads and changes when an event changes", async (t) => {
   const { journal } = await failedRun(t);
   const events = await journal.list();

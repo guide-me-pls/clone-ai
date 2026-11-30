@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The last nine probe survivors are pinned
+
+The nine remaining survivors of the mutation probe each get an eval that fails when the rule flips. Three are new gate cases: a promised file that holds only whitespace is not delivered, a policy set to 全部放行 does not narrow the domain, and a task restatement joined by 为 is still a restatement. The other six are tests: a failure with no journaled reason names the stage it reached, the gate reports over-blocks and dropped knowledge in the right direction, compaction keeps earlier turns while the budget has room, worker logs and temp files stay out of a repair commit, and an over-long mined summary is not a memory. No behavior changes.
+
+### 探针最后九个存活变异体已钉住
+
+变异探针剩下的九个存活变异体各补了一个在规则翻转时失败的 eval。其中三个是新的 gate 用例：只有空白的交付物不算交付、同为「全部放行」的策略不算收紧、用「为」连接的任务复述仍是复述。其余六个是测试：没有日志原因的失败标出所处阶段、gate 按正确方向报告过严与知识丢失、预算还有空间时压缩保留较早的轮次、Worker 日志与临时文件不进修复提交、过长的挖掘摘要不是记忆。行为不变。
+
 ### The last seven probe survivors are classified and pinned
 
 Seven surviving mutants from the mutation probe had not been examined. Each was reproduced against the current code, and each does flip a stated rule, so each now has a test that fails when the rule flips: a bare write verb no longer outranks a read-only marker, a blocked worker is never chosen for a step, a run left verifying fails instead of requeueing, a risky work order stays single-shot, a four-step plan is accepted, the tool-call budget counts the whole turn, and an unrecognised request is answered rather than built. No behavior changes.

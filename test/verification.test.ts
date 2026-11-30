@@ -311,7 +311,24 @@ test("a write step's declared scope is a verification root outside the workspace
   assert.match(unscoped.summary, /outside the roots this step may verify|protected/i);
 });
 
-test("the Kernel does not mark an external step completed when the adapter only produced an artifact", async (t) => {test("a deliverable named only in the worker brief is still opened", async (t) => {
+test("the Kernel does not mark an external step completed when the adapter only produced an artifact", async (t) => {
+test("a deliverable that is only whitespace is not delivered", async (t) => {
+  // A file of spaces satisfies "exists" without carrying any work.
+  // 只有空白的文件满足"存在"，却没有承载任何工作。
+  const workspace = await tempDir(t, "clone-ai-whitespace-");
+  await writeFile(join(workspace, "report.md"), "   \n", "utf8");
+  const step: PlanStep = {
+    id: "write", title: "Write", risk: "reversible_write",
+    instructions: "Write report.md with this week's summary.",
+    acceptanceCriteria: ["report.md exists"],
+  };
+  const evidence: Evidence[] = [{ id: "ev", runId: "run-1", stepId: "write", kind: "artifact", summary: "Saved report.md.", locator: "report.md", createdAt: new Date().toISOString() }];
+  const result = await new EvidenceVerifier({ workspacePath: workspace }).verify({ run: run(), plan: planFor([step]), evidence });
+  assert.equal(result.passed, false);
+  assert.match(result.summary, /"report.md" exists but is empty/);
+});
+
+test("a deliverable named only in the worker brief is still opened", async (t) => {
   // The brief is part of the step: without the scan a missing file completes
   // the run.
   // 简报是步骤的一部分：不扫描它，缺失的文件也会让运行完成。

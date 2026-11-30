@@ -365,11 +365,14 @@ test("staging a repair keeps tracked changes and regression cases, and drops scr
   await mkdir(join(worktree.path, ".probe"), { recursive: true });
   await writeFile(join(worktree.path, ".probe", "junk.txt"), "scratch\n");
   await writeFile(join(worktree.path, "node_modules"), "a symlink or file must not be committed\n");
+  // Worker logs and temp files are runtime scratch too. Worker 的日志与临时文件同样是运行时产物。
+  await writeFile(join(worktree.path, "run.log"), "worker output\n");
+  await writeFile(join(worktree.path, "build.tmp"), "half-written\n");
 
   const staged = await stageRepair(worktree.path, runCommand);
   assert.deepEqual(staged.paths.sort(), ["src/bug.ts", "test/regression/bug.test.ts"]);
   const cached = await git(["diff", "--cached", "--name-only"], worktree.path);
-  assert.doesNotMatch(cached, /node_modules|\.probe/);
+  assert.doesNotMatch(cached, /node_modules|\.probe|\.log|\.tmp/);
 });
 
 test("a fix phase that changes nothing is refused because the case stays red", async (t) => {
