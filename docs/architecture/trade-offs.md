@@ -9448,3 +9448,182 @@ work, add a standing policy for that folder at `act_auto`; do not reintroduce an
 implicit root. If planners routinely name targets the extractor misses, add an
 explicit `request_write_scope` tool or a per-call approval channel instead of
 widening the default.
+## 2026-11-30 — A mention of commit messages or a refused commit is not an external action
+
+**Decision.** In `hasExternalActionCue` (`src/planning/fallback-planner.ts`),
+`提交` is an external action only when it is an imperative. Two shapes are not
+an action and must plan as local work: a `提交` followed by a noun that names a
+thing to write *about* rather than a thing to send (`提交说明`, `提交各做了什么`,
+`提交记录`, `提交历史`), and a `提交` that the request itself forbids
+(`不要提交`, `无需提交`, `别提交`, `不必提交`). The 2026-11-24 rule stays: a
+state phrase (`未提交的文件`) is not an action, a named target after a read-only
+review (`只读审查后提交 PR`) still is, and `发送`/`发布`/`上传` are not touched.
+When a real external action is requested and no connector exists, the refusal
+is unchanged.
+
+**What the defect was, and what it was not.** The eval log names the intent
+classifier. That is wrong: for the failing request `classifyIntent` returns
+`coding`, and the refusal (`外部动作连接器尚未实现`) is thrown by the fallback
+planner, reached even from `isReadOnlyRequest`. The second wrong claim is the
+trigger: the word `npm test` plays no part. The planner matches `提交` as a
+substring, and a request about commit messages contains it.
+
+**Alternatives rejected.** (a) *Remove `提交` from the cue list*: a genuine
+"提交 PR" would then be planned as a local draft that reads as a sent
+submission. (b) *Skip the external check when no external operator is
+configured*: it hides a request the product cannot serve, which is the same
+silence the 2026-11-24 entry refused. (c) *Make the cue a word-boundary match
+on the verb only*: `提交说明` is a verb-object phrase either way, so the
+grammar alone does not separate them; the following-noun list does.
+
+**Evidence.** The MCP owner task's own prompt (`commit-history-via-agent-tools`)
+was run through `runQuery` in an isolated clone home at commit `fd55f4c` and
+failed with `planning failed: 外部动作连接器尚未实现`; the trace was exported
+with `npm run traces -- export`. `不要提交 git` in a note-filing objective and
+`提交前先问我` in a weekly-report objective fail the same way. **Not verified:**
+the exact objectives the Main Agent sent in the three recorded live samples.
+`dispatch_task` arguments are not journaled, so for the code-change and
+standing-memory samples the `提交` explanation is an inference from the rule,
+not an observation.
+
+**Reversal condition.** Reverse the following-noun list if a real submission is
+phrased with one of its nouns and is then planned locally (for example
+`提交说明到工单系统`); that needs a target check, not a longer list. Reverse the
+negation rule once an external connector exists and a negated phrase is found
+to hide an action the owner asked for.
+
+## 2026-11-30 — The dataset hash guards the committed audit dataset only
+
+**Decision.** `evaluateGate` in `src/eval/regression-gate.ts` reports
+`dataset_changed` unless the caller marks the dataset as external with
+`auditFixture: false`, which `benchmark/gate.ts` does for `--audit`. Such a
+file is by definition not the committed dataset, so its hash is not compared
+with `baseline.auditDatasetHash`. Such a run is judged by what it measures:
+the audit thresholds in the baseline (labeled count, agreement, false passes)
+and the label provenance the report already prints. The check is the default,
+so a caller that predates the flag keeps it;
+`test/regression-gate.test.ts` keeps pinning it unchanged. (The first lane run
+guarded on `auditFixture === true` instead. That turned the default off, broke
+that existing test, and the lane stopped at its suite gate; the second run
+carried this form.)
+
+**Alternatives rejected.** (a) *Leave it and tell owners to regenerate the
+baseline*: the baseline then holds the hash of one owner's private export, and
+the next file fails again; an owner calibration can never pass. (b) *Record
+the external hash alongside*: it would put a hash of private run records into
+a public file. (c) *Relax the check to a warning*: the committed dataset's
+integrity check is a failure on purpose and stays one.
+
+**Evidence.** `npm run audit:export -- --out /tmp/clone-defects/audit.jsonl`
+wrote 40 records; `npm run gate -- --audit /tmp/clone-defects/audit.jsonl` at
+commit `fd55f4c` exits 1 with `[dataset_changed] audit: The audit dataset
+changed` (plus two threshold failures that are correct: the export carries no
+labels). The code path is unconditional: the comparison runs whenever both
+hashes are defined.
+
+**Reversal condition.** Reverse if `--audit` is ever pointed at a file that is
+meant to be the committed dataset (a second committed copy); that file needs
+the hash, and the flag should say so explicitly rather than by path. A caller
+that reads an external file and forgets `auditFixture: false` sees
+`dataset_changed` again; the flag is the fix, not a new baseline.
+
+## 2026-11-30 — A Seatbelt profile with no write roots must not emit a pathless write allow
+
+**Decision.** `buildSeatbeltProfile` (`src/authority/seatbelt.ts`) must not
+emit `(allow file-write*)` without a filter when there is nothing to list; the
+rule is emitted only when at least one write root exists. This is the rule the
+read side already carries (`test/path-gate.test.ts`, "a strict-read profile
+never emits a filterless read allow"). With no write roots, writes stay denied
+except for the explicit literals and temp directories.
+
+**Evidence, and a correction.** The 2026-11-30 eval entry says the pathless
+line was "measured inert under `sandbox-exec`". That is wrong on this machine
+(macOS 27.0.1, `/usr/bin/sandbox-exec`). Measured at commit `fd55f4c` with
+`writeRoots: []`: the profile as built let `sh` create a file in a scratch
+directory under the owner's home (exit 0); the same profile without that one
+line refused it (`Operation not permitted`); a deny-only profile refused both
+that and a temp file. The earlier measurement was most likely taken in `/tmp`,
+which the next line allows either way (inference). The last rule still holds:
+a write into `~/.clone` was refused. **Exposure today: none.** The one
+production caller, `agentExecSandboxProfile`, always passes a write root; the
+defect is in the exported builder and reaches production only if a future
+caller passes none.
+
+**Why the fix is not in this change.** `src/authority/` is on the repair lane's
+`PROTECTED` list, so the lane can never commit it, and AGENTS.md rule 4 forbids
+a hand-written fix. The lane was run once for this defect (see the
+optimization log): its first phase wrote a red regression test, its second
+read the two files and made no edit, and it stopped at `regression-still-red`.
+No retry was spent, because a patch there cannot pass the lane's own
+protected-path gate; the precedent is the 2026-11-17 verifier fix, which the
+owner authorized by hand. Until the owner decides, the tests pin what is true
+now: the existing agent-exec test shows the sandbox refuses a write outside
+its workspace under `sandbox-exec`, and a new test in `test/path-gate.test.ts`
+fails on the day a production profile comes out without a write root.
+
+**Reversal condition.** None for the decision; it reverses only if macOS
+changes what a filterless allow means, and the tests would then be the thing
+to rewrite.
+
+## 2026-11-30 — The two benchmark test files are not changed: the load failure did not reproduce
+
+**Decision.** No change to `test/benchmark-compare.test.ts` and
+`test/benchmark-run-record.test.ts`. The eval log records that both failed in
+a control run while three other suites ran, and pass alone. The failing
+output of that run was not kept, so the failure has no recorded message.
+
+**Evidence.** At commit `fd55f4c` the two files were run nine times under
+load: three and then six copies of just the two files, while two and then
+three copies of the whole suite ran beside them (18 cores). All nine runs
+passed 16 of 16. Reading both files and the benchmark path found no fixed
+listening port, no wall-clock assertion and no timeout below 120 s. **This is
+"not reproduced", not "not a bug":** nine passes do not exclude a failure that
+needs a longer stall or a different neighbour.
+
+**Alternatives rejected.** (a) *Raise timeouts or add retries*: there is no
+identified limit to raise, and a retry would hide the failure that is still
+wanted as evidence. (b) *Mark the two files as serial in the runner*: it would
+be a fix for an unmeasured cause.
+
+**Reversal condition.** Reverse this the moment a failing output exists: keep
+the `✖` block and the error text of the next failure (the mutation runner
+keeps `errorHead` per failing test), and fix that cause with a test seen red.
+
+## 2026-11-30 — `src/workers/worker-env.ts` is deleted, and a test refuses an unimported module
+
+**Decision.** `src/workers/worker-env.ts` is removed, and
+`test/unimported-modules.test.ts` fails when a file under `src/` is imported
+by nothing. The exceptions are files that are run directly instead of
+imported; each is listed in the test with the thing that runs it, and the test
+checks that the runner still names the file. Today there are two:
+`src/mobile/whatsapp-main.ts` (`npm run mobile:whatsapp`) and
+`src/desktop-sidecar.ts` (bundled by `scripts/build-sidecar.mjs`, launched by
+`scripts/install-daemon.mjs` and the macOS app). Nothing may re-add
+`assertWorkerEnvName` until an executor again declares an inherited
+environment; when one does, the rule comes back with that executor.
+
+**Correction to the task's premise.** The brief said the function kept its
+unit test. It does not: `test/worker-env.test.ts` was deleted in `b954017`
+(2026-11-06, "Remove the black-box CLI workers"), so the function has had no
+caller and no test for 24 days, and the file that holds it is imported by
+nothing at all.
+
+**Alternatives rejected.** (a) *Keep it "for future executors"*: a rule with no
+caller protects nothing, and a green suite said nothing about it because
+nothing loaded it. (b) *Wire it into the native worker now*: that worker is
+given its environment by the runtime, not by a declared list, so there is no
+input to check. (c) *Delete the file and stop*: the same silence let a dead
+file survive 24 days, which is the thing the new test closes.
+
+**Evidence.** `grep -rn "assertWorkerEnvName\|worker-env" src test scripts
+benchmark` at commit `fd55f4c` returns the definition alone. A scan of every
+`.ts`, `.mjs` and `.js` file under `src/`, `scripts/`, `benchmark/`, `test/`
+and `apps/` finds three files under `src/` that no file imports:
+`src/mobile/whatsapp-main.ts`, `src/desktop-sidecar.ts` (both run directly, as
+above) and `src/workers/worker-env.ts`.
+
+**Reversal condition.** Reverse the test if a module is legitimately loaded
+without an import (a string path, a plugin directory); add that file to the
+test's list with its runner and reason rather than deleting the test. Reverse
+the deletion when an executor config file gains a field that names environment
+variables to inherit; the old function is in git history.

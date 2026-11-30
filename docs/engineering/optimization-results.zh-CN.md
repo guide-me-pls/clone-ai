@@ -11,6 +11,37 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-11-30 —— 关于提交说明的请求按本地工作规划，不再被当作外部动作拒绝
+
+- **主张：** fallback planner 只在 `提交` 是祈使句时才把它当外部动作。写的对象是提交（`提交说明`、
+  `提交各做了什么`、`提交记录`）的请求，或禁止提交的请求（`不要提交`、`无需提交`、`提交前先问我`），
+  按本地工作规划；真正的提交（`提交这些改动`、`只读审查后提交 PR`）与其他外部动词，在没有连接器
+  时照旧被拒绝。拒绝从来不在意图分类器里，`npm test` 也从来不是触发词。
+- **证据：** MCP 所有者任务自己的 prompt 经 `runQuery` 在隔离的 clone home 里运行，以
+  `planning failed: 外部动作连接器尚未实现` 失败（run `f38d44c5`，轨迹已导出）。修复通道的
+  `test/regression/commit-reference-local-plan.test.ts`：**变更前红**（对那条请求 1 个失败断言，用修复前
+  的 planner 复现）**→ 变更后 1/1**；连同相关套件 **75/75**。对 8 条本地目标与 6 条外部目标计数：本地
+  被拒 **5/8 → 0/8**，外部被拒 **6/6 → 6/6**。通道闸门：完整套件 **1382/1382**，typecheck 0；
+  `npm run gate` PASS，baseline 不变。由修复通道产出，commit `0ef8868`，已快进到 `main`。未测量：
+  所有者任务集的实机重跑。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-11-30--提到提交说明或请求自己禁止提交都不算外部动作)；
+  [执行链路](optimizations.zh-CN.md#2026-11-30--评估重建暴露的五个缺陷两个由修复通道关闭一个实测后留给所有者两个写明)。
+
+## 2026-11-30 —— `npm run gate -- --audit <file>` 按标注判定，而不是按仓库内数据集的哈希
+
+- **主张：** 用 `--audit` 传入的审计文件不再以 `dataset_changed` 失败。它由 baseline 里的 audit 阈值
+  与标注的来源判定；仓库内数据集保留哈希检查。
+- **证据：** `npm run gate -- --audit /tmp/clone-defects/reordered-external.jsonl`（仓库内五条记录换序，
+  因而哈希不同）：**变更前退出 1 并报 `[dataset_changed]` → 变更后退出 0，PASS**（audit 5 records ·
+  4 labeled · agreement 100%）。对 40 条、没有标注的所有者导出文件：变更前是 `dataset_changed` 加
+  2 个阈值 → 变更后只剩同样的 2 个阈值，这正是正确结果。修复通道的
+  `test/regression/gate-audit-external-file.test.ts`：**变更前红 → 变更后 1/1**，连同
+  `test/regression-gate.test.ts` 与 `test/regression/` 为 **50/50**。不带参数的 `npm run gate`：前后
+  都是 PASS。通道闸门：完整套件 **1383/1383**，typecheck 0。由修复通道产出，commit `d791a76`，
+  已快进到 `main`。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-11-30--数据集哈希只守护仓库内的审计数据集)；
+  [执行链路](optimizations.zh-CN.md#2026-11-30--评估重建暴露的五个缺陷两个由修复通道关闭一个实测后留给所有者两个写明)。
+
 ## 2026-11-30 —— eval 套件能支撑自己的说法：有记录的变异分数、可复现的 live 运行、78 条被钉住的规则
 
 - **主张：** 评估系统现在测的就是它说自己在测的东西。带种子的变异命令给出可复现、带区间的

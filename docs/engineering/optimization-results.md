@@ -15,6 +15,20 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-11-30 — A request about commit messages is planned as local work, not refused as an external action
+
+- **Claim:** the fallback planner treats `提交` as an external action only when it is imperative. A request that writes *about* commits (`提交说明`, `提交各做了什么`, `提交记录`) or that forbids committing (`不要提交`, `无需提交`, `提交前先问我`) plans as local work; a real submission (`提交这些改动`, `只读审查后提交 PR`) and the other external verbs are still refused when no connector exists. The refusal was never in the intent classifier, and `npm test` was never the trigger.
+- **Evidence:** the MCP owner task's own prompt through `runQuery` in an isolated clone home failed with `planning failed: 外部动作连接器尚未实现` (run `f38d44c5`, trace exported). The repair lane's `test/regression/commit-reference-local-plan.test.ts`: **red before** (1 failing assertion on that request, reproduced with the pre-fix planner) **→ 1/1 after**; with the related suites **75/75**. Counted over 8 local and 6 external objectives: local refused **5 of 8 → 0 of 8**, external refused **6 of 6 → 6 of 6**. Lane gates: full suite **1382/1382**, typecheck 0; `npm run gate` PASS, baseline unchanged. Produced by the repair lane as commit `0ef8868`, fast-forwarded to `main`. Not measured: a live rerun of the owner task set.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--a-mention-of-commit-messages-or-a-refused-commit-is-not-an-external-action);
+  [execution chain](optimizations.md#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
+
+## 2026-11-30 — `npm run gate -- --audit <file>` is judged by its labels, not by the committed dataset's hash
+
+- **Claim:** an audit file passed with `--audit` no longer fails with `dataset_changed`. It is judged by the audit thresholds in the baseline and by the provenance of its labels; the committed dataset keeps the hash check.
+- **Evidence:** `npm run gate -- --audit /tmp/clone-defects/reordered-external.jsonl` (the five committed records in another order, so another hash): **exit 1 with `[dataset_changed]` before → exit 0, PASS after** (audit 5 records · 4 labeled · agreement 100%). On the 40-record owner export, which carries no label: `dataset_changed` plus 2 thresholds before → the same 2 thresholds only after, which is the correct result. The repair lane's `test/regression/gate-audit-external-file.test.ts`: **red before → 1/1 after**, **50/50** with `test/regression-gate.test.ts` and `test/regression/`. `npm run gate` without the flag: PASS before and after. Lane gates: full suite **1383/1383**, typecheck 0. Produced by the repair lane as commit `d791a76`, fast-forwarded to `main`.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-dataset-hash-guards-the-committed-audit-dataset-only);
+  [execution chain](optimizations.md#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
+
 ## 2026-11-30 — The eval suite can back what it claims: a recorded mutation score, reproducible live runs, 78 pinned rules
 
 - **Claim:** the evaluation system now measures what it says it measures. A

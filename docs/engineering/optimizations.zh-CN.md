@@ -26,6 +26,86 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-11-30 —— 评估重建暴露的五个缺陷：两个由修复通道关闭，一个实测后留给所有者，两个写明
+
+- **目标 / 假设：** 关闭重建后的 eval 在 2026-11-30 记录的五个产品缺陷，每一个都走 AGENTS.md
+  第 4 条指定的通道，并各用一个测试钉住。假设：修复通道能独立完成一个 planner 修复和一个
+  gate 修复；Seatbelt 那一行与负载失败需要的则是一个决定，而不是一个补丁。
+- **取舍：** [提到提交说明、或请求自己禁止提交，都不算外部动作](../architecture/trade-offs.zh-CN.md#2026-11-30--提到提交说明或请求自己禁止提交都不算外部动作)、
+  [数据集哈希只守护仓库内的审计数据集](../architecture/trade-offs.zh-CN.md#2026-11-30--数据集哈希只守护仓库内的审计数据集)、
+  [没有可写根的 Seatbelt profile 不得输出无路径的写放行](../architecture/trade-offs.zh-CN.md#2026-11-30--没有可写根的-seatbelt-profile-不得输出无路径的写放行)、
+  [两个 benchmark 测试文件不做改动](../architecture/trade-offs.zh-CN.md#2026-11-30--两个-benchmark-测试文件不做改动负载下的失败没有复现)、
+  [删除 `src/workers/worker-env.ts`](../architecture/trade-offs.zh-CN.md#2026-11-30--删除-srcworkersworker-envts并用测试拒绝无人导入的模块)。
+  五条都在修复通道第一次运行之前追加（14:44 UTC；通道 14:45 开始）。gate 与 Seatbelt 两条在
+  对应的通道运行之后做过更正，各自写明了更正内容；决定本身写在运行之前。
+- **变更：** (1) 通道的 commit `0ef8868`：`src/planning/fallback-planner.ts` 逐个检查每处
+  `提交`，因此后面跟着 `说明 / 各做了什么 / 记录 / 历史 / 前`、或前面是状态标记与禁令
+  （`未 / 已 / 不 / 没 / 勿 / 别`，以及 `不要 / 无需 / 不必`）的，都不算动作；
+  `test/regression/commit-reference-local-plan.test.ts`。(2) 通道的 commit `d791a76`：
+  `src/eval/regression-gate.ts` 报告 `dataset_changed`，除非调用方传入 `auditFixture: false`；
+  `test/regression/gate-audit-external-file.test.ts`。(3) 不改生产代码：`test/path-gate.test.ts`
+  加一条钉住（"the production Seatbelt profile never carries a pathless write allow"）。(4) 不改动。
+  (5) 删除 `src/workers/worker-env.ts`；新增 `test/unimported-modules.test.ts`。
+- **Eval：** 除通道自己的 Worker 外，下面每条命令都不用 Provider。
+
+  | 项 | 命令 | 变更前 | 变更后 |
+  |---|---|---|---|
+  | 1 planner | `node --experimental-strip-types --test test/regression/commit-reference-local-plan.test.ts` | 红：1 个失败断言，对轨迹自己的请求报 "Got unwanted exception" | 1/1；连同 `test/fallback-planner.test.ts`、`test/plan-routing.test.ts`、`test/main-agent.test.ts` 与 `test/regression/` 为 75/75 |
+  | 1 planner，走一遍功能 | 在隔离的 clone home 里 `runQuery(home, <MCP 所有者任务的 prompt>)` | run `f38d44c5` 失败：`planning failed: 外部动作连接器尚未实现` | 规划通过；随后停在这个脚本没有配置端点的 Worker 构造处 |
+  | 1 planner，计数 | 一个脚本跑 8 条本地目标与 6 条外部目标 | 8 条本地里 5 条被拒；6 条外部全部被拒 | 8 条本地 0 条被拒；6 条外部全部被拒 |
+  | 2 gate | `npm run gate -- --audit /tmp/clone-defects/reordered-external.jsonl`（仓库内记录换序，因而哈希不同） | 退出 1，`[dataset_changed] audit` | 退出 0，PASS，audit 5 records · 4 labeled · agreement 100% |
+  | 2 gate | `node --experimental-strip-types --test test/regression/gate-audit-external-file.test.ts` | 红：1 个失败断言（在一次性 worktree 里还原了修复前的源文件） | 1/1；连同 `test/regression-gate.test.ts` 与 `test/regression/` 为 50/50 |
+  | 2 gate，不该变的部分 | `npm run gate`，以及对 40 条记录、没有标注的导出文件跑 `--audit` | PASS；FAIL，含 `dataset_changed` 与 2 个阈值 | PASS；FAIL，只剩同样 2 个阈值（正确：已标注记录为 0） |
+  | 3 Seatbelt | `node --experimental-strip-types /tmp/clone-defects/seatbelt-probe.ts`，`writeRoots: []` 的 profile 在 `/usr/bin/sandbox-exec` 下 | 在家目录下的临时目录里创建了文件（退出 0）；去掉那一行后 `Operation not permitted` | 不变；未修复。`test/path-gate.test.ts` 前后都通过，因为它钉的是生产调用方 |
+  | 4 负载 | 两个文件先 3 份、后 6 份，旁边先 2 份、后 3 份完整套件 | 9 次运行 9 次 16/16 | 不改动 |
+  | 5 死模块 | `node --experimental-strip-types --test test/unimported-modules.test.ts` | 失败 1：`src/workers/worker-env.ts` | 通过 1 |
+
+  第 1、2 行的"变更前"是这样复现的：在一次性 worktree 里放回修复前的源文件，而保留通道新写的
+  测试，跑出红色，再恢复通道的补丁；补丁本身没有被改写。在最终 commit 的那棵树上——因为别的
+  会话在这个检出里有未提交的工作，所以用由暂存区构造的干净 worktree——`npm test`
+  **1385/1385**，`npm run typecheck` 退出 0，`npm run lint:tests` 185 个文件干净，
+  `npm run gate` PASS，baseline 不变。
+- **Benchmark run：** 无。上面每条 eval 都是确定性的。通道自己的模型调用记在*执行链路*里：
+  Provider 是自动化 home 配置的本地 OpenAI 兼容端点（`http://127.0.0.1:3425`）；Worker 是
+  通道的默认选择（第一个能写文件的已启用 Worker）。**模型 ID 没有记录**：通道既不把它、也不把
+  token 总数写进报告或 Journal 的 `usage.recorded` 事件，所以这里无法确认。
+- **执行链路：** 一个会话，没有子代理。每个缺陷都先复现，并从各自的隔离 clone home 导出
+  （`CLONE_AI_HOME=/tmp/clone-defects/<缺陷>/home npm run traces -- export`），因此通道只读
+  一条轨迹，而不是所有者 home 里 29 条无关的待处理轨迹。然后运行
+  `CLONE_AI_HOME=<该 home> npm run repair -- --max-traces 1 --decision <说明> --worktrees-root /tmp/clone-defects/worktrees`。
+
+  | 运行 | 第一阶段 | 第二阶段 | 结果 |
+  |---|---|---|---|
+  | planner 第 1 次（`rsi/auto-fix-20261130T1445`） | 6 次调用，43,706 token，31.3 秒 | — | `not-red`：测试直接调用 planner，缺陷表现为抛出的 Error，闸门把它读成崩溃 |
+  | planner 第 2 次（`…T1446`） | 5 次调用，30,298 token，16.7 秒 | 9 次调用，70,488 token，48.2 秒 | `typecheck`：我的说明给的测试写法 `assert.doesNotThrow(fn, undefined, message)` 是 TS2345 |
+  | planner 第 3 次（`…T1449`，commit `0ef8868`） | 5 次调用，30,504 token，20.4 秒 | 6 次调用，37,590 token，27.1 秒 | **修复** |
+  | gate 第 1 次（`rsi/auto-fix-20261130T1452`） | 9 次调用，67,389 token，70.6 秒 | 6 次调用，37,069 token，17.4 秒 | `suite`：我的说明写的是以 `auditFixture === true` 为条件；这弄坏了 `test/regression-gate.test.ts` 里的既有测试，而通道不得削弱它 |
+  | gate 第 2 次（`…T1457`，commit `d791a76`） | 9 次调用，71,962 token，41.4 秒 | 6 次调用，38,444 token，18.0 秒 | **修复** |
+  | Seatbelt（`…T1454`） | 5 次调用，22,412 token，27.2 秒 | 3 次调用，9,797 token，10.0 秒 | `regression-still-red`：第二阶段读完两个文件后没有编辑；没有重试，`src/authority/` 在 `PROTECTED` 里 |
+
+  合计 69 次模型调用、459,659 token，约 328 秒模型时间，通道在 14:45 到 14:59 UTC 之间跑了
+  六次。两个通道 commit 在通道里过了各自的闸门（完整套件 planner 1382/1382、gate
+  1383/1383；typecheck 退出 0）；工作的 Agent 在验证 worktree 里对分支重跑了红与绿、
+  `npm run gate`（PASS，baseline 不变）、`npm run typecheck` 与 `npm run lint:tests`（干净），
+  然后把 `main` 快进到每个 commit。记录里的两处更正出自本会话：planner 缺陷不在意图分类器里，
+  `npm test` 也不是它的触发词；无路径的 Seatbelt 那一行并非不起作用。关于第二处：本会话写的
+  第一版探测脚本在结尾会把所有者的家目录整个删掉（它把家目录当成了临时根目录）；权限系统
+  拒绝了那条命令，脚本随后重写为只创建并删除两个具名的临时目录，之后才开始测量。
+- **优点：** 每个缺陷一个隔离 home，使每次通道运行只面对一条轨迹；落地的两个修复都各只有
+  一个函数。通道的闸门拦下了工作 Agent 的两份错误说明（`not-red`、`suite`）和一个类型错误，
+  三者都没有进入 `main`。两个修复的"变更前"都是用通道自己写的测试复现的，所以前后对比用的
+  就是事故自己的用例。
+- **缺点 / 下次：** 六次通道运行里有三次花在工作 Agent 的说明上，而不是缺陷上。对于表现为
+  抛出错误的缺陷，说明必须写明这一点并给出断言写法；改变默认行为的说明要先对照该模块的
+  既有测试，因为通道拒绝削弱它们是对的。通道报告应当带上 Worker 的模型 ID 与 token 总数；
+  这次是手工从 `usage.recorded` 事件里读的。三次实机样本被拒时确切的 objective 仍然未知，因为
+  `dispatch_task` 的参数不进 Journal。Seatbelt 缺陷在所有者决定之前保持打开；通道为它写的
+  红色测试放在 `/tmp/clone-defects/worktrees/rsi-20261130T1454`，未提交，也不持久。负载失败
+  没有留下报错信息，所以第 4 项是以"没有复现"关闭的，比"修复"要弱。
+- **可推翻条件：** 见各条。真实的提交请求若用了名词表里的词而被按本地规划，就推翻 planner
+  规则。`--audit` 被指向第二份仓库内数据集副本时，就推翻 gate 规则。一旦有了失败输出，就
+  推翻负载那一条。某个模块合法地不经 import 加载时，就推翻无人导入模块的测试。
+
 ### 2026-11-30 —— eval 套件围绕变异分数、有记录的 live 运行与所有者标注重建
 
 - **目标 / 假设：** 所有者问这套 eval 是否成熟到可以在面试里展示。审计的结论是确定性那一层

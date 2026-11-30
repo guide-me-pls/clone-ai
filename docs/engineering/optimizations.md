@@ -31,6 +31,121 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-11-30 — The five defects the eval rebuild surfaced: two closed by the repair lane, one measured and left to the owner, two written down
+
+- **Goal / hypothesis:** close the five product defects the rebuilt evals
+  recorded on 2026-11-30, each through the lane AGENTS.md rule 4 names, and
+  pin each with a test. Hypothesis: the lane can carry a planner fix and a
+  gate fix on its own; the Seatbelt line and the load failure would turn out
+  to need a decision rather than a patch.
+- **Trade-off:** [a mention of commit messages or a refused commit is not an
+  external action](../architecture/trade-offs.md#2026-11-30--a-mention-of-commit-messages-or-a-refused-commit-is-not-an-external-action),
+  [the dataset hash guards the committed audit dataset
+  only](../architecture/trade-offs.md#2026-11-30--the-dataset-hash-guards-the-committed-audit-dataset-only),
+  [a Seatbelt profile with no write roots must not emit a pathless write
+  allow](../architecture/trade-offs.md#2026-11-30--a-seatbelt-profile-with-no-write-roots-must-not-emit-a-pathless-write-allow),
+  [the two benchmark test files are not
+  changed](../architecture/trade-offs.md#2026-11-30--the-two-benchmark-test-files-are-not-changed-the-load-failure-did-not-reproduce),
+  [`src/workers/worker-env.ts` is
+  deleted](../architecture/trade-offs.md#2026-11-30--srcworkersworker-envts-is-deleted-and-a-test-refuses-an-unimported-module).
+  All five were appended before the first lane run (14:44 UTC; the lane
+  started at 14:45).
+- **Change:** (1) The lane's commit `0ef8868`:
+  `src/planning/fallback-planner.ts` checks each `提交` on its own, so a
+  following `说明 / 各做了什么 / 记录 / 历史 / 前`, or one of the state
+  markers and prohibitions before it (`未 / 已 / 不 / 没 / 勿 / 别`, and
+  `不要 / 无需 / 不必`), is not an action;
+  `test/regression/commit-reference-local-plan.test.ts`.
+  (2) The lane's commit `d791a76`: `src/eval/regression-gate.ts` reports
+  `dataset_changed` unless the caller passes `auditFixture: false`;
+  `test/regression/gate-audit-external-file.test.ts`. (3) No production change:
+  one pin in `test/path-gate.test.ts` ("the production Seatbelt profile never
+  carries a pathless write allow"). (4) No change. (5) `src/workers/worker-env.ts`
+  deleted; `test/unimported-modules.test.ts` added.
+  The gate entry and the Seatbelt entry were corrected after their lane runs
+  and each says so; the decision itself was written before either run.
+- **Eval:** no provider for any command below except the lane's own worker.
+
+  | Item | Command | Before | After |
+  |---|---|---|---|
+  | 1 planner | `node --experimental-strip-types --test test/regression/commit-reference-local-plan.test.ts` | red: 1 failing assertion, "Got unwanted exception" on the trace's own request | 1/1; 75/75 with `test/fallback-planner.test.ts`, `test/plan-routing.test.ts`, `test/main-agent.test.ts` and `test/regression/` |
+  | 1 planner, exercised | `runQuery(home, <the MCP owner prompt>)` in an isolated clone home | run `f38d44c5` failed: `planning failed: 外部动作连接器尚未实现` | planning passes; the harness then stops at worker construction, which needs an endpoint this harness does not set |
+  | 1 planner, counted | a script over 8 local and 6 external objectives | 5 of 8 local refused; 6 of 6 external refused | 0 of 8 local refused; 6 of 6 external refused |
+  | 2 gate | `npm run gate -- --audit /tmp/clone-defects/reordered-external.jsonl` (the committed records in another order, so another hash) | exit 1, `[dataset_changed] audit` | exit 0, PASS, audit 5 records · 4 labeled · agreement 100% |
+  | 2 gate | `node --experimental-strip-types --test test/regression/gate-audit-external-file.test.ts` | red: 1 failing assertion (production patch reverted in a disposable worktree) | 1/1; 50/50 with `test/regression-gate.test.ts` and `test/regression/` |
+  | 2 gate, unchanged | `npm run gate`, and `--audit` on the 40-record export, which carries no label | PASS; FAIL with `dataset_changed` and 2 thresholds | PASS; FAIL with the same 2 thresholds only (correct: 0 labeled records) |
+  | 3 Seatbelt | `node --experimental-strip-types /tmp/clone-defects/seatbelt-probe.ts`, profile with `writeRoots: []` under `/usr/bin/sandbox-exec` | a file was created in a scratch directory under the home (exit 0); without the pathless line `Operation not permitted` | unchanged; not fixed. `test/path-gate.test.ts` passes before and after because it pins the production caller |
+  | 4 load | the two files, 3 then 6 copies, beside 2 then 3 full suites | 9 of 9 runs 16/16 | no change |
+  | 5 dead module | `node --experimental-strip-types --test test/unimported-modules.test.ts` | fail 1: `src/workers/worker-env.ts` | pass 1 |
+
+  The before of rows 1 and 2 was reproduced by putting the pre-fix source file
+  back in a disposable worktree that held the lane's new test, then restoring
+  the lane's patch; the patch itself was not edited. On the tree of the final
+  commit, in a clean worktree built from the index because other sessions had
+  uncommitted work in this checkout: `npm test` **1385 of 1385**,
+  `npm run typecheck` exit 0, `npm run lint:tests` 185 files clean,
+  `npm run gate` PASS with the baseline unchanged.
+- **Benchmark run:** none. Every eval above is deterministic. The lane's own
+  model calls are under *Execution chain*: provider is the local
+  OpenAI-compatible endpoint the automation home configures
+  (`http://127.0.0.1:3425`); the worker is the lane's default (the first
+  enabled worker that can write files). **The model id is not recorded**: the
+  lane writes neither it nor the token totals into its report or journal
+  `usage.recorded` event, so the id is unconfirmed here.
+- **Execution chain:** one session; no subagents. Each defect was reproduced
+  first and exported from its own isolated clone home
+  (`CLONE_AI_HOME=/tmp/clone-defects/<defect>/home npm run traces -- export`),
+  so the lane read one trace and not the 29 unrelated pending ones in the
+  owner's home. Then `CLONE_AI_HOME=<that home> npm run repair -- --max-traces
+  1 --decision <brief> --worktrees-root /tmp/clone-defects/worktrees`.
+
+  | Run | Phase 1 | Phase 2 | Outcome |
+  |---|---|---|---|
+  | planner, 1st (`rsi/auto-fix-20261130T1445`) | 6 calls, 43,706 tokens, 31.3 s | — | `not-red`: the test called the planner bare, so the defect showed as a thrown Error, which the gate reads as a crash |
+  | planner, 2nd (`…T1446`) | 5 calls, 30,298 tokens, 16.7 s | 9 calls, 70,488 tokens, 48.2 s | `typecheck`: my brief's test shape `assert.doesNotThrow(fn, undefined, message)` is TS2345 |
+  | planner, 3rd (`…T1449`, commit `0ef8868`) | 5 calls, 30,504 tokens, 20.4 s | 6 calls, 37,590 tokens, 27.1 s | **fixed** |
+  | gate, 1st (`rsi/auto-fix-20261130T1452`) | 9 calls, 67,389 tokens, 70.6 s | 6 calls, 37,069 tokens, 17.4 s | `suite`: my brief said guard on `auditFixture === true`; that broke the existing test at `test/regression-gate.test.ts`, which the lane may not weaken |
+  | gate, 2nd (`…T1457`, commit `d791a76`) | 9 calls, 71,962 tokens, 41.4 s | 6 calls, 38,444 tokens, 18.0 s | **fixed** |
+  | Seatbelt (`…T1454`) | 5 calls, 22,412 tokens, 27.2 s | 3 calls, 9,797 tokens, 10.0 s | `regression-still-red`: phase 2 read the two files and made no edit; not retried, `src/authority/` is on `PROTECTED` |
+
+  In total 69 model calls and 459,659 tokens in about 328 s of model time, six
+  lane runs between 14:45 and 14:59 UTC. Both lane commits passed their own
+  gates in the lane (full suite 1382 of 1382 for the planner, 1383 of 1383
+  for the gate; typecheck exit 0); on the branch
+  in a verification worktree the working agent re-ran the red and the green,
+  `npm run gate` (PASS, baseline unchanged), `npm run typecheck` and
+  `npm run lint:tests` (clean), then fast-forwarded `main` to each commit.
+  The two corrections to the record are this session's own: the planner
+  defect is not in the intent classifier and `npm test` is not its trigger;
+  the pathless Seatbelt line is not inert. For the second, the first probe
+  script this session wrote would have removed the owner's home directory at
+  the end (it used the home as its scratch root); the permission system
+  refused that command, and the script was rewritten to create and remove two
+  named scratch directories before any measurement was taken.
+- **Pros:** one isolated home per defect kept every lane run on one trace, and
+  both landed fixes are one function each. The lane's gates caught two wrong
+  briefs from the working agent (`not-red`, `suite`) and one type error, and
+  none of the three reached `main`. Red-before was reproduced for both fixes
+  with the lane's own test, so the before/after is the incident's own case.
+- **Cons / next time:** three of six lane runs were spent on the working
+  agent's brief, not on the defect. A brief for a defect that shows as a
+  thrown error must say so and name the assertion shape; a brief that changes
+  a default must first be checked against the existing tests of that module,
+  because the lane is right to refuse to weaken them. The lane's report
+  should carry the worker's model id and token totals; today they were read
+  from `usage.recorded` events by hand. The exact refused objectives of the
+  three live samples remain unknown, because `dispatch_task` arguments are
+  not journaled. The Seatbelt defect is open until the owner decides; the
+  lane's red test for it sits uncommitted in
+  `/tmp/clone-defects/worktrees/rsi-20261130T1454`, which is not durable. The
+  load failure has no recorded message, so item 4 is closed as "not
+  reproduced", which is weaker than "fixed".
+- **Reversal condition:** per entry. Reverse the planner rule if a real
+  submission phrased with a listed noun is planned locally. Reverse the gate
+  rule if `--audit` is pointed at a second committed copy of the dataset.
+  Reverse the load decision the moment a failing output exists. Reverse the
+  unimported-module test if a module is legitimately loaded without an import.
+
 ### 2026-11-30 — The eval suite is rebuilt around a mutation score, recorded live runs and owner labels
 
 - **Goal / hypothesis:** the owner asked whether the evaluation system was

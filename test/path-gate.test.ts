@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { decideTool } from "../src/workers/native-agent-worker.ts";
 import { resolveGrants } from "../src/authority/path-gateway.ts";
 import { buildSeatbeltProfile } from "../src/authority/seatbelt.ts";
+import { agentExecSandboxProfile } from "../src/integrations/agent-exec-mcp.ts";
 import { isForbiddenPath } from "../src/authority/scope.ts";
 import { JsonWorkspaceCheckpointStore } from "../src/core/workspace-evidence.ts";
 
@@ -226,6 +227,39 @@ test("a strict-read profile never emits a filterless read allow, with or without
   // 有点名的根时才会输出放行规则，且它在家目录拒绝之后，按最后匹配规则授予的目录仍可读。
   assert.equal(granted.includes(allow), true);
   assert.ok(granted.indexOf(allow) > granted.indexOf(`(deny file-read* (subpath "${home}"))`));
+});
+
+test("the production Seatbelt profile never carries a pathless write allow", async (t) => {
+  // A pathless `(allow file-write*)` is not inert: measured under
+  // `/usr/bin/sandbox-exec` on macOS 27.0.1, a profile built with no write
+  // roots let a command create a file in the owner's home. The builder still
+  // emits that line when it has no root to list (see the 2026-11-30 trade-off
+  // entry); it reaches production only if a caller passes no write root, so
+  // the guard is on the callers. Every profile production builds is listed
+  // here and must name at least one write root.
+  // 无路径的 `(allow file-write*)` 并非不起作用：在 macOS 27.0.1 的 `/usr/bin/sandbox-exec`
+  // 下实测，以空的可写根构造出的 profile 让命令在家目录里创建了文件。构造器在没有根可列时
+  // 仍会输出这一行（见 2026-11-30 的取舍条目）；只有调用方不传可写根时它才会进入生产，
+  // 所以守卫放在调用方上。生产构造的每个 profile 都列在这里，且必须至少点名一个可写根。
+  const root = await mkdtemp(join(tmpdir(), "clone-gate-write-roots-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  // `agentExecSandboxProfile` is the one production caller of
+  // `buildSeatbeltProfile` today. A second caller is added to this list, not
+  // to a convention.
+  // `agentExecSandboxProfile` 是今天 `buildSeatbeltProfile` 唯一的生产调用方。再出现一个
+  // 调用方时要加进这份清单，而不是只记在约定里。
+  const profiles: Array<{ name: string; profile: string }> = [
+    { name: "agentExecSandboxProfile", profile: agentExecSandboxProfile(workspace) },
+  ];
+  for (const { name, profile } of profiles) {
+    const lines = profile.split("\n");
+    const pathless = lines.filter((line) => /^\(allow file-write\*\s*\)$/.test(line));
+    assert.deepEqual(pathless, [], `${name} emits a pathless write allow`);
+    const filtered = lines.filter((line) => /^\(allow file-write\* \(subpath /.test(line));
+    assert.ok(filtered.length > 0, `${name} names no write root`);
+  }
 });
 
 test("a checkpoint locator that is empty or names a sub-path is refused before any file is read", async (t) => {
