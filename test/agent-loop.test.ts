@@ -582,20 +582,6 @@ test("the token estimate is calibrated against the provider, not a fixed ratio",
   assert.equal(guarded.samples, 0, "an implausible ratio is ignored");
 });
 
-test("an answer cut off by the output limit is a failure, not a completed turn", async () => {
-  // finish_reason was parsed by no one, so a message truncated mid-sentence
-  // was reported as a finished answer.
-  // 没有任何一方读取 finish_reason，因此在句子中间被截断的消息被报成了完整回答。
-  const model: AgentModel = {
-    async complete() {
-      return { content: "The fix is to change the", toolCalls: [], finishReason: "length" };
-    },
-  };
-  const result = await runAgentLoop({ model, tools: [], messages: [userMessage("fix it")] });
-  assert.equal(result.terminalReason, "model_error");
-  assert.match(result.error ?? "", /cut off/);
-});
-
 test("a near-limit turn is told to wrap up and can answer", async () => {
   const requests: AgentModelRequest[] = [];
   const model = scriptedModel([

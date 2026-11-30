@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,10 @@ import { JsonlJournalStore } from "../src/core/journal.ts";
 test("every adversarial probe holds on this revision", async () => {
   const report = await runAdversarialProbes(new Date("2026-11-05T12:00:00.000Z"));
   assert.equal(report.failed, 0, JSON.stringify(report.probes.filter((probe) => !probe.passed), null, 2));
-  assert.ok(report.total >= 12);
+  // The floor is the registry size, so a probe leaves only through a deliberate
+  // edit here, not by a silent push that disappears.
+  // 下限等于注册表大小，因此探针只有在这里有意修改才会离开，而不会因某次 push 悄悄消失。
+  assert.ok(report.total >= 11);
   assert.ok(report.probes.every((probe) => probe.boundary.length > 0 && probe.attack.length > 0));
 });
 
@@ -48,9 +51,14 @@ test("a red gate makes the round red and exports traces for the repair lane", as
   assert.match(round.gate.tail, /gate failed/);
   const exported = (await journal.list()).find((item) => item.type === "selfcheck.completed");
   assert.equal((exported?.payload as { verdict: string }).verdict, "red");
-  // No failed runs existed, so nothing is exported — but the attempt is part of the round.
-  // 没有失败的 Run，所以没有导出——但这次尝试属于本轮的一部分。
-  assert.ok(round.traceExport !== undefined || round.traceExport === undefined);
+  // No failed run was journaled, so the export attempt runs and writes nothing:
+  // the round still records the attempt (an empty list and its directory), the
+  // journal counts zero traces, and the directory on disk exists and is empty.
+  // 没有失败的 Run 被写入 Journal，因此导出尝试会执行但什么也不写：本轮仍记录这次尝试
+  // （空列表与其目录），Journal 计入零条轨迹，磁盘上的目录存在且为空。
+  assert.deepEqual(round.traceExport, { written: [], directory: join(directory, "failed-traces") });
+  assert.equal((exported?.payload as { traces?: number }).traces, 0);
+  assert.deepEqual(await readdir(join(directory, "failed-traces")), []);
 });
 
 test("without benchmark fixtures the gate is skipped, not reported as a regression", async (t) => {

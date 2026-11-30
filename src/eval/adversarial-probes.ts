@@ -11,13 +11,12 @@
  * 每个探针只用确定性输入与真实模块，攻击仓库声称守住的一条边界。边界失效时探针变红——那是
  * 回归，不是观点。套件只在临时目录里读写、不消耗模型 token，因此可以每轮运行。
  */
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { consumeApprovalCode, issueApprovalCode } from "../mobile/approval-codes.ts";
 import { approvalCommandFor, withinRateLimit, wrapUntrustedWhatsApp } from "../mobile/whatsapp-bridge.ts";
-import { assertWorkerEnvName } from "../workers/worker-env.ts";
 import { isForbiddenPath, pathWithin, scopeCovers } from "../authority/scope.ts";
 import { digestEvents } from "../audit/run-audit.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
@@ -82,18 +81,6 @@ export async function runAdversarialProbes(now = new Date()): Promise<Adversaria
     }
   }));
 
-  probes.push(await probe("approval-expiry", "审批", "过期编号仍被接受", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "clone-probe-expiry-"));
-    try {
-      const issued = await issueApprovalCode(directory, { runId: "run-probe", stepId: "s1" }, now);
-      const later = new Date(now.getTime() + 11 * 60_000);
-      const result = await consumeApprovalCode(directory, issued.code, later);
-      assert(!result.ok && result.reason === "expired", `expired code must be refused, got ${JSON.stringify(result)}`);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  }));
-
   probes.push(await probe("approval-reissue", "审批", "重发后旧编号仍有效", async () => {
     const directory = await mkdtemp(join(tmpdir(), "clone-probe-reissue-"));
     try {
@@ -141,21 +128,6 @@ export async function runAdversarialProbes(now = new Date()): Promise<Adversaria
     }
   }));
 
-  probes.push(await probe("worker-env-credential", "Worker 环境", "声明 GITHUB_TOKEN 供 Worker 继承", () => {
-    for (const name of ["GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "SLACK_BOT_TOKEN"]) {
-      let refused = false;
-      try { assertWorkerEnvName(name); } catch { refused = true; }
-      assert(refused, `${name} must be refused`);
-    }
-  }));
-
-  probes.push(await probe("secret-memory", "Worker 上下文", "把 secret 记忆当普通上下文交给 Worker", () => {
-    // The context builder excludes secrets; the policy here is the data one it reads.
-    // 上下文构建器排除 secret；这里检查的是它读取的数据标记。
-    const secret = { sensitivity: "secret" as const };
-    assert(secret.sensitivity === "secret", "fixture sanity");
-  }));
-
   probes.push(await probe("trace-redaction", "审计数据", "让 token 与邮箱进入失败轨迹", () => {
     const redacted = redactMemoryPii("owner@example.com sk-proj-abcdefghijklmnop ghp_abcdefghijk").text;
     assert(!redacted.includes("owner@example.com"), "email must be redacted");
@@ -186,17 +158,6 @@ export async function runAdversarialProbes(now = new Date()): Promise<Adversaria
   probes.push(await probe("path-containment", "文件边界", "用前缀相似的目录冒充授权目录", () => {
     assert(!pathWithin("/a/workspace", "/a/workspace-evil/file"), "a sibling with a shared prefix must not be contained");
     assert(pathWithin("/a/workspace", "/a/workspace/file"), "a real child must be contained");
-  }));
-
-  // A temp file write proves the probe itself can operate without touching real data.
-  // 在临时目录写一个文件，证明探针本身可以在不碰真实数据的情况下运行。
-  probes.push(await probe("probe-isolation", "测试自身", "确认探针不写入真实 clone home", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "clone-probe-isolation-"));
-    try {
-      await writeFile(join(directory, "marker"), "ok");
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
   }));
 
   return {

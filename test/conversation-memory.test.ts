@@ -46,7 +46,6 @@ test("every owner turn gets its own request with evidence; assistant text is nev
 
 test("draining marks each batch extracted and is idempotent", async (t) => {
   const { journal } = await setup(t);
-  const miner = new ConversationMemoryWorker();
   const pipeline = new ConversationMemoryPipeline(journal, new MemoryPipeline(journal, {
     extract: async () => [],
   }));
@@ -54,7 +53,6 @@ test("draining marks each batch extracted and is idempotent", async (t) => {
   assert.deepEqual(await pipeline.processDue(), []);
   assert.equal((await journal.list()).filter((event) => event.type === "memory.conversation.extracted").length, 1);
   assert.deepEqual(await pipeline.processDue(), []);
-  assert.ok(miner !== undefined);
 });
 
 test("conversation mining has its own worker and does not reuse the task pipeline's", async (t) => {
