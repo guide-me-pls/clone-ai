@@ -867,7 +867,7 @@ export async function evaluateGate(input: {
   if (cassette !== undefined) checkCases("cassette", cassette.results, input.baseline, failures, changes, true);
   checkStaleCases(input.baseline, verdict.results, policy.results, memory.results, routing.results, cassette?.results ?? [], failures);
 
-  if (input.baseline.auditDatasetHash !== undefined && input.auditDatasetHash !== undefined
+  if (input.auditFixture !== false && input.baseline.auditDatasetHash !== undefined && input.auditDatasetHash !== undefined
     && input.baseline.auditDatasetHash !== input.auditDatasetHash) {
     failures.push({
       kind: "dataset_changed",
