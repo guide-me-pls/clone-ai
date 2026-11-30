@@ -409,17 +409,23 @@ function hasExternalActionCue(query: string, readOnly: boolean): boolean {
       if (query.includes(term)) return true;
       continue;
     }
-    if (readOnly) {
-      // Under an explicit read-only marker, only a named submission target is
-      // an action; a quoted error that merely contains the word is not.
-      // 在显式只读标记下，只有点名了提交目标才算动作；仅仅包含这个词的引用报错不算。
-      if (/(?<![未已不没勿别])提交\s*(?:pr|pull request|表单|申请|工单|报告|代码|改动|变更)/.test(query)) return true;
-      continue;
+    for (const match of query.matchAll(/提交/g)) {
+      const before = query.slice(0, match.index);
+      const after = query.slice(match.index + term.length);
+      // State markers and prohibitions apply to this occurrence, not the whole request.
+      // 状态标记和禁止指令只作用于当前这一处，而不是整个请求。
+      if (/(?:[未已不没勿别]|不要|无需|不必)\s*$/.test(before)) continue;
+      // References to commit details or a pre-commit condition are not actions.
+      // 对提交详情或提交前条件的引用不是动作。
+      if (/^\s*(?:说明|各做了什么|记录|历史|前)/.test(after)) continue;
+      if (readOnly) {
+        // Under read-only constraints, only a named submission target is an action.
+        // 在只读约束下，只有点名了提交目标才算动作。
+        if (/^\s*(?:pr|pull request|表单|申请|工单|报告|代码|改动|变更)/.test(after)) return true;
+      } else if (!/^的?(?:文件|改动|代码|变更|内容|版本|记录|状态)/.test(after)) {
+        return true;
+      }
     }
-    // Outside a read-only request, a state phrase ("未提交的文件") is still not
-    // an action; an imperative "提交" (optionally with a target) is.
-    // 非只读请求里，状态短语（"未提交的文件"）仍然不是动作；祈使的"提交"（可带目标）才是。
-    if (/(?<![未已不没勿别])提交(?!的?(?:文件|改动|代码|变更|内容|版本|记录|状态))/.test(query)) return true;
   }
   return false;
 }
