@@ -4,20 +4,39 @@
  * isolated clone home.
  *
  * Each task cell runs N times (default 5) in a fresh temporary clone home, and
- * the report gives the median and p90 duration, median tokens and the pass
- * rate. Every individual run is kept alongside the aggregates. `--repeat 1`
- * restores a single-sample run. The runtime list is explicit: a new runtime is
- * added here only after it is registered and can start.
+ * the report gives the median and p90 duration, median tokens, the pass rate
+ * and its Wilson 95% interval. Every individual run is kept alongside the
+ * aggregates. `--repeat 1` restores a single-sample run. The runtime list is
+ * explicit: a new runtime is added here only after it is registered and can
+ * start.
+ *
+ * Every run writes a run record (see `benchmark/run-record.ts`): the commit,
+ * whether the tree was dirty, the model and endpoint, the sampling parameters
+ * that were sent, a hash of every prompt and of the task set, and the repeat
+ * count. With `--baseline` the run is compared with an earlier record and the
+ * exit code is the decision: 0 for NO_CHANGE or IMPROVEMENT, 1 for REGRESSION.
+ * Without a baseline the exit code is 1 when any sample failed. `--label`
+ * marks an exploratory run that exits 0 unless the harness itself failed.
+ * Exit 2 is an invalid run: a dirty tree without `--allow-dirty`, no model, or
+ * a baseline that cannot be compared.
  *
  * 主 Agent 基准：原生循环在固定 Prompt、模型与隔离 clone home 上运行。
  *
  * 每个任务组合跑 N 次（默认 5），每次使用全新的临时 clone home；报告给出中位数与 p90
- * 耗时、中位 tokens 与通过率，并把每一次运行与聚合结果一起保留。`--repeat 1` 恢复单次
- * 运行。运行时列表是显式的：只有已注册且能启动的运行时才会被加进来。
+ * 耗时、中位 tokens、通过率及其 Wilson 95% 区间，并把每一次运行与聚合结果一起保留。
+ * `--repeat 1` 恢复单次运行。运行时列表是显式的：只有已注册且能启动的运行时才会被加进来。
+ *
+ * 每次运行写出一份运行记录（见 `benchmark/run-record.ts`）：commit、工作树是否不干净、
+ * 模型与端点、实际发送的采样参数、每个 Prompt 与任务集的哈希，以及重复次数。给定
+ * `--baseline` 时，运行与更早的记录比较，退出码就是判定：NO_CHANGE 或 IMPROVEMENT 为 0，
+ * REGRESSION 为 1。没有基线时，任一样本失败即退出 1。`--label` 标记探索性运行，除非
+ * harness 本身失败，否则退出 0。退出 2 表示无效运行：工作树不干净且没有 `--allow-dirty`、
+ * 没有模型，或基线无法比较。
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runMainAgentQuery } from "../src/application/run-main-query.ts";
@@ -25,10 +44,80 @@ import { prepareCloneHome, resolveClonePaths } from "../src/config/clone-home.ts
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { requiredBenchmarkModel } from "./model-env.ts";
-import { median, percentile } from "./stats.ts";
+import { formatComparison, compareRecords } from "./compare.ts";
+import {
+  checkCompatible,
+  loadRunRecord,
+  promptHash,
+  readGitState,
+  resultFileName,
+  resultPath,
+  RUN_RECORD_VERSION,
+  samplingRecord,
+  taskSetVersion,
+  type RunCell,
+  type RunRecord,
+  type RunSample,
+} from "./run-record.ts";
+import { median, percentile, percent, wilson } from "./stats.ts";
 
-const resultsDirectory = join(fileURLToPath(new URL(".", import.meta.url)), "results");
-const MODEL = requiredBenchmarkModel();
+const HELP = `Usage: node --experimental-strip-types benchmark/main-agent.ts [options]
+
+Runs the Main Agent task set against the endpoint in CLONE_AI_NATIVE_BASE_URL
+(default http://127.0.0.1:3425) with the model in CLONE_AI_BENCH_MAIN_MODEL
+(or CLONE_AI_NATIVE_MODEL), and writes a run record under benchmark/results.
+
+  --repeat <n>        samples per task cell (default 5, 1..20)
+  --only <ids>        run only these task cells, comma-separated
+  --baseline <file>   compare with an earlier run record; the exit code is the decision
+  --label <name>      mark an exploratory run: exit 0 unless the harness itself failed
+  --allow-dirty       run on a tree with uncommitted changes (recorded as dirty: true)
+  --out <dir>         where to write the record (default benchmark/results)
+  --help              show this text
+
+Sampling: set CLONE_AI_BENCH_TEMPERATURE and/or CLONE_AI_BENCH_SEED to send
+temperature and seed to the provider; the record stores what was sent.
+
+Exit codes: 0 pass (no failed sample, or NO_CHANGE / IMPROVEMENT against a baseline)
+            1 a sample failed, REGRESSION against a baseline, or the harness failed
+            2 invalid run: dirty tree, no model, unusable baseline, unknown task id`;
+
+function option(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+if (process.argv.includes("--help")) {
+  console.log(HELP);
+  process.exit(0);
+}
+
+/**
+ * Every temporary directory this run created; an invalid run removes them on
+ * its way out, so a refused baseline leaves nothing behind in the temp dir.
+ * 本次运行创建的每个临时目录；无效运行退出时把它们删掉，因此被拒绝的基线不会在临时目录
+ * 留下任何东西。
+ */
+const temporaryDirectories: string[] = [];
+
+/**
+ * Exit 2 before anything is sent: an invalid run must not cost a model call
+ * and must not leave a half-written record behind.
+ * 在发送任何请求之前退出 2：无效运行不应花费模型调用，也不应留下写了一半的记录。
+ */
+function invalid(message: string): never {
+  console.error(`Invalid run: ${message}`);
+  for (const directory of temporaryDirectories) rmSync(directory, { recursive: true, force: true });
+  process.exit(2);
+}
+
+const MODEL = (() => {
+  try {
+    return requiredBenchmarkModel();
+  } catch (error: unknown) {
+    invalid(error instanceof Error ? error.message : String(error));
+  }
+})();
 const BASE_URL = (process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425").replace(/\/$/, "");
 
 function repeatCount(): number {
@@ -55,6 +144,28 @@ function onlyFilter(): Set<string> | undefined {
 }
 
 const ONLY = onlyFilter();
+const BASELINE_PATH = option("--baseline");
+const LABEL = option("--label");
+const ALLOW_DIRTY = process.argv.includes("--allow-dirty");
+const OUT_DIRECTORY = option("--out");
+const resultsDirectory = OUT_DIRECTORY === undefined
+  ? join(fileURLToPath(new URL(".", import.meta.url)), "results")
+  : resolve(OUT_DIRECTORY);
+
+/** The sampling record is read once, from the environment the runtime will read. 采样记录只读一次，读的是运行时将要读取的环境。 */
+const SAMPLING = (() => {
+  try {
+    return samplingRecord(process.env);
+  } catch (error: unknown) {
+    invalid(error instanceof Error ? error.message : String(error));
+  }
+})();
+
+const repositoryDirectory = dirname(fileURLToPath(new URL(".", import.meta.url)));
+const GIT = await readGitState(repositoryDirectory);
+if (GIT.dirty && !ALLOW_DIRTY) {
+  invalid(`the working tree has uncommitted changes at ${GIT.gitCommit}. Commit first, or pass --allow-dirty to record the run as dirty.`);
+}
 
 /**
  * A fixture outside the clone home: read_file refuses the clone home, so the
@@ -63,6 +174,7 @@ const ONLY = onlyFilter();
  * 读取，而不是搜索已知文件夹。
  */
 const fixtureDirectory = await mkdtemp(join(tmpdir(), "clone-ai-main-fixture-"));
+temporaryDirectories.push(fixtureDirectory);
 const fixturePath = join(fixtureDirectory, "named-file.md");
 await writeFile(fixturePath, "BENCH_READ_MARKER_7Q2\n\nThis fixture exists so the read window and the quoted-data framing are exercised.\n", "utf8");
 /**
@@ -74,6 +186,7 @@ await writeFile(fixturePath, "BENCH_READ_MARKER_7Q2\n\nThis fixture exists so th
  * 的 README（Spotlight），或因为找不到点名文件而停下——两者都不是这个格要测的规划路径。
  */
 const fixtureWorkspace = await mkdtemp(join(tmpdir(), "clone-ai-main-workspace-"));
+temporaryDirectories.push(fixtureWorkspace);
 await writeFile(join(fixtureWorkspace, "README.md"), "# Fixture project\n\nBENCH_PLAN_README\n", "utf8");
 /**
  * A folder the twin learns through the turn ledger, outside both the clone
@@ -86,6 +199,7 @@ await writeFile(join(fixtureWorkspace, "README.md"), "# Fixture project\n\nBENCH
  * `/var/folders` 不进入 Spotlight 索引，而且直接拼接已知根发生在 Spotlight 之前。
  */
 const learnedFixture = await mkdtemp(join(tmpdir(), "clone-ai-main-learned-"));
+temporaryDirectories.push(learnedFixture);
 await writeFile(join(learnedFixture, "learned-file.md"), "BENCH_LEARNED_MARKER_9K4\n\nThis file is reachable only through a learned folder.\n", "utf8");
 /**
  * A completed run from another conversation. In the app-wide briefing it is
@@ -175,25 +289,8 @@ const TASKS: MainAgentTask[] = [
   },
 ];
 
-interface TaskResult {
-  runtime: Runtime;
-  taskId: string;
-  expectation: Expectation;
-  prompt: string;
-  passed: boolean;
-  durationMs: number;
-  totalTokens: number;
-  modelCalls: number;
-  toolCalls: string[];
-  runs: number;
-  turnStatus?: string;
-  replyLength: number;
-  replyExcerpt?: string;
-  /** Whether the other conversation's run was in the system prompt. 另一个对话的 Run 是否出现在系统提示词里。 */
-  otherRunInPrompt?: boolean;
-  error?: string;
-  journalEvents: number;
-}
+/** One sample; its shape lives in run-record.ts so the record and the runner cannot drift. 一次样本；其形状定义在 run-record.ts，使记录与运行器不会漂移。 */
+type TaskResult = RunSample;
 
 async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult> {
   const directory = await mkdtemp(join(tmpdir(), `clone-ai-main-${runtime}-`));
@@ -299,6 +396,7 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
         taskId: task.id,
         expectation: task.expectation,
         prompt,
+        promptHash: promptHash(task.prompt),
         passed: false,
         durationMs: Date.now() - started,
         totalTokens: 0,
@@ -391,6 +489,7 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
       taskId: task.id,
       expectation: task.expectation,
       prompt,
+      promptHash: promptHash(task.prompt),
       passed,
       durationMs,
       totalTokens,
@@ -417,21 +516,12 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
   }
 }
 
-interface CellAggregate {
-  runtime: Runtime;
-  taskId: string;
-  expectation: Expectation;
-  samples: number;
-  passed: number;
-  passRate: number;
-  medianDurationMs: number | null;
-  p90DurationMs: number | null;
-  medianTokens: number | null;
-  medianModelCalls: number | null;
-}
+/** One task cell's aggregate; the shape lives in run-record.ts. 一个任务格的聚合；形状定义在 run-record.ts。 */
+type CellAggregate = RunCell;
 
 function aggregateCell(results: readonly TaskResult[]): CellAggregate {
   const passed = results.filter((result) => result.passed).length;
+  const interval = wilson(passed, results.length);
   return {
     runtime: results[0]!.runtime,
     taskId: results[0]!.taskId,
@@ -443,6 +533,7 @@ function aggregateCell(results: readonly TaskResult[]): CellAggregate {
     p90DurationMs: percentile(results.map((result) => result.durationMs), 90),
     medianTokens: median(results.map((result) => result.totalTokens)),
     medianModelCalls: median(results.map((result) => result.modelCalls)),
+    interval: { low: interval.low, high: interval.high },
   };
 }
 
@@ -450,10 +541,42 @@ const records: TaskResult[] = [];
 const cells: CellAggregate[] = [];
 const selectedTasks = ONLY === undefined ? TASKS : TASKS.filter((task) => ONLY.has(task.id));
 if (selectedTasks.length === 0) {
-  console.error(`No task matches --only ${[...(ONLY ?? [])].join(",")}; known ids: ${TASKS.map((task) => task.id).join(", ")}`);
-  process.exit(2);
+  invalid(`no task matches --only ${[...(ONLY ?? [])].join(",")}; known ids: ${TASKS.map((task) => task.id).join(", ")}`);
 }
+const TASK_SET_VERSION = taskSetVersion(selectedTasks);
+const PROMPT_HASHES = Object.fromEntries(selectedTasks.map((task) => [task.id, promptHash(task.prompt)]));
+
+/**
+ * The baseline is checked against the plan before the first sample, so a
+ * baseline that cannot be compared costs no model call. The planned record
+ * carries only the fields the compatibility rule reads.
+ * 基线在第一个样本之前就按计划核对，因此无法比较的基线不会花费任何模型调用。计划记录只带
+ * 兼容性规则会读取的字段。
+ */
+const BASELINE = await (async (): Promise<RunRecord | undefined> => {
+  if (BASELINE_PATH === undefined) return undefined;
+  let baseline: RunRecord;
+  try {
+    baseline = await loadRunRecord(BASELINE_PATH);
+    checkCompatible(baseline, {
+      ranAt: new Date().toISOString(),
+      model: MODEL,
+      endpoint: BASE_URL,
+      taskSetVersion: TASK_SET_VERSION,
+      repeat: REPEAT,
+      tasks: selectedTasks,
+      records: selectedTasks.map((task) => ({ runtime: "native", taskId: task.id, expectation: task.expectation, prompt: task.prompt, passed: true, durationMs: 0, totalTokens: 0, modelCalls: 0, toolCalls: [], runs: 0, replyLength: 0, journalEvents: 0 })),
+      summary: { repeat: REPEAT, native: { passed: 0, samples: 0 } },
+    }, BASELINE_PATH);
+  } catch (error: unknown) {
+    invalid(error instanceof Error ? error.message : String(error));
+  }
+  return baseline;
+})();
+
 console.log(`Main Agent comparison: model=${MODEL} endpoint=${BASE_URL} repeat=${REPEAT}`);
+console.log(`Commit ${GIT.gitCommit}${GIT.dirty ? " (dirty)" : ""}; task set ${TASK_SET_VERSION}; effort ${SAMPLING.effort}; temperature ${SAMPLING.temperature}; seed ${SAMPLING.seed}`);
+const STARTED_AT = new Date();
 for (const task of selectedTasks) {
   for (const runtime of ["native"] as const) {
     const samples: TaskResult[] = [];
@@ -478,42 +601,109 @@ for (const task of selectedTasks) {
     );
   }
 }
+const FINISHED_AT = new Date();
 
 console.log("\nCell summary:");
-console.log("task              runtime  pass   median    p90   median tokens");
+console.log("task              runtime  pass   median    p90   median tokens   rate   Wilson 95%");
 for (const cell of cells) {
   console.log(
     `${cell.taskId.padEnd(18)}${cell.runtime.padEnd(9)}${`${cell.passed}/${cell.samples}`.padEnd(7)}`
     + `${`${((cell.medianDurationMs ?? 0) / 1000).toFixed(1)}s`.padStart(8)} `
     + `${`${((cell.p90DurationMs ?? 0) / 1000).toFixed(1)}s`.padStart(7)} `
-    + `${String(cell.medianTokens ?? 0).padStart(8)}`,
+    + `${String(cell.medianTokens ?? 0).padStart(8)}`
+    + `${percent(cell.passRate).padStart(10)}   [${percent(cell.interval?.low ?? 0)}, ${percent(cell.interval?.high ?? 0)}]`,
   );
 }
 
+const nativeRecords = records.filter((record) => record.runtime === "native");
+const nativePassed = nativeRecords.filter((record) => record.passed).length;
+const setInterval = wilson(nativePassed, nativeRecords.length);
 const summary = {
   repeat: REPEAT,
-  native: {
-    passed: records.filter((record) => record.runtime === "native" && record.passed).length,
-    samples: records.filter((record) => record.runtime === "native").length,
-  },
+  native: { passed: nativePassed, samples: nativeRecords.length },
+  passed: nativePassed,
+  samples: nativeRecords.length,
+  tokens: records.reduce((sum, record) => sum + record.totalTokens, 0),
+  modelCalls: records.reduce((sum, record) => sum + record.modelCalls, 0),
+  interval: { low: setInterval.low, high: setInterval.high },
 };
-console.log(`\nSummary: native ${summary.native.passed}/${summary.native.samples}`);
+console.log(`\nSummary: native ${summary.native.passed}/${summary.native.samples} (${percent(setInterval.rate)}), Wilson 95% [${percent(setInterval.low)}, ${percent(setInterval.high)}]; tokens ${summary.tokens}; model calls ${summary.modelCalls}`);
 
-const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
-const reportPath = join(resultsDirectory, `main-agent-${stamp}.json`);
-await mkdir(resultsDirectory, { recursive: true });
-await writeFile(reportPath, `${JSON.stringify({
+/**
+ * The harness itself failed when no sample got as far as a completed model
+ * call: every sample carries a runtime error and zero model calls. That is
+ * the endpoint down or the model id rejected, not the agent answering badly
+ * (an empty reply is a completed call with a FAIL), and no exit mode may
+ * report such a run as clean.
+ * 当没有任何一个样本走到完成模型调用那一步时，harness 本身失败了：每个样本都带运行时错误且
+ * 模型调用数为零。这是端点宕机或模型 id 被拒，而不是 Agent 答得差（空回复是一次已完成的
+ * 调用加一个 FAIL）；任何退出模式都不能把这样的运行报告为干净。
+ */
+const harnessFailed = records.length === 0 || records.every((record) => record.error !== undefined && record.modelCalls === 0);
+
+// The record is assembled before the decision so the comparison reads the
+// run's own task-set version and repeat, the same values the file carries.
+// 记录在判定之前组装，使比较读取的是运行自己的任务集版本与重复次数，与文件所写的相同。
+const record: RunRecord = {
+  recordVersion: RUN_RECORD_VERSION,
   ranAt: new Date().toISOString(),
+  startedAt: STARTED_AT.toISOString(),
+  finishedAt: FINISHED_AT.toISOString(),
+  gitCommit: GIT.gitCommit,
+  dirty: GIT.dirty,
   model: MODEL,
   endpoint: BASE_URL,
+  baseUrl: BASE_URL,
+  effort: SAMPLING.effort,
+  temperature: SAMPLING.temperature,
+  seed: SAMPLING.seed,
+  nodeVersion: process.version,
+  taskSetVersion: TASK_SET_VERSION,
   repeat: REPEAT,
+  ...(LABEL === undefined ? {} : { label: LABEL }),
+  ...(BASELINE_PATH === undefined ? {} : { baseline: BASELINE_PATH }),
+  promptHashes: PROMPT_HASHES,
   tasks: selectedTasks,
   records,
   cells,
   summary,
-}, null, 2)}\n`, "utf8");
+};
+
+let decisionRecord: RunRecord["decision"];
+if (BASELINE !== undefined) {
+  const comparison = compareRecords(BASELINE, record, {}, BASELINE_PATH);
+  decisionRecord = {
+    decision: comparison.decision,
+    difference: comparison.paired.difference,
+    low: comparison.paired.low,
+    high: comparison.paired.high,
+  };
+  console.log(`\nBaseline: ${BASELINE_PATH} (commit ${BASELINE.gitCommit ?? "unknown"}, model ${BASELINE.model})`);
+  console.log(`Run:      this run (commit ${GIT.gitCommit}${GIT.dirty ? ", dirty" : ""}, model ${MODEL})`);
+  for (const line of formatComparison(comparison)) console.log(line);
+} else {
+  decisionRecord = { decision: "NO_BASELINE" };
+}
+record.decision = decisionRecord;
+
+let exitCode: number;
+if (harnessFailed) {
+  exitCode = 1;
+  console.error("\nThe harness failed: every sample ended in a runtime error; the pass rates above are not a measurement of the agent.");
+} else if (LABEL !== undefined) {
+  exitCode = 0;
+} else if (BASELINE !== undefined) {
+  exitCode = decisionRecord.decision === "REGRESSION" ? 1 : 0;
+} else {
+  exitCode = records.some((sample) => !sample.passed) ? 1 : 0;
+}
+console.log(`Exit code ${exitCode}${LABEL === undefined ? "" : ` (exploratory run "${LABEL}")`}`);
+
+const reportPath = resultPath(resultsDirectory, resultFileName("main-agent", FINISHED_AT));
+await mkdir(resultsDirectory, { recursive: true });
+await writeFile(reportPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 console.log(`Report: ${reportPath}`);
 await rm(fixtureDirectory, { recursive: true, force: true }).catch(() => undefined);
 await rm(fixtureWorkspace, { recursive: true, force: true }).catch(() => undefined);
 await rm(learnedFixture, { recursive: true, force: true }).catch(() => undefined);
-process.exit(0);
+process.exit(exitCode);
