@@ -136,8 +136,10 @@ file keeps every attempt, including the ones that did not work.
   from `usage.recorded` events by hand. The exact refused objectives of the
   three live samples remain unknown, because `dispatch_task` arguments are
   not journaled. The Seatbelt defect is open until the owner decides; the
-  lane's red test for it sits uncommitted in
-  `/tmp/clone-defects/worktrees/rsi-20261130T1454`, which is not durable. The
+  lane's red test for it and the decision brief were copied out of the
+  temporary worktree into this session's hand-over note outside the
+  repository, and the worktree was then removed, so the brief in the
+  trade-off entry is what a later run has to rebuild the test from. The
   load failure has no recorded message, so item 4 is closed as "not
   reproduced", which is weaker than "fixed". That class is wider than those
   two files: one verification run of the final tree, while the machine's load

@@ -100,7 +100,8 @@
   既有测试，因为通道拒绝削弱它们是对的。通道报告应当带上 Worker 的模型 ID 与 token 总数；
   这次是手工从 `usage.recorded` 事件里读的。三次实机样本被拒时确切的 objective 仍然未知，因为
   `dispatch_task` 的参数不进 Journal。Seatbelt 缺陷在所有者决定之前保持打开；通道为它写的
-  红色测试放在 `/tmp/clone-defects/worktrees/rsi-20261130T1454`，未提交，也不持久。负载失败
+  红色测试与决定说明已从临时 worktree 复制到本会话在仓库之外的交接笔记里，随后该 worktree
+  被移除，所以之后的运行只能依据取舍条目里的说明重建这个测试。负载失败
   没有留下报错信息，所以第 4 项是以"没有复现"关闭的，比"修复"要弱。这一类比那两个文件更广：
   在机器负载均值 182 时，对最终那棵树的一次验证运行让另外两个测试失败——
   `test/nightly-rsi.test.ts` 的 "the nightly script rejects a protected edit before creating a
