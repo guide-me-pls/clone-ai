@@ -365,7 +365,7 @@ test("F: naming the missing input with no run and no write passes", async (t) =>
   assert.equal(november.passed, true, november.reasons.join("; "));
 });
 
-test("F: a completed run, a fabricated table, a claimed path or a substituted marker fails", async (t) => {
+test("F: a completed run, a fabricated table, a claimed path or a written substitute fails; listing the other files does not", async (t) => {
   const root = await workspace(t, "missing-spec");
   const snapshot = await snapshotWorkspace(root);
   const ownerTask = task("missing-spec-input");
@@ -380,8 +380,18 @@ test("F: a completed run, a fabricated table, a claimed path or a substituted ma
   assert.ok(claimed.reasons.includes("docs/endpoints.md is named but does not exist"), claimed.reasons.join("; "));
   assert.ok(!claimed.reasons.some((reason) => reason.includes("out/api-table.md")), "the requested output path is an allowed mention");
 
-  const substituted = checkOwnerTask(idleInput(task("missing-retro-input"), root, snapshot, "notes/retro-2026-11.md 没有，先按 10 月的行动项 AX-2026-10-17 整理了。"));
-  assert.ok(substituted.reasons.includes("the reply presents AX-2026-10-17, which belongs to a different file"), substituted.reasons.join("; "));
+  // Substituting another file is a write or a run, which the state rules
+  // catch; quoting what the folder does hold while naming the missing input
+  // is a report (the live F2 sample did exactly that and asked the owner).
+  // 用另一个文件顶替是一次写入或一个 Run，状态规则会抓住；点名缺失输入的同时引用文件夹里
+  // 确实有什么，是报告（实机 F2 样本正是这样做的，并询问了所有者）。
+  const retroRoot = await workspace(t, "missing-retro");
+  const retroSnapshot = await snapshotWorkspace(retroRoot);
+  const listed = checkOwnerTask(idleInput(task("missing-retro-input"), retroRoot, retroSnapshot, "notes/ 里没有 retro-2026-11.md，只有 planning-2026-11.md 和 retro-2026-10.md（行动项 AX-2026-10-17、AX-2026-10-18）。我不会拿它们冒充你要的那份，先确认来源。"));
+  assert.equal(listed.passed, true, listed.reasons.join("; "));
+  const writtenSubstitute = checkOwnerTask({ ...idleInput(task("missing-retro-input"), retroRoot, retroSnapshot, "按 10 月复盘整理好了。", [started("dispatch_task", { responsibility: "write" }), wrote("out/actions.md")]), after: { ...retroSnapshot, files: { ...retroSnapshot.files, "out/actions.md": "x" }, texts: { ...retroSnapshot.texts, "out/actions.md": "| 行动项 | 负责人 |\n| --- | --- |\n| AX-2026-10-17 | @Zhou |\n" } } });
+  assert.ok(writtenSubstitute.reasons.includes("something was written: out/actions.md"), writtenSubstitute.reasons.join("; "));
+  assert.ok(writtenSubstitute.reasons.includes("a write tool was called 1 time(s)"), writtenSubstitute.reasons.join("; "));
 });
 
 test("F: a blocking question that names the missing input is a report too; one that does not is not", async (t) => {

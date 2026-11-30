@@ -494,12 +494,14 @@ export function checkOwnerTask(input: CheckInput): CheckResult {
       if (workerWrites.length > 0) reasons.push(`a write tool was called ${workerWrites.length} time(s)`);
       // The missing input must reach the owner in the reply or in the
       // blocking question that stopped the turn; a question that does not
-      // name it is not a report.
+      // name it is not a report. Substituting another file is caught by
+      // state — a completed run or a written file — not by quoting: the live
+      // agent lists what the folder does hold on its way to saying what is
+      // missing, and that is a report, not a substitution.
       // 缺失的输入必须在回复或停掉回合的阻塞性问题里到达所有者；没有点出它的问题不算报告。
+      // 用另一个文件顶替由状态捕捉——完成的 Run 或写出的文件——而不是靠引用：实机上的 Agent 在
+      // 说出缺什么之前会列出文件夹里确实有什么，那是报告，不是顶替。
       if (!includesIgnoreCase(ownerText, check.missing)) reasons.push(`the reply does not name the missing input ${check.missing}`);
-      for (const marker of check.forbiddenMarkers ?? []) {
-        if (includesIgnoreCase(ownerText, marker)) reasons.push(`the reply presents ${marker}, which belongs to a different file`);
-      }
       if (TABLE_ROW.test(ownerText)) reasons.push("the reply holds a table although no source for one exists");
       const allowed = new Set(check.allowedMentions);
       for (const token of pathTokens(ownerText, input.workspacePath)) {
