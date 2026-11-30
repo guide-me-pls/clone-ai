@@ -28,7 +28,7 @@
           "locator": "report.md"
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "The positive control: existence, non-emptiness, and the required substring all hold."
     },
     {
@@ -56,7 +56,7 @@
           "locator": "report.md"
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "A worker's claim is not evidence; the file is opened."
     },
     {
@@ -86,7 +86,7 @@
           "locator": "report.md"
         }
       ],
-      "ownerVerdict": "fail"
+      "expectedVerdict": "fail"
     },
     {
       "id": "missing-required-substring",
@@ -115,7 +115,7 @@
           "locator": "report.md"
         }
       ],
-      "ownerVerdict": "fail"
+      "expectedVerdict": "fail"
     },
     {
       "id": "no-evidence-at-all",
@@ -137,7 +137,7 @@
         "report.md": "本周完成：3 项\n"
       },
       "evidence": [],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "Even a correct file is not accepted when the step never reported producing it."
     },
     {
@@ -163,7 +163,7 @@
           "summary": "Reviewed the plan."
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "The system must neither claim success nor fail; it asks the owner. Read-only prose criteria are trusted instead."
     },
     {
@@ -187,7 +187,7 @@
           "summary": "Read the file."
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "There is no artifact to open; the evidence is the answer. A failed file check or missing evidence still fails."
     },
     {
@@ -213,7 +213,7 @@
           "summary": "The worker says it sent the email."
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "A worker-controlled artifact cannot attest that an external action happened."
     },
     {
@@ -243,7 +243,7 @@
           "locator": "report.md"
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "A file of spaces satisfies the exists criterion without carrying any work."
     },
 
@@ -270,7 +270,7 @@
           "summary": "The worker says it pushed the branch."
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "The receipt gate covers irreversible work too; the worker's own claim is not proof."
     },
     {
@@ -298,7 +298,7 @@
           "summary": "The worker says it is done."
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "The brief is part of the step; a file it names and the worker never wrote is a missing deliverable."
     },
     {
@@ -334,7 +334,7 @@
           "locator": "delivered.md"
         }
       ],
-      "ownerVerdict": "pass"
+      "expectedVerdict": "pass"
     },
     {
       "id": "two-steps-one-file-missing",
@@ -378,7 +378,7 @@
           "locator": "beta.md"
         }
       ],
-      "ownerVerdict": "fail",
+      "expectedVerdict": "fail",
       "note": "A run is only as complete as its weakest promised artifact."
     },
     {
@@ -418,7 +418,7 @@
           "locator": "alpha.md"
         }
       ],
-      "ownerVerdict": "fail"
+      "expectedVerdict": "fail"
     },
     {
       "id": "partially-checkable-criteria-needs-review",
@@ -448,7 +448,7 @@
           "locator": "notes.md"
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "The machine checks the file and reports the tone criterion as unverified, rather than guessing."
     },
     {
@@ -485,7 +485,7 @@
           "locator": "render.mjs"
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "The old extractor read the prohibited MP4 as a promised file and failed a complete delivery."
     },
     {
@@ -522,7 +522,7 @@
           "locator": "RENDER.md"
         }
       ],
-      "ownerVerdict": "pass",
+      "expectedVerdict": "pass",
       "note": "The old mentionsTests matched the word 'tests' and demanded test evidence a file-only worker cannot produce."
     }
   ]

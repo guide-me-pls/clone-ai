@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "560e7a43-prose-path-is-not-a-required-input",
+  "title": "Build the model",
+  "incident": {
+    "runId": "560e7a43",
+    "traceId": "560e7a43",
+    "date": "2026-11-18",
+    "logEntry": "Required input missing: vendor/three.module.js"
+  },
+  "plan": {
+    "steps": [
+      {
+        "id": "step-1",
+        "title": "Build the model",
+        "instructions": "Build the interactive model with vendor/three.module.js.",
+        "risk": "read_only",
+        "acceptanceCriteria": []
+      }
+    ]
+  },
+  "evidence": [],
+  "expectedVerdict": "fail",
+  "labelSource": "agent",
+  "note": "Runs 560e7a43, 5909c705 and 87c526d5 (only the id prefixes are public; the date is the 2026-11-18 trade-off entry's date) aborted when the native worker promoted the ENOENT of vendor/three.module.js to native-missing-input, although the path occurred only in the step's prose. The step aborted before producing evidence, so the verifier's verdict on the recorded run is fail, and that is what this cassette pins: a step with no evidence fails verification. The worker-side defect is pinned by test/regression/native-missing-input.test.js, not by the verdict suite.",
+  "digest": "466cf60af008de564a52264e54fdf39142103df042c5795021137d756c74312e"
+}
