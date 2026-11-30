@@ -139,6 +139,24 @@ confusion matrix and an exact bound on false passes, and it refuses to call a
 grader trusted below 59 labeled runs. A judge that is wrong by construction is
 caught first. See [grader-calibration.md](../docs/engineering/grader-calibration.md).
 
+## Owner task set (`npm run bench:owner`)
+
+Thirteen realistic owner requests, each run in a fresh clone home and a fresh
+copy of a fixture workspace, and judged by state: journal tool calls,
+workspace snapshots, `git status`, a test command's exit code and the
+owner-question log, never a judge model.
+
+```bash
+npm run bench:owner -- --suite smoke --repeat 2 --label try
+npm run bench:owner -- --repeat 3 --baseline <record>
+```
+
+The first live run passed almost everything: re-checked offline under the
+current checkers, 22 of 23 recorded samples passed and one is inconclusive.
+So the set is a floor that catches breakage, not a ruler that ranks builds,
+until harder tasks are added. The checkers also have known gaps; both are
+listed in [owner-task-set.md](../docs/engineering/owner-task-set.md).
+
 
 ## Capability benchmark: one-query FPS (`benchmark/capability/shadowport-fps`)
 

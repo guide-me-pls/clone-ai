@@ -112,6 +112,22 @@ prompt 哈希与任务集版本；按单元格与整体输出 Wilson 区间；�
 误通过的精确上界；标注不到 59 个运行时拒绝称评分器可信。故意判反的评分器必须先被抓到。
 见 [grader-calibration.zh-CN.md](../docs/engineering/grader-calibration.zh-CN.md)。
 
+## 所有者任务集（`npm run bench:owner`）
+
+十三条真实的所有者请求，每条都在全新的 clone home 与全新的 fixture 工作区副本里运行，
+并以状态判定：journal 工具调用、工作区快照、`git status`、测试命令退出码与所有者提问日志，
+从不用裁判模型。
+
+```bash
+npm run bench:owner -- --suite smoke --repeat 2 --label try
+npm run bench:owner -- --repeat 3 --baseline <record>
+```
+
+第一次 live 运行几乎全部通过：用当前检查器离线复核，23 个已记录样本里 22 个通过、
+1 个无法判定。所以在加入更难的任务之前，这套任务集是一个能发现损坏的地板，而不是一把
+能给不同版本排名的尺子。检查器还有已知的漏洞，两者都列在
+[owner-task-set.zh-CN.md](../docs/engineering/owner-task-set.zh-CN.md) 里。
+
 
 ## 能力评测：一次性 FPS（`benchmark/capability/shadowport-fps`）
 
