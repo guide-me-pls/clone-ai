@@ -7,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import { AgentMemoryWorker, miningPrompt, parseJsonArray, validateCandidates } from "../src/memory/agent-memory-worker.ts";
 import type { Evidence, MemoryCandidate } from "../src/core/contracts.ts";
 import type { PendingMemoryJob } from "../src/memory/memory-pipeline.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 
 
 function miningJob(evidenceIds: string[] = ["ev-1", "ev-2"]): PendingMemoryJob {
@@ -167,17 +168,10 @@ test("missing or malformed candidate files are reported as extraction failures",
   await assert.rejects(mine(t, { json: "not json at all" }), /invalid JSON/i);
 });
 
-test("the default miner fails clearly when the endpoint is not configured", async () => {
+test("the default miner fails clearly when the endpoint is not configured", async (t) => {
   const worker = new AgentMemoryWorker();
-  const previous = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  delete process.env.CLONE_AI_NATIVE_MODEL;
-  delete process.env.CLONE_AI_NATIVE_BASE_URL;
-  try {
-    await assert.rejects(worker.extract(miningJob()), /memory mining failed.*endpoint is not configured/i);
-  } finally {
-    if (previous.model !== undefined) process.env.CLONE_AI_NATIVE_MODEL = previous.model;
-    if (previous.base !== undefined) process.env.CLONE_AI_NATIVE_BASE_URL = previous.base;
-  }
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: undefined, CLONE_AI_NATIVE_BASE_URL: undefined });
+  await assert.rejects(worker.extract(miningJob()), /memory mining failed.*endpoint is not configured/i);
 });
 
 test("the default miner sends a tool-free request using the saved endpoint", async (t) => {

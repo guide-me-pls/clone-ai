@@ -48,6 +48,7 @@ function bigPng(size: number): Buffer {
   ]);
 }
 import { companionFetch } from "./helpers/companion-api.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 
 // The conversation-driven entry exists and validates input without touching a
 // model; the full chain is covered by the gated live acceptance test.
@@ -96,22 +97,13 @@ test("a client disconnect cancels the native turn", async (t) => {
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = {
-    model: process.env.CLONE_AI_NATIVE_MODEL,
-    base: process.env.CLONE_AI_NATIVE_BASE_URL,
-  };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}` });
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-abort-"));
   const server = await startCompanionServer({ port: 0, dataDirectory });
   t.after(async () => {
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
     // The aborted turn's audit append may land just after the server closes;
     // retry the directory removal rather than racing that last write.
     // 被中止回合的审计追加可能在 Server 关闭后才落盘；重试删除目录，而不是与最后一笔写入竞速。
@@ -176,19 +168,13 @@ test("the stream forwards tool progress before it forwards the answer", async (t
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}` });
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-tools-"));
   const server = await startCompanionServer({ port: 0, dataDirectory });
   t.after(async () => {
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
     await rm(dataDirectory, { recursive: true, force: true });
   });
 
@@ -242,19 +228,13 @@ test("a first-send no_progress turn streams the owner-facing summary", async (t)
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}` });
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-no-progress-"));
   const server = await startCompanionServer({ port: 0, dataDirectory });
   t.after(async () => {
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
     await rm(dataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
   });
 
@@ -300,19 +280,13 @@ test("a realistic image attachment is accepted and a retried JSON turn replays t
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}` });
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-image-"));
   const server = await startCompanionServer({ port: 0, dataDirectory });
   t.after(async () => {
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
     await rm(dataDirectory, { recursive: true, force: true });
   });
 
@@ -358,9 +332,7 @@ test("the Main Agent reads its project instructions from the internal base", asy
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}` });
   const workspaceDirectory = await mkdtemp(join(tmpdir(), "clone-ai-workspace-rules-"));
   await writeFile(join(workspaceDirectory, "AGENTS.md"), "# Workspace rules\n\nWORKSPACE_MARKER_ONLY_IN_THE_CONFIGURED_FOLDER\n");
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-workspace-"));
@@ -369,10 +341,6 @@ test("the Main Agent reads its project instructions from the internal base", asy
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
     await rm(workspaceDirectory, { recursive: true, force: true });
     await rm(dataDirectory, { recursive: true, force: true });
   });
@@ -453,26 +421,19 @@ test("a turn sends the model and effort chosen in the composer to the provider",
   await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
   const address = modelServer.address();
   if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
-  const saved = {
-    model: process.env.CLONE_AI_NATIVE_MODEL,
-    base: process.env.CLONE_AI_NATIVE_BASE_URL,
-    effort: process.env.CLONE_AI_MAIN_EFFORT,
-  };
-  process.env.CLONE_AI_NATIVE_MODEL = "settings-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
-  delete process.env.CLONE_AI_MAIN_EFFORT;
+  // `undefined` unsets CLONE_AI_MAIN_EFFORT so the test measures the provider default, not the shell's.
+  // `undefined` 会清除 CLONE_AI_MAIN_EFFORT，让测试衡量的是 Provider 默认值而不是 shell 里的值。
+  pinEnv(t, {
+    CLONE_AI_NATIVE_MODEL: "settings-model",
+    CLONE_AI_NATIVE_BASE_URL: `http://127.0.0.1:${address.port}`,
+    CLONE_AI_MAIN_EFFORT: undefined,
+  });
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-choice-"));
   const server = await startCompanionServer({ port: 0, dataDirectory });
   t.after(async () => {
     await server.close();
     modelServer.closeAllConnections?.();
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
-    if (saved.effort === undefined) delete process.env.CLONE_AI_MAIN_EFFORT;
-    else process.env.CLONE_AI_MAIN_EFFORT = saved.effort;
     await rm(dataDirectory, { recursive: true, force: true });
   });
 

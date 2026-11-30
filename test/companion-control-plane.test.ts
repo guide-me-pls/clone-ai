@@ -13,6 +13,7 @@ import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
 import { createScriptedAgentRegistry } from "./fixtures/scripted-adapter.ts";
 import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 import { companionFetch } from "./helpers/companion-api.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 import { beginInvocation, invocationLedgerPath } from "../src/audit/invocation-ledger.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { createJournalStore, SqliteJournalStore } from "../src/core/sqlite-journal.ts";
@@ -1269,18 +1270,8 @@ test("a run the owner cancelled while it awaited review drops the review from it
   // called.
   // 取消前会先解析已配置的 Worker；Run 并未在执行，因此占位的 native 端点就够了，
   // 什么都不会被调用。
-  const savedNative = { model: process.env.CLONE_AI_NATIVE_MODEL, base: process.env.CLONE_AI_NATIVE_BASE_URL };
-  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-  process.env.CLONE_AI_NATIVE_BASE_URL = "http://127.0.0.1:9";
-  let cancelled: Response;
-  try {
-    cancelled = await companionFetch(url, token, `/api/runs/${RUN_ID}/cancel`, { method: "POST" });
-  } finally {
-    if (savedNative.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = savedNative.model;
-    if (savedNative.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = savedNative.base;
-  }
+  pinEnv(t, { CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: "http://127.0.0.1:9" });
+  const cancelled = await companionFetch(url, token, `/api/runs/${RUN_ID}/cancel`, { method: "POST" });
   assert.equal(cancelled.status, 200, await cancelled.clone().text());
   assert.equal((await cancelled.json() as { status: string }).status, "cancelled");
 

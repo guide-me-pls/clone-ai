@@ -29,6 +29,7 @@ import {
   WhatsAppSetupService,
 } from "../src/mobile/whatsapp-setup.ts";
 import { persistCompanionEndpoint } from "../src/companion-auth.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 
 const secret = "test-app-secret";
 
@@ -71,9 +72,39 @@ function config(overrides: Partial<WhatsAppCloudConfig> = {}): WhatsAppCloudConf
     allowedNumbers: allowedWhatsAppNumbers(["+86 138 0000 0000"]),
     graphVersion: "v23.0",
     host: "127.0.0.1",
-    port: 4318,
+    // WhatsAppBridge itself never listens; it only receives webhooks in-process here, so no port is
+    // bound. 0 keeps the fixture honest: should a server ever start from it, the OS picks a free port
+    // instead of colliding with the owner's bridge on 4318.
+    // WhatsAppBridge 自身不监听，这里只是在进程内接收 webhook，因此不会绑定任何端口。写 0 让夹具保持诚实：
+    // 万一日后有服务从它启动，系统会分配空闲端口，而不会与所有者跑在 4318 上的桥冲突。
+    port: 0,
     ...overrides,
   };
+}
+
+/**
+ * Reserve a port by binding 0, read the number the OS assigned, and release it. The number is
+ * free again before the child binds it, so another process could take it in that gap; the child
+ * binds within milliseconds, the suite runs these one at a time, and the test asserts the address
+ * the child reports — so a lost race fails loudly instead of silently. A fixed number would
+ * collide with a second test run or with the owner's own bridge on every run.
+ * 先绑定 0 端口来占位，读出系统分配的号码再释放。在子进程绑定之前该号码再次空闲，理论上别的进程可能在这个空隙抢占；
+ * 但子进程会在毫秒内绑定，测试集也只串行运行这类测试，并且测试会断言子进程报告的地址——因此即使抢输了也会明确失败，
+ * 而不是悄无声息。若用固定号码，则每次运行都会与另一次测试或所有者自己的桥冲突。
+ */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      probe.off("error", reject);
+      resolve();
+    });
+  });
+  const address = probe.address();
+  if (address === null || typeof address === "string") throw new Error("the port probe did not bind a TCP port");
+  await new Promise<void>((resolve, reject) => probe.close((error) => (error === undefined ? resolve() : reject(error))));
+  return address.port;
 }
 
 test("WhatsApp verification accepts only the exact verify token", () => {
@@ -372,8 +403,17 @@ test("WhatsApp env parsing preserves values without exposing unrelated shell dat
 
 test("the binding UI can save secrets without ever reading them back", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-whatsapp-setup-"));
-  t.after(async () => rm(directory, { recursive: true, force: true }));
+  // saveBinding spawns the bridge as a detached child that listens on
+  // process.env.CLONE_AI_WHATSAPP_PORT, 4318 by default — the owner's own bridge. Give this run a
+  // free port and restore the variable afterwards; the stop hook is registered before the removal
+  // so the child is gone before its directory disappears.
+  // saveBinding 会以脱离的子进程派生桥，监听 process.env.CLONE_AI_WHATSAPP_PORT，默认 4318——即所有者自己的桥。
+  // 这里给本次运行一个空闲端口，结束后恢复该变量；停止钩子先于目录删除注册，子进程消失后目录才会被删。
+  const port = await freePort();
+  pinEnv(t, { CLONE_AI_WHATSAPP_PORT: String(port) });
   const service = new WhatsAppSetupService(directory);
+  t.after(async () => { await service.stopBridge().catch(() => undefined); });
+  t.after(async () => rm(directory, { recursive: true, force: true }));
   const status = await service.saveBinding({
     accessToken: "access-token",
     phoneNumberId: "phone-id",
@@ -381,6 +421,12 @@ test("the binding UI can save secrets without ever reading them back", async (t)
     appSecret: "app-secret",
     allowedNumbers: "+86 138 0000 0000",
   });
+  // The service reports the port it configured, and the child reports the address it actually bound.
+  // 服务报告它配置的端口，子进程报告它实际绑定的地址。
+  assert.equal(status.bridge.running, true);
+  assert.equal(status.bridge.port, port);
+  const readyLine = (await readFile(join(directory, "whatsapp-bridge.log"), "utf8")).split("\n").find((line) => line.includes("\"whatsapp.bridge.ready\""));
+  assert.equal(readyLine === undefined ? undefined : (JSON.parse(readyLine) as { url?: string }).url, `http://127.0.0.1:${port}`);
   assert.equal(status.configured, true);
   assert.equal(status.phoneNumberId, "phone-id");
   assert.equal(status.verifyToken, "verify-token");
