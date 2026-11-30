@@ -9640,6 +9640,21 @@ now: the existing agent-exec test shows the sandbox refuses a write outside
 its workspace under `sandbox-exec`, and a new test in `test/path-gate.test.ts`
 fails on the day a production profile comes out without a write root.
 
+**Update, 2026-11-30: the owner authorized the hand fix.** Shown the
+measurement above and the fact that the lane cannot land a patch under
+`src/authority/`, the owner answered "Yes, hand-fix it". The fix is therefore
+made by hand, the one exception AGENTS.md rule 4 leaves to the owner, as it
+did for the 2026-11-17 verifier fix. The change is one guard in
+`buildSeatbeltProfile`: the write allow is pushed only when there is at least
+one root to name. Its regression test is the lane's own phase-1 file,
+`test/regression/seatbelt-no-write-roots.test.ts`, used as the lane wrote it;
+it was red on the unfixed builder. What gates the change: that test red then
+green; the same `sandbox-exec` probe as above, now refused in a scratch
+directory under the home and still allowed in the temp one; and the one
+production profile, `agentExecSandboxProfile`, byte-identical before and
+after. This paragraph is committed before the change it authorizes; the
+before and after are in the optimization log entry of the same date.
+
 **Reversal condition.** None for the decision; it reverses only if macOS
 changes what a filterless allow means, and the tests would then be the thing
 to rewrite.
