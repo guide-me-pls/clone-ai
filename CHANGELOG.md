@@ -6,19 +6,19 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
-### The five defects the rebuilt evals surfaced: two fixed by the repair lane, one measured and left for the owner, two written down
+### The five defects the rebuilt evals surfaced: two fixed by the repair lane, one fixed by hand with the owner's authorization, two written down
 
 A request that talks **about** commits, or forbids committing, is planned as local work instead of being refused as an external action: `最近三次提交各做了什么…每条写提交说明`, `不要提交 git` and `提交前先问我` no longer end in `外部动作连接器尚未实现`, while `把结论发给团队。` and `只读审查后提交 PR。` are still refused. The refusal came from the fallback planner's `提交` cue, not from the intent classifier, and `npm test` was never the trigger. `npm run gate -- --audit <file>` no longer reports `dataset_changed` for a file that is not the committed dataset; an owner's export is judged by its labels, thresholds and provenance.
 
-**A correction.** The eval log called the pathless `(allow file-write*)` that `buildSeatbeltProfile` emits with no write roots "inert". It is not: under `sandbox-exec` on macOS 27.0.1 that profile let a command write anywhere outside the protected roots. No production caller reaches the line today (the agent-exec profile always names a write root, and a test now guards that), and the one-line fix is not merged because `src/authority/` is on the repair lane's protected list.
+**A correction, and a fix.** The eval log called the pathless `(allow file-write*)` that `buildSeatbeltProfile` emitted with no write roots "inert". It was not: under `sandbox-exec` on macOS 27.0.1 that profile let a command write anywhere outside the protected roots. It is fixed: the write allow is now emitted only when it names a root, so a profile with no write roots denies writes. The fix was made by hand with the owner's authorization, because `src/authority/` is on the repair lane's protected list and the lane could not land it; its regression test is the one the lane wrote. No production profile changed: the agent-exec profile always named a write root and is byte-identical.
 
 `src/workers/worker-env.ts` is deleted; its unit test had already been removed on 2026-11-06. `test/unimported-modules.test.ts` now fails when a file under `src/` is imported by nothing. The two benchmark test files that failed under load in the eval rebuild's control run did not fail in nine loaded runs here and are unchanged; the trade-off entry says what evidence would reopen them.
 
-### 评估重建暴露的五个缺陷：两个由修复通道修复，一个实测后留给所有者，两个写明
+### 评估重建暴露的五个缺陷：两个由修复通道修复，一个经所有者授权手工修复，两个写明
 
 写的对象是提交、或者禁止提交的请求，现在按本地工作规划，不再被当作外部动作拒绝：`最近三次提交各做了什么…每条写提交说明`、`不要提交 git`、`提交前先问我` 不再以 `外部动作连接器尚未实现` 收场，而 `把结论发给团队。` 与 `只读审查后提交 PR。` 仍被拒绝。拒绝来自 fallback planner 的 `提交` 线索，不在意图分类器里，`npm test` 也从来不是触发词。`npm run gate -- --audit <file>` 不再对不是仓库内数据集的文件报 `dataset_changed`；所有者的导出文件由它的标注、阈值与来源判定。
 
-**一处更正。** 评估日志把 `buildSeatbeltProfile` 在没有可写根时输出的无路径 `(allow file-write*)` 称为"不起作用"。并非如此：在 macOS 27.0.1 的 `sandbox-exec` 下，这个 profile 让命令可以写到受保护根之外的任何位置。今天没有生产调用方会走到这一行（agent-exec profile 总会点名一个可写根，并有一个测试守着这一点），而那一行的修复没有合并，因为 `src/authority/` 在修复通道的保护清单上。
+**一处更正，以及一次修复。** 评估日志把 `buildSeatbeltProfile` 在没有可写根时输出的无路径 `(allow file-write*)` 称为"不起作用"。并非如此：在 macOS 27.0.1 的 `sandbox-exec` 下，这个 profile 让命令可以写到受保护根之外的任何位置。现已修复：只有点名了根才输出写放行，因此没有可写根的 profile 拒绝写入。这次修复由手工完成并经所有者授权，因为 `src/authority/` 在修复通道的保护清单上、通道无法落地它；它的回归测试就是通道写的那一个。生产 profile 没有变化：agent-exec profile 本来就点名了可写根，前后逐字节相同。
 
 `src/workers/worker-env.ts` 已删除；它的单元测试早在 2026-11-06 就已移除。`test/unimported-modules.test.ts` 现在会在 `src/` 下出现无人导入的文件时失败。评估重建的对照运行里在负载下失败的两个 benchmark 测试文件，在本次九次带负载的运行里都没有失败，因此未改动；取舍条目写明了什么证据会重新打开它。
 

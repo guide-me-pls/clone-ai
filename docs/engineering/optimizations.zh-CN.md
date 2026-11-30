@@ -26,6 +26,54 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-11-30 —— 无路径的 Seatbelt 写放行已移除，由所有者授权的手工修复完成
+
+- **目标 / 假设：** 关闭[下面五缺陷条目](#2026-11-30--评估重建暴露的五个缺陷两个由修复通道关闭一个实测后留给所有者两个写明)
+  的第 3 项。构造器自己的文件头承诺"写入只能落在授权根（外加临时目录）"；没有根的时候这句是假话。
+  一处守卫应当恢复这个承诺，而不改变任何点名了根的 profile。
+- **取舍：** [没有可写根的 Seatbelt profile 不得输出无路径的写放行](../architecture/trade-offs.zh-CN.md#2026-11-30--没有可写根的-seatbelt-profile-不得输出无路径的写放行)。
+  其中"更新，2026-11-30：所有者授权了手工修复"一段先于它所授权的变更提交，即 commit `bbfb545`。
+- **变更：** 修复是手写的。`src/authority/` 在修复通道的 `PROTECTED` 清单上，通道唯一的一次运行
+  停在 `regression-still-red`（见下面的条目），所有者在会话里授权了手工修复（"Yes, hand-fix it"），
+  与 2026-11-17 的验证器修复一样。(1) `src/authority/seatbelt.ts`：`buildSeatbeltProfile` 只在
+  `writes.length > 0` 时才压入 `(allow file-write* …)`；新增 11 行、删除 2 行，其中大部分是双语
+  注释。(2) `test/regression/seatbelt-no-write-roots.test.ts`：通道第一阶段的文件，原样复制
+  （sha256 `8cfdcba5bbd82d52…`）。(3) `test/path-gate.test.ts`：调用方一侧守卫的注释改为说明构造器
+  已不再输出这一行。
+- **Eval：** 无 Provider；确定性。
+
+  | 命令 | 变更前（`bbfb545`，未修复） | 变更后 |
+  |---|---|---|
+  | `node --experimental-strip-types --test test/regression/seatbelt-no-write-roots.test.ts` | 红：1 个失败断言（对无路径那一行 `actual: true, expected: false`） | 1/1 |
+  | 同上，连同 `test/path-gate.test.ts`、`test/agent-exec-mcp.test.ts` 与 `test/regression/` | 未运行 | 64/64 |
+  | `node --experimental-strip-types /tmp/clone-defects/seatbelt-probe.ts`：以 `writeRoots: []` 构造的 profile，在 macOS 27.0.1 的 `/usr/bin/sandbox-exec` 下运行 | 在所有者家目录下的临时目录里创建了文件，退出 0 | `Operation not permitted`，没有文件；系统临时目录下的临时目录仍可写 |
+  | 唯一的生产 profile `agentExecSandboxProfile(<临时工作区>)` 的 sha256 | `9a106afe959f257c`，11 行 | `9a106afe959f257c`，11 行 |
+
+  "变更前"是在 `bbfb545` 的干净 worktree 里加上通道的测试文件测得的；前后用的是同样两个脚本。
+  在最终 commit 的那棵树上，在由暂存区构造的干净 worktree 里：`npm test` **1430/1430**，
+  `npm run typecheck` 退出 0，`npm run lint:tests` 187 个文件干净，`npm run gate` PASS，baseline
+  不变。同一棵树此前有两次运行各失败一个测试：`test/run-queue.test.ts` 的 "work created by
+  another process is picked up after a refresh"（删除其临时目录时 `ENOTEMPTY`；57 毫秒与 44 毫秒，
+  负载均值约 50）。该文件单独运行通过，5/5，这个失败与本次变更无关；它是负载敏感测试的第五个候选。
+- **Benchmark run：** 无。
+- **执行链路：** 一个会话，没有子代理，没有模型调用。(1) 在两份取舍文件里写入授权段落；因为别的
+  会话在同一批文件里有未提交的改动，所以单独暂存；在由暂存区构造的干净 worktree 里跑四项检查；
+  提交 `bbfb545`。(2) 把通道的测试原样复制到 `test/regression/`，在 `bbfb545` 上跑出红色。(3) 加上
+  守卫。(4) 同一测试跑出绿色，跑探测脚本与生产 profile 的哈希。(5) 本条目、成果条目与
+  CHANGELOG。约 25 分钟。一处已撤销的失误：为了清理自己的验证 worktree，本会话在那里运行了
+  `git stash -u`；而 `refs/stash` 由仓库的所有 worktree 共用，于是这条记录出现在别的会话共用的
+  stash 列表里。列表里只有这一条、没有别的（共一条，在最上面）；按其消息核对后在一分钟内丢弃，
+  丢弃后列表为空。
+- **优点：** 授权在 git 历史里排在它所允许的变更之前，与规则同在一个仓库、同一份文件里。红色用例
+  出自修复通道，所以手写的部分只有生产代码里的守卫。生产 profile 的前后对比是一个哈希，而不是
+  对 diff 的阅读。
+- **缺点 / 下次：** 保护路径里的缺陷每次都要所有者做一个决定；通道写出了测试却写不出修复，而且
+  在第二阶段把调用花掉之前，通道里没有任何东西说明这一点。一个预先点名保护路径的检查本可以省下
+  那次运行。永远不要在这个检出的任何 worktree 里运行 `git stash`，哪怕是私有的 worktree：stash
+  是按仓库计的。
+- **可推翻条件：** 这条决定没有；只有当 macOS 改变了无过滤放行的含义时才需要重新审视，那时
+  要重写的也是这些测试。
+
 ### 2026-11-30 —— 评估重建暴露的五个缺陷：两个由修复通道关闭，一个实测后留给所有者，两个写明
 
 - **目标 / 假设：** 关闭重建后的 eval 在 2026-11-30 记录的五个产品缺陷，每一个都走 AGENTS.md

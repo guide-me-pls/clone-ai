@@ -232,15 +232,16 @@ test("a strict-read profile never emits a filterless read allow, with or without
 test("the production Seatbelt profile never carries a pathless write allow", async (t) => {
   // A pathless `(allow file-write*)` is not inert: measured under
   // `/usr/bin/sandbox-exec` on macOS 27.0.1, a profile built with no write
-  // roots let a command create a file in the owner's home. The builder still
-  // emits that line when it has no root to list (see the 2026-11-30 trade-off
-  // entry); it reaches production only if a caller passes no write root, so
-  // the guard is on the callers. Every profile production builds is listed
-  // here and must name at least one write root.
+  // roots let a command create a file in the owner's home. The builder no
+  // longer emits that line (`test/regression/seatbelt-no-write-roots.test.ts`
+  // holds it); this is the second guard, on the callers. Every profile
+  // production builds is listed here and must name at least one write root,
+  // so a profile that grants nothing is never handed to a sandbox.
   // 无路径的 `(allow file-write*)` 并非不起作用：在 macOS 27.0.1 的 `/usr/bin/sandbox-exec`
-  // 下实测，以空的可写根构造出的 profile 让命令在家目录里创建了文件。构造器在没有根可列时
-  // 仍会输出这一行（见 2026-11-30 的取舍条目）；只有调用方不传可写根时它才会进入生产，
-  // 所以守卫放在调用方上。生产构造的每个 profile 都列在这里，且必须至少点名一个可写根。
+  // 下实测，以空的可写根构造出的 profile 让命令在家目录里创建了文件。构造器已不再输出这一行
+  // （由 `test/regression/seatbelt-no-write-roots.test.ts` 钉住）；这里是第二道守卫，放在调用方
+  // 上。生产构造的每个 profile 都列在这里，且必须至少点名一个可写根，因此什么也不授权的
+  // profile 永远不会被交给沙箱。
   const root = await mkdtemp(join(tmpdir(), "clone-gate-write-roots-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace");

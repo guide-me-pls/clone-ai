@@ -51,10 +51,19 @@ export function buildSeatbeltProfile(options: SeatbeltOptions): string {
     "(allow default)",
     // Writes: deny everything, then re-allow the granted roots. 写：先全部拒绝，再放开授权根。
     "(deny file-write*)",
-    `(allow file-write* ${writes.map(subpath).join(" ")})`,
+  ];
+  // An allow rule is emitted only when it names a root. A pathless
+  // `(allow file-write*)` is not inert: measured under `/usr/bin/sandbox-exec`
+  // on macOS 27.0.1, it re-opened every write outside the final protected
+  // deny. With nothing to list, writes stay denied, as on the read side.
+  // 只有至少点名一个根时才输出放行规则。无路径的 `(allow file-write*)` 并非不起作用：在
+  // macOS 27.0.1 的 `/usr/bin/sandbox-exec` 下实测，它会重新放开最终受保护拒绝之外的所有
+  // 写入。没有根可列时写入保持拒绝，与读取一侧相同。
+  if (writes.length > 0) lines.push(`(allow file-write* ${writes.map(subpath).join(" ")})`);
+  lines.push(
     '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))',
     '(allow file-write* (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/tmp"))',
-  ];
+  );
   if (!grants.network) lines.push("(deny network*)", '(allow network* (local unix-socket))');
   if (options.strictReads === true) {
     const reads = [...grants.readRoots, ...grants.writeRoots, ...(options.extraReadRoots ?? []), ...(options.extraWriteRoots ?? [])];

@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-11-30 — A Seatbelt profile with no write roots denies writes instead of allowing all of them
+
+- **Claim:** `buildSeatbeltProfile` emits the write allow only when it names at least one root. With no write roots a sandboxed command can write only to the explicit device files and the temp directories, and the protected roots stay denied. Every profile that names a root is byte-identical to before.
+- **Evidence:** under `/usr/bin/sandbox-exec` on macOS 27.0.1, the profile built with `writeRoots: []` created a file in a scratch directory under the owner's home (exit 0) at `bbfb545`, and is refused (`Operation not permitted`, no file) after; the temp scratch directory stays writable. The repair lane's `test/regression/seatbelt-no-write-roots.test.ts`: **red → 1/1**; with `test/path-gate.test.ts`, `test/agent-exec-mcp.test.ts` and `test/regression/` **64/64**. The one production profile, `agentExecSandboxProfile`, hashes `9a106afe959f257c` before and after. A hand fix, made with the owner's authorization because `src/authority/` is on the repair lane's protected list; the authorization is committed ahead of it as `bbfb545`.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--a-seatbelt-profile-with-no-write-roots-must-not-emit-a-pathless-write-allow);
+  [execution chain](optimizations.md#2026-11-30--the-pathless-seatbelt-write-allow-is-removed-by-a-hand-fix-the-owner-authorized).
+
 ## 2026-11-30 — A request about commit messages is planned as local work, not refused as an external action
 
 - **Claim:** the fallback planner treats `提交` as an external action only when it is imperative. A request that writes *about* commits (`提交说明`, `提交各做了什么`, `提交记录`) or that forbids committing (`不要提交`, `无需提交`, `提交前先问我`) plans as local work; a real submission (`提交这些改动`, `只读审查后提交 PR`) and the other external verbs are still refused when no connector exists. The refusal was never in the intent classifier, and `npm test` was never the trigger.

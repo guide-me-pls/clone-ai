@@ -31,6 +31,77 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-11-30 — The pathless Seatbelt write allow is removed, by a hand fix the owner authorized
+
+- **Goal / hypothesis:** close item 3 of [the five-defect entry below](#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
+  The builder's own header promises "file writes: nothing outside the
+  granted roots (plus temp locations)"; with no root that was false. One
+  guard should restore the promise without changing any profile that names
+  a root.
+- **Trade-off:** [A Seatbelt profile with no write roots must not emit a
+  pathless write
+  allow](../architecture/trade-offs.md#2026-11-30--a-seatbelt-profile-with-no-write-roots-must-not-emit-a-pathless-write-allow).
+  Its paragraph "Update, 2026-11-30: the owner authorized the hand fix" was
+  committed first, as `bbfb545`, before the change it authorizes.
+- **Change:** the fix is hand-written. `src/authority/` is on the repair
+  lane's `PROTECTED` list, the lane's one run stopped at
+  `regression-still-red` (the entry below), and the owner authorized the hand
+  fix in the session ("Yes, hand-fix it"), as for the 2026-11-17 verifier
+  fix. (1) `src/authority/seatbelt.ts`: `buildSeatbeltProfile` pushes
+  `(allow file-write* …)` only when `writes.length > 0`; 11 lines added, 2
+  removed, most of it the bilingual comment. (2)
+  `test/regression/seatbelt-no-write-roots.test.ts`: the lane's phase-1 file,
+  copied unchanged (sha256 `8cfdcba5bbd82d52…`). (3) `test/path-gate.test.ts`:
+  the comment of the caller-side guard now says the builder no longer emits
+  the line.
+- **Eval:** no provider; deterministic.
+
+  | Command | Before (`bbfb545`, unfixed) | After |
+  |---|---|---|
+  | `node --experimental-strip-types --test test/regression/seatbelt-no-write-roots.test.ts` | red: 1 failing assertion (`actual: true, expected: false` on the pathless line) | 1/1 |
+  | the same with `test/path-gate.test.ts`, `test/agent-exec-mcp.test.ts` and `test/regression/` | not run | 64/64 |
+  | `node --experimental-strip-types /tmp/clone-defects/seatbelt-probe.ts`: the profile built with `writeRoots: []`, run under `/usr/bin/sandbox-exec` on macOS 27.0.1 | a file was created in a scratch directory under the owner's home, exit 0 | `Operation not permitted`, no file; the temp scratch directory is still writable |
+  | sha256 of `agentExecSandboxProfile(<scratch workspace>)`, the one production profile | `9a106afe959f257c`, 11 lines | `9a106afe959f257c`, 11 lines |
+
+  "Before" was measured in a clean worktree at `bbfb545` with the lane's test
+  file added, and by the same two scripts before and after. On the tree of
+  the final commit, in a clean worktree built from the index: `npm test`
+  **1430 of 1430**, `npm run typecheck` exit 0, `npm run lint:tests` 187
+  files clean, `npm run gate` PASS with the baseline unchanged. Two earlier
+  runs of that same tree failed one test each: `test/run-queue.test.ts` "work
+  created by another process is picked up after a refresh" (`ENOTEMPTY`
+  removing its temporary directory; 57 ms and 44 ms, load average about 50).
+  The file passes alone, 5 of 5, and the failure is unrelated to this change;
+  it is a fifth candidate for the load-sensitive tests.
+- **Benchmark run:** none.
+- **Execution chain:** one session, no subagents, no model call. (1) The
+  authorization paragraph in both trade-off files, staged alone because
+  another session had uncommitted hunks in the same files; the four checks in
+  a clean worktree built from the index; commit `bbfb545`. (2) The lane's
+  test copied unchanged into `test/regression/` and run red at `bbfb545`.
+  (3) The guard. (4) The same test green, the probe and the production-profile
+  hash. (5) This entry, the results entry and the CHANGELOG. About 25
+  minutes. One mistake, undone: to clean its own verification worktree this
+  session ran `git stash -u` there, and `refs/stash` is shared by every
+  worktree of the repository, so the entry appeared in the stash list the
+  other sessions share. The list held that entry and nothing else (one entry,
+  on top); it was matched by its message and dropped within a minute, and the
+  list was empty after.
+- **Pros:** the authorization is in git history ahead of the change it
+  allows, in the same repository and file as the rule. The red case is the
+  lane's own, so the hand-written part is the production guard alone. The
+  before and after of the production profile is a hash, not a reading of the
+  diff.
+- **Cons / next time:** a defect in a protected path costs the owner a
+  decision every time; the lane produced the test but could not produce the
+  fix, and nothing in the lane says so before phase 2 spends its calls on it.
+  A pre-check that names the protected path up front would have saved that
+  run. Never run `git stash` in any worktree of this checkout, not even a
+  private one: the stash is per repository.
+- **Reversal condition:** none for the decision; it reverses only if macOS
+  changes what a filterless allow means, and the tests would then be the
+  thing to rewrite.
+
 ### 2026-11-30 — The five defects the eval rebuild surfaced: two closed by the repair lane, one measured and left to the owner, two written down
 
 - **Goal / hypothesis:** close the five product defects the rebuilt evals

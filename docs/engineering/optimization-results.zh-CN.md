@@ -11,6 +11,20 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-11-30 —— 没有可写根的 Seatbelt profile 拒绝写入，而不是全部放行
+
+- **主张：** `buildSeatbeltProfile` 只在至少点名一个根时才输出写放行。没有可写根时，沙箱里的命令
+  只能写显式的设备文件与临时目录，受保护根保持拒绝。点了名的每个 profile 与之前逐字节相同。
+- **证据：** 在 macOS 27.0.1 的 `/usr/bin/sandbox-exec` 下，以 `writeRoots: []` 构造的 profile 在
+  `bbfb545` 上于所有者家目录下的临时目录里创建了文件（退出 0），修复后被拒绝
+  （`Operation not permitted`，没有文件）；系统临时目录下的临时目录仍可写。修复通道的
+  `test/regression/seatbelt-no-write-roots.test.ts`：**红 → 1/1**；连同 `test/path-gate.test.ts`、
+`test/agent-exec-mcp.test.ts` 与 `test/regression/` 为 **64/64**。
+  唯一的生产 profile `agentExecSandboxProfile` 前后的哈希都是 `9a106afe959f257c`。这是一次手工
+  修复，因为 `src/authority/` 在修复通道的保护清单上而由所有者授权；授权先于修复提交，为 `bbfb545`。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-11-30--没有可写根的-seatbelt-profile-不得输出无路径的写放行)；
+  [执行链路](optimizations.zh-CN.md#2026-11-30--无路径的-seatbelt-写放行已移除由所有者授权的手工修复完成)。
+
 ## 2026-11-30 —— 关于提交说明的请求按本地工作规划，不再被当作外部动作拒绝
 
 - **主张：** fallback planner 只在 `提交` 是祈使句时才把它当外部动作。写的对象是提交（`提交说明`、
