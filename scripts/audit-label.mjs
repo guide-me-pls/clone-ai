@@ -8,7 +8,9 @@
  *   node --experimental-strip-types scripts/audit-label.mjs [--dry-run] [--home <dir>]
  *   node --experimental-strip-types scripts/audit-label.mjs --run <id> --verdict pass|fail --reason "<one line>" [--home <dir>]
  *
- * `--status` says how many finished runs are labeled. The default mode lists
+ * `--status` says how many finished runs are labeled, and, when some labels sit
+ * on runs the system deferred to review (`waiting_review`), how many of those
+ * the calibration will not score. The default mode lists
  * every finished, unlabeled run BLIND — objective, plan step titles and the
  * evidence the owner can open — and hides the system status, the verification
  * summary and any judge reason, so the label is the owner's own reading and
@@ -18,7 +20,8 @@
  *
  * 供评分器校准使用的所有者标注——维护脚本，不是产品 CLI。
  *
- * `--status` 报告已结束的 Run 里有几个已标注。默认模式把每个已结束且未标注的 Run
+ * `--status` 报告已结束的 Run 里有几个已标注；若有些标注落在系统等待复核的 Run
+ * （`waiting_review`）上，还会报告其中有多少条校准不会打分。默认模式把每个已结束且未标注的 Run
  * 盲列出来——目标、计划步骤标题、所有者能打开的证据——并隐藏系统状态、验证摘要与任何
  * 裁判理由，使标注是所有者自己的阅读，而不是系统判定的回声。列出的每个 Run 都通过
  * `labelRun` 记下通过或失败外加一行理由。`--dry-run` 只打印、不写入。运行中的 Run 会被拒绝。
@@ -33,6 +36,19 @@ import { createJournalStore } from "../src/core/sqlite-journal.ts";
 
 /** Statuses a run may be labeled in; anything else is still moving. 可以标注的状态；其他状态都还在进行中。 */
 export const LABELABLE_STATUSES = new Set(["completed", "failed", "cancelled", "waiting_review"]);
+
+/**
+ * Labelable statuses on which the system gave no verdict: the run waits for
+ * the owner's review, so the owner's label is the verdict itself and no
+ * grader can be compared with it. Grader calibration counts these labels,
+ * names them in its head, and does not score them; once the run is resolved
+ * the same label is scored. The calibration derives its scored set from this
+ * set, so the two cannot drift apart.
+ * 可标注但系统尚未给出判定的状态：Run 等待所有者复核，所有者的标注本身就是判定，没有任何
+ * 评分器可以与它对照。评分器校准统计这些标注、在报告开头点名，但不对它们打分；Run 一旦
+ * 被处理，同一条标注就会被打分。校准的被打分集合由这个集合推导而来，因此两者不会脱节。
+ */
+export const DEFERRED_STATUSES = new Set(["waiting_review"]);
 
 /** @param {{ status: string }} record */
 export function isFinished(record) {
@@ -125,7 +141,18 @@ async function main(argv) {
     const finished = records.filter(isFinished);
     if (options.status) {
       const labeled = finished.filter((record) => record.label !== undefined).length;
-      console.log(`finished runs: ${finished.length}; labeled: ${labeled}; unlabeled: ${finished.length - labeled}`);
+      let line = `finished runs: ${finished.length}; labeled: ${labeled}; unlabeled: ${finished.length - labeled}`;
+      // A label on a deferred run is real but not scorable yet; without this the owner can believe
+      // they have reached the calibration's threshold when fewer labels can be scored.
+      // 等待复核的 Run 上的标注是真的，但还不能被打分；不说明这一点，所有者会以为已经达到校准的
+      // 门槛，而实际可打分的标注更少。
+      const deferred = finished.filter((record) => record.label !== undefined && DEFERRED_STATUSES.has(record.status));
+      if (deferred.length > 0) {
+        const byStatus = new Map();
+        for (const record of deferred) byStatus.set(record.status, (byStatus.get(record.status) ?? 0) + 1);
+        line += `; labeled but not scored by eval:judge: ${[...byStatus].map(([status, count]) => `${count} ${status}`).join(", ")}`;
+      }
+      console.log(line);
       return 0;
     }
 

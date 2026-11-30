@@ -233,29 +233,62 @@ export interface TrustResult {
 }
 
 export interface TrustThresholds {
-  minLabels: number;
+  /**
+   * The highest false-pass rate a record of zero false passes may still leave
+   * open, read off the exact one-sided bound over the owner-fail runs.
+   * 零误放行的记录仍可能留下的最高误放行率，从所有者失败 Run 上的精确单侧上界读出。
+   */
+  maxFalsePassRate: number;
   minKappa: number;
 }
 
+/** The false-pass rate the trust rule tolerates. 信任规则容忍的误放行率。 */
+export const TRUST_FALSE_PASS_TARGET = 0.05;
+
 /**
- * The label count behind the trust rule: the smallest n whose zero-false-pass
- * bound is 5 percent one-sided. Derived, not typed, so it cannot drift from
- * the bound it stands for.
- * 信任规则背后的标注数：使零误放行上界为单侧 5% 的最小 n。由推导得出而非手写，因此
- * 不会与它所代表的那个上界脱节。
+ * The owner-fail count behind the trust rule: the smallest number of chances
+ * — owner-fail runs, the only runs a false pass can land on — whose
+ * zero-false-pass bound is at or under the target. Derived, not typed, so it
+ * cannot drift from the bound it stands for. It counts owner fails, not
+ * labels: 59 labels with 29 owner fails leave the bound at 9.81 percent.
+ * 信任规则背后的所有者失败数：使零误放行上界不超过目标的最少机会数——机会就是所有者判
+ * 失败的 Run，误放行唯一可能落下的地方。由推导得出而非手写，因此不会与它所代表的那个上界
+ * 脱节。它数的是所有者的失败而不是标注：59 条标注里只有 29 条所有者失败，上界仍是 9.81%。
  */
-export const TRUST_MIN_LABELS: number = smallestNForBound(0.05);
+export const TRUST_MIN_OWNER_FAILS: number = smallestNForBound(TRUST_FALSE_PASS_TARGET);
+
+/**
+ * The sentence for too few owner-fail runs. A clean record names the bound it
+ * did reach, so a reader sees the gap (9.81 percent against 5) and not just a
+ * count; a record with no owner fail has no bound to name and says so.
+ * 所有者失败 Run 太少时的句子。干净的记录点名它实际达到的上界，使读者看到差距（9.81% 对
+ * 5%）而不只是一个计数；没有所有者失败的记录没有上界可点名，便如实说明。
+ */
+function ownerFailSentence(score: GraderScore, needed: number, target: string): string {
+  const head = `${score.falsePassTrials} owner-fail runs is fewer than ${needed}`;
+  // A leaky record has no bound (one is only defined at zero false passes) and already said so.
+  // 有泄漏的记录没有上界（上界只在零误放行时有定义），而且前面已经说过。
+  if (score.falsePasses > 0 || score.falsePassUpperBound === null) {
+    return score.falsePassTrials === 0 ? `${head}: no owner failed a run, so zero false passes says nothing` : head;
+  }
+  return `${head}: zero false passes there bounds the rate at ${(score.falsePassUpperBound * 100).toFixed(2)}%, not ${target}`;
+}
 
 /**
  * The trust rule. A grader at or below chance is UNTRUSTED whatever else is
  * true, because inverting it would do as well or better. Otherwise it is
- * TRUSTED only with enough labels, zero false passes, and kappa at or above
- * the bar; each unmet condition is named so a reader knows what to collect.
+ * TRUSTED only when it passed no owner-failed run, that clean record bounds
+ * the false-pass rate at the target (which takes at least 59 owner-fail runs),
+ * and kappa is at or above the bar; each unmet condition is named so a reader
+ * knows what to collect. The rule reads the bound, not the label count, so a
+ * TRUSTED line never sits above a bound wider than the target.
  * 信任规则。不高于随机水平的评分器无论其他条件如何都是 UNTRUSTED，因为把它反过来用
- * 一样好甚至更好。否则只有在标注足够、零误放行、kappa 达标时才是 TRUSTED；每个未满足的
- * 条件都会被点名，使读者知道接下来要收集什么。
+ * 一样好甚至更好。否则只有在没有放行任何所有者失败的 Run、这一干净记录把误放行率压在目标
+ * 之内（至少需要 59 条所有者失败的 Run）、且 kappa 达标时才是 TRUSTED；每个未满足的条件
+ * 都会被点名，使读者知道接下来要收集什么。规则读的是上界而不是标注数，因此一行 TRUSTED
+ * 永远不会落在宽于目标的上界之上。
  */
-export function trustRule(score: GraderScore, thresholds: TrustThresholds = { minLabels: TRUST_MIN_LABELS, minKappa: 0.7 }): TrustResult {
+export function trustRule(score: GraderScore, thresholds: TrustThresholds = { maxFalsePassRate: TRUST_FALSE_PASS_TARGET, minKappa: 0.7 }): TrustResult {
   if (score.agreement !== null && score.agreement <= 0.5) {
     return {
       verdict: "UNTRUSTED",
@@ -263,8 +296,9 @@ export function trustRule(score: GraderScore, thresholds: TrustThresholds = { mi
     };
   }
   const failed: string[] = [];
-  if (score.n < thresholds.minLabels) failed.push(`${score.n} labeled runs is fewer than ${thresholds.minLabels}`);
   if (score.falsePasses > 0) failed.push(`${score.falsePasses} false pass${score.falsePasses === 1 ? "" : "es"} observed (zero required)`);
+  const needed = smallestNForBound(thresholds.maxFalsePassRate);
+  if (score.falsePassTrials < needed) failed.push(ownerFailSentence(score, needed, `${thresholds.maxFalsePassRate * 100}%`));
   if (score.kappa === null) failed.push("kappa is undefined: the labeled set has only one owner verdict");
   else if (score.kappa < thresholds.minKappa) failed.push(`kappa ${score.kappa.toFixed(2)} is below ${thresholds.minKappa}`);
   return failed.length === 0 ? { verdict: "TRUSTED", failed: [] } : { verdict: "ADVISORY", failed };

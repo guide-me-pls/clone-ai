@@ -40,6 +40,14 @@ npm run audit:label -- --run <id> --verdict pass --reason "文件在那里且正
 每个回答都通过 `labelRun` 记为一条 `audit.labeled` 事件，附带判定与一行理由。再次标注会
 覆盖先前的判定；Journal 两条都保留。
 
+标注器接受四种状态，校准给其中三种打分。`completed`、`failed` 与 `cancelled` 带有系统判定
+（对 G0 而言 `completed` 是通过，其余都是失败），因此它们上面的标注会与那个判定对照。
+`waiting_review` 则不然：系统因为验证拿不准而把 Run 停下，把决定交给了所有者，所以所有者的
+标注**就是**判定本身，而不是用来给评分器打分的东西。这样的标注会被保留、被计数；Run 一旦被
+处理，同一条标注就会被打分。两个命令都会说明这一点：`--status` 会追加
+`labeled but not scored by eval:judge: N waiting_review`，报告开头带一行
+`N labeled run(s) not scored:`。因此两个数加起来永远等于你写下的标注——要么被打分，要么被点名。
+
 ## Journal 里记了什么
 
 运行时每次询问产物裁判，都恰好追加一条 `verification.judged` 事件：
@@ -58,11 +66,12 @@ CLONE_AI_BENCH_MAIN_MODEL=my-provider/deepseek/deepseek-v4.1-flash \
 npm run eval:judge -- --judge real --repeat 3
 ```
 
-三个评分器在同一组标注上打分：
+三个评分器在同一组标注上打分——处于 `completed`、`failed` 或 `cancelled` 的每一个已标注 Run；
+`waiting_review` 的 Run 上的标注在报告开头被点名，不参与打分：
 
 | Id | 评分器 | 看到什么 |
 |----|--------|----------|
-| G0 | 系统状态 | `completed` = 通过 |
+| G0 | 系统状态 | `completed` = 通过，`failed` 与 `cancelled` = 失败 |
 | G1 | Journal 里的产物裁判 | `verification.judged`；`accept` = 通过 |
 | G2 | 评分标准裁判 | 目标、计划标题、证据——从不看状态 |
 
@@ -86,14 +95,14 @@ G0 system status — n 9
   agreement 88.9% [56.5%, 98.0%]  kappa 0.73 [0.00, 1.00]
   false passes 1/3  false fails 0  recall pass 100.0% fail 66.7%
   confusion (rows owner, cols grader): pass/pass 6  pass/fail 0  fail/pass 1  fail/fail 2
-  ADVISORY: 9 labeled runs is fewer than 59; 1 false pass observed (zero required)
+  ADVISORY: 1 false pass observed (zero required); 3 owner-fail runs is fewer than 59
   disagreement r07  owner fail  grader pass
 ...
 G2 rubric judge (real) — n 9
   agreement 88.9% [56.5%, 98.0%]  kappa 0.77 [0.25, 1.00]
   false passes 0/3 (95% upper bound 63.2%)  false fails 1  recall pass 83.3% fail 100.0%
   ...
-  ADVISORY: 9 labeled runs is fewer than 59
+  ADVISORY: 3 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 63.16%, not 5%
 ```
 
 - **agreement**：一致性，附 Wilson 区间。选 Wilson 而非 Wald，是因为它落在 [0, 1] 内，且在
@@ -109,21 +118,30 @@ G2 rubric judge (real) — n 9
   糟糕评分器藏身之处。
 - **unavailable**：评分器被问到却答不上来的 Run。它们被计数、不进分数。没有开口的裁判既不
   同意也不反对；把沉默记作 FAIL 会掩盖校准本身要揭示的那种失败。
+- **not scored**（报告开头下方的一行，只在有的时候出现）：处于 `waiting_review` 的已标注 Run，
+  附原因。它们不在任何评分器的 `n` 里。`audit-label --status` 把它们计入已标注，并用同样的
+  措辞点名，因此状态行与这份报告对你的标注永远不会说法不一。
 
 ## 信任规则
 
 一个评分器只有在三个条件都成立时才是 **TRUSTED**：
 
-1. 至少 **59** 条已标注的 Run——使零误放行上界为单侧 5% 的最小 n（58 给出 5.03%）；
+1. 零误放行的记录把误放行率压在**单侧 5%** 以内。上界是 `1 - 0.05^(1/n)`，n 取**所有者失败
+   的 Run 数**——误放行唯一可能落下的地方——所以这至少需要 **59 条所有者失败的 Run**（58 给出
+   5.03%）。它数的是所有者的失败而不是标注：59 条标注里只有 29 条所有者失败，上界仍是
+   9.81%，只能是 ADVISORY；
 2. **零**误放行；
 3. **kappa 不低于 0.7**。
 
-否则它是 **ADVISORY**，句子会点名每个未满足的条件，使读者知道接下来要收集什么。一致性
-**不高于随机水平**的评分器无论其他条件如何都是 **UNTRUSTED**，因为把它反过来用一样好甚至
-更好；inverted 金丝雀必须落在这里。
+否则它是 **ADVISORY**，句子会点名每个未满足的条件，使读者知道接下来要收集什么。当条件 1 在
+一份干净的记录上未满足时，句子会打印*实际*达到的上界——
+`29 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 9.81%, not 5%`
+——因此一行 TRUSTED 永远不会落在宽于 5% 的上界之上。一致性**不高于随机水平**的评分器无论
+其他条件如何都是 **UNTRUSTED**，因为把它反过来用一样好甚至更好；inverted 金丝雀必须落在
+这里。
 
 59 是由上界推导出的统计常数，与 `--min-labels` 无关。十条标注够打印一个数字，不够信任
-一个数字。
+一个数字；59 条标注也不够，除非其中 59 条是所有者失败。规则读的是上界，而不是标注数。
 
 ## 第一次真实运行发现了什么
 

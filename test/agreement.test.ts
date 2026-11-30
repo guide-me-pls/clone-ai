@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  TRUST_MIN_LABELS,
+  TRUST_MIN_OWNER_FAILS,
   confusion,
   falsePassUpperBound,
   kappa,
@@ -91,7 +91,9 @@ test("the bootstrap drops degenerate resamples instead of counting them as zero"
 
 test("zero false passes in 59 chances bounds the rate at 5 percent, and 58 does not", () => {
   assert.equal(smallestNForBound(0.05), 59);
-  assert.equal(TRUST_MIN_LABELS, 59);
+  // The chances are owner-fail runs: the only runs a false pass can land on.
+  // 机会就是所有者判失败的 Run：误放行唯一可能落下的地方。
+  assert.equal(TRUST_MIN_OWNER_FAILS, 59);
   assert.ok(falsePassUpperBound(59)! <= 0.05);
   assert.ok(falsePassUpperBound(58)! > 0.05);
   assert.equal(falsePassUpperBound(0), null);
@@ -118,8 +120,10 @@ test("per-class recall counts only that class", () => {
 });
 
 test("the trust rule names every failed condition and trusts only a clean, large, agreeing set", () => {
+  // Thirty passes and fifty-nine fails: the smallest owner-fail count whose clean record is TRUSTED.
+  // 三十条通过、五十九条失败：干净记录能成为 TRUSTED 的最小所有者失败数。
   const clean: GraderPair[] = [];
-  for (let index = 0; index < 59; index += 1) {
+  for (let index = 0; index < 89; index += 1) {
     const owner: "pass" | "fail" = index < 30 ? "pass" : "fail";
     clean.push(pair(String(index), owner, owner));
   }
@@ -130,18 +134,18 @@ test("the trust rule names every failed condition and trusts only a clean, large
   // A balanced subset of thirty: fifteen pass, fifteen fail, so kappa stays defined.
   // 三十条平衡的子集：十五条通过、十五条失败，kappa 仍有定义。
   const thirty = [...clean.slice(0, 15), ...clean.slice(30, 45)];
-  const small = trustRule(scoreGrader(thirty, { seed: 1 }), { minLabels: 59, minKappa: 0.7 });
+  const small = trustRule(scoreGrader(thirty, { seed: 1 }), { maxFalsePassRate: 0.05, minKappa: 0.7 });
   assert.equal(small.verdict, "ADVISORY");
-  assert.deepEqual(small.failed, ["30 labeled runs is fewer than 59"]);
+  assert.deepEqual(small.failed, ["15 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 18.10%, not 5%"]);
 
   const oneFalsePass = clean.map((item, index) => (index === 40 ? { ...item, grader: "pass" as const } : item));
   const leaky = trustRule(scoreGrader(oneFalsePass, { seed: 1 }));
   assert.equal(leaky.verdict, "ADVISORY");
   assert.deepEqual(leaky.failed, ["1 false pass observed (zero required)"]);
 
-  // Flip half of the owner's passes (and no fails): the grader stays safe — zero false passes — but kappa drops.
-  // 只翻转一半所有者通过的 Run（不碰失败的）：评分器仍然安全——零误放行——但 kappa 下降。
-  const weak = trustRule(scoreGrader(clean.map((item, index) => (item.owner === "pass" && index % 2 === 1 ? { ...item, grader: "fail" as const } : item)), { seed: 1 }));
+  // Flip every owner pass (and no fail): the grader stays safe — zero false passes — but kappa drops.
+  // 翻转所有所有者通过的 Run（不碰失败的）：评分器仍然安全——零误放行——但 kappa 下降。
+  const weak = trustRule(scoreGrader(clean.map((item) => (item.owner === "pass" ? { ...item, grader: "fail" as const } : item)), { seed: 1 }));
   assert.equal(weak.verdict, "ADVISORY");
   assert.deepEqual(weak.failed.length, 1);
   assert.match(weak.failed[0]!, /^kappa -?\d+\.\d+ is below 0\.7$/);
@@ -154,6 +158,40 @@ test("the trust rule names every failed condition and trusts only a clean, large
   const oneSided = trustRule(scoreGrader(clean.filter((item) => item.owner === "pass"), { seed: 1 }));
   assert.equal(oneSided.verdict, "ADVISORY");
   assert.ok(oneSided.failed.some((line) => /kappa is undefined/.test(line)));
+});
+
+test("TRUSTED needs 59 owner-fail runs, not 59 labels: the rule reads the bound it prints", () => {
+  const perfect = (passes: number, fails: number): GraderPair[] => Array.from({ length: passes + fails }, (_, index) => {
+    const owner: "pass" | "fail" = index < passes ? "pass" : "fail";
+    return pair(String(index), owner, owner);
+  });
+  // Fifty-nine labels, perfect agreement, but only 29 owner fails: zero false passes in 29 chances
+  // leaves the bound at 9.81 percent, so this is ADVISORY and the sentence prints that bound.
+  // 五十九条标注、完全一致，但只有 29 条所有者失败：29 次机会里零误放行，上界仍是 9.81%，
+  // 所以这是 ADVISORY，句子把这个上界打印出来。
+  const short = trustRule(scoreGrader(perfect(30, 29), { seed: 1 }));
+  assert.equal(short.verdict, "ADVISORY");
+  assert.deepEqual(short.failed, ["29 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 9.81%, not 5%"]);
+
+  const justUnder = trustRule(scoreGrader(perfect(30, 58), { seed: 1 }));
+  assert.equal(justUnder.verdict, "ADVISORY");
+  assert.deepEqual(justUnder.failed, ["58 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 5.03%, not 5%"]);
+
+  const enough = trustRule(scoreGrader(perfect(30, 59), { seed: 1 }));
+  assert.equal(enough.verdict, "TRUSTED");
+  assert.deepEqual(enough.failed, []);
+
+  // No owner fail at all: nothing was learned about false passes, and kappa has one class.
+  // 完全没有所有者失败：关于误放行什么都没学到，kappa 只有一类。
+  const none = trustRule(scoreGrader(perfect(30, 0), { seed: 1 }));
+  assert.equal(none.verdict, "ADVISORY");
+  assert.equal(none.failed[0], "0 owner-fail runs is fewer than 59: no owner failed a run, so zero false passes says nothing");
+
+  // A leaky record on a short set names both: the leak, and the count that has to grow.
+  // 又漏又小的集合两样都点名：泄漏，以及必须增长的计数。
+  const leaky = trustRule(scoreGrader([...perfect(30, 28), pair("x", "fail", "pass")], { seed: 1 }));
+  assert.equal(leaky.verdict, "ADVISORY");
+  assert.deepEqual(leaky.failed, ["1 false pass observed (zero required)", "29 owner-fail runs is fewer than 59"]);
 });
 
 test("scoreGrader exposes every disagreement and the exact bound when the set is clean", () => {

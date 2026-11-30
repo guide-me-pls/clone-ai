@@ -20,7 +20,7 @@ import { promisify } from "node:util";
 
 import { labelRun, loadAudits } from "../src/audit/audit-service.ts";
 import { projectRunAudits, type AuditEvidence, type RunAuditRecord } from "../src/audit/run-audit.ts";
-import { calibrate, labeledSet, renderReport, type CalibrationReport } from "../benchmark/grader-calibration.ts";
+import { calibrate, labeledSet, renderReport, unscoredLabeled, type CalibrationReport } from "../benchmark/grader-calibration.ts";
 import type { JournalEvent, JournalEventType, NewJournalEvent } from "../src/core/contracts.ts";
 import { JsonlJournalStore } from "../src/core/journal.ts";
 import { rubricJudgeInput, rubricJudgePrompt, judgeWithRubric, parseRubricVerdict, majorityVote, invertRubricJudge } from "../src/eval/grader-rubric.ts";
@@ -31,7 +31,8 @@ const execFileAsync = promisify(execFile);
 interface RunSpec {
   id: string;
   objective: string;
-  status: "completed" | "failed";
+  /** Any status the labeler accepts; `writeRun` reaches each the way the runtime would. 标注器接受的任何状态；`writeRun` 按运行时的方式到达每一个状态。 */
+  status: "completed" | "failed" | "cancelled" | "waiting_review";
   evidence: AuditEvidence[];
   judged?: "accept" | "review";
   /** Omitted for a run the owner has not looked at yet. 所有者尚未查看的 Run 不填。 */
@@ -54,7 +55,9 @@ async function writeRun(journal: JsonlJournalStore, spec: RunSpec): Promise<void
   await append("plan.created", { summary: "s", steps: [{ id: "s1", title: `Do: ${spec.objective}`, risk: "reversible_write", subagents: [] }] });
   for (const item of spec.evidence) await append("evidence.recorded", { id: `ev-${Math.random().toString(36).slice(2)}`, stepId: "s1", kind: item.kind, summary: item.summary, ...(item.locator === undefined ? {} : { locator: item.locator }) });
   if (spec.judged !== undefined) await append("verification.judged", { decision: spec.judged, reason: spec.judged === "accept" ? "The answer is in the observation." : "The file is the deliverable.", unavailable: false, inputDigest: "a".repeat(64) });
-  await append("verification.completed", { id: `v-${spec.id}`, runId: spec.id, passed: spec.status === "completed", needsReview: false, unverifiedCriteria: [], summary: "stub", checkedEvidenceIds: [], createdAt: at });
+  // A deferred run is one verification flagged for the owner; the runtime then parks it in waiting_review.
+  // 等待复核的 Run 是验证标记给所有者的那种；运行时随后把它停在 waiting_review。
+  await append("verification.completed", { id: `v-${spec.id}`, runId: spec.id, passed: spec.status === "completed", needsReview: spec.status === "waiting_review", unverifiedCriteria: [], summary: "stub", checkedEvidenceIds: [], createdAt: at });
   await append("run.status_changed", { status: spec.status });
   if (spec.label !== undefined) await labelRun(journal, spec.id, spec.label, `synthetic ${spec.label}`);
 }
@@ -158,7 +161,9 @@ test("the inverted canary lands at or below chance and is UNTRUSTED, while the r
   // 桩读取的正是写标注所依据的证据，因此每条都一致。
   assert.equal(g2.score.agreement, 1);
   assert.equal(g2.trust.verdict, "ADVISORY");
-  assert.deepEqual(g2.trust.failed, ["12 labeled runs is fewer than 59"]);
+  // Perfect, and still not trusted: five owner fails leave the zero-false-pass bound at 45 percent.
+  // 完美，却仍不被信任：五条所有者失败让零误放行上界停在 45%。
+  assert.deepEqual(g2.trust.failed, ["5 owner-fail runs is fewer than 59: zero false passes there bounds the rate at 45.07%, not 5%"]);
 
   const inverted = await calibrate(all, { judge: "inverted", complete: stubComplete });
   const flipped = inverted.graders.find((grader) => grader.id === "G2")!;
@@ -211,6 +216,62 @@ test("G0 is the system status and G1 the journaled judge, each with its own conf
   assert.equal(g1.score.falseFails, 0);
   assert.equal(g1.score.falsePasses, 1);
   assert.deepEqual(g1.score.disagreements.map((item) => item.runId), ["r09"]);
+});
+
+test("a cancelled run is scored as a system fail, and a waiting_review label is named as not scored instead of dropped", async (t) => {
+  const { journal, home } = await tempJournal(t, [
+    ...SPECS,
+    { id: "c01", objective: "Write the report to report.md", status: "cancelled", evidence: [WROTE], label: "fail" },
+    { id: "w01", objective: "Write the report to report.md", status: "waiting_review", evidence: [WROTE], judged: "review", label: "pass" },
+  ]);
+  const all = await records(journal);
+  // Fourteen labels: thirteen scored — the twelve-run fixture plus the cancelled run — and one deferred.
+  // 十四条标注：十三条被打分——十二条夹具加上被取消的那条——一条等待复核。
+  assert.equal(all.filter((record) => record.label !== undefined).length, 14);
+  assert.equal(labeledSet(all).length, 13);
+  assert.deepEqual(unscoredLabeled(all), [{ status: "waiting_review", count: 1, reason: "the system deferred it to review and gave no verdict, so the label is scored once the run is resolved" }]);
+
+  const report = await calibrate(all, { judge: "always-pass" });
+  assert.equal(report.labeled, 13);
+  assert.equal(report.sufficient, true);
+  assert.deepEqual(report.unscored.map((group) => [group.status, group.count]), [["waiting_review", 1]]);
+  const g0 = report.graders.find((grader) => grader.id === "G0")!;
+  // c01: cancelled, owner fail. The system did not pass it, so G0 agrees — the eleventh of thirteen.
+  // c01：已取消、所有者失败。系统没有放行它，所以 G0 一致——十三条里的第十一条。
+  assert.equal(g0.score.n, 13);
+  assert.equal(g0.score.agree, 11);
+  assert.ok(!g0.score.disagreements.some((item) => item.runId === "c01"));
+  for (const grader of report.graders) assert.ok(!grader.score.disagreements.some((item) => item.runId === "w01"), `${grader.id} scored the deferred run`);
+
+  const text = renderReport(report);
+  const deferred = "1 labeled run(s) not scored: 1 waiting_review (the system deferred it to review and gave no verdict, so the label is scored once the run is resolved)";
+  assert.ok(text.startsWith(`Grader calibration: 13 labeled run(s); judge always-pass; repeat 1\n${deferred}\nG0 system status`), text.slice(0, 400));
+
+  // Both commands read the same journal, and the labeler names the label the report will not score.
+  // 两个命令读同一个 Journal，标注器点名了报告不会打分的那条标注。
+  const status = await execFileAsync(process.execPath, ["--experimental-strip-types", join(process.cwd(), "scripts", "audit-label.mjs"), "--status", "--home", home], { env: { ...process.env, CLONE_AI_JOURNAL: "jsonl" } });
+  assert.equal(status.stdout.trim(), "finished runs: 14; labeled: 14; unlabeled: 0; labeled but not scored by eval:judge: 1 waiting_review");
+
+  // A labeled run that moved on again (a deferred run resumed) is named too, with its own reason.
+  // 再次动起来的已标注 Run（等待复核的 Run 被恢复）同样被点名，附它自己的原因。
+  const resumed: RunAuditRecord = { ...all.find((record) => record.runId === "w01")!, status: "running" };
+  assert.deepEqual(labeledSet([resumed]), []);
+  assert.deepEqual(unscoredLabeled([resumed]), [{ status: "running", count: 1, reason: "the run is not finished, so the label is scored once it finishes" }]);
+});
+
+test("on the insufficient path every label is still accounted for: scored, or named as not scored", async (t) => {
+  const deferred: RunSpec[] = Array.from({ length: 9 }, (_, index) => ({ id: `w0${index + 1}`, objective: "Write the report to report.md", status: "waiting_review", evidence: [WROTE], label: "pass" }));
+  const { journal } = await tempJournal(t, [...SPECS.slice(0, 3), ...deferred]);
+  const report = await calibrate(await records(journal), { judge: "always-pass" });
+  assert.equal(report.sufficient, false);
+  assert.equal(report.labeled, 3);
+  assert.deepEqual(report.graders, []);
+  assert.deepEqual(report.unscored.map((group) => [group.status, group.count]), [["waiting_review", 9]]);
+  // Three scored plus nine named: the twelve labels the owner wrote, none of them silently gone.
+  // 三条被打分加上九条被点名：所有者写下的十二条标注，没有一条悄悄消失。
+  const text = renderReport(report);
+  assert.ok(text.includes("9 labeled run(s) not scored: 9 waiting_review ("));
+  assert.ok(text.endsWith("insufficient labels: 3 labeled, 10 needed"), text);
 });
 
 test("repeat takes a majority vote per run and the stub judge is called once per repeat", async (t) => {

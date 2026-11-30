@@ -10,6 +10,12 @@
  *   G1 — the journaled artifact-judge verdicts (verification.judged; accept = pass);
  *   G2 — the rubric judge, which sees only the objective and the evidence.
  *
+ * The scored set is every labeled run the system gave a verdict on: completed,
+ * failed and cancelled (cancelled is a system fail for G0). A label on a run
+ * in waiting_review is kept and counted but not scored — the system deferred
+ * the decision to the owner — and the head of the report says so, so the
+ * report and `audit-label --status` always account for the same labels.
+ *
  * `--judge inverted` is a canary: it flips the rubric judge, so a report that
  * trusts it is wrong and the reading test fails. `--judge always-pass` passes
  * everything, so every owner fail becomes a false pass. `--judge real` calls
@@ -24,6 +30,11 @@
  *   G0——系统状态（completed = 通过）；
  *   G1——Journal 里的产物裁判判定（verification.judged；accept = 通过）；
  *   G2——评分标准裁判，它只看目标与证据。
+ *
+ * 被打分的集合是系统给出过判定的每一个已标注 Run：completed、failed 与 cancelled（对 G0 而言
+ * cancelled 是失败）。waiting_review 的 Run 上的标注会被保留、被计数，但不被打分——系统把决定
+ * 交给了所有者——报告开头会说明这一点，因此报告与 `audit-label --status` 对同一批标注的交代
+ * 总是一致。
  *
  * `--judge inverted` 是金丝雀：它把评分标准裁判反过来，因此一份信任它的报告是错的，
  * 读报告的测试会失败。`--judge always-pass` 全部放行，于是每个所有者的失败都成了误放行。
@@ -40,7 +51,7 @@ import type { RunAuditRecord } from "../src/audit/run-audit.ts";
 import { resolveClonePaths } from "../src/config/clone-home.ts";
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
 import {
-  TRUST_MIN_LABELS,
+  TRUST_FALSE_PASS_TARGET,
   percent,
   round4,
   scoreGrader,
@@ -58,6 +69,7 @@ import {
   rubricJudgeInput,
   type RubricJudge,
 } from "../src/eval/grader-rubric.ts";
+import { DEFERRED_STATUSES, LABELABLE_STATUSES } from "../scripts/audit-label.mjs";
 import { requiredBenchmarkModel } from "./model-env.ts";
 
 export type JudgeMode = "real" | "inverted" | "always-pass";
@@ -78,12 +90,29 @@ export interface GraderEntry {
   unavailable: number;
 }
 
+/** Labeled runs left out of every score, grouped by status. 被所有评分排除的已标注 Run，按状态分组。 */
+export interface UnscoredGroup {
+  status: string;
+  count: number;
+  /** Why this status is not scored, in one sentence. 这个状态为何不打分，一句话。 */
+  reason: string;
+}
+
 export interface CalibrationReport {
   judge: JudgeMode;
   repeat: number;
+  /** Labeled runs in the scored set: the n every grader line starts from. 被打分集合中的已标注 Run：每个评分器行开头的 n。 */
   labeled: number;
   minLabels: number;
   sufficient: boolean;
+  /**
+   * Labeled runs no grader is scored on, with the reason. Printed in the head,
+   * so `audit-label --status` and this report always account for the same
+   * labels: scored, or named here.
+   * 没有任何评分器对其打分的已标注 Run，附原因。打印在报告开头，因此 `audit-label --status`
+   * 与本报告对同一批标注的交代总是一致：要么被打分，要么在这里被点名。
+   */
+  unscored: UnscoredGroup[];
   graders: GraderEntry[];
   /** Model calls the rubric judge made and the tokens they used. 评分标准裁判发起的模型调用次数及其 token。 */
   live: { calls: number; tokens: number };
@@ -102,9 +131,44 @@ export interface CalibrationOptions {
   seed?: number;
 }
 
-/** The scored set: labeled, and in a status the system itself verdicted. 被打分的集合：已标注，且处于系统自身给出了判定的状态。 */
+/**
+ * The scored set: labeled, in a status the labeler accepts, and not deferred.
+ * `completed`, `failed` and `cancelled` all carry a system verdict (cancelled
+ * is a system fail for G0, as completed is a pass). `waiting_review` is the
+ * one labelable status without a verdict — the system handed the decision to
+ * the owner — so a label there is the verdict, not something to score. The
+ * set is derived from the labeler's own sets so the two cannot drift.
+ * 被打分的集合：已标注、处于标注器接受的状态、且不是等待复核。`completed`、`failed` 与
+ * `cancelled` 都带有系统判定（对 G0 而言 cancelled 是失败，正如 completed 是通过）。
+ * `waiting_review` 是唯一不带判定的可标注状态——系统把决定交给了所有者——因此那里的标注
+ * 本身就是判定，而不是可打分的东西。该集合由标注器自己的集合推导而来，因此两者不会脱节。
+ */
 export function labeledSet(records: readonly RunAuditRecord[]): RunAuditRecord[] {
-  return records.filter((record) => record.label !== undefined && (record.status === "completed" || record.status === "failed"));
+  return records.filter((record) => record.label !== undefined && LABELABLE_STATUSES.has(record.status) && !DEFERRED_STATUSES.has(record.status));
+}
+
+/**
+ * Why a labeled run is not scored, by status. A deferred run has a label but
+ * no system verdict to compare it with; any other status means the run moved
+ * on after it was labeled (a deferred run resumed, for instance) and its
+ * label waits for it to finish.
+ * 已标注的 Run 为何不打分，按状态。等待复核的 Run 有标注却没有可对照的系统判定；其他状态
+ * 意味着 Run 在被标注之后又动了起来（例如等待复核的 Run 被恢复），它的标注等它结束。
+ */
+function unscoredReason(status: string): string {
+  return DEFERRED_STATUSES.has(status)
+    ? "the system deferred it to review and gave no verdict, so the label is scored once the run is resolved"
+    : "the run is not finished, so the label is scored once it finishes";
+}
+
+/** Every labeled run outside the scored set, so none is dropped silently. 被打分集合之外的每一个已标注 Run，使没有一个被悄悄丢弃。 */
+export function unscoredLabeled(records: readonly RunAuditRecord[]): UnscoredGroup[] {
+  const counts = new Map<string, number>();
+  for (const record of records) {
+    if (record.label === undefined || (LABELABLE_STATUSES.has(record.status) && !DEFERRED_STATUSES.has(record.status))) continue;
+    counts.set(record.status, (counts.get(record.status) ?? 0) + 1);
+  }
+  return [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([status, count]) => ({ status, count, reason: unscoredReason(status) }));
 }
 
 /** A grader's verdict on one run, or `undefined` when it could not answer. 评分器对一条 Run 的判定；答不上来时为 `undefined`。 */
@@ -115,17 +179,18 @@ function pairs(records: readonly RunAuditRecord[], grade: Grade, filter: (record
 }
 
 /**
- * Scores one grader and applies the trust rule. The rule's label floor is the
- * statistical constant (59), not the report's own `--min-labels`: ten labels
- * are enough to print a number and not enough to trust one. A grader that
- * could not answer on some runs is at best ADVISORY, and the sentence says so.
- * 给一个评分器打分并套用信任规则。规则的标注下限是统计常数（59），而不是报告自己的
- * `--min-labels`：十条标注够打印一个数字，不够信任一个数字。在某些 Run 上答不上来的
- * 评分器至多是 ADVISORY，句子会说明这一点。
+ * Scores one grader and applies the trust rule. The rule's floor is the
+ * statistical constant (59 owner-fail runs with zero false passes), not the
+ * report's own `--min-labels`: ten labels are enough to print a number and
+ * not enough to trust one. A grader that could not answer on some runs is at
+ * best ADVISORY, and the sentence says so.
+ * 给一个评分器打分并套用信任规则。规则的下限是统计常数（59 条所有者失败的 Run 且零误放行），
+ * 而不是报告自己的 `--min-labels`：十条标注够打印一个数字，不够信任一个数字。在某些 Run 上
+ * 答不上来的评分器至多是 ADVISORY，句子会说明这一点。
  */
 function entry(id: "G0" | "G1" | "G2", name: string, rows: readonly GraderPair[], seed: number, unavailable: number): GraderEntry {
   const score = scoreGrader(rows, { seed });
-  const trust = trustRule(score, { minLabels: TRUST_MIN_LABELS, minKappa: 0.7 });
+  const trust = trustRule(score, { maxFalsePassRate: TRUST_FALSE_PASS_TARGET, minKappa: 0.7 });
   if (unavailable === 0 || trust.verdict === "UNTRUSTED") return { id, name, score, trust, unavailable };
   return {
     id,
@@ -143,8 +208,11 @@ export async function calibrate(records: readonly RunAuditRecord[], options: Cal
   const seed = options.seed ?? 20261130;
   const live = { calls: 0, tokens: 0 };
   const labeled = labeledSet(records);
+  // Computed before the gate, so a short set still accounts for every label the owner wrote.
+  // 在门槛之前计算，因此即使集合太小，所有者写下的每条标注也都有交代。
+  const unscored = unscoredLabeled(records);
   if (labeled.length < minLabels) {
-    return { judge: options.judge, repeat, labeled: labeled.length, minLabels, sufficient: false, graders: [], live };
+    return { judge: options.judge, repeat, labeled: labeled.length, minLabels, sufficient: false, unscored, graders: [], live };
   }
 
   // The real judge is the one the canaries wrap: inverted flips it, always-pass ignores it.
@@ -174,6 +242,7 @@ export async function calibrate(records: readonly RunAuditRecord[], options: Cal
     labeled: labeled.length,
     minLabels,
     sufficient: true,
+    unscored,
     graders: [
       entry("G0", "system status", pairs(labeled, (record) => (record.status === "completed" ? "pass" : "fail")), seed, 0),
       entry("G1", "journaled judge", pairs(judged, (record) => (record.judge?.decision === "accept" ? "pass" : "fail"), (record) => record.judge?.unavailable !== true), seed, journalUnavailable),
@@ -255,16 +324,31 @@ export function renderGrader(grader: GraderEntry): string {
   return lines.join("\n");
 }
 
+/**
+ * The line that accounts for labels no grader scored. Printed on both the
+ * scored and the insufficient path, so the head plus this line always add up
+ * to what `audit-label --status` counted.
+ * 说明没有任何评分器打分的标注的那一行。打分路径与标注不足路径都打印，因此报告开头加上这一行
+ * 总能对上 `audit-label --status` 数出的数。
+ */
+function renderUnscored(unscored: readonly UnscoredGroup[]): string | null {
+  if (unscored.length === 0) return null;
+  const total = unscored.reduce((sum, group) => sum + group.count, 0);
+  return `${total} labeled run(s) not scored: ${unscored.map((group) => `${group.count} ${group.status} (${group.reason})`).join("; ")}`;
+}
+
 /** The whole report as text. 整份报告的文本形式。 */
 export function renderReport(report: CalibrationReport): string {
   const head = `Grader calibration: ${report.labeled} labeled run(s); judge ${report.judge}; repeat ${report.repeat}`;
+  const unscored = renderUnscored(report.unscored);
   if (!report.sufficient) {
-    return `${head}\ninsufficient labels: ${report.labeled} labeled, ${report.minLabels} needed`;
+    return [head, ...(unscored === null ? [] : [unscored]), `insufficient labels: ${report.labeled} labeled, ${report.minLabels} needed`].join("\n");
   }
   const blocks = report.graders.map((grader) => renderGrader(grader));
   const verdicts = report.graders.map((grader) => `${grader.id} ${grader.trust.verdict}`).join(", ");
   return [
     head,
+    ...(unscored === null ? [] : [unscored]),
     ...blocks,
     `trust: ${verdicts}`,
     `live judge calls ${report.live.calls}, tokens ${report.live.tokens}`,
