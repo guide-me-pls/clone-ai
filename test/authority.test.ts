@@ -314,6 +314,10 @@ test("a corrupt policies.json (syntax or semantics) fails closed even though a m
       "{ not json",
       '{"version":1,"domains":{"files":"Observe"},"policies":[]}',
       '{"version":1,"domains":{},"policies":{"a":{}}}',
+      // A policy record without a ceiling would otherwise be accepted and let
+      // shell and network run at 全部放行.
+      // 没有档位的策略记录若被接受，shell 与 network 就会在「全部放行」下运行。
+      '{"version":1,"domains":{},"policies":[{"id":"p1","label":"x","scopes":[{"domain":"files","access":"write","resource":"/tmp/docs"}],"createdAt":"2026-01-01T00:00:00.000Z"}]}',
     ]) {
       await writeFile(join(f.data, "policies.json"), contents, "utf8");
       assert.equal(f.store.snapshot().domains.files, "observe");

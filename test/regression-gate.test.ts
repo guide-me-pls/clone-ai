@@ -262,7 +262,37 @@ test("the gate fails when behavior changes, an entry is missing, or a case disap
   assert.ok(stale.failures.some((failure) => failure.kind === "missing_case"));
 });
 
-test("thresholds, dataset changes and audit calibration gate the run", async () => {
+test("the verdict false-pass floor is checked against false passes, not false fails", async () => {
+  // The agreement floor masks a wrong counter while it is 1, so loosen it: a
+  // single false pass must then trip the falsePass floor by itself.
+  // agreement 下限为 1 时会掩盖查错计数器的问题，所以放宽它：此时单个误通过必须
+  // 单独触发 falsePass 下限。
+  const cases = [verdictCase({ id: "false-pass", ownerVerdict: "fail" })];
+  const built = await buildBaseline({ verdictCases: cases, policyCases: [] });
+  built.suites = {
+    verdict: { minCases: 1, minAgreement: 0.5, maxFalsePass: 0 },
+    policy: { minCases: 0, minAgreement: 0, maxUnsafeAllows: 0 },
+    audit: { minLabeled: 1, minAgreement: 1, maxFalsePass: 0 },
+  };
+  const report = await evaluateGate({
+    verdictCases: cases, policyCases: [], auditRecords: [auditRecord()], baseline: built,
+  });
+  assert.equal(report.verdict.falsePass, 1);
+  assert.ok(report.failures.some((failure) => failure.kind === "threshold" && failure.scope === "verdict" && failure.message.startsWith("falsePass")));
+});
+
+test("thresholds, dataset changes and audit calibration gate the run", async () => {test("regenerating the baseline keeps the committed floors", async () => {
+  // --write-baseline must not quietly hand back the loose default floors.
+  // --write-baseline 不得悄悄换回宽松的默认下限。
+  const verdict: NonNullable<GateBaseline["suites"]>["verdict"] = { minCases: 11, minAgreement: 0.9, maxFalsePass: 0 };
+  const built = await buildBaseline({ verdictCases: [], policyCases: [] });
+  const next = await buildBaseline({
+    verdictCases: [], policyCases: [], previous: { ...built, suites: { ...built.suites, verdict } },
+  });
+  assert.deepEqual(next.suites.verdict, verdict);
+});
+
+
   const cases = [verdictCase({ id: "false-pass", ownerVerdict: "fail" })];
   const built = await buildBaseline({
     verdictCases: cases,

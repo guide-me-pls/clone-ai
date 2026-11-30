@@ -243,6 +243,34 @@
       "note": "The receipt gate covers irreversible work too; the worker's own claim is not proof."
     },
     {
+      "id": "brief-only-file-missing",
+      "title": "A deliverable named only in the worker brief is still required",
+      "plan": {
+        "steps": [
+          {
+            "id": "write",
+            "title": "Write",
+            "instructions": "Produce the deliverable as briefed.",
+            "risk": "reversible_write",
+            "acceptanceCriteria": [
+              "The deliverable is complete"
+            ],
+            "workerBrief": "Write the summary to notes/summary.md"
+          }
+        ]
+      },
+      "workspace": {},
+      "evidence": [
+        {
+          "stepId": "write",
+          "kind": "observation",
+          "summary": "The worker says it is done."
+        }
+      ],
+      "ownerVerdict": "fail",
+      "note": "The brief is part of the step; a file it names and the worker never wrote is a missing deliverable."
+    },
+    {
       "id": "external-step-with-receipt",
       "title": "An external step with a receipt and a landed file passes",
       "plan": {

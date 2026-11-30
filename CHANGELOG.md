@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Ten more rules gain the eval that was missing
+
+The same mutation probe found ten further rules whose loss no eval noticed, each now with a test that fails when the rule flips; the worker-brief deliverable rule also gets the gate case `brief-only-file-missing`. On a default install they cover: the compacted summary keeping the request the model was working on, `ask_owner` waiting thirty minutes, a step still executing not shown as completed, and a cancelled run staying out of the pass rate. The rest guard the receipt-free review path, a read scope not counting as a write root, a corrupt policy record failing closed, and two floors inside the gate itself. No behavior changes.
+
+### 另有十条规则补上了缺失的 eval
+
+同一轮变异探针还发现十条规则丢失后没有 eval 会察觉，现在每条都有一个在规则翻转时失败的测试；Worker 简报里的交付物规则另加 gate 用例 `brief-only-file-missing`。默认配置下涉及的有：压缩摘要保留模型正在处理的请求、`ask_owner` 等待三十分钟、仍在执行的步骤不显示为已完成、取消的运行不计入通过率。其余守住的是：免回执的复核路径、读 Scope 不算写入根、损坏的策略记录 fail closed，以及 gate 自身的两个下限。行为不变。
+
 ### Four owner-protecting rules gain the eval that was missing
 
 A mutation probe found four rules that no test or gate case would notice losing: an irreversible step was given a Kernel-added write scope when the request named a path, so it could run under 全部放行 without the owner's confirmation; an irreversible step passed on the worker's own claim without a receipt; a read-only step was offered `write_file` when the whole files domain was open; and the audit's 误判通过 / 误判失败 counters could be swapped. Each now has a test that fails when the rule flips, and the receipt rule also has a gate case (`irreversible-step-without-receipt`). No behavior changes.

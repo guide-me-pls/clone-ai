@@ -203,7 +203,34 @@ test("exact adapter usage is journaled with run and step, and the audit shows it
   });
 });
 
-test("the audit carries the worker's tool calls, including browser tools", () => {
+test("a step still executing is not shown as completed", () => {
+  // Evidence alone completes a step only once the run left running or queued;
+  // while the worker is still working the step is unfinished.
+  // 只有运行离开 running / queued 之后，有证据的步骤才算完成；
+  // Worker 仍在工作时，步骤保持未结束。
+  const at = "2026-11-18T00:00:00.000Z";
+  const base = { occurredAt: at, runId: "r1", taskId: "t1" };
+  const events = [
+    { ...base, sequence: 1, id: "e1", type: "run.created", payload: {} },
+    { ...base, sequence: 2, id: "e2", type: "run.status_changed", payload: { status: "running" } },
+    { ...base, sequence: 3, id: "e3", type: "execution.started", payload: { stepId: "s1", adapterId: "w" } },
+    { ...base, sequence: 4, id: "e4", type: "evidence.recorded", payload: { id: "ev1", runId: "r1", stepId: "s1", kind: "observation", summary: "Working on it.", createdAt: at } },
+  ];
+  const [record] = projectRunAudits(events as never);
+  assert.equal(record!.status, "running");
+  assert.equal(record!.executions[0]!.outcome, "unfinished");
+});
+
+test("the audit carries the worker's tool calls, including browser tools", () => {test("a cancelled run does not count against the pass rate", () => {
+  // 通过率 is completed ÷ (completed + failed); an owner's cancel is neither.
+  // 「通过率」是 完成 ÷（完成 + 失败）；所有者的取消两者都不算。
+  const base = { plan: [], policy: [], executions: [], evidence: [], basis: { events: 1, firstSequence: 1, lastSequence: 1 }, digest: "d", outcome: { status: "x", failureStage: "none" as const } };
+  const at = new Date().toISOString();
+  const rec = (runId: string, status: string) => ({ ...base, runId, status, createdAt: at });
+  assert.equal(summarizeAudits([rec("a", "completed"), rec("b", "failed"), rec("c", "cancelled")]).passRate, 0.5);
+});
+
+
   // A screenshot returns an image and touches no path, so it leaves no
   // evidence row. Without the tool list the visual iteration is invisible in
   // the audit — which is exactly what the owner reported.

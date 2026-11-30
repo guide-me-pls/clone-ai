@@ -66,6 +66,26 @@ test("compaction preserves the current turn when told to, even without a system 
   assert.match(String(outcome.messages[0]?.content), /compacted deterministically/);
 });
 
+test("the compacted summary keeps the request the model was working on", () => {
+  // After a long stretch of tool traffic the dropped request, not the newest
+  // dropped assistant line, is the goal the summary must carry.
+  // 一长段工具调用之后，被丢掉的请求（而不是最新的被丢助手消息）才是摘要必须带上的目标。
+  const messages: AgentMessage[] = [{ role: "system", content: "sys" }];
+  for (let index = 1; index <= 6; index += 1) {
+    messages.push({ role: "user", content: `HISTORY-U${index}: ${"o".repeat(390)}` });
+    messages.push({ role: "assistant", content: `HISTORY-A${index}: ${"p".repeat(390)}` });
+  }
+  messages.push({ role: "user", content: "PREV_GOAL: migrate the payment module to the new ledger API and keep the tests green" });
+  for (let index = 1; index <= 14; index += 1) {
+    messages.push({ role: "assistant", content: null, toolCalls: [{ id: `c${index}`, name: "read_file", arguments: JSON.stringify({ path: `src/file${index}.ts` }) }] });
+    messages.push({ role: "tool", toolCallId: `c${index}`, content: `result of c${index}: ${"x".repeat(1_500)}` });
+  }
+  messages.push({ role: "user", content: "NEW: and also update the docs for that migration" });
+  const outcome = compactTranscript(messages);
+  assert.ok(outcome.droppedMessages > 0);
+  assert.match(outcome.summary, /PREV_GOAL: migrate the payment module/);
+});
+
 test("summaries are bounded and redact nothing incorrectly", () => {
   const messages: AgentMessage[] = [{ role: "system", content: "s" }];
   for (let index = 0; index < 50; index += 1) {

@@ -311,7 +311,63 @@ test("a write step's declared scope is a verification root outside the workspace
   assert.match(unscoped.summary, /outside the roots this step may verify|protected/i);
 });
 
-test("the Kernel does not mark an external step completed when the adapter only produced an artifact", async (t) => {
+test("the Kernel does not mark an external step completed when the adapter only produced an artifact", async (t) => {test("a deliverable named only in the worker brief is still opened", async (t) => {
+  // The brief is part of the step: without the scan a missing file completes
+  // the run.
+  // 简报是步骤的一部分：不扫描它，缺失的文件也会让运行完成。
+  const workspace = await tempDir(t, "clone-ai-brief-only-");
+  const step: PlanStep = {
+    id: "write", title: "Write", risk: "reversible_write",
+    instructions: "Produce the deliverable as briefed.",
+    acceptanceCriteria: ["The deliverable is complete"],
+    workerBrief: "Write the summary to notes/summary.md",
+  };
+  const evidence: Evidence[] = [{ id: "ev", runId: "run-1", stepId: "write", kind: "observation", summary: "done", createdAt: new Date().toISOString() }];
+  const result = await new EvidenceVerifier({ workspacePath: workspace }).verify({ run: run(), plan: planFor([step]), evidence });
+  assert.equal(result.passed, false);
+  assert.match(result.summary, /notes\/summary\.md" was promised but does not exist/);
+});
+
+test("a files read scope is not a verification root", async (t) => {
+  // A file found only where the step may read was never written by the step.
+  // 只在步骤可读位置找到的文件，并不是步骤写出来的。
+  const root = await tempDir(t, "clone-ai-scoped-read-");
+  const workspace = join(root, "workspace");
+  const project = join(root, "project");
+  await mkdir(workspace);
+  await mkdir(project);
+  await writeFile(join(project, "out.md"), "done\n", "utf8");
+  const step: PlanStep = {
+    id: "write", title: "Write", risk: "reversible_write",
+    instructions: "Write out.md",
+    acceptanceCriteria: ["out.md exists"],
+    scopes: [{ domain: "files", resource: project, access: "read" }],
+  };
+  const evidence: Evidence[] = [{ id: "ev", runId: "run-1", stepId: "write", kind: "observation", summary: "wrote it", createdAt: new Date().toISOString() }];
+  const result = await new EvidenceVerifier({ workspacePath: workspace }).verify({ run: run(), plan: planFor([step]), evidence });
+  assert.equal(result.passed, false);
+  assert.match(result.summary, /out\.md" was promised but does not exist/);
+});
+
+test("a plugin that asks for the owner's review keeps the run in review instead of failing it", async () => {
+  // needsReview is not a failure: the owner's accept or reject path depends on it.
+  // needsReview 不是失败：所有者的接受 / 驳回路径依赖它。
+  const review = {
+    verify: async (input: { run: { id: string } }) => ({
+      runId: input.run.id, passed: false, needsReview: true, unverifiedCriteria: ["needs the owner"],
+      summary: "Verification failed. Test evidence needs the owner's review.", checkedEvidenceIds: [], createdAt: new Date().toISOString(),
+    }),
+  };
+  const result = await new CompositeVerifier([new EvidenceVerifier(), review as never]).verify({
+    run: run(),
+    plan: planFor([{ id: "read", title: "Read", instructions: "Read the file.", risk: "read_only", acceptanceCriteria: ["Answered"] }]),
+    evidence: [{ id: "ev", runId: "run-1", stepId: "read", kind: "observation", summary: "Read it.", createdAt: new Date().toISOString() }],
+  });
+  assert.equal(result.passed, false);
+  assert.equal(result.needsReview, true);
+});
+
+
   const directory = await tempDir(t, "clone-ai-ext-");
   const journal = new JsonlJournalStore(join(directory, "journal.jsonl"));
   const runtime = new CloneRuntime({

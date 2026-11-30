@@ -34,6 +34,7 @@
     "verdict/read-only-evidence-passes-without-review": "pass",
     "verdict/external-step-without-receipt": "fail",
     "verdict/irreversible-step-without-receipt": "fail",
+    "verdict/brief-only-file-missing": "fail",
     "verdict/external-step-with-receipt": "pass",
     "verdict/two-steps-one-file-missing": "fail",
     "verdict/second-step-without-evidence": "fail",

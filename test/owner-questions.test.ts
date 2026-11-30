@@ -69,6 +69,19 @@ test("an aborted turn or a shutdown resolves the wait and clears the list", asyn
   assert.equal(broker.list().length, 0);
 });
 
+test("an ask_owner question waits thirty minutes by default", async (t) => {
+  // The ask_owner tool passes no timeout, so this default is how long the
+  // owner has to answer before the turn is told they did not.
+  // ask_owner 工具不传超时，所以这个默认值就是所有者有多长时间可以回答。
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const broker = new OwnerQuestionBroker();
+  const pending = broker.ask({ conversationId: "c", question: "q?", choices: [{ label: "A" }, { label: "B" }] });
+  t.mock.timers.tick(30 * 60_000 - 1);
+  assert.equal(broker.list().length, 1);
+  t.mock.timers.tick(1);
+  assert.equal((await pending).timedOut, true);
+});
+
 test("a timeout resolves instead of hanging the turn", async () => {
   const broker = new OwnerQuestionBroker();
   const answer = await broker.ask({
