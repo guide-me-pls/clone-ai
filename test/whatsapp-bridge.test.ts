@@ -466,3 +466,77 @@ test("a WhatsApp chat maps to one stable conversation id", () => {
   assert.equal(whatsappConversationId("+86 138-0013-8000"), "whatsapp:8613800138000");
   assert.equal(whatsappConversationId("??? "), "whatsapp:unknown");
 });
+
+test("a pending approval asks the owner's phone once and is not re-asked by later polls", async (t) => {
+  // This is the approval channel whatsapp-main.ts always enables with the bridge.
+  // Each poll reads the companion's pending approvals; a step without a live code
+  // gets exactly one message carrying a one-time code and the companion is told
+  // about it once, while a step that already has a live code is left alone.
+  // Skipping the first case leaves the owner never asked; skipping the second
+  // floods them with a fresh code on every poll.
+  // 这正是 whatsapp-main.ts 随桥始终启用的审批通道。每次轮询读取 Companion 的待审批项；
+  // 没有有效编号的步骤恰好收到一条带一次性编号的消息，并且只告知 Companion 一次，
+  // 而已有有效编号的步骤不再打扰。漏掉前一种情况所有者永远不会被询问；
+  // 漏掉后一种情况则每次轮询都会被新编号轰炸。
+  const directory = await mkdtemp(join(tmpdir(), "clone-whatsapp-approvals-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const store = new WhatsAppInboxStore(join(directory, "inbox.sqlite3"));
+  t.after(() => store.close());
+  let pendingGets = 0;
+  const requested: Array<Record<string, unknown>> = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    response.writeHead(200, { "content-type": "application/json" });
+    if (request.url === "/api/approvals/pending") {
+      pendingGets += 1;
+      response.end(JSON.stringify({ approvals: [{ runId: "run-1234567890", stepId: "step-1", title: "发送周报" }] }));
+      return;
+    }
+    if (request.url === "/api/approvals/requested") {
+      requested.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>);
+    }
+    response.end("{}");
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  t.after(async () => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("test companion did not bind");
+  await writeFile(join(directory, "companion.token"), "local-token\n", { mode: 0o600 });
+  await persistCompanionEndpoint(directory, `http://127.0.0.1:${address.port}`);
+
+  const sent: Array<{ to: string; text: string }> = [];
+  const bridge = new WhatsAppBridge({
+    config: config(),
+    store,
+    sender: { async sendText(to, text) { sent.push({ to, text }); } },
+    mainAgent: { async ask() { return "unused"; } },
+    approvalDirectory: directory,
+  });
+  t.after(() => bridge.stop());
+  bridge.startApprovals(20);
+
+  // Let several polls run so a bridge that re-asks would have had every chance to
+  // send again, then stop and give a poll already in flight time to finish.
+  // 让若干次轮询跑完，这样会重复询问的桥有充分机会再次发送；然后停止，并给已在途的
+  // 轮询留出结束时间。
+  const deadline = Date.now() + 5_000;
+  while (pendingGets < 5 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  bridge.stop();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  assert.ok(pendingGets >= 5, "the bridge must keep polling the companion for pending approvals");
+  assert.equal(requested.length, 1);
+  assert.equal(requested[0]?.runId, "run-1234567890");
+  assert.equal(requested[0]?.stepId, "step-1");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.to, "8613800000000");
+  assert.match(sent[0]?.text ?? "", /「发送周报」/);
+  assert.match(sent[0]?.text ?? "", /回复 APPROVE [A-Z0-9]+ 执行，或 REJECT [A-Z0-9]+ 放弃/);
+});

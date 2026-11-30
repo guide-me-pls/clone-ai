@@ -227,3 +227,30 @@ test("legacy schedules are imported once without rewriting the original file", a
   assert.equal(await readFile(path, "utf8"), original);
   assert.equal((await new ScheduleStore(path).list()).length, 2);
 });
+
+test("a Cron range with equal bounds is valid, fires only at that value, and reloads", async (t) => {
+  // Standard Cron reads `5-5` as the single value 5, so the validator must accept
+  // it. Refusing it answers a well-formed expression with the five-fields error,
+  // and a schedule already stored with such a range stops parsing on the next
+  // start, which makes every claim fail for every schedule in the file.
+  // 标准 Cron 把 `5-5` 读作单个值 5，因此校验器必须接受它。拒绝它会给一个格式正确的
+  // 表达式报出"五个字段"的错误，而已经用这种范围存储的计划会在下次启动时解析失败，
+  // 使文件里所有计划的领取全部失败。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-schedule-equal-range-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "schedules.json");
+  const store = new ScheduleStore(path);
+  await store.add({ query: "每小时的第五分钟", kind: "cron", cron: "5-5 * * * *" });
+  await store.add({ query: "每月十五号", kind: "cron", cron: "0 9 15-15 * *" });
+
+  const due = async (when: Date): Promise<string[]> => (await store.claimDue(when)).map((schedule) => schedule.query);
+  assert.deepEqual(await due(new Date(2026, 0, 2, 9, 5)), ["每小时的第五分钟"]);
+  assert.deepEqual(await due(new Date(2026, 0, 2, 9, 6)), []);
+  assert.deepEqual(await due(new Date(2026, 0, 15, 9, 0)), ["每月十五号"]);
+  // A stored equal-bound range must still parse on the next start.
+  // 已存储的等界范围在下次启动时仍必须能解析。
+  assert.deepEqual(
+    (await new ScheduleStore(path).list()).map((schedule) => schedule.cron),
+    ["5-5 * * * *", "0 9 15-15 * *"],
+  );
+});
