@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -532,4 +532,195 @@ test("a turn sends the model and effort chosen in the composer to the provider",
   await declaredOnly.text();
   assert.equal(bodies.length, 3);
   assert.equal(bodies[2]?.reasoning_effort, "ultra");
+});
+
+test("a blank model name means the configured default, not an empty model", async (t) => {
+  // The turn contract says an empty or absent model follows the configured
+  // default; WhatsApp and scheduled turns send it that way. A name made only
+  // of whitespace is that empty value with padding, so it must not reach the
+  // provider as "".
+  // 回合契约规定空或缺失的模型表示跟随配置的默认值；WhatsApp 与定时回合就是这样发送的。
+  // 只由空白组成的名称就是带填充的空值，因此不能以 "" 送到 Provider。
+  const bodies: Array<{ model?: string }> = [];
+  const modelServer = createServer((request, response) => {
+    if (request.url !== "/v1/chat/completions") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    let raw = "";
+    request.on("data", (chunk) => { raw += String(chunk); });
+    request.on("end", () => {
+      try {
+        bodies.push(JSON.parse(raw) as { model?: string });
+      } catch {
+        bodies.push({});
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
+  const address = modelServer.address();
+  if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
+  const saved = {
+    model: process.env.CLONE_AI_NATIVE_MODEL,
+    base: process.env.CLONE_AI_NATIVE_BASE_URL,
+  };
+  process.env.CLONE_AI_NATIVE_MODEL = "settings-model";
+  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-blank-model-"));
+  const server = await startCompanionServer({ port: 0, dataDirectory });
+  t.after(async () => {
+    await server.close();
+    modelServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => modelServer.close(() => resolve()));
+    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
+    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
+    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
+    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
+    await rm(dataDirectory, { recursive: true, force: true });
+  });
+
+  const blank = await companionFetch(server.url, server.token, "/api/main-agent/stream", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "quick question", turnId: "turn-blank-model", conversationId: "conversation-blank", model: "   " }),
+  });
+  assert.equal(blank.status, 200);
+  await blank.text();
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0]?.model, "settings-model");
+});
+
+test("a queued heartbeat is sent once the previous one is two seconds old", async (t) => {
+  // While a turn waits for a slot, the queued event resets the client's stall
+  // timer at most once every two seconds. The boundary belongs to "old
+  // enough": a heartbeat exactly two seconds after the last one is sent, not
+  // dropped, so the client's timer never depends on a one-millisecond race.
+  // 回合等待槽位期间，排队事件至多每两秒重置一次客户端的停滞计时器。边界属于"够久"：距
+  // 上一条恰好两秒的心跳要发出而不是丢弃，使客户端的计时器不取决于一毫秒的竞速。
+  const held: ServerResponse[] = [];
+  const modelServer = createServer((request, response) => {
+    if (request.url !== "/v1/chat/completions") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    // The first turn keeps its slot until the test releases it; every later
+    // request answers at once so the turns can finish during cleanup.
+    // 第一个回合占住槽位直到测试释放它；之后的请求立即作答，使回合能在清理时结束。
+    if (held.length === 0) {
+      held.push(response);
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\ndata: [DONE]\n\n`);
+  });
+  await new Promise<void>((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
+  const address = modelServer.address();
+  if (address === null || typeof address === "string") throw new Error("The fake model did not bind a port.");
+  const saved = {
+    model: process.env.CLONE_AI_NATIVE_MODEL,
+    base: process.env.CLONE_AI_NATIVE_BASE_URL,
+  };
+  process.env.CLONE_AI_NATIVE_MODEL = "test-model";
+  process.env.CLONE_AI_NATIVE_BASE_URL = `http://127.0.0.1:${address.port}`;
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-companion-queued-"));
+  const server = await startCompanionServer({ port: 0, dataDirectory });
+  const realNow = Date.now;
+  const restoreClock = (): void => { Date.now = realNow; };
+  t.after(async () => {
+    restoreClock();
+    for (const response of held) {
+      // The client is gone by now; the answer only lets a turn still reading
+      // the model finish.
+      // 此时客户端已断开；这个应答只是让仍在读模型的回合结束。
+      try {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\ndata: [DONE]\n\n`);
+      } catch {
+        // Already closed. 已经关闭。
+      }
+    }
+    await server.close();
+    modelServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => modelServer.close(() => resolve()));
+    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
+    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
+    if (saved.base === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
+    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.base;
+    await rm(dataDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  });
+
+  // One slot: the first turn takes it, the second waits.
+  // 只有一个槽位：第一个回合占用，第二个等待。
+  const pinned = await companionFetch(server.url, server.token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ maxConcurrentMainAgents: 1 }),
+  });
+  assert.equal(pinned.status, 200);
+  const holdingAbort = new AbortController();
+  const holding = companionFetch(server.url, server.token, "/api/main-agent/stream", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "hold the slot", turnId: "turn-holding", conversationId: "conversation-holding" }),
+    signal: holdingAbort.signal,
+  }).then(async (response) => { await response.text(); }).catch(() => undefined);
+  const deadline = realNow() + 5_000;
+  while (held.length === 0 && realNow() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(held.length, 1, "the first turn must be on the model, holding the slot");
+
+  // A frozen clock makes the throttle see exact ages: the first heartbeat
+  // is sent, the next poll is zero seconds later, then exactly two seconds.
+  // 冻结的时钟使节流看到精确的间隔：第一条心跳发出，下一次轮询距其零秒，然后恰好两秒。
+  let frozen = realNow();
+  Date.now = () => frozen;
+  const waitingAbort = new AbortController();
+  const waiting = await companionFetch(server.url, server.token, "/api/main-agent/stream", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "wait for a slot", turnId: "turn-waiting", conversationId: "conversation-waiting" }),
+    signal: waitingAbort.signal,
+  });
+  assert.equal(waiting.status, 200);
+  assert.ok(waiting.body !== null);
+  const reader = waiting.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  // One reader keeps every chunk; a racing read could drop the very heartbeat
+  // under test.
+  // 单个读取器保留每个分块；竞速读取可能丢掉正在被测的那条心跳。
+  const pump = (async () => {
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+    } catch {
+      // The abort in the finally block ends the stream; nothing more to read.
+      // finally 中的中止会结束流；没有更多可读的内容。
+    }
+  })();
+  const heartbeats = (): number => text.split("event: queued").length - 1;
+  const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    const firstBeat = realNow() + 5_000;
+    while (heartbeats() === 0 && realNow() < firstBeat) await realSleep(20);
+    await realSleep(600);
+    assert.equal(heartbeats(), 1, "the first heartbeat is sent and the polls right after it are throttled");
+    frozen += 2_000;
+    await realSleep(1_000);
+    assert.equal(heartbeats(), 2, "a heartbeat exactly two seconds after the previous one is sent");
+  } finally {
+    restoreClock();
+    waitingAbort.abort();
+    holdingAbort.abort();
+    await pump;
+    await holding;
+  }
 });

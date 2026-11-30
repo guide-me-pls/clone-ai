@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { request as httpRequest } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -781,4 +782,65 @@ test("the Main Agent and worker concurrency pins can be set and cleared", async 
   const cleared = (await clear.json() as { config: Record<string, unknown> }).config;
   assert.equal("maxConcurrentMainAgents" in cleared, false);
   assert.equal(cleared.maxConcurrentWorkers, 3);
+});
+
+test("server mode admits a request whose Host is the public name", async (t) => {
+  // Behind the reverse proxy every request carries the public hostname, not
+  // 127.0.0.1. Server mode exists to skip the loopback Host check; the token
+  // and proxy secret are still required, so the check that flips here is only
+  // the Host one. fetch() refuses to send a custom Host header, so the request
+  // goes through node:http.
+  // 在反向代理后面，每个请求带的都是公网主机名而不是 127.0.0.1。服务器模式就是为了跳过回环
+  // Host 检查；令牌与代理密钥仍然必需，因此这里翻转的只是 Host 检查。fetch() 不发送自定义
+  // Host 头，所以请求经由 node:http 发出。
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-api-server-host-"));
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-api-server-host-ws-"));
+  const token = "s".repeat(64);
+  const proxySecret = "p".repeat(64);
+  const server = await startCompanionServer({
+    port: 0,
+    host: "127.0.0.1",
+    dataDirectory,
+    workspacePath,
+    serverMode: true,
+    token,
+    proxySecret,
+  });
+  t.after(async () => {
+    await server.close();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(workspacePath, { recursive: true, force: true });
+  });
+  const asIfProxied = (target: string, path: string, headers: Record<string, string>): Promise<{ status: number; body: string }> => {
+    const { port } = new URL(target);
+    return new Promise((resolve, reject) => {
+      const request = httpRequest({ host: "127.0.0.1", port: Number(port), path, method: "GET", headers }, (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => { body += chunk; });
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      });
+      request.on("error", reject);
+      request.end();
+    });
+  };
+
+  const remote = await asIfProxied(server.url, "/api/health", { host: "agent.example.com", "x-clone-proxy-secret": proxySecret });
+  assert.equal(remote.status, 200, remote.body);
+  const remoteAuthorized = await asIfProxied(server.url, "/api/config", {
+    host: "agent.example.com", "x-clone-proxy-secret": proxySecret, "x-clone-ai-token": token,
+  });
+  assert.equal(remoteAuthorized.status, 200, remoteAuthorized.body);
+
+  // Without server mode the same Host is refused before any token is read.
+  // 没有服务器模式时，同一个 Host 在读取任何令牌之前就被拒绝。
+  const loopbackHome = await mkdtemp(join(tmpdir(), "clone-api-loopback-host-"));
+  const loopbackOnly = await startCompanionServer({ port: 0, host: "127.0.0.1", dataDirectory: loopbackHome, workspacePath });
+  t.after(async () => {
+    await loopbackOnly.close();
+    await rm(loopbackHome, { recursive: true, force: true });
+  });
+  const refused = await asIfProxied(loopbackOnly.url, "/api/health", { host: "agent.example.com" });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body, /loopback-only/);
 });
