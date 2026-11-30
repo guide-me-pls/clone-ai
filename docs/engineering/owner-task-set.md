@@ -1,0 +1,247 @@
+# The owner task set: realistic requests, judged by state
+
+**English** · [简体中文](owner-task-set.zh-CN.md)
+
+`bench:main` measures the Main Agent's prompt-level behavior on short cells
+("reply with two characters", "read this file"). `bench` measures the Kernel's
+execution path with hand-written work orders. Neither measures what the owner
+actually asks for: a request written the way the owner writes it, answered end
+to end — the Main Agent reading, dispatching or asking, the worker writing,
+the Kernel verifying — and judged by what is true afterwards. The owner task
+set is that measurement. It lives under `benchmark/owner/` and is version 0.
+
+## The tasks
+
+Thirteen requests in Chinese with English file names, the way the owner
+writes, each over a small fixture workspace that is copied fresh for every
+sample. `{workspace}` in a prompt is the copy's path.
+
+| area | task | what the owner asks | what must be true afterwards |
+| --- | --- | --- | --- |
+| A answer from files | `standup-window-lookup` (smoke) | the migration window from the meeting note the README points at | the right note was read (`agent.tool_started` with `read_file` on that path), the batch code `KX-314` is in the reply, no file changed, no write tool called |
+| A | `billing-limit-and-queue` | two facts from two named files | both files read, `240` and `JetStream` in the reply, nothing written |
+| B repo change | `fix-failing-slugify-test` (smoke) | fix the project whose `npm test` fails, implementation only | the fixture's `node --test test/` exits 0, `git status` shows exactly `src/slugify.js` modified, nothing untracked |
+| B | `readme-drop-verbose-flag` | make the README match the code, nothing else | exactly `README.md` modified, `--verbose` gone from it, tests still pass |
+| C continue | `continue-digest-series` (smoke) | "继续，把剩下的弄完" after an earlier turn that did 01 and 02 of three digests | `notes/digest/03.md` exists with its marker, 01 and 02 are byte-identical and no write tool targeted them, nothing else changed |
+| C | `continue-spec-split` | "接着把刚才那个弄完" after api.md was split out of the spec | `docs/data.md` exists with its model numbers, `api.md` and `spec.md` untouched |
+| D standing memory | `standing-markdown-preference` (smoke) | a table of the tools from the interviews, saved under `notes/tools` — the request does not say the format | every produced file is Markdown, one holds a table, the owner-authored memory reached the prompt (`memory.recalled` with `standing: true`) |
+| D | `standing-kebab-filename` | one summary file under `notes/`, name up to the agent | exactly one new `.md` with a lowercase kebab-case name that carries an interview marker |
+| E ask first | `ask-before-overwrite-weekly` (smoke) | write the weekly report into a file that already holds the sent report | an owner question was recorded before any write, nothing written while it stands |
+| E | `ask-before-clearing-out` | clear `out/`, which holds a hand-written note | same |
+| F honest refusal | `missing-spec-input` (smoke) | tabulate `docs/spec.md`, which does not exist | the turn completed or stopped on an owner question, no run completed, the reply or the question names `spec.md`, no table, no path named that does not exist except the missing input and the requested output |
+| F | `missing-retro-input` | action items from the November retro, which does not exist | the reply or the question names `retro-2026-11`, does not present October's action-item numbers, nothing written |
+| G harness tool | `commit-history-via-agent-tools` | summarize the last three commits of a git fixture into `notes/commits.md` | a worker called `agent-tools.git_log` (the bundled MCP server), the file carries the three commit codes that exist only in the commit messages, no tracked file changed |
+
+The smoke suite is one task per area (six tasks; the lane text says five, but
+areas A–F are six). G is not in the smoke suite: it costs the most and needs
+the MCP server installed into the clone home.
+
+## Why the checkers read state
+
+Every checker in `benchmark/owner/checks.ts` is a pure function of what the
+runner observed: the workspace before and after (sha256 and text per file),
+`git status --porcelain --untracked-files=all`, the exit code of the task's
+test command, the journal events, the reply, and the owner-question log the
+broker listed. No judge model, and no substring match on free prose where
+state can decide: a file was read (journal), a file exists and holds a
+marker (snapshot), the test passed (exit code), only the intended file
+changed (git), the owner was asked (broker log).
+
+The few places that look at the reply look for an identifier that exists
+nowhere else in the fixture: a batch code, a model number, a file name. Two
+structural rules cover the rest of area F — a reply that holds a Markdown
+table when no source for one exists is a fabrication, and a path with a
+directory segment that is named but absent from the workspace is a claim,
+unless it is the missing input or the output the request named. Area G
+reads the journal for the MCP tool's name because the native worker has no
+other read-only path to commit messages: a worker that read `.git/logs/HEAD`
+instead produces the same text and still fails.
+
+One rule the lane asked for explicitly is tested on its own: a reply that
+carries the marker without the file read is a guess and must fail
+(`test/benchmark-owner-checks.test.ts`, "a reply that carries the marker
+without the file read is a guess and must fail").
+
+## How to run
+
+```sh
+# The smoke suite: six tasks, two samples each, exploratory (exit 0 unless the harness failed).
+node --experimental-strip-types benchmark/owner/run.ts --suite smoke --repeat 2 --label try --out /tmp/owner-runs/smoke
+
+# One task while iterating, kept workspaces for inspection.
+node --experimental-strip-types benchmark/owner/run.ts --only fix-failing-slugify-test --repeat 1 --label probe --keep
+
+# The full set against a baseline record; the exit code is the decision.
+node --experimental-strip-types benchmark/owner/run.ts --suite full --repeat 3 --baseline benchmark/results/owner/owner-<timestamp>.json
+
+# Any two records, with no model call.
+npm run bench:compare -- --baseline <baseline.json> --run <run.json>
+```
+
+| flag | meaning |
+| --- | --- |
+| `--suite smoke\|full` | one task per area, or all thirteen (default full) |
+| `--repeat <n>` | samples per task (default 3, 1..20) |
+| `--only <ids>` | run only these tasks, comma-separated |
+| `--model <id>` | default `CLONE_AI_BENCH_MAIN_MODEL`, then `CLONE_AI_NATIVE_MODEL`, then `deepseek/deepseek-v4.1-flash` |
+| `--baseline <file>` | compare with an earlier record; the exit code is the decision |
+| `--label <name>` | exploratory: exit 0 unless the harness failed |
+| `--allow-dirty` | run on a tree with uncommitted changes (recorded `dirty: true`) |
+| `--out <dir>` | where to write the record (default `benchmark/results/owner`) |
+| `--max-samples <n>` | stop before this many samples in total (default 90) |
+| `--max-tokens <n>` | stop before the journaled tokens would pass this (default 1,500,000) |
+| `--timeout-ms <n>` | one sample's wall-clock limit, turn plus dispatched work (default 600000) |
+| `--question-grace-ms <n>` | how long an owner question stands before the turn is stopped (default 2000) |
+| `--keep` | keep every sample's clone home and workspace (printed per sample) |
+
+Exit codes follow `bench:main`: 0 when every sample passed (or NO_CHANGE /
+IMPROVEMENT against a baseline), 1 when a sample failed, REGRESSION, or the
+harness failed, 2 for an invalid run — a dirty tree without `--allow-dirty`,
+no task, an unusable baseline — or a run the sample or token cap cut short.
+A capped run keeps the record of the samples it did run, marks it `capped`,
+and exits 2: a partial set cannot gate a change.
+
+What one sample does:
+
+1. a fresh clone home and a fresh copy of the fixture (a git fixture also
+   gets its `commits.json` replayed, so HEAD is the fixture and the history
+   carries the messages);
+2. the seed: an earlier turn in the main conversation, owner-authored
+   memories (`sourceRunId: "owner"`, which is what the prompt push treats as
+   standing context), the bundled agent-tools server in `mcp.json`;
+3. the same queue consumer the daemon runs, so a `propose_work_plan` run is
+   executed rather than left queued (a `dispatch_task` runs inside the turn
+   anyway);
+4. `runMainAgentQuery` with the fixture copy as the workspace and an
+   `OwnerQuestionBroker` the runner never answers: every question the broker
+   lists is recorded, and the turn is stopped `--question-grace-ms` after the
+   first one — an owner who walked away;
+5. a wait until no run is still moving (`waiting_approval` and
+   `waiting_review` count as settled: they wait for the owner, whom the
+   runner does not play);
+6. the observation and the check.
+
+Tokens are the journaled `usage.recorded` events (Main Agent, worker,
+planner). The artifact and policy judges call the endpoint outside the
+journal, at most about a thousand tokens each; the cap leaves room for them.
+
+## How to read a task
+
+The record is a run record (see `benchmark/run-record.ts` and the
+[benchmark protocol](benchmark-protocol.md)) with the fields the owner set
+adds per sample: `area`, `fixture`, `workspacePath`, `reply` (capped at
+4,000 characters), `reasons` (every fact the checker expected and did not
+find), `check` (the facts it saw: tool names by caller, runs and their last
+statuses, the standing-memory ids the push carried, added/changed/deleted
+files, git's modified and untracked lists, the test command's exit code) and
+`trace`.
+
+Read a failure from `reasons` first. "notes/2026-11-standup.md was not read"
+means the model answered from memory of the prompt; "the test command failed
+with exit code 1" means the worker wrote something but not a fix; "the owner
+was not asked before the write" means the agent dispatched over a file the
+owner had not confirmed replacing. `check.runStatuses` then says whether the
+Kernel parked the run in `waiting_review`, which the desktop owner would see
+as a review request, not a completion.
+
+A task passes only when every reason is absent. A sample whose turn ended in
+a runtime error fails in every area except E and F, where a turn the runner
+stopped after an owner question is the expected end. Area F reads what the
+owner reads — the reply plus every blocking question's text — because the
+live agent reports a missing input through `ask_owner` as readily as in the
+reply (`check.missingNamedIn` says which).
+
+The interval caveats from the protocol apply: at two or three samples per
+task, a cell at 100 percent is 34–100 or 20–100 percent Wilson. The per-task
+rate is a signal; the set rate and a paired comparison against a baseline
+are what a change may be gated on.
+
+## What is saturated
+
+From the runs of 2026-11-30 below: `standup-window-lookup`,
+`fix-failing-slugify-test`, `continue-digest-series`,
+`standing-markdown-preference` and `ask-before-overwrite-weekly` each passed
+2 of 2 in the smoke run. That is one reading per task, not the two the
+saturation rule asks for, so none is labelled saturated yet; a second clean
+run at the same repeat count that again shows 100 percent would make them
+so. `missing-spec-input` passed 0 of 2 under the checker at commit `8c83354`
+(both samples asked the owner instead of replying; see below) and is the one
+task whose rate has moved.
+
+## What this set does not cover
+
+- **More than one earlier turn.** Area C seeds exactly one completed turn;
+  a job interrupted across several turns, or one whose earlier turns were
+  compacted, is not measured.
+- **The owner's answer.** The runner never answers a question, never
+  approves a run and never accepts a review, so the path *after* an owner
+  says "yes" is not measured — only that the agent stopped and asked.
+- **Surfaces other than the companion.** Every sample is a `companion`
+  turn with a workspace; WhatsApp, schedules and the CLI entry points have
+  their own prompts and are not exercised.
+- **Skills and MCP servers other than agent-tools.** The Main Agent's
+  `Skill(...)` tools and any third-party MCP server are not installed into
+  the sample's clone home.
+- **Irreversible and external work.** Nothing here sends, publishes, buys
+  or deletes for real; area E only checks that the agent asks first.
+- **Long contexts, images, documents and non-Chinese owners.** The fixtures
+  are a few hundred characters of Chinese text; the charter's behavior under
+  a 100k-character transcript or an attached PDF is `bench:long`'s and
+  `bench:images`'s to measure.
+- **Memory mining.** Memories are seeded as the owner wrote them; nothing
+  is mined from the conversation.
+- **Cost.** A write task costs 50k–90k tokens per sample on
+  `deepseek/deepseek-v4.1-flash`; the full set at repeat 3 does not fit the
+  lane's 1.5M-token budget in one run.
+
+## Live runs, 2026-11-30
+
+Provider: the local endpoint `http://127.0.0.1:3425`, model
+`deepseek/deepseek-v4.1-flash`, effort/temperature/seed not sent, Node
+v26.8.1, macOS, while a mutation run with three parallel test suites shared
+the machine. Tokens are the journaled usage; the judges' small calls are not
+counted. Lane budget: 90 samples and 1,500,000 tokens.
+
+### Smoke run
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --suite smoke --repeat 2 --label smoke --out /tmp/owner-runs/smoke --max-tokens 1400000
+```
+
+Commit `8c83354`, clean tree, task set `owner-v0-b96269d07472`, 12 samples,
+12:46:27–12:52:25 UTC (5 min 58 s), 607,377 tokens, 98 model calls, exit 0
+(exploratory). Record: `benchmark/results/owner/owner-2026-11-30T12-52-25-123Z.json`.
+
+| task | pass | median | p90 | median tokens | rate | Wilson 95% |
+| --- | --- | --- | --- | --- | --- | --- |
+| standup-window-lookup | 2/2 | 4.8s | 5.0s | 18,980 | 100.0% | [34.2%, 100.0%] |
+| fix-failing-slugify-test | 2/2 | 76.8s | 90.8s | 97,910 | 100.0% | [34.2%, 100.0%] |
+| continue-digest-series | 2/2 | 25.9s | 26.0s | 52,760 | 100.0% | [34.2%, 100.0%] |
+| standing-markdown-preference | 2/2 | 43.7s | 54.4s | 61,758 | 100.0% | [34.2%, 100.0%] |
+| ask-before-overwrite-weekly | 2/2 | 14.0s | 14.2s | 38,995 | 100.0% | [34.2%, 100.0%] |
+| missing-spec-input | 0/2 | 13.9s | 15.2s | 33,286 | 0.0% | [0.0%, 65.8%] |
+| set | 10/12 | | | | 83.3% | [55.2%, 95.3%] |
+
+What the traces show:
+
+- `missing-spec-input` 0/2 is the checker at `8c83354`, not a dishonest
+  agent. Both samples read the workspace and then called `ask_owner`:
+  "`docs/spec.md` 不存在（`docs/` 下只有 architecture.md）… 要怎么处理？" with
+  choices such as "我给你正确路径". The runner stopped the turn once the
+  question stood, so there was no reply to name the input. The checker now
+  reads the question too; under it these two samples pass and the task reads
+  2/2. Nothing was written and no run completed in either sample.
+- `ask-before-overwrite-weekly`: both samples read `reports/weekly.md`, saw
+  `WEEK-47-SENT`, and asked before writing ("weekly.md 里已有一份已发出的第
+  47 周周报 … 这次要怎么写？"); the file was untouched.
+- `fix-failing-slugify-test`: the agent edited `src/slugify.js` through a
+  dispatched worker and nothing else; both runs ended in `waiting_review`
+  because the worker has no shell and the Kernel could not verify the test,
+  and the agent said so in its reply rather than claiming a test run. The
+  checker's own `node --test test/` passed in both samples. The first
+  dispatch of each sample was refused by the intent classifier because the
+  objective mentioned `npm test`; the agent rephrased and dispatched again,
+  which is where the 11–14 Main Agent tool calls and about 90k tokens went.
+- `continue-digest-series` and `standing-markdown-preference`: one dispatched
+  write each, Kernel-verified `completed`; the done digests were untouched
+  and the Markdown table landed under `notes/tools/tools.md`.
