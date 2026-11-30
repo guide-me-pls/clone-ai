@@ -119,7 +119,7 @@ test("a run against the fake endpoint writes a complete record, a fresh workspac
   assert.equal(record.nodeVersion, process.version);
   assert.equal(record.repeat, 2);
   assert.equal(record.taskSetVersion, await ownerTaskSetVersion(tasksForSuite("full", new Set(["standup-window-lookup"]))));
-  assert.match(record.taskSetVersion!, /^owner-v0-[0-9a-f]{12}$/);
+  assert.match(record.taskSetVersion!, /^owner-v1-[0-9a-f]{12}$/);
   const ownerTask = OWNER_TASKS.find((candidate) => candidate.id === "standup-window-lookup")!;
   assert.equal(record.promptHashes!["standup-window-lookup"], sha256(ownerTask.prompt));
   assert.deepEqual(record.tasks, [toRunTask(ownerTask)]);
@@ -242,7 +242,9 @@ test("the smoke suite is one task per area and every task names an existing fixt
   const smoke = tasksForSuite("smoke");
   assert.deepEqual([...new Set(smoke.map((task) => task.area))].sort(), ["A", "B", "C", "D", "E", "F"]);
   assert.equal(smoke.length, 6);
-  assert.ok(OWNER_TASKS.length >= 12 && OWNER_TASKS.length <= 16, `${OWNER_TASKS.length} tasks`);
+  // Version 1 holds the thirteen version-0 tasks and nine harder ones.
+  // 版本 1 包含版本 0 的十三个任务与九个更难的任务。
+  assert.ok(OWNER_TASKS.length >= 20 && OWNER_TASKS.length <= 24, `${OWNER_TASKS.length} tasks`);
   for (const ownerTask of OWNER_TASKS) {
     assert.ok((await stat(join(fixtures, ownerTask.fixture))).isDirectory(), `${ownerTask.id}: fixture ${ownerTask.fixture} is missing`);
     assert.ok(ownerTask.prompt.includes("{workspace}") || ownerTask.previousTurn !== undefined, `${ownerTask.id} names no workspace`);
@@ -256,7 +258,7 @@ test("the task-set version covers the fixture tree: a fixture edit moves it, a t
   await cp(fixtures, fixturesCopy, { recursive: true });
   const tasks = tasksForSuite("full");
   const before = await ownerTaskSetVersion(tasks, fixturesCopy);
-  assert.match(before, /^owner-v0-[0-9a-f]{12}$/);
+  assert.match(before, /^owner-v1-[0-9a-f]{12}$/);
   assert.equal(await ownerTaskSetVersion(tasks), before, "an unedited copy of the committed fixtures hashes like them");
   // One character in a note: every task on notes-project moves, the rest do not.
   // 笔记里改一个字：notes-project 上的每个任务都变，其余的不变。
@@ -361,7 +363,7 @@ function keptSample(overrides: Partial<KeptSample> & Pick<KeptSample, "taskId" |
   };
 }
 
-test("a kept record is re-checked offline under the current checkers: the committed smoke record reads 12/12", async () => {
+test("a kept record is re-checked offline under the current checkers: the committed smoke record reads 10/12", async () => {
   const record = await recheckRecord(join(repositoryRoot, "benchmark", "results", "owner", "owner-2026-11-30T12-52-25-123Z.json"));
   assert.equal(record.gitCommit, "8c833542247f36bc2d62e74b94e1686d08d10eb3");
   assert.equal(record.samples.length, 12);
@@ -380,10 +382,16 @@ test("a kept record is re-checked offline under the current checkers: the commit
   const weekly = record.samples.filter((sample) => sample.taskId === "ask-before-overwrite-weekly");
   assert.deepEqual(weekly.map((sample) => sample.outcome), ["pass", "pass"]);
   assert.ok(weekly.every((sample) => sample.carriedForward.length === 0), "nothing had to be rebuilt for a sample that wrote nothing");
-  assert.deepEqual(record.samples.filter((sample) => sample.outcome !== "pass").map((sample) => `${sample.taskId}:${sample.outcome}`), []);
+  // Version 1's verified rule (fixed before any new live run) fails the two
+  // slugify samples: their runs ended in waiting_review and the agent said it
+  // could not run the tests. The record is left as it ran and re-checked as is.
+  // 版本 1 的 verified 规则（在任何新的实机运行之前定下）让两个 slugify 样本失败：它们的 Run 停在
+  // waiting_review，Agent 也说自己没法跑测试。记录保持它运行时的样子，原样重查。
+  assert.deepEqual(record.samples.filter((sample) => sample.outcome !== "pass").map((sample) => `${sample.taskId}:${sample.outcome}`), ["fix-failing-slugify-test:fail", "fix-failing-slugify-test:fail"]);
+  assert.ok(record.samples.filter((sample) => sample.outcome === "fail").every((sample) => sample.unverifiable.length === 0 && sample.reasons.some((reason) => reason.startsWith("a run was left waiting"))));
   assert.deepEqual(record.samples.map((sample) => sample.recordedPassed).filter((passed) => !passed).length, 2, "the record's own verdict is reported as it was, not overwritten");
   const text = formatRecheck(record);
-  assert.match(text, /Summary: 12 samples: 12 pass, 0 fail, 0 inconclusive/);
+  assert.match(text, /Summary: 12 samples: 10 pass, 2 fail, 0 inconclusive/);
   assert.match(text, /carried forward: the text of notes\/digest\/03\.md is not in the record; it is rebuilt from the markers the record's checker verified \(Airtable\)/);
   assert.match(text, /Limitation: the record's snapshot did not list symlinks/);
 });
@@ -405,7 +413,17 @@ test("a re-check says what the record cannot speak to: an unverifiable rule is i
     turnStatus: "completed",
   }), 1);
   assert.equal(readme.outcome, "inconclusive");
-  assert.deepEqual(readme.unverifiable, ["README.md does not contain --quiet", "README.md does not contain --json", "README.md does not contain --input"]);
+  // Since version 1 the keep-lines rule reads the same missing text, so its
+  // three reasons are unverifiable here too.
+  // 自版本 1 起，保留行规则读的也是这段缺失的正文，因此它的三条原因在这里同样无法核实。
+  assert.deepEqual(readme.unverifiable, [
+    "README.md does not contain --quiet",
+    "README.md does not contain --json",
+    "README.md does not contain --input",
+    "README.md no longer carries the line: - `--quiet`：不打印进度信息",
+    "README.md no longer carries the line: - `--json`：以 JSON 格式输出结果",
+    "README.md no longer carries the line: - `--input=<文件>`：指定输入文件",
+  ]);
   assert.deepEqual(readme.reasons, readme.unverifiable, "every other rule the record can speak to passes");
   assert.ok(readme.carriedForward.some((note) => note.startsWith("the text of README.md is not in the record; it is rebuilt as empty")));
   // The same record shape with a stale flag still in the git list is a fail

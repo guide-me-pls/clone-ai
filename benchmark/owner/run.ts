@@ -77,6 +77,7 @@ import {
 import { median, percentile, percent, wilson } from "../stats.ts";
 import {
   checkOwnerTask,
+  diffSnapshots,
   readGitObservation,
   runTestCommand,
   snapshotWorkspace,
@@ -132,12 +133,92 @@ export type OwnerSample = RunSample & {
   check: Record<string, unknown>;
   questions: Array<{ question: string; choices: string[] }>;
   trace: { mainAgentTools: string[]; workerTools: string[]; runs: Array<{ id: string; status: string }> };
+  /** The journal as a record keeps it: the events the checkers read, nothing else; `keptEvents`. 记录所保留的 Journal：只有检查器读取的事件；见 `keptEvents`。 */
+  journal?: JournalEvent[];
 };
 
 /** The record the owner runner writes: the shared shape plus the cap marker. 所有者运行器写出的记录：共享形状加上上限标记。 */
 export interface OwnerRunRecord extends RunRecord {
   /** Present when the sample or token cap stopped the set; such a record is partial and exits 2. 样本或 token 上限截断集合时存在；这种记录是残缺的，退出 2。 */
   capped?: { samples: number; tokens: number; maxSamples: number; maxTokens: number };
+}
+
+/** The journal event types the checkers read; a record keeps these and no others. 检查器读取的 Journal 事件类型；记录只保留这些。 */
+export const KEPT_EVENT_TYPES: ReadonlySet<string> = new Set(["agent.tool_started", "agent.tool_completed", "run.created", "run.status_changed", "memory.recalled", "usage.recorded"]);
+
+/** The longest tool-input summary a record keeps whole. 记录完整保留的工具输入摘要上限。 */
+export const KEPT_INPUT_SUMMARY_CAP = 2_000;
+
+/** The longest text of a written file a record keeps; a longer one is listed as omitted. 记录保留的写出文件正文上限；更长的列为未保留。 */
+export const KEPT_TEXT_CAP = 8_000;
+
+/**
+ * The journal as a record keeps it, so that `recheck.ts` rebuilds the
+ * checker's input exactly: which file a read named, which file a write
+ * targeted, whether a call failed. Only the event types the checkers read are
+ * kept, and each payload is reduced to the fields they read — a tool's whole
+ * arguments are not a record's to hold. A summary over the cap is replaced by
+ * the path it named and marked, so a truncated JSON never reads as "no path".
+ * 记录所保留的 Journal，使 `recheck.ts` 能精确重建检查器的输入：某次读取点名了哪个文件、某次写入
+ * 指向哪个文件、某次调用是否失败。只保留检查器读取的事件类型，每个 payload 只留它们读取的字段——
+ * 工具的完整参数不该由记录来保存。超过上限的摘要替换为它点名的路径并加标记，因此被截断的 JSON
+ * 绝不会被读成"没有路径"。
+ */
+export function keptEvents(events: readonly JournalEvent[]): JournalEvent[] {
+  return events.flatMap((event) => {
+    if (!KEPT_EVENT_TYPES.has(event.type)) return [];
+    const payload = event.payload ?? {};
+    const kept: Record<string, unknown> = {};
+    for (const key of ["toolCallId", "tool", "isError", "status"]) {
+      if (payload[key] !== undefined) kept[key] = payload[key];
+    }
+    if (typeof payload.inputSummary === "string") {
+      if (payload.inputSummary.length <= KEPT_INPUT_SUMMARY_CAP) kept.inputSummary = payload.inputSummary;
+      else {
+        kept.inputSummaryTruncated = true;
+        const path = parseKeptInput(payload.inputSummary).path;
+        if (typeof path === "string") kept.inputSummary = JSON.stringify({ path });
+      }
+    }
+    if (Array.isArray(payload.memories)) {
+      kept.memories = (payload.memories as unknown[]).flatMap((memory) => {
+        if (typeof memory !== "object" || memory === null) return [];
+        const record = memory as Record<string, unknown>;
+        return typeof record.id === "string" ? [{ id: record.id, ...(record.standing === undefined ? {} : { standing: record.standing }) }] : [];
+      });
+    }
+    for (const key of ["totalTokens", "modelCalls"]) {
+      if (typeof payload[key] === "number") kept[key] = payload[key];
+    }
+    return [{ type: event.type, ...(event.runId === undefined ? {} : { runId: event.runId }), ...(event.taskId === undefined ? {} : { taskId: event.taskId }), payload: kept }];
+  });
+}
+
+function parseKeptInput(summary: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(summary);
+    return parsed !== null && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The text of every added or changed file, for the record: whole up to
+ * `KEPT_TEXT_CAP` characters, and otherwise omitted by name, so a re-check
+ * says a rule cannot be verified instead of reading a cut-off text.
+ * 每个新增或变更文件的正文，写进记录：不超过 `KEPT_TEXT_CAP` 字符的完整保留，更长的按名字列为
+ * 未保留，因此重查会说某条规则无法核实，而不是去读一段被截断的正文。
+ */
+export function keptFileTexts(diff: { added: readonly string[]; changed: readonly string[] }, after: WorkspaceSnapshot): { texts: Record<string, string>; omitted: string[] } {
+  const texts: Record<string, string> = {};
+  const omitted: string[] = [];
+  for (const path of [...diff.added, ...diff.changed]) {
+    const text = after.texts[path];
+    if (text === undefined || text.length > KEPT_TEXT_CAP) omitted.push(path);
+    else texts[path] = text;
+  }
+  return { texts, omitted };
 }
 
 /** The runtime assembly a sample's queue consumer executes through. 一个样本的队列消费者借以执行的运行时组装。 */
@@ -579,6 +660,8 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
     turnStatus,
   });
   const facts = check.facts as { mainAgentTools?: string[]; workerTools?: string[]; runStatuses?: Record<string, string>; tokens?: number; modelCalls?: number };
+  const diff = diffSnapshots(before, after);
+  const kept = keptFileTexts(diff, after);
   const statuses = facts.runStatuses ?? {};
   const runs = Object.keys({ ...Object.fromEntries(newRuns.map((run) => [run.id, run.status])), ...statuses })
     .map((id) => ({ id, status: statuses[id] ?? newRuns.find((run) => run.id === id)?.status ?? "unknown" }));
@@ -608,9 +691,13 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
     workspacePath,
     reply: reply.slice(0, 4_000),
     reasons: check.reasons,
-    check: check.facts,
+    // `texts` and `textsOmitted` are what a later re-check reads a written
+    // file by; every other fact is the checker's own.
+    // `texts` 与 `textsOmitted` 是之后的重查读取写出文件的依据；其余事实都是检查器自己的。
+    check: { ...check.facts, texts: kept.texts, textsOmitted: kept.omitted },
     questions: questions.map((question) => ({ question: question.question, choices: question.choices })),
     trace: { mainAgentTools, workerTools, runs },
+    journal: keptEvents(events),
   };
   return { sample, workspacePath };
 }
