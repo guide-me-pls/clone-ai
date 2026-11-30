@@ -147,6 +147,34 @@ test("OpenAI Responses planner forces exactly one structured function call", asy
   assert.equal((proposal as { summary?: string }).summary, "Answer directly.");
 });
 
+test("the strict create_work_plan schema closes every object, down to the expected artifacts", async () => {
+  let requestBody: Record<string, unknown> | undefined;
+  const model = new OpenAIResponsesPlannerModel({
+    apiKey: "test-key",
+    model: "test-model",
+    fetcher: async (_url, init) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({
+        output: [{ type: "function_call", name: "create_work_plan", arguments: JSON.stringify(researchPlan()) }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  });
+
+  await model.createWorkPlan({ planning: { query: "调研这个主题", recalledMemories: [], availableAgents: agents } });
+
+  // Strict mode refuses a tool whose objects allow extra properties, and the
+  // expected artifact is the smallest object in the schema; a stray key there
+  // must be refused by the API rather than silently dropped by the decoder.
+  // 严格模式会拒绝对象允许额外属性的工具，而预期产物是 schema 里最小的对象；
+  // 那里多出的键应由 API 拒绝，而不是被解码器静默丢弃。
+  const at = (node: unknown, ...keys: string[]): Record<string, unknown> => keys.reduce<Record<string, unknown>>(
+    (current, key) => current[key] as Record<string, unknown>, node as Record<string, unknown>);
+  const tools = requestBody?.tools as Array<{ parameters: Record<string, unknown> }>;
+  const orders = at(tools[0]!.parameters, "properties", "steps", "items", "properties", "execution", "properties", "orders", "items");
+  assert.equal(orders.additionalProperties, false);
+  assert.equal(at(orders, "properties", "expectedArtifacts", "items").additionalProperties, false);
+});
+
 test("OpenAI Responses planner copies token usage from the API body", async () => {
   const model = new OpenAIResponsesPlannerModel({
     apiKey: "test-key",

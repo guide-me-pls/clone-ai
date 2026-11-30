@@ -153,7 +153,14 @@ test("the default 全部放行 lets a declared scope through and waives the exte
     assert.equal(f.engine.evaluate({ ...ctx, step: step([read], "read_only"), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step([shell], "read_only"), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step([network], "read_only"), approved: false }).outcome, "allowed");
-    assert.equal(f.engine.evaluate({ ...ctx, step: step(undefined), approved: false }).outcome, "allowed", "an unscoped write is allowed at 全部放行");
+    const unscoped = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
+    assert.equal(unscoped.outcome, "allowed", "an unscoped write is allowed at 全部放行");
+    // A reversible write waives no external/irreversible gate. The Runtime reads
+    // this flag to record a standing-policy approval, so it must stay false even
+    // though the step is allowed without naming a scope.
+    // 可逆写入没有豁免任何外部/不可逆闸门。Runtime 用这个标志决定是否记录策略审批，
+    // 所以即使步骤无需点名 Scope 即被放行，它也必须保持 false。
+    assert.equal(unscoped.riskWaived, false);
 
     const decision = f.engine.evaluate({ ...ctx, step: step([write]), approved: false });
     assert.match(decision.reason, /全部放行/);

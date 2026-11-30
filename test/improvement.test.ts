@@ -130,3 +130,40 @@ test("a run the owner labels failed is mined for lessons even though it complete
   assert.equal((requested[0]!.payload as { outcome?: string }).outcome, "failed");
   assert.equal(pipeline.hasPending(), true);
 });
+
+test("approving a reinforce suggestion strengthens the one memory, and a lesson suggestion adds a new one", async (t) => {
+  const { journal, governance } = await setup(t);
+  const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+  const helpful = await governance.author({ summary: "helpful habit", confidence: "medium", expiresAt });
+  await journal.append({
+    type: "improvement.suggested",
+    payload: { id: `reinforce:${helpful.id}@bucket`, kind: "reinforce", target: helpful.id, title: "Keep: helpful habit", rationale: "8 of 8 runs ended well" },
+  });
+  await journal.append({
+    type: "improvement.suggested",
+    payload: { id: "lesson:nonzero_exit", kind: "lesson", target: "nonzero_exit:400", title: "Raise the timeout.", rationale: "3 runs", proposedSummary: "Raise the timeout when the gateway returns 400." },
+  });
+  const service = new ImprovementService({ journal, governance });
+
+  // Reinforce edits the named memory in place: its confidence rises and its
+  // expiry is pushed out, and no second memory is authored. A lesson targets a
+  // failure signature, not a memory, so it must add one instead of looking the
+  // signature up as a memory id.
+  // reinforce 原地修改点名的那条记忆：置信度提高、过期时间延后，且不会写出第二条记忆。
+  // lesson 的 target 是失败签名而不是记忆，所以它必须新增一条记忆，而不是把签名当记忆 id 去查。
+  const reinforced = await service.approve(`reinforce:${helpful.id}@bucket`);
+  assert.equal(reinforced.applied, `Reinforced memory ${helpful.id}.`);
+  const active = await governance.list({ status: "active" });
+  assert.equal(active.length, 1, "reinforcing must not author a new memory");
+  const after = await governance.read(helpful.id);
+  assert.equal(after?.confidence, "high");
+  assert.ok(after?.expiresAt !== undefined && Date.parse(after.expiresAt) > Date.parse(expiresAt), "an expiring memory is extended");
+  const updated = (await journal.list()).find((event) => event.type === "memory.updated");
+  assert.equal((updated?.payload as { memoryId?: string } | undefined)?.memoryId, helpful.id);
+
+  const learned = await service.approve("lesson:nonzero_exit");
+  assert.match(learned.applied, /^Added lesson /);
+  assert.equal((await governance.list({ status: "active" })).length, 2);
+  const added = (await governance.list({ status: "active" })).find((entry) => entry.id !== helpful.id);
+  assert.equal(added?.summary, "Raise the timeout when the gateway returns 400.");
+});
