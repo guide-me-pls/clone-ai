@@ -26,6 +26,7 @@ import { MemoryGovernance } from "../src/memory/memory-governance.ts";
 import { hasDurableMemoryText, isTaskRestatement, restatesTaskObjective } from "../src/memory/memory-hygiene.ts";
 import { MemoryPipeline, type MemoryWorker } from "../src/memory/memory-pipeline.ts";
 import { MdMemoryStore } from "../src/memory/md-memory-store.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 
 const OBJECTIVE = "只读审查 knowledge-base 项目的 RAG 实现，优先复用已有审查结果并给出可验证的优化建议。";
 const DURABLE = "发布前先跑完整测试；这次跳过测试导致了一次回归。";
@@ -233,59 +234,45 @@ test("a failed run with no failing evidence yields no lesson", async (t) => {
 
 test("mining mode all selects the real miner instead of the no-op default", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-candidate-mode-"));
-  const previous = {
-    mode: process.env.CLONE_AI_MEMORY_MINING,
-    model: process.env.CLONE_AI_NATIVE_MODEL,
-    base: process.env.CLONE_AI_NATIVE_BASE_URL,
-    key: process.env.CLONE_AI_NATIVE_API_KEY,
-  };
-  process.env.CLONE_AI_MEMORY_MINING = "all";
-  delete process.env.CLONE_AI_NATIVE_MODEL;
-  delete process.env.CLONE_AI_NATIVE_BASE_URL;
-  delete process.env.CLONE_AI_NATIVE_API_KEY;
+  // Hooks run in registration order: close the assembly, restore the environment, then remove the directory.
+  // 钩子按注册顺序执行：先关闭装配，再恢复环境，最后删除目录。
   let assembly: Awaited<ReturnType<typeof createRuntimeAssembly>> | undefined;
-  try {
-    assembly = await createRuntimeAssembly({ dataDirectory: directory, workspacePath: directory });
-    const task: Task = {
-      id: "task-mode",
-      triggerId: "trigger-mode",
-      title: "Review",
-      objective: OBJECTIVE,
-      acceptanceCriteria: [],
-      createdAt: CREATED_AT,
-    };
-    const run: Run = { id: "run-mode", taskId: task.id, status: "completed", createdAt: CREATED_AT, updatedAt: CREATED_AT };
-    const evidence: Evidence = {
-      id: "ev-mode",
-      runId: run.id,
-      stepId: "step-1",
-      producedBy: "worker",
-      kind: "observation",
-      summary: "done",
-      createdAt: CREATED_AT,
-    };
-    await assembly.memory.request(run, task, [evidence]);
-    // A real miner without an endpoint fails the job and keeps it pending; the
-    // no-op default would instead return [] and mark it extracted. That
-    // difference is the proof that `all` selected the real miner.
-    // 没有端点的真实提炼器会让任务失败并保持待处理；空默认则会返回 [] 并标记为已提炼。
-    // 这个差异正是 `all` 选中真实提炼器的证明。
-    await assert.rejects(assembly.memory.processNext(), /memory mining failed.*endpoint is not configured/i);
-    assert.equal(assembly.memory.hasPending(), true);
-  } finally {
-    assembly?.close();
-    restoreEnvironment("CLONE_AI_MEMORY_MINING", previous.mode);
-    restoreEnvironment("CLONE_AI_NATIVE_MODEL", previous.model);
-    restoreEnvironment("CLONE_AI_NATIVE_BASE_URL", previous.base);
-    restoreEnvironment("CLONE_AI_NATIVE_API_KEY", previous.key);
-    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
-  }
+  t.after(() => assembly?.close());
+  pinEnv(t, {
+    CLONE_AI_MEMORY_MINING: "all",
+    CLONE_AI_NATIVE_MODEL: undefined,
+    CLONE_AI_NATIVE_BASE_URL: undefined,
+    CLONE_AI_NATIVE_API_KEY: undefined,
+  });
+  t.after(async () => rm(directory, { recursive: true, force: true }).catch(() => undefined));
+  assembly = await createRuntimeAssembly({ dataDirectory: directory, workspacePath: directory });
+  const task: Task = {
+    id: "task-mode",
+    triggerId: "trigger-mode",
+    title: "Review",
+    objective: OBJECTIVE,
+    acceptanceCriteria: [],
+    createdAt: CREATED_AT,
+  };
+  const run: Run = { id: "run-mode", taskId: task.id, status: "completed", createdAt: CREATED_AT, updatedAt: CREATED_AT };
+  const evidence: Evidence = {
+    id: "ev-mode",
+    runId: run.id,
+    stepId: "step-1",
+    producedBy: "worker",
+    kind: "observation",
+    summary: "done",
+    createdAt: CREATED_AT,
+  };
+  await assembly.memory.request(run, task, [evidence]);
+  // A real miner without an endpoint fails the job and keeps it pending; the
+  // no-op default would instead return [] and mark it extracted. That
+  // difference is the proof that `all` selected the real miner.
+  // 没有端点的真实提炼器会让任务失败并保持待处理；空默认则会返回 [] 并标记为已提炼。
+  // 这个差异正是 `all` 选中真实提炼器的证明。
+  await assert.rejects(assembly.memory.processNext(), /memory mining failed.*endpoint is not configured/i);
+  assert.equal(assembly.memory.hasPending(), true);
 });
-
-function restoreEnvironment(name: string, value: string | undefined): void {
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
-}
 
 test("legacy objective restatements are retired with a journaled reason, once", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-candidate-cleanup-"));

@@ -50,7 +50,6 @@ test("a red gate makes the round red and exports traces for the repair lane", as
   assert.equal((exported?.payload as { verdict: string }).verdict, "red");
   // No failed runs existed, so nothing is exported — but the attempt is part of the round.
   // 没有失败的 Run，所以没有导出——但这次尝试属于本轮的一部分。
-  assert.ok(round.traceExport !== undefined || round.traceExport === undefined);
 });
 
 test("without benchmark fixtures the gate is skipped, not reported as a regression", async (t) => {

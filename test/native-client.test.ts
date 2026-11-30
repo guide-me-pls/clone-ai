@@ -9,6 +9,7 @@ import { createConfiguredNativeWorker, fileTools, readNativeWorkerEnvironment } 
 import { OpenAiCompatibleClient, parseArguments, parseUsage, systemPrompt } from "../src/workers/openai-compatible-client.ts";
 import { createBuiltInProviderRegistry } from "../src/workers/provider-catalog.ts";
 import type { ExecutionEvent } from "../src/core/contracts.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 
 test("configuration is explicit and never guessed", () => {
   assert.deepEqual(readNativeWorkerEnvironment({}, "/tmp"), { workspace: "/tmp" });
@@ -124,42 +125,34 @@ test("a provider without a usage block stays unpriced", async () => {
   assert.equal(result.usage, undefined);
 });
 
-test("the native provider is registered, identity follows the agent, and external roles are refused", async () => {
+test("the native provider is registered, identity follows the agent, and external roles are refused", async (t) => {
   const registry = createBuiltInProviderRegistry();
   const definition = registry.get("native");
   assert.ok(definition);
   assert.equal(registry.supportsRole("native", "draft"), true);
   assert.equal(registry.supportsRole("native", "external"), false);
 
-  const saved = { model: process.env.CLONE_AI_NATIVE_MODEL, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL };
-  try {
-    delete process.env.CLONE_AI_NATIVE_MODEL;
-    delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    assert.throws(() => definition!.createAdapter({
-      agentId: "agent-1",
-      role: "draft",
-      workCapabilities: ["drafting", "filesystem_write"],
-      dataDirectory: "/tmp",
-    }), /CLONE_AI_NATIVE_MODEL/);
+  // Both states are pinned through one snapshot, so the restore lands on the values from before the test.
+  // 两种状态都通过同一份快照固定，因此恢复落在测试开始前的值上。
+  const pin = pinEnv(t, { CLONE_AI_NATIVE_MODEL: undefined, CLONE_AI_NATIVE_BASE_URL: undefined });
+  assert.throws(() => definition!.createAdapter({
+    agentId: "agent-1",
+    role: "draft",
+    workCapabilities: ["drafting", "filesystem_write"],
+    dataDirectory: "/tmp",
+  }), /CLONE_AI_NATIVE_MODEL/);
 
-    process.env.CLONE_AI_NATIVE_MODEL = "test-model";
-    process.env.CLONE_AI_NATIVE_BASE_URL = "http://127.0.0.1:1";
-    const adapter = definition!.createAdapter({
-      agentId: "agent-1",
-      role: "draft",
-      workCapabilities: ["drafting", "filesystem_write"],
-      dataDirectory: "/tmp",
-    });
-    assert.equal(adapter.id, "agent-1");
-    assert.equal(adapter.providerId, "native");
-    const capabilities = await adapter.capabilities();
-    assert.deepEqual(capabilities.work, ["drafting", "filesystem_write"]);
-  } finally {
-    if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
-    else process.env.CLONE_AI_NATIVE_MODEL = saved.model;
-    if (saved.baseUrl === undefined) delete process.env.CLONE_AI_NATIVE_BASE_URL;
-    else process.env.CLONE_AI_NATIVE_BASE_URL = saved.baseUrl;
-  }
+  pin({ CLONE_AI_NATIVE_MODEL: "test-model", CLONE_AI_NATIVE_BASE_URL: "http://127.0.0.1:1" });
+  const adapter = definition!.createAdapter({
+    agentId: "agent-1",
+    role: "draft",
+    workCapabilities: ["drafting", "filesystem_write"],
+    dataDirectory: "/tmp",
+  });
+  assert.equal(adapter.id, "agent-1");
+  assert.equal(adapter.providerId, "native");
+  const capabilities = await adapter.capabilities();
+  assert.deepEqual(capabilities.work, ["drafting", "filesystem_write"]);
 });
 
 test("edit_file replaces one exact excerpt and refuses ambiguity or a fragment", async (t) => {
