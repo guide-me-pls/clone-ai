@@ -81,6 +81,23 @@ export interface AuditLabel {
   labeledAt: string;
 }
 
+/**
+ * The latest artifact-judge verdict for the run, as journaled. Kept separate
+ * from `verification` because it is one judge's opinion inside verification,
+ * and the calibration scores it on its own.
+ * Run 最新的产物裁判判定，按 Journal 所记。与 `verification` 分开，因为它只是验证过程中
+ * 一个裁判的意见，校准要单独给它打分。
+ */
+export interface AuditJudgeVerdict {
+  decision: "accept" | "review";
+  reason: string;
+  /** True when the judge could not be asked at all. 裁判根本无法被询问时为 true。 */
+  unavailable: boolean;
+  /** sha256 of what the judge saw. 裁判所见内容的 sha256。 */
+  inputDigest: string;
+  judgedAt: string;
+}
+
 export interface RunAuditRecord {
   runId: string;
   /** Latest owner verdict, kept out of the digest because it is judgement, not what happened. 所有者最新的判定；它是判断而不是发生过的事，所以不进摘要。 */
@@ -99,6 +116,8 @@ export interface RunAuditRecord {
   executions: AuditExecution[];
   evidence: AuditEvidence[];
   verification?: { passed: boolean; needsReview: boolean; unverifiedCriteria: string[]; summary: string };
+  /** Latest artifact-judge verdict; absent when the judge was never consulted. 最新的产物裁判判定；裁判从未被询问时不存在。 */
+  judge?: AuditJudgeVerdict;
   outcome: {
     status: string;
     /** Where the run stopped, so failures can be grouped without parsing prose. Run 在哪个阶段停下，使失败无需解析文字即可分组。 */
@@ -333,6 +352,19 @@ function projectOne(
           summary: p.summary,
         };
         if (p.passed !== true && p.needsReview !== true) lastFailure = { stage: "verification", reason: p.summary };
+        break;
+      case "verification.judged":
+        // Latest wins, like the label: one run may consult the judge for several work orders.
+        // 与标注一样取最新：一个 Run 可能就多个工作单元询问裁判。
+        if (p.decision === "accept" || p.decision === "review") {
+          record.judge = {
+            decision: p.decision,
+            reason: typeof p.reason === "string" ? p.reason : "",
+            unavailable: p.unavailable === true,
+            inputDigest: typeof p.inputDigest === "string" ? p.inputDigest : "",
+            judgedAt: event.occurredAt,
+          };
+        }
         break;
       case "run.status_changed":
         record.status = p.status;

@@ -376,6 +376,12 @@ export type JournalEventType =
   // 隔离工作结束：哪些点名文件落到了活树、哪些留在沙箱、沙箱是否保留供查看。
   | "workspace.isolation.applied"
   | "verification.completed"
+  // The artifact judge was consulted once: its decision, reason, whether it was
+  // reachable, and a digest of what it saw. One event per consultation, so an
+  // eval can score the judge against owner labels without rerunning anything.
+  // 产物裁判被询问了一次：它的判定、理由、是否可达，以及它所见内容的摘要。每次询问一个
+  // 事件，使评估无需重跑任何东西即可用所有者标注给裁判打分。
+  | "verification.judged"
   | "memory.candidate.requested"
   | "memory.candidate.proposed"
   | "memory.candidate.extracted"
