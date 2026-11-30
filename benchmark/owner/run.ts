@@ -40,6 +40,7 @@
  * 为 2；被样本数或 token 上限截断的运行同样为 2——它的记录是残缺的，不能为变更把关。
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -207,9 +208,26 @@ export function toRunTask(task: OwnerTask): RunTask {
   return { id: task.id, prompt: task.prompt, expectation: `${task.area}.${AREA_NAMES[task.area]}`, seed: taskSeed(task) };
 }
 
-/** The task-set version of a selection: `owner-v<set>-<hash of id, prompt and seed>`. 一个选集的任务集版本：`owner-v<集>-<id、Prompt 与种子的哈希>`。 */
-export function ownerTaskSetVersion(tasks: readonly OwnerTask[]): string {
-  return `owner-v${OWNER_TASK_SET_VERSION}-${taskSetVersion(tasks.map(toRunTask)).replace(/^main-agent-/, "")}`;
+/**
+ * The task-set version of a selection: `owner-v<set>-<hash of the id, prompt
+ * and seed of every task, and of the fixture tree every one of them runs on>`.
+ * Without the fixture hash an edit to a fixture — a note's date, a commit
+ * message — left an old baseline comparable with a run that no longer meant
+ * the same thing.
+ * 一个选集的任务集版本：`owner-v<集>-<每个任务的 id、Prompt 与种子，以及它们各自运行的测试库树的哈希>`。
+ * 没有测试库哈希时，改动一个测试库——一条笔记的日期、一条提交说明——会让旧基线仍可与一次
+ * 已经含义不同的运行相比较。
+ */
+export async function ownerTaskSetVersion(tasks: readonly OwnerTask[], fixturesRoot: string = fixturesDirectory): Promise<string> {
+  const fixtures = new Map<string, string>();
+  for (const name of new Set(tasks.map((task) => task.fixture))) {
+    fixtures.set(name, await fixtureTreeHash(join(fixturesRoot, name)));
+  }
+  const canonical = JSON.stringify({
+    tasks: taskSetVersion(tasks.map(toRunTask)).replace(/^main-agent-/, ""),
+    fixtures: Object.fromEntries([...fixtures].sort(([left], [right]) => left.localeCompare(right))),
+  });
+  return `owner-v${OWNER_TASK_SET_VERSION}-${createHash("sha256").update(`${canonical}\n`).digest("hex").slice(0, 12)}`;
 }
 
 /** The prompt as the sample sends it: `{workspace}` becomes the copy's path. 样本发送的 Prompt：`{workspace}` 变成副本的路径。 */
@@ -229,6 +247,39 @@ async function readTree(root: string, prefix: string, tree: Tree, skip: Readonly
     if (entry.isDirectory()) await readTree(root, relativePath, tree, skip);
     else if (entry.isFile()) tree.set(relativePath, await readFile(join(root, relativePath)));
   }
+}
+
+/**
+ * sha256 over a fixture tree, 12 hex characters: every file by relative POSIX
+ * path and content, sorted by path so the result does not depend on the
+ * directory order. Nothing is excluded but `.git` folders and `.DS_Store`
+ * files — `commits.json` and `history/<n>/` are in, because the runner reads
+ * them; anything that is not a regular file is hashed by its kind.
+ * 对测试库树做 sha256，取 12 位十六进制：每个文件按相对 POSIX 路径与内容，按路径排序，因此结果
+ * 不依赖目录顺序。除了 `.git` 文件夹与 `.DS_Store` 文件之外什么都不排除——`commits.json` 与
+ * `history/<n>/` 都算在内，因为运行器会读它们；不是普通文件的东西按其种类哈希。
+ */
+export async function fixtureTreeHash(fixtureRoot: string): Promise<string> {
+  const entries = new Map<string, string>();
+  async function walk(prefix: string): Promise<void> {
+    const listed = await readdir(join(fixtureRoot, prefix), { withFileTypes: true }).catch(() => []);
+    for (const entry of listed) {
+      if (entry.name === ".git" || entry.name === ".DS_Store") continue;
+      const relativePath = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await walk(relativePath);
+        continue;
+      }
+      if (entry.isFile()) {
+        entries.set(relativePath, createHash("sha256").update(await readFile(join(fixtureRoot, relativePath))).digest("hex"));
+      } else {
+        entries.set(relativePath, `kind:${entry.isSymbolicLink() ? "symlink" : "other"}`);
+      }
+    }
+  }
+  await walk("");
+  const lines = [...entries.keys()].sort().map((path) => `${path}\0${entries.get(path)}\n`);
+  return createHash("sha256").update(lines.join("")).digest("hex").slice(0, 12);
 }
 
 /** Make the working tree (everything but `.git`) equal `tree`. 让工作树（`.git` 之外的一切）等于 `tree`。 */
@@ -257,6 +308,17 @@ async function writeTree(root: string, tree: Tree): Promise<void> {
  * 条目 `absent` 的文件，再叠加 `history/<n>/`（测试库带有时）。因此每次提交都改了说明里所说的
  * 内容——第一个实机 G 样本花了六十次工具调用去证明两个 `--allow-empty` 提交是空的——HEAD 就是
  * 测试库，而说明只能通过 git 拿到。清单与叠加目录是运行器的簿记，从不提交。
+ *
+ * Every git call here is made with `commit.gpgsign` off and `core.hooksPath`
+ * pointed at an empty directory, for these calls only: the fixture history is
+ * committed with the user's global configuration in reach, and a global
+ * `commit.gpgsign=true` without a key, or a global `core.hooksPath` with a
+ * pre-commit hook, would turn every B and G sample into a failed run for a
+ * reason that has nothing to do with the agent.
+ * 这里的每次 git 调用都只在本次调用内关掉 `commit.gpgsign`、把 `core.hooksPath` 指向一个空目录：
+ * 测试库历史是在用户全局配置可及的情况下提交的，而全局的 `commit.gpgsign=true`（没有密钥）或
+ * 全局的 `core.hooksPath`（带 pre-commit 钩子）会让每个 B 与 G 样本因为一个与 Agent 毫无关系的
+ * 原因变成失败的运行。
  */
 export async function initFixtureGit(workspacePath: string): Promise<void> {
   const manifest = JSON.parse(await readFile(join(workspacePath, "commits.json"), "utf8")) as Array<{ message: string; absent?: string[] }>;
@@ -272,19 +334,27 @@ export async function initFixtureGit(workspacePath: string): Promise<void> {
   }
   await rm(historyRoot, { recursive: true, force: true });
   await rm(join(workspacePath, "commits.json"), { force: true });
-  const git = async (...args: string[]): Promise<void> => {
-    await execFileAsync("git", args, { cwd: workspacePath });
-  };
-  await git("init", "-q");
-  await git("config", "user.email", "owner-bench@example.invalid");
-  await git("config", "user.name", "owner-bench");
-  for (const [index, commit] of manifest.entries()) {
-    const tree: Tree = new Map(finalTree);
-    for (const path of commit.absent ?? []) tree.delete(path);
-    for (const [path, bytes] of overlays.get(index + 1) ?? []) tree.set(path, bytes);
-    await writeTree(workspacePath, tree);
-    await git("add", "-A");
-    await git("commit", "-q", "-m", commit.message);
+  const emptyHooks = await mkdtemp(join(tmpdir(), "clone-ai-owner-hooks-"));
+  try {
+    // `-c` outranks the global and system configuration and leaves them untouched.
+    // `-c` 的优先级高于全局与系统配置，并且不改动它们。
+    const neutralised = ["-c", "commit.gpgsign=false", "-c", `core.hooksPath=${emptyHooks}`];
+    const git = async (...args: string[]): Promise<void> => {
+      await execFileAsync("git", [...neutralised, ...args], { cwd: workspacePath });
+    };
+    await git("init", "-q");
+    await git("config", "user.email", "owner-bench@example.invalid");
+    await git("config", "user.name", "owner-bench");
+    for (const [index, commit] of manifest.entries()) {
+      const tree: Tree = new Map(finalTree);
+      for (const path of commit.absent ?? []) tree.delete(path);
+      for (const [path, bytes] of overlays.get(index + 1) ?? []) tree.set(path, bytes);
+      await writeTree(workspacePath, tree);
+      await git("add", "-A");
+      await git("commit", "-q", "-m", commit.message);
+    }
+  } finally {
+    await rm(emptyHooks, { recursive: true, force: true });
   }
   // The working tree ends as the fixture, whatever the last overlay said.
   // 无论最后一个叠加目录写了什么，工作树最终就是测试库。
@@ -398,8 +468,8 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
   let turnStatus: string | undefined;
   let newRuns: Array<{ id: string; status: string }> = [];
   let events: JournalEvent[] = [];
-  let before: WorkspaceSnapshot = { files: {}, texts: {} };
-  let after: WorkspaceSnapshot = { files: {}, texts: {} };
+  let before: WorkspaceSnapshot = { files: {}, texts: {}, skipped: {} };
+  let after: WorkspaceSnapshot = { files: {}, texts: {}, skipped: {} };
   let git: GitObservation | undefined;
   let test: TestObservation | undefined;
   const saved = captureEnvironment();
@@ -773,7 +843,7 @@ async function main(): Promise<number> {
     keep: process.argv.includes("--keep"),
     cap: { maxSamples: numericOption("--max-samples", 90), maxTokens: numericOption("--max-tokens", 1_500_000), samples: 0, tokens: 0, largestSample: 0 },
     git,
-    taskSet: ownerTaskSetVersion(tasks),
+    taskSet: await ownerTaskSetVersion(tasks),
     ...(label === undefined ? {} : { label }),
     ...(baselinePath === undefined ? {} : { baselinePath }),
     out,

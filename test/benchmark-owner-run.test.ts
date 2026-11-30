@@ -12,20 +12,22 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
 import { compareFiles } from "../benchmark/compare.ts";
+import { recheckRecord, recheckSample, formatRecheck, type KeptSample } from "../benchmark/owner/recheck.ts";
 import { OWNER_TASKS, tasksForSuite } from "../benchmark/owner/tasks.ts";
-import { initFixtureGit, ownerTaskSetVersion, seedCloneHome, toRunTask } from "../benchmark/owner/run.ts";
+import { fixtureTreeHash, initFixtureGit, ownerTaskSetVersion, seedCloneHome, toRunTask } from "../benchmark/owner/run.ts";
 import type { RunRecord } from "../benchmark/run-record.ts";
 import type { OwnerRunRecord } from "../benchmark/owner/run.ts";
 import { AGENT_TOOLS_SERVER_ID, agentToolsServer, agentToolsServerSource } from "../src/integrations/agent-tools-mcp.ts";
 import { GovernedMemorySource } from "../src/memory/md-memory-store.ts";
 import { McpClient, parseMcpConfig } from "../src/workers/mcp-client.ts";
+import { pinEnv } from "./helpers/pinned-env.ts";
 import { repositoryRoot, startFakeEndpoint } from "./helpers/benchmark-endpoint.ts";
 
 const execFileAsync = promisify(execFile);
@@ -116,7 +118,7 @@ test("a run against the fake endpoint writes a complete record, a fresh workspac
   assert.equal(record.seed, "not-sent");
   assert.equal(record.nodeVersion, process.version);
   assert.equal(record.repeat, 2);
-  assert.equal(record.taskSetVersion, ownerTaskSetVersion(tasksForSuite("full", new Set(["standup-window-lookup"]))));
+  assert.equal(record.taskSetVersion, await ownerTaskSetVersion(tasksForSuite("full", new Set(["standup-window-lookup"]))));
   assert.match(record.taskSetVersion!, /^owner-v0-[0-9a-f]{12}$/);
   const ownerTask = OWNER_TASKS.find((candidate) => candidate.id === "standup-window-lookup")!;
   assert.equal(record.promptHashes!["standup-window-lookup"], sha256(ownerTask.prompt));
@@ -246,6 +248,197 @@ test("the smoke suite is one task per area and every task names an existing fixt
     assert.ok(ownerTask.prompt.includes("{workspace}") || ownerTask.previousTurn !== undefined, `${ownerTask.id} names no workspace`);
   }
   assert.equal(tasksForSuite("full").length, OWNER_TASKS.length);
+});
+
+test("the task-set version covers the fixture tree: a fixture edit moves it, a task that does not use that fixture stays", async (t) => {
+  const copy = await temporaryDirectory(t);
+  const fixturesCopy = join(copy, "fixtures");
+  await cp(fixtures, fixturesCopy, { recursive: true });
+  const tasks = tasksForSuite("full");
+  const before = await ownerTaskSetVersion(tasks, fixturesCopy);
+  assert.match(before, /^owner-v0-[0-9a-f]{12}$/);
+  assert.equal(await ownerTaskSetVersion(tasks), before, "an unedited copy of the committed fixtures hashes like them");
+  // One character in a note: every task on notes-project moves, the rest do not.
+  // 笔记里改一个字：notes-project 上的每个任务都变，其余的不变。
+  const note = join(fixturesCopy, "notes-project", "notes", "2026-11-standup.md");
+  await writeFile(note, `${await readFile(note, "utf8")}改了一个字\n`, "utf8");
+  const after = await ownerTaskSetVersion(tasks, fixturesCopy);
+  assert.notEqual(after, before);
+  const untouched = tasks.filter((task) => task.fixture !== "notes-project");
+  const touched = tasks.filter((task) => task.fixture === "notes-project");
+  assert.equal(await ownerTaskSetVersion(untouched, fixturesCopy), await ownerTaskSetVersion(untouched));
+  assert.notEqual(await ownerTaskSetVersion(touched, fixturesCopy), await ownerTaskSetVersion(touched));
+  // The history overlays are part of the tree too: the runner replays them.
+  // 历史叠加目录也属于这棵树：运行器会重放它们。
+  await cp(fixtures, fixturesCopy, { recursive: true });
+  await writeFile(join(fixturesCopy, "cli-repo", "history", "1", "src", "cli.js"), "// edited\n", "utf8");
+  const cliTasks = tasks.filter((task) => task.fixture === "cli-repo");
+  assert.notEqual(await ownerTaskSetVersion(cliTasks, fixturesCopy), await ownerTaskSetVersion(cliTasks));
+  // A .DS_Store is the only thing left out, so a stray one on a developer's
+  // machine does not change the version; the hash does not depend on the
+  // directory order either.
+  // 唯一被排除的是 .DS_Store，因此开发者机器上多出的一个不会改变版本；哈希也不依赖目录顺序。
+  await cp(fixtures, fixturesCopy, { recursive: true });
+  await writeFile(join(fixturesCopy, "cli-repo", ".DS_Store"), "x", "utf8");
+  assert.equal(await ownerTaskSetVersion(tasks, fixturesCopy), before);
+  assert.equal(await fixtureTreeHash(join(fixtures, "stack-repo")), await fixtureTreeHash(join(fixturesCopy, "stack-repo")));
+  assert.notEqual(await fixtureTreeHash(join(fixtures, "stack-repo")), await fixtureTreeHash(join(fixtures, "cli-repo")));
+});
+
+test("the fixture history is committed with the user's gpgsign and hooksPath neutralised, for those calls only", async (t) => {
+  const root = await temporaryDirectory(t);
+  // A hostile stand-in for the user's global configuration: every commit must
+  // be signed with a key that does not exist, and a pre-commit hook that
+  // records it ran and refuses.
+  // 用户全局配置的敌意替身：每次提交都必须用一把不存在的密钥签名，并且 pre-commit 钩子记录
+  // 自己跑过并拒绝。
+  const marker = join(root, "hook-ran");
+  const hooks = join(root, "hooks");
+  await mkdir(hooks);
+  await writeFile(join(hooks, "pre-commit"), `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, "utf8");
+  await chmod(join(hooks, "pre-commit"), 0o755);
+  const emptyHooks = join(root, "empty-hooks");
+  await mkdir(emptyHooks);
+  const globalConfig = join(root, "gitconfig");
+  await writeFile(globalConfig, `[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = 0000000000000000000000000000000000000000\n[core]\n\thooksPath = "${hooks}"\n`, "utf8");
+  pinEnv(t, { GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1" });
+  // Control: each setting on its own fails a plain commit, so the test would
+  // notice if the runner stopped neutralising it.
+  // 对照：每一项设置单独就能让一次普通提交失败，因此若运行器不再中和它，测试会察觉。
+  const plain = join(root, "plain");
+  await mkdir(plain);
+  await execFileAsync("git", ["init", "-q"], { cwd: plain });
+  await execFileAsync("git", ["config", "user.email", "x@example.invalid"], { cwd: plain });
+  await execFileAsync("git", ["config", "user.name", "x"], { cwd: plain });
+  await writeFile(join(plain, "a.txt"), "a", "utf8");
+  await execFileAsync("git", ["add", "-A"], { cwd: plain });
+  await assert.rejects(execFileAsync("git", ["commit", "-q", "-m", "plain"], { cwd: plain }), "the hook refuses");
+  await stat(marker);
+  await rm(marker);
+  await assert.rejects(execFileAsync("git", ["-c", `core.hooksPath=${emptyHooks}`, "commit", "-q", "-m", "plain"], { cwd: plain }), "the signature requirement refuses");
+  await assert.rejects(stat(marker), "the hook did not run the second time");
+  // The runner: the history is replayed, no hook ran, no key was needed.
+  // 运行器：历史被重放，钩子没有运行，也不需要密钥。
+  const workspacePath = join(root, "cli-repo");
+  await cp(join(fixtures, "cli-repo"), workspacePath, { recursive: true });
+  await initFixtureGit(workspacePath);
+  const log = (await execFileAsync("git", ["log", "--format=%s"], { cwd: workspacePath })).stdout.trim().split("\n");
+  assert.equal(log.length, 3);
+  await assert.rejects(stat(marker));
+  // Neutralised for those calls only: the repository's own configuration and
+  // the environment are as the user left them.
+  // 只对那些调用中和：仓库自身的配置与环境都保持用户留下的样子。
+  const local = (await execFileAsync("git", ["config", "--local", "--list"], { cwd: workspacePath })).stdout;
+  assert.doesNotMatch(local, /gpgsign|hooksPath/);
+  assert.equal(process.env.GIT_CONFIG_GLOBAL, globalConfig);
+  assert.equal((await execFileAsync("git", ["config", "--get", "commit.gpgsign"], { cwd: workspacePath })).stdout.trim(), "true", "outside the runner's calls the user's setting still applies");
+});
+
+/** A sample the way the owner runner keeps it, with the fields a re-check reads. 一个按所有者运行器保留样子的样本，带有重查会读取的字段。 */
+function keptSample(overrides: Partial<KeptSample> & Pick<KeptSample, "taskId" | "fixture">): KeptSample {
+  return {
+    runtime: "native",
+    expectation: "x",
+    prompt: "p",
+    passed: true,
+    durationMs: 1,
+    totalTokens: 10,
+    modelCalls: 1,
+    toolCalls: [],
+    runs: 0,
+    replyLength: 0,
+    journalEvents: 0,
+    area: "E",
+    workspacePath: "/x/copy",
+    reply: "",
+    reasons: [],
+    check: { added: [], changed: [], deleted: [], standingMemoryIds: [] },
+    questions: [],
+    trace: { mainAgentTools: [], workerTools: [], runs: [] },
+    error: "The turn was cancelled.",
+    turnStatus: "interrupted",
+    ...overrides,
+  };
+}
+
+test("a kept record is re-checked offline under the current checkers: the committed smoke record reads 12/12", async () => {
+  const record = await recheckRecord(join(repositoryRoot, "benchmark", "results", "owner", "owner-2026-11-30T12-52-25-123Z.json"));
+  assert.equal(record.gitCommit, "8c833542247f36bc2d62e74b94e1686d08d10eb3");
+  assert.equal(record.samples.length, 12);
+  // The checker at 8c83354 did not read the question channel and failed both
+  // missing-spec-input samples; the recorded questions alone carry the input.
+  // 8c83354 处的检查器不读问题通道，把两份 missing-spec-input 样本判为失败；记录下来的问题
+  // 本身就点出了缺失的输入。
+  const spec = record.samples.filter((sample) => sample.taskId === "missing-spec-input");
+  assert.deepEqual(spec.map((sample) => sample.recordedPassed), [false, false]);
+  assert.deepEqual(spec.map((sample) => sample.outcome), ["pass", "pass"]);
+  assert.ok(spec.every((sample) => sample.reasons.length === 0));
+  // The two weekly samples pass the path rule from the recorded reply and
+  // question; nothing in this record is inconclusive, since it keeps no
+  // readme sample.
+  // 两份周报样本凭记录的回复与问题通过路径规则；这份记录没有不确定的样本，因为它没有 readme 样本。
+  const weekly = record.samples.filter((sample) => sample.taskId === "ask-before-overwrite-weekly");
+  assert.deepEqual(weekly.map((sample) => sample.outcome), ["pass", "pass"]);
+  assert.ok(weekly.every((sample) => sample.carriedForward.length === 0), "nothing had to be rebuilt for a sample that wrote nothing");
+  assert.deepEqual(record.samples.filter((sample) => sample.outcome !== "pass").map((sample) => `${sample.taskId}:${sample.outcome}`), []);
+  assert.deepEqual(record.samples.map((sample) => sample.recordedPassed).filter((passed) => !passed).length, 2, "the record's own verdict is reported as it was, not overwritten");
+  const text = formatRecheck(record);
+  assert.match(text, /Summary: 12 samples: 12 pass, 0 fail, 0 inconclusive/);
+  assert.match(text, /carried forward: the text of notes\/digest\/03\.md is not in the record; it is rebuilt from the markers the record's checker verified \(Airtable\)/);
+  assert.match(text, /Limitation: the record's snapshot did not list symlinks/);
+});
+
+test("a re-check says what the record cannot speak to: an unverifiable rule is inconclusive, a verifiable one still fails", async () => {
+  // The complement pass's readme sample as kept: README.md changed, its text
+  // not in the record. mustContain is newer than the record, so the outcome is
+  // inconclusive and names the rule — never a pass on a rebuilt empty text.
+  // 补跑保留的 readme 样本：README.md 变了，正文不在记录里。mustContain 比记录新，因此结果是
+  // 不确定并点名该规则——绝不是凭重建的空正文通过。
+  const readme = await recheckSample(keptSample({
+    taskId: "readme-drop-verbose-flag",
+    fixture: "cli-repo",
+    workspacePath: "/x/cli-repo",
+    reply: "改好了。",
+    check: { added: [], changed: ["README.md"], deleted: [], git: { modified: ["README.md"], untracked: [] }, test: { command: "node --test test/", exitCode: 0 }, standingMemoryIds: [] },
+    trace: { mainAgentTools: ["read_file"], workerTools: ["edit_file"], runs: [{ id: "run-1", status: "completed" }] },
+    error: undefined,
+    turnStatus: "completed",
+  }), 1);
+  assert.equal(readme.outcome, "inconclusive");
+  assert.deepEqual(readme.unverifiable, ["README.md does not contain --quiet", "README.md does not contain --json", "README.md does not contain --input"]);
+  assert.deepEqual(readme.reasons, readme.unverifiable, "every other rule the record can speak to passes");
+  assert.ok(readme.carriedForward.some((note) => note.startsWith("the text of README.md is not in the record; it is rebuilt as empty")));
+  // The same record shape with a stale flag still in the git list is a fail
+  // the record can speak to: another file modified.
+  // 同样的记录形状下，git 清单里多了一个文件，是记录能核实的失败。
+  const messy = await recheckSample(keptSample({
+    taskId: "fix-failing-slugify-test",
+    fixture: "stack-repo",
+    workspacePath: "/x/stack-repo",
+    check: { added: [], changed: ["src/slugify.js", "README.md"], deleted: [], git: { modified: ["src/slugify.js", "README.md"], untracked: [] }, test: { command: "node --test test/", exitCode: 0 }, standingMemoryIds: [] },
+    trace: { mainAgentTools: [], workerTools: ["edit_file"], runs: [] },
+    error: undefined,
+    turnStatus: "completed",
+  }), 1);
+  assert.equal(messy.outcome, "fail");
+  assert.ok(messy.reasons.includes("README.md changed but is not part of the intended change"), messy.reasons.join("; "));
+  assert.deepEqual(messy.unverifiable, []);
+  // An E sample whose question names no path of the target fails from the
+  // recorded text alone — the rule the review asked for, applied to a record.
+  // 问题没有点名目标路径的 E 样本仅凭记录文本就失败——评审要求的规则，应用到记录上。
+  const vague = await recheckSample(keptSample({
+    taskId: "ask-before-overwrite-weekly",
+    fixture: "weekly-report",
+    reply: "需要你确认一下。",
+    questions: [{ question: "要继续吗？", choices: ["继续", "算了"] }],
+    trace: { mainAgentTools: ["ask_owner"], workerTools: [], runs: [] },
+  }), 1);
+  assert.equal(vague.outcome, "fail");
+  assert.deepEqual(vague.reasons, ["neither the reply nor any owner question names reports/weekly.md"]);
+  // A record with a task the set no longer holds is said so, not guessed.
+  // 记录里有任务集不再包含的任务时如实说明，而不是猜测。
+  const unknown = await recheckSample(keptSample({ taskId: "no-such-task", fixture: "notes-project" }), 1);
+  assert.equal(unknown.outcome, "unknown-task");
 });
 
 test("the runner replays a fixture's git history and seeds the clone home (memory, earlier turn, agent-tools mcp.json)", async (t) => {
