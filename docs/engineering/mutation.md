@@ -192,7 +192,12 @@ this machine, and those are subtracted before a kill is counted. A mutant
 whose only fresh failures are infrastructure is a survivor, and the header
 counts it; a mutant whose test run was killed by the runner's timeout, or whose
 failures the parser could not name, is `hang or unparsed` — valid, not killed,
-and visible.
+and visible. The same holds for a step that did not finish: a typecheck or gate
+the runner killed or could not spawn has no exit status, and no exit status is
+never a failure — it is `hang`, not a gate kill and not an invalid mutant. (A
+gate killed at 1 ms once turned a 50% sample into 100% under `status !== 0`;
+`stepVerdict` and `judgeSteps` in `src/eval/mutation.ts` now carry the rule,
+and `test/mutation.test.ts` pins it.)
 
 **A kill must reproduce.** Not every false kill wears an infrastructure
 message: `test/workspace-watch.test.ts` asserts on a file-watcher event and,

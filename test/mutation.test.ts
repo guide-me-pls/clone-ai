@@ -16,12 +16,14 @@ import {
   historyLine,
   isInfrastructureFailure,
   isUnitTestFile,
+  judgeSteps,
   judgeTestRun,
   parseTestOutput,
   renderReport,
   sampleCandidates,
   scoreRecords,
   selectTests,
+  stepVerdict,
   wilsonInterval,
   type DesignedMutant,
   type MutantRecord,
@@ -168,8 +170,8 @@ function record(id: string, outcome: MutantRecord["outcome"], extra: Partial<Mut
   };
 }
 
-test("a mutant that fails typecheck is excluded from the valid count and the score", () => {
-  const score = scoreRecords([record("a", "invalid"), record("b", "killed"), record("c", "survived", { infraFailures: 2 }), record("d", "killed", { file: "src/x/d.ts", flakyFailures: 1 })]);
+test("a mutant that fails typecheck is excluded from the valid count and the score, and the pool is the caller's number", () => {
+  const score = scoreRecords([record("a", "invalid"), record("b", "killed"), record("c", "survived", { infraFailures: 2 }), record("d", "killed", { file: "src/x/d.ts", flakyFailures: 1 })], 8631);
   assert.equal(score.invalid, 1);
   assert.equal(score.valid, 3);
   assert.equal(score.killed, 2);
@@ -177,9 +179,36 @@ test("a mutant that fails typecheck is excluded from the valid count and the sco
   assert.equal(score.interval?.lower.toFixed(3), "0.208");
   assert.equal(score.infraOnly, 1);
   assert.equal(score.flaky, 1);
+  // The pool the sample came from, not the four records: a report that says
+  // "sample 4 of 4" contradicts the dry run for the same seed.
+  // 是抽样所用的池，而不是这四条记录：打印 "sample 4 of 4" 的报告会与同一种子的 dry run 矛盾。
+  assert.equal(score.poolSize, 8631);
   assert.equal(directoryOf("src/companion-server.ts"), "src/");
   assert.equal(directoryOf("src/core/runtime.ts"), "src/core");
   assert.equal(directoryOf("src/a/b/c.ts"), "src/a");
+});
+
+test("a step the runner killed or could not spawn is inconclusive: never a gate kill, never an invalid mutant", () => {
+  const finished = (status: number) => ({ status, signal: null, timedOut: false, error: null });
+  assert.equal(stepVerdict(finished(0)), "pass");
+  assert.equal(stepVerdict(finished(1)), "fail");
+  // A 1 ms gate timeout: the runner SIGKILLs the process group, `close` fires with a null status.
+  // 1 毫秒的 gate 超时：运行器对进程组发 SIGKILL，`close` 触发时 status 为 null。
+  assert.equal(stepVerdict({ status: null, signal: "SIGKILL", timedOut: true, error: null }), "inconclusive");
+  assert.equal(stepVerdict({ status: null, signal: "SIGTERM", timedOut: false, error: null }), "inconclusive");
+  assert.equal(stepVerdict({ status: null, signal: null, timedOut: false, error: "Error: spawn npm ENOENT" }), "inconclusive");
+  const noTests = { killed: false, inconclusive: false };
+  // Before the fix a null gate status read as `!== 0` and scored 100% on a 1 ms timeout.
+  // 修复之前，null 的 gate 状态被 `!== 0` 读成失败，1 毫秒超时下打出 100% 的分。
+  assert.deepEqual(judgeSteps("pass", "inconclusive", noTests), { outcome: "hang", killers: [] });
+  assert.deepEqual(judgeSteps("pass", "inconclusive", { killed: true, inconclusive: false }), { outcome: "killed", killers: ["tests"] });
+  assert.deepEqual(judgeSteps("inconclusive", null, noTests), { outcome: "hang", killers: [] });
+  assert.deepEqual(judgeSteps("fail", null, noTests), { outcome: "invalid", killers: [] });
+  assert.deepEqual(judgeSteps("pass", "fail", noTests), { outcome: "killed", killers: ["gate"] });
+  assert.deepEqual(judgeSteps("pass", "pass", { killed: true, inconclusive: false }), { outcome: "killed", killers: ["tests"] });
+  assert.deepEqual(judgeSteps("pass", "pass", { killed: true, inconclusive: true }), { outcome: "killed", killers: ["tests"] });
+  assert.deepEqual(judgeSteps("pass", "pass", { killed: false, inconclusive: true }), { outcome: "hang", killers: [] });
+  assert.deepEqual(judgeSteps("pass", "pass", noTests), { outcome: "survived", killers: [] });
 });
 
 test("the infrastructure classifier ignores a busy port and a timeout but keeps an assertion and a stack overflow", () => {
@@ -344,7 +373,7 @@ test("the report and the history line carry the numbers a reader needs to reprod
     selection: "imports" as const,
     jobs: 2,
     nodeVersion: "v26.8.1",
-    score: scoreRecords(records),
+    score: scoreRecords(records, 8631),
     byDirectory: [{ name: "src/core", valid: 2, killed: 1 }],
     byOperator: [{ name: "=== -> !==", valid: 2, killed: 1 }],
     killingTests: [{ name: "test/a.test.ts", valid: 1, killed: 1 }],
@@ -354,6 +383,10 @@ test("the report and the history line carry the numbers a reader needs to reprod
   };
   const text = renderReport(report);
   assert.match(text, /score 50\.0% · Wilson 95% interval 9\.5% to 90\.5%/);
+  // The header names the pool the three records were sampled from, not "3 of 3".
+  // 头部写出这三条记录所来自的候选池，而不是 "3 of 3"。
+  assert.match(text, /sample 3 of 8631 candidates in src\//);
+  assert.equal(report.score.poolSize, 8631);
   assert.match(text, /29 of 29 known-answer kills/);
   assert.match(text, /survivors \(1\)/);
   assert.match(text, /src\/core\/b\.ts:1  === -> !==  if \(a === b\) \{/);

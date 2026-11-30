@@ -47,6 +47,7 @@ import {
   createRng,
   historyLine,
   isUnitTestFile,
+  judgeSteps,
   judgeTestRun,
   killingTestCounts,
   parseTestOutput,
@@ -56,6 +57,7 @@ import {
   scoreByOperator,
   scoreRecords,
   selectTests,
+  stepVerdict,
 } from "../src/eval/mutation.ts";
 
 const HELP = `Usage: npm run mutation -- [options]
@@ -371,8 +373,8 @@ async function main() {
           const replay = { id: mutant.id, file: mutant.file, killed: false, reason: applied.reason, selected: 0 };
           if (applied.ok) {
             writeFileSync(join(cwd, mutant.file), applied.text);
-            const types = await typecheck(cwd);
-            if (types.status !== 0) replay.reason = "typecheck failed";
+            const typecheckVerdict = stepVerdict(await typecheck(cwd));
+            if (typecheckVerdict !== "pass") replay.reason = typecheckVerdict === "fail" ? "typecheck failed" : "typecheck inconclusive";
             else {
               const selected = selectTests(mutant.file, graph);
               replay.selected = selected.length;
@@ -404,13 +406,15 @@ async function main() {
     let controlTests;
     try {
       controlTypes = await typecheck(controlDirectory);
-      if (controlTypes.status !== 0) {
-        console.error("Baseline typecheck failed on the exported HEAD; a score would measure nothing.\n" + tail(controlTypes.output));
+      const controlTypesVerdict = stepVerdict(controlTypes);
+      if (controlTypesVerdict !== "pass") {
+        console.error(`Baseline typecheck ${controlTypesVerdict === "fail" ? "failed" : "did not finish (runner timeout, signal or spawn error)"} on the exported HEAD; a score would measure nothing.\n` + tail(controlTypes.output));
         return 1;
       }
       controlGate = await gate(controlDirectory);
-      if (controlGate.status !== 0) {
-        console.error("Baseline gate failed on the exported HEAD; a score would measure nothing.\n" + tail(controlGate.output));
+      const controlGateVerdict = stepVerdict(controlGate);
+      if (controlGateVerdict !== "pass") {
+        console.error(`Baseline gate ${controlGateVerdict === "fail" ? "failed" : "did not finish (runner timeout, signal or spawn error)"} on the exported HEAD; a score would measure nothing.\n` + tail(controlGate.output));
         return 1;
       }
       controlTests = await run("npm", ["test"], controlDirectory, TEST_TIMEOUT_MS);
@@ -428,12 +432,20 @@ async function main() {
       const record = { ...mutant, outcome: "survived", killers: [], killingTests: [], killDetails: [], gateExit: null, infraFailures: 0, flakyFailures: 0, selectionFallback: false, testsRun: 0, seconds: 0 };
       try {
         writeFileSync(join(cwd, mutant.file), applyMutant(readFileSync(join(scratch.pristine, mutant.file), "utf8"), mutant));
-        const types = await typecheck(cwd);
-        if (types.status !== 0) {
-          record.outcome = "invalid";
-        } else {
+        // A step the runner killed or could not spawn reports `status: null`;
+        // `!== 0` would read that as a failure — a false gate kill, or a
+        // silent exclusion as invalid. Only a real exit status decides; the
+        // rule lives in judgeSteps so a unit test pins it.
+        // 被运行器杀掉或无法派生的步骤上报 `status: null`；用 `!== 0` 判断会把它读成失败——
+        // 一次假的 gate 击杀，或悄悄当作 invalid 排除。只有真实的退出状态才能下结论；规则
+        // 放在 judgeSteps 里，由单元测试钉住。
+        const typecheckVerdict = stepVerdict(await typecheck(cwd));
+        let gateVerdict = null;
+        let tests = { killed: false, inconclusive: false };
+        if (typecheckVerdict === "pass") {
           const gateRun = await gate(cwd);
           record.gateExit = gateRun.status;
+          gateVerdict = stepVerdict(gateRun);
           let files = selectionFor(mutant);
           record.selectionFallback = options.select === "imports" && files.length === 0;
           const { verdict, flakyFailures, timedOut, error, signal } = await judgeWithRerun(cwd, files, controlKeys);
@@ -442,18 +454,17 @@ async function main() {
           record.infraFailures = verdict.infraFailures;
           record.flakyFailures = flakyFailures;
           record.testsRun = record.selectionFallback ? testFiles.length : files.length;
-          const testKill = verdict.killed;
-          const gateKill = gateRun.status !== 0;
-          record.killers = [testKill ? "tests" : null, gateKill ? "gate" : null].filter(Boolean);
-          const inconclusive = timedOut || error !== null || signal !== null || verdict.unparsedFailures;
-          record.outcome = record.killers.length > 0 ? "killed" : inconclusive ? "hang" : "survived";
+          tests = { killed: verdict.killed, inconclusive: timedOut || error !== null || signal !== null || verdict.unparsedFailures };
         }
+        const decision = judgeSteps(typecheckVerdict, gateVerdict, tests);
+        record.killers = decision.killers;
+        record.outcome = decision.outcome;
       } finally {
         record.seconds = (Date.now() - startedAt) / 1000;
         scratch.release(cwd);
       }
       done += 1;
-      console.error(`[${done}/${sampled.length}] ${record.outcome.padEnd(9)} ${mutant.id}  ${record.outcome === "killed" ? record.killers.join("+") : record.outcome === "invalid" ? "typecheck" : `${record.testsRun} test files`}  ${record.seconds.toFixed(1)}s`);
+      console.error(`[${done}/${sampled.length}] ${record.outcome.padEnd(9)} ${mutant.id}  ${record.outcome === "killed" ? record.killers.join("+") : record.outcome === "invalid" ? "typecheck" : record.outcome === "hang" ? "inconclusive" : `${record.testsRun} test files`}  ${record.seconds.toFixed(1)}s`);
       return record;
     });
 
@@ -467,7 +478,7 @@ async function main() {
       selection: options.select,
       jobs,
       nodeVersion: process.version,
-      score: scoreRecords(records),
+      score: scoreRecords(records, candidates.length),
       byDirectory: scoreByDirectory(records),
       byOperator: scoreByOperator(records),
       killingTests: killingTestCounts(records),

@@ -525,6 +525,57 @@ export function selectTests(target: string, graph: ImportGraph): string[] {
 
 export type MutantOutcome = "invalid" | "killed" | "survived" | "hang";
 
+/** What one step (typecheck, gate) reports about itself: `status` is null when the runner killed it or it could not be spawned. 一个步骤（typecheck、gate）对自身的描述：被运行器杀掉或无法派生时 `status` 为 null。 */
+export interface StepResult {
+  status: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  error: string | null;
+}
+
+export type StepVerdict = "pass" | "fail" | "inconclusive";
+
+/**
+ * A step that did not run to completion — the runner's timeout killed it, it
+ * died on a signal, or it could not be spawned — is inconclusive: neither a
+ * failure that counts against the mutant nor a pass. Only a real exit status
+ * decides. Before this rule a gate the runner killed reported `status: null`,
+ * which `!== 0` read as a gate kill and inflated the score, and a typecheck
+ * the runner killed was silently excluded as invalid.
+ *
+ * 没有跑完的步骤——运行器超时把它杀掉、它死于信号、或无法派生——是"不确定"：既不算
+ * 变异体的失败，也不算通过。只有真实的退出状态才能下结论。在这条规则之前，被运行器
+ * 杀掉的 gate 上报 `status: null`，`!== 0` 把它读成 gate 击杀、抬高了分数；被运行器
+ * 杀掉的 typecheck 则被当作 invalid 悄悄排除。
+ */
+export function stepVerdict(step: StepResult): StepVerdict {
+  if (step.timedOut || step.error !== null || step.signal !== null || step.status === null) return "inconclusive";
+  return step.status === 0 ? "pass" : "fail";
+}
+
+/**
+ * The mutant's outcome from its steps. The gate runs only after typecheck
+ * passed (`gate` is null otherwise), and the tests run only after the gate;
+ * a step that did not run counts as neither killed nor inconclusive. A test
+ * kill stays a kill even when the gate was inconclusive — the tests did
+ * finish and did fail.
+ *
+ * 由各步骤得出变异体的结果。gate 只在 typecheck 通过后运行（否则 `gate` 为 null），
+ * 测试只在 gate 之后运行；没运行的步骤既不算击杀也不算不确定。即使 gate 不确定，测试
+ * 击杀仍然是击杀——测试确实跑完了，也确实失败了。
+ */
+export function judgeSteps(
+  typecheck: StepVerdict,
+  gate: StepVerdict | null,
+  tests: { killed: boolean; inconclusive: boolean },
+): { outcome: MutantOutcome; killers: string[] } {
+  if (typecheck === "inconclusive") return { outcome: "hang", killers: [] };
+  if (typecheck === "fail") return { outcome: "invalid", killers: [] };
+  const killers = [tests.killed ? "tests" : null, gate === "fail" ? "gate" : null].filter((killer): killer is string => killer !== null);
+  const inconclusive = gate === "inconclusive" || tests.inconclusive;
+  return { outcome: killers.length > 0 ? "killed" : inconclusive ? "hang" : "survived", killers };
+}
+
 export interface MutantRecord extends Mutant {
   outcome: MutantOutcome;
   /** `tests`, `gate` or both. `tests`、`gate` 或两者。 */
@@ -549,6 +600,7 @@ export interface GroupScore {
 }
 
 export interface Score {
+  /** Candidates in the pool the sample was drawn from — the number the dry run prints, not the sample size. 抽样所用的候选池大小——即 dry run 打印的那个数，而不是样本量。 */
   poolSize: number;
   invalid: number;
   valid: number;
@@ -565,16 +617,21 @@ export interface Score {
 /**
  * The score counts only valid mutants (typecheck passed); a hang or an
  * infrastructure-only run is valid but not killed, and is counted separately
- * so the reader can see how much of the survivor count is noise.
+ * so the reader can see how much of the survivor count is noise. The pool
+ * size is passed in: the sample is drawn from the pool, so the sample cannot
+ * know how large the pool was, and printing `records.length` as the pool made
+ * every run say `sample 6 of 6`.
  *
  * 得分只统计有效变异体（typecheck 通过）；挂起或只有基础设施故障的运行算有效但未击杀，
- * 并单独计数，读者因此能看出存活者里有多少是噪声。
+ * 并单独计数，读者因此能看出存活者里有多少是噪声。候选池大小由调用方传入：样本是从池里
+ * 抽出来的，样本自己无从知道池有多大，而把 `records.length` 当作池会让每次运行都打印
+ * `sample 6 of 6`。
  */
-export function scoreRecords(records: readonly MutantRecord[]): Score {
+export function scoreRecords(records: readonly MutantRecord[], poolSize: number): Score {
   const validRecords = records.filter((record) => record.outcome !== "invalid");
   const killed = validRecords.filter((record) => record.outcome === "killed").length;
   return {
-    poolSize: records.length,
+    poolSize,
     invalid: records.length - validRecords.length,
     valid: validRecords.length,
     killed,

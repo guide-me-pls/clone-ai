@@ -156,7 +156,11 @@ src/main-agent/workspace-ledger.ts:974  >= -> >   if (entries.length >= 2 && ...
 
 对照运行在未变异的导出上记下本机本来就失败的测试，计击杀之前先减掉它们。只有基础设施
 失败的变异体算存活者，头部会计数；测试进程被运行器超时杀掉、或失败无法被解析器命名的
-变异体记为 `hang or unparsed`——有效、未击杀、可见。
+变异体记为 `hang or unparsed`——有效、未击杀、可见。没跑完的步骤也一样：被运行器杀掉或
+无法派生的 typecheck 与 gate 没有退出状态，而没有退出状态从不算失败——它记为 `hang`，
+既不是 gate 击杀，也不是 invalid。（gate 在 1 毫秒被杀时，`status !== 0` 曾把 50% 的样本
+变成 100%；现在规则在 `src/eval/mutation.ts` 的 `stepVerdict` 与 `judgeSteps` 里，由
+`test/mutation.test.ts` 钉住。）
 
 **击杀必须复现。** 并非每次假击杀都带着基础设施的报错：`test/workspace-watch.test.ts`
 对文件监听事件做断言，在四个并行副本下，它在本通道的负向检查里于**未变异**的树上失败了
