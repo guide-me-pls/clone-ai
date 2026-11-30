@@ -251,6 +251,28 @@ test("one long memory cannot consume the whole context budget", async () => {
   assert.equal(context.sourceMemoryIds.includes("small"), true, "a later memory still fits");
 });
 
+test("a class stops at its share even while the total budget still has room", () => {
+  // The per-class cap is the point of the weights: a flood of preferences may
+  // not take the half reserved for outcomes and facts just because the total
+  // is not exhausted yet. Six 99-character preference lines against a 1,000
+  // budget: five fit the 500 share, the sixth must wait.
+  // 按类上限正是权重的意义所在：偏好再多，也不能因为总量还没用完就占掉留给结果与事实的
+  // 那一半。预算 1,000、每行 99 字符的六条偏好：五条填满 500 的份额，第六条必须让位。
+  const memories = (prefix: string, count: number, type: string) => Array.from({ length: count }, (_, index) => ({
+    id: `${prefix}${index}`,
+    summary: `${prefix}${index} ${"x".repeat(97 - prefix.length - String(index).length - 1)}`,
+    score: 0.9,
+    type,
+  }));
+  const context = buildMemoryContextFromCandidates(
+    [...memories("T", 4, "decision"), ...memories("P", 6, "preference")],
+    { maxItems: 20, maxCharacters: 1_000 },
+  );
+  assert.ok(context !== undefined);
+  assert.deepEqual(context.sourceMemoryIds, ["P0", "P1", "P2", "P3", "P4", "T0", "T1"]);
+  assert.ok(context.summary.split("\n").filter((line) => line.startsWith("- ")).every((line) => line.length === 99));
+});
+
 test("an owner-authored memory is standing context even when the query shares no words", async () => {
   const { pushRelevantMemories } = await import("../src/main-agent/memory-push.ts");
   const { createJournalStore } = await import("../src/core/sqlite-journal.ts");
