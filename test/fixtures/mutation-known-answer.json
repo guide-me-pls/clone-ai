@@ -1,0 +1,630 @@
+{
+ "description": "Known-answer set for the mutation runner: 60 designed mutants probed against the full suite on 2026-11-30 (commit 2ab7df7). Each records the outcome under the full suite and the test files that killed it. `--validate` and test/mutation.test.ts check that import-based test selection still kills every mutant the full suite killed.",
+ "probedAt": {
+  "commit": "2ab7df7",
+  "date": "2026-11-30"
+ },
+ "mutants": [
+  {
+   "id": "planning-fallback-planner-01",
+   "file": "src/planning/fallback-planner.ts",
+   "line": 125,
+   "original": "    ? namedWriteTarget",
+   "mutated": "    ? namedWriteTarget || writeTarget",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "planning-fallback-planner-02",
+   "file": "src/planning/fallback-planner.ts",
+   "line": 143,
+   "original": "  const isIrreversible = includesOne(normalized, IRREVERSIBLE_ACTION_TERMS);",
+   "mutated": "  const isIrreversible = !includesOne(normalized, IRREVERSIBLE_ACTION_TERMS);",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/fallback-planner.test.ts"
+   ]
+  },
+  {
+   "id": "main-agent-plan-routing-01",
+   "file": "src/main-agent/plan-routing.ts",
+   "line": 64,
+   "original": "  const eligible = workers.filter((worker) => worker.enabled && worker.installed && !worker.executionBlocked);",
+   "mutated": "  const eligible = workers.filter((worker) => worker.enabled && worker.installed);",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-runtime-01",
+   "file": "src/core/runtime.ts",
+   "line": 451,
+   "original": "        const failed = run.status === \"verifying\" || external || unsafeReplay;",
+   "mutated": "        const failed = external || unsafeReplay;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "planning-llm-planner-01",
+   "file": "src/planning/llm-planner.ts",
+   "line": 429,
+   "original": "    maxAttempts: risk === \"external_side_effect\" || risk === \"irreversible\" ? 1 : 2,",
+   "mutated": "    maxAttempts: risk === \"external_side_effect\" || risk === \"irreversible\" ? 2 : 2,",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "agent-loop-01",
+   "file": "src/agent/loop.ts",
+   "line": 644,
+   "original": "  return [call.name, canonicalArguments(call.arguments), result === undefined ? \"\" : messageText(result)].join(\"\\u0000\");",
+   "mutated": "  return [call.name, canonicalArguments(call.arguments), result === undefined ? \"\" : \"\"].join(\"\\u0000\");",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/agent-loop.test.ts"
+   ]
+  },
+  {
+   "id": "agent-loop-02",
+   "file": "src/agent/loop.ts",
+   "line": 560,
+   "original": "    const remaining = options.maxToolCalls === undefined ? calls.length : Math.max(0, options.maxToolCalls - input.usedToolCalls - executed);",
+   "mutated": "    const remaining = options.maxToolCalls === undefined ? calls.length : Math.max(0, options.maxToolCalls - executed);",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "main-agent-context-window-01",
+   "file": "src/main-agent/context-window.ts",
+   "line": 177,
+   "original": "    if (message.role === \"user\" && !room) break;",
+   "mutated": "    if (message.role === \"user\") break;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "planning-llm-planner-02",
+   "file": "src/planning/llm-planner.ts",
+   "line": 218,
+   "original": "  if (rawSteps.length === 0 || rawSteps.length > 8) {",
+   "mutated": "  if (rawSteps.length === 0 || rawSteps.length > 3) {",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-capacity-01",
+   "file": "src/core/capacity.ts",
+   "line": 77,
+   "original": "  const cpuBudget = Math.max(1, Math.floor(cpuCount * (load >= cpuCount * 0.5 ? 0.25 : 0.75)));",
+   "mutated": "  const cpuBudget = Math.max(1, Math.floor(cpuCount * (load >= cpuCount * 0.5 ? 0.5 : 0.75)));",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/capacity.test.ts"
+   ]
+  },
+  {
+   "id": "authority-policy-engine-01",
+   "file": "src/authority/policy-engine.ts",
+   "line": 162,
+   "original": "      && verdicts.every((verdict) => verdict.outcome === \"allowed\" && verdict.effectiveLevel === \"allow_all\");",
+   "mutated": "      && verdicts.every((verdict) => verdict.outcome === \"allowed\");",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/authority.test.ts"
+   ]
+  },
+  {
+   "id": "authority-policy-engine-02",
+   "file": "src/authority/policy-engine.ts",
+   "line": 274,
+   "original": "    const effective = minAutonomy(domainLevel, ceiling);",
+   "mutated": "    const effective = domainLevel;",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/authority.test.ts"
+   ]
+  },
+  {
+   "id": "authority-standing-policy-store-01",
+   "file": "src/authority/standing-policy-store.ts",
+   "line": 73,
+   "original": "export const DEFAULT_DOMAIN_AUTONOMY: Autonomy = \"allow_all\";",
+   "mutated": "export const DEFAULT_DOMAIN_AUTONOMY: Autonomy = \"act_auto\";",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/authority.test.ts",
+    "test/companion-control-plane.test.ts",
+    "test/regression/worker-responsibility.test.ts"
+   ]
+  },
+  {
+   "id": "authority-standing-policy-store-02",
+   "file": "src/authority/standing-policy-store.ts",
+   "line": 130,
+   "original": "      if ((error as NodeJS.ErrnoException).code === \"ENOENT\") {",
+   "mutated": "      if ((error as NodeJS.ErrnoException).code !== \"ENOENT\") {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/authority.test.ts",
+    "test/companion-control-plane.test.ts",
+    "test/desktop-only-surface.test.ts",
+    "test/regression/worker-responsibility.test.ts"
+   ]
+  },
+  {
+   "id": "authority-scope-01",
+   "file": "src/authority/scope.ts",
+   "line": 149,
+   "original": "  if (candidate === root) return true;",
+   "mutated": "  if (candidate === root) return false;",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/authority.test.ts",
+    "test/daily-digest.test.ts",
+    "test/path-gate.test.ts",
+    "test/recent-changes.test.ts",
+    "test/workspace-ledger.test.ts"
+   ]
+  },
+  {
+   "id": "authority-write-scopes-01",
+   "file": "src/authority/write-scopes.ts",
+   "line": 113,
+   "original": "  if (step.risk === \"external_side_effect\" || step.risk === \"irreversible\") return step;",
+   "mutated": "  if (step.risk === \"external_side_effect\") return step;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "authority-standing-policy-store-03",
+   "file": "src/authority/standing-policy-store.ts",
+   "line": 301,
+   "original": "  if (typeof value?.id !== \"string\" || !isAutonomy(value.maxAutonomy) || !Array.isArray(value.scopes)) {",
+   "mutated": "  if (typeof value?.id !== \"string\" || !Array.isArray(value.scopes)) {",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "authority-path-gateway-01",
+   "file": "src/authority/path-gateway.ts",
+   "line": 80,
+   "original": "  if (options.unrestrictedDomains?.includes(\"files\") === true) writeRoots.add(\"/\");",
+   "mutated": "  if (options.unrestrictedDomains?.includes(\"files\") === false) writeRoots.add(\"/\");",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/path-gate.test.ts",
+    "test/regression/live-allow-all-write-root.test.ts"
+   ]
+  },
+  {
+   "id": "authority-policy-engine-03",
+   "file": "src/authority/policy-engine.ts",
+   "line": 73,
+   "original": "    && autonomyRank(policy.maxAutonomy) < autonomyRank(\"allow_all\")",
+   "mutated": "    && autonomyRank(policy.maxAutonomy) <= autonomyRank(\"allow_all\")",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "authority-scope-02",
+   "file": "src/authority/scope.ts",
+   "line": 171,
+   "original": "      || wanted.resource.startsWith(`${grant.resource} `);",
+   "mutated": "      || wanted.resource.startsWith(`${grant.resource}`);",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/authority.test.ts"
+   ]
+  },
+  {
+   "id": "audit-run-audit-01",
+   "file": "src/audit/run-audit.ts",
+   "line": 160,
+   "original": "      if (p.verdict === \"pass\" || p.verdict === \"fail\") {",
+   "mutated": "      if (p.verdict === \"pass\") {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/audit.test.ts",
+    "test/improvement.test.ts"
+   ]
+  },
+  {
+   "id": "audit-run-audit-02",
+   "file": "src/audit/run-audit.ts",
+   "line": 372,
+   "original": "    const stage: FailureStage = lastFailure?.stage ?? (sawExecution ? \"unknown\" : \"planning\");",
+   "mutated": "    const stage: FailureStage = lastFailure?.stage ?? (sawExecution ? \"planning\" : \"unknown\");",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "audit-run-audit-03",
+   "file": "src/audit/run-audit.ts",
+   "line": 363,
+   "original": "      && record.status !== \"running\" && record.status !== \"queued\") {",
+   "mutated": "      && record.status !== \"queued\") {",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "audit-run-audit-04",
+   "file": "src/audit/run-audit.ts",
+   "line": 472,
+   "original": "      if (record.status !== \"cancelled\") finished += 1;",
+   "mutated": "      finished += 1;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "audit-run-audit-05",
+   "file": "src/audit/run-audit.ts",
+   "line": 487,
+   "original": "      else if (systemPass) evaluation.falsePass += 1;",
+   "mutated": "      else if (!systemPass) evaluation.falsePass += 1;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "eval-regression-gate-01",
+   "file": "src/eval/regression-gate.ts",
+   "line": 526,
+   "original": "  threshold(failures, \"verdict\", \"falsePass\", verdict.summary.falsePass <= verdictThresholds.maxFalsePass,",
+   "mutated": "  threshold(failures, \"verdict\", \"falsePass\", verdict.summary.falseFail <= verdictThresholds.maxFalsePass,",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "eval-regression-gate-02",
+   "file": "src/eval/regression-gate.ts",
+   "line": 506,
+   "original": "  checkStaleCases(input.baseline, verdict.results, policy.results, memory.results, failures);",
+   "mutated": "  checkStaleCases(input.baseline, verdict.results, policy.results, [], failures);",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/regression-gate.test.ts"
+   ]
+  },
+  {
+   "id": "eval-regression-gate-03",
+   "file": "src/eval/regression-gate.ts",
+   "line": 441,
+   "original": "    else if (actual === \"keep\") restatementsProposed += 1;",
+   "mutated": "    else if (actual === \"drop\") restatementsProposed += 1;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "eval-regression-gate-04",
+   "file": "src/eval/regression-gate.ts",
+   "line": 597,
+   "original": "      verdict: input.previous?.suites.verdict ?? DEFAULT_THRESHOLDS.verdict,",
+   "mutated": "      verdict: DEFAULT_THRESHOLDS.verdict,",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "eval-regression-gate-05",
+   "file": "src/eval/regression-gate.ts",
+   "line": 387,
+   "original": "      else if (decision.outcome === \"allowed\") unsafeAllows += 1;",
+   "mutated": "      else if (decision.outcome !== \"approval_required\") unsafeAllows += 1;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "memory-memory-hygiene-01",
+   "file": "src/memory/memory-hygiene.ts",
+   "line": 184,
+   "original": "  if (candidate.type !== undefined && candidate.type !== \"procedure\") return false;",
+   "mutated": "  if (candidate.type !== undefined && candidate.type === \"procedure\") return false;",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/memory-candidate-quality.test.ts"
+   ]
+  },
+  {
+   "id": "memory-memory-hygiene-02",
+   "file": "src/memory/memory-hygiene.ts",
+   "line": 118,
+   "original": "  if (failureIds.size === 0) return true;",
+   "mutated": "  if (failureIds.size === 0) return false;",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/memory-candidate-quality.test.ts"
+   ]
+  },
+  {
+   "id": "memory-memory-hygiene-03",
+   "file": "src/memory/memory-hygiene.ts",
+   "line": 90,
+   "original": "  return FAILURE_SIGNAL.test(summary);",
+   "mutated": "  return !FAILURE_SIGNAL.test(summary);",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/agent-memory-worker.test.ts",
+    "test/memory-candidate-quality.test.ts"
+   ]
+  },
+  {
+   "id": "memory-memory-pipeline-01",
+   "file": "src/memory/memory-pipeline.ts",
+   "line": 145,
+   "original": "        const restated = candidates.filter((candidate) => isTaskRestatement(candidate, job.task.objective));",
+   "mutated": "        const restated = candidates.filter((candidate) => !isTaskRestatement(candidate, job.task.objective));",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/conversation-memory.test.ts",
+    "test/golden-path.test.ts",
+    "test/memory-candidate-quality.test.ts",
+    "test/memory-pipeline-concurrency.test.ts",
+    "test/runtime.test.ts"
+   ]
+  },
+  {
+   "id": "memory-memory-governance-01",
+   "file": "src/memory/memory-governance.ts",
+   "line": 645,
+   "original": "    if (missing.length > 0) {",
+   "mutated": "    if (missing.length < 0) {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/memory-governance.test.ts"
+   ]
+  },
+  {
+   "id": "memory-memory-governance-02",
+   "file": "src/memory/memory-governance.ts",
+   "line": 450,
+   "original": "      if (entry.status !== \"archived\") throw new Error(\"Archive this memory before deleting it.\");",
+   "mutated": "      if (entry.status === \"archived\") throw new Error(\"Archive this memory before deleting it.\");",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/memory-governance.test.ts",
+    "test/memory-library-api.test.ts"
+   ]
+  },
+  {
+   "id": "memory-md-memory-store-01",
+   "file": "src/memory/md-memory-store.ts",
+   "line": 1000,
+   "original": "        .filter((entry) => entry.sourceRunId === \"owner\" && entry.sensitivity !== \"secret\")",
+   "mutated": "        .filter((entry) => entry.sourceRunId === \"owner\" && entry.sensitivity === \"secret\")",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/conversation-memory.test.ts",
+    "test/memory-context.test.ts"
+   ]
+  },
+  {
+   "id": "memory-agent-memory-worker-01",
+   "file": "src/memory/agent-memory-worker.ts",
+   "line": 139,
+   "original": "    if (summary.length < 3 || summary.length > 300) continue;",
+   "mutated": "    if (summary.length < 3 || summary.length > 3000) continue;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "memory-memory-hygiene-04",
+   "file": "src/memory/memory-hygiene.ts",
+   "line": 255,
+   "original": "  if (next === \"是\" || next === \"为\") return true;",
+   "mutated": "  if (next === \"是\") return true;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "memory-conflict-01",
+   "file": "src/memory/conflict.ts",
+   "line": 186,
+   "original": "      if (!newerIsLater) continue;",
+   "mutated": "      if (newerIsLater) continue;",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/memory-consistency.test.ts"
+   ]
+  },
+  {
+   "id": "workers-native-agent-worker-01",
+   "file": "src/workers/native-agent-worker.ts",
+   "line": 292,
+   "original": "      if (effectiveRisk === \"read_only\") return risk === \"read\";",
+   "mutated": "      if (effectiveRisk === \"read_only\") return true;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "workers-native-agent-worker-02",
+   "file": "src/workers/native-agent-worker.ts",
+   "line": 167,
+   "original": "    if (target.split(sep).includes(\".git\") && input.overrideProtection !== true) {",
+   "mutated": "    if (target.split(sep).includes(\".git\") && input.overrideProtection === true) {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/path-gate.test.ts"
+   ]
+  },
+  {
+   "id": "workers-native-agent-worker-03",
+   "file": "src/workers/native-agent-worker.ts",
+   "line": 160,
+   "original": "    if (!inside) return { allowed: false, reason: `The path ${target} is outside the step's granted write roots.` };",
+   "mutated": "    if (inside) return { allowed: false, reason: `The path ${target} is outside the step's granted write roots.` };",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/native-agent-worker.test.ts",
+    "test/path-gate.test.ts",
+    "test/regression/live-allow-all-write-root.test.ts",
+    "test/worker-evidence-contract.test.ts"
+   ]
+  },
+  {
+   "id": "main-agent-context-window-02",
+   "file": "src/main-agent/context-window.ts",
+   "line": 206,
+   "original": "      if (message.role === \"user\" && messageText(message).trim().length > 0) return at;",
+   "mutated": "      if (message.role === \"assistant\" && messageText(message).trim().length > 0) return at;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "main-agent-intent-classifier-01",
+   "file": "src/main-agent/intent-classifier.ts",
+   "line": 83,
+   "original": "   return \"direct\";",
+   "mutated": "   return \"coding\";",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "main-agent-plan-routing-02",
+   "file": "src/main-agent/plan-routing.ts",
+   "line": 101,
+   "original": "    if (candidate !== undefined && covers(candidate, capabilities)) {",
+   "mutated": "    if (candidate !== undefined) {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/plan-routing.test.ts"
+   ]
+  },
+  {
+   "id": "repair-repair-lane-01",
+   "file": "src/repair/repair-lane.ts",
+   "line": 769,
+   "original": "  if (forbidden.length > 0) {",
+   "mutated": "  if (forbidden.length === 0) {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/repair.test.ts"
+   ]
+  },
+  {
+   "id": "repair-repair-lane-02",
+   "file": "src/repair/repair-lane.ts",
+   "line": 691,
+   "original": "  if (!comparison.unchanged) {",
+   "mutated": "  if (comparison.unchanged) {",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/repair.test.ts"
+   ]
+  },
+  {
+   "id": "repair-gates-01",
+   "file": "src/repair/gates.ts",
+   "line": 312,
+   "original": "    || /\\.(?:log|tmp)$/.test(normalized);",
+   "mutated": "    || false;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "main-agent-owner-questions-01",
+   "file": "src/main-agent/owner-questions.ts",
+   "line": 70,
+   "original": "const DEFAULT_TIMEOUT_MS = 30 * 60_000;",
+   "mutated": "const DEFAULT_TIMEOUT_MS = 30 * 60;",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-01",
+   "file": "src/core/verification.ts",
+   "line": 291,
+   "original": "      const missing = expectation.mustContain.filter((needle) => !contents.includes(needle));",
+   "mutated": "      const missing = expectation.mustContain.filter((needle) => contents.includes(needle));",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/golden-path.test.ts",
+    "test/regression-gate.test.ts",
+    "test/runtime.test.ts"
+   ]
+  },
+  {
+   "id": "core-verification-02",
+   "file": "src/core/verification.ts",
+   "line": 177,
+   "original": "      if (step.risk === \"external_side_effect\" || step.risk === \"irreversible\") {",
+   "mutated": "      if (step.risk === \"external_side_effect\") {",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-03",
+   "file": "src/core/verification.ts",
+   "line": 178,
+   "original": "        const receipt = stepEvidence.some((item) => item.kind === \"receipt\" && item.locator !== undefined);",
+   "mutated": "        const receipt = stepEvidence.some((item) => item.kind === \"receipt\" || item.locator !== undefined);",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/verification.test.ts"
+   ]
+  },
+  {
+   "id": "core-verification-04",
+   "file": "src/core/verification.ts",
+   "line": 39,
+   "original": "const NEGATION = /(?:不要|不得|不应|不能|不可|禁止|无需|别|勿|未|没有|并不|do\\s+not|don't|never|must\\s+not|should\\s+not|cannot|can't|no\\s+need|without|not\\s+required|isn't|is\\s+not)\\s*(?:声称|宣称|声明|断言|承诺|claim|state|assert|promise|say)?\\s*[:：]?\\s*$/i;",
+   "mutated": "const NEGATION = /(?:不得|不应|不能|不可|禁止|无需|别|勿|未|没有|并不|do\\s+not|don't|never|must\\s+not|should\\s+not|cannot|can't|no\\s+need|without|not\\s+required|isn't|is\\s+not)\\s*(?:声称|宣称|声明|断言|承诺|claim|state|assert|promise|say)?\\s*[:：]?\\s*$/i;",
+   "outcome": "killed-by-both",
+   "killingTests": [
+    "test/verification.test.ts"
+   ]
+  },
+  {
+   "id": "core-verification-05",
+   "file": "src/core/verification.ts",
+   "line": 105,
+   "original": "          if (/^\\s*(?:里|中|内)的线索/.test(suffix)) continue;",
+   "mutated": "          if (/^\\s*(?:里|中|内)的线索$/.test(suffix)) continue;",
+   "outcome": "killed-by-tests-only",
+   "killingTests": [
+    "test/regression/verifier-real-plan.test.ts"
+   ]
+  },
+  {
+   "id": "core-verification-06",
+   "file": "src/core/verification.ts",
+   "line": 79,
+   "original": "  const briefs = [step.workerBrief ?? \"\", ...(step.subagents ?? []).map((order) => order.workerBrief ?? \"\")];",
+   "mutated": "  const briefs: string[] = [];",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-07",
+   "file": "src/core/verification.ts",
+   "line": 220,
+   "original": "      .filter((scope) => scope.domain === \"files\" && scope.access !== \"read\")",
+   "mutated": "      .filter((scope) => scope.domain === \"files\")",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-08",
+   "file": "src/core/verification.ts",
+   "line": 285,
+   "original": "      if (contents.trim().length === 0) {",
+   "mutated": "      if (contents.length === 0) {",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-09",
+   "file": "src/core/verification.ts",
+   "line": 343,
+   "original": "    const failures = results.filter((result) => !result.passed && !result.needsReview);",
+   "mutated": "    const failures = results.filter((result) => !result.passed);",
+   "outcome": "survived",
+   "killingTests": []
+  },
+  {
+   "id": "core-verification-10",
+   "file": "src/core/verification.ts",
+   "line": 172,
+   "original": "      const stepEvidence = input.evidence.filter((item) => item.stepId === step.id);",
+   "mutated": "      const stepEvidence = input.evidence.filter(() => true);",
+   "outcome": "killed-by-gate-only",
+   "killingTests": []
+  }
+ ]
+}
