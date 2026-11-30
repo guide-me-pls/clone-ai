@@ -101,7 +101,13 @@
   这次是手工从 `usage.recorded` 事件里读的。三次实机样本被拒时确切的 objective 仍然未知，因为
   `dispatch_task` 的参数不进 Journal。Seatbelt 缺陷在所有者决定之前保持打开；通道为它写的
   红色测试放在 `/tmp/clone-defects/worktrees/rsi-20261130T1454`，未提交，也不持久。负载失败
-  没有留下报错信息，所以第 4 项是以"没有复现"关闭的，比"修复"要弱。
+  没有留下报错信息，所以第 4 项是以"没有复现"关闭的，比"修复"要弱。这一类比那两个文件更广：
+  在机器负载均值 182 时，对最终那棵树的一次验证运行让另外两个测试失败——
+  `test/nightly-rsi.test.ts` 的 "the nightly script rejects a protected edit before creating a
+  commit"（57 秒；第二阶段在到达保护路径闸门之前被截断）与 `test/recent-changes.test.ts` 的
+  "a repository reports uncommitted changes and commits since the cutoff"（37 秒；
+  `repository?.branch` 为空）。同一棵树在负载从 120 降到 90 时重跑，1385/1385 通过。两个都没有
+  在这里修复；它们都不在这五项之内。
 - **可推翻条件：** 见各条。真实的提交请求若用了名词表里的词而被按本地规划，就推翻 planner
   规则。`--audit` 被指向第二份仓库内数据集副本时，就推翻 gate 规则。一旦有了失败输出，就
   推翻负载那一条。某个模块合法地不经 import 加载时，就推翻无人导入模块的测试。

@@ -139,7 +139,15 @@ file keeps every attempt, including the ones that did not work.
   lane's red test for it sits uncommitted in
   `/tmp/clone-defects/worktrees/rsi-20261130T1454`, which is not durable. The
   load failure has no recorded message, so item 4 is closed as "not
-  reproduced", which is weaker than "fixed".
+  reproduced", which is weaker than "fixed". That class is wider than those
+  two files: one verification run of the final tree, while the machine's load
+  average was 182, failed two other tests — `test/nightly-rsi.test.ts`
+  "the nightly script rejects a protected edit before creating a commit" (57 s;
+  its phase 2 was cut off before the protected-path gate) and
+  `test/recent-changes.test.ts` "a repository reports uncommitted changes and
+  commits since the cutoff" (37 s; `repository?.branch` came back empty). The
+  rerun of the same tree at a load of 120 falling to 90 passed 1385 of 1385.
+  Neither is fixed here; both are outside the five items.
 - **Reversal condition:** per entry. Reverse the planner rule if a real
   submission phrased with a listed noun is planned locally. Reverse the gate
   rule if `--audit` is pointed at a second committed copy of the dataset.

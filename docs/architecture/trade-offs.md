@@ -9526,6 +9526,7 @@ work, add a standing policy for that folder at `act_auto`; do not reintroduce an
 implicit root. If planners routinely name targets the extractor misses, add an
 explicit `request_write_scope` tool or a per-call approval channel instead of
 widening the default.
+
 ## 2026-11-30 — A mention of commit messages or a refused commit is not an external action
 
 **Decision.** In `hasExternalActionCue` (`src/planning/fallback-planner.ts`),
