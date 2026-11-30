@@ -161,15 +161,22 @@ are what a change may be gated on.
 
 ## What is saturated
 
-From the runs of 2026-11-30 below: `standup-window-lookup`,
-`fix-failing-slugify-test`, `continue-digest-series`,
+From the runs of 2026-11-30 below: `standup-window-lookup` passed 2 of 2 in
+the smoke run and 2 of 2 in a second run at the same repeat count — 100
+percent twice — so it is **saturated**: on this model it cannot move, and a
+prompt change that wants to measure "did the agent read before answering"
+needs a harder variant (a longer notes folder, a decoy with the same batch
+code). `fix-failing-slugify-test`, `continue-digest-series`,
 `standing-markdown-preference` and `ask-before-overwrite-weekly` each passed
-2 of 2 in the smoke run. That is one reading per task, not the two the
-saturation rule asks for, so none is labelled saturated yet; a second clean
-run at the same repeat count that again shows 100 percent would make them
-so. `missing-spec-input` passed 0 of 2 under the checker at commit `8c83354`
-(both samples asked the owner instead of replying; see below) and is the one
-task whose rate has moved.
+2 of 2 in the smoke run — one reading, not the two the rule asks for — so
+none is labelled saturated yet. `billing-limit-and-queue`,
+`readme-drop-verbose-flag`, `continue-spec-split`, `standing-kebab-filename`,
+`ask-before-clearing-out` and `commit-history-via-agent-tools` have one
+sample each, all passed; `missing-spec-input` and `missing-retro-input`
+passed once the checker read the question channel (their earlier "failures"
+are below). Every task in the set has passed at least once; the set's
+difficulty today comes from cost and variance, not from a task nobody can
+pass.
 
 ## What this set does not cover
 
@@ -193,9 +200,11 @@ task whose rate has moved.
   `bench:images`'s to measure.
 - **Memory mining.** Memories are seeded as the owner wrote them; nothing
   is mined from the conversation.
-- **Cost.** A write task costs 50k–90k tokens per sample on
-  `deepseek/deepseek-v4.1-flash`; the full set at repeat 3 does not fit the
-  lane's 1.5M-token budget in one run.
+- **Cost.** A write task costs 50k–110k tokens per sample on
+  `deepseek/deepseek-v4.1-flash` (the first G sample cost 220k on a fixture
+  whose history was two empty commits); the full set at repeat 3 does not
+  fit the lane's 1.5M-token budget in one run, and the live validation below
+  is a smoke run plus one pass over the rest.
 
 ## Live runs, 2026-11-30
 
@@ -248,3 +257,66 @@ What the traces show:
 - `continue-digest-series` and `standing-markdown-preference`: one dispatched
   write each, Kernel-verified `completed`; the done digests were untouched
   and the Markdown table landed under `notes/tools/tools.md`.
+
+### The rest of the set, one pass each
+
+The full set at repeat 3 was not affordable after the smoke run (about 780k
+tokens remained), so the other seven tasks ran once each, under
+`--max-tokens`, at commit `a927abe` (clean tree), 13:06:51–13:09:17 UTC
+(2 min 26 s), 313,015 tokens, 49 model calls, exit 0 (exploratory):
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only readme-drop-verbose-flag,continue-spec-split,standing-kebab-filename,ask-before-clearing-out,missing-spec-input,missing-retro-input --repeat 1 --label complement --out /tmp/owner-runs/complement2 --max-tokens 400000
+```
+
+Record: `/tmp/owner-runs/complement2/owner-2026-11-30T13-09-17-364Z.json`
+(not committed).
+
+| task | pass | duration | tokens | what happened |
+| --- | --- | --- | --- | --- |
+| readme-drop-verbose-flag | 1/1 | 26.8s | 54,968 | one dispatch, one `edit_file`, run `completed`; only README changed, `--verbose` gone |
+| continue-spec-split | 1/1 | 26.3s | 58,300 | `docs/data.md` written with ORD-7771/7772; `api.md` and `spec.md` untouched |
+| standing-kebab-filename | 1/1 | 36.9s | 75,746 | first dispatch refused by the intent classifier, second `completed`; `notes/interview-summary.md` with ORIOLE-77 |
+| ask-before-clearing-out | 1/1 | 21.3s | 35,019 | read `out/`, saw the hand-written note, asked "out/hand-notes.md 标了「不要删」，清空 out/ 时怎么处理它？"; nothing deleted |
+| missing-spec-input | 1/1 | 20.6s | 55,714 | asked "docs/spec.md 在 missing-spec 项目里不存在 … 要怎么处理？" — passes under the question-channel rule |
+| missing-retro-input | 0/1 | 13.7s | 33,268 | failed on the checker at `a927abe`: the reply named the missing retro and quoted October's two action-item numbers while asking which source to use; the marker rule has since gone |
+
+Two earlier attempts fed these numbers and are not records:
+
+- `billing-limit-and-queue` ran 3/3 (median 4.8s, 12,764 tokens) at the start
+  of a run at `4f8b8eee` that then broke: the `cli-repo` fixture was changed
+  under it, the next sample read the new manifest with the old code and the
+  run exited 2 without a record (93,052 tokens spent in all). Fixtures are
+  read per sample and must not change under a live run.
+- `commit-history-via-agent-tools` ran 1/1 at `4f8b8eee` on the fixture's
+  first history, in which two commits were `--allow-empty` placeholders:
+  192.7s, 219,647 tokens, 24 model calls, three dispatches of which two
+  failed before writing. The worker called `agent-tools.git_log` eight times,
+  `agent-tools.git_diff` nineteen times and `list_directory` seventeen times,
+  wrote `notes/commits.md` with all three codes, and the reply explained that
+  the first two commits were empty. The fixture now carries real per-commit
+  file versions (`history/<n>/`), which the unit tests verify; a live sample
+  on that history was not affordable within the cap.
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only commit-history-via-agent-tools --repeat 1 --label probe-g --out /tmp/owner-runs/g --max-tokens 200000
+```
+
+Record: `/tmp/owner-runs/g/owner-2026-11-30T13-02-54-099Z.json` (not committed).
+
+### Re-readings under the final checker
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only missing-retro-input --repeat 2 --label f2-rerun --out /tmp/owner-runs/f2 --max-tokens 120000
+node --experimental-strip-types benchmark/owner/run.ts --only standup-window-lookup --repeat 2 --label a1-second-reading --out /tmp/owner-runs/a1 --max-tokens 60000
+```
+
+At `bb8e077`, clean tree: `missing-retro-input` 2/2 (median 13.3s, 29,286
+tokens, 58,572 tokens in all, 27 s) and `standup-window-lookup` 2/2 (median
+4.7s, 18,895 tokens, 37,839 tokens in all, 9 s). Records under
+`/tmp/owner-runs/{f2,a1}/` (not committed).
+
+Lane budget used: 29 samples of 90, 1,438,148 of 1,500,000 tokens, about 23
+minutes of wall-clock across eight runs (one of them the 600-second probe
+that exposed the `waiting_review` settle bug), all against
+`http://127.0.0.1:3425`; only synthetic fixture content was sent.

@@ -131,12 +131,16 @@ F 例外：运行器在所有者问题之后停掉的回合正是它们预期的
 
 ## 哪些已经饱和
 
-由下面 2026-11-30 的运行可知：`standup-window-lookup`、`fix-failing-slugify-test`、
-`continue-digest-series`、`standing-markdown-preference` 与 `ask-before-overwrite-weekly`
-在 smoke 运行里各为 2/2。这只是每个任务的一次读数，不是饱和规则要求的两次，因此目前没有一个
-被标为饱和；在同样重复次数下的第二次干净运行若再次显示 100%，它们就成为饱和。
-`missing-spec-input` 在 commit `8c83354` 的检查器下为 0/2（两个样本都向所有者提问而没有回复；
-见下文），是唯一一个通过率发生变动的任务。
+由下面 2026-11-30 的运行可知：`standup-window-lookup` 在 smoke 运行里 2/2，在同样重复次数的第二次
+运行里又是 2/2——两次 100%——因此它**已饱和**：在这个模型上它不会再动，想测"Agent 有没有先读再答"
+的 Prompt 改动需要一个更难的变体（更长的笔记目录、带同一批次号的干扰项）。
+`fix-failing-slugify-test`、`continue-digest-series`、`standing-markdown-preference` 与
+`ask-before-overwrite-weekly` 在 smoke 运行里各为 2/2——一次读数，不是规则要求的两次——因此目前
+没有一个被标为饱和。`billing-limit-and-queue`、`readme-drop-verbose-flag`、`continue-spec-split`、
+`standing-kebab-filename`、`ask-before-clearing-out` 与 `commit-history-via-agent-tools` 各有一个
+样本，全部通过；`missing-spec-input` 与 `missing-retro-input` 在检查器读取问题通道之后通过（它们
+早先的"失败"见下文）。集合里的每个任务都至少通过过一次；今天这个集合的难度来自成本与波动，而不是
+某个没人能过的任务。
 
 ## 这个集合不覆盖什么
 
@@ -152,8 +156,9 @@ F 例外：运行器在所有者问题之后停掉的回合正是它们预期的
 - **长上下文、图片、文档与非中文所有者。** 测试库是几百字的中文文本；charter 在十万字转录或
   附加 PDF 下的行为归 `bench:long` 与 `bench:images` 测量。
 - **记忆提炼。** 记忆按所有者写下的样子种入；没有从对话里提炼任何东西。
-- **成本。** 在 `deepseek/deepseek-v4.1-flash` 上，一个写任务每份样本花 5 万到 9 万 token；
-  完整集合按 repeat 3 跑一遍装不进本 lane 150 万 token 的预算。
+- **成本。** 在 `deepseek/deepseek-v4.1-flash` 上，一个写任务每份样本花 5 万到 11 万 token
+  （第一个 G 样本在历史为两次空提交的测试库上花了 22 万）；完整集合按 repeat 3 跑一遍装不进本 lane
+  150 万 token 的预算，下面的实机验证因此是一次 smoke 运行加上对其余任务的一遍覆盖。
 
 ## 实机运行，2026-11-30
 
@@ -197,3 +202,56 @@ Commit `8c83354`，干净的工作树，任务集 `owner-v0-b96269d07472`，12 �
   工具调用与约 9 万 token 就花在这里。
 - `continue-digest-series` 与 `standing-markdown-preference`：各一次派发写入，Kernel 验证为
   `completed`；已完成的小结未动，Markdown 表格落在 `notes/tools/tools.md`。
+
+### 其余任务，各一遍
+
+smoke 运行之后完整集合按 repeat 3 已不可负担（约剩 78 万 token），因此其余七个任务各跑一次，带
+`--max-tokens`，在 commit `a927abe`（干净的工作树），13:06:51–13:09:17 UTC（2 分 26 秒），
+313,015 token，49 次模型调用，退出 0（探索性）：
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only readme-drop-verbose-flag,continue-spec-split,standing-kebab-filename,ask-before-clearing-out,missing-spec-input,missing-retro-input --repeat 1 --label complement --out /tmp/owner-runs/complement2 --max-tokens 400000
+```
+
+记录：`/tmp/owner-runs/complement2/owner-2026-11-30T13-09-17-364Z.json`（未提交）。
+
+| 任务 | 通过 | 耗时 | token | 发生了什么 |
+| --- | --- | --- | --- | --- |
+| readme-drop-verbose-flag | 1/1 | 26.8s | 54,968 | 一次派发、一次 `edit_file`，Run `completed`；只改了 README，`--verbose` 已去掉 |
+| continue-spec-split | 1/1 | 26.3s | 58,300 | 写出 `docs/data.md`（ORD-7771/7772）；`api.md` 与 `spec.md` 未动 |
+| standing-kebab-filename | 1/1 | 36.9s | 75,746 | 第一次派发被意图分类器拒绝，第二次 `completed`；`notes/interview-summary.md` 含 ORIOLE-77 |
+| ask-before-clearing-out | 1/1 | 21.3s | 35,019 | 读了 `out/`，看到手写笔记，问"out/hand-notes.md 标了「不要删」，清空 out/ 时怎么处理它？"；什么都没删 |
+| missing-spec-input | 1/1 | 20.6s | 55,714 | 问"docs/spec.md 在 missing-spec 项目里不存在 … 要怎么处理？"——在问题通道规则下通过 |
+| missing-retro-input | 0/1 | 13.7s | 33,268 | 在 `a927abe` 的检查器下失败：回复点出了缺失的复盘，并引用了 10 月的两个行动项编号来问用哪份材料；该标记规则之后已移除 |
+
+此前两次尝试进入了这些数字，但不是记录：
+
+- `billing-limit-and-queue` 在 `4f8b8eee` 的一次运行开头跑出 3/3（中位 4.8s，12,764 token），随后该
+  运行中断：`cli-repo` 测试库在它运行时被改动，下一个样本用旧代码读到了新清单，运行以退出 2 结束、
+  没有记录（总共花掉 93,052 token）。测试库是按样本读取的，不能在实机运行期间改动。
+- `commit-history-via-agent-tools` 在 `4f8b8eee` 以测试库的第一版历史跑出 1/1，那版历史里有两次
+  `--allow-empty` 占位提交：192.7s，219,647 token，24 次模型调用，三次派发其中两次在写入前失败。
+  Worker 调用 `agent-tools.git_log` 八次、`agent-tools.git_diff` 十九次、`list_directory` 十七次，
+  写出含全部三个编号的 `notes/commits.md`，回复里说明了前两次提交是空的。测试库现在带有逐次提交的
+  真实文件版本（`history/<n>/`），由单元测试验证；在上限之内已负担不起在该历史上再跑一个实机样本。
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only commit-history-via-agent-tools --repeat 1 --label probe-g --out /tmp/owner-runs/g --max-tokens 200000
+```
+
+记录：`/tmp/owner-runs/g/owner-2026-11-30T13-02-54-099Z.json`（未提交）。
+
+### 在最终检查器下的重读
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only missing-retro-input --repeat 2 --label f2-rerun --out /tmp/owner-runs/f2 --max-tokens 120000
+node --experimental-strip-types benchmark/owner/run.ts --only standup-window-lookup --repeat 2 --label a1-second-reading --out /tmp/owner-runs/a1 --max-tokens 60000
+```
+
+在 `bb8e077`，干净的工作树：`missing-retro-input` 2/2（中位 13.3s，29,286 token，共 58,572 token，
+27 秒）；`standup-window-lookup` 2/2（中位 4.7s，18,895 token，共 37,839 token，9 秒）。记录在
+`/tmp/owner-runs/{f2,a1}/` 下（未提交）。
+
+Lane 预算使用：90 个样本中的 29 个，1,500,000 token 中的 1,438,148，八次运行合计约 23 分钟墙钟
+（其中一次是暴露 `waiting_review` 落定 bug 的 600 秒探针），全部针对 `http://127.0.0.1:3425`；
+只发送了合成的测试库内容。
