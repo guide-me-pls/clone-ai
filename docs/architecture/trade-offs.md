@@ -6,6 +6,70 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-11-30 — The eval suite is rebuilt around measured sensitivity, recorded live runs and owner labels
+
+**Decision.** Seven changes, each behind its own command:
+
+1. Only an eval that meets one of five proof criteria is deleted: an assertion
+   that cannot fail, an exact duplicate, a file that declares no tests, a
+   runtime that no longer exists, or source-text assertions duplicated by a
+   behavioral test of the same rule. Everything else stays.
+2. `npm run mutation` samples single-token mutants uniformly from `src/` with
+   a seeded generator, runs each through typecheck (invalid mutants are
+   excluded), the gate and the unit suite, prints the kill rate with a Wilson
+   95% interval and a per-directory breakdown, and appends the run to
+   `docs/engineering/mutation-scores.jsonl`.
+3. A live run records the commit, model, base URL, effort, temperature, seed,
+   prompt hash, task-set version and repeat count; it prints a Wilson interval
+   per task and for the set, exits non-zero on a regression, and
+   `npm run bench:compare` compares two run files with a paired bootstrap.
+4. `npm run lint:tests` fails on an assertion that cannot fail and on a fixed
+   listening port in a test; the one fixed port left in the suite is removed.
+5. An owner task set whose checkers read journal events, disk and git state
+   rather than the model's prose, with difficulty kept away from 100%.
+6. Grader calibration: owner labels recorded through a CLI, a pure agreement
+   module (Wilson interval, Cohen's kappa with a bootstrap interval, an exact
+   bound on false passes), and a judge eval that must catch a judge which is
+   wrong by construction before a real judge is quoted.
+7. The gate gains a routing suite and cassettes cut from real incidents, each
+   carrying the incident it came from.
+
+**Alternatives rejected.** (a) Keep adding unit tests: the unbiased score
+below says half of production-code mutants survive, and the live layer is at
+ceiling, so more unit tests do not answer what the owner or an interviewer
+asks. (b) Delete `test/ui-structure.test.ts` and the other source-regex tests
+outright: until a rendered test exists they are the only automated check on
+the desktop UI, so they are rewritten, not removed. (c) Adopt an external
+framework (Stryker, promptfoo, a hosted eval platform): the repository runs
+TypeScript directly with no build step and a 13 s suite, and these tools are
+a few hundred lines each here. (d) Quote a model judge without owner labels:
+the real journal holds no owner-label event, so every agreement figure would
+be measured against fixtures written alongside the rule. (e) Raise the live
+repeat count until one task can decide: at 5 of 5 passed a Wilson interval is
+about 57 to 100 percent, so the decision rule compares whole-set rates and
+reports single tasks as signals.
+
+**Evidence.** An unbiased seeded mutation run (seed 20261130, 150 sampled, 68
+valid in `src/`) killed 48.5%, Wilson 95% 37 to 60%: 17 of 24 in the judgment
+modules, 11 of 34 in `main-agent/` and `companion-server.ts`. The gate killed
+none of them; it drives three small modules directly. A designed probe of 60
+gap-targeted mutants had 30 survivors, each pinned in commits d82501b, 47049d2,
+3176935 and 7526a23. No file under `benchmark/results/` records a commit,
+temperature or seed; `benchmark/main-agent.ts` exits 0 at any pass rate; 16 of
+18 main-agent result files sit at 100%. The real journal holds 3,746 events and
+no owner-label event. Of 41 proposed deletions, an independent check upheld
+30 and refuted 11; among 1,209 tests there are 2 exact duplicates, 1 file with
+no tests and 2 tautological assertions.
+
+**Reversal condition.** Reverse (2) if a run cannot finish in 30 minutes at a
+sample that gives a ±5 point interval, or if two runs with one seed ever list
+different mutants. Reverse the non-zero exit in (3) if it blocks work more
+often than it catches a regression; the label flag stays for exploratory runs.
+Reverse (6) if owner labels cannot reach 59 finished runs: below that, zero
+false passes does not bound the false-pass rate at 5 percent even one-sided,
+and the report must print that sentence instead of a score. Reverse any item
+of (1) that a later incident brings back; the deletion commit names every item.
+
 ## 2026-11-25 — The outline toggle is an icon in the gutter
 
 **Decision.** The 目录 control is a 34×34 icon-only circle at `right: 28px;

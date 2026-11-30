@@ -74,6 +74,31 @@ test("aborting the wait rejects without taking a slot", async (t) => {
   await after();
 });
 
+test("a queued turn with a live signal waits for the slot instead of failing", async (t) => {
+  // The early reject in waitBeforeRetry is for an ABORTED signal. Firing it
+  // on a signal that is merely present (`aborted === false`) fails every queued
+  // request the moment the pool is full, although the owner cancelled nothing.
+  // waitBeforeRetry 里的提前拒绝针对的是已中止的 signal。若它在 signal 仅仅存在
+  // （`aborted === false`）时触发，槽位池一满，每个排队的请求都会立即失败，而所有者并没有取消任何东西。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-main-slots-live-signal-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const held = await acquireMainAgentSlot(directory, { sample: () => snapshot(1), pollMs: 20 });
+  const controller = new AbortController();
+  let settled: "pending" | "admitted" | "rejected" = "pending";
+  let failure: unknown;
+  const waiting = acquireMainAgentSlot(directory, { sample: () => snapshot(1), pollMs: 20, signal: controller.signal }).then(
+    (release) => { settled = "admitted"; return release; },
+    (error: unknown) => { settled = "rejected"; failure = error; return undefined; },
+  );
+  await delay(60);
+  assert.equal(settled, "pending", "a signal nobody aborted must not be read as a cancellation");
+  await held();
+  const release = await waiting;
+  assert.equal(settled, "admitted", `the queued turn must take the freed slot, saw ${String(failure)}`);
+  assert.ok(release !== undefined, "an admitted turn gets a release function");
+  await release();
+});
+
 test("a slot whose owner is gone is reclaimed instead of shrinking the pool", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-main-slots-stale-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));

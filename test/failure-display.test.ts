@@ -16,3 +16,14 @@ test("a plain stop notice without a known category stays generic", () => {
   const display = describeFailureForOwner("upstream returned an implausible token count");
   assert.equal(display.summary, "Worker 执行失败。");
 });
+
+test("a missing-capability failure is not reported as a permission problem", () => {
+  const display = describeFailureForOwner("No adapter is registered for agent researcher.");
+  assert.match(display.summary, /缺少完成这一步所需的能力/);
+  // Only the unrestricted-sandbox refusal is a permission problem. A missing
+  // capability is fixed by rebinding a worker; flagging it as permissionBlocked
+  // makes the opportunity card tell the owner to allow unrestricted runs instead.
+  // 只有"没有强制沙箱"的拒绝才算权限问题。缺少能力的修法是改绑 Worker；
+  // 若标成 permissionBlocked，机会卡片会让所有者去允许不受限运行，而不是改绑 Worker。
+  assert.equal(display.permissionBlocked, false);
+});

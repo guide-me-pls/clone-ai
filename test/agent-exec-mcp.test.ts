@@ -12,6 +12,7 @@ import test, { type TestContext } from "node:test";
 
 import {
   DEFAULT_TIMEOUT_MS,
+  loadAgentExecConfig,
   MAX_STREAM_BYTES,
   parseAgentExecConfig,
   runTool,
@@ -332,4 +333,22 @@ test("the server speaks MCP over stdio and lists the allowlist", async (t) => {
   const called = await nextMessage();
   const content = (called.result as { content: Array<{ text: string }> }).content;
   assert.match(content[0]?.text ?? "", /"name": "test"/);
+});
+
+test("a config that is null or an array is reported as not an object, never thrown", async (t) => {
+  // The installer runs the parser directly on the owner's existing file and the
+  // server runs it through loadAgentExecConfig. A hand edit can leave `null` or
+  // `[]` behind; the parser's contract is to report every bad shape as a value, so
+  // a thrown TypeError or a misleading "not valid JSON" would send the owner down
+  // the wrong path.
+  // 安装器直接对所有者的现有文件运行解析器，服务器则通过 loadAgentExecConfig 运行它。
+  // 手改文件可能留下 `null` 或 `[]`；解析器的契约是把每种错误形状都作为值返回，
+  // 因此抛出的 TypeError 或误导性的"不是合法 JSON"都会把所有者引向错误的方向。
+  assert.deepEqual(parseAgentExecConfig(null), { errors: ["agent-exec.json must be an object."] });
+  assert.deepEqual(parseAgentExecConfig([]), { errors: ["agent-exec.json must be an object."] });
+
+  const directory = await tempDir(t, "agent-exec-not-object-");
+  const path = join(directory, "agent-exec.json");
+  await writeFile(path, "null", "utf8");
+  assert.deepEqual(loadAgentExecConfig(path), { errors: [`${path} must be an object.`] });
 });

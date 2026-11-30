@@ -311,6 +311,33 @@ test("a running turn already shows the tools it called", async (t) => {
   assert.equal((started!.payload as Record<string, unknown>).conversationId, "conversation-a");
 });
 
+test("the completion record keeps each tool call's input summary", async (t) => {
+  // The turn's own toolCalls list is what main_agent.turn_completed carries.
+  // The projection repairs a missing summary from agent.tool_started, but the
+  // raw completion record is what a trace export carries on its own.
+  // 回合自身的 toolCalls 列表就是 main_agent.turn_completed 所携带的内容。投影会用
+  // agent.tool_started 修补缺失的摘要，但轨迹导出单独携带的是原始的完成记录。
+  const directory = await tempDir(t);
+  const turn = await beginMainAgentTurn({
+    dataDirectory: directory, text: "派发一个任务", source: "companion", turnId: "completed-with-tools", conversationId: "conversation-a",
+  });
+  await recordNativeToolStarted(turn, { toolCallId: "call-1", tool: "dispatch_task", inputSummary: '{"objective":"整理"}' });
+  await recordNativeToolStarted(turn, { toolCallId: "call-2", tool: "get_authority" });
+  await recordNativeToolCompleted(turn, { toolCallId: "call-1", tool: "dispatch_task", isError: false });
+  await recordNativeToolCompleted(turn, { toolCallId: "call-2", tool: "get_authority", isError: false });
+  await finishMainAgentTurn(turn, { status: "completed", reply: "done" });
+  const completed = (await journalEvents(directory)).find((event) => event.type === "main_agent.turn_completed");
+  const calls = (completed!.payload as { toolCalls: Array<Record<string, unknown>> }).toolCalls;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]!.name, "dispatch_task");
+  assert.equal(calls[0]!.inputSummary, '{"objective":"整理"}');
+  assert.equal(calls[0]!.isError, false);
+  // A call started without a summary gets none invented.
+  // 开始时没有摘要的调用，不会被凭空补上一个。
+  assert.equal(calls[1]!.name, "get_authority");
+  assert.equal(calls[1]!.inputSummary, undefined);
+});
+
 test("a turn exposes how its context was assembled and which runs it spawned", async (t) => {
   // The conversation log shows the prompt materials, compactions and spawned
   // runs next to the reply; the projection is where those separate events join

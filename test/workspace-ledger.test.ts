@@ -8,13 +8,14 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 
 import { isForbiddenPath } from "../src/authority/scope.ts";
 import {
   captureWorkspaceFolder,
+  ledgerEventsFile,
   ledgerFolderKey,
   ledgerStateFile,
   localDayWindow,
@@ -22,6 +23,7 @@ import {
   readLedgerCoverage,
   readWorkspaceBlob,
   readWorkspaceDay,
+  readWorkspaceEvents,
   renderUnifiedDiff,
   type LedgerFolderState,
 } from "../src/main-agent/workspace-ledger.ts";
@@ -323,4 +325,62 @@ test("a diff trims the unchanged edges and keeps the change readable", () => {
   assert.match(diff, /^-b$/m);
   assert.match(diff, / a/m);
   assert.match(diff, / c/m);
+});
+
+test("a diff never announces zero more removed lines", () => {
+  // The "more removed" note is for a removed side longer than the hunk cap.
+  // Within the cap the two counts are equal, so a `>=` here would append
+  // "-… 0 more removed line(s)" under every removed block in the daily digest,
+  // and under a pure addition, where nothing was removed at all.
+  // "more removed"提示只用于被删侧超过 hunk 上限的情况。未超上限时两个计数相等，这里若写成
+  // `>=`，每日 diff 里每个被删块下都会多出"-… 0 more removed line(s)"，纯新增的 diff 也会如此，
+  // 尽管那里根本没有删除任何行。
+  const modified = renderUnifiedDiff("notes.md", "10:00", "11:00", "a\nb\nc\n", "a\nB\nc\n");
+  assert.equal(modified, ["--- a/notes.md (10:00)", "+++ b/notes.md (11:00)", "@@ -1,3 +1,3 @@", " a", "-b", "+B", " c"].join("\n"));
+  const added = renderUnifiedDiff("notes.md", "10:00", "11:00", "a\nb\nc\n", "a\nb\nNEW\nc\n");
+  assert.equal(added, ["--- a/notes.md (10:00)", "+++ b/notes.md (11:00)", "@@ -1,3 +1,4 @@", " a", " b", "+NEW", " c"].join("\n"));
+  // A genuinely over-long removed side still gets its note.
+  // 被删侧确实过长时，提示仍然出现。
+  const many = Array.from({ length: 5 }, (_, index) => `old${index}`);
+  const capped = renderUnifiedDiff("big.md", "10:00", "11:00", `${many.join("\n")}\n`, "new\n", { maxHunkLines: 2 });
+  assert.match(capped, /^-… 3 more removed line\(s\)$/m);
+});
+
+test("a path that is a file is reported as not captured", async (t) => {
+  // A learned path can turn into a file (recreated, or a symlink swapped). The
+  // result must say so and must not claim a capture: `captured: true` next to
+  // an error would let a caller treat the folder as tracked.
+  // 已学会的路径可能变成文件（重建，或符号链接被替换）。结果必须如实说明，不能声称采集成功：
+  // 错误旁边写着 `captured: true`，会让调用方把这个文件夹当作已被跟踪。
+  const { home, dataDirectory, work } = await sandbox(t);
+  const canonical = await realpath(work);
+  const notAFolder = join(canonical, "notes.md");
+  await writeFile(notAFolder, "hello\n", "utf8");
+  const result = await captureWorkspaceFolder({ dataDirectory, folder: notAFolder, home, force: true });
+  assert.equal(result.captured, false);
+  assert.equal(result.error, "This path is a file, not a folder.");
+  assert.equal(result.baseline, false);
+  assert.equal(result.truncated, false);
+  await assert.rejects(readFile(ledgerStateFile(dataDirectory, notAFolder), "utf8"));
+});
+
+test("the operation log returns at most the day cap and says it was cut", async (t) => {
+  // 5,001 events: the cap is 5,000. A `>` here lets the 5,001st event through
+  // and, for a day of exactly that length, drops the "truncated" flag with it.
+  // 5,001 条事件：上限是 5,000。这里若写成 `>`，第 5,001 条会漏进来，而且恰好这么长的一天
+  // 会连带丢掉"truncated"标记。
+  const { dataDirectory } = await sandbox(t);
+  const folder = "/tmp/clone-ledger-events-folder";
+  const events = Array.from({ length: 5_001 }, (_, index) => JSON.stringify({
+    at: `2026-11-30T${String(10 + Math.floor(index / 3_600)).padStart(2, "0")}:${String(Math.floor(index / 60) % 60).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.${String(index % 1_000).padStart(3, "0")}Z`,
+    path: `src/file-${index}.ts`,
+    kind: index % 2 === 0 ? "created" : "modified",
+  }));
+  const file = ledgerEventsFile(dataDirectory, folder, "2026-11-30");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${events.join("\n")}\n`, "utf8");
+  const day = await readWorkspaceEvents(dataDirectory, folder, "2026-11-30");
+  assert.equal(day.events.length, 5_000);
+  assert.equal(day.truncated, true);
+  assert.equal(day.events.at(-1)?.path, "src/file-4999.ts");
 });

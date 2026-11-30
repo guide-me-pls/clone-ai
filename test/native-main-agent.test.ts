@@ -12,6 +12,7 @@ import {
   runNativeMainAgentTurn,
 } from "../src/main-agent/native-runtime.ts";
 import { appendMainAgentTurnRecord, readMainAgentTurnRecords } from "../src/main-agent/turn-audit.ts";
+import { OwnerQuestionBroker, type PendingOwnerQuestion } from "../src/main-agent/owner-questions.ts";
 
 function sseResponse(chunks: unknown[]): Response {
   const body = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
@@ -234,6 +235,88 @@ test("image attachments become OpenAI-style data URLs", async (t) => {
   const parts = user!.content as Array<{ type: string; text?: string; image_url?: { url: string } }>;
   assert.ok(parts.some((part) => part.type === "text" && part.text === "What color is this image?"));
   assert.ok(parts.some((part) => part.type === "image_url" && part.image_url?.url === "data:image/png;base64,AAAA"));
+});
+
+test("a message with no text and no attachment is labelled empty, not as an image", async (t) => {
+  // The desktop surface refuses such a request before it starts a turn, but the
+  // runtime's own contract still matters: the placeholder is the only user text
+  // the model sees, and "(see attached image)" with no image sends it looking
+  // for one.
+  // 桌面入口会在回合开始前拒绝这种请求，但运行时自身的契约仍然重要：占位文字是模型能看到的
+  // 唯一用户内容，而没有图片却说"(see attached image)"会让它去找一张并不存在的图。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-empty-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  let body: { messages: Array<{ role: string; content?: unknown }> } | undefined;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body)) as { messages: Array<{ role: string; content?: unknown }> };
+    return sseResponse([
+      { choices: [{ delta: { content: "ok" } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+    ]);
+  }) as unknown as typeof fetch;
+  await runNativeMainAgentTurn({ dataDirectory: directory, text: "", source: "cli", endpoint: { baseUrl: "http://gateway", model: "m" }, fetchImpl });
+  const user = body?.messages.find((message) => message.role === "user");
+  assert.equal(user?.content, "(empty message)");
+});
+
+async function waitForQuestion(broker: OwnerQuestionBroker, timeoutMs = 5_000): Promise<PendingOwnerQuestion> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const question = broker.list()[0];
+    if (question !== undefined) return question;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for the owner question.");
+}
+
+test("ask_owner forwards the model's allowOther choice instead of inverting it", async (t) => {
+  // allowOther is optional and defaults to true, so the tool passes it through
+  // only when the model sends false. Swapping the comparison hides the owner's
+  // free-text answer exactly when the model allowed it and shows it when the
+  // model asked to hide it. The pending question is what the chat renders.
+  // allowOther 是可选项且默认为 true，因此工具只在模型传 false 时才把它传下去。把比较方向
+  // 换掉，会在模型允许自由回答时恰好藏掉所有者的"其他"输入框，而在模型要求隐藏时又显示它。
+  // 待回答的问题正是聊天界面渲染的内容。
+  for (const [sent, expected] of [[false, false], [true, true]] as const) {
+    const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-ask-owner-"));
+    const broker = new OwnerQuestionBroker();
+    t.after(async () => {
+      broker.closeAll();
+      await rm(directory, { recursive: true, force: true });
+    });
+    let calls = 0;
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      calls += 1;
+      if (calls === 1) {
+        return sseResponse([
+          { choices: [{ delta: { tool_calls: [{ index: 0, id: "q1", type: "function", function: { name: "ask_owner", arguments: JSON.stringify({ question: "Which template?", choices: [{ label: "Blue" }, { label: "Green" }], allowOther: sent }) } }] } }] },
+          { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+          { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+        ]);
+      }
+      return sseResponse([
+        { choices: [{ delta: { content: "ok" } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }] },
+        { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+      ]);
+    }) as unknown as typeof fetch;
+    const turn = runNativeMainAgentTurn({
+      dataDirectory: directory,
+      text: "Pick one",
+      source: "cli",
+      endpoint: { baseUrl: "http://gateway", model: "m" },
+      fetchImpl,
+      questions: broker,
+    });
+    const question = await waitForQuestion(broker);
+    assert.equal(question.question, "Which template?");
+    assert.equal(question.allowOther, expected, `model sent allowOther=${sent}`);
+    broker.answer(question.id, { text: "Blue" });
+    const result = await turn;
+    assert.equal(result.error, undefined);
+    assert.equal(result.reply, "ok");
+  }
 });
 
 test("each conversation sees only its own history and records its id", async (t) => {

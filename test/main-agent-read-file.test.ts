@@ -140,6 +140,60 @@ test("a large file is returned in windows with the next offset", async (t) => {
   assert.match(second, /line-51\b/);
 });
 
+test("a line that fills the character budget exactly is part of the window", async (t) => {
+  // The budget check is `> maxCharacters`, not `>=`: a line whose length plus
+  // its newline brings the running total to exactly 7,000 fits. Refusing it
+  // would drop one readable line from every window that lands on the boundary
+  // and, at the end of a file, claim that more follows when nothing does.
+  // 预算判断是 `> maxCharacters` 而不是 `>=`：长度加换行恰好把累计推到 7,000 的那一行应当
+  // 放进窗口。拒绝它会让每个恰好落在边界上的窗口少一行可读内容，并在文件末尾谎称还有下文。
+  const dataDirectory = await temporaryDirectory(t);
+  const workspace = await temporaryDirectory(t);
+  const tool = toolFor(dataDirectory, { workspacePath: workspace });
+  // 24 characters per line: with its newline each costs 25, so line 280 ends at 7,000.
+  // 每行 24 个字符：加换行各占 25，因此第 280 行结束时恰好是 7,000。
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => `line-${String(index + 1).padStart(19, "0")}`);
+  const longer = join(workspace, "exact-budget.txt");
+  await writeFile(longer, `${lines(300).join("\n")}\n`, "utf8");
+  const first = await run(tool, { path: longer });
+  assert.match(first, /Showing lines 1-280 of 300\./);
+  assert.match(first, /^line-0*280$/m);
+  assert.doesNotMatch(first, /^line-0*281$/m);
+  assert.match(first, /Call read_file with offset=281 to continue/);
+
+  const exact = join(workspace, "exact-budget-end.txt");
+  await writeFile(exact, `${lines(280).join("\n")}\n`, "utf8");
+  const whole = await run(tool, { path: exact });
+  assert.match(whole, /Showing lines 1-280 of 280\./);
+  assert.match(whole, /^line-0*280$/m);
+  assert.match(whole, /\[End of file\.\]/);
+  assert.doesNotMatch(whole, /\[More follows/);
+});
+
+test("a streamed window cut by the line limit says more follows", async (t) => {
+  // Files above 4 MiB are streamed, and the streaming path has its own copy of
+  // the window loop. When the line limit, not the budget, stops that copy, it
+  // must still report a continuation: a footer of "[End of file.]" after 50 of
+  // 50,000 lines would tell the model it has read the whole log.
+  // 超过 4 MiB 的文件走流式读取，而流式路径有自己的一份窗口循环。当拦住它的是行数上限而不是
+  // 预算时，它仍必须报告还有下文：读了 50,000 行中的 50 行却以"[End of file.]"收尾，会让模型
+  // 以为整份日志已经读完。
+  const dataDirectory = await temporaryDirectory(t);
+  const workspace = await temporaryDirectory(t);
+  const target = join(workspace, "huge.log");
+  const lines = Array.from({ length: 50_000 }, (_, index) => `entry-${String(index + 1).padStart(6, "0")} ${"x".repeat(90)}`);
+  await writeFile(target, `${lines.join("\n")}\n`, "utf8");
+  const tool = toolFor(dataDirectory, { workspacePath: workspace });
+  const result = await tool.execute("test-call", { path: target, limit: 50 });
+  const text = result.content.map((part) => part.text ?? "").join("\n");
+  assert.match(text, /Showing lines 1-50; the file continues\./);
+  assert.match(text, /^entry-000050 /m);
+  assert.doesNotMatch(text, /^entry-000051 /m);
+  assert.match(text, /\[More follows\. Call read_file with offset=51 to continue\.\]/);
+  assert.doesNotMatch(text, /\[End of file\.\]/);
+  assert.equal((result.details as { truncated?: boolean }).truncated, true);
+});
+
 test("a protected path is refused before any read", async (t) => {
   const dataDirectory = await temporaryDirectory(t);
   const home = await temporaryDirectory(t, "clone-ai-home-");

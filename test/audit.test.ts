@@ -76,6 +76,30 @@ test("a failure with no journaled reason names the stage it reached", () => {
   assert.equal(projectRunAudits([created, started, failed])[0]!.outcome.failureStage, "unknown");
 });
 
+test("a run failed with a reason on its own status change keeps that reason in the audit", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "clone-audit-"));
+  t.after(async () => rm(dir, { recursive: true, force: true }));
+  const journal = new JsonlJournalStore(join(dir, "journal.jsonl"));
+  const runtime = new CloneRuntime({ journal, policy: new DefaultPolicyEngine(), verifier: new EvidenceVerifier(), memory: new MemoryPipeline(journal) });
+  const { run } = await runtime.acceptTrigger({ kind: "query", summary: "do the thing", payload: {} });
+  await runtime.attachPlan(run.id, {
+    summary: "s",
+    steps: [{ id: "s1", title: "work", instructions: "i", risk: "external_side_effect", acceptanceCriteria: ["x"], agentId: "operator", requiredCapabilities: ["general"] }],
+  });
+
+  // The failRun and judge-denied paths record no execution.failed event: the
+  // run's own status change is the only place the reason exists, so the audit
+  // must read it from there rather than report that nothing was journaled.
+  // failRun 与裁判拒绝的路径不会记录 execution.failed：Run 自身的状态变更是原因的唯一出处，
+  // 审计必须从那里读取，而不是报告"没有记录原因"。
+  await runtime.failRun(run.id, "AI judge denied: the step would email the whole company.");
+  const events = await journal.list();
+  assert.equal(events.some((event) => event.type === "execution.failed"), false);
+  const [record] = projectRunAudits(events);
+  assert.equal(record!.status, "failed");
+  assert.equal(record!.outcome.reason, "AI judge denied: the step would email the whole company.");
+});
+
 test("the digest is stable across reads and changes when an event changes", async (t) => {
   const { journal } = await failedRun(t);
   const events = await journal.list();
