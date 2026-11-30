@@ -107,3 +107,26 @@ test("duplicate tool names are rejected at construction", () => {
   const duplicate: AuthorizedTool = { name: "same", execute: async () => ({ ok: true, content: "" }) };
   assert.throws(() => new ToolAuthority([duplicate, duplicate]), /Duplicate tool name/);
 });
+
+test("a tool that throws is reported as a failed result with a failed receipt", async () => {
+  const tool: AuthorizedTool = {
+    name: "explode",
+    risk: "reversible_write",
+    async execute() {
+      throw new Error("disk on fire");
+    },
+  };
+  const authority = new ToolAuthority([tool]);
+
+  const { result, receipt } = await authority.execute(execution("explode"));
+
+  // The throw is converted, not swallowed: the caller sees ok=false and the
+  // receipt says failed, so a retry policy never mistakes it for a completed write.
+  // 抛出的异常被转换而不是吞掉：调用方看到 ok=false，回执为 failed，
+  // 重试策略绝不会把它误当成一次已完成的写入。
+  assert.equal(result.ok, false);
+  assert.equal(result.content, "disk on fire");
+  assert.equal(receipt.status, "failed");
+  assert.equal(receipt.operationId, "op-1");
+  assert.deepEqual(receipt.evidence, [{ kind: "observation", summary: "disk on fire" }]);
+});

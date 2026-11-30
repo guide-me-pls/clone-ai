@@ -9,6 +9,7 @@ import { decideTool } from "../src/workers/native-agent-worker.ts";
 import { resolveGrants } from "../src/authority/path-gateway.ts";
 import { buildSeatbeltProfile } from "../src/authority/seatbelt.ts";
 import { isForbiddenPath } from "../src/authority/scope.ts";
+import { JsonWorkspaceCheckpointStore } from "../src/core/workspace-evidence.ts";
 
 /**
  * The path gate, tested against what the filesystem actually does.
@@ -201,5 +202,49 @@ test("the clone home is protected except the Kernel's isolated sandbox", async (
   const profile = buildSeatbeltProfile({ grants: sandboxGrant, home });
   assert.ok(profile.lastIndexOf("(allow file-read* file-write*") > profile.lastIndexOf("(deny file-read* file-write*"), "the sandbox allow must come after the protected deny");
   assert.ok(profile.includes(sandbox), "the sandbox path is re-allowed");
+});
+
+test("a strict-read profile never emits a filterless read allow, with or without granted roots", () => {
+  const home = "/Users/example";
+  const noRoots = { readRoots: [] as string[], writeRoots: [] as string[], network: false, dropped: [] };
+  const empty = buildSeatbeltProfile({ grants: noRoots, home, strictReads: true });
+  // An allow rule only means something with the roots it names. A bare
+  // `(allow file-read*)` re-opens nothing on this macOS, but it is the one rule
+  // shape that could, so the builder must not emit it when there is nothing to
+  // list; the home deny must then be the last read rule before the protected
+  // roots.
+  // 放行规则只有带上它点名的根才有意义。裸的 `(allow file-read*)` 在本机 macOS 上
+  // 什么也放不开，但它正是唯一可能放开一切的规则形态，所以没有可列的根时构造器
+  // 绝不能输出它；此时家目录的拒绝必须是受保护根之前的最后一条读取规则。
+  assert.equal(empty.split("\n").some((line) => /^\(allow file-read\*\s*\)$/.test(line)), false, "no filterless allow");
+  assert.equal(empty.includes(`(deny file-read* (subpath "${home}"))`), true);
+
+  const granted = buildSeatbeltProfile({ grants: { ...noRoots, readRoots: [join(home, "Documents")] }, home, strictReads: true });
+  const allow = `(allow file-read* (subpath "${join(home, "Documents")}"))`;
+  // With a root to name, the allow is emitted and follows the home deny, so
+  // last-match resolution keeps the granted folder readable.
+  // 有点名的根时才会输出放行规则，且它在家目录拒绝之后，按最后匹配规则授予的目录仍可读。
+  assert.equal(granted.includes(allow), true);
+  assert.ok(granted.indexOf(allow) > granted.indexOf(`(deny file-read* (subpath "${home}"))`));
+});
+
+test("a checkpoint locator that is empty or names a sub-path is refused before any file is read", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "clone-gate-checkpoint-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "sub"));
+  await writeFile(join(root, "sub", "nested.json"), JSON.stringify({ root, takenAt: "2026-11-30T00:00:00.000Z", files: { "a.txt": "h" } }));
+  const store = new JsonWorkspaceCheckpointStore(root);
+
+  // Only a save()-produced locator is valid: it is encodeURIComponent of the
+  // key and never contains a separator or the empty string. Anything else would
+  // resolve to a file the store never wrote, so it is refused rather than read.
+  // 只有 save() 产生的 locator 才有效：它是 key 的 encodeURIComponent，既不含分隔符也不会为空。
+  // 其他 locator 会解析到 store 从未写过的文件，因此直接拒绝而不去读取。
+  await assert.rejects(() => store.load(""), /locator .* is invalid/);
+  await assert.rejects(() => store.load("sub/nested"), /locator sub\/nested is invalid/);
+  await assert.rejects(() => store.load(".."), /locator \.\. is invalid/);
+  // A well-formed locator for a missing checkpoint is simply absent.
+  // 格式正确但检查点不存在的 locator 只是返回"不存在"。
+  assert.equal(await store.load("missing-locator"), undefined);
 });
 
