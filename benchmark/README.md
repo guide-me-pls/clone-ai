@@ -180,9 +180,10 @@ is recorded in `results/external/workspace-bench/workspace-bench-lite-pilot-2026
 The chain works end to end — the judge ran on its first try with the
 image's tools present — but the cost is the finding: one task took 3.8
 million journal tokens for the agent and 1.0 million for the judge, so the
-3.5-million budget covered one smoke task and the first slice task. Read
-the numbers there as a cost measurement, not a rank; a one-task slice
-cannot be set beside the public Lite rows. The run directories (outputs,
+3.5-million budget covered one smoke task and the first two slice tasks
+(4.3 million agent tokens, then the cap stopped the run). Read the numbers
+there as a cost measurement, not a rank; a two-task slice cannot be set
+beside the public Lite rows. The run directories (outputs,
 journals, judge sandboxes) live next to the record and are not committed.
 
 

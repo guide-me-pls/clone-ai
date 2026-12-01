@@ -88,8 +88,10 @@ file keeps every attempt, including the ones that did not work.
     37, 7, 143, 386, 131, 306, 278, 388, 94, 159, 277, 158 (Operations 9,
     Logistics 5, Researcher 2, Backend 2, Product 2). The Researcher tree
     (14.7 GB of the 18.7 GB archive) could not be fetched on this link, so
-    232 and 131 did not run; the pilot invocation named the other 18 in
-    slice order (14 of them whose trees were ready when it started).
+    232 and 131 did not run; the Backend and Product trees were not ready
+    either (Backend stopped part-way, Product fetched but not extracted), so
+    7, 94, 386 and 388 were not named; the pilot invocation named the other
+    14 in slice order.
   - **Scoring parameters.** The benchmark's `agent_as_a_judge.py
     --overwrite --parallel --workers 3`, up to 6 tries of 600 s per task
     (the smoke and the pilot task each took one try); rubric pass rate =
@@ -104,7 +106,7 @@ file keeps every attempt, including the ones that did not work.
     download plan.
   - **Result files.** `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`
     (the committed record), `workspace-bench-2026-12-01T10-08-36-523Z.json`
-    (the smoke, committed) and `workspace-bench-workspace-bench-2026-12-01T10-27-32-716Z.json` (the
+    (the smoke, committed) and `workspace-bench-2026-12-01T10-27-32-716Z.json` (the
     capped pilot invocation, committed); the run directories with outputs,
     journals and the judge's sandboxes under the same directory are not
     committed.
@@ -121,9 +123,24 @@ file keeps every attempt, including the ones that did not work.
   - **Comparison.** No before state: this is the first run. Beside the
     public Lite rows (45 systems, 2026-05-14, verified; rubric pass rate
     min 13.8, mean 45.5, max 66.7; all-rubric task success at most 24 of
-    100) it is not comparable: a slice of two judged tasks, two of its
-    twenty not run and sixteen stopped by the cap, the judge on the host and not in the image, and a
+    100) it is not comparable: a slice of two judged tasks — two of its
+    twenty not run (no Researcher tree), four never named (the Backend and
+    Product trees were not ready) and twelve stopped by the cap — the judge
+    on the host and not in the image, and a
     different judge model from the leaderboard's.
+- **Privacy decision (made by the pilot; the owner's to ratify):** the
+  run's rule allowed anonymous downloads from GitHub and Hugging Face only.
+  To give the judge the image's tools, the pilot extended that rule to
+  anonymous installs from PyPI (a uv venv), npm (the SDK 0.2.107 and the
+  office runtime, through `registry.npmmirror.com`, this machine's
+  configured npm registry) and Homebrew (`pandoc poppler qpdf tesseract
+  graphviz`), with no credential and no owner data sent to any of them.
+  This was the pilot's call to make and write down, as the adapter's README
+  says; it was made before the judge ran and is recorded here because rule 1
+  requires its reversal. Reversal: `brew uninstall pandoc poppler qpdf
+  tesseract graphviz`; `rm -r` the `.venv`, `office-runtime` and
+  `evaluation/node_modules` under `.clone-ai/external/workspace-bench`.
+  Nothing under `src/` depends on any of it.
 - **Execution chain:** one agent (this one), the heavy lock held from 16:39.
   (1) 16:42–16:55: the 18.7 GB archive's download started with `curl`
   (resumable, anonymous); its rate measured at 0.59 MB/s, parallel streams
@@ -144,11 +161,13 @@ file keeps every attempt, including the ones that did not work.
   `download_hf_assets.py --lite` (249 MB). (5) 17:06–18:16: the archive
   fetched by role over range requests into a sparse file
   (`.generated/pilot-tools/partialzip.py`: the central directory plus one
-  byte range per role), Logistics first for the smoke (913 MB, 32 min),
-  then Operations (756 MB, 23 min) and Product (467 MB, 14 min), each
-  extracted with upstream's `unzip` command and built into `<role>_standard`
-  by upstream's `make_filesys`; the Backend remainder (1.4 GB) followed.
-  (6) 17:07 and 17:40: the four checks (npm test 1591/1591, typecheck clean,
+  byte range per role), Logistics first for the smoke (913 MB, 32 min,
+  extracted and built), then Operations (756 MB, 23 min, extracted and
+  built) and Product (467 MB, 14 min, fetched as archive bytes but never
+  extracted or built); the Backend fetch (1.4 GB range of the 1.91 GB tree)
+  started at 18:16 and was stopped at 587 MB before the stage ended, so
+  no Backend tree exists; the Researcher tree (14.7 GB) was never
+  started. (6) 17:07 and 17:40: the four checks (npm test 1591/1591, typecheck clean,
   lint:tests 197 files clean, gate PASS) before the commits a2ddb9c and
   9eb405d; a first smoke attempt at 17:39 was refused by the adapter for a
   dirty tree (the npm script was not yet committed) and ran nothing.

@@ -148,8 +148,9 @@ npm run bench:workspace-bench -- --seed pilot --size 20
 `results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`。
 链路端到端跑通——裁判第一次尝试就跑通，镜像的工具全部在场——但发现的是成本：一个任务
 agent 花了 380 万 journal token、裁判 100 万，所以 350 万的预算只够一个冒烟任务与切片
-的第一个任务。那里的数字要当作对成本的测量来读，不是排名；只有一个任务的切片不能
-放到公开 Lite 行旁边。运行目录（产出、journal、裁判沙盒）在记录旁边，不提交。
+的前两个任务（agent 共 430 万 token，随后上限停住了运行）。那里的数字要当作对成本的
+测量来读，不是排名；只有两个任务的切片不能放到公开 Lite 行旁边。运行目录（产出、
+journal、裁判沙盒）在记录旁边，不提交。
 
 
 ## 能力评测：一次性 FPS（`benchmark/capability/shadowport-fps`）

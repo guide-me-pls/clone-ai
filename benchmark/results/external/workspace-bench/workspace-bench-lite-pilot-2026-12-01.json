@@ -21,7 +21,7 @@
       "hubRevision": "e245d63bfa20cfdb708cd8e78145ffb087155857",
       "archive": "filesys_en.zip",
       "archiveBytes": 18721947868,
-      "fetched": "the four non-Researcher trees (archive bytes 0-4,051,423,364: BackendDeveloper, LogisticsManager, OperationsManager, ProductManager) and the central directory; the Researcher tree (14.7 GB) was not"
+      "fetched": "the central directory; LogisticsManager (911,630,320 archive bytes) and OperationsManager (755,342,620) fetched in full, extracted and built; ProductManager (465,782,340) fetched as archive bytes but not extracted or built; BackendDeveloper stopped at 1,137,442,816 of 1,914,412,033 bytes; Research (14,665,241,939 bytes) not fetched"
     }
   },
   "selection": {

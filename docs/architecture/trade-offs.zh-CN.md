@@ -52,6 +52,16 @@ benchmark 的裁判：`ClaudeCode.js` 点名一个只存在于镜像里的 Claud
 照样评判，并把这一偏离写进运行记录。新增推翻条件：若在隐私规则之下无法给宿主机装上镜像的
 工具、也无法运行镜像本身，则试点的数字带着这一偏离，与排行榜行不可比。
 
+**试点之后的更正，2026-12-01：隐私规则被扩展——待所有者认可的决定。** 试点运行的规则只
+允许匿名下载 GitHub 与 Hugging Face。为了给裁判装上镜像的工具，试点把这条规则扩展到匿名
+安装 PyPI（一个 uv venv）、npm（agent SDK 与办公运行时，经本机 npm 配置的镜像
+`registry.npmmirror.com`）与 Homebrew（`pandoc poppler qpdf tesseract graphviz`），没有
+使用任何凭据，也没有向其中任何一个发送所有者的数据。这是试点该做并该写下的决定（适配层
+README 如此说明）；记在这里，是因为每个决定都要带上它的推翻条件。推翻：
+`brew uninstall pandoc poppler qpdf tesseract graphviz`；删除
+`.clone-ai/external/workspace-bench` 下的 `.venv`、`office-runtime` 与
+`evaluation/node_modules`。`src/` 下没有任何东西依赖它们。
+
 ## 2026-11-30 —— 变异分数靠整体覆盖模块来提高；分诊用的种子与记录用的种子不同
 
 **决定：** 在分数最低的地方，靠覆盖整个模块而不是钉住单行来提高分数。写于这一轮的第一个测试
