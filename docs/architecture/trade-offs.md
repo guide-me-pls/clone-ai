@@ -10212,3 +10212,60 @@ functionally checked, as the rules for that case say. When it was written,
 `test/main-agent-ledger-coverage.test.ts` also carried an uncommitted change
 of another session (the 30 s deadline of `until`), which is not part of this
 one.
+
+## 2026-12-01 — CI runs Node.js 26, the version the owner's machine runs; the daemon's minimum stays at 24
+
+**Decision.** `.github/workflows/ci.yml` sets `node-version: "26"`.
+`engines.node` stays `>=24`, the macOS build keeps accepting a self-contained
+Node.js 24, and the documents that say "Node.js 24 or later" stay as they
+are. The README's sentence about the current LTS line names 26 for
+development and CI, and says why the daemon still needs only 24.
+
+**Evidence.**
+
+1. **Two versions were in play.** The owner's machine runs Node v26.8.1 and
+   CI ran v24.22.3. They disagree about what the test runner accepts: on 24,
+   `node --test test/` loads the folder as a script (`Cannot find module
+   '…/test'`) and exits 1; on 26 it runs the folder's tests. The owner
+   benchmark said `node --test test/`, so its four tests failed on CI in run
+   46592710025 and nowhere on the machine; [the entry of that
+   fix](#2026-12-01--the-owner-benchmarks-test-command-names-its-files-it-does-not-name-the-test-folder)
+   has the numbers.
+2. **Where 26 stands.** Node's release schedule (`schedule.json` in the
+   `nodejs/Release` repository, read on 2026-12-01): v26 has been in LTS
+   since 2026-10-28 and reaches end of life on 2029-04-30; v24 has been in
+   maintenance since 2026-10-20 and ends on 2028-04-30. The README still
+   called 24 the current LTS line.
+3. **Why the minimum cannot follow yet.** `scripts/build-macos-app.mjs`
+   (`findNodeRuntime`) bundles the first self-contained arm64 Node.js of at
+   least version 24 that it finds. On the owner's machine that is the Codex
+   runtime's v24.22.3 — `dist/Clone AI.app` carries that version — because
+   Homebrew's Node v26.8.1 links libraries under `/opt/homebrew/opt/`
+   (libuv, llhttp, ada-url, simdjson, brotli) and is rejected. The Windows
+   sidecar is packaged for `node22-win-x64` (`pkg.desktop.config.json`). A
+   higher minimum would make the next `npm run desktop:mac:build` fail on
+   the owner's machine, and the pre-push hook rebuilds the app on every push
+   that touches `src/`.
+4. **What 26 can be resolved to.** `actions/node-versions` lists 22
+   releases of 26.x with Linux x64 files, 26.14.0 first; `actions/setup-node`
+   at v4 reads that list.
+5. **The CI job on 26, on Linux, before the push.** Two container runs on the tree that was committed except for these documents (`node:26-bookworm`: Node v26.14.0, npm 11.21.3, Linux aarch64; dependencies installed inside the container). (1) Every step of `ci.yml` in order, on the tree as exported by `git archive`: `npm ci` exit 0; `npm test` 1566 of 1578 passed, 5 failed, 7 skipped; `npm run typecheck` exit 0; `npm run lint:tests` 196 files clean; `npm run gate` PASS; the two `mutation -- --dry-run` steps exit 1. All seven failures have one cause, and it is the export's: it is not a git repository (`fatal: not a git repository`; `git rev-parse HEAD` gives `unknown`). The five tests are in `test/benchmark-run-record.test.ts` (2), `test/benchmark-owner-run.test.ts` (2) and `test/benchmark-compare.test.ts` (1). (2) The same tree as a git commit, then the parts that need one: those three files 30 of 30 passed; both dry-runs exit 0, and the two lists are the same 26 lines. The whole job was not run a second time as one piece, because another session held the heavy-job lock for a run of the whole suite on this machine.
+
+**Alternatives rejected.** (a) *`engines.node` `>=26`, the build's minimum
+and the documents raised with it*: evidence 3. (b) *A matrix of 24 and 26*:
+every push would wait on two runners, and a failure on either would stop it,
+which is what the owner asked to end. What it would have bought — a test of
+the version the macOS app runs, on Linux — is given up here; that is the
+price of this decision and the reason for its reversal condition.
+
+**Reversal condition.** If a change that CI passed ever fails in the app
+because the app's runtime is older than CI's, add the bundled runtime's
+version as a second leg of the matrix. Raise `engines.node` to `>=26`, the
+build's minimum and the documents with it, when a self-contained arm64
+Node.js 26 is on the build machine and the Windows sidecar can be packaged
+with a Node.js 26 target.
+
+**Owner's decision.** The owner asked for it on 2026-12-01, after two CI
+runs had failed on differences between the versions: "node.js升级成26吧".
+That CI and the README move and the minimum does not is the working agent's
+reading, taken from evidence 3 and reported to the owner with the change.

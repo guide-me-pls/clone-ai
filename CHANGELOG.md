@@ -6,6 +6,10 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### CI runs Node.js 26
+
+The CI workflow ran Node.js 24 while the owner's machine runs 26, and the two disagree about what `node --test` accepts; that difference failed four tests in CI run 46592710025. CI now runs Node.js 26, the current LTS line. The daemon's minimum stays `>=24`: the macOS app is built with a self-contained Node.js 24 runtime (v24.22.3 on the owner's machine), and Homebrew's Node 26 is not self-contained. Before the push, the steps of the workflow ran on Linux with Node v26.14.0 in a container, in two runs: the whole job on an exported tree, then the five tests and the two mutation steps that need a git commit, on the same tree as a commit. Every step passed.
+
 ### The two watcher test files stop the watcher before the sandbox is removed
 
 `node:test` runs a test's `after` hooks in the order they were registered. So in `test/main-agent-ledger-coverage.test.ts` and `test/workspace-watch.test.ts` the hook that removes the sandbox ran while the `WorkspaceWatcher` was still watching, and the watcher recorded the removal into the directory being removed. On CI (Linux) that is `ENOTEMPTY`; it failed one test in run 46593837836. `sandbox()` now returns `stopBeforeRemoval`, and its hook runs what was added there before it removes anything; the five watcher tests add `watcher.close()` there. In a one-CPU Linux container with Node v24.23.0, 117 of 150 iterations of the two files failed before the change and 0 of 150 after; 209 sandbox folders were left behind before and 0 after.
@@ -27,6 +31,10 @@ Three tests failed while other suites ran and passed alone. Each cause was repro
 `test/benchmark-compare.test.ts` and `test/benchmark-run-record.test.ts` did not fail again: not in 11 and 5 single runs under that load, not in six whole suites under it, not in nine suites started three at a time without it. The failure of 2026-11-30 took about a second per test, so it was never a time limit; what was ruled out is written in the trade-off entry.
 
 Load is no longer to be created with copies of the unit suite: the Mac froze during the third such window on 2026-12-01.
+
+### CI 改为运行 Node.js 26
+
+CI 工作流运行的是 Node.js 24，而所有者的机器是 26，两者对 `node --test` 接受什么并不一致；这个差别让 CI 运行 46592710025 里的四个测试失败。CI 现在运行 Node.js 26，即当前 LTS 线。Daemon 的最低要求仍是 `>=24`：macOS App 用一个自包含的 Node.js 24 运行时构建（所有者机器上是 v24.22.3），而 Homebrew 的 Node 26 不是自包含的。推送之前，工作流的各步骤已在容器里用 Node v26.14.0 在 Linux 上跑过，分两次：整个任务跑在导出的树上，需要 git 提交的那五个测试和两个 mutation 步骤再跑在同一棵树的提交上。每一步都通过。
 
 ### 两个监听器测试文件先关掉监听器再删除沙盒
 

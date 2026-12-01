@@ -435,9 +435,11 @@ Yes. The first several product stages should use only these three:
 | **Node.js LTS** | Local daemon, process supervision, streaming I/O, desktop runtime, scheduling, connector execution, and agent-runtime adapters. | The always-on local control plane. |
 | **Python** | Optional intelligent workers: local ML, multimodal extraction, OCR, forecasting, ranking, evaluation, and experimental retrieval. | It returns versioned proposals and evidence; it does not directly own personal state or permissions. |
 
-Use a current Node.js LTS release for the daemon. At the time of writing, Node.js 24 is
-the current LTS line. Use Python 3.13+ with a separate pinned virtual environment for
-each worker; adopt Python 3.14 where the required libraries are compatible.
+Use Node.js 26 for development and in CI; at the time of writing it is the current LTS line.
+The daemon itself still needs only Node.js 24 or later (`engines.node` is `>=24`), because
+the macOS app is built with a self-contained Node.js 24 runtime. Use Python 3.13+ with a
+separate pinned virtual environment for each worker; adopt Python 3.14 where the required
+libraries are compatible.
 
 Keep Python behind a small, versioned local protocol—initially NDJSON over standard I/O
 is enough. The Node control plane sends a bounded request, receives a `WorkerProposal`,

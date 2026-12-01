@@ -11,7 +11,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          # The version the owner's machine runs. The daemon's minimum is
+          # still 24: the macOS app is built with a Node.js 24 runtime.
+          # 所有者机器上的版本。daemon 的最低要求仍是 24：macOS App 用 Node.js 24 运行时构建。
+          node-version: "26"
           cache: npm
       - run: npm ci
       - run: npm test

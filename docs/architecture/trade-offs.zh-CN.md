@@ -7012,3 +7012,44 @@ v26.8.1 下，同一条命令会运行那四个测试。这就是为什么 `test
 **手工修复。** 改动位于 `test/`，那是修复通道的受保护路径，通道无法落地；因此按该情形的规则由手工
 修改，并只做功能检查。修改时，`test/main-agent-ledger-coverage.test.ts` 还带着另一个会话未提交的改动
 （`until` 的 30 秒期限），它不属于这一次改动。
+
+## 2026-12-01 —— CI 运行 Node.js 26，即所有者机器上的版本；daemon 的最低要求仍是 24
+
+**决定。** `.github/workflows/ci.yml` 把 `node-version` 设为 `"26"`。`engines.node` 仍是
+`>=24`，macOS 构建仍然接受自包含的 Node.js 24，写着"Node.js 24 或更高版本"的文档也保持原样。
+README 里关于当前 LTS 线的那句话改为：开发与 CI 用 26，并说明 daemon 为什么仍然只要求 24。
+
+**依据。**
+
+1. **当时有两个版本在场。** 所有者的机器运行 Node v26.8.1，CI 运行 v24.22.3。两者对测试运行器
+   接受什么并不一致：在 24 上，`node --test test/` 把这个文件夹当成脚本加载（`Cannot find module
+   '…/test'`）并以退出码 1 结束；在 26 上它运行这个文件夹里的测试。所有者 benchmark 写的是
+   `node --test test/`，所以它的四个测试在 CI 运行 46592710025 里失败，在机器上却从不失败；
+   数字见[那次修复的条目](#2026-12-01--所有者-benchmark-的测试命令点名文件而不是点名-test-文件夹)。
+2. **26 现在处在什么位置。** Node 的发布计划（`nodejs/Release` 仓库的 `schedule.json`，2026-12-01
+   读取）：v26 自 2026-10-28 起处于 LTS，2029-04-30 到达生命周期终点；v24 自 2026-10-20 起处于
+   维护期，2028-04-30 结束。README 仍然把 24 称作当前 LTS 线。
+3. **最低要求为什么还不能跟着走。** `scripts/build-macos-app.mjs`（`findNodeRuntime`）把找到的
+   第一个自包含的、版本不低于 24 的 arm64 Node.js 打进包里。在所有者的机器上，那是 Codex 运行时的
+   v24.22.3——`dist/Clone AI.app` 带的就是这个版本——因为 Homebrew 的 Node v26.8.1 链接了
+   `/opt/homebrew/opt/` 下的库（libuv、llhttp、ada-url、simdjson、brotli），会被拒绝。Windows
+   sidecar 是按 `node22-win-x64` 打包的（`pkg.desktop.config.json`）。把最低要求调高，会让所有者
+   机器上的下一次 `npm run desktop:mac:build` 失败，而 pre-push 钩子在每一次触及 `src/` 的推送上
+   都会重新构建 App。
+4. **26 能解析到什么。** `actions/node-versions` 列出了 22 个 26.x 版本，都带 Linux x64 文件，
+   26.14.0 排在最前；`actions/setup-node` 的 v4 读的就是这份列表。
+5. **推送之前，先在 Linux 上用 26 跑一遍 CI 任务。** 在容器里跑了两次（`node:26-bookworm`：Node v26.14.0、npm 11.21.3、Linux aarch64；依赖在容器内安装），用的是除了这几份文档之外与被提交的树相同的树。（1）在 `git archive` 导出的树上按顺序执行 `ci.yml` 的每一步：`npm ci` 退出码 0；`npm test` 1578 项中 1566 项通过、5 项失败、7 项跳过；`npm run typecheck` 退出码 0；`npm run lint:tests` 196 个文件干净；`npm run gate` PASS；两次 `mutation -- --dry-run` 退出码都是 1。这七处失败只有一个原因，而且出在导出上：它不是一个 git 仓库（`fatal: not a git repository`；`git rev-parse HEAD` 得到 `unknown`）。那五个测试分别在 `test/benchmark-run-record.test.ts`（2 个）、`test/benchmark-owner-run.test.ts`（2 个）和 `test/benchmark-compare.test.ts`（1 个）。（2）同一棵树做成 git 提交之后，再跑需要提交的那几步：这三个文件 30 项中 30 项通过；两次预演退出码都是 0，两份清单是同样的 26 行。整个任务没有再作为一个整体跑第二遍，因为另一个会话占着这台机器上整套套件运行要用的重活锁。
+
+**被否决的备选。** (a) *`engines.node` 改成 `>=26`，并把构建的最低要求和文档一起调高*：见依据 3。
+(b) *24 与 26 的矩阵*：每次推送都要等两个运行器，任何一个失败都会拦下推送，而这正是所有者要求结束的
+事。它本可以带来的东西——在 Linux 上测一测 macOS App 实际运行的那个版本——在这里被放弃了；这是
+这项决定的代价，也是它的可推翻条件的来由。
+
+**可推翻条件。** 如果某次改动通过了 CI，却因为 App 的运行时比 CI 的旧而在 App 里失败，就把内置
+运行时的版本加为矩阵的第二个分支。当构建机器上有一个自包含的 arm64 Node.js 26，并且 Windows
+sidecar 能按 Node.js 26 的目标打包时，把 `engines.node` 调到 `>=26`，并把构建的最低要求和文档一起
+调高。
+
+**所有者的决定。** 所有者在 2026-12-01 提出这个要求，此前有两次 CI 运行因两个版本之间的差异而
+失败："node.js升级成26吧"。CI 与 README 跟着走、最低要求不动，是工作的 Agent 依据依据 3 做出的
+理解，并随改动一起报告给了所有者。

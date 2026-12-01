@@ -26,6 +26,26 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-01 —— CI 运行 Node.js 26；daemon 的最低要求因 macOS App 内置的运行时而仍是 24
+
+- **目标 / 假设：** 所有者的机器运行 Node.js 26，CI 运行 24，两者对 `node --test` 接受什么并不一致；其中一个差异让 CI 运行 46592710025 里的四个测试失败。如果 CI 运行所有者开发时用的版本，两个版本之间的差异就不能再"在机器上通过每一轮套件、在 CI 上失败"。所有者在 2026-12-01 提出这个要求："node.js升级成26吧"。
+- **取舍：** [CI 运行 Node.js 26，即所有者机器上的版本](../architecture/trade-offs.zh-CN.md#2026-12-01--ci-运行-nodejs-26即所有者机器上的版本daemon-的最低要求仍是-24)。
+- **变更：** `.github/workflows/ci.yml`：`node-version: "24"` 改为 `"26"`，并加一条注释说明最低要求为什么不跟着走。`README.md` 与 `README.zh-CN.md`：原先把 Node.js 24 称作当前 LTS 线的那句话，现在写明开发与 CI 用 26，以及 daemon 为什么仍然只要求 24。`src/`、`test/`、`package.json`、`scripts/` 下没有任何改动。
+- **Eval：** 无 Provider。eval 就是 CI 任务本身，跑两次：推送之前在 Linux 容器里、在除本条目的文档之外与被提交的树相同的树上跑一次，推送之后由 GitHub 跑一次。
+
+  | 命令 | 之前（`4c5fb5a`，Node 24） | 之后 |
+  |---|---|---|
+  | GitHub 上的 CI 任务 | 运行 46592710025 与 46593837836，都在 Node v24.22.3 上：都是红的，原因见[清理竞争那条](#2026-12-01--监听器测试先关掉监听器再删除沙盒竞争已在-linux-容器里复现)与它引用的取舍条目 | 这次推送在 Node 26 上启动的那次运行。它的结果不可能写进本条目，因为本条目就在启动它的那个提交里。它之前的最后一次运行 46601765560 在 v24.22.3 上，带着当天的两个修复，是绿的：1578 项测试，1571 项通过、0 项失败、7 项跳过，工作流的每一步都成功 |
+  | 在容器里（`node:26-bookworm`：Node v26.14.0、npm 11.21.3、Linux aarch64、4 个 CPU 的配额）按 `ci.yml` 的顺序执行它的步骤，树由 `git archive` 导出、`npm ci` 在容器内完成：`npm ci`、`npm test`、`npm run typecheck`、`npm run lint:tests`、`npm run gate`、两次 `mutation -- --dry-run --seed 20261130 --sample 20` 以及它们的 `diff`；随后是把同一棵树做成 git 提交之后再跑其中需要提交的部分 | — | 不是一次完整的运行：另一个会话占着重活锁，所以整个任务在导出的树上跑过一次，其中需要 git 的部分又在同一棵树做成提交之后跑了一次。（1）`npm ci` 退出码 0；`npm test` 1578 项中 1566 项通过、5 项失败、7 项跳过；`npm run typecheck` 退出码 0；`npm run lint:tests` 196 个文件干净；`npm run gate` PASS；两次 `mutation -- --dry-run` 退出码都是 1；`diff` 退出码 0，两份清单是同样的 5 行，内容是 npm 对那次失败的报告。这七处失败只有一个原因，而且出在导出上——它不是一个 git 仓库（`fatal: not a git repository`；`git rev-parse HEAD` 得到 `unknown`）；那五个测试分别在 `test/benchmark-run-record.test.ts`（2 个）、`test/benchmark-owner-run.test.ts`（2 个）和 `test/benchmark-compare.test.ts`（1 个）。（2）有了提交之后：这三个文件 30 项中 30 项通过；两次预演退出码都是 0，两份清单是同样的 26 行 |
+  | 所有者机器上的 `node -p "process.versions.node"` | v26.8.1 | v26.8.1（未变） |
+  | `dist/Clone AI.app/Contents/Resources/node -p "process.versions.node"` | v24.22.3 | v24.22.3（未变：App 没有重新构建，它的运行时由构建选择，不由 CI 选择） |
+
+- **Benchmark run：** 无。没有调用模型，也没有运行 benchmark。
+- **执行链路：** 一个会话，没有子代理，没有模型调用。（1）用 `npm config get registry`、`package.json` 和 README 里相关的几行查找声明 Node 版本的位置；`git grep` 找到了工作流、两份 README、四份使用文档和 macOS 构建的最低版本。（2）读 `scripts/build-macos-app.mjs`，然后运行两个候选运行时取它们的版本，并用 `otool -L` 检查：Codex 运行时的 v24.22.3 只链接系统库；Homebrew 的 v26.8.1 链接 `/opt/homebrew/opt/` 下的库。（3）从 `nodejs/Release` 的 `schedule.json` 读取发布计划。（4）修改工作流和两份 README。（5）拉取 `node:26-bookworm`（约十五分钟）；导出树，在容器里按顺序执行工作流的每一步——第一次在持有重活锁的条件下进行，`npm ci` 在容器内完成；发现导出的树不是 git 仓库之后，把同一棵树做成提交，只重跑需要提交的那几步。（6）用两种语言写取舍条目、本条目与 CHANGELOG。
+- **优点：** 不调高最低要求这个决定，来自在两个运行时上实际运行构建自己的检查，而不是猜测，所以所有者的下一次 `npm run desktop:mac:build` 与原来一样。CI 任务在推送之前先在新版本、新平台上跑过，依赖也是为那个平台安装的——这正是本会话第一次修复所缺的那项检查。
+- **缺点 / 下次：** （1）容器是 Linux aarch64，GitHub 的运行器是 Linux x64；容器看到的是 18 个 CPU、配额 4 个，运行器的数量可能不同。它是预演，不是那次运行。（2）预演跑在一棵还不含本条目这几份文档的树上；这些文档事后只在 Mac 上检查过。（3）现在没有任何东西在 Linux 上、在 Node.js 24 上测试 daemon，而 macOS App 每天都在运行它；这是取舍条目里点明的代价。（4）`@types/node` 是 `^22.20.1`，而开发用的是 26；没有动它，因为那会改变锁文件和 `node_modules`，而其他会话当时正在使用它们。
+- **推翻条件：** 从取舍条目复制。如果某次改动通过了 CI，却因为 App 的运行时比 CI 的旧而在 App 里失败，就把内置运行时的版本加为矩阵的第二个分支。当构建机器上有一个自包含的 arm64 Node.js 26，并且 Windows sidecar 能按 Node.js 26 的目标打包时，把 `engines.node` 调到 `>=26`，并把构建的最低要求和文档一起调高。
+
 ### 2026-12-01 —— 监听器测试先关掉监听器再删除沙盒；竞争已在 Linux 容器里复现
 
 - **目标 / 假设：** CI 在 `4c5fb5a` 上变红：1578 项测试，1570 项通过，一项在清理阶段失败（`workspace-history` 下的 `ENOTEMPTY`），而上一次运行里它通过。假设：删除沙盒的钩子先于监听器的关闭运行，监听器写进了正被删除的文件夹；先关掉监听器，失败和留下的文件夹都应当消失。任务来自所有者修复 CI 失败的请求，失败出现在本会话第一次修复（`4c5fb5a`）之后的那次运行里。
