@@ -9995,6 +9995,19 @@ the test lint was clean, and then it stopped at `protected-path`. Until the
 owner decides, the patch and the case are kept outside the repository, and
 the product keeps the fixed 4000 ms.
 
+**Update, 2026-12-01: the owner authorized the hand fix.** Shown the numbers
+above and the fact that the lane cannot land a patch under
+`src/main-agent/tools/`, the owner answered "Yes, hand-fix". The fix is
+therefore landed by hand, the one exception AGENTS.md rule 4 leaves to the
+owner, as it did for the 2026-11-30 Seatbelt fix. Nothing in it is written by
+hand: the production change is the lane's own patch from its second run,
+applied unchanged, and its regression test is the lane's own phase-1 file,
+`test/regression/recent-changes-git-read-limit.test.ts`, used as the lane
+wrote it. What gates the change: that test red on the unfixed code and green
+with the patch; the whole suite, the typecheck and the test lint; and the
+three numbers of the decision, 4000 ms, 256 and 30 000 ms, as the lane wrote
+them. This paragraph is committed before the change it allows.
+
 **Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
 inside it, with a pair recorded here. Lower the multiple, or the ceiling, if
 a stalled repository is found to hold a turn longer than the owner accepts:
