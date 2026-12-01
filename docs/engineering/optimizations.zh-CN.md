@@ -26,6 +26,35 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-01 —— Node.js 26 是各处的最低要求；macOS App 内置 v26.14.0，Windows sidecar 以 node26 为目标
+
+- **目标 / 假设：** CI、开发与 daemon 的最低要求在 Node.js 26 上，而 macOS App 仍运行 v24.22.3，Windows sidecar 以 Node.js 22 打包。[上一条](#2026-12-01--ci-运行-nodejs-26daemon-的最低要求因-macos-app-内置的运行时而仍是-24) 的假设是：只要构建机上有自包含的 arm64 Node.js 26、且 `pkg` 能以 Node.js 26 为目标打包，最低要求就能跟着走。两者都要实测，不能猜。这是所有者"node.js升级成26吧"的后一半。
+- **取舍：** [Node.js 26 是各处的最低要求](../architecture/trade-offs.zh-CN.md#2026-12-01--nodejs-26-是各处的最低要求macos-app-内置-nodejs-26windows-sidecar-以它为目标)。
+- **变更：** `package.json` 与 `package-lock.json` 的根条目：`engines.node` 由 `>=24` 改为 `>=26`。`scripts/build-macos-app.mjs`：最低要求是 `MINIMUM_NODE_MAJOR = 26`；候选依次为 `CLONE_AI_MAC_NODE`、`~/.cache/clone-ai/node-v<版本>-darwin-arm64/bin/node`（版本高的在前）、`process.execPath`；Codex 运行时的路径不再是候选；报错信息写明下载地址与目录。`pkg.desktop.config.json` 与 `scripts/build-sidecar.mjs`：`node22-win-x64` 改为 `node26-win-x64`，esbuild 的 `target` 由 `"node22"` 改为 `"node26"`。`test/desktop-shell.test.ts`：新增一个测试。`README.md`、`README.zh-CN.md`、`docs/usage/local-setup.md`、`docs/usage/browser-mcp.md`、`docs/initial-runtime.md`、`apps/desktop/README.md` 及其中文配对：24 改为 26。`.github/workflows/ci.yml`：注释。当天早些时候的取舍条目加一行，说明它已被推翻。`src/` 下没有任何改动。机器上、仓库之外：`~/.cache/clone-ai/node-v26.14.0-darwin-arm64/`，由官方 tarball 解开，来源是所有者的选择。
+- **Eval：** 无 provider，无 benchmark。除最后一行外，下表都在所有者的机器上（macOS 27.0.1，arm64）于 2026-12-01 运行。
+
+  | 命令 | 改动前（`555b820`） | 改动后 |
+  |---|---|---|
+  | `dist/Clone AI.app/Contents/Resources/node -v` | v24.22.3 | **v26.14.0** |
+  | 对该文件运行 `otool -L` | 4 个库，全在 `/System/Library/` 与 `/usr/lib/` | 同样 4 个，全在 `/System/Library/` 与 `/usr/lib/` |
+  | `node --experimental-strip-types --test test/desktop-shell.test.ts` | 1 个通过，**1 个失败**：新测试停在 `'>=24' !== '>=26'` | **2 个通过，0 个失败** |
+  | `npm run desktop:mac:build -- --replace`，`CLONE_AI_MAC_NODE` 未设置 | 未运行；此前的脚本会取 Codex 运行时的 v24.22.3 | 19 秒后以 0 退出；`Bundled Node.js: /Users/qihoo/.cache/clone-ai/node-v26.14.0-darwin-arm64/bin/node`；zip 49,086,317 字节，dmg 57,138,252 字节（此前 2026-11-19 的两个：44,009,319 与 53,411,823） |
+  | pre-push 钩子 `.githooks/pre-push`，stdin 喂 `refs/heads/main 1dd8cb1 refs/heads/main 1dd8cb1~1`，`CLONE_AI_MAC_NODE` 未设置 | 未运行 | 5 秒后以 0 退出；`[app-build] dist/Clone AI.app rebuilt from the working tree`；App 的 `node -v` 是 v26.14.0 |
+  | `CLONE_AI_MAC_NODE=<Codex 运行时的 v24.22.3> node scripts/build-macos-app.mjs --app-only` | — | 落到缓存里的 v26.14.0：v24 被跳过，没有被打包 |
+  | `HOME=/nonexistent node scripts/build-macos-app.mjs --app-only` | — | 以 1 退出，`A self-contained arm64 Node.js 26+ executable is required and none was found. Unpack the official tarball from https://nodejs.org/dist/ into ~/.cache/clone-ai/ …` |
+  | 内置运行时与内置的 `runtime/src/desktop-sidecar.ts`，按 `main.swift` 的启动方式，在私有的 `CLONE_HOME` 里 | 同一份源码在 v24.22.3 运行时上：259 毫秒后 `CLONE_AI_READY`，`/api/health` 200，退出码 0 | 310 毫秒后 `CLONE_AI_READY`，`/api/health` 200，`/` 返回 200、27,059 字节，端点文件已写，`SIGTERM` 后退出码 0 |
+  | `@yao-pkg/pkg` 6.21.0 打包 `src/desktop-sidecar.ts` 的 esbuild 产物（即 `scripts/build-sidecar.mjs` 的两条命令，在一个临时目录里手工运行，因为该脚本需要 `rustc.exe`） | `--target node22-win-x64`：退出码 0，67,242,974 字节，文件里有 `v22.23.1` | `--target node26-win-x64`：退出码 0，109,076,878 字节，文件里有 `v26.4.0`，`PE32+ executable (console) x86-64, for MS Windows`。**两个可执行文件都没有被运行过。** |
+  | `npm test`（在 `/tmp/clone-ai-heavy.lock` 之后） | — | 1579 个测试，**1579 通过，0 失败，0 跳过**，12 秒。 文档写完后，在最终的树上又运行了两次：一次 1578 通过、1 个失败——`test/workspace-watch.test.ts` 里的 `editing a repository's .gitignore takes effect at once`，该文件本次改动没有触及，失败在它的 30 秒上限（套件 34 秒，一分钟负载 4–6）——随后一次 1579 个全过，11 秒。该文件单独运行三次，每次 3 个全过。 |
+  | `npm run typecheck`；`npm run lint:tests`；`npm run gate` | — | 退出码 0；`test lint: 196 files clean`；`PASS`，`baseline unchanged` |
+  | `test/desktop-shell.test.ts` 在 `node:26-bookworm` 容器里（Node v26.14.0，Linux aarch64），仓库只读挂载 | — | 2 个通过，0 个失败 |
+
+- **Benchmark run：** 无。没有调用模型，也没有运行 benchmark；上面的每个数字都是测试运行或构建。
+- **执行链路：** 一个会话，无子 Agent，无模型调用，约 25 分钟。（1）读构建脚本、钩子、两处 README 段落与 pkg 配置；对 Codex 运行时和 Homebrew 的 Node 运行 `otool -L`，确认了早些时候那条取舍条目。（2）询问所有者 Node 26 取自哪里，选项是 tarball、版本管理器与 Homebrew，并说明各自的代价；所有者选了官方 tarball。（3）从 `https://nodejs.org/dist/index.json` 读最新的 26.x（v26.14.0）；把 tarball 与 `SHASUMS256.txt` 下载到一个新目录，解包前先比对 SHA-256。（4）用两种语言写取舍条目。（5）在仓库有任何改动之前，在一个临时目录里对两个目标各试一次 `pkg`。（6）先写测试，并运行一次，看到它是红的。（7）改脚本、两个包文件、pkg 配置、sidecar 脚本和十份文档。（8）运行构建，然后是钩子、两个反向用例，再是内置运行时下的 daemon。（9）运行整个套件、`typecheck`、测试 lint 与 `gate`；在 Linux 容器里运行改动的测试文件。（10）写 CHANGELOG、本条与成果条目。
+- **失败与重试：** 三次。（a）第一次改构建脚本根本没有写入：生成替换内容的 heredoc 在模板字符串里写了 `${MINIMUM_NODE_MAJOR}`，编辑时就被求值并抛错；只有测试文件写进去了。（b）第二次把 TypeScript 写进了 `.mjs` 文件（`!` 与 `as [number, number, number]`）：`SyntaxError: Unexpected token '!'`，构建以 1 退出。去掉后重写。（c）随后 `MINIMUM_NODE_MAJOR` 声明在调用 `findNodeRuntime()` 的那一行之后：`ReferenceError: Cannot access 'MINIMUM_NODE_MAJOR' before initialization`，构建以 1 退出。移到文件顶部。每一次都是构建在下一次运行时自己报出来的；没有改动以坏掉的状态进入提交。（d）有一条测试断言描述的是最初的查找方案（`"node-v*-darwin-arm64"`），而不是实际写出来的做法（对目录名用正则）；改为断言脚本实际做的事。
+- **做得好的：** 前一条的两个未决问题——有没有自包含的 Node 26，`pkg` 能不能以它为目标——都是在写取舍条目之前，靠运行实物回答的。钩子是按 git 的方式运行的：stdin 上有 ref 行，没有环境变量，这正是前一条警告过的失败。daemon 是在构建出的 App 内部的运行时下、用 App 内部的源码启动的，而不是用检出目录里的。在往机器上下载任何东西之前，先由所有者选定了运行时的来源。
+- **不足 / 下次：** （1）**Windows sidecar 打了包，但从未运行。** 这台 Mac 没有 Windows 机器，也没有 Wine。`pkg-fetch` 3.6.4 为 `node26` 钉住的基座是 v26.4.0，比 macOS App 内置的 v26.14.0 旧；两者是同一个大版本，但不是同一个发布。在 Windows 上启动过一次之前，"它能用"是假设。（2）`scripts/build-sidecar.mjs` 本身没有端到端运行：它需要 `%USERPROFILE%` 下的 `rustc.exe`；它的两条命令是手工运行的。（3）被测的 daemon 是私有 home 里的 sidecar 入口，不是从 Finder 打开的 App：所有者的 App 与常驻 daemon（`ai.clone.companion`，当时 pid 1500）仍在旧运行时上运行，没有动。它们在下一次启动 App 与 daemon 时才会换。（4）两次不带 `--replace` 的 `--app-only` 运行在被忽略的 `dist/` 里留下两个带时间戳的副本（`Clone AI-2026-12-01T08-12-11-499Z.app` 与 `Clone AI-2026-12-01T08-12-14-978Z.app`）；本可删除它们的命令被拒绝了，所以它们还在。（5）三次整套运行里有一次，一个监听器测试在它的 30 秒上限上失败，属于当天那条关于负载的记录所描述的一类；这里没有去查原因，因为 `src/` 和那个测试文件都没有改动。套件报告 0 个跳过，而当天早上记录的运行报告 7 个跳过；这个差别没有去查。（6）新的克隆在有人解开 tarball 之前仍然没有运行时；构建会说明去哪里取，但不会自己去取（取舍条目的备选（e））。
+- **推翻条件：** 抄自取舍条目。如果 Windows sidecar 在 `pkg-fetch` 基座（v26.4.0）上无法启动——在所有者的 Windows 机器上——就把 `node22-win-x64` 改回 `pkg.desktop.config.json` 与 `scripts/build-sidecar.mjs`，并在取舍条目里写明。如果构建机上不再有自包含的 Node.js 26 且无法获取，用 `CLONE_AI_MAC_NODE` 指向任何通过两项检查的可执行文件。Node.js 26 退出 LTS **并且** `pkg-fetch` 有更新版本的基座时，把最低要求提到 26 以上。
+
 ### 2026-12-01 —— CI 运行 Node.js 26；daemon 的最低要求因 macOS App 内置的运行时而仍是 24
 
 - **目标 / 假设：** 所有者的机器运行 Node.js 26，CI 运行 24，两者对 `node --test` 接受什么并不一致；其中一个差异让 CI 运行 46592710025 里的四个测试失败。如果 CI 运行所有者开发时用的版本，两个版本之间的差异就不能再"在机器上通过每一轮套件、在 CI 上失败"。所有者在 2026-12-01 提出这个要求："node.js升级成26吧"。

@@ -7015,8 +7015,13 @@ v26.8.1 下，同一条命令会运行那四个测试。这就是为什么 `test
 
 ## 2026-12-01 —— CI 运行 Node.js 26，即所有者机器上的版本；daemon 的最低要求仍是 24
 
+> 同日推翻条件满足，已被推翻：
+> [Node.js 26 是各处的最低要求](#2026-12-01--nodejs-26-是各处的最低要求macos-app-内置-nodejs-26windows-sidecar-以它为目标)。
+> 下文"仍是 24"的说法描述的是两条记录之间的状态。
+
 **决定。** `.github/workflows/ci.yml` 把 `node-version` 设为 `"26"`。`engines.node` 仍是
-`>=24`，macOS 构建仍然接受自包含的 Node.js 24，写着"Node.js 24 或更高版本"的文档也保持原样。
+`>=24`（直到上面链接的那条记录为止），macOS 构建仍接受自包含的 Node.js 24，写着"Node.js 24 或
+更高版本"的文档也保持原样。
 README 里关于当前 LTS 线的那句话改为：开发与 CI 用 26，并说明 daemon 为什么仍然只要求 24。
 
 **依据。**
@@ -7053,3 +7058,48 @@ sidecar 能按 Node.js 26 的目标打包时，把 `engines.node` 调到 `>=26`�
 **所有者的决定。** 所有者在 2026-12-01 提出这个要求，此前有两次 CI 运行因两个版本之间的差异而
 失败："node.js升级成26吧"。CI 与 README 跟着走、最低要求不动，是工作的 Agent 依据依据 3 做出的
 理解，并随改动一起报告给了所有者。
+## 2026-12-01 —— Node.js 26 是各处的最低要求：macOS App 内置 Node.js 26，Windows sidecar 以它为目标
+
+**决定。** `engines.node` 为 `>=26`；`scripts/build-macos-app.mjs`（`findNodeRuntime`）接受
+Node.js 26 或更高的自包含 arm64 运行时，并按以下顺序查找：`CLONE_AI_MAC_NODE`、
+`~/.cache/clone-ai/node-v*-darwin-arm64/bin/node`（版本高的在前）、`process.execPath`。
+Windows sidecar 以 `node26-win-x64` 打包（`pkg.desktop.config.json`、`scripts/build-sidecar.mjs`）。
+所有把 24 写成最低要求的文档改为 26。这是
+[CI 运行 Node.js 26；daemon 的最低要求仍是 24](#2026-12-01--ci-运行-nodejs-26即所有者机器上的版本daemon-的最低要求仍是-24)
+的推翻条件。
+
+**依据。** 均于 2026-12-01 在所有者的机器上实测（macOS 27.0.1，arm64）。
+
+1. **构建机上有了一个自包含的 Node.js 26。** 按所有者的选择（官方 tarball），从 nodejs.org 下载
+   `node-v26.14.0-darwin-arm64.tar.gz` 到 `~/.cache/clone-ai/`，其 SHA-256 与 `SHASUMS256.txt`
+   一致（`1c65aaa7…9a1fe`）。v26.14.0 是 `https://nodejs.org/dist/index.json` 里最新的 26.x
+   （2026-11-30 发布，LTS）。对其 `bin/node` 运行 `otool -L`，只列出四个库：
+   `CoreFoundation.framework`、`Security.framework`、`/usr/lib/libc++.1.dylib`、
+   `/usr/lib/libSystem.B.dylib`——没有任何 `/opt/homebrew/` 下的库，而正是那些库让 Homebrew 的
+   v26.8.1 被拒绝。
+2. **`@yao-pkg/pkg` 6.21.0 能以 Node.js 26 为目标打包。** 用 esbuild 打包 sidecar 入口
+   （`target: "node26"`）后，`pkg … --target node26-win-x64` 以 0 退出，写出 109,076,878 字节的
+   `PE32+ executable (console) x86-64, for MS Windows`（基座二进制已缓存时，第二次用了 8 秒）；`strings` 在其中
+   找到 `v26.4.0`。这是 `pkg-fetch` 3.6.4 为 `node26` 钉住的基座二进制；同一条命令换成
+   `node22-win-x64` 写出 67,242,974 字节、带 `v22.23.1` 的文件。**该可执行文件没有被运行过：**
+   这是一台 Mac，没有 Windows 机器，也没有 Wine，所以"它能启动并打印 `CLONE_AI_READY`"未经
+   验证（属于假设）。
+3. **查找会卡住推送。** pre-push 钩子在每次触及 `src/`、`apps/desktop/`、`package.json`、
+   `package-lock.json` 或构建脚本的 `main` 推送上重新打包 App，构建失败就拒绝推送。改动之前，
+   唯一通过检查的候选是 Codex 运行时的 v24.22.3。
+
+**被否决的备选方案。** （a）*Homebrew 的 `node@26`*：其 `node` 链接 24 个 `/opt/homebrew/opt/`
+下的库，构建会拒绝它；要随 App 发布就得把这些库也拷进去。（b）*版本管理器（nvm、fnm）*：
+符号链接后面是同一个官方二进制；所有者选了 tarball。（c）*保留 Codex 运行时路径作为候选*：
+它是 v24.22.3，低于新的最低要求，每次构建都会被拒绝，只会掩盖运行时的来源。（d）*Windows
+sidecar 留在 `node22-win-x64`*：否决，因为打包可行（依据 2）；代价是 sidecar 大 42 MB，以及
+依据 2 中未经验证的启动。（e）*缓存为空时让构建自己下载 Node*：没做，为了让构建不发出网络
+请求；改为在报错信息里写明下载地址和目录。
+
+**推翻条件。** 如果 Windows sidecar 在 `pkg-fetch` 基座（v26.4.0）上无法启动——在所有者的
+Windows 机器上——就把 `node22-win-x64` 改回 `pkg.desktop.config.json` 与
+`scripts/build-sidecar.mjs`，并在这里写明。如果构建机上不再有自包含的 Node.js 26 且无法获取，
+用 `CLONE_AI_MAC_NODE` 指向任何通过两项检查的可执行文件；再次调低最低要求需要有东西要求支持
+Node.js 24 线，而现在没有。Node.js 26 退出 LTS **并且** `pkg-fetch` 有更新版本的基座时，
+把最低要求提到 26 以上。
+

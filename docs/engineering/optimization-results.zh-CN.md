@@ -11,6 +11,13 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-01 —— macOS App 运行的是 CI 所测试的 Node.js 大版本
+
+- **主张：** `dist/Clone AI.app` 内置 Node.js v26.14.0，即 CI 与所有者机器运行的大版本，此前内置的是 v24.22.3；`engines.node` 为 `>=26`；Windows sidecar 以 `node26-win-x64` 打包。pre-push 重新打包在所有者的机器上不靠环境变量就能找到运行时。
+- **证据：** `dist/Clone AI.app/Contents/Resources/node -v` 在 `npm run desktop:mac:build -- --replace`（退出码 0，19 秒）之前是 **v24.22.3**，之后是 **v26.14.0**。向 pre-push 钩子喂一次触及包内容的推送，它重新打包了 App 并以 0 退出。在内置运行时与内置源码下，daemon 在 310 毫秒后打印 `CLONE_AI_READY`，`/api/health` 返回 200。`test/desktop-shell.test.ts` 的新测试在改动前失败（`'>=24' !== '>=26'`），改动后通过；`npm test` 两次运行 1579 个里通过 1579 个，另一次通过 1578 个（另一个文件里的一个监听器测试到了它的 30 秒上限），`npm run gate` 为 PASS。**未核实：** 打包出的 Windows 可执行文件（109,076,878 字节，基座 v26.4.0）从未在 Windows 上运行过。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-01--nodejs-26-是各处的最低要求macos-app-内置-nodejs-26windows-sidecar-以它为目标)；
+  [执行链路](optimizations.zh-CN.md#2026-12-01--nodejs-26-是各处的最低要求macos-app-内置-v26140windows-sidecar-以-node26-为目标)。
+
 ## 2026-12-01 —— `recent_file_changes` 在负载机器上照常报告仓库，不再丢掉分支
 
 - **主张：** 对一个仓库的三次 git 读取不再共用固定的 4 秒限制。第一次允许 30 秒；它的耗时决定后两次的限制，`min(30 秒, max(4 秒, 256 × 第一次读取))`；第一次读取在 30 秒处被放弃时，不进行后两次。git 需要 5–8 秒才作答的仓库会被完整报告，而以前它被报告成没有分支，或者被说成无法读取。git 挂住时的等待，首次读取现在最长 30 秒，以前是 4 秒。

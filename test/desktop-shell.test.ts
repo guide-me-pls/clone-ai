@@ -149,3 +149,38 @@ test("the native desktop app is the only product entry", async () => {
   assert.doesNotMatch(macShell, /请关闭应用后重新打开/);
   assert.doesNotMatch(macShell, /loadHTMLString/);
 });
+
+test("both desktop runtimes are Node.js 26, and the daemon's minimum says so", async () => {
+  const [manifestSource, lockSource, buildScript, sidecarScript, pkgConfig] = await Promise.all([
+    readFile(join(process.cwd(), "package.json"), "utf8"),
+    readFile(join(process.cwd(), "package-lock.json"), "utf8"),
+    readFile(join(process.cwd(), "scripts/build-macos-app.mjs"), "utf8"),
+    readFile(join(process.cwd(), "scripts/build-sidecar.mjs"), "utf8"),
+    JSON.parse(await readFile(join(process.cwd(), "pkg.desktop.config.json"), "utf8")) as { targets?: string[] },
+  ]);
+  const manifest = JSON.parse(manifestSource) as { engines?: { node?: string } };
+  const lock = JSON.parse(lockSource) as { packages?: Record<string, { engines?: { node?: string } }> };
+
+  // Development, CI and both packaged runtimes are one major version. A daemon
+  // that CI passed on 26 and that an app then ran on 22 or 24 could fail only
+  // in the app; the trade-off of 2026-12-01 keeps the reason.
+  // 开发、CI 与两个打包运行时是同一个大版本。CI 在 26 上通过、App 却在 22 或 24 上运行的
+  // daemon，可能只在 App 里失败；2026-12-01 的取舍条目记着原因。
+  assert.equal(manifest.engines?.node, ">=26");
+  assert.equal(lock.packages?.[""]?.engines?.node, ">=26");
+  assert.deepEqual(pkgConfig.targets, ["node26-win-x64"]);
+  assert.match(sidecarScript, /target: "node26"/);
+  assert.match(sidecarScript, /"node26-win-x64"/);
+
+  // The macOS build looks in this repository's own cache for a runtime the
+  // pre-push hook can find without an environment variable; a runtime below
+  // the minimum is skipped, not bundled.
+  // macOS 构建在本仓库自己的缓存里找运行时，pre-push 钩子不靠环境变量也能找到；低于最低
+  // 要求的运行时会被跳过，而不会被打包。
+  assert.match(buildScript, /join\(homedir\(\), "\.cache", "clone-ai"\)/);
+  assert.match(buildScript, /\^node-v\(\\d\+\)\\.\(\\d\+\)\\.\(\\d\+\)-darwin-arm64\$/);
+  assert.match(buildScript, /y\.major - x\.major/);
+  assert.match(buildScript, /MINIMUM_NODE_MAJOR = 26/);
+  assert.match(buildScript, /< MINIMUM_NODE_MAJOR\) continue/);
+  assert.doesNotMatch(buildScript, /codex-runtimes/);
+});

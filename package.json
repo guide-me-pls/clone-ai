@@ -5,7 +5,7 @@
   "description": "A local-first runtime for a personal digital twin.",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "scripts": {
     "desktop:sidecar": "node scripts/build-sidecar.mjs",

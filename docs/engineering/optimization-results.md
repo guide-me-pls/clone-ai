@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-01 — The macOS app runs the Node.js major version that CI tests
+
+- **Claim:** `dist/Clone AI.app` bundles Node.js v26.14.0, the major version CI and the owner's machine run, where it bundled v24.22.3; `engines.node` is `>=26`; the Windows sidecar is packaged for `node26-win-x64`. The pre-push rebuild finds the runtime on the owner's machine with no environment variable.
+- **Evidence:** `dist/Clone AI.app/Contents/Resources/node -v` gave **v24.22.3** before and **v26.14.0** after `npm run desktop:mac:build -- --replace` (exit 0, 19 s). The pre-push hook, fed a push that touches the bundle, rebuilt the app and exited 0. Under the bundled runtime and the bundled source, the daemon printed `CLONE_AI_READY` after 310 ms and `/api/health` returned 200. The new test in `test/desktop-shell.test.ts` failed before the change (`'>=24' !== '>=26'`) and passes after; `npm test` 1579 of 1579 in two runs and 1578 of 1579 in a third (one watcher test of another file at its 30 s limit), `npm run gate` PASS. **Not verified:** the packaged Windows executable (109,076,878 bytes, base v26.4.0) was never run on Windows.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-01--nodejs-26-is-the-minimum-everywhere-the-macos-app-bundles-a-nodejs-26-and-the-windows-sidecar-targets-it);
+  [execution chain](optimizations.md#2026-12-01--nodejs-26-is-the-minimum-everywhere-the-macos-app-bundles-v26140-and-the-windows-sidecar-targets-node26).
+
 ## 2026-12-01 — `recent_file_changes` reports a repository on a loaded machine instead of dropping its branch
 
 - **Claim:** the three git reads of a repository no longer share a fixed limit of 4 s. The first is allowed 30 s; its duration sets the limit of the next two, `min(30 s, max(4 s, 256 × first read))`; a first read abandoned at 30 s is not followed by the other two. A repository whose git needs 5–8 s to answer is reported in full, where it was reported without its branch, or as unreadable. The wait for a git that hangs is now up to 30 s for the first read where it was 4 s.

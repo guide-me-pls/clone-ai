@@ -10,6 +10,12 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 The CI workflow ran Node.js 24 while the owner's machine runs 26, and the two disagree about what `node --test` accepts; that difference failed four tests in CI run 46592710025. CI now runs Node.js 26, the current LTS line. The daemon's minimum stays `>=24`: the macOS app is built with a self-contained Node.js 24 runtime (v24.22.3 on the owner's machine), and Homebrew's Node 26 is not self-contained. Before the push, the steps of the workflow ran on Linux with Node v26.14.0 in a container, in two runs: the whole job on an exported tree, then the five tests and the two mutation steps that need a git commit, on the same tree as a commit. Every step passed.
 
+### Node.js 26 is the minimum; the macOS app bundles Node.js 26
+
+`engines.node` is now `>=26`, where it was `>=24`. This is the reversal condition of the entry above, met: a self-contained arm64 Node.js 26 is now on the build machine. The official `node-v26.14.0-darwin-arm64.tar.gz` from nodejs.org (SHA-256 checked against `SHASUMS256.txt`) is unpacked under `~/.cache/clone-ai/`, and the macOS build takes the highest version there — before `process.execPath`, so the pre-push rebuild finds it without `CLONE_AI_MAC_NODE`. `dist/Clone AI.app` now carries v26.14.0, where it carried v24.22.3; Homebrew's Node 26 is still rejected, because it is not self-contained. The Windows sidecar is packaged for `node26-win-x64` instead of `node22-win-x64`, which `@yao-pkg/pkg` 6.21.0 accepts: the packaged executable is about 109 MB, where the Node 22 one was 67 MB. **The Windows executable was not run** — this was built on a Mac with no Windows machine — so that it starts there is assumed, not verified.
+
+Checked on the owner's machine: the build exits 0 and prints the bundled path; the bundled runtime starts the bundled daemon in a private home (`CLONE_AI_READY` after 310 ms, `/api/health` 200); the pre-push hook, fed a push that touches the bundle, rebuilds and exits 0; with no cache and no variable the build fails with a message naming the download. A new test in `test/desktop-shell.test.ts` reads the minimum, the lookup and the sidecar target: it failed before the change (`'>=24' !== '>=26'`) and passes after. `npm test` 1579 of 1579 in two runs and 1578 of 1579 in a third (one watcher test of another file at its 30 s limit), `npm run typecheck` and `npm run gate` pass; the changed test file also passes in a Linux container on Node v26.14.0.
+
 ### The two watcher test files stop the watcher before the sandbox is removed
 
 `node:test` runs a test's `after` hooks in the order they were registered. So in `test/main-agent-ledger-coverage.test.ts` and `test/workspace-watch.test.ts` the hook that removes the sandbox ran while the `WorkspaceWatcher` was still watching, and the watcher recorded the removal into the directory being removed. On CI (Linux) that is `ENOTEMPTY`; it failed one test in run 46593837836. `sandbox()` now returns `stopBeforeRemoval`, and its hook runs what was added there before it removes anything; the five watcher tests add `watcher.close()` there. In a one-CPU Linux container with Node v24.23.0, 117 of 150 iterations of the two files failed before the change and 0 of 150 after; 209 sandbox folders were left behind before and 0 after.
@@ -35,6 +41,12 @@ Load is no longer to be created with copies of the unit suite: the Mac froze dur
 ### CI 改为运行 Node.js 26
 
 CI 工作流运行的是 Node.js 24，而所有者的机器是 26，两者对 `node --test` 接受什么并不一致；这个差别让 CI 运行 46592710025 里的四个测试失败。CI 现在运行 Node.js 26，即当前 LTS 线。Daemon 的最低要求仍是 `>=24`：macOS App 用一个自包含的 Node.js 24 运行时构建（所有者机器上是 v24.22.3），而 Homebrew 的 Node 26 不是自包含的。推送之前，工作流的各步骤已在容器里用 Node v26.14.0 在 Linux 上跑过，分两次：整个任务跑在导出的树上，需要 git 提交的那五个测试和两个 mutation 步骤再跑在同一棵树的提交上。每一步都通过。
+
+### Node.js 26 是最低要求；macOS App 内置 Node.js 26
+
+`engines.node` 从 `>=24` 改为 `>=26`。这就是上面那条的推翻条件，现已满足：构建机上有了一个自包含的 arm64 Node.js 26。从 nodejs.org 下载的官方 `node-v26.14.0-darwin-arm64.tar.gz`（SHA-256 已对照 `SHASUMS256.txt` 核对）解在 `~/.cache/clone-ai/` 下，macOS 构建取其中版本最高的一个——排在 `process.execPath` 之前，所以 pre-push 重新打包不靠 `CLONE_AI_MAC_NODE` 也能找到。`dist/Clone AI.app` 现在带的是 v26.14.0，此前是 v24.22.3；Homebrew 的 Node 26 仍被拒绝，因为它不是自包含的。Windows sidecar 改为以 `node26-win-x64` 打包，不再是 `node22-win-x64`，`@yao-pkg/pkg` 6.21.0 接受这个目标：打包出的可执行文件约 109 MB，Node 22 的那个是 67 MB。**该 Windows 可执行文件没有被运行过**——这是在没有 Windows 机器的 Mac 上构建的——所以"它在 Windows 上能启动"是假设，未经核实。
+
+在所有者的机器上核对过：构建以 0 退出并打印内置路径；内置运行时在私有 home 里启动内置的 daemon（310 毫秒后 `CLONE_AI_READY`，`/api/health` 返回 200）；向 pre-push 钩子喂一次触及包内容的推送，它重新打包并以 0 退出；既无缓存也无环境变量时，构建失败，报错信息里写明下载地址。`test/desktop-shell.test.ts` 新增一个测试，读取最低要求、查找位置和 sidecar 目标：改动前失败（`'>=24' !== '>=26'`），改动后通过。`npm test` 两次运行 1579 个里通过 1579 个，另一次通过 1578 个（另一个文件里的一个监听器测试到了它的 30 秒上限），`npm run typecheck` 与 `npm run gate` 通过；改动的测试文件在 Linux 容器里用 Node v26.14.0 也通过。
 
 ### 两个监听器测试文件先关掉监听器再删除沙盒
 

@@ -55,7 +55,7 @@ Restart the runtime so the worker builds its tool list from the new `mcp.json`.
 The server only serves files under `--root`, binds `127.0.0.1`, supports GET/HEAD,
 and sets the MIME types ES modules need.
 
-Requirements: Node 24+, Google Chrome installed, and `npx` available. The first
+Requirements: Node 26+, Google Chrome installed, and `npx` available. The first
 launch downloads `@playwright/mcp@0.0.85`; later launches use the npx cache. The
 browser uses the installed Chrome channel, so no Chromium download is needed.
 

@@ -1,9 +1,14 @@
 import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { access, chmod, copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
+// The macOS app, the Windows sidecar, CI and engines.node are all on this
+// major version; docs/architecture/trade-offs.md, 2026-12-01.
+// macOS App、Windows sidecar、CI 与 engines.node 都是这个大版本；见 docs/architecture/trade-offs.md，2026-12-01。
+const MINIMUM_NODE_MAJOR = 26;
 if (process.platform !== "darwin" || process.arch !== "arm64") {
   throw new Error("The macOS desktop build currently requires an Apple Silicon Mac.");
 }
@@ -99,16 +104,39 @@ try {
   await rm(scratch, { recursive: true, force: true });
 }
 
+// The repository's own cache holds the official nodejs.org tarball, unpacked
+// as node-v<version>-darwin-arm64. It is looked up before process.execPath
+// because the pre-push hook runs this script on every push that changes the
+// bundle, with no environment set, and a Homebrew Node is not self-contained.
+// 仓库自己的缓存里放着 nodejs.org 官方 tarball 解开的 node-v<version>-darwin-arm64。
+// 它排在 process.execPath 之前，因为 pre-push 钩子会在每次改变包内容的推送上、在没有任何
+// 环境变量的情况下运行本脚本，而 Homebrew 的 Node 不是自包含的。
+function cachedNodeRuntimes() {
+  const cache = join(homedir(), ".cache", "clone-ai");
+  try {
+    const versions = readdirSync(cache)
+      .map((name) => ({ name, match: /^node-v(\d+)\.(\d+)\.(\d+)-darwin-arm64$/.exec(name) }))
+      .filter((entry) => entry.match !== null)
+      .map((entry) => ({ name: entry.name, major: Number(entry.match[1]), minor: Number(entry.match[2]), patch: Number(entry.match[3]) }));
+    versions.sort((x, y) => y.major - x.major || y.minor - x.minor || y.patch - x.patch);
+    return versions.map((entry) => join(cache, entry.name, "bin", "node"));
+  } catch {
+    return [];
+  }
+}
+
 function findNodeRuntime() {
   const candidates = [
     process.env.CLONE_AI_MAC_NODE,
-    join(homedir(), ".cache", "codex-runtimes", "codex-primary-runtime", "dependencies", "node", "bin", "node"),
+    ...cachedNodeRuntimes(),
     process.execPath,
   ].filter(Boolean);
   for (const candidate of candidates) {
     try {
       const info = execFileSync(candidate, ["-p", "[process.platform,process.arch,process.versions.node].join(' ')"], { encoding: "utf8" }).trim().split(" ");
-      if (info[0] !== "darwin" || info[1] !== "arm64" || Number(info[2]?.split(".")[0]) < 24) continue;
+      // A runtime below the minimum is skipped, never bundled.
+      // 低于最低要求的运行时会被跳过，绝不打包。
+      if (info[0] !== "darwin" || info[1] !== "arm64" || Number(info[2]?.split(".")[0]) < MINIMUM_NODE_MAJOR) continue;
       const libraries = execFileSync("/usr/bin/otool", ["-L", candidate], { encoding: "utf8" }).split("\n").slice(1);
       if (libraries.some((line) => line.trim() && !line.trim().startsWith("/usr/lib/") && !line.trim().startsWith("/System/Library/"))) continue;
       return candidate;
@@ -116,7 +144,7 @@ function findNodeRuntime() {
       continue;
     }
   }
-  throw new Error("A self-contained arm64 Node.js 24+ executable is required. Set CLONE_AI_MAC_NODE to its absolute path.");
+  throw new Error(`A self-contained arm64 Node.js ${MINIMUM_NODE_MAJOR}+ executable is required and none was found. Unpack the official tarball from https://nodejs.org/dist/ into ~/.cache/clone-ai/ as node-v<version>-darwin-arm64, or set CLONE_AI_MAC_NODE to the absolute path of an executable that links only /usr/lib/ and /System/Library/ libraries.`);
 }
 
 async function availablePath(directory, name, extension, replace = false) {

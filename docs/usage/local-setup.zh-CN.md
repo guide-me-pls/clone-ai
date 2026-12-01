@@ -10,7 +10,7 @@ Main Agent 都在这个运行时里。除非你配置了外部模型或集成，
 
 - macOS（Apple Silicon 或 Intel），安装 Xcode Command Line Tools（`swiftc`、
   `codesign`）。
-- Node.js 24+ —— 运行时直接运行 TypeScript，没有构建步骤。
+- Node.js 26+ —— 运行时直接运行 TypeScript，没有构建步骤。
 - Git。
 
 ## 2. 构建与启动

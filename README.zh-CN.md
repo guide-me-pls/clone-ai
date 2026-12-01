@@ -368,8 +368,8 @@ Kernel 权威。
 | **Node.js LTS** | 本地 Daemon、进程监管、流式 I/O、桌面 Runtime、调度、Connector 执行和 Agent Runtime Adapter。 | 始终运行的本地控制平面。 |
 | **Python** | 可选的智能 Worker：本地 ML、多模态提取、OCR、预测、排序、评估和实验性检索。 | 返回版本化建议与证据，不能直接拥有个人状态或权限。 |
 
-开发与 CI 使用 Node.js 26，写本文档时它是当前 LTS 线。Daemon 本身仍然只要求 Node.js 24 或更高
-版本（`engines.node` 是 `>=24`），因为 macOS App 是用一个自包含的 Node.js 24 运行时构建的。Python 使用
+各处都使用 Node.js 26，写本文档时它是当前 LTS 线。开发、CI、daemon 的最低要求（`engines.node` 是
+`>=26`）、macOS App 内置的运行时和 Windows sidecar 都在它上面。Python 使用
 3.13+，每一个 Worker 拥有独立且锁定版本的虚拟环境；在依赖兼容时再使用 Python 3.14。
 
 Python 应放在一个小而版本化的本地协议之后：第一版使用标准输入输出上的 NDJSON 就足够。Node 控制平面

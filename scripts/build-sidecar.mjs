@@ -25,7 +25,9 @@ await build({
   bundle: true,
   format: "cjs",
   platform: "node",
-  target: "node22",
+  // The same major version as the macOS app's bundled runtime, CI and engines.node.
+  // 与 macOS App 内置运行时、CI 和 engines.node 是同一个大版本。
+  target: "node26",
 });
 
 const result = spawnSync(
@@ -36,7 +38,7 @@ const result = spawnSync(
     "--config",
     "pkg.desktop.config.json",
     "--target",
-    "node22-win-x64",
+    "node26-win-x64",
     "--output",
     output,
     "--public-packages",

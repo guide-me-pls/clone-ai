@@ -45,9 +45,11 @@ On Apple Silicon macOS, `npm run desktop:mac:build` creates a self-contained
 the bundled Node runtime as a supervised child, waiting for its loopback ready event. The
 default workspace is `~/Documents/Clone AI`; the owner can change it in Settings. This is
 an ad-hoc signed local build, not a notarized App Store or internet-distribution artifact.
-The machine currently needs an arm64 Node.js 24+ runtime for the build; set
-`CLONE_AI_MAC_NODE` to an explicit executable when it is not available at the default
-local runtime path.
+The build needs a self-contained arm64 Node.js 26+ runtime: one whose `node` links only
+`/usr/lib/` and `/System/Library/` libraries, so not Homebrew's. Unpack the official
+tarball from nodejs.org into `~/.cache/clone-ai/` as `node-v<version>-darwin-arm64`; the
+build takes the highest version there. Set `CLONE_AI_MAC_NODE` to an explicit executable
+to choose another.
 
 Run `npm run hooks:install` once per clone: a tracked pre-push hook rebuilds the bundle on
 every push to `main` that changes `src/`, `apps/desktop/`, the package manifest, or

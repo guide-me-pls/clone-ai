@@ -28,7 +28,7 @@
 
 ## 运行演示
 
-需要 Node.js 24 或更高版本：
+需要 Node.js 26 或更高版本：
 
 ```bash
 npm install --ignore-scripts

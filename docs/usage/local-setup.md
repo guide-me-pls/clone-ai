@@ -11,7 +11,7 @@ device unless you configure an external model or integration.
 
 - macOS (Apple Silicon or Intel), with Xcode Command Line Tools (`swiftc`,
   `codesign`).
-- Node.js 24+ — the runtime runs TypeScript directly, with no build step.
+- Node.js 26+ — the runtime runs TypeScript directly, with no build step.
 - Git.
 
 ## 2. Build and launch

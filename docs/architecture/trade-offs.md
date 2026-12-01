@@ -6,6 +6,59 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-01 — Node.js 26 is the minimum everywhere: the macOS app bundles a Node.js 26 and the Windows sidecar targets it
+
+**Decision.** `engines.node` is `>=26`; `scripts/build-macos-app.mjs` (`findNodeRuntime`)
+accepts a self-contained arm64 Node.js 26 or later and looks for one, in this order:
+`CLONE_AI_MAC_NODE`, `~/.cache/clone-ai/node-v*-darwin-arm64/bin/node` (the highest
+version first), then `process.execPath`. The Windows sidecar is packaged for
+`node26-win-x64` (`pkg.desktop.config.json`, `scripts/build-sidecar.mjs`). Every document
+that named 24 as the minimum names 26. This is the reversal condition of
+[CI runs Node.js 26; the daemon's minimum stays at 24](#2026-12-01--ci-runs-nodejs-26-the-version-the-owners-machine-runs-the-daemons-minimum-stays-at-24).
+
+**Evidence.** All measured on 2026-12-01 on the owner's machine (macOS 27.0.1, arm64).
+
+1. **A self-contained Node.js 26 is on the build machine.** With the owner's choice (the
+   official tarball), `node-v26.14.0-darwin-arm64.tar.gz` from nodejs.org was downloaded
+   to `~/.cache/clone-ai/` and its SHA-256 matched `SHASUMS256.txt`
+   (`1c65aaa7…9a1fe`). v26.14.0 is the newest 26.x in `https://nodejs.org/dist/index.json`
+   (released 2026-11-30, LTS). `otool -L` on its `bin/node` lists four libraries:
+   `CoreFoundation.framework`, `Security.framework`, `/usr/lib/libc++.1.dylib`,
+   `/usr/lib/libSystem.B.dylib` — nothing under `/opt/homebrew/`, which is what rejects
+   Homebrew's v26.8.1.
+2. **`@yao-pkg/pkg` 6.21.0 can package a Node.js 26 target.** With the sidecar entry
+   bundled by esbuild (`target: "node26"`), `pkg … --target node26-win-x64` exited 0 and wrote a
+   `PE32+ executable (console) x86-64, for MS Windows` of 109,076,878 bytes
+   (8 s on the second run, with the base binary cached); `strings` finds `v26.4.0` in it. That is the base binary
+   `pkg-fetch` 3.6.4 pins for `node26`; the same command with `node22-win-x64` wrote
+   67,242,974 bytes with `v22.23.1`. **The executable was not run:** this is a Mac, with
+   no Windows machine and no Wine, so "it starts and prints `CLONE_AI_READY`" is not
+   verified (it is an assumption).
+3. **The lookup blocked pushes.** The pre-push hook rebuilds the app on every push to
+   `main` that touches `src/`, `apps/desktop/`, `package.json`, `package-lock.json` or
+   the build script, and refuses the push when the build fails. Before this change the
+   only candidate that passed was the Codex runtime's v24.22.3.
+
+**Alternatives rejected.** (a) *Homebrew's `node@26`*: its `node` links 24 libraries
+under `/opt/homebrew/opt/`, so the build rejects it, and shipping it would mean copying
+those libraries into the app. (b) *A version manager (nvm, fnm)*: the same official
+binary behind a symlink; the owner chose the tarball. (c) *Keeping the Codex runtime
+path as a candidate*: it is v24.22.3, below the new minimum, so it would be rejected on
+every build; it would only hide where the runtime comes from. (d) *Leaving the Windows
+sidecar on `node22-win-x64`*: rejected because packaging works (evidence 2); the cost
+is a sidecar 42 MB larger and the unverified start in evidence 2. (e) *Having the build
+download Node itself when the cache is empty*: not done, so that the build makes no
+network request; the error message names the download and the folder instead.
+
+**Reversal condition.** If the Windows sidecar does not start on the `pkg-fetch` base
+(v26.4.0) — on the owner's Windows machine — put `node22-win-x64` back in
+`pkg.desktop.config.json` and `scripts/build-sidecar.mjs` and say so here. If a
+self-contained Node.js 26 is no longer on the build machine and cannot be fetched,
+`CLONE_AI_MAC_NODE` names any executable that passes the two checks; lowering the minimum
+again needs a Node.js 24 line to be supported, which nothing now asks for. Raise the
+minimum past 26 when Node.js 26 leaves LTS **and** `pkg-fetch` has a base for the newer
+line.
+
 ## 2026-12-01 — Workspace-Bench is the first external benchmark, run through this harness
 
 **Decision.** An adapter under `benchmark/external/workspace-bench/` runs
@@ -10215,10 +10268,14 @@ one.
 
 ## 2026-12-01 — CI runs Node.js 26, the version the owner's machine runs; the daemon's minimum stays at 24
 
+> Reversed the same day, when its reversal condition was met:
+> [Node.js 26 is the minimum everywhere](#2026-12-01--nodejs-26-is-the-minimum-everywhere-the-macos-app-bundles-a-nodejs-26-and-the-windows-sidecar-targets-it).
+> The "stays at 24" statements below describe the state between the two entries.
+
 **Decision.** `.github/workflows/ci.yml` sets `node-version: "26"`.
-`engines.node` stays `>=24`, the macOS build keeps accepting a self-contained
-Node.js 24, and the documents that say "Node.js 24 or later" stay as they
-are. The README's sentence about the current LTS line names 26 for
+`engines.node` stays `>=24` (until the entry linked above), the macOS build
+kept accepting a self-contained Node.js 24, and the documents that say "Node.js
+24 or later" stayed as they were. The README's sentence about the current LTS line names 26 for
 development and CI, and says why the daemon still needs only 24.
 
 **Evidence.**

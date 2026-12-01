@@ -34,9 +34,11 @@ Windows 原生壳使用 Tauri。在 Apple Silicon Mac 上，
 使用 Swift + WebKit，以受监督子进程启动本地运行时，并等待 loopback ready 事件后打开窗口。
 
 macOS 版本默认以 `~/Documents/Clone AI` 作为工作目录，可在设置中修改。当前产物使用
-ad-hoc 签名，不是经过 Apple notarization 的 App Store 或互联网分发版本。构建机需要
-arm64 Node.js 24+；如果运行时不在默认本地缓存路径，可通过 `CLONE_AI_MAC_NODE` 指向
-显式可执行文件。
+ad-hoc 签名，不是经过 Apple notarization 的 App Store 或互联网分发版本。构建需要一个自包含的
+arm64 Node.js 26+ 运行时：其 `node` 只链接 `/usr/lib/` 与 `/System/Library/` 下的库，因此
+Homebrew 的不行。把 nodejs.org 的官方 tarball 解到 `~/.cache/clone-ai/`，目录名为
+`node-v<版本>-darwin-arm64`；构建会取其中版本最高的一个。要用别的运行时，用
+`CLONE_AI_MAC_NODE` 指向显式可执行文件。
 
 每个克隆运行一次 `npm run hooks:install`：纳入版本管理的 pre-push 钩子会在推送 `main`
 且改动涉及 `src/`、`apps/desktop/`、包清单或 `scripts/build-macos-app.mjs` 时重新打包

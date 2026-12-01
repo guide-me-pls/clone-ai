@@ -50,7 +50,7 @@ node scripts/serve-workspace.mjs --root /path/to/project --port 8135
 重启运行时，Worker 才会用新的 `mcp.json` 重建工具表。服务器只服务 `--root` 内的文件、
 绑定 `127.0.0.1`、只支持 GET/HEAD，并为 ES 模块设置正确的 MIME。
 
-要求：Node 24+、已安装 Google Chrome、`npx` 可用。首次启动会下载
+要求：Node 26+、已安装 Google Chrome、`npx` 可用。首次启动会下载
 `@playwright/mcp@0.0.85`，之后走 npx 缓存；浏览器使用已安装的 Chrome，不需要再下载 Chromium。
 
 ## 在任务里使用

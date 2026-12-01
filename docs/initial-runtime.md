@@ -32,7 +32,7 @@ Desktop shell
 
 ## The executable demo
 
-Requires Node.js 24 or later.
+Requires Node.js 26 or later.
 
 ```bash
 npm install --ignore-scripts
