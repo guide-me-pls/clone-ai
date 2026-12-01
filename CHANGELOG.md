@@ -6,6 +6,34 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Two tests stop depending on machine load; a third is patched but waits for the owner; two benchmark files stay "not reproduced"
+
+Three tests failed while other suites ran and passed alone. Each cause was reproduced under load — 170 CPU burners beside three suites, load average 250–320 — and named by a probe on `child_process`.
+
+**The nightly end-to-end test** (`test/nightly-rsi.test.ts`) killed `scripts/nightly-rsi.mjs` with its own fixed limit of 30 s and reported the kill as exit code 1. Every child of that test now gets `min(10 min, max(30 s, 1000 × one measured launch))`, rounded up to a whole number of milliseconds, and a kill is reported as a kill. Before: 20 of 32 loaded runs failed. After the change was rounded: 10 of 10 loaded runs passed. The final version, with the ceiling, has not itself been run under load: the window that was to measure it is the one during which the Mac froze.
+
+**The cross-process run-queue test** (`test/run-queue.test.ts`) removed its directory while the consumer was still writing the journal (`ENOTEMPTY`). Its hook now awaits `consumer.stop()` first. Before: 5 of 276 loaded runs failed; after: 0 of 274.
+
+**`recent_file_changes` is not changed.** It drops the branch of a repository, or calls the repository unreadable, when a git read takes longer than its fixed 4 s (27 of 46 loaded runs of `test/recent-changes.test.ts` failed). The repair lane wrote a patch and a regression case that is red on today's code and green with it; with the patch 0 of 20 loaded runs failed. But `src/main-agent/tools/` is on the lane's protected list, so the lane stopped before it could commit. The patch waits for the owner's decision.
+
+`test/benchmark-compare.test.ts` and `test/benchmark-run-record.test.ts` did not fail again: not in 11 and 5 single runs under that load, not in six whole suites under it, not in nine suites started three at a time without it. The failure of 2026-11-30 took about a second per test, so it was never a time limit; what was ruled out is written in the trade-off entry.
+
+Load is no longer to be created with copies of the unit suite: the Mac froze during the third such window on 2026-12-01.
+
+### 两个测试不再依赖机器负载；第三个已有补丁但等待所有者；两个 benchmark 文件仍为"没有复现"
+
+有三个测试在其他套件并行时失败、单独运行则通过。每个原因都在负载下复现——170 个 CPU 燃烧进程旁加三个套件，负载均值 250–320——并由挂在 `child_process` 上的探针点名。
+
+**夜间端到端测试**（`test/nightly-rsi.test.ts`）用自己固定的 30 秒限制杀掉了 `scripts/nightly-rsi.mjs`，还把这次杀掉报成退出码 1。现在该测试的每个子进程的限制是 `min(10 分钟, max(30 秒, 1000 × 一次实测的启动))`，向上取整到整数毫秒，被杀就按"被杀"上报。之前：32 次负载运行中失败 20 次。改动取整之后：10 次负载运行 10 次通过。带上限的最终版本身还没有在负载下跑过：原本要测它的那个窗口正是 Mac 死机的那个。
+
+**跨进程的 run-queue 测试**（`test/run-queue.test.ts`）在消费者还在写 journal 时就删除目录（`ENOTEMPTY`）。它的钩子现在先 `await consumer.stop()`。之前：276 次负载运行中失败 5 次；之后：274 次中失败 0 次。
+
+**`recent_file_changes` 没有改动。** 某次 git 读取超过它固定的 4 秒时，它丢掉仓库的分支，或称该仓库无法读取（`test/recent-changes.test.ts` 46 次负载运行中失败 27 次）。修复通道写出了一份补丁和一个回归用例——用例在今天的代码上是红的，加上补丁是绿的；加上补丁后 20 次负载运行中失败 0 次。但 `src/main-agent/tools/` 在通道的保护清单上，通道在能够提交之前就停下了。补丁等待所有者的决定。
+
+`test/benchmark-compare.test.ts` 与 `test/benchmark-run-record.test.ts` 没有再次失败：在该负载下单独运行 11 次与 5 次没有，在该负载下六次完整套件里没有，在没有燃烧进程时同一秒启动三个套件共九次也没有。2026-11-30 的那次失败每个测试只用了约一秒，所以从来不是时间限制；被排除掉的可能写在取舍条目里。
+
+不得再用单元套件的副本来制造负载：2026-12-01 第三个这样的窗口进行时 Mac 死机了。
+
 ### The owner task set can rank builds; one live run was lost
 
 `npm run bench:owner` is version 2. Every checker rule is written, tested and documented before a live run and is not edited because of what the run showed; the four passes that were wrong are closed (a question about the requested output, a README cut to one line, a wrong timezone or year, a refusal that also claims success), and nine harder tasks bring the set to 22. The first recorded run of the nine new tasks (repeat 3) passed 12 of 27 samples; five rules were then shown to misfire on honest behaviour and were corrected with those samples as tests, under which the same record reads 21 of 27. Two tasks are below 100% for the agent's or the harness's behaviour: a code change is never verified because the worker cannot run a command, and two conflicting owner memories end in a question instead of a file.

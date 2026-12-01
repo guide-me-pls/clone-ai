@@ -26,6 +26,60 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-01 —— 三个对负载敏感的测试：两个在测试里修复，一个由修复通道产出补丁却停在自己的保护路径闸门前；两个 benchmark 文件第二次没有复现
+
+- **目标 / 假设：** 那些"另有套件并行时失败、单独运行则通过"的测试，各自依赖某样会被机器负载改变的东西：子进程上的固定限制，或者与自己的写者竞争的清理钩子。把限制换成跟着测量走的限制、让钩子等待写者，它们就应当在曾经失败过的负载下通过。任务点名的是 `test/nightly-rsi.test.ts` 的"the nightly script rejects a protected edit before creating a commit"、`test/recent-changes.test.ts` 的"a repository reports uncommitted changes and commits since the cutoff"、`test/benchmark-compare.test.ts` 与 `test/benchmark-run-record.test.ts`；启动本会话的那个会话又加上了 `test/run-queue.test.ts` 的"work created by another process is picked up after a refresh"。
+- **取舍：** [夜间端到端测试按一次启动的开销限制子进程](../architecture/trade-offs.zh-CN.md#2026-12-01--夜间端到端测试按一次启动的开销限制子进程而不是固定-30-秒)、[`recent_file_changes` 里的 git 读取按第一次读取的开销设限](../architecture/trade-offs.zh-CN.md#2026-12-01--recent_file_changes-里的-git-读取按第一次读取的开销设限而不是固定-4-秒)、[跨进程的 run-queue 测试在消费者停下之后才删除目录](../architecture/trade-offs.zh-CN.md#2026-12-01--跨进程的-run-queue-测试在消费者停下之后才删除目录)，以及[两个 benchmark 测试文件不做改动](../architecture/trade-offs.zh-CN.md#2026-11-30--两个-benchmark-测试文件不做改动负载下的失败没有复现)，是修订而不是替换。前三条都在各自所约束的第一处改动之前、以两种语言落盘。
+- **变更：** （1）`test/nightly-rsi.test.ts`：端到端测试的每个子进程的限制是 `min(10 分钟, max(30 秒, 1000 × 一次启动))`，向上取整到整数毫秒，"一次启动"是实测的 `node -e ""` 耗时；被限制杀掉的子进程以一条点明信号与启动开销的消息被拒绝，而原来的辅助函数把"被杀"变成退出码 1。一个单元测试用实测到的各对数据钉住这套算术。（2）`test/run-queue.test.ts`：跨进程测试的钩子先 `await consumer.stop()`，再删除目录。（3）不在 `main` 上：修复通道为 `src/main-agent/tools/recent-changes.ts` 产出的补丁——一个仓库的第一次读取允许 30 秒，后两次各为 `min(30 秒, max(4 秒, 256 × 第一次读取))`，第一次读取在 30 秒处被放弃时不再进行后两次，这些限制是模块常量，`collectFolderReport` 可以可选地以 `gitLimits` 接收——连同通道的 `test/regression/recent-changes-git-read-limit.test.ts`。`src/main-agent/tools/` 在通道的保护清单上，所以通道在能够提交之前就停下了；补丁等待所有者的决定，保存在仓库之外、各会话的共享笔记目录里。（4）对两个 benchmark 文件只有文档。
+- **Eval：** 以下命令都不使用 Provider。"负载下"指 170 个 `yes` 进程，旁加三个完整套件循环与该行点名的单文件循环，18 核机器；一分钟负载均值从每个窗口的第二分钟起是 250–320。跑过两个窗口（09:39–09:51 与 10:44–10:55）。同样形态的第三个窗口于 10:57 开始，约两分钟后 Mac 死机，所以下表中没有任何一项是在第三个窗口里测得的。
+
+  | 测试 | 命令 | 之前（`main` 上的原样） | 之后 |
+  |---|---|---|---|
+  | nightly，负载下 | 该文件单独在负载下循环 | 14 次运行中失败 5 次（窗口 1）、18 次中失败 15 次（窗口 2） | 第一版，未取整：94 次运行 94 次以 `ERR_OUT_OF_RANGE` 失败（窗口 2）。第二版，已取整：10 次中 10 次通过（窗口 2，取整落地之后；每次脚本耗时 30.0–44.5 秒，都超过旧限制）。最终版，带上限：**没有在负载下运行过**；原本要测它的那个窗口正是机器死机的那个 |
+  | nightly，完整套件里 | `npm test`，三棵树同时，负载下 | 6 次中失败 3 次（窗口 1） | 第一版：3 次中失败 3 次，都是 `ERR_OUT_OF_RANGE`（窗口 2）。最终版：没有在负载下的完整套件里运行过 |
+  | nightly，高于下限的推导限制 | 把启动强制为 40.976541 毫秒的临时副本，空闲机器，真实子进程 | 第一版在这条路径上抛出 `ERR_OUT_OF_RANGE`（限制是 40 976.541） | 限制 40 977 毫秒：8 项中 8 项 |
+  | nightly，算术 | `node --experimental-strip-types --test test/nightly-rsi.test.ts` | 没有推导出任何限制；常量是 30 000 毫秒 | 8 项中 8 项，其中包括取整与上限 |
+  | nightly，被杀的上报 | 把限制强制为 50 毫秒的临时副本 | `git commit -qm initial failed: 1 !== 0`（窗口 1：一条夹具命令被测试在 30 015 毫秒处杀掉，却被报成一个退出码） | `… was killed by signal SIGTERM after 50 ms, the limit derived from a launch of 27 ms`；`isInfrastructureFailure` 把它归为基础设施故障 |
+  | recent-changes，无负载 | `node --experimental-strip-types --test test/regression/recent-changes-git-read-limit.test.ts`（通道的文件，从通道的 worktree 读取） | 红：1 条失败断言（本应被钉在 20 毫秒的限制放弃的 status 读取仍然被报告了） | 1/1；在空闲机器上手工各跑 60 次：修复前 60 次红，修复后 60 次绿 |
+  | recent-changes，负载下 | 该文件单独在负载下循环 | 22 次运行中失败 9 次（窗口 1）、24 次中失败 18 次（窗口 2） | 加上通道的补丁（不在 `main` 上）：20 次中失败 0 次（窗口 2） |
+  | recent-changes，完整套件里 | `npm test`，三棵树同时，负载下 | 6 次中失败 3 次（窗口 1） | 加上通道的补丁：3 次中失败 0 次（窗口 2） |
+  | 通道的用例，负载下 | 在负载下循环 | — | 11 次中失败 0 次（窗口 2） |
+  | run-queue，负载下 | 该文件单独在负载下循环 | 276 次运行中失败 5 次 | 274 次运行中失败 0 次（同一个钩子；窗口 1） |
+  | run-queue，完整套件里 | `npm test`，三棵树同时，负载下 | 6 次中失败 1 次（窗口 1） | 3 次中失败 0 次（窗口 2） |
+  | 两个 benchmark 文件，负载下 | 每个文件单独（11 次与 5 次）以及 `npm test`（6 次），负载下；另有 9 次套件在没有燃烧进程时同一秒启动三个 | 没有复现 | 没有复现 |
+
+  从负载运行中保留下来的 `✖` 块：
+
+  - nightly，套件中：`The input did not match the regular expression /protected paths: src\/authority\/policy\.ts/. Input: '[rsi 2026-12-01T01:40:33.232Z] 1 trace(s) to work from\n\n'`（92.5 秒）；单文件运行中则是 `git commit -qm initial failed: 1 !== 0`（81.1 秒）。
+  - recent-changes，套件中：`The expression evaluated to a falsy value: assert.ok(repository?.branch)`，`actual: undefined`（95.0 秒）。
+  - run-queue，套件中：`[Error: ENOTEMPTY: directory not empty, rmdir '…/clone-ai-cross-6tmZZe']`（65 毫秒）。
+
+  挂在 `child_process` 上的探针（一个 `--import` 预加载模块，记录每个失败子进程的错误码、信号与 stderr，以及每次很慢的 `git` 调用）给出了各自的原因：夜间脚本被它自己的测试在 30 005–30 009 毫秒处杀掉，一条夹具 `git commit` 在 30 015 毫秒处被杀；`readRepository` 的三次读取各自在 4003–4017 毫秒处被杀；五次删除失败时都是 `entries left: journal.jsonl; run status running` 或 `verifying`，消费者仍把该 Run 列为进行中。
+
+  四项检查跑在随后被移到 `main` 上的那个提交对象上：在一个以它检出的私有克隆里，只跑一份套件：`npm test` **1495 项中 1495 项通过**、`npm run typecheck` 退出码 0、`npm run lint:tests` 191 个文件干净、`npm run gate` PASS、基线未变。写这些数字的过程中一共跑了三遍；这里写的是最后一遍的数字，跑在带着这句话的那棵树上。
+- **Benchmark run：** 无。每一行都是不使用模型的测试运行。负载是方法的一部分，所以写明：两个窗口分别为 720 与 600 秒，各用 170 个 `yes` 进程旁加三个套件循环，一分钟负载均值从第二分钟起是 250–320；同样形态的第三个窗口于 10:57 开始，以死机告终。2026-11-30 记录到的负载是 182。
+- **执行链路：** 一个会话，没有子代理，被打断过三次（所有者在 2026-11-30 23:55 停下了第一个负载窗口；随后机器关机、`/tmp` 被清空，工作于 2026-12-01 09:35 在 `/tmp/clone-ai-heavy.lock` 下继续，同一时刻只有一个重作业；约 11:00 时 Mac 在第三个窗口里死机，11:02 重启）。
+
+  | 步骤 | 时间 | 结果 |
+  |---|---|---|
+  | 第一版探针与台架 | 2026-11-30 23:35–23:55 | 探针的包装函数丢掉了 Node 在 `execFile` 上的 `promisify` 钩子，于是 `const { stdout } = await …` 得到 `undefined`，六次套件运行里每次有 31 个测试失败；作废，重启后重建并验证：带与不带探针输出逐字相同，随后单独一次套件 1430 项中 1430 项通过 |
+  | 窗口 1 | 2026-12-01 09:39–09:51 | 上面三个原因，来自 `✖` 块与探针 |
+  | 取舍条目、两处测试改动 | 09:54–10:05 | — |
+  | 通道的轨迹 | 10:06 | 在隔离 clone home 里的一次失败 Run，用产品自己的类创建：一个 `CloneRuntime`、一个单步骤计划，以及一个把步骤派发给脚本化 Worker 的 `RunQueueConsumer`——该 Worker 通过真实的 `recent_file_changes` 读取一个仓库，同时 PATH 最前面的 `git` 对分支读取需要 4.3 秒；用 `npm run traces -- export` 导出 |
+  | 通道第 1 次运行（`rsi/auto-fix-20261201T0216`） | 10:16–10:22 | 第一阶段：5 次调用、46 865 tokens、30 秒。第二阶段：22 次调用、390 177 tokens、5 分 27 秒。`suite`：它的回归文件头注释只有英文，`test/bilingual-documentation.test.ts` 拒绝了它——决策说明没有要求中文 |
+  | 第一个用例的测量 | 10:22–10:28 | 在负载均值 3–4 时 73 次直接运行里失败 1 次（2.1 秒，而通常为 1.0 秒）；它那次"收紧"的调用余量只有 270 毫秒。重新设计成把每次读取与一个由构造定下的限制比较；之后对通道已修复的代码 60 次中 60 次绿，对未修复的代码 60 次中 60 次红 |
+  | 通道第 2 次运行（`rsi/auto-fix-20261201T0228`） | 10:28–10:41 | 第一阶段：5 次调用、49 522 tokens、25 秒。第二阶段：32 次调用、820 105 tokens、11 分 44 秒。套件与 typecheck 退出码都是 0；随后 `protected-path`：`src/main-agent/tools/recent-changes.ts` |
+  | 工作 Agent 对该补丁的检查 | 10:42–10:44 | 对未修复的代码是红的，在通道的 worktree 里 1/1；那里 `npm test` 1433 项中 1433 项通过、typecheck 0、`lint:tests` 188 个文件干净。补丁与用例从 `/tmp` 复制到了共享笔记目录 |
+  | 窗口 2 | 10:44–10:55 | nightly 改动的第一版在负载下每次运行都以 `ERR_OUT_OF_RANGE` 失败（94 次单文件运行与 3 次套件）；10:48 向上取整后，之后的 10 次运行通过；套件启动时一次 1.2–2.0 秒的启动表明仅凭倍数会给出 20–33 分钟的限制，于是加了上限 |
+  | 窗口 3 | 10:57–约 11:00 | 没有跑出任何结果。约两分钟后 Mac 死机，11:02 重启；这个窗口、它在 `/tmp` 里的证据以及通道的两个 worktree 都丢失了 |
+  | 重启之后 | 11:12 | 通道的补丁与用例从共享笔记目录恢复；最终的 nightly 测试在无负载下核对（上表两行"临时副本"）；没有再开负载窗口，原因见"缺点 / 下次"第 (8) 条 |
+  | 崩溃报告 | 10:19–10:40 | 五个 `node` 进程以 `SIGABRT` 中止，每个都在启动约一秒后，父进程都是 `node` 进程；五处都是 Node 内部的同一个断言（`InternalCallbackScope::Close`），不是内存故障。五处都落在两次通道运行之内，没有一处在负载窗口里；报告不带命令行，所以无法知道它们是谁的子进程 |
+
+  通道的 Worker 是本地端点（`http://127.0.0.1:3425`）上的原生 Worker；与 2026-11-30 一样，它的报告与 journal 都不带模型 id。两次运行合计：64 次模型调用、1 306 669 tokens。
+- **优点：** 探针给出的是每个原因，而不是一个时间：一个信号、一个限制和一个毫秒数。每处修复都在同一个窗口里、同样的负载下与旧代码对照测量。第二个窗口两次回本：它发现了本会话自己改动里的一个空闲机器显示不出来的缺陷，也发现了突发打开的限制有多大。通道的用例在通道为它花第二次运行之前，先被手工测量了 120 次。通道的补丁与用例在死机之前已从 `/tmp` 复制出来，因此留了下来。
+- **缺点 / 下次：** （1）`src/main-agent/tools/` 在通道的 `PROTECTED` 清单上；先读那份清单本可以省下两次通道运行——64 次调用、130 万 tokens——而 2026-11-30 的条目已经说过这一点（"一个事先点出保护路径的预检查本可以省下那次运行"）。（2）第一份决策说明忘了双语头注释；第二个用例是三个里的一个，余量只有 270 毫秒：比较两段耗时的用例就是一个对负载敏感的测试。（3）第一版台架弄坏了 `promisify`，产出六次作废的运行；诊断用的包装模块需要一个针对被包装物的自检。（4）窗口 2 里有套件正在运行的树被改动过；那里 `benchmark-run-record` 的一次失败（"a dirty tree is refused…"）就是这场竞争，不计入任何结论。（5）两个 benchmark 文件仍无解释，`readGitState` 仍然吞掉 git 的错误。（6）另有五个自带固定 git 限制的测试在同样的窗口里失败，没有动它们："a created file becomes one operation record, and a save burst stays one"、"a repository's gitignored path is not recorded"、"the repository's own .gitignore is part of the filter"、"generated and gitignored files never enter the ledger"（每次读取在 4000 毫秒处被杀），以及"git_status, git_diff and git_log read a repository without writing"（在 10 000 毫秒处被杀）。（7）`INFRASTRUCTURE_PATTERN` 没有改动：用真实的 `isInfrastructureFailure` 核对过，五段负载失败的文本都被算作真实失败，而 nightly 测试新的"被杀"消息凭借它已有的 `killed by signal` 几个字被归为基础设施故障。（8）负载是用三份单元套件旁加燃烧进程制造的。这样跑过两次、各十分钟而无事；第三次 Mac 死机，每个会话都在跑的作业都没了。原因不明：没有 panic 报告，当天五份 `SIGABRT` 报告是通道运行里的断言中止，不是窗口里的。从今以后同一时刻只跑一份套件，CPU 负载只用轻量的燃烧进程制造，并盯住内存。此后没有再开只用燃烧进程的窗口：18–36 个燃烧进程达不到让旧测试失败的负载，而按协调会话指定的度量（`vm_stat` 空闲页），机器静息时只有 1.1 GB 空闲。（9）因此最终的 nightly 版本没有属于自己的负载运行。它在负载下的证据是第二版的那十次运行，加上一步推理：上限只会把高于十分钟的限制调低，而没有哪个脚本用到过 84 秒以上。等能够安全地制造负载时，第一件事就是单独或在套件里让它跑一次负载运行。
+- **推翻条件：** 见各条目。负载下的某次运行曾在推导出的限制之内被杀，就调高 nightly 的倍数；某个脚本用了超过十分钟，就调高它的上限；负载下的某次运行曾在上限之内被放弃，就调高 git 的上限；见到 `stop()` 覆盖不到的写者，就扩展 run-queue 的钩子；一旦有了失败输出，就推翻 benchmark 那条决定。
+
 ### 2026-12-01 —— 所有者任务集能给构建排名：规则在运行前定死、四个假通过已堵住、九个更难的任务、一次丢失的运行
 
 - **目标与假设：** 所有者任务集的版本 0 封了顶（23 个记录样本里 22 个通过），而且有四个通过是错的，

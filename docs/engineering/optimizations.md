@@ -31,6 +31,177 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-01 — Three load-sensitive tests: two repaired in the tests, one patched by the repair lane and stopped by its protected-path gate; the two benchmark files are not reproduced a second time
+
+- **Goal / hypothesis:** the tests that failed while other suites ran and
+  passed alone each depended on something a loaded machine changes: a fixed
+  limit on a child process, or a teardown that raced its writer. Replacing
+  that with a limit that follows a measurement, and with a hook that waits for
+  the writer, should make them pass under the load that failed them. The task
+  named `test/nightly-rsi.test.ts` "the nightly script rejects a protected edit
+  before creating a commit", `test/recent-changes.test.ts` "a repository
+  reports uncommitted changes and commits since the cutoff",
+  `test/benchmark-compare.test.ts` and `test/benchmark-run-record.test.ts`; the
+  session that started this one added `test/run-queue.test.ts` "work created by
+  another process is picked up after a refresh".
+- **Trade-off:** [the nightly end-to-end test limits a child by what one launch
+  costs](../architecture/trade-offs.md#2026-12-01--the-nightly-end-to-end-test-limits-a-child-by-what-one-launch-costs-not-by-30-seconds),
+  [a git read in `recent_file_changes` is limited by what the first read
+  cost](../architecture/trade-offs.md#2026-12-01--a-git-read-in-recent_file_changes-is-limited-by-what-the-first-read-cost-not-by-4-seconds),
+  [the cross-process run-queue test removes its directory only after the consumer
+  has stopped](../architecture/trade-offs.md#2026-12-01--the-cross-process-run-queue-test-removes-its-directory-only-after-the-consumer-has-stopped),
+  and [the two benchmark test files are not
+  changed](../architecture/trade-offs.md#2026-11-30--the-two-benchmark-test-files-are-not-changed-the-load-failure-did-not-reproduce),
+  amended rather than replaced. The first three were on disk, in both
+  languages, before the first change each of them governs.
+- **Change:** (1) `test/nightly-rsi.test.ts`: every child of the end-to-end
+  test is limited to `min(10 min, max(30 s, 1000 × one launch))`, rounded up to
+  a whole number of milliseconds, one launch being the measured time of
+  `node -e ""`; a child the limit kills is rejected with a message that names
+  the signal and the launch, where the helper used to turn the kill into exit
+  code 1. A unit test pins the arithmetic with the measured pairs. (2)
+  `test/run-queue.test.ts`: the hook of the cross-process test awaits
+  `consumer.stop()` before it removes the directory. (3) Not on `main`: the
+  repair lane's patch for `src/main-agent/tools/recent-changes.ts` — the first
+  read of a repository allowed 30 s, each of the next two `min(30 s, max(4 s,
+  256 × first read))`, a first read abandoned at 30 s not followed by the other
+  two, the limits module constants that `collectFolderReport` takes as an
+  optional `gitLimits` — together with the lane's
+  `test/regression/recent-changes-git-read-limit.test.ts`. `src/main-agent/tools/`
+  is on the lane's protected list, so the lane stopped before it could commit;
+  the patch waits for the owner's decision and is kept outside the repository,
+  in the shared notes folder of the sessions. (4) For the benchmark pair,
+  documentation only.
+- **Eval:** no provider for any command below. "Under load" means 170 `yes`
+  processes, beside three whole-suite loops and the single-file loops named in
+  each row, on the 18-core machine; the one-minute load average was 250–320
+  from the second minute of each window. Two windows ran (09:39–09:51 and
+  10:44–10:55). A third, of the same shape, began at 10:57 and the Mac froze
+  about two minutes into it, so nothing below was measured in a third window.
+
+  | Test | Command | Before, as on `main` | After |
+  |---|---|---|---|
+  | nightly, under load | the file alone, looped under load | failed 5 of 14 runs (window 1) and 15 of 18 (window 2) | first version, not rounded: 94 of 94 runs failed with `ERR_OUT_OF_RANGE` (window 2). Second version, rounded: 10 of 10 passed (window 2, after the rounding landed; each with a script of 30.0–44.5 s, beyond the old limit). Final version, with the ceiling: **not run under load**; the window that was to measure it is the one during which the machine froze |
+  | nightly, in whole suites | `npm test`, three trees at once under load | 3 of 6 failed (window 1) | first version: 3 of 3 failed, with `ERR_OUT_OF_RANGE` (window 2). Final version: not run inside a suite under load |
+  | nightly, a derived limit above the floor | a scratch copy with the launch forced to 40.976541 ms, idle machine, real children | the first version threw `ERR_OUT_OF_RANGE` on this path (the limit was 40 976.541) | limit 40 977 ms: 8 of 8 |
+  | nightly, the arithmetic | `node --experimental-strip-types --test test/nightly-rsi.test.ts` | no limit was derived; the constant was 30 000 ms | 8 of 8, among them the rounding and the ceiling |
+  | nightly, a kill is reported | a scratch copy with the limit forced to 50 ms | `git commit -qm initial failed: 1 !== 0` (window 1: a fixture command the test killed at 30 015 ms, reported as an exit code) | `… was killed by signal SIGTERM after 50 ms, the limit derived from a launch of 27 ms`; `isInfrastructureFailure` classes it as infrastructure |
+  | recent-changes, no load | `node --experimental-strip-types --test test/regression/recent-changes-git-read-limit.test.ts` (the lane's file, read from the lane's worktree) | red: 1 failing assertion (the status is still reported where a limit pinned to 20 ms should have abandoned it) | 1/1; run by hand 60 times each way at idle: 60 red before, 60 green after |
+  | recent-changes, under load | the file alone, looped under load | failed 9 of 22 runs (window 1) and 18 of 24 (window 2) | with the lane's patch, not on `main`: 0 of 20 (window 2) |
+  | recent-changes, in whole suites | `npm test`, three trees at once under load | 3 of 6 failed (window 1) | with the lane's patch: 0 of 3 (window 2) |
+  | the lane's case, under load | looped under load | — | 0 of 11 failed (window 2) |
+  | run-queue, under load | the file alone, looped under load | failed 5 of 276 runs | 0 of 274 runs, with the same hook (window 1) |
+  | run-queue, in whole suites | `npm test`, three trees at once under load | 1 of 6 failed (window 1) | 0 of 3 (window 2) |
+  | benchmark pair, under load | each file alone (11 and 5 times) and `npm test` (6 times) under load; 9 more suites started three at a time without burners | not reproduced | not reproduced |
+
+  The `✖` blocks kept from the loaded runs:
+
+  - nightly, in a suite: `The input did not match the regular expression
+    /protected paths: src\/authority\/policy\.ts/. Input: '[rsi
+    2026-12-01T01:40:33.232Z] 1 trace(s) to work from\n\n'` (92.5 s); and, in a
+    single-file run, `git commit -qm initial failed: 1 !== 0` (81.1 s).
+  - recent-changes, in a suite: `The expression evaluated to a falsy value:
+    assert.ok(repository?.branch)`, `actual: undefined` (95.0 s).
+  - run-queue, in a suite: `[Error: ENOTEMPTY: directory not empty, rmdir
+    '…/clone-ai-cross-6tmZZe']` (65 ms).
+
+  A probe on `child_process` (a `--import` preload that records every failed
+  child with its code, signal and stderr, and every slow `git` call) gave each
+  its cause: the nightly script killed by its own test at 30 005–30 009 ms and
+  a fixture `git commit` at 30 015 ms; each of the three reads of
+  `readRepository` killed at 4003–4017 ms; and, at five failed removals,
+  `entries left: journal.jsonl; run status running` or `verifying`, the
+  consumer still listing the run in flight.
+
+  The four checks ran on the commit object that was then moved onto `main`,
+  in a private clone checked out at it and with one copy of the suite:
+  `npm test` **1495 of 1495**, `npm run typecheck` exit 0,
+  `npm run lint:tests` 191 files clean, `npm run gate` PASS with the baseline
+  unchanged. They ran three times while the numbers were being written; those
+  are the numbers of the last run, on the tree that carries this sentence.
+  With the lane's patch added to a tree at `0fca491`: `npm test` **1433 of
+  1433**, typecheck exit 0, the test lint clean (measured in the lane's own
+  worktree, before the reboot removed it).
+- **Benchmark run:** none. Every row is a test run with no model. The load is
+  part of the method, so it is stated: two windows, of 720 s and 600 s, each
+  with 170 `yes` processes beside three suite loops, one-minute load average
+  250–320 from the second minute; a third window of the same shape began at
+  10:57 and ended with the freeze. The load recorded on 2026-11-30 was 182.
+- **Execution chain:** one session, no subagents, interrupted three times (the
+  owner stopped the first loaded window at 23:55 on 2026-11-30; the machine
+  was then shut down and `/tmp` cleared, and the work resumed at 09:35 on
+  2026-12-01 under `/tmp/clone-ai-heavy.lock`, one heavy job at a time; the
+  Mac froze at about 11:00 during the third window and was rebooted at 11:02).
+
+  | Step | When | Outcome |
+  |---|---|---|
+  | first probe and rig | 2026-11-30 23:35–23:55 | the probe's wrapper dropped Node's `promisify` hook on `execFile`, so `const { stdout } = await …` returned `undefined` and 31 tests failed in each of six suite runs; void, rebuilt after the reboot and validated: identical output with and without it, then 1430 of 1430 in a lone suite |
+  | window 1 | 2026-12-01 09:39–09:51 | the three causes above, from the `✖` blocks and the probe |
+  | trade-off entries, the two test changes | 09:54–10:05 | — |
+  | the lane's trace | 10:06 | one failed Run in an isolated clone home, made with the product's own classes: a `CloneRuntime`, a one-step plan and a `RunQueueConsumer` dispatching a scripted worker that reads a repository through the real `recent_file_changes` while a `git` first on PATH needs 4.3 s for the branch read; exported with `npm run traces -- export` |
+  | lane, 1st run (`rsi/auto-fix-20261201T0216`) | 10:16–10:22 | phase 1: 5 calls, 46 865 tokens, 30 s. Phase 2: 22 calls, 390 177 tokens, 5 min 27 s. `suite`: its regression file had an English-only header and `test/bilingual-documentation.test.ts` refused it — the brief had not asked for a Chinese one |
+  | the first case, measured | 10:22–10:28 | failed once in 73 direct runs at a load average of 3–4 (2.1 s where 1.0 s is usual); its tight call had 270 ms of margin. Redesigned to compare each read with a limit fixed by construction; then 60 of 60 green against the lane's fixed code and 60 of 60 red against the unfixed code |
+  | lane, 2nd run (`rsi/auto-fix-20261201T0228`) | 10:28–10:41 | phase 1: 5 calls, 49 522 tokens, 25 s. Phase 2: 32 calls, 820 105 tokens, 11 min 44 s. The suite and the typecheck exited 0; then `protected-path`: `src/main-agent/tools/recent-changes.ts` |
+  | the working agent's check of that patch | 10:42–10:44 | red on the unfixed code, 1/1 in the lane's worktree; there `npm test` 1433 of 1433, typecheck 0, `lint:tests` 188 files clean. The patch and the case copied out of `/tmp` into the shared notes folder |
+  | window 2 | 10:44–10:55 | the first version of the nightly change failed every loaded run with `ERR_OUT_OF_RANGE` (94 single-file runs and 3 suites); rounded up at 10:48, and 10 later runs passed; a launch of 1.2–2.0 s at the start of the suites showed that the multiple alone gives a 20–33 minute limit, so a ceiling was added |
+  | window 3 | 10:57–about 11:00 | not run to any result. The Mac froze about two minutes in and was rebooted at 11:02; the window, its evidence in `/tmp` and the lane's two worktrees were lost |
+  | after the reboot | 11:12 | the lane's patch and case recovered from the shared notes folder; the final nightly test checked without load (the two "scratch copy" rows above); no further loaded window opened, for the reasons under *Cons* (8) |
+  | crash reports | 10:19–10:40 | five `node` processes aborted with `SIGABRT`, each about a second after launch and each a child of a `node` process; all five are the same assertion inside Node (`InternalCallbackScope::Close`), not a memory failure. All five fall inside the two lane runs and none inside a load window; the reports carry no command line, so whose children they were is not known |
+
+  The lane's worker is the native one on the local endpoint
+  (`http://127.0.0.1:3425`); as on 2026-11-30, its report and journal do not
+  carry the model id. Both runs together: 64 model calls and 1 306 669 tokens.
+- **Pros:** the probe named each cause instead of a time: a signal, a limit and
+  a number of milliseconds. Each fix was measured against the old code under
+  the same load, in the same window. The second window paid for itself twice:
+  it found a defect in this session's own change that an idle machine cannot
+  show, and the size of the limit a burst opens. The lane's case was measured
+  120 times by hand before the lane spent its second run on it. The lane's
+  patch and case had been copied out of `/tmp` before the freeze, so they
+  survived it.
+- **Cons / next time:** (1) `src/main-agent/tools/` is on the lane's
+  `PROTECTED` list; reading that list first would have saved both lane runs,
+  64 calls and 1.3 million tokens, and the 2026-11-30 entry already said so
+  ("a pre-check that names the protected path up front would have saved that
+  run"). (2) The first brief forgot the bilingual header, the second case was
+  one of three and had 270 ms of margin: a case that compares two durations is
+  a load-sensitive test. (3) The first rig broke `promisify` and produced six
+  void runs; a diagnostic wrapper needs a self-test against the thing it
+  wraps. (4) The tree of a suite was changed while the suite ran, in window 2;
+  one `benchmark-run-record` failure there ("a dirty tree is refused…") is
+  that race and is counted for nothing. (5) The benchmark pair is still
+  unexplained, and `readGitState` still swallows the git error. (6) Five other
+  tests with their own fixed git limits failed in the same windows and were
+  left alone: "a created file becomes one operation record, and a save burst
+  stays one", "a repository's gitignored path is not recorded", "the
+  repository's own .gitignore is part of the filter", "generated and
+  gitignored files never enter the ledger" (each read killed at 4000 ms) and
+  "git_status, git_diff and git_log read a repository without writing"
+  (killed at 10 000 ms). (7) `INFRASTRUCTURE_PATTERN` was not changed: checked
+  with the real `isInfrastructureFailure`, all five load-failure texts count
+  as real failures, and the nightly test's new kill message counts as
+  infrastructure under the words `killed by signal` it already has. (8) Load
+  was created with three copies of the unit suite beside the burners. Twice
+  that ran for ten minutes without incident; the third time the Mac froze and
+  every session lost its running jobs. The cause is not known: there is no
+  panic report, and the five `SIGABRT` reports of the day are assertion
+  aborts from the lane runs, not from the windows. From now on one copy of
+  the suite at a time, and CPU load only from lightweight burners with memory
+  watched. No burner-only window was opened afterwards: 18–36 burners cannot
+  reach the load that fails the old test, and by the measure the coordinating
+  session named (`vm_stat` free pages) the machine shows 1.1 GB free at rest.
+  (9) The final nightly version therefore has no loaded run of its own. Its
+  evidence under load is the second version's ten runs and one step of
+  reasoning: the ceiling only lowers a limit above ten minutes, and no script
+  has taken more than 84 s. A loaded run of it, alone or inside a suite, is
+  the first thing to do when a load can be created safely.
+- **Reversal condition:** per entry. Raise the nightly multiple if a loaded
+  run is ever killed inside the derived limit, and raise its ceiling if a
+  script ever takes more than ten minutes; raise the git ceiling if a loaded
+  run is ever abandoned inside it; extend the run-queue hook if a writer that
+  `stop()` does not cover is ever seen; reverse the benchmark decision the
+  moment a failing output exists.
+
 ### 2026-12-01 — The owner task set can rank builds: rules fixed before a run, four false passes closed, nine harder tasks, one run lost
 
 - **Goal / hypothesis:** version 0 of the owner task set came out at ceiling

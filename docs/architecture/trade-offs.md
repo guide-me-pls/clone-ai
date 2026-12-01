@@ -9804,9 +9804,47 @@ identified limit to raise, and a retry would hide the failure that is still
 wanted as evidence. (b) *Mark the two files as serial in the runner*: it would
 be a fix for an unmeasured cause.
 
+**Second attempt, 2026-12-01.** The decision stands, and the failure is now
+known not to be a time limit.
+
+- *What the failing run was.* Its summary was still on disk at
+  `/tmp/mutlab/verify-run-1.log` on 2026-11-30 at 23:44 and was read then; the
+  file was lost when `/tmp` was cleared at the reboot. `npm test` took 36 s:
+  1404 of 1409 passed, five failed — `test/benchmark-compare.test.ts:107`
+  (3.1 s); `test/benchmark-run-record.test.ts:196` (917 ms) and `:236`
+  (1.3 s); `test/benchmark-owner-run.test.ts:96` (1.0 s) and `:186` (1.2 s).
+  A third file, `test/benchmark-owner-run.test.ts`, was part of the same
+  failure and is not in the task's list. Four of the five compare the commit
+  of the tree under test with a 40-hex pattern; the fifth runs one sample and
+  needs it to pass. The other tests of the same files start the same children
+  and read neither, and passed. Each failure took about its idle time (`:196`:
+  917 ms there, 962 ms at a load average of 58), so no limit was reached.
+- *Loaded runs.* With 170 CPU burners beside three suite loops (one-minute
+  load average 250–320 for ten minutes): the two files alone 11 and 5 times,
+  and six whole suites; none failed. Three suites started in the same second
+  on an idle machine: nine suites; none failed.
+- *Ruled out by measurement.* (a) Concurrent reads of one repository: with an
+  `index.lock` present, `git rev-parse HEAD` and
+  `git status --porcelain --untracked-files=no` both exit 0 on a clean and on
+  a stat-dirty index, and 960 statuses started 24 at a time on freshly
+  committed repositories gave no non-zero exit. (b) A process storm: one node
+  start consumes 42 process ids on this system, so the 3000 ids spent in four
+  seconds of the failing run were about 70 node starts; this session's own
+  peak was 1362 user processes of 4000. (c) A git storm as the trigger: the
+  system log shows 83 to 168 `git` starts a second during the failing seconds
+  and 175, 173 and 161 a second in the two verification runs that passed one
+  and twelve minutes later.
+- *What is left.* In that run `readGitState` (`benchmark/run-record.ts`)
+  returned `unknown` for the tree under test, or a sample failed, for a reason
+  the kept output does not hold. In the same test process, git reads in
+  private repositories succeeded seconds earlier (`:62` passed). The function
+  swallows the git error, so the next occurrence will again say only `unknown`
+  until the function keeps that error.
+
 **Reversal condition.** Reverse this the moment a failing output exists: keep
 the `✖` block and the error text of the next failure (the mutation runner
 keeps `errorHead` per failing test), and fix that cause with a test seen red.
+Until then nothing is changed in the two files or in `readGitState`.
 
 ## 2026-11-30 — `src/workers/worker-env.ts` is deleted, and a test refuses an unimported module
 
@@ -9846,3 +9884,149 @@ without an import (a string path, a plugin directory); add that file to the
 test's list with its runner and reason rather than deleting the test. Reverse
 the deletion when an executor config file gains a field that names environment
 variables to inherit; the old function is in git history.
+
+## 2026-12-01 — The nightly end-to-end test limits a child by what one launch costs, not by 30 seconds
+
+**Decision.** In `test/nightly-rsi.test.ts` every child process — the five
+fixture git commands and `scripts/nightly-rsi.mjs` itself — is limited to
+`min(10 min, max(30 s, 1000 × one launch))`, rounded up to a whole number of
+milliseconds, where one launch is the measured time of `node -e ""` just
+before the fixture is built. A child killed by that limit is reported as a
+kill that names the signal and the measured launch, not as exit code 1.
+
+**Evidence.** Under 170 CPU burners beside three suite loops (one-minute load
+average 250–320) the test as it was failed in 5 of 14 single-file runs and 3
+of 6 whole suites. A probe on `child_process` showed why: the script was
+killed by the test's own limit at 30 005–30 009 ms in four runs, and a
+fixture `git commit` at 30 015 ms in the fifth. With the limit raised to
+600 s the same script finished in 12 of 12 runs, in 7.2–83.9 s. Twelve pairs
+of one launch and the script, in ms: 62 → 9 207, 88 → 17 959, 167 → 11 192,
+180 → 26 101, 196 → 10 244, 315 → 16 186, 329 → 25 520, 341 → 7 182,
+346 → 16 127, 533 → 83 943, 636 → 41 065, 1 367 → 46 023. The script took
+up to 204 launches. The failure recorded on 2026-11-30 (load 182, 57 s,
+output stopped inside phase 2) is the same kill at another point: the helper
+turned the kill into exit code 1, the assertion on that code passed, and the
+next one failed on a message that said nothing about a limit. The first
+version of this change did not round: `performance.now()` has fractions, and
+under load one launch measured 40.976541 ms, so the limit was 40 976.541 and
+`child_process` threw `ERR_OUT_OF_RANGE` in every loaded run, while the
+integer floor hid it on an idle machine. The ceiling is in the decision
+because a launch is also measured in bursts: at the start of the three suites
+of the second window it was 1 228, 1 781 and 1 999 ms, which the multiple
+alone turns into limits of 20, 30 and 33 minutes for one child, where the
+longest script seen took 84 s.
+
+**Alternatives rejected.** (a) *A larger constant*: 84 s was measured under
+load, so 120 s would be the next guess — four times the wait on a real hang
+for an idle machine, and still wrong on a slower day. (b) *No limit*: a hung
+script would hang `npm test`, which has no default test timeout. (c) *A
+retry*: it doubles the time under load and hides the failure. (d) *A
+smaller multiple*: 204 is the largest ratio seen; 1000 leaves about five
+times that margin, and the margin is cheap because the limit matters only
+when a child hangs. One launch is also a noisy sample (88 ms between
+neighbours above 300 ms). (e) *No ceiling*: a launch measured in a burst
+opens a limit of twenty minutes or more per child, and a hung child would
+hold `npm test` for that long.
+
+**Reversal condition.** Raise the multiple if a loaded run is ever killed
+inside the derived limit, and record that pair here. Lower it, or lower the
+ceiling, if a real hang is found to wait longer than the owner accepts;
+raise the ceiling if a script is ever seen to take more than ten minutes. On
+an idle machine one launch is 28 ms, so the floor of 30 s still applies and
+nothing changes.
+
+## 2026-12-01 — A git read in `recent_file_changes` is limited by what the first read cost, not by 4 seconds
+
+**Decision.** In `src/main-agent/tools/recent-changes.ts` the three git reads
+of a repository no longer share a fixed 4000 ms. The first (`rev-parse
+--abbrev-ref HEAD`) is allowed the ceiling, 30 s, because nothing has been
+measured yet; its duration is the baseline. The next two (`status`, `log`)
+are allowed `min(30 s, max(4 s, 256 × first read))`. When the first read is
+abandoned at the ceiling the other two are not started. Nothing else changes:
+a read that git answers with an error still yields the same report as before.
+The three numbers are module constants, and `collectFolderReport` accepts
+them as an optional `gitLimits`, so a test can shrink them; the default is
+not meant to be overridden in production. The lane's patch follows this
+entry as written; a paragraph below says why it is not on `main`.
+
+**Evidence.** Under the same load as above, `test/recent-changes.test.ts`
+failed in 9 of 22 single-file runs and 3 of 6 whole suites with the recorded
+assertion (`assert.ok(repository?.branch)`, `actual: undefined`). The probe
+showed each of the three reads killed at 4003–4017 ms
+(`signal=SIGTERM killed=true`), so `readRepository` answered "git could not
+read this repository" on a machine where git read it in 0.07–8.6 s. One
+`git --version` and the slowest of the three reads, in ms: 218 → 494,
+256 → 447, 272 → 1 147, 294 → 1 357, 310 → 1 092, 518 → 8 592,
+651 → 6 768, 1 622 → 2 203, 2 020 → 3 174, 2 138 → 6 478, 3 156 → 5 306,
+3 464 → 2 543. The slowest read took 16.6 launches and 16 times its own
+first read (420 ms → 6 768 ms). At a load of 55 the launch cost 17–32 ms and
+one read took 1 405 ms: a burst of 83 launches, inside the 4 s limit. That is
+why moderate load passes and heavy load does not. The ceiling is 5.7 times
+the slowest first read seen (5.3 s). Even idle, a process start on this
+machine stalls now and then: a case with 270 ms of margin failed once in 73
+direct runs at a load average of 3–4 (its output was not kept; the stall is
+inferred from its duration, 2.1 s where 1.0 s is usual).
+
+**Alternatives rejected.** (a) *No limit*: the tool is bounded by design; a
+repository on a stalled mount would hold the turn for as long as the mount
+stalls. (b) *A larger constant*: it is derived from nothing and fails on a
+slower day. (c) *A retry after a timeout*: a blanket retry, and the read is
+not too slow to finish, only too slow for the limit. (d) *A separate probe
+process* (`git --version` before the reads): one more process per report to
+measure what the first read measures anyway, and a second slow call in the
+regression case. (e) *Only the test*: the test asserts the report the product
+gives, and that report depends on the machine's load; no test change can
+remove that. (f) *A regression case that waits out the real 4 s floor*: it
+would be red before and green after, at 4.3 s in every later suite run and in
+every mutation run that selects it; with the limits injectable the same case
+takes about a second. The case compares each read with a limit fixed by
+construction, never one read's duration with another's.
+
+**Why the fix is not in this change.** `src/main-agent/tools/` is on the
+repair lane's `PROTECTED` list (`scripts/nightly-rsi-policy.mjs`), so the lane
+can never commit a change to this file, and AGENTS.md rule 4 forbids a
+hand-written fix without the owner's decision; the precedent is the
+2026-11-30 Seatbelt fix, which the owner authorized by hand. The lane ran
+twice for this defect (the optimization log has both runs). The second wrote
+`test/regression/recent-changes-git-read-limit.test.ts`, which is red on the
+unfixed code and green with the patch, and a patch that follows this entry; in
+its worktree the whole suite passed 1433 of 1433, the typecheck exited 0 and
+the test lint was clean, and then it stopped at `protected-path`. Until the
+owner decides, the patch and the case are kept outside the repository, and
+the product keeps the fixed 4000 ms.
+
+**Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
+inside it, with a pair recorded here. Lower the multiple, or the ceiling, if
+a stalled repository is found to hold a turn longer than the owner accepts:
+the wait for a hung first read is now 30 s where it was 4 s.
+
+## 2026-12-01 — The cross-process run-queue test removes its directory only after the consumer has stopped
+
+**Decision.** In `test/run-queue.test.ts` the hook of "work created by
+another process is picked up after a refresh" awaits `consumer.stop()`
+before it removes the directory. No retry and no delay is added to the
+removal.
+
+**Evidence.** Under the same load the test as it was failed in 5 of 276
+single-file runs and 1 of 6 whole suites with
+`ENOTEMPTY: directory not empty, rmdir '…/clone-ai-cross-…'`. A copy whose
+hook reported what a failed removal left behind, looped under the same load,
+said five times: `entries left: journal.jsonl; run status running` (three
+times) `or verifying` (twice); `in flight ["<run id>"]; worker calls 1`. The
+body ends when the worker has been called (`worker.calls === 1`), not when
+the run has settled; the consumer then appends to `journal.jsonl` after the
+removal has unlinked it, and `rmdir` finds the directory non-empty. Under
+load the dispatch is slower than the assertion, so the removal wins the race
+more often. `RunQueueConsumer.stop()` is documented for this case ("in tests
+a directory that cannot be removed"). The copy that awaits it failed in 0 of
+274 runs under the same load.
+
+**Alternatives rejected.** (a) *`rm` with `maxRetries`*: it retries the
+symptom while the writer is still running. (b) *A fixed sleep*: wall-clock
+again. (c) *Polling for `completed`, as the first test of the file does*: it
+waits for the run and leaves the consumer's task unawaited; `stop()` is the
+method the class provides for exactly that wait.
+
+**Reversal condition.** If a writer that `stop()` does not cover is ever
+seen (a failed removal that left a file other than the journal), the hook
+must await that writer too.

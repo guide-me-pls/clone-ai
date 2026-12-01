@@ -141,7 +141,19 @@ test("work created by another process is picked up after a refresh", async (t) =
   // Main Agent 通过它自己的 Runtime 实例提案；消费者跑在另一个实例上。不重放 Journal
   // 的话，消费者永远看不到这个 Run——GUI 会宣称正在推进，而实际什么都没执行。
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-cross-"));
-  t.after(async () => rm(directory, { recursive: true, force: true }));
+  let consumer: RunQueueConsumer | undefined;
+  t.after(async () => {
+    // The consumer dispatches in the background, and the body below returns as
+    // soon as the worker was called, not when the run settled. Removing the
+    // directory first let a journal append land after the removal had begun,
+    // and `rmdir` failed with ENOTEMPTY (5 of 276 runs at a load of 250-320).
+    // `stop()` waits for the run still in flight; after it nothing writes.
+    // 消费者在后台派发，而下面的测试体在 worker 被调用后就返回，并不等 Run 落定。先删目录会让
+    // 一次 journal 追加落在删除开始之后，`rmdir` 随即以 ENOTEMPTY 失败（负载 250–320 时 276 次
+    // 里 5 次）。`stop()` 等待仍在进行中的 Run；在它之后没有任何写入。
+    await consumer?.stop();
+    await rm(directory, { recursive: true, force: true });
+  });
   const journalPath = join(directory, "journal.jsonl");
 
   const proposer = new CloneRuntime({
@@ -171,7 +183,7 @@ test("work created by another process is picked up after a refresh", async (t) =
   });
 
   const worker = new ScriptedWorker();
-  const consumer = new RunQueueConsumer({ runtime: consumerRuntime, registry: async () => new StaticAgentRegistry([worker]) });
+  consumer = new RunQueueConsumer({ runtime: consumerRuntime, registry: async () => new StaticAgentRegistry([worker]) });
   const started = await consumer.tick();
 
   assert.deepEqual(started, [run.id], "the consumer must see work created elsewhere");
