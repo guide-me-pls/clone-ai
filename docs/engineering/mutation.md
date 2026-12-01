@@ -110,6 +110,48 @@ survivors had a fresh failure that was classified as infrastructure. Read that
 number before trusting a survivor: a run on a busy machine can turn real kills
 into survivors there.
 
+## Covering a module
+
+Pinning one survivor does not move a score taken over 9,141 sites: on
+2026-11-30, 78 rules were pinned and the score stayed inside the earlier run's
+interval. To raise the score where it is lowest, cover the module whole.
+
+1. **Enumerate every mutant of the module.**
+   `npm run mutation -- --directory src/<module> --seed 1 --sample <pool size> --jobs 1 --json /tmp/<module>.json`;
+   `--dry-run` prints the pool size. A module too large to enumerate
+   (`src/main-agent`: 2,035 candidates; `src/companion-server.ts`: 1,316) is
+   sampled, with a seed other than the recorded one, so that the recorded
+   sample stays an out-of-sample check of the coverage.
+2. **Reproduce every survivor before classifying it.** Apply the swap and
+   look at the difference. Five classes: a real gap, a
+   configuration-dependent gap, unreachable by default, equivalent (it needs the
+   proof from the code — a later check that dominates it, an identity, a value
+   nobody reads — not a failure to find a difference), and a hang (a loop or a
+   wait that never ends). The official report lists the survivors with their
+   lines. To see a survivor, or to see a new test go red, copy the working tree
+   to a scratch directory, apply the swap there and run only the new test file;
+   the checkout is never touched.
+3. **One test per real gap, seen red.** Run the new test with the mutant
+   applied and with the line restored. A test that passes under its mutant is
+   not a pin. Three things were learned the hard way on 2026-12-01:
+   - **A wait that can never end is not a kill.** `node:test` has no default
+     timeout. A test waiting on something the mutant broke hangs its whole file;
+     the runner kills the run at its timeout and scores the mutant `hang`,
+     whatever other tests failed before. Wait on the condition, with a deadline
+     far longer than the wait needs (thirty seconds).
+   - **The deadline must hold the event loop open.** `AbortSignal.timeout` does
+     not: the loop drains, node:test cancels the test with `Promise resolution
+     is still pending but the event loop has already resolved`, and the runner
+     classifies that as infrastructure. Use a timer that is cleared when the
+     wait settles.
+   - **A load-sensitive test turns kills into survivors.** A test that fails in
+     the control run has its failures subtracted from every mutant, so a mutant
+     that only that test would have caught survives. Runs made under a load
+     average above 100 counted hangs that were artefacts of the load; the
+     2026-12-01 entry in `optimizations.md` says which.
+4. **Say what was not killed and why.** A module is covered when every survivor
+   has a class and a reason, not when its number is 100%.
+
 ## What counts as a candidate
 
 The pool is built from a TypeScript parse, not from a regular expression, so
