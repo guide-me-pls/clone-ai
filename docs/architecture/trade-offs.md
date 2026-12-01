@@ -143,6 +143,23 @@ qpdf tesseract graphviz`; remove the `.venv`, `office-runtime` and
 `evaluation/node_modules` under `.clone-ai/external/workspace-bench`.
 Nothing under `src/` depends on any of it.
 
+
+**Outcome, 2026-12-01, evening.** The cost reversal condition is met. The
+judge ran through the local gateway on its first attempt and the chain works
+end to end: three tasks were judged (the smoke task 100 with 4 of 7 rubrics;
+the slice tasks 329 and 269 with 0 of 14 and 0 of 18). But one task cost about
+3.3 million tokens on both sides (agent 8,164,353 and judge 1,614,713 over
+three tasks), so the 3.5-million cap stopped the pilot after 2 of the 20
+planned tasks; 20 tasks would cost about 65 million by the measured average
+and about 97 million by the smoke task alone. The zeros have two causes in the
+product and none in the adapter: the worker cannot open `.xlsx` or `.docx`
+sources (no shell and no document tool), and one turn ended with its write
+step not carried out after two planning failures. Adoption is paused until
+the owner chooses: budget again, change the harness first, or drop the
+benchmark. The result is not comparable with a leaderboard row (n is 2, the
+judge is another model, and four workspace trees were not ready). The record
+is `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`.
+
 ## 2026-11-30 — The mutation score is raised by covering whole modules; the triage seed differs from the recorded seed
 
 **Decision.** The score is raised where it is lowest by covering modules, not by
