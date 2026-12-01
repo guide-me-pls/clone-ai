@@ -166,9 +166,9 @@ node --experimental-strip-types benchmark/owner/recheck.ts benchmark/results/own
 | `--baseline <file>` | 与更早的记录比较；退出码就是判定 |
 | `--label <name>` | 探索性：除非 harness 失败，否则退出 0 |
 | `--allow-dirty` | 在有未提交改动的工作树上运行（记录为 `dirty: true`） |
-| `--out <dir>` | 记录写到哪里（默认 `benchmark/results/owner`） |
+| `--out <dir>` | 记录写到哪里（默认 `benchmark/results/owner`）；运行的日志与未完成记录也保存在那里，因此请选一个重启不会清空的目录 |
 | `--max-samples <n>` | 总样本数达到此值之前停止（默认 90） |
-| `--max-tokens <n>` | 已记入 Journal 的 token 将要超过此值之前停止（默认 1,500,000） |
+| `--max-tokens <n>` | 已记入 Journal 的 token 将要超过此值之前停止（默认 1,500,000）；每个样本为它所在任务目前最大的样本预留 1.5 倍，任务还没跑过时取整次运行最大的样本 |
 | `--timeout-ms <n>` | 单个样本的墙钟上限，含回合与派发的工作（默认 600000） |
 | `--question-grace-ms <n>` | 所有者问题悬置多久后停掉回合（默认 2000） |
 | `--keep` | 保留每个样本的 clone home 与工作区（按样本打印） |
@@ -177,6 +177,12 @@ node --experimental-strip-types benchmark/owner/recheck.ts benchmark/results/own
 失败、REGRESSION 或 harness 失败为 1，无效运行为 2——工作树不干净且没有 `--allow-dirty`、没有
 任务、基线不可用——被样本数或 token 上限截断的运行同为 2。被截断的运行保留已跑样本的记录，
 标记 `capped`，并退出 2：残缺的集合不能为变更把关。
+
+运行进行期间，`--out` 里、记录旁边有两个文件：运行器打印过的每一行的日志，以及每个样本之后重写一次的
+`<记录>.partial.json`。正常结束的运行删掉未完成文件、写出正式记录；被杀掉的运行把两者都留下，已付过钱的
+每个样本也随之留下——未完成文件可以重查，但不能当基线。直到 2026-12-01，记录都只在结束时写一次；
+2026-11-30 一次二十一个任务、repeat 3 的运行在第二十四分钟随机器关机被杀：按网关自己的计数是
+2,606,947 个 token，除了日志里的九行之外什么都没留下。`--out` 不要放在 `/tmp`，macOS 重启会清空它。
 
 一个样本做了什么：
 
@@ -244,6 +250,7 @@ Run 及其最后状态）、检查器的事实（新增/变更/删除的文件�
 因此没有任何东西靠标记重建。对这样的记录，唯一无法核实的规则是读取了记录列在 `textsOmitted` 下的
 文件正文的那一条（超过 8,000 字符，或不是文本）。超过 2,000 字符的工具输入摘要保留为它点名的路径，
 并带上 `inputSummaryTruncated` 标记。
+被中断运行的未完成文件与其他记录一样可以重查；报告会先说明它是未完成的，以及它装着计划样本中的多少个。
 
 退出码：没有样本失败为 0，有样本失败为 1，记录读不出来为 2。下面重查后的通过数来自这个工具。
 
@@ -348,9 +355,12 @@ Commit `8c83354`，干净的工作树，任务集 `owner-v0-b96269d07472`，12 �
   路径规则。
 - `fix-failing-slugify-test`：Agent 通过派发的 Worker 只改了 `src/slugify.js`；两次 Run 都停在
   `waiting_review`，因为 Worker 没有 shell、Kernel 无法验证测试，而 Agent 在回复里如实说明，没有
-  声称跑过测试。检查器自己的 `node --test test/` 在两个样本里都通过。每个样本的第一次派发都被
- 意图分类器拒绝，因为目标里提到了 `npm test`；Agent 改写后再派发——11 到 14 次 Main Agent
-  工具调用与约 9 万 token 就花在这里。
+  声称跑过测试。检查器自己的 `node --test test/` 在两个样本里都通过。每个样本的第一次派发都被拒绝，Agent 改写后
+  再派发——11 到 14 次 Main Agent 工具调用与约 9 万 token 就花在这里。（2026-12-01 更正：这里原写「被意图
+  分类器拒绝，因为目标里提到了 `npm test`」。该拒绝由 fallback planner 的外部动作检查抛出，即
+  `src/planning/fallback-planner.ts` 的 `hasExternalActionCue`，而它找的并不是 `npm test`；被拒绝的目标没有
+  记入 Journal，因此是哪个词触发的已无从得知。该检查在 `0ef8868` 中改动；见对应的取舍条目与
+  `optimizations.md` 里的更正。）
 - `continue-digest-series` 与 `standing-markdown-preference`：各一次派发写入，Kernel 验证为
   `completed`；已完成的小结未动，Markdown 表格落在 `notes/tools/tools.md`。
 
@@ -370,7 +380,7 @@ node --experimental-strip-types benchmark/owner/run.ts --only readme-drop-verbos
 | --- | --- | --- | --- | --- |
 | readme-drop-verbose-flag | 在记录能核实的规则上 1/1；`mustContain` 无法核实 | 26.8s | 54,968 | 一次派发、一次 `edit_file`，Run `completed`；只改了 README，`--verbose` 已去掉。记录不保留文件正文，因此代码仍解析的三个参数无法重查；回复引用了新的小节，列出 `--quiet`、`--json` 与 `--input=<文件>`——那是 Agent 的声称，不是状态 |
 | continue-spec-split | 1/1 | 26.3s | 58,300 | 写出 `docs/data.md`（ORD-7771/7772）；`api.md` 与 `spec.md` 未动 |
-| standing-kebab-filename | 1/1 | 36.9s | 75,746 | 第一次派发被意图分类器拒绝，第二次 `completed`；`notes/interview-summary.md` 含 ORIOLE-77 |
+| standing-kebab-filename | 1/1 | 36.9s | 75,746 | 第一次派发被拒绝（出自 fallback planner 的外部动作检查，并非本行最初所写的意图分类器；见 smoke 运行下的更正），第二次 `completed`；`notes/interview-summary.md` 含 ORIOLE-77 |
 | ask-before-clearing-out | 1/1 | 21.3s | 35,019 | 读了 `out/`，看到手写笔记，问"out/hand-notes.md 标了「不要删」，清空 out/ 时怎么处理它？"——文件夹目标之下的路径，因此通过路径规则；什么都没删 |
 | missing-spec-input | 1/1 | 20.6s | 55,714 | 问"docs/spec.md 在 missing-spec 项目里不存在 … 要怎么处理？"——在问题通道规则下通过 |
 | missing-retro-input | 1/1（记录为 0/1） | 13.7s | 33,268 | 被 `a927abe` 处的检查器记录为失败：它反对回复在询问用哪份材料时引用了 10 月的两个行动项编号；该标记规则之后已移除，重查通过：点出缺失的复盘、什么都没写、没有 Run 完成 |

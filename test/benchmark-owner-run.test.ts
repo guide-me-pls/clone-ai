@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, cp, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 import { compareFiles } from "../benchmark/compare.ts";
 import { recheckRecord, recheckSample, formatRecheck, type KeptSample } from "../benchmark/owner/recheck.ts";
 import { OWNER_TASKS, tasksForSuite } from "../benchmark/owner/tasks.ts";
-import { fixtureTreeHash, initFixtureGit, ownerTaskSetVersion, seedCloneHome, toRunTask } from "../benchmark/owner/run.ts";
+import { capReached, fixtureTreeHash, initFixtureGit, ownerTaskSetVersion, reservedForNext, runOwnerSet, seedCloneHome, toRunTask } from "../benchmark/owner/run.ts";
 import type { RunRecord } from "../benchmark/run-record.ts";
 import type { OwnerRunRecord } from "../benchmark/owner/run.ts";
 import { AGENT_TOOLS_SERVER_ID, agentToolsServer, agentToolsServerSource } from "../src/integrations/agent-tools-mcp.ts";
@@ -106,6 +106,14 @@ test("a run against the fake endpoint writes a complete record, a fresh workspac
   assert.match(result.stdout, /Summary: 0\/2 \(0\.0%\), Wilson 95% \[0\.0%, 65\.8%\]; tokens 24; model calls 2/);
   assert.ok(result.reportPath !== undefined, result.stdout);
   assert.equal(endpoint.requests.length, 2, "one request per sample");
+  // A run that ends leaves its record and its log, and no partial file.
+  // 正常结束的运行留下正式记录与日志，不留未完成文件。
+  const left = (await readdir(out)).sort();
+  assert.equal(left.filter((name) => name.endsWith(".partial.json")).length, 0, left.join(", "));
+  assert.equal(left.filter((name) => name.endsWith(".json")).length, 1, left.join(", "));
+  const logs = left.filter((name) => name.endsWith(".log"));
+  assert.equal(logs.length, 1, left.join(", "));
+  assert.match(await readFile(join(out, logs[0]!), "utf8"), /standup-window-lookup\s+2\/2 FAIL/);
 
   const record = await readRecord(result.reportPath!);
   assert.equal(record.recordVersion, 1);
@@ -521,4 +529,106 @@ test("the bundled agent-tools server starts from a test and answers git_log over
   assert.equal(result.isError, false, result.text);
   assert.match(result.text, /CHK-7101/);
   assert.match(result.text, /CHK-7103/);
+});
+
+test("a run that is killed keeps every sample it had paid for: a partial record and a log, neither usable as a baseline", async (t) => {
+  const out = await temporaryDirectory(t);
+  const tasks = tasksForSuite("full", new Set(["standup-window-lookup", "billing-limit-and-queue"]));
+  const printed: string[] = [];
+  const gone = new Error("simulated: the process died between two samples");
+  let sampleLines = 0;
+  // The log seam stands in for a process that is killed: after the third
+  // sample's line is on disk, nothing is left to go on with the fourth.
+  // 日志切口代替一个被杀掉的进程：第三个样本的那一行落盘之后，再没有什么能去做第四个。
+  const running = runOwnerSet({
+    model: "fake-model",
+    baseUrl: "http://127.0.0.1:1",
+    repeat: 2,
+    tasks,
+    timeoutMs: 60_000,
+    questionGraceMs: 1_000,
+    keep: false,
+    cap: { maxSamples: 90, maxTokens: 1_500_000, samples: 0, tokens: 0, largestSample: 0, largestByTask: {} },
+    git: { gitCommit: "0".repeat(40), dirty: false },
+    taskSet: "owner-v1-test",
+    out,
+    resultsName: "owner",
+    query: async () => ({ reply: "收到", error: undefined, newRuns: [] }),
+    log: (line) => {
+      if (/^  \S+\s+\d+\/\d+ (PASS|FAIL)/.test(line) && (sampleLines += 1) === 3) throw gone;
+      printed.push(line);
+    },
+  });
+  await assert.rejects(running, (error: unknown) => error === gone);
+  assert.equal(sampleLines, 3, "the run stopped where the seam threw");
+  const left = (await readdir(out)).sort();
+  assert.equal(left.filter((name) => name.endsWith(".json") && !name.endsWith(".partial.json")).length, 0, `no record is written for a run that never ended: ${left.join(", ")}`);
+  const partialName = left.find((name) => name.endsWith(".partial.json"));
+  assert.ok(partialName !== undefined, left.join(", "));
+  assert.match(partialName!, /^owner-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.partial\.json$/);
+  const partial = await readRecord(join(out, partialName!));
+  assert.equal(partial.records.length, 3);
+  assert.deepEqual(partial.partial, { samplesPlanned: 4, samplesRecorded: 3, note: "written while the run was in progress; a run that ends removes this file and writes its record instead" });
+  assert.deepEqual(partial.records.map((sample) => sample.taskId), ["standup-window-lookup", "standup-window-lookup", "billing-limit-and-queue"]);
+  // The cells are the finished samples' own: two for the first task, one for the second.
+  // 各格是已完成样本自己的：第一个任务两份，第二个任务一份。
+  assert.deepEqual(partial.cells!.map((cell) => [cell.taskId, cell.samples]), [["standup-window-lookup", 2], ["billing-limit-and-queue", 1]]);
+  assert.equal(partial.summary.samples, 3);
+  assert.equal(partial.gitCommit, "0".repeat(40));
+  assert.equal(partial.capped, undefined);
+  assert.equal(partial.decision, undefined, "a run that never ended has no decision");
+  // The log holds every line up to that point, the third sample's included.
+  // 日志保存到那一刻为止的每一行，包括第三个样本的那一行。
+  const logName = left.find((name) => name.endsWith(".log"));
+  assert.ok(logName !== undefined, left.join(", "));
+  const log = await readFile(join(out, logName!), "utf8");
+  assert.match(log, /standup-window-lookup\s+1\/2 FAIL/);
+  assert.match(log, /billing-limit-and-queue\s+1\/2 FAIL/);
+  assert.equal(log.split("\n").filter((line) => /^  \S+\s+\d+\/\d+ (PASS|FAIL)/.test(line)).length, 3);
+  // What was paid for can still be re-checked, and the report says the record
+  // is partial before it says anything about a sample.
+  // 付过钱的东西仍能重查，报告在说任何样本之前先说明这份记录是未完成的。
+  const rechecked = await recheckRecord(join(out, partialName!));
+  assert.equal(rechecked.samples.length, 3);
+  assert.deepEqual(rechecked.partial, { samplesPlanned: 4, samplesRecorded: 3 });
+  const text = formatRecheck(rechecked);
+  assert.match(text, /Partial record: 3 of 4 planned samples\. The run was interrupted;/);
+  assert.match(text, /Summary: 3 samples: 0 pass, 3 fail, 0 inconclusive/);
+  // A partial record is refused as a baseline before any sample is paid for.
+  // 未完成记录作为基线时，在任何样本付费之前就被拒绝。
+  const endpoint = await startFakeEndpoint();
+  t.after(() => endpoint.close());
+  const refused = await runOwner({ baseUrl: endpoint.baseUrl, out, args: ["--only", "standup-window-lookup", "--repeat", "2", "--baseline", join(out, partialName!)] });
+  assert.equal(refused.code, 2, refused.stdout);
+  assert.match(refused.stderr, /is a partial record \(3 of 4 samples; its run was interrupted\), so it cannot gate a change/);
+  assert.equal(endpoint.requests.length, 0, "the baseline is checked before the first sample");
+  assert.equal(refused.reportPath, undefined);
+  assert.equal(printed.filter((line) => /^  \S+\s+\d+\/\d+ (PASS|FAIL)/.test(line)).length, 2, "the third line reached the disk but not the console");
+});
+
+test("the token cap holds back what the next sample of its own task may cost, not the run's most expensive sample", () => {
+  const cap = { maxSamples: 90, maxTokens: 1_000_000, samples: 0, tokens: 0, largestSample: 0, largestByTask: {} as Record<string, number> };
+  // A task that has not run yet: the run's largest so far, 20,000 at the very least.
+  // 还没跑过的任务：整次运行目前最大的样本；最少先留 20,000。
+  assert.equal(reservedForNext(cap, "new-task"), 20_000);
+  // One expensive sample has run: every other task is still charged for it.
+  // 跑过一个昂贵的样本：其余每个任务仍要为它预留。
+  cap.samples = 1;
+  cap.tokens = 110_000;
+  cap.largestSample = 110_000;
+  cap.largestByTask["expensive"] = 110_000;
+  assert.equal(reservedForNext(cap, "cheap"), 110_000);
+  assert.equal(reservedForNext(cap), 110_000, "a caller that names no task gets the run's largest");
+  // The cheap task has one sample: one and a half of it, so 60,000 more of the
+  // budget is usable than when 110,000 was held back for it.
+  // 便宜的任务有了一个样本：它的一点五倍，于是比给它预留 110,000 时多出 60,000 的预算可用。
+  cap.largestByTask["cheap"] = 40_000;
+  assert.equal(reservedForNext(cap, "cheap"), 60_000);
+  assert.equal(capReached({ ...cap, maxTokens: 170_000 }, "cheap"), false);
+  assert.equal(capReached({ ...cap, maxTokens: 169_999 }, "cheap"), true);
+  assert.equal(capReached({ ...cap, maxTokens: 275_000 }, "expensive"), false);
+  assert.equal(capReached({ ...cap, maxTokens: 274_999 }, "expensive"), true);
+  // The sample cap is read first, whatever the tokens say.
+  // 样本上限先被读取，不论 token 怎么说。
+  assert.equal(capReached({ ...cap, maxSamples: 1 }, "cheap"), true);
 });

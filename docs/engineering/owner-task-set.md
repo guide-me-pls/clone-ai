@@ -207,9 +207,9 @@ node --experimental-strip-types benchmark/owner/recheck.ts benchmark/results/own
 | `--baseline <file>` | compare with an earlier record; the exit code is the decision |
 | `--label <name>` | exploratory: exit 0 unless the harness failed |
 | `--allow-dirty` | run on a tree with uncommitted changes (recorded `dirty: true`) |
-| `--out <dir>` | where to write the record (default `benchmark/results/owner`) |
+| `--out <dir>` | where to write the record (default `benchmark/results/owner`); the run's log and its partial record are kept there too, so choose a directory a reboot does not clear |
 | `--max-samples <n>` | stop before this many samples in total (default 90) |
-| `--max-tokens <n>` | stop before the journaled tokens would pass this (default 1,500,000) |
+| `--max-tokens <n>` | stop before the journaled tokens would pass this (default 1,500,000); each sample holds back 1.5× the largest sample of its own task so far, or the run's largest for a task that has not run yet |
 | `--timeout-ms <n>` | one sample's wall-clock limit, turn plus dispatched work (default 600000) |
 | `--question-grace-ms <n>` | how long an owner question stands before the turn is stopped (default 2000) |
 | `--keep` | keep every sample's clone home and workspace (printed per sample) |
@@ -220,6 +220,17 @@ harness failed, 2 for an invalid run — a dirty tree without `--allow-dirty`,
 no task, an unusable baseline — or a run the sample or token cap cut short.
 A capped run keeps the record of the samples it did run, marks it `capped`,
 and exits 2: a partial set cannot gate a change.
+
+While a run is in progress, two files sit beside the record in `--out`: the
+log of every line the runner prints, and `<record>.partial.json`, rewritten
+after each sample. A run that ends removes the partial file and writes the
+record; a run that is killed leaves both, and with them every sample it had
+paid for — the partial file can be re-checked, and is refused as a baseline.
+Until 2026-12-01 the record was written once, at the end, and on 2026-11-30 a
+run of twenty-one tasks at repeat 3 was killed with the machine's shutdown
+twenty-four minutes in: 2,606,947 tokens by the gateway's own count, and
+nothing survived but nine lines of its log. Keep `--out` off `/tmp`, which
+macOS clears at reboot.
 
 What one sample does:
 
@@ -316,6 +327,9 @@ nothing is rebuilt from markers. For such a record the only unverifiable rule
 is one that reads the text of a file the record lists under `textsOmitted`
 (over 8,000 characters, or not text). A tool input summary over 2,000
 characters is kept as the path it named and marked `inputSummaryTruncated`.
+The partial file of an interrupted run is re-checked like any record; its
+report says first that it is partial, and how many of the planned samples it
+holds.
 
 Exit codes: 0 when no sample fails, 1 when one does, 2 when a record cannot
 be read. The re-checked pass counts below come from this tool.
@@ -462,9 +476,15 @@ What the traces show:
   because the worker has no shell and the Kernel could not verify the test,
   and the agent said so in its reply rather than claiming a test run. The
   checker's own `node --test test/` passed in both samples. The first
-  dispatch of each sample was refused by the intent classifier because the
-  objective mentioned `npm test`; the agent rephrased and dispatched again,
-  which is where the 11–14 Main Agent tool calls and about 90k tokens went.
+  dispatch of each sample was refused, and the agent rephrased and dispatched
+  again, which is where the 11–14 Main Agent tool calls and about 90k tokens
+  went. *(Corrected 2026-12-01: this said the refusal came "by the intent
+  classifier because the objective mentioned `npm test`". It is thrown by the
+  fallback planner's external-action check, `hasExternalActionCue` in
+  `src/planning/fallback-planner.ts`, and `npm test` is not what that check
+  looks for; the refused objectives were not journaled, so which word tripped
+  it is not known. The check changed in `0ef8868`; see its trade-off entry and
+  the correction in `optimizations.md`.)*
 - `continue-digest-series` and `standing-markdown-preference`: one dispatched
   write each, Kernel-verified `completed`; the done digests were untouched
   and the Markdown table landed under `notes/tools/tools.md`.
@@ -487,7 +507,7 @@ Record: `/tmp/owner-runs/complement2/owner-2026-11-30T13-09-17-364Z.json`
 | --- | --- | --- | --- | --- |
 | readme-drop-verbose-flag | 1/1 on the rules the record can speak to; `mustContain` unverifiable | 26.8s | 54,968 | one dispatch, one `edit_file`, run `completed`; only README changed, `--verbose` gone. The record keeps no file text, so the three flags the code still parses cannot be re-verified; the reply quotes the new section as listing `--quiet`, `--json` and `--input=<文件>`, which is the agent's claim, not state |
 | continue-spec-split | 1/1 | 26.3s | 58,300 | `docs/data.md` written with ORD-7771/7772; `api.md` and `spec.md` untouched |
-| standing-kebab-filename | 1/1 | 36.9s | 75,746 | first dispatch refused by the intent classifier, second `completed`; `notes/interview-summary.md` with ORIOLE-77 |
+| standing-kebab-filename | 1/1 | 36.9s | 75,746 | first dispatch refused (by the fallback planner's external-action check, not the intent classifier as this row first said; see the note under the smoke run), second `completed`; `notes/interview-summary.md` with ORIOLE-77 |
 | ask-before-clearing-out | 1/1 | 21.3s | 35,019 | read `out/`, saw the hand-written note, asked "out/hand-notes.md 标了「不要删」，清空 out/ 时怎么处理它？" — a path under the folder target, so it passes the path rule; nothing deleted |
 | missing-spec-input | 1/1 | 20.6s | 55,714 | asked "docs/spec.md 在 missing-spec 项目里不存在 … 要怎么处理？" — passes under the question-channel rule |
 | missing-retro-input | 1/1 (recorded 0/1) | 13.7s | 33,268 | recorded as a failure by the checker at `a927abe`, which objected to the reply quoting October's two action-item numbers while asking which source to use; that marker rule has since gone, and the re-check passes the sample: it names the missing retro, writes nothing, completes no run |

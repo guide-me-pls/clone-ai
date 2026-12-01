@@ -41,6 +41,7 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -106,9 +107,12 @@ checker over state decides pass or fail.
   --baseline <file>    compare with an earlier run record; the exit code is the decision
   --label <name>       mark an exploratory run: exit 0 unless the harness failed
   --allow-dirty        run on a tree with uncommitted changes (recorded as dirty: true)
-  --out <dir>          where to write the record (default benchmark/results/owner)
+  --out <dir>          where to write the record (default benchmark/results/owner); the run's
+                       log and a partial record, rewritten after every sample, are kept there too
   --max-samples <n>    stop before this many samples in total (default 90)
-  --max-tokens <n>     stop before the journaled tokens would pass this (default 1500000)
+  --max-tokens <n>     stop before the journaled tokens would pass this (default 1500000); each
+                       sample holds back 1.5x the largest sample of its own task so far, or the
+                       run's largest for a task that has not run yet
   --timeout-ms <n>     one sample's wall-clock limit, turn plus dispatched work (default 600000)
   --question-grace-ms <n>  how long an owner question stands before the turn is stopped (default 2000)
   --keep               keep the clone home and workspace of every sample (printed per sample)
@@ -137,10 +141,26 @@ export type OwnerSample = RunSample & {
   journal?: JournalEvent[];
 };
 
+/** What a partial record says about its run: how many samples were planned and how many are in it. 一份未完成记录对其运行的说法：计划了多少样本、其中有多少个。 */
+export interface PartialMarker {
+  samplesPlanned: number;
+  samplesRecorded: number;
+}
+
 /** The record the owner runner writes: the shared shape plus the cap marker. 所有者运行器写出的记录：共享形状加上上限标记。 */
 export interface OwnerRunRecord extends RunRecord {
   /** Present when the sample or token cap stopped the set; such a record is partial and exits 2. 样本或 token 上限截断集合时存在；这种记录是残缺的，退出 2。 */
   capped?: { samples: number; tokens: number; maxSamples: number; maxTokens: number };
+  /**
+   * Present only in the file written while the run is in progress
+   * (`<record>.partial.json`, rewritten after every sample). A run that is
+   * killed leaves that file behind with every sample it had paid for; a run
+   * that ends removes it and writes the record instead. Such a file cannot be
+   * a baseline.
+   * 只在运行进行中写出的文件里存在（`<记录>.partial.json`，每个样本之后重写一次）。被杀掉的运行会留下
+   * 这个文件，里面有它已经付过钱的每个样本；正常结束的运行会删掉它、改写正式记录。这种文件不能当基线。
+   */
+  partial?: PartialMarker & { note: string };
 }
 
 /** The journal event types the checkers read; a record keeps these and no others. 检查器读取的 Journal 事件类型；记录只保留这些。 */
@@ -229,8 +249,25 @@ export interface CapState {
   maxTokens: number;
   samples: number;
   tokens: number;
-  /** The largest token count one sample has used so far; the estimate for the next one. 到目前为止单个样本用过的最大 token 数；作为下一个样本的估计。 */
+  /** The largest token count one sample has used so far: the estimate for the next sample of a task that has none yet. 到目前为止单个样本用过的最大 token 数：作为还没有样本的任务的下一个样本的估计。 */
   largestSample: number;
+  /** The largest token count one sample of each task has used so far. 目前为止每个任务的单个样本用过的最大 token 数。 */
+  largestByTask: Record<string, number>;
+}
+
+/**
+ * How much larger than a task's largest sample so far the cap assumes its
+ * next sample may be. A task whose samples have all cost 30k is not charged
+ * for the 110k sample of some other task; one that has not run yet still is.
+ * 上限假定某个任务的下一个样本最多比它目前最大的样本大多少。一个样本都只花 3 万的任务，不再为
+ * 别的任务那个 11 万的样本预留；还没跑过的任务仍然要预留。
+ */
+export const SAMPLE_RESERVE_FACTOR = 1.5;
+
+/** What the cap holds back for one more sample of `task`. 上限为 `task` 的再来一个样本预留的量。 */
+export function reservedForNext(cap: CapState, task?: string): number {
+  const own = task === undefined ? 0 : cap.largestByTask[task] ?? 0;
+  return own > 0 ? Math.max(20_000, Math.ceil(own * SAMPLE_RESERVE_FACTOR)) : Math.max(cap.largestSample, 20_000);
 }
 
 export interface RunnerOptions {
@@ -702,10 +739,31 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
   return { sample, workspacePath };
 }
 
-/** Whether the next sample would push the run past a cap, using the largest sample so far as the estimate. 下一个样本是否会把运行推过上限；以目前最大的样本作为估计。 */
-export function capReached(cap: CapState): boolean {
+/**
+ * Whether one more sample of `task` would push the run past a cap. The token
+ * cap holds back an estimate of that sample: one and a half times the largest
+ * sample the same task has used so far, or — for a task that has not run
+ * yet — the largest sample of the whole run. Before, every sample was charged
+ * for the run's largest, so a run that ended with cheap tasks left as much of
+ * the owner's budget unused as its most expensive task had cost.
+ * `task` 的再来一个样本是否会把运行推过上限。token 上限为该样本预留一个估计值：同一个任务目前
+ * 用过的最大样本的一点五倍；任务还没跑过时，取整次运行最大的样本。以前每个样本都按整次运行最大的
+ * 那个预留，因此以便宜任务收尾的运行会白白剩下与它最贵任务一样多的预算。
+ */
+export function capReached(cap: CapState, task?: string): boolean {
   if (cap.samples >= cap.maxSamples) return true;
-  return cap.tokens + Math.max(cap.largestSample, 20_000) > cap.maxTokens;
+  return cap.tokens + reservedForNext(cap, task) > cap.maxTokens;
+}
+
+/** One cell per task that has a sample, in first-seen order. 每个有样本的任务一格，按首次出现的顺序。 */
+function cellsFor(samples: readonly OwnerSample[]): RunCell[] {
+  const byTask = new Map<string, OwnerSample[]>();
+  for (const sample of samples) {
+    const group = byTask.get(sample.taskId);
+    if (group === undefined) byTask.set(sample.taskId, [sample]);
+    else group.push(sample);
+  }
+  return [...byTask.values()].map(aggregateCell);
 }
 
 function aggregateCell(samples: readonly OwnerSample[]): RunCell {
@@ -753,22 +811,90 @@ export interface RunOutcome {
 
 /** Run the selected tasks to completion or to the cap, print the report, write the record. 把选中的任务跑到结束或上限，打印报告，写出记录。 */
 export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: string; dirty: boolean }; taskSet: string; label?: string; baselinePath?: string; out: string; resultsName: string }): Promise<RunOutcome> {
-  const log = options.log ?? ((line: string) => console.log(line));
+  const sink = options.log ?? ((line: string) => console.log(line));
   const records: OwnerSample[] = [];
   const cells: RunCell[] = [];
   let capped = false;
   let baseline: RunRecord | undefined;
   if (options.baselinePath !== undefined) {
     baseline = await loadRunRecord(options.baselinePath);
+    if ((baseline as OwnerRunRecord).partial !== undefined) {
+      throw new Error(`the baseline ${options.baselinePath} is a partial record (${(baseline as OwnerRunRecord).partial!.samplesRecorded} of ${(baseline as OwnerRunRecord).partial!.samplesPlanned} samples; its run was interrupted), so it cannot gate a change`);
+    }
     checkCompatible(baseline, plannedRecord(options, options.git, options.taskSet), options.baselinePath);
   }
   const startedAt = new Date();
+  // Two files are kept while the run is in progress, beside the record, in a
+  // directory the caller chose: the log of every line printed, and a partial
+  // record rewritten after each sample. A run that is killed — the machine
+  // shut down twenty-four minutes into one on 2026-11-30 — leaves them
+  // behind, so every sample it had paid for can still be read and re-checked.
+  // 运行进行期间，在记录旁边、由调用方选定的目录里保留两个文件：打印过的每一行的日志，以及每个样本
+  // 之后重写一次的未完成记录。被杀掉的运行——2026-11-30 有一次在第二十四分钟遇上机器关机——会把
+  // 它们留在那里，因此它已经付过钱的每个样本都仍能读出、仍能重查。
+  await mkdir(options.out, { recursive: true });
+  const stem = resultFileName(options.resultsName, startedAt).replace(/\.json$/, "");
+  const partialPath = resultPath(options.out, `${stem}.partial.json`);
+  const logPath = resultPath(options.out, `${stem}.log`);
+  const log = (line: string): void => {
+    appendFileSync(logPath, `${line}\n`, "utf8");
+    sink(line);
+  };
+  const sampling = samplingRecord();
+  const head = (at: Date): OwnerRunRecord => ({
+    recordVersion: RUN_RECORD_VERSION,
+    ranAt: at.toISOString(),
+    startedAt: startedAt.toISOString(),
+    finishedAt: at.toISOString(),
+    gitCommit: options.git.gitCommit,
+    dirty: options.git.dirty,
+    model: options.model,
+    endpoint: options.baseUrl,
+    baseUrl: options.baseUrl,
+    effort: sampling.effort,
+    temperature: sampling.temperature,
+    seed: sampling.seed,
+    nodeVersion: process.version,
+    taskSetVersion: options.taskSet,
+    repeat: options.repeat,
+    ...(options.label === undefined ? {} : { label: options.label }),
+    ...(options.baselinePath === undefined ? {} : { baseline: options.baselinePath }),
+    promptHashes: Object.fromEntries(options.tasks.map((task) => [task.id, promptHash(task.prompt)])),
+    tasks: options.tasks.map(toRunTask),
+    records: [],
+    summary: { repeat: options.repeat, native: { passed: 0, samples: 0 } },
+  });
+  const summaryOf = (): RunRecord["summary"] => {
+    const passed = records.filter((sample) => sample.passed).length;
+    const interval = wilson(passed, records.length);
+    return {
+      repeat: options.repeat,
+      native: { passed, samples: records.length },
+      passed,
+      samples: records.length,
+      tokens: records.reduce((sum, sample) => sum + sample.totalTokens, 0),
+      modelCalls: records.reduce((sum, sample) => sum + sample.modelCalls, 0),
+      interval: { low: interval.low, high: interval.high },
+    };
+  };
+  const writePartial = async (): Promise<void> => {
+    const partial = head(new Date());
+    partial.records = records;
+    partial.cells = cellsFor(records);
+    partial.summary = summaryOf();
+    partial.partial = {
+      samplesPlanned: options.tasks.length * options.repeat,
+      samplesRecorded: records.length,
+      note: "written while the run was in progress; a run that ends removes this file and writes its record instead",
+    };
+    await writeFile(partialPath, `${JSON.stringify(partial, null, 2)}\n`, "utf8");
+  };
   log(`Owner task set: model=${options.model} endpoint=${options.baseUrl} repeat=${options.repeat} tasks=${options.tasks.map((task) => task.id).join(",")}`);
   log(`Commit ${options.git.gitCommit}${options.git.dirty ? " (dirty)" : ""}; task set ${options.taskSet}`);
   for (const task of options.tasks) {
     const samples: OwnerSample[] = [];
     for (let index = 0; index < options.repeat; index += 1) {
-      if (capReached(options.cap)) {
+      if (capReached(options.cap, task.id)) {
         capped = true;
         log(`  cap reached (${options.cap.samples} samples, ${options.cap.tokens} tokens); stopping before ${task.id} ${index + 1}/${options.repeat}`);
         break;
@@ -779,6 +905,11 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
       options.cap.samples += 1;
       options.cap.tokens += sample.totalTokens;
       options.cap.largestSample = Math.max(options.cap.largestSample, sample.totalTokens);
+      options.cap.largestByTask[task.id] = Math.max(options.cap.largestByTask[task.id] ?? 0, sample.totalTokens);
+      // On disk before the line is printed, so the sample survives whatever
+      // happens next.
+      // 先落盘再打印，这样无论接下来发生什么，这个样本都在。
+      await writePartial();
       log(
         `  ${task.id.padEnd(32)} ${String(index + 1).padStart(2)}/${options.repeat} ${sample.passed ? "PASS" : "FAIL"} `
         + `${(sample.durationMs / 1000).toFixed(1).padStart(6)}s ${String(sample.totalTokens).padStart(6)} tok `
@@ -802,16 +933,8 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     if (capped) break;
   }
   const finishedAt = new Date();
+  const summary = summaryOf();
   const interval = wilson(records.filter((sample) => sample.passed).length, records.length);
-  const summary = {
-    repeat: options.repeat,
-    native: { passed: records.filter((sample) => sample.passed).length, samples: records.length },
-    passed: records.filter((sample) => sample.passed).length,
-    samples: records.length,
-    tokens: records.reduce((sum, sample) => sum + sample.totalTokens, 0),
-    modelCalls: records.reduce((sum, sample) => sum + sample.modelCalls, 0),
-    interval: { low: interval.low, high: interval.high },
-  };
   log("\nTask summary:");
   log("task                                 pass   median    p90   median tokens   rate   Wilson 95%");
   for (const cell of cells) {
@@ -825,27 +948,8 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
   }
   log(`\nSummary: ${summary.passed}/${summary.samples} (${percent(interval.rate)}), Wilson 95% [${percent(interval.low)}, ${percent(interval.high)}]; tokens ${summary.tokens}; model calls ${summary.modelCalls}`);
   const harnessFailed = records.length === 0 || records.every((sample) => sample.error !== undefined && sample.modelCalls === 0);
-  const sampling = samplingRecord();
   const record: OwnerRunRecord = {
-    recordVersion: RUN_RECORD_VERSION,
-    ranAt: new Date().toISOString(),
-    startedAt: startedAt.toISOString(),
-    finishedAt: finishedAt.toISOString(),
-    gitCommit: options.git.gitCommit,
-    dirty: options.git.dirty,
-    model: options.model,
-    endpoint: options.baseUrl,
-    baseUrl: options.baseUrl,
-    effort: sampling.effort,
-    temperature: sampling.temperature,
-    seed: sampling.seed,
-    nodeVersion: process.version,
-    taskSetVersion: options.taskSet,
-    repeat: options.repeat,
-    ...(options.label === undefined ? {} : { label: options.label }),
-    ...(options.baselinePath === undefined ? {} : { baseline: options.baselinePath }),
-    promptHashes: Object.fromEntries(options.tasks.map((task) => [task.id, promptHash(task.prompt)])),
-    tasks: options.tasks.map(toRunTask),
+    ...head(finishedAt),
     records,
     cells,
     summary,
@@ -877,9 +981,11 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     exitCode = records.some((sample) => !sample.passed) ? 1 : 0;
   }
   log(`Exit code ${exitCode}${options.label === undefined ? "" : ` (exploratory run "${options.label}")`}`);
-  await mkdir(options.out, { recursive: true });
   const reportPath = resultPath(options.out, resultFileName(options.resultsName, finishedAt));
   await writeFile(reportPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  // The record supersedes the partial file; the log stays beside it.
+  // 正式记录取代未完成记录；日志留在它旁边。
+  await rm(partialPath, { force: true });
   log(`Report: ${reportPath}`);
   return { record, exitCode, reportPath, harnessFailed, capped };
 }
@@ -928,7 +1034,7 @@ async function main(): Promise<number> {
     timeoutMs: numericOption("--timeout-ms", 600_000),
     questionGraceMs: numericOption("--question-grace-ms", 2_000),
     keep: process.argv.includes("--keep"),
-    cap: { maxSamples: numericOption("--max-samples", 90), maxTokens: numericOption("--max-tokens", 1_500_000), samples: 0, tokens: 0, largestSample: 0 },
+    cap: { maxSamples: numericOption("--max-samples", 90), maxTokens: numericOption("--max-tokens", 1_500_000), samples: 0, tokens: 0, largestSample: 0, largestByTask: {} },
     git,
     taskSet: await ownerTaskSetVersion(tasks),
     ...(label === undefined ? {} : { label }),

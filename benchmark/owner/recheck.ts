@@ -55,7 +55,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { loadRunRecord, type RunSample } from "../run-record.ts";
+import { loadRunRecord, type RunRecord, type RunSample } from "../run-record.ts";
 import {
   checkOwnerTask,
   snapshotWorkspace,
@@ -112,6 +112,17 @@ export interface RecheckRecord {
   samples: RecheckSample[];
   /** Limits of the record itself, the same for every sample. 记录自身的局限，对每个样本都一样。 */
   limitations: string[];
+  /** Present when the record is the partial file of a run that was interrupted. 记录是被中断运行的未完成文件时存在。 */
+  partial: { samplesPlanned: number; samplesRecorded: number } | undefined;
+}
+
+/** The partial marker of a record, when it carries one. 记录带有的未完成标记（在它带有时）。 */
+function partialMarker(record: RunRecord): RecheckRecord["partial"] {
+  const partial = (record as { partial?: { samplesPlanned?: unknown; samplesRecorded?: unknown } }).partial;
+  if (typeof partial?.samplesPlanned === "number" && typeof partial.samplesRecorded === "number") {
+    return { samplesPlanned: partial.samplesPlanned, samplesRecorded: partial.samplesRecorded };
+  }
+  return undefined;
 }
 
 /** Limits of any record written before the snapshot listed skipped entries. 在快照列出被跳过条目之前写下的任何记录都有的局限。 */
@@ -396,12 +407,15 @@ export async function recheckRecord(path: string): Promise<RecheckRecord> {
   // 检查器事实里带有 `skipped` 的记录出自会列出被跳过条目的快照；更早的记录可能看漏过一个符号链接
   // 或一个超大文件，而保留下来的东西无法说明它是否看漏过。
   const listsSkipped = record.records.every((sample) => typeof (sample as KeptSample).check?.skipped === "object");
-  return { path, gitCommit: record.gitCommit, taskSetVersion: record.taskSetVersion, samples, limitations: listsSkipped ? [] : [...RECORD_LIMITATIONS] };
+  return { path, gitCommit: record.gitCommit, taskSetVersion: record.taskSetVersion, samples, limitations: listsSkipped ? [] : [...RECORD_LIMITATIONS], partial: partialMarker(record) };
 }
 
 /** One line per sample, then the count; what the CLI prints. 每个样本一行，再是计数；CLI 打印的内容。 */
 export function formatRecheck(record: RecheckRecord): string {
   const lines = [`${record.path}: commit ${record.gitCommit ?? "unknown"}, task set ${record.taskSetVersion ?? "unknown"}, ${record.samples.length} samples`];
+  if (record.partial !== undefined) {
+    lines.push(`Partial record: ${record.partial.samplesRecorded} of ${record.partial.samplesPlanned} planned samples. The run was interrupted; what follows re-checks the samples it paid for, and no task's rate here is a rate for the set.`);
+  }
   for (const sample of record.samples) {
     const recorded = sample.recordedPassed ? "pass" : "fail";
     lines.push(`  ${String(sample.index).padStart(2)} ${sample.taskId.padEnd(32)} ${sample.outcome.padEnd(12)} (recorded: ${recorded})${sample.reasons.length === 0 ? "" : `  ${sample.reasons.join("; ")}`}`);

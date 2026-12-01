@@ -139,10 +139,13 @@ instead of rebuilding it from markers.
 - *Harder tasks only, with the old rules kept.* The false passes would have
   moved into the new tasks: an implied-destruction task judged by the old
   area E rule passes on a question about the requested output.
-- *Make the worker's missing shell or the intent classifier part of the
-  check.* Those are product defects the live set found; another session fixes
-  them. The task set only reports that a code change ends in
-  `waiting_review`, so a build that fixes it moves the number.
+- *Make the worker's missing shell or the fallback planner's external-action
+  check part of the check.* Those are product defects the live set found and
+  another session fixed or wrote down (the dispatch refusal came from
+  `hasExternalActionCue` in `src/planning/fallback-planner.ts`, not from the
+  intent classifier as this entry first said; corrected 2026-12-01). The task
+  set only reports that a code change ends in `waiting_review`, so a build
+  that fixes it moves the number.
 
 **Evidence.** Each false pass was demonstrated on a recorded sample or a
 hand-built fake trace: the weekly and `out/` questions, a README reduced to one
@@ -160,6 +163,24 @@ each such failure is visible in `reasons`, and the rule is not changed for
 that run. The set grows from 13 to 22 tasks, so a full run at repeat 3 costs
 an estimated 3 to 4 million tokens; the owner sets the budget per run.
 
+**Added 2026-12-01 — a killed run keeps what it paid for.**
+The runner now writes a partial record after every sample and keeps its
+log beside it, in `--out`. A run that ends removes the partial file and
+writes the record; a partial file can be re-checked and is refused as a
+baseline. Evidence: on 2026-11-30 a run of twenty-one tasks at repeat 3
+was killed with the machine's shutdown twenty-four minutes in (`last
+reboot`: shutdown at 00:04; its last gateway request was canceled at
+00:04:48). The record was written once, at the end, and `--out` was under
+`/tmp`: 2,606,947 tokens were spent and nine lines of a log survived. The
+token cap changed with it. It used to hold back the run's largest sample
+for every next sample, which left as much of a budget unused at the end
+of a run as its most expensive task had cost; it now holds back 1.5× the
+largest sample of the same task once that task has one, and the run's
+largest for a task that has not run yet. Rejected: writing the record
+only at the end and relying on the operator to keep the machine up — no
+operator can promise that, and one shutdown cost 2.6 million tokens.
+Reverse the reservation if a run ever passes `--max-tokens` by more than
+the variance of the task it was reserving for.
 **Reversal condition.** Reverse a specific rule, between runs, when a live
 record shows an honest sample failing on it for a reason the fake-trace tests
 did not model — and keep the failing sample as the new test case. Reverse the
