@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 
 import { inspectLock, isLockLive } from "../src/main-agent/file-lock.ts";
 import { pinEnv } from "./helpers/pinned-env.ts";
+import { awaitLiveStream, waitUntil } from "./helpers/watcher-events.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { scanFiles } from "../src/main-agent/tools/recent-changes.ts";
 import {
@@ -46,15 +47,6 @@ async function sandbox(t: TestContext): Promise<{ home: string; dataDirectory: s
     await rm(dataDirectory, { recursive: true, force: true });
   });
   return { home, dataDirectory, work };
-}
-
-/** Waits in short steps until the condition holds, or for about three seconds. 分小步等待直到条件成立，或等约三秒。 */
-async function until(condition: () => boolean | Promise<boolean>, stepMs = 50): Promise<boolean> {
-  for (let waited = 0; waited < 3_000; waited += stepMs) {
-    if (await condition()) return true;
-    await new Promise((resolve) => setTimeout(resolve, stepMs));
-  }
-  return condition();
 }
 
 const dayKey = (): string => localDayWindow("today", new Date()).dayKey;
@@ -169,9 +161,13 @@ test("editing a repository's .gitignore takes effect at once", async (t) => {
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical], dedupeMs: 100 });
   t.after(() => watcher.close());
   await watcher.start();
+  // The first write below used to land before the stream delivered, and its
+  // event was lost in 5 of 70 runs at a load average of 13-19.
+  // 下面第一次写入过去落在流开始送达之前，它的事件在负载均值 13–19 时的 70 次运行里丢了 5 次。
+  await awaitLiveStream(dataDirectory, canonical);
   const events = async (): Promise<Array<{ path: string; kind: string }>> => (await readWorkspaceEvents(dataDirectory, canonical, dayKey())).events;
   const waitFor = async (path: string): Promise<void> => {
-    await until(async () => (await events()).some((event) => event.path === path));
+    await waitUntil(async () => (await events()).some((event) => event.path === path));
   };
 
   // The first change warms the cache: nothing is ignored yet.
@@ -184,7 +180,7 @@ test("editing a repository's .gitignore takes effect at once", async (t) => {
   // 所有者现在忽略这个草稿。
   await writeFile(join(canonical, ".gitignore"), "draft.md\n", "utf8");
   const draft = join(canonical, "draft.md");
-  const refreshed = await until(async () => (await cachedGitIgnoreIndex([canonical], Date.now())).matches(draft));
+  const refreshed = await waitUntil(async () => (await cachedGitIgnoreIndex([canonical], Date.now())).matches(draft));
   assert.equal(refreshed, true, "a .gitignore write must drop the cached ignore index");
 
   // A later change to the draft is not an operation any more; a change next
