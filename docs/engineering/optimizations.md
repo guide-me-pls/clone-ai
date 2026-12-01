@@ -31,6 +31,81 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-01 — The `recent_file_changes` read limit is landed, by a hand fix the owner authorized
+
+- **Goal / hypothesis:** close the item [the entry below](#2026-12-01--three-load-sensitive-tests-two-repaired-in-the-tests-one-patched-by-the-repair-lane-and-stopped-by-its-protected-path-gate-the-two-benchmark-files-are-not-reproduced-a-second-time)
+  left open: `recent_file_changes` drops the branch of a repository, or
+  calls the repository unreadable, when a git read takes longer than a fixed
+  4 s. The lane had produced the patch and a red case; the only thing
+  missing was permission to land it, and landing that patch unchanged should
+  turn the case green without any other change.
+- **Trade-off:** [a git read in `recent_file_changes` is limited by what the
+  first read
+  cost](../architecture/trade-offs.md#2026-12-01--a-git-read-in-recent_file_changes-is-limited-by-what-the-first-read-cost-not-by-4-seconds).
+  Its paragraph "Update, 2026-12-01: the owner authorized the hand fix" was
+  committed first, as `19ecaaae`, before the change it allows.
+- **Change:** nothing in it is written by hand. (1)
+  `src/main-agent/tools/recent-changes.ts`: the lane's patch from its second
+  run, applied unchanged — `git diff` between the two commits is byte for
+  byte the patch saved from the lane's worktree (sha256 `c9c0ad75…`):
+  `GIT_READ_LIMITS` (floor 4000 ms, multiple 256, ceiling 30 000 ms),
+  `gitReadLimitMs`, the first read of a repository allowed the ceiling and the
+  next two `gitReadLimitMs(first read)`, a first read abandoned at the ceiling
+  not followed by the other two, and an optional `gitLimits` on
+  `collectFolderReport`. The three git commands, their flags, and
+  `recentFileChangesTool` are not changed. (2)
+  `test/regression/recent-changes-git-read-limit.test.ts`: the lane's phase-1
+  file, copied unchanged (sha256 `e8791a52…`). (3) This entry, a results
+  entry and the CHANGELOG, in both languages.
+- **Eval:** no provider; deterministic.
+
+  | Command | Before (`012e199`) | After |
+  |---|---|---|
+  | `node --experimental-strip-types --test test/regression/recent-changes-git-read-limit.test.ts`, 60 runs at idle | red 60 of 60: 1 failing assertion (the status is still reported where a limit pinned to 20 ms should have abandoned it) | green 60 of 60 |
+  | `node --experimental-strip-types --test test/recent-changes.test.ts`, 20 runs at idle | 4 of 4 each time: an idle machine never reaches 4 s | 4 of 4 each time |
+  | the file alone, looped under load (window 2 of the entry below: 170 burners beside three suites, one-minute load average 250–320) | 18 of 24 runs failed | with this patch: 0 of 20 |
+  | `npm test`, three trees at once under load (windows 1 and 2 of the entry below) | 3 of 6 failed | with this patch: 0 of 3 |
+  | `git diff 19ecaaae HEAD -- src/main-agent/tools/recent-changes.ts` | — | identical to the lane's saved patch |
+  | the four checks, on the commit object that was then moved onto `main`, in a private clone at it and with one copy of the suite | — | `npm test` **1553 of 1553**, `npm run typecheck` exit 0, `npm run lint:tests` 195 files clean, `npm run gate` PASS with the baseline unchanged; the numbers are those of the last run, on the tree that carries this sentence |
+
+  The same four checks on `19ecaaae`, the authorization commit, which
+  changes two documents: `npm test` 1552 of 1552, typecheck exit 0,
+  `lint:tests` 194 files clean, gate PASS with the baseline unchanged.
+- **Benchmark run:** none. Every row is a test run with no model. The two
+  loaded rows are the windows described in the entry below, measured with
+  this same patch before the reboot; no load was created for this landing,
+  for the reason given there under *Cons* (8).
+- **Execution chain:** one session, no subagents, no model call. (1) Asked
+  after the entry below was landed (`ead8f1d`), the owner answered
+  "Yes, hand-fix". (2) The authorization paragraph in both trade-off files;
+  the four checks on its commit object; `19ecaaae` moved onto `main` and
+  pushed. (3) The lane's patch and case read back from the shared notes
+  folder, with the digests recorded at 10:42 when they were copied out of the
+  lane's worktree; `git apply --check` against `main` at `012e199`, where the
+  file is unchanged since the lane's base `0fca491`. (4) The case copied into
+  the tree; 60 runs red on the unfixed code. (5) The patch applied; the case
+  60 runs green; `git diff` compared with the saved patch. (6) The four
+  checks on the fix's commit object; it was moved onto `main` and pushed.
+- **Pros:** the landed change is the lane's, not a rewrite of it, and that is
+  a property of the diff rather than a claim: `git diff` between the two
+  commits can be compared with the patch the lane left. The authorization is
+  in git history ahead of the change it allows. The red half was measured on
+  the file that lands, sixty times, before the patch was applied.
+- **Cons / next time:** the patch waited about three hours and a reboot for a
+  decision that could have been asked for before the lane ran: reading the
+  `PROTECTED` list first would have shown that the lane can never commit
+  under `src/main-agent/tools/`, and the owner could have been asked then,
+  with the patch and the case as they were. The lane's worktree did not
+  survive the reboot; only the copies in the notes folder did, so a patch
+  that matters is copied out of `/tmp` the moment it exists. The landed file
+  has no loaded run of its own: its under-load rows are from the same patch
+  before the reboot.
+- **Reversal condition:** copied from the trade-off entry. Raise the ceiling
+  if a loaded run is ever abandoned inside it, with a pair recorded there.
+  Lower the multiple, or the ceiling, if a stalled repository is found to
+  hold a turn longer than the owner accepts: the wait for a hung first read
+  is now 30 s where it was 4 s.
+
 ### 2026-12-01 — Three load-sensitive tests: two repaired in the tests, one patched by the repair lane and stopped by its protected-path gate; the two benchmark files are not reproduced a second time
 
 - **Goal / hypothesis:** the tests that failed while other suites ran and

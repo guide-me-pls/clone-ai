@@ -10006,7 +10006,10 @@ applied unchanged, and its regression test is the lane's own phase-1 file,
 wrote it. What gates the change: that test red on the unfixed code and green
 with the patch; the whole suite, the typecheck and the test lint; and the
 three numbers of the decision, 4000 ms, 256 and 30 000 ms, as the lane wrote
-them. This paragraph is committed before the change it allows.
+them. This paragraph is committed before the change it allows. The change
+is the commit after it: the patch applied unchanged, so that `git diff`
+between the two commits is the patch the lane left, and the case copied with
+the digest it had in the lane's worktree.
 
 **Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
 inside it, with a pair recorded here. Lower the multiple, or the ceiling, if

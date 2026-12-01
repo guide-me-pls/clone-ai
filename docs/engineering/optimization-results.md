@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-01 — `recent_file_changes` reports a repository on a loaded machine instead of dropping its branch
+
+- **Claim:** the three git reads of a repository no longer share a fixed limit of 4 s. The first is allowed 30 s; its duration sets the limit of the next two, `min(30 s, max(4 s, 256 × first read))`; a first read abandoned at 30 s is not followed by the other two. A repository whose git needs 5–8 s to answer is reported in full, where it was reported without its branch, or as unreadable. The wait for a git that hangs is now up to 30 s for the first read where it was 4 s.
+- **Evidence:** under 170 CPU burners beside three suite loops (one-minute load average 250–320) `test/recent-changes.test.ts` failed in **27 of 46** single-file runs and 3 of 6 whole suites, each of the three reads killed at 4003–4017 ms; with the change **0 of 20** single-file runs and **0 of 3** whole suites. The repair lane's `test/regression/recent-changes-git-read-limit.test.ts`: **red 60 of 60 before → green 60 of 60 after**, at idle. On the commit object that was moved onto `main`: full suite **1553 of 1553**, typecheck 0, `lint:tests` 195 files clean, `npm run gate` PASS with the baseline unchanged. The change is the lane's own patch, landed by hand with the owner's authorization because `src/main-agent/tools/` is on the lane's protected list; the authorization is committed ahead of it as `19ecaaae`. Not measured: a loaded run of the landed file itself; the loaded numbers are from the same patch before the reboot.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-01--a-git-read-in-recent_file_changes-is-limited-by-what-the-first-read-cost-not-by-4-seconds);
+  [execution chain](optimizations.md#2026-12-01--the-recent_file_changes-read-limit-is-landed-by-a-hand-fix-the-owner-authorized).
+
 ## 2026-12-01 — The owner task set has tasks that move on this build, and no known false pass
 
 - **Claim:** the owner task set (`npm run bench:owner`, version 2) can rank a

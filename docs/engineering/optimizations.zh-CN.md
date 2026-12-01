@@ -26,6 +26,29 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-01 —— `recent_file_changes` 的读取限制已落地，由所有者授权手工落地
+
+- **目标 / 假设：** 关闭[下面条目](#2026-12-01--三个对负载敏感的测试两个在测试里修复一个由修复通道产出补丁却停在自己的保护路径闸门前两个-benchmark-文件第二次没有复现)留下的未决项：某次 git 读取超过固定的 4 秒时，`recent_file_changes` 丢掉仓库的分支，或称该仓库无法读取。通道已经产出补丁和一个红色用例；唯一缺的是落地它的许可，而原样落地那份补丁应当让用例转绿，且不需要任何其他改动。
+- **取舍：** [`recent_file_changes` 里的 git 读取按第一次读取的开销设限](../architecture/trade-offs.zh-CN.md#2026-12-01--recent_file_changes-里的-git-读取按第一次读取的开销设限而不是固定-4-秒)。其中"更新，2026-12-01：所有者授权了手工修复"一段先于它所授权的变更提交，为 `19ecaaae`。
+- **变更：** 其中没有一行是手写的。（1）`src/main-agent/tools/recent-changes.ts`：通道第二次运行产出的补丁，原样应用——两个提交之间的 `git diff` 与从通道 worktree 保存下来的补丁逐字节相同（sha256 `c9c0ad75…`）：`GIT_READ_LIMITS`（下限 4000 毫秒、倍数 256、上限 30 000 毫秒）、`gitReadLimitMs`、一个仓库的第一次读取允许用到上限且后两次为 `gitReadLimitMs(第一次读取)`、第一次读取在上限处被放弃时不再进行后两次，以及 `collectFolderReport` 上可选的 `gitLimits`。三条 git 命令、它们的参数与 `recentFileChangesTool` 都没有改动。（2）`test/regression/recent-changes-git-read-limit.test.ts`：通道第一阶段的文件，原样复制（sha256 `e8791a52…`）。（3）本条、一条成果条目与 CHANGELOG，两种语言。
+- **Eval：** 无 Provider；确定性。
+
+  | 命令 | 之前（`012e199`） | 之后 |
+  |---|---|---|
+  | `node --experimental-strip-types --test test/regression/recent-changes-git-read-limit.test.ts`，空闲时 60 次 | 60 次中 60 次红：1 条失败断言（本应被钉在 20 毫秒的限制放弃的 status 读取仍然被报告了） | 60 次中 60 次绿 |
+  | `node --experimental-strip-types --test test/recent-changes.test.ts`，空闲时 20 次 | 每次 4 项中 4 项：空闲机器从来到不了 4 秒 | 每次 4 项中 4 项 |
+  | 该文件单独在负载下循环（下面条目的窗口 2：170 个燃烧进程旁加三个套件，一分钟负载均值 250–320） | 24 次运行中失败 18 次 | 加上这份补丁：20 次中失败 0 次 |
+  | `npm test`，三棵树同时，负载下（下面条目的窗口 1 与 2） | 6 次中失败 3 次 | 加上这份补丁：3 次中失败 0 次 |
+  | `git diff 19ecaaae HEAD -- src/main-agent/tools/recent-changes.ts` | — | 与通道保存的补丁相同 |
+  | 四项检查，跑在随后被移到 `main` 上的那个提交对象上，在一个以它检出的私有克隆里，只跑一份套件 | — | `npm test` **1553 项中 1553 项通过**、`npm run typecheck` 退出码 0、`npm run lint:tests` 195 个文件干净、`npm run gate` PASS、基线未变；这里写的是最后一遍的数字，跑在带着这句话的那棵树上 |
+
+  授权提交 `19ecaaae` 只改动两份文档，其上同样的四项检查：`npm test` **1552 项中 1552 项通过**、typecheck 退出码 0、`lint:tests` 194 个文件干净、gate PASS、基线未变。
+- **Benchmark run：** 无。每一行都是不使用模型的测试运行。两行负载下的数字来自下面条目所描述的窗口，是用这同一份补丁在重启之前测得的；这次落地没有制造负载，原因见那里"缺点 / 下次"第 (8) 条。
+- **执行链路：** 一个会话，没有子代理，没有模型调用。（1）在下面条目落地（`ead8f1d`）之后询问所有者，所有者答复 "Yes, hand-fix"。（2）两份取舍文件里的授权段；在其提交对象上跑四项检查；`19ecaaae` 移到 `main` 并推送。（3）通道的补丁与用例从共享笔记目录读回，摘要与 10:42 从通道 worktree 复制出来时记录的一致；在 `012e199` 的 `main` 上 `git apply --check`，该文件自通道的基点 `0fca491` 以来没有变过。（4）把用例复制进树里；在未修复的代码上 60 次运行 60 次红。（5）应用补丁；该用例 60 次运行 60 次绿；`git diff` 与保存的补丁比对。（6）在修复的提交对象上跑四项检查；把它移到 `main` 并推送。
+- **优点：** 落地的改动就是通道的那一份，而不是对它的改写，而且这是差异本身的性质而非一句声明：两个提交之间的 `git diff` 可以与通道留下的补丁比对。授权在 git 历史里先于它所允许的变更。红色那一半是在应用补丁之前、在落地的那个文件上测的，六十次。
+- **缺点 / 下次：** 这份补丁为一个决定等了约三小时和一次重启，而这个决定本可以在通道运行之前就提出：先读 `PROTECTED` 清单就会知道通道永远不可能在 `src/main-agent/tools/` 下提交，那时就可以带着补丁与用例去问所有者。通道的 worktree 没能撑过重启；留下来的只有笔记目录里的副本，所以重要的补丁一出现就要从 `/tmp` 复制出来。落地的文件没有属于自己的负载运行：它在负载下的几行数字来自重启前的同一份补丁。
+- **推翻条件：** 从取舍条目复制。负载下的某次运行曾在上限之内被放弃，就调高上限，并把那对数据记录在那里。如果发现失联的仓库让回合挂住的时间长于所有者能接受的程度，就调低倍数或上限：首次读取挂住时的等待现在是 30 秒，以前是 4 秒。
+
 ### 2026-12-01 —— 三个对负载敏感的测试：两个在测试里修复，一个由修复通道产出补丁却停在自己的保护路径闸门前；两个 benchmark 文件第二次没有复现
 
 - **目标 / 假设：** 那些"另有套件并行时失败、单独运行则通过"的测试，各自依赖某样会被机器负载改变的东西：子进程上的固定限制，或者与自己的写者竞争的清理钩子。把限制换成跟着测量走的限制、让钩子等待写者，它们就应当在曾经失败过的负载下通过。任务点名的是 `test/nightly-rsi.test.ts` 的"the nightly script rejects a protected edit before creating a commit"、`test/recent-changes.test.ts` 的"a repository reports uncommitted changes and commits since the cutoff"、`test/benchmark-compare.test.ts` 与 `test/benchmark-run-record.test.ts`；启动本会话的那个会话又加上了 `test/run-queue.test.ts` 的"work created by another process is picked up after a refresh"。

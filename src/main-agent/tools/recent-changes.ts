@@ -38,6 +38,35 @@ const WALK_DEADLINE_MS = 8_000;
 const WALK_MAX_DIRECTORIES = 4_000;
 const MAX_REPOSITORIES = 20;
 
+/**
+ * The budget of one git read. The first read of a repository is allowed the
+ * ceiling because nothing has been measured yet; the later reads are scaled
+ * from how long that first read actually took.
+ * 一次 git 读取的预算。对仓库的第一次读取可以使用上限，因为还没有任何测量；后面几次读
+ * 取按第一次读取的真实耗时按倍数放大。
+ */
+export interface GitReadLimits {
+  /** The smallest a derived limit may be, in ms. 推导出的上限的最小值，单位毫秒。 */
+  floorMs: number;
+  /** How many times the first read's duration the later reads get. 后续读取按第一次读取耗时的倍数。 */
+  multipleMs: number;
+  /** The largest any read may be given, in ms. 任何读取可用的最大值，单位毫秒。 */
+  ceilingMs: number;
+}
+
+/** Floor 4000 ms, multiple 256, ceiling 30000 ms: a slow machine still gets through. 下限 4000 毫秒、倍数 256、上限 30000 毫秒：慢机器也能读完。 */
+export const GIT_READ_LIMITS: GitReadLimits = { floorMs: 4_000, multipleMs: 256, ceilingMs: 30_000 };
+
+/**
+ * Derive the limit of a later git read from the duration of the first one.
+ * A measurement that is not a finite number above 0 yields the floor.
+ * 由第一次读取的耗时推出后续 git 读取的上限。测量值若不是大于 0 的有限数，则返回下限。
+ */
+export function gitReadLimitMs(firstReadMs: number, limits: GitReadLimits): number {
+  if (!Number.isFinite(firstReadMs) || firstReadMs <= 0) return limits.floorMs;
+  return Math.min(limits.ceilingMs, Math.max(limits.floorMs, firstReadMs * limits.multipleMs));
+}
+
 export interface RecentChangesOptions {
   dataDirectory: string;
   /** The turn's workspace, used only when no folder has been learned yet. 本回合的工作区；仅在还没有学到任何文件夹时使用。 */
@@ -298,7 +327,14 @@ export async function findRepositories(folder: string): Promise<string[]> {
   return repositories;
 }
 
-async function git(repository: string, args: string[]): Promise<string | undefined> {
+interface GitRead {
+  /** The command's output, or undefined when git failed or was abandoned. 命令的输出；git 失败或被终止时为 undefined。 */
+  stdout?: string;
+  /** True when the read was abandoned by its limit and the child was killed. 该读取被上限终止、子进程被杀时为真。 */
+  timedOut: boolean;
+}
+
+async function git(repository: string, args: string[], timeoutMs: number): Promise<GitRead> {
   try {
     // A repository found under a learned folder may not be the owner's: a
     // cloned or downloaded checkout can set log.showSignature with a gpg
@@ -310,20 +346,50 @@ async function git(repository: string, args: string[]): Promise<string | undefin
     // 加一个 gpg 程序，或设置 core.fsmonitor，让 git 去启动它。只读 agent-tools 服务器
     // 使用的同一组参数阻止仓库本地配置被当作代码执行，--no-optional-locks 则让 `status`
     // 不会在摘要称之为"读取"的过程中改写索引。
+    // The limit comes from the caller: a read the load made slow must not be
+    // mistaken for a repository git cannot read.
+    // 上限由调用方给出：机器负载造成的慢读取，不能被误当成 git 读不了的仓库。
     const { stdout } = await execFileAsync(
       "git",
       ["-C", repository, "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", ...args],
-      { timeout: 4_000, maxBuffer: 4 * 1024 * 1024 },
+      { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
     );
-    return stdout.trimEnd();
-  } catch {
-    return undefined;
+    return { stdout: stdout.trimEnd(), timedOut: false };
+  } catch (error: unknown) {
+    // Only a killed child means the limit was reached; a git error answer is
+    // an ordinary failure that leaves the field absent. A read abandoned by its
+    // limit leaves the child killed with a signal and no exit code.
+    // 只有子进程被杀才表示触及上限；git 给出错误回答只是普通失败，该字段保持缺失。
+    // 被上限终止的读取会留下被杀的子进程：带信号而没有退出码。
+    const failure = (typeof error === "object" && error !== null ? error : {}) as {
+      killed?: unknown;
+      code?: unknown;
+      signal?: unknown;
+    };
+    const signalled = failure.code === null && typeof failure.signal === "string";
+    return { timedOut: failure.killed === true || signalled || failure.code === "ETIMEDOUT" };
   }
 }
 
-export async function readRepository(repository: string, since: Date, until?: Date): Promise<RepoReport> {
-  const branch = await git(repository, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  const status = await git(repository, ["status", "--porcelain=v1"]);
+export async function readRepository(
+  repository: string,
+  since: Date,
+  until?: Date,
+  gitLimits: GitReadLimits = GIT_READ_LIMITS,
+): Promise<RepoReport> {
+  // The first read sets the scale, so nothing has been measured yet and it is
+  // allowed the ceiling. If the limit abandons it, the repository is left
+  // unread: the other two reads would only measure the same stuck machine.
+  // 第一次读取决定尺度，此时还没有测量，所以给它上限。若它被上限终止，就把仓库当作读不了：
+  // 另外两次读取只会白白测量同一台卡住的机器。
+  const firstReadStartedAt = Date.now();
+  const branch = await git(repository, ["rev-parse", "--abbrev-ref", "HEAD"], gitLimits.ceilingMs);
+  if (branch.timedOut) {
+    return { path: repository, status: [], commits: [], error: "git could not read this repository" };
+  }
+  const firstReadMs = Date.now() - firstReadStartedAt;
+  const limitMs = gitReadLimitMs(firstReadMs, gitLimits);
+  const status = await git(repository, ["status", "--porcelain=v1"], limitMs);
   const log = await git(repository, [
     "log",
     `--since=${since.toISOString()}`,
@@ -331,15 +397,15 @@ export async function readRepository(repository: string, since: Date, until?: Da
     "--pretty=format:%h%x09%ad%x09%s",
     "--date=format-local:%H:%M",
     "-n", "20",
-  ]);
-  if (branch === undefined && status === undefined && log === undefined) {
+  ], limitMs);
+  if (branch.stdout === undefined && status.stdout === undefined && log.stdout === undefined) {
     return { path: repository, status: [], commits: [], error: "git could not read this repository" };
   }
   return {
     path: repository,
-    ...(branch === undefined || branch.length === 0 ? {} : { branch }),
-    status: (status ?? "").split("\n").map((line) => line.trimEnd()).filter((line) => line.length > 0).slice(0, 20),
-    commits: (log ?? "").split("\n").filter((line) => line.length > 0).slice(0, 20).map((line) => {
+    ...(branch.stdout === undefined || branch.stdout.length === 0 ? {} : { branch: branch.stdout }),
+    status: (status.stdout ?? "").split("\n").map((line) => line.trimEnd()).filter((line) => line.length > 0).slice(0, 20),
+    commits: (log.stdout ?? "").split("\n").filter((line) => line.length > 0).slice(0, 20).map((line) => {
       const [id = "", at = "", ...subject] = line.split("\t");
       return { id, at, subject: subject.join("\t") };
     }),
@@ -348,8 +414,9 @@ export async function readRepository(repository: string, since: Date, until?: Da
 
 export async function collectFolderReport(
   folder: string,
-  options: { since: Date; limit: number; now?: Date; home?: string },
+  options: { since: Date; limit: number; now?: Date; home?: string; gitLimits?: GitReadLimits },
 ): Promise<FolderReport> {
+  const gitLimits = options.gitLimits ?? GIT_READ_LIMITS;
   const home = options.home ?? homedir();
   const canonical = canonicalPath(folder, home);
   const empty = (error: string): FolderReport => ({
@@ -374,7 +441,7 @@ export async function collectFolderReport(
   const scan = await scanFiles(canonical, options.since.getTime(), options.limit, options.now ?? new Date());
   const repos = await findRepositories(canonical);
   const reports: RepoReport[] = [];
-  for (const repository of repos) reports.push(await readRepository(repository, options.since));
+  for (const repository of repos) reports.push(await readRepository(repository, options.since, undefined, gitLimits));
   return {
     folder: canonical,
     files: scan.files,
