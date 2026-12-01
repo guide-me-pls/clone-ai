@@ -33,6 +33,7 @@
     "bench:journal": "node --experimental-strip-types benchmark/journal-stress.ts",
     "bench:compare": "node --experimental-strip-types benchmark/compare.ts",
     "bench:owner": "node --experimental-strip-types benchmark/owner/run.ts",
+    "bench:workspace-bench": "node --experimental-strip-types benchmark/external/workspace-bench/run.ts",
     "eval:judge": "node --experimental-strip-types benchmark/grader-calibration.ts",
     "mutation": "node --experimental-strip-types scripts/mutation.mjs",
     "lint:tests": "node --experimental-strip-types scripts/lint-tests.mjs"

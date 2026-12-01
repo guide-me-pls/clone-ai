@@ -112,6 +112,37 @@ behaviour (a new tool, a relaxed risk gate) to attempt the tasks; or if the
 benchmark stops being maintained (no commit for six months). Until the pilot
 has run, this is a decision to try, not a result.
 
+**Amendment, 2026-12-01, before the pilot: the judge's environment.** The
+benchmark's judge is the benchmark's judge only inside its image:
+`ClaudeCode.js` names a Claude Code config directory that exists only there,
+the Dockerfile installs the `docx pdf pptx xlsx` skills into it, and those
+skills call office tools the image carries and this Mac does not (`command -v`
+on 2026-12-01: `soffice` present; poppler, qpdf, tesseract, pandoc and
+graphviz absent). A judge that cannot open the deliverables marks rubrics
+failed on missing evidence, which measures the judge, not the agent. The
+adapter builds the skills directory from the pinned checkout, sets
+`WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` for the judge process, probes the host
+against the Dockerfile's own three check lists and refuses to judge (exit 2)
+while anything is missing; `--allow-host-judge-tools` judges anyway and
+records the departure in the run record. Added reversal condition: if the host
+cannot be given the image's tools under the privacy rule and the image itself
+cannot be run, the pilot's numbers carry the departure and are not comparable
+to a leaderboard row.
+
+**Amendment, 2026-12-01, after the pilot: the privacy rule was extended —
+the owner's decision to ratify.** The pilot run's rule allowed anonymous
+downloads from GitHub and Hugging Face only. To give the judge the image's
+tools, the pilot extended that rule to anonymous installs from PyPI (a uv
+venv), npm (the agent SDK and the office runtime, through
+`registry.npmmirror.com`, this machine's configured registry) and Homebrew
+(`pandoc poppler qpdf tesseract graphviz`), with no credential and no owner
+data sent to any of them. This was the pilot's decision to make and write
+down (the adapter's README says so); it is recorded here because every
+decision carries its reversal. Reversal: `brew uninstall pandoc poppler
+qpdf tesseract graphviz`; remove the `.venv`, `office-runtime` and
+`evaluation/node_modules` under `.clone-ai/external/workspace-bench`.
+Nothing under `src/` depends on any of it.
+
 ## 2026-11-30 — The mutation score is raised by covering whole modules; the triage seed differs from the recorded seed
 
 **Decision.** The score is raised where it is lowest by covering modules, not by

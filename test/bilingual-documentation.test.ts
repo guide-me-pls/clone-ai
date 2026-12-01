@@ -29,6 +29,7 @@ const documentPairs = [
   ["docs/engineering/incident-cassettes.md", "docs/engineering/incident-cassettes.zh-CN.md"],
   ["docs/engineering/owner-task-set.md", "docs/engineering/owner-task-set.zh-CN.md"],
   ["benchmark/README.md", "benchmark/README.zh-CN.md"],
+  ["benchmark/external/workspace-bench/README.md", "benchmark/external/workspace-bench/README.zh-CN.md"],
   ["apps/desktop/README.md", "apps/desktop/README.zh-CN.md"],
 ] as const;
 

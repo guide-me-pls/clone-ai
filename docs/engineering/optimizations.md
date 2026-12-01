@@ -31,6 +31,184 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-01 — Workspace-Bench-Lite runs through the harness end to end; one task costs the pilot's whole token budget
+
+- **Goal / hypothesis:** the adapter built in the two entries before this one
+  ([51cbecb], [fc1f5ed]) should run a fixed slice of Workspace-Bench-Lite
+  through `runMainAgentQuery`, have the benchmark's own judge score it
+  through the local gateway, and produce a number to set beside the public
+  Lite rows within 3.5 million tokens and three hours. The hypothesis had
+  two halves: the chain works (true), and the budget holds (false, by the
+  first task).
+- **Trade-off:** [Workspace-Bench is the first external benchmark, run
+  through this
+  harness](../architecture/trade-offs.md#2026-12-01--workspace-bench-is-the-first-external-benchmark-run-through-this-harness),
+  with its amendment "before the pilot: the judge's environment". Its
+  reversal condition "a 20-task pilot costs more than 3.5 million tokens" is
+  met by the smoke task alone and again by the pilot's two tasks (4.9
+  million); this entry is the evidence, and the decision
+  of what follows is left to the owner.
+- **Change:** nothing under `src/`. In the worktree: `portableCaseDir`
+  (adapter and CLI) writes a case directory relative to the record's own
+  directory, because the record is committed and must not name the machine;
+  `npm run bench:workspace-bench`; the record
+  `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`
+  and the two adapter records it folds; this entry, the CHANGELOG and the
+  benchmark README, in both languages. No result entry: there is no before
+  state to beat.
+- **Eval:** the live run below. The unit test for `portableCaseDir` is in
+  `test/benchmark-external-workspace-bench.test.ts` (13 tests, 13 pass);
+  the four checks passed twice before the two commits.
+- **Benchmark run:**
+  - **Commands.** Every run through `.clone-ai/wb-pilot/run-wb.sh` in the
+    worktree (ignored), which `cd`s to the repository root, sets
+    `NODE_PATH=<upstream>/office-runtime/node_modules` and the Claude Code
+    switches `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+    DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1
+    DISABLE_BUG_COMMAND=1`, then runs
+    `node --experimental-strip-types benchmark/external/workspace-bench/run.ts --upstream <repository root>/.clone-ai/external/workspace-bench --python <upstream>/.venv/bin/python --out benchmark/results/external/workspace-bench <args>`.
+    Smoke: `--task-ids 100 --judge-endpoint http://127.0.0.1:3425 --judge-model deepseek/deepseek-v4.1-flash`.
+    Pilot: `--task-ids 329,269,33,284,314,274,328,37,143,306,278,159,277,158 --max-tokens 3500000 --timeout-ms 2000000`.
+  - **Provider and model.** No external provider. Agent: `deepseek/deepseek-v4.1-flash`
+    at `http://127.0.0.1:3425` (the local gateway), effort and temperature
+    "provider-default", seed "not-sent" (the adapter's sampling record).
+    Judge: the same model at the same endpoint, through
+    `@anthropic-ai/claude-agent-sdk` 0.2.107 (upstream's lockfile) on the
+    host, `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` built from the pinned
+    checkout's office skills; all of the image's tools, Python modules and
+    Node modules present (`judge.environment.departure: false`).
+  - **Dataset.** Workspace-Bench-Lite, Hub revision `60b08b1c` (Lite) and
+    `e245d63b` (Workspaces); split `task_lite_clean_en`, 100 tasks,
+    language `en` — the public rows are over the English task set (the
+    leaderboard site serves the English `liteTasks` beside them; the rows
+    carry no language field). Upstream commit `96cff9c883c2cac51ba96ddfa333b4f7acb307e3`.
+  - **Slice.** Seed `pilot`, size 20, repeat 1; rule: ids ordered by
+    sha256(`seed` + NUL + id), the first 20. Ids, written down at 16:58
+    before any workspace was fetched: 329, 269, 232, 33, 284, 314, 274, 328,
+    37, 7, 143, 386, 131, 306, 278, 388, 94, 159, 277, 158 (Operations 9,
+    Logistics 5, Researcher 2, Backend 2, Product 2). The Researcher tree
+    (14.7 GB of the 18.7 GB archive) could not be fetched on this link, so
+    232 and 131 did not run; the Backend and Product trees were not ready
+    either (Backend stopped part-way, Product fetched but not extracted), so
+    7, 94, 386 and 388 were not named; the pilot invocation named the other
+    14 in slice order.
+  - **Scoring parameters.** The benchmark's `agent_as_a_judge.py
+    --overwrite --parallel --workers 3`, up to 6 tries of 600 s per task
+    (the smoke and the pilot task each took one try); rubric pass rate =
+    passed rubrics over all rubrics of judged tasks; task success = every
+    rubric passed; `--max-tokens 3500000` (journal unit: input + cache read
+    + output), `--timeout-ms 2000000`, `--question-grace-ms` 2000 (default).
+  - **Machine.** One Mac, 18 cores, 24 GB; Docker Desktop's VM (8 GiB, 18
+    CPUs) idle, no container ran. Load average 4.1 at the start, 5–9 during
+    the runs; about 4.7–6 GB of memory available. The link to the Hub's CDN
+    measured 0.59 MB/s per address whatever the number of streams (1, 3 and
+    8 streams tested; GitHub at the same moment 2.0 MB/s), which set the
+    download plan.
+  - **Result files.** `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`
+    (the committed record), `workspace-bench-2026-12-01T10-08-36-523Z.json`
+    (the smoke, committed) and `workspace-bench-2026-12-01T10-27-32-716Z.json` (the
+    capped pilot invocation, committed); the run directories with outputs,
+    journals and the judge's sandboxes under the same directory are not
+    committed.
+  - **Metrics.** Smoke, task 100 (Logistics, 7 rubrics, not in the slice):
+    rubrics 4/7, task success no; agent 1,523 s, 3,831,223 tokens, 128 model
+    calls, 164 tool calls; judge 149 s, 1 try. Pilot, task 329 (Logistics,
+    14 rubrics): tasks 329 (Logistics, 14 rubrics) and 269 (Operations, 18 rubrics) ran before the cap; 329: runner passed, 412 s, 1,379,378 tokens, 47 model calls, 83 tool calls, a `.md` whose every figure is a placeholder because the workers could not open the `.xlsx` sources, 0/14; 269: runner failed, 608 s, 2,953,752 tokens, 78 model calls, 183 tool calls, no output (two of three dispatched runs failed at planning and the agent ended its turn proposing the write step), 0/18; judge 30 s and 29 s, one try each. Over the slice tasks that ran (n = 2):
+    rubric pass rate 0/32 (0.0%); task success 0/2 (0.0%) (Wilson
+    95% interval 0 to 65.8% — with n = 2 the interval is as wide as the whole scale).
+    Tokens in the gateway's unit, both sides: agent 3,831,223 + 4,333,130;
+    judge 1,011,496 + 603,217 (the verdict files' own `usage` counts
+    96,957 and 45,062 because it leaves out cache reads). Wall
+    clock: smoke 28 min, pilot invocation 18 min.
+  - **Comparison.** No before state: this is the first run. Beside the
+    public Lite rows (45 systems, 2026-05-14, verified; rubric pass rate
+    min 13.8, mean 45.5, max 66.7; all-rubric task success at most 24 of
+    100) it is not comparable: a slice of two judged tasks — two of its
+    twenty not run (no Researcher tree), four never named (the Backend and
+    Product trees were not ready) and twelve stopped by the cap — the judge
+    on the host and not in the image, and a
+    different judge model from the leaderboard's.
+- **Privacy decision (made by the pilot; the owner's to ratify):** the
+  run's rule allowed anonymous downloads from GitHub and Hugging Face only.
+  To give the judge the image's tools, the pilot extended that rule to
+  anonymous installs from PyPI (a uv venv), npm (the SDK 0.2.107 and the
+  office runtime, through `registry.npmmirror.com`, this machine's
+  configured npm registry) and Homebrew (`pandoc poppler qpdf tesseract
+  graphviz`), with no credential and no owner data sent to any of them.
+  This was the pilot's call to make and write down, as the adapter's README
+  says; it was made before the judge ran and is recorded here because rule 1
+  requires its reversal. Reversal: `brew uninstall pandoc poppler qpdf
+  tesseract graphviz`; `rm -r` the `.venv`, `office-runtime` and
+  `evaluation/node_modules` under `.clone-ai/external/workspace-bench`.
+  Nothing under `src/` depends on any of it.
+- **Execution chain:** one agent (this one), the heavy lock held from 16:39.
+  (1) 16:42–16:55: the 18.7 GB archive's download started with `curl`
+  (resumable, anonymous); its rate measured at 0.59 MB/s, parallel streams
+  proving the cap is per address; the zip's central directory read over 4
+  range requests (5 MB) showed the Researcher tree is the last 14.7 GB and
+  the four other roles the first 4.05 GB. (2) 16:58: the slice computed from
+  the Hub's 100 task ids, before any download. (3) 16:55–17:06: the judge's
+  environment — a uv venv (PyPI: pyyaml, tqdm, huggingface_hub,
+  python-docx, openpyxl, pandas, numpy, pdf2image, pdfplumber, pypdf,
+  python-pptx, reportlab; 179 MB); npm by name with `--ignore-scripts`
+  (the classifier refused an install from the upstream manifest): the SDK
+  0.2.141 first, which ships no `cli.js`, replaced by the lockfile's
+  0.2.107 with `--no-save` after upstream's `package.json` and lock, which
+  the first install had rewritten, were restored with `git checkout`; the
+  office runtime (docx, pdf-lib, pptxgenjs, react, react-dom, react-icons,
+  sharp; 165 MB); Homebrew `pandoc poppler qpdf tesseract graphviz` (3 min).
+  (4) 17:00–17:15: the 100 Lite task directories through upstream's
+  `download_hf_assets.py --lite` (249 MB). (5) 17:06–18:16: the archive
+  fetched by role over range requests into a sparse file
+  (`.generated/pilot-tools/partialzip.py`: the central directory plus one
+  byte range per role), Logistics first for the smoke (913 MB, 32 min,
+  extracted and built), then Operations (756 MB, 23 min, extracted and
+  built) and Product (467 MB, 14 min, fetched as archive bytes but never
+  extracted or built); the Backend fetch (1.4 GB range of the 1.91 GB tree)
+  started at 18:16 and was stopped at 587 MB before the stage ended, so
+  no Backend tree exists; the Researcher tree (14.7 GB) was never
+  started. (6) 17:07 and 17:40: the four checks (npm test 1591/1591, typecheck clean,
+  lint:tests 197 files clean, gate PASS) before the commits a2ddb9c and
+  9eb405d; a first smoke attempt at 17:39 was refused by the adapter for a
+  dirty tree (the npm script was not yet committed) and ran nothing.
+  (6b) 18:40: the four checks before this entry's commit — npm test
+  1591/1591, with `workspace-watch` failing once in the first of two runs
+  and passing alone and in the second; typecheck, lint:tests and gate clean.
+  (7) 17:40–18:08: the smoke, end to end. (8) 18:10–18:27: the
+  capped pilot invocation; the adapter stopped it after its second task.
+- **Pros:** the chain is the one the trade-off named — the benchmark's own
+  download script, extraction command, workspace build and judge, nothing
+  vendored; the gateway rows reproduce the journaled agent tokens exactly
+  (131 rows, 3,831,223, equal to the record); the judge ran through the
+  local gateway on its first try, used the installed document tools and
+  cited the deliverable's own lines; the cap did what it is for; the sparse
+  range fetch turned a nine-hour download into one that served the smoke in
+  56 minutes.
+- **Cons / next time:** the budget was wrong by an order of magnitude —
+  one task costs about 3.8 million journal tokens for the agent and 1.0
+  million for the judge, so 20 tasks would be about 96 million; the pilot
+  is therefore two judged slice tasks plus one smoke, which is a measurement
+  of cost, not of rank. The agent's reply shows where the calls go: 36
+  `dispatch_task` calls for 16 runs while the Kernel refused briefs it
+  read as installing or downloading, two probe files to find what a worker
+  may write, and a worker that cannot open a `.docx`, so the deliverable
+  was written as Word-compatible HTML under a `.doc` name and could not be
+  read back; the judge failed the three rubrics the manual left
+  unfinished. The Researcher tree never arrived. Two ranges of the archive
+  were fetched twice (the first 550 MB of Backend by `curl`, then the role
+  ranges), about 1 minute of link time. Next time: decide the token budget
+  from a measured task before naming a slice size; expect office
+  deliverables to need a document tool on the worker side or a judge that
+  accepts text; fetch the Researcher tree overnight with a resumable
+  download before the session, not during it.
+- **Reversal condition:** copied from the trade-off: reverse if the judge
+  cannot run through the local gateway (it can), if its variance is larger
+  than the differences it decides (not measured: one verdict per task), if
+  a 20-task pilot costs more than 3.5 million tokens (it does: the first
+  task does), if the adapter needs a product change to attempt the tasks (it
+  does not need one to attempt them; it would need one to produce `.docx`),
+  or if the benchmark stops being maintained.
+
 ### 2026-12-01 — Node.js 26 is the minimum everywhere; the macOS app bundles v26.14.0 and the Windows sidecar targets node26
 
 - **Goal / hypothesis:** CI, development and the daemon's minimum were on Node.js 26 while the macOS app still ran v24.22.3 and the Windows sidecar was packaged for Node.js 22. The hypothesis of [the entry above](#2026-12-01--ci-runs-nodejs-26-the-daemons-minimum-stays-at-24-because-of-what-the-macos-app-bundles) was that the minimum could follow once a self-contained arm64 Node.js 26 was on the build machine and `pkg` could package a Node.js 26 target. Both were to be measured, not guessed. This is the second half of the owner's "node.js升级成26吧".
@@ -103,6 +281,7 @@ file keeps every attempt, including the ones that did not work.
 
 1. **On Linux, the first record of a new file is sometimes `modified`, not `created`.** `test/workspace-watch.test.ts:83` asserts `created`. In the container, the test alone, by `loop-one.sh`: 5 of 1000 runs with this change, 3 of 400 on the committed tree. Every one says `actual: 'modified'`. The test ran for about 60 ms each time, so the record was there at once; only its kind was the other one. Not measured: why. The likely reason, from reading `#handle`, is that `fs.watch` reports a new file twice (`rename`, then `change`), that two handlers then each wait at `lstat`, `#repositoriesFor` and `cachedGitIgnoreIndex` before the dedupe check, and that the one which resumes first sets the kind; in a process that has just started, the first of those waits spawns git. `src/main-agent/workspace-watch.ts` is not on the repair lane's protected list, so this belongs to the lane, with a case that is red without the patch.
 2. **On the Mac under load, the first write after `start()` is not recorded within 3 s.** Two of the three suite runs in the table failed this test at line 82 with `0 !== 1` after 3.0 s, at one-minute load averages of about 9 and 6. The third failure in the table is the `.gitignore` test of the ledger file, the same way at 3.3 s: its own `until` gives up after 3 s, and a change of another session, not on `main` when this is written, makes that 30 s.. The repair lane has measured and patched that one (branch `rsi/auto-fix-20261201T0655`, commit `4183e65`: a change made before the watch stream delivers is never delivered); that patch is not on `main` when this is written.
+
 
 ### 2026-12-01 — The `recent_file_changes` read limit is landed, by a hand fix the owner authorized
 

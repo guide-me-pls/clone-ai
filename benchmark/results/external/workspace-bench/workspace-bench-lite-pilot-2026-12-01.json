@@ -1,0 +1,341 @@
+{
+  "record": "workspace-bench-lite-pilot",
+  "recordVersion": 1,
+  "builtAt": "2026-12-01T18:29:52+08:00",
+  "repository": {
+    "commit": "9eb405d0cd6040f166d60979441dae6f40088b52",
+    "dirty": false
+  },
+  "upstream": {
+    "repository": "https://github.com/OpenDataBox/Workspace-Bench",
+    "commit": "96cff9c883c2cac51ba96ddfa333b4f7acb307e3"
+  },
+  "dataset": {
+    "name": "Workspace-Bench-Lite",
+    "hubRevision": "60b08b1cc2e8054afbc3ca2160d37876b4f0765c",
+    "split": "task_lite_clean_en",
+    "language": "en",
+    "tasksInSplit": 100,
+    "workspaces": {
+      "repository": "Workspace-Bench/Workspace-Bench-Workspaces",
+      "hubRevision": "e245d63bfa20cfdb708cd8e78145ffb087155857",
+      "archive": "filesys_en.zip",
+      "archiveBytes": 18721947868,
+      "fetched": "the central directory; LogisticsManager (911,630,320 archive bytes) and OperationsManager (755,342,620) fetched in full, extracted and built; ProductManager (465,782,340) fetched as archive bytes but not extracted or built; BackendDeveloper stopped at 1,137,442,816 of 1,914,412,033 bytes; Research (14,665,241,939 bytes) not fetched"
+    }
+  },
+  "selection": {
+    "rule": "ids ordered by sha256(seed + NUL + id) ascending, the first 20 taken; seed and rule are the adapter's selectSlice",
+    "seed": "pilot",
+    "size": 20,
+    "taskIds": [
+      "329",
+      "269",
+      "232",
+      "33",
+      "284",
+      "314",
+      "274",
+      "328",
+      "37",
+      "7",
+      "143",
+      "386",
+      "131",
+      "306",
+      "278",
+      "388",
+      "94",
+      "159",
+      "277",
+      "158"
+    ],
+    "repeat": 1,
+    "notRun": {
+      "taskIds": [
+        "232",
+        "131"
+      ],
+      "reason": "Researcher tasks: their workspace tree (14.7 GB of the 18.7 GB archive) could not be fetched on this link (0.59 MB/s) in the time available"
+    },
+    "leaderboardSplit": "en: the public Lite rows are the English split (leaderboard.json, fetched 2026-12-01)"
+  },
+  "agent": {
+    "model": "deepseek/deepseek-v4.1-flash",
+    "endpoint": "http://127.0.0.1:3425",
+    "effort": "provider-default",
+    "temperature": "provider-default",
+    "seed": "not-sent",
+    "timeoutMs": 2000000,
+    "runtime": "one runMainAgentQuery per task on the host, fresh clone home with only the agent-tools server, workspacePath = an APFS-clone copy of filesys/<role>_standard plus the task's manifest files"
+  },
+  "judge": {
+    "model": "deepseek/deepseek-v4.1-flash",
+    "endpoint": "http://127.0.0.1:3425",
+    "runtime": "the benchmark's agent_as_a_judge.py; Claude Code through @anthropic-ai/claude-agent-sdk 0.2.107 (upstream's lockfile) on the host, WORKSPACE_BENCH_CLAUDE_CONFIG_DIR built from the pinned checkout's office skills, one try unless the verdict is unparseable, 600 s per try",
+    "environment": {
+      "configDir": "/var/folders/0q/26y2gpq94m531lnxr09n7fsm0000gp/T/clone-ai-workspace-bench-judge-LSaQgX",
+      "configSource": "built",
+      "skills": [
+        "docx",
+        "pdf",
+        "pptx",
+        "xlsx"
+      ],
+      "tools": {
+        "soffice": true,
+        "pandoc": true,
+        "pdfinfo": true,
+        "pdftoppm": true,
+        "qpdf": true,
+        "tesseract": true,
+        "dot": true
+      },
+      "pythonModules": {
+        "yaml": true,
+        "tqdm": true,
+        "docx": true,
+        "openpyxl": true,
+        "pandas": true,
+        "numpy": true,
+        "pdf2image": true,
+        "pdfplumber": true,
+        "pypdf": true,
+        "pptx": true,
+        "reportlab": true
+      },
+      "nodeModules": {
+        "docx": true,
+        "pdf-lib": true,
+        "pptxgenjs": true,
+        "react": true,
+        "react-dom": true,
+        "react-icons": true,
+        "sharp": true
+      },
+      "missing": [],
+      "departure": false
+    }
+  },
+  "cap": {
+    "maxTokens": 3500000,
+    "maxMinutes": 180,
+    "unit": "in + cache_read + out, the journal's unit; the smoke's agent rows sum to exactly the recorded total",
+    "pilot": {
+      "samples": 2,
+      "tokens": 4333130,
+      "maxTokens": 3500000
+    },
+    "stoppedAfterTasks": 2
+  },
+  "machine": {
+    "computer": "one Mac, 18 cores, 24 GB of memory",
+    "docker": "Docker Desktop's virtual machine (8 GiB, 18 CPUs) idle; no container ran; the agent and the judge ran on the host",
+    "load": "one-minute load average 4.1 when the lock was taken, 5 to 9 during the runs",
+    "memory": "4.7 to 6 GB available (free + inactive + speculative) during the runs",
+    "link": "the Hub's CDN served 0.59 MB/s per address whatever the number of streams (1, 3 and 8 tested; GitHub 2.0 MB/s at the same moment)",
+    "node": "v26.8.1"
+  },
+  "departures": [
+    "the judge ran on the host with the image's tools installed (Homebrew, PyPI, npm), not inside workspace-bench:local; judge.environment.departure is false because every probe passed",
+    "the Researcher workspace tree (14.7 GB of the 18.7 GB archive) was not fetched, so the two Researcher tasks of the slice did not run",
+    "the workspaces were extracted from a sparse copy of the archive holding only the fetched byte ranges and the central directory, with upstream's unzip command; <role>_standard was built by upstream's make_filesys",
+    "the judge's Claude Code session ran with telemetry, auto-update and error reporting disabled"
+  ],
+  "tasks": [
+    {
+      "taskId": "100",
+      "inSlice": false,
+      "phase": "smoke",
+      "persona": "Logistics Manager",
+      "taskDifficulty": "medium",
+      "rubricsTotal": 7,
+      "rubricsPassed": 4,
+      "taskSuccess": false,
+      "judgeFailed": false,
+      "agent": {
+        "status": "passed",
+        "runnerStatus": "ok",
+        "durationMs": 1523384,
+        "tokens": 3831223,
+        "modelCalls": 128,
+        "toolCalls": 164,
+        "outputs": [
+          "onsite_hosting_execution_manual.doc",
+          "probe_a.txt",
+          "probe.txt"
+        ],
+        "questions": 0
+      },
+      "judge": {
+        "tries": 1,
+        "durationMs": 148777,
+        "error": null,
+        "usageAsReported": {
+          "prompt_tokens": 80567,
+          "completion_tokens": 16390,
+          "total_tokens": 96957,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "caseDir": "CloneAI--deepseek_deepseek-v4.1-flash--workspace-bench-2026-12-01T09-40-39-743Z/100"
+    },
+    {
+      "taskId": "329",
+      "inSlice": true,
+      "phase": "pilot",
+      "persona": "Logistics Manager",
+      "taskDifficulty": "medium",
+      "rubricsTotal": 14,
+      "rubricsPassed": 0,
+      "taskSuccess": false,
+      "judgeFailed": false,
+      "agent": {
+        "status": "passed",
+        "runnerStatus": "ok",
+        "durationMs": 412019,
+        "tokens": 1379378,
+        "modelCalls": 47,
+        "toolCalls": 83,
+        "outputs": [
+          "company_compensation_summary_and_optimization.md"
+        ],
+        "questions": 0
+      },
+      "judge": {
+        "tries": 1,
+        "durationMs": 29754,
+        "error": null,
+        "usageAsReported": {
+          "prompt_tokens": 28897,
+          "completion_tokens": 3833,
+          "total_tokens": 32730,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "caseDir": "CloneAI--deepseek_deepseek-v4.1-flash--workspace-bench-2026-12-01T10-09-56-119Z/329"
+    },
+    {
+      "taskId": "269",
+      "inSlice": true,
+      "phase": "pilot",
+      "persona": "Operations Manager",
+      "taskDifficulty": "medium",
+      "rubricsTotal": 18,
+      "rubricsPassed": 0,
+      "taskSuccess": false,
+      "judgeFailed": false,
+      "agent": {
+        "status": "failed",
+        "runnerStatus": "ok",
+        "durationMs": 608005,
+        "tokens": 2953752,
+        "modelCalls": 78,
+        "toolCalls": 183,
+        "outputs": [],
+        "questions": 0
+      },
+      "judge": {
+        "tries": 1,
+        "durationMs": 29271,
+        "error": null,
+        "usageAsReported": {
+          "prompt_tokens": 9436,
+          "completion_tokens": 2896,
+          "total_tokens": 12332,
+          "cache_read": 0,
+          "cache_write": 0
+        }
+      },
+      "caseDir": "CloneAI--deepseek_deepseek-v4.1-flash--workspace-bench-2026-12-01T10-09-56-119Z/269"
+    }
+  ],
+  "metrics": {
+    "over": "the slice tasks that ran and were judged (the smoke task is reported but is not in the slice)",
+    "rubricPassRate": {
+      "passed": 0,
+      "total": 32,
+      "rate": 0.0,
+      "n": 2
+    },
+    "taskSuccess": {
+      "succeeded": 0,
+      "n": 2,
+      "rate": 0.0,
+      "wilson95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "judgeFailed": 0
+  },
+  "tokens": {
+    "unit": "in + cache_read + out, summed over the gateway's rows in each phase's time window; the agent's journaled total equals its rows",
+    "gateway": {
+      "smoke": {
+        "claude/deepseek/deepseek-v4.1-flash": {
+          "calls": 27,
+          "in": 81996,
+          "cacheRead": 912896,
+          "out": 16604,
+          "non200": 0,
+          "tokens": 1011496
+        },
+        "node/deepseek/deepseek-v4.1-flash": {
+          "calls": 131,
+          "in": 881961,
+          "cacheRead": 2791424,
+          "out": 157838,
+          "non200": 3,
+          "tokens": 3831223
+        }
+      },
+      "pilot": {
+        "claude/deepseek/deepseek-v4.1-flash": {
+          "calls": 26,
+          "in": 42262,
+          "cacheRead": 553728,
+          "out": 7227,
+          "non200": 0,
+          "tokens": 603217
+        },
+        "node/deepseek/deepseek-v4.1-flash": {
+          "calls": 125,
+          "in": 1255133,
+          "cacheRead": 2945536,
+          "out": 132461,
+          "non200": 0,
+          "tokens": 4333130
+        }
+      }
+    }
+  },
+  "files": {
+    "smokeRecord": "workspace-bench-2026-12-01T10-08-36-523Z.json",
+    "pilotRecord": "workspace-bench-2026-12-01T10-27-32-716Z.json"
+  },
+  "totals": {
+    "judgedTasks": 3,
+    "rubricsPassed": 4,
+    "rubricsTotal": 39,
+    "agentTokens": 8164353,
+    "judgeTokens": 1614713,
+    "allTokens": 9779066,
+    "agentModelCalls": 253,
+    "judgeModelCalls": 53,
+    "agentSeconds": 2543,
+    "judgeSeconds": 208,
+    "wallClockMinutes": {
+      "smoke": 28,
+      "pilot": 18
+    }
+  },
+  "findings": [
+    "100 (smoke): the deliverable is Word-compatible HTML saved as .doc; the judge failed the three rubrics the manual left unfinished (it breaks off mid-flow; toast and closing remarks missing)",
+    "329: the workers have read_file, write_file and edit_file and no shell, so the three .xlsx workbooks could not be opened; every figure in the deliverable is a placeholder ('源中无法读取') and it is a .md, not the expected .xlsx; 0 of 14",
+    "269: two of three dispatched runs failed at planning, the third completed an inventory; the agent ended its turn proposing the write step for later and wrote nothing; 0 of 18",
+    "cost: 128, 47 and 78 model calls for the agent on 100, 329 and 269; 27 judge calls on the smoke task and 26 on the two pilot tasks together; the agent's context grew to about 53k tokens per call on the smoke task, and cache reads are two thirds of its tokens"
+  ]
+}

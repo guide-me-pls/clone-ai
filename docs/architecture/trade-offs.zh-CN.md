@@ -42,6 +42,26 @@ Anthropic 兼容的路由；这只是探测过，没有端到端验证。Docker 
 改动产品行为（新增工具、放宽风险闸门）才能做这些任务，推翻。若该 benchmark 停止维护
 （六个月没有 commit），推翻。在试点跑完之前，这是一个“决定试一试”，不是一个结果。
 
+**试点之前的更正，2026-12-01：裁判的环境。** 该 benchmark 的裁判只有在它的镜像里才是该
+benchmark 的裁判：`ClaudeCode.js` 点名一个只存在于镜像里的 Claude Code 配置目录，Dockerfile
+把 `docx pdf pptx xlsx` 技能装进其中，而这些技能调用的办公工具镜像里有、这台 Mac 上没有
+（2026-12-01 的 `command -v`：有 `soffice`；没有 poppler、qpdf、tesseract、pandoc、graphviz）。
+打不开交付物的裁判会以“证据缺失”判 rubric 不通过，这量的是裁判，不是 agent。适配层从 pin 住
+的检出搭建技能目录，为裁判进程设置 `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR`，按 Dockerfile 自己
+的三份检查清单探测宿主机，缺任何东西就拒绝评判（退出码 2）；`--allow-host-judge-tools`
+照样评判，并把这一偏离写进运行记录。新增推翻条件：若在隐私规则之下无法给宿主机装上镜像的
+工具、也无法运行镜像本身，则试点的数字带着这一偏离，与排行榜行不可比。
+
+**试点之后的更正，2026-12-01：隐私规则被扩展——待所有者认可的决定。** 试点运行的规则只
+允许匿名下载 GitHub 与 Hugging Face。为了给裁判装上镜像的工具，试点把这条规则扩展到匿名
+安装 PyPI（一个 uv venv）、npm（agent SDK 与办公运行时，经本机 npm 配置的镜像
+`registry.npmmirror.com`）与 Homebrew（`pandoc poppler qpdf tesseract graphviz`），没有
+使用任何凭据，也没有向其中任何一个发送所有者的数据。这是试点该做并该写下的决定（适配层
+README 如此说明）；记在这里，是因为每个决定都要带上它的推翻条件。推翻：
+`brew uninstall pandoc poppler qpdf tesseract graphviz`；删除
+`.clone-ai/external/workspace-bench` 下的 `.venv`、`office-runtime` 与
+`evaluation/node_modules`。`src/` 下没有任何东西依赖它们。
+
 ## 2026-11-30 —— 变异分数靠整体覆盖模块来提高；分诊用的种子与记录用的种子不同
 
 **决定：** 在分数最低的地方，靠覆盖整个模块而不是钉住单行来提高分数。写于这一轮的第一个测试

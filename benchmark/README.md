@@ -158,6 +158,35 @@ until harder tasks are added. The checkers also have known gaps; both are
 listed in [owner-task-set.md](../docs/engineering/owner-task-set.md).
 
 
+## Workspace-Bench-Lite (`npm run bench:workspace-bench`)
+
+An external benchmark run through this harness. Each Lite task is one owner
+request to `runMainAgentQuery` over a copy of the task's workspace in a fresh
+clone home; the benchmark's own agent-as-judge then scores the deliverables
+through the local gateway. Two numbers come out in the benchmark's own
+metrics: rubric pass rate (passed rubrics over all rubrics of the judged
+tasks) and task success (every rubric passed). The adapter, the fetch and
+pin rules, the judge's environment and what departs from upstream are in
+[`external/workspace-bench/README.md`](external/workspace-bench/README.md);
+the decision is the 2026-12-01 entry of the trade-off log.
+
+```bash
+npm run bench:workspace-bench -- --task-ids 100        # the smoke task, end to end
+npm run bench:workspace-bench -- --seed pilot --size 20
+```
+
+The first pilot (2026-12-01, `deepseek/deepseek-v4.1-flash`, seed `pilot`)
+is recorded in `results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`.
+The chain works end to end — the judge ran on its first try with the
+image's tools present — but the cost is the finding: one task took 3.8
+million journal tokens for the agent and 1.0 million for the judge, so the
+3.5-million budget covered one smoke task and the first two slice tasks
+(4.3 million agent tokens, then the cap stopped the run). Read the numbers
+there as a cost measurement, not a rank; a two-task slice cannot be set
+beside the public Lite rows. The run directories (outputs,
+journals, judge sandboxes) live next to the record and are not committed.
+
+
 ## Capability benchmark: one-query FPS (`benchmark/capability/shadowport-fps`)
 
 The reliability benchmark above asks whether the harness completes fixed tasks.

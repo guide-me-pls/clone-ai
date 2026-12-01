@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Workspace-Bench-Lite is wired in and piloted: the chain works, the budget does not
+
+`npm run bench:workspace-bench` runs a slice of [Workspace-Bench-Lite](https://huggingface.co/datasets/Workspace-Bench/Workspace-Bench-Lite) through the Main Agent (one owner request per task over a copy of the task's workspace) and has the benchmark's own judge score it through the local gateway. The benchmark's repository and data stay outside this repository, under the ignored `.clone-ai/external/`, pinned to upstream commit `96cff9c`. The pilot on 2026-12-01 (`deepseek/deepseek-v4.1-flash`, seed `pilot`, 20 tasks): the judge ran on its first try and its environment matched the benchmark's image, but one task cost 3.8 million journal tokens for the agent and 1.0 million for the judge, so the 3.5-million budget covered the smoke task and two slice tasks (4.3 million agent tokens, then the cap stopped the run); two Researcher tasks of the slice could not run because their 14.7 GB workspace tree did not fit the link. The two judged slice tasks scored 0 of 32 rubrics and the smoke task 4 of 7: the workers, which have no shell, could not open the `.xlsx` sources, and one task ended with its write step only proposed. The record is `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`; the trade-off's reversal condition on cost is met and the next step is the owner's call. Details: [the optimization log](docs/engineering/optimizations.md) and [the adapter's README](benchmark/external/workspace-bench/README.md).
+
+### Workspace-Bench-Lite 已接入并试点：链路通了，预算没够
+
+`npm run bench:workspace-bench` 把 [Workspace-Bench-Lite](https://huggingface.co/datasets/Workspace-Bench/Workspace-Bench-Lite) 的一个切片经 Main Agent 运行（每个任务一次所有者请求，跑在任务工作区的副本上），并由基准自己的裁判经本地网关打分。基准的仓库与数据留在本仓库之外的被忽略目录 `.clone-ai/external/`，pin 在上游 commit `96cff9c`。2026-12-01 的试点（`deepseek/deepseek-v4.1-flash`，种子 `pilot`，20 个任务）：裁判第一次尝试就跑通，环境与基准镜像一致；但一个任务 agent 就花了 380 万 journal token、裁判 100 万，350 万的预算只够冒烟任务与切片的两个任务（agent 430 万 token，随后上限把运行停下）；切片里两个研究者任务因 14.7 GB 的工作树在这条链路上拿不到而没有运行。被评判的两个切片任务 rubric 0/32，冒烟任务 4/7：没有 shell 的 worker 打不开 `.xlsx` 源文件，另一个任务结束时只提出了写入步骤。 记录在 `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`；取舍条目关于成本的推翻条件已触发，下一步由所有者决定。细节见[优化日志](docs/engineering/optimizations.zh-CN.md)与[适配器 README](benchmark/external/workspace-bench/README.zh-CN.md)。
+
 ### CI runs Node.js 26
 
 The CI workflow ran Node.js 24 while the owner's machine runs 26, and the two disagree about what `node --test` accepts; that difference failed four tests in CI run 46592710025. CI now runs Node.js 26, the current LTS line. The daemon's minimum stays `>=24`: the macOS app is built with a self-contained Node.js 24 runtime (v24.22.3 on the owner's machine), and Homebrew's Node 26 is not self-contained. Before the push, the steps of the workflow ran on Linux with Node v26.14.0 in a container, in two runs: the whole job on an exported tree, then the five tests and the two mutation steps that need a git commit, on the same tree as a commit. Every step passed.
@@ -19,6 +27,7 @@ Checked on the owner's machine: the build exits 0 and prints the bundled path; t
 ### The two watcher test files stop the watcher before the sandbox is removed
 
 `node:test` runs a test's `after` hooks in the order they were registered. So in `test/main-agent-ledger-coverage.test.ts` and `test/workspace-watch.test.ts` the hook that removes the sandbox ran while the `WorkspaceWatcher` was still watching, and the watcher recorded the removal into the directory being removed. On CI (Linux) that is `ENOTEMPTY`; it failed one test in run 46593837836. `sandbox()` now returns `stopBeforeRemoval`, and its hook runs what was added there before it removes anything; the five watcher tests add `watcher.close()` there. In a one-CPU Linux container with Node v24.23.0, 117 of 150 iterations of the two files failed before the change and 0 of 150 after; 209 sandbox folders were left behind before and 0 after.
+
 
 ### The owner benchmark's test command runs on Node 24 (CI)
 
