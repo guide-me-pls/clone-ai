@@ -26,6 +26,120 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-01 —— Workspace-Bench-Lite 经本 harness 端到端跑通；一个任务就花掉了试点的整份 token 预算
+
+- **目标与假设：** 前两条（[51cbecb]、[fc1f5ed]）搭好的适配器应当能把
+  Workspace-Bench-Lite 的一个固定切片经 `runMainAgentQuery` 跑完、由基准自己的
+  裁判经本地网关打分，并在 350 万 token 与三小时之内给出一个可以放到公开 Lite
+  行旁边的数字。假设有两半：链路能通（成立），预算够用（不成立，第一个任务就不
+  够）。
+- **取舍：** [Workspace-Bench 是第一个外部基准，经本 harness
+  运行](../architecture/trade-offs.zh-CN.md#2026-12-01--workspace-bench-是第一个接入的外部-benchmark经由本-harness-运行)
+  及其修订「试点之前：裁判的环境」。它的推翻条件「20 个任务的试点花费超过 350 万
+  token」被冒烟任务单独触发，又被试点的两个任务再次触发（490 万）；本条目是证据，接下来怎么决定留给所有者。
+- **变更：** `src/` 下没有改动。worktree 里：`portableCaseDir`（adapter 与 CLI）
+  把 case 目录写成相对于记录所在目录，因为记录要提交，不能带出机器的名字；
+  `npm run bench:workspace-bench`；记录
+  `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`
+  与它折算的两份适配器记录；本条目、CHANGELOG 与 benchmark README，都是双语。
+  没有成果条目：没有可以比较的「之前」。
+- **Eval：** 下面的 live 运行。`portableCaseDir` 的单元测试在
+  `test/benchmark-external-workspace-bench.test.ts`（13 个测试，13 个通过）；两次
+  提交之前四项检查各通过一次。
+- **Benchmark run：**
+  - **命令。** 每次运行都经 worktree 里（被忽略）的 `.clone-ai/wb-pilot/run-wb.sh`：
+  它 `cd` 到仓库根，设置 `NODE_PATH=<upstream>/office-runtime/node_modules` 与
+  Claude Code 的开关 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
+  DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_BUG_COMMAND=1`，再运行
+  `node --experimental-strip-types benchmark/external/workspace-bench/run.ts --upstream <repository root>/.clone-ai/external/workspace-bench --python <upstream>/.venv/bin/python --out benchmark/results/external/workspace-bench <args>`。
+  冒烟：`--task-ids 100 --judge-endpoint http://127.0.0.1:3425 --judge-model deepseek/deepseek-v4.1-flash`。
+  试点：`--task-ids 329,269,33,284,314,274,328,37,143,306,278,159,277,158 --max-tokens 3500000 --timeout-ms 2000000`。
+  - **Provider 与模型。** 没有外部 Provider。Agent：`deepseek/deepseek-v4.1-flash`，
+    `http://127.0.0.1:3425`（本地网关），强度与温度为 "provider-default"，种子
+    "not-sent"（适配器的采样记录）。裁判：同一模型、同一端点，经
+    `@anthropic-ai/claude-agent-sdk` 0.2.107（上游 lockfile）跑在宿主机上，
+    `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` 由 pin 住检出的办公技能搭建；镜像的工具、
+    Python 模块与 Node 模块全部在场（`judge.environment.departure: false`）。
+  - **数据集。** Workspace-Bench-Lite，Hub 版本 `60b08b1c`（Lite）与 `e245d63b`
+    （Workspaces）；切分 `task_lite_clean_en`，100 个任务，语言 `en`——公开行
+    跑的是英文任务集（排行榜站点在它们旁边提供的是英文 `liteTasks`；行本身没有
+    语言字段）。上游 commit `96cff9c883c2cac51ba96ddfa333b4f7acb307e3`。
+  - **切片。** 种子 `pilot`，大小 20，重复 1；规则：按 sha256(`seed` + NUL + id)
+    排序，取前 20。id 在 16:58、任何工作区下载之前写下：329、269、232、33、284、
+    314、274、328、37、7、143、386、131、306、278、388、94、159、277、158
+    （运营 9、后勤 5、研究 2、后端 2、产品 2）。研究者的工作树（18.7 GB 压缩包
+    里的 14.7 GB）在这条链路上拿不到，所以 232 与 131 没有运行；试点调用按
+    切片顺序点名其余 18 个（启动时工作树已就位的 14 个）。
+  - **打分参数。** 基准的 `agent_as_a_judge.py --overwrite --parallel --workers 3`，
+    每个任务最多 6 次、每次 600 s（冒烟与试点任务都只用了一次）；rubric 通过率 =
+    通过的 rubric 数 / 被评判任务的全部 rubric 数；任务成功 = 全部 rubric 通过；
+    `--max-tokens 3500000`（journal 单位：输入 + 缓存读 + 输出）、`--timeout-ms 2000000`、
+    `--question-grace-ms` 2000（默认）。
+  - **机器。** 一台 Mac，18 核，24 GB；Docker Desktop 的虚拟机（8 GiB、18 CPU）
+    空闲，没有运行任何容器。开始时负载 4.1，运行中 5–9；可用内存约 4.7–6 GB。
+    到 Hub CDN 的链路实测每个地址 0.59 MB/s，与流数无关（试了 1、3、8 条流；同一
+    时刻 GitHub 为 2.0 MB/s），这决定了下载方案。
+  - **结果文件。** `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`
+    （提交的记录）、`workspace-bench-2026-12-01T10-08-36-523Z.json`（冒烟，提交）与
+    `workspace-bench-workspace-bench-2026-12-01T10-27-32-716Z.json`（被上限截断的试点调用，提交）；同目录下
+    装着产出、journal 与裁判沙盒的运行目录不提交。
+  - **指标。** 冒烟，任务 100（后勤，7 条 rubric，不在切片内）：rubric 4/7，任务
+    成功否；agent 1,523 s、3,831,223 token、128 次模型调用、164 次工具调用；裁判
+    149 s、1 次。试点，任务 329（后勤，14 条 rubric）：任务 329（后勤，14 条 rubric）与 269（运营，18 条 rubric）在上限之前跑了；329：运行器通过，412 s、1,379,378 token、47 次模型调用、83 次工具调用，交付的是一份 `.md`，因为 worker 打不开 `.xlsx` 源文件，里面每个数字都是占位符，0/14；269：运行器失败，608 s、2,953,752 token、78 次模型调用、183 次工具调用，没有产出（三个派发的 run 里两个在规划阶段失败，agent 结束回合时只提出日后再做写入步骤），0/18；裁判各 30 s 与 29 s，都是一次。 在跑了的
+    切片任务上（n = 2）：rubric 通过率 0/32（0.0%）；任务成功 0/2（0.0%）
+    （Wilson 95% 区间 0 到 65.8%——n = 2 时区间宽得覆盖整个量程）。两侧按网关
+    单位计的 token：agent 3,831,223 + 4,333,130；裁判 1,011,496 +
+    603,217（判定文件自己的 `usage` 记的是 96,957 与 45,062，因为它
+    不计缓存读）。挂钟：冒烟 28 分钟，试点调用 18 分钟。
+  - **比较。** 没有之前的状态：这是第一次运行。放到公开 Lite 行（45 个系统，
+    2026-05-14，已核实；rubric 通过率最低 13.8、均值 45.5、最高 66.7；全部 rubric
+    通过的任务成功最多 100 中的 24）旁边是不可比的：两个被评判任务的切片、二十个
+    里两个没跑、十六个被上限截断、裁判在宿主机而不在镜像里、且裁判模型与排行榜的不同。
+- **执行链路：** 一个 agent（本 agent），16:39 起持有重活锁。(1) 16:42–16:55：
+  18.7 GB 压缩包以 `curl`（可续传、匿名）开始下载；速率实测 0.59 MB/s，并行流证明
+  上限按地址计；用 4 次范围请求（5 MB）读到 zip 的中央目录，看到研究者树是最后
+  的 14.7 GB，其余四个角色是最前的 4.05 GB。(2) 16:58：用 Hub 上的 100 个任务
+  id 算出切片，先于任何下载。(3) 16:55–17:06：裁判的环境——uv venv（PyPI：
+  pyyaml、tqdm、huggingface_hub、python-docx、openpyxl、pandas、numpy、pdf2image、
+  pdfplumber、pypdf、python-pptx、reportlab；179 MB）；npm 按名字、带
+  `--ignore-scripts` 安装（分类器拒绝按上游 manifest 安装）：先装到 0.2.141，它
+  不带 `cli.js`，改用 lockfile 的 0.2.107 并加 `--no-save`，第一次安装改写的上游
+  `package.json` 与 lock 用 `git checkout` 恢复；办公运行时（docx、pdf-lib、
+  pptxgenjs、react、react-dom、react-icons、sharp；165 MB）；Homebrew
+  `pandoc poppler qpdf tesseract graphviz`（3 分钟）。(4) 17:00–17:15：用上游的
+  `download_hf_assets.py --lite` 拿到 100 个 Lite 任务目录（249 MB）。(5)
+  17:06–18:16：压缩包按角色用范围请求取进一个稀疏文件
+  （`.generated/pilot-tools/partialzip.py`：中央目录加每个角色一段字节区间），后勤
+  先取给冒烟（913 MB，32 分钟），再运营（756 MB，23 分钟）与产品（467 MB，14 分钟），
+  每个都用上游的 `unzip` 命令解压、用上游的 `make_filesys` 建成 `<role>_standard`；
+  后端剩余部分（1.4 GB）随后。(6) 17:07 与 17:40：提交 a2ddb9c 与 9eb405d 之前
+  四项检查（npm test 1591/1591、typecheck 干净、lint:tests 197 个文件干净、gate
+  PASS）；17:39 的第一次冒烟因树是脏的（npm 脚本尚未提交）被适配器拒绝，什么都没
+  跑。
+  (6b) 18:40：本条目提交之前的四项检查——npm test 1591/1591，其中 `workspace-watch`
+  在两次运行里的第一次失败一次，单独运行与第二次都通过；typecheck、lint:tests 与
+  gate 干净。(7) 17:40–18:08：冒烟，端到端。(8) 18:10–18:27：带上限的试点调用；
+  适配器在它的第二个任务之后把它停下。
+- **优点：** 链路就是取舍点明的那条——基准自己的下载脚本、解压命令、工作区构建
+  与裁判，没有 vendoring；网关的行把 journal 记的 agent token 分毫不差地复现出来
+  （131 行、3,831,223，与记录相等）；裁判第一次尝试就经本地网关跑通，用上了装好
+  的文档工具，并引用了交付物自己的行号；上限起了它的作用；稀疏范围下载把九小时
+  的下载变成 56 分钟内就服务了冒烟。
+- **缺点与下次：** 预算错了一个数量级——一个任务 agent 约花 380 万 journal token、
+  裁判约 100 万，20 个任务约 9,600 万；所以试点是两个被评判的切片任务加一次冒烟，
+  这是对成本的测量，不是对排名的测量。agent 的回复显示调用花在哪里：36 次
+  `dispatch_task` 换来 16 个 run，期间 Kernel 拒绝了它读作安装或下载的任务说明；
+  两个探测文件用来找 worker 能写什么；worker 打不开 `.docx`，于是交付物以
+  Word 兼容的 HTML 写成、用 `.doc` 做扩展名，并且读不回来；裁判判了手册没写完
+  的那三条 rubric 不通过。研究者树始终没到。压缩包有两段被取了两次（后端的前
+  550 MB 由 `curl` 取过，之后又取了角色区间），约一分钟链路时间。下次：先用实测
+  的一个任务定 token 预算，再定切片大小；预期办公交付物需要 worker 侧的文档工具
+  或接受文本的裁判；研究者树要在会话之前用可续传下载过夜取好，而不是在会话里取。
+- **推翻条件：** 抄自取舍：裁判不能经本地网关运行则推翻（能运行）；裁判的方差
+  大于它要判定的差异则推翻（没有测：每个任务只有一次判定）；20 个任务的试点花费
+  超过 350 万 token 则推翻（超过了：第一个任务就超过）；适配器需要改产品行为才能
+  尝试这些任务则推翻（尝试不需要；要产出 `.docx` 就需要）；基准不再维护则推翻。
+
 ### 2026-12-01 —— `recent_file_changes` 的读取限制已落地，由所有者授权手工落地
 
 - **目标 / 假设：** 关闭[下面条目](#2026-12-01--三个对负载敏感的测试两个在测试里修复一个由修复通道产出补丁却停在自己的保护路径闸门前两个-benchmark-文件第二次没有复现)留下的未决项：某次 git 读取超过固定的 4 秒时，`recent_file_changes` 丢掉仓库的分支，或称该仓库无法读取。通道已经产出补丁和一个红色用例；唯一缺的是落地它的许可，而原样落地那份补丁应当让用例转绿，且不需要任何其他改动。

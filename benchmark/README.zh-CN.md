@@ -129,6 +129,29 @@ npm run bench:owner -- --repeat 3 --baseline <record>
 [owner-task-set.zh-CN.md](../docs/engineering/owner-task-set.zh-CN.md) 里。
 
 
+## Workspace-Bench-Lite（`npm run bench:workspace-bench`）
+
+一个经本 harness 运行的外部基准。每个 Lite 任务是对 `runMainAgentQuery` 的一次所有者
+请求，跑在全新 clone home 里的一份任务工作区副本上；随后基准自己的 agent-as-judge
+经本地网关给交付物打分。出来的两个数字用的是基准自己的指标：rubric 通过率（通过的
+rubric 数 / 被评判任务的全部 rubric 数）与任务成功率（全部 rubric 通过）。适配器、
+拉取与 pin 的规则、裁判的环境以及与上游的偏离都在
+[`external/workspace-bench/README.zh-CN.md`](external/workspace-bench/README.zh-CN.md)；
+决策是取舍日志 2026-12-01 的条目。
+
+```bash
+npm run bench:workspace-bench -- --task-ids 100        # 冒烟任务，端到端
+npm run bench:workspace-bench -- --seed pilot --size 20
+```
+
+第一次试点（2026-12-01，`deepseek/deepseek-v4.1-flash`，种子 `pilot`）记录在
+`results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`。
+链路端到端跑通——裁判第一次尝试就跑通，镜像的工具全部在场——但发现的是成本：一个任务
+agent 花了 380 万 journal token、裁判 100 万，所以 350 万的预算只够一个冒烟任务与切片
+的第一个任务。那里的数字要当作对成本的测量来读，不是排名；只有一个任务的切片不能
+放到公开 Lite 行旁边。运行目录（产出、journal、裁判沙盒）在记录旁边，不提交。
+
+
 ## 能力评测：一次性 FPS（`benchmark/capability/shadowport-fps`）
 
 上面的可靠性基准问的是 harness 能否完成固定任务。能力基准问的是另一个问题：在**干净工作区**里，
