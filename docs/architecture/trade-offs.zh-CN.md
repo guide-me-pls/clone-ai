@@ -5,6 +5,43 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-01 —— Workspace-Bench 是第一个接入的外部 benchmark，经由本 harness 运行
+
+**决定：** 在 `benchmark/external/workspace-bench/` 下加一个适配层，让 Workspace-Bench-Lite
+（OpenDataBox，MIT）经由本 harness 运行，并在固定的 20 到 25 题切片上记录第一次试点。该
+benchmark 的仓库与数据集留在本仓库之外，放在被忽略的 `.clone-ai/external/` 目录里，并钉在
+一个 commit 上。适配层复用所有者任务集的运行器（`benchmark/owner/run.ts`）：每题一个全新的
+clone home，把任务的工作区作为运行器的工作区，每题调用一次 `runMainAgentQuery`，然后交给
+benchmark 自己的裁判。结果与公开的 Lite 榜单行并列报告，并写明切片不等于全集。
+
+**被否决的备选。**（a）先做 MCPMark 或 AgentDojo：两者都适用，也都留在名单上。Workspace-Bench
+排第一，是因为它的任务是在真实工作区里做文件工作，有官方的 100 题子集和中文 split，榜单
+没有饱和（评分细则通过率第一 66.7、平均 43.3、人类 80.7），而且不需要任何本 harness 没有
+的工具。（b）SWE-bench Verified：名气最大，但 OpenAI 已在 2026-02-23 停止报告并建议别人也
+别用；在这里它的适配层是中等的（绑定挂载 `/testbed` 加一条加入白名单的测试命令），arm64
+镜像是实验性的，而且它的任务默认有通用 shell。（c）先做 JobBench：同样贴合，但它的裁判是
+一个外部模型（Grok 4.3），20 题试点估计要 400 到 1000 万 token。（d）OSWorld、
+Terminal-Bench、TheAgentCompany：它们需要通用 shell 或操控图形桌面，而本产品有意不提供，
+所以跑出来的分数描述的是另一个产品。（e）用 benchmark 自带的 harness 跑同一个模型：那测的
+是它们的脚手架和模型，不是本 harness。（f）把 benchmark 并入本仓库：约 20 GB 的工作区，
+而且上游很活跃；钉住 commit 的外部检出能让本仓库保持小巧、版本精确。（g）统一的元框架：
+Holistic Agent Leaderboard 已归档，OpenAI evals 已停更。
+
+**依据：** 2026-12-01 的一次调研：七个 benchmark 家族、52 个候选，其中 18 个对照一手来源
+复核过；上面的数字来自仓库、论文页（arXiv 2605.03596）和榜单的数据文件，没有执行任何东西。
+从本仓库读到的 harness 接入面：Main Agent 负责规划、读取和派发，自己不执行任何东西；Worker
+有 `read_file`、`write_file`、`edit_file`，加上内置的 `agent-tools`（`find_files`、
+`search_text`、`git_status`、`git_diff`、`git_log`、`fetch_url`），这正是一道
+Workspace-Bench 任务会用到的；所有者任务集的运行器已经提供了全新的 clone home、截止时间、
+journal 提取和运行记录。本地网关对 `POST /v1/messages` 返回 400 而不是 404，说明存在
+Anthropic 兼容的路由；这只是探测过，没有端到端验证。Docker Desktop 的虚拟机内存是 8 GiB，
+恰好也是该 benchmark 的单题上限；磁盘剩 470 GB。
+
+**推翻条件：** 若该 benchmark 的裁判无法经由本地网关运行，或者它的方差大于它被用来判定的
+差异，推翻。若 20 题试点花费超过 350 万 token 或在这台机器上超过 3 小时，推翻。若适配层需要
+改动产品行为（新增工具、放宽风险闸门）才能做这些任务，推翻。若该 benchmark 停止维护
+（六个月没有 commit），推翻。在试点跑完之前，这是一个“决定试一试”，不是一个结果。
+
 ## 2026-11-30 —— 变异分数靠整体覆盖模块来提高；分诊用的种子与记录用的种子不同
 
 **决定：** 在分数最低的地方，靠覆盖整个模块而不是钉住单行来提高分数。写于这一轮的第一个测试

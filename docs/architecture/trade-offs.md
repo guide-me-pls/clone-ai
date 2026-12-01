@@ -6,6 +6,59 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-01 — Workspace-Bench is the first external benchmark, run through this harness
+
+**Decision.** An adapter under `benchmark/external/workspace-bench/` runs
+Workspace-Bench-Lite (OpenDataBox, MIT) through this harness, and a first pilot
+is recorded on a fixed slice of 20 to 25 tasks. The benchmark's repository and
+datasets stay outside this repository, in the ignored `.clone-ai/external/`
+directory and pinned to a commit. The adapter reuses the owner-task-set runner
+(`benchmark/owner/run.ts`): a fresh clone home per task, the task's workspace
+as the runner's workspace, one `runMainAgentQuery` per task, then the
+benchmark's own judge. The result is reported beside the public Lite
+leaderboard rows, with the statement that a slice is not the set.
+
+**Alternatives rejected.** (a) MCPMark or AgentDojo first: both fit and both
+stay on the list. Workspace-Bench goes first because its tasks are file work
+in a real workspace, it has an official 100-task subset and a Chinese split,
+its leaderboard is unsaturated (top rubric pass rate 66.7, average agent 43.3,
+human 80.7), and it needs no tool the harness lacks. (b) SWE-bench Verified:
+the best-known name, but OpenAI stopped reporting it on 2026-02-23 and advised
+others to do the same; its adapter here would be a medium one (a bind-mounted
+`/testbed` and one allowlisted test tool), arm64 images are experimental, and
+its tasks assume a general shell. (c) JobBench first: as close a fit, but its
+judge is one external model (Grok 4.3) and a 20-task pilot is estimated at 4
+to 10 million tokens. (d) OSWorld, Terminal-Bench, TheAgentCompany: they need a
+general shell or control of a graphical desktop, which this product
+deliberately does not offer, so a score would describe another product. (e)
+Running the benchmark's own harness against the same model: that measures
+their scaffold and the model, not this harness. (f) Vendoring the benchmark:
+about 20 GB of workspaces and an active upstream; a pinned external checkout
+keeps this repository small and the version exact. (g) A shared meta-harness:
+the Holistic Agent Leaderboard is archived and OpenAI evals is legacy.
+
+**Evidence.** A survey on 2026-12-01: seven benchmark families, 52 candidates,
+18 re-checked against their primary sources; the facts above come from the
+repository, the paper page (arXiv 2605.03596) and the leaderboard's data file,
+and nothing was executed. The harness surface, read from this repository: the
+Main Agent plans, reads and dispatches, and runs nothing; the worker has
+`read_file`, `write_file` and `edit_file` plus the bundled `agent-tools`
+(`find_files`, `search_text`, `git_status`, `git_diff`, `git_log`,
+`fetch_url`), which is what a Workspace-Bench task uses; the owner runner
+already provides the fresh clone home, the deadline, the journal extraction
+and the run record. The local gateway answers `POST /v1/messages` with 400
+rather than 404, so an Anthropic-compatible route exists; that was probed, not
+verified end to end. Docker Desktop's virtual machine has 8 GiB of memory,
+which is also the benchmark's per-task limit; the disk has 470 GB free.
+
+**Reversal condition.** Reverse if the benchmark's judge cannot be run through
+the local gateway, or its variance is larger than the differences it is used
+to decide; if a 20-task pilot costs more than 3.5 million tokens or more than
+three hours on this machine; if the adapter needs a change to product
+behaviour (a new tool, a relaxed risk gate) to attempt the tasks; or if the
+benchmark stops being maintained (no commit for six months). Until the pilot
+has run, this is a decision to try, not a result.
+
 ## 2026-11-30 — The mutation score is raised by covering whole modules; the triage seed differs from the recorded seed
 
 **Decision.** The score is raised where it is lowest by covering modules, not by
