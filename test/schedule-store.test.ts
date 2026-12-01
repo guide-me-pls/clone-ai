@@ -7,6 +7,25 @@ import test from "node:test";
 import { LocalScheduler } from "../src/scheduling/local-scheduler.ts";
 import { ScheduleStore } from "../src/scheduling/schedule-store.ts";
 
+/**
+ * The promise, or an error saying what did not happen when the deadline
+ * passes. A dispatch that never starts then fails the test instead of
+ * leaving it waiting forever; the deadline is far longer than a dispatch
+ * needs even on a loaded machine.
+ * 返回这个 Promise 的结果；过了期限则报错说明什么事没有发生。永远不会开始的派发会让测试失败，
+ * 而不是无限等待；这个期限远长于一次派发即使在高负载机器上所需的时间。
+ */
+async function within<T>(promise: Promise<T>, what: string, ms = 30_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([promise, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} within ${ms} ms`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test("a daily schedule is claimed once per local day", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-schedules-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));
@@ -161,7 +180,7 @@ test("a second scheduler cannot steal an active dispatch", async (t) => {
     run: async (schedule) => { secondCalls.push(schedule.query); },
   });
   const firstTick = first.tick(when);
-  await entered;
+  await within(entered, "the dispatch did not start");
   await second.tick(when);
   assert.deepEqual(secondCalls, []);
   assert.equal((await firstStore.listOccurrences())[0]?.status, "dispatching");
@@ -199,7 +218,7 @@ test("stopping waits for an in-flight dispatch before returning", async (t) => {
   const entered = new Promise<void>((resolve) => { started = resolve; });
   const scheduler = new LocalScheduler({ store, run: async () => { started(); await running; } });
   const tick = scheduler.tick(new Date(2035, 0, 2, 9, 0));
-  await entered;
+  await within(entered, "the dispatch did not start");
   let stopped = false;
   const stop = Promise.resolve(scheduler.stop()).then(() => { stopped = true; });
   try {
