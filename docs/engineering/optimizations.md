@@ -246,13 +246,23 @@ file keeps every attempt, including the ones that did not work.
   one `benchmark-run-record` failure there ("a dirty tree is refused…") is
   that race and is counted for nothing. (5) The benchmark pair is still
   unexplained, and `readGitState` still swallows the git error. (6) Five other
-  tests with their own fixed git limits failed in the same windows and were
-  left alone: "a created file becomes one operation record, and a save burst
-  stays one", "a repository's gitignored path is not recorded", "the
+  tests failed in the same windows and were left alone. Four have a fixed
+  limit on git: "a repository's gitignored path is not recorded", "the
   repository's own .gitignore is part of the filter", "generated and
   gitignored files never enter the ledger" (each read killed at 4000 ms) and
   "git_status, git_diff and git_log read a repository without writing"
-  (killed at 10 000 ms). (7) `INFRASTRUCTURE_PATTERN` was not changed: checked
+  (killed at 10 000 ms). **Correction, 2026-12-01 14:35.** This item first
+  counted "a created file becomes one operation record, and a save burst
+  stays one" among the four, because two kills of the ignored-files call
+  were recorded in its file's process. They belong to "a repository's
+  gitignored path is not recorded", the third test of that file, which makes
+  that call twice about 3 s apart; the first test makes no git call at all.
+  It fails for another reason, and without any load: its event is lost when
+  the write lands before the watcher's stream is live. Measured after the
+  session that took these tests over said so: the first test alone, six
+  runs with every git call logged, zero calls and 2 failures at a load
+  average of 4; the third test alone, the same call twice, 3.1 s apart.
+  (7) `INFRASTRUCTURE_PATTERN` was not changed: checked
   with the real `isInfrastructureFailure`, all five load-failure texts count
   as real failures, and the nightly test's new kill message counts as
   infrastructure under the words `killed by signal` it already has. (8) Load
