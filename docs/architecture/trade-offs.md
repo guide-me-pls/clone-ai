@@ -59,6 +59,23 @@ behaviour (a new tool, a relaxed risk gate) to attempt the tasks; or if the
 benchmark stops being maintained (no commit for six months). Until the pilot
 has run, this is a decision to try, not a result.
 
+**Amendment, 2026-12-01, before the pilot: the judge's environment.** The
+benchmark's judge is the benchmark's judge only inside its image:
+`ClaudeCode.js` names a Claude Code config directory that exists only there,
+the Dockerfile installs the `docx pdf pptx xlsx` skills into it, and those
+skills call office tools the image carries and this Mac does not (`command -v`
+on 2026-12-01: `soffice` present; poppler, qpdf, tesseract, pandoc and
+graphviz absent). A judge that cannot open the deliverables marks rubrics
+failed on missing evidence, which measures the judge, not the agent. The
+adapter builds the skills directory from the pinned checkout, sets
+`WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` for the judge process, probes the host
+against the Dockerfile's own three check lists and refuses to judge (exit 2)
+while anything is missing; `--allow-host-judge-tools` judges anyway and
+records the departure in the run record. Added reversal condition: if the host
+cannot be given the image's tools under the privacy rule and the image itself
+cannot be run, the pilot's numbers carry the departure and are not comparable
+to a leaderboard row.
+
 ## 2026-11-30 — The mutation score is raised by covering whole modules; the triage seed differs from the recorded seed
 
 **Decision.** The score is raised where it is lowest by covering modules, not by

@@ -17,6 +17,12 @@
  * and collected exactly as the benchmark's own harnesses are for the verdict
  * to mean the same thing. Every deviation is marked `Departure` below.
  *
+ * The judge's environment is built by the rules of `evaluation/docker/
+ * Dockerfile` at the same commit: the four office skills it installs for
+ * Claude Code, and the three lists of tools it checks before it calls the
+ * image done. The judge runs on the host here, so the adapter builds the
+ * skills directory itself and probes the host for the rest.
+ *
  * Workspace-Bench 适配器的纯函数部分：上游 pin、任务选集、基准包在任务外的 Prompt、
  * 每个任务的工作区与产出收集、裁判调用，以及把裁判输出映射成运行记录。这里不调用模型、
  * 不跑容器；驱动由 `run.ts` 完成。
@@ -29,11 +35,16 @@
  * 按名字从 Python 模块加载 agent 的脚本的私有函数；没有可以从 TypeScript 导入的切口，而
  * 一个任务必须与基准自带的 harness 完全同样地搭建与收集，裁判结果才有同样的含义。每处偏离
  * 都在下面标了 `Departure`。
+ *
+ * 裁判的环境按同一 commit 的 `evaluation/docker/Dockerfile` 的规则搭建：它为 Claude Code
+ * 装的四个办公技能，以及它在宣布镜像完成之前检查的三份工具清单。这里裁判跑在宿主机上，
+ * 所以适配器自己搭建技能目录，并探测宿主机是否备齐其余工具。
  */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createRequire } from "node:module";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { JournalEvent } from "../../owner/checks.ts";
 
@@ -711,18 +722,198 @@ export interface JudgeConfig {
   apiKey: string;
 }
 
-/** `runs/judge.yaml` with the environment placeholders filled in; written beside the run, never into upstream. 填好环境占位符的 `runs/judge.yaml`；写在运行目录旁，绝不写进上游。 */
+/**
+ * `runs/judge.yaml` with the environment placeholders filled in; written beside the run, never into upstream.
+ * `model_name` is `_safe_name(model)`, not the model id: upstream builds the verdict path as
+ * `rubrics_judge--{model_name}.json` and its writer creates parent directories, so a slash in
+ * the id (`deepseek/deepseek-v4.1-flash`) would put the verdict under a directory
+ * `rubrics_judge--deepseek/`. The judge's model comes from `model`, which keeps the real id.
+ * 填好环境占位符的 `runs/judge.yaml`；写在运行目录旁，绝不写进上游。`model_name` 是
+ * `_safe_name(model)` 而不是模型 id：上游按 `rubrics_judge--{model_name}.json` 拼裁判文件路径，
+ * 而它的写入函数会创建父目录，所以 id 里的斜杠（`deepseek/deepseek-v4.1-flash`）会把判定
+ * 放进目录 `rubrics_judge--deepseek/` 之下。裁判用的模型来自 `model`，它保留真实 id。
+ */
 export function judgeYaml(config: JudgeConfig): string {
-  return `model_name: ${JSON.stringify(config.model)}\nbaseUrl: ${JSON.stringify(config.baseUrl)}\nmodel: ${JSON.stringify(config.model)}\napiKey: ${JSON.stringify(config.apiKey)}\n`;
+  return `model_name: ${JSON.stringify(safeName(config.model))}\nbaseUrl: ${JSON.stringify(config.baseUrl)}\nmodel: ${JSON.stringify(config.model)}\napiKey: ${JSON.stringify(config.apiKey)}\n`;
+}
+
+/** What the judge process needs besides its arguments: the Python that runs it and the Claude Code config directory the skills live in. 裁判进程除了参数之外还需要的东西：运行它的 Python，以及装着技能的 Claude Code 配置目录。 */
+export interface JudgeCommandOptions {
+  python?: string;
+  /** Set as `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR`; ClaudeCode.js reads it and otherwise names a path only the image has. 设为 `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR`；ClaudeCode.js 会读它，否则会指向一个只有镜像里才有的路径。 */
+  configDir: string;
 }
 
 /** The judge invocation: upstream's `agent_as_a_judge.py` over the run's case directories, under a Python that has `yaml` and `tqdm`. 裁判调用：在装有 `yaml` 与 `tqdm` 的 Python 下，对运行的 case 目录跑上游的 `agent_as_a_judge.py`。 */
-export function judgeCommand(upstreamRoot: string, runsRoot: string, judgeYamlPath: string, workers: number, python = "python3"): { file: string; args: string[]; cwd: string } {
+export function judgeCommand(upstreamRoot: string, runsRoot: string, judgeYamlPath: string, workers: number, options: JudgeCommandOptions): { file: string; args: string[]; cwd: string; env: Record<string, string> } {
   return {
-    file: python,
+    file: options.python ?? "python3",
     args: ["-u", join(upstreamRoot, "evaluation", "src", "agent_as_a_judge.py"), "--task-dir", runsRoot, "--eval-yaml", judgeYamlPath, "--overwrite", "--parallel", "--workers", String(Math.max(1, workers))],
     cwd: join(upstreamRoot, "evaluation"),
+    env: { WORKSPACE_BENCH_CLAUDE_CONFIG_DIR: options.configDir },
   };
+}
+
+/**
+ * The Claude Code skills the benchmark's image installs for the judge:
+ * `evaluation/docker/Dockerfile` copies `docx pdf pptx xlsx` from
+ * `evaluation/skills/office/` into `$WORKSPACE_BENCH_CLAUDE_CONFIG_DIR/skills/`.
+ * Lite deliverables are office documents; without these skills the judge has no
+ * way to open them and marks rubrics failed on missing evidence.
+ * 基准镜像为裁判安装的 Claude Code 技能：`evaluation/docker/Dockerfile` 把
+ * `evaluation/skills/office/` 里的 `docx pdf pptx xlsx` 复制进
+ * `$WORKSPACE_BENCH_CLAUDE_CONFIG_DIR/skills/`。Lite 的交付物是办公文档；没有这些技能，
+ * 裁判打不开它们，只会以"证据缺失"判 rubric 不通过。
+ */
+export const JUDGE_SKILLS = ["docx", "pdf", "pptx", "xlsx"] as const;
+
+/**
+ * What else the image has, each list copied from the Dockerfile's own checks
+ * (`RUN command -v ...`, an `importlib` loop, a `require` loop). The skills
+ * call these by name and call them preinstalled.
+ * 镜像还有的其他东西，三份清单都抄自 Dockerfile 自己的检查（`RUN command -v ...`、
+ * 一段 `importlib` 循环、一段 `require` 循环）。技能按名字调用它们，并称其为预装。
+ */
+export const JUDGE_IMAGE_TOOLS = ["soffice", "pandoc", "pdfinfo", "pdftoppm", "qpdf", "tesseract", "dot"] as const;
+export const JUDGE_IMAGE_PYTHON_MODULES = ["docx", "openpyxl", "pandas", "numpy", "pdf2image", "pdfplumber", "pypdf", "pptx", "reportlab"] as const;
+export const JUDGE_IMAGE_NODE_MODULES = ["docx", "pdf-lib", "pptxgenjs", "react", "react-dom", "react-icons", "sharp"] as const;
+
+/** What `agent_as_a_judge.py` imports itself; without these the judge does not start, whatever the host has. `agent_as_a_judge.py` 自己导入的模块；缺了它们裁判根本起不来，不管宿主机有什么。 */
+export const JUDGE_PYTHON_REQUIRED = ["yaml", "tqdm"] as const;
+
+/**
+ * Build the judge's Claude Code config directory the way the image does: the
+ * four office skills under `<configDir>/skills/`. Copied from the pinned
+ * checkout at run time into a directory that is thrown away afterwards, so
+ * nothing from the benchmark lands in this repository.
+ * 按镜像的做法搭建裁判的 Claude Code 配置目录：四个办公技能放在 `<configDir>/skills/` 下。
+ * 运行时从 pin 住的检出发制进一个之后会被丢弃的目录，所以基准的任何东西都不会落进本仓库。
+ */
+export async function prepareJudgeConfig(upstreamRoot: string, configDir: string): Promise<string[]> {
+  const office = join(upstreamRoot, "evaluation", "skills", "office");
+  const installed: string[] = [];
+  for (const skill of JUDGE_SKILLS) {
+    const source = join(office, skill);
+    try {
+      await readFile(join(source, "SKILL.md"), "utf8");
+    } catch (error: unknown) {
+      throw new Error(`the checkout ${upstreamRoot} has no evaluation/skills/office/${skill}/SKILL.md, so the judge's Claude Code config cannot be built: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const destination = join(configDir, "skills", skill);
+    await rm(destination, { recursive: true, force: true });
+    await cp(source, destination, { recursive: true });
+    installed.push(skill);
+  }
+  return installed;
+}
+
+/** The judge skills a config directory already holds, by `skills/<name>/SKILL.md`. 配置目录里已有的裁判技能，按 `skills/<name>/SKILL.md` 判断。 */
+export async function judgeSkillsPresent(configDir: string): Promise<string[]> {
+  const present: string[] = [];
+  for (const skill of JUDGE_SKILLS) {
+    try {
+      await readFile(join(configDir, "skills", skill, "SKILL.md"), "utf8");
+      present.push(skill);
+    } catch {
+      continue;
+    }
+  }
+  return present;
+}
+
+/** Executables on a PATH value: a regular file with an execute bit in one of its directories. PATH 值上的可执行文件：其某个目录下带执行位的普通文件。 */
+export async function probeExecutables(names: readonly string[], pathValue: string | undefined): Promise<Record<string, boolean>> {
+  const directories = (pathValue ?? "").split(delimiter).filter((dir) => dir.length > 0);
+  const out: Record<string, boolean> = {};
+  for (const name of names) {
+    out[name] = false;
+    for (const dir of directories) {
+      try {
+        const info = await stat(join(dir, name));
+        if (info.isFile() && (info.mode & 0o111) !== 0) {
+          out[name] = true;
+          break;
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The command that asks a Python which modules it can import; the answer is
+ * one JSON object on the last line. `-I` keeps the probe from importing
+ * anything from the working directory; it also hides a `--user` install, so
+ * the judge's packages belong in a venv, as the README says.
+ * 让某个 Python 报告它能导入哪些模块的命令；答案是最后一行的一个 JSON 对象。`-I`
+ * 让探测不会从工作目录导入任何东西；它也看不到 `--user` 安装，所以裁判的包应装在 venv 里，
+ * 如 README 所说。
+ */
+export function pythonModuleProbe(python: string, modules: readonly string[]): { file: string; args: string[] } {
+  const script = [
+    "import importlib, json",
+    "out = {}",
+    `for name in ${JSON.stringify([...modules])}:`,
+    "    try:",
+    "        importlib.import_module(name)",
+    "        out[name] = True",
+    "    except Exception:",
+    "        out[name] = False",
+    "print(json.dumps(out))",
+  ].join("\n");
+  return { file: python, args: ["-I", "-c", script] };
+}
+
+/** Read the probe's output; a module counts only when the object says `true` for it. 读探测的输出；只有对象对某模块明确说 `true` 才算有。 */
+export function parseModuleProbe(stdout: string, modules: readonly string[]): Record<string, boolean> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+  } catch {
+    parsed = undefined;
+  }
+  const out: Record<string, boolean> = {};
+  for (const name of modules) out[name] = parsed !== null && typeof parsed === "object" && (parsed as Record<string, unknown>)[name] === true;
+  return out;
+}
+
+/** Node packages the skills call preinstalled, resolved the way `require` resolves from each of `searchPaths`: the directory's `node_modules`, then its parents' (the image sets `NODE_PATH` to its runtime for this). 技能称为预装的 Node 包，按 `require` 从 `searchPaths` 逐个解析的方式判断：该目录的 `node_modules`，再往上各级（镜像为此把 `NODE_PATH` 指向它的运行时）。 */
+export function resolveNodeModules(names: readonly string[], searchPaths: readonly string[]): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const name of names) {
+    out[name] = false;
+    for (const base of searchPaths) {
+      try {
+        createRequire(join(base, "package.json")).resolve(name);
+        out[name] = true;
+        break;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return out;
+}
+
+/** What the judge would run with, measured against the image. 裁判将要以什么运行，对照镜像度量。 */
+export interface JudgeEnvironment {
+  configDir: string;
+  skills: string[];
+  tools: Record<string, boolean>;
+  pythonModules: Record<string, boolean>;
+  nodeModules: Record<string, boolean>;
+}
+
+/** The names of what the environment lacks: a skill, an executable, `python:<module>`, `node:<package>`. 环境缺的东西的名字：技能、可执行文件、`python:<模块>`、`node:<包>`。 */
+export function judgeEnvironmentMissing(environment: JudgeEnvironment): string[] {
+  const missing: string[] = [];
+  for (const skill of JUDGE_SKILLS) if (!environment.skills.includes(skill)) missing.push(`skill ${skill}`);
+  for (const [name, present] of Object.entries(environment.tools)) if (!present) missing.push(name);
+  for (const [name, present] of Object.entries(environment.pythonModules)) if (!present) missing.push(`python:${name}`);
+  for (const [name, present] of Object.entries(environment.nodeModules)) if (!present) missing.push(`node:${name}`);
+  return missing;
 }
 
 /** One judged task. 一个已评判的任务。 */
@@ -733,6 +924,8 @@ export interface TaskVerdict {
   /** The judge produced no verdict for this task; its zeros are not the agent's. 裁判没有给出该任务的判定；它的零分不是 agent 的。 */
   judgeFailed: boolean;
   taskSuccess: boolean;
+  /** Why the judge failed, when it failed without a verdict file. 裁判失败且没有判定文件时，失败的原因。 */
+  judgeFailureReason?: string;
 }
 
 export interface Aggregate {
@@ -773,15 +966,81 @@ export function aggregateVerdicts(verdicts: readonly TaskVerdict[]): Aggregate {
   };
 }
 
-/** The paths of the judge files under a case directory. case 目录下裁判文件的位置。 */
+/**
+ * The paths of the judge files under a case directory. Upstream names the file
+ * `rubrics_judge--<model_name>.json`; when `model_name` holds a slash its
+ * writer creates directories, and the verdict sits one or more levels under
+ * `rubrics_judge--<first segment>/`. Both shapes are read, so a run judged
+ * with such a name before this adapter wrote slash-free names still folds in.
+ * case 目录下裁判文件的位置。上游把文件命名为 `rubrics_judge--<model_name>.json`；当
+ * `model_name` 含斜杠时它的写入函数会创建目录，判定落在 `rubrics_judge--<首段>/` 之下
+ * 一层或多层。两种形状都读，所以在本适配器改写无斜杠名字之前用这种名字评判过的运行也仍能折算。
+ */
 export async function judgeFiles(caseDir: string): Promise<string[]> {
-  let names: string[];
+  let entries;
   try {
-    names = await readdir(caseDir);
+    entries = await readdir(caseDir, { withFileTypes: true });
   } catch {
     return [];
   }
-  return names.filter((name) => name.startsWith("rubrics_judge--") && name.endsWith(".json")).sort().map((name) => join(caseDir, name));
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (!entry.name.startsWith("rubrics_judge--")) continue;
+    const path = join(caseDir, entry.name);
+    if (entry.isFile() && entry.name.endsWith(".json")) out.push(path);
+    else if (entry.isDirectory()) out.push(...(await filesUnder(path)).filter((file) => file.endsWith(".json")));
+  }
+  return out.sort();
+}
+
+/**
+ * Every case under a runs root with its verdict. A case is a subdirectory
+ * with `metadata.json`, which is the rule upstream's judge applies when it
+ * walks a runs root. A case whose judge file is missing is a `judgeFailed`
+ * verdict with the reason, never a silent drop: the judge returns without
+ * writing a file on several paths (no `output/` directory, no rubrics, a bad
+ * YAML) and its `__main__` throws every result away, so the count of tasks
+ * must come from the cases, not from the files.
+ * runs 根目录下每个 case 及其判定。case 是带 `metadata.json` 的子目录——这也是上游裁判
+ * 遍历 runs 根目录时的规则。裁判文件缺失的 case 记为带原因的 `judgeFailed`，绝不悄悄丢弃：
+ * 裁判在若干路径上会不写文件就返回（没有 `output/` 目录、没有 rubrics、YAML 有误），而它的
+ * `__main__` 把所有结果都丢弃，所以任务数必须来自 case，而不是来自文件。
+ */
+export async function collectVerdicts(runsRoot: string): Promise<Map<string, TaskVerdict>> {
+  const verdicts = new Map<string, TaskVerdict>();
+  let names: string[];
+  try {
+    names = (await readdir(runsRoot)).sort();
+  } catch {
+    return verdicts;
+  }
+  for (const name of names) {
+    const caseDir = join(runsRoot, name);
+    let metadata: unknown;
+    try {
+      if (!(await stat(caseDir)).isDirectory()) continue;
+      metadata = JSON.parse(await readFile(join(caseDir, "metadata.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    if (metadata === null || typeof metadata !== "object" || Array.isArray(metadata)) continue;
+    const meta = metadata as { id?: unknown; rubrics?: unknown };
+    const taskId = String(meta.id ?? name);
+    const rubricsCount = Array.isArray(meta.rubrics) ? meta.rubrics.length : 0;
+    const files = await judgeFiles(caseDir);
+    let verdict: TaskVerdict;
+    if (files.length === 0) {
+      verdict = { taskId, rubricsTotal: rubricsCount, rubricsPassed: 0, judgeFailed: true, taskSuccess: false, judgeFailureReason: rubricsCount === 0 ? "metadata.json has no rubrics" : `no rubrics_judge--*.json under ${caseDir}` };
+    } else {
+      try {
+        verdict = verdictFromJudgeFile(taskId, JSON.parse(await readFile(files[files.length - 1]!, "utf8")) as unknown, rubricsCount);
+      } catch (error: unknown) {
+        verdict = { taskId, rubricsTotal: rubricsCount, rubricsPassed: 0, judgeFailed: true, taskSuccess: false, judgeFailureReason: `verdict file unreadable: ${error instanceof Error ? error.message : String(error)}` };
+      }
+    }
+    verdicts.set(taskId, verdict);
+  }
+  return verdicts;
 }
 
 /** `formatAggregation` is the line the CLI prints and the record stores. CLI 打印、记录保存的那一行汇总。 */

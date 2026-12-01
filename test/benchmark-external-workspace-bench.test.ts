@@ -2,36 +2,52 @@
  * The pure parts of the Workspace-Bench adapter against a tiny fake upstream
  * tree and a fake workspace: the pin check, task listing and the seeded
  * slice, the wrapped prompt, the per-task workspace, output collection, the
- * judge command, result mapping with judge failures kept apart, and the
- * token cap. No network, no model, no Docker.
+ * judge command and its environment, result mapping with judge failures kept
+ * apart, and the token cap. No network, no model, no Docker.
  *
  * 用一个小型假上游树与假工作区测试 Workspace-Bench 适配器的纯函数部分：pin 检查、任务列举
- * 与带种子切片、包装后的 Prompt、每个任务的工作区、产出收集、裁判命令、把裁判失败单独分开的
- * 结果映射，以及 token 上限。无网络、无模型、无 Docker。
+ * 与带种子切片、包装后的 Prompt、每个任务的工作区、产出收集、裁判命令及其环境、把裁判失败
+ * 单独分开的结果映射，以及 token 上限。无网络、无模型、无 Docker。
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import {
+  JUDGE_IMAGE_NODE_MODULES,
+  JUDGE_IMAGE_PYTHON_MODULES,
+  JUDGE_IMAGE_TOOLS,
+  JUDGE_PYTHON_REQUIRED,
+  JUDGE_SKILLS,
   PINNED_UPSTREAM_COMMIT,
   aggregateVerdicts,
   caseStatus,
   checkPin,
   cleanTargetOutputDir,
   collectOutputPaths,
+  collectVerdicts,
   copyFromManifest,
   copyMisplacedOutputs,
   copyOutputs,
   executionTraceFromJournal,
   expectedOutputFiles,
   judgeCommand,
+  judgeEnvironmentMissing,
+  judgeFiles,
+  judgeSkillsPresent,
   judgeYaml,
   listTasks,
+  parseModuleProbe,
   parsePythonListPaths,
+  prepareJudgeConfig,
   prepareWorkDir,
+  probeExecutables,
+  pythonModuleProbe,
+  resolveNodeModules,
   resolveUnder,
   runnerStatus,
   safeName,
@@ -278,13 +294,172 @@ test("judge output maps to verdicts, and a judge failure is not the agent's zero
   const aggregate = aggregateVerdicts([verdict, failedJudge, { taskId: "102", rubricsTotal: 3, rubricsPassed: 3, judgeFailed: false, taskSuccess: true }]);
   assert.deepEqual(aggregate, { tasks: 3, rubricsTotal: 5, rubricsPassed: 4, rubricPassRate: 0.8, taskSuccessRate: 0.5, tasksSucceeded: 1, judgeFailed: 1 });
   assert.deepEqual(aggregateVerdicts([]), { tasks: 0, rubricsTotal: 0, rubricsPassed: 0, rubricPassRate: 0, taskSuccessRate: 0, tasksSucceeded: 0, judgeFailed: 0 });
-  const command = judgeCommand("/up", "/up/evaluation/out/CloneAI--m--run", "/out/judge.yaml", 3);
+  const command = judgeCommand("/up", "/up/evaluation/out/CloneAI--m--run", "/out/judge.yaml", 3, { configDir: "/tmp/judge-claude-config" });
   assert.equal(command.file, "python3");
   assert.deepEqual(command.args, ["-u", "/up/evaluation/src/agent_as_a_judge.py", "--task-dir", "/up/evaluation/out/CloneAI--m--run", "--eval-yaml", "/out/judge.yaml", "--overwrite", "--parallel", "--workers", "3"]);
   assert.equal(command.cwd, "/up/evaluation");
-  assert.equal(judgeCommand("/up", "/run", "/out/judge.yaml", 0, "/venv/bin/python").file, "/venv/bin/python");
-  assert.equal(judgeCommand("/up", "/run", "/out/judge.yaml", 0).args.at(-1), "1");
+  // The judge process is told where its Claude Code config is, which is the only way ClaudeCode.js finds the skills outside the image.
+  // 裁判进程被告知它的 Claude Code 配置在哪，这是 ClaudeCode.js 在镜像之外找到技能的唯一途径。
+  assert.deepEqual(command.env, { WORKSPACE_BENCH_CLAUDE_CONFIG_DIR: "/tmp/judge-claude-config" });
+  assert.equal(judgeCommand("/up", "/run", "/out/judge.yaml", 0, { configDir: "/c", python: "/venv/bin/python" }).file, "/venv/bin/python");
+  assert.equal(judgeCommand("/up", "/run", "/out/judge.yaml", 0, { configDir: "/c" }).args.at(-1), "1");
   assert.equal(judgeYaml({ model: "m", baseUrl: "http://127.0.0.1:3425", apiKey: "k" }), 'model_name: "m"\nbaseUrl: "http://127.0.0.1:3425"\nmodel: "m"\napiKey: "k"\n');
+});
+
+test("a judge model with a slash names a flat verdict file, and a verdict the judge put under a directory is still found", async (t) => {
+  // Upstream builds the verdict path from model_name and its writer creates parent directories, so the
+  // slash-free model_name is what keeps the verdict where judgeFiles looks; `model` keeps the real id.
+  // 上游用 model_name 拼裁判文件路径，而它的写入函数会创建父目录，所以无斜杠的 model_name
+  // 才能把判定留在 judgeFiles 找的地方；`model` 保留真实 id。
+  const yaml = judgeYaml({ model: "deepseek/deepseek-v4.1-flash", baseUrl: "http://127.0.0.1:3425", apiKey: "k" });
+  assert.equal(yaml, 'model_name: "deepseek_deepseek-v4.1-flash"\nbaseUrl: "http://127.0.0.1:3425"\nmodel: "deepseek/deepseek-v4.1-flash"\napiKey: "k"\n');
+  assert.equal(yaml.includes("rubrics_judge--"), false);
+  const runsRoot = await temporaryDirectory(t);
+  const judged = { rubrics: EN_TASK.rubrics.map((_, index) => ({ index, rubric: EN_TASK.rubrics[index], passed: true, confidence: 0.9, evidence: "seen" })), judge: { error: null } };
+  // The shape a judge yaml with the raw id produces: <case>/rubrics_judge--deepseek/deepseek-v4.1-flash.json.
+  // 用原始 id 的裁判 yaml 会产出的形状：<case>/rubrics_judge--deepseek/deepseek-v4.1-flash.json。
+  const nestedCase = join(runsRoot, "100");
+  await mkdir(join(nestedCase, "output"), { recursive: true });
+  await writeFile(join(nestedCase, "metadata.json"), JSON.stringify(EN_TASK), "utf8");
+  const nested = join(nestedCase, "rubrics_judge--deepseek", "deepseek-v4.1-flash.json");
+  await mkdir(dirname(nested), { recursive: true });
+  await writeFile(nested, JSON.stringify(judged), "utf8");
+  // Two levels deep, for an id with two slashes; and files that are not verdicts, which are ignored.
+  // 两层深，对应带两个斜杠的 id；另外放几个不是判定的文件，它们应被忽略。
+  await mkdir(join(nestedCase, "rubrics_judge--a", "b"), { recursive: true });
+  await writeFile(join(nestedCase, "rubrics_judge--a", "b", "c.json"), JSON.stringify(judged), "utf8");
+  await writeFile(join(nestedCase, "rubrics_judge--notes.txt"), "not json", "utf8");
+  await mkdir(join(nestedCase, "dependency_graph--deepseek"), { recursive: true });
+  await writeFile(join(nestedCase, "dependency_graph--deepseek", "deepseek-v4.1-flash.json"), "{}", "utf8");
+  assert.deepEqual(await judgeFiles(nestedCase), [join(nestedCase, "rubrics_judge--a", "b", "c.json"), nested]);
+  // The shape the adapter writes now: <case>/rubrics_judge--deepseek_deepseek-v4.1-flash.json.
+  // 适配器现在写出的形状：<case>/rubrics_judge--deepseek_deepseek-v4.1-flash.json。
+  const flatCase = join(runsRoot, "101");
+  await mkdir(join(flatCase, "output"), { recursive: true });
+  await writeFile(join(flatCase, "metadata.json"), JSON.stringify(CN_TASK), "utf8");
+  const flat = join(flatCase, `rubrics_judge--${safeName("deepseek/deepseek-v4.1-flash")}.json`);
+  await writeFile(flat, JSON.stringify(judged), "utf8");
+  assert.deepEqual(await judgeFiles(flatCase), [flat]);
+  // Both fold in as judged, not as judge failures: the slash never reaches the count.
+  // 两者都作为已评判折算，而不是裁判失败：斜杠再也不会影响计数。
+  const verdicts = await collectVerdicts(runsRoot);
+  assert.deepEqual([...verdicts.keys()], ["100", "101"]);
+  assert.equal(verdicts.get("100")!.judgeFailed, false);
+  assert.equal(verdicts.get("101")!.judgeFailed, false);
+  assert.equal(verdicts.get("101")!.taskSuccess, true);
+  assert.deepEqual(aggregateVerdicts([...verdicts.values()]), { tasks: 2, rubricsTotal: 4, rubricsPassed: 4, rubricPassRate: 1, taskSuccessRate: 1, tasksSucceeded: 2, judgeFailed: 0 });
+  assert.deepEqual(await judgeFiles(join(runsRoot, "no-such-case")), []);
+});
+
+test("a case without a verdict file is a judge failure with a reason, never a drop, and the count of tasks comes from the cases", async (t) => {
+  const runsRoot = await temporaryDirectory(t);
+  // 100 was judged; 101 ran but the judge returned without writing anything; 102 has no rubrics;
+  // 103 has a verdict file that is not JSON; the rest of the entries are not cases.
+  // 100 已评判；101 跑了但裁判没写任何东西就返回；102 没有 rubrics；103 的判定文件不是 JSON；其余条目不是 case。
+  const judgedCase = join(runsRoot, "100");
+  await mkdir(join(judgedCase, "output"), { recursive: true });
+  await writeFile(join(judgedCase, "metadata.json"), JSON.stringify(EN_TASK), "utf8");
+  await writeFile(join(judgedCase, "rubrics_judge--m.json"), JSON.stringify({ rubrics: [{ index: 0, passed: true, evidence: "seen" }, { index: 1, passed: false, evidence: "missing" }], judge: { error: null } }), "utf8");
+  const silentCase = join(runsRoot, "101");
+  await mkdir(join(silentCase, "output"), { recursive: true });
+  await writeFile(join(silentCase, "metadata.json"), JSON.stringify(CN_TASK), "utf8");
+  const noRubrics = join(runsRoot, "102");
+  await mkdir(noRubrics, { recursive: true });
+  await writeFile(join(noRubrics, "metadata.json"), JSON.stringify({ id: "102", task: "x" }), "utf8");
+  const corrupt = join(runsRoot, "103");
+  await mkdir(corrupt, { recursive: true });
+  await writeFile(join(corrupt, "metadata.json"), JSON.stringify({ id: "103", task: "y", rubrics: ["r"] }), "utf8");
+  await writeFile(join(corrupt, "rubrics_judge--m.json"), "{not json", "utf8");
+  await writeFile(join(runsRoot, "agent_runner_report.json"), "{}", "utf8");
+  await mkdir(join(runsRoot, "raw"), { recursive: true });
+  const verdicts = await collectVerdicts(runsRoot);
+  assert.deepEqual([...verdicts.keys()], ["100", "101", "102", "103"]);
+  assert.equal(verdicts.get("100")!.judgeFailed, false);
+  assert.deepEqual(verdicts.get("100"), { taskId: "100", rubricsTotal: 2, rubricsPassed: 1, judgeFailed: false, taskSuccess: false });
+  const silent = verdicts.get("101")!;
+  assert.equal(silent.judgeFailed, true);
+  assert.equal(silent.rubricsTotal, 2);
+  assert.match(silent.judgeFailureReason!, /no rubrics_judge--\*\.json under .*\/101$/);
+  assert.match(verdicts.get("102")!.judgeFailureReason!, /no rubrics/);
+  assert.match(verdicts.get("103")!.judgeFailureReason!, /verdict file unreadable/);
+  // Before the fix the three were dropped and the run looked like one task, judged, exit 0.
+  // 修复之前这三个会被丢弃，运行看起来像一个任务、已评判、退出码 0。
+  assert.deepEqual(aggregateVerdicts([...verdicts.values()]), { tasks: 4, rubricsTotal: 2, rubricsPassed: 1, rubricPassRate: 0.5, taskSuccessRate: 0, tasksSucceeded: 0, judgeFailed: 3 });
+  assert.deepEqual(await collectVerdicts(join(runsRoot, "no-such-root")), new Map());
+});
+
+test("the judge's Claude config is built from the pinned checkout's office skills, and the host is probed against the image's lists", async (t) => {
+  const { root } = await fakeUpstream(t);
+  // skills/office holds seven skills; the image gives Claude Code four of them.
+  // skills/office 有七个技能；镜像给 Claude Code 其中四个。
+  for (const skill of ["docx", "pdf", "pdfs", "pptx", "slides", "spreadsheets", "xlsx"]) {
+    await mkdir(join(root, "evaluation", "skills", "office", skill), { recursive: true });
+    await writeFile(join(root, "evaluation", "skills", "office", skill, "SKILL.md"), `---\nname: ${skill}\n---\n`, "utf8");
+  }
+  const configDir = join(await temporaryDirectory(t), "claude-config");
+  assert.deepEqual(await prepareJudgeConfig(root, configDir), ["docx", "pdf", "pptx", "xlsx"]);
+  assert.deepEqual((await readdir(join(configDir, "skills"))).sort(), ["docx", "pdf", "pptx", "xlsx"]);
+  assert.equal(await readFile(join(configDir, "skills", "docx", "SKILL.md"), "utf8"), "---\nname: docx\n---\n");
+  assert.deepEqual(await judgeSkillsPresent(configDir), ["docx", "pdf", "pptx", "xlsx"]);
+  assert.deepEqual(await judgeSkillsPresent(join(configDir, "empty")), []);
+  // Preparing again over a directory that holds an edited copy replaces it, as the image's cp -a would.
+  // 在一个已有被改过副本的目录上再次搭建会替换它，与镜像的 cp -a 一样。
+  await writeFile(join(configDir, "skills", "docx", "SKILL.md"), "edited", "utf8");
+  await prepareJudgeConfig(root, configDir);
+  assert.equal(await readFile(join(configDir, "skills", "docx", "SKILL.md"), "utf8"), "---\nname: docx\n---\n");
+  // A checkout without one of the skills is refused before any judge token is spent.
+  // 缺一个技能的检出会被拒绝，发生在花任何裁判 token 之前。
+  await rm(join(root, "evaluation", "skills", "office", "xlsx"), { recursive: true });
+  await assert.rejects(prepareJudgeConfig(root, configDir), /ENOENT/);
+  // Executables: a regular file with an execute bit in a PATH entry. A file of the right name without
+  // the bit, a directory of that name, or an empty PATH is not a tool.
+  // 可执行文件：PATH 条目下带执行位的普通文件。同名但没有执行位的文件、同名目录、空 PATH 都不算。
+  const bin = join(await temporaryDirectory(t), "bin");
+  await mkdir(bin);
+  await writeFile(join(bin, "pandoc"), "#!/bin/sh\n", "utf8");
+  await chmod(join(bin, "pandoc"), 0o755);
+  await writeFile(join(bin, "qpdf"), "not executable", "utf8");
+  await mkdir(join(bin, "dot"));
+  assert.deepEqual(await probeExecutables(["pandoc", "qpdf", "dot", "soffice"], [join(bin, "missing"), bin].join(delimiter)), { pandoc: true, qpdf: false, dot: false, soffice: false });
+  assert.deepEqual(await probeExecutables(["pandoc"], undefined), { pandoc: false });
+  // The Python probe runs under a real interpreter: the answer is one JSON object naming every module.
+  // Python 探测在真实解释器下运行：答案是一个点名每个模块的 JSON 对象。
+  const probe = pythonModuleProbe("python3", ["yaml", "tqdm"]);
+  assert.deepEqual(probe.args.slice(0, 2), ["-I", "-c"]);
+  assert.match(probe.args[2]!, /importlib\.import_module\(name\)/);
+  const { stdout } = await promisify(execFile)(probe.file, probe.args);
+  const probed = parseModuleProbe(stdout, ["yaml", "tqdm"]);
+  assert.deepEqual(Object.keys(probed), ["yaml", "tqdm"]);
+  assert.equal(typeof probed.yaml, "boolean");
+  assert.equal(typeof probed.tqdm, "boolean");
+  assert.deepEqual(parseModuleProbe('warning: something\n{"yaml": true, "tqdm": false}\n', ["yaml", "tqdm"]), { yaml: true, tqdm: false });
+  assert.deepEqual(parseModuleProbe("not json", ["yaml"]), { yaml: false });
+  assert.deepEqual(parseModuleProbe('{"yaml": "true"}', ["yaml"]), { yaml: false });
+  // Node packages resolve the way `require` does from a directory: its node_modules, then those of its
+  // parents, which is how the image's NODE_PATH entries and a judge script under the runs root both work.
+  // Node 包按 `require` 从某个目录解析的方式判断：它的 node_modules，再往上各级的——镜像的
+  // NODE_PATH 条目与 runs 根目录下的裁判脚本都是这样工作的。
+  const runtime = join(await temporaryDirectory(t), "office-runtime");
+  await mkdir(join(runtime, "node_modules", "pptxgenjs"), { recursive: true });
+  await writeFile(join(runtime, "node_modules", "pptxgenjs", "package.json"), JSON.stringify({ name: "pptxgenjs", main: "index.js" }), "utf8");
+  await writeFile(join(runtime, "node_modules", "pptxgenjs", "index.js"), "", "utf8");
+  assert.deepEqual(resolveNodeModules(["pptxgenjs", "docx"], [runtime]), { pptxgenjs: true, docx: false });
+  assert.deepEqual(resolveNodeModules(["pptxgenjs"], [join(runtime, "elsewhere")]), { pptxgenjs: true });
+  assert.deepEqual(resolveNodeModules(["pptxgenjs"], [join(runtime, "..", "elsewhere")]), { pptxgenjs: false });
+  // What is missing is named, each kind with its prefix; the lists are the Dockerfile's.
+  // 缺的东西按种类加前缀点名；清单抄自 Dockerfile。
+  const partial = { configDir, skills: ["docx", "pdf", "pptx"], tools: { soffice: true, pandoc: false }, pythonModules: { yaml: true, tqdm: false, docx: false }, nodeModules: { pptxgenjs: false } };
+  assert.deepEqual(judgeEnvironmentMissing(partial), ["skill xlsx", "pandoc", "python:tqdm", "python:docx", "node:pptxgenjs"]);
+  const complete = {
+    configDir,
+    skills: [...JUDGE_SKILLS],
+    tools: Object.fromEntries(JUDGE_IMAGE_TOOLS.map((name) => [name, true])),
+    pythonModules: Object.fromEntries([...JUDGE_PYTHON_REQUIRED, ...JUDGE_IMAGE_PYTHON_MODULES].map((name) => [name, true])),
+    nodeModules: Object.fromEntries(JUDGE_IMAGE_NODE_MODULES.map((name) => [name, true])),
+  };
+  assert.deepEqual(judgeEnvironmentMissing(complete), []);
+  assert.deepEqual([...JUDGE_IMAGE_TOOLS], ["soffice", "pandoc", "pdfinfo", "pdftoppm", "qpdf", "tesseract", "dot"]);
+  assert.deepEqual([...JUDGE_PYTHON_REQUIRED], ["yaml", "tqdm"]);
 });
 
 test("the journal becomes the trace the judge and the dependency graph read, and the status follows the outputs", () => {

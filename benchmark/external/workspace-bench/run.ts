@@ -12,7 +12,8 @@
  * pinned commit. Nothing from it is copied into this repository; its scripts
  * are invoked where they are. Exit codes follow the owner runner: 0 when the
  * run completed, 1 when the harness failed, 2 for an invalid run (wrong pin,
- * missing data, a run the cap cut short).
+ * missing data, a judge environment without the image's tools, a run the cap
+ * cut short, a judge that returned no verdict for any task).
  *
  * Workspace-Bench-Lite 运行器：每个任务的工作区是对 `runMainAgentQuery` 的一次所有者请求，
  * 在全新的 clone home 里进行，按基准收集自带 harness 的方式收集，再由基准自己的
@@ -22,14 +23,15 @@
  *
  * 上游检出在本仓库之外（默认 `<仓库根>/.clone-ai/external/workspace-bench`），且必须处于 pin 的
  * commit。不从它复制任何东西进本仓库；它的脚本在原地被调用。退出码与所有者运行器一致：运行
- * 完成为 0，harness 失败为 1，无效运行（pin 不对、数据缺失、被上限截断）为 2。
+ * 完成为 0，harness 失败为 1，无效运行（pin 不对、数据缺失、裁判环境缺镜像的工具、被上限截断、
+ * 裁判对任何任务都没有给出判定）为 2。
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -46,6 +48,11 @@ import { journalFacts, type JournalEvent } from "../../owner/checks.ts";
 import { capReached, keptEvents, ownerBenchmarkModel, seedCloneHome, type CapState } from "../../owner/run.ts";
 import type { OwnerTask } from "../../owner/tasks.ts";
 import {
+  JUDGE_IMAGE_NODE_MODULES,
+  JUDGE_IMAGE_PYTHON_MODULES,
+  JUDGE_IMAGE_TOOLS,
+  JUDGE_PYTHON_REQUIRED,
+  JUDGE_SKILLS,
   PINNED_UPSTREAM_COMMIT,
   agentJson,
   aggregateVerdicts,
@@ -53,16 +60,23 @@ import {
   checkPin,
   cleanTargetOutputDir,
   collectOutputPaths,
+  collectVerdicts,
   copyFromManifest,
   copyMisplacedOutputs,
   copyOutputs,
   formatAggregate,
   judgeCommand,
-  judgeFiles,
+  judgeEnvironmentMissing,
+  judgeSkillsPresent,
   judgeYaml,
   listTasks,
+  parseModuleProbe,
   parsePythonListPaths,
+  prepareJudgeConfig,
   prepareWorkDir,
+  probeExecutables,
+  pythonModuleProbe,
+  resolveNodeModules,
   runnerStatus,
   safeName,
   selectByIds,
@@ -71,7 +85,6 @@ import {
   standardWorkDir,
   taskRole,
   taskToRunnerInput,
-  verdictFromJudgeFile,
   TASK_TARGET_OUTPUT_DIR,
   type Aggregate,
   type BenchTask,
@@ -112,6 +125,11 @@ success. A slice is not the set.
   --question-grace-ms <n> how long an owner question stands before the turn is stopped (default 2000)
   --judge-workers <n>     parallel judge processes (default 3)
   --python <path>         the Python that runs the judge; it needs yaml and tqdm (default python3)
+  --judge-config-dir <dir> a Claude Code config directory for the judge that already holds
+                          skills/{docx,pdf,pptx,xlsx} (default: built from the pinned checkout's
+                          evaluation/skills/office and removed afterwards)
+  --allow-host-judge-tools  judge on the host even without the image's document tools; the
+                          record names what was missing. Without it the run stops before judging
   --keep                  keep the clone home and workspace of every task
   --skip-judge            run the agent and collect outputs, but do not judge
   --judge-only <dir>      judge an existing run directory (its cases must hold agent.json) and exit
@@ -120,7 +138,9 @@ success. A slice is not the set.
 
 Exit codes: 0 the run completed (look at the record for the scores)
             1 the harness failed: every task ended in a runtime error
-            2 invalid run: wrong pin, missing data or judge dependencies, or a run the cap cut short`;
+            2 invalid run: wrong pin, missing data or judge dependencies, a judge environment
+              without the image's tools, a run the cap cut short, or a judge that returned no
+              verdict for any task`;
 
 function option(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -324,6 +344,21 @@ export interface WorkspaceBenchTaskRecord {
   verdict?: TaskVerdict;
 }
 
+/** What the judge ran with, measured against the image's checks; written so a biased judge can be told from a measured agent. 裁判以什么运行，对照镜像的检查记录下来；这样有偏的裁判才能与被测量的 agent 区分开。 */
+export interface JudgeEnvironmentRecord {
+  /** Where `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` pointed. `WORKSPACE_BENCH_CLAUDE_CONFIG_DIR` 指向的位置。 */
+  configDir: string;
+  /** `built` from the pinned checkout's office skills, or `given` through --judge-config-dir. 从 pin 住检出的办公技能 `built`，或经 --judge-config-dir `given`。 */
+  configSource: "built" | "given";
+  skills: string[];
+  tools: Record<string, boolean>;
+  pythonModules: Record<string, boolean>;
+  nodeModules: Record<string, boolean>;
+  missing: string[];
+  /** True when the host lacked image tools and the run judged anyway (--allow-host-judge-tools). 宿主机缺镜像工具而仍然评判时为 true（--allow-host-judge-tools）。 */
+  departure: boolean;
+}
+
 export interface WorkspaceBenchRunRecord {
   recordVersion: 1;
   ranAt: string;
@@ -335,7 +370,8 @@ export interface WorkspaceBenchRunRecord {
   slice: { seed: string; size: number; taskIds: string[]; note: string };
   model: string;
   endpoint: string;
-  judge: { model: string; endpoint: string; skipped: boolean };
+  /** `modelName` is the slash-free name the judge's verdict files carry. `modelName` 是裁判判定文件所用的无斜杠名字。 */
+  judge: { model: string; modelName: string; endpoint: string; skipped: boolean; environment?: JudgeEnvironmentRecord };
   temperature: number | "provider-default";
   seed: number | "not-sent";
   effort: string | "provider-default";
@@ -432,28 +468,58 @@ export async function runTask(task: BenchTask, context: { evalRoot: string; runs
   return record;
 }
 
-/** Judge every case under `runsRoot` and fold the verdicts. 对 `runsRoot` 下每个 case 评判并折算。 */
-async function judgeAll(context: { upstreamRoot: string; runsRoot: string; judge: JudgeConfig; workers: number; python: string; out: string; log: (line: string) => void }): Promise<Map<string, TaskVerdict>> {
+/**
+ * Measure the judge's environment against the image's checks. The skills come
+ * from the pinned checkout (or a directory the flag names); the tools are
+ * probed on the host the judge will run on.
+ * `Departure`: upstream runs the judge inside `workspace-bench:local`, where
+ * all of this is installed. Here the judge runs on the host.
+ * 对照镜像的检查度量裁判的环境。技能来自 pin 住的检出（或标志点名的目录）；工具在裁判
+ * 将要运行的宿主机上探测。`Departure`：上游在 `workspace-bench:local` 里跑裁判，那里这些
+ * 全都装好了。这里裁判跑在宿主机上。
+ */
+export async function judgeEnvironment(context: { upstreamRoot: string; runsRoot: string; python: string; configDir: string; configSource: "built" | "given" }): Promise<JudgeEnvironmentRecord> {
+  const skills = context.configSource === "built" ? await prepareJudgeConfig(context.upstreamRoot, context.configDir) : await judgeSkillsPresent(context.configDir);
+  const tools = await probeExecutables(JUDGE_IMAGE_TOOLS, process.env.PATH);
+  const probe = pythonModuleProbe(context.python, [...JUDGE_PYTHON_REQUIRED, ...JUDGE_IMAGE_PYTHON_MODULES]);
+  let probeStdout: string;
+  try {
+    probeStdout = (await execFileAsync(probe.file, probe.args, { maxBuffer: 1024 * 1024 })).stdout;
+  } catch (error: unknown) {
+    throw new Error(`the judge Python ${context.python} could not be run: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const pythonModules = parseModuleProbe(probeStdout, [...JUDGE_PYTHON_REQUIRED, ...JUDGE_IMAGE_PYTHON_MODULES]);
+  // The judge's scripts run inside its view under the runs root, so that is where `require` starts; NODE_PATH entries come next, as in the image.
+  // 裁判的脚本在 runs 根目录下的视图里运行，所以 `require` 从那里开始；接着是 NODE_PATH 条目，与镜像一致。
+  const nodePath = (process.env.NODE_PATH ?? "").split(delimiter).filter((dir) => dir.length > 0);
+  const nodeModules = resolveNodeModules(JUDGE_IMAGE_NODE_MODULES, [context.runsRoot, ...nodePath]);
+  return {
+    configDir: context.configDir,
+    configSource: context.configSource,
+    skills,
+    tools,
+    pythonModules,
+    nodeModules,
+    missing: [],
+    departure: false,
+  };
+}
+
+/** The names the judge's own imports hide under in `missing`, so the gate can refuse them even with the departure flag. 裁判自身导入在 `missing` 里用的名字，这样即使带了偏离标志，闸门也能拒绝它们。 */
+function requiredPythonMissing(environment: JudgeEnvironmentRecord): string[] {
+  return JUDGE_PYTHON_REQUIRED.filter((name) => environment.pythonModules[name] !== true).map((name) => `python:${name}`);
+}
+
+/** Judge every case under `runsRoot` and fold the verdicts; a case without a verdict file is counted as judge-failed, not dropped. 对 `runsRoot` 下每个 case 评判并折算；没有判定文件的 case 记为裁判失败，而不是丢弃。 */
+async function judgeAll(context: { upstreamRoot: string; runsRoot: string; judge: JudgeConfig; workers: number; python: string; configDir: string; out: string; log: (line: string) => void }): Promise<Map<string, TaskVerdict>> {
   const yamlPath = join(context.out, "judge.yaml");
   await writeFile(yamlPath, judgeYaml(context.judge), "utf8");
-  const command = judgeCommand(context.upstreamRoot, context.runsRoot, yamlPath, context.workers, context.python);
-  context.log(`Judging with ${context.judge.model} at ${context.judge.baseUrl} (${command.args.join(" ")})`);
-  await execFileAsync(command.file, command.args, { cwd: command.cwd, maxBuffer: 64 * 1024 * 1024 });
-  const verdicts = new Map<string, TaskVerdict>();
-  for (const name of (await readdir(context.runsRoot)).sort()) {
-    const caseDir = join(context.runsRoot, name);
-    let metadata: { id?: unknown; rubrics?: unknown };
-    try {
-      metadata = JSON.parse(await readFile(join(caseDir, "metadata.json"), "utf8")) as { id?: unknown; rubrics?: unknown };
-    } catch {
-      continue;
-    }
-    const files = await judgeFiles(caseDir);
-    if (files.length === 0 || !Array.isArray(metadata.rubrics)) continue;
-    const payload = JSON.parse(await readFile(files[files.length - 1]!, "utf8")) as unknown;
-    const verdict = verdictFromJudgeFile(String(metadata.id ?? name), payload, metadata.rubrics.length);
-    verdicts.set(String(metadata.id ?? name), verdict);
-    context.log(`  ${verdict.taskId.padEnd(8)} rubrics ${String(verdict.rubricsPassed).padStart(2)}/${verdict.rubricsTotal}${verdict.judgeFailed ? "  judge failed" : ""}`);
+  const command = judgeCommand(context.upstreamRoot, context.runsRoot, yamlPath, context.workers, { python: context.python, configDir: context.configDir });
+  context.log(`Judging with ${context.judge.model} at ${context.judge.baseUrl} (${command.args.join(" ")}); Claude config ${context.configDir}`);
+  await execFileAsync(command.file, command.args, { cwd: command.cwd, env: { ...process.env, ...command.env }, maxBuffer: 64 * 1024 * 1024 });
+  const verdicts = await collectVerdicts(context.runsRoot);
+  for (const verdict of verdicts.values()) {
+    context.log(`  ${verdict.taskId.padEnd(8)} rubrics ${String(verdict.rubricsPassed).padStart(2)}/${verdict.rubricsTotal}${verdict.judgeFailed ? `  judge failed: ${verdict.judgeFailureReason ?? "the judge wrote no verdict"}` : ""}`);
   }
   return verdicts;
 }
@@ -544,12 +610,38 @@ async function main(): Promise<number> {
       log(`Judge only: ${runsRoot}`);
     }
     let verdicts = new Map<string, TaskVerdict>();
+    let judgeEnvironmentRecord: JudgeEnvironmentRecord | undefined;
     if (!skipJudge) {
       const sdk = join(evalRoot, "node_modules", "@anthropic-ai", "claude-agent-sdk");
       await readFile(join(sdk, "package.json"), "utf8").catch(() => {
         throw new Error(`the judge runs through the Claude Agent SDK, which is not installed under ${sdk}. Run: npm install --prefix ${evalRoot}`);
       });
-      verdicts = await judgeAll({ upstreamRoot, runsRoot, judge, workers: numericOption("--judge-workers", 3), python: option("--python") ?? "python3", out, log });
+      const python = option("--python") ?? "python3";
+      const given = option("--judge-config-dir");
+      // The skills directory is built for this judge and thrown away with it, unless the flag names one to use as is.
+      // 技能目录为这次裁判搭建、随它一起丢弃，除非标志点名了一个现成的。
+      const configDir = given === undefined ? await mkdtemp(join(tmpdir(), "clone-ai-workspace-bench-judge-")) : resolve(given);
+      try {
+        const environment = await judgeEnvironment({ upstreamRoot, runsRoot, python, configDir, configSource: given === undefined ? "built" : "given" });
+        judgeEnvironmentRecord = environment;
+        // The skills and the judge's own imports are never waived: the adapter builds the first, and the judge
+        // does not start without the second. Only the host's document tools can be a recorded departure.
+        // 技能与裁判自身的导入从不豁免：前者由适配器搭建，缺了后者裁判起不来。只有宿主机的文档工具
+        // 才能作为被记录的偏离。
+        const missingSkills = JUDGE_SKILLS.filter((skill) => !environment.skills.includes(skill));
+        if (missingSkills.length > 0) throw new Error(`the judge's Claude Code config ${configDir} has no skills/${missingSkills[0]}/SKILL.md; a --judge-config-dir must hold ${JUDGE_SKILLS.join(", ")} under skills/, as the image does`);
+        const required = requiredPythonMissing(environment);
+        if (required.length > 0) throw new Error(`the judge Python ${python} cannot import ${required.join(", ")}; install them into that Python (README, "The judge's environment")`);
+        environment.missing = judgeEnvironmentMissing(environment);
+        environment.departure = environment.missing.length > 0 && process.argv.includes("--allow-host-judge-tools");
+        if (environment.missing.length > 0 && !environment.departure) {
+          throw new Error(`the judge would run on the host without what the benchmark's image gives it: ${environment.missing.join(", ")}. Install them (README, "The judge's environment"), run the judge inside workspace-bench:local, or pass --allow-host-judge-tools to record the departure and go on.`);
+        }
+        if (environment.departure) log(`Judge departure: the host lacks ${environment.missing.join(", ")}; judging anyway, and the record says so.`);
+        verdicts = await judgeAll({ upstreamRoot, runsRoot, judge, workers: numericOption("--judge-workers", 3), python, configDir, out, log });
+      } finally {
+        if (given === undefined) await rm(configDir, { recursive: true, force: true }).catch(() => undefined);
+      }
     }
     const summary: Aggregate = skipJudge
       ? { tasks: records.length, rubricsTotal: 0, rubricsPassed: 0, rubricPassRate: 0, taskSuccessRate: 0, tasksSucceeded: 0, judgeFailed: records.length }
@@ -570,7 +662,7 @@ async function main(): Promise<number> {
       slice,
       model,
       endpoint,
-      judge: { model: judge.model, endpoint: judge.baseUrl, skipped: skipJudge },
+      judge: { model: judge.model, modelName: safeName(judge.model), endpoint: judge.baseUrl, skipped: skipJudge, ...(judgeEnvironmentRecord === undefined ? {} : { environment: judgeEnvironmentRecord }) },
       temperature: sampling.temperature,
       seed: sampling.seed,
       effort: sampling.effort,
@@ -598,6 +690,16 @@ async function main(): Promise<number> {
     log(`Report: ${reportPath}`);
     if (capped) {
       log("Invalid run: the token cap stopped the slice before every task ran; the record is partial.");
+      return 2;
+    }
+    // A judge that produced nothing is not a zero: the record is kept, the run is invalid.
+    // 什么都没产出的裁判不是零分：记录保留，运行无效。
+    if (!skipJudge && summary.tasks === 0) {
+      log(`Invalid run: no case directory with metadata.json under ${runsRoot}; nothing was judged.`);
+      return 2;
+    }
+    if (!skipJudge && summary.judgeFailed === summary.tasks) {
+      log(`Invalid run: the judge returned no verdict for any of the ${summary.tasks} task(s); its own output is under ${runsRoot}/<case>/raw/agent_as_a_judge/, and --judge-only ${runsRoot} judges again without the agent.`);
       return 2;
     }
     return 0;
