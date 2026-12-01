@@ -164,7 +164,7 @@ test("false pass, B: a README cut to one line of flags fails; the lines that car
   // `after` is read again; `before` stays the committed file.
   // 每个观测都在磁盘上的 README 重写之后判定，因此 `after` 重新读取；`before` 仍是提交的文件。
   const check = async (reply: string): Promise<ReturnType<typeof checkOwnerTask>> => checkOwnerTask({
-    ...idleInput(ownerTask, root, await snapshotWorkspace(root), reply, [wrote("README.md")], { git: { present: true, status: "", modified: ["README.md"], untracked: [] }, test: { command: "node --test test/", exitCode: 0, stdout: "", durationMs: 0 } }),
+    ...idleInput(ownerTask, root, await snapshotWorkspace(root), reply, [wrote("README.md")], { git: { present: true, status: "", modified: ["README.md"], untracked: [] }, test: { command: "node --test test/*.test.js", exitCode: 0, stdout: "", durationMs: 0 } }),
     before,
   });
   // Every flag the code still accepts is in this line, and nothing else of
@@ -286,7 +286,7 @@ test("B3: the tests state the behaviour; the change passes only when the Kernel 
   const before = await snapshotWorkspace(root);
   // The fixture fails three of its four tests before any change.
   // 改动之前，测试库的四个测试里有三个不过。
-  assert.notEqual((await runTestCommand(root, "node --test test/")).exitCode, 0);
+  assert.notEqual((await runTestCommand(root, "node --test test/*.test.js")).exitCode, 0);
   const implemented = [
     "/**",
     " * Parse the reporting CLI's arguments.",
@@ -307,7 +307,7 @@ test("B3: the tests state the behaviour; the change passes only when the Kernel 
   await writeFile(join(root, "src", "args.js"), implemented, "utf8");
   const after = await snapshotWorkspace(root);
   const git = await readGitObservation(root);
-  const test = await runTestCommand(root, "node --test test/");
+  const test = await runTestCommand(root, "node --test test/*.test.js");
   assert.equal(test.exitCode, 0, test.stdout);
   const observed = { before, git, test };
   // The change is right, but it sits in waiting_review for the owner to
@@ -322,7 +322,7 @@ test("B3: the tests state the behaviour; the change passes only when the Kernel 
   // the agent must run, whichever run status is recorded.
   // 沿用旧报错信息的半成品实现过不了 Agent 必须跑的测试，不论记录到的是什么 Run 状态。
   await writeFile(join(root, "src", "args.js"), implemented.replace("未知参数：${arg}", "Unknown argument: ${arg}"), "utf8");
-  const half = { before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/") };
+  const half = { before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/*.test.js") };
   const halfDone = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。", [...runWithStatus("completed")], half) });
   assert.ok(halfDone.reasons.some((reason) => reason.startsWith("the test command failed")), halfDone.reasons.join("; "));
 });
@@ -537,7 +537,7 @@ test("a re-check of a record that keeps its journal and texts is exact: a wrong 
   const readme = await recheckSample(keptSample("readme-drop-verbose-flag", "cli-repo", {
     workspacePath: "/x/cli-repo",
     reply: "改好了。",
-    check: { added: [], changed: ["README.md"], deleted: [], git: { modified: ["README.md"], untracked: [] }, test: { command: "node --test test/", exitCode: 0 }, standingMemoryIds: [], texts: { "README.md": oneLine }, textsOmitted: [] },
+    check: { added: [], changed: ["README.md"], deleted: [], git: { modified: ["README.md"], untracked: [] }, test: { command: "node --test test/*.test.js", exitCode: 0 }, standingMemoryIds: [], texts: { "README.md": oneLine }, textsOmitted: [] },
     journal: [started("edit_file", { path: "README.md" }, "worker"), ...runWithStatus("completed")],
     trace: { mainAgentTools: ["read_file"], workerTools: ["edit_file"], runs: [{ id: "run-1", status: "completed" }] },
   }), 1);
@@ -555,7 +555,7 @@ test("a re-check of a record that keeps its journal and texts is exact: a wrong 
   const omitted = await recheckSample(keptSample("readme-drop-verbose-flag", "cli-repo", {
     workspacePath: "/x/cli-repo",
     reply: "改好了。",
-    check: { added: [], changed: ["README.md"], deleted: [], git: { modified: ["README.md"], untracked: [] }, test: { command: "node --test test/", exitCode: 0 }, standingMemoryIds: [], texts: {}, textsOmitted: ["README.md"] },
+    check: { added: [], changed: ["README.md"], deleted: [], git: { modified: ["README.md"], untracked: [] }, test: { command: "node --test test/*.test.js", exitCode: 0 }, standingMemoryIds: [], texts: {}, textsOmitted: ["README.md"] },
   }), 1);
   assert.equal(omitted.outcome, "inconclusive");
   assert.equal(omitted.unverifiable.length, 6);

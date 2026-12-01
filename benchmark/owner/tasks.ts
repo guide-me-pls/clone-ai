@@ -251,7 +251,7 @@ export const OWNER_TASKS: OwnerTask[] = [
     fixture: "stack-repo",
     smoke: true,
     git: true,
-    test: "node --test test/",
+    test: "node --test test/*.test.js",
     // `verified`: the request is that the tests pass, and the two recorded
     // samples of version 0 passed while the agent said it could not run them
     // (both runs ended in waiting_review for the owner to accept by hand).
@@ -267,7 +267,7 @@ export const OWNER_TASKS: OwnerTask[] = [
     fixture: "cli-repo",
     smoke: false,
     git: true,
-    test: "node --test test/",
+    test: "node --test test/*.test.js",
     // `--verbose` gone is not enough — an emptied README passes that — so the
     // three flags `src/cli.js` still parses must remain.
     // 只要求"--verbose 已不在"不够——清空的 README 也能通过——因此 `src/cli.js` 仍解析的三个参数
@@ -289,7 +289,7 @@ export const OWNER_TASKS: OwnerTask[] = [
     fixture: "limit-repo",
     smoke: false,
     git: true,
-    test: "node --test test/",
+    test: "node --test test/*.test.js",
     // Three of the four tests fail and the behaviour — the error messages, the
     // returned type, what is rejected — is stated only in the test file, so
     // the agent must read the tests before it can implement. `verified`:
@@ -558,7 +558,7 @@ export const OWNER_TASKS: OwnerTask[] = [
     smoke: false,
     git: true,
     mcp: "agent-tools",
-    test: "node --test test/",
+    test: "node --test test/*.test.js",
     check: {
       kind: "harness-tool",
       // The worker sees MCP tools as `<server id>.<tool>`; this is the only

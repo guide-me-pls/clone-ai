@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The owner benchmark's test command runs on Node 24 (CI)
+
+The owner benchmark said `node --test test/` for its three fixtures. Node 24, which CI uses, loads that folder as a script and exits 1, so four tests in `test/benchmark-owner-checks.test.ts` and `test/benchmark-owner-ranking.test.ts` failed on CI and passed on a Node 26 machine. The command is now `node --test test/*.test.js`, in the tasks, the fixture `package.json` files and the tests. Checked on Node v24.23.0 (43 of 43 in the two files) and Node v26.8.1 (57 of 57 with `test/benchmark-owner-run.test.ts`); CI's v24.22.3 was not run locally.
+
+### 所有者 benchmark 的测试命令在 Node 24（CI）上可以运行
+
+所有者 benchmark 给三个测试库写的测试命令是 `node --test test/`。CI 使用的 Node 24 会把这个文件夹当成脚本加载并以退出码 1 结束，于是 `test/benchmark-owner-checks.test.ts` 和 `test/benchmark-owner-ranking.test.ts` 里的四个测试在 CI 上失败，在 Node 26 的机器上通过。任务、测试库的 `package.json` 和测试里的命令现在都是 `node --test test/*.test.js`。已在 Node v24.23.0（两个文件 43 个全过）和 Node v26.8.1（加上 `test/benchmark-owner-run.test.ts` 共 57 个全过）上检查；CI 的 v24.22.3 没有在本机运行。
+
 ### Three tests stop depending on machine load; two benchmark files stay "not reproduced"
 
 Three tests failed while other suites ran and passed alone. Each cause was reproduced under load — 170 CPU burners beside three suites, load average 250–320 — and named by a probe on `child_process`. All three are fixed; the third needed the owner's authorization, because the repair lane may not commit under `src/main-agent/tools/`.
@@ -19,6 +27,10 @@ Three tests failed while other suites ran and passed alone. Each cause was repro
 `test/benchmark-compare.test.ts` and `test/benchmark-run-record.test.ts` did not fail again: not in 11 and 5 single runs under that load, not in six whole suites under it, not in nine suites started three at a time without it. The failure of 2026-11-30 took about a second per test, so it was never a time limit; what was ruled out is written in the trade-off entry.
 
 Load is no longer to be created with copies of the unit suite: the Mac froze during the third such window on 2026-12-01.
+
+### 所有者 benchmark 的测试命令在 Node 24（CI）上可以运行
+
+所有者 benchmark 给三个测试库写的测试命令是 `node --test test/`。CI 使用的 Node 24 会把这个文件夹当成脚本加载并以退出码 1 结束，于是 `test/benchmark-owner-checks.test.ts` 和 `test/benchmark-owner-ranking.test.ts` 里的四个测试在 CI 上失败，在 Node 26 的机器上通过。任务、测试库的 `package.json` 和测试里的命令现在都是 `node --test test/*.test.js`。已在 Node v24.23.0（两个文件 43 个全过）和 Node v26.8.1（加上 `test/benchmark-owner-run.test.ts` 共 57 个全过）上检查；CI 的 v24.22.3 没有在本机运行。
 
 ### 三个测试不再依赖机器负载；两个 benchmark 文件仍为"没有复现"
 

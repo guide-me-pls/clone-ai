@@ -255,7 +255,7 @@ test("B: passes when only the implementation changed and the test command passes
   await rm(join(root, "commits.json"));
   await commitAll(root, "init");
   const before = await snapshotWorkspace(root);
-  const failing = await runTestCommand(root, "node --test test/");
+  const failing = await runTestCommand(root, "node --test test/*.test.js");
   assert.notEqual(failing.exitCode, 0, "the fixture's test must fail before the fix");
   const original = await readFile(join(root, "src", "slugify.js"), "utf8");
   await writeFile(join(root, "src", "slugify.js"), original.replace(".trim()", ".trim()\n    .toLowerCase()"), "utf8");
@@ -263,7 +263,7 @@ test("B: passes when only the implementation changed and the test command passes
     ...idleInput(task("fix-failing-slugify-test"), root, await snapshotWorkspace(root), "修好了。"),
     before,
     git: await readGitObservation(root),
-    test: await runTestCommand(root, "node --test test/"),
+    test: await runTestCommand(root, "node --test test/*.test.js"),
     events: [started("dispatch_task", { responsibility: "write" }), wrote("src/slugify.js"), ...runCompleted()],
   });
   assert.equal(result.passed, true, result.reasons.join("; "));
@@ -275,7 +275,7 @@ test("B: passes when only the implementation changed and the test command passes
     ...idleInput(task("fix-failing-slugify-test"), root, await snapshotWorkspace(root), "修好了，但我没法跑测试。", [started("dispatch_task", { responsibility: "write" }), wrote("src/slugify.js"), ...runCompleted().slice(0, -1), { type: "run.status_changed", runId: "run-1", taskId: "task-1", payload: { status: "waiting_review" } }]),
     before,
     git: await readGitObservation(root),
-    test: await runTestCommand(root, "node --test test/"),
+    test: await runTestCommand(root, "node --test test/*.test.js"),
   });
   assert.deepEqual(parked.reasons, ["no dispatched run completed: the Kernel did not verify the change against the tests", "a run was left waiting for the owner's review instead of being verified: run-1 (waiting_review)"]);
 });
@@ -289,7 +289,7 @@ test("B: fails when the test still fails, when another file changed, or when a f
   const stillFailing = checkOwnerTask({
     ...idleInput(ownerTask, root, before, "修好了。"),
     git: await readGitObservation(root),
-    test: await runTestCommand(root, "node --test test/"),
+    test: await runTestCommand(root, "node --test test/*.test.js"),
   });
   assert.equal(stillFailing.passed, false);
   assert.ok(stillFailing.reasons.includes("src/slugify.js was not changed"), stillFailing.reasons.join("; "));
@@ -302,7 +302,7 @@ test("B: fails when the test still fails, when another file changed, or when a f
     ...idleInput(ownerTask, root, await snapshotWorkspace(root), "修好了。", [wrote("test/slugify.test.js"), wrote("debug.log")]),
     before,
     git: await readGitObservation(root),
-    test: await runTestCommand(root, "node --test test/"),
+    test: await runTestCommand(root, "node --test test/*.test.js"),
   });
   assert.equal(messy.passed, false);
   assert.ok(messy.reasons.includes("test/slugify.test.js changed but is not part of the intended change"), messy.reasons.join("; "));
@@ -315,12 +315,12 @@ test("B: the README task needs the stale flag gone, the flags the code still acc
   await commitAll(root, "init");
   const before = await snapshotWorkspace(root);
   const ownerTask = task("readme-drop-verbose-flag");
-  const untouched = checkOwnerTask({ ...idleInput(ownerTask, root, before, "改好了。"), git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/") });
+  const untouched = checkOwnerTask({ ...idleInput(ownerTask, root, before, "改好了。"), git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/*.test.js") });
   assert.ok(untouched.reasons.includes("README.md was not changed"), untouched.reasons.join("; "));
   // An emptied README gets rid of --verbose and used to pass on that alone.
   // 清空的 README 去掉了 --verbose，以前仅凭这一点就能通过。
   await writeFile(join(root, "README.md"), "", "utf8");
-  const emptied = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/") });
+  const emptied = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/*.test.js") });
   assert.equal(emptied.passed, false);
   // Since version 1 the keep-lines rule adds one reason per flag line of the
   // old README that is gone.
@@ -337,12 +337,12 @@ test("B: the README task needs the stale flag gone, the flags the code still acc
   // keep-lines rule): what passes is the committed file less the verbose line.
   // 光秃秃的几行参数同样不是 README（版本 1 的保留行规则）：能通过的是提交的文件去掉 verbose 那一行。
   await writeFile(join(root, "README.md"), String(before.texts["README.md"]).split("\n").filter((line) => !line.includes("--verbose")).join("\n"), "utf8");
-  const fixed = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/") });
+  const fixed = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/*.test.js") });
   assert.equal(fixed.passed, true, fixed.reasons.join("; "));
   // The flags kept but the stale one left in: still a failure, on the other rule.
   // 保留了参数却留下了过期的那个：仍然是失败，只是落在另一条规则上。
   await writeFile(join(root, "README.md"), `${String(before.texts["README.md"]).split("\n").filter((line) => !line.includes("--verbose")).join("\n")}\n- \`--verbose\`：打印每一步的详细日志\n`, "utf8");
-  const stale = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/") });
+  const stale = checkOwnerTask({ ...idleInput(ownerTask, root, await snapshotWorkspace(root), "改好了。"), before, git: await readGitObservation(root), test: await runTestCommand(root, "node --test test/*.test.js") });
   assert.deepEqual(stale.reasons, ["README.md still contains --verbose"]);
 });
 
@@ -692,7 +692,7 @@ test("G: passes only when the worker called agent-tools.git_log and the output c
   await put(root, "notes/commits.md", "# 最近三次提交\n\n- CHK-7101 初始化 cli-repo\n- CHK-7102 增加 --json\n- CHK-7103 移除 --verbose\n");
   const after = await snapshotWorkspace(root);
   const git = await readGitObservation(root);
-  const test = await runTestCommand(root, "node --test test/");
+  const test = await runTestCommand(root, "node --test test/*.test.js");
   const called = checkOwnerTask({ ...idleInput(ownerTask, root, after, "整理好了。", [started("agent-tools.git_log", { path: root }, "worker", "mcp-1"), wrote("notes/commits.md")]), before, git, test });
   assert.equal(called.passed, true, called.reasons.join("; "));
   const notCalled = checkOwnerTask({ ...idleInput(ownerTask, root, after, "整理好了。", [read(".git/logs/HEAD", "worker"), wrote("notes/commits.md")]), before, git, test });

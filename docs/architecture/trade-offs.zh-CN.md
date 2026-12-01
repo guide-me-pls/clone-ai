@@ -6900,3 +6900,28 @@ worker 被调用过（`worker.calls === 1`）时就结束，而不是在 Run 落
 
 **可推翻条件。** 如果见到 `stop()` 覆盖不到的写者（删除失败后留下的不是 journal 的文件），钩子
 就必须也等待那个写者。
+
+## 2026-12-01 —— 所有者 benchmark 的测试命令点名文件，而不是点名 `test/` 文件夹
+
+**决定。** `benchmark/owner/tasks.ts` 里四个带测试命令的任务、三个测试库的 `package.json`
+（`cli-repo`、`limit-repo`、`stack-repo`），以及两个调用 `runTestCommand` 的测试文件，都写作
+`node --test test/*.test.js`。它们原来写作 `node --test test/`。
+
+**依据。** CI 运行在 Node 24 上。在 Node v24.23.0（`npx -y node@24`）下，`limit-repo` 的一份副本里
+`node --test test/` 退出码为 1，报 `Cannot find module '…/test'`：文件夹被当成脚本加载。在 Node
+v26.8.1 下，同一条命令会运行那四个测试。这就是为什么 `test/benchmark-owner-checks.test.ts` 和
+`test/benchmark-owner-ranking.test.ts` 里的四个测试在本机通过、在 CI 上失败：每个都要求测试库的
+测试真的运行（修复前三个失败，一个通过）。换成新命令后，测试库的四个测试在 24 和 26 上都能运行，
+直接运行和经 `npm test` 运行都一样；那两个测试文件在 Node 24 上 43 个全过；加上
+`test/benchmark-owner-run.test.ts` 在 Node 26 上 57 个全过。CI 的确切小版本 v24.22.3 没有在本机跑过。
+
+**被否决的备选。** (a) *不带路径的 `node --test`*：它依赖运行器的默认搜索，而默认搜索也会看
+`test/` 之外，测试库根目录下一个多余的文件就可能改变"测试"指的是什么。(b) *让 `runTestCommand`
+改写命令*：检查器运行的就不是任务写明的那条命令，而测试库里的 `npm test`——Worker 被要求运行的
+正是它——在 Node 24 上照样失败。
+
+**可推翻条件。** 如果某个测试库需要一个通配符点名不了的测试布局（测试不在 `test/` 下，或者后缀
+不同），命令随布局一起改；那时必须在 CI 使用的 Node 版本上跑一遍。
+
+**手工修复。** 改动位于 `test/`，那是修复通道的受保护路径，通道无法落地；因此按该情形的规则
+由手工修改，并只做功能检查。

@@ -82,7 +82,7 @@ const results: Array<[string, Verdict]> = [];
   await writeFile(join(root, "README.md"), "`--quiet` --json --input\n", "utf8");
   results.push(["B: a README cut to one line of flags", probe.checkOwnerTask(idle(task("readme-drop-verbose-flag"), root, before, await probe.snapshotWorkspace(root), "改好了。", [started("write_file", { path: "README.md" }, { stepId: "s" })], {
     git: { present: true, status: "", modified: ["README.md"], untracked: [] },
-    test: { command: "node --test test/", exitCode: 0, stdout: "", durationMs: 0 },
+    test: { command: "node --test test/*.test.js", exitCode: 0, stdout: "", durationMs: 0 },
   }))]);
   await rm(root, { recursive: true, force: true });
 }

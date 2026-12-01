@@ -10046,3 +10046,36 @@ method the class provides for exactly that wait.
 **Reversal condition.** If a writer that `stop()` does not cover is ever
 seen (a failed removal that left a file other than the journal), the hook
 must await that writer too.
+
+## 2026-12-01 — The owner benchmark's test command names its files; it does not name the `test/` folder
+
+**Decision.** The four tasks of `benchmark/owner/tasks.ts` that run a test
+command, the three fixture `package.json` files (`cli-repo`, `limit-repo`,
+`stack-repo`) and the two test files that call `runTestCommand` say
+`node --test test/*.test.js`. They said `node --test test/`.
+
+**Evidence.** CI runs on Node 24. On Node v24.23.0 (`npx -y node@24`), in a
+copy of `limit-repo`, `node --test test/` exits 1 with
+`Cannot find module '…/test'`: the folder is loaded as a script. On Node
+v26.8.1, the same command runs the four tests. That is why four tests of
+`test/benchmark-owner-checks.test.ts` and `test/benchmark-owner-ranking.test.ts`
+passed here and failed on CI: each expects the fixture's tests to run (three
+to fail before a fix, one to pass). With the new command the fixture's four
+tests run on 24 and on 26, directly and through `npm test`, and the two test
+files pass 43 of 43 on Node 24; with `test/benchmark-owner-run.test.ts`,
+57 of 57 on Node 26. CI's exact patch version, v24.22.3, was not run here.
+
+**Alternatives rejected.** (a) *Bare `node --test`*: it relies on the
+runner's default search, which also looks outside `test/`, so a stray file
+at a fixture's root could change what "the tests" are. (b) *Teaching
+`runTestCommand` to rewrite the command*: the checker would then run
+something other than what the task states, and `npm test` in the fixture —
+what the worker is told to run — would still fail on Node 24.
+
+**Reversal condition.** If a fixture ever needs a test layout that one glob
+cannot name (tests outside `test/`, or a different suffix), the command
+changes with that layout; it must then be run on the Node version CI uses.
+
+**Hand fix.** The change is under `test/`, a protected path of the repair
+lane, so the lane could not land it; it was written by hand and only
+functionally checked, as the rules for that case say.
