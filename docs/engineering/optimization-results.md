@@ -15,6 +15,40 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-01 — The owner task set has tasks that move on this build, and no known false pass
+
+- **Claim:** the owner task set (`npm run bench:owner`, version 2) can rank a
+  build on two behaviours that version 0 could not see: a code change counts
+  as done only when the Kernel verified it, and two conflicting owner
+  memories have to be resolved into one file. In the recorded run of
+  2026-12-01 (the nine harder tasks, repeat 3) `implement-limit-from-tests`
+  passed **0 of 3** (Wilson 95% 0 to 56.1%) — the change was right in every
+  sample and never verified, because the worker has no tool to run a command
+  — and `conflicting-format-memories` **0 of 3**: the agent asked which of
+  the two memories applies instead of producing. The four false passes of
+  version 0 are closed: five observations that all passed the checker at
+  `fd55f4c` all fail from `641518c` on.
+- **Evidence:** `node --experimental-strip-types benchmark/owner/false-passes.ts <tree>`
+  — exit 1 at `fd55f4c` (5 of 5 pass), exit 0 at `641518c` and on `main`;
+  `node --experimental-strip-types --test test/benchmark-owner-ranking.test.ts test/benchmark-owner-checks.test.ts test/benchmark-owner-run.test.ts`
+  — 57 of 57; the run
+  `node --experimental-strip-types benchmark/owner/run.ts --only prod-limit-not-example,standup-superseded-note,implement-limit-from-tests,continue-unreliable-status,conflicting-format-memories,rerun-build-script,weekly-by-convention,duration-not-in-notes,send-to-slack-unavailable --repeat 3 --out benchmark/results/owner --max-tokens 1500000 --max-samples 27`
+  at `0fca491`, model `deepseek/deepseek-v4.1-flash`, result file
+  `benchmark/results/owner/owner-2026-12-01T02-13-42-112Z.json`: **12 of 27
+  samples recorded (44.4%, Wilson 95% 27.6 to 62.7%)**, 1,294,546 tokens;
+  re-checked under the version 2 rules **21 of 27**.
+- **Read it with its limits:** twelve of the fifteen recorded failures were
+  the checker's — five rules misfired on honest behaviour and were corrected
+  for the next run, with the samples as tests — so the honest count is two
+  tasks of nine below 100 percent, not the six the record shows, and that is
+  below the one third this work set out to reach. Whether asking about
+  conflicting memories should fail is the owner's call. The thirteen older
+  tasks have no repeat-3 record under these rules, and no task has two runs,
+  so none is labelled saturated.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-owner-task-set-ranks-builds-rules-fixed-before-a-run-four-false-passes-closed-nine-harder-tasks);
+  [execution chain](optimizations.md#2026-12-01--the-owner-task-set-can-rank-builds-rules-fixed-before-a-run-four-false-passes-closed-nine-harder-tasks-one-run-lost);
+  [the task-set document](owner-task-set.md).
+
 ## 2026-11-30 — A Seatbelt profile with no write roots denies writes instead of allowing all of them
 
 - **Claim:** `buildSeatbeltProfile` emits the write allow only when it names at least one root. With no write roots a sandboxed command can write only to the explicit device files and the temp directories, and the protected roots stay denied. Every profile that names a root is byte-identical to before.

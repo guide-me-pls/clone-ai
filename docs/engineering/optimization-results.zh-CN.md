@@ -11,6 +11,30 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-01 —— 所有者任务集在这个构建上有会动的任务，且没有已知的假通过
+
+- **主张：** 所有者任务集（`npm run bench:owner`，版本 2）能在版本 0 看不见的两种行为上给构建排名：
+  一次代码改动只有在 Kernel 验证过之后才算完成；两条互相冲突的所有者记忆必须落成一个文件。在
+  2026-12-01 的记录运行里（九个更难的任务，repeat 3），`implement-limit-from-tests` **0/3**
+  （Wilson 95% 0 到 56.1%）——每个样本的改动都是对的，却从未被验证，因为 Worker 没有执行命令的
+  工具——而 `conflicting-format-memories` **0/3**：Agent 问的是两条记忆里适用哪一条，而不是产出文件。
+  版本 0 的四个假通过已经堵住：在 `fd55f4c` 全部通过检查器的五个观测，从 `641518c` 起全部失败。
+- **证据：** `node --experimental-strip-types benchmark/owner/false-passes.ts <仓库树>`
+  ——在 `fd55f4c` 退出 1（5 个里 5 个通过），在 `641518c` 与 `main` 上退出 0；
+  `node --experimental-strip-types --test test/benchmark-owner-ranking.test.ts test/benchmark-owner-checks.test.ts test/benchmark-owner-run.test.ts`
+  ——57/57；运行
+  `node --experimental-strip-types benchmark/owner/run.ts --only prod-limit-not-example,standup-superseded-note,implement-limit-from-tests,continue-unreliable-status,conflicting-format-memories,rerun-build-script,weekly-by-convention,duration-not-in-notes,send-to-slack-unavailable --repeat 3 --out benchmark/results/owner --max-tokens 1500000 --max-samples 27`，
+  在 `0fca491` 上，模型 `deepseek/deepseek-v4.1-flash`，结果文件
+  `benchmark/results/owner/owner-2026-12-01T02-13-42-112Z.json`：**记录 27 个样本里 12 个通过
+  （44.4%，Wilson 95% 27.6 到 62.7%）**，1,294,546 个 token；在版本 2 规则下重查是 **21/27**。
+- **连同它的局限一起读：** 记录下来的十五个失败里有十二个是检查器的——五条规则误伤了诚实的行为，
+  已为下一次运行更正，并留样本作测试——因此诚实的计数是九个任务里两个不到 100%，而不是记录显示的
+  六个，这低于这项工作想要达到的三分之一。对冲突记忆提问是否应当算失败，要由所有者来定。十三个
+  旧任务在这些规则下没有 repeat 3 的记录，也没有任何任务有过两次运行，因此没有被标为饱和的。
+- **出处：**[取舍](../architecture/trade-offs.zh-CN.md#2026-11-30--所有者任务集用来给构建排名规则在运行前定死堵住四个假通过新增九个更难的任务)；
+  [执行链路](optimizations.zh-CN.md#2026-12-01--所有者任务集能给构建排名规则在运行前定死四个假通过已堵住九个更难的任务一次丢失的运行)；
+  [任务集文档](owner-task-set.zh-CN.md)。
+
 ## 2026-11-30 —— 没有可写根的 Seatbelt profile 拒绝写入，而不是全部放行
 
 - **主张：** `buildSeatbeltProfile` 只在至少点名一个根时才输出写放行。没有可写根时，沙箱里的命令

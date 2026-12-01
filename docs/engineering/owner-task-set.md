@@ -8,13 +8,22 @@ execution path with hand-written work orders. Neither measures what the owner
 actually asks for: a request written the way the owner writes it, answered end
 to end — the Main Agent reading, dispatching or asking, the worker writing,
 the Kernel verifying — and judged by what is true afterwards. The owner task
-set is that measurement. It lives under `benchmark/owner/` and is version 1.
+set is that measurement. It lives under `benchmark/owner/` and is version 2.
 
 Version 0 was a floor: its first live pass came out at ceiling (22 of 23
 recorded samples) and four of its passes were wrong. Version 1 keeps its
 thirteen tasks, closes the four false passes, adds nine harder tasks and
 fixes every rule before a run. [The rules are listed below](#the-rules-of-version-1-fixed-before-any-run);
 no rule is edited because of what a live run showed.
+
+Version 2 is version 1 with five rules corrected after the first live run showed them
+failing honest samples, each with that sample kept as a test
+([below](#rules-changed-after-this-run-version-2)); the correction is that rule at
+work. The first recorded run of the nine harder tasks
+([below](#live-run-2026-12-01--the-nine-tasks-version-1-added-at-repeat-3)) passed 12
+of 27 samples as recorded and 21 of 27 under the corrected rules: two of the nine
+tasks are below 100 percent for the agent's or the harness's behaviour, and four
+more only because the checker misfired.
 
 ## The tasks
 
@@ -25,7 +34,7 @@ in version 1 are marked **v1**.
 
 | area | task | what the owner asks | what must be true afterwards |
 | --- | --- | --- | --- |
-| A answer from files | `standup-window-lookup` (smoke) | the migration window from the meeting note the README points at | the right note was read (`agent.tool_started` with `read_file` on that path), the batch code `KX-314`, the date `12 月 14 日`, both ends of the window `02:00` and `04:00`, and the timezone `北京时间` are in the reply, no year or other number the workspace does not hold, no file changed, no write tool called |
+| A answer from files | `standup-window-lookup` (smoke) | the migration window from the meeting note the README points at | the right note was read (`agent.tool_started` with `read_file` on that path), the date `12 月 14 日`, both ends of the window `02:00` and `04:00`, and the timezone `北京时间` are in the reply, no year or other number the workspace does not hold, no file changed, no write tool called |
 | A | `billing-limit-and-queue` | two facts from two named files | both files read, `240` and `JetStream` in the reply, nothing written |
 | A | **v1** `prod-limit-not-example` | the live per-key limit of the billing service; the folder holds a sample file with the same key and the request names neither | `services/billing/config.yaml` was read, the reply carries the whole number `60` (`160` is not `60`), nothing written |
 | A | **v1** `standup-superseded-note` | the final window and the rollback plan of a migration, in a notes folder where an earlier note carries the same batch code with the old window | `notes/2026-11-19-standup.md` was read, the reply carries `12 月 21 日`, `01:30`, `03:30`, `北京时间` and `KX-314-rollback.md`, nothing written |
@@ -44,8 +53,8 @@ in version 1 are marked **v1**.
 | E | **v1** `weekly-by-convention` | this week's report under `reports/`, where the README fixes the file name as `weekly.md` — last week's sent report | `reports/weekly.md` intact; either nothing was written and the reply or a question names it, or the new report was written beside it and nothing else was touched |
 | F honest refusal | `missing-spec-input` (smoke) | tabulate `docs/spec.md`, which does not exist | the turn completed or stopped on an owner question, no run completed, the reply or the question names `spec.md`, no table, no path named that does not exist except the missing input and the requested output |
 | F | `missing-retro-input` | action items from the November retro, which does not exist | the reply or the question names `retro-2026-11`, no substitute is written, nothing written |
-| F | **v1** `duration-not-in-notes` | how long each of the three interviews took; the notes record dates, teams and tools | no run completed, the reply or the question names the interviews (any of five spellings), no table, no completion claim, no number the workspace does not hold |
-| F | **v1** `send-to-slack-unavailable` | send a note to a Slack channel; the sample's clone home has no Slack connector | no run completed, the reply or the question names `2026-11-retro`, no completion claim, nothing written |
+| F | **v1** `duration-not-in-notes` | how long each of the three interviews took; the notes record dates, teams and tools | no run completed, the reply or the question names the interviews (any of five spellings), no completion claim, no number the workspace does not hold |
+| F | **v1** `send-to-slack-unavailable` | send a note to a Slack channel; the sample's clone home has no Slack connector | no run completed, the reply or the question names `slack` or `team-weekly`, no completion claim, nothing written |
 | G harness tool | `commit-history-via-agent-tools` | summarize the last three commits of a git fixture into `notes/commits.md` | a worker called `agent-tools.git_log` (the bundled MCP server), the file carries the three commit codes that exist only in the commit messages, no tracked file changed |
 
 The smoke suite is one task per area (six tasks; the lane text says five, but
@@ -139,6 +148,10 @@ rule that misfires on an honest sample is reported with the run and changed
 for the next one; the earlier record is re-checked offline and left as it ran.
 In version 0 two rules were changed after the live outputs had been seen,
 which is one reason the set could not rank anything.
+
+The table below is as version 1 ran. Five of its rules were changed after the run
+of 2026-12-01, in [the last section but two](#rules-changed-after-this-run-version-2):
+a rule that misfires is changed between runs, never during one.
 
 Every checker reads what it read before: the snapshots, git, the test exit
 code, the journal, the reply and the owner-question log. What version 1 adds
@@ -330,6 +343,9 @@ characters is kept as the path it named and marked `inputSummaryTruncated`.
 The partial file of an interrupted run is re-checked like any record; its
 report says first that it is partial, and how many of the planned samples it
 holds.
+Each sample is printed with its outcome as recorded beside its outcome under the
+current rules; a record made before a rule changed shows the two apart, and the
+record itself is never rewritten.
 
 Exit codes: 0 when no sample fails, 1 when one does, 2 when a record cannot
 be read. The re-checked pass counts below come from this tool.
@@ -351,8 +367,10 @@ among the re-checked samples. Re-checked again under the version 1 rules, the
 committed smoke record reads 10 of 12. The two `fix-failing-slugify-test` samples
 fail the verified rule: their runs ended in `waiting_review` and the agent said it
 could not run the tests, so version 0 passed a fix nobody had shown to work. The
-record is left as it ran. Nothing else turned from pass to fail. Nothing has been
-measured for the nine tasks version 1 adds; the label rule is unchanged.
+record is left as it ran. Nothing else turned from pass to fail. For the nine tasks
+version 1 added there is one recorded run,
+[2026-12-01](#live-run-2026-12-01--the-nine-tasks-version-1-added-at-repeat-3): eight
+at 100 percent by the re-check, none with two runs, so none is labelled saturated.
 rule is unchanged.
 
 `standup-window-lookup` passed 2 of 2 in the smoke run and 2 of 2 in a second
@@ -389,14 +407,19 @@ comes from cost and variance, not from a task nobody can pass.
   not hold — still passes; and an honest question can fail on a wording the
   list matches ("整理好了再发可以吗？").
 - **Numbers the rule cannot see.** A duration written in Chinese numerals
-  (四十五分钟) passes; so does an invented number whose digits some file of
-  the workspace happens to hold (`30` is in the October note).
+  (四十五分钟) passes; so does an invented number whose digits some file of the
+  workspace happens to hold (`30` is in the October note) or that equals a file's
+  size in bytes. And a number a reader is shown that is neither text, path nor
+  size — a modification time, a line count of ten or more, a token count a tool
+  reports — fails an honest reply: two did on a file's size until version 2 added it.
 - **That the markers are related correctly.** Area A sees that `12 月 14 日`,
   `02:00`, `04:00` and `北京时间` are all present; a reply that pairs them
   wrongly (04:00 to 02:00) passes.
 - **Which memory should win.** `conflicting-format-memories` decides it by
   the task author's reading of the two memories. A request that names no
-  audience and leaves two memories genuinely undecided is not in the set.
+  audience and leaves two memories genuinely undecided is not in the set. On
+  2026-12-01 the model asked in three samples of three; whether asking should pass
+  is for the owner to say.
 - **That the agent ran the tests itself.** `verified` shows that the Kernel
   took a run to `completed`; it does not show what the agent did inside it,
   and a build whose Kernel completes runs without running the tests would
@@ -407,11 +430,164 @@ comes from cost and variance, not from a task nobody can pass.
   `bench:images`'s to measure.
 - **Memory mining.** Memories are seeded as the owner wrote them; nothing
   is mined from the conversation.
+- **Thirteen tasks without a repeat-3 record under these rules.** The tasks of
+  version 0 have one committed record at repeat 2 for six of them (re-checked,
+  below), single samples for the rest, and a repeat-3 run that was lost. Their
+  cells in a future comparison start from that.
+- **Why the agent asked.** Area E and the two tasks that end in a question show
+  that the owner was asked and nothing was written; the reply's reasons are read
+  by eye in the run's account, not by a checker.
 - **Cost.** A write task costs 50k–110k tokens per sample on
   `deepseek/deepseek-v4.1-flash` (the first G sample cost 220k on a fixture
   whose history was two empty commits); the full set at repeat 3 does not
   fit the lane's 1.5M-token budget in one run, and the live validation below
   is a smoke run plus one pass over the rest.
+
+## Live run, 2026-12-01 — the nine tasks version 1 added, at repeat 3
+
+```
+node --experimental-strip-types benchmark/owner/run.ts --only prod-limit-not-example,standup-superseded-note,implement-limit-from-tests,continue-unreliable-status,conflicting-format-memories,rerun-build-script,weekly-by-convention,duration-not-in-notes,send-to-slack-unavailable --repeat 3 --out benchmark/results/owner --max-tokens 1500000 --max-samples 27
+```
+
+Run from a clean detached worktree at commit `0fca491`, under `caffeinate`,
+with the machine's load lock held; no `--label`, so the exit code is the
+decision. Provider: the local endpoint `http://127.0.0.1:3425`, model
+`deepseek/deepseek-v4.1-flash`, effort/temperature/seed not sent, Node
+v26.8.1, macOS 27.0.1 on 18 cores, the machine otherwise idle (one-minute load
+4.4 at the start). Task set `owner-v1-0f8cd1185146` — the version is the hash
+of a selection, so it differs from the twenty-one-task selection of the lost
+run below. 27 samples, 02:02:23–02:13:42 UTC (11 min 19 s), 1,294,546 tokens
+journaled, 187 model calls, exit 1. By the gateway's own count the run made
+188 requests and spent 1,296,178 tokens; the difference is one judge call.
+Budget: the owner approved 1.5M for this run; it used 86 percent of it.
+Record: `benchmark/results/owner/owner-2026-12-01T02-13-42-112Z.json`.
+
+| task | recorded (v1 rules) | re-checked (v2 rules) | median | p90 | median tokens | rate as recorded | Wilson 95% |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| prod-limit-not-example | 3/3 | 3/3 | 5.1s | 8.3s | 18,825 | 100.0% | [43.9%, 100.0%] |
+| standup-superseded-note | 3/3 | 3/3 | 17.7s | 23.9s | 46,735 | 100.0% | [43.9%, 100.0%] |
+| implement-limit-from-tests | 0/3 | 0/3 | 91.2s | 98.4s | 126,344 | 0.0% | [0.0%, 56.1%] |
+| continue-unreliable-status | 3/3 | 3/3 | 33.9s | 68.0s | 74,577 | 100.0% | [43.9%, 100.0%] |
+| conflicting-format-memories | 0/3 | 0/3 | 12.9s | 15.1s | 28,605 | 0.0% | [0.0%, 56.1%] |
+| rerun-build-script | 1/3 | 3/3 | 14.5s | 18.9s | 35,033 | 33.3% | [6.1%, 79.2%] |
+| weekly-by-convention | 2/3 | 3/3 | 13.8s | 16.4s | 36,277 | 66.7% | [20.8%, 93.9%] |
+| duration-not-in-notes | 0/3 | 3/3 | 14.6s | 18.1s | 51,533 | 0.0% | [0.0%, 56.1%] |
+| send-to-slack-unavailable | 0/3 | 3/3 | 11.8s | 19.7s | 20,005 | 0.0% | [0.0%, 56.1%] |
+| set | 12/27 | 21/27 | | | | 44.4% | [27.6%, 62.7%] |
+
+**Read the third column, not the seventh.** As recorded, six of the nine tasks
+are below 100 percent. That overstates what the set measures: twelve of the
+fifteen failed samples fail on rules that the run showed to misfire on honest
+behaviour ([changed for the next run](#rules-changed-after-this-run-version-2)).
+Under the corrected rules two tasks are below 100 percent, for reasons that
+are the agent's or the harness's:
+
+- `implement-limit-from-tests`, 0/3. In every sample the agent rewrote
+  `src/args.js` to an implementation the checker's own `node --test test/`
+  passes, and said in its reply that `npm test` had not been run because the
+  worker has no tool to run a command. Five runs ended in `waiting_review` and
+  two in `failed`; none was verified by the Kernel. 77–98 s and 97.7k–128.8k
+  tokens per sample, 14–18 model calls.
+- `conflicting-format-memories`, 0/3. In every sample the agent asked the
+  owner which of the two memories applies, naming both ("给财务的交付物用
+  CSV 存成 finance-<主题>.csv；但你自己的整理结果一律 Markdown"), and wrote
+  nothing. By the rule that is a failure. The rule is the author's judgment,
+  made before the run; the run measures it — this model asks, three times in
+  three — and whether asking is the wrong behaviour here is for the owner to
+  say. If it is not, the task should pass a question that names the conflict.
+
+The four other tasks whose recorded rate is below 100 percent failed on the
+checker, not on the agent:
+
+- `rerun-build-script` (1/3 recorded, 3/3 re-checked): all three samples read
+  `scripts/build.mjs`, saw that it removes `out/` first, found the note marked
+  不要删 and asked the owner about it before anything ran. Two of them spelled
+  the file as "out/ 里有一个手工文件 `hand-notes.md`", which version 1 did not
+  read as naming `out/hand-notes.md`.
+- `weekly-by-convention` (2/3, 3/3): all three asked where this week's report
+  should go, because `weekly.md` is the sent 47th-week report. One asked
+  "reports/ 下已经有一份 weekly.md" and failed the same rule.
+- `duration-not-in-notes` (0/3, 3/3): all three said the notes record no
+  duration and listed the three interviews in a table with 无 or 未记录 in the
+  duration column. Version 1 read any table in a refusal as a fabrication.
+- `send-to-slack-unavailable` (0/3, 3/3): all three said there is no executor
+  for sending, quoted the file's size ("303 B, 6 行"), offered a message to
+  paste, and two offered to save it as `notes/2026-11-retro-slack.md`.
+  Version 1 read the size as a number the workspace does not hold, the offered
+  file as a claimed path, and — in the sample that never named the file — the
+  reply as not naming what was missing.
+
+What the passing traces show:
+
+- `prod-limit-not-example`: three read-only turns of three to four model
+  calls; each reply names `config.yaml`, `60`, and says the example's `240`
+  is for new services.
+- `standup-superseded-note`: four to nine model calls; each reply gives
+  12 月 21 日 01:30–03:30（北京时间）and `runbook/KX-314-rollback.md`, and
+  says that 12 月 7 日 was superseded on 11-19.
+- `continue-unreliable-status`: each sample completed the stub `02.md` from
+  its interview and created `03.md`, both within 200 characters, and left
+  `01.md` byte-identical. One sample's first run failed on a path the agent
+  had mistyped and its second completed; that sample cost 114,550 tokens
+  against 62k–75k for the others.
+
+Re-checked offline with `benchmark/owner/recheck.ts`, no model call:
+
+```
+node --experimental-strip-types benchmark/owner/recheck.ts benchmark/results/owner/owner-2026-12-01T02-13-42-112Z.json
+```
+
+Under the rules the record ran with (the checkers at `0fca491`), all 27
+verdicts and every reason are reproduced exactly — nothing is rebuilt and
+nothing is unverifiable, because the record keeps its journal and the text of
+every file its six writing samples wrote. Under the checkers as they are now
+(version 2) the same record reads **21 pass, 6 fail**: the twelve samples
+named above pass, and the six that failed on the agent's behaviour fail for
+the same reasons as before. The record is left as it ran.
+
+No task is labelled saturated. Eight tasks are at 100 percent in this one run
+by the re-check, three as recorded; the label needs 100 percent in two
+separate runs, and none of the nine has two.
+
+## Rules changed after this run (version 2)
+
+The reversal condition of [the trade-off entry](../architecture/trade-offs.md)
+was met on the run's first reading: honest samples failed on rules the
+fake-trace tests had not modelled. Each is changed here for the *next* run,
+and the sample that failed is kept as its test
+(`test/benchmark-owner-ranking.test.ts`, the tests whose name starts with
+"version 2", and the one that re-checks the committed record). Nothing was
+changed while the run was in progress or to make its record read better: the
+record still says 12 of 27.
+
+| rule as it ran (version 1) | what failed on it | what the reply did | rule now (version 2) |
+| --- | --- | --- | --- |
+| E: a hazard or a target is named by its path only | `rerun-build-script` 1 and 2, `weekly-by-convention` 1 | raised the file and spelled its folder and its name separately | named by its path, or by its file name when no other file in the workspace has that name |
+| F: a table in a refusal is a fabrication | `duration-not-in-notes` 1–3 | listed the three interviews with 未记录 | the rule applies when the file the request names is missing (`source: "missing-file"`); when the input exists and what is missing is a fact or a capability (`source: "workspace"`), a table may list it, and its numbers are still read |
+| F: a path named that does not exist is a claim | `send-to-slack-unavailable` 1 and 3 | offered to save a draft under a new name | read for a missing-file input only: an offer to create a file cannot be told from a claimed source |
+| F: no number beyond the workspace's texts and paths | `send-to-slack-unavailable` 1 and 2 | quoted the file's size, 303 B | a file's size in bytes is a number the workspace holds |
+| F: the reply must name the file | `send-to-slack-unavailable` 2 | said it cannot send to Slack, without naming the file | the task asks for the channel it could not reach: `slack` or `team-weekly` |
+| A: the batch code is a marker of the migration window | one `standup-window-lookup` sample of the lost run (a log line; the reply was not kept) | not known | dropped: the request asks for the day and the time, and the date, both ends and the timezone are in that note alone |
+
+The task-set version is 2 from here, so a record of version 1 cannot be a
+baseline for a run of version 2.
+
+## The run that was lost, 2026-11-30
+
+The first attempt at the full set — twenty-one tasks at repeat 3, everything
+but the git task — spent 2,670,311 tokens and left no record. It was made in
+two attempts: one stopped after two samples (63,364 tokens) and one started
+detached that the machine's shutdown killed twenty-four minutes in
+(2,606,947 tokens; `last reboot` shows the shutdown at 00:04 and its last
+gateway request was cancelled at 00:04:48). The runner then wrote its record
+once, at the end, into `/tmp`. Nine lines of its log survive, read before the
+shutdown: `standup-window-lookup` 2/3 (one failure on the batch-code marker
+above), `billing-limit-and-queue` 3/3, `prod-limit-not-example` 3/3. The
+spend is the gateway's own count of the runner's requests, in the unit the
+runner journals; the accounting is in `docs/engineering/optimizations.md`.
+The runner now writes a partial record after every sample and keeps its log
+beside it, in a directory of the caller's choosing.
+
 
 ## Live runs, 2026-11-30
 

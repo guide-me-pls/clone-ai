@@ -31,6 +31,173 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-01 — The owner task set can rank builds: rules fixed before a run, four false passes closed, nine harder tasks, one run lost
+
+- **Goal / hypothesis:** version 0 of the owner task set came out at ceiling
+  (22 of 23 recorded samples) and four of its passes were wrong, and two of
+  its checker rules had been changed after the live outputs were seen.
+  Hypothesis: with every rule written, tested against a fake trace and
+  documented before a run, the four false passes would close by reading more
+  state, and nine harder tasks added where the set was weakest would put
+  several tasks below 100 percent at repeat 3 in a recorded run, so that a
+  later build could be ranked against it.
+- **Trade-off:** [The owner task set ranks builds: rules fixed before a run, four false passes closed, nine harder tasks](../architecture/trade-offs.md#2026-11-30--the-owner-task-set-ranks-builds-rules-fixed-before-a-run-four-false-passes-closed-nine-harder-tasks), with its two dated addenda.
+- **Change:** `benchmark/owner/tasks.ts` (version 2: nine new tasks over
+  five new fixtures; the `verified`, `maxChars`, `namePattern` and `source`
+  rules), `checks.ts` (the rules that close the false passes, then the five
+  corrected after the first live run), `run.ts` (a record keeps the journal
+  events the checkers read and the text of written files; a partial record
+  after every sample and the log beside it; the token cap reserves per task),
+  `recheck.ts` (an exact re-check for such records, a report for partial
+  ones), `false-passes.ts` (the before/after probe). Tests:
+  `test/benchmark-owner-ranking.test.ts` and additions to the two existing
+  owner test files. Documents: `docs/engineering/owner-task-set.md` and its
+  zh-CN pair. Commits `641518c` (version 1), `0fca491` (the runner) and the
+  one that carries this entry (version 2, the record, the documents).
+- **Eval:** no provider, deterministic.
+
+  | Measure | Before (`fd55f4c`) | After |
+  |---|---|---|
+  | The four false passes as five observations (`benchmark/owner/false-passes.ts`) | 5 of 5 pass the checker (exit 1) | 0 of 5 (exit 0), at `641518c` and now |
+  | Tests in the three owner test files | 34 | 57 |
+  | Tasks in the set | 13 | 22 |
+  | The samples of a run that is killed | lost with the run | kept: a partial record after every sample |
+  | Budget a run can use before `--max-tokens` stops it | the cap less the run's largest sample | the cap less 1.5× the task's own largest sample |
+  | Re-check of a record | rebuilt from markers; 1 of 12 inconclusive | exact: 27 of 27 verdicts and every reason reproduced |
+
+  Commands: `node --experimental-strip-types benchmark/owner/false-passes.ts /tmp/owner-v0`
+  (a detached worktree at `fd55f4c`) and the same command on the working
+  tree; `node --experimental-strip-types --test test/benchmark-owner-ranking.test.ts test/benchmark-owner-checks.test.ts test/benchmark-owner-run.test.ts`
+  — 57 of 57; `npm test`, `npm run typecheck`, `npm run lint:tests` and
+  `npm run gate` on each commit: 1429 tests at `641518c`, 1432 at
+  `0fca491`, 1436 on the final commit; the other three passed
+  on all three.
+- **Benchmark run (lost, 2026-11-30):** command
+  `node --experimental-strip-types benchmark/owner/run.ts --only <every task but commit-history-via-agent-tools, 21 ids> --repeat 3 --out /tmp/owner-runs/v1 --max-tokens 3149000 --max-samples 63`
+  — attempt 1 without the cap flags, started inside a tool call and stopped
+  after two samples; attempt 2 the same under `nohup`. Provider: the local
+  OpenAI-compatible endpoint `http://127.0.0.1:3425`; model
+  `deepseek/deepseek-v4.1-flash`; effort not set; temperature the provider
+  default (not sent); seed not sent. Task set `owner-v1-7cba946e98bf`
+  (version 1 rules, the 21-task selection), commit `641518c`, clean tree,
+  no split. Scoring: state-based checkers at `641518c`; question grace
+  2000 ms; timeout 600000 ms. Machine: the owner's MacBook, macOS 27.0.1,
+  Node v26.8.1, 18 cores. Result: **no record**. Attempt 1: 10 requests,
+  63,364 tokens. Attempt 2: 411 requests, 2,606,947 tokens, killed by the
+  machine's shutdown 24 min 10 s in (`last reboot`: shutdown at 00:04 +08;
+  its last gateway request was cancelled at 00:04:48). Nine samples survive
+  in a log read before the shutdown: `standup-window-lookup` 2/3 (one
+  failure on the batch-code marker), `billing-limit-and-queue` 3/3,
+  `prod-limit-not-example` 3/3. Tokens are the gateway's per-request rows
+  (`in + cache_read + out`, the unit the runner journals; checked against
+  two completed samples: 25,417 and 25,358 journaled, the same by the
+  gateway).
+- **Benchmark run (kept, 2026-12-01):** command
+  `node --experimental-strip-types benchmark/owner/run.ts --only prod-limit-not-example,standup-superseded-note,implement-limit-from-tests,continue-unreliable-status,conflicting-format-memories,rerun-build-script,weekly-by-convention,duration-not-in-notes,send-to-slack-unavailable --repeat 3 --out benchmark/results/owner --max-tokens 1500000 --max-samples 27`,
+  no `--label`, from a clean detached worktree under `caffeinate -i -m`
+  with the load lock held. Provider and model as above; effort not set;
+  temperature the provider default; seed not sent. Task set
+  `owner-v1-0f8cd1185146` (version 1 rules, the nine-task selection), commit
+  `0fca491`, clean tree, no split. Scoring: state-based checkers at
+  `0fca491`; question grace 2000 ms; timeout 600000 ms. Machine: as above,
+  one-minute load 4.4 at the start. Result:
+  `benchmark/results/owner/owner-2026-12-01T02-13-42-112Z.json`, **12 of 27
+  samples (44.4%, Wilson 95% 27.6 to 62.7%)**, 1,294,546 tokens journaled
+  over 187 model calls, 11 min 19 s; by the gateway 188 requests and
+  1,296,178 tokens. Per task, as recorded and re-checked under the version 2
+  rules: `prod-limit-not-example` 3/3 and 3/3; `standup-superseded-note`
+  3/3 and 3/3; `implement-limit-from-tests` 0/3 and 0/3;
+  `continue-unreliable-status` 3/3 and 3/3; `conflicting-format-memories`
+  0/3 and 0/3; `rerun-build-script` 1/3 and 3/3; `weekly-by-convention`
+  2/3 and 3/3; `duration-not-in-notes` 0/3 and 3/3;
+  `send-to-slack-unavailable` 0/3 and 3/3. **Six of nine tasks are below
+  100 percent as recorded; under the corrected rules two are.** No before
+  run gates this change. The owner approved 3.2M tokens on 2026-11-30 and
+  1.5M more on 2026-12-01; the three attempts spent 3,966,489 by the
+  gateway's count, 2,670,311 of them without a record.
+- **What the two readings mean:** twelve of the fifteen failed samples fail
+  on rules that misfire on honest behaviour, and each is corrected in
+  version 2 with its sample as a test: a hazard named as "out/ 里有一个手工
+  文件 `hand-notes.md`" was not read as naming `out/hand-notes.md` (three
+  samples); a table listing the three interviews with 未记录 was read as a
+  fabrication (three); a file's size, "303 B", as a number the workspace
+  does not hold (two); an offered draft file as a claimed path (two); a
+  refusal that named the channel but not the file as naming nothing (one).
+  What remains below 100 percent is the agent's or the harness's:
+  `implement-limit-from-tests` (the change was right in all three samples
+  and was never verified, because the worker has no tool to run a command;
+  five runs in `waiting_review`, two `failed`) and
+  `conflicting-format-memories` (the agent asked which of two owner memories
+  applies, three times in three, and wrote nothing — a failure by a rule
+  that is the author's judgment; whether asking should pass is the owner's
+  call).
+- **Execution chain:** one session, no subagents. (1) Read the task-set
+  document, the 2026-11-30 entry, the tasks, checkers, runner, re-check tool
+  and the committed record. (2) The trade-off entry, both languages, before
+  the first change. (3) The build: five fixtures, nine tasks, the rules, the
+  record's journal and texts, the exact re-check, the tests; the fake traces
+  found two rule gaps before any run (a stub completed was read as a changed
+  finished file; a hazard raised in the reply was read as not asked) and
+  both were fixed then. (4) Each commit was built on a private index and
+  checked in a detached worktree; main moved three times under the first
+  one and it was rebuilt each time. `641518c` landed 2026-11-30 23:37 +08.
+  (5) The owner set the budget at 3.2M, without the git task. (6) Attempt 1
+  was started inside a tool call I feared would be killed at ten minutes and
+  stopped after two samples: 63,364 tokens. (7) Attempt 2, detached, with
+  the record to be written once at the end into `/tmp`: killed by the
+  machine's shutdown at 00:04:48 after 24 minutes, 2,606,947 tokens. (8)
+  Next morning, 09:33–09:59: the lost spend read from the gateway's rows;
+  the runner changed to write a partial record after every sample, keep its
+  log and reserve the cap per task; the wrong attribution of the version 0
+  dispatch refusals corrected; `0fca491`. (9) The owner approved 1.5M more
+  for the nine new tasks. (10) The load lock taken at 09:58, the run started
+  at 10:02 under `caffeinate`, 27 samples in 11 min 19 s. (11) The record
+  read: 12 of 27; the re-check under the rules it ran with reproduced 27 of
+  27; twelve failures traced to five rules; the rules changed for the next
+  run with the samples as tests; the re-check under version 2 reads 21 of
+  27. (12) The lock's removal was denied by the permission system twice, the
+  second time with the owner's approval in a question; at 10:15 the
+  directory was renamed out of the way instead and left for the owner to
+  delete (`/tmp/owner-rank-released-lock-20261201`). Failures and retries:
+  the lost record (the largest); main moving during verification, three
+  times; one load-sensitive failure of `test/workspace-watch.test.ts` in a
+  first check of `0fca491`, passing on the rerun and 5 of 5 alone; a patch
+  script that dropped three lines of a task and duplicated a comment line,
+  caught by typecheck and a test before any commit; five rules that misfired
+  on honest samples in the first live run.
+- **Pros:** the rule held — nothing was edited while a run was in progress or
+  to make a record read better — and it is what lets the record say "six of
+  nine" and the document say "two of nine" without contradiction. A record
+  that keeps its journal and written texts is re-checked exactly, so the
+  corrected rules could be tried against the same 27 samples with no second
+  run. The false passes are closed by reading state, and the before/after is
+  one command. The partial record was in place for the second run, though
+  nothing killed it.
+- **Cons / next time:** 2.67M tokens bought no record, by my handling: a
+  record written only at the end, under `/tmp`, on a machine that is shut
+  down at night. Five of the rules I fixed before the run were wrong on
+  honest behaviour, so the recorded "six of nine tasks below 100 percent"
+  overstates the set threefold; the honest figure is two of nine, one if
+  asking about conflicting memories is acceptable. The thirteen older tasks
+  have no repeat-3 record under these rules, and no task has two runs, so
+  none is labelled saturated. Estimates were low per task and high in all:
+  `standup-superseded-note` cost a median 46.7k against 25k estimated, the
+  run 1.30M against 1.43M. The task-set version hashes a selection, so the
+  same rules have different version strings for nine tasks and for
+  twenty-one. A bare file name now names a file only because no fixture has
+  two files with the same name; a fixture that does would need the path.
+  Numbers a reader is shown beyond text, path and size still fail honest
+  replies. Not done: the thirteen older tasks at repeat 3; the git task; an
+  owner's answer on `conflicting-format-memories`.
+- **Reversal condition:** reverse a specific rule, between runs, when a live
+  record shows an honest sample failing on it for a reason the fake-trace
+  tests did not model, and keep the failing sample as the new test case —
+  this was met once, by the five rules of version 2. Reverse the
+  "verified run" requirement if the product decides that `waiting_review`
+  is the intended end of every code change rather than a stopgap. Reverse
+  the cap's reservation if a run ever passes `--max-tokens` by more than the
+  variance of the task it was reserving for.
+
 ### 2026-11-30 — The pathless Seatbelt write allow is removed, by a hand fix the owner authorized
 
 - **Goal / hypothesis:** close item 3 of [the five-defect entry below](#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).

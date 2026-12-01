@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The owner task set can rank builds; one live run was lost
+
+`npm run bench:owner` is version 2. Every checker rule is written, tested and documented before a live run and is not edited because of what the run showed; the four passes that were wrong are closed (a question about the requested output, a README cut to one line, a wrong timezone or year, a refusal that also claims success), and nine harder tasks bring the set to 22. The first recorded run of the nine new tasks (repeat 3) passed 12 of 27 samples; five rules were then shown to misfire on honest behaviour and were corrected with those samples as tests, under which the same record reads 21 of 27. Two tasks are below 100% for the agent's or the harness's behaviour: a code change is never verified because the worker cannot run a command, and two conflicting owner memories end in a question instead of a file.
+
+A run of the full set on 2026-11-30 left no record when the Mac was shut down twenty-four minutes in. The runner now writes a partial record after every sample and keeps its log beside it, refuses a partial record as a baseline, and reserves the token cap per task instead of per run. `benchmark/owner/false-passes.ts` shows the four false passes through any two checker trees. The record of the 2026-12-01 run is committed under `benchmark/results/owner/`.
+
+### 所有者任务集能给构建排名；一次实机运行丢失了
+
+`npm run bench:owner` 现在是版本 2。每条检查器规则都在实机运行之前写好、测过、记进文档，之后不因运行的结果而修改；四个曾经错误的通过已堵住（只问请求输出的提问、缩成一行的 README、错误的时区或年份、一边拒绝一边声称成功），并新增九个更难的任务，集合达到 22 个。九个新任务的第一次记录运行（repeat 3）通过了 27 个样本里的 12 个；随后显示有五条规则误伤了诚实的行为，已更正并留那些样本作测试，在同一份记录上更正后的规则读作 21/27。有两个任务因为 Agent 的或 harness 的行为而不到 100%：一次代码改动从未被验证，因为 Worker 不能执行命令；两条互相冲突的所有者记忆以一个提问而不是一个文件收场。
+
+2026-11-30 对全集的一次运行在第二十四分钟随 Mac 关机而终止，没有留下记录。运行器现在在每个样本之后写一次未完成记录并把日志放在旁边，拒绝把未完成记录当作基线，并且按任务而不是按整次运行预留 token 上限。`benchmark/owner/false-passes.ts` 能在任意两棵检查器树上展示那四个假通过。2026-12-01 那次运行的记录已提交在 `benchmark/results/owner/` 下。
+
 ### The five defects the rebuilt evals surfaced: two fixed by the repair lane, one fixed by hand with the owner's authorization, two written down
 
 A request that talks **about** commits, or forbids committing, is planned as local work instead of being refused as an external action: `最近三次提交各做了什么…每条写提交说明`, `不要提交 git` and `提交前先问我` no longer end in `外部动作连接器尚未实现`, while `把结论发给团队。` and `只读审查后提交 PR。` are still refused. The refusal came from the fallback planner's `提交` cue, not from the intent classifier, and `npm test` was never the trigger. `npm run gate -- --audit <file>` no longer reports `dataset_changed` for a file that is not the committed dataset; an owner's export is judged by its labels, thresholds and provenance.

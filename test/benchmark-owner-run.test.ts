@@ -127,7 +127,7 @@ test("a run against the fake endpoint writes a complete record, a fresh workspac
   assert.equal(record.nodeVersion, process.version);
   assert.equal(record.repeat, 2);
   assert.equal(record.taskSetVersion, await ownerTaskSetVersion(tasksForSuite("full", new Set(["standup-window-lookup"]))));
-  assert.match(record.taskSetVersion!, /^owner-v1-[0-9a-f]{12}$/);
+  assert.match(record.taskSetVersion!, /^owner-v2-[0-9a-f]{12}$/);
   const ownerTask = OWNER_TASKS.find((candidate) => candidate.id === "standup-window-lookup")!;
   assert.equal(record.promptHashes!["standup-window-lookup"], sha256(ownerTask.prompt));
   assert.deepEqual(record.tasks, [toRunTask(ownerTask)]);
@@ -266,7 +266,7 @@ test("the task-set version covers the fixture tree: a fixture edit moves it, a t
   await cp(fixtures, fixturesCopy, { recursive: true });
   const tasks = tasksForSuite("full");
   const before = await ownerTaskSetVersion(tasks, fixturesCopy);
-  assert.match(before, /^owner-v1-[0-9a-f]{12}$/);
+  assert.match(before, /^owner-v2-[0-9a-f]{12}$/);
   assert.equal(await ownerTaskSetVersion(tasks), before, "an unedited copy of the committed fixtures hashes like them");
   // One character in a note: every task on notes-project moves, the rest do not.
   // 笔记里改一个字：notes-project 上的每个任务都变，其余的不变。
