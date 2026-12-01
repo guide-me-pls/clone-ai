@@ -154,9 +154,7 @@ planned tasks; 20 tasks would cost about 65 million by the measured average
 and about 97 million by the smoke task alone. The zeros have two causes in the
 product and none in the adapter: the worker cannot open `.xlsx` or `.docx`
 sources (no shell and no document tool), and one turn ended with its write
-step not carried out after two planning failures. Adoption is paused until
-the owner chooses: budget again, change the harness first, or drop the
-benchmark. The result is not comparable with a leaderboard row (n is 2, the
+step not carried out after two planning failures. Adoption is paused until the owner chooses: budget again, change the harness first, or drop the benchmark. The owner chose the same evening: pause, and fix the two product gaps first. The result is not comparable with a leaderboard row (n is 2, the
 judge is another model, and four workspace trees were not ready). The record
 is `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`.
 
