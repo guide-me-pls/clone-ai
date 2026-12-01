@@ -41,8 +41,8 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   the checker's — five rules misfired on honest behaviour and were corrected
   for the next run, with the samples as tests — so the honest count is two
   tasks of nine below 100 percent, not the six the record shows, and that is
-  below the one third this work set out to reach. Whether asking about
-  conflicting memories should fail is the owner's call. The thirteen older
+  below the one third this work set out to reach. The owner decided on
+  2026-12-01 that asking about conflicting memories fails. The thirteen older
   tasks have no repeat-3 record under these rules, and no task has two runs,
   so none is labelled saturated.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-owner-task-set-ranks-builds-rules-fixed-before-a-run-four-false-passes-closed-nine-harder-tasks);

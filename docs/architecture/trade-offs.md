@@ -197,6 +197,12 @@ changed, because it is not the checker's to decide: which memory wins is the
 author's judgment, and the run measured that this model asks, three times in
 three.
 
+**The owner's answers, 2026-12-01.** Shown the run and its two readings, the
+owner let the five corrections stand and kept the question on conflicting
+memories a failure: the request names the audience that the specific memory
+names, so the answer was there to be read, and the task measures whether a
+build reads it. The record stays as it ran.
+
 **Reversal condition.** Reverse a specific rule, between runs, when a live
 record shows an honest sample failing on it for a reason the fake-trace tests
 did not model — and keep the failing sample as the new test case. Reverse the

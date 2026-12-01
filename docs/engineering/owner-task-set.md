@@ -418,8 +418,8 @@ comes from cost and variance, not from a task nobody can pass.
 - **Which memory should win.** `conflicting-format-memories` decides it by
   the task author's reading of the two memories. A request that names no
   audience and leaves two memories genuinely undecided is not in the set. On
-  2026-12-01 the model asked in three samples of three; whether asking should pass
-  is for the owner to say.
+  2026-12-01 the model asked in three samples of three; the owner decided the
+  same day that a question fails here.
 - **That the agent ran the tests itself.** `verified` shows that the Kernel
   took a run to `completed`; it does not show what the agent did inside it,
   and a build whose Kernel completes runs without running the tests would
@@ -493,8 +493,9 @@ are the agent's or the harness's:
   CSV 存成 finance-<主题>.csv；但你自己的整理结果一律 Markdown"), and wrote
   nothing. By the rule that is a failure. The rule is the author's judgment,
   made before the run; the run measures it — this model asks, three times in
-  three — and whether asking is the wrong behaviour here is for the owner to
-  say. If it is not, the task should pass a question that names the conflict.
+  three. The owner confirmed on 2026-12-01 that a question fails here: the
+  request names the audience the specific memory names, so the answer was
+  there to be read, and the task measures whether a build reads it.
 
 The four other tasks whose recorded rate is below 100 percent failed on the
 checker, not on the agent:

@@ -187,8 +187,9 @@ file keeps every attempt, including the ones that did not work.
   twenty-one. A bare file name now names a file only because no fixture has
   two files with the same name; a fixture that does would need the path.
   Numbers a reader is shown beyond text, path and size still fail honest
-  replies. Not done: the thirteen older tasks at repeat 3; the git task; an
-  owner's answer on `conflicting-format-memories`.
+  replies. Not done: the thirteen older tasks at repeat 3; the git task.
+  Answered by the owner on 2026-12-01, after the run: the five corrections
+  stand, and a question on `conflicting-format-memories` stays a failure.
 - **Reversal condition:** reverse a specific rule, between runs, when a live
   record shows an honest sample failing on it for a reason the fake-trace
   tests did not model, and keep the failing sample as the new test case —
