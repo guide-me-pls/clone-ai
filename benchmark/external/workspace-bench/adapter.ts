@@ -1047,3 +1047,17 @@ export async function collectVerdicts(runsRoot: string): Promise<Map<string, Tas
 export function formatAggregate(aggregate: Aggregate): string {
   return `rubric pass rate ${aggregate.rubricsPassed}/${aggregate.rubricsTotal} (${(aggregate.rubricPassRate * 100).toFixed(1)}%); task success ${aggregate.tasksSucceeded}/${aggregate.tasks - aggregate.judgeFailed} (${(aggregate.taskSuccessRate * 100).toFixed(1)}%); judge failed on ${aggregate.judgeFailed} of ${aggregate.tasks} tasks`;
 }
+
+/**
+ * A case directory as the record names it: relative to the record's own
+ * directory when the case sits under it, so a committed record carries no path
+ * of the machine it ran on. A case outside that directory keeps its absolute
+ * path rather than a `..` trail that would reveal as much.
+ * 记录里 case 目录的写法：case 在记录所在目录之下时相对于它，这样提交的记录不带运行机器的路径；
+ * 不在其下的 case 保留绝对路径，而不是用一串 `..` 把路径照样泄露出来。
+ */
+export function portableCaseDir(out: string, caseDir: string): string {
+  const rel = relative(out, caseDir);
+  if (rel.length === 0) return ".";
+  return rel.startsWith("..") || isAbsolute(rel) ? caseDir : rel;
+}

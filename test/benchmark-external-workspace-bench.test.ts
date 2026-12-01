@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
@@ -43,6 +43,7 @@ import {
   listTasks,
   parseModuleProbe,
   parsePythonListPaths,
+  portableCaseDir,
   prepareJudgeConfig,
   prepareWorkDir,
   probeExecutables,
@@ -511,4 +512,17 @@ test("the token cap stops the slice before the budget is passed, and a cheaper t
   cap.largestByTask = {};
   assert.equal(reservedForNext(cap, "101"), 20_000);
   assert.equal(capReached(cap, "101"), false);
+});
+
+test("a case under the record's directory is named relative to it, and one outside keeps its absolute path", () => {
+  const out = join(sep === "/" ? "/records" : "C:\\records", "workspace-bench");
+  const caseDir = join(out, "CloneAI--m--2026-12-01T00-00-00-000Z", "100");
+  // No machine path in a committed record: the case is the run directory and the id.
+  // 提交的记录里没有机器路径：case 就是运行目录加 id。
+  assert.equal(portableCaseDir(out, caseDir), join("CloneAI--m--2026-12-01T00-00-00-000Z", "100"));
+  assert.equal(portableCaseDir(out, out), ".");
+  // A case elsewhere (a --judge-only pass over another tree) is not hidden behind a `..` trail.
+  // 在别处的 case（对另一棵树的 --judge-only）不用一串 `..` 掩盖。
+  const elsewhere = join(sep === "/" ? "/elsewhere" : "C:\\elsewhere", "100");
+  assert.equal(portableCaseDir(out, elsewhere), elsewhere);
 });

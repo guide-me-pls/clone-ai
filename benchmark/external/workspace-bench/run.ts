@@ -72,6 +72,7 @@ import {
   listTasks,
   parseModuleProbe,
   parsePythonListPaths,
+  portableCaseDir,
   prepareJudgeConfig,
   prepareWorkDir,
   probeExecutables,
@@ -667,7 +668,9 @@ async function main(): Promise<number> {
       seed: sampling.seed,
       effort: sampling.effort,
       timeoutMs,
-      tasks: records,
+      // Case paths are relative to the record's directory: the record is committed, and it must not name the machine.
+      // case 路径相对于记录所在目录：记录是要提交的，不能带出机器的名字。
+      tasks: records.map((entry) => ({ ...entry, caseDir: portableCaseDir(out, entry.caseDir) })),
       summary,
       ...(capped ? { capped: { samples: cap.samples, tokens: cap.tokens, maxTokens: cap.maxTokens } } : {}),
       ...(summary.judgeFailed > 0 ? { judgeFailed: true } : {}),
@@ -683,7 +686,7 @@ async function main(): Promise<number> {
         agentId: "CloneAI",
         upstreamCommit: head,
         summary: { total: records.length, passed: records.filter((r) => r.status === "passed").length, failed: records.filter((r) => r.status === "failed").length, error: records.filter((r) => r.status === "error").length, timeout: records.filter((r) => r.status === "timeout").length },
-        cases: records.map((r) => ({ caseId: r.taskId, outputDir: r.caseDir, status: r.status, durationMs: r.durationMs })),
+        cases: records.map((r) => ({ caseId: r.taskId, outputDir: portableCaseDir(runsRoot, r.caseDir), status: r.status, durationMs: r.durationMs })),
         reportPath,
       });
     }
