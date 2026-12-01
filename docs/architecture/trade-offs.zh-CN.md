@@ -6962,3 +6962,53 @@ v26.8.1 下，同一条命令会运行那四个测试。这就是为什么 `test
 
 **手工修复。** 改动位于 `test/`，那是修复通道的受保护路径，通道无法落地；因此按该情形的规则
 由手工修改，并只做功能检查。
+
+## 2026-12-01 —— 监听器测试先关掉监听器再删除沙盒；`after` 钩子自己做不到这一点
+
+**决定。** 在 `test/main-agent-ledger-coverage.test.ts` 和 `test/workspace-watch.test.ts` 里，
+`sandbox()` 返回 `stopBeforeRemoval`。它的钩子先运行测试放进去的东西，然后才删除 `home`，再删
+`dataDirectory`。五个启动 `WorkspaceWatcher` 的测试把 `watcher.close()` 放进这个列表，不再各自注册
+`after` 钩子。
+
+**依据。** CI 运行 46593837836（提交 `4c5fb5a`，Node v24.22.3，Linux）里，"editing a repository's
+.gitignore takes effect at once" 在清理阶段失败：`ENOTEMPTY: directory not empty, rmdir
+'/tmp/clone-ai-ledger-coverage-data-S5MCm9/workspace-history'`。上一次运行里同一个测试是通过的。
+
+1. **`after` 钩子按注册顺序运行。** 一个带两个 `t.after` 钩子的测试文件，在 Node v26.8.1 和 Node
+   v24.23.0 上都先打印 "first-registered"，再打印 "second-registered"。`sandbox()` 在测试开始时注册
+   删除，测试随后才注册监听器的 `close()`。所以文件夹被删除时，监听器还在监听其中一个。
+2. **监听器把这次删除记了下来。** 对 `lstat` 失败的路径，`#handle` 记一条 `removed` 事件：在
+   `dataDirectory` 下建当天的文件夹，再往当天的文件追加。在 Mac 上，当天 14:22 到 15:07 之间在临时
+   目录里创建的 21 个数据文件夹（`clone-ai-ledger-coverage-data-…`、`clone-watch-data-…`），在它们的
+   测试结束之后仍然存在。每个里面只有 `workspace-history/days/<id>/2026-12-01.events.jsonl`；这些
+   文件合计 30 条事件，全是关于沙盒自身文件的——25 条 `removed`、5 条 `created`，涉及 `notes.md`
+   （10）、`work`（7）、`draft.md`（4）、`node_modules`（2）、`proj/main.py`（1）和 `proj`（1）。这些
+   写入落在删除结束之后，所以没有测试失败；它们来自当天在这个检出上跑的套件，出自哪个会话未知。
+3. **在 Linux 上，写入落在删除进行之中。** 把 `4c5fb5a` 的树用 `git archive` 导出，放进单核容器
+   （`node:24-bookworm`：Node v24.23.0，Linux aarch64）运行。一轮是
+   `node --experimental-strip-types --test test/main-agent-ledger-coverage.test.ts test/workspace-watch.test.ts`。
+   150 轮里 117 轮有测试失败："editing a repository's .gitignore takes effect at once" 84 次，
+   "a watcher with no folders of its own watches what the owner's turns taught, under the given home"
+   76 次，每次都是 `workspace-history` 下某个文件夹的 `ENOTEMPTY`。容器的临时目录里留下 209 个
+   数据文件夹，每个一条事件：125 条关于 `.git`，84 条关于 `proj`，都是 `removed`。
+4. **改动之后，同一容器里同样的 150 轮：** 这样失败 0 轮，留下文件夹 0 个。有一轮
+   `test/workspace-watch.test.ts` 的第一个测试因它自己的原因失败：在 Linux 上新文件的第一条记录有时是
+   `modified` 而不是 `created`。那是另一个缺陷，不是这一个；它的数字在同一天的优化日志条目里。
+
+**被否决的备选。** (a) *带 `maxRetries` 的 `rm`*：写者还在写，它重试的只是删除，理由见 [run-queue
+条目](#2026-12-01--跨进程的-run-queue-测试在消费者停下之后才删除目录)。(b) *把监听器的钩子注册在删除
+之前*：监听器需要 `sandbox()` 已经建好的文件夹，而钩子在顺序里的位置在注册时就定了。(c) *五个测试体
+各套一层 `try`/`finally`*：它会在测试生命周期的同一点关掉监听器，同样可行；没有选它，是因为它把清理
+分散进五个测试体并让五处整体缩进，而钩子把清理留在同一处。这是偏好，不是实测出来的差别。
+
+**没有检查的。** 其他导入了带定时器或文件监听的模块的测试文件（`run-query.ts`、`run-queue.ts`、
+`companion-server.ts`、`workspace-watch.ts`、`whatsapp-bridge.ts`、`local-scheduler.ts`），没有为同样的
+钩子顺序逐一读过。只改了启动 `WorkspaceWatcher` 的两个文件。
+
+**可推翻条件。** 当这两个文件共用一个同时管文件夹和往里写的东西的清理辅助，或者 `node:test` 改成
+后注册的 `after` 钩子先运行时，去掉 `stopBeforeRemoval`。在此之前，需要让写者看到删除过程的测试，必须
+不把该写者放进列表，并自己安排两者的先后。
+
+**手工修复。** 改动位于 `test/`，那是修复通道的受保护路径，通道无法落地；因此按该情形的规则由手工
+修改，并只做功能检查。修改时，`test/main-agent-ledger-coverage.test.ts` 还带着另一个会话未提交的改动
+（`until` 的 30 秒期限），它不属于这一次改动。

@@ -17,16 +17,35 @@ import { localDayWindow, readWorkspaceEvents, type WorkspaceOperationEvent } fro
 
 const exec = promisify(execFile);
 
-async function sandbox(t: TestContext): Promise<{ home: string; dataDirectory: string; work: string }> {
+/**
+ * The folders a test works in, and the writers it started. A writer is stopped
+ * before the folders go: `after` hooks run in the order they were registered,
+ * so one a test adds later runs after the removal, and a watcher that is still
+ * alive during the removal records the removal of the folder it watches into
+ * the directory being removed.
+ * 测试工作的文件夹，以及它启动的写者。写者在文件夹被删除之前先停下：`after` 钩子按注册顺序
+ * 运行，测试随后添加的钩子会在删除之后才运行，而删除期间仍然活着的监听器会把它所监听的
+ * 文件夹被删除这件事，记录进正在被删除的那个目录。
+ */
+type Sandbox = {
+  home: string;
+  dataDirectory: string;
+  work: string;
+  stopBeforeRemoval: Array<() => Promise<void>>;
+};
+
+async function sandbox(t: TestContext): Promise<Sandbox> {
   const home = await mkdtemp(join(tmpdir(), "clone-watch-home-"));
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-watch-data-"));
   const work = join(home, "work");
   await mkdir(work, { recursive: true });
+  const stopBeforeRemoval: Array<() => Promise<void>> = [];
   t.after(async () => {
+    for (const stop of stopBeforeRemoval) await stop();
     await rm(home, { recursive: true, force: true });
     await rm(dataDirectory, { recursive: true, force: true });
   });
-  return { home, dataDirectory, work };
+  return { home, dataDirectory, work, stopBeforeRemoval };
 }
 
 async function waitForEvents(
@@ -46,7 +65,7 @@ async function waitForEvents(
 }
 
 test("a created file becomes one operation record, and a save burst stays one", async (t) => {
-  const { home, dataDirectory, work } = await sandbox(t);
+  const { home, dataDirectory, work, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(work);
   const watcher = new WorkspaceWatcher({
     dataDirectory,
@@ -54,7 +73,7 @@ test("a created file becomes one operation record, and a save burst stays one", 
     folders: [canonical],
     dedupeMs: 1_000,
   });
-  t.after(() => watcher.close());
+  stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
   assert.deepEqual(watcher.watchedFolders(), [canonical]);
 
@@ -71,10 +90,10 @@ test("a created file becomes one operation record, and a save burst stays one", 
 });
 
 test("generated files and directories never reach the operation log", async (t) => {
-  const { home, dataDirectory, work } = await sandbox(t);
+  const { home, dataDirectory, work, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(work);
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical] });
-  t.after(() => watcher.close());
+  stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
 
   await writeFile(join(canonical, "notes.md"), "work\n", "utf8");
@@ -96,7 +115,7 @@ test("generated files and directories never reach the operation log", async (t) 
 });
 
 test("a repository's gitignored path is not recorded", async (t) => {
-  const { home, dataDirectory, work } = await sandbox(t);
+  const { home, dataDirectory, work, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(work);
   try {
     await exec("git", ["init", "-q", canonical]);
@@ -110,7 +129,7 @@ test("a repository's gitignored path is not recorded", async (t) => {
   await writeFile(join(canonical, "notes.md"), "notes\n", "utf8");
   resetNoiseCache();
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical], dedupeMs: 1_000 });
-  t.after(() => watcher.close());
+  stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
 
   await writeFile(join(canonical, "draft.md"), "draft\n", "utf8");

@@ -36,16 +36,35 @@ import { WorkspaceWatcher } from "../src/main-agent/workspace-watch.ts";
 
 const exec = promisify(execFile);
 
-async function sandbox(t: TestContext): Promise<{ home: string; dataDirectory: string; work: string }> {
+/**
+ * The folders a test works in, and the writers it started. A writer is stopped
+ * before the folders go: `after` hooks run in the order they were registered,
+ * so one a test adds later runs after the removal, and a watcher that is still
+ * alive during the removal records the removal of the folder it watches into
+ * the directory being removed.
+ * 测试工作的文件夹，以及它启动的写者。写者在文件夹被删除之前先停下：`after` 钩子按注册顺序
+ * 运行，测试随后添加的钩子会在删除之后才运行，而删除期间仍然活着的监听器会把它所监听的
+ * 文件夹被删除这件事，记录进正在被删除的那个目录。
+ */
+type Sandbox = {
+  home: string;
+  dataDirectory: string;
+  work: string;
+  stopBeforeRemoval: Array<() => Promise<void>>;
+};
+
+async function sandbox(t: TestContext): Promise<Sandbox> {
   const home = await mkdtemp(join(tmpdir(), "clone-ai-ledger-coverage-home-"));
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-ledger-coverage-data-"));
   const work = join(home, "work");
   await mkdir(work);
+  const stopBeforeRemoval: Array<() => Promise<void>> = [];
   t.after(async () => {
+    for (const stop of stopBeforeRemoval) await stop();
     await rm(home, { recursive: true, force: true });
     await rm(dataDirectory, { recursive: true, force: true });
   });
-  return { home, dataDirectory, work };
+  return { home, dataDirectory, work, stopBeforeRemoval };
 }
 
 /** Waits in short steps until the condition holds, or for about three seconds. 分小步等待直到条件成立，或等约三秒。 */
@@ -155,7 +174,7 @@ test("editing a repository's .gitignore takes effect at once", async (t) => {
   // just stopped tracking is no longer recorded.
   // 忽略索引有缓存。对仓库顶层 .gitignore 的一次写入正是让监听器丢掉缓存的原因，
   // 因此所有者刚停止跟踪的路径不会再被记录。
-  const { home, dataDirectory, work } = await sandbox(t);
+  const { home, dataDirectory, work, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(work);
   try {
     await exec("git", ["init", "-q", canonical]);
@@ -167,7 +186,7 @@ test("editing a repository's .gitignore takes effect at once", async (t) => {
   await writeFile(join(canonical, "draft.md"), "draft\n", "utf8");
   resetNoiseCache();
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical], dedupeMs: 100 });
-  t.after(() => watcher.close());
+  stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
   const events = async (): Promise<Array<{ path: string; kind: string }>> => (await readWorkspaceEvents(dataDirectory, canonical, dayKey())).events;
   const waitFor = async (path: string): Promise<void> => {
@@ -205,7 +224,7 @@ test("a watcher with no folders of its own watches what the owner's turns taught
   // The daemon builds the watcher without folders: they are learned from the
   // turn ledger, where the owner's `~` means the home the daemon was given.
   // 守护进程创建监听器时不给文件夹：文件夹从回合台账里学来，所有者的 `~` 指守护进程拿到的 home。
-  const { home, dataDirectory } = await sandbox(t);
+  const { home, dataDirectory, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(home);
   await mkdir(join(home, "work", "proj"), { recursive: true });
   await writeFile(join(home, "work", "proj", "main.py"), "print(1)\n", "utf8");
@@ -215,7 +234,7 @@ test("a watcher with no folders of its own watches what the owner's turns taught
   });
 
   const watcher = new WorkspaceWatcher({ dataDirectory, home });
-  t.after(() => watcher.close());
+  stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
 
   const watched = watcher.watchedFolders();

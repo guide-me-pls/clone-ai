@@ -6,13 +6,13 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The two watcher test files stop the watcher before the sandbox is removed
+
+`node:test` runs a test's `after` hooks in the order they were registered. So in `test/main-agent-ledger-coverage.test.ts` and `test/workspace-watch.test.ts` the hook that removes the sandbox ran while the `WorkspaceWatcher` was still watching, and the watcher recorded the removal into the directory being removed. On CI (Linux) that is `ENOTEMPTY`; it failed one test in run 46593837836. `sandbox()` now returns `stopBeforeRemoval`, and its hook runs what was added there before it removes anything; the five watcher tests add `watcher.close()` there. In a one-CPU Linux container with Node v24.23.0, 117 of 150 iterations of the two files failed before the change and 0 of 150 after; 209 sandbox folders were left behind before and 0 after.
+
 ### The owner benchmark's test command runs on Node 24 (CI)
 
 The owner benchmark said `node --test test/` for its three fixtures. Node 24, which CI uses, loads that folder as a script and exits 1, so four tests in `test/benchmark-owner-checks.test.ts` and `test/benchmark-owner-ranking.test.ts` failed on CI and passed on a Node 26 machine. The command is now `node --test test/*.test.js`, in the tasks, the fixture `package.json` files and the tests. Checked on Node v24.23.0 (43 of 43 in the two files) and Node v26.8.1 (57 of 57 with `test/benchmark-owner-run.test.ts`); CI's v24.22.3 was not run locally.
-
-### 所有者 benchmark 的测试命令在 Node 24（CI）上可以运行
-
-所有者 benchmark 给三个测试库写的测试命令是 `node --test test/`。CI 使用的 Node 24 会把这个文件夹当成脚本加载并以退出码 1 结束，于是 `test/benchmark-owner-checks.test.ts` 和 `test/benchmark-owner-ranking.test.ts` 里的四个测试在 CI 上失败，在 Node 26 的机器上通过。任务、测试库的 `package.json` 和测试里的命令现在都是 `node --test test/*.test.js`。已在 Node v24.23.0（两个文件 43 个全过）和 Node v26.8.1（加上 `test/benchmark-owner-run.test.ts` 共 57 个全过）上检查；CI 的 v24.22.3 没有在本机运行。
 
 ### Three tests stop depending on machine load; two benchmark files stay "not reproduced"
 
@@ -27,6 +27,10 @@ Three tests failed while other suites ran and passed alone. Each cause was repro
 `test/benchmark-compare.test.ts` and `test/benchmark-run-record.test.ts` did not fail again: not in 11 and 5 single runs under that load, not in six whole suites under it, not in nine suites started three at a time without it. The failure of 2026-11-30 took about a second per test, so it was never a time limit; what was ruled out is written in the trade-off entry.
 
 Load is no longer to be created with copies of the unit suite: the Mac froze during the third such window on 2026-12-01.
+
+### 两个监听器测试文件先关掉监听器再删除沙盒
+
+`node:test` 按注册顺序运行测试的 `after` 钩子。所以在 `test/main-agent-ledger-coverage.test.ts` 和 `test/workspace-watch.test.ts` 里，删除沙盒的钩子运行时 `WorkspaceWatcher` 还在监听，监听器把这次删除记进了正被删除的目录。在 CI（Linux）上这表现为 `ENOTEMPTY`，运行 46593837836 里一个测试因此失败。`sandbox()` 现在返回 `stopBeforeRemoval`，它的钩子先运行放进去的东西再删除；五个监听器测试把 `watcher.close()` 放在那里。在单核、Node v24.23.0 的 Linux 容器里，这两个文件的 150 轮运行改动前失败 117 轮、改动后 0 轮；改动前留下 209 个沙盒文件夹，改动后 0 个。
 
 ### 所有者 benchmark 的测试命令在 Node 24（CI）上可以运行
 

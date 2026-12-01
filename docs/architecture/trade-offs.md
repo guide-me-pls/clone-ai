@@ -10132,3 +10132,83 @@ changes with that layout; it must then be run on the Node version CI uses.
 **Hand fix.** The change is under `test/`, a protected path of the repair
 lane, so the lane could not land it; it was written by hand and only
 functionally checked, as the rules for that case say.
+
+## 2026-12-01 — The watcher tests stop the watcher before the sandbox is removed; `after` hooks do not do it by themselves
+
+**Decision.** In `test/main-agent-ledger-coverage.test.ts` and
+`test/workspace-watch.test.ts`, `sandbox()` returns `stopBeforeRemoval`. Its
+hook runs what a test added there, and only then removes `home` and, after it,
+`dataDirectory`. The five tests that start a `WorkspaceWatcher` put
+`watcher.close()` on that list instead of registering an `after` hook of
+their own.
+
+**Evidence.** CI run 46593837836 (commit `4c5fb5a`, Node v24.22.3, Linux)
+failed "editing a repository's .gitignore takes effect at once" while the
+test was being torn down: `ENOTEMPTY: directory not empty, rmdir
+'/tmp/clone-ai-ledger-coverage-data-S5MCm9/workspace-history'`. In the run
+before it the same test passed.
+
+1. **`after` hooks run in the order they were registered.** A test file with
+   two `t.after` hooks printed "first-registered", then
+   "second-registered", on Node v26.8.1 and on Node v24.23.0. `sandbox()`
+   registers the removal when the test starts; the test registered the
+   watcher's `close()` later. So the folders were removed while the watcher
+   was still watching one of them.
+2. **The watcher records that removal.** For a path whose `lstat` fails,
+   `#handle` records a `removed` event, which creates the day's folder under
+   `dataDirectory` and appends to the day's file. On the Mac, 21 data folders
+   (`clone-ai-ledger-coverage-data-…`, `clone-watch-data-…`) created in the
+   temp folder between 14:22 and 15:07 that day were still there after their
+   tests had ended. Each held only
+   `workspace-history/days/<id>/2026-12-01.events.jsonl`; together the files
+   held 30 events about the sandbox's own files — 25 `removed` and 5
+   `created`, for `notes.md` (10), `work` (7), `draft.md` (4), `node_modules`
+   (2), `proj/main.py` (1) and `proj` (1). The writes had landed after the
+   removal was over, so no test failed; they came from the suite runs on
+   this checkout that day, by whichever session.
+3. **On Linux the write lands inside the removal.** The tree of `4c5fb5a`,
+   exported with `git archive`, ran in a one-CPU container
+   (`node:24-bookworm`: Node v24.23.0, Linux aarch64). One iteration is
+   `node --experimental-strip-types --test test/main-agent-ledger-coverage.test.ts test/workspace-watch.test.ts`.
+   Of 150 iterations, 117 failed a test: "editing a repository's .gitignore
+   takes effect at once" 84 times and "a watcher with no folders of its own
+   watches what the owner's turns taught, under the given home" 76 times,
+   each with `ENOTEMPTY` on a folder under `workspace-history`. 209 data
+   folders were left in the container's temp folder, each holding one event:
+   125 for `.git` and 84 for `proj`, both `removed`.
+4. **With the change, the same 150 iterations in the same container:** 0
+   failed that way, and 0 folders were left behind. One iteration failed
+   the first test of `test/workspace-watch.test.ts` for a reason of its
+   own: on Linux the first record of a new file is sometimes `modified`
+   instead of `created`. That is a second defect, not this one; its
+   numbers are in the optimization log entry of the same date.
+
+**Alternatives rejected.** (a) *`rm` with `maxRetries`*: it retries the
+removal while the writer is still writing, the reason given in [the run-queue
+entry](#2026-12-01--the-cross-process-run-queue-test-removes-its-directory-only-after-the-consumer-has-stopped).
+(b) *Registering the watcher's hook before the removal's*: the watcher needs
+the folders `sandbox()` has made, and a hook's place in the order is fixed
+when it is registered. (c) *`try`/`finally` around each of the five test
+bodies*: it would close the watcher at the same point of the test's life and
+would work as well; it was not chosen because it puts the teardown into five
+bodies and re-indents all five, where the hook keeps it in one place. That is
+a preference, not a measured difference.
+
+**Not checked.** The other test files that import a module with a timer or a
+file watch (`run-query.ts`, `run-queue.ts`, `companion-server.ts`,
+`workspace-watch.ts`, `whatsapp-bridge.ts`, `local-scheduler.ts`) were not
+read for the same order of hooks. Only the two files that start a
+`WorkspaceWatcher` were changed.
+
+**Reversal condition.** Take `stopBeforeRemoval` away when the two files
+share one teardown helper that owns both the folders and whatever writes into
+them, or when `node:test` runs a test's `after` hooks last-registered-first.
+Until then, a test that needs its writer to see the removal must leave that
+writer off the list and order the two by hand.
+
+**Hand fix.** The change is under `test/`, a protected path of the repair
+lane, so the lane could not land it; it was written by hand and only
+functionally checked, as the rules for that case say. When it was written,
+`test/main-agent-ledger-coverage.test.ts` also carried an uncommitted change
+of another session (the 30 s deadline of `until`), which is not part of this
+one.
