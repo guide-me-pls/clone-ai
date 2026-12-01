@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  isRetryableModelError,
   runAgentLoop,
+  toProviderToolName,
+  truncateResult,
   type AgentLoopEvent,
   type AgentMessage,
   type AgentModel,
@@ -55,6 +58,25 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<voi
   while (!predicate()) {
     if (Date.now() - started > timeoutMs) throw new Error("Timed out waiting for the condition.");
     await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/**
+ * The promise, or an error saying what did not happen when the deadline
+ * passes. A dispatch that never starts then fails the test instead of
+ * leaving it waiting forever; the deadline is far longer than a dispatch
+ * needs even on a loaded machine.
+ * 返回这个 Promise 的结果；过了期限则报错说明什么事没有发生。永远不会开始的派发会让测试失败，
+ * 而不是无限等待；这个期限远长于一次派发即使在高负载机器上所需的时间。
+ */
+async function within<T>(promise: Promise<T>, what: string, ms = 30_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([promise, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} within ${ms} ms`)), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -239,9 +261,12 @@ test("abort stops the turn and marks the in-flight tool cancelled", async () => 
   ]);
   const slow = tool("slow", async (_args, context) => {
     started = true;
-    await new Promise<void>((_resolve, reject) => {
+    // The wait for the abort is bounded: a tool that is never told about the
+    // abort fails the test instead of leaving it waiting forever.
+    // 对中止的等待有期限：永远等不到中止通知的工具会让测试失败，而不是无限等待。
+    await within(new Promise<never>((_resolve, reject) => {
       context.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-    });
+    }), "the tool was never told that the turn was aborted");
     return { content: "never" };
   }, false);
   const running = runAgentLoop({
@@ -760,4 +785,526 @@ test("reordered JSON keys are the same call", async () => {
     messages: [userMessage("wait for it")],
   });
   assert.equal(result.terminalReason, "no_progress");
+});
+
+test("a tool name the provider cannot spell gets one it can, without losing its identity", () => {
+  assert.equal(toProviderToolName("read_file"), "read_file", "a name the provider already accepts is kept");
+  assert.match(toProviderToolName("Skill(release-notes)"), /^Skill_release-notes_[0-9a-z]{1,6}$/);
+  // A name with nothing the provider accepts still gets a stem, and two such
+  // names do not collapse into one tool.
+  // 完全没有 Provider 可接受字符的名字仍然有词干，两个这样的名字不会合并成同一个工具。
+  const notes = toProviderToolName("笔记");
+  const docs = toProviderToolName("文档");
+  assert.match(notes, /^tool_[0-9a-z]{1,6}$/);
+  assert.match(docs, /^tool_[0-9a-z]{1,6}$/);
+  assert.notEqual(notes, docs);
+  // The mapping is stable, so a call the model makes maps back to the tool.
+  // 映射是稳定的，因此模型发起的调用能映射回原来的工具。
+  assert.equal(toProviderToolName("笔记"), notes);
+});
+
+test("a capped turn's events say what bounded it and what each model call cost", async () => {
+  // The events are what the journal and the timeline read. The turn announces
+  // its cap, reports the usage of every model call that has one, and reports
+  // the round budget once the last round is over, not before it.
+  // 事件是 Journal 与时间线读取的内容。回合说明自己的上限，报告每次有用量数据的模型调用的用量，
+  // 并在最后一轮结束之后（而不是之前）报告轮次预算。
+  const events: AgentLoopEvent[] = [];
+  const usage = { inputTokens: 10, outputTokens: 5, totalTokens: 15, modelCalls: 1 };
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("t1", "noop")], usage },
+    { content: null, toolCalls: [call("t2", "noop")] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop", async () => ({ content: "ok" }))],
+    messages: [userMessage("keep going")],
+    maxRounds: 2,
+    onEvent: (event) => { events.push(event); },
+  });
+  assert.equal(result.terminalReason, "max_turns");
+  assert.equal(result.rounds, 2);
+  assert.deepEqual(events.map((event) => event.type), [
+    "turn_started", "model_call_started", "model_call_completed", "tool_started", "tool_decision", "tool_completed",
+    "model_call_started", "model_call_completed", "tool_started", "tool_decision", "tool_completed",
+    "budget_exhausted", "turn_failed",
+  ]);
+  assert.deepEqual(events[0], { type: "turn_started", maxRounds: 2 });
+  assert.deepEqual(events[2], { type: "model_call_completed", round: 0, usage, toolCalls: 1 });
+  // A call without usage reports none, rather than a usage that is not one.
+  // 没有用量数据的调用不报告用量，而不是报告一个不是用量的东西。
+  assert.deepEqual(events[7], { type: "model_call_completed", round: 1, toolCalls: 1 });
+  assert.deepEqual(events[11], { type: "budget_exhausted", kind: "rounds", limit: 2 });
+  assert.deepEqual(events[12], { type: "turn_failed", reason: "max_turns", error: "The agent reached its 2-round limit without a final answer." });
+});
+
+test("an uncapped turn announces no cap, and an empty answer is a turn that ended, not one that failed", async () => {
+  const events: AgentLoopEvent[] = [];
+  const result = await runAgentLoop({
+    model: scriptedModel([{ content: "", toolCalls: [] }]),
+    tools: [],
+    messages: [userMessage("hi")],
+    onEvent: (event) => { events.push(event); },
+  });
+  assert.equal(result.terminalReason, "empty_response");
+  assert.deepEqual(events[0], { type: "turn_started" });
+  assert.deepEqual(events.at(-1), { type: "turn_completed", reason: "empty_response", replyLength: 0 });
+});
+
+test("the wrap-up notice is given once, two rounds before the cap", async () => {
+  const model = scriptedModel([
+    { content: "work", toolCalls: [call("t1", "noop")] },
+    { content: "work", toolCalls: [call("t2", "noop")] },
+    { content: "final", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop", async () => ({ content: "ok" }))],
+    messages: [userMessage("build it")],
+    maxRounds: 3,
+  });
+
+  assert.equal(result.terminalReason, "completed");
+  const messages = result.messages;
+  const notice = messages.findIndex((message) => message.role === "system" && String(message.content).includes("Budget notice"));
+  // The model's first request is made before anything is pushed after it, so
+  // the transcript's order is the order the model saw.
+  // 模型的第一次请求发生在任何后续内容被加入之前，所以转录的顺序就是模型看到的顺序。
+  const firstResult = messages.findIndex((message) => message.role === "tool");
+  assert.ok(notice > firstResult, "with three rounds left there is nothing to warn about");
+  assert.match(String(messages[notice]?.content), /only 2 model round\(s\) remain/);
+  // One notice is enough: the last round goes to the answer, not to reading
+  // the same warning again.
+  // 一次提示就够：最后一轮用来回答，而不是再读一遍同样的警告。
+  assert.equal(messages.filter((message) => message.role === "system" && String(message.content).includes("Budget notice")).length, 1);
+});
+
+test("a turn that reaches its token budget exactly runs no more tools", async () => {
+  // The budget is inclusive: a call that lands on it has spent it. The tools
+  // it asked for are skipped and still get results, so the transcript stays
+  // paired.
+  // 预算是包含边界的：恰好落在上限上的调用已经把它花完。它请求的工具被跳过，但仍得到结果，
+  // 使转录保持配对。
+  let executed = 0;
+  const events: AgentLoopEvent[] = [];
+  const requests: AgentModelRequest[] = [];
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("a", "one"), call("b", "one")], usage: { inputTokens: 60, outputTokens: 40, totalTokens: 100, modelCalls: 1 } },
+    { content: "never requested", toolCalls: [] },
+  ], requests);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("one", async () => { executed += 1; return { content: "one" }; }, true)],
+    messages: [userMessage("run")],
+    maxTotalTokens: 100,
+    onEvent: (event) => { events.push(event); },
+  });
+
+  assert.equal(result.terminalReason, "budget_exhausted");
+  assert.equal(requests.length, 1, "the model is not asked again once the budget is spent");
+  assert.equal(executed, 0, "the calls are skipped, not run");
+  assert.deepEqual(result.messages.filter((message) => message.role === "tool").map((message) => message.content), [
+    "Tool call skipped: the turn reached its token budget.",
+    "Tool call skipped: the turn reached its token budget.",
+  ]);
+  assert.match(result.error ?? "", /100-token budget/);
+  assert.deepEqual(events.filter((event) => event.type === "budget_exhausted"), [{ type: "budget_exhausted", kind: "tokens", limit: 100 }]);
+});
+
+test("when the last batch hits the tool-call budget, the turn ends as budget_exhausted", async () => {
+  // The repeated-call guard does not get the last word. A batch that spent the
+  // budget closes the turn as budget_exhausted, whatever it repeated.
+  // 重复调用守卫不做最后的发言。花光预算的一批调用把回合结束为 budget_exhausted，无论它重复了什么。
+  let executed = 0;
+  const events: AgentLoopEvent[] = [];
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("a1", "same")] },
+    { content: null, toolCalls: [call("a2", "same")] },
+    { content: null, toolCalls: [call("a3", "same")] },
+    { content: null, toolCalls: [call("a4", "same")] },
+    { content: null, toolCalls: [call("a5", "same"), call("a6", "same")] },
+    { content: "Done.", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("same", async () => { executed += 1; return { content: "same result" }; }, true)],
+    messages: [userMessage("run")],
+    maxToolCalls: 5,
+    onEvent: (event) => { events.push(event); },
+  });
+
+  assert.equal(result.terminalReason, "budget_exhausted");
+  assert.equal(executed, 5);
+  assert.equal(events.filter((event) => event.type === "no_progress").length, 0);
+  assert.deepEqual(events.filter((event) => event.type === "budget_exhausted"), [{ type: "budget_exhausted", kind: "tool_calls", limit: 5 }]);
+  assert.match(result.error ?? "", /5-tool-call budget/);
+});
+
+test("a turn aborted before its tool calls run reports the cancellation, and nothing else", async () => {
+  // Five identical calls were about to run when the owner stopped the turn.
+  // They were never executed, so they are not "no progress": the turn is
+  // cancelled, and every call still gets a result so the transcript stays paired.
+  // 所有者停止回合时，五个相同的调用正要执行。它们从未执行，因此不算"没有进展"：回合是被取消的，
+  // 每个调用仍得到结果，使转录保持配对。
+  const controller = new AbortController();
+  let executed = 0;
+  const calls = Array.from({ length: 5 }, (_, index) => call(`t${index}`, "same"));
+  const model = scriptedModel([
+    () => {
+      controller.abort();
+      return { content: null, toolCalls: calls };
+    },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("same", async () => { executed += 1; return { content: "same result" }; }, true)],
+    messages: [userMessage("run")],
+    signal: controller.signal,
+  });
+
+  assert.equal(result.terminalReason, "aborted");
+  assert.equal(executed, 0);
+  assert.deepEqual(result.messages.filter((message) => message.role === "tool").map((message) => message.content), calls.map(() => "Tool call not executed: the turn was cancelled."));
+});
+
+test("the no-progress stop names the first call that reached the limit", async () => {
+  // Two tools loop together. The one the model asked for first is the one the
+  // owner is told about.
+  // 两个工具一起循环。所有者被告知的是模型先请求的那一个。
+  const events: AgentLoopEvent[] = [];
+  const model = scriptedModel([() => ({ content: null, toolCalls: [call("a", "first"), call("b", "second")] })]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("first", async () => ({ content: "same" }), true), tool("second", async () => ({ content: "same" }), true)],
+    messages: [userMessage("loop")],
+    onEvent: (event) => { events.push(event); },
+  });
+
+  assert.equal(result.terminalReason, "no_progress");
+  assert.match(result.error ?? "", /The agent called first 5 times/);
+  assert.deepEqual(events.find((event) => event.type === "no_progress"), { type: "no_progress", tool: "first", repeats: 5 });
+});
+
+test("what the loop reports about one tool call says exactly what happened to it", async () => {
+  // The tool_completed event is what the journal and the timeline read. Each
+  // way a call can end has its own signature, and the decision that led there
+  // is reported the same way. Calls that run together finish in their own
+  // order, so everything is read by tool name.
+  // tool_completed 事件是 Journal 与时间线读取的内容。调用每一种结束方式都有自己的特征，通向
+  // 它的决定也以同样的方式报告。一起运行的调用各有各的完成顺序，因此都按工具名读取。
+  const events: AgentLoopEvent[] = [];
+  const model = scriptedModel([
+    {
+      content: null,
+      toolCalls: [
+        call("missing", "missing"),
+        { id: "bad-args", name: "known", arguments: "42" },
+        call("refused", "refused"),
+        call("reasoned", "reasoned"),
+        call("plain", "plain"),
+        call("failing", "failing"),
+        call("throwing", "throwing"),
+        call("big", "big"),
+      ],
+    },
+    { content: "Done.", toolCalls: [] },
+  ]);
+  const never = async (): Promise<never> => { throw new Error("must not run"); };
+  const result = await runAgentLoop({
+    model,
+    tools: [
+      tool("known", never),
+      tool("refused", never),
+      tool("reasoned", async () => ({ content: "ran" })),
+      tool("plain", async () => ({ content: "ran" })),
+      tool("failing", async () => ({ content: "the file is not there", isError: true })),
+      tool("throwing", async () => { throw new Error("disk gone"); }),
+      tool("big", async () => ({ content: "x".repeat(9_000) })),
+    ],
+    messages: [userMessage("run")],
+    authorize: (request) => request.call.name === "refused"
+      ? { behavior: "deny", reason: "not allowed" }
+      : request.call.name === "reasoned" ? { behavior: "ask", reason: "external effect" } : { behavior: "allow" },
+    requestApproval: () => true,
+    toolResultBudget: { perResultChars: 1_000 },
+    onEvent: (event) => { events.push(event); },
+  });
+
+  assert.equal(result.terminalReason, "completed");
+  const completed = Object.fromEntries(events.flatMap((event) => event.type !== "tool_completed" ? [] : [[
+    event.tool,
+    { isError: event.isError, truncated: event.truncated, ...(event.denied === undefined ? {} : { denied: event.denied }) },
+  ]]));
+  assert.deepEqual(completed, {
+    missing: { isError: true, truncated: false },
+    known: { isError: true, truncated: false },
+    refused: { isError: true, truncated: false, denied: true },
+    reasoned: { isError: false, truncated: false },
+    plain: { isError: false, truncated: false },
+    failing: { isError: true, truncated: false },
+    // A tool that threw failed; it was not refused.
+    // 抛错的工具是失败，不是被拒绝。
+    throwing: { isError: true, truncated: false },
+    big: { isError: false, truncated: true },
+  });
+  // An approved ask is reported with why it was allowed; a plain allow has
+  // nothing to explain. A call that never reached a decision (no such tool,
+  // unusable arguments) has no decision event.
+  // 获批的询问连同获批的原因一起报告；普通的允许无需解释。从未走到决定的调用（没有这个工具、
+  // 参数不可用）没有决定事件。
+  const decisions = Object.fromEntries(events.flatMap((event) => event.type !== "tool_decision" ? [] : [[
+    event.tool,
+    event.behavior === "deny"
+      ? { behavior: event.behavior, reason: event.reason }
+      : { behavior: event.behavior, ...(event.reason === undefined ? {} : { reason: event.reason }) },
+  ]]));
+  assert.deepEqual(decisions, {
+    refused: { behavior: "deny", reason: "not allowed" },
+    reasoned: { behavior: "allow", reason: "Approved: external effect" },
+    plain: { behavior: "allow" },
+    failing: { behavior: "allow" },
+    throwing: { behavior: "allow" },
+    big: { behavior: "allow" },
+  });
+  assert.match(String(result.messages.find((message) => message.toolCallId === "bad-args")?.content), /must be a JSON object, not number/);
+  assert.match(String(result.messages.find((message) => message.toolCallId === "throwing")?.content), /Tool throwing failed: disk gone/);
+});
+
+test("a tool call is handed a live signal while the turn is not aborted", async () => {
+  // The signal a tool gets is how it learns that the owner stopped the turn.
+  // It must be live until then: an aborted one makes a careful tool give up
+  // on work the owner is still waiting for.
+  // 工具拿到的 signal 是它得知所有者停止回合的途径。在此之前它必须是活的：已被中止的 signal
+  // 会让谨慎的工具放弃所有者仍在等待的工作。
+  const controller = new AbortController();
+  const seen: boolean[] = [];
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("t1", "probe")] },
+    { content: null, toolCalls: [call("t2", "probe")] },
+    { content: "done", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("probe", async (_args, context) => { seen.push(context.signal.aborted); return { content: "ok" }; })],
+    messages: [userMessage("run")],
+    signal: controller.signal,
+  });
+
+  assert.equal(result.terminalReason, "completed");
+  assert.deepEqual(seen, [false, false]);
+});
+
+test("an approval check that fails refuses the call", async () => {
+  // A check that could not answer has not granted anything.
+  // 无法回答的检查没有批准任何东西。
+  let executed = 0;
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("t", "send")] },
+    { content: "Done.", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("send", async () => { executed += 1; return { content: "sent" }; })],
+    messages: [userMessage("send")],
+    authorize: () => ({ behavior: "ask", reason: "external effect" }),
+    requestApproval: () => { throw new Error("the approval service is down"); },
+  });
+
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(executed, 0);
+  assert.match(String(result.messages.find((message) => message.role === "tool")?.content), /Approval was not granted/);
+});
+
+test("the round's tool results are left alone at the budget, and the short ones are cut last", async () => {
+  const run = async (first: string, second: string): Promise<string[]> => {
+    const model = scriptedModel([
+      { content: null, toolCalls: [call("a", "first"), call("b", "second")] },
+      { content: "Done.", toolCalls: [] },
+    ]);
+    const result = await runAgentLoop({
+      model,
+      tools: [tool("first", async () => ({ content: first }), true), tool("second", async () => ({ content: second }), true)],
+      messages: [userMessage("run")],
+      toolResultBudget: { totalChars: 1_000 },
+    });
+    return result.messages.filter((message) => message.role === "tool").map((message) => String(message.content));
+  };
+
+  // Exactly at the budget, nothing is cut.
+  // 恰好在预算上，什么都不裁。
+  assert.deepEqual(await run("a".repeat(500), "b".repeat(500)), ["a".repeat(500), "b".repeat(500)]);
+  // Over it, a result of 240 characters or fewer is kept whole and the longer
+  // one pays: the cut keeps the head and the tail of what is cut.
+  // 超过预算时，240 字符以内（含）的结果保持完整，由更长的那个承担：裁剪保留被裁内容的头与尾。
+  const [first, second] = await run("a".repeat(240), "b".repeat(900));
+  assert.equal(first, "a".repeat(240));
+  // 40 more than the excess go, so that the marker itself fits the budget.
+  // 比超出部分再多裁 40 个字符，使标记本身也放得进预算。
+  assert.equal(second, `${"b".repeat(340)}\n... [220 characters truncated] ...\n${"b".repeat(340)}`);
+  assert.equal(second.length <= 1_000, true);
+});
+
+test("a result is cut only past its limit", () => {
+  const atLimit = "x".repeat(1_000);
+  assert.deepEqual(truncateResult(atLimit, 1_000), { content: atLimit, truncated: false });
+  assert.deepEqual(truncateResult("short", 1_000), { content: "short", truncated: false });
+  // Past the limit the head and the tail survive and the middle is named.
+  // 超过上限时头与尾保留，中间被点名。
+  assert.deepEqual(truncateResult(`${"a".repeat(480)}${"b".repeat(530)}`, 1_000), {
+    content: `${"a".repeat(480)}\n... [50 characters truncated] ...\n${"b".repeat(480)}`,
+    truncated: true,
+  });
+});
+
+test("a retryable failure is recognised by its kind, not only by its words", () => {
+  assert.equal(isRetryableModelError(Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })), true, "a timeout is named, and its message need not say so");
+  assert.equal(isRetryableModelError(new DOMException("cancelled", "AbortError")), false, "an abort is final");
+  // The server-error range starts at 500.
+  // 服务端错误的区间从 500 开始。
+  for (const status of [408, 409, 429, 500, 503]) {
+    assert.equal(isRetryableModelError(Object.assign(new Error("HTTP error"), { status })), true, `${status} must be retried`);
+  }
+  for (const status of [400, 401, 404, 499]) {
+    assert.equal(isRetryableModelError(Object.assign(new Error("HTTP error"), { status })), false, `${status} must not be retried`);
+  }
+});
+
+test("a retry waits its backoff, and a turn out of attempts does not wait again", async (t) => {
+  // The backoff clock is driven by hand, so the test does not depend on how
+  // busy the machine is.
+  // 退避时钟由手工驱动，因此测试不取决于机器有多忙。
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flushed = async (): Promise<void> => {
+    for (let index = 0; index < 4; index += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  let attempts = 0;
+  const model: AgentModel = {
+    async complete() {
+      attempts += 1;
+      throw Object.assign(new Error("rate limited"), { status: 429 });
+    },
+  };
+  let settled = false;
+  const running = runAgentLoop({
+    model,
+    tools: [],
+    messages: [userMessage("hi")],
+    signal: new AbortController().signal,
+    retry: { maxAttempts: 2, baseDelayMs: 200 },
+  }).then((result) => { settled = true; return result; });
+
+  await flushed();
+  assert.equal(attempts, 1, "the first failure is followed by a wait, not by a second call at once");
+  t.mock.timers.tick(200);
+  await flushed();
+  assert.equal(attempts, 2);
+  // The second failure used up the attempts: the turn fails now, without a
+  // third wait that nothing would follow.
+  // 第二次失败用尽了尝试次数：回合现在就失败，不会再有一次之后什么都没有的等待。
+  assert.equal(settled, true, "a turn out of attempts fails without another backoff");
+  const result = await running;
+  assert.equal(result.terminalReason, "model_error");
+  assert.equal(attempts, 2);
+});
+
+test("compaction runs from the threshold on, and one that removes nothing ends the turn", async () => {
+  // Two messages at fifty tokens each sit exactly on the threshold.
+  // 两条消息各五十个 token，恰好落在阈值上。
+  const run = async (compact: (messages: AgentMessage[]) => Promise<AgentMessage[]>): Promise<{ result: Awaited<ReturnType<typeof runAgentLoop>>; compactions: number; requests: number; sent: number }> => {
+    const requests: AgentModelRequest[] = [];
+    let compactions = 0;
+    const result = await runAgentLoop({
+      model: scriptedModel([{ content: "ok", toolCalls: [] }], requests),
+      tools: [],
+      messages: [userMessage("x"), userMessage("y")],
+      estimateTokens: (current) => current.length * 50,
+      compactThresholdTokens: 100,
+      compact,
+      onEvent: (event) => { if (event.type === "compaction") compactions += 1; },
+    });
+    // The model receives the live array, so what it was sent is read from the
+    // transcript minus its own answer.
+    // 模型收到的是活数组，所以它收到什么要从转录里减去它自己的回答来读。
+    return { result, compactions, requests: requests.length, sent: result.messages.length - 1 };
+  };
+
+  // On the threshold the compaction already runs, and one that helps lets the
+  // turn go on with the shorter transcript.
+  // 在阈值上压缩已经运行；有效的压缩让回合带着更短的转录继续。
+  const helped = await run(async (messages) => [messages[0]!]);
+  assert.equal(helped.compactions, 1);
+  assert.equal(helped.sent, 1);
+  assert.equal(helped.result.terminalReason, "completed");
+  // One that does not lower the estimate cannot help: the turn ends with a
+  // typed reason instead of asking the model.
+  // 没有降低估算的压缩帮不上忙：回合以带类型的原因结束，而不是去问模型。
+  const stuck = await run(async (messages) => messages);
+  assert.equal(stuck.compactions, 1);
+  assert.equal(stuck.requests, 0, "the model is not called on a transcript that cannot be made to fit");
+  assert.equal(stuck.result.terminalReason, "budget_exhausted");
+  assert.match(stuck.result.error ?? "", /Compaction cannot bring the transcript below 100 tokens/);
+});
+
+test("arguments that are valid JSON but not an object never run the tool", async () => {
+  // parseArguments used to hand the tool whatever JSON parsed. A number or a
+  // string is not an input, and running the tool on it means running it on
+  // defaults the model never chose.
+  // parseArguments 过去把解析出来的任何 JSON 交给工具。数字或字符串不是输入，拿它运行工具
+  // 就是按模型从未选过的默认值运行。
+  let executed = 0;
+  const model = scriptedModel([
+    {
+      content: null,
+      toolCalls: [
+        { id: "number", name: "read_file", arguments: "42" },
+        { id: "string", name: "read_file", arguments: "\"abc\"" },
+        { id: "null", name: "read_file", arguments: "null" },
+        { id: "array", name: "read_file", arguments: "[]" },
+        call("object", "read_file"),
+      ],
+    },
+    { content: "done", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("read_file", async () => { executed += 1; return { content: "ran" }; })],
+    messages: [userMessage("read it")],
+  });
+
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(executed, 1, "only the call with an object ran");
+  assert.deepEqual(result.messages.filter((message) => message.role === "tool").map((message) => String(message.content)), [
+    "Tool read_file failed: The tool arguments must be a JSON object, not number.",
+    "Tool read_file failed: The tool arguments must be a JSON object, not string.",
+    "Tool read_file failed: The tool arguments must be a JSON object, not object.",
+    "Tool read_file failed: The tool arguments must be a JSON object, not an array.",
+    "ran",
+  ]);
+});
+
+test("a turn that used exactly its duration budget does not ask the model again", async (t) => {
+  // The clock is driven by hand: the model call takes exactly the budget.
+  // 时钟由手工驱动：模型调用恰好花掉整个预算。
+  t.mock.timers.enable({ apis: ["Date"] });
+  const events: AgentLoopEvent[] = [];
+  const requests: AgentModelRequest[] = [];
+  const model = scriptedModel([
+    () => {
+      t.mock.timers.tick(1_000);
+      return { content: null, toolCalls: [call("t", "noop")] };
+    },
+    { content: "never requested", toolCalls: [] },
+  ], requests);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop", async () => ({ content: "ok" }))],
+    messages: [userMessage("run")],
+    maxDurationMs: 1_000,
+    onEvent: (event) => { events.push(event); },
+  });
+
+  assert.equal(result.terminalReason, "budget_exhausted");
+  assert.equal(requests.length, 1);
+  assert.equal(result.durationMs, 1_000);
+  assert.deepEqual(events.filter((event) => event.type === "budget_exhausted"), [{ type: "budget_exhausted", kind: "duration", limit: 1_000 }]);
 });
