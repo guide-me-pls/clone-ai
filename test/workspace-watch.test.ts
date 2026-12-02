@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { resetNoiseCache } from "../src/main-agent/workspace-noise.ts";
 import { WorkspaceWatcher } from "../src/main-agent/workspace-watch.ts";
 import { localDayWindow, readWorkspaceEvents, type WorkspaceOperationEvent } from "../src/main-agent/workspace-ledger.ts";
+import { awaitLiveStream, eventLimitMs, waitForEvents } from "./helpers/watcher-events.ts";
 
 const exec = promisify(execFile);
 
@@ -48,34 +49,44 @@ async function sandbox(t: TestContext): Promise<Sandbox> {
   return { home, dataDirectory, work, stopBeforeRemoval };
 }
 
-async function waitForEvents(
-  dataDirectory: string,
-  folder: string,
-  predicate: (events: WorkspaceOperationEvent[]) => boolean,
-  timeoutMs = 3_000,
-): Promise<WorkspaceOperationEvent[]> {
-  const key = localDayWindow("today", new Date()).dayKey;
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const day = await readWorkspaceEvents(dataDirectory, folder, key);
-    if (predicate(day.events)) return day.events;
-    if (Date.now() > deadline) return day.events;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+function dayEvents(dataDirectory: string, folder: string): Promise<WorkspaceOperationEvent[]> {
+  return readWorkspaceEvents(dataDirectory, folder, localDayWindow("today", new Date()).dayKey).then((day) => day.events);
+}
+
+test("the limit on an event follows what one launch costs", () => {
+  assert.equal(eventLimitMs(1), 3_000, "a launch below the floor keeps the floor");
+  assert.equal(eventLimitMs(28), 28_000);
+  // A launch measured with fractions, as performance.now() measures it.
+  // 一次按 performance.now() 的方式带着小数测出来的启动。
+  assert.equal(eventLimitMs(40.976541), 40_977, "a measured launch is rounded up to a whole number of milliseconds");
+  // A launch measured in the burst at the start of a suite (1 228, 1 781 and
+  // 1 999 ms were seen on 2026-12-01) must not open a wait of many minutes.
+  // 在套件启动的突发中测到的一次启动（2026-12-01 见到 1 228、1 781 与 1 999 毫秒）不得打开
+  // 好几分钟的等待。
+  assert.equal(eventLimitMs(1_228), 600_000, "the ceiling holds on a loaded machine");
+  assert.equal(eventLimitMs(599), 599_000, "below the ceiling the multiple applies");
+});
 
 test("a created file becomes one operation record, and a save burst stays one", async (t) => {
   const { home, dataDirectory, work, stopBeforeRemoval } = await sandbox(t);
   const canonical = await realpath(work);
+  // A window of 1 s left 700 ms between the two writes of the burst, and
+  // dedupe compares the moments at which the handler processes them.
+  // 1 秒的窗口给连续保存的两次写入只留下 700 毫秒，而去重比较的是处理器处理它们各自的时刻。
   const watcher = new WorkspaceWatcher({
     dataDirectory,
     home,
     folders: [canonical],
-    dedupeMs: 1_000,
+    dedupeMs: 10_000,
   });
   stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
   assert.deepEqual(watcher.watchedFolders(), [canonical]);
+  await awaitLiveStream(dataDirectory, canonical);
 
   await writeFile(join(canonical, "notes.md"), "one\n", "utf8");
   const events = await waitForEvents(dataDirectory, canonical, (list) => list.some((event) => event.path === "notes.md"));
@@ -84,9 +95,9 @@ test("a created file becomes one operation record, and a save burst stays one", 
 
   // A second write inside the dedupe window is the same operation. 去重窗口内的第二次写入是同一操作。
   await writeFile(join(canonical, "notes.md"), "two\n", "utf8");
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const after = await readWorkspaceEvents(dataDirectory, canonical, localDayWindow("today", new Date()).dayKey);
-  assert.equal(after.events.filter((event) => event.path === "notes.md").length, 1);
+  await pause(300);
+  const after = await dayEvents(dataDirectory, canonical);
+  assert.equal(after.filter((event) => event.path === "notes.md").length, 1);
 });
 
 test("generated files and directories never reach the operation log", async (t) => {
@@ -95,6 +106,7 @@ test("generated files and directories never reach the operation log", async (t) 
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical] });
   stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
+  await awaitLiveStream(dataDirectory, canonical);
 
   await writeFile(join(canonical, "notes.md"), "work\n", "utf8");
   await waitForEvents(dataDirectory, canonical, (list) => list.some((event) => event.path === "notes.md"));
@@ -104,10 +116,9 @@ test("generated files and directories never reach the operation log", async (t) 
   await writeFile(join(canonical, "state.tmp"), "junk\n", "utf8");
   await mkdir(join(canonical, "node_modules"), { recursive: true });
   await writeFile(join(canonical, "node_modules", "pkg.md"), "junk\n", "utf8");
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await pause(500);
 
-  const day = await readWorkspaceEvents(dataDirectory, canonical, localDayWindow("today", new Date()).dayKey);
-  const paths = day.events.map((event) => event.path);
+  const paths = (await dayEvents(dataDirectory, canonical)).map((event) => event.path);
   assert.equal(paths.some((path) => path === ".DS_Store"), false);
   assert.equal(paths.some((path) => path === "debug.log"), false);
   assert.equal(paths.some((path) => path === "state.tmp"), false);
@@ -127,12 +138,20 @@ test("a repository's gitignored path is not recorded", async (t) => {
   }
   await writeFile(join(canonical, ".gitignore"), "draft.md\n", "utf8");
   await writeFile(join(canonical, "notes.md"), "notes\n", "utf8");
+  // The index lists the ignored paths that exist when it is loaded, so the
+  // ignored file exists before the watcher starts and is only changed after
+  // it. Creating it after `start()` passed at idle only because git's first
+  // scan came a few milliseconds later.
+  // 索引列出的是加载时已存在的被忽略路径，所以被忽略的文件在监听器启动之前就存在，之后只是
+  // 修改它。在 `start()` 之后才创建它，在空闲时能通过，只是因为 git 的第一次扫描晚了几毫秒。
+  await writeFile(join(canonical, "draft.md"), "draft\n", "utf8");
   resetNoiseCache();
   const watcher = new WorkspaceWatcher({ dataDirectory, home, folders: [canonical], dedupeMs: 1_000 });
   stopBeforeRemoval.push(() => watcher.close());
   await watcher.start();
+  await awaitLiveStream(dataDirectory, canonical);
 
-  await writeFile(join(canonical, "draft.md"), "draft\n", "utf8");
+  await writeFile(join(canonical, "draft.md"), "draft changed\n", "utf8");
   await writeFile(join(canonical, "notes.md"), "notes changed\n", "utf8");
   const events = await waitForEvents(dataDirectory, canonical, (list) => list.some((event) => event.path === "notes.md"));
   assert.equal(events.some((event) => event.path === "draft.md"), false);

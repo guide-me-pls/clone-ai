@@ -10676,3 +10676,257 @@ with a Node.js 26 target.
 runs had failed on differences between the versions: "node.js升级成26吧".
 That CI and the README move and the minimum does not is the working agent's
 reading, taken from evidence 3 and reported to the owner with the change.
+## 2026-12-01 — The ignored-files read of the noise filter is limited by what the first read cost, not by 4 seconds
+
+**Decision.** In `src/main-agent/workspace-noise.ts` the read that gives the
+noise filter the owner's own gitignored paths (`git ls-files -z --others
+--ignored --exclude-standard --directory`) no longer has a fixed 4000 ms. The
+first repository's read is allowed the ceiling, 30 s, because nothing has
+been measured yet; its duration is the baseline. Each later repository's read
+is allowed `min(30 s, max(4 s, 256 × first read))`, rounded up to a whole
+number of milliseconds. When the first read is abandoned at the ceiling the
+other repositories' reads are not started. Nothing else changes: a read that
+git answers with an error still contributes nothing, the index is cached for
+five minutes as before, and `GitIgnoreIndex` keeps its two members. The three
+numbers are module constants, the same three as `GIT_READ_LIMITS` in
+`src/main-agent/tools/recent-changes.ts`, and `loadGitIgnoreIndex(repositories,
+limits?)` takes them as an optional second argument, so a test can shrink
+them; the default is not meant to be overridden in production.
+
+**Evidence.** This morning, under 170 CPU burners beside three suite loops
+(one-minute load average 250–320), three tests failed with that read killed at
+its limit, in the windows the entry "Three load-sensitive tests" above
+records: "the repository's own .gitignore is part of the filter", "generated
+and gitignored files never enter the ledger" and "a repository's gitignored
+path is not recorded". No load was created for this entry, for the reason
+given under *Why no loaded run*. The cause was reproduced by construction on
+an idle machine instead, with a fake `git` first on PATH that needs 4.3 s for
+that one read and is the real git for everything else:
+
+- `test/workspace-noise.test.ts`: `0 !== 1` at `:100` (`index.sources`); the
+  probe shows the read killed at 4002 ms.
+- `test/workspace-ledger.test.ts`: `filtered 3 should cover patterns and
+  gitignore` at `:261`; killed at 4001 ms.
+- `test/workspace-watch.test.ts`: `false !== true` at `:120`; killed at
+  4001–4003 ms.
+
+The probe is a preload that hooks `ChildProcess.prototype.spawn` and replaces
+no function of `child_process`; each kill is `killed=true signal=SIGTERM`.
+What the product then answers, by construction: `loadGitIgnoreIndex` returns
+`sources=0` and `matches(draft.md)=false`; `cachedGitIgnoreIndex` keeps that
+empty index until its five-minute TTL has passed; a capture with that read
+puts the gitignored `draft.md` into the ledger (`filtered=0`, where the real
+git gives `filtered=1` and the file is not tracked); and the watcher records
+`draft.md` as created, four seconds late, next to `notes.md`. The kill is
+therefore not a missing result only: for five minutes the owner's gitignored
+files are recorded as work. On this machine at idle the read takes 8–10 ms
+(median 9, n=20). This morning, once the limit of another read was lifted,
+the slowest read seen took 8.6 s while a `git --version` launch cost 218–3
+464 ms, and that read took 16.6 launches (the `recent_file_changes` entry
+above); the ceiling is 3.5 times the read, and 256 leaves fifteen times the
+ratio.
+
+**Alternatives rejected.** (a) *No limit*: a repository on a stalled mount
+would hold a capture, and every event of a watched folder, for as long as the
+mount stalls. (b) *A larger constant*: it is derived from nothing and fails on
+a slower day. (c) *A retry after a timeout*: a blanket retry, and the read is
+not too slow to finish, only too slow for the limit. (d) *A separate probe
+process*: for the first repository there is nothing to measure but the read
+itself, and for the others the first read measures. (e) *Only the tests*: the
+three tests assert what the product answers — `sources`, the count of
+filtered paths, the recorded events — and that answer depends on the machine.
+(f) *Not caching an index whose read was abandoned*: every event that follows
+would wait another limit, up to 30 s each, on a machine that is already
+stalled; it is also a behaviour change outside the limit, and a retry in
+another shape. (g) *Telling the callers which read was abandoned* (a third
+member on `GitIgnoreIndex`): no caller could act on it — a capture counts the
+paths it filtered and the watcher only matches — and it is a contract change
+outside this defect.
+
+**Why no loaded run.** The brief for this work said to stop at once if free
+memory fell below about 2 GB (`vm_stat` free pages). On 2026-12-01 that
+figure was 1.19 GB at 13:58 and 0.20–0.61 GB from 14:04 to 14:17, before any
+burner: macOS keeps free pages low on purpose (`memory_pressure` reported
+44–56 % free and swap held about 2 MB). The line was not this session's to
+move, so no load was created, and every number in this entry is from an idle
+machine or from the morning's windows. A loaded run of the changed code,
+alone and inside a suite, is the first thing to do when a load can be created
+within the owner's line.
+
+**Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
+inside it, with a pair recorded here. Lower the multiple, or the ceiling, if
+a stalled repository is found to hold a capture, or a watcher event, longer
+than the owner accepts: the wait for a hung first read is now 30 s where it
+was 4 s.
+
+## 2026-12-01 — A git read in the agent-tools server is limited by what one launch costs, not by 10 seconds
+
+**Decision.** In `src/mcp/agent-tools-server.ts` each of `git_status`,
+`git_diff` and `git_log` first measures one launch — `git --version`, run
+with the read's own options and allowed the ceiling, 30 s — and the read is
+then allowed `min(30 s, max(10 s, 256 × launch))`, rounded up to a whole
+number of milliseconds. A launch that is abandoned at the ceiling, or that
+fails for any other reason, is not followed by the read. A limit's kill is
+reported as one: the read as `Error: git failed: git was killed by signal
+SIGTERM after <limit> ms, the limit derived from a launch of <launch> ms`,
+and the launch as `Error: git failed: a git launch was killed by signal
+SIGTERM after 30000 ms; the read was not started`. Every other failure keeps
+today's text, `Error: git failed: ` followed by stderr or the message.
+`RunToolOptions` takes an optional `gitLimits` of the same three numbers, the
+module constants by default. The three git commands and their flags are not
+changed, and the file stays self-contained, because the installer copies it
+alone into the clone home.
+
+**Evidence.** This morning, under the same load as above, "git_status,
+git_diff and git_log read a repository without writing"
+(`test/agent-tools-mcp.test.ts`) failed with `git diff --stat` and `git log`
+killed at 10 000 ms. By construction, idle, with a fake `git` that needs
+10.3 s for `log` and `diff`: `The input did not match /first/. Input:
+'Error: git failed: Command failed: git … log --max-count=20 …'` at `:237`;
+the probe shows `killed=true signal=SIGTERM` at 10 002 ms. The text the model
+received said nothing about a limit, because stderr was empty. On this machine
+at idle `git --version` takes 8–11 ms (median 9, n=30) and `git log` on a
+small repository 9–13 ms (median 10, n=20), so the floor applies and the
+limit is what it was; the price is one more process per git tool call. The
+multiple is the morning's, from its twelve pairs of one launch and one read
+(the `recent_file_changes` entry above): the slowest read took 16.6 launches,
+and 256 leaves fifteen times that. A launch above 39 ms raises the limit and
+one of 117 ms reaches the ceiling. A read that is slow while a launch is not
+— a large repository on a quick machine — keeps the floor of 10 s; it is then
+abandoned and reported as a kill that names the limit. The cause of those
+stalls is not known: a load average of 300 on 18 cores gives a tenth of a core
+to each runnable thread, which turns 10 ms into about 170 ms, and 8.6 s was
+measured. No load was created for this entry either, for the reason given
+under the previous one.
+
+**Alternatives rejected.** (a) *No limit*: a git on a stalled mount would
+hold the tool call for as long as the mount stalls, and the model with it.
+(b) *A larger constant*: derived from nothing, and wrong on a slower day.
+(c) *A retry after a timeout*: a blanket retry that doubles the time under
+load and hides the failure. (d) *The previous read's duration in the same
+server process*: the first slow call of a burst arrives after a quiet period
+and is still cut at the floor; the limit would follow an earlier machine.
+(e) *`os.loadavg()`*: it counts runnable threads and says nothing about the
+size of a stall; the morning's reads were fifty times longer than that count
+explains. (f) *One launch measured when the server starts*: the server lives
+for one worker step, and the load changes inside it. (g) *Keeping `Command
+failed: git …`*: with empty stderr it cannot be told from a repository error,
+which is why this morning's kills could be named only with a probe loaded.
+
+**Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
+inside it, with a pair recorded here. Lower the multiple, or the ceiling, if
+a stalled git is found to hold a tool call longer than the owner accepts: 30
+s where it was 10 s. Raise the floor if the read of a large repository is ever
+abandoned inside it while a launch stays short, with that repository recorded
+here. Take the launch away if one more process per git call is found to cost
+more than the owner accepts; at idle it is 9 ms.
+
+## 2026-12-01 — The watcher tests write only after the stream has delivered an event, and wait by a limit that follows one launch
+
+**Decision.** In `test/workspace-watch.test.ts`:
+
+1. "a created file becomes one operation record, and a save burst stays one",
+   "a repository's gitignored path is not recorded" and "generated files and
+   directories never reach the operation log" write a primer, `ready.md`,
+   after `start()` and keep rewriting it until the day's events hold one for
+   it; only then do they write the files their assertions are about, except
+   that the repository test creates its gitignored file before `start()`
+   (item 4). No assertion reads `ready.md`.
+2. `waitForEvents` polls until `min(10 min, max(3 s, 1000 × one launch))`,
+   rounded up to a whole number of milliseconds, one launch being the time
+   one empty child process needs (`process.execPath` with `-e ""`), measured
+   once per file. A wait that ends without the event fails with a message
+   that names the launch and the limit, where it used to return what it had
+   and let the caller's assertion report a count.
+3. The save burst is written inside a dedupe window of 10 s instead of 1 s.
+4. "a repository's gitignored path is not recorded" creates the gitignored
+   file before the watcher starts and changes it afterwards, where it used to
+   create it after `start()`.
+5. "editing a repository's .gitignore takes effect at once"
+   (`test/main-agent-ledger-coverage.test.ts`), which is not one of the five
+   the task named, gets the same primer after `start()`, and its three waits
+   the same limit in place of a fixed 3 s. Both files take the primer and
+   the limit from `test/helpers/watcher-events.ts`.
+
+The watcher is not changed.
+
+**Evidence.** The first of those three tests makes no git call: run alone with
+every child logged and a fake `git` that needs 4.3 s for the ignored-files
+read, it starts no child at all (6 of 6 green). It failed this morning in the
+loaded windows with `0 !== 1` at `:63`, and it fails with no burner: once in 7
+runs at a load average of 4–5 (3027.9 ms). A loop of its steps — the same
+sandbox, watcher, write and read, polling for 20 s — ran 94 times before it
+was stopped: 57 recorded the event 9–62 ms after the write (median 11 ms) and
+**37 never did**, and in none of the 37 did a second, raw `fs.watch` on the
+same folder see the write. The write lands 0–1 ms after `start()` returns;
+11 of the first 35 runs lost it at a load average of 4–5, and 26 of the next
+59 at 21–39, while another session ran a mutation sample. The event is
+therefore lost, not late: `fs.watch` returns before the FSEvents stream
+delivers, and a change made in that window is never delivered. No wait,
+however long, recovers it, and load only widens the window. The repository
+test has the same race and two more causes: its 3 s wait ends while the
+handler still awaits the index (by construction, with a 4.3 s read: `false !==
+true` at `:120`), and the product's limit, which is the subject of the
+ignored-files entry above. The burst has 700 ms of margin: the second write
+comes 300 ms after the first inside a 1 000 ms window, and dedupe compares
+the moments at which the handler processes the two events, which this
+morning's machine put seconds apart.
+
+**Why a sixth test is in this entry.** "editing a repository's .gitignore
+takes effect at once" was not among the five the task named. It wrote
+`draft.md` right after `start()`, and the repair lane's first run for the
+ignored-files limit stopped at its suite gate on it (`0 !== 1` at `:181`,
+3.2 s). Run alone, alternately in a tree without that patch and in the lane's
+worktree with it, under the same conditions, it failed 5 of 70 and 3 of 70
+runs at a load average of 13–19: the cause is the test's lost event, not the
+patch. Every commit has to pass the suite, so the test is repaired here in
+the same way as the first; the other waits of its file are not touched.
+
+**A product observation, not changed here.** The watcher's `start()` resolves
+before its stream delivers, so in the owner's real folders a change made in
+the first moments after the watcher starts is not recorded as an operation;
+the capture's mtime fallback still sees the content. Whether that matters is
+the owner's question. A primer in the product would write a file into the
+owner's folder, which is why the primer lives in the tests.
+
+**A second product observation, not changed here.** The ignore index is a
+list taken when it is loaded: the ignored files that exist then, and each
+ignored directory that exists then as one prefix. Nothing is read again
+until the next load: a `.gitignore` change, or the cache's five minutes. So
+a path created afterwards is ignored only if that list holds it, as a file
+or under a listed directory. Every other path created afterwards — a new
+file under a pattern that was already there, a file under an ignored
+directory that did not exist at the load, or a file created after a
+`.gitignore` change that names it — is not ignored by the index, and unless
+the static noise rules drop it first, it is recorded as an operation until
+the next load. Checked with no load: `draft.md`, created one second after
+the watcher started, was recorded as created, and so was `new.md` after a
+`.gitignore` change that names it. Checked again on 2026-12-02 against the
+index loaded from a probe repository: a new `hidden-b.md` under the existing
+`hidden-*.md` pattern and `laterbox/x.md` under `laterbox/`, a directory
+absent at the load, were not ignored, while `outbox/later.md`, under an
+`outbox/` that existed at the load, was; the first two are not dropped by
+the static noise rules either, so the watcher would record them. The
+repository test creates its ignored file before the watcher starts for that
+reason. Before, it created the file after `start()` and passed at idle only
+because git's first scan came a few milliseconds later; once the primer had
+moved the write past that scan, it failed with the real git (`true !== false`).
+
+**Alternatives rejected.** (a) *A longer fixed wait*: the event never arrives.
+(b) *A sleep before the write*: wall-clock again, and the window has no
+measured size. (c) *Rewriting the file under test until its event appears*:
+if the first write's event is only slow, a second write after the dedupe
+window makes a second record and the test fails for the wrong reason; the
+primer is a file no assertion reads, so rewriting it is always harmless.
+(d) *A raw `fs.watch` in the test to say when the stream is live*: a second
+stream says when it is live, not the watcher's. (e) *Only the product's
+limit*: by construction the repository test still fails after it, on the
+wait. (f) *A derived limit without the primer*: it cannot help a lost event,
+and a lost event is what the first test's failure was.
+
+**Reversal condition.** Raise the multiple if a loaded run ever ends without
+the event inside the derived limit while the stream was live, with the pair
+recorded here. Take the primer away if `fs.watch` ever promises delivery from
+the moment it returns. No loaded pair of one launch and one event has been
+measured: the multiple is the nightly test's, and it is an assumption for
+this chain until one is.
