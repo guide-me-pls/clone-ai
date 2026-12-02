@@ -6,6 +6,83 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-02 — The worker reads documents, a rejected dispatch names its key, and a repeated rejection stops the turn; the protected paths are fixed by hand under the owner's authorization
+
+**Decision.** Three changes close the product gaps the Workspace-Bench pilot
+exposed on 2026-12-01.
+
+1. The worker's `read_file` returns text for `.xlsx`, `.xlsm`, `.docx`, `.pptx`
+   and `.pdf` through the document extractor, which gains spreadsheet and
+   slide reading: cell values as the file stores them (cached values and
+   shared or inline strings; a formula is never evaluated), a header with the
+   sheet name and row count, rows separated by tabs; slides as text blocks in
+   order. The result is windowed like any text. Any other binary file is
+   refused with `isError` instead of being returned as decoded bytes. Nothing
+   is executed, no macro or embedding is read, no file is written. The Main
+   Agent's `read_file` hands its document-type check to the same helper.
+2. `dispatch_task` accepts `acceptance_criteria` as a spelling of
+   `acceptanceCriteria`, and when the key is missing the error names the key
+   it looked for and the one it found.
+3. The repeated-call guard treats a rejection as progress only once: when a
+   tool answers with an error or a refusal, the guard compares the result text
+   and not only the arguments, so a turn that keeps re-sending a rejected call
+   in different words stops as no progress.
+
+**How each is produced.** Change 1 on the worker side and change 3 go through
+the repair lane with a decision brief; neither site is on the lane's protected
+list. The lane cannot read the pilot's journals, because the pilot built each
+clone home in a temporary directory and removed it after the task. So each
+defect is first reproduced without a model call in an isolated clone home and
+exported from there, and the lane works on that trace. The Main Agent side of
+change 1 and change 2 are under `src/main-agent/tools/`, a protected path
+where the lane can write but never commit. The owner authorized a hand fix
+for those on 2026-12-02: "继续，受保护路径的也授权手修". They are written by
+the working agent, with a test that is red before and green after each, and
+this entry is committed before them.
+
+**Alternatives rejected.** (a) A shell or a Python tool for the worker, which
+is what the Main Agent kept planning in the pilot (`python3 + openpyxl`): it
+turns the product into the general shell agent that earlier entries refused,
+and the owner-allowlisted `agent-exec` commands stay the only way to run
+anything. (b) The Main Agent pasting document text into worker briefs, which
+is how task 100 reached 4 of 7 rubrics: it pays for the text again in every
+brief, stops at the brief's size limit, and the worker still cannot read what
+it wrote. (c) Letting the lane write the protected-path patches and committing
+them on its behalf: the lane stops at `protected-path`, and a commit made for
+it would hide who wrote the patch; the owner's word makes the hand fix
+explicit. (d) Accepting any key that resembles the criteria key: one
+documented alias and an error that names both keys keep the contract small and
+teach the model the right one. (e) Lowering the repeat thresholds instead of
+changing what is compared: that would also cut short legitimate retries whose
+results differ.
+
+**Evidence.** From the pilot's journals and the code, re-checked by an
+independent reader. `src/workers/native-worker-factory.ts:128` reads every
+file as UTF-8 with no binary check, so an `.xlsx` came back as 215 lines with
+22,078 replacement characters and `isError: false`; the worker of task 329
+made 17 such calls, paging to line 380, and then wrote placeholders where the
+figures belonged (0 of 14 rubrics). `src/main-agent/tools/read-file.ts:505-511`
+maps only `.pdf`, `.docx` and `.doc` to the extractor, and
+`src/main-agent/document-extract.ts:158-167` has branches for those three
+only; no spreadsheet code exists under `src/`.
+`src/main-agent/tools/dispatch-task.ts:85-89` reads only `acceptanceCriteria`
+and answers "The task needs at least one acceptance criterion"; in task 100
+the Main Agent sent `acceptance_criteria` 21 times, each retry re-sending
+about 60,000 tokens of context, 1,201,306 tokens in all (31.4% of the task).
+`src/agent/loop.ts:643` keys the repeated-call fingerprint on the arguments,
+and all 36 dispatches of that task differed in wording.
+
+**Reversal condition.** Reverse (1) if extracted text misleads: a cell
+reported with a value it does not hold, a date shown as a serial number
+without saying so, or the character cap hiding the part a task needed; then
+narrow the formats rather than widen the reader. This change does not give
+the worker a spreadsheet writer: a task that demands an `.xlsx` deliverable
+stays open and is not claimed. Reverse (2) if a model starts sending both
+keys with different content, in which case only the documented one is read.
+Reverse (3) if a turn stops whose repeated refusals differed in what they
+said; by construction it does not, so reverse it if the repeat thresholds
+prove too low for legitimate retries.
+
 ## 2026-12-01 — Node.js 26 is the minimum everywhere: the macOS app bundles a Node.js 26 and the Windows sidecar targets it
 
 **Decision.** `engines.node` is `>=26`; `scripts/build-macos-app.mjs` (`findNodeRuntime`)
