@@ -10,8 +10,9 @@
  * in windows that fit the Main Agent's per-result budget. A bare file name is
  * resolved in the folders the twin has learned, by an exact-name Spotlight
  * query, then by a bounded walk; several matches are returned as candidates
- * rather than guessing. PDF, .docx and .doc reuse the attachment extractor, so
- * one reader owns their text extraction.
+ * rather than guessing. PDF, .docx, .doc, .xlsx, .xlsm and .pptx reuse the
+ * attachment extractor's document-type check and reader, so one reader owns
+ * their text extraction for the Main Agent and the worker alike.
  *
  * 读取所有者点名的一个文件：按路径或按纯文件名。
  *
@@ -19,26 +20,25 @@
  * 或者请所有者粘贴正文。本工具补上这条读取路径。它刻意只读且自我保护：每个路径先规范化，
  * 受保护位置在任何读取之前拒绝，非普通文件拒绝，二进制内容被识别而不是返回替换字符，
  * 文本按适合主 Agent 单次结果预算的窗口返回。纯文件名在分身已学会的文件夹中解析，先做
- * 精确文件名的 Spotlight 查询，再做有界遍历；命中多个时返回候选而不是猜一个。PDF、.docx
- * 与 .doc 复用附件提取器，让文本提取只有一份实现。
+ * 精确文件名的 Spotlight 查询，再做有界遍历；命中多个时返回候选而不是猜一个。PDF、.docx、
+ * .doc、.xlsx、.xlsm 与 .pptx 复用附件提取器的文档类型判断与读取器，主 Agent 与 Worker
+ * 的文本提取因此只有一份实现。
  */
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { Type } from "typebox";
 
 import { canonicalPath, expandHome, isForbiddenPath } from "../../authority/scope.ts";
 import {
-  DOC_MIME_TYPE,
-  DOCX_MIME_TYPE,
   MAX_DOCUMENT_CHARACTERS,
   type BinaryDocumentAttachment,
 } from "../attachments.ts";
-import { extractBinaryDocuments, type DocumentToolRunner } from "../document-extract.ts";
+import { binaryDocumentMime, extractBinaryDocuments, type DocumentToolRunner } from "../document-extract.ts";
 import { knownOwnerFolders } from "../known-folders.ts";
 import { isNoiseDirectoryName } from "../workspace-noise.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
@@ -55,7 +55,7 @@ const MAX_LINE_CHARACTERS = 2_000;
 const MAX_IN_MEMORY_BYTES = 4 * 1024 * 1024;
 /** A file larger than this is refused: no model read needs a multi-gigabyte file. 超过此大小直接拒绝：模型读取不需要多 GB 文件。 */
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
-/** PDF/.docx/.doc extraction reads the bytes in memory, so it keeps the attachment ceiling. PDF/.docx/.doc 提取在内存中读字节，因此沿用附件上限。 */
+/** Document extraction (PDF, Office, OpenXML) reads the bytes in memory, so it keeps the attachment ceiling. 文档提取（PDF、Office、OpenXML）在内存中读字节，因此沿用附件上限。 */
 const MAX_BINARY_DOCUMENT_BYTES = 10 * 1024 * 1024;
 /** Directory listing cap. 目录清单上限。 */
 const MAX_DIRECTORY_ENTRIES = 200;
@@ -502,14 +502,6 @@ async function headLooksBinary(path: string): Promise<boolean> {
   }
 }
 
-function binaryDocumentMime(name: string): string | undefined {
-  const extension = extname(name).toLowerCase();
-  if (extension === ".pdf") return "application/pdf";
-  if (extension === ".docx") return DOCX_MIME_TYPE;
-  if (extension === ".doc") return DOC_MIME_TYPE;
-  return undefined;
-}
-
 async function readDirectory(path: string): Promise<string> {
   const entries = await readdir(path, { withFileTypes: true });
   entries.sort((left, right) => {
@@ -574,18 +566,21 @@ async function readWindow(
       details: { error: "too_large", bytes: info.size },
     };
   }
-  // The extension decides first for PDF/.docx/.doc: their bytes can pass a
-  // control-character sniff (a .docx is a ZIP), and reading them as UTF-8
-  // would return mojibake instead of the document text.
-  // PDF/.docx/.doc 先按扩展名判断：它们的字节可能通过控制字符嗅探（.docx 是 ZIP），
-  // 当作 UTF-8 读回的是乱码而不是文档正文。
+  // The extension decides first for documents, PDF, Office and OpenXML alike:
+  // their bytes can pass a control-character sniff (a .docx or .xlsx is a
+  // ZIP), and reading them as UTF-8 would return mojibake instead of the
+  // document text. The shared helper is the worker's, so both readers accept
+  // the same formats.
+  // 文档一律先按扩展名判断，PDF、Office 与 OpenXML 相同：它们的字节可能通过控制字符嗅探
+  // （.docx 或 .xlsx 是 ZIP），当作 UTF-8 读回的是乱码而不是文档正文。共用的助手就是 Worker
+  // 用的那一个，因此两边的读取器接受同样的格式。
   const mimeType = binaryDocumentMime(path);
   if (mimeType !== undefined) {
     return { text: await extractDocumentText(path, mimeType, options), details: { path, bytes: info.size, binaryDocument: mimeType } };
   }
   if (await headLooksBinary(path)) {
     return {
-      text: `Error: ${path} is binary (${byteSize(info.size)}), not text. read_file reads text, PDF, .docx and .doc; attach an image if you need to see one.`,
+      text: `Error: ${path} is binary (${byteSize(info.size)}), not text. read_file reads text, PDF, .docx, .doc, .xlsx, .xlsm and .pptx; attach an image if you need to see one.`,
       details: { error: "binary", path, bytes: info.size },
     };
   }
@@ -654,7 +649,7 @@ export function readFileTool(options: ReadFileToolOptions): PlainKernelTool {
     name: "read_file",
     label: "Read File",
     description:
-      "Read a text file on this computer, or extract text from a PDF, .docx or .doc. Read-only. "
+      "Read a text file on this computer, or extract text from a PDF, .docx, .doc, .xlsx, .xlsm or .pptx. Read-only. "
       + "`path` may be absolute, start with ~/, be relative to the workspace, or be just a file name: "
       + "a bare name is located in the workspace and the folders you have worked in (exact-name Spotlight on macOS, then a bounded walk). "
       + "If several files match, the result lists them — call again with the full path instead of guessing. "

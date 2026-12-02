@@ -66,6 +66,30 @@ export interface DispatchTaskInput {
 }
 
 /**
+ * The documented key for the acceptance criteria, and the one other spelling
+ * that is accepted. In the Workspace-Bench pilot the Main Agent sent the
+ * snake-case key 21 times and every retry was refused, each one re-sending
+ * the whole context. One alias keeps the contract small; the rejection text
+ * names both keys so the model learns the documented one.
+ * 验收标准的文档记载键，以及被接受的唯一另一种写法。Workspace-Bench 试点中主 Agent 发了 21 次
+ * 下划线写法，每次重发都被拒绝，且每次都重发整个上下文。只接受一个别名让契约保持很小；
+ * 拒绝文本点名两个键，让模型学会文档记载的那一个。
+ */
+export const ACCEPTANCE_CRITERIA_KEY = "acceptanceCriteria";
+export const ACCEPTANCE_CRITERIA_ALIAS = "acceptance_criteria";
+
+/**
+ * The criteria under one key: an array of strings, or one non-empty string.
+ * Blank entries are dropped; any other shape yields no criterion.
+ * 一个键下的验收标准：字符串数组，或一个非空字符串。空白项被丢弃；其他形式得不到任何标准。
+ */
+function parseAcceptanceCriteria(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 0)
+    : typeof raw === "string" && raw.trim().length > 0 ? [raw.trim()] : [];
+}
+
+/**
  * Validate what the model sent before it reaches the planning path. The check
  * is deliberately narrow: the Kernel is the authority on plan validity, but a
  * task with no objective or no criterion would waste a planning round.
@@ -82,11 +106,31 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
   if (responsibility !== "read" && responsibility !== "write") {
     return { ok: false, error: "The task needs responsibility \"read\" (investigate, change no file) or \"write\" (create or change local files)." };
   }
-  const raw = record.acceptanceCriteria;
-  const criteria = Array.isArray(raw)
-    ? raw.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 0)
-    : typeof raw === "string" && raw.trim().length > 0 ? [raw.trim()] : [];
-  if (criteria.length === 0) return { ok: false, error: "The task needs at least one acceptance criterion." };
+  const documentedKeyPresent = record[ACCEPTANCE_CRITERIA_KEY] !== undefined;
+  const aliasKeyPresent = record[ACCEPTANCE_CRITERIA_ALIAS] !== undefined;
+  const documented = parseAcceptanceCriteria(record[ACCEPTANCE_CRITERIA_KEY]);
+  // The alias is read only when the documented key is absent. Two different
+  // contents under both keys are refused rather than merged or guessed between.
+  // 只有文档键缺席时才读别名。两个键下内容不同则拒绝，而不是合并或猜一个。
+  if (documentedKeyPresent && aliasKeyPresent) {
+    const alias = parseAcceptanceCriteria(record[ACCEPTANCE_CRITERIA_ALIAS]);
+    if (alias.length !== documented.length || alias.some((item, index) => item !== documented[index])) {
+      return {
+        ok: false,
+        error: `The task carries "${ACCEPTANCE_CRITERIA_KEY}" and "${ACCEPTANCE_CRITERIA_ALIAS}" with different content; send only "${ACCEPTANCE_CRITERIA_KEY}".`,
+      };
+    }
+  }
+  const criteria = documentedKeyPresent ? documented : parseAcceptanceCriteria(record[ACCEPTANCE_CRITERIA_ALIAS]);
+  if (criteria.length === 0) {
+    const needs = `The task needs at least one acceptance criterion under the key "${ACCEPTANCE_CRITERIA_KEY}": an array of strings, or one non-empty string.`;
+    return {
+      ok: false,
+      error: aliasKeyPresent
+        ? `${needs} It found "${ACCEPTANCE_CRITERIA_ALIAS}", which is accepted as the same key, but that value held no criterion.`
+        : needs,
+    };
+  }
   if (criteria.length > 12) return { ok: false, error: "Keep acceptance criteria to 12 or fewer." };
   const rawBrief = record.workerBrief;
   if (rawBrief !== undefined && typeof rawBrief !== "string") {

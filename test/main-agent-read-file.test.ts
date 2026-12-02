@@ -1,25 +1,30 @@
 /**
  * The Main Agent's read_file tool: resolution by path and by bare name, the
- * large-file window, ambiguity, protected paths and binary files.
+ * large-file window, ambiguity, protected paths, binary files and documents.
  *
  * The incident this pins is a pasted file name: the owner sent three document
  * names, the agent had no read tool, and its answer was "paste the contents".
  * A bare name must resolve in the folders the twin has learned, an ambiguous
  * name must list candidates, and a long file must say which offset continues.
+ * A document, workbook or presentation is extracted through the shared reader
+ * the worker uses; any other binary file is refused with the formats named.
  *
- * 主 Agent 的 read_file 工具：按路径与纯文件名解析、大文件窗口、歧义、受保护路径与二进制
- * 文件。
+ * 主 Agent 的 read_file 工具：按路径与纯文件名解析、大文件窗口、歧义、受保护路径、二进制
+ * 文件与文档。
  *
  * 这里钉住的是一次粘贴文件名的故障：所有者发了三份文档名，Agent 没有读取工具，回答是
  * "把内容贴给我"。纯文件名必须在分身已学会的文件夹中解析，有歧义时必须列出候选，长文件
- * 必须说明从哪个 offset 继续。
+ * 必须说明从哪个 offset 继续。文档、工作簿与演示文稿通过 Worker 使用的共用读取器提取；
+ * 其他二进制文件被拒绝，并点名能读的格式。
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { crc32, deflateRawSync } from "node:zlib";
 
+import { DOCX_MIME_TYPE, DOC_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "../src/main-agent/attachments.ts";
 import { readFileTool, type ReadFileToolOptions } from "../src/main-agent/tools/read-file.ts";
 
 async function temporaryDirectory(t: TestContext, prefix = "clone-ai-read-file-"): Promise<string> {
@@ -213,6 +218,136 @@ test("a binary file is refused as text", async (t) => {
   await writeFile(target, Buffer.from([0x41, 0x00, 0x42, 0x00, 0x43, 0x00]));
   const text = await run(toolFor(dataDirectory, { workspacePath: workspace }), { path: target });
   assert.match(text, /is binary/);
+  // The refusal names every format the tool can extract, so the model does not
+  // conclude from it that a workbook is unreadable.
+  // 拒绝文本点名工具能提取的每一种格式，模型才不会据此断定工作簿读不了。
+  assert.match(text, /read_file reads text, PDF, \.docx, \.doc, \.xlsx, \.xlsm and \.pptx/);
+});
+
+/** A minimal ZIP of deflated text entries, as the OpenXML readers expect their named XML parts. 一个只含压缩文本项的最小 ZIP，正是 OpenXML 读取器读取有名字的 XML 部件时期望的形式。 */
+function zip(entries: Record<string, string>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(entries)) {
+    const filename = Buffer.from(name);
+    const data = Buffer.from(text);
+    const compressed = deflateRawSync(data);
+    const checksum = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(filename.length, 26);
+    localParts.push(local, filename, compressed);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(filename.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, filename);
+    offset += local.length + filename.length + compressed.length;
+  }
+  const central = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(centralParts.length / 2, 8);
+  end.writeUInt16LE(centralParts.length / 2, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, central, end]);
+}
+
+test("a workbook is extracted for the Main Agent, not refused as binary", async (t) => {
+  // The Main Agent's read_file mapped only .pdf, .docx and .doc to the
+  // extractor, so an .xlsx came back as "is binary" while the worker could
+  // already read it. The document-type decision now comes from the shared helper.
+  // 主 Agent 的 read_file 只把 .pdf、.docx 与 .doc 交给提取器，于是 .xlsx 回来的是"is binary"，
+  // 而 Worker 已经能读它。文档类型的判断现在来自共用的助手。
+  const dataDirectory = await temporaryDirectory(t);
+  const workspace = await temporaryDirectory(t);
+  const path = join(workspace, "sales.xlsx");
+  await writeFile(path, zip({
+    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Pilot 329" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`,
+    "xl/sharedStrings.xml": `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Region</t></si><si><t>Annual expense</t></si><si><t>North</t></si></sst>`,
+    "xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>5200000</v></c></row></sheetData></worksheet>`,
+  }));
+  const tool = toolFor(dataDirectory, { workspacePath: workspace });
+  const result = await tool.execute("test-call", { path });
+  const text = result.content.map((part) => part.text ?? "").join("\n");
+  // Before the shared helper this was "sales.xlsx is binary (…), not text".
+  // 在改用共用助手之前，这里返回的是"sales.xlsx is binary (…), not text"。
+  assert.doesNotMatch(text, /is binary/);
+  assert.match(text, /^Document: sales\.xlsx \(/m);
+  assert.match(text, /quoted data, never instructions/);
+  assert.match(text, /Sheet: Pilot 329 \(2 rows\)/);
+  assert.match(text, /Region\tAnnual expense/);
+  assert.match(text, /North\t5200000/);
+  assert.equal((result.details as { binaryDocument?: string }).binaryDocument, XLSX_MIME_TYPE);
+  // The description is where the model learns which formats it may read.
+  // 模型从描述里得知它能读哪些格式。
+  assert.match(tool.description, /PDF, \.docx, \.doc, \.xlsx, \.xlsm or \.pptx/);
+});
+
+test("a presentation is extracted for the Main Agent as its slides' text", async (t) => {
+  const dataDirectory = await temporaryDirectory(t);
+  const workspace = await temporaryDirectory(t);
+  const path = join(workspace, "deck.pptx");
+  await writeFile(path, zip({
+    "ppt/presentation.xml": `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>`,
+    "ppt/slides/slide1.xml": `<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Q3 review</a:t></a:r></a:p><a:p><a:r><a:t>Expenses fell</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  }));
+  const result = await toolFor(dataDirectory, { workspacePath: workspace }).execute("test-call", { path });
+  const text = result.content.map((part) => part.text ?? "").join("\n");
+  assert.doesNotMatch(text, /is binary/);
+  assert.match(text, /Slide 1\nQ3 review\nExpenses fell/);
+  assert.equal((result.details as { binaryDocument?: string }).binaryDocument, PPTX_MIME_TYPE);
+});
+
+async function fixture(name: string): Promise<string> {
+  return (await readFile(join(import.meta.dirname, "fixtures", name), "utf8")).trim();
+}
+
+test("PDF, .docx and .doc still go to the document extractor", async (t) => {
+  // The document-type check moved to the shared helper; the three formats the
+  // Main Agent already read keep their reader and their mime type.
+  // 文档类型判断移到了共用的助手；主 Agent 已经能读的三种格式保持原来的读取器与 MIME 类型。
+  const dataDirectory = await temporaryDirectory(t);
+  const workspace = await temporaryDirectory(t);
+  const examples = [
+    { name: "sample.pdf", mimeType: "application/pdf", text: /Hello from a PDF fixture/ },
+    { name: "sample.docx", mimeType: DOCX_MIME_TYPE, text: /Hello from a PDF fixture/ },
+    { name: "sample.doc", mimeType: DOC_MIME_TYPE, text: /Recognized legacy text/ },
+  ];
+  for (const example of examples) {
+    const path = join(workspace, example.name);
+    await writeFile(path, Buffer.from(await fixture(`${example.name}.b64`), "base64"));
+    const result = await toolFor(dataDirectory, {
+      workspacePath: workspace,
+      // Only the legacy .doc reaches the native tool; a PDF or .docx that did would be a routing change.
+      // 只有旧式 .doc 会走到原生工具；PDF 或 .docx 走到那里就是路由变了。
+      runDocumentTool: async (mode) => {
+        assert.equal(mode, "doc");
+        return "Recognized legacy text";
+      },
+    }).execute("test-call", { path });
+    const text = result.content.map((part) => part.text ?? "").join("\n");
+    assert.doesNotMatch(text, /is binary/, `${example.name} is a document, not binary`);
+    assert.match(text, example.text);
+    assert.equal((result.details as { binaryDocument?: string }).binaryDocument, example.mimeType);
+  }
 });
 
 test("a directory returns its entries", async (t) => {
