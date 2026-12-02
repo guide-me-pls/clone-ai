@@ -124,17 +124,121 @@ function isConversationalProposal(steps: unknown): boolean {
 }
 
 /**
+ * What a proposal states about the owner's request: the step that produces
+ * what the owner asked for, or that the owner asked only a question or a
+ * check and nothing is to be kept.
+ * 提案关于所有者请求的声明：产出所有者所要求之物的那一步，或者所有者只是问了一个
+ * 问题、要了一次检查，没有任何东西需要留下。
+ */
+export type PlanDeliverableDeclaration = { deliverableStepId: string } | { informationOnly: true };
+
+/** The outcome of the deliverable check: the declaration to journal, or the refusal that teaches the way out. 交付检查的结果：要写进 Journal 的声明，或者教出路的拒绝。 */
+export type PlanDeliverableCheck =
+  | { ok: true; declaration: PlanDeliverableDeclaration }
+  | { ok: false; error: string };
+
+/**
+ * A plan must deliver what the owner asked for.
+ *
+ * Nothing resumes the Main Agent when a proposed run finishes, so a plan of
+ * read-only steps that promises the write step "later" never delivers: that
+ * is how task 269 ended with an empty output directory. Every proposal
+ * therefore names the step that produces the owner's deliverable, or states
+ * that the owner asked only a question or a check. Steps the Kernel will
+ * reject anyway are left to the Kernel, so the model reads the Kernel's own
+ * message for them.
+ *
+ * 计划必须交付所有者所要求的东西。
+ *
+ * 提案的运行结束时，没有任何东西会重新唤起 Main Agent，因此一份由只读步骤组成、
+ * 承诺"稍后"再写文件的计划永远不会交付：任务 269 就这样以空的输出目录收场。所以
+ * 每次提案都要点名产出所有者交付物的那一步，或者说明所有者只是问了一个问题、要了
+ * 一次检查。Kernel 反正会拒绝的步骤交给 Kernel，让模型为它们读到 Kernel 自己的消息。
+ */
+export function validatePlanDeliverable(
+  steps: unknown,
+  declaration: { deliverableStepId?: unknown; informationOnly?: unknown },
+): PlanDeliverableCheck {
+  const rawId = declaration.deliverableStepId;
+  const deliverableStepId = typeof rawId === "string" ? rawId.trim() : rawId;
+  const informationOnly = declaration.informationOnly === true;
+  // An empty string names no step, so it contradicts nothing.
+  // 空字符串不点名任何步骤，因此不构成矛盾。
+  const deliverableGiven = deliverableStepId !== undefined && deliverableStepId !== "";
+  if (informationOnly && deliverableGiven) {
+    return {
+      ok: false,
+      error: "A proposal states one or the other, not both: deliverableStepId names the step that produces "
+        + "what the owner asked for, and informationOnly says the owner asked only a question or a check. "
+        + "Keep the one that matches this request and drop the other.",
+    };
+  }
+  if (informationOnly) return { ok: true, declaration: { informationOnly: true } };
+  if (typeof deliverableStepId !== "string" || deliverableStepId.length === 0) {
+    return {
+      ok: false,
+      error: "A plan must deliver what the owner asked for, and this proposal does not say which step does. "
+        + "State one of two ways: deliverableStepId, the id of the step in this plan that produces what the owner "
+        + "asked for; or informationOnly: true, when the owner asked only a question or a check and nothing is to be kept.",
+    };
+  }
+  // The Kernel rejects steps that are not objects with its own message; the
+  // deliverable check has nothing to compare against until they are.
+  // 不是对象的步骤由 Kernel 用它自己的消息拒绝；在步骤成为对象之前，交付检查无从比较。
+  const planSteps = Array.isArray(steps)
+    && steps.every((item) => typeof item === "object" && item !== null && !Array.isArray(item))
+    ? steps as Array<Record<string, unknown>>
+    : undefined;
+  if (planSteps === undefined) return { ok: true, declaration: { deliverableStepId } };
+  const named = planSteps.find((step) => step.id === deliverableStepId);
+  if (named === undefined) {
+    const ids = planSteps.map((step) => step.id).filter((id): id is string => typeof id === "string");
+    return {
+      ok: false,
+      error: `deliverableStepId "${deliverableStepId}" names no step of this plan. The plan has these step ids: `
+        + `${ids.map((id) => `"${id}"`).join(", ") || "(none)"}. Name the step that produces what the owner asked for, `
+        + "or set informationOnly: true when the owner asked only a question or a check.",
+    };
+  }
+  if (named.risk === "read_only") {
+    return {
+      ok: false,
+      error: `The deliverable step "${deliverableStepId}" is read_only, and a read-only step cannot produce a deliverable `
+        + "the owner keeps. Make it a write step (risk reversible_write, with the write named in its brief), or add the "
+        + "step that writes and name that one; set informationOnly: true only when the owner asked just a question or a check.",
+    };
+  }
+  return { ok: true, declaration: { deliverableStepId } };
+}
+
+/**
  * The Kernel validation path shared by the tool and the tests: a proposal
  * creates a durable Run, then attachPlan() validates the steps. A rejected
  * proposal fails its own run so nothing lingers as if it were still planning,
  * and the feedback lets the agent fix and re-propose under a fresh run.
+ *
+ * A caller that has checked the declaration with validatePlanDeliverable
+ * passes it as ownerDeliverable, and the trigger payload keeps the claim in
+ * the journal. A caller that passes none is unchanged: the Kernel path
+ * itself does not demand the declaration.
+ *
  * 工具与测试共用的 Kernel 校验路径：提案先建 Run，再由 attachPlan() 校验步骤。
  * 被拒绝的提案会关闭自己的 Run，不让它伪装成仍在规划中；反馈让 Agent 修正后
  * 以新 Run 重新提案。
+ *
+ * 已用 validatePlanDeliverable 检查过声明的调用方把它作为 ownerDeliverable 传入，
+ * 触发器载荷便把这一声明留在 Journal 里。不传声明的调用方保持不变：Kernel 路径
+ * 本身并不要求声明。
  */
 export async function proposePlanToKernel(
   runtime: CloneRuntime,
-  input: { summary: string; steps: unknown; servesCommitmentId?: string; conversationId?: string },
+  input: {
+    summary: string;
+    steps: unknown;
+    servesCommitmentId?: string;
+    conversationId?: string;
+    ownerDeliverable?: PlanDeliverableDeclaration;
+  },
 ): Promise<PlanProposalResult> {
   // A conversation is answered, not executed. A one-step direct_response plan
   // still became a Run, a sidebar session and a real worker launch — for "hello".
@@ -154,6 +258,7 @@ export async function proposePlanToKernel(
     payload: {
       source: "main-agent",
       ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+      ...(input.ownerDeliverable === undefined ? {} : { ownerDeliverable: input.ownerDeliverable }),
     },
   });
   try {
@@ -536,12 +641,22 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
       + "[{domain: files|shell|network, resource, access: read|write|exec}] (files: absolute path; network: host). "
       + "Name each target: at a narrower files autonomy an unscoped write is denied; at 全部放行 it is allowed, and the exact scope is what the audit shows. "
       + "Reads need no scope: a worker may read any readable location on this computer except protected locations. "
+      + "Every proposal states what the owner asked for: name the step that produces it as deliverableStepId, "
+      + "or set informationOnly when the owner asked only a question or a check; a proposal that names neither is refused before any run is created. "
       + "Call get_authority first to see what the owner has allowed; scopes that are protected or not allowed are denied by the Kernel.",
     parameters: Type.Object({
       summary: Type.String({ description: "One-sentence summary of the plan." }),
       steps: Type.Array(Type.Any(), {
         description: "Plan steps as described above; the Kernel is the authority on validity.",
       }),
+      deliverableStepId: Type.Optional(Type.String({
+        description: "The id of the step in this plan that produces what the owner asked for. It must name a step of the plan "
+          + "and that step must not be read_only. Required unless informationOnly is true.",
+      })),
+      informationOnly: Type.Optional(Type.Boolean({
+        description: "Set true only when the owner asked just a question or a check and nothing is to be delivered. "
+          + "Then deliverableStepId must be left out.",
+      })),
       servesCommitmentId: Type.Optional(Type.String({
         description:
           "The commitment id from the situation briefing that this plan satisfies, when the work was raised "
@@ -550,12 +665,25 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
       })),
     }),
     execute: async (_toolCallId, params) => {
+      // The declaration is checked before anything reaches the Kernel, so a
+      // plan that cannot deliver never becomes a Run the owner watches stall.
+      // 声明在任何东西到达 Kernel 之前检查，因此一份无法交付的计划永远不会变成一个让
+      // 所有者干等的 Run。
+      const checked = validatePlanDeliverable(params.steps, {
+        deliverableStepId: params.deliverableStepId,
+        informationOnly: params.informationOnly,
+      });
       const described = await describeExecutors(options.dataDirectory);
+      if (!checked.ok) {
+        const payload = { accepted: false, error: checked.error, validExecutors: described.text };
+        return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }], details: {} };
+      }
       const result = await withKernel((runtime) => proposePlanToKernel(runtime, {
         summary: params.summary,
         steps: params.steps,
         ...(typeof params.servesCommitmentId === "string" ? { servesCommitmentId: params.servesCommitmentId } : {}),
         ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
+        ownerDeliverable: checked.declaration,
       }));
       // A rejection carries the valid executors, so the next attempt can be right.
       // 被拒绝时附上合法执行者，使下一次尝试能够正确。

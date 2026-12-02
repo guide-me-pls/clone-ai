@@ -312,12 +312,12 @@ test("a Chinese prohibition in the brief is not a write grant", () => {
 });
 
 test("the charter names the brief contract and its version moved", () => {
-  // 14 carries the ask_owner rule; 13 the conversation-scoped continuation
-  // rule; 12 the on-demand learned-folder rule; 11 the read_file and
-  // dispatch-result rules.
-  // 14 包含 ask_owner 规则；13 是按对话解析续做；12 是已知文件夹按需读取；
-  // 11 是 read_file 与 dispatch 结果规则。
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 14);
+  // 15 carries the plan-completeness rule; 14 the ask_owner rule; 13 the
+  // conversation-scoped continuation rule; 12 the on-demand learned-folder
+  // rule; 11 the read_file and dispatch-result rules.
+  // 15 包含计划完整性规则；14 是 ask_owner 规则；13 是按对话解析续做；12 是已知
+  // 文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 15);
   assert.match(MAIN_AGENT_CHARTER, /workerBrief/);
   assert.match(MAIN_AGENT_CHARTER, /complete prompt its worker receives/);
   assert.match(MAIN_AGENT_CHARTER, /absolute path or `~\/\.\.\.`/);
