@@ -272,7 +272,17 @@ async function runQueryWithin(
     }
     const responsibility = rawResponsibility as DispatchResponsibility | undefined;
     const dispatchCriteria = readDispatchCriteria(trigger.payload?.acceptanceCriteria);
-    const deterministicPlanner = shouldUseDeterministicPlanner(query, workerBrief);
+    // The pre-check throws when the objective or the brief carries an
+    // external-action cue, and only the branch for a request that declares
+    // nothing ever reads its result. A declared responsibility builds its own
+    // read-only or reversible-write step and cannot express an external action,
+    // so it must not be refused by the keyword guess: "book" inside "workbooks"
+    // and "pay" inside "payment" failed real dispatches this way.
+    // 预检查在目标或简报带有外部动作线索时会抛错，而只有未声明职责的请求所在的分支才会
+    // 读取它的结果。已声明的职责构建自己的只读或可逆写入步骤，无法表达外部动作，因此不得
+    // 被关键词猜测拒绝："workbooks" 里的 "book" 与 "payment" 里的 "pay" 就这样让真实的
+    // 派发失败过。
+    const deterministicPlanner = responsibility === undefined && shouldUseDeterministicPlanner(query, workerBrief);
     if (responsibility !== undefined) {
       plan = buildResponsibilityPlan({
         query,
