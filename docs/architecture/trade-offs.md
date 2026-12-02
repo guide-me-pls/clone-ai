@@ -84,7 +84,6 @@ Reverse (3) if a turn stops whose repeated refusals differed in what they
 said; by construction it does not, so reverse it if the repeat thresholds
 prove too low for legitimate retries.
 
-
 **Amendment, 2026-12-02, after the third diagnosis: two more changes and one
 open decision.**
 
@@ -122,8 +121,57 @@ Reverse (4) if the branch for a declared responsibility ever gains the ability
 to express an external action: today it builds a read-only or reversible-write
 step and cannot, so a declared dispatch cannot lose a real refusal. Reverse
 (5) if a whole-word match lets a real external action through; then add that
-compound to the terms rather than return to matching inside words.
+compound to the terms rather than return to matching inside words.compound to the terms rather than return to matching inside words.
 
+**Amendment, 2026-12-02, evening: the open decision is taken.** The owner
+chose that a proposed plan must contain every step the request needs. Two
+changes carry it.
+
+- The charter (`src/main-agent/prompt.ts`, not a protected path) tells the
+  Main Agent that a plan is complete only when it ends with the step that
+  produces what the owner asked for, because nothing resumes the turn when a
+  run finishes; that a worker which writes also reads, so one brief can cover
+  reading the sources and writing the result; and that when a later brief
+  cannot be written before earlier results are seen, the reading happens in
+  the same turn with `dispatch_task` and the whole plan is proposed afterwards.
+- `propose_work_plan` (`src/main-agent/tools/kernel-tools.ts`, a protected
+  path) asks the Main Agent to state what the request is for on every call:
+  `deliverableStepId`, the step that produces what the owner asked for, or
+  `informationOnly` when the owner asked only a question or a check. A
+  proposal is refused, before any run is created, when both are given, when
+  neither is, when the named step does not exist, or when it is `read_only`;
+  the refusal names the two ways out. The declaration is written into the
+  run's trigger payload. This piece is written by hand under the owner's
+  authorization of 2026-12-02 for protected paths in this work; this paragraph
+  is that authorization's record for this change, committed before it.
+
+**Alternatives rejected.** (a) Resuming the Main Agent when a proposed run
+finishes with the deliverable still missing: closer to how an owner uses the
+product, but an orchestration change (a continuation path, a budget for the
+resumed turn, a rule for when to stop resuming) that needs its own live eval;
+it stays possible later and does not depend on this one. (b) A model judge
+comparing the plan with the request: the project moved from prose review to
+mechanical checks on 2026-11-25, a judge adds tokens and variance to every
+proposal, and the declaration makes the agent state its choice where a
+mechanical check can see it. (c) The charter alone: nothing checks it, and in
+the pilot the Main Agent wrote that its write step was still to come and then
+ended the turn.
+
+**Evidence.** The task 269 journal, read in the diagnosis of 2026-12-02: after
+two refused dispatches the Main Agent proposed two read-only steps, said the
+write step would follow "once step 1 and step 2 report back", and ended the
+turn; no code re-invokes it, and the output directory stayed empty. The Kernel
+checks each step of a proposed plan (`assertPlanIsExecutable`) and nothing
+compares the plan with the request; steps carry no dependency field, so a
+later step's worker reads the sources again itself. A worker that writes has
+the same four file tools as one that only reads.
+
+**Reversal condition.** Reverse the tool check if it costs more in refused
+proposals than it saves, for example more than one refusal in twenty
+proposals, or if a class of legitimate plans cannot state its deliverable
+(an answer produced by a long read-only run is already allowed under
+`informationOnly`). Reverse the charter sentence if a live task shows the
+Main Agent now avoids `propose_work_plan` for work that needs it.
 
 **Amendment, 2026-12-02, after the fixes landed.** Two additions, both inside
 the owner authorization of that day.
@@ -281,7 +329,6 @@ decision carries its reversal. Reversal: `brew uninstall pandoc poppler
 qpdf tesseract graphviz`; remove the `.venv`, `office-runtime` and
 `evaluation/node_modules` under `.clone-ai/external/workspace-bench`.
 Nothing under `src/` depends on any of it.
-
 
 **Outcome, 2026-12-01, evening.** The cost reversal condition is met. The
 judge ran through the local gateway on its first attempt and the chain works
@@ -7864,7 +7911,6 @@ summaries and explain what differs before suggesting. If the library stays small
 the pass is free; if it grows past a few thousand active memories, bucket by
 type and a shared rare term before comparing.
 
-
 **Decision.** `read_file` returns a named window (default 400 lines) with the
 file's total line count and the offset for the next page. `write_file` refuses
 content that would discard most of an existing file, in every mode, not only in
@@ -8996,7 +9042,6 @@ rule to declared work-order inputs or an explicit `requiredInputs` field; do not
 remove the failure on a required input.
 
 ## 2026-11-05 — The native worker becomes a provider with exact usage, still opt-in
-
 
 ## 2026-11-05 — Every Agent invocation is audited outside CLONE_HOME
 
