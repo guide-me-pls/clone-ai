@@ -10162,11 +10162,13 @@ limit is what it was; the price is one more process per git tool call. The
 multiple is the morning's, from its twelve pairs of one launch and one read
 (the `recent_file_changes` entry above): the slowest read took 16.6 launches,
 and 256 leaves fifteen times that. A launch above 39 ms raises the limit and
-one of 117 ms reaches the ceiling. The cause of those stalls is not known: a
-load average of 300 on 18 cores gives a tenth of a core to each runnable
-thread, which turns 10 ms into about 170 ms, and 8.6 s was measured. No load
-was created for this entry either, for the reason given under the previous
-one.
+one of 117 ms reaches the ceiling. A read that is slow while a launch is not
+— a large repository on a quick machine — keeps the floor of 10 s; it is then
+abandoned and reported as a kill that names the limit. The cause of those
+stalls is not known: a load average of 300 on 18 cores gives a tenth of a core
+to each runnable thread, which turns 10 ms into about 170 ms, and 8.6 s was
+measured. No load was created for this entry either, for the reason given
+under the previous one.
 
 **Alternatives rejected.** (a) *No limit*: a git on a stalled mount would
 hold the tool call for as long as the mount stalls, and the model with it.
@@ -10185,28 +10187,41 @@ which is why this morning's kills could be named only with a probe loaded.
 **Reversal condition.** Raise the ceiling if a loaded run is ever abandoned
 inside it, with a pair recorded here. Lower the multiple, or the ceiling, if
 a stalled git is found to hold a tool call longer than the owner accepts: 30
-s where it was 10 s. Take the launch away if one more process per git call is
-found to cost more than the owner accepts; at idle it is 9 ms.
+s where it was 10 s. Raise the floor if the read of a large repository is ever
+abandoned inside it while a launch stays short, with that repository recorded
+here. Take the launch away if one more process per git call is found to cost
+more than the owner accepts; at idle it is 9 ms.
 
 ## 2026-12-01 — The watcher tests write only after the stream has delivered an event, and wait by a limit that follows one launch
 
 **Decision.** In `test/workspace-watch.test.ts`:
 
-1. "a created file becomes one operation record, and a save burst stays one"
-   and "a repository's gitignored path is not recorded" first write a primer,
-   `ready.md`, and keep rewriting it until the day's events hold one for it;
-   only then do they write the files their assertions are about. No assertion
-   reads `ready.md`.
+1. "a created file becomes one operation record, and a save burst stays one",
+   "a repository's gitignored path is not recorded" and "generated files and
+   directories never reach the operation log" write a primer, `ready.md`,
+   after `start()` and keep rewriting it until the day's events hold one for
+   it; only then do they write the files their assertions are about, except
+   that the repository test creates its gitignored file before `start()`
+   (item 4). No assertion reads `ready.md`.
 2. `waitForEvents` polls until `min(10 min, max(3 s, 1000 × one launch))`,
    rounded up to a whole number of milliseconds, one launch being the time
-   of `git --version` measured once per file. A wait that ends without the
-   event fails with a message that names the launch and the limit, where it
-   used to return what it had and let the caller's assertion report a count.
+   one empty child process needs (`process.execPath` with `-e ""`), measured
+   once per file. A wait that ends without the event fails with a message
+   that names the launch and the limit, where it used to return what it had
+   and let the caller's assertion report a count.
 3. The save burst is written inside a dedupe window of 10 s instead of 1 s.
+4. "a repository's gitignored path is not recorded" creates the gitignored
+   file before the watcher starts and changes it afterwards, where it used to
+   create it after `start()`.
+5. "editing a repository's .gitignore takes effect at once"
+   (`test/main-agent-ledger-coverage.test.ts`), which is not one of the five
+   the task named, gets the same primer after `start()`, and its three waits
+   the same limit in place of a fixed 3 s. Both files take the primer and
+   the limit from `test/helpers/watcher-events.ts`.
 
 The watcher is not changed.
 
-**Evidence.** The first of those two tests makes no git call: run alone with
+**Evidence.** The first of those three tests makes no git call: run alone with
 every child logged and a fake `git` that needs 4.3 s for the ignored-files
 read, it starts no child at all (6 of 6 green). It failed this morning in the
 loaded windows with `0 !== 1` at `:63`, and it fails with no burner: once in 7
@@ -10228,12 +10243,45 @@ comes 300 ms after the first inside a 1 000 ms window, and dedupe compares
 the moments at which the handler processes the two events, which this
 morning's machine put seconds apart.
 
+**Why a sixth test is in this entry.** "editing a repository's .gitignore
+takes effect at once" was not among the five the task named. It wrote
+`draft.md` right after `start()`, and the repair lane's first run for the
+ignored-files limit stopped at its suite gate on it (`0 !== 1` at `:181`,
+3.2 s). Run alone, alternately in a tree without that patch and in the lane's
+worktree with it, under the same conditions, it failed 5 of 70 and 3 of 70
+runs at a load average of 13–19: the cause is the test's lost event, not the
+patch. Every commit has to pass the suite, so the test is repaired here in
+the same way as the first; the other waits of its file are not touched.
+
 **A product observation, not changed here.** The watcher's `start()` resolves
 before its stream delivers, so in the owner's real folders a change made in
 the first moments after the watcher starts is not recorded as an operation;
 the capture's mtime fallback still sees the content. Whether that matters is
 the owner's question. A primer in the product would write a file into the
 owner's folder, which is why the primer lives in the tests.
+
+**A second product observation, not changed here.** The ignore index is a
+list taken when it is loaded: the ignored files that exist then, and each
+ignored directory that exists then as one prefix. Nothing is read again
+until the next load: a `.gitignore` change, or the cache's five minutes. So
+a path created afterwards is ignored only if that list holds it, as a file
+or under a listed directory. Every other path created afterwards — a new
+file under a pattern that was already there, a file under an ignored
+directory that did not exist at the load, or a file created after a
+`.gitignore` change that names it — is not ignored by the index, and unless
+the static noise rules drop it first, it is recorded as an operation until
+the next load. Checked with no load: `draft.md`, created one second after
+the watcher started, was recorded as created, and so was `new.md` after a
+`.gitignore` change that names it. Checked again on 2026-12-02 against the
+index loaded from a probe repository: a new `hidden-b.md` under the existing
+`hidden-*.md` pattern and `laterbox/x.md` under `laterbox/`, a directory
+absent at the load, were not ignored, while `outbox/later.md`, under an
+`outbox/` that existed at the load, was; the first two are not dropped by
+the static noise rules either, so the watcher would record them. The
+repository test creates its ignored file before the watcher starts for that
+reason. Before, it created the file after `start()` and passed at idle only
+because git's first scan came a few milliseconds later; once the primer had
+moved the write past that scan, it failed with the real git (`true !== false`).
 
 **Alternatives rejected.** (a) *A longer fixed wait*: the event never arrives.
 (b) *A sleep before the write*: wall-clock again, and the window has no
