@@ -406,7 +406,9 @@ function includesOne(query: string, terms: string[]): boolean {
 function hasExternalActionCue(query: string, readOnly: boolean): boolean {
   for (const term of EXTERNAL_ACTION_TERMS) {
     if (term !== "提交") {
-      if (query.includes(term)) return true;
+      if (/^[a-z]+$/.test(term)
+        ? new RegExp(`(?:^|[^a-z0-9])${term}(?=$|[^a-z0-9])`).test(query)
+        : query.includes(term)) return true;
       continue;
     }
     for (const match of query.matchAll(/提交/g)) {
