@@ -11,6 +11,52 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-02 —— 图表工作表不再让整个工作簿读不了
+
+- **主张：** 工作簿里同时含有图表工作表、对话表或宏表时，Worker 的 `read_file` 照常读出每张
+  工作表，并把这样的 sheet 点在一行上；此前只要有一张，读取器就拒绝整个文件。
+- **证据：** `node --experimental-strip-types --test test/regression/native-read-chart-workbook.test.ts`
+  ——**在 `bc7670b` 上变红**（1 条失败断言，对照项通过）**→ 在 `11d5d83c` 上变绿**（2/2）；
+  受影响的文件 73/73；Kernel 级复现修复前失败（运行 `8fadc453`）、修复后完成
+  （`3793b7c7`）；试点里那份内嵌图表的工作簿前后逐字节相同。
+- **位置：**[取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)第 1 项及其更正；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--带图表工作表的工作簿能读了对工作簿读取器的第二次通道运行)。
+
+## 2026-12-02 —— Worker 能读文档
+
+- **主张：** Worker 的 `read_file` 对 `.xlsx`、`.xlsm`、`.docx`、`.pptx` 与 `.pdf` 返回文本——单元格按存储值输出，带 `Sheet: <name> (<N> rows)` 表头，幻灯片按演示顺序——并像任何文本一样分窗；其他二进制文件以 `isError` 拒绝，不再把解码后的字节当结果返回。不执行任何东西，不写任何文件。
+- **证据：** `node --experimental-strip-types --test test/regression/native-read-workbook.test.ts` ——**在 `c05b110` 上红**（退出码 1，1 个测试，AssertionError）**→ 在 `ffbda643` 上绿**（1/1）。用真实工具读试点任务 329 的真实文件：59 KB 的工作簿变更前读出 216 行、22,078 个替换字符、没有 8487936；变更后 81 行、0 个替换字符，数字在工作表第 11 行 F 列。Kernel 复现从一次失败的 run（`44a61c3a`，`report.md` 含 570 个替换字符）变为一次完成的 run（`5683b8a4`）。`npm test` 在通道提交上 1593/1593；在 `bc7670b` 上 1613/1613；在 `d85cadb` 上 1615/1615。**不认领：** 电子表格写入器；日期（显示为序列数，第一行有说明）。带图表工作表的工作簿在 `ffbda643` 上被整个拒绝；后续 `11d5d83c`（11:40 以 `34b1567` 合并）把不是工作表的 sheet 点名一行后跳过，每张工作表照常读取——记在取舍条目的"修复落地之后"更正里，它自己的日志条目尚未写。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)，第 1 项；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--试点暴露的五个缺口已补上三个由修复通道完成受保护路径上的部分经所有者授权手修)。
+
+## 2026-12-02 —— 被拒的派发点明参数名，并接受模型的拼法
+
+- **主张：** `dispatch_task` 在文档里的键缺席时接受 `acceptance_criteria` 作为 `acceptanceCriteria` 的一种拼法，归一为文档里的键；两个键下内容不同则拒绝；找不到验收标准时，错误点明它找的是哪个键、看到的是哪个近似的键。不接受其他拼法。
+- **证据：** 在 `ffbda64` 的一次性 worktree 上运行 `node --experimental-strip-types --test test/dispatch-task.test.ts test/main-agent-read-file.test.ts`：24 个测试，16 通过，8 失败——**其中 5 个是 dispatch 用例**（`acceptance_criteria` 得到 "The task needs at least one acceptance criterion."；两个键内容不同仍被接受，`ok: true`）**→ 在分支顶点 `2dae79b` 上全部通过**（同时装有这两个测试文件的提交；`d87fc16` 自身的这两个文件里是 21 个测试，9 + 12），在 `d87fc16` 自己的树上 `npm test` 1598/1598。经脚本化注册表走 `runQuery`：变更前没有创建任何 run；变更后 run `79160483` 完成，验收标准记在 `acceptanceCriteria` 下，别名在 journal 里无处出现。这是在受保护路径 `src/main-agent/tools/` 上的手修，依据所有者 2026-12-02 的授权；工作的 agent 只做了功能正确性检查，没有编辑补丁。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)，第 2 项；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--试点暴露的五个缺口已补上三个由修复通道完成受保护路径上的部分经所有者授权手修)。
+
+## 2026-12-02 —— Main Agent 能读电子表格与幻灯片
+
+- **主张：** Main Agent 的 `read_file` 经 Worker 所用的同一个辅助函数提取 `.xlsx`、`.xlsm` 与 `.pptx`，以前它回答"是二进制"；`.pdf`、`.docx`、`.doc` 保留各自的读取器与 MIME 类型；拒绝文案与工具描述都点明这些格式。
+- **证据：** 同样两个测试文件在 `ffbda64` 上：**3 个 read_file 用例红**（`sales.xlsx is binary (1.6 KB)`、`deck.pptx is binary`、拒绝文案只提 PDF、.docx、.doc）**→ 在 `2dae79b` 上绿**，`npm test` 1601/1601。在隔离 home 里用生产工厂：测试内建的 `sales.xlsx` 返回 `Sheet: Pilot 329 (2 rows)`、`Region\tAnnual expense`、`North\t5200000`；`deck.pptx` 返回 `Slide 1` 与 `Q3 review`；PNG 被拒绝并点明格式。这是在同一授权下、受保护路径上的手修。**未改动：** Main Agent 的文档读取在 7,000 字符处截断、没有翻页（既有）；`.xlsm` 共用读取器但没有专门的测试。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)，第 1 项（Main Agent 一侧）；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--试点暴露的五个缺口已补上三个由修复通道完成受保护路径上的部分经所有者授权手修)。
+
+## 2026-12-02 —— 重复的拒绝让回合停下
+
+- **主张：** 重复调用守卫把工具失败视为同一个调用，不管参数是什么：带 `isError` 的结果、带 `accepted: false` 或 `error` 字段的 JSON 对象、以 `Error` 开头的文本，都按工具名与结果文本取指纹，所以五次换了说法的相同拒绝会让回合以 `no_progress` 停下，第三次先警告。成功结果的比较方式不变（名称、参数、结果）。
+- **证据：** `node --experimental-strip-types --test test/regression/repeated-rejection-stops-turn.test.ts` ——**在 `c05b110` 上退出码 1，3 个断言失败**（三种拒绝形态都以 `completed` 结束，8 次工具调用、9 次模型调用），2 个守卫通过 **→ 在 `d289b0c8` 上退出码 0，5/5**（5 次工具调用、5 次模型调用）。用真实 Worker 与脚本化模型做的 Kernel 复现：变更前 8 次模型调用、7 次相同的 `write_file` 拒绝（`2ea7f552`）；变更后在第 5 次以 `no_progress` 停下（`b0d876c1`）。`npm test` 在通道提交上 1597/1597，`test/agent-loop.test.ts` 未改动。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)，第 3 项；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--试点暴露的五个缺口已补上三个由修复通道完成受保护路径上的部分经所有者授权手修)。
+
+## 2026-12-02 —— 声明了职责的派发不再被关键字猜测拒绝，ASCII 线索按整词匹配
+
+- **主张：** 两个规划修复从两侧堵住同一个陷阱，所以共用这一条。(4) 声明了职责的派发不再到达外部动作关键字预检——它曾因 "book" 藏在 "workbooks" 里而抛出 外部动作连接器尚未实现；预检只在读取其结果的分支上运行。(5) 在什么都没声明的请求里，ASCII 外部动作线索（`send`、`publish`、`submit`、`upload`、`book`、`buy`、`pay`）只按整词匹配；中文线索与 提交 的规则不变。
+- **证据：** (4) `node --experimental-strip-types --test test/regression/declared-dispatch-skips-external-precheck.test.ts` ——**在 `c05b110` 上 5 个测试、3 个失败**（声明了职责的派发用例在规划处抛出）**→ 在 `17ec9ad` 上 5/5**，与 `worker-responsibility`、`fallback-planner`、`llm-planner` 一起 66/66；`npm test` 1597/1597。试点任务 269 的第 2 个派发变更前在规划处抛出、没有计划也没有用量记录；变更后建出一个 `read_only` 步骤。(5) `node --experimental-strip-types --test test/regression/external-action-word-boundaries.test.ts` ——**在 `c05b110` 上退出码 1，2 个里 1 个失败 → 在 `6ded4238` 上 2/2**；规划器演练变更前拒绝了 **9 个词内线索目标中的 9 个**，变更后 **0 个**，42 个对照在两棵树上都成立；`npm test` 1594/1594。(4) 是在受保护的 `src/application/run-query.ts` 上、依据所有者 2026-12-02 授权的手修；(5) 是修复通道自己的补丁。**已进 gate：** (5) 的六条词内线索路由用例 `10e8421`，随库发布的夹具上界经手工改为 46（`9bc8aba`）后于 11:40 以 `d85cadb` 合并：六条在 `c05b110` 上全部抛错、在修复上全部一致；`npm run gate` PASS，routing 46，基线未变。整词的对照项不在 gate 里（规划用例评估器拒绝一切外部线索），仍由回归测试钉住。
+- **位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)，更正，第 4、5 项；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--试点暴露的五个缺口已补上三个由修复通道完成受保护路径上的部分经所有者授权手修)。
+
 ## 2026-12-01 —— macOS App 运行的是 CI 所测试的 Node.js 大版本
 
 - **主张：** `dist/Clone AI.app` 内置 Node.js v26.14.0，即 CI 与所有者机器运行的大版本，此前内置的是 v24.22.3；`engines.node` 为 `>=26`；Windows sidecar 以 `node26-win-x64` 打包。pre-push 重新打包在所有者的机器上不靠环境变量就能找到运行时。

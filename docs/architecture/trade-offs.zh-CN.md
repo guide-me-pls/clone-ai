@@ -40,7 +40,7 @@ Worker 仍然读不了自己写出的东西。（c）让通道写受保护路径
 
 **依据：** 来自试点的 journal 与代码，并经一名独立读者复核。`src/workers/native-worker-factory.ts:128`
 把任何文件都按 UTF-8 读，不检查二进制，于是 `.xlsx` 返回 215 行、含 22,078 个替换字符，且
-`isError: false`；329 题的 Worker 这样调用了 17 次，翻页到第 380 行，随后在该写数字的地方写了
+`isError: false`；329 题的 Worker 共发出 17 次 `read_file` 调用，其中 14 次读的是 Office 文件，翻页到第 380 行，随后在该写数字的地方写了
 占位符（14 条评分细则通过 0 条）。`src/main-agent/tools/read-file.ts:505-511` 只把 `.pdf`、
 `.docx`、`.doc` 交给提取器，`src/main-agent/document-extract.ts:158-167` 也只有这三个分支；
 `src/` 下没有任何读表格的代码。`src/main-agent/tools/dispatch-task.ts:85-89` 只读

@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The worker reads Excel and PowerPoint files; a refused dispatch says why
+
+The worker's `read_file` can now open `.xlsx`, `.xlsm`, `.pptx`, `.docx` and `.pdf` and return their text — sheet by sheet, slide by slide — where an Excel file came back as garbage that it then copied into the report. Any other binary file is refused with a reason instead of being returned as decoded bytes. The Main Agent's `read_file` reads the same formats through the same code, where a workbook was refused as "binary". Dates in a workbook appear as Excel's numbers, and the first line of the text says so. A workbook that holds a chart sheet, a dialog sheet or a macro sheet is read as well: such a sheet is named on one line and skipped, where it first made the whole file unreadable.
+
+A request that mentions payments, workbooks or a buyer list is no longer refused as an "external action" because "pay", "book" or "buy" sits inside a longer word, and a dispatch that declares its responsibility is no longer refused by that keyword check at all.
+
+`dispatch_task` now accepts `acceptance_criteria` as well as `acceptanceCriteria`, and when the key is missing the error names the key it looked for instead of only saying that a criterion is needed. A dispatch — or any tool call — that keeps being rejected with the same answer in different words stops the turn after five tries, with a warning after three, instead of burning tokens until the model gives up.
+
+Each change has a test that failed before it and passes after it. Still open: the worker has no spreadsheet writer, so a task that demands an Excel deliverable is still not met; and the causes of the pilot's token use are measured but not addressed. Details: [the optimization log](docs/engineering/optimizations.md).
+
+### Worker 能读 Excel 与 PowerPoint 文件；被拒的派发会说明原因
+
+Worker 的 `read_file` 现在能打开 `.xlsx`、`.xlsm`、`.pptx`、`.docx` 与 `.pdf` 并返回文本——逐个工作表、逐张幻灯片——以前 Excel 文件读回来是乱码，再被它抄进报告里。其他二进制文件会带原因被拒绝，而不是把解码后的字节当结果返回。Main Agent 的 `read_file` 走同一段代码读同样的格式，以前工作簿会被当成"二进制"拒掉。工作簿里的日期显示为 Excel 的序列数，文本第一行会说明这一点。带有图表工作表、对话表或宏表的工作簿同样能读：这样的 sheet 会点在一行上并跳过，而此前它会让整个文件读不了。
+
+提到付款（payments）、工作簿（workbooks）或买家名单（buyer list）的请求，不再因为 "pay"、"book" 或 "buy" 藏在更长的单词里而被当成"外部动作"拒绝；声明了职责的派发则完全不再经过这项关键字检查。
+
+`dispatch_task` 现在同时接受 `acceptance_criteria` 与 `acceptanceCriteria`；缺少这个键时，错误会点明它找的是哪个键，而不是只说需要一个验收标准。一个派发——或任何工具调用——如果换着说法反复得到同一个拒绝答复，试到第五次就会停下回合（第三次后先警告），不再一直烧 token 直到模型自己放弃。
+
+每项改动都有改动前失败、改动后通过的测试。仍未解决：Worker 没有电子表格写入器，要求交付 Excel 文件的任务仍然完不成；试点 token 开销的成因已测出但尚未处理。细节见[优化日志](docs/engineering/optimizations.zh-CN.md)。
+
 ### Workspace-Bench-Lite is wired in and piloted: the chain works, the budget does not
 
 `npm run bench:workspace-bench` runs a slice of [Workspace-Bench-Lite](https://huggingface.co/datasets/Workspace-Bench/Workspace-Bench-Lite) through the Main Agent (one owner request per task over a copy of the task's workspace) and has the benchmark's own judge score it through the local gateway. The benchmark's repository and data stay outside this repository, under the ignored `.clone-ai/external/`, pinned to upstream commit `96cff9c`. The pilot on 2026-12-01 (`deepseek/deepseek-v4.1-flash`, seed `pilot`, 20 tasks): the judge ran on its first try and its environment matched the benchmark's image, but one task cost 3.8 million journal tokens for the agent and 1.0 million for the judge, so the 3.5-million budget covered the smoke task and two slice tasks (4.3 million agent tokens, then the cap stopped the run); two Researcher tasks of the slice could not run because their 14.7 GB workspace tree did not fit the link. The two judged slice tasks scored 0 of 32 rubrics and the smoke task 4 of 7: the workers, which have no shell, could not open the `.xlsx` sources, and one task ended with its write step only proposed. The record is `benchmark/results/external/workspace-bench/workspace-bench-lite-pilot-2026-12-01.json`; the trade-off's reversal condition on cost is met and the next step is the owner's call. Details: [the optimization log](docs/engineering/optimizations.md) and [the adapter's README](benchmark/external/workspace-bench/README.md).

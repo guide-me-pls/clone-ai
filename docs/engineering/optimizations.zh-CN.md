@@ -26,6 +26,305 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-02 —— 试点暴露的五个缺口已补上：三个由修复通道完成，受保护路径上的部分经所有者授权手修
+
+- **目标与假设：** 对试点留下的证据（任务 100、269、329）做了三份诊断，每份都由一位
+  独立读者复核，找到了试点的零分从哪里来。(a) 没有任何路径能打开电子表格：Worker 的
+  `read_file` 把每个文件都按 UTF-8 解码，一个 `.xlsx` 读回来是 215 行、22,078 个替换
+  字符、`isError: false`；Main Agent 的 `read_file` 只把 `.pdf`、`.docx`、`.doc` 交给
+  提取器；任务 329 的 Worker 做了 17 次 `read_file` 调用，其中 14 次读的是 Office
+  文件——诊断、通道 brief 与取舍条目都说 17 次这样的读取，独立复核更正了这个计数
+  （一次读的是 CSV，两次读的是 `.md` 输出）——然后在数字该在的位置写了占位符。
+  (b) 两种 agent 无法从中学会的拒绝：关键字规划器拒绝了一个声明了职责的派发，因为
+  "book" 藏在 "workbooks" 里、"pay" 藏在 "payment" 里；`dispatch_task` 拒绝
+  `acceptance_criteria` 却不点明键名；而重复调用守卫比较的是参数，所以 21 次换了说法的
+  拒从未让回合停下（任务 100 里 1,201,306 token）。(c) token 花在了每次调用都重发的上下文
+  上，有三个机制：Worker 从不压缩、被反复拒绝的派发、每一步都是全新的 Worker。假设：
+  (a) 与 (b) 是不给 Worker 加 shell 也能补上的产品缺陷，补上之后"读不了"与"被拒绝"的症状
+  会消失，但本身不会让任何试点分数变化；(c) 在这里只测量，不处理。
+- **取舍：** [Worker 能读文档、被拒的派发点明参数名、重复的拒绝会让回合停下；受保护
+  路径上的部分经所有者授权手修](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)
+  ——第 1 至 3 项在任何改动之前以 `9b0be13` 于 10:22 提交；其更正（"第三条诊断
+  之后"：第 4、5 项，以及悬而未决的产品决定）以 `c05b110` 于 10:32 提交；两者都在
+  第一个修复提交——documents 通道的 `ffbda643`，10:37（planning 手修 `17ec9ad` 在 10:44
+  跟上）——之前，而每条修复分支都源自 `c05b110`。第二份更正（"修复落地之后"，
+  `aa52e0d`，11:38）把第 1 项扩展到不是工作表的 sheet，并记下路由夹具的上界。
+- **变更：** 五个项目、六个提交，随后在 11:01 与 11:14 五次合并。两个后续工作
+  （链路第 5 项）加了两个分支提交（`11d5d83`、`10e8421`）、`main` 上两个直接提交
+  （`aa52e0d`，取舍更正；`9bc8aba`，夹具上界）与 11:40 的两次合并；`main` 在
+  `d85cadb`。
+  1. *Worker 读文档*——修复通道，`ffbda643`，在 `rsi/auto-fix-20261202T0234`
+     上（4 个文件，+246/−9）：`document-extract.ts` 新增工作簿读取（按存储值输出，
+     `Sheet: <name> (<N> rows)` 表头，第一行说明日期可能显示为序列数）与幻灯片读取，
+     导出 `binaryDocumentMime(name)`，把每个解压后的 ZIP 条目限制在 64 MB，超过 10 MB
+     的文档拒绝；`attachments.ts` 加上 `.xlsx`、`.xlsm`、`.pptx` 的 MIME 类型；
+     `native-worker-factory.ts` 把文档交给提取器，文本像任何文本一样分窗，其他二进制
+     文件以 `isError` 拒绝。Main Agent 一侧在受保护的 `src/main-agent/tools/` 上，手工
+     完成：`2dae79b`（2 个文件，+159/−29）去掉 `read-file.ts` 里私有的三扩展名映射，改用
+     共享的辅助函数。
+  2. *被拒的派发点明参数名*——手工，`d87fc16`（2 个文件，+133/−5）：`validateDispatchTask`
+     在 `acceptanceCriteria` 缺席时接受 `acceptance_criteria` 并归一为文档里的键名，两个
+     键下内容不同则拒绝，拒绝时点明它找的是哪个键、看到的是哪个近似的键。不接受其他
+     拼法。
+  3. *重复的拒绝让回合停下*——修复通道，`d289b0c8`，在 `rsi/auto-fix-20261202T0304`
+     上（2 个文件，+148/−28）：在 `loop.ts` 里，失败结果（`isError`、带 `accepted: false`
+     或 `error` 字段的 JSON 对象、以 `Error` 开头的文本）按工具名与结果文本取指纹，忽略
+     参数；成功结果仍按名称 + 参数 + 结果；阈值 3 与 5 不变。
+  4. *声明了职责的派发不再被关键字猜测拒绝*——在受保护的 `src/application/run-query.ts`
+     上手工完成，`17ec9ad`（2 个文件，+194/−1）：确定性规划器的预检只在读取它的分支上
+     计算。
+  5. *ASCII 线索按整词匹配*——修复通道，`6ded4238`，在 `rsi/auto-fix-20261202T0252`
+     上（2 个文件，+45/−1）：在 `fallback-planner.ts` 里，`hasExternalActionCue` 的 ASCII
+     词项只在前后都是非字母、非数字的边界之间匹配；中文线索与 提交 的规则不变。
+
+  合并：`9e0bcd2`（cues 通道）与 `a57717c`（planning 手修）在 11:01；`0070e6e`（documents
+  通道）、`6d35f2f`（两个手修，建在 `ffbda64` 上）与 `bc7670b`（guard 通道）在 11:14
+  （+0800）；随后 `34b1567`（图表后续）与 `d85cadb`（gate 路由用例）在 11:40。编排方在
+  11:16 把 `9e0bcd2..bc7670b` 推到了 origin；`origin/main` 的本地 reflog 显示之后又有两次
+  推送，`aa52e0d` 在 11:38、`d85cadb` 在 11:58（`git ls-remote origin main` 在 11:58 与之
+  一致）。写这份条目的 agent 没有推送任何东西。
+- **Eval：** 每个改动一行。每个"变更前"都是把新测试文件放进基线提交的一次性 worktree 上
+  运行；每个"变更后"都是该提交本身，只有第 2 项那两个文件的运行例外——它是在同时装有
+  两个测试文件的分支顶点 `2dae79b` 上观察到的（`d87fc16` 自身的这两个文件里是 21 个
+  测试，9 + 12）。
+
+  | 项目 | 改动（提交） | 命令 | 变更前 | 变更后 |
+  |---|---|---|---|---|
+  | 1 | Worker `read_file` 读文档（`ffbda643`） | `node --experimental-strip-types --test test/regression/native-read-workbook.test.ts` | `c05b110`：退出码 1，1 个测试，0 通过，1 失败（AssertionError：工作簿应包含其工作表名与行数） | `ffbda643`：退出码 0，1/1 |
+  | 1 | Main Agent `read_file` 读 `.xlsx`、`.xlsm`、`.pptx`（`2dae79b`） | `node --experimental-strip-types --test test/dispatch-task.test.ts test/main-agent-read-file.test.ts` | `ffbda64`：24 个测试，16 通过，8 失败，其中 3 个 read_file 用例（`sales.xlsx is binary (1.6 KB)`、`deck.pptx is binary`、拒绝文案只提 PDF、.docx、.doc） | `2dae79b`：24/24；`npm test` 1601/1601 |
+  | 2 | `dispatch_task` 接受别名并点明键名（`d87fc16`） | 与上一行相同的两个文件 | `ffbda64`：5 个 dispatch 用例失败（`acceptance_criteria` 得到 "The task needs at least one acceptance criterion."；两个键内容不同仍被接受，`ok: true`）；没有创建任何 run | 在分支顶点 `2dae79b` 上 24/24（两个测试文件）；在 `d87fc16` 自己的树上 `npm test` 1598/1598 |
+  | 3 | 重复的拒绝让回合停下（`d289b0c8`） | `node --experimental-strip-types --test test/regression/repeated-rejection-stops-turn.test.ts` | `c05b110`：退出码 1，3 个断言失败（用例 1 至 3 以 `completed` 结束，预期 `no_progress`），2 个守卫通过 | `d289b0c8`：退出码 0，5/5；`npm test` 1597/1597 |
+  | 4 | 声明了职责的派发跳过关键字预检（`17ec9ad`） | `node --experimental-strip-types --test test/regression/declared-dispatch-skips-external-precheck.test.ts` | `c05b110`：5 个测试，2 通过，3 失败（声明了职责的派发用例在规划处抛出 外部动作连接器尚未实现） | `17ec9ad`：5/5；与 `worker-responsibility`、`fallback-planner`、`llm-planner` 的测试一起 66/66；`npm test` 1597/1597 |
+  | 5 | ASCII 线索按整词匹配（`6ded4238`） | `node --experimental-strip-types --test test/regression/external-action-word-boundaries.test.ts` | `c05b110`：退出码 1，2 个测试，1 通过，1 失败（得到 `['direct-response', 'external-commitment']`，预期 `['direct-response']`） | `6ded4238`：退出码 0，2/2；`npm test` 1594/1594 |
+
+  各行背后的演练，都不用模型调用，都在真实工具上：任务 329 的工作簿（59 KB）变更前读出
+  216 行、22,078 个替换字符，变更后 81 行、零个替换字符，数字 8487936 在工作表第 11 行
+  F 列；documents 缺陷的 Kernel 复现变更前因一份含 570 个替换字符的 `report.md` 而失败
+  （run `44a61c3a`），变更后完成（`5683b8a4`）；guard 的复现变更前做了 8 次模型调用、
+  得到 7 次相同的 `write_file` 拒绝（`2ea7f552`），变更后在第 5 次调用以 `no_progress`
+  停下（`b0d876c1`）；规划器演练变更前拒绝了 9 个词内线索目标中的 9 个，变更后 0 个，
+  42 个整词、中文线索与无线索的对照在两棵树上都成立；试点任务 269 的第 2 个派发
+  （"workbooks"）变更前在规划处抛出、没有计划，变更后建出一个 `read_only` 步骤。
+- **Benchmark run：** 没有。除修复通道自己的 Worker 在四次运行里用到之外，没有任何 eval
+  或检查使用 Provider。端点 `http://127.0.0.1:3425`（本地网关）。模型 id 是**推断的**，
+  且两个来源不一致：documents 与 guard 两个阶段在自动化 home 的 `config.json` 里读到
+  `mainAgentModel` 为 `360/openai/gpt-6.1-terra`，`src/workers/native-worker-factory.ts`
+  在 `CLONE_AI_NATIVE_MODEL` 未设置时读它（`bc7670b` 上第 349 行）；cues 阶段则在
+  `.automation/repair/settings.json` 里读到 `providerId: claude-code`。通道的报告既不记
+  模型 id 也不记 token，所以这个 id 没有定论。每次通道运行的 token，读自 `usage.recorded`
+  事件：documents 479,002（阶段 1：5 次调用，38,947 = 输入 36,591 + 输出 2,356，39.3 秒；
+  阶段 2：22 次调用，440,055 = 输入 434,221 + 输出 5,834，117.7 秒）；cues 70,787
+  （6 次调用，39,327 = 输入 38,320 + 输出 1,007，25.5 秒；5 次调用，31,460 = 输入 30,809 +
+  输出 651，143.2 秒）；guard 376,381（6 次调用，36,732，23.1 秒，未记录输入/输出拆分；
+  23 次调用，339,649 = 输入 335,572 + 输出 4,077，238.1 秒）；charts 81,924（6 次调用，
+  41,328 = 输入 38,458 + 输出 2,870，26.9 秒；5 次调用，40,596 = 输入 39,390 + 输出 1,206，
+  20.0 秒）。没有记录缓存字段。手修花费为 0。
+- **执行链路：**
+  1. *诊断。* 三个子 agent 通道分别看试点留下的 journal、网关的逐请求行与代码——
+     `office-documents`、`planning-failure`、`token-cost`——每个后面跟一次独立复核。
+     第一轮只回来两个通道，`failed: 1`；planning-failure 通道只在第二轮里，而第二轮把
+     三个又都跑了一遍。编排方把丢失的通道归因于一次 sleep；没有任何保存下来的结果记录
+     原因。复核改动了什么：office-documents 的成因成立，但重新引用了任务 269 的 journal
+     索引，重新归因了任务 100 的三个失败 rubric（不是读取缺口：一个计划 run 在最后一步
+     之前就失败了），并把缺失的电子表格写入器列为 329 零分的第二个成因；
+     planning-failure 的成因成立，但任务 100 被夸大了（它 9 次规划失败里只有 4 次、不是
+     9 次，在留下的文本中含有 邀请）；token-cost 的成因成立，而它提出的修复被驳回
+     （`dependencyEvidence` 从不会到达单 agent 步骤；"brief 超过 16,000 字符"被输出 token
+     的大小驳回；下划线键的拒绝是 21 次而不是 17 次）。保存为
+     `.clone-ai/external/diagnosis/workspace-bench-gaps.json` 与
+     `workspace-bench-gaps-2.json`。成本：子 agent token 合计约 145 万——编排方自己的
+     计数，不在任何保存的结果里。
+  2. *取舍条目。* 第 1 至 3 项在任何改动之前以 `9b0be13` 于 10:22 提交；更正（第 4、5 项
+     与悬而未决的产品决定）以 `c05b110` 于 10:32 提交，在第三条诊断之后、planning 修复
+     之前。第一个修复提交是 documents 通道的 `ffbda643`，10:37；planning 手修 `17ec9ad`
+     在 10:44；每条修复分支都源自 `c05b110`。第二份更正（"修复落地之后"）是 11:38 的
+     `aa52e0d`。
+  3. *修复流程一——documents、hand、guard。* 每个缺陷都在隔离的 clone home 里不用模型
+     调用复现，用 `npm run traces -- export` 导出，连同决策 brief 交给通道；每个通道只
+     跑了一次。两个受保护路径上的部分在建于通道提交 `ffbda64` 之上的 worktree 里手工
+     写成，一个改动一个提交，各自在基线的一次性 worktree 上为红、在分支上为绿，四项检查
+     在每个提交自己的树上通过。保存为 `gap-fixes-result.json`。
+  4. *修复流程二——planning。* 预检修复在 `c05b110` 上手工完成（`17ec9ad`）；整词修复由
+     通道完成（`6ded4238`）。同样变更前红、变更后绿，在干净的导出上做检查。保存为
+     `planning-fix-result.json`。
+  5. *后续工作。* 这份条目的初稿写于 `main` 还在 `bc7670b` 时，把两者都列为进行中；
+     两者都在 11:40 落到了 `main` 上，早于这份条目提交，取舍条目的"修复落地之后"更正
+     （`aa52e0d`，11:38）记下了两者。保存为 `followups-result.json`（11:37）。
+     - *不是工作表的 sheet。* documents 那次运行把它留作未决：一张图表工作表会让
+       `extractWorkbookText` 抛错，于是读取器拒绝整个工作簿，连同里面可读的工作表
+       （在 `ffbda643` 上用一个构造的双表文件确认；工作的 agent 没有去改补丁，而是留给
+       通道再跑一次）。在隔离 home 里不用模型调用复现——run `8fadc453` 在验证处失败，
+       因为 `read_file` 回答 "the workbook has an unreadable worksheet relationship"，
+       导出了一份轨迹——并由一次通道运行在 7,654 字符的 brief 上修好：`11d5d83c`，在
+       `rsi/auto-fix-20261202T0330` 上，基线 `bc7670b`，`document-extract.ts` +11/−2，
+       `test/regression/native-read-chart-workbook.test.ts` +107。图表、对话、宏表现在各占
+       一行点名（`Sheet: <name> (chart sheet, no cells)`）后跳过，每张工作表照常读取，
+       对损坏工作簿的四种拒绝保持不变。不编辑地检查：通道的测试在 `bc7670b` 上红
+       （AssertionError）、在提交上绿；受影响的文件 73/73；四种非工作表变体按规定读出，
+       试点那份内嵌图表的工作簿前后逐字节一致，复现在修好的树上完成（run `3793b7c7`）；
+       在干净的 worktree 里 `npm test` 1615/1615、typecheck 0、`lint:tests` 202 个文件
+       干净、`npm run gate` PASS 且基线未变。以 `34b1567` 合并。
+     - *第 5 项的 gate 用例。* 六条词内线索路由用例（payment、workbooks、buyer、
+       notebook、sender、uploads），来源标为 "agent"，加上重新生成的基线：`10e8421`，在
+       `gate-routing-cues/2026-12-02` 上。它们能区分——在 `c05b110` 上六条全部返回
+       `threw:外部动作连接器尚未实现`，在修复上六条全部一致——`npm run gate` 以 routing 46、
+       基线未变通过。在那条分支上 `npm test` 是 1610/1613：`test/regression-gate.test.ts:431`
+       的 40 条上界（受保护文件），加上两个对负载敏感的监听器测试，其中一个在干净基线上
+       也失败。上界在同一授权下手工改为 46（`9bc8aba`，11:40）。以 `d85cadb` 合并。
+     - 两者都没做的：图表 sheet 这项变更没有 gate 用例，因为通道只能在
+       `test/regression/` 下新增。图表那次运行在下面有自己的条目（规则 3），两者的
+       CHANGELOG 行已随本条目补上。整词的对照项（"pay the invoice"、"book the flight"）不在
+       gate 里：gate 的规划用例评估器用只有 Worker 的名册调用规划器，而它拒绝一切外部
+       线索，所以期待外部步骤的用例今天在那里表达不出来；它们由通道的回归测试钉住。
+  6. *通道运行。* 完成的四次，各一次尝试——前两个流程的三次与图表后续一次——保存在
+     `gap-fixes-result.json`、`planning-fix-result.json` 与 `followups-result.json` 里。
+
+     | 通道运行（分支） | 尝试 | 阶段 1：调用、token | 阶段 2：调用、token | 结果 |
+     |---|---|---|---|---|
+     | documents（`rsi/auto-fix-20261202T0234`） | 1 | 5 次，38,947（39.3 秒） | 22 次，440,055（117.7 秒）；16 次 `edit_file` | 修复，`ffbda643`；通道闸门：红 1 个断言失败、测试哈希未变、绿 1/1、完整套件 1593/1593、typecheck 0 |
+     | cues（`rsi/auto-fix-20261202T0252`） | 1 | 6 次，39,327（25.5 秒）；写出用例文件 | 5 次，31,460（143.2 秒）；3 次 `read_file` + 1 次 `edit_file` | 修复，`6ded4238`；红 1 个断言失败、绿 1/1、套件与 typecheck 0 |
+     | guard（`rsi/auto-fix-20261202T0304`） | 1 | 6 次，36,732（23.1 秒） | 23 次，339,649（238.1 秒）；17 次 `edit_file` | 修复，`d289b0c8`；通道闸门在该次运行通过 |
+     | charts（`rsi/auto-fix-20261202T0330`） | 1 | 6 次，41,328（26.9 秒）；写出测试文件 | 5 次，40,596（20.0 秒）；1 次 `edit_file` | 修复，`11d5d83c`；通道闸门：红 1 个断言失败、绿、套件退出码 0、typecheck 0 |
+
+     没有任何 brief 在运行后被改动，没有任何运行被重试，没有任何补丁被编辑。
+  7. *干净导出上的检查。* 各阶段在重锁之下：documents `npm test` 1593/1593；手修 1598/1598
+     （`d87fc16`）而后 1601/1601（`2dae79b`）；guard 1597/1597；planning 手修 1597/1597；
+     cues 1594/1594；图表后续 1615/1615——每项都是 typecheck 0、`lint:tests` 干净（五个
+     阶段 198 个文件，gate 用例 201 个，图表提交 202 个）、`npm run gate` PASS 且基线未变。
+     在合并后的顶点 `bc7670b` 上，干净导出到 `.clone-ai/verify-gaps-bc7670b`（目录已被
+     删除；日志 `vg-*.log` 已从 `/tmp` 复制到
+     `.clone-ai/external/lane/checks-20261202/`）：`npm test` 1613/1613、
+     typecheck 0、`lint:tests` 201 个文件干净、`npm run gate` PASS、基线未变（verdict 17、
+     policy 31、audit 5、memory 32、routing 40、cassette 2 个用例，一致率各为 100%）。
+     七个测试文件在 Linux 容器里运行：修复碰到的六个——`agent-loop`、`dispatch-task`、
+     `document-extract`、`main-agent-read-file`、`native-read-workbook` 与
+     `repeated-rejection-stops-turn`，88 个测试——加上 `native-worker-tools`（8 个测试）：
+     96/96。日志里没有文件名也没有命令行；清单是从日志里的测试名读出来的（六个文件里
+     都找不到的八个名字全在 `test/native-worker-tools.test.ts` 里）。后续工作合并之后，在
+     顶点 `d85cadb` 上，干净导出到 `.clone-ai/verify-final-d85cadb`（目录已被删除；
+     `vf-*.log` 在同一目录）：`npm test` 1615/1615、typecheck 0、`lint:tests` 202 个文件
+     干净、`npm run gate` PASS、基线未变、routing 46。第二次 Linux 运行取了六个文件，
+     读法相同——`regression-gate`（17 个测试加一个子测试）与修复新增或碰到的五个回归
+     文件（`declared-dispatch-skips-external-precheck`、`external-action-word-boundaries`、
+     `native-read-chart-workbook`、`native-read-workbook`、`repeated-rejection-stops-turn`）：
+     33/33。
+  8. *Token 合计。* 四次通道运行：1,008,094 token、78 次模型调用、模型时间 633.8 秒——
+     五个项目的三次是 926,170 token、67 次调用（documents 479,002、27 次；guard 376,381、
+     29 次；cues 70,787、11 次）、586.9 秒，图表后续是 81,924、11 次、46.9 秒；在记录了
+     拆分的地方，输入 953,361、输出 18,001，guard 的阶段 1（36,732）未拆分。手修：0。
+     诊断：约 145 万（编排方数字）。修复花了约 101 万 token，对照试点三个任务计费的
+     8,164,353 token——这不是测出来的节省：没有任何任务被重跑。
+- **优点：** 每次通道运行都在第一次尝试就修好了缺陷，而通道自己的闸门（红用例、测试哈希
+  未变、绿、完整套件）在该次运行通过。每个红用例都在通道看到它之前复现过，在隔离的 home
+  里、不用模型调用、用真实的 Worker 或真实的规划器。工作的 agent 没有编辑任何补丁：手修
+  只做了功能正确性检查（变更前红、变更后绿、用脚本化的模型走一遍受影响的 feature）。对
+  诊断的独立复核在错误说法变成 brief 之前抓住了它们——"brief 超过 16,000 字符"的成因、
+  任务 100 的归因、`dependencyEvidence` 修复——而每份 brief 都能把通道从导出轨迹默认点名
+  的文件（`runtime.ts`、`native-agent-worker.ts`）上引开。每个受保护路径上的部分都有自己
+  的提交并引用了授权，所以谁写了什么都有记录。
+- **缺点 / 下次：** brief 很长（documents 的 brief 写到了 ZIP 记录偏移与逐条的单元格规则；
+  guard 的 brief 写出了五个测试用例）——通道需要这么多，因为轨迹点名的是错误的文件，但这
+  既贵又容易写错。documents 缺陷的第一次复现因为失误而通过了：复现时传了 `evidenceKinds`，
+  它把验证器收窄到 diff 插件，而生产环境的验证器是默认的那个；缺陷只在它之下才复现。通道
+  的报告既不记模型 id 也不记 token，所以两者都是事后从自动化 home 的配置与 `usage.recorded`
+  事件里读出来的，而且两份配置文件对模型的说法不一致。documents 修复的阶段 2 花了
+  440,055 token、22 次调用（一个补丁上 16 次 `edit_file`），guard 的 339,649 花了 23 次——
+  远高于通道假设的每阶段 30–70K。试点留下的证据到不了通道：试点把每个 clone home 建在
+  临时目录里、任务结束后删掉，而它的 journal 导出丢掉了失败原因与所有工具输出，所以每个
+  缺陷都得从代码与叙述里重新复现。诊断花了约 145 万子 agent token，换来三个成因，而它们
+  测出的 token 机制没有一项被这里的改动处理。后续工作重复了这个模式，还多了一条：受保护
+  测试（`test/regression-gate.test.ts`）里一行的上界得靠手工提高，gate 用例才能合并，而
+  整词的对照项至今在 gate 里表达不出来。合并时的检查日志在 `/tmp` 下，重启后就没了。
+  下次：先用生产验证器复现；让通道报告自己的模型 id 与 token；把合并检查的日志放到被忽略
+  的 `.clone-ai/` 下；保留 benchmark 的 clone home（`--keep`），让通道能读到真实的失败。
+- **推翻条件：** 从取舍条目复制。(1) 若提取出的文本会误导则推翻：某个单元格报出的值并非
+  它实际持有的值、日期显示为序列数却没有说明、或者字符上限藏起了任务需要的部分；那时收窄
+  格式而不是扩大读取器。这项改动没有给 Worker 电子表格写入器：要求 `.xlsx` 交付物的任务
+  仍然悬着，也不认领。(2) 若模型开始在两个键下发送不同的内容则推翻，那时只读文档里的那
+  一个。(3) 若某个回合停下了、而它重复的拒绝所说的内容并不相同，则推翻；按构造这不会发生，
+  所以若重复阈值对合法的重试来说太低，就推翻它。(4) 若声明职责的分支某天能表达外部动作则
+  推翻：今天它只会建一个只读或可回退写入的步骤、表达不了，所以声明了职责的派发不会丢掉
+  一次真实的拒绝。(5) 若整词匹配放过了真实的外部动作则推翻；那时把那个复合词加进词项，
+  而不是回到词内匹配。
+- **仍然悬着：**
+  - *日期是序列数。* 日期单元格按存储值打印；工作簿文本的第一行说明了这一点。不做转换
+    （需要 `styles.xml`）。依据：`gap-fixes-result.json` 的 documents.openIssues；在
+    `ffbda643` 上的额外检查。
+  - *聊天里附上的 `.xlsx` 不会被提取。* 附件路径只映射 `.pdf`、`.docx`、`.doc`
+    （`attachments.ts` 里的 `binaryDocumentKind`）；这项改动碰的是 `read_file`，不是附件。
+    依据：documents.openIssues。
+  - *Main Agent 的文档读取在 7,000 字符处截断、没有翻页*（既有的问题，现在工作簿也会碰
+    到），与 Worker 的分窗读取不同。依据：hand.openIssues；从代码推断，未改动。
+  - *没有电子表格写入器。* 要求 `.xlsx` 交付物的任务仍然是零分：任务 329 的 rubric 11 要
+    输出文件里有四个工作表，裁判判了 "a .md, not xlsx"。依据：office-documents 复核，两份
+    诊断文件。
+  - *带图表工作表的工作簿曾被整个拒绝*（"the workbook has an unreadable worksheet
+    relationship"），可读的工作表也一起丢了。由后续 `11d5d83c`（以 `34b1567` 合并）补上：
+    图表、对话、宏表各占一行点名后跳过，每张工作表照常读取；见链路第 5 项与取舍条目的
+    "修复落地之后"更正。它留下的未决项：自己的日志条目与 CHANGELOG 行尚未写，也没有
+    gate 用例（通道只能在 `test/regression/` 下新增）。依据：documents.openIssues 与针对
+    该缺陷的额外检查；`followups-result.json` 的 chart 部分是修复。
+  - *关系 id 只按字面量 `r:id` 读取*；XML 用了别的命名空间前缀的工作簿会被同样拒绝。从
+    补丁推断，未观察到。依据：documents.openIssues。
+  - *测出的三个 token 成因没有处理*：Worker 从不压缩（没有 `compact` 选项；32,000 字符的
+    工具结果预算只覆盖一个批次）、被反复拒绝的派发现在会停下但停下之前烧掉的轮数没有
+    上界、每一步都是全新的双消息 Worker。token-cost 复核重新划定了修复的范围并驳回了一个；
+    每一个都需要自己的取舍条目。依据：两份诊断文件，`token-cost` 复核。
+  - *第 5 项的 gate 用例已进；整词的对照项没进。* 六条词内线索路由用例与重新生成的基线
+    已在 `main` 上（`10e8421`，以 `d85cadb` 合并），随库发布的夹具为 46 条，
+    `test/regression-gate.test.ts` 把它限定在 46（`9bc8aba`，因 `test/` 受保护而在同一
+    授权下手工完成）。整词的对照项（"pay the invoice"、"book the flight"）今天做不成
+    gate 用例：规划用例评估器用只有 Worker 的名册调用规划器，而它拒绝一切外部线索。要把
+    它们放进去得改 harness，那是一条需要记录的决定，这里没有做；它们由
+    `test/regression/external-action-word-boundaries.test.ts` 钉住。依据：
+    `followups-result.json` 的 gate 部分（openIssues）与取舍条目的"修复落地之后"更正。
+  - *`.xlsm` 没有专门的测试*；它经辅助函数共用工作簿读取器。依据：hand.openIssues。
+  - *悬而未决的产品决定：* 一个提出了 run、把写入步骤推到 run 之后的 Main Agent 永远不会
+    被重新唤起——run 完成时没有任何东西再去调用它，所以任务 269 的交付物在修复到位的
+    情况下仍然是空的。提出的计划是否必须包含每一步，或者 Main Agent 是否应被重新唤起，
+    由所有者决定。依据：取舍条目的 "Open, not decided here"；planning-failure 复核。
+
+### 2026-12-02 —— 带图表工作表的工作簿能读了：对工作簿读取器的第二次通道运行
+
+- **目标 / 假设：** 通道上午加的工作簿读取器，在工作簿里有一张图表工作表、对话表或宏表时
+  就拒绝整个工作簿，连带其中可读的工作表。假设：有了复现和决策说明，通道能像之前四次
+  缺陷那样，在一次运行里把它收窄到那张非工作表的 sheet 上。
+- **取舍：**[同一条目](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)的第 1 项，按其「修复落地之后」的更正扩展
+  （`aa52e0d`，写于运行之前）。
+- **变更：** `11d5d83c`，在 `rsi/auto-fix-20261202T0330` 上，基线 `bc7670b`，以
+  `34b1567` 合并：`document-extract.ts`（+11/−2）把非工作表的 sheet 点在一行上
+  （`Sheet: <name> (chart sheet, no cells)`）并跳过，其余每张工作表照常读取；
+  `test/regression/native-read-chart-workbook.test.ts`（+107）。
+- **Eval：** `node --experimental-strip-types --test test/regression/native-read-chart-workbook.test.ts`
+  ——**在 `bc7670b` 上变红**（exit 1，1 条失败断言，「a chart sheet must not prevent
+  workbook extraction」；对照项通过）**→ 在 `11d5d83c` 上变绿**（2/2）；与工作簿、Main
+  Agent read-file、提取器及回归文件一起 73/73。Kernel 级复现——一个内建的、含一张存着
+  59268317 的工作表和一张图表工作表的工作簿，由真实 Worker 配脚本模型读取——修复前失败
+  （运行 `8fadc453`，因为 `read_file` 回答「the workbook has an unreadable worksheet
+  relationship」），修复后完成（运行 `3793b7c7`）。四种内建变体（工作表加图表工作表、
+  图表工作表在前、只有图表工作表、对话表与宏表）都按约定读出；试点里那份内嵌图表的
+  工作簿前后逐字节相同；对损坏工作簿的四种拒绝不变。没有重跑任何试点任务。
+- **Benchmark run：** 无，除了通道自己的 Worker 经 `http://127.0.0.1:3425`（通道不记录
+  模型 id；`360/openai/gpt-6.1-terra` 为推断）。阶段 1：6 次调用，41,328 token
+  （输入 38,458 + 输出 2,870），26.9 秒。阶段 2：5 次调用，40,596 token（输入 39,390 +
+  输出 1,206），20.0 秒。合计 81,924。
+- **执行链路：** 工作的 Agent 在 `ffbda643` 上用一个内建的双 sheet 文件发现，并保持原样，
+  因为工作的 Agent 不编辑通道的补丁；在隔离的 clone home 里不调用模型地复现，导出一条
+  轨迹；运行前先在基线上验证了 brief 里的测试形状会变红；一次通道运行，brief 7,654 字符，
+  没有重试，补丁未被编辑；在干净的 worktree 里 `npm test` 1615/1615、typecheck 0、
+  `lint:tests` 202 个文件干净、`npm run gate` PASS 且基线未变；11:40 合并。同一轮还落地了
+  第 5 项的六条 gate 路由用例（`10e8421`），并手修把 `test/regression-gate.test.ts` 的
+  夹具上界改为 46（`9bc8aba`）：在 `c05b110` 上六条全部返回
+  `threw:外部动作连接器尚未实现`，在修复上六条全部一致，`npm run gate` 以 routing 46
+  通过。保存为 `.clone-ai/external/diagnosis/followups-result.json`。
+- **优点：** 拿通道的第一个补丁去读它并非为之构建的文件，当天上午就抓到了这个缺陷，
+  而第二次运行很小（一次 `edit_file）。运行前在基线上试 brief 的测试形状不花钱，
+  还证明对照文本完全吻合。
+- **缺点 / 下次：** 第一份 brief 没说遇到非工作表的 sheet 该怎么办，通道于是选了严格的
+  读法；给读取器写 brief 应当列出这种格式允许的各种形态。没有 gate 用例钉住这项变更，
+  gate 的规划用例评估器也表达不了整词的对照项。
+- **推翻条件：** 同第 1 项：若提取出的文本会误导，收窄格式而不是扩大读取器。
+
 ### 2026-12-01 —— Workspace-Bench-Lite 经本 harness 端到端跑通；一个任务就花掉了试点的整份 token 预算
 
 - **目标与假设：** 前两条（[51cbecb]、[fc1f5ed]）搭好的适配器应当能把

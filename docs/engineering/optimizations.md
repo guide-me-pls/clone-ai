@@ -31,6 +31,439 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-02 — Five pilot gaps closed: three by the repair lane, the protected-path pieces by hand under the owner's authorization
+
+- **Goal / hypothesis:** three diagnoses of the pilot's kept evidence (tasks
+  100, 269 and 329), each re-checked by an independent reader, found where
+  the pilot's zeros came from. (a) No path could open a spreadsheet: the
+  worker's `read_file` decoded every file as UTF-8, so an `.xlsx` came back
+  as 215 lines with 22,078 replacement characters and `isError: false`, and
+  the Main Agent's `read_file` mapped only `.pdf`, `.docx` and `.doc` to the
+  extractor; of the task 329 worker's 17 `read_file` calls, 14 were on
+  Office files — the diagnosis, the lane brief and the trade-off entry say
+  17 such reads; the independent check corrected the count (one call read a
+  CSV, two the `.md` output) — and it wrote placeholders where the figures
+  belonged. (b) Two refusals the agent could not learn
+  from: the keyword planner refused a dispatch that declared its
+  responsibility because "book" sits inside "workbooks" and "pay" inside
+  "payment", and `dispatch_task` refused `acceptance_criteria` without naming
+  the key, while the repeat guard compared arguments, so 21 rejections in
+  different words never stopped the turn (1,201,306 tokens in task 100).
+  (c) The token cost went to context re-sent on every call, through three
+  mechanisms: the worker never compacts, the repeated rejected dispatch, and
+  a fresh worker per step. The hypothesis: (a) and (b) are product defects
+  that can be closed without giving the worker a shell, and closing them
+  removes the "cannot read" and "was refused" symptoms without lifting a
+  pilot score by itself; (c) is measured here and not addressed.
+- **Trade-off:** [The worker reads documents, a rejected dispatch names its
+  key, and a repeated rejection stops the turn; the protected paths are fixed
+  by hand under the owner's
+  authorization](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization)
+  — items 1 to 3, committed as `9b0be13` at 10:22, before any change; its
+  amendment ("after the third diagnosis": items 4 and 5, and the open
+  product decision) as `c05b110` at 10:32; both before the first fix
+  commit, the documents lane's `ffbda643` at 10:37 (the planning hand fix
+  `17ec9ad` followed at 10:44), and every fix branch descends from
+  `c05b110`. A second amendment ("after the fixes landed", `aa52e0d` at
+  11:38) extends change 1 to a sheet that is not a worksheet and records
+  the routing-fixture bound.
+- **Change:** six commits on five items, then five merges at 11:01 and
+  11:14. Two follow-ups (chain item 5) added two branch commits
+  (`11d5d83`, `10e8421`), two direct commits on `main` (`aa52e0d`, the
+  trade-off amendment; `9bc8aba`, the fixture bound) and two merges at
+  11:40; `main` is at `d85cadb`.
+  1. *The worker reads documents* — the repair lane, `ffbda643` on
+     `rsi/auto-fix-20261202T0234` (4 files, +246/−9): `document-extract.ts`
+     gains workbook reading (values as stored, a `Sheet: <name> (<N> rows)`
+     header, a first line that says dates may appear as serial numbers) and
+     slide reading, exports `binaryDocumentMime(name)`, bounds every inflated
+     ZIP entry at 64 MB and refuses a document over 10 MB; `attachments.ts`
+     adds the `.xlsx`, `.xlsm` and `.pptx` MIME types;
+     `native-worker-factory.ts` routes documents to the extractor, windows
+     the text like any text and refuses other binary files with `isError`.
+     The Main Agent side, on the protected `src/main-agent/tools/`, by hand:
+     `2dae79b` (2 files, +159/−29) drops the private three-extension map in
+     `read-file.ts` for the shared helper.
+  2. *A rejected dispatch names its key* — by hand, `d87fc16` (2 files,
+     +133/−5): `validateDispatchTask` accepts `acceptance_criteria` when
+     `acceptanceCriteria` is absent and normalises it to the documented key,
+     refuses two different contents under both keys, and its rejection names
+     the key it looked for and the near miss it found. No other spelling.
+  3. *A repeated rejection stops the turn* — the repair lane, `d289b0c8` on
+     `rsi/auto-fix-20261202T0304` (2 files, +148/−28): in `loop.ts` a failure
+     result (`isError`, a JSON object with `accepted: false` or an `error`
+     field, or text beginning with `Error`) is fingerprinted by tool name and
+     result text with the arguments ignored; a success keeps name + arguments
+     + result; the thresholds 3 and 5 are unchanged.
+  4. *A declared dispatch is not refused by a keyword guess* — by hand on the
+     protected `src/application/run-query.ts`, `17ec9ad` (2 files, +194/−1):
+     the deterministic-planner pre-check is computed only on the branch that
+     reads it.
+  5. *ASCII cues match whole words* — the repair lane, `6ded4238` on
+     `rsi/auto-fix-20261202T0252` (2 files, +45/−1): in `fallback-planner.ts`
+     the ASCII terms of `hasExternalActionCue` match only between
+     non-letter, non-digit boundaries; the Chinese cues and the 提交 rule are
+     unchanged.
+
+  Merges: `9e0bcd2` (cues lane) and `a57717c` (planning hand fix) at 11:01;
+  `0070e6e` (documents lane), `6d35f2f` (the two hand fixes, built on
+  `ffbda64`) and `bc7670b` (guard lane) at 11:14 (+0800); then `34b1567`
+  (chart follow-up) and `d85cadb` (gate routing cases) at 11:40. The
+  orchestration pushed `9e0bcd2..bc7670b` to origin at 11:16; the local
+  reflog of `origin/main` shows two later pushes, `aa52e0d` at 11:38 and
+  `d85cadb` at 11:58 (`git ls-remote origin main` agreed at 11:58). The
+  agent that wrote this entry pushed nothing.
+- **Eval:** one row per change. Every "before" is the new test file run on a
+  disposable worktree of the base commit; every "after" is the commit, except
+  item 2's two-file run, which was observed on the branch tip `2dae79b`
+  that holds both test files (`d87fc16` itself holds 21 tests in them,
+  9 + 12).
+
+  | Item | Change (commit) | Command | Before | After |
+  |---|---|---|---|---|
+  | 1 | Worker `read_file` reads documents (`ffbda643`) | `node --experimental-strip-types --test test/regression/native-read-workbook.test.ts` | `c05b110`: exit 1, 1 test, 0 pass, 1 fail (AssertionError: workbook should include its sheet name and row count) | `ffbda643`: exit 0, 1 of 1 |
+  | 1 | Main Agent `read_file` reads `.xlsx`, `.xlsm`, `.pptx` (`2dae79b`) | `node --experimental-strip-types --test test/dispatch-task.test.ts test/main-agent-read-file.test.ts` | `ffbda64`: 24 tests, 16 pass, 8 fail, 3 of them read-file cases (`sales.xlsx is binary (1.6 KB)`, `deck.pptx is binary`, refusal names only PDF, .docx and .doc) | `2dae79b`: 24 of 24; `npm test` 1601 of 1601 |
+  | 2 | `dispatch_task` accepts the alias and names the key (`d87fc16`) | the same two files as the row above | `ffbda64`: 5 dispatch cases fail (`acceptance_criteria` answered "The task needs at least one acceptance criterion."; both keys with different content accepted, `ok: true`); no run created | 24 of 24 on the branch tip `2dae79b` (both test files); on `d87fc16`'s own tree `npm test` 1598 of 1598 |
+  | 3 | A repeated rejection stops the turn (`d289b0c8`) | `node --experimental-strip-types --test test/regression/repeated-rejection-stops-turn.test.ts` | `c05b110`: exit 1, 3 failing assertions (cases 1 to 3 ended `completed` where `no_progress` was expected), 2 guards pass | `d289b0c8`: exit 0, 5 of 5; `npm test` 1597 of 1597 |
+  | 4 | A declared dispatch skips the keyword pre-check (`17ec9ad`) | `node --experimental-strip-types --test test/regression/declared-dispatch-skips-external-precheck.test.ts` | `c05b110`: 5 tests, 2 pass, 3 fail (the declared-dispatch cases throw 外部动作连接器尚未实现 at planning) | `17ec9ad`: 5 of 5; 66 of 66 with `worker-responsibility`, `fallback-planner` and `llm-planner`; `npm test` 1597 of 1597 |
+  | 5 | ASCII cues match whole words (`6ded4238`) | `node --experimental-strip-types --test test/regression/external-action-word-boundaries.test.ts` | `c05b110`: exit 1, 2 tests, 1 pass, 1 fail (`['direct-response', 'external-commitment']` where `['direct-response']` was expected) | `6ded4238`: exit 0, 2 of 2; `npm test` 1594 of 1594 |
+
+  The exercises behind the rows, none with a model call, on the real tool:
+  the task 329 workbook (59 KB) read 216 lines with 22,078 replacement
+  characters before and 81 lines with none after, the figure 8487936 at sheet
+  row 11, column F; the Kernel reproduction of the documents defect failed
+  on a `report.md` of 570 replacement characters before (run `44a61c3a`) and
+  completed after (`5683b8a4`); the guard reproduction made 8 model calls and
+  7 identical `write_file` refusals before (`2ea7f552`) and stopped at 5
+  calls with `no_progress` after (`b0d876c1`); the planner exercise refused 9
+  of 9 inside-word objectives before and 0 of 9 after, with 42 whole-word,
+  Chinese-cue and no-cue controls holding on both trees; pilot task 269's
+  dispatch 2 ("workbooks") threw at planning with no plan before and built
+  one `read_only` step after.
+- **Benchmark run:** none. No provider was used for any eval or check except
+  the repair lane's own worker in its four runs. Endpoint
+  `http://127.0.0.1:3425` (the local gateway). The model id is **inferred**,
+  and the two sources disagree: the documents and guard stages read
+  `mainAgentModel` `360/openai/gpt-6.1-terra` in the automation home's
+  `config.json`, which `src/workers/native-worker-factory.ts` reads when
+  `CLONE_AI_NATIVE_MODEL` is unset (line 349 at `bc7670b`); the cues stage
+  read `providerId: claude-code` in `.automation/repair/settings.json`
+  instead. The lane records neither the model id nor the tokens in its
+  report, so the id is not settled. Tokens per lane run, read from
+  `usage.recorded` events: documents 479,002 (phase 1: 5 calls, 38,947 =
+  36,591 in + 2,356 out, 39.3 s; phase 2: 22 calls, 440,055 = 434,221 in +
+  5,834 out, 117.7 s); cues 70,787 (6 calls, 39,327 = 38,320 in + 1,007 out,
+  25.5 s; 5 calls, 31,460 = 30,809 in + 651 out, 143.2 s); guard 376,381
+  (6 calls, 36,732, 23.1 s, the in/out split not recorded; 23 calls,
+  339,649 = 335,572 in + 4,077 out, 238.1 s); charts 81,924 (6 calls, 41,328
+  = 38,458 in + 2,870 out, 26.9 s; 5 calls, 40,596 = 39,390 in + 1,206 out,
+  20.0 s). No cache fields were recorded. The hand fixes spent 0.
+- **Execution chain:**
+  1. *Diagnosis.* Three subagent lanes over the pilot's kept journals, the
+     gateway's per-request rows and the code — `office-documents`,
+     `planning-failure`, `token-cost` — each followed by an independent
+     check. The first run returned two lanes and `failed: 1`; the
+     planning-failure lane is in the second run only, which ran all three
+     again. The orchestration attributes the lost lane to a sleep; no saved
+     result records the cause. What the checks changed: the office-documents
+     cause held, with the task 269 journal indices re-cited, task 100's three
+     failed rubrics re-attributed (not the read gap: a plan run failed before
+     its last step) and the missing spreadsheet writer named as a second
+     cause of 329's zero; the planning-failure cause held, with task 100
+     overstated (4 of its 9 planning failures, not 9, have 邀请 in the kept
+     text); the token-cost causes held and its proposed fixes were refuted
+     (`dependencyEvidence` never reaches single-agent steps; "brief over
+     16,000 characters" is refuted by the output-token sizes; 21, not 17,
+     underscore rejections). Saved as
+     `.clone-ai/external/diagnosis/workspace-bench-gaps.json` and
+     `workspace-bench-gaps-2.json`. Cost: about 1.45 million subagent tokens
+     in all — the orchestration's own accounting, not in a saved result.
+  2. *Trade-off entry.* Items 1 to 3 committed as `9b0be13` at 10:22, before
+     any change; the amendment (items 4 and 5, and the open product
+     decision) as `c05b110` at 10:32, after the third diagnosis and before
+     the planning fixes. The first fix commit, the documents lane's
+     `ffbda643`, followed at 10:37 and the planning hand fix `17ec9ad` at
+     10:44; every fix branch descends from `c05b110`. The second amendment
+     ("after the fixes landed") is `aa52e0d` at 11:38.
+  3. *Fix workflow 1 — documents, hand, guard.* Each defect was reproduced
+     without a model call in an isolated clone home, exported with
+     `npm run traces -- export`, and given to the lane with a decision brief;
+     each lane ran once. The two protected-path pieces were written by hand
+     in a worktree built on the lane commit `ffbda64`, one commit per change,
+     each red on a disposable worktree of the base and green on the branch,
+     the four checks on each commit's own tree. Saved as
+     `gap-fixes-result.json`.
+  4. *Fix workflow 2 — planning.* The pre-check fix by hand on `c05b110`
+     (`17ec9ad`); the whole-word fix by the lane (`6ded4238`). The same red
+     before, green after, checks on a clean export. Saved as
+     `planning-fix-result.json`.
+  5. *Follow-ups.* The first draft of this entry, written while `main` was
+     at `bc7670b`, listed both as in flight; both landed on `main` at 11:40,
+     before this entry was committed, and the trade-off entry's "after the
+     fixes landed" amendment (`aa52e0d`, 11:38) records both. Saved as
+     `followups-result.json` (11:37).
+     - *A sheet that is not a worksheet.* The documents run left it open: a
+       chart sheet made `extractWorkbookText` throw, so the reader refused
+       the whole workbook and its readable worksheets with it (confirmed
+       with a built two-sheet file at `ffbda643`; the working agent left it
+       for a second lane run rather than edit the patch). Reproduced
+       without a model call in an isolated home — run `8fadc453` failed at
+       verification because `read_file` answered "the workbook has an
+       unreadable worksheet relationship", one trace exported — and fixed by
+       one lane run on a 7,654-character brief: `11d5d83c` on
+       `rsi/auto-fix-20261202T0330`, base `bc7670b`, `document-extract.ts`
+       +11/−2 and `test/regression/native-read-chart-workbook.test.ts`
+       +107. A chart, dialog or macro sheet is now named on one line
+       (`Sheet: <name> (chart sheet, no cells)`) and skipped, every
+       worksheet is read, and the four refusals for damaged workbooks stay.
+       Checked without editing: the lane's test red on `bc7670b`
+       (AssertionError) and green on the commit; 73 of 73 over the affected
+       files; four non-worksheet variants read as specified, the pilot's
+       embedded-chart workbook byte-identical before and after, the
+       reproduction completed on the fixed tree (run `3793b7c7`); in a clean
+       worktree `npm test` 1615 of 1615, typecheck 0, `lint:tests` 202
+       files clean, `npm run gate` PASS with the baseline unchanged. Merged
+       as `34b1567`.
+     - *Item 5's gate cases.* Six inside-word routing cases (payment,
+       workbooks, buyer, notebook, sender, uploads) with provenance "agent"
+       and the regenerated baseline: `10e8421` on
+       `gate-routing-cues/2026-12-02`. They discriminate — on `c05b110` all
+       six return `threw:外部动作连接器尚未实现`, on the fix all six
+       agree — and `npm run gate` passes with routing 46 and the baseline
+       unchanged. On that branch `npm test` was 1610 of 1613: the cap of 40
+       in `test/regression-gate.test.ts:431` (a protected file), plus two
+       load-sensitive watcher tests, one of which fails on the clean base
+       too. The cap was raised to 46 by hand under the same authorization
+       (`9bc8aba`, 11:40). Merged as `d85cadb`.
+     - Not done by either: no gate case for the chart-sheet change, because
+       the lane may only add under `test/regression/`. The chart run has its
+       own entry below (rule 3), and the CHANGELOG lines for both were added
+       with this entry. The whole-word controls ("pay the
+       invoice", "book the flight") are not in the gate: its plan-case
+       evaluator calls the planner with a worker-only roster, which refuses
+       every external cue, so a case that expects an external step cannot be
+       expressed there today; they are pinned by the lane's regression test.
+  6. *The lane runs.* Four completed, one attempt each — the three of the
+     first two workflows and the chart follow-up — saved in
+     `gap-fixes-result.json`, `planning-fix-result.json` and
+     `followups-result.json`.
+
+     | Lane run (branch) | Attempt | Phase 1: calls, tokens | Phase 2: calls, tokens | Outcome |
+     |---|---|---|---|---|
+     | documents (`rsi/auto-fix-20261202T0234`) | 1 | 5, 38,947 (39.3 s) | 22, 440,055 (117.7 s); 16 `edit_file` calls | fixed, `ffbda643`; lane gates: red 1 failing assertion, test hashes unchanged, green 1/1, full suite 1593/1593, typecheck 0 |
+     | cues (`rsi/auto-fix-20261202T0252`) | 1 | 6, 39,327 (25.5 s); wrote the case file | 5, 31,460 (143.2 s); 3 `read_file` + 1 `edit_file` | fixed, `6ded4238`; red 1 failing assertion, green 1/1, suite and typecheck 0 |
+     | guard (`rsi/auto-fix-20261202T0304`) | 1 | 6, 36,732 (23.1 s) | 23, 339,649 (238.1 s); 17 `edit_file` calls | fixed, `d289b0c8`; lane gates passed on the run |
+     | charts (`rsi/auto-fix-20261202T0330`) | 1 | 6, 41,328 (26.9 s); wrote the test file | 5, 40,596 (20.0 s); 1 `edit_file` | fixed, `11d5d83c`; lane gates: red 1 failing assertion, green, suite exit 0, typecheck 0 |
+
+     No brief was changed after a run, no run was retried, no patch was
+     edited.
+  7. *Checks on clean exports.* Per stage, under the heavy lock: documents
+     `npm test` 1593 of 1593; the hand fixes 1598 of 1598 (`d87fc16`) then
+     1601 of 1601 (`2dae79b`); guard 1597 of 1597; the planning hand fix
+     1597 of 1597; cues 1594 of 1594; the chart follow-up 1615 of 1615 —
+     each with typecheck 0, `lint:tests` clean (198 files for the five
+     stages, 201 for the gate cases, 202 for the chart commit), `npm run
+     gate` PASS with the baseline unchanged. On the
+     merged tip `bc7670b`, exported clean to `.clone-ai/verify-gaps-bc7670b`
+     (since removed; the logs `vg-*.log`, copied out of `/tmp` to
+     `.clone-ai/external/lane/checks-20261202/`): `npm test` 1613 of 1613, typecheck 0, `lint:tests` 201
+     files clean, `npm run gate` PASS, baseline unchanged (verdict 17, policy
+     31, audit 5, memory 32, routing 40, cassette 2 cases, agreement 100%
+     each). Seven test files ran in a Linux container there: the six the
+     fixes touch — `agent-loop`, `dispatch-task`, `document-extract`,
+     `main-agent-read-file`, `native-read-workbook` and
+     `repeated-rejection-stops-turn`, 88 tests — and `native-worker-tools`
+     (8 tests): 96 of 96. The log carries no file names and no command
+     line; the list is read from the test names in it (the eight names that
+     are in none of the six files are all in `test/native-worker-tools.test.ts`).
+     After the follow-ups merged, on the tip `d85cadb`, exported clean to
+     `.clone-ai/verify-final-d85cadb` (since removed; `vf-*.log` in that same
+     directory): `npm test` 1615 of 1615, typecheck 0, `lint:tests` 202 files
+     clean, `npm run gate` PASS, baseline unchanged, routing 46. A second
+     Linux run took six files, read the same way — `regression-gate` (17
+     tests and one subtest) and the five regression files the fixes added
+     or touched (`declared-dispatch-skips-external-precheck`,
+     `external-action-word-boundaries`, `native-read-chart-workbook`,
+     `native-read-workbook`, `repeated-rejection-stops-turn`): 33 of 33.
+  8. *Token totals.* The four lane runs: 1,008,094 tokens over 78 model
+     calls and 633.8 s of model time — the three of the five items 926,170
+     over 67 calls (documents 479,002 over 27, guard 376,381 over 29, cues
+     70,787 over 11) and 586.9 s, the chart follow-up 81,924 over 11 and
+     46.9 s; 953,361 input and 18,001 output where the split was recorded,
+     the guard phase 1 (36,732) unsplit. The hand fixes: 0. The diagnoses:
+     about 1.45 million (orchestration figure). The fixes cost about 1.01
+     million tokens against the pilot's 8,164,353 billed tokens for the
+     three tasks — not a measured saving: no task was rerun.
+- **Pros:** every lane run fixed its defect on the first attempt, and the
+  lane's own gates (red case, unchanged test hashes, green, full suite)
+  passed on that run. Every red case was reproduced before the lane saw it,
+  in an isolated home, without a model call, with the real worker or the real
+  planner. No patch was edited by the working agent: the hand fixes were
+  checked for functional correctness only (red before, green after, the
+  feature exercised with a scripted model). The independent checks on the
+  diagnoses caught wrong claims before they became briefs — the "brief over
+  16,000 characters" cause, the task 100 attribution, the `dependencyEvidence`
+  fix — and each brief could redirect the lane away from the files the
+  exported trace names by default (`runtime.ts`, `native-agent-worker.ts`).
+  Each protected-path piece has its own commit with the authorization quoted,
+  so who wrote what is on the record.
+- **Cons / next time:** the briefs were long (the documents brief spelled
+  out ZIP record offsets and the exact cell rules; the guard brief spelled
+  out five test cases) — the lane needs that much because the trace names
+  the wrong files, but it is expensive to write and easy to get wrong. The
+  first reproduction of the documents defect passed by mistake: the
+  reproduction passed `evidenceKinds`, which narrows the verifier to the diff
+  plugin, while the production verifier is the default one; the defect
+  reproduced only with it. The lane records neither the model id nor the
+  tokens in its report, so both were read after the fact from the automation
+  home's config and from `usage.recorded` events, and the two config files
+  disagree on the model. Phase 2 of the documents fix cost 440,055 tokens
+  over 22 calls (16 `edit_file` calls on one patch) and the guard's 339,649
+  over 23 — far above the 30–70K per phase the lane assumes. The kept pilot
+  evidence cannot reach the lane: the pilot built each clone home in a
+  temporary directory and removed it after the task, and its journal export
+  drops the failure reason and every tool output, so every defect was
+  reproduced again from the code and the narration. The diagnoses cost about
+  1.45 million subagent tokens for three causes, and the token mechanisms
+  they measured are not addressed by any change here. The follow-ups
+  repeated the pattern and added one: a one-line bound in a protected test
+  (`test/regression-gate.test.ts`) had to be raised by hand before the gate
+  cases could merge, and the whole-word controls still cannot be expressed
+  in the gate. The merge-time check logs live under `/tmp` and are gone
+  after a reboot. Next time: reproduce
+  with the production verifier first; have the lane report its model id and
+  tokens; keep the merge checks' logs under the ignored `.clone-ai/`; keep
+  the benchmark's clone homes (`--keep`) so the lane can read a real
+  failure.
+- **Reversal condition:** copied from the trade-off entry. Reverse (1) if
+  extracted text misleads: a cell reported with a value it does not hold, a
+  date shown as a serial number without saying so, or the character cap
+  hiding the part a task needed; then narrow the formats rather than widen
+  the reader. This change does not give the worker a spreadsheet writer: a
+  task that demands an `.xlsx` deliverable stays open and is not claimed.
+  Reverse (2) if a model starts sending both keys with different content, in
+  which case only the documented one is read. Reverse (3) if a turn stops
+  whose repeated refusals differed in what they said; by construction it does
+  not, so reverse it if the repeat thresholds prove too low for legitimate
+  retries. Reverse (4) if the branch for a declared responsibility ever gains
+  the ability to express an external action: today it builds a read-only or
+  reversible-write step and cannot, so a declared dispatch cannot lose a real
+  refusal. Reverse (5) if a whole-word match lets a real external action
+  through; then add that compound to the terms rather than return to matching
+  inside words.
+- **What stays open:**
+  - *Dates as serial numbers.* A date cell is printed as stored; the first
+    line of a workbook's text says so. No conversion (it needs `styles.xml`).
+    Evidence: `gap-fixes-result.json` documents.openIssues; the extra checks
+    at `ffbda643`.
+  - *A `.xlsx` attached in chat is not extracted.* The attachment path maps
+    `.pdf`, `.docx` and `.doc` only (`binaryDocumentKind` in
+    `attachments.ts`); this change touched `read_file`, not attachments.
+    Evidence: documents.openIssues.
+  - *The Main Agent's document read is cut at 7,000 characters with no
+    paging* (pre-existing, now also reached by workbooks), unlike the
+    worker's windowed read. Evidence: hand.openIssues; inferred from the
+    code, not changed.
+  - *No spreadsheet writer.* A task that demands an `.xlsx` deliverable
+    still scores zero: task 329's rubric 11 wants four worksheets in the
+    output file and the judge failed "a .md, not xlsx". Evidence: the
+    office-documents check, both diagnosis files.
+  - *A workbook with a chart sheet was refused whole* ("the workbook has an
+    unreadable worksheet relationship"), the readable worksheets lost with
+    it. Closed by the follow-up `11d5d83c` (merged `34b1567`): a chart,
+    dialog or macro sheet is named on one line and skipped, every worksheet
+    read; see chain item 5 and the trade-off entry's "after the fixes
+    landed" amendment. Still open from it: its own log entry and CHANGELOG
+    lines are not written, and it has no gate case (the lane may only add
+    under `test/regression/`). Evidence: documents.openIssues and the extra
+    checks for the defect; `followups-result.json` chart for the fix.
+  - *Relationship ids are read only as the literal `r:id`*; a workbook whose
+    XML uses another namespace prefix would be refused the same way.
+    Inferred from the patch, not observed. Evidence: documents.openIssues.
+  - *The three measured causes of the token cost are not addressed*: the
+    worker never compacts (no `compact` option; the 32,000-character
+    tool-result budget covers one batch), a repeated rejected dispatch is
+    now stopped but nothing bounds the rounds it burns before the stop, and
+    every step is a fresh two-message worker. The token-cost check re-scoped
+    the proposed fixes and refuted one; each needs its own trade-off entry.
+    Evidence: both diagnosis files, `token-cost` check.
+  - *Item 5's gate cases are in; its whole-word controls are not.* Six
+    inside-word routing cases and the regenerated baseline are on `main`
+    (`10e8421`, merged `d85cadb`), with the shipped fixture at 46 cases and
+    `test/regression-gate.test.ts` capping it at 46 (`9bc8aba`, by hand
+    under the same authorization because `test/` is protected). Whole-word
+    controls ("pay the invoice", "book the flight") cannot be a gate case
+    today: the plan-case evaluator calls the planner with a worker-only
+    roster, which refuses every external cue. Carrying them needs a harness
+    change, which is a logged decision and was not made; they are pinned by
+    `test/regression/external-action-word-boundaries.test.ts`. Evidence:
+    `followups-result.json` gate (openIssues) and the trade-off entry's
+    "after the fixes landed" amendment.
+  - *`.xlsm` has no dedicated test*; it shares the workbook reader through
+    the helper. Evidence: hand.openIssues.
+  - *The open product decision:* a Main Agent that proposes a run and defers
+    the write step to after it is never resumed — nothing re-invokes it when
+    the run completes, so task 269's deliverable stayed empty with the fix in
+    place. Whether a proposed plan must contain every step, or the Main Agent
+    should be resumed, is the owner's call. Evidence: the trade-off entry's
+    "Open, not decided here"; the planning-failure check.
+
+### 2026-12-02 — A workbook with a chart sheet is read: the second lane run on the workbook reader
+
+- **Goal / hypothesis:** the workbook reader the lane added in the morning
+  refused a whole workbook when one of its sheets was a chart sheet, a dialog
+  sheet or a macro sheet, and its readable worksheets with it. Hypothesis:
+  given a reproduction and a brief, the lane can narrow that to the
+  non-worksheet sheet in one run, as it did for the four defects before.
+- **Trade-off:** [the same entry](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), change 1 as extended by its
+  amendment "after the fixes landed" (`aa52e0d`, written before the run).
+- **Change:** `11d5d83c` on `rsi/auto-fix-20261202T0330`, base `bc7670b`,
+  merged as `34b1567`: `document-extract.ts` (+11/−2) names a non-worksheet
+  sheet on one line (`Sheet: <name> (chart sheet, no cells)`) and skips it,
+  and reads every worksheet as before;
+  `test/regression/native-read-chart-workbook.test.ts` (+107).
+- **Eval:** `node --experimental-strip-types --test test/regression/native-read-chart-workbook.test.ts`
+  — **red on `bc7670b`** (exit 1, 1 failing assertion, "a chart sheet must not
+  prevent workbook extraction"; the control green) **→ green on `11d5d83c`**
+  (2 of 2); with the workbook, the Main Agent read-file, the extractor and the
+  regression files 73 of 73. The Kernel reproduction, a built workbook with
+  one worksheet holding 59268317 and one chart sheet under the real worker and
+  a scripted model, failed before (run `8fadc453`, because `read_file`
+  answered "the workbook has an unreadable worksheet relationship") and
+  completed after (run `3793b7c7`). Four built variants (worksheet and chart
+  sheet, chart sheet first, chart only, dialog and macro) read as specified;
+  the pilot's embedded-chart workbook is byte-identical before and after; the
+  four refusals for damaged workbooks are unchanged. No pilot task was rerun.
+- **Benchmark run:** none, except the lane's own worker through
+  `http://127.0.0.1:3425` (the lane records no model id; `360/openai/gpt-6.1-terra`
+  is inferred). Phase 1: 6 calls, 41,328 tokens (38,458 in + 2,870 out),
+  26.9 s. Phase 2: 5 calls, 40,596 tokens (39,390 in + 1,206 out), 20.0 s.
+  81,924 in all.
+- **Execution chain:** found by the working agent at `ffbda643` with a built
+  two-sheet file and left in place, because the working agent does not edit a
+  lane patch; reproduced without a model call in an isolated clone home and
+  exported as one trace; the brief's test shape was checked red on the base
+  before the run; one lane run on a 7,654-character brief, no retry, the
+  patch not edited; in a clean worktree `npm test` 1615 of 1615, typecheck 0,
+  `lint:tests` 202 files clean, `npm run gate` PASS with the baseline
+  unchanged; merged at 11:40. The same pass landed change 5's six gate routing
+  cases (`10e8421`) and raised the fixture bound in
+  `test/regression-gate.test.ts` to 46 by hand (`9bc8aba`): on `c05b110` all
+  six cases return `threw:外部动作连接器尚未实现`, on the fix all six agree, and
+  `npm run gate` passes with routing 46. Saved as
+  `.clone-ai/external/diagnosis/followups-result.json`.
+- **Pros:** exercising the lane's first patch on files it was not built for
+  caught the defect the same morning, and the second run was small (one
+  `edit_file`). Trying the brief's test shape on the base before the run cost
+  nothing and showed the control text matched exactly.
+- **Cons / next time:** the first brief did not say what to do with a sheet
+  that is not a worksheet, so the lane chose the strict reading; a brief for a
+  reader should list the shapes the format allows. No gate case pins the
+  change, and the gate's plan-case evaluator cannot express the whole-word
+  controls.
+- **Reversal condition:** that of change 1: if the extracted text misleads,
+  narrow the formats rather than widen the reader.
+
 ### 2026-12-01 — Workspace-Bench-Lite runs through the harness end to end; one task costs the pilot's whole token budget
 
 - **Goal / hypothesis:** the adapter built in the two entries before this one

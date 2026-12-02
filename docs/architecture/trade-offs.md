@@ -60,7 +60,8 @@ results differ.
 independent reader. `src/workers/native-worker-factory.ts:128` reads every
 file as UTF-8 with no binary check, so an `.xlsx` came back as 215 lines with
 22,078 replacement characters and `isError: false`; the worker of task 329
-made 17 such calls, paging to line 380, and then wrote placeholders where the
+made 17 `read_file` calls, 14 of them on Office files, paging to line 380, and
+then wrote placeholders where the
 figures belonged (0 of 14 rubrics). `src/main-agent/tools/read-file.ts:505-511`
 maps only `.pdf`, `.docx` and `.doc` to the extractor, and
 `src/main-agent/document-extract.ts:158-167` has branches for those three
