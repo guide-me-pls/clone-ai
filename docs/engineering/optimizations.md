@@ -31,6 +31,155 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-02 — A worker's tool results are bounded over its whole transcript; the repeated rejected dispatch is checked where the pilot ran; a fresh worker per step stays
+
+- **Goal / hypothesis:** the pilot of 2026-12-01 spent 8,164,353 agent
+  tokens on three tasks, and a diagnosis of its journals, re-checked by an
+  independent reader, named three causes. (1) A worker never compacts, so
+  every read stays in its transcript and is sent again on each later call —
+  the 57 worker calls above 40,000 tokens of context cost 3,410,908 tokens,
+  41.8% of the total. (2) A rejected `dispatch_task` was re-sent 21 times in
+  task 100, 1,201,306 tokens, 31.4% of that task. (3) Every step starts from
+  a fresh worker that rediscovers the workspace. The hypothesis of this
+  entry: bounding what a worker re-sends removes the largest part of the
+  first cause without a model call, a summary or a new tool; the second
+  cause is already fixed and needs a check where the pilot ran; the third
+  needs a measurement after the first before it can be designed.
+- **Trade-off:** [A worker's tool results are bounded over its whole
+  transcript, not over one
+  round](../architecture/trade-offs.md#2026-12-02--a-workers-tool-results-are-bounded-over-its-whole-transcript-not-over-one-round),
+  committed as `e1c408a` at 14:36, before any code changed; its amendment
+  on the third cause ("a fresh worker for each step stays as it is") is
+  committed with this entry.
+- **Change:** `AgentToolResultBudget` in `src/agent/loop.ts` gains
+  `transcriptChars`, applied before every model call: tool results are cut
+  oldest first until their text fits, a cut keeps 200 characters or more of
+  the head and the tail, and the marker's count adds up over cuts.
+  `src/workers/native-agent-worker.ts` passes `transcriptChars: 48_000`. The
+  Main Agent's loop is not given the option, so nothing changes for it. No
+  new file under `src/`.
+- **Eval:** deterministic, with no model call. Every "before" is the new
+  test files copied into a disposable worktree of the commit named.
+  1. *The loop, twelve rounds of one 8,000-character read*
+     (`test/agent-loop.test.ts`, four tests). Command:
+     `node --experimental-strip-types --test test/agent-loop.test.ts`.
+     Before, on `e1c408a`: the three new loop tests and the new worker test
+     (item 2) all fail with `AssertionError`. After: 53 of 53 in the file.
+     The characters of tool results each request carries, seventh to
+     thirteenth — before: 48,000, 56,000, 64,000, 72,000, 80,000, 88,000,
+     96,000; after: 48,000, 47,996, 47,996, 47,996, 47,996, 47,997, 47,997.
+     The first six requests are the same before and after (0 to 40,000).
+     At the end the first six results are 237-character stubs, the seventh
+     is cut to 6,575, and the last five are whole. Three more cases pin
+     that only a tool result's text changes (the caller's message objects, a
+     long message that is not a tool result and an image in a result are
+     left as they are, and a result of 240 characters or fewer is never
+     cut); that a result cut on two rounds names everything missing (376 of
+     800 characters, where the last cut alone removed 300); and that a
+     marker a tool returns as its own output is not counted (308 characters
+     missing of 868, not 358).
+  2. *The worker, through its real `read_file`*
+     (`test/native-agent-worker.test.ts`, one test). Command:
+     `node --experimental-strip-types --test test/native-agent-worker.test.ts`.
+     Twelve windows of a 2,400-line file, each cut to 7,998 characters as it
+     is read. Before, on `e1c408a`: red, `AssertionError` — the thirteenth
+     request carries 95,976 characters of tool results. After: 17 of 17 in
+     the file, and the thirteenth request carries 47,998. The oldest window
+     keeps its header and its last line, and its marker says 20,259
+     characters are not shown of the 20,459 the tool returned.
+  3. *The repeated rejected dispatch, where the pilot ran*
+     (`test/main-agent-repeated-rejection.test.ts`, two tests; new in this
+     entry and not part of the change). Command:
+     `node --experimental-strip-types --test test/main-agent-repeated-rejection.test.ts`.
+     One `runMainAgentQuery` turn in an isolated clone home, the real
+     `dispatch_task`, and an in-process model endpoint that answers every
+     request with a dispatch the tool refuses, each worded differently, for
+     up to the pilot's 36. On `d87fc16` — the fix that accepts
+     `acceptance_criteria`, before the fix that stops a repeated rejection —
+     both tests are red: the endpoint received 37 requests (36 refusals and
+     a text answer) where 5 are expected. On `main`: green, 5 requests; the
+     journal's `usage.recorded` says 5 model calls and, at the pilot's
+     60,012 tokens per refused dispatch, 300,060 tokens. The token figure is
+     the endpoint's own script and shows the mechanism, not a measured
+     saving. That the pilot's key itself is accepted is shown by
+     `test/dispatch-task.test.ts` ("the tool accepts the alias and reaches
+     the run"), which was not changed here.
+  4. *The third cause*: no eval, because nothing changed; see the amendment.
+  5. *What the tests would let through.* Nine deliberate breaks of the
+     change, each applied to a private copy and run against the five tests
+     of items 1 and 2 — the guard that only a tool result is cut; the
+     240-character threshold; the rule that a marker counts only where a cut
+     leaves it; the count adding up over cuts; cutting at exactly the
+     budget; cutting the newest result first; the 200 characters a stub
+     keeps; editing the caller's message instead of replacing it; and the
+     worker's budget made ten times larger. Each of the nine fails at least
+     one of the five tests (four of them fail four tests); the unbroken code
+     passes all five. This was done by hand for this entry and is not part
+     of `npm run mutation`.
+- **Benchmark run:** not run. The live rerun of tasks 100 and 269 waits for
+  the owner's approval of its budget, as the task that produced this entry
+  required. The estimate to test, from the diagnosis and not from this
+  entry's work: 3,831,223 agent tokens on task 100 and 2,953,753 on 269
+  become at most about 1.6 million and 1.2 million, about 2.8 million in
+  all. The invocation, to be made from a clean worktree of the commit that
+  holds this entry (the adapter refuses a dirty tree, and this checkout has
+  other sessions' edits): `NODE_PATH=<upstream>/office-runtime/node_modules node --experimental-strip-types benchmark/external/workspace-bench/run.ts --upstream <repository root>/.clone-ai/external/workspace-bench --python <upstream>/.venv/bin/python --out benchmark/results/external/workspace-bench --task-ids 100,269 --judge-endpoint http://127.0.0.1:3425 --judge-model deepseek/deepseek-v4.1-flash --max-tokens 3500000 --timeout-ms 2000000 --keep`, with `<upstream>` the same directory; the agent's model and endpoint are the adapter's defaults, `deepseek/deepseek-v4.1-flash` at `http://127.0.0.1:3425`, as in the pilot. The caps are the pilot's own, so the rerun cannot spend more than the pilot's 3.5 million agent tokens; the judge is spent at its own endpoint and cost 1,011,496 tokens on task 100 and 603,217 on tasks 329 and 269 together in the pilot. `--keep` is new: the pilot deleted each clone home after its task, which is why its journals could not be read again; with it, each home's full journal keeps what the comparison needs — each step's `usage.recorded` with `cachedInputTokens`, and each read's path and window in its `tool_started` event.
+- **Execution chain:** one agent (the session that wrote this entry), no
+  repair lane and no model call in the product. Times are +0800.
+  (1) By 14:34: the three causes read against the current code and each
+  confirmed in it — the worker passes no `compact` option, has no round cap
+  unless a plan or the owner sets one, and its only budget is applied to one
+  batch's messages; `dependencyEvidence` is built for subagent work orders
+  only. (2) 14:36: the trade-off entry committed as `e1c408a` and pushed,
+  before any code changed — built in a private index so that other
+  sessions' edits stayed out, and checked in a detached worktree behind the
+  heavy lock: typecheck clean, `lint:tests` 202 files clean, `npm test`
+  1615 of 1615 in 11 s, `npm run gate` PASS. (3) The eval written next and
+  seen red on the unchanged loop, then the change, then green. Two of the
+  first reds were mistakes in the tests and not in the loop (an image looked
+  up at the wrong index; a count and a split worked out by hand), and three
+  expected values were corrected from the loop's own output. Then the
+  worker's wiring and its test, with both cause 1 test files copied into a
+  worktree of `e1c408a` and seen red there. (4) The cause 2 test through the
+  production entry, seen red in a worktree of `d87fc16` and green on `main`.
+  (5) By 14:47: the third cause read in the code and decided, and its
+  amendment written. (6) This entry and the CHANGELOG; then the four checks
+  on the commit's own tree, in a detached worktree behind the heavy lock:
+  typecheck clean, `lint:tests` 203 files clean, `npm test` 1622 of
+  1622, `npm run gate` PASS.
+- **Pros:** the change is small and sits where the measured cost arises;
+  the eval is exact (a count of characters, the same on every machine), is
+  red for the stated reason, and covers the three ways the new budget could
+  go wrong — cutting something that is not a tool result, losing an image,
+  and understating a marker. The cause 2 check runs the production entry
+  with the real tool, which the lane's own regression test (the loop with a
+  stand-in tool) did not.
+- **Cons / next time:** the token saving is an estimate; nothing here
+  measures it, and no result entry is written until a rerun does. The budget
+  is in characters, so what 48,000 characters are in tokens depends on the
+  script. A cut changes the request from the cut message on, and the
+  provider's prompt cache cannot serve the rest of that request; the journal
+  counts a cached token and an uncached token alike, so the tokens saved may
+  be worth more than the money saved — the rerun must report the uncached
+  share beside the total. The marker in a cut result is the same one a long
+  tool output gets, so it does not tell the model that an old result, unlike
+  a long one, can be read again in whole; whether the model re-reads is for
+  the rerun to show. Hand arithmetic produced four wrong expected values;
+  read them from the code's output first and then pin them. The
+  Main Agent's own transcript, its 15 to 17 KB of tool schemas, the
+  120-second timeout and the tool-call arguments in assistant messages are
+  untouched.
+- **Reversal condition:** copied from the trade-off. Raise the budget, or
+  reverse the change, if the rerun shows a worker re-reading what was cut so
+  often that its tokens do not fall by the estimated amount, or a
+  deliverable that failed for want of a passage that was cut (the reference
+  is 4 of 7 rubrics on task 100 and 0 of 18 on task 269). Change the unit
+  if a character budget proves wrong for a script. Move toward cutting in
+  large steps if the tokens fall while the uncached share rises enough to
+  matter to the owner. Design a carry-over between steps if a later step of
+  task 269 still spends 8.4% or more of the task's tokens on files an
+  earlier step already read.
+
 ### 2026-12-02 — Five pilot gaps closed: three by the repair lane, the protected-path pieces by hand under the owner's authorization
 
 - **Goal / hypothesis:** three diagnoses of the pilot's kept evidence (tasks

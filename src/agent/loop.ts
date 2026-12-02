@@ -211,6 +211,14 @@ export interface AgentToolResultBudget {
   perResultChars?: number;
   /** Characters kept across all tool results in one round. 单回合所有工具结果保留的总字符数。 */
   totalChars?: number;
+  /**
+   * Characters of tool-result text that one request may carry, counted over
+   * the whole transcript; the oldest results are cut first. Without it a
+   * result stays in every later request of the turn.
+   * 一次请求可携带的工具结果文本字符数，按整段对话记录计算；最旧的结果先被裁剪。
+   * 不设置时，一条结果会留在本回合之后的每一次请求里。
+   */
+  transcriptChars?: number;
 }
 
 export interface AgentLoopOptions {
@@ -334,6 +342,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           + "summary of what was built, what was verified, and what remains unverified. Do not start new work.",
       });
     }
+
+    // The transcript budget runs before every model call, so it bounds what
+    // the model is about to see and not only the newest batch of results.
+    // 对话记录预算在每次调用模型之前运行，因此它约束的是模型将要看到的内容，而不只是最新一组结果。
+    applyTranscriptResultBudget(messages, options.toolResultBudget?.transcriptChars);
 
     // Two consecutive compactions that remove nothing mean the newest turn alone
     // exceeds the window; stop with a typed reason instead of journaling the
@@ -632,6 +645,102 @@ function applyTotalResultBudget(messages: AgentMessage[], totalChars: number | u
     message.content = truncated.content;
     total -= content.length - truncated.content.length;
   }
+}
+
+/** A result this short or shorter is never cut by the transcript budget. 这么短或更短的结果从不被对话记录预算裁剪。 */
+const UNCUT_RESULT_CHARS = 240;
+/** The least text a cut leaves in a result, so the model can still see what it was. 裁剪后在结果里至少保留的文本，使模型仍能看出它是什么。 */
+const KEPT_RESULT_CHARS = 200;
+
+/**
+ * The marker a cut writes between the head and the tail of a result, and the
+ * number of the tool's characters it says are not shown.
+ * 裁剪在结果的头与尾之间写下的标记，以及它声明的工具输出中未显示的字符数。
+ */
+const RESULT_MARKER = /\n\.\.\. \[(\d+) characters truncated\] \.\.\.\n/;
+
+/**
+ * Keep the tool-result text of the whole transcript within a budget by
+ * cutting the oldest results first. The round budget (`totalChars`) sees one
+ * batch, so a step that reads one file in each round grows with every round
+ * while never crossing it; this budget is what stops that growth.
+ *
+ * Only the text of a tool result changes. The message is replaced rather than
+ * edited, so an object the caller passed in keeps its content. An image in a
+ * result is neither counted nor removed.
+ *
+ * 通过优先裁剪最旧的结果，把整段对话记录中的工具结果文本保持在预算内。回合预算（`totalChars`）
+ * 只看一组调用，所以每轮读一个文件的步骤每轮都在增长，却从不越过它；止住这种增长的是这项预算。
+ *
+ * 只有工具结果的文本会变化。消息是被替换而不是被编辑，因此调用方传入的对象保留其内容。结果里的
+ * 图片既不计数也不移除。
+ */
+function applyTranscriptResultBudget(messages: AgentMessage[], totalChars: number | undefined): void {
+  if (totalChars === undefined) return;
+  let total = 0;
+  for (const message of messages) total += toolResultText(message)?.length ?? 0;
+  for (let index = 0; index < messages.length && total > totalChars; index += 1) {
+    const message = messages[index]!;
+    const text = toolResultText(message);
+    if (text === undefined || text.length <= UNCUT_RESULT_CHARS) continue;
+    // 40 more than the excess go, so that the marker itself fits the budget.
+    // 比超出部分再多裁 40 个字符，使标记本身也放得进预算。
+    const cut = cutToolResult(text, Math.max(KEPT_RESULT_CHARS, text.length - (total - totalChars) - 40));
+    if (cut === text) continue;
+    total -= text.length - cut.length;
+    messages[index] = { ...message, content: replaceToolResultText(message, cut) };
+  }
+}
+
+/** The text of a tool result: its string content, or its first text part. 工具结果的文本：字符串内容，或第一个文本片段。 */
+function toolResultText(message: AgentMessage): string | undefined {
+  if (message.role !== "tool") return undefined;
+  if (typeof message.content === "string") return message.content;
+  const part = Array.isArray(message.content) ? message.content.find((candidate) => candidate.type === "text") : undefined;
+  return part?.type === "text" ? part.text : undefined;
+}
+
+/**
+ * The same message with the text of its first text part replaced; every
+ * other part, image or text, is kept as it is.
+ * 同一条消息，其第一个文本片段的文字已替换；其余片段——图片或文本——都原样保留。
+ */
+function replaceToolResultText(message: AgentMessage, text: string): AgentMessage["content"] {
+  if (typeof message.content === "string") return text;
+  if (!Array.isArray(message.content)) return message.content;
+  let replaced = false;
+  return message.content.map((part) => {
+    if (replaced || part.type !== "text") return part;
+    replaced = true;
+    return { ...part, text };
+  });
+}
+
+/**
+ * Keep the head and the tail of a result's text and name what is not shown.
+ *
+ * The count is the tool's own characters that are missing, not only those
+ * this cut removed: a result can be cut once by `perResultChars` and again
+ * on each later round, and a marker that named only the last cut would call
+ * a result missing 376 of its 800 characters "300 characters truncated". A
+ * marker in the text counts only where this loop leaves one, at the exact
+ * middle; a tool that returns this repository's own test files carries the
+ * words and no such position.
+ *
+ * 保留结果文本的头与尾，并写明哪些内容没有显示。
+ *
+ * 计数是工具输出中缺失的字符数，而不只是这一次裁掉的：一条结果可以先被 `perResultChars` 裁一次，
+ * 之后每轮再被裁，而只写明最后一次裁剪的标记会把一条缺了 376 个字符（原为 800 个）的结果说成
+ * "裁掉了 300 个字符"。文本中的标记只有在循环留下的位置（正中间）才算数；返回本仓库自己测试
+ * 文件的工具会带着这些字样，却没有这个位置。
+ */
+function cutToolResult(text: string, keep: number): string {
+  const found = RESULT_MARKER.exec(text);
+  const marker = found !== null && found.index === Math.ceil((text.length - found[0].length) / 2) ? found : null;
+  const missing = marker === null ? 0 : Number(marker[1]);
+  const shown = text.length - (marker === null ? 0 : marker[0].length);
+  if (shown <= keep) return text;
+  return `${text.slice(0, Math.ceil(keep / 2))}\n... [${missing + shown - keep} characters truncated] ...\n${text.slice(text.length - Math.floor(keep / 2))}`;
 }
 
 /**

@@ -1156,6 +1156,172 @@ test("a result is cut only past its limit", () => {
   });
 });
 
+/** The tool-result characters one request carries. 一次请求携带的工具结果字符数。 */
+function toolResultChars(messages: readonly AgentMessage[]): number {
+  return messages
+    .filter((message) => message.role === "tool")
+    .reduce((sum, message) => sum + (typeof message.content === "string" ? message.content.length : 0), 0);
+}
+
+test("a transcript budget bounds the tool results of every request, cutting the oldest first", async () => {
+  // In the Workspace-Bench pilot one worker step grew from 2,061 to 83,612
+  // tokens over 31 calls: the round budget sees one batch, so every read
+  // stayed in each later request. Twelve rounds of one 8,000-character read
+  // stand in for that step.
+  // Workspace-Bench 试点中一个 Worker 步骤在 31 次调用里从 2,061 增长到 83,612 token：回合预算只看
+  // 一组调用，于是每次读取都留在之后的每个请求里。这里用十二轮、每轮一次 8,000 字符的读取代表
+  // 那个步骤。
+  const ROUNDS = 12;
+  const run = async (transcriptChars: number | undefined): Promise<{ result: Awaited<ReturnType<typeof runAgentLoop>>; sent: number[] }> => {
+    // A different letter per round, so a cut can be traced to the round that read it.
+    // 每轮用不同的字母，就能把一次裁剪追溯到读它的那一轮。
+    const responses: Scripted[] = Array.from({ length: ROUNDS }, (_, round) => (request) => {
+      sent.push(toolResultChars(request.messages));
+      return { content: null, toolCalls: [call(`t${round}`, "read", { letter: String.fromCharCode(97 + round) })] };
+    });
+    const sent: number[] = [];
+    responses.push((request) => {
+      sent.push(toolResultChars(request.messages));
+      return { content: "Done.", toolCalls: [] };
+    });
+    const result = await runAgentLoop({
+      model: scriptedModel(responses),
+      tools: [tool("read", async (args) => ({ content: String(args.letter).repeat(8_000) }))],
+      messages: [{ role: "system", content: "system" }, userMessage("read twelve files")],
+      toolResultBudget: { perResultChars: 8_000, totalChars: 32_000, ...(transcriptChars === undefined ? {} : { transcriptChars }) },
+    });
+    return { result, sent };
+  };
+
+  // Without the budget every read stays in every later request.
+  // 没有这项预算时，每次读取都留在之后的每个请求里。
+  const unbounded = await run(undefined);
+  assert.equal(unbounded.sent.at(-1), 96_000);
+
+  const bounded = await run(48_000);
+  assert.equal(bounded.result.terminalReason, "completed");
+  assert.equal(bounded.result.toolCalls, ROUNDS);
+  // Under the budget nothing is touched; from the seventh request on, every
+  // request carries at most the budget, where the same step used to grow to
+  // 96,000 characters.
+  // 在预算之内不做任何改动；从第七次请求起，每次请求携带的工具结果不超过预算，而同一步骤原来会
+  // 增长到 96,000 个字符。
+  assert.deepEqual(bounded.sent.slice(0, 6), [0, 8_000, 16_000, 24_000, 32_000, 40_000]);
+  assert.deepEqual(bounded.sent.slice(6), [48_000, 47_996, 47_996, 47_996, 47_996, 47_997, 47_997]);
+  // The last five reads are whole and the first six are stubs: 100 characters
+  // of the head and as many of the tail stay, and the marker counts what the
+  // tool returned and does not show. The seventh read gave up the rest.
+  // 最后五次读取保持完整，前六次是残段：头尾各留 100 个字符，标记计的是工具返回而未显示的
+  // 字符数。其余部分由第七次读取让出。
+  const results = bounded.result.messages.filter((message) => message.role === "tool");
+  assert.deepEqual(
+    results.map((message) => String(message.content).length),
+    [237, 237, 237, 237, 237, 237, 6_575, 8_000, 8_000, 8_000, 8_000, 8_000],
+  );
+  assert.equal(results[0]!.content, `${"a".repeat(100)}\n... [7800 characters truncated] ...\n${"a".repeat(100)}`);
+  assert.equal(results.at(-1)!.content, "l".repeat(8_000));
+});
+
+test("a result that is cut again says how much of the tool's output is missing in all", async () => {
+  // Three reads of 800, 800 and 300 characters against a budget of 1,000: the
+  // first becomes a stub and the second loses 76 characters; on the next
+  // round the second is cut again. A marker that named only the last cut
+  // would say 300, and call a result with 424 of its 800 characters shown
+  // almost whole.
+  // 三次读取，分别为 800、800、300 个字符，预算为 1,000：第一条成为残段，第二条先被裁掉 76 个
+  // 字符；下一轮第二条再次被裁。只写明最后一次裁剪的标记会说 300，把一条只剩 424 个字符（原为
+  // 800）的结果说成几乎完整。
+  const sizes = [800, 800, 300];
+  const model = scriptedModel([
+    ...sizes.map((size, index) => ({ content: null, toolCalls: [call(`t${index}`, "read", { size })] })),
+    { content: "Done.", toolCalls: [] },
+  ]);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("read", async (args) => ({ content: "x".repeat(Number(args.size)) }))],
+    messages: [userMessage("read three files")],
+    toolResultBudget: { transcriptChars: 1_000 },
+  });
+
+  const [, second, third] = result.messages.filter((message) => message.role === "tool");
+  // 800 − 424: everything of the tool's output that is not shown.
+  // 800 − 424：工具输出中所有没有显示的部分。
+  assert.equal(second!.content, `${"x".repeat(212)}\n... [376 characters truncated] ...\n${"x".repeat(212)}`);
+  assert.equal(third!.content, "x".repeat(300));
+  assert.equal(toolResultChars(result.messages), 996);
+});
+
+test("a transcript budget changes only the text of a tool result, never another message, a short result or an image", async () => {
+  const image = { type: "image_url" as const, image_url: { url: "data:image/png;base64,AAAA" } };
+  const text = { type: "text" as const, text: "x".repeat(800) };
+  const first: AgentMessage = { role: "tool", toolCallId: "t0", content: [text, image] };
+  const second: AgentMessage = { role: "tool", toolCallId: "t1", content: "y".repeat(800) };
+  // A long message that is not a tool result, and a short one that is.
+  // 一条不是工具结果的长消息，以及一条很短的工具结果。
+  const request = userMessage("u".repeat(2_000));
+  const short: AgentMessage = { role: "tool", toolCallId: "s0", content: "n".repeat(230) };
+  const given: AgentMessage[] = [{ role: "system", content: "system" }, request, short, first, second];
+  const model = scriptedModel([{ content: "Done.", toolCalls: [] }]);
+  const result = await runAgentLoop({
+    model,
+    tools: [],
+    messages: given,
+    toolResultBudget: { transcriptChars: 1_000 },
+  });
+
+  // The caller's messages are not rewritten: a cut result is a new message,
+  // and every other message is the object the caller passed.
+  // 调用方的消息不被改写：被裁剪的结果是一条新消息，其余每条消息都是调用方传入的那个对象。
+  assert.deepEqual(first.content, [text, image]);
+  assert.equal(text.text, "x".repeat(800));
+  const [system, user, kept, cut, partly] = result.messages;
+  assert.equal(user, request);
+  // A result of 240 characters or fewer is never cut, so a short answer or
+  // error stays whole however far over the budget the transcript is.
+  // 240 字符以内（含）的结果从不被裁剪，因此无论对话记录超出预算多少，简短的回答或错误都保持完整。
+  assert.equal(kept, short);
+  // 200 characters of text stay, and the image is still the result's second part.
+  // 保留 200 个字符的文本，图片仍是结果的第二个片段。
+  assert.deepEqual(cut, {
+    role: "tool",
+    toolCallId: "t0",
+    content: [{ type: "text", text: `${"x".repeat(100)}\n... [600 characters truncated] ...\n${"x".repeat(100)}` }, image],
+  });
+  // The newest result gives up only what is still over the budget.
+  // 最新的结果只让出仍然超出预算的那部分。
+  assert.match(String(partly.content), /^\y{247}\n\.\.\. \[306 characters truncated\] \.\.\.\n\y{247}$/);
+  // 230 and 236 and 530: the budget of 1,000 is met, and the base64 image is not counted.
+  // 230 加 236 加 530：满足 1,000 的预算，而 base64 图片不计数。
+  assert.equal(result.messages.filter((message) => message.role === "tool").reduce((sum, message) => sum + messageTextLength(message), 0), 996);
+});
+
+/** The text of one message: its string content, or the text of its parts. 一条消息的文本：字符串内容，或各片段中的文字。 */
+function messageTextLength(message: AgentMessage): number {
+  if (typeof message.content === "string") return message.content.length;
+  return Array.isArray(message.content)
+    ? message.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0)
+    : 0;
+}
+
+test("a marker that came from the tool's own output is not counted as missing text", async () => {
+  // A worker that reads this repository's own test files gets their marker
+  // lines back as text. Only a marker where a cut leaves one, at the exact
+  // middle of the text, says what is missing.
+  // 读取本仓库自己测试文件的 Worker 会把其中的标记行当作文本读回来。只有在裁剪留下的位置
+  // （文本的正中间）的标记，才说明缺了多少。
+  const own = `${"x".repeat(400)}\n... [50 characters truncated] ...\n${"x".repeat(433)}`;
+  const result = await runAgentLoop({
+    model: scriptedModel([{ content: "Done.", toolCalls: [] }]),
+    tools: [],
+    messages: [{ role: "tool", toolCallId: "r0", content: own }],
+    toolResultBudget: { transcriptChars: 600 },
+  });
+
+  // The tool returned 868 characters and 560 are shown: 308 are missing, not 358.
+  // 工具返回了 868 个字符，显示了 560 个：缺 308 个，而不是 358 个。
+  assert.equal(result.messages[0]!.content, `${"x".repeat(280)}\n... [308 characters truncated] ...\n${"x".repeat(280)}`);
+});
+
 test("a retryable failure is recognised by its kind, not only by its words", () => {
   assert.equal(isRetryableModelError(Object.assign(new Error("The operation was aborted"), { name: "TimeoutError" })), true, "a timeout is named, and its message need not say so");
   assert.equal(isRetryableModelError(new DOMException("cancelled", "AbortError")), false, "an abort is final");

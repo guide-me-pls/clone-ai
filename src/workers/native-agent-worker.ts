@@ -392,7 +392,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
               ? { behavior: "allow" as const }
               : { behavior: "deny" as const, reason: decision.reason };
           },
-          toolResultBudget: { perResultChars: 8_000, totalChars: 32_000 },
+          // A step has no round cap, and its files stay where it read them: a
+          // result that has grown old is cut before it is sent again, instead
+          // of being re-sent on every later call of the step.
+          // 步骤没有轮次上限，而它读过的文件还在原处：已经变旧的结果在下一次发送之前被裁剪，
+          // 而不是在步骤之后的每次调用里重发。
+          toolResultBudget: { perResultChars: 8_000, totalChars: 32_000, transcriptChars: 48_000 },
           // Every round trip and every tool call reaches the Kernel, so its
           // budgets count real activity and the audit shows what happened.
           // 每次模型往返与每次工具调用都抵达 Kernel，使预算统计真实活动，审计也显示发生了什么。

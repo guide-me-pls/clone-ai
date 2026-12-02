@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A worker's tool results are bounded over its whole transcript
+
+A worker step no longer re-sends every file it has read on each of its later calls. Its tool results are now bounded at 48,000 characters across the whole transcript: the oldest are cut first, each cut keeping the head and the tail of the text and a marker that says how much is missing. Before, only one round's results were bounded, so a step grew with every read — one step of the Workspace-Bench pilot reached 83,612 tokens over 31 calls. In a scripted run of twelve reads, the thirteenth request now carries 47,997 characters of tool results instead of 96,000. What this saves in tokens on a real task is an estimate (about 2.0 million of the pilot's 8.2 million) until tasks 100 and 269 are rerun with the owner's approval.
+
+Checked and not changed: a Main Agent turn that keeps re-sending a refused dispatch stops after five requests, where a scripted turn before the fix made 37; and each step still starts from a fresh worker, with the reason and the condition to revisit it written down. Details: [the optimization log](docs/engineering/optimizations.md#2026-12-02--a-workers-tool-results-are-bounded-over-its-whole-transcript-the-repeated-rejected-dispatch-is-checked-where-the-pilot-ran-a-fresh-worker-per-step-stays).
+
+### Worker 的工具结果按整段对话记录设上限
+
+Worker 步骤不再在之后的每次调用里重发它读过的每一个文件。它的工具结果现在按整段对话记录设 48,000 字符的上限：最旧的先裁，每次裁剪保留文本的头与尾，以及一条写明缺了多少的标记。以前只有单个回合的结果受约束，于是步骤每读一次就增长一次——Workspace-Bench 试点中一个步骤在 31 次调用里达到了 83,612 token。在一段十二次读取的脚本化运行里，第十三次请求现在携带 47,997 个字符的工具结果，而不是 96,000 个。这在真实任务上能省多少 token 仍是估计（约为试点 8.2 百万中的 2.0 百万），要等所有者批准后重跑 100 与 269 两题才能确定。
+
+已检查、未改动：Main Agent 的一回合如果不断重发被拒的派发，会在第五次请求后停下，而修复前的一段脚本化回合发了 37 次；每一步仍然从一个新的 Worker 开始，其中的理由与重新考虑的条件已经写明。细节见[优化日志](docs/engineering/optimizations.zh-CN.md#2026-12-02--worker-的工具结果按整段对话记录设上限重复被拒的派发在试点运行的地方得到检查每一步仍然使用一个新的-worker)。
+
 ### The worker reads Excel and PowerPoint files; a refused dispatch says why
 
 The worker's `read_file` can now open `.xlsx`, `.xlsm`, `.pptx`, `.docx` and `.pdf` and return their text — sheet by sheet, slide by slide — where an Excel file came back as garbage that it then copied into the report. Any other binary file is refused with a reason instead of being returned as decoded bytes. The Main Agent's `read_file` reads the same formats through the same code, where a workbook was refused as "binary". Dates in a workbook appear as Excel's numbers, and the first line of the text says so. A workbook that holds a chart sheet, a dialog sheet or a macro sheet is read as well: such a sheet is named on one line and skipped, where it first made the whole file unreadable.
@@ -14,7 +26,7 @@ A request that mentions payments, workbooks or a buyer list is no longer refused
 
 `dispatch_task` now accepts `acceptance_criteria` as well as `acceptanceCriteria`, and when the key is missing the error names the key it looked for instead of only saying that a criterion is needed. A dispatch — or any tool call — that keeps being rejected with the same answer in different words stops the turn after five tries, with a warning after three, instead of burning tokens until the model gives up.
 
-Each change has a test that failed before it and passes after it. Still open: the worker has no spreadsheet writer, so a task that demands an Excel deliverable is still not met; and the causes of the pilot's token use are measured but not addressed. Details: [the optimization log](docs/engineering/optimizations.md).
+Each change has a test that failed before it and passes after it. Still open: the worker has no spreadsheet writer, so a task that demands an Excel deliverable is still not met; and the causes of the pilot's token use are measured, and the first of them is addressed in the entry above. Details: [the optimization log](docs/engineering/optimizations.md).
 
 ### Worker 能读 Excel 与 PowerPoint 文件；被拒的派发会说明原因
 
@@ -24,7 +36,7 @@ Worker 的 `read_file` 现在能打开 `.xlsx`、`.xlsm`、`.pptx`、`.docx` 与
 
 `dispatch_task` 现在同时接受 `acceptance_criteria` 与 `acceptanceCriteria`；缺少这个键时，错误会点明它找的是哪个键，而不是只说需要一个验收标准。一个派发——或任何工具调用——如果换着说法反复得到同一个拒绝答复，试到第五次就会停下回合（第三次后先警告），不再一直烧 token 直到模型自己放弃。
 
-每项改动都有改动前失败、改动后通过的测试。仍未解决：Worker 没有电子表格写入器，要求交付 Excel 文件的任务仍然完不成；试点 token 开销的成因已测出但尚未处理。细节见[优化日志](docs/engineering/optimizations.zh-CN.md)。
+每项改动都有改动前失败、改动后通过的测试。仍未解决：Worker 没有电子表格写入器，要求交付 Excel 文件的任务仍然完不成；试点 token 开销的成因已测出，其中第一个已在上面一节处理。细节见[优化日志](docs/engineering/optimizations.zh-CN.md)。
 
 ### Workspace-Bench-Lite is wired in and piloted: the chain works, the budget does not
 

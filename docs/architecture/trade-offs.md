@@ -86,6 +86,46 @@ alternative (e) if the rerun shows the tokens falling while the uncached
 share — the gateway's rows carry `in` and `cache_read` separately — rises
 enough to matter to the owner.
 
+**Amendment, 2026-12-02, on the third cause: a fresh worker for each step
+stays as it is.** The pilot's third measured cause was rediscovery — task
+269's second step listed and read the same spreadsheet and CSV files as its
+first (about 248,000 of the task's 2,953,753 tokens, 8.4%) — and nothing is
+changed for it now.
+
+1. *The proposed mechanism cannot do the work.* `dependencyEvidence` reaches
+   a worker only on the subagent path (`src/core/runtime.ts:704-708`,
+   `:1126`), never a single-agent step (`:989-1001`); and an evidence row
+   is a kind, a summary and a locator (`src/core/contracts.ts:219-233`), so
+   it names a file and holds none of its content. A worker told that an
+   earlier step read `a.csv` still reads `a.csv`.
+2. *Most of what was measured is the first cause.* A step that has read k
+   windows pays for all k on each later call. By arithmetic — one
+   8,000-character result per call, a fixed base of 2,061 tokens, and the
+   ratio the pilot's step implies (83,612 tokens at its 31st call, about
+   0.34 tokens per character) — such a step costs about 1,327,900 tokens
+   over 31 calls without the budget and about 512,400 with it (61% less);
+   over 20 calls, 557,700 against 310,300 (44%); over 10 calls, 142,900
+   against 126,600 (11%). These are estimates from three assumptions, not a
+   measurement. What remains is each window's first reading.
+3. *Carrying that reading is a new contract:* what the Kernel may quote
+   from one worker's answer to the next, how much of it, and how it is marked
+   as data rather than as an instruction. It would be written on the
+   protected `src/core/runtime.ts`. Designing it before a rerun shows what
+   the budget leaves would be a guess.
+
+**When to design it.** If the rerun of task 269 shows a later step still
+spending as large a share of the task's tokens as the pilot's second step
+did (8.4%) on files that an earlier step of the same run had already read,
+then the Kernel should quote earlier steps' answers in the next step's
+runtime facts, as background facts. The rerun's journals hold what the
+measure needs: each step's `usage.recorded` and each read's path and window
+in its `tool_started` event.
+
+**Not decided here either.** A plan step of task 100 read its own output
+back in 33 windows (939,000 tokens). The budget above bounds what those
+windows cost the step's later calls; why a worker checks a long file of its
+own in 8,000-character windows is a question about its tools.
+
 ## 2026-12-02 — The worker reads documents, a rejected dispatch names its key, and a repeated rejection stops the turn; the protected paths are fixed by hand under the owner's authorization
 
 **Decision.** Three changes close the product gaps the Workspace-Bench pilot

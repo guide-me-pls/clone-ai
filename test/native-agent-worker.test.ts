@@ -335,6 +335,55 @@ test("a worker that repeats the same call reports no_progress instead of complet
   assert.equal(events.some((event) => event.type === "completed"), false);
 });
 
+test("a step's later requests carry no more tool-result text than the transcript budget", async (t) => {
+  // In the Workspace-Bench pilot one worker step grew from 2,061 to 83,612
+  // tokens over 31 calls, because every window it read stayed in the
+  // transcript. Twelve windows of one file stand in for that step; without
+  // the budget the twelfth request carries all twelve again.
+  // Workspace-Bench 试点中一个 Worker 步骤在 31 次调用里从 2,061 增长到 83,612 token，因为它
+  // 读过的每个窗口都留在对话记录里。这里用同一个文件的十二个窗口代表那个步骤；没有这项预算时，
+  // 第十二次请求会再次携带全部十二个窗口。
+  const directory = await workspace(t);
+  await writeFile(join(directory, "big.txt"), Array.from({ length: 2_400 }, (_value, index) => `${String(index).padStart(5, "0")} ${"x".repeat(95)}\n`).join(""), "utf8");
+  const sent: number[] = [];
+  const resultChars = (messages: AgentModelRequest["messages"]): number => messages
+    .filter((message) => message.role === "tool")
+    .reduce((sum, message) => sum + (typeof message.content === "string" ? message.content.length : 0), 0);
+  const responses: Array<AgentModelResponse | ((request: AgentModelRequest) => AgentModelResponse)> = Array.from({ length: 12 }, (_value, index) => (request: AgentModelRequest) => {
+    // The model receives the live transcript, so each request is measured as it is made.
+    // 模型收到的是活的对话记录，所以每次请求在发出时测量。
+    sent.push(resultChars(request.messages));
+    return { content: null, toolCalls: [{ id: `w${index}`, name: "read_file", arguments: JSON.stringify({ path: "big.txt", offset: 1 + index * 200, limit: 200 }) }] };
+  });
+  responses.push((request: AgentModelRequest) => {
+    sent.push(resultChars(request.messages));
+    return { content: "Read every window.", toolCalls: [] };
+  });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({ id: "n", label: "N", tools: fileTools(), createClient: () => fakeClient(responses, requests) });
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute(assignment(directory))) events.push(event);
+  assert.equal(events.some((event) => event.type === "completed"), true, "the step still completes");
+
+  // Each window is cut to 8,000 characters as it is read. The first seven
+  // requests grow as before; the rest carry at most the worker's budget of
+  // 48,000 characters, where twelve such windows make 95,976.
+  // 每个窗口在读到时就被裁到 8,000 个字符。前七次请求照常增长；其余请求携带的不超过 Worker 的
+  // 48,000 字符预算，而十二个这样的窗口共有 95,976 个字符。
+  assert.deepEqual(sent, [0, 7_998, 15_996, 23_994, 31_992, 39_990, 47_988, 47_998, 47_998, 47_998, 47_998, 47_998, 47_998]);
+  // The oldest window keeps its header and its last line, so the model still
+  // knows which window it may read again. Its marker counts from what the
+  // tool returned, 20,459 characters, and not only from the cut the
+  // transcript budget made.
+  // 最旧的窗口保留它的头部与最后一行，模型仍知道可以重新读哪个窗口。它的标记从工具返回的
+  // 20,459 个字符算起，而不只算对话记录预算裁掉的部分。
+  const oldest = requests.at(-1)!.messages.find((message) => message.role === "tool")!;
+  assert.match(
+    String(oldest.content),
+    /^\(2401 lines total; showing 1-200; continue with offset=201\)\n[^\n]{40}\n\.\.\. \[20259 characters truncated\] \.\.\.\n[^\n]{100}$/,
+  );
+});
+
 test("the worker has no round cap unless the plan or owner sets one", () => {
   // Without a plan budget or owner setting there is no cap: the model decides.
   // 没有计划预算或所有者设置时没有上限：由模型决定。
