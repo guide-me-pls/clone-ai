@@ -290,7 +290,9 @@ function xmlTexts(xml: string, tag: string): string {
 
 function extractWorkbookText(bytes: Buffer): string {
   const workbook = requiredZipText(bytes, "xl/workbook.xml");
-  const rels = relationships(requiredZipText(bytes, "xl/_rels/workbook.xml.rels"), "xl", /^xl\/worksheets\/[^/]+\.xml$/);
+  const relsXml = requiredZipText(bytes, "xl/_rels/workbook.xml.rels");
+  const rels = relationships(relsXml, "xl", /^xl\/worksheets\/[^/]+\.xml$/);
+  const otherSheets = relationships(relsXml, "xl", /^xl\/(chartsheets|dialogsheets|macrosheets)\/[^/]+\.xml$/);
   const sharedXml = readZipEntry(bytes, "xl/sharedStrings.xml")?.toString("utf8") ?? "";
   const shared = Array.from(sharedXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si\s*>/g), (match) => xmlTexts(match[1] ?? "", "t"));
   const sheets: string[] = [];
@@ -298,7 +300,14 @@ function extractWorkbookText(bytes: Buffer): string {
     const name = xmlAttribute(sheet[0], "name");
     const id = xmlAttribute(sheet[0], "r:id");
     const path = id === undefined ? undefined : rels.get(id);
-    if (name === undefined || path === undefined) throw new Error("the workbook has an unreadable worksheet relationship");
+    if (name === undefined) throw new Error("the workbook has an unreadable worksheet relationship");
+    if (path === undefined) {
+      const otherPath = id === undefined ? undefined : otherSheets.get(id);
+      if (otherPath === undefined) throw new Error("the workbook has an unreadable worksheet relationship");
+      const kind = otherPath.startsWith("xl/chartsheets/") ? "chart" : otherPath.startsWith("xl/dialogsheets/") ? "dialog" : "macro";
+      sheets.push(`Sheet: ${name} (${kind} sheet, no cells)`);
+      continue;
+    }
     const xml = requiredZipText(bytes, path);
     const rows: string[] = [];
     for (const row of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row\s*>)/g)) {
