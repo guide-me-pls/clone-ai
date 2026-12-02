@@ -156,6 +156,12 @@
     "routing/plan-optimize-is-research-without-delivery": "read-only-lookup:readOnly=true:read_only",
     "routing/plan-english-review-is-readonly": "read-only-lookup:readOnly=true:read_only",
     "routing/plan-english-readonly-marker": "read-only-lookup:readOnly=true:read_only",
+    "routing/plan-payment-notes-is-not-an-external-action": "direct-response:readOnly=false:read_only",
+    "routing/plan-workbook-inventory-is-not-an-external-action": "direct-response:readOnly=false:read_only",
+    "routing/plan-buyer-reply-is-not-an-external-action": "direct-response:readOnly=false:read_only",
+    "routing/plan-notebook-summary-is-not-an-external-action": "direct-response:readOnly=false:read_only",
+    "routing/plan-sender-listing-is-not-an-external-action": "direct-response:readOnly=false:read_only",
+    "routing/plan-uploads-listing-is-not-an-external-action": "direct-response:readOnly=false:read_only",
     "cassette/560e7a43-prose-path-is-not-a-required-input": "fail",
     "cassette/fa36a720-directory-paths-are-not-file-promises": "pass"
   }
