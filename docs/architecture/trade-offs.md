@@ -123,6 +123,27 @@ step and cannot, so a declared dispatch cannot lose a real refusal. Reverse
 (5) if a whole-word match lets a real external action through; then add that
 compound to the terms rather than return to matching inside words.
 
+
+**Amendment, 2026-12-02, after the fixes landed.** Two additions, both inside
+the owner authorization of that day.
+
+- Change 1 is extended: a sheet that is not a worksheet (a chart sheet, a
+  dialog sheet, a macro sheet) is named on one line and skipped, and every
+  worksheet of the workbook is read. Before, one such sheet made the reader
+  refuse the whole workbook, which the working agent found in the lane first
+  patch and left for a second lane run rather than edit it. The repair lane
+  made this change as well: commit 11d5d83c, one run, 81,924 tokens.
+- The routing cases that pin change 5 (six, in
+  `benchmark/gate/routing-cases.json`) raise the shipped routing fixture from
+  40 to 46 cases, and `test/regression-gate.test.ts:431` pins that fixture at
+  no more than 40. That file is on the lane protected list, so its bound is
+  raised to 46 by hand under the owner authorization, and it still fails when
+  cases fall below 25 or are added beyond 46. The whole-word controls ("pay
+  the invoice", "book the flight") are not in the gate: the gate plan-case
+  evaluator calls the planner with a worker-only roster, which refuses every
+  external cue, so a case that expects an external step cannot be expressed
+  there today. Those controls are pinned by the regression test the lane wrote.
+
 ## 2026-12-01 — Node.js 26 is the minimum everywhere: the macOS app bundles a Node.js 26 and the Windows sidecar targets it
 
 **Decision.** `engines.node` is `>=26`; `scripts/build-macos-app.mjs` (`findNodeRuntime`)
