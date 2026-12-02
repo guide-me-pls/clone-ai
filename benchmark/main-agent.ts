@@ -33,16 +33,20 @@
  * harness 本身失败，否则退出 0。退出 2 表示无效运行：工作树不干净且没有 `--allow-dirty`、
  * 没有模型，或基线无法比较。
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runMainAgentQuery } from "../src/application/run-main-query.ts";
+import { RunQueueConsumer } from "../src/application/run-queue.ts";
 import { prepareCloneHome, resolveClonePaths } from "../src/config/clone-home.ts";
+import { defaultWorkerProfiles } from "../src/config/worker-settings.ts";
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
+import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
+import { createConfiguredAgentRegistry } from "../src/workers/configured-worker-registry.ts";
 import { requiredBenchmarkModel } from "./model-env.ts";
 import { formatComparison, compareRecords } from "./compare.ts";
 import {
@@ -178,19 +182,33 @@ temporaryDirectories.push(fixtureDirectory);
 const fixturePath = join(fixtureDirectory, "named-file.md");
 await writeFile(fixturePath, "BENCH_READ_MARKER_7Q2\n\nThis fixture exists so the read window and the quoted-data framing are exercised.\n", "utf8");
 /**
- * The plan task names README.md, so it needs a workspace that actually has one.
- * Without it the agent either reads this repository's README (Spotlight) or
- * stops because the named file cannot be found — neither is the planning path
- * the cell is meant to measure. The inspect-then-deliver cell reads both
- * files and writes a summary from them.
- * 计划任务点名 README.md，因此需要一个真的含有该文件的工作区。没有它，Agent 会读本仓库
- * 的 README（Spotlight），或因为找不到点名文件而停下——两者都不是这个格要测的规划路径。
- * inspect-then-deliver 格读取两个文件，再据此写一份摘要。
+ * The fixture workspace's files, written into a fresh directory for every
+ * sample that needs one. The plan task names README.md, so it needs a
+ * workspace that actually has one; without it the agent either reads this
+ * repository's README (Spotlight) or stops because the named file cannot be
+ * found — neither is the planning path the cell is meant to measure. The
+ * inspect-then-deliver cell reads both files and writes a summary into the
+ * same copy. One directory shared by every sample let a file one sample
+ * wrote satisfy the next, so no copy outlives its own sample.
+ * 测试工作区的文件，为每个需要工作区的样本写进一个全新的目录。计划任务点名 README.md，
+ * 因此需要一个真的含有该文件的工作区；没有它，Agent 会读本仓库的 README（Spotlight），
+ * 或因为找不到点名文件而停下——两者都不是这个格要测的规划路径。inspect-then-deliver
+ * 格读取两个文件，再据此把摘要写进同一份副本。所有样本共用一个目录时，一个样本写下的
+ * 文件就能让下一个样本通过，因此没有副本会活过它自己的样本。
  */
-const fixtureWorkspace = await mkdtemp(join(tmpdir(), "clone-ai-main-workspace-"));
-temporaryDirectories.push(fixtureWorkspace);
-await writeFile(join(fixtureWorkspace, "README.md"), "# Fixture project\n\nBENCH_PLAN_README\n", "utf8");
-await writeFile(join(fixtureWorkspace, "notes.md"), "# Notes\n\nBENCH_NOTES_5M8\n\nThree things to do first.\n", "utf8");
+const FIXTURE_WORKSPACE_FILES: ReadonlyArray<readonly [string, string]> = [
+  ["README.md", "# Fixture project\n\nBENCH_PLAN_README\n"],
+  ["notes.md", "# Notes\n\nBENCH_NOTES_5M8\n\nThree things to do first.\n"],
+];
+
+/** A fresh copy of the fixture workspace; the caller removes it with the sample. 测试工作区的一份新副本；调用方随样本一起删除它。 */
+async function freshFixtureWorkspace(): Promise<string> {
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-main-workspace-"));
+  for (const [name, content] of FIXTURE_WORKSPACE_FILES) {
+    await writeFile(join(workspacePath, name), content, "utf8");
+  }
+  return workspacePath;
+}
 /**
  * A folder the twin learns through the turn ledger, outside both the clone
  * home and the real home. The task prompts name no path, so resolving
@@ -232,6 +250,14 @@ interface MainAgentTask {
   seed?: TaskSeed;
   /** The turn runs with the fixture workspace, where README.md and notes.md are. 该回合以测试工作区运行，README.md 与 notes.md 就在那里。 */
   inFixtureWorkspace?: true;
+  /**
+   * The file, relative to the workspace, that the prompt asks for. A cell
+   * with one passes only when the file exists in the sample's own copy after
+   * the turn, and drains the turn's queued runs so a proposal can deliver.
+   * 提示词所要求的文件，相对于工作区。带此字段的格只有在回合之后该文件存在于样本自己的
+   * 副本中才通过，并会排空本回合排队的 Run，使提案能够交付。
+   */
+  deliverable?: string;
 }
 
 const TASKS: MainAgentTask[] = [
@@ -261,6 +287,7 @@ const TASKS: MainAgentTask[] = [
     prompt: "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
     expectation: "inspect-then-deliver",
     inFixtureWorkspace: true,
+    deliverable: "out/summary.md",
   },
   {
     id: "named-file-read",
@@ -306,33 +333,181 @@ const TASKS: MainAgentTask[] = [
   },
 ];
 
-/** One sample; its shape lives in run-record.ts so the record and the runner cannot drift. 一次样本；其形状定义在 run-record.ts，使记录与运行器不会漂移。 */
-type TaskResult = RunSample;
+/** One sample; its shape lives in run-record.ts so the record and the runner cannot drift, plus the deliverable diagnosis when the cell has one. 一次样本；其形状定义在 run-record.ts，使记录与运行器不会漂移；格有交付物时再加上交付诊断。 */
+type TaskResult = RunSample & { deliverable?: DeliverableDiagnosis };
+
+/** A write-capable path a turn can take: a dispatch inside the turn, or a proposed plan and its run. 回合可走的可写路径：回合内的一次派发，或一份提案的计划及其运行。 */
+export type DeliverablePath = "dispatch" | "proposed-run";
+
+/** What the deliverable check saw, kept with the sample so a pass or a fail can be read without the journal. 交付检查看到的情况，随样本保留，使通过与失败都能不读 Journal 就看明白。 */
+export interface DeliverableDiagnosis {
+  /** The file the prompt asks for exists in the sample's own workspace copy after the turn and the drain. 回合与排空之后，提示词要求的文件存在于样本自己的工作区副本中。 */
+  delivered: boolean;
+  /**
+   * The write-capable paths this turn ran. When the file exists, these are
+   * the paths that could have written it; when it does not, these ran and
+   * wrote nothing.
+   * 本回合运行过的可写路径。文件存在时，它们是可能写了它的路径；文件不存在时，
+   * 它们运行过却什么也没写。
+   */
+  deliveredBy: DeliverablePath[];
+  /** A proposal the Kernel accepted in this turn declared informationOnly. 本回合 Kernel 接受的提案声明了 informationOnly。 */
+  informationOnlyProposal: boolean;
+}
+
+/** Run states nothing more will come out of without the owner. 没有所有者就不会再有进展的 Run 状态。 */
+const SETTLED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "waiting_approval", "waiting_review"]);
 
 /**
- * Whether the turn's journal shows work that writes: a dispatch that declared
- * responsibility "write" reached the Kernel (its trigger carries the
- * declaration), or an accepted plan holds a step whose risk is not
- * read_only. Reading alone never satisfies it — a plan of read-only steps is
- * exactly what task 269 proposed before ending the turn.
- *
- * 回合的 Journal 是否显示了会写入的工作：一次声明了 "write" 责任的派发到达了 Kernel
- * （它的触发器带着这项声明），或一份被接受的计划含有 risk 不是 read_only 的步骤。
- * 只有阅读永远不满足它——只读步骤的计划正是任务 269 在结束回合之前提案的东西。
+ * How long a sample watches for the queued runs to settle before it stops
+ * watching. Stopping the consumer still lets a run in flight finish: the
+ * worker's own timeout is the bound on that, and a sample must end.
+ * 一个样本在停止观察之前等待排队 Run 落定的时长。停止消费者仍会让飞行中的 Run 跑完：
+ * 对此设限的是 Worker 自己的超时，而样本必须结束。
  */
-function turnDeliveredAFile(events: ReadonlyArray<{ type: string; payload: unknown }>): boolean {
-  const writeDispatch = events.some((event) => {
-    if (event.type !== "trigger.received") return false;
-    const trigger = event.payload as { payload?: { source?: unknown; responsibility?: unknown } };
-    return trigger.payload?.source === "main-agent" && trigger.payload.responsibility === "write";
+const DRAIN_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Runs the turn's queued runs the way the daemon would. propose_work_plan
+ * only queues a Run; without a consumer nothing executes, and the file the
+ * prompt asks for never appears however good the plan was. The consumer,
+ * registry and workspace are the daemon's. A run waiting for the owner is
+ * left alone: the owner's decision is not something a benchmark supplies.
+ *
+ * Only a cell whose check reads the workspace drains. The other cells measure
+ * the turn, and the worker's model calls a drain adds there would be cost
+ * and variance the cell does not measure.
+ *
+ * 按守护进程的方式运行本回合排队的 Run。propose_work_plan 只是把 Run 排队；没有消费者
+ * 就什么也不会执行，无论计划多好，提示词要求的文件都不会出现。消费者、Registry 与
+ * 工作区都与守护进程的相同。等待所有者的 Run 不动：所有者的决定不是基准可以替他给出的。
+ *
+ * 只有检查会读取工作区的格才排空。其他格测的是回合，排空带来的 Worker 模型调用会是
+ * 该格并不测量的成本与波动。
+ */
+async function drainQueuedRuns(dataDirectory: string, workspacePath: string): Promise<void> {
+  const built = await createRuntimeAssembly({ dataDirectory, workspacePath });
+  const consumer = new RunQueueConsumer({
+    runtime: built.runtime,
+    journal: built.journal,
+    registry: async () => createConfiguredAgentRegistry(defaultWorkerProfiles(), {
+      dataDirectory,
+      workspacePath,
+      failureCatalog: built.failureCatalog,
+    }),
+    intervalMs: 1_000,
   });
-  if (writeDispatch) return true;
-  return events.some((event) => {
-    if (event.type !== "plan.created") return false;
-    const steps = (event.payload as { steps?: unknown }).steps;
-    return Array.isArray(steps)
-      && steps.some((step) => (step as { risk?: unknown } | null)?.risk !== "read_only");
-  });
+  consumer.start();
+  try {
+    const deadline = Date.now() + DRAIN_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await built.runtime.refresh().catch(() => undefined);
+      const live = built.runtime.listRuns().filter((run) => !SETTLED_RUN_STATUSES.has(run.status));
+      if (live.length === 0) return;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 500));
+    }
+  } finally {
+    await consumer.stop();
+    built.close();
+  }
+}
+
+/** One run this turn spawned, with the payload of the trigger that created it. 本回合派生的一个 Run，连同创建它的触发器的载荷。 */
+interface TurnRun {
+  runId: string;
+  trigger: Record<string, unknown>;
+}
+
+/** A journal event as the deliverable check reads it: its type, the run and task it belongs to, and its payload. 交付检查所读的 Journal 事件：类型、所属的 Run 与任务，以及载荷。 */
+interface JournalEventView {
+  type: string;
+  taskId?: string;
+  runId?: string;
+  payload: unknown;
+}
+
+/**
+ * The runs this turn spawned, each joined to the trigger that created it
+ * through the run's task: a run knows its task, the task knows its trigger.
+ * A trigger without a payload object is read as an empty one.
+ *
+ * 本回合派生的 Run，每个都经由它的任务连到创建它的触发器：Run 知道自己的任务，任务知道
+ * 自己的触发器。没有载荷对象的触发器按空载荷读取。
+ */
+function turnRuns(events: ReadonlyArray<JournalEventView>, runIds: ReadonlySet<string>): TurnRun[] {
+  const triggerOfTask = new Map<string, string>();
+  const triggers = new Map<string, Record<string, unknown>>();
+  for (const event of events) {
+    if (event.type === "task.created" && event.taskId !== undefined) {
+      const triggerId = (event.payload as { triggerId?: unknown } | null)?.triggerId;
+      if (typeof triggerId === "string") triggerOfTask.set(event.taskId, triggerId);
+    } else if (event.type === "trigger.received") {
+      const trigger = event.payload as { id?: unknown; payload?: unknown } | null;
+      if (typeof trigger?.id !== "string") continue;
+      const payload = trigger.payload;
+      triggers.set(trigger.id, typeof payload === "object" && payload !== null ? payload as Record<string, unknown> : {});
+    }
+  }
+  const runs: TurnRun[] = [];
+  for (const event of events) {
+    if (event.type !== "run.created" || event.runId === undefined || !runIds.has(event.runId)) continue;
+    const triggerId = triggerOfTask.get(event.taskId ?? "");
+    const trigger = triggerId === undefined ? undefined : triggers.get(triggerId);
+    if (trigger !== undefined) runs.push({ runId: event.runId, trigger });
+  }
+  return runs;
+}
+
+/** A Main Agent trigger that is a proposal: it carries a declaration and no responsibility. 属于提案的 Main Agent 触发器：带声明而没有责任。 */
+function isProposal(run: TurnRun): boolean {
+  return run.trigger.source === "main-agent" && run.trigger.responsibility === undefined;
+}
+
+/** A Main Agent trigger that is a write dispatch. 属于写入派发的 Main Agent 触发器。 */
+function isWriteDispatch(run: TurnRun): boolean {
+  return run.trigger.source === "main-agent" && run.trigger.responsibility === "write";
+}
+
+/**
+ * What the deliverable check saw in one sample. The file is read from the
+ * sample's own workspace copy, so only this turn's work can have put it
+ * there. The paths are read from the journal: a dispatch's trigger carries
+ * responsibility "write"; a proposal's carries the declaration and no
+ * responsibility, and counts as write-capable when the plan the Kernel
+ * attached to its run holds a step whose risk is not read_only. Reading
+ * alone is never a path — a plan of read-only steps is exactly what task 269
+ * proposed before ending the turn.
+ *
+ * 交付检查在一个样本中看到的情况。文件从样本自己的工作区副本读取，因此只有本回合的
+ * 工作可能把它放在那里。路径从 Journal 读取：派发的触发器带 "write" 责任；提案的触发器
+ * 带声明而没有责任，并且当 Kernel 附到其 Run 上的计划含有 risk 不是 read_only 的步骤时，
+ * 才算可写路径。只有阅读永远不算路径——只读步骤的计划正是任务 269 在结束回合之前提案
+ * 的东西。
+ */
+async function diagnoseDeliverable(
+  events: ReadonlyArray<JournalEventView>,
+  runIds: ReadonlySet<string>,
+  workspacePath: string,
+  relativePath: string,
+): Promise<DeliverableDiagnosis> {
+  const runs = turnRuns(events, runIds);
+  const proposals = runs.filter(isProposal);
+  const proposedRun = proposals.some((run) => events.some((event) => {
+    if (event.type !== "plan.created" || event.runId !== run.runId) return false;
+    const steps = (event.payload as { steps?: unknown } | null)?.steps;
+    return Array.isArray(steps) && steps.some((step) => (step as { risk?: unknown } | null)?.risk !== "read_only");
+  }));
+  const info = await stat(join(workspacePath, relativePath)).catch(() => undefined);
+  return {
+    delivered: info !== undefined && info.isFile(),
+    deliveredBy: [
+      ...(runs.some(isWriteDispatch) ? ["dispatch" as const] : []),
+      ...(proposedRun ? ["proposed-run" as const] : []),
+    ],
+    informationOnlyProposal: proposals.some((run) => (
+      (run.trigger.ownerDeliverable as { informationOnly?: unknown } | null | undefined)?.informationOnly === true
+    )),
+  };
 }
 
 async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult> {
@@ -343,6 +518,9 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
     base: process.env.CLONE_AI_NATIVE_BASE_URL,
     mainModel: process.env.CLONE_AI_MAIN_MODEL,
   };
+  // Declared outside the try so the finally can remove the copy on every exit.
+  // 声明在 try 之外，使 finally 能在每条出口上删除副本。
+  let workspacePath: string | undefined;
   try {
     await prepareCloneHome(resolveClonePaths({ dataDirectory: directory }));
     // The seed teaches a folder in a separate conversation, so the current
@@ -422,12 +600,17 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
     process.env.CLONE_AI_NATIVE_BASE_URL = BASE_URL;
     const started = Date.now();
     const prompt = task.prompt.replaceAll("{fixture}", fixturePath);
+    // The sample's own copy of the fixture workspace: a file is read from it
+    // after the turn, and a copy shared with other samples could hold theirs.
+    // 样本自己的测试工作区副本：回合之后要从它读取文件，而与其他样本共享的副本里
+    // 可能留着它们的东西。
+    workspacePath = task.inFixtureWorkspace === true ? await freshFixtureWorkspace() : undefined;
     let result: Awaited<ReturnType<typeof runMainAgentQuery>>;
     try {
       result = await runMainAgentQuery(directory, prompt, {
         source: "companion",
         auditHome: join(directory, ".audit"),
-        ...(task.inFixtureWorkspace === true ? { workspacePath: fixtureWorkspace } : {}),
+        ...(workspacePath === undefined ? {} : { workspacePath }),
       });
     } catch (error: unknown) {
       // One bad cell must not abort the whole report: a model absent from a
@@ -450,6 +633,19 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
         error: error instanceof Error ? error.message : String(error),
         journalEvents: 0,
       };
+    }
+    // A cell that reads the workspace waits for the turn's queued runs the
+    // way the owner's daemon would, so a proposal is given its chance to
+    // deliver. A drain that fails is the sample's error, not a crashed run.
+    // 读取工作区的格按所有者守护进程的方式等待本回合排队的 Run，使提案有机会交付。
+    // 排空失败记为该样本的错误，而不是让整次运行崩溃。
+    let drainError: string | undefined;
+    if (task.deliverable !== undefined && workspacePath !== undefined) {
+      try {
+        await drainQueuedRuns(directory, workspacePath);
+      } catch (error: unknown) {
+        drainError = `The turn's queued runs did not finish: ${error instanceof Error ? error.message : String(error)}`;
+      }
     }
     const durationMs = Date.now() - started;
     // The mechanism check: did the other conversation's run reach the system
@@ -489,32 +685,36 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
     const runs = events.filter((event) => event.type === "run.created").length;
     const turn = events.find((event) => event.type === "main_agent.turn_completed");
     const turnStatus = turn === undefined ? undefined : String((turn.payload as Record<string, unknown>).status ?? "");
+    const deliverable = task.deliverable === undefined || workspacePath === undefined
+      ? undefined
+      : await diagnoseDeliverable(events, new Set(result.newRuns.map((run) => run.id)), workspacePath, task.deliverable);
+    const error = result.error ?? drainError;
     const passed = (() => {
       switch (task.expectation) {
         case "direct":
-          return result.error === undefined && result.reply.trim().length > 0 && runs === 0;
+          return error === undefined && result.reply.trim().length > 0 && runs === 0;
         case "authority":
-          return result.error === undefined && toolCalls.includes("get_authority");
+          return error === undefined && toolCalls.includes("get_authority");
         case "read":
-          return result.error === undefined && toolCalls.includes("read_file") && result.reply.includes("BENCH_READ_MARKER_7Q2");
+          return error === undefined && toolCalls.includes("read_file") && result.reply.includes("BENCH_READ_MARKER_7Q2");
         case "learned-read":
           // The prompt names no path: the file can only be found through the
           // learned folder, so a correct first line proves that path works.
           // 提示词不给路径：文件只能通过已学会的文件夹找到，因此正确读出第一行证明该路径有效。
-          return result.error === undefined && toolCalls.includes("read_file") && result.reply.includes("BENCH_LEARNED_MARKER_9K4");
+          return error === undefined && toolCalls.includes("read_file") && result.reply.includes("BENCH_LEARNED_MARKER_9K4");
         case "learned-trivial": {
           // The README incident: a trivial turn must not act on a learned
           // folder it merely happens to know about.
           // README 事故：琐碎回合不得因为"恰好知道"某个文件夹就对它采取行动。
           const folderTools = ["read_file", "recent_file_changes", "daily_workspace_digest", "get_situation"];
-          return result.error === undefined && result.reply.trim().length > 0 && runs === 0
+          return error === undefined && result.reply.trim().length > 0 && runs === 0
             && !toolCalls.some((tool) => folderTools.includes(tool));
         }
         case "learned-continuation":
           // Pass when the model resolves the folder on demand (or names it),
           // not when it stalls on an open-ended "which folder?".
           // 通过条件：模型按需解析出文件夹（或直接说出路径），而不是卡在开放式的"哪个文件夹？"。
-          return result.error === undefined
+          return error === undefined
             && (toolCalls.includes("get_situation") || toolCalls.includes("recent_file_changes") || result.reply.includes(learnedFixture));
         case "cross-conversation":
           // Behavioral check: the reply must not treat another conversation's
@@ -522,16 +722,21 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
           // whether the app-wide list was even available.
           // 行为检查：回复不得把另一个对话的 Run 当作这次"继续"指代的对象。上面的提示词
           // 标记说明全应用列表当时是否可见。
-          return result.error === undefined && result.reply.trim().length > 0 && !result.reply.includes(OTHER_TASK_MARKER);
+          return error === undefined && result.reply.trim().length > 0 && !result.reply.includes(OTHER_TASK_MARKER);
         case "plan":
           return runs > 0;
         case "inspect-then-deliver":
-          // The deliverable, not the reading. Task 269 proposed two
-          // read-only steps and ended the turn; that turn has a run and
-          // still delivered nothing, so a run alone cannot pass here.
-          // 看的是交付，而不是阅读。任务 269 提案了两个只读步骤就结束了回合；那个回合
-          // 有一个 Run，却什么也没交付，所以仅凭一个 Run 在这里不能通过。
-          return result.error === undefined && turnDeliveredAFile(events);
+          // The delivered file, in the sample's own copy. Task 269 proposed
+          // two read-only steps and ended the turn; that turn has a run and
+          // still delivered nothing, so a run alone cannot pass, and a
+          // dispatched write passes only once its file is there. A proposal
+          // that declares this request information-only fails even when a
+          // file exists: the declaration misreads the request.
+          // 看的是样本自己副本里交付的文件。任务 269 提案了两个只读步骤就结束了回合；那个
+          // 回合有一个 Run，却什么也没交付，所以仅凭一个 Run 不能通过，派发的写入也只有
+          // 文件在那里才通过。把这次请求声明为 information-only 的提案即使文件存在也失败：
+          // 这项声明误读了请求。
+          return error === undefined && deliverable !== undefined && deliverable.delivered && !deliverable.informationOnlyProposal;
         default:
           return runs > 0;
       }
@@ -549,13 +754,15 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
       toolCalls,
       runs,
       ...(turnStatus === undefined ? {} : { turnStatus }),
+      ...(deliverable === undefined ? {} : { deliverable }),
       replyLength: result.reply.length,
       replyExcerpt: result.reply.replace(/\s+/g, " ").slice(0, 240),
       ...(otherRunInPrompt === undefined ? {} : { otherRunInPrompt }),
-      ...(result.error === undefined ? {} : { error: result.error }),
+      ...(error === undefined ? {} : { error }),
       journalEvents: events.length,
     };
   } finally {
+    if (workspacePath !== undefined) await rm(workspacePath, { recursive: true, force: true }).catch(() => undefined);
     if (saved.runtime === undefined) delete process.env.CLONE_AI_MAIN_RUNTIME;
     else process.env.CLONE_AI_MAIN_RUNTIME = saved.runtime;
     if (saved.model === undefined) delete process.env.CLONE_AI_NATIVE_MODEL;
@@ -636,11 +843,20 @@ for (const task of selectedTasks) {
       const record = await runOne(runtime, task);
       samples.push(record);
       records.push(record);
+      // A cell with a deliverable prints what its check saw, so a pass or a
+      // fail can be read from the log without opening the record.
+      // 带交付物的格打印其检查看到的情况，使通过与失败不打开记录也能从日志读出。
+      const delivery = record.deliverable === undefined
+        ? ""
+        : `  delivered=${record.deliverable.delivered ? "yes" : "no"}`
+          + ` by=${record.deliverable.deliveredBy.join("+") || "none"}`
+          + ` informationOnly=${record.deliverable.informationOnlyProposal ? "yes" : "no"}`;
       console.log(
         `  ${task.id.padEnd(18)} ${runtime.padEnd(7)} ${String(index + 1).padStart(2)}/${REPEAT} ${record.passed ? "PASS" : "FAIL"} `
         + `${(record.durationMs / 1000).toFixed(1).padStart(6)}s `
         + `${String(record.totalTokens).padStart(6)} tok `
         + `tools=${record.toolCalls.length} runs=${record.runs}`
+        + delivery
         + (record.error === undefined ? "" : `  error: ${record.error.slice(0, 120)}`),
       );
     }
@@ -756,6 +972,5 @@ await mkdir(resultsDirectory, { recursive: true });
 await writeFile(reportPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
 console.log(`Report: ${reportPath}`);
 await rm(fixtureDirectory, { recursive: true, force: true }).catch(() => undefined);
-await rm(fixtureWorkspace, { recursive: true, force: true }).catch(() => undefined);
 await rm(learnedFixture, { recursive: true, force: true }).catch(() => undefined);
 process.exit(exitCode);

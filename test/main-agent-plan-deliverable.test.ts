@@ -102,6 +102,87 @@ test("validatePlanDeliverable accepts informationOnly on its own", () => {
   });
 });
 
+test("validatePlanDeliverable treats a null declaration field as absent", () => {
+  // Tool parameters arrive as the model wrote them, and a model that means
+  // "leave it out" writes null as often as "". Before this, null beside
+  // informationOnly was refused as "one or the other" while "" and undefined
+  // were accepted beside it.
+  // 工具参数按模型写的样子到达，想说"不填"的模型写 null 和写 "" 一样多。在此之前，
+  // null 与 informationOnly 并列会被拒为"二选一"，而 "" 与 undefined 并列却被接受。
+  assert.deepEqual(validatePlanDeliverable(READ_ONLY_PLAN, { deliverableStepId: null, informationOnly: true }), {
+    ok: true,
+    declaration: { informationOnly: true },
+  });
+  assert.deepEqual(validatePlanDeliverable(WRITE_PLAN, { deliverableStepId: "write-summary", informationOnly: null }), {
+    ok: true,
+    declaration: { deliverableStepId: "write-summary" },
+  });
+  // Null on both sides is still neither, and the refusal names the two ways out.
+  // 两侧都是 null 仍然是"都没给"，拒绝要点名两条出路。
+  const neither = validatePlanDeliverable(WRITE_PLAN, { deliverableStepId: null, informationOnly: null });
+  assert.equal(neither.ok, false);
+  assert.match(neither.error, /what the owner asked for/);
+});
+
+test("validatePlanDeliverable names the type a wrongly typed declaration field needs", () => {
+  // A model that sends "true" or 7 gets the refusal it got before plus one
+  // sentence about the field it mistyped, so it learns the type and not only
+  // that something is missing.
+  // 发送 "true" 或 7 的模型得到的仍是以前的拒绝，外加一句关于写错类型的字段的话，
+  // 使它学到需要的类型，而不只是缺了什么。
+  const typedId = validatePlanDeliverable(WRITE_PLAN, { deliverableStepId: 7 });
+  assert.equal(typedId.ok, false);
+  assert.match(typedId.error, /what the owner asked for/);
+  assert.match(typedId.error, /deliverableStepId must be a string/);
+  assert.match(typedId.error, /the number 7/);
+
+  for (const informationOnly of ["true", false, 1]) {
+    const typedFlag = validatePlanDeliverable(WRITE_PLAN, { informationOnly });
+    assert.equal(typedFlag.ok, false, String(informationOnly));
+    assert.match(typedFlag.error, /what the owner asked for/);
+    assert.match(typedFlag.error, /informationOnly must be the boolean true/);
+    assert.equal((typedFlag as { error: string }).error.includes("deliverableStepId must be a string"), false);
+  }
+  assert.match((validatePlanDeliverable(WRITE_PLAN, { informationOnly: "true" }) as { error: string }).error, /the string "true"/);
+
+  // A mistyped id beside informationOnly is still "one or the other", and the
+  // sentence names the mistyped field.
+  // 类型错误的 id 与 informationOnly 并列仍是"二选一"，且这句话点名写错的字段。
+  const both = validatePlanDeliverable(WRITE_PLAN, { deliverableStepId: 7, informationOnly: true });
+  assert.equal(both.ok, false);
+  assert.match(both.error, /one or the other/);
+  assert.match(both.error, /deliverableStepId must be a string/);
+
+  // A well-typed declaration adds no sentence.
+  // 类型正确的声明不添加这句话。
+  const clean = validatePlanDeliverable(READ_ONLY_PLAN, { deliverableStepId: "write-summary" }) as { error: string };
+  assert.match(clean.error, /what the owner asked for/);
+  assert.doesNotMatch(clean.error, /must be a string/);
+  assert.doesNotMatch(clean.error, /must be the boolean true/);
+});
+
+test("validatePlanDeliverable lists the ids a plan has as they are written, a numeric one included", () => {
+  // The list is what the model compares its id with; dropping every id that
+  // was not a string left "(none)" under a plan that had steps.
+  // 这份清单是模型用来比对自己的 id 的；丢掉每个非字符串的 id，会让一份有步骤的计划
+  // 下面写着"(none)"。
+  const steps = [{ ...step("read-a", "read_only"), id: 7 }, step("read-b", "read_only")];
+  const result = validatePlanDeliverable(steps, { deliverableStepId: "write-summary" }) as { error: string };
+  assert.match(result.error, /The plan has these step ids: 7, "read-b"\./);
+  assert.doesNotMatch(result.error, /\(none\)/);
+});
+
+test("the registered tool accepts informationOnly beside a null deliverableStepId, and the journal keeps only the declaration", async (t) => {
+  const { dataDirectory, tool } = await sandbox(t);
+  const result = await propose(tool, { summary: "Answer a question", steps: READ_ONLY_PLAN, deliverableStepId: null, informationOnly: true });
+
+  assert.equal(result.accepted, true, JSON.stringify(result));
+  assert.equal(result.runStatus, "queued");
+  const trigger = (await journalEvents(dataDirectory)).find((event) => event.type === "trigger.received");
+  assert.ok(trigger);
+  assert.deepEqual((trigger.payload as { payload: Record<string, unknown> }).payload.ownerDeliverable, { informationOnly: true });
+});
+
 test("validatePlanDeliverable refuses a missing, empty or non-string deliverable step and names the two ways out", () => {
   for (const declaration of [
     {},
