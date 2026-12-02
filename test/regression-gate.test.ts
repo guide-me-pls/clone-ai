@@ -428,7 +428,12 @@ const piAgentRoster: Record<string, WorkerDescriptor> = { "pi-agent": piAgent };
 
 test("the shipped routing fixture agrees with the pure router and planner, and names where each expectation came from", async () => {
   const { cases, roster } = await shippedRouting();
-  assert.ok(cases.length >= 25 && cases.length <= 40, `${cases.length} cases`);
+  // The bound follows the shipped fixture: 46 on 2026-12-02, after six
+  // plan cases pinned the whole-word external-action cue. Raise it only
+  // together with the fixture, never on its own.
+  // 上界跟随随库发布的夹具：2026-12-02 为 46，此前有六条规划用例钉住了整词外部动作线索。
+  // 只随夹具一起上调，绝不单独调高。
+  assert.ok(cases.length >= 25 && cases.length <= 46, `${cases.length} cases`);
   for (const testCase of cases) {
     // Nobody has labeled anything: an "owner" provenance would be a lie.
     // 没人标注过任何东西：“owner”来源就是谎言。
