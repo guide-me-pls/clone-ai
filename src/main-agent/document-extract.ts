@@ -18,12 +18,15 @@
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
 
 import {
   DOCX_MIME_TYPE,
   DOC_MIME_TYPE,
+  XLSX_MIME_TYPE,
+  XLSM_MIME_TYPE,
+  PPTX_MIME_TYPE,
   MAX_DOCUMENT_CHARACTERS,
   MAX_TOTAL_DOCUMENT_CHARACTERS,
   type BinaryDocumentAttachment,
@@ -34,6 +37,19 @@ import {
 const MAX_PDF_PAGES = 300;
 /** Bound one declared image so a malformed PDF cannot allocate gigabytes. 限制单张声明图片，避免畸形 PDF 分配巨量内存。 */
 const MAX_IMAGE_BYTES = 16_777_216;
+const MAX_ZIP_ENTRY_BYTES = 64 * 1024 * 1024;
+
+export function binaryDocumentMime(name: string): string | undefined {
+  switch (extname(name).toLowerCase()) {
+    case ".pdf": return "application/pdf";
+    case ".docx": return DOCX_MIME_TYPE;
+    case ".doc": return DOC_MIME_TYPE;
+    case ".xlsx": return XLSX_MIME_TYPE;
+    case ".xlsm": return XLSM_MIME_TYPE;
+    case ".pptx": return PPTX_MIME_TYPE;
+    default: return undefined;
+  }
+}
 
 export interface AttachmentReport {
   name: string;
@@ -159,6 +175,10 @@ export async function extractBinaryDocuments(
         extracted = { text: await runDocumentTool("doc", bytes), truncated: false };
       } else if (binary.mimeType === DOCX_MIME_TYPE) {
         extracted = extractDocxText(bytes);
+      } else if (binary.mimeType === XLSX_MIME_TYPE || binary.mimeType === XLSM_MIME_TYPE) {
+        extracted = { text: extractWorkbookText(bytes), truncated: false };
+      } else if (binary.mimeType === PPTX_MIME_TYPE) {
+        extracted = { text: extractPresentationText(bytes), truncated: false };
       } else {
         const pdf = await extractPdfText(bytes, cap + 1);
         extracted = normalizeExtractedText(pdf.text).length === 0
@@ -169,7 +189,9 @@ export async function extractBinaryDocuments(
       const reason = error instanceof Error ? error.message : String(error);
       return { ok: false, error: `${binary.name}: ${reason}` };
     }
-    const normalized = normalizeExtractedText(extracted.text);
+    const normalized = binary.mimeType === XLSX_MIME_TYPE || binary.mimeType === XLSM_MIME_TYPE || binary.mimeType === PPTX_MIME_TYPE
+      ? extracted.text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+      : normalizeExtractedText(extracted.text);
     if (normalized.length === 0) {
       const hint = binary.mimeType === "application/pdf" ? " (OCR recognized nothing)" : "";
       return { ok: false, error: `${binary.name}: no extractable text was found${hint}.` };
@@ -236,6 +258,101 @@ function extractDocxText(bytes: Buffer): { text: string; truncated: boolean } {
   return { text: docxXmlToText(documentXml.toString("utf8")), truncated: false };
 }
 
+function xmlAttribute(tag: string, name: string): string | undefined {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\s)${escaped}\\s*=\\s*(["'])([\\s\\S]*?)\\1`).exec(tag);
+  return match === null ? undefined : decodeXmlEntities(match[2] ?? "");
+}
+
+function requiredZipText(bytes: Buffer, name: string): string {
+  const entry = readZipEntry(bytes, name);
+  if (entry === undefined) throw new Error(`no readable ${name} in document`);
+  return entry.toString("utf8");
+}
+
+function relationships(xml: string, base: string, allowed: RegExp): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const match of xml.matchAll(/<Relationship\b[^>]*\/?\s*>/g)) {
+    const tag = match[0];
+    const id = xmlAttribute(tag, "Id");
+    const target = xmlAttribute(tag, "Target");
+    if (id === undefined || target === undefined || xmlAttribute(tag, "TargetMode")?.toLowerCase() === "external") continue;
+    const path = target.startsWith("/") ? posix.normalize(target).slice(1) : posix.normalize(posix.join(base, target));
+    if (allowed.test(path)) result.set(id, path);
+  }
+  return result;
+}
+
+function xmlTexts(xml: string, tag: string): string {
+  const pattern = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, "g");
+  return Array.from(xml.matchAll(pattern), (match) => decodeXmlEntities((match[1] ?? "").replace(/<[^>]*>/g, ""))).join("");
+}
+
+function extractWorkbookText(bytes: Buffer): string {
+  const workbook = requiredZipText(bytes, "xl/workbook.xml");
+  const rels = relationships(requiredZipText(bytes, "xl/_rels/workbook.xml.rels"), "xl", /^xl\/worksheets\/[^/]+\.xml$/);
+  const sharedXml = readZipEntry(bytes, "xl/sharedStrings.xml")?.toString("utf8") ?? "";
+  const shared = Array.from(sharedXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si\s*>/g), (match) => xmlTexts(match[1] ?? "", "t"));
+  const sheets: string[] = [];
+  for (const sheet of workbook.matchAll(/<sheet\b[^>]*\/?\s*>/g)) {
+    const name = xmlAttribute(sheet[0], "name");
+    const id = xmlAttribute(sheet[0], "r:id");
+    const path = id === undefined ? undefined : rels.get(id);
+    if (name === undefined || path === undefined) throw new Error("the workbook has an unreadable worksheet relationship");
+    const xml = requiredZipText(bytes, path);
+    const rows: string[] = [];
+    for (const row of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row\s*>)/g)) {
+      const cells: string[] = [];
+      for (const cell of (row[1] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c\s*>)/g)) {
+        const address = xmlAttribute(cell[1] ?? "", "r");
+        const letters = /^([A-Za-z]+)\d+$/.exec(address ?? "")?.[1];
+        if (letters === undefined) continue;
+        let column = 0;
+        for (const letter of letters.toUpperCase()) column = column * 26 + letter.charCodeAt(0) - 64;
+        if (column < 1 || column > 16384) throw new Error("invalid worksheet column");
+        const body = cell[2] ?? "";
+        const type = xmlAttribute(cell[1] ?? "", "t");
+        const valueMatch = /<v\b[^>]*>([\s\S]*?)<\/v\s*>/.exec(body);
+        const value = valueMatch === null ? "" : decodeXmlEntities(valueMatch[1] ?? "");
+        const formula = /<f(?:\s|>|\/)/.test(body);
+        let text = value;
+        if (formula && valueMatch === null) text = "";
+        else if (type === "s" && value !== "") {
+          const index = Number(value);
+          if (!/^\d+$/.test(value) || !Number.isSafeInteger(index) || shared[index] === undefined) {
+            throw new Error("the workbook has an unreadable shared string");
+          }
+          text = shared[index] ?? "";
+        }
+        else if (type === "inlineStr" && !formula) text = xmlTexts(/<is\b[^>]*>([\s\S]*?)<\/is\s*>/.exec(body)?.[1] ?? "", "t");
+        else if (type === "b") text = value === "1" ? "TRUE" : value === "0" ? "FALSE" : value;
+        cells[column - 1] = text;
+      }
+      rows.push(Array.from({ length: cells.length }, (_, index) => cells[index] ?? "").join("\t"));
+    }
+    sheets.push([`Sheet: ${name} (${rows.length} rows)`, ...rows].join("\n"));
+  }
+  if (!/<sheets\b/.test(workbook)) throw new Error("the workbook has no readable sheet list");
+  return ["Workbook values as stored; a date may appear as its serial number; formulas are not evaluated.", sheets.join("\n\n")].filter(Boolean).join("\n");
+}
+
+function extractPresentationText(bytes: Buffer): string {
+  const presentation = requiredZipText(bytes, "ppt/presentation.xml");
+  const rels = relationships(requiredZipText(bytes, "ppt/_rels/presentation.xml.rels"), "ppt", /^ppt\/slides\/[^/]+\.xml$/);
+  const list = /<p:sldIdLst\b[^>]*>([\s\S]*?)<\/p:sldIdLst\s*>/.exec(presentation);
+  if (list === null) throw new Error("the presentation has no readable slide list");
+  const slides: string[] = [];
+  for (const slide of (list[1] ?? "").matchAll(/<p:sldId\b[^>]*\/?\s*>/g)) {
+    const id = xmlAttribute(slide[0], "r:id");
+    const path = id === undefined ? undefined : rels.get(id);
+    if (path === undefined) throw new Error("the presentation has an unreadable slide relationship");
+    const xml = requiredZipText(bytes, path);
+    const paragraphs = Array.from(xml.matchAll(/<a:p\b[^>]*?(?:\/>|>([\s\S]*?)<\/a:p\s*>)/g), (match) => xmlTexts(match[1] ?? "", "a:t"));
+    slides.push([`Slide ${slides.length + 1}`, ...paragraphs].join("\n"));
+  }
+  return slides.join("\n\n");
+}
+
 function readZipEntry(bytes: Buffer, entryName: string): Buffer | undefined {
   const eocd = findEndOfCentralDirectory(bytes);
   if (eocd < 0) return undefined;
@@ -263,10 +380,15 @@ function readZipEntry(bytes: Buffer, entryName: string): Buffer | undefined {
       const dataEnd = dataStart + compressedSize;
       if (dataEnd > bytes.length) return undefined;
       const data = bytes.subarray(dataStart, dataEnd);
+      const uncompressedSize = bytes.readUInt32LE(offset + 24);
+      if (uncompressedSize > MAX_ZIP_ENTRY_BYTES || (method === 0 && data.length > MAX_ZIP_ENTRY_BYTES)) {
+        throw new Error("ZIP entry exceeds the extraction size limit");
+      }
       try {
         if (method === 0) return Buffer.from(data);
-        if (method === 8) return inflateRawSync(data);
-      } catch {
+        if (method === 8) return inflateRawSync(data, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
+      } catch (error: unknown) {
+        if (error instanceof Error && (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw error;
         return undefined;
       }
       return undefined;

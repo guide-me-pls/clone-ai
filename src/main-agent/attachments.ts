@@ -69,6 +69,9 @@ export const MAX_DOCUMENT_CHARACTERS = 50_000;
 export const MAX_TOTAL_DOCUMENT_CHARACTERS = 100_000;
 const MAX_DOCUMENT_NAME_CHARACTERS = 120;
 export const DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const XLSM_MIME_TYPE = "application/vnd.ms-excel.sheet.macroEnabled.12";
+export const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 export const DOC_MIME_TYPE = "application/msword";
 
 const SIGNATURES: ReadonlyArray<{ mimeType: string; matches: (bytes: Buffer) => boolean }> = [

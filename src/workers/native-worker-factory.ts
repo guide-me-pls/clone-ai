@@ -11,8 +11,10 @@
  * 因此在所有者显式开启之前，默认运行时仍使用沙箱化的 CLI Worker。
  */
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
+import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
+import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
@@ -100,7 +102,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
     {
       name: "read_file",
       description:
-        "Read a UTF-8 text file anywhere on this computer. A long file is returned in windows: "
+        "Read a UTF-8 text file or document anywhere on this computer. A long file is returned in windows: "
         + "the reply names the total line count and the range it returned, so read the rest with offset.",
       parameters: {
         type: "object",
@@ -125,9 +127,38 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         if (info !== undefined && !info.isFile()) {
           return { output: `Error: ${String(call.input.path)} is not a regular file.`, isError: true };
         }
-        const text = await readFile(target, "utf8")
-          .catch((error: Error) => `Error: ${error.message}`);
-        if (text.startsWith("Error:")) return { output: text, isError: true };
+        const mimeType = binaryDocumentMime(target);
+        if (mimeType !== undefined && info !== undefined && info.size > 10 * 1024 * 1024) {
+          return { output: `Error: ${String(call.input.path)} exceeds the 10 MB document size limit.`, isError: true };
+        }
+        let bytes: Buffer;
+        try {
+          bytes = await readFile(target);
+        } catch (error: unknown) {
+          return { output: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+        }
+        let text: string;
+        if (mimeType !== undefined) {
+          if (bytes.length > 10 * 1024 * 1024) {
+            return { output: `Error: ${String(call.input.path)} exceeds the 10 MB document size limit.`, isError: true };
+          }
+          const result = await extractBinaryDocuments([{ type: "binary-document", name: basename(target), mimeType, data: bytes.toString("base64") }], {
+            remainingCharacters: MAX_DOCUMENT_CHARACTERS,
+          });
+          if (!result.ok) return { output: `Error: ${result.error}`, isError: true };
+          const document = result.documents[0];
+          if (document === undefined) return { output: `Error: no extractable text was found in ${String(call.input.path)}.`, isError: true };
+          text = document.text;
+        } else {
+          const head = bytes.subarray(0, 8192);
+          const headText = head.toString("utf8");
+          const controls = (headText.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g) ?? []).length;
+          if (head.includes(0) || (headText.length > 0 && controls / headText.length > 0.02)) {
+            return { output: `Error: ${String(call.input.path)} is a binary file; read_file reads UTF-8 text and documents (.pdf, .docx, .doc, .xlsx, .xlsm, .pptx).`, isError: true };
+          }
+          text = bytes.toString("utf8");
+          if (text.startsWith("Error:")) return { output: text, isError: true };
+        }
         // A windowed read with an explicit total is what keeps a model from
         // mistaking a truncated view for the whole file. The loop caps every
         // tool result at 8,000 characters; before this, a 20 KB file arrived as
