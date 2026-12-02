@@ -381,6 +381,48 @@
       "request": "Read-only: list the dependencies in package.json",
       "expected": { "readOnly": true, "stepCount": 1, "risks": ["read_only"] },
       "provenance": { "kind": "agent", "ref": "src/planning/fallback-planner.ts READ_ONLY_TERMS; test/fallback-planner.test.ts — an explicit read-only request is one read-only step" }
+    },
+    {
+      "id": "plan-payment-notes-is-not-an-external-action",
+      "title": "\"payment\" contains pay but is not the verb pay; summarizing payment notes plans no external step",
+      "request": "Summarize the payment notes in the notes folder and report the totals",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"payment\" is an ordinary word, not the action pay" }
+    },
+    {
+      "id": "plan-workbook-inventory-is-not-an-external-action",
+      "title": "\"workbooks\" contains book but is not the verb book; listing Excel workbook sheets plans no external step",
+      "request": "Read the workbooks in the finance folder and list the sheet names",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"workbooks\" is an ordinary word, not the action book" }
+    },
+    {
+      "id": "plan-buyer-reply-is-not-an-external-action",
+      "title": "\"buyer\" contains buy but is not the verb buy; replying to a buyer plans no external step",
+      "request": "Compose a reply to the buyer who asked about the invoice",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"buyer\" is an ordinary word, not the action buy" }
+    },
+    {
+      "id": "plan-notebook-summary-is-not-an-external-action",
+      "title": "\"notebook\" contains book but is not the verb book; summarizing a notebook plans no external step",
+      "request": "Open the notebook and summarize the meeting notes",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"notebook\" is an ordinary word, not the action book" }
+    },
+    {
+      "id": "plan-sender-listing-is-not-an-external-action",
+      "title": "\"sender\" contains send but is not the verb send; showing message senders plans no external step",
+      "request": "Show the sender of each message in the inbox",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"sender\" is an ordinary word, not the action send" }
+    },
+    {
+      "id": "plan-uploads-listing-is-not-an-external-action",
+      "title": "\"uploads\" contains upload but is not the verb upload; listing uploads plans no external step",
+      "request": "List the uploads from last week with their sizes",
+      "expected": { "readOnly": false, "stepCount": 1, "risks": ["read_only"] },
+      "provenance": { "kind": "agent", "ref": "docs/architecture/trade-offs.md — 2026-12-02 item 5 An ASCII external-action cue matches a whole word; test/regression/external-action-word-boundaries.test.ts — \"uploads\" is an ordinary word, not the action upload" }
     }
   ]
 }
