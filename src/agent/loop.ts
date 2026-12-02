@@ -434,21 +434,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     toolCalls += batch.executed;
     messages.push(...batch.messages);
     if (!batch.budgetHit && batch.executed > 0) {
-      // Each call is identified by what it asked and what came back. Two calls
-      // with the same name and arguments can still make progress when the
-      // result changes (a status moved, a counter advanced); identical results
-      // cannot. Counts persist across the turn, so an alternating pair and a
-      // poll masked by a changing sibling both reach the limit. The warning
-      // gives the model one round to change approach or answer, and the stop
-      // keeps a provider-side guard from being the only limit.
-      // 每个调用由"问了什么、得到了什么"决定。同名同参数的调用在结果变化时仍然有进展
-      // （状态推进、计数器增加）；结果相同则没有。计数在整个回合内累计，因此交替的一对、
-      // 以及被变化兄弟调用掩护的轮询都会到达上限。提示给模型一轮时间改变做法或作答，停止则
-      // 确保 Provider 侧的守卫不是唯一的上限。
+      // Successful calls repeat by arguments and result; failures repeat by
+      // result even when arguments change. Counts persist across the turn, and
+      // a changed result is progress. Warn before stopping to allow a new approach.
+      // 成功调用按参数和结果判重；失败即使参数变化也按结果判重。计数贯穿整个回合，
+      // 结果变化即是进展。停止前先警告，让模型有机会改变做法。
       let repeated = 0;
       let repeatedTool = "";
       for (const [index, call] of response.toolCalls.entries()) {
-        const fingerprint = callFingerprint(call, batch.messages[index]);
+        const isFailure = batch.failures[index];
+        if (isFailure === undefined) continue;
+        const fingerprint = callFingerprint(call, batch.messages[index], isFailure);
         const count = (callRepeats.get(fingerprint) ?? 0) + 1;
         callRepeats.set(fingerprint, count);
         if (count > repeated) {
@@ -460,7 +456,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         await emit(options, { type: "no_progress", tool: repeatedTool, repeats: repeated });
         stop(
           "no_progress",
-          `The agent called ${repeatedTool} ${repeated} times with the same arguments and the same result in this turn; `
+          `The agent called ${repeatedTool} ${repeated} times with the same result in this turn; `
             + "the turn was stopped because it was making no progress.",
         );
         break;
@@ -468,8 +464,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       if (repeated === REPEAT_WARN_AT) {
         messages.push({
           role: "system",
-          content: `No progress: this exact call (${repeatedTool}) has returned the same result ${repeated} times in this turn. `
-            + "Calling it again cannot advance the work. Change the arguments or the approach, use a different tool, "
+          content: `No progress: ${repeatedTool} has returned the same result ${repeated} times in this turn. `
+            + "Repeating it cannot advance the work. Change the approach, use a different tool, "
             + "or answer with what you have now.",
         });
       }
@@ -518,6 +514,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
 
 interface ToolBatchResult {
   messages: AgentMessage[];
+  failures: Array<boolean | undefined>;
   executed: number;
   budgetHit: boolean;
   budgetHitMessage?: string;
@@ -545,6 +542,7 @@ async function executeToolBatch(input: {
 }): Promise<ToolBatchResult> {
   const { options, tools, calls, round } = input;
   const messages: AgentMessage[] = new Array(calls.length);
+  const failures: Array<boolean | undefined> = new Array(calls.length);
   let executed = 0;
   let budgetHit = false;
   let budgetHitMessage: string | undefined;
@@ -590,7 +588,10 @@ async function executeToolBatch(input: {
       executed += 1;
       return { index: index - group.length + offset, result };
     }));
-    for (const outcome of outcomes) messages[outcome.index] = outcome.result;
+    for (const outcome of outcomes) {
+      messages[outcome.index] = outcome.result.message;
+      failures[outcome.index] = outcome.result.isFailure;
+    }
     for (let block = 0; block < blocked.length; block += 1) {
       const blockedIndex = index - blocked.length + block;
       messages[blockedIndex] = synthetic(blocked[block]!, "Tool call skipped: the turn reached its tool-call budget.");
@@ -606,6 +607,7 @@ async function executeToolBatch(input: {
   applyTotalResultBudget(messages, options.toolResultBudget?.totalChars);
   return {
     messages,
+    failures,
     executed,
     budgetHit,
     ...(budgetHitMessage === undefined ? {} : { budgetHitMessage }),
@@ -633,15 +635,31 @@ function applyTotalResultBudget(messages: AgentMessage[], totalChars: number | u
 }
 
 /**
- * Identify one executed tool call by name, canonical arguments and result text.
- * Canonicalizing the arguments means a provider that reorders JSON keys does
- * not defeat the comparison, and the result text is what makes a repeated call
- * "no progress" rather than merely "repeated".
- * 用名称、规范化参数与结果文本标识一次已执行的工具调用。参数规范化使 Provider 重排 JSON
- * 键也无法绕过比较；结果文本则把"重复调用"与"没有进展"区分开。
+ * Failures repeat by tool and result; successes also include canonical arguments.
+ * This preserves distinct successful calls while catching reworded refusals.
+ * 失败按工具和结果判重；成功还包括规范化参数。
+ * 这既保留不同的成功调用，也能发现参数改写后的重复拒绝。
  */
-function callFingerprint(call: AgentToolCall, result: AgentMessage | undefined): string {
-  return [call.name, canonicalArguments(call.arguments), result === undefined ? "" : messageText(result)].join("\u0000");
+function callFingerprint(call: AgentToolCall, result: AgentMessage | undefined, isFailure: boolean): string {
+  const text = result === undefined ? "" : messageText(result);
+  const failureText = result !== undefined && Array.isArray(result.content)
+    ? result.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
+    : text;
+  return isFailure
+    ? JSON.stringify(["failure", call.name, failureText])
+    : JSON.stringify(["success", call.name, canonicalArguments(call.arguments), text]);
+}
+
+function isFailureText(text: string): boolean {
+  if (text.startsWith("Error")) return true;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+    const object = value as Record<string, unknown>;
+    return object.accepted === false || "error" in object;
+  } catch {
+    return false;
+  }
 }
 
 function canonicalArguments(raw: string): string {
@@ -674,7 +692,7 @@ async function executeOne(input: {
   tools: AgentToolSpec[];
   call: AgentToolCall;
   round: number;
-}): Promise<AgentMessage> {
+}): Promise<{ message: AgentMessage; isFailure: boolean }> {
   const { options, tools, call, round } = input;
   const tool = tools.find((candidate) => candidate.name === call.name);
   const startedAt = Date.now();
@@ -742,7 +760,7 @@ async function executeOne(input: {
       // A post-hook is telemetry; it cannot turn a successful tool into a failure.
       // 后置 Hook 是遥测；它不能把成功的工具变成失败。
     }
-    return toolMessage(call.id, content, isError, options, round, call, Date.now() - startedAt, truncated, false, result.images ?? []);
+    return toolMessage(call.id, content, isError, options, round, call, Date.now() - startedAt, truncated, false, result.images ?? [], result.content);
   } catch (error: unknown) {
     const message = isAborted(controller.signal)
       ? "Tool call cancelled."
@@ -815,7 +833,8 @@ async function toolMessage(
   truncated: boolean,
   denied = false,
   images: ReadonlyArray<{ mimeType: string; data: string }> = [],
-): Promise<AgentMessage> {
+  failureText = content,
+): Promise<{ message: AgentMessage; isFailure: boolean }> {
   await emit(options, {
     type: "tool_completed",
     round,
@@ -833,7 +852,10 @@ async function toolMessage(
   for (const image of images) {
     parts.push({ type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.data}` } });
   }
-  return { role: "tool", toolCallId, content: images.length === 0 ? content : parts };
+  return {
+    message: { role: "tool", toolCallId, content: images.length === 0 ? content : parts },
+    isFailure: isError || isFailureText(failureText),
+  };
 }
 
 function synthetic(call: AgentToolCall, content: string): AgentMessage {
