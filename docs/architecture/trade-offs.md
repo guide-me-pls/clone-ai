@@ -83,6 +83,46 @@ Reverse (3) if a turn stops whose repeated refusals differed in what they
 said; by construction it does not, so reverse it if the repeat thresholds
 prove too low for legitimate retries.
 
+
+**Amendment, 2026-12-02, after the third diagnosis: two more changes and one
+open decision.**
+
+4. A dispatch that declares its responsibility is no longer refused by a
+   keyword guess. `src/application/run-query.ts:275` evaluates the
+   deterministic-planner pre-check before the branch for a declared
+   responsibility, which never reads its result; that pre-check throws
+   "外部动作连接器尚未实现" when the objective or the brief contains an
+   external-action cue. In task 269 both declared read dispatches failed this
+   way ("book" inside "workbooks"), in task 329 all three, and in task 100
+   nine runs failed at planning, four of them on "邀请" in the brief; each
+   failed run made no model call. The pre-check is now computed only on the
+   branch that uses it. The file is on the lane's protected list: a hand fix
+   under the owner's authorization of 2026-12-02, with a test that is red
+   before and green after.
+5. An ASCII external-action cue matches a whole word. `hasExternalActionCue`
+   (`src/planning/fallback-planner.ts:406-410`) tests `query.includes(term)`
+   for every term but 提交, so "payment", "buyer", "notebook", "sender",
+   "payload" and "uploads" all read as external actions in a request that
+   declares nothing. The file is not protected: the repair lane, with a
+   decision brief, and a routing case in the gate once it lands. Chinese cues
+   are not changed by this item: whether "邀请" inside an invitation manual is
+   an external action is a judgment that needs its own gate case.
+
+**Open, not decided here.** The empty deliverable of task 269 has a second
+cause that neither change removes. After its dispatches were refused, the Main
+Agent proposed a plan of two read-only steps and ended the turn promising the
+write step "once step 1 and step 2 report back"; nothing re-invokes a Main
+Agent when a proposed run completes, so the write step was never proposed.
+Whether a proposed plan must contain every step the request needs, or the Main
+Agent should be resumed when a proposed run finishes with the deliverable
+still missing, is a product decision for the owner.
+
+Reverse (4) if the branch for a declared responsibility ever gains the ability
+to express an external action: today it builds a read-only or reversible-write
+step and cannot, so a declared dispatch cannot lose a real refusal. Reverse
+(5) if a whole-word match lets a real external action through; then add that
+compound to the terms rather than return to matching inside words.
+
 ## 2026-12-01 — Node.js 26 is the minimum everywhere: the macOS app bundles a Node.js 26 and the Windows sidecar targets it
 
 **Decision.** `engines.node` is `>=26`; `scripts/build-macos-app.mjs` (`findNodeRuntime`)
