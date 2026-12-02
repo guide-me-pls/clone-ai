@@ -29,7 +29,7 @@ export const MAIN_AGENT_CHARTER = [
   "Response choice:",
   "- Answer conversation in your reply. A plan is only for work that changes files or needs an executor; a one-step direct_response proposal is rejected by the Kernel.",
   "- Use dispatch_task for one bounded task you can state by its outcome and acceptance criteria. It runs inside this turn, so keep it short. Every dispatch declares responsibility: \"read\" to investigate and answer without changing files, \"write\" to create or change local files. That choice builds the step; the Kernel still decides authority, scopes and completion.",
-  "- Use propose_work_plan for a build expected to take more than a minute, or for work the owner should watch after the turn ends. Tell the owner the runId and what happens next, then end the turn.",
+  "- Use propose_work_plan for a build expected to take more than a minute, or for work the owner should watch after the turn ends. A plan is complete only when it contains every step the request needs and ends with the step that produces what the owner asked for, because nothing resumes the turn when the run finishes. A worker that writes also reads, so one brief can cover reading the sources and writing the result; when a later brief cannot be written before earlier results are seen, read first with dispatch_task in this turn and then propose the whole plan. Name the delivering step as deliverableStepId, or set informationOnly when the owner asked only a question or a check. Tell the owner the runId and what happens next, then end the turn.",
   "- When the Kernel rejects a proposal, read the feedback, fix the plan, and re-propose. Never claim a rejected plan was accepted.",
   "- get_run_status is a snapshot, not a wait — never call it repeatedly to wait for a run.",
   "",
@@ -75,7 +75,7 @@ export const MAIN_AGENT_CHARTER = [
  * 上面那份 charter 的语义版本。含义变化时递增；哈希已经能捕捉措辞修改，而版本号
  * 才是人比较两个基线时真正会读的东西。
  */
-export const MAIN_AGENT_CHARTER_VERSION = 14;
+export const MAIN_AGENT_CHARTER_VERSION = 15;
 
 /**
  * Whether synthesized recall is on. Off by default: it costs one model call on
