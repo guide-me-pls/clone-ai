@@ -6,6 +6,86 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-02 — A worker's tool results are bounded over its whole transcript, not over one round
+
+**Decision.** A worker step no longer re-sends every file it has read on each
+of its later calls. `AgentToolResultBudget` gains `transcriptChars`, the most
+tool-result text that one request may carry. Before each model call the loop
+cuts tool results, oldest first, until the transcript's tool-result text fits
+the budget. A result of 240 characters or fewer is never cut, and the newest
+result is cut only when nothing older can give more. A cut keeps the head and
+the tail of the text and replaces the middle with a marker that says how many
+characters of the tool's output are not shown; when a result is cut again the
+count includes what the earlier cuts removed. Messages that are not tool
+results, and the images inside a tool result, are never changed. The native
+worker passes `transcriptChars: 48_000` beside its existing `perResultChars:
+8_000` and `totalChars: 32_000`; the Main Agent does not pass it. This is a
+performance change and not a defect fix, so it is written directly, with this
+entry first and a test that is red before it and green after it.
+
+**Why 48,000.** An assumption, not a measurement: the round budget (32,000)
+plus two results at the per-result cap (2 × 8,000), so the current round's
+results and at least two earlier full results stay in view. The rerun
+recorded in the optimization log decides whether the number holds.
+
+**Alternatives rejected.** (a) *The Main Agent's compaction for the worker.*
+`compactTranscript` acts when an estimate crosses a threshold — 86,400 tokens
+with the default window of 128,000 — and then keeps 66% of the transcript
+verbatim. The measured cost is growth well below that threshold: the calls
+above 40,000 tokens of context are 41.8% of the pilot's tokens, and a
+threshold at 86,400 leaves them as they are. A much smaller window would run
+compaction every few rounds and replace what a step read with 400-character
+excerpts. (b) *A smaller round budget.* `totalChars` is applied to the results
+of one batch only, so a step that reads one file in each round never crosses
+it while its transcript grows by every round. The round budget stays as it
+is. (c) *Dropping an old result.* A removed result loses the header and the
+last line that say which file and which window it held; the 200 characters a
+cut keeps cost little and tell the model what it may read again. (d) *A budget
+in tokens.* It would follow the model's tokenizer, while the two budgets
+beside it are in characters, a unit a scripted test can assert exactly. The
+conversion from 48,000 characters to tokens is therefore not fixed and is not
+claimed here. (e) *Cutting in large steps, to keep the provider's prompt
+cache.* Each cut changes its message, and everything after it is a new prefix
+for the cache; cutting once every few rounds would leave more of the prefix
+cacheable between cuts. It was not chosen because nothing measures how the
+provider's cache behaves, and a step size picked now would be a second guess
+built on the first.
+
+**Evidence.** From the Workspace-Bench pilot of 2026-12-01 (tasks 100, 269
+and 329), read from the journals and the gateway's per-request rows and
+re-checked by an independent reader: the agent spent 8,164,353 tokens, 65% of
+them in workers; one worker step grew from 2,061 to 83,612 tokens over 31
+calls; the 57 worker calls above 40,000 tokens of context cost 3,410,908
+tokens, 41.8% of the total. In the code: the worker passes no `compact`
+option (`src/workers/native-agent-worker.ts:359-412`), so `compactIfNeeded`
+(`src/agent/loop.ts:955`) returns before it measures anything; it has no round
+cap unless a plan or the owner sets one (`effectiveRoundLimit`, line 581);
+and `applyTotalResultBudget` (line 622) is called once per batch, on that
+batch's own messages only (line 607). The saving — about 2.0 million of the
+8.2 million — is the diagnosis's estimate and is marked as an assumption
+until a rerun records it.
+
+**Not decided here.** The same measurement saw four more things that this
+entry does not change: the Main Agent's tool schemas of 15,035 to 17,263 bytes
+on every request; three requests abandoned at a 120-second timeout; 31.8% of
+worker prompt tokens uncached; and the tool-call arguments an assistant
+message carries (the body of a `write_file` call stays in the transcript for
+as long as its result). `transcriptChars` bounds none of them.
+
+**Reversal condition.** Raise the budget, or reverse the change, if the rerun
+of tasks 100 and 269 shows a worker re-reading what was cut so often that its
+tokens do not fall by the estimated amount, or a deliverable that failed for
+want of a passage that was cut; the reference is 4 of 7 rubrics on task 100
+and 0 of 18 on task 269. Change the unit if a character budget proves wrong
+for a script: a worker on Chinese files whose context stays above 40,000
+tokens at 48,000 characters needs a budget in tokens. A cut also costs cache:
+the oldest result cut in a round changes the request from that message on, so
+the provider's prompt cache cannot serve the rest of that request, while a
+cached token and an uncached token count the same in the journal. Move toward
+alternative (e) if the rerun shows the tokens falling while the uncached
+share — the gateway's rows carry `in` and `cache_read` separately — rises
+enough to matter to the owner.
+
 ## 2026-12-02 — The worker reads documents, a rejected dispatch names its key, and a repeated rejection stops the turn; the protected paths are fixed by hand under the owner's authorization
 
 **Decision.** Three changes close the product gaps the Workspace-Bench pilot
