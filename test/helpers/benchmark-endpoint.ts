@@ -5,10 +5,12 @@
  * The server listens on port 0 (never a fixed port, never the real endpoint)
  * and answers `/v1/chat/completions` with a server-sent stream. Each request
  * consumes one outcome from a plan: `pass` streams a visible reply, `fail`
- * streams an empty reply (a completed call that cannot pass a task), and
- * `error` answers 400 the way a gateway rejects a model id (a client error,
- * which the loop does not retry). Every request body is kept so a test can
- * read what the runtime actually sent.
+ * streams an empty reply (a completed call that cannot pass a task), `error`
+ * answers 400 the way a gateway rejects a model id (a client error, which the
+ * loop does not retry), and a `ScriptedToolCall` streams one tool call the
+ * way a provider does, so a turn can be driven into a tool without a model.
+ * Every request body is kept so a test can read what the runtime actually
+ * sent.
  *
  * 供基准测试使用的进程内 OpenAI 兼容端点，以及以子进程方式启动
  * `benchmark/main-agent.ts` 的启动器。
@@ -16,15 +18,25 @@
  * 服务器监听 0 端口（从不用固定端口，也从不碰真实端点），用 SSE 流应答
  * `/v1/chat/completions`。每个请求从计划中消耗一个结果：`pass` 流式返回可见回复，`fail`
  * 流式返回空回复（一次已完成但无法通过任务的调用），`error` 像网关拒绝模型 id 那样返回
- * 400（客户端错误，循环不会重试）。每个请求体都被保留，测试因此能读到运行时实际发送的
- * 内容。
+ * 400（客户端错误，循环不会重试），`ScriptedToolCall` 则按 Provider 的方式流式返回一次
+ * 工具调用，使一个回合无需模型就能被驱动到工具上。每个请求体都被保留，测试因此能读到
+ * 运行时实际发送的内容。
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Outcome = "pass" | "fail" | "error";
+/** One tool call the fake model makes: the tool's name and its arguments, as the runtime parses them. 假模型发出的一次工具调用：工具名及其参数，与运行时解析出来的一致。 */
+export interface ScriptedToolCall {
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+
+export type Outcome = "pass" | "fail" | "error" | ScriptedToolCall;
+
+/** The usage block every streamed answer ends with. 每个流式回答结尾的 usage 块。 */
+const USAGE = { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 };
 
 export interface FakeEndpoint {
   baseUrl: string;
@@ -36,7 +48,7 @@ export interface FakeEndpoint {
 }
 
 export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<FakeEndpoint> {
-  let queue = [...plan];
+  let queue: Outcome[] = [...plan];
   const requests: Array<Record<string, unknown>> = [];
   const server = createServer((request, response) => {
     if (request.url !== "/v1/chat/completions") {
@@ -50,6 +62,19 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
     request.on("end", () => {
       requests.push(JSON.parse(raw) as Record<string, unknown>);
       const outcome = queue.shift() ?? "pass";
+      if (typeof outcome === "object") {
+        // A tool call as a provider streams it: the call in the first chunk,
+        // the finish reason in the next, then usage and [DONE]. The runtime
+        // joins the fragments by index and parses the arguments string.
+        // 一次按 Provider 流式输出方式的工具调用：第一个块带调用，下一块带结束原因，
+        // 然后是 usage 与 [DONE]。运行时按 index 拼接片段，并解析参数字符串。
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: outcome.tool, arguments: JSON.stringify(outcome.arguments) } }] }, finish_reason: null }] })}\n\n`);
+        response.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`);
+        response.write(`data: ${JSON.stringify({ choices: [], usage: USAGE })}\n\n`);
+        response.end("data: [DONE]\n\n");
+        return;
+      }
       if (outcome === "error") {
         response.writeHead(400, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: { message: "model `fake-model` is not served by this gateway", type: "invalid_request_error" } }));
@@ -59,7 +84,7 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
       response.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
-      response.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } })}\n\n`);
+      response.write(`data: ${JSON.stringify({ choices: [], usage: USAGE })}\n\n`);
       response.end("data: [DONE]\n\n");
     });
   });

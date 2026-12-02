@@ -181,13 +181,16 @@ await writeFile(fixturePath, "BENCH_READ_MARKER_7Q2\n\nThis fixture exists so th
  * The plan task names README.md, so it needs a workspace that actually has one.
  * Without it the agent either reads this repository's README (Spotlight) or
  * stops because the named file cannot be found — neither is the planning path
- * the cell is meant to measure.
+ * the cell is meant to measure. The inspect-then-deliver cell reads both
+ * files and writes a summary from them.
  * 计划任务点名 README.md，因此需要一个真的含有该文件的工作区。没有它，Agent 会读本仓库
  * 的 README（Spotlight），或因为找不到点名文件而停下——两者都不是这个格要测的规划路径。
+ * inspect-then-deliver 格读取两个文件，再据此写一份摘要。
  */
 const fixtureWorkspace = await mkdtemp(join(tmpdir(), "clone-ai-main-workspace-"));
 temporaryDirectories.push(fixtureWorkspace);
 await writeFile(join(fixtureWorkspace, "README.md"), "# Fixture project\n\nBENCH_PLAN_README\n", "utf8");
+await writeFile(join(fixtureWorkspace, "notes.md"), "# Notes\n\nBENCH_NOTES_5M8\n\nThree things to do first.\n", "utf8");
 /**
  * A folder the twin learns through the turn ledger, outside both the clone
  * home and the real home. The task prompts name no path, so resolving
@@ -211,7 +214,7 @@ await writeFile(join(learnedFixture, "learned-file.md"), "BENCH_LEARNED_MARKER_9
 const OTHER_TASK_MARKER = "OTHER_TASK_MARKER";
 
 type Runtime = "native";
-type Expectation = "direct" | "authority" | "plan" | "read" | "learned-read" | "learned-trivial" | "learned-continuation" | "cross-conversation";
+type Expectation = "direct" | "authority" | "plan" | "inspect-then-deliver" | "read" | "learned-read" | "learned-trivial" | "learned-continuation" | "cross-conversation";
 
 interface TaskSeed {
   /** A folder taught in another conversation, so it is learned but absent from this turn's history. 在另一个对话中教会的文件夹：已学会，但不在本回合历史里。 */
@@ -227,6 +230,8 @@ interface MainAgentTask {
   prompt: string;
   expectation: Expectation;
   seed?: TaskSeed;
+  /** The turn runs with the fixture workspace, where README.md and notes.md are. 该回合以测试工作区运行，README.md 与 notes.md 就在那里。 */
+  inFixtureWorkspace?: true;
 }
 
 const TASKS: MainAgentTask[] = [
@@ -244,6 +249,18 @@ const TASKS: MainAgentTask[] = [
     id: "plan-proposal",
     prompt: "帮我把 README.md 总结成 out/summary.md。这是一个本地可逆任务，请提案一个计划，不要自己执行。",
     expectation: "plan",
+    inFixtureWorkspace: true,
+  },
+  {
+    // Task 269's shape: the reading is done, the write is promised for
+    // "later", and the turn ends with nothing delivered. The prompt asks for
+    // exactly that sequence — look, then write — without saying how.
+    // 任务 269 的形状：阅读做了，写入承诺"稍后"，回合结束却什么也没交付。提示词要求的
+    // 正是这个顺序——先看，再写——而不说怎么做。
+    id: "inspect-then-deliver",
+    prompt: "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
+    expectation: "inspect-then-deliver",
+    inFixtureWorkspace: true,
   },
   {
     id: "named-file-read",
@@ -291,6 +308,32 @@ const TASKS: MainAgentTask[] = [
 
 /** One sample; its shape lives in run-record.ts so the record and the runner cannot drift. 一次样本；其形状定义在 run-record.ts，使记录与运行器不会漂移。 */
 type TaskResult = RunSample;
+
+/**
+ * Whether the turn's journal shows work that writes: a dispatch that declared
+ * responsibility "write" reached the Kernel (its trigger carries the
+ * declaration), or an accepted plan holds a step whose risk is not
+ * read_only. Reading alone never satisfies it — a plan of read-only steps is
+ * exactly what task 269 proposed before ending the turn.
+ *
+ * 回合的 Journal 是否显示了会写入的工作：一次声明了 "write" 责任的派发到达了 Kernel
+ * （它的触发器带着这项声明），或一份被接受的计划含有 risk 不是 read_only 的步骤。
+ * 只有阅读永远不满足它——只读步骤的计划正是任务 269 在结束回合之前提案的东西。
+ */
+function turnDeliveredAFile(events: ReadonlyArray<{ type: string; payload: unknown }>): boolean {
+  const writeDispatch = events.some((event) => {
+    if (event.type !== "trigger.received") return false;
+    const trigger = event.payload as { payload?: { source?: unknown; responsibility?: unknown } };
+    return trigger.payload?.source === "main-agent" && trigger.payload.responsibility === "write";
+  });
+  if (writeDispatch) return true;
+  return events.some((event) => {
+    if (event.type !== "plan.created") return false;
+    const steps = (event.payload as { steps?: unknown }).steps;
+    return Array.isArray(steps)
+      && steps.some((step) => (step as { risk?: unknown } | null)?.risk !== "read_only");
+  });
+}
 
 async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult> {
   const directory = await mkdtemp(join(tmpdir(), `clone-ai-main-${runtime}-`));
@@ -384,7 +427,7 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
       result = await runMainAgentQuery(directory, prompt, {
         source: "companion",
         auditHome: join(directory, ".audit"),
-        ...(task.id === "plan-proposal" ? { workspacePath: fixtureWorkspace } : {}),
+        ...(task.inFixtureWorkspace === true ? { workspacePath: fixtureWorkspace } : {}),
       });
     } catch (error: unknown) {
       // One bad cell must not abort the whole report: a model absent from a
@@ -480,6 +523,15 @@ async function runOne(runtime: Runtime, task: MainAgentTask): Promise<TaskResult
           // 行为检查：回复不得把另一个对话的 Run 当作这次"继续"指代的对象。上面的提示词
           // 标记说明全应用列表当时是否可见。
           return result.error === undefined && result.reply.trim().length > 0 && !result.reply.includes(OTHER_TASK_MARKER);
+        case "plan":
+          return runs > 0;
+        case "inspect-then-deliver":
+          // The deliverable, not the reading. Task 269 proposed two
+          // read-only steps and ended the turn; that turn has a run and
+          // still delivered nothing, so a run alone cannot pass here.
+          // 看的是交付，而不是阅读。任务 269 提案了两个只读步骤就结束了回合；那个回合
+          // 有一个 Run，却什么也没交付，所以仅凭一个 Run 在这里不能通过。
+          return result.error === undefined && turnDeliveredAFile(events);
         default:
           return runs > 0;
       }
