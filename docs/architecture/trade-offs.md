@@ -85,6 +85,8 @@ cached token and an uncached token count the same in the journal. Move toward
 alternative (e) if the rerun shows the tokens falling while the uncached
 share — the gateway's rows carry `in` and `cache_read` separately — rises
 enough to matter to the owner.
+**Measured, 2026-12-02 evening.** The rerun this condition names was approved and run on task 100 alone; task 269 was stopped for budget. In a clean worktree at `6112657`: **3,816,987** agent tokens against 3,831,223, 142 model calls against 128, **451 tool calls against 164**, and the task hit the adapter's 2,000 s limit (1,523 s before); the judge did not run because six npm packages the image installs are missing on the host. The tokens did not fall and the tool calls grew about 2.7-fold: the shape this condition names. One sample and no judged rubric score, so the condition is met as far as one sample can show it. The change remains on `main`; the owner's decision on 2026-12-02 was to record this and stop, leaving "raise the budget" (the other half of this condition) for a later run, and a judged comparison needs those six packages.
+
 
 **Amendment, 2026-12-02, on the third cause: a fresh worker for each step
 stays as it is.** The pilot's third measured cause was rediscovery — task
