@@ -11,6 +11,23 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-02 —— 要求提计划的请求现在会交付，不完整的计划在运行之前就被拒
+
+- **主张：** 形状与试点 269 题相同的请求（「先看文件，再写摘要」）现在以摘要文件落在工作区结束：
+  真实运行 3/3，每个样本都由同一回合里的派发交付，中位 19.7 秒、37,451 token。明确要求提出
+  计划的请求，在新的声明检查生效下第一次提案就被接受：3/3，每个样本一次
+  `propose_work_plan` 调用，没有一个被拒。不完整的提案（没有交付步骤、交付步骤只读、或两种
+  声明同时给出）在创建任何运行之前就被拒。
+- **证据：** `benchmark/results/main-agent-2026-12-02T07-38-20-225Z.json` ——
+  `inspect-then-deliver` 3/3（Wilson 95% [43.9%, 100%]），113,220 token，每个样本的
+  `out/summary.md` 都在它自己的工作区副本里，deliveredBy 为 dispatch，informationOnly 为否。
+  `benchmark/results/main-agent-2026-12-02T07-39-59-589Z.json` —— `plan-proposal` 3/3，
+  73,949 token，每个样本一次提案。离线：`test/main-agent-plan-deliverable.test.ts` 14/14
+  （在 `8b81fed` 上为红），`test/benchmark-inspect-then-deliver.test.ts` 3/3。
+  所有者批准的 300,000 token 中用掉 187,169。
+- **位置：**[取舍](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)的最后一条更正；
+  [执行链路](optimizations.zh-CN.md#2026-12-02--提出的计划必须包含请求需要的每一步)。
+
 ## 2026-12-02 —— 图表工作表不再让整个工作簿读不了
 
 - **主张：** 工作簿里同时含有图表工作表、对话表或宏表时，Worker 的 `read_file` 照常读出每张

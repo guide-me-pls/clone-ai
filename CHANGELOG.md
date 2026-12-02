@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A proposed plan must include the step that delivers
+
+When the Main Agent proposes a plan, it now states which step produces what you asked for — or, for a question or a check, that the plan is information-only. A proposal that names no delivering step, names a read-only one, or gives both declarations at once is refused before any work starts, with a message that says which of the two declarations to send. In a live check, a request that asks to look at two files and then write a summary delivered the file 3 times out of 3, and a request that asks for a plan was accepted on the first proposal 3 times out of 3.
+
+### 提出的计划必须包含交付那一步
+
+Main Agent 提出计划时，现在要说明哪一步产出你所要求的东西；如果只是提问或做检查，则要声明计划「只要信息」。没有点明交付步骤、点明的是只读步骤、或两种声明同时给出的提案，会在任何工作开始之前被拒绝，报错说明应当发哪一种声明。在真实检查中，「先看两个文件再写摘要」的请求 3 次全部写出了文件；明确要求提计划的请求 3 次都在第一次提案就被接受。
+
 ### A worker's tool results are bounded over its whole transcript
 
 A worker step no longer re-sends every file it has read on each of its later calls. Its tool results are now bounded at 48,000 characters across the whole transcript: the oldest are cut first, each cut keeping the head and the tail of the text and a marker that says how much is missing. Before, only one round's results were bounded, so a step grew with every read — one step of the Workspace-Bench pilot reached 83,612 tokens over 31 calls. In a scripted run of twelve reads, the thirteenth request now carries 47,997 characters of tool results instead of 96,000. What this saves in tokens on a real task is an estimate (about 2.0 million of the pilot's 8.2 million) until tasks 100 and 269 are rerun with the owner's approval.

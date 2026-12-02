@@ -180,6 +180,99 @@ file keeps every attempt, including the ones that did not work.
   task 269 still spends 8.4% or more of the task's tokens on files an
   earlier step already read.
 
+### 2026-12-02 — A proposed plan must contain every step the request needs
+
+- **Goal / hypothesis:** the Workspace-Bench pilot's task 269 ended with two
+  read-only steps accepted, the write step promised for "later", and an empty
+  output directory: nothing resumes a Main Agent when a proposed run finishes.
+  The owner chose, on 2026-12-02, that a proposed plan must contain every step
+  the request needs. Hypothesis: a charter sentence plus a mechanical
+  declaration on `propose_work_plan` (which step delivers what the owner
+  asked for, or an explicit information-only declaration) makes the choice
+  visible and refuses an incomplete plan before it creates a run, without
+  refusing the plans the Main Agent should make.
+- **Trade-off:** [the worker reads documents ... and the open decision is
+  taken](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization),
+  its last amendment, committed as `8b81fed` before any change.
+- **Change:** `26d0eba`: `validatePlanDeliverable` in
+  `src/main-agent/tools/kernel-tools.ts` (four refusals: both declared,
+  neither declared, an unknown step id, a read_only deliverable step; each
+  message names the two ways out), the two optional fields on the tool, the
+  declaration journaled as `trigger.payload.ownerDeliverable`, and the
+  charter sentence in `src/main-agent/prompt.ts` (charter version 14 to
+  15). `9f75da2`: the benchmark cell `inspect-then-deliver` and its
+  offline check. `96f6c17` (the review's notes): the cell runs each sample
+  in its own fresh copy of the fixture workspace and passes only when
+  `out/summary.md` exists there after the turn, recording whether a
+  dispatch or a proposed run delivered it and whether an information-only
+  proposal was made; a null declaration field counts as absent; a field of the
+  wrong type is named with its JSON type and value. Merged as `8d39c35`.
+- **Eval:** no provider for the offline rows.
+
+  | Change | Command | Before | After |
+  |---|---|---|---|
+  | The check and the tool | `node --experimental-strip-types --test test/main-agent-plan-deliverable.test.ts` | on `8b81fed`: red (no export; a probe without the import: 2 fail, a read-only plan with no declaration accepted `true`, the charter bullet lacking the rule) | 14 of 14; with the callers of `proposePlanToKernel`: 88 of 88 |
+  | The benchmark cell | `node --experimental-strip-types --test test/benchmark-inspect-then-deliver.test.ts` | not on the base (unknown task id) | 3 of 3: a reply-only turn fails, an accepted read-only plan fails, a write dispatch that writes no file fails, an accepted plan with a write step passes |
+  | Final tree | `npm test` | — | 1647 of 1647; typecheck 0; `lint:tests` 206 files clean; `npm run gate` PASS, baseline unchanged; the three changed test files in a Linux container 43 of 43 |
+- **Benchmark run (live, the owner approved 300,000 tokens):** command, in a
+  clean detached worktree at `8d39c35`,
+  `CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_BENCH_MAIN_MODEL=deepseek/deepseek-v4.1-flash node --experimental-strip-types benchmark/main-agent.ts --only inspect-then-deliver --repeat 3 --label plan-deliverable --out benchmark/results`
+  and then with `--only plan-proposal --label plan-deliverable-declaration`.
+  Provider: the local OpenAI-compatible endpoint (Magpie);
+  model `deepseek/deepseek-v4.1-flash`; effort, temperature and seed
+  provider default (not sent); task set `main-agent-e9da956af0ba` and
+  `main-agent-fb33df081892`; no split; repeat 3 per cell; scoring is the
+  cell's deterministic check over the journal, the per-sample workspace copy
+  and the drain. Machine: the owner's MacBook, macOS, Node v26.8.1, one
+  sample at a time under the heavy lock, load average below 6. Result:
+  `benchmark/results/main-agent-2026-12-02T07-38-20-225Z.json`:
+  `inspect-then-deliver` **3 of 3**, Wilson 95% [43.9%, 100%], median 19.7 s,
+  p90 20.2 s, median 37,451 tokens, 113,220 in all; every sample delivered by
+  a dispatch, none declared information-only, and the file was in the sample's
+  own copy. `benchmark/results/main-agent-2026-12-02T07-39-59-589Z.json`:
+  `plan-proposal` **3 of 3**, median 10.5 s, median 26,191 tokens, 73,949 in
+  all, and exactly one `propose_work_plan` call per sample: the new check
+  refused none of the three. 187,169 tokens of the 300,000 approved. **No
+  before run exists for `inspect-then-deliver`**, the cell is new; the
+  incident it mirrors is the pilot's task 269, and the effect of the charter
+  on how the model chooses its tool is measured only by these three samples.
+- **Execution chain:** one session. The decision and its trade-off written and
+  pushed (`8b81fed`) before any change. The change built in a worktree by a
+  subagent (two commits), reviewed by an independent subagent (verdict merge,
+  five notes, no blocking), and three of the notes corrected by a second
+  subagent that was aborted mid-run after 115 tool uses; the working session
+  inspected its uncommitted edits, ran the typecheck and the two test files,
+  then the full suite, lint and gate, committed them (`96f6c17`) and merged
+  the branch. The four checks were re-run on a clean export of the merge
+  (1647 of 1647), the three changed test files in a Linux container (43 of 43),
+  `main` pushed (`a1f0996..8d39c35`), then the two live runs, then this
+  record. About 40 minutes of wall-clock besides the live runs; tokens spent by
+  subagents about 0.35 million (build, review, and the aborted correction run).
+- **Pros:** the check refuses an incomplete plan before it creates a run, and
+  its positive path is the ordinary one: a read dispatch and a write dispatch
+  in the same turn are accepted with no declaration (the caller tests), and
+  the live `plan-proposal` cell needed one proposal per sample with the check
+  in force. The reviewer's note on the benchmark cell was right and worth
+  correcting before the live run: a cell that passed on a dispatched write
+  without a file would have measured nothing.
+- **Cons / next time:** the aborted correction run cost about 115 tool uses and
+  left uncommitted edits that had to be re-verified by hand; a shorter, single
+  agent for three notes would have finished. The live records cannot show
+  whether the declaration was `deliverableStepId` or `informationOnly`
+  in the `plan-proposal` samples (the record keeps a tool-call count, not
+  the payload); a check over the journaled `ownerDeliverable` would. Three
+  samples per cell say little about the refusal rate: 0 of 3 is consistent
+  with the reversal threshold of more than one in twenty. The charter bullet
+  is now five sentences; whether the model needed all of them is unmeasured.
+  The stale lock a dead session left on 2026-12-02 held the machine for 25
+  minutes before it was found; a lock whose owner file has not changed for a
+  long time and whose tree runs nothing should be reported, not waited on.
+- **Reversal condition:** copied from the trade-off amendment: reverse the
+  tool check if it costs more in refused proposals than it saves (more than
+  one refusal in twenty), or if a class of legitimate plans cannot state its
+  deliverable; reverse the charter sentence if a live task shows the Main
+  Agent now avoids `propose_work_plan` for work that needs it.
+
 ### 2026-12-02 — Five pilot gaps closed: three by the repair lane, the protected-path pieces by hand under the owner's authorization
 
 - **Goal / hypothesis:** three diagnoses of the pilot's kept evidence (tasks

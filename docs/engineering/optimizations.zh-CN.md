@@ -120,6 +120,71 @@
   如果 269 题靠后的步骤仍然把 8.4% 或更多的 token 花在靠前步骤已经读过的文件上，就设计步骤
   之间的传递。
 
+### 2026-12-02 —— 提出的计划必须包含请求需要的每一步
+
+- **目标 / 假设：** Workspace-Bench 试点的 269 题以两个只读步骤被接受、写入步骤承诺「稍后」、
+  输出目录为空结束：计划运行结束后没有任何东西会恢复 Main Agent。所有者于 2026-12-02 决定：
+  提出的计划必须包含请求需要的每一步。假设：章程里写明这一条，加上 `propose_work_plan` 上的
+  一个机械声明（哪一步产出所有者所要之物，或者明确声明只要信息），能让这个选择可见，并在创建
+  运行之前拒绝不完整的计划，同时不拒绝 Main Agent 本应提出的计划。
+- **取舍：**[同一条目](../architecture/trade-offs.zh-CN.md#2026-12-02--worker-能读文档被拒的派发点明参数名重复的拒绝会让回合停下受保护路径上的部分经所有者授权手修)的
+  最后一条更正，在任何变更之前以 `8b81fed` 提交。
+- **变更：** `26d0eba`：`src/main-agent/tools/kernel-tools.ts` 里的
+  `validatePlanDeliverable`（四种拒绝：两者都声明、两者都没声明、步骤 id 不存在、
+  交付步骤是只读；每条报错都点明两条出路），工具上的两个可选字段，声明写进
+  `trigger.payload.ownerDeliverable` 的 journal，以及 `src/main-agent/prompt.ts` 的章程
+  句子（章程版本 14 升到 15）。`9f75da2`：benchmark 的 `inspect-then-deliver` 格与它的
+  离线检查。`96f6c17`（review 的备注）：该格让每个样本在自己的 fixture 工作区新副本里
+  运行，只有回合与排空之后 `out/summary.md` 存在于该副本才算通过，并记录是派发还是提案
+  的运行交付了它、是否做过「只要信息」提案；null 声明字段等同于缺席；类型错误的字段在拒绝
+  中连同 JSON 类型与值一起点名。以 `8d39c35` 合并。
+- **Eval：** 离线行不调用 Provider。
+
+  | 变更 | 命令 | 变更前 | 变更后 |
+  |---|---|---|---|
+  | 检查与工具 | `node --experimental-strip-types --test test/main-agent-plan-deliverable.test.ts` | 在 `8b81fed` 上：红（没有该导出；不含该 import 的探针：2 条失败，无声明的只读计划被接受为 `true`，章程那条缺规则） | 14/14；连同 `proposePlanToKernel` 的调用方 88/88 |
+  | benchmark 格 | `node --experimental-strip-types --test test/benchmark-inspect-then-deliver.test.ts` | 基线上没有该格（未知任务 id） | 3/3：只回复的回合失败，被接受的只读计划失败，不写文件的写入派发失败，含写入步骤的被接受计划通过 |
+  | 最终树 | `npm test` | — | 1647/1647；typecheck 0；`lint:tests` 206 个文件干净；`npm run gate` PASS、基线未变；三个改动的测试文件在 Linux 容器里 43/43 |
+- **Benchmark run（真实模型，所有者批准 30 万 token）：** 命令，在 `8d39c35` 的干净
+  分离 worktree 中：
+  `CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_BENCH_MAIN_MODEL=deepseek/deepseek-v4.1-flash node --experimental-strip-types benchmark/main-agent.ts --only inspect-then-deliver --repeat 3 --label plan-deliverable --out benchmark/results`，
+  随后以 `--only plan-proposal --label plan-deliverable-declaration` 再跑一次。Provider：
+  本地 OpenAI 兼容端点（Magpie）；模型 `deepseek/deepseek-v4.1-flash`；强度、temperature 与
+  seed 均为 Provider 默认（未发送）；任务集 `main-agent-e9da956af0ba` 与
+  `main-agent-fb33df081892`；无切分；每格重复 3 次；评分是该格基于 journal、样本自己的工作区
+  副本与排空的确定性检查。机器：所有者的 MacBook，macOS，Node v26.8.1，在重锁之下一次一个样本，
+  一分钟负载低于 6。结果：`benchmark/results/main-agent-2026-12-02T07-38-20-225Z.json`：
+  `inspect-then-deliver` **3/3**，Wilson 95% [43.9%, 100%]，中位 19.7 秒、p90 20.2 秒、
+  中位 37,451 token，合计 113,220；每个样本都由派发交付、都没有声明「只要信息」，文件都在
+  样本自己的副本里。`benchmark/results/main-agent-2026-12-02T07-39-59-589Z.json`：
+  `plan-proposal` **3/3**，中位 10.5 秒、中位 26,191 token，合计 73,949，每个样本恰好一次
+  `propose_work_plan` 调用：新检查没有拒绝任何一个。批准的 300,000 中用掉 187,169。
+  **`inspect-then-deliver` 没有变更前的运行**，这个格是新的；它所模仿的事故是试点的 269 题，
+  而章程对模型如何选工具的影响只由这三个样本测到。
+- **执行链路：** 一个会话。决定与取舍先写好并推送（`8b81fed`），先于任何变更。变更由一个
+  子 Agent 在 worktree 里构建（两次提交），由一名独立子 Agent 复核（结论可合并，五条备注，
+  无阻断项），其中三条备注由第二个子 Agent 修正——它在 115 次工具调用后被中断；工作的会话
+  检查了它未提交的改动，跑了 typecheck 与两个测试文件，再跑全量套件、lint 与 gate，提交
+  （`96f6c17`）并合并分支。四项检查在合并后的干净导出上重跑（1647/1647），三个改动的测试
+  文件在 Linux 容器里 43/43，推送 `main`（`a1f0996..8d39c35`），然后两次真实运行，
+  然后写这份记录。除真实运行外约 40 分钟墙钟；子 Agent 约花 35 万 token（构建、复核与被中断
+  的修正运行）。
+- **优点：** 检查会在创建运行之前拒绝不完整的计划，而它的正向路径就是寻常情况：同一回合里
+  一个只读派发加一个写入派发、不带声明也能被接受（已有调用方测试）；真实运行里
+  `plan-proposal` 每个样本只需一次提案。reviewer 关于 benchmark 格的备注是对的，在真实运行
+  之前改掉很值得：一个只看「派发了写入」而不看文件是否存在的格什么也测不到。
+- **缺点 / 下次：** 被中断的修正运行花了约 115 次工具调用，留下未提交的改动，只能由人工作
+  会话重新验证；三条备注交给一个更短的单个 Agent 本可以跑完。真实记录看不出
+  `plan-proposal` 样本里的声明是 `deliverableStepId` 还是 `informationOnly`
+  （记录只保存工具调用次数，不保存 payload）；一条针对 journal 里 `ownerDeliverable` 的检查
+  可以补上。每格三个样本对拒绝率说明不了多少：0/3 与「二十次中超过一次」的推翻阈值并不矛盾。
+  章程那条现在有五句；模型是否真的需要全部五句没有测。2026-12-02 一个死掉的会话留下的锁把
+  机器占了 25 分钟才被发现；一把 owner 文件很久没变、其名下又没有任何进程的锁应当上报，而不是
+  干等。
+- **推翻条件：** 抄自取舍的更正：若工具检查因被拒提案付出的代价大于它省下的（每二十次提案中
+  被拒超过一次），或某一类正当计划无法说明自己的交付物，推翻；若真实任务显示 Main Agent 因此
+  在该用 `propose_work_plan` 的场合回避它，推翻章程那一句话。
+
 ### 2026-12-02 —— 试点暴露的五个缺口已补上：三个由修复通道完成，受保护路径上的部分经所有者授权手修
 
 - **目标与假设：** 对试点留下的证据（任务 100、269、329）做了三份诊断，每份都由一位

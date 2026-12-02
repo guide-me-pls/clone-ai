@@ -293,6 +293,14 @@ proposals, or if a class of legitimate plans cannot state its deliverable
 `informationOnly`). Reverse the charter sentence if a live task shows the
 Main Agent now avoids `propose_work_plan` for work that needs it.
 
+**Measured, 2026-12-02 evening.** `plan-proposal` 3 of 3 with exactly one
+`propose_work_plan` call per sample: none of three proposals was refused, and
+`inspect-then-deliver` 3 of 3 delivered by a dispatch in the same turn
+(median 19.7 s, 37,451 tokens). Three samples say little about the reversal
+threshold of more than one refusal in twenty; the cell records a tool-call
+count, not the declaration payload, so whether the model sent
+`deliverableStepId` or `informationOnly` is not visible in the record.
+
 **Amendment, 2026-12-02, after the fixes landed.** Two additions, both inside
 the owner authorization of that day.
 

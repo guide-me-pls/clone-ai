@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-02 — A plan-proposal request now delivers, and an incomplete plan is refused before it runs
+
+- **Claim:** a request shaped like the pilot's task 269 ("look at the files, then write a summary") now ends with the summary file in the workspace: 3 of 3 live samples, each delivered by a dispatch in the same turn, median 19.7 s and 37,451 tokens. A request that explicitly asks for a plan is accepted on the first proposal with the new declaration check in force: 3 of 3, one `propose_work_plan` call each, none refused. An incomplete proposal (no deliverable step, or a read-only one, or both declaration styles at once) is refused before any run is created.
+- **Evidence:** `benchmark/results/main-agent-2026-12-02T07-38-20-225Z.json` — `inspect-then-deliver` 3 of 3 (Wilson 95% [43.9%, 100%]), 113,220 tokens, every sample's `out/summary.md` present in its own workspace copy, deliveredBy dispatch, informationOnly no. `benchmark/results/main-agent-2026-12-02T07-39-59-589Z.json` — `plan-proposal` 3 of 3, 73,949 tokens, one proposal each. Offline: `test/main-agent-plan-deliverable.test.ts` 14 of 14 (red on `8b81fed`), `test/benchmark-inspect-then-deliver.test.ts` 3 of 3. 187,169 of the 300,000 tokens the owner approved.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), last amendment; [execution chain](optimizations.md#2026-12-02--a-proposed-plan-must-contain-every-step-the-request-needs).
+
 ## 2026-12-02 — A chart sheet no longer makes a workbook unreadable
 
 - **Claim:** the worker's `read_file` reads every worksheet of a workbook that also holds a chart, dialog or macro sheet, and names each such sheet on one line, where one such sheet first made the reader refuse the whole file.

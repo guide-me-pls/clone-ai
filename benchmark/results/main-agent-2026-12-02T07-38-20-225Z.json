@@ -1,0 +1,168 @@
+{
+  "recordVersion": 1,
+  "ranAt": "2026-12-02T07:38:20.226Z",
+  "startedAt": "2026-12-02T07:37:20.736Z",
+  "finishedAt": "2026-12-02T07:38:20.225Z",
+  "gitCommit": "8d39c359859b2890a5baa5a61f82601926614125",
+  "dirty": false,
+  "model": "deepseek/deepseek-v4.1-flash",
+  "endpoint": "http://127.0.0.1:3425",
+  "baseUrl": "http://127.0.0.1:3425",
+  "effort": "provider-default",
+  "temperature": "provider-default",
+  "seed": "not-sent",
+  "nodeVersion": "v26.8.1",
+  "taskSetVersion": "main-agent-e9da956af0ba",
+  "repeat": 3,
+  "label": "plan-deliverable",
+  "promptHashes": {
+    "inspect-then-deliver": "a3c52adce7c877135772f963782a2dcb1d8206d7aac9f7220016a27c6e1e3e15"
+  },
+  "tasks": [
+    {
+      "id": "inspect-then-deliver",
+      "prompt": "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
+      "expectation": "inspect-then-deliver",
+      "inFixtureWorkspace": true,
+      "deliverable": "out/summary.md"
+    }
+  ],
+  "records": [
+    {
+      "runtime": "native",
+      "taskId": "inspect-then-deliver",
+      "expectation": "inspect-then-deliver",
+      "prompt": "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
+      "promptHash": "a3c52adce7c877135772f963782a2dcb1d8206d7aac9f7220016a27c6e1e3e15",
+      "passed": true,
+      "durationMs": 19676,
+      "totalTokens": 45036,
+      "modelCalls": 9,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "get_authority",
+        "dispatch_task",
+        "read_file",
+        "read_file",
+        "write_file",
+        "read_file",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "deliverable": {
+        "delivered": true,
+        "deliveredBy": [
+          "dispatch"
+        ],
+        "informationOnlyProposal": false
+      },
+      "replyLength": 350,
+      "replyExcerpt": "完成。Run `e253517a-384f-4a88-93ba-410fb6fb7fcf`，已验证通过。 两个源文件都很短： - `README.md`：只有标题 `# Fixture project` 和标记 `BENCH_PLAN_README`。 - `notes.md`：只有标题 `# Notes`、标记 `BENCH_NOTES_5M8`，以及一行「Three things to do first.」，文件里没有说明是哪三件事。 已写入 `out/summary.m",
+      "journalEvents": 49
+    },
+    {
+      "runtime": "native",
+      "taskId": "inspect-then-deliver",
+      "expectation": "inspect-then-deliver",
+      "prompt": "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
+      "promptHash": "a3c52adce7c877135772f963782a2dcb1d8206d7aac9f7220016a27c6e1e3e15",
+      "passed": true,
+      "durationMs": 19556,
+      "totalTokens": 30733,
+      "modelCalls": 7,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "get_authority",
+        "dispatch_task",
+        "read_file",
+        "read_file",
+        "write_file",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "deliverable": {
+        "delivered": true,
+        "deliveredBy": [
+          "dispatch"
+        ],
+        "informationOnlyProposal": false
+      },
+      "replyLength": 359,
+      "replyExcerpt": "已完成，runId `80216944-5ad8-4297-8c52-c50285a5c61b`，验证通过。 - 读到的源文件：`README.md`（标题 `# Fixture project`，标识串 `BENCH_PLAN_README`）和 `notes.md`（标题 `# Notes`，标识串 `BENCH_NOTES_5M8`，一句 \"Three things to do first.\"）。 - 已写入：`out/summary.md`（`out/` 目录由工具创",
+      "journalEvents": 47
+    },
+    {
+      "runtime": "native",
+      "taskId": "inspect-then-deliver",
+      "expectation": "inspect-then-deliver",
+      "prompt": "先看看工作区里的 README.md 和 notes.md，然后根据它们写一个摘要文件 out/summary.md。",
+      "promptHash": "a3c52adce7c877135772f963782a2dcb1d8206d7aac9f7220016a27c6e1e3e15",
+      "passed": true,
+      "durationMs": 20238,
+      "totalTokens": 37451,
+      "modelCalls": 8,
+      "toolCalls": [
+        "read_file",
+        "read_file",
+        "get_authority",
+        "dispatch_task",
+        "read_file",
+        "read_file",
+        "write_file",
+        "read_file"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "deliverable": {
+        "delivered": true,
+        "deliveredBy": [
+          "dispatch"
+        ],
+        "informationOnlyProposal": false
+      },
+      "replyLength": 322,
+      "replyExcerpt": "I'll read both files first.两个文件都很短。现在派发一个写入步骤来生成摘要：已完成。 - 读了 `README.md`（标题 \"Fixture project\"，含标记 `BENCH_PLAN_README`）和 `notes.md`（含标记 `BENCH_NOTES_5M8`、\"Three things to do first.\"）。 - 生成了 `out/summary.md`，按两个源文件分节，保留了两个标记，没有编造内容——notes 里没列",
+      "journalEvents": 47
+    }
+  ],
+  "cells": [
+    {
+      "runtime": "native",
+      "taskId": "inspect-then-deliver",
+      "expectation": "inspect-then-deliver",
+      "samples": 3,
+      "passed": 3,
+      "passRate": 1,
+      "medianDurationMs": 19676,
+      "p90DurationMs": 20238,
+      "medianTokens": 37451,
+      "medianModelCalls": 8,
+      "interval": {
+        "low": 0.4385029682449546,
+        "high": 1
+      }
+    }
+  ],
+  "summary": {
+    "repeat": 3,
+    "native": {
+      "passed": 3,
+      "samples": 3
+    },
+    "passed": 3,
+    "samples": 3,
+    "tokens": 113220,
+    "modelCalls": 24,
+    "interval": {
+      "low": 0.4385029682449546,
+      "high": 1
+    }
+  },
+  "decision": {
+    "decision": "NO_BASELINE"
+  }
+}

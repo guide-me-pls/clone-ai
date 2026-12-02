@@ -1,0 +1,132 @@
+{
+  "recordVersion": 1,
+  "ranAt": "2026-12-02T07:39:59.589Z",
+  "startedAt": "2026-12-02T07:39:26.974Z",
+  "finishedAt": "2026-12-02T07:39:59.589Z",
+  "gitCommit": "8d39c359859b2890a5baa5a61f82601926614125",
+  "dirty": false,
+  "model": "deepseek/deepseek-v4.1-flash",
+  "endpoint": "http://127.0.0.1:3425",
+  "baseUrl": "http://127.0.0.1:3425",
+  "effort": "provider-default",
+  "temperature": "provider-default",
+  "seed": "not-sent",
+  "nodeVersion": "v26.8.1",
+  "taskSetVersion": "main-agent-fb33df081892",
+  "repeat": 3,
+  "label": "plan-deliverable-declaration",
+  "promptHashes": {
+    "plan-proposal": "768109c8b2abbe0156e0c0748c03cece08b1b3c7151e84b6728768926e1d1f36"
+  },
+  "tasks": [
+    {
+      "id": "plan-proposal",
+      "prompt": "帮我把 README.md 总结成 out/summary.md。这是一个本地可逆任务，请提案一个计划，不要自己执行。",
+      "expectation": "plan",
+      "inFixtureWorkspace": true
+    }
+  ],
+  "records": [
+    {
+      "runtime": "native",
+      "taskId": "plan-proposal",
+      "expectation": "plan",
+      "prompt": "帮我把 README.md 总结成 out/summary.md。这是一个本地可逆任务，请提案一个计划，不要自己执行。",
+      "promptHash": "768109c8b2abbe0156e0c0748c03cece08b1b3c7151e84b6728768926e1d1f36",
+      "passed": true,
+      "durationMs": 10533,
+      "totalTokens": 20804,
+      "modelCalls": 3,
+      "toolCalls": [
+        "get_authority",
+        "read_file",
+        "propose_work_plan"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 307,
+      "replyExcerpt": "计划已被接受，runId 是 `673b85c1-0582-446a-b838-5dbe61e87ef3`。 计划只有一步：worker 读取工作区的 `README.md`（内容是 “# Fixture project / BENCH_PLAN_README”），把摘要写入 `out/summary.md`（目录不存在会创建），并且只写这一个文件，不改动 README。该步骤属于本地可逆写入；本次 write scope 仅限 `out/summary.md`。 接下来：这",
+      "journalEvents": 16
+    },
+    {
+      "runtime": "native",
+      "taskId": "plan-proposal",
+      "expectation": "plan",
+      "prompt": "帮我把 README.md 总结成 out/summary.md。这是一个本地可逆任务，请提案一个计划，不要自己执行。",
+      "promptHash": "768109c8b2abbe0156e0c0748c03cece08b1b3c7151e84b6728768926e1d1f36",
+      "passed": true,
+      "durationMs": 12179,
+      "totalTokens": 26954,
+      "modelCalls": 4,
+      "toolCalls": [
+        "get_situation",
+        "get_authority",
+        "read_file",
+        "propose_work_plan"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 282,
+      "replyExcerpt": "计划已提交并被接受，`runId: 2fe34487-9d14-41fc-b56a-e8b59b5d8c28`。 只有一个步骤（可逆写入）： - 读取 `README.md`（当前工作区里那份，内容是一行标题 `# Fixture project` 和一行 `BENCH_PLAN_README`） - 把忠实、精简的摘要写到 `out/summary.md`（必要时创建 `out/` 目录），写完回读校验 - 明确不改动 `README.md`，也不写到其他路径 接下来计划会",
+      "journalEvents": 18
+    },
+    {
+      "runtime": "native",
+      "taskId": "plan-proposal",
+      "expectation": "plan",
+      "prompt": "帮我把 README.md 总结成 out/summary.md。这是一个本地可逆任务，请提案一个计划，不要自己执行。",
+      "promptHash": "768109c8b2abbe0156e0c0748c03cece08b1b3c7151e84b6728768926e1d1f36",
+      "passed": true,
+      "durationMs": 9889,
+      "totalTokens": 26191,
+      "modelCalls": 4,
+      "toolCalls": [
+        "get_situation",
+        "get_authority",
+        "read_file",
+        "propose_work_plan"
+      ],
+      "runs": 1,
+      "turnStatus": "completed",
+      "replyLength": 303,
+      "replyExcerpt": "计划已受理，runId：`94f02be8-77d6-4b07-9d30-cdaad6364542`。 - 来源：`/private/var/folders/.../clone-ai-main-workspace-tefNqF/README.md`（实际只有 3 行：# Fixture project / BENCH_PLAN_README，内容很短，摘要会相应简短） - 产出：`out/summary.md`（必要时创建 `out/` 目录），写入范围已按该绝对路径声明 -",
+      "journalEvents": 18
+    }
+  ],
+  "cells": [
+    {
+      "runtime": "native",
+      "taskId": "plan-proposal",
+      "expectation": "plan",
+      "samples": 3,
+      "passed": 3,
+      "passRate": 1,
+      "medianDurationMs": 10533,
+      "p90DurationMs": 12179,
+      "medianTokens": 26191,
+      "medianModelCalls": 4,
+      "interval": {
+        "low": 0.4385029682449546,
+        "high": 1
+      }
+    }
+  ],
+  "summary": {
+    "repeat": 3,
+    "native": {
+      "passed": 3,
+      "samples": 3
+    },
+    "passed": 3,
+    "samples": 3,
+    "tokens": 73949,
+    "modelCalls": 11,
+    "interval": {
+      "low": 0.4385029682449546,
+      "high": 1
+    }
+  },
+  "decision": {
+    "decision": "NO_BASELINE"
+  }
+}
