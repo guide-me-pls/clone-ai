@@ -43,13 +43,13 @@
 - **目标。** 让同一个 Agent 能操作本地界面并获得独立验收证据。源码核对使用官方 `openai/codex@8b7448bd1489ccff187abb4d59a35809f9fd020d`，追到动态工具、过程 ID、计划、差异跟踪和桌面应用权限配置。[功能清单](codex-capability-roadmap.zh-CN.md)
 - **浏览器。** 原观察模式因缺 `browser_type` 在同一表单中断。交互模式填写项目名、选择优先级、点击保存，独立服务收到一条正确回执，界面显示已保存，PNG 文件实收 15,640 字节。点击跳转到另一个回环端口时，目标服务收到 0 次请求。实跑 Chrome 与 Playwright MCP 0.0.85。首次尝试发现自动快照写文件，改用显式快照后通过。[取舍](../architecture/trade-offs.zh-CN.md#按可访问性节点操作本地预览)
 - **命令。** 旧命令需要等退出。现在可以先取得会话 ID，再查看最终输出与退出码。进程测试验证了退出 3、开始和结束输出、主动停止、超时、跨进程句柄拒绝、步骤结束清理。原同步与沙箱接口也通过测试。[取舍](../architecture/trade-offs.zh-CN.md#worker-按句柄启动查看和停止已批准命令)
-- **验收。** 以前默认验收器没有接通已批准命令。现在 `Approved check: test` 由生产 Kernel 从所有者清单实跑。集成用例中代码未满足要求时退出 7，Run 失败。修改源码后同一命令退出 0，Run 完成。shell 权限改为只观察后进入待复核。测试覆盖未授权名称、附带参数和只读步骤。[取舍](../architecture/trade-offs.zh-CN.md#由-kernel-运行显式声明的已批准验收命令)
+- **验收。** 以前默认验收器没有接通已批准命令。现在 `Approved check: test` 由生产 Kernel 从所有者清单实跑。离线脚本让真实 Main Agent 接收相同需求、Worker 分别提交错误和正确源码，再由 Kernel 独立验收。真实退出 7 时 Run 失败，退出 0 时 Run 完成。另一次集成测试中 shell 权限改为只观察后进入待复核。测试覆盖未授权名称、附带参数和只读步骤。[取舍](../architecture/trade-offs.zh-CN.md#由-kernel-运行显式声明的已批准验收命令)
 - **原生应用。** 增加 Swift MCP 和安装命令，按 bundle ID 选择应用。编译、工具枚举、无权限和后台拒绝已经测到。实机在 `com.apple.loginwindow`，计算器无法进入可操作的前台，正向读取、点击和文字输入还需桌面会话复测。[取舍](../architecture/trade-offs.zh-CN.md#按所有者指定的应用读取和操作-macos-界面)
 - **执行记录。** 先落取舍，再按功能逐项开发，浏览器用独立回执，开发测试读取真实退出。无子 Agent 或付费模型调用。本机旧 Workspace-Bench 忽略目录残留断链，整库套件使用干净检出。跨步骤服务、执行中继续引导、办公产物和原生视觉验收见清单。
 
 **Benchmark run**
 
-无 Provider、模型和采样。浏览器固定测试页 `Local acceptance preview`，macOS arm64、Node 26.8.1、Playwright MCP 0.0.85，每模式一次，交互用时 2,980 毫秒。原生应用用 `com.apple.calculator`，每种权限状态一次，后台拒绝 21 毫秒。命令、环境和终端输出摘要见[英文记录](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)。
+无外部 Provider、模型和采样。浏览器固定测试页 `Local acceptance preview`，macOS arm64、Node 26.8.1、Playwright MCP 0.0.85，每模式一次，交互用时 2,980 毫秒。代码交付用 `node --experimental-strip-types benchmark/accepted-code-delivery.mjs`，同一需求两次、8 次脚本化响应、162 毫秒。原生应用用 `com.apple.calculator`，每种权限状态一次，后台拒绝 21 毫秒。命令、环境和终端输出摘要见[英文记录](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)。
 
 ### 2026-12-14 —— 二十题代码评测
 

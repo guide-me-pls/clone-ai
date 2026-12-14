@@ -76,6 +76,12 @@ file keeps every attempt, including the ones that did not work.
   node --experimental-strip-types --test --test-name-pattern 'production Kernel grades' test/verification.test.ts
   ```
 
+- Fixture `accepted-code-delivery`, two scripted deliveries of the same user task, no model endpoint or sampling seed. Both passes use the real Main Agent, Worker file operation and Kernel. Eight scripted responses, zero billed usage, macOS arm64 Node 26.8.1, 162 ms. Output on stdout was `failed`, then `completed`. The independent check file was unchanged, and its actual process exit codes were 7 and 0. The first attempt at writing the fixture identified the provider ID as the executor ID. Using the configured profile fixed the fixture.
+
+  ```sh
+  node --experimental-strip-types benchmark/accepted-code-delivery.mjs
+  ```
+
 - Native desktop fixture `com.apple.calculator`, system AppKit and ApplicationServices, one invocation per condition, no seed or scoring model. Compile + schema/permission checks observed locally. The foreground Calculator trial exited 1 at the application focus guard. The explicit background check passed in 21 ms. Results are printed to stdout/stderr and summarized here.
 
   ```sh
