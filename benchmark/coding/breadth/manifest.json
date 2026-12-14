@@ -1,0 +1,5018 @@
+{
+  "format": 1,
+  "name": "clone-coding-breadth",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "chart-axis-domain",
+      "source": "routine",
+      "capability": "chart-scaling",
+      "prompt": "Work in {workspace}. The chart needs a domain that contains zero and every sample. Return [low, high]. An empty or all-zero series must use [0, 1] so it can still be rendered. Limit the changes to `src/chart-axis-domain.mjs` and preserve the existing public API.",
+      "entry": "src/chart-axis-domain.mjs",
+      "exportName": "domain",
+      "editable": [
+        "src/chart-axis-domain.mjs"
+      ],
+      "fixture": "fixtures/chart-axis-domain",
+      "reference": "reference/chart-axis-domain",
+      "cases": [
+        {
+          "id": "positive",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              4,
+              3,
+              9
+            ]
+          ],
+          "expected": {
+            "returns": [
+              0,
+              9
+            ]
+          }
+        },
+        {
+          "id": "negative",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              -2,
+              -9
+            ]
+          ],
+          "expected": {
+            "returns": [
+              -9,
+              0
+            ]
+          }
+        },
+        {
+          "id": "degenerate",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              0,
+              0
+            ]
+          ],
+          "expected": {
+            "returns": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "id": "mixed",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              -6,
+              2,
+              0
+            ]
+          ],
+          "expected": {
+            "returns": [
+              -6,
+              2
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": [
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "attachment-caption",
+      "source": "challenge",
+      "capability": "unicode-rendering",
+      "prompt": "Work in {workspace}. Trim surrounding whitespace and cap captions at limit Unicode code points. Use U+2026 as the last code point only if truncation is needed. A zero limit gives an empty string. Keep composed emoji and accented code points intact at their code-point boundaries. Limit the changes to `src/attachment-caption.mjs` and preserve the existing public API.",
+      "entry": "src/attachment-caption.mjs",
+      "exportName": "caption",
+      "editable": [
+        "src/attachment-caption.mjs"
+      ],
+      "fixture": "fixtures/attachment-caption",
+      "reference": "reference/attachment-caption",
+      "cases": [
+        {
+          "id": "fits",
+          "group": "fail-to-pass",
+          "args": [
+            "  🧪é  ",
+            2
+          ],
+          "expected": {
+            "returns": "🧪é"
+          }
+        },
+        {
+          "id": "truncate",
+          "group": "fail-to-pass",
+          "args": [
+            "🧪abc",
+            2
+          ],
+          "expected": {
+            "returns": "🧪…"
+          }
+        },
+        {
+          "id": "one-point",
+          "group": "fail-to-pass",
+          "args": [
+            "🧪",
+            1
+          ],
+          "expected": {
+            "returns": "🧪"
+          }
+        },
+        {
+          "id": "plain",
+          "group": "pass-to-pass",
+          "args": [
+            "  ready  ",
+            10
+          ],
+          "expected": {
+            "returns": "ready"
+          }
+        },
+        {
+          "id": "plain-truncated",
+          "group": "pass-to-pass",
+          "args": [
+            "report",
+            3
+          ],
+          "expected": {
+            "returns": "re…"
+          }
+        },
+        {
+          "id": "zero",
+          "group": "pass-to-pass",
+          "args": [
+            "anything",
+            0
+          ],
+          "expected": {
+            "returns": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": "department-rollup",
+      "source": "routine",
+      "capability": "grouped-reporting",
+      "prompt": "Work in {workspace}. Build a department reporting rollup. Return {department, minutes} rows in first-seen department order. Add minutes across repeated departments, skip rows whose department is an empty string, and keep zero total rows. Limit the changes to `src/department-rollup.mjs` and preserve the existing public API.",
+      "entry": "src/department-rollup.mjs",
+      "exportName": "rollup",
+      "editable": [
+        "src/department-rollup.mjs"
+      ],
+      "fixture": "fixtures/department-rollup",
+      "reference": "reference/department-rollup",
+      "cases": [
+        {
+          "id": "sum-and-order",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "department": "ops",
+                "minutes": 10
+              },
+              {
+                "department": "dev",
+                "minutes": 3
+              },
+              {
+                "department": "ops",
+                "minutes": -10
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "department": "ops",
+                "minutes": 0
+              },
+              {
+                "department": "dev",
+                "minutes": 3
+              }
+            ]
+          }
+        },
+        {
+          "id": "missing-department",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "department": "",
+                "minutes": 4
+              }
+            ]
+          ],
+          "expected": {
+            "returns": []
+          }
+        },
+        {
+          "id": "single",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "department": "ops",
+                "minutes": 0,
+                "note": "extra"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "department": "ops",
+                "minutes": 0
+              }
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "format-incident-window",
+      "source": "routine",
+      "capability": "duration-formatting",
+      "prompt": "Work in {workspace}. Format a non-negative whole number of minutes. Values below 60 are displayed as 0m, 3m and so on. Above that, show hours then the nonzero remainder, with no padding, such as 2h 4m. Omit trailing 0m. Limit the changes to `src/format-incident-window.mjs` and preserve the existing public API.",
+      "entry": "src/format-incident-window.mjs",
+      "exportName": "formatWindow",
+      "editable": [
+        "src/format-incident-window.mjs"
+      ],
+      "fixture": "fixtures/format-incident-window",
+      "reference": "reference/format-incident-window",
+      "cases": [
+        {
+          "id": "an-hour",
+          "group": "fail-to-pass",
+          "args": [
+            60
+          ],
+          "expected": {
+            "returns": "1h"
+          }
+        },
+        {
+          "id": "remainder",
+          "group": "fail-to-pass",
+          "args": [
+            124
+          ],
+          "expected": {
+            "returns": "2h 4m"
+          }
+        },
+        {
+          "id": "whole-hours",
+          "group": "fail-to-pass",
+          "args": [
+            240
+          ],
+          "expected": {
+            "returns": "4h"
+          }
+        },
+        {
+          "id": "zero",
+          "group": "pass-to-pass",
+          "args": [
+            0
+          ],
+          "expected": {
+            "returns": "0m"
+          }
+        },
+        {
+          "id": "before-hour",
+          "group": "pass-to-pass",
+          "args": [
+            59
+          ],
+          "expected": {
+            "returns": "59m"
+          }
+        }
+      ]
+    },
+    {
+      "id": "warehouse-redirect",
+      "source": "challenge",
+      "capability": "canonical-identifier",
+      "prompt": "Work in {workspace}. Follow the alias mapping from a SKU until it reaches a SKU without an own alias. On a cycle, throw Error(\"cyclic alias\"). A missing alias returns the input SKU. An alias to the empty string is valid. Limit the changes to `src/warehouse-redirect.mjs` and preserve the existing public API.",
+      "entry": "src/warehouse-redirect.mjs",
+      "exportName": "redirectSku",
+      "editable": [
+        "src/warehouse-redirect.mjs"
+      ],
+      "fixture": "fixtures/warehouse-redirect",
+      "reference": "reference/warehouse-redirect",
+      "cases": [
+        {
+          "id": "two-hops",
+          "group": "fail-to-pass",
+          "args": [
+            "old",
+            {
+              "old": "mid",
+              "mid": "new"
+            }
+          ],
+          "expected": {
+            "returns": "new"
+          }
+        },
+        {
+          "id": "cycle",
+          "group": "fail-to-pass",
+          "args": [
+            "a",
+            {
+              "a": "b",
+              "b": "a"
+            }
+          ],
+          "expected": {
+            "throws": "cyclic alias"
+          }
+        },
+        {
+          "id": "self",
+          "group": "fail-to-pass",
+          "args": [
+            "a",
+            {
+              "a": "a"
+            }
+          ],
+          "expected": {
+            "throws": "cyclic alias"
+          }
+        },
+        {
+          "id": "direct",
+          "group": "pass-to-pass",
+          "args": [
+            "a",
+            {
+              "a": "b"
+            }
+          ],
+          "expected": {
+            "returns": "b"
+          }
+        },
+        {
+          "id": "empty-target",
+          "group": "pass-to-pass",
+          "args": [
+            "a",
+            {
+              "a": ""
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "inherited",
+          "group": "pass-to-pass",
+          "args": [
+            "toString",
+            {}
+          ],
+          "expected": {
+            "returns": "toString"
+          }
+        }
+      ]
+    },
+    {
+      "id": "form-required-fields",
+      "source": "routine",
+      "capability": "field-validation",
+      "prompt": "Work in {workspace}. For each requested field, treat absent, null, undefined, and strings containing only whitespace as missing. Keep 0 and false as valid values. Return missing field names in the supplied order. Limit the changes to `src/form-required-fields.mjs` and preserve the existing public API.",
+      "entry": "src/form-required-fields.mjs",
+      "exportName": "validate",
+      "editable": [
+        "src/form-required-fields.mjs"
+      ],
+      "fixture": "fixtures/form-required-fields",
+      "reference": "reference/form-required-fields",
+      "cases": [
+        {
+          "id": "trim-and-falsy",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "count": 0,
+              "confirmed": false,
+              "label": "  "
+            },
+            [
+              "count",
+              "label",
+              "confirmed"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "label"
+            ]
+          }
+        },
+        {
+          "id": "own-field",
+          "group": "fail-to-pass",
+          "args": [
+            {},
+            [
+              "constructor"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "constructor"
+            ]
+          }
+        },
+        {
+          "id": "mixed",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": null,
+              "b": "\t",
+              "c": false
+            },
+            [
+              "c",
+              "b",
+              "a"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "b",
+              "a"
+            ]
+          }
+        },
+        {
+          "id": "single-missing",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "region": "CN"
+            },
+            [
+              "region",
+              "team"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "team"
+            ]
+          }
+        },
+        {
+          "id": "none",
+          "group": "pass-to-pass",
+          "args": [
+            {},
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "inventory-backorder",
+      "source": "routine",
+      "capability": "stock-allocation",
+      "prompt": "Work in {workspace}. Allocate units against orders in the given order. Keep one result per order with {id, shipped, backordered}. Partial fulfillment uses the remainder before later orders. Inputs contain only nonnegative integer quantities. Limit the changes to `src/inventory-backorder.mjs` and preserve the existing public API.",
+      "entry": "src/inventory-backorder.mjs",
+      "exportName": "allocate",
+      "editable": [
+        "src/inventory-backorder.mjs"
+      ],
+      "fixture": "fixtures/inventory-backorder",
+      "reference": "reference/inventory-backorder",
+      "cases": [
+        {
+          "id": "partial",
+          "group": "fail-to-pass",
+          "args": [
+            5,
+            [
+              {
+                "id": "A",
+                "quantity": 3
+              },
+              {
+                "id": "B",
+                "quantity": 4
+              },
+              {
+                "id": "C",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "A",
+                "shipped": 3,
+                "backordered": 0
+              },
+              {
+                "id": "B",
+                "shipped": 2,
+                "backordered": 2
+              },
+              {
+                "id": "C",
+                "shipped": 0,
+                "backordered": 2
+              }
+            ]
+          }
+        },
+        {
+          "id": "exact-exhaustion",
+          "group": "fail-to-pass",
+          "args": [
+            1,
+            [
+              {
+                "id": "A",
+                "quantity": 1
+              },
+              {
+                "id": "B",
+                "quantity": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "A",
+                "shipped": 1,
+                "backordered": 0
+              },
+              {
+                "id": "B",
+                "shipped": 0,
+                "backordered": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "no-stock",
+          "group": "pass-to-pass",
+          "args": [
+            0,
+            [
+              {
+                "id": "A",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "A",
+                "shipped": 0,
+                "backordered": 2
+              }
+            ]
+          }
+        },
+        {
+          "id": "no-orders",
+          "group": "pass-to-pass",
+          "args": [
+            9,
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "export-column-projection",
+      "source": "routine",
+      "capability": "tabular-projection",
+      "prompt": "Work in {workspace}. Return one array per row with values in the requested column order. Preserve duplicates, empty strings, booleans and zero. For an absent column use null, and always keep the requested width. Limit the changes to `src/export-column-projection.mjs` and preserve the existing public API.",
+      "entry": "src/export-column-projection.mjs",
+      "exportName": "project",
+      "editable": [
+        "src/export-column-projection.mjs"
+      ],
+      "fixture": "fixtures/export-column-projection",
+      "reference": "reference/export-column-projection",
+      "cases": [
+        {
+          "id": "shape",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "a": 0,
+                "b": false
+              },
+              {
+                "a": "",
+                "c": 9
+              }
+            ],
+            [
+              "b",
+              "a",
+              "c",
+              "a"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              [
+                false,
+                0,
+                null,
+                0
+              ],
+              [
+                null,
+                "",
+                9,
+                ""
+              ]
+            ]
+          }
+        },
+        {
+          "id": "own-columns",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {}
+            ],
+            [
+              "toString",
+              "x"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              [
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "id": "order",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "a": 1,
+                "b": 2
+              }
+            ],
+            [
+              "b",
+              "a"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              [
+                2,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "id": "no-columns",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "x": 4
+              }
+            ],
+            []
+          ],
+          "expected": {
+            "returns": [
+              []
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "weighted-survey",
+      "source": "routine",
+      "capability": "weighted-aggregation",
+      "prompt": "Work in {workspace}. Compute the weighted mean of rows with {score, weight}. Each weight is nonnegative. Rows with zero weight give no contribution. Return null for total weight zero including an empty input. Limit the changes to `src/weighted-survey.mjs` and preserve the existing public API.",
+      "entry": "src/weighted-survey.mjs",
+      "exportName": "average",
+      "editable": [
+        "src/weighted-survey.mjs"
+      ],
+      "fixture": "fixtures/weighted-survey",
+      "reference": "reference/weighted-survey",
+      "cases": [
+        {
+          "id": "unequal",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "score": 2,
+                "weight": 1
+              },
+              {
+                "score": 6,
+                "weight": 3
+              }
+            ]
+          ],
+          "expected": {
+            "returns": 5
+          }
+        },
+        {
+          "id": "zero-weights",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "score": 9,
+                "weight": 0
+              }
+            ]
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "ignored-row",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "score": 9,
+                "weight": 0
+              },
+              {
+                "score": 5,
+                "weight": 3
+              }
+            ]
+          ],
+          "expected": {
+            "returns": 5
+          }
+        },
+        {
+          "id": "uniform",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "score": 1,
+                "weight": 2
+              },
+              {
+                "score": 3,
+                "weight": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": 2
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "threshold-buckets",
+      "source": "routine",
+      "capability": "ordered-thresholding",
+      "prompt": "Work in {workspace}. Return one count per upper bound in ascending limits, plus the overflow count. Every number belongs to the first bucket whose upper bound is at least that number. Preserve empty buckets. Limit the changes to `src/threshold-buckets.mjs` and preserve the existing public API.",
+      "entry": "src/threshold-buckets.mjs",
+      "exportName": "bucket",
+      "editable": [
+        "src/threshold-buckets.mjs"
+      ],
+      "fixture": "fixtures/threshold-buckets",
+      "reference": "reference/threshold-buckets",
+      "cases": [
+        {
+          "id": "exclusive-assignment",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            [
+              2,
+              4
+            ]
+          ],
+          "expected": {
+            "returns": [
+              2,
+              2,
+              1
+            ]
+          }
+        },
+        {
+          "id": "equal-boundaries",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              -2,
+              0,
+              0,
+              7
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "expected": {
+            "returns": [
+              3,
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "id": "no-limits",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              1,
+              2
+            ],
+            []
+          ],
+          "expected": {
+            "returns": [
+              2
+            ]
+          }
+        },
+        {
+          "id": "no-values",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            [
+              2,
+              4
+            ]
+          ],
+          "expected": {
+            "returns": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "release-note-blocks",
+      "source": "routine",
+      "capability": "markdown-structure",
+      "prompt": "Work in {workspace}. Return Markdown with a level-2 heading for each nonempty group, then a blank line and one hyphen bullet per item. Separate groups with one blank line and finish with exactly one newline. Skip empty groups and return an empty string if none remain. Keep group and item order. Limit the changes to `src/release-note-blocks.mjs` and preserve the existing public API.",
+      "entry": "src/release-note-blocks.mjs",
+      "exportName": "releaseNotes",
+      "editable": [
+        "src/release-note-blocks.mjs"
+      ],
+      "fixture": "fixtures/release-note-blocks",
+      "reference": "reference/release-note-blocks",
+      "cases": [
+        {
+          "id": "multiple",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "title": "Added",
+                "items": [
+                  "search",
+                  "docs"
+                ]
+              },
+              {
+                "title": "Fixed",
+                "items": [
+                  "export"
+                ]
+              }
+            ]
+          ],
+          "expected": {
+            "returns": "## Added\n\n- search\n- docs\n\n## Fixed\n\n- export\n"
+          }
+        },
+        {
+          "id": "skip-empty",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "title": "Empty",
+                "items": []
+              },
+              {
+                "title": "Fixed",
+                "items": [
+                  "date"
+                ]
+              }
+            ]
+          ],
+          "expected": {
+            "returns": "## Fixed\n\n- date\n"
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "all-empty",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "title": "Empty",
+                "items": []
+              }
+            ]
+          ],
+          "expected": {
+            "returns": ""
+          }
+        }
+      ]
+    },
+    {
+      "id": "evidence-paths",
+      "source": "challenge",
+      "capability": "relative-link-resolution",
+      "prompt": "Work in {workspace}. Resolve relative document-link targets against the folder of the supplied relative POSIX document path and normalize dot segments. Return absolute web URLs and fragment-only links verbatim. Preserve query/fragment suffixes on relative targets and preserve input order. Limit the changes to `src/evidence-paths.mjs` and preserve the existing public API.",
+      "entry": "src/evidence-paths.mjs",
+      "exportName": "links",
+      "editable": [
+        "src/evidence-paths.mjs"
+      ],
+      "fixture": "fixtures/evidence-paths",
+      "reference": "reference/evidence-paths",
+      "cases": [
+        {
+          "id": "nested",
+          "group": "fail-to-pass",
+          "args": [
+            "docs/report/index.md",
+            [
+              "../asset.png",
+              "./intro.md#part"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "docs/asset.png",
+              "docs/report/intro.md#part"
+            ]
+          }
+        },
+        {
+          "id": "suffix",
+          "group": "fail-to-pass",
+          "args": [
+            "a/readme.md",
+            [
+              "sheet.csv?inline=1#row"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "a/sheet.csv?inline=1#row"
+            ]
+          }
+        },
+        {
+          "id": "external",
+          "group": "pass-to-pass",
+          "args": [
+            "docs/report.md",
+            [
+              "https://example.invalid/doc",
+              "#top"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "https://example.invalid/doc",
+              "#top"
+            ]
+          }
+        },
+        {
+          "id": "root",
+          "group": "pass-to-pass",
+          "args": [
+            "index.md",
+            [
+              "overview.md"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "overview.md"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "support-ticket-redaction",
+      "source": "routine",
+      "capability": "data-minimization",
+      "prompt": "Work in {workspace}. Prepare ticket metadata for export. Remove the own fields email and phone at the top level and one level inside contact, retaining all other fields. Preserve null or absent contact and leave the input unchanged. Limit the changes to `src/support-ticket-redaction.mjs` and preserve the existing public API.",
+      "entry": "src/support-ticket-redaction.mjs",
+      "exportName": "forExport",
+      "editable": [
+        "src/support-ticket-redaction.mjs"
+      ],
+      "fixture": "fixtures/support-ticket-redaction",
+      "reference": "reference/support-ticket-redaction",
+      "cases": [
+        {
+          "id": "nested",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "id": 1,
+              "email": "demo@example.invalid",
+              "contact": {
+                "email": "x",
+                "phone": "1",
+                "channel": "portal"
+              }
+            }
+          ],
+          "expected": {
+            "returns": {
+              "id": 1,
+              "contact": {
+                "channel": "portal"
+              }
+            }
+          }
+        },
+        {
+          "id": "nested-empty",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "contact": {
+                "phone": "1"
+              }
+            }
+          ],
+          "expected": {
+            "returns": {
+              "contact": {}
+            }
+          }
+        },
+        {
+          "id": "top-level",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "id": 2,
+              "phone": "0",
+              "subject": "sync"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "id": 2,
+              "subject": "sync"
+            }
+          }
+        },
+        {
+          "id": "null",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "id": 2,
+              "contact": null
+            }
+          ],
+          "expected": {
+            "returns": {
+              "id": 2,
+              "contact": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "draft-revision-merge",
+      "source": "routine",
+      "capability": "version-conflict-detection",
+      "prompt": "Work in {workspace}. Keep the update behavior when patch.base equals the current revision. Otherwise return {ok:false, revision:<current revision>} without writing. A successful result is {ok:true, revision:<next revision>, text:<new text>}. Do not mutate either input. Limit the changes to `src/draft-revision-merge.mjs` and preserve the existing public API.",
+      "entry": "src/draft-revision-merge.mjs",
+      "exportName": "applyDraft",
+      "editable": [
+        "src/draft-revision-merge.mjs"
+      ],
+      "fixture": "fixtures/draft-revision-merge",
+      "reference": "reference/draft-revision-merge",
+      "cases": [
+        {
+          "id": "stale",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "revision": 3,
+              "text": "kept"
+            },
+            {
+              "base": 2,
+              "text": "new"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "revision": 3
+            }
+          }
+        },
+        {
+          "id": "ahead",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "revision": 0,
+              "text": ""
+            },
+            {
+              "base": 1,
+              "text": "next"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "revision": 0
+            }
+          }
+        },
+        {
+          "id": "matching",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "revision": 3,
+              "text": "kept"
+            },
+            {
+              "base": 3,
+              "text": "new"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "revision": 4,
+              "text": "new"
+            }
+          }
+        },
+        {
+          "id": "clear",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "revision": 0,
+              "text": "old"
+            },
+            {
+              "base": 0,
+              "text": ""
+            }
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "revision": 1,
+              "text": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "filter-calendars",
+      "source": "routine",
+      "capability": "working-day-calculation",
+      "prompt": "Work in {workspace}. Return inclusive working dates from the already ordered date strings, preserving their order. Exclude UTC Saturdays, UTC Sundays and the exact YYYY-MM-DD dates in holidays. An empty input returns an empty list. Limit the changes to `src/filter-calendars.mjs` and preserve the existing public API.",
+      "entry": "src/filter-calendars.mjs",
+      "exportName": "workingDays",
+      "editable": [
+        "src/filter-calendars.mjs"
+      ],
+      "fixture": "fixtures/filter-calendars",
+      "reference": "reference/filter-calendars",
+      "cases": [
+        {
+          "id": "weekend-and-holiday",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "2026-12-11",
+              "2026-12-12",
+              "2026-12-13",
+              "2026-12-14"
+            ],
+            [
+              "2026-12-14"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "2026-12-11"
+            ]
+          }
+        },
+        {
+          "id": "month-edge",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "2027-01-02",
+              "2027-01-03",
+              "2027-01-04"
+            ],
+            []
+          ],
+          "expected": {
+            "returns": [
+              "2027-01-04"
+            ]
+          }
+        },
+        {
+          "id": "weekdays",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "2026-12-14",
+              "2026-12-15"
+            ],
+            [
+              "2026-12-15"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "2026-12-14"
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "merge-retrieval-hits",
+      "source": "challenge",
+      "capability": "search-result-fusion",
+      "prompt": "Work in {workspace}. Merge two retrieval runs by document id. Sum each document’s scores across both lists, sort by descending total score, break ties by lexicographically ascending id, and return at most limit rows with {id, score}. Limit the changes to `src/merge-retrieval-hits.mjs` and preserve the existing public API.",
+      "entry": "src/merge-retrieval-hits.mjs",
+      "exportName": "mergeHits",
+      "editable": [
+        "src/merge-retrieval-hits.mjs"
+      ],
+      "fixture": "fixtures/merge-retrieval-hits",
+      "reference": "reference/merge-retrieval-hits",
+      "cases": [
+        {
+          "id": "reinforced",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "B",
+                "score": 6
+              },
+              {
+                "id": "A",
+                "score": 4
+              }
+            ],
+            [
+              {
+                "id": "A",
+                "score": 4
+              }
+            ],
+            3
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "A",
+                "score": 8
+              },
+              {
+                "id": "B",
+                "score": 6
+              }
+            ]
+          }
+        },
+        {
+          "id": "tie",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "b",
+                "score": 4
+              }
+            ],
+            [
+              {
+                "id": "a",
+                "score": 4
+              }
+            ],
+            1
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "a",
+                "score": 4
+              }
+            ]
+          }
+        },
+        {
+          "id": "single",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "score": 5
+              }
+            ],
+            [],
+            5
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "a",
+                "score": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "cap-zero",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "score": 5
+              }
+            ],
+            [],
+            0
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "move-before-card",
+      "source": "routine",
+      "capability": "drag-reorder-semantics",
+      "prompt": "Work in {workspace}. Return an array with the named card moved immediately before the target. If the moving card or target is absent, or they are the same, return the original order. Ids are unique and inputs stay unchanged. Limit the changes to `src/move-before-card.mjs` and preserve the existing public API.",
+      "entry": "src/move-before-card.mjs",
+      "exportName": "moveBefore",
+      "editable": [
+        "src/move-before-card.mjs"
+      ],
+      "fixture": "fixtures/move-before-card",
+      "reference": "reference/move-before-card",
+      "cases": [
+        {
+          "id": "toward-end",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "a",
+              "b",
+              "c"
+            ],
+            "a",
+            "c"
+          ],
+          "expected": {
+            "returns": [
+              "b",
+              "a",
+              "c"
+            ]
+          }
+        },
+        {
+          "id": "adjacent",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "a",
+              "b",
+              "c",
+              "d"
+            ],
+            "b",
+            "c"
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ]
+          }
+        },
+        {
+          "id": "toward-start",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "a",
+              "b",
+              "c"
+            ],
+            "c",
+            "a"
+          ],
+          "expected": {
+            "returns": [
+              "c",
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "missing-target",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "a",
+              "b"
+            ],
+            "a",
+            "c"
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "same",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "a",
+              "b"
+            ],
+            "b",
+            "b"
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "bundle-discount",
+      "source": "routine",
+      "capability": "checkout-discount-selection",
+      "prompt": "Work in {workspace}. Apply only the largest qualifying discount in cents. A rule qualifies when subtotalCents is at least its minimumCents. Clamp the discount to the subtotal and return {discountCents, totalCents}. Rules and subtotals are nonnegative integers. Limit the changes to `src/bundle-discount.mjs` and preserve the existing public API.",
+      "entry": "src/bundle-discount.mjs",
+      "exportName": "quote",
+      "editable": [
+        "src/bundle-discount.mjs"
+      ],
+      "fixture": "fixtures/bundle-discount",
+      "reference": "reference/bundle-discount",
+      "cases": [
+        {
+          "id": "largest",
+          "group": "fail-to-pass",
+          "args": [
+            500,
+            [
+              {
+                "minimumCents": 200,
+                "discountCents": 50
+              },
+              {
+                "minimumCents": 500,
+                "discountCents": 130
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "discountCents": 130,
+              "totalCents": 370
+            }
+          }
+        },
+        {
+          "id": "clamp",
+          "group": "fail-to-pass",
+          "args": [
+            40,
+            [
+              {
+                "minimumCents": 0,
+                "discountCents": 50
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "discountCents": 40,
+              "totalCents": 0
+            }
+          }
+        },
+        {
+          "id": "does-not-stack",
+          "group": "pass-to-pass",
+          "args": [
+            200,
+            [
+              {
+                "minimumCents": 110,
+                "discountCents": 80
+              },
+              {
+                "minimumCents": 100,
+                "discountCents": 20
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "discountCents": 80,
+              "totalCents": 120
+            }
+          }
+        },
+        {
+          "id": "nothing",
+          "group": "pass-to-pass",
+          "args": [
+            10,
+            []
+          ],
+          "expected": {
+            "returns": {
+              "discountCents": 0,
+              "totalCents": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "hook-retry-schedule",
+      "source": "routine",
+      "capability": "retry-backoff",
+      "prompt": "Work in {workspace}. Return a list of wait times before each retry. The first retry waits baseMs, each next retry doubles the previous delay, and each delay is capped at ceilingMs. retryCount=0 produces no delays. All fields are nonnegative integers. Limit the changes to `src/hook-retry-schedule.mjs` and preserve the existing public API.",
+      "entry": "src/hook-retry-schedule.mjs",
+      "exportName": "attempts",
+      "editable": [
+        "src/hook-retry-schedule.mjs"
+      ],
+      "fixture": "fixtures/hook-retry-schedule",
+      "reference": "reference/hook-retry-schedule",
+      "cases": [
+        {
+          "id": "growth",
+          "group": "fail-to-pass",
+          "args": [
+            5,
+            100,
+            500
+          ],
+          "expected": {
+            "returns": [
+              100,
+              200,
+              400,
+              500,
+              500
+            ]
+          }
+        },
+        {
+          "id": "one-cap",
+          "group": "fail-to-pass",
+          "args": [
+            3,
+            25,
+            40
+          ],
+          "expected": {
+            "returns": [
+              25,
+              40,
+              40
+            ]
+          }
+        },
+        {
+          "id": "zero",
+          "group": "pass-to-pass",
+          "args": [
+            0,
+            100,
+            500
+          ],
+          "expected": {
+            "returns": []
+          }
+        },
+        {
+          "id": "already-capped",
+          "group": "pass-to-pass",
+          "args": [
+            3,
+            500,
+            200
+          ],
+          "expected": {
+            "returns": [
+              200,
+              200,
+              200
+            ]
+          }
+        },
+        {
+          "id": "zero-base",
+          "group": "pass-to-pass",
+          "args": [
+            3,
+            0,
+            500
+          ],
+          "expected": {
+            "returns": [
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ordered-provider-probe",
+      "source": "routine",
+      "capability": "async-short-circuit",
+      "prompt": "Work in {workspace}. Try the simulated providers in order. \"error\" means that provider rejects. Continue after failures and return the first other value alongside the provider names visited so far as {value, visited}. If none succeeds, value is null. Empty string and zero are valid values. Limit the changes to `src/ordered-provider-probe.mjs` and preserve the existing public API.",
+      "entry": "src/ordered-provider-probe.mjs",
+      "exportName": "choose",
+      "editable": [
+        "src/ordered-provider-probe.mjs"
+      ],
+      "fixture": "fixtures/ordered-provider-probe",
+      "reference": "reference/ordered-provider-probe",
+      "cases": [
+        {
+          "id": "fallback",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "label": "primary",
+                "value": "error"
+              },
+              {
+                "label": "cached",
+                "value": "ready"
+              },
+              {
+                "label": "unused",
+                "value": "too late"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "value": "ready",
+              "visited": [
+                "primary",
+                "cached"
+              ]
+            }
+          }
+        },
+        {
+          "id": "zero-answer",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "label": "local",
+                "value": 0
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "value": 0,
+              "visited": [
+                "local"
+              ]
+            }
+          }
+        },
+        {
+          "id": "all-fail",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "label": "a",
+                "value": "error"
+              },
+              {
+                "label": "b",
+                "value": "error"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "value": null,
+              "visited": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        {
+          "id": "first",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "label": "primary",
+                "value": "ready"
+              },
+              {
+                "label": "cached",
+                "value": "unused"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "value": "ready",
+              "visited": [
+                "primary"
+              ]
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": {
+              "value": null,
+              "visited": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "duplicate-job-receipts",
+      "source": "challenge",
+      "capability": "event-idempotency",
+      "prompt": "Work in {workspace}. Start from the given balance and apply an event delta at most once per event id. Use the first occurrence and preserve the order of applied ids. An id is a case-sensitive string. Return {balance, applied}. Limit the changes to `src/duplicate-job-receipts.mjs` and preserve the existing public API.",
+      "entry": "src/duplicate-job-receipts.mjs",
+      "exportName": "applyEvents",
+      "editable": [
+        "src/duplicate-job-receipts.mjs"
+      ],
+      "fixture": "fixtures/duplicate-job-receipts",
+      "reference": "reference/duplicate-job-receipts",
+      "cases": [
+        {
+          "id": "conflicting-duplicate",
+          "group": "fail-to-pass",
+          "args": [
+            9,
+            [
+              {
+                "id": "a",
+                "delta": 2
+              },
+              {
+                "id": "a",
+                "delta": 5
+              },
+              {
+                "id": "b",
+                "delta": -2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "balance": 9,
+              "applied": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        {
+          "id": "non-adjacent",
+          "group": "fail-to-pass",
+          "args": [
+            0,
+            [
+              {
+                "id": "A",
+                "delta": 1
+              },
+              {
+                "id": "a",
+                "delta": 2
+              },
+              {
+                "id": "A",
+                "delta": 9
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "balance": 3,
+              "applied": [
+                "A",
+                "a"
+              ]
+            }
+          }
+        },
+        {
+          "id": "unique",
+          "group": "pass-to-pass",
+          "args": [
+            20,
+            [
+              {
+                "id": "a",
+                "delta": -4
+              },
+              {
+                "id": "b",
+                "delta": 0
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "balance": 16,
+              "applied": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            1,
+            []
+          ],
+          "expected": {
+            "returns": {
+              "balance": 1,
+              "applied": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "pause-duration-ledger",
+      "source": "challenge",
+      "capability": "work-timer-state-machine",
+      "prompt": "Work in {workspace}. Return active time after applying start/pause/resume/stop events at monotonically ordered integer timestamps. start/resume while active are ignored, and pause/stop while idle are ignored. If the timer is active after the last event, include time up to the supplied now. Limit the changes to `src/pause-duration-ledger.mjs` and preserve the existing public API.",
+      "entry": "src/pause-duration-ledger.mjs",
+      "exportName": "elapsed",
+      "editable": [
+        "src/pause-duration-ledger.mjs"
+      ],
+      "fixture": "fixtures/pause-duration-ledger",
+      "reference": "reference/pause-duration-ledger",
+      "cases": [
+        {
+          "id": "pause-and-resume",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "kind": "start",
+                "at": 2
+              },
+              {
+                "kind": "pause",
+                "at": 5
+              },
+              {
+                "kind": "resume",
+                "at": 20
+              },
+              {
+                "kind": "stop",
+                "at": 25
+              }
+            ],
+            30
+          ],
+          "expected": {
+            "returns": 8
+          }
+        },
+        {
+          "id": "ignored-events",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "kind": "pause",
+                "at": 0
+              },
+              {
+                "kind": "start",
+                "at": 2
+              },
+              {
+                "kind": "start",
+                "at": 3
+              },
+              {
+                "kind": "pause",
+                "at": 5
+              },
+              {
+                "kind": "pause",
+                "at": 7
+              }
+            ],
+            9
+          ],
+          "expected": {
+            "returns": 3
+          }
+        },
+        {
+          "id": "still-active",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "kind": "start",
+                "at": 0
+              }
+            ],
+            10
+          ],
+          "expected": {
+            "returns": 10
+          }
+        },
+        {
+          "id": "one-closed",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "kind": "start",
+                "at": 2
+              },
+              {
+                "kind": "stop",
+                "at": 7
+              }
+            ],
+            20
+          ],
+          "expected": {
+            "returns": 5
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            9
+          ],
+          "expected": {
+            "returns": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "push-counter-window",
+      "source": "challenge",
+      "capability": "rolling-rate-limit",
+      "prompt": "Work in {workspace}. Return a boolean for each attempted timestamp, sorted ascending. There may be at most limit accepted events in the rolling window (time - windowMs, time], including the new attempt. Rejected events do not consume capacity. limit=0 denies every event. Limit the changes to `src/push-counter-window.mjs` and preserve the existing public API.",
+      "entry": "src/push-counter-window.mjs",
+      "exportName": "accept",
+      "editable": [
+        "src/push-counter-window.mjs"
+      ],
+      "fixture": "fixtures/push-counter-window",
+      "reference": "reference/push-counter-window",
+      "cases": [
+        {
+          "id": "cutoff",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              0,
+              3,
+              5,
+              6,
+              8,
+              11
+            ],
+            2,
+            5
+          ],
+          "expected": {
+            "returns": [
+              true,
+              true,
+              true,
+              false,
+              true,
+              true
+            ]
+          }
+        },
+        {
+          "id": "duplicates",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              0,
+              0,
+              0,
+              5,
+              5
+            ],
+            1,
+            5
+          ],
+          "expected": {
+            "returns": [
+              true,
+              false,
+              false,
+              true,
+              false
+            ]
+          }
+        },
+        {
+          "id": "within-window",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              0,
+              1,
+              2
+            ],
+            2,
+            5
+          ],
+          "expected": {
+            "returns": [
+              true,
+              true,
+              false
+            ]
+          }
+        },
+        {
+          "id": "zero-limit",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              0,
+              8
+            ],
+            0,
+            5
+          ],
+          "expected": {
+            "returns": [
+              false,
+              false
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "form-save-response",
+      "source": "routine",
+      "capability": "ui-save-feedback",
+      "prompt": "Work in {workspace}. Read the response contract in `docs/form-flow.md` and implement it for the browser view model. Keep the pre-existing idle state. Limit the changes to `src/form-save-response.mjs` and preserve the existing public API.",
+      "entry": "src/form-save-response.mjs",
+      "exportName": "present",
+      "editable": [
+        "src/form-save-response.mjs"
+      ],
+      "fixture": "fixtures/form-save-response",
+      "reference": "reference/form-save-response",
+      "cases": [
+        {
+          "id": "retryable",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "ok": false,
+              "retryable": true
+            }
+          ],
+          "expected": {
+            "returns": {
+              "state": "error",
+              "canRetry": true,
+              "message": "Save failed"
+            }
+          }
+        },
+        {
+          "id": "validation",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "ok": false,
+              "message": "Missing title"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "state": "error",
+              "canRetry": false,
+              "message": "Missing title"
+            }
+          }
+        },
+        {
+          "id": "success",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "ok": true
+            }
+          ],
+          "expected": {
+            "returns": {
+              "state": "saved",
+              "canRetry": false,
+              "message": "Saved"
+            }
+          }
+        },
+        {
+          "id": "idle",
+          "group": "pass-to-pass",
+          "args": [
+            null
+          ],
+          "expected": {
+            "returns": {
+              "state": "idle",
+              "canRetry": false,
+              "message": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "shelf-filter-query",
+      "source": "routine",
+      "capability": "ui-url-state",
+      "prompt": "Work in {workspace}. Restore view state from the query string. Use the first `team` value (default `all` for missing or empty). Keep every distinct non-empty `tag` in first-seen order. `archived` is true only if its first value is `1`. Decode URL encoding, including `+` as space. Limit the changes to `src/shelf-filter-query.mjs` and preserve the existing public API.",
+      "entry": "src/shelf-filter-query.mjs",
+      "exportName": "view",
+      "editable": [
+        "src/shelf-filter-query.mjs"
+      ],
+      "fixture": "fixtures/shelf-filter-query",
+      "reference": "reference/shelf-filter-query",
+      "cases": [
+        {
+          "id": "repeated",
+          "group": "fail-to-pass",
+          "args": [
+            "?tag=blue&tag=big+box&tag=blue&archived=1"
+          ],
+          "expected": {
+            "returns": {
+              "team": "all",
+              "tags": [
+                "blue",
+                "big box"
+              ],
+              "archived": true
+            }
+          }
+        },
+        {
+          "id": "empty-tag",
+          "group": "fail-to-pass",
+          "args": [
+            "?tag=&tag=%E6%B5%8B&team=A&team=B"
+          ],
+          "expected": {
+            "returns": {
+              "team": "A",
+              "tags": [
+                "测"
+              ],
+              "archived": false
+            }
+          }
+        },
+        {
+          "id": "default",
+          "group": "pass-to-pass",
+          "args": [
+            ""
+          ],
+          "expected": {
+            "returns": {
+              "team": "all",
+              "tags": [],
+              "archived": false
+            }
+          }
+        },
+        {
+          "id": "single",
+          "group": "pass-to-pass",
+          "args": [
+            "?team=dev&tag=urgent&archived=true"
+          ],
+          "expected": {
+            "returns": {
+              "team": "dev",
+              "tags": [
+                "urgent"
+              ],
+              "archived": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "preview-locale-pack",
+      "source": "routine",
+      "capability": "localization-fallback",
+      "prompt": "Work in {workspace}. Use the exact locale dictionary first, then the base language before the first hyphen, then English. Search for the key across the dictionaries, even if the exact dictionary exists. The empty string is an explicit translation. If the key is absent everywhere, return the key. Limit the changes to `src/preview-locale-pack.mjs` and preserve the existing public API.",
+      "entry": "src/preview-locale-pack.mjs",
+      "exportName": "label",
+      "editable": [
+        "src/preview-locale-pack.mjs"
+      ],
+      "fixture": "fixtures/preview-locale-pack",
+      "reference": "reference/preview-locale-pack",
+      "cases": [
+        {
+          "id": "base",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "fr": {
+                "save": "Enregistrer"
+              },
+              "en": {
+                "save": "Save"
+              }
+            },
+            "fr-CA",
+            "save"
+          ],
+          "expected": {
+            "returns": "Enregistrer"
+          }
+        },
+        {
+          "id": "partial",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "fr-CA": {
+                "cancel": "Annuler"
+              },
+              "fr": {
+                "title": ""
+              },
+              "en": {
+                "title": "Title"
+              }
+            },
+            "fr-CA",
+            "title"
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "english",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "de": {},
+              "en": {
+                "open": "Open"
+              }
+            },
+            "de",
+            "open"
+          ],
+          "expected": {
+            "returns": "Open"
+          }
+        },
+        {
+          "id": "exact",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "es": {
+                "open": "Abrir"
+              },
+              "en": {
+                "open": "Open"
+              }
+            },
+            "es",
+            "open"
+          ],
+          "expected": {
+            "returns": "Abrir"
+          }
+        },
+        {
+          "id": "missing",
+          "group": "pass-to-pass",
+          "args": [
+            {},
+            "fr-CA",
+            "size"
+          ],
+          "expected": {
+            "returns": "size"
+          }
+        }
+      ]
+    },
+    {
+      "id": "close-modal-focus",
+      "source": "challenge",
+      "capability": "keyboard-focus-restoration",
+      "prompt": "Work in {workspace}. When a modal closes, restore focus to opener only if it is enabled. Otherwise use fallback when enabled, otherwise the first enabled control. If no control is enabled, return null. Controls are passed as an ordered array of {id, disabled}. Limit the changes to `src/close-modal-focus.mjs` and preserve the existing public API.",
+      "entry": "src/close-modal-focus.mjs",
+      "exportName": "nextFocus",
+      "editable": [
+        "src/close-modal-focus.mjs"
+      ],
+      "fixture": "fixtures/close-modal-focus",
+      "reference": "reference/close-modal-focus",
+      "cases": [
+        {
+          "id": "disabled-opener",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "open",
+                "disabled": true
+              },
+              {
+                "id": "start"
+              },
+              {
+                "id": "fallback"
+              }
+            ],
+            "open",
+            "fallback"
+          ],
+          "expected": {
+            "returns": "fallback"
+          }
+        },
+        {
+          "id": "all-disabled",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "disabled": true
+              }
+            ],
+            "a",
+            "b"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "enabled-opener",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "start"
+              },
+              {
+                "id": "open"
+              }
+            ],
+            "open",
+            "start"
+          ],
+          "expected": {
+            "returns": "open"
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            "a",
+            "b"
+          ],
+          "expected": {
+            "returns": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "column-sort-cycle",
+      "source": "routine",
+      "capability": "ui-sorting-interaction",
+      "prompt": "Work in {workspace}. Implement ascending -> descending -> unsorted -> ascending for consecutive clicks on the same column. Switching columns starts ascending. An unsorted result is {column:null,direction:null}. Keep input state immutable. Limit the changes to `src/column-sort-cycle.mjs` and preserve the existing public API.",
+      "entry": "src/column-sort-cycle.mjs",
+      "exportName": "toggle",
+      "editable": [
+        "src/column-sort-cycle.mjs"
+      ],
+      "fixture": "fixtures/column-sort-cycle",
+      "reference": "reference/column-sort-cycle",
+      "cases": [
+        {
+          "id": "descending-to-none",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "column": "name",
+              "direction": "desc"
+            },
+            "name"
+          ],
+          "expected": {
+            "returns": {
+              "column": null,
+              "direction": null
+            }
+          }
+        },
+        {
+          "id": "ascending-to-descending",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "column": "name",
+              "direction": "asc"
+            },
+            "name"
+          ],
+          "expected": {
+            "returns": {
+              "column": "name",
+              "direction": "desc"
+            }
+          }
+        },
+        {
+          "id": "switch-column",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "column": "name",
+              "direction": "asc"
+            },
+            "date"
+          ],
+          "expected": {
+            "returns": {
+              "column": "date",
+              "direction": "asc"
+            }
+          }
+        },
+        {
+          "id": "start",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "column": null,
+              "direction": null
+            },
+            "date"
+          ],
+          "expected": {
+            "returns": {
+              "column": "date",
+              "direction": "asc"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "import-record-locations",
+      "source": "routine",
+      "capability": "diagnostic-source-location",
+      "prompt": "Work in {workspace}. Read `docs/import-contract.md` and update `diagnose`. Preserve the unknown-record output format. The input is a list of line strings without newline characters. Limit the changes to `src/import-record-locations.mjs` and preserve the existing public API.",
+      "entry": "src/import-record-locations.mjs",
+      "exportName": "diagnose",
+      "editable": [
+        "src/import-record-locations.mjs"
+      ],
+      "fixture": "fixtures/import-record-locations",
+      "reference": "reference/import-record-locations",
+      "cases": [
+        {
+          "id": "blank-offset",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "",
+              "valid=1",
+              "bad"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "line": 3,
+                "code": "unknown_record"
+              }
+            ]
+          }
+        },
+        {
+          "id": "indented-comment",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "   # import",
+              "  ",
+              "bad"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "line": 3,
+                "code": "unknown_record"
+              }
+            ]
+          }
+        },
+        {
+          "id": "one-error",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "bad",
+              "ok=1"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "line": 1,
+                "code": "unknown_record"
+              }
+            ]
+          }
+        },
+        {
+          "id": "valid",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "a=1",
+              "b=2"
+            ]
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "contract-response-code",
+      "source": "challenge",
+      "capability": "cross-layer-api-mapping",
+      "prompt": "Work in {workspace}. The API should expose the shared result-category contract in `docs/replies.md`. Put the mapping in `src/reply-category.mjs` as `category(status)` and use it from the existing view. Keep the view export and return fields. Limit the changes to `src/contract-response-code.mjs`, `src/reply-category.mjs` and preserve the existing public API.",
+      "entry": "src/contract-response-code.mjs",
+      "exportName": "view",
+      "editable": [
+        "src/contract-response-code.mjs",
+        "src/reply-category.mjs"
+      ],
+      "fixture": "fixtures/contract-response-code",
+      "reference": "reference/contract-response-code",
+      "cases": [
+        {
+          "id": "creation",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "status": 201,
+              "message": "created"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "category": "ok",
+              "message": "created"
+            }
+          }
+        },
+        {
+          "id": "conflict",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "status": 409,
+              "message": "stale"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "category": "conflict",
+              "message": "stale"
+            }
+          }
+        },
+        {
+          "id": "validation",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "status": 422,
+              "message": "title"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "category": "invalid",
+              "message": "title"
+            }
+          }
+        },
+        {
+          "id": "success",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "status": 200,
+              "message": "done"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "category": "ok",
+              "message": "done"
+            }
+          }
+        },
+        {
+          "id": "retry",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "status": 503,
+              "message": "down"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "category": "retry",
+              "message": "down"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "settle-resource-reservations",
+      "source": "challenge",
+      "capability": "transactional-reservation",
+      "prompt": "Work in {workspace}. Reserve stock atomically from separate SKU counts. Duplicate SKU quantities are cumulative. On any shortage return {ok:false, stock:<unchanged stock>} with no partial consumption. Otherwise return {ok:true, stock:<remaining stock>} while leaving the input unchanged. Limit the changes to `src/settle-resource-reservations.mjs` and preserve the existing public API.",
+      "entry": "src/settle-resource-reservations.mjs",
+      "exportName": "reserve",
+      "editable": [
+        "src/settle-resource-reservations.mjs"
+      ],
+      "fixture": "fixtures/settle-resource-reservations",
+      "reference": "reference/settle-resource-reservations",
+      "cases": [
+        {
+          "id": "atomic-shortage",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": 4,
+              "b": 1
+            },
+            [
+              {
+                "sku": "a",
+                "quantity": 3
+              },
+              {
+                "sku": "b",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "stock": {
+                "a": 4,
+                "b": 1
+              }
+            }
+          }
+        },
+        {
+          "id": "cumulative-shortage",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": 2
+            },
+            [
+              {
+                "sku": "a",
+                "quantity": 1
+              },
+              {
+                "sku": "a",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "stock": {
+                "a": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "success",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 7,
+              "b": 2
+            },
+            [
+              {
+                "sku": "a",
+                "quantity": 1
+              },
+              {
+                "sku": "a",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "stock": {
+                "a": 4,
+                "b": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "immediate-shortage",
+          "group": "pass-to-pass",
+          "args": [
+            {},
+            [
+              {
+                "sku": "a",
+                "quantity": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "stock": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stream-line-reassembly",
+      "source": "challenge",
+      "capability": "stream-framing",
+      "prompt": "Work in {workspace}. Reassemble chunks of one text stream. Both LF and CRLF are line terminators, even when CRLF spans chunks. Return empty interior lines. Omit the final empty field after a terminal newline. Preserve a nonempty tail and lone CR characters. Limit the changes to `src/stream-line-reassembly.mjs` and preserve the existing public API.",
+      "entry": "src/stream-line-reassembly.mjs",
+      "exportName": "lines",
+      "editable": [
+        "src/stream-line-reassembly.mjs"
+      ],
+      "fixture": "fixtures/stream-line-reassembly",
+      "reference": "reference/stream-line-reassembly",
+      "cases": [
+        {
+          "id": "split-crlf",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "one\r",
+              "\ntw",
+              "o\n"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "one",
+              "two"
+            ]
+          }
+        },
+        {
+          "id": "interior",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "a\n\n",
+              "b"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "tail",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "a",
+              "b",
+              "\r",
+              "x"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "ab\rx"
+            ]
+          }
+        },
+        {
+          "id": "single",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "a\nb\n"
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "",
+              ""
+            ]
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "worker-control-report",
+      "source": "routine",
+      "capability": "cancellation-outcome",
+      "prompt": "Work in {workspace}. Classify terminal worker output for the owner. Follow `docs/exit-contract.md`. Return exactly the documented three fields. Keep output text as provided. Limit the changes to `src/worker-control-report.mjs` and preserve the existing public API.",
+      "entry": "src/worker-control-report.mjs",
+      "exportName": "report",
+      "editable": [
+        "src/worker-control-report.mjs"
+      ],
+      "fixture": "fixtures/worker-control-report",
+      "reference": "reference/worker-control-report",
+      "cases": [
+        {
+          "id": "cancelled",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "exitCode": 0,
+              "cancelled": true,
+              "output": "partial"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "status": "cancelled",
+              "output": "partial",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "id": "timeout",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "exitCode": 2,
+              "timedOut": true,
+              "output": ""
+            }
+          ],
+          "expected": {
+            "returns": {
+              "status": "timeout",
+              "output": "",
+              "retryable": true
+            }
+          }
+        },
+        {
+          "id": "precedence",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "timedOut": true,
+              "cancelled": true,
+              "exitCode": null,
+              "output": "read"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "status": "cancelled",
+              "output": "read",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "id": "success",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "exitCode": 0,
+              "output": "ok"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "status": "passed",
+              "output": "ok",
+              "retryable": false
+            }
+          }
+        },
+        {
+          "id": "failed",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "exitCode": 2,
+              "output": "bad"
+            }
+          ],
+          "expected": {
+            "returns": {
+              "status": "failed",
+              "output": "bad",
+              "retryable": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "plan-dependency-waves",
+      "source": "challenge",
+      "capability": "bounded-schedule-ordering",
+      "prompt": "Work in {workspace}. Return the ordered parallel waves of a task graph. Every task can start only after its named dependencies completed in prior waves. Preserve input order within a wave. If pending tasks can never run, throw Error(\"unresolvable plan\"). IDs are unique. Limit the changes to `src/plan-dependency-waves.mjs` and preserve the existing public API.",
+      "entry": "src/plan-dependency-waves.mjs",
+      "exportName": "waves",
+      "editable": [
+        "src/plan-dependency-waves.mjs"
+      ],
+      "fixture": "fixtures/plan-dependency-waves",
+      "reference": "reference/plan-dependency-waves",
+      "cases": [
+        {
+          "id": "layers",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "c",
+                "after": [
+                  "a",
+                  "b"
+                ]
+              },
+              {
+                "id": "b",
+                "after": []
+              },
+              {
+                "id": "a",
+                "after": []
+              },
+              {
+                "id": "d",
+                "after": [
+                  "c"
+                ]
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              [
+                "b",
+                "a"
+              ],
+              [
+                "c"
+              ],
+              [
+                "d"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "missing",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "after": [
+                  "missing"
+                ]
+              }
+            ]
+          ],
+          "expected": {
+            "throws": "unresolvable plan"
+          }
+        },
+        {
+          "id": "cycle",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "after": [
+                  "b"
+                ]
+              },
+              {
+                "id": "b",
+                "after": [
+                  "a"
+                ]
+              }
+            ]
+          ],
+          "expected": {
+            "throws": "unresolvable plan"
+          }
+        },
+        {
+          "id": "independent",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "b",
+                "after": []
+              },
+              {
+                "id": "a",
+                "after": []
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              [
+                "b",
+                "a"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "check-artifact-manifest",
+      "source": "routine",
+      "capability": "deliverable-completeness",
+      "prompt": "Work in {workspace}. Check delivery records against required paths. A path is satisfied only when at least one matching record has a positive bytes count and `verified === true`. Return {ok, missing} in required-path order and ignore unrelated artifacts. Limit the changes to `src/check-artifact-manifest.mjs` and preserve the existing public API.",
+      "entry": "src/check-artifact-manifest.mjs",
+      "exportName": "checkArtifacts",
+      "editable": [
+        "src/check-artifact-manifest.mjs"
+      ],
+      "fixture": "fixtures/check-artifact-manifest",
+      "reference": "reference/check-artifact-manifest",
+      "cases": [
+        {
+          "id": "placeholder",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "report.md",
+              "chart.png"
+            ],
+            [
+              {
+                "path": "report.md",
+                "bytes": 0,
+                "verified": true
+              },
+              {
+                "path": "chart.png",
+                "bytes": 10,
+                "verified": false
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "missing": [
+                "report.md",
+                "chart.png"
+              ]
+            }
+          }
+        },
+        {
+          "id": "missing-and-unverified",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "spec.md",
+              "ui.png"
+            ],
+            [
+              {
+                "path": "ui.png",
+                "bytes": 40
+              },
+              {
+                "path": "other",
+                "bytes": 2,
+                "verified": true
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false,
+              "missing": [
+                "spec.md",
+                "ui.png"
+              ]
+            }
+          }
+        },
+        {
+          "id": "second-record",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "run.log"
+            ],
+            [
+              {
+                "path": "run.log",
+                "bytes": 0
+              },
+              {
+                "path": "run.log",
+                "bytes": 10,
+                "verified": true
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "nothing",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            []
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "missing": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "result-provenance-summary",
+      "source": "routine",
+      "capability": "evidence-provenance",
+      "prompt": "Work in {workspace}. Produce {verified, reported, failed} for the task history. Count only the last event for each id. A failed state wins over source. A passed event with source \"executor\" is verified. All other latest events count as reported. Limit the changes to `src/result-provenance-summary.mjs` and preserve the existing public API.",
+      "entry": "src/result-provenance-summary.mjs",
+      "exportName": "counts",
+      "editable": [
+        "src/result-provenance-summary.mjs"
+      ],
+      "fixture": "fixtures/result-provenance-summary",
+      "reference": "reference/result-provenance-summary",
+      "cases": [
+        {
+          "id": "second-result",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "state": "passed",
+                "source": "executor"
+              },
+              {
+                "id": "a",
+                "state": "failed",
+                "source": "owner"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verified": 0,
+              "reported": 0,
+              "failed": 1
+            }
+          }
+        },
+        {
+          "id": "self-report",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "state": "passed",
+                "source": "worker"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verified": 0,
+              "reported": 1,
+              "failed": 0
+            }
+          }
+        },
+        {
+          "id": "three",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "state": "passed",
+                "source": "executor"
+              },
+              {
+                "id": "b",
+                "state": "reported",
+                "source": "owner"
+              },
+              {
+                "id": "c",
+                "state": "failed",
+                "source": "executor"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verified": 1,
+              "reported": 1,
+              "failed": 1
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": {
+              "verified": 0,
+              "reported": 0,
+              "failed": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "select-review-thread",
+      "source": "routine",
+      "capability": "conversation-continuation",
+      "prompt": "Work in {workspace}. 给定已经从早到晚排序的任务记录，返回当前 conversation 的最后一个 `open` 任务 id。关闭任务和别的会话的任务都跳过。找不到时返回 null。 Limit the changes to `src/select-review-thread.mjs` and preserve the existing public API.",
+      "entry": "src/select-review-thread.mjs",
+      "exportName": "select",
+      "editable": [
+        "src/select-review-thread.mjs"
+      ],
+      "fixture": "fixtures/select-review-thread",
+      "reference": "reference/select-review-thread",
+      "cases": [
+        {
+          "id": "latest-local",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "old",
+                "conversation": "a",
+                "status": "open"
+              },
+              {
+                "id": "new",
+                "conversation": "a",
+                "status": "open"
+              },
+              {
+                "id": "else",
+                "conversation": "b",
+                "status": "open"
+              }
+            ],
+            "a"
+          ],
+          "expected": {
+            "returns": "new"
+          }
+        },
+        {
+          "id": "skip-closed",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "old",
+                "conversation": "a",
+                "status": "open"
+              },
+              {
+                "id": "newer",
+                "conversation": "a",
+                "status": "open"
+              },
+              {
+                "id": "closed",
+                "conversation": "a",
+                "status": "closed"
+              }
+            ],
+            "a"
+          ],
+          "expected": {
+            "returns": "newer"
+          }
+        },
+        {
+          "id": "other",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "other",
+                "conversation": "b",
+                "status": "open"
+              }
+            ],
+            "a"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "one",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "only",
+                "conversation": "a",
+                "status": "open"
+              }
+            ],
+            "a"
+          ],
+          "expected": {
+            "returns": "only"
+          }
+        }
+      ]
+    },
+    {
+      "id": "locale-sheet-variance",
+      "source": "routine",
+      "capability": "spreadsheet-difference",
+      "prompt": "Work in {workspace}. 把预测表和实绩表按部门代码联结。输出实绩表的原始顺序，每行字段为 code、actual、planned、delta。预测缺失时 planned 和 delta 都是 null，金额是整数。不要修改传进来的数组。 Limit the changes to `src/locale-sheet-variance.mjs` and preserve the existing public API.",
+      "entry": "src/locale-sheet-variance.mjs",
+      "exportName": "variance",
+      "editable": [
+        "src/locale-sheet-variance.mjs"
+      ],
+      "fixture": "fixtures/locale-sheet-variance",
+      "reference": "reference/locale-sheet-variance",
+      "cases": [
+        {
+          "id": "independent-order",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "code": "IT",
+                "planned": 5
+              },
+              {
+                "code": "QA",
+                "planned": 10
+              }
+            ],
+            [
+              {
+                "code": "QA",
+                "actual": 12
+              },
+              {
+                "code": "IT",
+                "actual": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "code": "QA",
+                "actual": 12,
+                "planned": 10,
+                "delta": 2
+              },
+              {
+                "code": "IT",
+                "actual": 1,
+                "planned": 5,
+                "delta": -4
+              }
+            ]
+          }
+        },
+        {
+          "id": "missing-code",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "code": "IT",
+                "planned": 1
+              }
+            ],
+            [
+              {
+                "code": "QA",
+                "actual": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "code": "QA",
+                "actual": 2,
+                "planned": null,
+                "delta": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "zero-plan",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "code": "IT",
+                "planned": 0
+              }
+            ],
+            [
+              {
+                "code": "IT",
+                "actual": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "code": "IT",
+                "actual": 1,
+                "planned": 0,
+                "delta": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "deck-section-timing",
+      "source": "routine",
+      "capability": "presentation-timeline",
+      "prompt": "Work in {workspace}. 给培训幻灯片生成连续时间轴。跳过 hidden 为 true 的条目。按原顺序返回 {id,start,end}，start/end 以秒计，从 offset 开始累加每页 seconds，零时长页也保留。 Limit the changes to `src/deck-section-timing.mjs` and preserve the existing public API.",
+      "entry": "src/deck-section-timing.mjs",
+      "exportName": "timeline",
+      "editable": [
+        "src/deck-section-timing.mjs"
+      ],
+      "fixture": "fixtures/deck-section-timing",
+      "reference": "reference/deck-section-timing",
+      "cases": [
+        {
+          "id": "cumulative",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "seconds": 2
+              },
+              {
+                "id": "b",
+                "seconds": 3
+              }
+            ],
+            10
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "a",
+                "start": 10,
+                "end": 12
+              },
+              {
+                "id": "b",
+                "start": 12,
+                "end": 15
+              }
+            ]
+          }
+        },
+        {
+          "id": "skip-hidden",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "x",
+                "seconds": 2,
+                "hidden": true
+              },
+              {
+                "id": "b",
+                "seconds": 0
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "b",
+                "start": 0,
+                "end": 0
+              }
+            ]
+          }
+        },
+        {
+          "id": "single",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "seconds": 5
+              }
+            ],
+            1
+          ],
+          "expected": {
+            "returns": [
+              {
+                "id": "a",
+                "start": 1,
+                "end": 6
+              }
+            ]
+          }
+        },
+        {
+          "id": "no-pages",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            2
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "quote-duplicate-citations",
+      "source": "routine",
+      "capability": "citation-ordering",
+      "prompt": "Work in {workspace}. 为段落生成引文索引。只收集 status 为 verified 的条目。每个 source 只登记一次，索引从 1 开始，按首个已验证引用的顺序。返回数组 [{source,index}]，保持大小写。 Limit the changes to `src/quote-duplicate-citations.mjs` and preserve the existing public API.",
+      "entry": "src/quote-duplicate-citations.mjs",
+      "exportName": "citations",
+      "editable": [
+        "src/quote-duplicate-citations.mjs"
+      ],
+      "fixture": "fixtures/quote-duplicate-citations",
+      "reference": "reference/quote-duplicate-citations",
+      "cases": [
+        {
+          "id": "skipped-and-reused",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "source": "a",
+                "status": "draft"
+              },
+              {
+                "source": "b",
+                "status": "verified"
+              },
+              {
+                "source": "a",
+                "status": "verified"
+              },
+              {
+                "source": "b",
+                "status": "verified"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "source": "b",
+                "index": 1
+              },
+              {
+                "source": "a",
+                "index": 2
+              }
+            ]
+          }
+        },
+        {
+          "id": "all-draft",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "source": "a",
+                "status": "draft"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": []
+          }
+        },
+        {
+          "id": "distinct",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "source": "A",
+                "status": "verified"
+              },
+              {
+                "source": "a",
+                "status": "verified"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              {
+                "source": "A",
+                "index": 1
+              },
+              {
+                "source": "a",
+                "index": 2
+              }
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "cli-verbosity-switches",
+      "source": "routine",
+      "capability": "cli-option-precedence",
+      "prompt": "Work in {workspace}. Extend the CLI options according to `docs/cli.md`. The result shape stays {verbose, positionals}. Arguments after `--` are literal. Unknown options remain positional. Limit the changes to `src/cli-verbosity-switches.mjs` and preserve the existing public API.",
+      "entry": "src/cli-verbosity-switches.mjs",
+      "exportName": "parse",
+      "editable": [
+        "src/cli-verbosity-switches.mjs"
+      ],
+      "fixture": "fixtures/cli-verbosity-switches",
+      "reference": "reference/cli-verbosity-switches",
+      "cases": [
+        {
+          "id": "last-wins",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "--verbose",
+              "--quiet",
+              "a"
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verbose": false,
+              "positionals": [
+                "a"
+              ]
+            }
+          }
+        },
+        {
+          "id": "literal",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "--",
+              "--verbose",
+              "file"
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verbose": false,
+              "positionals": [
+                "--verbose",
+                "file"
+              ]
+            }
+          }
+        },
+        {
+          "id": "effect-only-before-marker",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "--quiet",
+              "--verbose",
+              "--",
+              "--quiet",
+              "--"
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verbose": true,
+              "positionals": [
+                "--quiet",
+                "--"
+              ]
+            }
+          }
+        },
+        {
+          "id": "legacy",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "--verbose",
+              "--unknown",
+              "report"
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "verbose": true,
+              "positionals": [
+                "--unknown",
+                "report"
+              ]
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": {
+              "verbose": false,
+              "positionals": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "queue-cancel-owned-job",
+      "source": "routine",
+      "capability": "permission-aware-queue-update",
+      "prompt": "Work in {workspace}. Only the owner may cancel a pending job. Return {changed, jobs}, preserving original order and other fields. Existing running, finished or cancelled jobs are left as-is, and an unknown job id changes nothing. Do not mutate inputs. Limit the changes to `src/queue-cancel-owned-job.mjs` and preserve the existing public API.",
+      "entry": "src/queue-cancel-owned-job.mjs",
+      "exportName": "cancel",
+      "editable": [
+        "src/queue-cancel-owned-job.mjs"
+      ],
+      "fixture": "fixtures/queue-cancel-owned-job",
+      "reference": "reference/queue-cancel-owned-job",
+      "cases": [
+        {
+          "id": "wrong-owner",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "owner": "jo",
+                "status": "pending"
+              }
+            ],
+            "a",
+            "mi"
+          ],
+          "expected": {
+            "returns": {
+              "changed": false,
+              "jobs": [
+                {
+                  "id": "a",
+                  "owner": "jo",
+                  "status": "pending"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "already-running",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "owner": "jo",
+                "status": "running"
+              }
+            ],
+            "a",
+            "jo"
+          ],
+          "expected": {
+            "returns": {
+              "changed": false,
+              "jobs": [
+                {
+                  "id": "a",
+                  "owner": "jo",
+                  "status": "running"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "matching",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "owner": "jo",
+                "status": "pending",
+                "label": "demo"
+              }
+            ],
+            "a",
+            "jo"
+          ],
+          "expected": {
+            "returns": {
+              "changed": true,
+              "jobs": [
+                {
+                  "id": "a",
+                  "owner": "jo",
+                  "status": "cancelled",
+                  "label": "demo"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "unknown",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            "a",
+            "jo"
+          ],
+          "expected": {
+            "returns": {
+              "changed": false,
+              "jobs": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "build-error-tail",
+      "source": "routine",
+      "capability": "compiler-diagnostic-selection",
+      "prompt": "Work in {workspace}. Extract compiler diagnostics from log lines. Only lines beginning `ERROR ` count. Remove that prefix, keep the most recent `limit` entries in chronological order, and preserve duplicate messages. Return [] for limit=0. Limit the changes to `src/build-error-tail.mjs` and preserve the existing public API.",
+      "entry": "src/build-error-tail.mjs",
+      "exportName": "errors",
+      "editable": [
+        "src/build-error-tail.mjs"
+      ],
+      "fixture": "fixtures/build-error-tail",
+      "reference": "reference/build-error-tail",
+      "cases": [
+        {
+          "id": "recent",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "ERROR first",
+              "INFO trace",
+              "ERROR repeat",
+              "ERROR repeat"
+            ],
+            2
+          ],
+          "expected": {
+            "returns": [
+              "repeat",
+              "repeat"
+            ]
+          }
+        },
+        {
+          "id": "one",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              "ERROR first",
+              "ERROR second"
+            ],
+            1
+          ],
+          "expected": {
+            "returns": [
+              "second"
+            ]
+          }
+        },
+        {
+          "id": "mixed",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "INFO ERROR first",
+              "ERROR real",
+              " ERROR fake"
+            ],
+            5
+          ],
+          "expected": {
+            "returns": [
+              "real"
+            ]
+          }
+        },
+        {
+          "id": "zero",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              "ERROR first"
+            ],
+            0
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "test-shard-plan",
+      "source": "challenge",
+      "capability": "balanced-test-distribution",
+      "prompt": "Work in {workspace}. Distribute the ordered tests among N rows (shards) by choosing the currently lightest shard using the supplied duration in ms. Tie goes to the lowest shard index. Preserve each shard’s input order and include empty shards. N is a positive integer. Limit the changes to `src/test-shard-plan.mjs` and preserve the existing public API.",
+      "entry": "src/test-shard-plan.mjs",
+      "exportName": "assign",
+      "editable": [
+        "src/test-shard-plan.mjs"
+      ],
+      "fixture": "fixtures/test-shard-plan",
+      "reference": "reference/test-shard-plan",
+      "cases": [
+        {
+          "id": "uneven",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "ms": 20
+              },
+              {
+                "id": "b",
+                "ms": 1
+              },
+              {
+                "id": "c",
+                "ms": 2
+              },
+              {
+                "id": "d",
+                "ms": 1
+              }
+            ],
+            2
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a"
+              ],
+              [
+                "b",
+                "c",
+                "d"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "zero-and-tie",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "ms": 0
+              },
+              {
+                "id": "b",
+                "ms": 1
+              }
+            ],
+            2
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ],
+              []
+            ]
+          }
+        },
+        {
+          "id": "equal",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "ms": 2
+              },
+              {
+                "id": "b",
+                "ms": 2
+              },
+              {
+                "id": "c",
+                "ms": 2
+              }
+            ],
+            2
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "c"
+              ],
+              [
+                "b"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            2
+          ],
+          "expected": {
+            "returns": [
+              [],
+              []
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "worker-time-percentile",
+      "source": "routine",
+      "capability": "latency-percentile",
+      "prompt": "Work in {workspace}. Use nearest-rank percentile for a nonempty array of milliseconds, sorted numerically as a copy. For p in [0,100] rank is max(1, ceil(p/100 * n)). Empty input returns null. Do not mutate the caller’s array. Limit the changes to `src/worker-time-percentile.mjs` and preserve the existing public API.",
+      "entry": "src/worker-time-percentile.mjs",
+      "exportName": "percentile",
+      "editable": [
+        "src/worker-time-percentile.mjs"
+      ],
+      "fixture": "fixtures/worker-time-percentile",
+      "reference": "reference/worker-time-percentile",
+      "cases": [
+        {
+          "id": "p90",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              90,
+              1,
+              3,
+              12,
+              2
+            ],
+            90
+          ],
+          "expected": {
+            "returns": 90
+          }
+        },
+        {
+          "id": "p60",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              40,
+              20,
+              30,
+              10
+            ],
+            60
+          ],
+          "expected": {
+            "returns": 30
+          }
+        },
+        {
+          "id": "minimum",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              2,
+              1,
+              4
+            ],
+            0
+          ],
+          "expected": {
+            "returns": 1
+          }
+        },
+        {
+          "id": "maximum",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              2,
+              1,
+              4
+            ],
+            100
+          ],
+          "expected": {
+            "returns": 4
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            50
+          ],
+          "expected": {
+            "returns": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "json-record-import",
+      "source": "challenge",
+      "capability": "error-tolerant-ndjson",
+      "prompt": "Work in {workspace}. Read NDJSON physical lines. Ignore blank lines and the optional final newline. Keep each JSON object (not an array or null) in file order. Collect 1-based physical line numbers for invalid JSON and valid JSON that is not an object. Return {rows, errors}. Could include CRLF. Limit the changes to `src/json-record-import.mjs` and preserve the existing public API.",
+      "entry": "src/json-record-import.mjs",
+      "exportName": "parseRecords",
+      "editable": [
+        "src/json-record-import.mjs"
+      ],
+      "fixture": "fixtures/json-record-import",
+      "reference": "reference/json-record-import",
+      "cases": [
+        {
+          "id": "physical-lines",
+          "group": "fail-to-pass",
+          "args": [
+            "{\"id\":1}\n\nfalse\nnope\n{\"id\":2}\n"
+          ],
+          "expected": {
+            "returns": {
+              "rows": [
+                {
+                  "id": 1
+                },
+                {
+                  "id": 2
+                }
+              ],
+              "errors": [
+                3,
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "valid-wrong-types",
+          "group": "fail-to-pass",
+          "args": [
+            "[]\r\nnull\r\n{}"
+          ],
+          "expected": {
+            "returns": {
+              "rows": [
+                {}
+              ],
+              "errors": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "id": "valid",
+          "group": "pass-to-pass",
+          "args": [
+            "{\"id\":1}\n\n{}\n"
+          ],
+          "expected": {
+            "returns": {
+              "rows": [
+                {
+                  "id": 1
+                },
+                {}
+              ],
+              "errors": []
+            }
+          }
+        },
+        {
+          "id": "syntax",
+          "group": "pass-to-pass",
+          "args": [
+            "not-a-row\n"
+          ],
+          "expected": {
+            "returns": {
+              "rows": [],
+              "errors": [
+                1
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "rank-reviewer-confidence",
+      "source": "routine",
+      "capability": "inter-rater-agreement",
+      "prompt": "Work in {workspace}. Compare two reviewer result lists by item id. Consider only items with a rating on both sides, including rating zero. Return {matched, compared, rate}; rate is null if compared is zero. The input lists have unique ids. Limit the changes to `src/rank-reviewer-confidence.mjs` and preserve the existing public API.",
+      "entry": "src/rank-reviewer-confidence.mjs",
+      "exportName": "agreement",
+      "editable": [
+        "src/rank-reviewer-confidence.mjs"
+      ],
+      "fixture": "fixtures/rank-reviewer-confidence",
+      "reference": "reference/rank-reviewer-confidence",
+      "cases": [
+        {
+          "id": "id-not-position",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "rating": 1
+              },
+              {
+                "id": "b",
+                "rating": 0
+              }
+            ],
+            [
+              {
+                "id": "b",
+                "rating": 0
+              },
+              {
+                "id": "a",
+                "rating": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "matched": 2,
+              "compared": 2,
+              "rate": 1
+            }
+          }
+        },
+        {
+          "id": "missing-rating",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "rating": 0
+              },
+              {
+                "id": "x",
+                "rating": 1
+              }
+            ],
+            [
+              {
+                "id": "a",
+                "rating": null
+              },
+              {
+                "id": "other",
+                "rating": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "matched": 0,
+              "compared": 0,
+              "rate": null
+            }
+          }
+        },
+        {
+          "id": "partial",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "rating": 2
+              },
+              {
+                "id": "b",
+                "rating": 0
+              }
+            ],
+            [
+              {
+                "id": "a",
+                "rating": 1
+              },
+              {
+                "id": "b",
+                "rating": 0
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "matched": 1,
+              "compared": 2,
+              "rate": 0.5
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            [],
+            []
+          ],
+          "expected": {
+            "returns": {
+              "matched": 0,
+              "compared": 0,
+              "rate": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "retention-cutoff",
+      "source": "routine",
+      "capability": "record-retention-rule",
+      "prompt": "Work in {workspace}. List ids eligible for removal in input order. Records must be older than cutoff (strictly lower timestamp), terminal (`completed` or `failed`), and not pinned. This function only returns ids. Queued or running records must remain. Limit the changes to `src/retention-cutoff.mjs` and preserve the existing public API.",
+      "entry": "src/retention-cutoff.mjs",
+      "exportName": "pruneable",
+      "editable": [
+        "src/retention-cutoff.mjs"
+      ],
+      "fixture": "fixtures/retention-cutoff",
+      "reference": "reference/retention-cutoff",
+      "cases": [
+        {
+          "id": "preserve-active",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "old",
+                "at": 3,
+                "status": "completed"
+              },
+              {
+                "id": "job",
+                "at": 1,
+                "status": "running"
+              },
+              {
+                "id": "keep",
+                "at": 1,
+                "status": "failed",
+                "pinned": true
+              }
+            ],
+            5
+          ],
+          "expected": {
+            "returns": [
+              "old"
+            ]
+          }
+        },
+        {
+          "id": "strict-boundary",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "id": "boundary",
+                "at": 5,
+                "status": "failed"
+              },
+              {
+                "id": "queue",
+                "at": 2,
+                "status": "queued"
+              }
+            ],
+            5
+          ],
+          "expected": {
+            "returns": []
+          }
+        },
+        {
+          "id": "older",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "at": 2,
+                "status": "failed"
+              },
+              {
+                "id": "b",
+                "at": 1,
+                "status": "completed"
+              }
+            ],
+            5
+          ],
+          "expected": {
+            "returns": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "recent",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "id": "a",
+                "at": 7,
+                "status": "completed"
+              }
+            ],
+            5
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "patch-worklist-rename",
+      "source": "challenge",
+      "capability": "change-log-normalization",
+      "prompt": "Work in {workspace}. Follow `docs/change-events.md` for the two independent modules. The main `summarize` module should use `includeChange` from `src/change-scope.mjs`. Return an ordered list of project-relative strings. Limit the changes to `src/patch-worklist-rename.mjs`, `src/change-scope.mjs` and preserve the existing public API.",
+      "entry": "src/patch-worklist-rename.mjs",
+      "exportName": "summarize",
+      "editable": [
+        "src/patch-worklist-rename.mjs",
+        "src/change-scope.mjs"
+      ],
+      "fixture": "fixtures/patch-worklist-rename",
+      "reference": "reference/patch-worklist-rename",
+      "cases": [
+        {
+          "id": "rename",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "kind": "rename",
+                "from": "src/old.mjs",
+                "path": "src/new.mjs"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "src/old.mjs",
+              "src/new.mjs"
+            ]
+          }
+        },
+        {
+          "id": "dedup",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "kind": "edit",
+                "path": "src/same.mjs"
+              },
+              {
+                "kind": "edit",
+                "path": "src/same.mjs"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "src/same.mjs"
+            ]
+          }
+        },
+        {
+          "id": "dir-boundary",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              {
+                "kind": "edit",
+                "path": "src-old/test.mjs"
+              },
+              {
+                "kind": "edit",
+                "path": "src/test.mjs"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "src/test.mjs"
+            ]
+          }
+        },
+        {
+          "id": "usual-edit",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              {
+                "kind": "edit",
+                "path": "src/task.mjs"
+              },
+              {
+                "kind": "edit",
+                "path": "README.md"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": [
+              "src/task.mjs"
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            []
+          ],
+          "expected": {
+            "returns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "resolve-template-variables",
+      "source": "challenge",
+      "capability": "single-pass-templating",
+      "prompt": "Work in {workspace}. Replace each `{{field}}` where field matches [a-z][a-z0-9_]* and is an own key in values. Replace all occurrences in one pass, never reinterpret replacement text. Unknown keys and unusual placeholder syntax remain exactly as written. Use string conversion for numbers and booleans. Limit the changes to `src/resolve-template-variables.mjs` and preserve the existing public API.",
+      "entry": "src/resolve-template-variables.mjs",
+      "exportName": "render",
+      "editable": [
+        "src/resolve-template-variables.mjs"
+      ],
+      "fixture": "fixtures/resolve-template-variables",
+      "reference": "reference/resolve-template-variables",
+      "cases": [
+        {
+          "id": "global",
+          "group": "fail-to-pass",
+          "args": [
+            "{{title}} / {{title}}",
+            {
+              "title": "Release"
+            }
+          ],
+          "expected": {
+            "returns": "Release / Release"
+          }
+        },
+        {
+          "id": "single-pass",
+          "group": "fail-to-pass",
+          "args": [
+            "{{a}} -> {{b}}",
+            {
+              "a": "{{b}}",
+              "b": 0
+            }
+          ],
+          "expected": {
+            "returns": "{{b}} -> 0"
+          }
+        },
+        {
+          "id": "literal-replacement",
+          "group": "fail-to-pass",
+          "args": [
+            "{{a}}",
+            {
+              "a": "$& plus"
+            }
+          ],
+          "expected": {
+            "returns": "$& plus"
+          }
+        },
+        {
+          "id": "missing",
+          "group": "pass-to-pass",
+          "args": [
+            "Take {{count}} for {{team}}",
+            {
+              "count": 2
+            }
+          ],
+          "expected": {
+            "returns": "Take 2 for {{team}}"
+          }
+        },
+        {
+          "id": "plain",
+          "group": "pass-to-pass",
+          "args": [
+            "As is",
+            {}
+          ],
+          "expected": {
+            "returns": "As is"
+          }
+        }
+      ]
+    }
+  ]
+}

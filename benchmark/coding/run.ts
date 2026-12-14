@@ -5,7 +5,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { compareRecords, formatComparison } from "../compare.ts";
 import { gitRunner, promptHash, readGitState, resultFileName, samplingRecord, type RunRecord, type RunSample } from "../run-record.ts";
-import { median, percentile, wilson } from "../stats.ts";
+import { median, percent, percentile, wilson } from "../stats.ts";
 import { agentEnvironment, isolatedAgent, SCRIPTED_MODEL, type AgentOptions, type CodingAgent } from "./agent-container.ts";
 import { capturePatch, digest, InvalidPatchError, loadDataset, validatePatch, type CodingDataset, type CodingTask, type Patch } from "./dataset.ts";
 import { dockerGrader, qualify, type Grade, type Grader, type GraderIdentity, type Qualification } from "./grader.ts";
@@ -35,6 +35,9 @@ const HELP = `Usage: npm run bench:coding -- <command> [options]
   --max-calls <n>        Model requests per trial (default 20, max 100).
   --max-completion-tokens <n>  Output tokens per request (default 2048, max 32768).
   --allow-dirty          Run experimentally with uncommitted code.
+  --report <file>        Write a comparison report with scores and measurements only.
+  --require-efficiency   Require 95% pass@1, no task pass-rate losses, and lower tokens on every task.
+  --require-quality      Require 95% pass@1 and no task pass-rate losses on the regression suite.
 
   Exit 0 on success, 1 on an unresolved task or measured regression, 2 on invalid or incomplete evidence.`;
 
@@ -224,6 +227,56 @@ export function compareCodingRuns(baseline: CodingRun, run: CodingRun) {
   return compareRecords(asRunRecord(baseline), asRunRecord(run));
 }
 
+function resourceTotals(trials: Trial[]) {
+  return trials.reduce((totals, trial) => ({
+    tokens: totals.tokens + trial.tokens,
+    requests: totals.requests + trial.modelRequests,
+    elapsedMs: totals.elapsedMs + trial.durationMs,
+  }), { tokens: 0, requests: 0, elapsedMs: 0 });
+}
+
+export function compareCodingEfficiency(baseline: CodingRun, run: CodingRun) {
+  const correctness = compareCodingRuns(baseline, run);
+  const candidateByAttempt = new Map(run.trials.map((trial) => [`${trial.taskId}:${trial.attempt}`, trial]));
+  const tasks = correctness.tasks.map((entry) => {
+    const before = baseline.trials.filter((trial) => trial.taskId === entry.taskId);
+    const after = before.map((trial) => candidateByAttempt.get(`${trial.taskId}:${trial.attempt}`)!);
+    // A failed or unmetered attempt cannot establish that a completed task used less.
+    const completed = before.map((original, index) => [original, after[index]!] as const)
+      .filter((pair) => pair.every((trial) => trial.status === "resolved" && Number.isFinite(trial.tokens) && trial.tokens > 0));
+    const completedBefore = resourceTotals(completed.map(([trial]) => trial));
+    const completedAfter = resourceTotals(completed.map(([, trial]) => trial));
+    return {
+      ...entry,
+      resources: { baseline: resourceTotals(before), candidate: resourceTotals(after) },
+      completedPairs: completed.length,
+      completedResources: { baseline: completedBefore, candidate: completedAfter },
+      lowerTokens: completed.length > 0 && completedAfter.tokens < completedBefore.tokens,
+    };
+  });
+  const baselineSummary = summarize(baseline.trials);
+  const candidateSummary = summarize(run.trials);
+  const reducedTasks = tasks.filter((task) => task.lowerTokens).map((task) => task.taskId);
+  const regressedTasks = tasks.filter((task) => task.delta < 0).map((task) => task.taskId);
+  const passTarget = 0.95;
+  const qualityPassed = regressedTasks.length === 0 && candidateSummary.resolved / candidateSummary.evaluated >= passTarget;
+  return {
+    kind: "coding-efficiency-comparison" as const,
+    dataset: run.dataset,
+    protocol: run.protocol,
+    baseline: { commit: baseline.git.gitCommit, summary: baselineSummary },
+    candidate: { commit: run.git.gitCommit, summary: candidateSummary },
+    paired: correctness.paired,
+    decision: correctness.decision,
+    tasks,
+    reducedTasks,
+    regressedTasks,
+    passTarget,
+    qualityPassed,
+    passed: qualityPassed && reducedTasks.length === tasks.length,
+  };
+}
+
 /** Finish the current batch after an infrastructure error so completed trials can still be saved. */
 export async function runTrialBatches<T>(
   jobs: readonly T[], concurrency: number, execute: (job: T) => Promise<Trial>, save: (trial: Trial) => Promise<void>,
@@ -240,7 +293,8 @@ const parsed = () => parseArgs({ allowPositionals: true, options: {
   help: { type: "boolean" }, dataset: { type: "string" }, only: { type: "string" }, image: { type: "string" }, out: { type: "string" },
   model: { type: "string" }, endpoint: { type: "string" }, repeat: { type: "string" }, concurrency: { type: "string" }, "timeout-ms": { type: "string" },
   "max-calls": { type: "string" }, "max-completion-tokens": { type: "string" }, "allow-dirty": { type: "boolean" },
-  patch: { type: "string" }, baseline: { type: "string" }, run: { type: "string" },
+  patch: { type: "string" }, baseline: { type: "string" }, run: { type: "string" }, report: { type: "string" },
+  "require-efficiency": { type: "boolean" }, "require-quality": { type: "boolean" },
 } });
 
 function integer(name: string, raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -269,12 +323,33 @@ async function main(): Promise<number> {
     if (!values.baseline || !values.run) throw new Error("compare requires --baseline and --run");
     const read = async (path: string) => JSON.parse(await readFile(path, "utf8")) as CodingRun;
     const [baseline, run] = await Promise.all([read(values.baseline), read(values.run)]);
-    const comparison = compareCodingRuns(baseline, run);
+    const comparison = compareCodingEfficiency(baseline, run);
     console.log(`${run.dataset.name} ${run.dataset.split} (${run.dataset.tasks.length} tasks, ${run.protocol.repeat} trials per task)`);
     for (const line of formatComparison(comparison)) console.log(line);
+    console.log("Per-task resources (all attempts, baseline -> candidate):");
+    for (const task of comparison.tasks) {
+      const { baseline: before, candidate: after } = task.resources;
+      const paired = task.completedResources;
+      const evidence = task.completedPairs === 0 ? "no metered pass/pass pair"
+        : `${task.completedPairs} pass/pass: ${paired.baseline.tokens} -> ${paired.candidate.tokens} tokens`;
+      console.log(`${task.taskId}  ${before.tokens} -> ${after.tokens} tokens, ${before.requests} -> ${after.requests} calls, ${before.elapsedMs} -> ${after.elapsedMs} ms (${evidence})`);
+    }
+    const before = comparison.baseline.summary;
+    const after = comparison.candidate.summary;
+    console.log(`pass@1 ${before.resolved}/${before.evaluated} (${percent(before.passAt1!)}), then ${after.resolved}/${after.evaluated} (${percent(after.passAt1!)})`);
+    console.log(`Lower completed-task tokens ${comparison.reducedTasks.length}/${comparison.tasks.length}. Pass-rate losses ${comparison.regressedTasks.length}. Quality ${comparison.qualityPassed ? "PASS" : "FAIL"}. Efficiency ${comparison.passed ? "PASS" : "FAIL"}.`);
+    if (values.report !== undefined) {
+      const output = resolve(values.report);
+      if (output === resolve(values.baseline) || output === resolve(values.run)) throw new Error("write the comparison to a new path");
+      await store(output, comparison);
+      console.log(`Report: ${output}`);
+    }
     if (run.dataset.tasks.length < 2) console.log("One task gives a directional result for that task.");
+    if (values["require-efficiency"]) return comparison.passed ? 0 : 1;
+    if (values["require-quality"]) return comparison.qualityPassed ? 0 : 1;
     return comparison.decision === "REGRESSION" ? 1 : 0;
   }
+  if (values.report !== undefined || values["require-efficiency"] || values["require-quality"]) throw new Error("--report, --require-efficiency and --require-quality require compare");
 
   const scripted = command === "smoke";
   if (scripted && (values.dataset || values.only || values.repeat || values.concurrency || values.model || values.endpoint)) throw new Error("smoke uses a fixed local task and provider");

@@ -1,0 +1,1 @@
+Verbose starts false. --verbose enables it. --quiet disables it. The last recognized option before -- wins. Consume the first -- and preserve every token after it verbatim. Treat unknown options as positionals.

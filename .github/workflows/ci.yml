@@ -23,6 +23,7 @@ jobs:
       - run: npm run gate
       - run: docker pull node:26-bookworm
       - run: npm run bench:coding -- qualify
+      - run: npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json
       - run: npm run bench:coding -- smoke
       # The same seed must list the same mutants every time, or a recorded
       # score cannot be compared with the next one.

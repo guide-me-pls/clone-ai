@@ -57,6 +57,25 @@ On commit `b033375`, the existing Agent resolved **19 of 20** trials (pass@1
 
 The repository records the score summary and raw file hashes. The raw report required by `compare` and `replay.ts` is available in the original local runs or from a fresh run.
 
+## Breadth and regression
+
+`--dataset benchmark/coding/breadth/manifest.json` selects fifty new public
+development scenarios. They cover UI logic, business workflows, reporting,
+data handling, CLI behavior, asynchronous execution and delivery evidence.
+Each scenario uses a small JavaScript workspace and has an independent verifier.
+The twenty-task default remains the historical regression suite. Browser and
+native desktop journeys require their own verifiers.
+
+Run each manifest on both revisions with an identical protocol. Then compare
+the breadth files with `--require-efficiency` and the regression files with
+`--require-quality`. Both modes can write a trace-free comparison with
+`--report <path>`. Quality requires 95% pass@1 and no lower task pass rate.
+Efficiency also requires every task to have lower measured Journal token
+totals across matched attempts which both resolved. The report shows calls,
+tokens and elapsed trial time for all attempts as well. A failed or unmetered
+pair does not count as a saving. When repeating trials, report sample counts
+and the paired trial spread alongside any decision on promotion.
+
 The default report directory is `.clone-ai/benchmark/coding/`. The runner
 updates one JSON file after each trial, including the patch, per-check result
 and a short tool trace. `--max-calls` and `--max-completion-tokens` bound model

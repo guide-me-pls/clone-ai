@@ -46,6 +46,17 @@ node --experimental-strip-types benchmark/coding/replay.ts \
 
 仓库记录逐题得分和原始报告哈希。`compare` 和 `replay.ts` 使用原始报告，可从本机原运行目录读取，或按上面的命令重新生成。
 
+## 广度集与回归集
+
+`--dataset benchmark/coding/breadth/manifest.json` 选择全新的 50 道公开开发题，覆盖界面逻辑、业务流程、报表、
+数据处理、命令行行为、异步编排和交付证据。每题是小型 JavaScript 工作区，使用独立评分器。默认清单保留原 20 题作回归。
+完整浏览器和原生桌面操作使用各自的验证方式。
+
+每套题在两个提交上使用相同协议。广度对照加 `--require-efficiency`，旧题回归加 `--require-quality`。
+可以用 `--report <path>` 保存不含原始轨迹的对照。质量门禁要求 pass@1 至少 95%，且各题通过率没有下降。
+降耗门禁还要求每道题在配对成功的尝试中减少 Journal token。所有尝试的调用数、token 和耗时仍逐题列出；
+失败或缺少用量的配对不能证明降耗。多次运行时，应随晋升决策记录样本数和逐题重复测量波动。
+
 默认输出到 `.clone-ai/benchmark/coding/`。`run` 每次试跑后更新同一份 JSON，保留允许范围内的补丁、
 逐项评分和简短工具轨迹。模型调用次数与单次补全上限分别由 `--max-calls` 和 `--max-completion-tokens`
 约束，报告的 token 来自 Journal。`grade --only <id> --patch <file>` 可离线重评，补丁文件采用

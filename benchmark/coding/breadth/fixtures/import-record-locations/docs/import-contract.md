@@ -1,0 +1,1 @@
+Errors have { line, code: "unknown_record" }. Line numbers are 1-based physical source lines, including blanks and comments. A line is ignored after trimming if it is empty or starts with #. Records containing an equals sign are valid for this checker.

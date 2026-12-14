@@ -6,6 +6,36 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-14 — Require broad, paired evidence for Agent efficiency
+
+**Decision.** Freeze a new fifty-task development set with fifty named capabilities and retain the original twenty-task manifest as a separate regression set. Compare the same model, effort, budgets, environment, tasks, repeats, and verifiers. Report token, request, and elapsed-time deltas per task. Journal tokens are the primary resource metric. For this promotion experiment, every new task must show fewer tokens and neither suite may lose a task's pass rate. Show every failed pair and the overall pass@1. Use 95% as the pass@1 target and identify trial counts and uncertainty. These public synthetic cases are development evidence.
+
+**Evidence.** The prior prompt experiment reduced aggregate Journal tokens from 1,669,217 to 1,303,128 and resolved 18/20 instead of 19/20. An aggregate cost total cannot show whether savings are spread across the tasks, or whether earlier failure saved the work of finishing a task.
+
+**Alternatives considered.** Reuse the twenty visible tasks for attribution only, accept total savings dominated by a few cases, or grade fifty variations of the same editing pattern. The broad set deliberately varies source, capability, and workflow. Pairing the old set separately keeps the prior score reproducible.
+
+**Reversal condition.** Revisit the criterion with owner agreement if repeated trials show that natural run-to-run variance overwhelms task-level differences, or if a maintained, independently scored suite replaces this development set. Version any rubric or budget change and establish a fresh baseline.
+
+### Experiment with a shorter repeated instruction prefix
+
+**Decision.** Evaluate a production prompt rewrite that consolidates overlapping Main Agent guidance and shortens the fixed Worker contract. Preserve existing routing, path authority, verification, and user-visible capability semantics. Compare it with the same commit's original instructions under the new breadth and existing regression protocols. Keep the change as a candidate until both score and efficiency are measured.
+
+**Evidence.** The previous twenty-task run sent 280 requests. The Main Agent and Worker transmit many repeated instructions every round, including workspace authority and delivery requirements. Codex keeps its task and tool state separate from reusable instructions and bounds what it transfers as context. Shortening the recurring prefix is a hypothesis about distributable cost savings. The previous source-brief candidate already demonstrated that prompt changes can reduce correctness.
+
+**Alternatives considered.** Reduce the request cap, remove tools, or add shortcuts for recognizable benchmark prompts. All three would alter available work or steer the evaluation specifically. An instruction-only candidate isolates the recurring text while retaining the same executable tools.
+
+**Reversal condition.** Reject the candidate if any of the paired cost or correctness requirements fails. A further candidate must retain the frozen inputs, explain the new mechanism, and present a complete paired result.
+
+### Use browser accessibility references to exercise a local preview
+
+**Decision.** Add opt-in click, text entry, and select operations to the existing Playwright MCP preview configuration. Use exact snapshot references, write-capable Worker steps, and fresh DOM observations as evidence. Keep observation as the existing install mode. Qualify the feature with an isolated browser session and a fixture that independently observes form state and interaction results. Use the existing browser integration, configuration path, and Worker evidence rather than adding a second agent or browser protocol.
+
+**Evidence.** Clone AI can read a browser snapshot, evaluate JavaScript, press keys, and save an image. It cannot use a snapshot reference with a declared click or fill operation. Codex's product documents describe clicking and typing through an isolated browser. Codex's public configuration distinguishes browser origins and app permissions. The first use case is acceptance on a developer-owned loopback preview.
+
+**Alternatives considered.** Simulate actions through `browser_evaluate`, expose the entire Playwright surface, or start with native desktop automation. Reference-based actions exercise actual controls and can be verified without a vision model. Native app interaction has a separate permission and state model.
+
+**Reversal condition.** Disable the interaction mode if calls cannot stay within the preview's configured scope, if browser state can cross Worker steps, or if independent inspection cannot reproduce the recorded result. Revisit the interface when an app-scoped desktop backend can meet the same observable contract.
+
 ## 2026-12-14 — Freeze twenty distinct coding tasks and a measured pass target
 
 **Decision.** Make a twenty-task development manifest the default. Preserve

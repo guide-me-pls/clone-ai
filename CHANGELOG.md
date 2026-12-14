@@ -6,6 +6,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Measure coding efficiency task by task
+
+The breadth development suite contains fifty new scenarios. The original
+twenty stay available as the regression suite. Coding comparisons report
+per-task tokens, requests, elapsed time and outcome changes. The efficiency
+gate requires lower metered tokens on paired completions across the breadth
+suite. The quality gate checks for task losses and enforces 95% pass@1.
+
+### 逐题验证代码任务的降耗
+
+新增 50 道覆盖不同能力的开发题，原 20 题用于回归。对照报告逐题列出 token、请求次数、耗时与
+通过率变化。降耗门禁要求广度集逐题在成功配对中减少 token，质量门禁要求无逐题通过率下降，
+且 pass@1 至少为 95%。
+
 ### The development coding benchmark now covers twenty tasks
 
 The manifest adds seventeen tasks across compatibility, parsing, numerical

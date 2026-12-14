@@ -4,12 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import { capturePatch, digest, loadDataset, type Files } from "../benchmark/coding/dataset.ts";
 import { evaluateOutcome, qualify, type Grader } from "../benchmark/coding/grader.ts";
-import { compareCodingRuns, runTrialBatches, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
+import { compareCodingEfficiency, compareCodingRuns, runTrialBatches, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
 import { checkOwnerTask, type WorkspaceSnapshot } from "../benchmark/owner/checks.ts";
 import { OWNER_TASKS } from "../benchmark/owner/tasks.ts";
 
 const manifest = fileURLToPath(new URL("../benchmark/coding/manifest.json", import.meta.url));
 const originalManifest = fileURLToPath(new URL("../benchmark/coding/manifest-v1.json", import.meta.url));
+const breadthManifest = fileURLToPath(new URL("../benchmark/coding/breadth/manifest.json", import.meta.url));
 const graderIdentity = { platform: "linux/arm64", imageId: "image", version: "version" };
 
 function snapshot(files: Files, skipped: WorkspaceSnapshot["skipped"] = {}): WorkspaceSnapshot {
@@ -20,8 +21,19 @@ test("the development suite has twenty distinct capabilities and preserves the o
   const [dataset, original] = await Promise.all([loadDataset(manifest), loadDataset(originalManifest)]);
   assert.equal(dataset.tasks.length, 20);
   assert.equal(new Set(dataset.tasks.map((task) => task.capability)).size, 20);
+  assert.equal(dataset.version, "07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4");
   assert.equal(original.version, "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6");
   assert.deepEqual(dataset.tasks.slice(0, original.tasks.length), original.tasks);
+});
+
+test("the breadth suite adds fifty distinct tasks and capabilities without replacing the regression suite", async () => {
+  const [breadth, regression] = await Promise.all([loadDataset(breadthManifest), loadDataset(manifest)]);
+  assert.equal(breadth.tasks.length, 50);
+  assert.equal(new Set(breadth.tasks.map((task) => task.capability)).size, 50);
+  const regressionIds = new Set(regression.tasks.map((task) => task.id));
+  assert.ok(breadth.tasks.every((task) => !regressionIds.has(task.id)));
+  assert.ok(breadth.tasks.some((task) => task.editable.length > 1));
+  assert.ok(breadth.tasks.some((task) => Object.keys(task.fixture).some((path) => path.startsWith("docs/"))));
 });
 
 test("the public-example lookup passes the owner checker and fails the independent checks", async () => {
@@ -97,24 +109,51 @@ test("pass@1 weights tasks equally and keeps infrastructure errors out of the de
   assert.equal(summary.timedOut, 1);
 });
 
-test("comparison refuses missing trials, dirty trees, scripted providers, and changed protocols", () => {
-  const trial: Trial = { taskId: "one", attempt: 1, status: "resolved", durationMs: 1, modelRequests: 1, modelResponses: 1, providerErrors: [], tokens: 1 };
-  const record: CodingRun = {
+function measuredRun(trials: Trial[]): CodingRun {
+  const taskIds = [...new Set(trials.map((trial) => trial.taskId))];
+  return {
     kind: "coding-run", format: 1, complete: true, startedAt: "2026-12-14T00:00:00Z", finishedAt: "2026-12-14T00:00:01Z",
-    dataset: { name: "fixture", version: "v1", split: "development", tasks: [{ id: "one", source: "routine", capability: "bug-fix", promptHash: "prompt" }] },
+    dataset: { name: "fixture", version: "v1", split: "development", tasks: taskIds.map((id) => ({ id, source: "routine", capability: "bug-fix", promptHash: "prompt" })) },
     git: { gitCommit: "version-a", dirty: false },
     protocol: {
       provider: "openai-compatible", grader: graderIdentity, agentVersion: "agent", evaluatorVersion: "evaluator", repeat: 1,
       agent: { model: "test-model", endpoint: "http://model.invalid", timeoutMs: 1000, maxCalls: 1, maxCompletionTokens: 32, environment: {} },
       sampling: { temperature: "provider-default", seed: "not-sent", effort: "provider-default" },
     },
-    qualifications: [{ ready: true, taskId: "one" }], trials: [trial], summary: summarize([trial]),
+    qualifications: taskIds.map((taskId) => ({ ready: true, taskId })), trials, summary: summarize(trials),
   };
+}
+
+function measuredTrial(taskId: string, tokens: number): Trial {
+  return { taskId, attempt: 1, status: "resolved", durationMs: 1, modelRequests: 1, modelResponses: 1, providerErrors: [], tokens };
+}
+
+test("comparison refuses missing trials, dirty trees, scripted providers, and changed protocols", () => {
+  const record = measuredRun([measuredTrial("one", 1)]);
   assert.equal(compareCodingRuns(record, { ...record, git: { gitCommit: "version-b", dirty: false } }).decision, "NO_CHANGE");
   assert.throws(() => compareCodingRuns(record, { ...record, trials: [] }), /every planned trial/);
   assert.throws(() => compareCodingRuns(record, { ...record, git: { ...record.git, dirty: true } }), /committed code/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, provider: "scripted" } }), /real provider/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, grader: { ...graderIdentity, imageId: "changed" } } }), /protocol differs/);
+});
+
+test("efficiency requires task-by-task savings on completed work and preserves quality", () => {
+  const first = measuredTrial("first", 100);
+  const second = measuredTrial("second", 100);
+  const baseline = measuredRun([first, second]);
+  const improvement = compareCodingEfficiency(baseline, measuredRun([{ ...first, tokens: 10 }, { ...second, tokens: 90 }]));
+  assert.equal(improvement.passed, true);
+  assert.deepEqual(improvement.reducedTasks, ["first", "second"]);
+  const uneven = compareCodingEfficiency(baseline, measuredRun([{ ...first, tokens: 10 }, { ...second, tokens: 110 }]));
+  assert.equal(uneven.qualityPassed, true);
+  assert.equal(uneven.passed, false);
+  assert.deepEqual(uneven.reducedTasks, ["first"]);
+  const incomplete = compareCodingEfficiency(baseline, measuredRun([{ ...first, tokens: 10 }, { ...second, tokens: 10, status: "unresolved" }]));
+  assert.deepEqual(incomplete.regressedTasks, ["second"]);
+  assert.equal(incomplete.tasks[1]?.completedPairs, 0);
+  assert.equal(incomplete.qualityPassed, false);
+  const unmetered = compareCodingEfficiency(baseline, measuredRun([{ ...first, tokens: 10 }, { ...second, tokens: 0 }]));
+  assert.equal(unmetered.passed, false);
 });
 
 test("parallel coding trials are bounded and save the whole batch when one job has an infrastructure error", async () => {
