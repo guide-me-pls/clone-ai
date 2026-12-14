@@ -26,6 +26,20 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— DeepSeek 合成开发诊断，真实回放待审批
+
+- **真实回放。** 已在本机准备四道历史题的源码副本和独立评分器。自动审批拒绝通过 Magpie 将按题选定的私有 Python 源码片段发送给上游模型。四道历史题的 DeepSeek 调用数为 0，成绩待测。
+- **合成诊断。** 从零编写四个 JavaScript 场景，覆盖导出报错、无目标引用渲染、整句术语对齐和已发布内容读取。参考解 27/27。空补丁的 14 项目标检查全部失败，13 项既有行为检查全部通过。首轮 pass@1 为 1/4（25%）。图形导出 5/5。引用渲染 3/5，空目标仍被传给转义函数。术语题没有源码补丁，只保留了 3/6 项既有行为。可见性题 7/11，读取过滤使用了 `row.released`。四道题的 Run 都标记完成，独立评分只认可第一题。
+- **题面修正。** 首轮术语题没写出 `source` 和 `value` 的区别，可见性题没写出发布状态存放在 `status` 字段。第二轮补齐两个输入契约，源码快照、参考解、评分输入与期望值保持同一份。两轮采用不同题集版本，均使用 `533b444` 的 Clone AI 运行时。
+- **第二轮。** pass@1 为 3/4（75%）。图形导出 5/5、引用渲染 5/5、可见性 11/11。术语题在 Main Agent 发出 4 次请求后结束，未派工、未生成补丁、也无可见回复，独立评分为 3/6。引用题题面未动，得分仍从 3/5 变为 5/5。每版每题只跑一次，两轮的差值不能归因到题面修正。图形题的两个内部 Run 显示失败，独立测试通过其补丁。
+- **本机对照。** 四个历史父版本都能复现目标问题，共失败 7 项。历史修复版通过 122 项选定测试。脚本化响应验证了模型文件读取边界和具名测试能在断网沙箱启动。上一轮 Qwen 真实源码诊断的 0/4 与本次合成成绩属于不同题集。真实权限项覆盖后端契约。
+
+**Benchmark run**
+
+- `synthetic-workflow-checks`，`development`，四个任务 ID 为 `diagram-unsupported-shape`、`catalog-reference-labels`、`caption-term-alignment`、`gallery-released-visibility`。首轮版本 `a33150caa7cd611c451ac61cb997890f75449a49faf08f8d797336bc70c18b67`，补齐题面版 `9a6a9e7043a61ad095cbc3939a84069513ac2d590bf173f34fa332d56c68d236`。Magpie DeepSeek V4.1 Flash，Main Agent 与 Worker 强度 `high`。Main Agent temperature `0`、seed `20261214`，Worker 采样采用端点默认值。每版每题一次，并发 2，每次 180 秒、24 次请求、每次请求最多 4,096 个补全 token。首轮 122.0 秒、48 次请求、252,243 个 Journal token，超时和基础设施错误均为 0。费用未取得。复现命令、环境和原始报告位置见[英文记录](optimizations.md#2026-12-14--deepseek-coding-diagnostics-while-the-historical-replay-awaits-approval)。
+- 第二轮 130.3 秒、43 次请求、257,975 个 Journal token。两轮均无超时、Provider 错误和基础设施错误。离线重放每轮 27 项检查，与原评分完全一致。逐题证据和题集放在本机 `.clone-ai/benchmark/doc-translate-replay-2026-12-14/deepseek-synthetic/`，真实对照命令和源码范围存于旁边的 `deepseek-local/`。
+- **仓库校验。** 干净检出的 1,663 项 `npm test` 通过。`npm run typecheck`、`npm run gate` 通过。
+
 ### 2026-12-14 —— 在真实项目回放历史代码任务
 
 - **目标。** 用实际项目的历史需求评估代码交付，并将观察到的缺口写入 Codex 路线图。用 Clone AI `533b444` 的 Main Agent、Kernel 和 Worker 在真实修复前的 Python 源码副本执行。独立评分器只将允许范围内的源码改动移植到干净副本，再断网运行历史回归测试。通过需要实际源码改动、范围合规、测试全过。
