@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The development coding benchmark now covers twenty tasks
+
+The manifest adds seventeen tasks across compatibility, parsing, numerical
+rounding, asynchronous recovery, state, and cross-module work. Existing
+three-task reports can be replayed with `benchmark/coding/manifest-v1.json`.
+`--concurrency` bounds evaluation of independent trials.
+
+### 代码评测开发集扩到二十题
+
+新增十七道题，覆盖兼容性、解析、数值取整、异步恢复、状态和跨模块修改。原三题报告可用
+`benchmark/coding/manifest-v1.json` 复评，`--concurrency` 可以限制同时运行的独立试跑数。
+
 ### Coding benchmark with independent verification
 
 `npm run bench:coding` lists, qualifies and runs coding tasks and can regrade

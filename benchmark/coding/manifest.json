@@ -62,6 +62,353 @@
         { "id": "empty-batch", "group": "pass-to-pass", "args": [[]], "expected": { "returns": { "accepted": [], "rejected": [] } } },
         { "id": "preserve-invalid-and-order", "group": "pass-to-pass", "args": [[{"key":"Z ","amount":"4"},null,{"key":" ","amount":"9"},{"key":"bad","amount":5},{"key":"!A","amount":"8"}]], "expected": { "returns": { "accepted": [{"key":"z","amount":4},{"key":"!a","amount":8}], "rejected": [{"index":1,"reason":"invalid"},{"index":2,"reason":"invalid"},{"index":3,"reason":"invalid"}] } } }
       ]
+    },
+    {
+      "id": "pagination-zero-limit",
+      "source": "routine",
+      "capability": "boundary-behavior",
+      "fixture": "fixtures/pagination-zero-limit",
+      "reference": "reference/pagination-zero-limit",
+      "entry": "src/page.mjs",
+      "exportName": "pageWindow",
+      "editable": [
+        "src/page.mjs"
+      ],
+      "prompt": "项目在 {workspace}。修正 src/page.mjs 的 pageWindow(items, options) 边界：options.limit 省略时返回从 offset 起的剩余元素，显式给 0 时应返回空数组。offset 默认 0，超出长度给空数组，正数 limit 维持现有行为。offset 与 limit 仅用非负整数。只改这个实现文件并把补丁落盘。",
+      "cases": [
+        { "id": "zero-at-start", "group": "fail-to-pass", "args": [["oak","elm"],{"limit":0}], "expected": {"returns":[]} },
+        { "id": "zero-after-offset", "group": "fail-to-pass", "args": [[10,20,30],{"offset":1,"limit":0}], "expected": {"returns":[]} },
+        { "id": "default-after-offset", "group": "pass-to-pass", "args": [[10,20,30],{"offset":1}], "expected": {"returns":[20,30]} },
+        { "id": "bounded-window", "group": "pass-to-pass", "args": [["a","b","c","d"],{"offset":1,"limit":2}], "expected": {"returns":["b","c"]} },
+        { "id": "past-end", "group": "pass-to-pass", "args": [[2],{"offset":4}], "expected": {"returns":[]} }
+      ]
+    },
+    {
+      "id": "invoice-schema-migration",
+      "source": "routine",
+      "capability": "schema-migration",
+      "fixture": "fixtures/invoice-schema-migration",
+      "reference": "reference/invoice-schema-migration",
+      "entry": "src/invoice.mjs",
+      "exportName": "readInvoice",
+      "editable": [
+        "src/invoice.mjs"
+      ],
+      "prompt": "项目在 {workspace}。为 src/invoice.mjs 的 readInvoice(record) 加一层账单格式兼容。旧格式有 id、cents 和可省略的 currency。新格式把 cents 换成 amountCents，同时传两者时 amountCents 优先，含 0。返回仍为 {id, cents, currency}，currency 省略时是 USD，id 原样返回，记录可带其他字段但不输出。缺少两种金额字段时保持原来的 error 'missing amount'。两种金额属性的值都是非负安全整数。只改这个实现文件。",
+      "cases": [
+        { "id": "new-amount", "group": "fail-to-pass", "args": [{"id":"n-7","amountCents":1900,"currency":"CHF"}], "expected": {"returns":{"id":"n-7","cents":1900,"currency":"CHF"}} },
+        { "id": "zero-new-takes-precedence", "group": "fail-to-pass", "args": [{"id":"n-8","amountCents":0,"cents":120}], "expected": {"returns":{"id":"n-8","cents":0,"currency":"USD"}} },
+        { "id": "new-shape-omits-extras", "group": "fail-to-pass", "args": [{"id":"n-9","amountCents":502,"customer":"x"}], "expected": {"returns":{"id":"n-9","cents":502,"currency":"USD"}} },
+        { "id": "legacy-eur", "group": "pass-to-pass", "args": [{"id":"old","cents":700,"currency":"EUR"}], "expected": {"returns":{"id":"old","cents":700,"currency":"EUR"}} },
+        { "id": "legacy-zero", "group": "pass-to-pass", "args": [{"id":1,"cents":0}], "expected": {"returns":{"id":1,"cents":0,"currency":"USD"}} }
+      ]
+    },
+    {
+      "id": "csv-quoted-fields",
+      "source": "challenge",
+      "capability": "record-parsing",
+      "fixture": "fixtures/csv-quoted-fields",
+      "reference": "reference/csv-quoted-fields",
+      "entry": "src/csv.mjs",
+      "exportName": "parseRecord",
+      "editable": [
+        "src/csv.mjs"
+      ],
+      "prompt": "在 {workspace} 修复 src/csv.mjs 的 parseRecord(text)。只解析一条 CSV 记录。保留原始字段空白，逗号分隔，空字段保留。字段可从双引号开始并以双引号结束，双引号内的逗号是值，两个连续双引号解码为一个双引号。闭引号后只能是分隔符或字符串结尾。缺闭引号、未加引号的字段含双引号或闭引号后出现其他字符时抛出消息 'invalid CSV'。空字符串是一条有一个空字段的记录。只改 src/csv.mjs。",
+      "cases": [
+        { "id": "quoted-comma", "group": "fail-to-pass", "args": ["x,\"Oslo, NO\",z"], "expected": {"returns":["x","Oslo, NO","z"]} },
+        { "id": "escaped-and-empty", "group": "fail-to-pass", "args": ["\"say \"\"hi\"\"\",\"\",last"], "expected": {"returns":["say \"hi\"","","last"]} },
+        { "id": "unclosed-quote", "group": "fail-to-pass", "args": ["x,\"bad"], "expected": {"throws":"invalid CSV"} },
+        { "id": "text-after-quote", "group": "fail-to-pass", "args": ["\"a\"b,c"], "expected": {"throws":"invalid CSV"} },
+        { "id": "unexpected-midfield-quote", "group": "fail-to-pass", "args": ["ab\"cd"], "expected": {"throws":"invalid CSV"} },
+        { "id": "plain-with-spaces", "group": "pass-to-pass", "args": [" a , ,b,"], "expected": {"returns":[" a "," ","b",""]} },
+        { "id": "empty-record", "group": "pass-to-pass", "args": [""], "expected": {"returns":[""]} }
+      ]
+    },
+    {
+      "id": "stable-priority-sort",
+      "source": "routine",
+      "capability": "stable-sorting",
+      "fixture": "fixtures/stable-priority-sort",
+      "reference": "reference/stable-priority-sort",
+      "entry": "src/scenario.mjs",
+      "exportName": "inspectJobOrder",
+      "editable": [
+        "src/queue.mjs"
+      ],
+      "prompt": "项目在 {workspace}。把 src/queue.mjs 的 sortJobs(jobs) 从按 ID 排序改为按 priority 排序：urgent、normal、low，其他值和缺字段一起放在最后。每组内部保持输入顺序，返回原对象组成的新数组，不改变调用方的数组。jobs 中 id 是字符串。只改 src/queue.mjs。",
+      "cases": [
+        { "id": "stable-ties", "group": "fail-to-pass", "args": [[{"id":"z","priority":"urgent"},{"id":"a","priority":"urgent"},{"id":"f","priority":"low"}]], "expected": {"returns":{"ordered":[{"id":"z","priority":"urgent"},{"id":"a","priority":"urgent"},{"id":"f","priority":"low"}],"originalOrder":["z","a","f"],"copied":true,"sameObjects":true}} },
+        { "id": "unknown-and-missing", "group": "fail-to-pass", "args": [[{"id":"a","priority":"other"},{"id":"b"},{"id":"c","priority":"urgent"}]], "expected": {"returns":{"ordered":[{"id":"c","priority":"urgent"},{"id":"a","priority":"other"},{"id":"b"}],"originalOrder":["a","b","c"],"copied":true,"sameObjects":true}} },
+        { "id": "priority-overrides-id", "group": "fail-to-pass", "args": [[{"id":"a","priority":"low"},{"id":"z","priority":"normal"}]], "expected": {"returns":{"ordered":[{"id":"z","priority":"normal"},{"id":"a","priority":"low"}],"originalOrder":["a","z"],"copied":true,"sameObjects":true}} },
+        { "id": "empty-jobs", "group": "pass-to-pass", "args": [[]], "expected": {"returns":{"ordered":[],"originalOrder":[],"copied":true,"sameObjects":true}} },
+        { "id": "already-ordered", "group": "pass-to-pass", "args": [[{"id":"c","priority":"normal","tag":3},{"id":"d","priority":"low"}]], "expected": {"returns":{"ordered":[{"id":"c","priority":"normal","tag":3},{"id":"d","priority":"low"}],"originalOrder":["c","d"],"copied":true,"sameObjects":true}} }
+      ]
+    },
+    {
+      "id": "money-per-line-rounding",
+      "source": "routine",
+      "capability": "numeric-rounding",
+      "fixture": "fixtures/money-per-line-rounding",
+      "reference": "reference/money-per-line-rounding",
+      "entry": "src/billing.mjs",
+      "exportName": "invoiceCents",
+      "editable": [
+        "src/billing.mjs"
+      ],
+      "prompt": "工作区在 {workspace}。在 src/billing.mjs 修正 invoiceCents(lines)。每行是 {unitCents, quantity, discountBps}，discountBps 可省略并按 0。按每行先算 unitCents × quantity × (10000 − discountBps) / 10000，以分为单位四舍五入，恰好半分向上，再把每行的整数分相加。费用和数量为非负整数，折扣 0 到 10000，输入足够小使整数乘积精确。保留空单与无折扣。只改这个文件。",
+      "cases": [
+        { "id": "round-half-each-line", "group": "fail-to-pass", "args": [[{"unitCents":3,"quantity":1,"discountBps":5000},{"unitCents":3,"quantity":1,"discountBps":5000}]], "expected": {"returns":4} },
+        { "id": "round-down-before-summing", "group": "fail-to-pass", "args": [[{"unitCents":1,"quantity":2,"discountBps":8000},{"unitCents":1,"quantity":2,"discountBps":8000}]], "expected": {"returns":0} },
+        { "id": "mixed-line-widths", "group": "fail-to-pass", "args": [[{"unitCents":10,"quantity":2,"discountBps":250},{"unitCents":1,"quantity":1,"discountBps":5000},{"unitCents":1,"quantity":1,"discountBps":5000},{"unitCents":400,"quantity":1,"discountBps":10000}]], "expected": {"returns":22} },
+        { "id": "no-discount", "group": "pass-to-pass", "args": [[{"unitCents":123,"quantity":2},{"unitCents":40,"quantity":3}]], "expected": {"returns":366} },
+        { "id": "empty-invoice", "group": "pass-to-pass", "args": [[]], "expected": {"returns":0} }
+      ]
+    },
+    {
+      "id": "settings-layer-precedence",
+      "source": "routine",
+      "capability": "configuration-merge",
+      "fixture": "fixtures/settings-layer-precedence",
+      "reference": "reference/settings-layer-precedence",
+      "entry": "src/settings.mjs",
+      "exportName": "resolveSettings",
+      "editable": [
+        "src/settings.mjs"
+      ],
+      "prompt": "项目在 {workspace}。src/settings.mjs 的 resolveSettings(defaults, file, overrides) 需要保住 reports 下各字段的独立优先级。三个入参是对象，可省略 file 和 overrides。普通顶层键沿用浅合并；reports 若出现在任一来源，它是一个对象，字段逐个按 defaults < file < overrides 覆盖。false、0、空字符串是显式值。三个来源都无 reports 时不要添加它。只改这个实现文件。",
+      "cases": [
+        { "id": "nested-falsy-setting", "group": "fail-to-pass", "args": [{"reports":{"enabled":true,"interval":15},"theme":"dark"},{"reports":{"format":"csv"}},{"reports":{"enabled":false,"interval":0}}], "expected": {"returns":{"reports":{"enabled":false,"interval":0,"format":"csv"},"theme":"dark"}} },
+        { "id": "empty-override-keeps-fields", "group": "fail-to-pass", "args": [{"reports":{"format":"json"}},{"reports":{"title":""}},{"reports":{}}], "expected": {"returns":{"reports":{"format":"json","title":""}}} },
+        { "id": "new-fields-from-file", "group": "fail-to-pass", "args": [{},{"reports":{"title":"Team"}},{"reports":{"enabled":false}}], "expected": {"returns":{"reports":{"title":"Team","enabled":false}}} },
+        { "id": "top-level-stays-shallow", "group": "pass-to-pass", "args": [{"editor":{"font":"serif"}},{"editor":{"size":12}}], "expected": {"returns":{"editor":{"size":12}}} },
+        { "id": "no-overrides", "group": "pass-to-pass", "args": [{"theme":"dark","reports":{"enabled":true}}], "expected": {"returns":{"theme":"dark","reports":{"enabled":true}}} }
+      ]
+    },
+    {
+      "id": "teaser-public-compatibility",
+      "source": "routine",
+      "capability": "api-compatibility",
+      "fixture": "fixtures/teaser-public-compatibility",
+      "reference": "reference/teaser-public-compatibility",
+      "entry": "src/probe.mjs",
+      "exportName": "inspectTeaser",
+      "editable": [
+        "src/teaser.mjs"
+      ],
+      "prompt": "项目在 {workspace}。在 src/teaser.mjs 新增公开导出 teaser(text, maxLength = 12)，按 Unicode 码点计算并返回前 maxLength 个码点，包含空字符串和 0 的情况，不加省略号。text 是字符串，maxLength 是非负整数。已有 legacyTeaser(text) 的 UTF-16 截断行为和导出原样保留。src/probe.mjs 是调用方，保持原样。只改 src/teaser.mjs。",
+      "cases": [
+        { "id": "does-not-split-emoji", "group": "fail-to-pass", "args": ["modern","🦊A🎈Z",3], "expected": {"returns":"🦊A🎈"} },
+        { "id": "zero-means-empty", "group": "fail-to-pass", "args": ["modern","鹿",0], "expected": {"returns":""} },
+        { "id": "default-is-twelve-code-points", "group": "fail-to-pass", "args": ["modern","12345678901🦊Z"], "expected": {"returns":"12345678901🦊"} },
+        { "id": "legacy-unchanged", "group": "pass-to-pass", "args": ["legacy","0123456789abcde"], "expected": {"returns":"0123456789ab"} },
+        { "id": "legacy-still-counts-code-units", "group": "pass-to-pass", "args": ["legacy","0123456789🦊y"], "expected": {"returns":"0123456789🦊"} }
+      ]
+    },
+    {
+      "id": "async-provider-fallback",
+      "source": "challenge",
+      "capability": "asynchronous-recovery",
+      "fixture": "fixtures/async-provider-fallback",
+      "reference": "reference/async-provider-fallback",
+      "entry": "src/scenario.mjs",
+      "exportName": "runScenario",
+      "editable": [
+        "src/fetch.mjs"
+      ],
+      "prompt": "在 {workspace} 为 src/fetch.mjs 的异步 loadRecords(readPrimary, readBackup) 增加故障回退。先调用一次 readPrimary；它成功时原样返回，包括空数组。如果它抛出或拒绝且 error.code 为 'E_TEMPORARY'，调用一次 readBackup，把后备的结果或错误原样返回给调用方。其他主源错误直接传播。不要并行调用两个源，不修改 src/scenario.mjs。只改 src/fetch.mjs。",
+      "cases": [
+        { "id": "temporary-recovers", "group": "fail-to-pass", "args": [{"error":{"code":"E_TEMPORARY","message":"try later"}},{"value":[17]}], "expected": {"returns":{"value":[17],"calls":["primary","backup"]}} },
+        { "id": "backend-error-propagates", "group": "fail-to-pass", "args": [{"error":{"code":"E_TEMPORARY","message":"wait"}},{"error":{"code":"E_NO_BACKUP","message":"backup down"}}], "expected": {"returns":{"error":"backup down","calls":["primary","backup"]}} },
+        { "id": "fallback-empty-is-success", "group": "fail-to-pass", "args": [{"error":{"code":"E_TEMPORARY","message":"late"}},{"value":[]}], "expected": {"returns":{"value":[],"calls":["primary","backup"]}} },
+        { "id": "primary-empty-is-success", "group": "pass-to-pass", "args": [{"value":[]},{"value":[22]}], "expected": {"returns":{"value":[],"calls":["primary"]}} },
+        { "id": "fatal-primary-is-final", "group": "pass-to-pass", "args": [{"error":{"code":"E_BAD_DATA","message":"invalid source"}},{"value":[22]}], "expected": {"returns":{"error":"invalid source","calls":["primary"]}} }
+      ]
+    },
+    {
+      "id": "order-transition-replay",
+      "source": "routine",
+      "capability": "state-machine",
+      "fixture": "fixtures/order-transition-replay",
+      "reference": "reference/order-transition-replay",
+      "entry": "src/order.mjs",
+      "exportName": "transitionOrder",
+      "editable": [
+        "src/order.mjs"
+      ],
+      "prompt": "项目在 {workspace}。让 src/order.mjs 的订单状态转换支持事件重放。已允许的转换是 draft + pay → paid、draft + cancel → cancelled、paid + ship → shipped。重复的 pay 在 paid、重复的 ship 在 shipped、重复的 cancel 在 cancelled 返回原状态。其他非法转换继续抛出 'invalid transition'，不新增合法转换。只改这个文件。",
+      "cases": [
+        { "id": "paid-event-replay", "group": "fail-to-pass", "args": ["paid","pay"], "expected": {"returns":"paid"} },
+        { "id": "shipment-event-replay", "group": "fail-to-pass", "args": ["shipped","ship"], "expected": {"returns":"shipped"} },
+        { "id": "cancel-event-replay", "group": "fail-to-pass", "args": ["cancelled","cancel"], "expected": {"returns":"cancelled"} },
+        { "id": "original-payment", "group": "pass-to-pass", "args": ["draft","pay"], "expected": {"returns":"paid"} },
+        { "id": "original-cancellation", "group": "pass-to-pass", "args": ["draft","cancel"], "expected": {"returns":"cancelled"} },
+        { "id": "illegal-reversal", "group": "pass-to-pass", "args": ["shipped","cancel"], "expected": {"throws":"invalid transition"} }
+      ]
+    },
+    {
+      "id": "utc-report-day",
+      "source": "routine",
+      "capability": "time-normalization",
+      "fixture": "fixtures/utc-report-day",
+      "reference": "reference/utc-report-day",
+      "entry": "src/report-day.mjs",
+      "exportName": "reportDay",
+      "editable": [
+        "src/report-day.mjs"
+      ],
+      "prompt": "项目在 {workspace}。报表 day 应按 UTC 日期分桶。在 src/report-day.mjs 修正 reportDay(timestamp)，解析含 Z 或明确数字偏移的 ISO 8601 时间戳，返回所对应的 UTC YYYY-MM-DD。无效日期仍抛出 'invalid timestamp'。题目只用有效的公历日期、有效偏移和明显不可解析的字符串。只改这个实现文件。",
+      "cases": [
+        { "id": "offset-crosses-back-to-leap-day", "group": "fail-to-pass", "args": ["2024-03-01T01:10:00+02:00"], "expected": {"returns":"2024-02-29"} },
+        { "id": "offset-crosses-new-year", "group": "fail-to-pass", "args": ["2025-12-31T21:00:00-05:00"], "expected": {"returns":"2026-01-01"} },
+        { "id": "fractional-hour-offset", "group": "fail-to-pass", "args": ["2026-02-01T00:15:00+05:30"], "expected": {"returns":"2026-01-31"} },
+        { "id": "utc-already", "group": "pass-to-pass", "args": ["2026-05-03T12:00:00Z"], "expected": {"returns":"2026-05-03"} },
+        { "id": "invalid-still-throws", "group": "pass-to-pass", "args": ["not-a-date"], "expected": {"throws":"invalid timestamp"} }
+      ]
+    },
+    {
+      "id": "label-export-escaping",
+      "source": "routine",
+      "capability": "serialization",
+      "fixture": "fixtures/label-export-escaping",
+      "reference": "reference/label-export-escaping",
+      "entry": "src/labels.mjs",
+      "exportName": "emitLabels",
+      "editable": [
+        "src/labels.mjs"
+      ],
+      "prompt": "项目在 {workspace}。修正 src/labels.mjs 的 emitLabels(pairs) 文本导出。每对字符串按 key=value 输出，原顺序，多行之间用 LF，末尾不加额外换行。key 与 value 中的反斜杠、LF、CR 和等号应分别编码为两个反斜杠、反斜杠+n、反斜杠+r、反斜杠+等号。其余字符原样保留。空输入返回空字符串。只改这个文件。",
+      "cases": [
+        { "id": "escape-delimiter-in-both-fields", "group": "fail-to-pass", "args": [[["l=x","r=s"]]], "expected": {"returns":"l\\=x=r\\=s"} },
+        { "id": "embedded-crlf", "group": "fail-to-pass", "args": [[["desc","one\r\ntwo"],["city","广州"]]], "expected": {"returns":"desc=one\\r\\ntwo\ncity=广州"} },
+        { "id": "literal-backslash", "group": "fail-to-pass", "args": [[["literal","a\\n"]]], "expected": {"returns":"literal=a\\\\n"} },
+        { "id": "plain-pairs-in-order", "group": "pass-to-pass", "args": [[["z","last"],["a","first"]]], "expected": {"returns":"z=last\na=first"} },
+        { "id": "empty-export", "group": "pass-to-pass", "args": [[]], "expected": {"returns":""} }
+      ]
+    },
+    {
+      "id": "event-mapping-layer",
+      "source": "challenge",
+      "capability": "cross-module-refactor",
+      "fixture": "fixtures/event-mapping-layer",
+      "reference": "reference/event-mapping-layer",
+      "entry": "src/scenario.mjs",
+      "exportName": "inspectEvent",
+      "editable": [
+        "src/format.mjs",
+        "src/event-types.mjs"
+      ],
+      "prompt": "项目在 {workspace}。把事件映射重构到独立的 src/event-types.mjs，并支持新事件。该模块导出 canonicalType(type)，输入是字符串，trim 并转小写后，把 sent、mail_sent、email.sent 映射到 sent，把 opened、mail_opened、email.opened 映射到 opened，未知值返回 unknown。修改 src/format.mjs 让 readEvent(row) 使用新映射，仍返回 {id, type}。事件名只含英文字母、下划线、点或两端空白。旧 sent/opened 仍可用，id 与其他规则保持。只准改 src/format.mjs 和新建 src/event-types.mjs。",
+      "cases": [
+        { "id": "old-sent-alias", "group": "fail-to-pass", "args": ["format",{"id":7,"type":"MAIL_SENT"}], "expected": {"returns":{"id":7,"type":"sent"}} },
+        { "id": "dotted-open-alias", "group": "fail-to-pass", "args": ["format",{"id":"x","type":" email.opened "}], "expected": {"returns":{"id":"x","type":"opened"}} },
+        { "id": "canonical-with-space", "group": "fail-to-pass", "args": ["format",{"id":"A","type":" OPENED  "}], "expected": {"returns":{"id":"A","type":"opened"}} },
+        { "id": "standalone-canonical-mapping", "group": "fail-to-pass", "args": ["mapping"," EMAIL.SENT "], "expected": {"returns":"sent"} },
+        { "id": "canonical-sent", "group": "pass-to-pass", "args": ["format",{"id":12,"type":"sent","extra":true}], "expected": {"returns":{"id":12,"type":"sent"}} },
+        { "id": "unknown-event", "group": "pass-to-pass", "args": ["format",{"id":17,"type":"abandoned"}], "expected": {"returns":{"id":17,"type":"unknown"}} }
+      ]
+    },
+    {
+      "id": "inclusive-date-ranges",
+      "source": "challenge",
+      "capability": "interval-algorithm",
+      "fixture": "fixtures/inclusive-date-ranges",
+      "reference": "reference/inclusive-date-ranges",
+      "entry": "src/scenario.mjs",
+      "exportName": "inspectRanges",
+      "editable": [
+        "src/ranges.mjs"
+      ],
+      "prompt": "工作区在 {workspace}。修正 src/ranges.mjs 的 coalesceDays(ranges)。每段用两个整数 [start,end] 表示包含两端的连续日期，start <= end，可为负。合并重叠和相邻的段，例如前段到第 4 日而下一段从第 5 日开始时合成一段。输出按起点排序且不修改输入，空数组返回空数组，只改这个文件。",
+      "cases": [
+        { "id": "merge-adjacent", "group": "fail-to-pass", "args": [[[5,8],[1,4],[11,12]]], "expected": {"returns":{"combined":[[1,8],[11,12]],"input":[[5,8],[1,4],[11,12]]}} },
+        { "id": "chain-across-zero", "group": "fail-to-pass", "args": [[[1,3],[-6,-2],[-1,0]]], "expected": {"returns":{"combined":[[-6,3]],"input":[[1,3],[-6,-2],[-1,0]]}} },
+        { "id": "include-nested-before-adjacency", "group": "fail-to-pass", "args": [[[3,4],[1,8],[9,10]]], "expected": {"returns":{"combined":[[1,10]],"input":[[3,4],[1,8],[9,10]]}} },
+        { "id": "keep-one-day-gap", "group": "pass-to-pass", "args": [[[4,5],[1,2]]], "expected": {"returns":{"combined":[[1,2],[4,5]],"input":[[4,5],[1,2]]}} },
+        { "id": "merge-overlap", "group": "pass-to-pass", "args": [[[1,5],[3,7]]], "expected": {"returns":{"combined":[[1,7]],"input":[[1,5],[3,7]]}} },
+        { "id": "no-intervals", "group": "pass-to-pass", "args": [[]], "expected": {"returns":{"combined":[],"input":[]}} }
+      ]
+    },
+    {
+      "id": "clear-memoized-report",
+      "source": "routine",
+      "capability": "cache-invalidation",
+      "fixture": "fixtures/clear-memoized-report",
+      "reference": "reference/clear-memoized-report",
+      "entry": "src/memo.mjs",
+      "exportName": "replayReports",
+      "editable": [
+        "src/memo.mjs"
+      ],
+      "prompt": "项目在 {workspace}。src/memo.mjs 的 replayReports(events) 模拟每个报表键的缓存。read 事件第一次返回自身的 value，后续相同键沿用缓存；输出数组只包含所有 read 的结果，按事件顺序。新增 clear 事件，仅清除自己的 key，不产生输出；没有 key 对应条目时清除仍安全。其他种类的事件跳过。键是字符串，value 可以为 null、false、0 或空字符串且必须可缓存。只改该文件。",
+      "cases": [
+        { "id": "reload-cleared-key", "group": "fail-to-pass", "args": [[{"type":"read","key":"q","value":1},{"type":"clear","key":"q"},{"type":"read","key":"q","value":2}]], "expected": {"returns":[1,2]} },
+        { "id": "clear-one-cache-entry", "group": "fail-to-pass", "args": [[{"type":"read","key":"a","value":0},{"type":"read","key":"b","value":false},{"type":"clear","key":"a"},{"type":"read","key":"b","value":true},{"type":"read","key":"a","value":7}]], "expected": {"returns":[0,false,false,7]} },
+        { "id": "refresh-null", "group": "fail-to-pass", "args": [[{"type":"read","key":"x","value":null},{"type":"clear","key":"x"},{"type":"read","key":"x","value":""}]], "expected": {"returns":[null,""]} },
+        { "id": "keep-falsy-value", "group": "pass-to-pass", "args": [[{"type":"read","key":"a","value":""},{"type":"read","key":"a","value":"new"}]], "expected": {"returns":["",""]} },
+        { "id": "ignore-unknown-event", "group": "pass-to-pass", "args": [[{"type":"clear","key":"unseen"},{"type":"ignore","key":"p","value":1}]], "expected": {"returns":[]} }
+      ]
+    },
+    {
+      "id": "dependency-order-cycles",
+      "source": "challenge",
+      "capability": "dependency-graph",
+      "fixture": "fixtures/dependency-order-cycles",
+      "reference": "reference/dependency-order-cycles",
+      "entry": "src/graph.mjs",
+      "exportName": "buildOrder",
+      "editable": [
+        "src/graph.mjs"
+      ],
+      "prompt": "项目在 {workspace}。修复 src/graph.mjs 的 buildOrder(manifest, targets)。通过深度优先搜索安排构建：按声明顺序遍历 targets 和每个任务的依赖数组，先输出依赖再输出任务，同一任务最多输出一次。manifest 是任务名到依赖列表的对象。由 targets 可达的缺失任务应在首次遇到时抛 'unknown task: <name>'；遇到正在访问的节点时抛 'cycle: <name>'，name 是首次再次遇到的节点名。不可达错误不影响构建。只改这个文件。",
+      "cases": [
+        { "id": "diamond-with-declared-order", "group": "fail-to-pass", "args": [{"report":["pdf","csv"],"pdf":["data"],"csv":["data"],"data":[]},["report","csv"]], "expected": {"returns":["data","pdf","csv","report"]} },
+        { "id": "keep-target-order", "group": "fail-to-pass", "args": [{"one":["base"],"two":[],"base":[]},["two","one"]], "expected": {"returns":["two","base","one"]} },
+        { "id": "cycle-detected-before-duplicate", "group": "fail-to-pass", "args": [{"root":["a"],"a":["b"],"b":["a"]},["root"]], "expected": {"throws":"cycle: a"} },
+        { "id": "missing-dependency", "group": "fail-to-pass", "args": [{"page":["header"]},["page"]], "expected": {"throws":"unknown task: header"} },
+        { "id": "skip-unreachable-cycle", "group": "pass-to-pass", "args": [{"target":[],"b":["b"]},["target","target"]], "expected": {"returns":["target"]} },
+        { "id": "empty-targets", "group": "pass-to-pass", "args": [{"bad":["missing"]},[]], "expected": {"returns":[]} }
+      ]
+    },
+    {
+      "id": "weighted-search-ranking",
+      "source": "challenge",
+      "capability": "relevance-ranking",
+      "fixture": "fixtures/weighted-search-ranking",
+      "reference": "reference/weighted-search-ranking",
+      "entry": "src/search.mjs",
+      "exportName": "findDocuments",
+      "editable": [
+        "src/search.mjs"
+      ],
+      "prompt": "项目在 {workspace}。改进 src/search.mjs 的 findDocuments(query, documents)，返回匹配的文档 id 列表。query、title、body 用空白分词并统一小写，按完整词匹配。query 相同词只计一次，每个词命中 title 加 3，命中 body 加 1，两处可叠加；同一字段中重复出现不多加。只返回分数为正的记录，按分数降序，同分保留文档原顺序；空 query 返回 []。每个文档 {id,title,body} 均提供，body 可为空。只改这个文件。",
+      "cases": [
+        { "id": "title-outweighs-body", "group": "fail-to-pass", "args": ["api",[{"id":"body","title":"Notes","body":"api api api api api"},{"id":"title","title":"API Guide","body":""}]], "expected": {"returns":["title","body"]} },
+        { "id": "whole-words", "group": "fail-to-pass", "args": ["car",[{"id":1,"title":"carpet","body":""},{"id":2,"title":"CAR guide","body":""}]], "expected": {"returns":[2]} },
+        { "id": "sum-unique-terms-and-fields", "group": "fail-to-pass", "args": ["a a b",[{"id":"body-only","title":"","body":"a b"},{"id":"two-fields","title":"b","body":"b"},{"id":"two-title","title":"a b","body":""}]], "expected": {"returns":["two-title","two-fields","body-only"]} },
+        { "id": "stable-equal-scores", "group": "pass-to-pass", "args": ["mail",[{"id":9,"title":"MAIL log","body":""},{"id":1,"title":"mail guide","body":""}]], "expected": {"returns":[9,1]} },
+        { "id": "blank-query", "group": "pass-to-pass", "args": [" \t ",[{"id":3,"title":"some","body":"text"}]], "expected": {"returns":[]} }
+      ]
+    },
+    {
+      "id": "immutable-map-updates",
+      "source": "routine",
+      "capability": "immutable-data-transform",
+      "fixture": "fixtures/immutable-map-updates",
+      "reference": "reference/immutable-map-updates",
+      "entry": "src/scenario.mjs",
+      "exportName": "inspectUpdate",
+      "editable": [
+        "src/board.mjs"
+      ],
+      "prompt": "项目在 {workspace}。src/board.mjs 的 updateBoard(board, id, move) 更新看板卡片。board 是 {title,cards}，每张卡片有唯一 id、lane、title，也可带其他字段。move 使用可选 lane 和 title，只更新匹配卡片上 move 实际提供的属性，空 title 是有效值，保留顺序和其他字段。原 board、卡片数组及卡片对象不得被修改。找不到卡片时保持既有内容，且不新建卡片。只改这个文件。",
+      "cases": [
+        { "id": "move-and-rename", "group": "fail-to-pass", "args": [{"title":"Work","cards":[{"id":1,"lane":"todo","title":"Draft","owner":"QA"},{"id":2,"lane":"todo","title":"Tests"}]},1,{"lane":"doing","title":""}], "expected": {"returns":{"after":{"title":"Work","cards":[{"id":1,"lane":"doing","title":"","owner":"QA"},{"id":2,"lane":"todo","title":"Tests"}]},"original":{"title":"Work","cards":[{"id":1,"lane":"todo","title":"Draft","owner":"QA"},{"id":2,"lane":"todo","title":"Tests"}]}}} },
+        { "id": "rename-without-moving", "group": "fail-to-pass", "args": [{"title":"List","cards":[{"id":"x","lane":"todo","title":"Before"}]},"x",{"title":"After"}], "expected": {"returns":{"after":{"title":"List","cards":[{"id":"x","lane":"todo","title":"After"}]},"original":{"title":"List","cards":[{"id":"x","lane":"todo","title":"Before"}]}}} },
+        { "id": "moving-does-not-mutate-callers-board", "group": "fail-to-pass", "args": [{"title":"List","cards":[{"id":"x","lane":"todo","title":"Task"}]},"x",{"lane":"doing"}], "expected": {"returns":{"after":{"title":"List","cards":[{"id":"x","lane":"doing","title":"Task"}]},"original":{"title":"List","cards":[{"id":"x","lane":"todo","title":"Task"}]}}} },
+        { "id": "unknown-card", "group": "pass-to-pass", "args": [{"title":"List","cards":[{"id":"a","lane":"todo","title":"Open"}]},"b",{"lane":"done","title":"Changed"}], "expected": {"returns":{"after":{"title":"List","cards":[{"id":"a","lane":"todo","title":"Open"}]},"original":{"title":"List","cards":[{"id":"a","lane":"todo","title":"Open"}]}}} },
+        { "id": "empty-board", "group": "pass-to-pass", "args": [{"title":"List","cards":[]},"a",{"lane":"done"}], "expected": {"returns":{"after":{"title":"List","cards":[]},"original":{"title":"List","cards":[]}}} }
+      ]
     }
   ]
 }

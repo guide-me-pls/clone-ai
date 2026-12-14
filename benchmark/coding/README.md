@@ -49,7 +49,8 @@ npm run bench:coding -- compare \
   --run /path/to/candidate.json
 
 node --experimental-strip-types benchmark/coding/replay.ts \
-  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
+  benchmark/coding/manifest-v1.json
 ```
 
 On commit `ebc6d5e`, the model resolved **7 of 9** trials (pass@1 **77.8%**).
@@ -90,8 +91,15 @@ model, sampling, budgets, repeats, image and verifier. Exit `0` means success
 or no observed regression in comparison, `1` means an unresolved task or an
 observed regression, and `2` means invalid or incomplete evidence.
 
-The three bundled tasks are a public development set. Models may have seen
-public tasks and solutions. For release acceptance, use
+The twenty bundled tasks are a public development set. In addition to the
+original three, it covers input boundaries, configuration and schema migrations,
+delimited text, stable ordering, numerical rounding, Unicode API compatibility,
+asynchronous recovery, state machines, time normalization, serialization,
+refactoring, intervals, cache invalidation, dependency graphs, relevance ranking,
+and immutable updates. The first twenty-task baseline targets at least 95% pass@1
+(19/20 with one trial per task). Use `--dataset benchmark/coding/manifest-v1.json`
+to rerun the original three-task baseline. Models may have seen public tasks and
+solutions. For release acceptance, use
 `--dataset /path/to/manifest.json` with an independently managed `holdout`
 dataset. See [manifest.json](manifest.json) for the format. Its `fixture`,
 `reference` and optional `negative` directories are relative to the manifest.

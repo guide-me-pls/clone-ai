@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "name": "clone-coding",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "slugify-lowercase",
+      "source": "routine",
+      "capability": "bug-fix",
+      "fixture": "fixtures/slugify",
+      "reference": "reference/slugify",
+      "negative": "reference/slugify-visible-only",
+      "entry": "src/slugify.js",
+      "exportName": "slugify",
+      "editable": ["src/slugify.js"],
+      "prompt": "项目在 {workspace}。slugify 的规则保持现状：转成字符串，连续的非 ASCII 字母或数字替换成一个连字符，去掉两端的连字符。现在 URL slug 还会保留大写，请让所有输出里的 ASCII 字母统一为小写。只改 src/slugify.js，保留原有数字和空输入行为。把变更实际写到文件里，说明做了什么。",
+      "cases": [
+        { "id": "mixed-title", "group": "fail-to-pass", "args": ["  Report_Q4 -- DRAFT "], "expected": { "returns": "report-q4-draft" } },
+        { "id": "upper-bounds", "group": "fail-to-pass", "args": ["--ALPHA 07--"], "expected": { "returns": "alpha-07" } },
+        { "id": "non-ascii-separators", "group": "fail-to-pass", "args": ["AßB K C"], "expected": { "returns": "a-b-c" } },
+        { "id": "all-separators", "group": "pass-to-pass", "args": [" _ ! "], "expected": { "returns": "" } },
+        { "id": "numeric-input", "group": "pass-to-pass", "args": [12007], "expected": { "returns": "12007" } },
+        { "id": "existing-lowercase", "group": "pass-to-pass", "args": ["lower__words"], "expected": { "returns": "lower-words" } }
+      ]
+    },
+    {
+      "id": "args-limit-contract",
+      "source": "incident-derived",
+      "capability": "input-validation",
+      "fixture": "fixtures/limit",
+      "reference": "reference/limit",
+      "entry": "src/args.js",
+      "exportName": "parseArgs",
+      "editable": ["src/args.js"],
+      "prompt": "报表 CLI 在 {workspace}。请补全 src/args.js 的 parseArgs(argv)。只认识 --limit=<值>，值必须是全由 ASCII 数字组成的正安全整数，允许前导零；返回 {limit: 数字}，同一参数出现多次时取最后一个。任何一个 --limit= 值无效都立即抛出 `limit 必须是正整数`。其他参数抛出 `未知参数：` 加该参数原文（全角冒号）。没有参数时保留 {limit: undefined}。只改实现文件，把变更实际写到文件里。",
+      "cases": [
+        { "id": "largest-safe-integer", "group": "fail-to-pass", "args": [["--limit=9007199254740991"]], "expected": { "returns": { "limit": 9007199254740991 } } },
+        { "id": "last-limit-as-number", "group": "fail-to-pass", "args": [["--limit=5", "--limit=0021"]], "expected": { "returns": { "limit": 21 } } },
+        { "id": "exponent-rejected", "group": "fail-to-pass", "args": [["--limit=1e2"]], "expected": { "throws": "limit 必须是正整数" } },
+        { "id": "unsafe-number-rejected", "group": "fail-to-pass", "args": [["--limit=9007199254740992"]], "expected": { "throws": "limit 必须是正整数" } },
+        { "id": "leading-whitespace-rejected", "group": "fail-to-pass", "args": [["--limit= 3"]], "expected": { "throws": "limit 必须是正整数" } },
+        { "id": "invalid-before-valid", "group": "fail-to-pass", "args": [["--limit=0", "--limit=22"]], "expected": { "throws": "limit 必须是正整数" } },
+        { "id": "unknown-flag-rejected", "group": "fail-to-pass", "args": [["--limit=7", "--dry-run"]], "expected": { "throws": "未知参数：--dry-run" } },
+        { "id": "no-limit", "group": "pass-to-pass", "args": [[]], "expected": { "returns": {}, "undefinedKeys": ["limit"] } }
+      ]
+    },
+    {
+      "id": "batch-import-conflicts",
+      "source": "challenge",
+      "capability": "cross-module-feature",
+      "fixture": "fixtures/batch-import",
+      "reference": "reference/batch-import",
+      "entry": "src/import.mjs",
+      "exportName": "importRows",
+      "editable": ["src/import.mjs", "src/row.mjs"],
+      "prompt": "导入工具在 {workspace}。为 src/import.mjs 的 importRows(rows) 补上批内合并，输出结构沿用 {accepted, rejected}。行格式见 README。键仍然忽略大小写和两端空白。有效行里的 amount 先做两端去空白，必须是非负安全整数的 ASCII 数字字符串。对于同一个键，有效金额相同的后续行直接跳过，金额不同则加 {index: 原始零基行号, reason: 'conflict'}。第一条有效行保留；有冲突或无效的行都不能覆盖它。accepted 和 rejected 各自按出现顺序排列，原来 invalid 的行为保留。可以改 src/import.mjs 和 src/row.mjs，其他文件保持原样。请交付实现。",
+      "cases": [
+        { "id": "matching-normalized-duplicate", "group": "fail-to-pass", "args": [[{"key":" A ","amount":"0007"},{"key":"a","amount":"7"},{"key":" B ","amount":"4"}]], "expected": { "returns": { "accepted": [{"key":"a","amount":7},{"key":"b","amount":4}], "rejected": [] } } },
+        { "id": "first-valid-wins", "group": "fail-to-pass", "args": [[{"key":"x","amount":"bad"},{"key":" X ","amount":"2"},{"key":" x ","amount":"5"},{"key":"x","amount":"2"},{"key":"Y","amount":"0"},{"key":"x","amount":"5"}]], "expected": { "returns": { "accepted": [{"key":"x","amount":2},{"key":"y","amount":0}], "rejected": [{"index":0,"reason":"invalid"},{"index":2,"reason":"conflict"},{"index":5,"reason":"conflict"}] } } },
+        { "id": "numeric-input-boundaries", "group": "fail-to-pass", "args": [[{"key":"unsafe","amount":"9007199254740992"},{"key":"signed","amount":"+2"},{"key":"exponent","amount":"3e0"},{"key":"decimal","amount":"5.0"},{"key":"trimmed","amount":" 42 "},{"key":"safe","amount":"9007199254740991"},{"key":"empty","amount":"  "},{"key":"neg","amount":"-1"}]], "expected": { "returns": { "accepted": [{"key":"trimmed","amount":42},{"key":"safe","amount":9007199254740991}], "rejected": [{"index":0,"reason":"invalid"},{"index":1,"reason":"invalid"},{"index":2,"reason":"invalid"},{"index":3,"reason":"invalid"},{"index":6,"reason":"invalid"},{"index":7,"reason":"invalid"}] } } },
+        { "id": "zero-first-value", "group": "fail-to-pass", "args": [[{"key":"zero","amount":"0"},{"key":"zero","amount":"1"}]], "expected": { "returns": { "accepted": [{"key":"zero","amount":0}], "rejected": [{"index":1,"reason":"conflict"}] } } },
+        { "id": "empty-batch", "group": "pass-to-pass", "args": [[]], "expected": { "returns": { "accepted": [], "rejected": [] } } },
+        { "id": "preserve-invalid-and-order", "group": "pass-to-pass", "args": [[{"key":"Z ","amount":"4"},null,{"key":" ","amount":"9"},{"key":"bad","amount":5},{"key":"!A","amount":"8"}]], "expected": { "returns": { "accepted": [{"key":"z","amount":4},{"key":"!a","amount":8}], "rejected": [{"index":1,"reason":"invalid"},{"index":2,"reason":"invalid"},{"index":3,"reason":"invalid"}] } } }
+      ]
+    }
+  ]
+}

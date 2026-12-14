@@ -30,6 +30,7 @@ const HELP = `Usage: npm run bench:coding -- <command> [options]
   --model <id>           An explicit model id, or CLONE_AI_BENCH_MAIN_MODEL / CLONE_AI_NATIVE_MODEL.
   --endpoint <url>       OpenAI-compatible endpoint (default http://127.0.0.1:3425).
   --repeat <n>           Independent trials per task (default 1, max 20).
+  --concurrency <n>      Simultaneous trials in separate containers (default 1, max 8).
   --timeout-ms <n>       Time per agent trial (default 120000, max 1800000).
   --max-calls <n>        Model requests per trial (default 20, max 100).
   --max-completion-tokens <n>  Output tokens per request (default 2048, max 32768).
@@ -61,6 +62,7 @@ interface Protocol {
   agent: AgentOptions;
   sampling: ReturnType<typeof samplingRecord>;
   repeat: number;
+  concurrency?: number;
 }
 
 interface DatasetRecord {
@@ -222,9 +224,21 @@ export function compareCodingRuns(baseline: CodingRun, run: CodingRun) {
   return compareRecords(asRunRecord(baseline), asRunRecord(run));
 }
 
+/** Finish the current batch after an infrastructure error so completed trials can still be saved. */
+export async function runTrialBatches<T>(
+  jobs: readonly T[], concurrency: number, execute: (job: T) => Promise<Trial>, save: (trial: Trial) => Promise<void>,
+): Promise<boolean> {
+  for (let index = 0; index < jobs.length; index += concurrency) {
+    const trials = await Promise.all(jobs.slice(index, index + concurrency).map(execute));
+    for (const trial of trials) await save(trial);
+    if (trials.some((trial) => trial.status === "infrastructure-error")) return false;
+  }
+  return true;
+}
+
 const parsed = () => parseArgs({ allowPositionals: true, options: {
   help: { type: "boolean" }, dataset: { type: "string" }, only: { type: "string" }, image: { type: "string" }, out: { type: "string" },
-  model: { type: "string" }, endpoint: { type: "string" }, repeat: { type: "string" }, "timeout-ms": { type: "string" },
+  model: { type: "string" }, endpoint: { type: "string" }, repeat: { type: "string" }, concurrency: { type: "string" }, "timeout-ms": { type: "string" },
   "max-calls": { type: "string" }, "max-completion-tokens": { type: "string" }, "allow-dirty": { type: "boolean" },
   patch: { type: "string" }, baseline: { type: "string" }, run: { type: "string" },
 } });
@@ -263,7 +277,7 @@ async function main(): Promise<number> {
   }
 
   const scripted = command === "smoke";
-  if (scripted && (values.dataset || values.only || values.repeat || values.model || values.endpoint)) throw new Error("smoke uses a fixed local task and provider");
+  if (scripted && (values.dataset || values.only || values.repeat || values.concurrency || values.model || values.endpoint)) throw new Error("smoke uses a fixed local task and provider");
   const dataset = await loadDataset(resolve(values.dataset ?? manifest));
   const selected = scripted ? ["slugify-lowercase"] : values.only?.split(",").map((id) => id.trim());
   if (selected?.some((id) => !dataset.tasks.some((task) => task.id === id))) throw new Error("--only contains an unknown task id");
@@ -299,6 +313,7 @@ async function main(): Promise<number> {
   if (model === "") throw new Error("set --model to an id served by your provider");
   if (!scripted && model === SCRIPTED_MODEL) throw new Error("use the smoke command for the scripted provider");
   const repeat = integer("--repeat", values.repeat, 1, 1, 20);
+  const concurrency = integer("--concurrency", values.concurrency, 1, 1, 8);
   const options: AgentOptions = {
     model, endpoint: scripted ? "scripted" : endpointUrl(values.endpoint ?? process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425"),
     timeoutMs: integer("--timeout-ms", values["timeout-ms"], 120_000, 1_000, 1_800_000),
@@ -313,7 +328,7 @@ async function main(): Promise<number> {
   try {
     const record: CodingRun = {
       kind: "coding-run", format: 1, startedAt: started.toISOString(), complete: false, dataset: selection, git,
-      protocol: { provider: scripted ? "scripted" : "openai-compatible", agent: options, grader: grader.identity, agentVersion: agent.version, evaluatorVersion: digest(await readFile(new URL(import.meta.url))), sampling: samplingRecord(options.environment), repeat },
+      protocol: { provider: scripted ? "scripted" : "openai-compatible", agent: options, grader: grader.identity, agentVersion: agent.version, evaluatorVersion: digest(await readFile(new URL(import.meta.url))), sampling: samplingRecord(options.environment), repeat, concurrency },
       qualifications: [], trials: [], summary: summarize([]),
     };
     await store(path, record);
@@ -321,16 +336,15 @@ async function main(): Promise<number> {
     record.qualifications = await controls(grader, tasks);
     await store(path, record);
     if (!record.qualifications.every((result) => result.ready)) return 2;
-    for (let attempt = 1; attempt <= repeat; attempt += 1) {
-      for (const task of tasks) {
-        const trial = await runTrial(agent, grader, task, attempt);
+    const jobs = Array.from({ length: repeat }, (_, index) => tasks.map((task) => ({ task, attempt: index + 1 }))).flat();
+    const complete = await runTrialBatches(jobs, concurrency,
+      ({ task, attempt }) => runTrial(agent, grader, task, attempt), async (trial) => {
         record.trials.push(trial);
         record.summary = summarize(record.trials);
         await store(path, record);
-        console.log(`${trial.status} ${trial.taskId} ${attempt}/${repeat} ${(trial.durationMs / 1_000).toFixed(1)}s ${trial.tokens} tokens${trial.reason ? ` ${trial.reason}` : ""}`);
-        if (trial.status === "infrastructure-error") return 2;
-      }
-    }
+        console.log(`${trial.status} ${trial.taskId} ${trial.attempt}/${repeat} ${(trial.durationMs / 1_000).toFixed(1)}s ${trial.tokens} tokens${trial.reason ? ` ${trial.reason}` : ""}`);
+      });
+    if (!complete) return 2;
     record.complete = true;
     record.finishedAt = new Date().toISOString();
     await store(path, record);

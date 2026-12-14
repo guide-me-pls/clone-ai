@@ -6,6 +6,45 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-14 — Freeze twenty distinct coding tasks and a measured pass target
+
+**Decision.** Make a twenty-task development manifest the default. Preserve
+the original three tasks byte for byte and retain their manifest for replay.
+Add tasks covering parsing, serialization, asynchronous failure, numerical
+accuracy, compatibility, state transitions, ordering, and changes across
+modules. Require the same reference/empty controls for every task. A complete
+DeepSeek V4.1 Flash run has a pass@1 target of at least 95%. Use one trial per
+task for the first complete measurement, retain every outcome, and report the
+trial count with the score. Keep each job's workspace and grader separate while
+allowing bounded parallelism. Freeze the seed, effort, request limits and
+deadline before either run. A runtime improvement uses the same cases and
+limits before and after. Each newly added task is a synthetic development case.
+
+**Evidence.** The original DeepSeek run resolved 7/9 trials. A slugify patch
+changed Unicode behavior while preserving the public examples, and a batch
+import run reached its deadline after a Worker verification failure. These
+failures concern different parts of the system, and three tasks sample a
+small range of coding work. The proposed 180-second, 24-call cap for the
+broader set is an experiment budget based on that observed timeout. A score
+on the old three-task manifest has a different task mix from the new score.
+[Three-task baseline](../../benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json)
+
+**Alternatives considered.** Repeating the same three prompts would estimate
+their variance with little additional capability coverage. Raising the score
+by carrying forward only successful trials, weakening checks or choosing a
+different budget after seeing individual outcomes would break comparison.
+Replacing the development set with a public leaderboard run would require a
+different environment and measurement protocol. Keep this suite useful for
+repeatable diagnosis of Clone AI's coding flow.
+
+**Reversal condition.** Adjust the concurrency when the gateway shows
+sustained rate limits or comparable runs show deadline contention. Revise a
+task under a new manifest version when the reference/empty controls become
+unreliable or a reviewed, valid implementation fails an underspecified check.
+Use independently managed cases for a claim about release readiness. Change
+the run budget in a new protocol when measurements justify a different cost
+or latency target.
+
 ## 2026-12-14 — Coding tasks are graded from a clean fixture with an independent verifier
 
 **Decision.** Add a coding benchmark alongside the owner benchmark. Run the

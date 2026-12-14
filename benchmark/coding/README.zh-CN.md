@@ -39,7 +39,8 @@ npm run bench:coding -- compare \
   --run /path/to/candidate.json
 
 node --experimental-strip-types benchmark/coding/replay.ts \
-  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
+  benchmark/coding/manifest-v1.json
 ```
 
 在提交 `ebc6d5e` 上，模型解决 **7/9** 次，pass@1 **77.8%**。参数校验三次全过，slugify 和批量导入各通过两次。
@@ -52,9 +53,10 @@ node --experimental-strip-types benchmark/coding/replay.ts \
 
 ## 题集和结果
 
-- `slugify-lowercase` 是日常修复题。已知坏解只记住公开测试的几个输入，独立评分覆盖其他输入和原有行为。
-- `args-limit-contract` 从历史 `implement-limit-from-tests` 题目衍生，覆盖边界、错误路径和重复参数；保留原题用于衡量 Kernel 是否完成自己的验证。
-- `batch-import-conflicts` 是跨模块交付题，覆盖校验、去重、冲突和原始行号。
+- 修复和验证涵盖 `slugify-lowercase`、`args-limit-contract`、`pagination-zero-limit`、`money-per-line-rounding`、`utc-report-day`。
+- 输入输出和兼容性涵盖 `csv-quoted-fields`、`label-export-escaping`、`invoice-schema-migration`、`teaser-public-compatibility`、`settings-layer-precedence`。
+- 状态和数据处理涵盖 `order-transition-replay`、`clear-memoized-report`、`stable-priority-sort`、`inclusive-date-ranges`、`immutable-map-updates`。
+- 跨模块与算法涵盖 `batch-import-conflicts`、`async-provider-fallback`、`event-mapping-layer`、`dependency-order-cycles`、`weighted-search-ranking`。
 
 每题同时有 `fail-to-pass` 和 `pass-to-pass`。通过要求改动只涉及允许的源码路径，且两组检查全部通过。
 两个容器均断网。作答容器通过标准输入输出转发模型请求，工作区在临时文件系统内。评分容器只收到干净题目副本、
@@ -65,7 +67,8 @@ node --experimental-strip-types benchmark/coding/replay.ts \
 重复次数、镜像和评分器，以及两次完整运行。退出码 `0` 表示运行成功或比较未观察到回归，`1` 表示题目未解决或观察到回归，
 `2` 表示输入无效、题目校验失败或基础设施未跑完。
 
-内置三题是公开开发集，适合回归和诊断。公开仓库里的题目与参考解可能已被模型见过。发布验收可用
+内置二十题是公开开发集，适合回归和诊断。首次二十题基线以 pass@1 至少 95% 为目标，一题一次时对应至少 19/20。
+历史三题基线用 `--dataset benchmark/coding/manifest-v1.json` 重跑。公开仓库里的题目与参考解可能已被模型见过。发布验收可用
 `--dataset /path/to/manifest.json` 指向独立维护的 `holdout` 题集。格式沿用 [manifest.json](manifest.json)，
 其中 `fixture`、`reference` 和可选的 `negative` 均为相对清单的目录。由题集维护者控制权限并记录题目在候选版本
 选定前的封存或之后的新增时间与暴露情况。`holdout` 标签只记录操作方提供的来源。

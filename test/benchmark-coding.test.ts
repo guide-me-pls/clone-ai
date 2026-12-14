@@ -4,16 +4,25 @@ import { fileURLToPath } from "node:url";
 
 import { capturePatch, digest, loadDataset, type Files } from "../benchmark/coding/dataset.ts";
 import { evaluateOutcome, qualify, type Grader } from "../benchmark/coding/grader.ts";
-import { compareCodingRuns, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
+import { compareCodingRuns, runTrialBatches, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
 import { checkOwnerTask, type WorkspaceSnapshot } from "../benchmark/owner/checks.ts";
 import { OWNER_TASKS } from "../benchmark/owner/tasks.ts";
 
 const manifest = fileURLToPath(new URL("../benchmark/coding/manifest.json", import.meta.url));
+const originalManifest = fileURLToPath(new URL("../benchmark/coding/manifest-v1.json", import.meta.url));
 const graderIdentity = { platform: "linux/arm64", imageId: "image", version: "version" };
 
 function snapshot(files: Files, skipped: WorkspaceSnapshot["skipped"] = {}): WorkspaceSnapshot {
   return { files: Object.fromEntries(Object.entries(files).map(([name, text]) => [name, digest(text)])), texts: files, skipped };
 }
+
+test("the development suite has twenty distinct capabilities and preserves the original tasks", async () => {
+  const [dataset, original] = await Promise.all([loadDataset(manifest), loadDataset(originalManifest)]);
+  assert.equal(dataset.tasks.length, 20);
+  assert.equal(new Set(dataset.tasks.map((task) => task.capability)).size, 20);
+  assert.equal(original.version, "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6");
+  assert.deepEqual(dataset.tasks.slice(0, original.tasks.length), original.tasks);
+});
 
 test("the public-example lookup passes the owner checker and fails the independent checks", async () => {
   const { tasks: [task] } = await loadDataset(manifest);
@@ -106,4 +115,17 @@ test("comparison refuses missing trials, dirty trees, scripted providers, and ch
   assert.throws(() => compareCodingRuns(record, { ...record, git: { ...record.git, dirty: true } }), /committed code/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, provider: "scripted" } }), /real provider/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, grader: { ...graderIdentity, imageId: "changed" } } }), /protocol differs/);
+});
+
+test("parallel coding trials are bounded and save the whole batch when one job has an infrastructure error", async () => {
+  const launched: string[] = [];
+  const saved: string[] = [];
+  const complete = await runTrialBatches(["first", "second", "third"], 2, async (taskId): Promise<Trial> => {
+    launched.push(taskId);
+    await Promise.resolve();
+    assert.deepEqual(launched, ["first", "second"]);
+    return { taskId, attempt: 1, status: taskId === "first" ? "infrastructure-error" : "resolved", durationMs: 1, modelRequests: 1, modelResponses: 1, providerErrors: [], tokens: 1 };
+  }, async (trial) => { saved.push(trial.taskId); });
+  assert.equal(complete, false);
+  assert.deepEqual(saved, ["first", "second"]);
 });
