@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 
 import {
   DEFAULT_TIMEOUT_MS,
@@ -27,8 +28,10 @@ import {
   agentExecToolDeclarations,
   detectAgentExecCommands,
   mergeAgentExecCommands,
+  runApprovedCheck,
 } from "../src/integrations/agent-exec-mcp.ts";
 import { mergeMcpConfig } from "../src/integrations/mcp-config.ts";
+import { McpClient } from "../src/workers/mcp-client.ts";
 
 async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix));
@@ -60,12 +63,16 @@ const nodeEval = (source: string): string[] => [process.execPath, "-e", source];
 test("agent-exec declares a read lister and a write command runner", () => {
   const declarations = agentExecToolDeclarations();
   const byName = new Map(declarations.map((tool) => [tool.name, tool]));
-  assert.deepEqual(declarations.map((tool) => tool.name).sort(), ["list_commands", "run_command"]);
+  const names = ["list_commands", "poll_command", "run_command", "start_command", "stop_command"];
+  assert.deepEqual(declarations.map((tool) => tool.name).sort(), names);
   assert.equal(byName.get("list_commands")?.risk, "read");
   assert.equal(byName.get("run_command")?.risk, "write");
+  assert.equal(byName.get("poll_command")?.risk, "read");
+  assert.equal(byName.get("start_command")?.risk, "write");
+  assert.equal(byName.get("stop_command")?.risk, "write");
   assert.equal(byName.get("run_command")?.pathField, undefined);
   for (const tool of declarations) assert.ok((tool.description ?? "").length > 30, `${tool.name} description is too short`);
-  assert.deepEqual(toolDefinitions().map((tool) => tool.name).sort(), ["list_commands", "run_command"]);
+  assert.deepEqual(toolDefinitions().map((tool) => tool.name).sort(), names);
 });
 
 test("the server entry pins the workspace, node path and config path", () => {
@@ -202,6 +209,26 @@ test("run_command refuses an unknown name and lists the available ones", async (
   assert.match(result.text, /Available: test/);
 });
 
+test("the Kernel runs only an installed, sandboxed catalog command in its matching workspace", async (t) => {
+  const workspace = await tempDir(t, "clone-approved-check-");
+  const dataDirectory = await tempDir(t, "clone-approved-check-home-");
+  const profile = join(dataDirectory, "agent-exec.sandbox");
+  await writeFile(profile, agentExecSandboxProfile(workspace));
+  await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [agentExecServer({ workspace, serverPath: "unused", configPath: "unused" })] }));
+  await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({
+    workspace, sandboxProfile: profile, allowUnsandboxed: true,
+    commands: [{ name: "test", argv: nodeEval("process.exit(0)") }, { name: "fail", argv: nodeEval("process.exit(7)") }],
+  }));
+  assert.match((await runApprovedCheck(dataDirectory, dataDirectory, "test") as { unavailable: string }).unavailable, /another workspace/);
+  if (process.platform !== "darwin") {
+    assert.match((await runApprovedCheck(dataDirectory, workspace, "test") as { unavailable: string }).unavailable, /requires.*macOS sandbox/);
+    return;
+  }
+  assert.match((await runApprovedCheck(dataDirectory, workspace, "unknown") as { unavailable: string }).unavailable, /absent from the owner catalog/);
+  assert.deepEqual(await runApprovedCheck(dataDirectory, workspace, "test"), { passed: true, detail: "exited 0" });
+  assert.deepEqual(await runApprovedCheck(dataDirectory, workspace, "fail"), { passed: false, detail: "exited 7" });
+});
+
 test("run_command refuses to run without a sandbox unless explicitly allowed", async (t) => {
   const workspace = await tempDir(t, "agent-exec-unsandboxed-");
   const marker = join(workspace, "marker");
@@ -328,11 +355,65 @@ test("the server speaks MCP over stdio and lists the allowlist", async (t) => {
   send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
   const listed = await nextMessage();
   const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ["list_commands", "run_command"]);
+  assert.deepEqual(names, ["list_commands", "poll_command", "run_command", "start_command", "stop_command"]);
   send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_commands", arguments: {} } });
   const called = await nextMessage();
   const content = (called.result as { content: Array<{ text: string }> }).content;
   assert.match(content[0]?.text ?? "", /"name": "test"/);
+});
+
+test("a command session exposes output, supports cancellation, and is owned by its MCP process", async (t) => {
+  const workspace = await tempDir(t, "agent-exec-session-");
+  const configPath = join(workspace, "agent-exec.json");
+  await writeFile(configPath, JSON.stringify({
+    workspace, allowUnsandboxed: true,
+    commands: [
+      { name: "progress", argv: nodeEval("console.log('started'); setTimeout(() => { console.log('done'); process.exitCode = 3; }, 400)") },
+      { name: "cancel", argv: nodeEval("setInterval(() => {}, 1000)") },
+      { name: "timeout", argv: nodeEval("setInterval(() => {}, 1000)"), timeoutMs: 75 },
+      { name: "lifetime", argv: nodeEval("console.log(process.pid); setInterval(() => {}, 1000)") },
+    ],
+  }));
+  const server = agentExecServer({ workspace, configPath, serverPath: join(import.meta.dirname, "../src/mcp/agent-exec-server.ts") });
+  const client = new McpClient({ servers: [server] });
+  const other = new McpClient({ servers: [server] });
+  t.after(() => Promise.all([client.close(), other.close()]));
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool(server.id, name, args);
+    assert.equal(result.isError, false, result.text);
+    return JSON.parse(result.text) as { sessionId: string; status: string; stdout: string; exitCode: number | null };
+  };
+
+  const started = await call("start_command", { name: "progress" });
+  assert.equal(started.status, "running");
+  assert.equal((await other.callTool(server.id, "poll_command", { sessionId: started.sessionId })).isError, true);
+  const exited = await call("poll_command", { sessionId: started.sessionId, waitMs: 10_000 });
+  assert.equal(exited.status, "exited");
+  assert.equal(exited.exitCode, 3);
+  assert.match(exited.stdout, /started\ndone/);
+
+  const cancel = await call("start_command", { name: "cancel" });
+  assert.equal((await call("stop_command", { sessionId: cancel.sessionId })).status, "stopping");
+  assert.equal((await call("poll_command", { sessionId: cancel.sessionId, waitMs: 10_000 })).status, "stopped");
+  const timeout = await call("start_command", { name: "timeout" });
+  assert.equal((await call("poll_command", { sessionId: timeout.sessionId, waitMs: 10_000 })).status, "timed_out");
+
+  const lifetime = await call("start_command", { name: "lifetime" });
+  let output = "";
+  for (let index = 0; index < 20 && output === ""; index++) {
+    output = (await call("poll_command", { sessionId: lifetime.sessionId, waitMs: 50 })).stdout.trim();
+  }
+  const pid = Number(output);
+  assert.ok(pid > 1);
+  await client.close();
+  for (let index = 0; index < 10; index++) {
+    try { process.kill(pid, 0); } catch (error) {
+      assert.equal((error as NodeJS.ErrnoException).code, "ESRCH");
+      return;
+    }
+    await wait(50);
+  }
+  assert.fail("the command outlived its Worker MCP process");
 });
 
 test("a config that is null or an array is reported as not an object, never thrown", async (t) => {

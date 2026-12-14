@@ -28,9 +28,10 @@ CI runs both commands without a model.
 
 For a live run, choose an OpenAI-compatible endpoint authorized to receive
 the evaluation materials. The provider sees the task, tool instructions and
-tool results. The agent container can read the mounted Clone AI runtime source
-and its dependencies. `CLONE_AI_NATIVE_API_KEY`, when present, stays in the
-host relay. Use `--allow-dirty` for experiments and committed code for a comparison.
+tool results. Node loads the mounted runtime and dependencies. The model's file
+tools are scoped to the trial workspace. The offline smoke probes this through
+both the Main Agent and Worker. `CLONE_AI_NATIVE_API_KEY`, when present, stays in
+the host relay. Use `--allow-dirty` for experiments and committed code for a comparison.
 
 The project baseline uses Magpie's `my-provider/deepseek/deepseek-v4.1-flash`.
 The twenty-task protocol sets Main Agent and Worker reasoning effort to

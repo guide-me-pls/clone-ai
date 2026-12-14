@@ -66,6 +66,20 @@ state with browser_evaluate, and take one screenshot for the owner.
 
 之后一句"把方块改成绿色，写完自己用浏览器验收"就够了：主 Agent 规划修改，Worker 真的能验收。
 
+## 交互验收
+
+给安装命令加 `--interactive`，把 `--print` 输出的用法加入工作区说明。预览需运行在所配置的回环端口。
+在任务中要求 Worker 用能改变测试页面状态的步骤执行验收。它打开页面并调用 `browser_snapshot`，然后以快照节点
+调用 `browser_type`、`browser_select_option` 和 `browser_click`，最后重新查看快照确认结果。交互模式使用
+指定文件名的截图，用本机代理把浏览器限制在指定 HTTP 来源，并使用节点引用进行交互。浏览器状态随当前 Worker 步骤结束。
+
+例如，可以让它填写本地测试表单、选择优先级、点击保存并报告界面状态。仓库中的验收用例由测试服务独立验证提交数据，
+无需模型。
+
+```sh
+node --experimental-strip-types benchmark/browser-preview.mjs --interactive
+```
+
 ## 安全边界
 
 - 浏览器是**无头**、**隔离**、以工作区为根目录的。

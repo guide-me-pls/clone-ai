@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -13,6 +13,8 @@ import { CloneRuntime } from "../src/core/runtime.ts";
 import { MemoryPipeline } from "../src/memory/memory-pipeline.ts";
 import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 import type { ExecutionEvent, RuntimeAdapter, RuntimeCapabilities } from "../src/core/contracts.ts";
+import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
+import { agentExecSandboxProfile, agentExecServer } from "../src/integrations/agent-exec-mcp.ts";
 
 async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix));
@@ -467,6 +469,67 @@ test("a plan cannot authorize its own test command", async (t) => {
   assert.equal(called, false);
   assert.equal(result.passed, false);
   assert.equal(result.needsReview, true);
+});
+
+test("the verifier independently grades a named approved check and reports its exit", async () => {
+  const invoked: string[] = [];
+  const verify = async (criteria: string[], risk: PlanStep["risk"] = "reversible_write") => new TestCommandVerifier({
+    checkNamed: async (name) => {
+      invoked.push(name);
+      if (name === "unknown") return { unavailable: "the command name is absent from the owner catalog" };
+      return name === "test" ? { passed: true, detail: "exited 0" } : { passed: false, detail: "exited 2" };
+    },
+  }).verify({ run: run(), plan: planFor([{ id: "accept", title: "Acceptance", instructions: "Check the deliverable.", risk, acceptanceCriteria: criteria }]), evidence: [] });
+
+  const pass = await verify(["Approved check: test", "Approved check: test"]);
+  assert.equal(pass.passed, true);
+  assert.match(pass.summary, /test exited 0/);
+  const fail = await verify(["Approved check: lint"]);
+  assert.equal(fail.passed, false);
+  assert.match(fail.summary, /lint exited 2/);
+  const unknown = await verify(["Approved check: unknown"]);
+  assert.equal(unknown.needsReview, true);
+  assert.match(unknown.unverifiedCriteria?.[0] ?? "", /absent from the owner catalog/);
+  assert.equal((await verify(["Approved check: test --rewrite"])).needsReview, true);
+  assert.equal((await verify(["Approved check: test"], "read_only")).needsReview, true);
+  assert.deepEqual(invoked, ["test", "lint", "unknown"]);
+});
+
+test("the production Kernel grades the actual delivered code through the owner's catalog", async (t) => {
+  if (process.platform !== "darwin") {
+    t.skip("the acceptance runner uses the installed macOS sandbox");
+    return;
+  }
+  const workspace = await tempDir(t, "clone-acceptance-repo-");
+  const dataDirectory = await tempDir(t, "clone-acceptance-home-");
+  const profile = join(dataDirectory, "agent-exec.sandbox");
+  await writeFile(join(workspace, "draft.mjs"), "export const ready = false;\n");
+  await writeFile(join(workspace, "accept.mjs"), "import { ready } from './draft.mjs';\nprocess.exitCode = ready ? 0 : 7;\n");
+  await writeFile(profile, agentExecSandboxProfile(workspace, dataDirectory));
+  const configPath = join(dataDirectory, "agent-exec.json");
+  await writeFile(configPath, JSON.stringify({ workspace, sandboxProfile: profile, commands: [{ name: "test", argv: [process.execPath, "accept.mjs"] }] }));
+  const server = agentExecServer({ workspace, configPath, serverPath: "unused" });
+  await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [server] }));
+
+  const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath: workspace, knownAgentIds: () => new Set(["reviewer"]) });
+  t.after(assembly.close);
+  const registry = new StaticAgentRegistry([new ObservationAdapter()]);
+  const verify = async () => {
+    const { run: created } = await assembly.runtime.acceptTrigger({ kind: "query", summary: "Deliver the draft code", payload: {} });
+    await assembly.runtime.attachPlan(created.id, { summary: "Deliver the draft code", steps: [{
+      id: "delivery", title: "Deliver the draft", instructions: "Check the delivered code.", risk: "reversible_write",
+      agentId: "reviewer", requiredCapabilities: ["review"], acceptanceCriteria: ["Approved check: test"],
+    }] });
+    return assembly.runtime.execute(created.id, registry);
+  };
+  const before = await verify();
+  assert.equal(before.status, "failed");
+  assert.match(before.verification?.summary ?? "", /test exited 7/);
+  await writeFile(join(workspace, "draft.mjs"), "export const ready = true;\n");
+  const after = await verify();
+  assert.equal(after.status, "completed");
+  assert.match(after.verification?.summary ?? "", /test exited 0/);
+  assert.match(await readFile(join(workspace, "accept.mjs"), "utf8"), /ready \? 0 : 7/);
 });
 
 test("a test step without a command still requires test evidence with a locator", async () => {

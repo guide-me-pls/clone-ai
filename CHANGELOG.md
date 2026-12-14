@@ -6,19 +6,45 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Add a macOS Accessibility integration
+
+An optional MCP helper targets one owner-selected foreground app. It exposes
+semantic window snapshots, button presses and non-secure text entry. The helper
+requires macOS Accessibility access and is disabled until configured.
+
+### 增加 macOS 辅助功能集成
+
+可选 MCP 辅助程序面向所有者指定的单个前台应用，提供窗口语义快照、控件点击和非安全文本输入。
+配置后还需要 macOS 辅助功能权限。
+
+### Exercise local web previews and observe running checks
+
+The optional interactive Playwright preview can click, fill, and select
+controls by accessibility reference. It can verify the resulting DOM and
+save a named screenshot. The optional `agent-exec` integration can start,
+poll, and stop owner-approved commands within one Worker step. On macOS the
+Kernel can independently run a named, sandboxed acceptance check and record its exit.
+
+### 本地页面交互验收与命令进度
+
+显式启用 Playwright 交互模式后，可以按可访问性节点点击、填写和选择，在操作后查看 DOM 并保存指定截图。
+`agent-exec` 增加命令会话，Worker 可在同一步骤内启动、查看和停止已批准的命令。macOS Kernel 可以
+独立实跑白名单中的具名验收命令并记录退出结果。
+
 ### Measure coding efficiency task by task
 
 The breadth development suite contains fifty new scenarios. The original
 twenty stay available as the regression suite. Coding comparisons report
 per-task tokens, requests, elapsed time and outcome changes. The efficiency
 gate requires lower metered tokens on paired completions across the breadth
-suite. The quality gate checks for task losses and enforces 95% pass@1.
+suite. The quality gate checks for task losses and enforces 95% pass@1. Trial
+file tools operate inside each synthetic task workspace.
 
 ### 逐题验证代码任务的降耗
 
 新增 50 道覆盖不同能力的开发题，原 20 题用于回归。对照报告逐题列出 token、请求次数、耗时与
 通过率变化。降耗门禁要求广度集逐题在成功配对中减少 token，质量门禁要求无逐题通过率下降，
-且 pass@1 至少为 95%。
+且 pass@1 至少为 95%。试跑中的文件工具以当前合成题工作区为边界。
 
 ### The development coding benchmark now covers twenty tasks
 

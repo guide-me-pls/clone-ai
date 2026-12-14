@@ -73,6 +73,26 @@ state with browser_evaluate, and take one screenshot for the owner.
 A one-line request such as "把方块改成绿色，写完自己用浏览器验收" is then enough:
 the Main Agent plans the edit, and the worker can actually check it.
 
+## Interactive acceptance
+
+Add `--interactive` to the installer and paste the guidance from `--print`
+into the workspace's instructions. Use a preview served on the configured
+loopback port. Request an acceptance step that can change the preview's test
+state. The Worker opens the page, captures `browser_snapshot`, uses its
+references with `browser_type`, `browser_select_option` and `browser_click`,
+then checks the result in a fresh snapshot. The interactive configuration
+uses named screenshots and a loopback proxy to restrict the browser to the
+selected HTTP origin. It uses exact accessibility references for interaction.
+Browser state lasts for one Worker step.
+
+For example, ask it to fill a local test form, choose a priority, click Save,
+and report the visible confirmation. The repository's no-model acceptance
+scenario uses a separate server to check the submitted values.
+
+```sh
+node --experimental-strip-types benchmark/browser-preview.mjs --interactive
+```
+
 ## Safety boundary
 
 - The browser is **headless**, **isolated**, and rooted at the workspace.

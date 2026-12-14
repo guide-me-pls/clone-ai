@@ -31,6 +31,35 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-14 — Codex source review and Clone AI acceptance tools
+
+- **Goal.** Let the same agent exercise a local interface and obtain independently verified command results. The work follows the public Codex revision `8b7448bd1489ccff187abb4d59a35809f9fd020d`. The source review traces tool metadata, dynamic tool exposure, process IDs, plan and diff tracking, and app-level computer-use settings. [Capability roadmap](codex-capability-roadmap.zh-CN.md)
+- **Browser.** The previous observation configuration stops in the `Local acceptance preview` journey because `playwright.browser_type` is absent. The opt-in configuration enters text, selects the priority, submits one receipt, observes the saved state and produces a validated 15,640-byte PNG. A redirect to a different localhost port produced zero requests there. The run used actual Chrome and Playwright MCP 0.0.85. An initial smoke expected inline snapshots from action responses. This version saves automatic snapshots to files, so the interactive configuration and benchmark now use the explicit inline snapshot. [Trade-off](../architecture/trade-offs.md#use-browser-accessibility-references-to-exercise-a-local-preview)
+- **Command sessions.** The original tool waits until exit. The new MCP contract starts a named fixture in the background and returns its handle. The integration checks exit 3 and both output lines, stop, timeout, rejection of a handle from another server, and disposal of the child when the connection closes. Existing synchronous and Seatbelt tests run in the same suite. [Trade-off](../architecture/trade-offs.md#let-a-worker-start-and-observe-an-approved-command-by-session-id)
+- **Acceptance.** Before, the default test verifier did not execute a named catalog check. The production Kernel now runs an explicit `Approved check: test` through the sandbox and includes the independent status in the result. In the integration fixture the original source exits 7 and the Run fails. With the delivered source in place the same command exits 0 and the Run completes. The verifier tests include an unapproved name, a malformed argument and a read-only step. [Trade-off](../architecture/trade-offs.md#verify-explicit-named-checks-through-the-owner-command-catalog)
+- **Native desktop.** Added a Swift Accessibility MCP helper and installer for a selected bundle ID. The helper compiled and returned the three tool definitions. It refused the no-trust and background controls. In the interactive session the Mac was at `com.apple.loginwindow`, so the Calculator journey could not execute its first snapshot. Snapshot, press and text entry are an experimental integration pending a foreground run. The implementation uses semantic controls and retains the state of only the chosen foreground window. [Trade-off](../architecture/trade-offs.md#inspect-and-operate-a-single-owner-selected-macos-application)
+- **Execution.** Fetched public Codex source and inspected it alongside Clone AI, added the browser flow, command lifecycle, named acceptance and native helper sequentially, then ran independent verification. No subagents or paid model calls were used on these tools. Nested macOS Seatbelt tests need a host that permits their sandbox. An old ignored Workspace-Bench run contains a broken link and requires running the full suite in a clean checkout. Reversal conditions are in the linked decisions. The browser journey and command tests cover local acceptance. Multi-step service reuse, in-progress steering, office file generation and visual native verification remain separate roadmap items.
+
+**Benchmark run**
+
+- Provider and model none. Fixed inline web fixture `Local acceptance preview`, one browser run per mode, no seed. Chrome on macOS arm64, Playwright MCP 0.0.85, Node 26.8.1. The default mode exited 1 at the missing input tool. The interactive run took 2,980 ms and recorded one receipt, 15,640 bytes of PNG and zero cross-origin requests. Results are JSON or assertion errors on stdout/stderr.
+
+  ```sh
+  node --experimental-strip-types benchmark/browser-preview.mjs
+  node --experimental-strip-types benchmark/browser-preview.mjs --interactive
+  node --experimental-strip-types --test test/agent-exec-mcp.test.ts test/verification.test.ts test/browser-mcp.test.ts
+  node --experimental-strip-types --test --test-name-pattern 'production Kernel grades' test/verification.test.ts
+  ```
+
+- Native desktop fixture `com.apple.calculator`, system AppKit and ApplicationServices, one invocation per condition, no seed or scoring model. Compile + schema/permission checks observed locally. The foreground Calculator trial exited 1 at the application focus guard. The explicit background check passed in 21 ms. Results are printed to stdout/stderr and summarized here.
+
+  ```sh
+  xcrun swiftc -module-cache-path /private/tmp/clone-codex-eval.cwRQP0F1/swift-cache apps/desktop/macos/computer-use.swift -framework AppKit -framework ApplicationServices -o /private/tmp/clone-codex-eval.cwRQP0F1/CloneAIComputerUse
+  node benchmark/macos-computer-use.mjs /private/tmp/clone-codex-eval.cwRQP0F1/CloneAIComputerUse --expect-denied
+  node benchmark/macos-computer-use.mjs /private/tmp/clone-codex-eval.cwRQP0F1/CloneAIComputerUse --calculator
+  node benchmark/macos-computer-use.mjs /private/tmp/clone-codex-eval.cwRQP0F1/CloneAIComputerUse --expect-background
+  ```
+
 ### 2026-12-14 — Twenty-task coding evaluation
 
 - **Goal.** Exercise twenty distinct coding capabilities with the production Main Agent and Worker and measure the owner's 95% pass@1 target. The seventeen additions are synthetic development cases. The original prompts, code fixtures, and cases are identical to the three-task set, which remains at `benchmark/coding/manifest-v1.json`. [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target)

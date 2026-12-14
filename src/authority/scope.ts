@@ -226,6 +226,7 @@ export function cloneSandboxRoot(home = homedir()): string {
 
 // Only a trusted launcher sets this for an isolated process with one workspace.
 // Model-facing paths obey it even when a normal policy override would allow more.
+// 可信启动器只在单工作区隔离进程中设置此边界，普通策略覆盖也无法放宽模型的文件范围。
 let processWorkspaceBoundary: string | undefined;
 
 export function restrictProcessWorkspace(path: string): void {

@@ -24,6 +24,7 @@ import { judgeArtifactContract } from "./artifact-judge.ts";
 import { judgePolicyDenial } from "./policy-judge.ts";
 import { completeWithNativeEndpoint } from "../memory/synthesized-recall.ts";
 import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
+import { runApprovedCheck } from "../integrations/agent-exec-mcp.ts";
 
 /**
  * One measured worker budget per clone home, shared by every assembly built
@@ -246,7 +247,7 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
         ...(options.workspaceWritable === true ? { writableSandbox: true } : {}),
       }),
       verifier: evidenceKinds === undefined
-        ? createDefaultVerifier({ workspacePath: paths.workspacePath })
+        ? createDefaultVerifier({ workspacePath: paths.workspacePath, checkNamed: (name) => runApprovedCheck(paths.dataDirectory, paths.workspacePath, name) })
         // Only the plugins a narrowed evidence set can satisfy: the test plugin
         // would otherwise demand evidence the worker is not allowed to record.
         // 只保留收窄后的证据集能满足的插件；否则测试插件会索要 Worker 不允许记录的证据。

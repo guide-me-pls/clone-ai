@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 
 import type { Evidence, PlanStep, Verifier, VerificationResult } from "./contracts.ts";
+import type { ApprovedCheck } from "../integrations/agent-exec-mcp.ts";
 import { verifiedWorkspacePath } from "./verified-workspace-path.ts";
 
 /**
@@ -31,21 +32,48 @@ export class TestCommandVerifier implements Verifier {
   readonly #timeoutMs: number;
   readonly #runner: typeof runProcess;
   readonly #approvedCommands: readonly (readonly string[])[];
+  readonly #checkNamed?: (name: string) => Promise<ApprovedCheck>;
 
-  constructor(options: { workspacePath?: string; timeoutMs?: number; runner?: typeof runProcess; approvedCommands?: readonly (readonly string[])[] } = {}) {
+  constructor(options: { workspacePath?: string; timeoutMs?: number; runner?: typeof runProcess; approvedCommands?: readonly (readonly string[])[]; checkNamed?: (name: string) => Promise<ApprovedCheck> } = {}) {
     this.#workspacePath = options.workspacePath;
     this.#timeoutMs = options.timeoutMs ?? 30_000;
     this.#runner = options.runner ?? runProcess;
     this.#approvedCommands = options.approvedCommands ?? [];
+    this.#checkNamed = options.checkNamed;
   }
 
   async verify(input: Parameters<Verifier["verify"]>[0]): Promise<VerificationResult> {
     const failures: string[] = [];
     const unverified: string[] = [];
     const checked: string[] = [];
+    const namedResults = new Map<string, Promise<ApprovedCheck>>();
+    const summaries: string[] = [];
+    let sawTest = false;
     for (const step of input.plan.steps) {
+      const named = step.acceptanceCriteria.filter((criterion) => /^\s*Approved check\b/i.test(criterion));
+      if (named.length > 0) {
+        sawTest = true;
+        for (const criterion of new Set(named)) {
+          const name = /^\s*Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})\s*$/i.exec(criterion)?.[1];
+          if (name === undefined || this.#checkNamed === undefined || step.risk !== "reversible_write") {
+            unverified.push(`${step.title}: named checks require a command name, a write-capable step and an enabled catalog`);
+            continue;
+          }
+          let check = namedResults.get(name);
+          if (check === undefined) {
+            check = this.#checkNamed(name);
+            namedResults.set(name, check);
+          }
+          const result = await check;
+          const label = `${step.title}: ${name}`;
+          if ("unavailable" in result) unverified.push(`${label}: ${result.unavailable}`);
+          else if (!result.passed) failures.push(`${label} ${result.detail}`);
+          else summaries.push(`${label} ${result.detail}.`);
+        }
+      }
       const command = extractTestCommand(step);
       if (command !== undefined) {
+        sawTest = true;
         if (this.#workspacePath === undefined) {
           failures.push(`${step.title}: named a test command but no workspace is configured`);
           continue;
@@ -61,7 +89,8 @@ export class TestCommandVerifier implements Verifier {
         }
         continue;
       }
-      if (!mentionsTests(step)) continue;
+      if (named.length > 0 || !mentionsTests(step)) continue;
+      sawTest = true;
       const testEvidence = input.evidence.filter((item) => item.stepId === step.id && item.kind === "test");
       const withLocator = testEvidence.find((item) => item.locator !== undefined);
       if (withLocator?.locator === undefined) {
@@ -73,16 +102,14 @@ export class TestCommandVerifier implements Verifier {
       if (problem !== undefined) failures.push(`${step.title}: ${problem}`);
       else unverified.push(`${step.title}: test output was supplied by a worker and needs review`);
     }
-    if (failures.length === 0 && checked.length === 0 && !input.plan.steps.some((step) => extractTestCommand(step) !== undefined || mentionsTests(step))) {
-      return silentPass(input.run.id);
-    }
+    if (!sawTest) return silentPass(input.run.id);
     const needsReview = failures.length === 0 && unverified.length > 0;
     const passed = failures.length === 0 && !needsReview;
     return {
       runId: input.run.id,
       passed,
       ...(needsReview ? { needsReview: true, unverifiedCriteria: unverified } : {}),
-      summary: passed ? "Test contract checked." : needsReview ? "Test evidence needs the owner's review." : `Test verification failed. ${failures.join("; ")}.`,
+      summary: passed ? (summaries.join(" ") || "Test contract checked.") : needsReview ? "Test evidence needs the owner's review." : `Test verification failed. ${failures.join("; ")}.`,
       checkedEvidenceIds: checked,
       createdAt: new Date().toISOString(),
     };

@@ -368,7 +368,7 @@ export class CompositeVerifier implements Verifier {
  * Production Verifier: file contracts, receipt gate, then the test/diff plugins.
  * 生产 Verifier：文件契约、Receipt 闸门，然后是测试 / diff 插件。
  */
-export function createDefaultVerifier(options: { workspacePath?: string } = {}): Verifier {
+export function createDefaultVerifier(options: ConstructorParameters<typeof TestCommandVerifier>[0] = {}): Verifier {
   return new CompositeVerifier([
     new EvidenceVerifier(options),
     new TestCommandVerifier(options),

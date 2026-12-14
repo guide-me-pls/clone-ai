@@ -4,7 +4,7 @@
  *
  * Usage:
  *   node --experimental-strip-types scripts/install-browser-mcp.mjs \
- *     --workspace /path/to/project [--port 8135] [--clone-home ~/.clone] [--print]
+ *     --workspace /path/to/project [--port 8135] [--clone-home ~/.clone] [--interactive] [--print]
  *
  * What it writes:
  *   <clone home>/mcp.json       enabled `playwright` server, local observation tools
@@ -36,6 +36,7 @@ const workspace = resolve(value("workspace", process.cwd()));
 const port = Number(value("port", String(BROWSER_MCP_DEFAULT_PORT)));
 const cloneHome = resolve(value("clone-home", join(homedir(), ".clone")));
 const printOnly = args.includes("--print");
+const interactive = args.includes("--interactive");
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error("--port must be an integer between 1 and 65535.");
@@ -44,7 +45,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const mcpFile = join(cloneHome, "mcp.json");
 const policiesFile = join(cloneHome, "policies.json");
-const server = browserMcpServer(workspace, port);
+const server = browserMcpServer(workspace, port, { interactive });
 const policy = browserMcpPolicy();
 
 async function readJson(path) {
@@ -61,7 +62,7 @@ const authority = mergeAuthority(await readJson(policiesFile), policy);
 
 if (printOnly) {
   console.log(JSON.stringify({ mcp, authority }, null, 2));
-  console.log("\n" + browserMcpInstructions(port));
+  console.log("\n" + browserMcpInstructions(port, interactive));
   process.exit(0);
 }
 
@@ -79,5 +80,6 @@ console.log("");
 console.log("The worker will see these tools:");
 console.log("  " + server.tools.map((tool) => `${server.id}.${tool.name} (${tool.risk})`).join(", "));
 console.log("");
-console.log("Safety: the browser is headless, rooted at the workspace, limited to the local origin,");
-console.log("and only the observation subset is declared (no browser_run_code_unsafe, no file upload).");
+console.log(interactive
+  ? "Interaction mode: use accessibility references to exercise the local preview."
+  : "Observation mode: inspect the local preview and save evidence.");

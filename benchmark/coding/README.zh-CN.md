@@ -20,9 +20,9 @@ npm run bench:coding -- smoke
 `qualify` 要求每题参考解全绿，空补丁的待实现行为逐项失败、既有行为逐项通过。有已知坏解的题还会跑坏解。
 `smoke` 用本机脚本化响应驱动实际 Main Agent、Worker、补丁采集和独立评分。两条命令均无需真实模型，并接入 CI。
 
-真实模型请使用你授权接收评测材料的 OpenAI 兼容端点。它会收到场景、工具说明及 Agent 读到的内容，
-作答容器能读挂载的 Clone AI 运行时源码与依赖。API Key（若有）通过 `CLONE_AI_NATIVE_API_KEY`
-留在宿主转发器。`--allow-dirty` 供开发中试跑，正式对照使用已提交的代码。
+真实模型请使用你授权接收评测材料的 OpenAI 兼容端点。它会收到场景、工具说明及 Agent 读到的内容。
+Node 加载挂载的运行时和依赖，模型的文件工具只针对本次试跑的合成工作区。离线冒烟通过 Main Agent 与 Worker 验证边界。
+API Key（若有）通过 `CLONE_AI_NATIVE_API_KEY` 留在宿主转发器。`--allow-dirty` 供开发中试跑，正式对照使用已提交的代码。
 
 本项目的基准模型是 Magpie 中的 `my-provider/deepseek/deepseek-v4.1-flash`。二十题基线的 Main Agent 和 Worker 强度均为 `high`，每题一次，四路并行。
 

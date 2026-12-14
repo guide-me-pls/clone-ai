@@ -34,18 +34,21 @@
  * 声明仍是工具风险的权威；本模块只负责执行。
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const SERVER_NAME = "agent-exec";
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "1.1.0";
 export const PROTOCOL_VERSION = "2025-06-18";
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 export const DEFAULT_TIMEOUT_MS = 240_000;
 export const MAX_TIMEOUT_MS = 600_000;
 export const MAX_STREAM_BYTES = 50_000;
+const MAX_ACTIVE_SESSIONS = 4;
+const MAX_SESSIONS = 16;
 
 export interface AgentExecCommand {
   name: string;
@@ -78,6 +81,7 @@ export interface AgentToolDefinition {
 export interface ToolRunResult {
   text: string;
   isError?: boolean;
+  execution?: { sandboxed: boolean; status: CommandState; exitCode: number | null; error?: string };
 }
 
 const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
@@ -90,6 +94,15 @@ const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
  * 超时能杀掉整棵树，因此服务器必须把自己的终止信号转发给这些进程组。
  */
 const activeChildren = new Set<ChildProcess>();
+
+type CommandState = "running" | "stopping" | "exited" | "failed" | "timed_out" | "stopped";
+
+interface CommandSession {
+  status: CommandState;
+  stop(): void;
+  done: Promise<ToolRunResult>;
+  snapshot(sessionId: string): Record<string, unknown>;
+}
 
 /**
  * Parse and validate an owner-written config. Every bad entry is reported; the
@@ -190,6 +203,7 @@ export function loadAgentExecConfig(path: string): AgentExecConfigLoad {
  * 面向模型的目录。描述里带参数形状，因为 clone-ai 的 MCP 客户端刻意不加载服务器自己的 Schema。
  */
 export function toolDefinitions(): AgentToolDefinition[] {
+  const sessionId = { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] };
   return [
     {
       name: "list_commands",
@@ -211,10 +225,40 @@ export function toolDefinitions(): AgentToolDefinition[] {
         required: ["name"],
       },
     },
+    {
+      name: "start_command",
+      description: 'Start one owner-approved command and return its sessionId immediately. Args: {"name": string}. The session ends with this Worker step.',
+      inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    },
+    {
+      name: "poll_command",
+      description: 'Read the latest command status, exit code and bounded output. Args: {"sessionId": string, "waitMs"?: number}. You may wait up to 10000 ms for exit.',
+      inputSchema: { ...sessionId, properties: { ...sessionId.properties, waitMs: { type: "number", minimum: 0, maximum: 10_000 } } },
+    },
+    {
+      name: "stop_command",
+      description: 'Stop a command started by this Worker step. Args: {"sessionId": string}. Poll for the terminal state.',
+      inputSchema: sessionId,
+    },
   ];
 }
 
-export async function runTool(name: string, args: Record<string, unknown>, load: AgentExecConfigLoad): Promise<ToolRunResult> {
+export async function runTool(
+  name: string, args: Record<string, unknown>, load: AgentExecConfigLoad, sessions = new Map<string, CommandSession>(),
+): Promise<ToolRunResult> {
+  if (name === "poll_command" || name === "stop_command") {
+    const id = typeof args.sessionId === "string" ? args.sessionId : "";
+    const session = sessions.get(id);
+    if (session === undefined) return { text: "Error: command session is unknown or has ended.", isError: true };
+    if (name === "stop_command") session.stop();
+    const waitMs = typeof args.waitMs === "number" && Number.isFinite(args.waitMs) ? Math.min(args.waitMs, 10_000) : 0;
+    if (name === "poll_command" && (session.status === "running" || session.status === "stopping") && waitMs > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      try { await Promise.race([session.done, new Promise((resolvePromise) => { timer = setTimeout(resolvePromise, waitMs); })]); }
+      finally { clearTimeout(timer); }
+    }
+    return { text: JSON.stringify(session.snapshot(id)) };
+  }
   if (name === "list_commands") {
     if (load.config === undefined) return { text: `Error: ${load.errors.join(" ")}`, isError: true };
     return { text: JSON.stringify(load.config.commands.map((command) => ({
@@ -223,7 +267,7 @@ export async function runTool(name: string, args: Record<string, unknown>, load:
       ...(command.description === undefined ? {} : { description: command.description }),
     })), null, 2) };
   }
-  if (name === "run_command") {
+  if (name === "run_command" || name === "start_command") {
     if (load.config === undefined) return { text: `Error: ${load.errors.join(" ")}`, isError: true };
     const commandName = typeof args.name === "string" ? args.name.trim() : "";
     if (commandName.length === 0) return { text: "Error: name must be a non-empty string.", isError: true };
@@ -232,20 +276,36 @@ export async function runTool(name: string, args: Record<string, unknown>, load:
       const available = load.config.commands.map((entry) => entry.name).join(", ") || "(none)";
       return { text: `Error: no command named "${commandName}". Available: ${available}.`, isError: true };
     }
-    return executeCommand(command, load.config);
+    if (name === "start_command" && activeChildren.size >= MAX_ACTIVE_SESSIONS) {
+      return { text: "Error: too many active commands. Poll or stop a running command before starting another.", isError: true };
+    }
+    const execution = beginCommand(command, load.config);
+    if ("text" in execution) return execution;
+    if (name === "run_command") return execution.done;
+    if (sessions.size >= MAX_SESSIONS) {
+      const oldest = [...sessions].find(([, session]) => session.status !== "running" && session.status !== "stopping");
+      if (oldest !== undefined) sessions.delete(oldest[0]);
+    }
+    const id = randomUUID();
+    sessions.set(id, execution);
+    return { text: JSON.stringify(execution.snapshot(id)) };
   }
   return { text: `Unknown tool: ${name}`, isError: true };
 }
 
-async function executeCommand(command: AgentExecCommand, config: AgentExecConfig): Promise<ToolRunResult> {
+function beginCommand(command: AgentExecCommand, config: AgentExecConfig): CommandSession | ToolRunResult {
   const wrapped = wrapCommand(command.argv, config);
   if ("error" in wrapped) return { text: `Error: ${wrapped.error}`, isError: true };
   const timeoutMs = command.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const startedAt = Date.now();
   const stdout = new TailBuffer(MAX_STREAM_BYTES);
   const stderr = new TailBuffer(MAX_STREAM_BYTES);
-  let timedOut = false;
-  let settled = false;
+  let status: CommandState = "running";
+  let stopReason: "timed_out" | "stopped" | undefined;
+  let exitCode: number | null = null;
+  let signal: NodeJS.Signals | null = null;
+  let error: Error | undefined;
+  let finishedAt: number | undefined;
   let child: ChildProcess;
   try {
     child = spawn(wrapped.command, wrapped.args, {
@@ -266,39 +326,52 @@ async function executeCommand(command: AgentExecCommand, config: AgentExecConfig
   child.stderr?.on("data", (chunk: string) => stderr.push(chunk));
   activeChildren.add(child);
 
-  const outcome = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; error?: Error }>((resolvePromise) => {
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup(child);
-    }, timeoutMs);
-    child.once("error", (error) => {
-      if (settled) return;
-      settled = true;
+  const interrupt = (reason: "timed_out" | "stopped"): void => {
+    if (status !== "running") return;
+    stopReason = reason;
+    status = "stopping";
+    killGroup(child);
+  };
+  const resultText = (): ToolRunResult => {
+    const durationMs = (finishedAt ?? Date.now()) - startedAt;
+    const header = [
+      `command: ${command.name} (${command.argv.join(" ")})`,
+      `sandbox: ${wrapped.sandboxed ? "seatbelt" : "none"}`,
+      `exit: ${error === undefined ? (exitCode ?? `signal ${signal ?? "unknown"}`) : `error: ${error.message}`}`,
+      `duration: ${(durationMs / 1000).toFixed(1)}s`,
+      ...(status === "timed_out" ? [`timed out after ${timeoutMs} ms`] : []),
+      ...(stdout.truncated || stderr.truncated ? ["output: truncated to the last 50 KB per stream"] : []),
+    ].join("\n");
+    return {
+      text: `${header}\n--- stdout ---\n${stdout.text || "(empty)"}\n--- stderr ---\n${stderr.text || "(empty)"}`,
+      ...(status !== "exited" || exitCode !== 0 ? { isError: true } : {}),
+      execution: { sandboxed: wrapped.sandboxed, status, exitCode, ...(error === undefined ? {} : { error: error.message }) },
+    };
+  };
+  const done = new Promise<ToolRunResult>((resolvePromise) => {
+    const timer = setTimeout(() => interrupt("timed_out"), timeoutMs);
+    child.once("error", (cause) => { error = cause; });
+    child.once("close", (code, receivedSignal) => {
       clearTimeout(timer);
       activeChildren.delete(child);
-      resolvePromise({ code: null, signal: null, error });
-    });
-    child.once("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      activeChildren.delete(child);
-      resolvePromise({ code, signal });
+      exitCode = code;
+      signal = receivedSignal;
+      finishedAt = Date.now();
+      status = stopReason ?? (error === undefined ? "exited" : "failed");
+      resolvePromise(resultText());
     });
   });
-  const durationMs = Date.now() - startedAt;
-  const failed = timedOut || outcome.error !== undefined || outcome.code !== 0;
-  const header = [
-    `command: ${command.name} (${command.argv.join(" ")})`,
-    `sandbox: ${wrapped.sandboxed ? "seatbelt" : "none"}`,
-    `exit: ${outcome.error === undefined ? (outcome.code ?? `signal ${outcome.signal ?? "unknown"}`) : `error: ${outcome.error.message}`}`,
-    `duration: ${(durationMs / 1000).toFixed(1)}s`,
-    ...(timedOut ? [`timed out after ${timeoutMs} ms`] : []),
-    ...(stdout.truncated || stderr.truncated ? ["output: truncated to the last 50 KB per stream"] : []),
-  ].join("\n");
   return {
-    text: `${header}\n--- stdout ---\n${stdout.text || "(empty)"}\n--- stderr ---\n${stderr.text || "(empty)"}`,
-    ...(failed ? { isError: true } : {}),
+    get status() { return status; },
+    stop: () => interrupt("stopped"),
+    done,
+    snapshot: (sessionId) => ({
+      sessionId, name: command.name, status, exitCode, signal,
+      elapsedMs: (finishedAt ?? Date.now()) - startedAt,
+      ...(error === undefined ? {} : { error: error.message }),
+      outputTruncated: stdout.text.length > 2_000 || stderr.text.length > 2_000 || stdout.truncated || stderr.truncated,
+      stdout: stdout.text.slice(-2_000), stderr: stderr.text.slice(-2_000),
+    }),
   };
 }
 
@@ -380,7 +453,7 @@ export interface JsonRpcRequest {
   params?: unknown;
 }
 
-export async function handleMessage(message: JsonRpcRequest, load: AgentExecConfigLoad): Promise<Record<string, unknown> | undefined> {
+export async function handleMessage(message: JsonRpcRequest, load: AgentExecConfigLoad, sessions?: Map<string, CommandSession>): Promise<Record<string, unknown> | undefined> {
   if (message.id === undefined || message.id === null) return undefined;
   const id = message.id;
   if (message.method === "initialize") {
@@ -407,7 +480,7 @@ export async function handleMessage(message: JsonRpcRequest, load: AgentExecConf
     const args = typeof params.arguments === "object" && params.arguments !== null && !Array.isArray(params.arguments)
       ? params.arguments as Record<string, unknown>
       : {};
-    const result = await runTool(name, args, load);
+    const result = await runTool(name, args, load, sessions);
     return {
       jsonrpc: "2.0",
       id,
@@ -423,6 +496,7 @@ export async function handleMessage(message: JsonRpcRequest, load: AgentExecConf
 /** Serve newline-delimited JSON-RPC on stdin/stdout until the parent closes stdin. 在 stdin/stdout 上提供换行分隔的 JSON-RPC，直到父进程关闭 stdin。 */
 export function startServer(configPath: string): void {
   const load = loadAgentExecConfig(configPath);
+  const sessions = new Map<string, CommandSession>();
   const shutdown = (): void => {
     for (const child of activeChildren) killGroup(child);
     activeChildren.clear();
@@ -445,7 +519,7 @@ export function startServer(configPath: string): void {
       queue = queue.then(() => handleLine(line));
     }
   });
-  process.stdin.on("error", () => process.exit(0));
+  process.stdin.on("error", shutdown);
 
   async function handleLine(line: string): Promise<void> {
     let message: JsonRpcRequest;
@@ -456,7 +530,7 @@ export function startServer(configPath: string): void {
       return;
     }
     try {
-      const reply = await handleMessage(message, load);
+      const reply = await handleMessage(message, load, sessions);
       if (reply !== undefined) process.stdout.write(`${JSON.stringify(reply)}\n`);
     } catch (error) {
       process.stdout.write(`${JSON.stringify({

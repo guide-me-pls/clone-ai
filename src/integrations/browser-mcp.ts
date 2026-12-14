@@ -1,11 +1,11 @@
 /**
- * Browser MCP: a local-only, owner-enabled observation tool for web work.
+ * Browser MCP: owner-enabled local preview and UI acceptance.
  *
  * The server is Playwright MCP (Microsoft's `@playwright/mcp`), but this module
  * is the policy layer clone-ai needs: which of its tools are exposed, what risk
  * each carries, and which workspace the browser starts in. The default install
- * exposes only the observation subset — navigate, console, snapshot, evaluate,
- * screenshot, keyboard — and never `browser_run_code_unsafe` or file upload.
+ * exposes navigation, console, snapshot, evaluate, screenshot and keyboard.
+ * The optional interaction mode uses accessibility references for form journeys.
  *
  * 浏览器 MCP：面向 Web 工作的本地、由所有者开启的观察工具。
  *
@@ -13,8 +13,10 @@
  * 暴露哪些工具、各自的风险等级、浏览器从哪个工作区启动。默认安装只暴露观察子集——导航、
  * 控制台、快照、求值、截图、键盘——绝不暴露 `browser_run_code_unsafe` 或文件上传。
  */
-import type { McpServerConfig, McpToolDeclaration } from "../workers/mcp-client.ts";
+import { fileURLToPath } from "node:url";
+
 import type { StandingPolicy } from "../authority/standing-policy-store.ts";
+import type { McpServerConfig, McpToolDeclaration } from "../workers/mcp-client.ts";
 
 export const BROWSER_MCP_SERVER_ID = "playwright";
 export const BROWSER_MCP_VERSION = "0.0.85";
@@ -29,31 +31,35 @@ export const BROWSER_MCP_POLICY_ID = "browser-mcp-local-observation";
  * 浏览器服务器，根目录为项目工作区。`--allowed-origins` 把预期目的地限制在本机；刻意不开启
  * file://，因此页面读不到机器上的任意文件。
  */
-export function browserMcpServer(workspace: string, port = BROWSER_MCP_DEFAULT_PORT, options: { version?: string } = {}): McpServerConfig {
+export function browserMcpServer(workspace: string, port = BROWSER_MCP_DEFAULT_PORT, options: { version?: string; interactive?: boolean } = {}): McpServerConfig {
   const version = options.version ?? BROWSER_MCP_VERSION;
+  const interactive = options.interactive === true;
+  const args = [
+    "--yes",
+    `@playwright/mcp@${version}`,
+    "--headless",
+    "--browser",
+    "chrome",
+    "--isolated",
+    "--ignore-roots",
+    "--console-level",
+    "error",
+    "--allowed-origins",
+    `http://127.0.0.1:${port}`,
+    "--output-dir",
+    ".playwright",
+  ];
   return {
     id: BROWSER_MCP_SERVER_ID,
     enabled: true,
     transport: "stdio",
-    command: "npx",
-    args: [
-      "--yes",
-      `@playwright/mcp@${version}`,
-      "--headless",
-      "--browser",
-      "chrome",
-      "--isolated",
-      "--ignore-roots",
-      "--console-level",
-      "error",
-      "--allowed-origins",
-      `http://127.0.0.1:${port}`,
-      "--output-dir",
-      ".playwright",
-    ],
+    command: interactive ? process.execPath : "npx",
+    args: interactive
+      ? [fileURLToPath(new URL("./browser-preview-mcp.mjs", import.meta.url)), String(port), ...args, "--no-webmcp", "--snapshot-mode", "none"]
+      : args,
     cwd: workspace,
     timeoutMs: 120_000,
-    tools: browserMcpTools(port),
+    tools: browserMcpTools(port, interactive),
   };
 }
 
@@ -65,9 +71,9 @@ export function browserMcpServer(workspace: string, port = BROWSER_MCP_DEFAULT_P
  * 声明面。描述里带参数形状，因为 clone-ai 的 MCP 客户端刻意不加载服务器自己的 Schema；
  * 所有者声明才是权威，包括告诉模型什么。
  */
-export function browserMcpTools(port = BROWSER_MCP_DEFAULT_PORT): McpToolDeclaration[] {
+export function browserMcpTools(port = BROWSER_MCP_DEFAULT_PORT, interactive = false): McpToolDeclaration[] {
   const url = `http://127.0.0.1:${port}/`;
-  return [
+  const observation: McpToolDeclaration[] = [
     {
       name: "browser_navigate",
       risk: "read",
@@ -120,6 +126,29 @@ export function browserMcpTools(port = BROWSER_MCP_DEFAULT_PORT): McpToolDeclara
       description: "Close the page. No arguments. The server also closes the browser when the step ends.",
     },
   ];
+  if (!interactive) return observation;
+  return [
+    ...observation.filter((tool) => tool.name !== "browser_evaluate").map((tool) => {
+      if (tool.name === "browser_press_key") return { ...tool, description: 'Press one key in the preview. Args: {"key": string}.' };
+      if (tool.name === "browser_take_screenshot") return { ...tool, description: 'Save a screenshot to an approved workspace path. Args: {"filename": string, "fullPage"?: boolean}.' };
+      return tool;
+    }),
+    {
+      name: "browser_click",
+      risk: "write",
+      description: 'Click the control identified in the latest accessibility snapshot. Args: {"target": "e12"}. Capture a new snapshot to check the effect.',
+    },
+    {
+      name: "browser_type",
+      risk: "write",
+      description: 'Fill the editable control identified in the latest snapshot. Args: {"target": "e12", "text": string}. Activate a separate button to submit.',
+    },
+    {
+      name: "browser_select_option",
+      risk: "write",
+      description: 'Select option values on a dropdown from the latest snapshot. Args: {"target": "e12", "values": string[]}.',
+    },
+  ];
 }
 
 /**
@@ -145,7 +174,16 @@ export function browserMcpPolicy(now = new Date()): StandingPolicy {
 export { mergeMcpConfig, mergeAuthority } from "./mcp-config.ts";
 
 /** The one paragraph a workspace can carry so a user prompt stays short. 工作区里的一段说明，让用户提示词保持简短。 */
-export function browserMcpInstructions(port = BROWSER_MCP_DEFAULT_PORT): string {
+export function browserMcpInstructions(port = BROWSER_MCP_DEFAULT_PORT, interactive = false): string {
+  if (interactive) {
+    return [
+      "## Local browser verification",
+      "",
+      `Open the local preview at http://127.0.0.1:${port}/ with playwright.browser_navigate.`,
+      "Call browser_snapshot for control references. In a write-capable step, use current accessibility snapshot references with browser_click, browser_type, and browser_select_option. Refresh the snapshot when the page changes or a reference is stale.",
+      "Check the resulting snapshot and console errors against the acceptance criteria. Save a screenshot if requested and report exactly which outcome was observed.",
+    ].join("\n");
+  }
   return [
     "## Local browser verification",
     "",
@@ -163,7 +201,7 @@ export function browserMcpInstructions(port = BROWSER_MCP_DEFAULT_PORT): string 
 export function isLocalPreviewUrl(url: string, port = BROWSER_MCP_DEFAULT_PORT): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "http:" && parsed.hostname === "127.0.0.1" && parsed.port === String(port);
+    return parsed.origin === new URL(`http://127.0.0.1:${port}`).origin && parsed.href.startsWith(`${parsed.origin}/`);
   } catch {
     return false;
   }

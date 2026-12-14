@@ -123,6 +123,25 @@ a source of evidence by itself.
   the worker's `write_file` already has; `.git` and everything outside the
   workspace are the additional boundaries.
 
+## Command sessions
+
+Run the installer again to update a previously installed server and its tools.
+For a long test, call `start_command` with an approved name and keep the
+returned `sessionId`. Call `poll_command` with that ID and optional `waitMs`
+up to 10000 to get its status, recent stdout/stderr and final exit code.
+`stop_command` requests cancellation. A normal nonzero exit appears as
+`exited` with its nonzero `exitCode`. The `running` and `stopping` states
+still require a terminal observation before claiming a check ran to completion.
+Each session belongs to the step that started it and is cleaned up when its
+MCP connection closes.
+
+For independent Kernel acceptance on macOS, use `Approved check: test` as
+one complete acceptance criterion on a reversible write step. Replace `test`
+with the exact catalog name. The Kernel runs that command using the installed
+sandbox and records its exit code in the verification result. A failed check
+prevents completion. A missing catalog, an out-of-scope workspace, or a
+malformed criterion leaves the check for owner review.
+
 ## Uninstall
 
 Set `"enabled": false` for `agent-exec` in `mcp.json`, or remove the entry.

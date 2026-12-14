@@ -1,5 +1,16 @@
 # Optimization results
 
+## 2026-12-14 — Local browser actions and independent acceptance
+
+- The same Chrome fixture stops before form entry in observation mode and
+  records one correct submission in interaction mode. The independent
+  endpoint received no requests from a redirect to another port. The output
+  included a valid 15,640-byte PNG. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)
+- A Worker can start an approved command and obtain the exit and bounded output
+  later in the step. In a separate production Kernel integration, the same
+  approved check failed the Run at exit 7 and completed it at exit 0 after
+  the source change. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools) · [Trade-offs](../architecture/trade-offs.md#let-a-worker-start-and-observe-an-approved-command-by-session-id)
+
 **English** · [简体中文](optimization-results.zh-CN.md)
 
 This file records **what actually worked**, one entry per verified improvement,

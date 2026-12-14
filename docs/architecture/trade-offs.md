@@ -56,6 +56,26 @@ future reader should reverse it.
 
 **Reversal condition.** Remove the asynchronous tools if a step can leak processes or access another step's handle. Introduce run-owned process sessions only when an acceptance scenario requires a server to survive handoff between steps.
 
+### Inspect and operate a single owner-selected macOS application
+
+**Decision.** Add a local MCP helper for one bundle ID chosen at install time. Use macOS Accessibility for semantic snapshots, button activation and editable text values. The helper resolves live references only within the selected app's current window, checks permission and process identity, and expires references when state changes. Use an already running, trusted test app to qualify the first use case. Keep this feature independent of the browser and of any model's image support.
+
+**Evidence.** This case is a new capability. Clone AI currently has a Swift desktop shell and a document helper but no cross-application tool. Codex's public protocol uses application identity and has distinct policies for macOS bundle IDs and web origins. The expectation that native AppKit controls expose consistent accessibility identifiers is an assumption to verify against an example app.
+
+**Alternatives considered.** Use global keyboard and mouse events, add screenshots first, or automate a broad list of applications. Semantic controls support the text baseline and can be checked against specific UI state. The first release grants one chosen application with a disposable session.
+
+**Reversal condition.** Withdraw the feature if OS access cannot be enforced per selected app, if an action accepts a stale reference, or if the model can read secure fields. Extend beyond the chosen app when an independently graded workflow requires multiple explicit app grants and a tested user takeover.
+
+### Verify explicit named checks through the owner command catalog
+
+**Decision.** Recognize a complete acceptance-criterion line of the form `Approved check: <name>`. The Kernel invokes that command only through the installed `agent-exec` catalog, with the configured workspace, trusted runtime command implementation and a required OS sandbox. It reports the check name and actual exit status. Ordinary prose keeps its existing verifier. A missing catalog, workspace mismatch, unapproved name or unavailable sandbox leaves the criterion for owner review.
+
+**Evidence.** The production test verifier has an empty approved-arguments list. The command tool already has owner-approved names and a sandbox, but a Worker reporting that it ran a test supplies no independent result. This leaves a gap between implementation and acceptance.
+
+**Alternatives considered.** Execute arbitrary plan-supplied arguments, treat any Worker log as proof, or require a log file in the deliverable. Use an explicit, owner-configured named check with verifier execution to avoid all three.
+
+**Reversal condition.** Disable automatic checks if a plan can decide its argv, use the wrong workspace, or run without the sandbox. Replace the explicit criterion with a typed, versioned plan field when planners and clients can all persist and display it.
+
 ## 2026-12-14 — Freeze twenty distinct coding tasks and a measured pass target
 
 **Decision.** Make a twenty-task development manifest the default. Preserve

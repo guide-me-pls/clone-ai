@@ -37,6 +37,21 @@ describe("browser MCP declaration", () => {
     assert.equal(names.includes("browser_run_code_unsafe"), false, "RCE-equivalent tool must stay undeclared");
     assert.equal(names.includes("browser_file_upload"), false, "file upload must stay undeclared");
     assert.equal(names.includes("browser_drop"), false, "drop must stay undeclared");
+    assert.equal(names.includes("browser_click"), false);
+  });
+
+  test("interaction mode installs the guarded browser process and declares bounded UI writes", () => {
+    const server = browserMcpServer("/tmp/project", 8135, { interactive: true });
+    assert.equal(server.command, process.execPath);
+    assert.match(server.args?.[0] ?? "", /browser-preview-mcp\.mjs$/);
+    assert.ok(server.args?.includes("--no-webmcp"));
+    for (const name of ["browser_click", "browser_type", "browser_select_option"]) {
+      assert.equal(server.tools?.find((tool) => tool.name === name)?.risk, "write");
+    }
+    for (const name of ["browser_evaluate", "browser_run_code_unsafe", "browser_file_upload"]) {
+      assert.equal(server.tools?.some((tool) => tool.name === name), false);
+    }
+    assert.match(browserMcpInstructions(8135, true), /accessibility snapshot references/);
   });
 
   test("every tool has a risk and every description names its arguments", () => {
@@ -96,6 +111,8 @@ describe("browser MCP declaration", () => {
     assert.equal(isLocalPreviewUrl("http://127.0.0.1:8136/", 8135), false);
     assert.equal(isLocalPreviewUrl("http://localhost:8135/", 8135), false);
     assert.equal(isLocalPreviewUrl("https://127.0.0.1:8135/", 8135), false);
+    assert.equal(isLocalPreviewUrl("http://person@127.0.0.1:8135/", 8135), false);
+    assert.equal(isLocalPreviewUrl("http://127.0.0.1/", 80), true);
     assert.equal(isLocalPreviewUrl("file:///etc/passwd", 8135), false);
     assert.equal(isLocalPreviewUrl("not a url", 8135), false);
   });
