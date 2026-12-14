@@ -26,9 +26,22 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
-### 2026-12-14 —— DeepSeek 合成开发诊断，真实回放待审批
+### 2026-12-14 —— Magpie DeepSeek 真实代码回放
 
-- **真实回放。** 已在本机准备四道历史题的源码副本和独立评分器。自动审批拒绝通过 Magpie 将按题选定的私有 Python 源码片段发送给上游模型。四道历史题的 DeepSeek 调用数为 0，成绩待测。
+- **结果。** 用 Magpie DeepSeek V4.1 Flash 驱动 Clone AI 的 Main Agent、Kernel 和 Worker 跑四道历史题，**pass@1 为 0/4**。三题没有源码补丁，一题改了源码但未通过目标验收。模型按题读取选定的历史 Python 模块。独立评分把候选补丁重放到干净的完整父版本，断网运行原有验收测试。候选通过原本就通过的 115 项，七项目标测试仍然失败。历史修复版 122/122。权限题覆盖后端契约。
+- **图形导出 1/3。** CGM 修复被派成只读调查，没有补丁。**引用渲染 19/21。** 唯一产出补丁的题，Worker 调用具名测试五次。最终补丁把无法跳转引用的整个标签去掉，两项验收要求保留承载元数据的标签并去除链接样式。写入 Run 最后因补全长度上限失败。
+- **术语翻译 16/17。** 只读 Run 标记完成，未产出补丁，Main Agent 没有可见回复。**普通用户读取已发布内容 79/81。** 两次派工均为只读，分别耗尽 Worker 28 轮和全题 44 次模型请求，没有补丁。四个失败 Run 已导出轨迹；术语题的完成记录保存在本地 Journal。
+- **和旧基线对照。** 此前 Qwen3.5-9B 工作区复测同样为 0/4，四题均达到时限。这轮使用按题收窄的模型工作区、显式具名验收、不同补全上限及并发配置。样本量和协议差异限制单独比较模型。此次只测了当前运行时。
+
+**Benchmark run**
+
+- `doc-translate-historical-replay`，`diagnostic`，版本 `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`。任务 `cgm-unknown-element`、`amm-reference-styling`、`toolbox-term-translation`、`toolbox-published-read`。Clone AI 运行时 `533b444`，macOS 27.0.1 arm64、Node 26.8.1、Python 3.12.10。Magpie 模型 `my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 和 Worker 都用 `high`。请求 temperature 0、seed 20261214，每题一次，两路并发，单题 240 秒、最多 44 次模型请求、每次最多 4,096 补全 token，Worker 最多 28 轮。独立评分无 Provider。
+- 总墙钟时间 **374.8 秒**，161 次请求均返回 HTTP 200，合计 **2,299,740 Journal token**，没有墙钟超时。未取得计费金额。逐题报告、补丁、轨迹和日志保存在本机 `.clone-ai/benchmark/doc-translate-replay-2026-12-14/deepseek-live/`。[复现命令和报告哈希](optimizations.md#2026-12-14--magpie-deepseek-historical-coding-replay)
+- **仓库校验。** 干净检出的 `npm test` 1,663 项全过，`npm run typecheck` 和 `npm run gate` 通过。
+
+### 2026-12-14 —— 真实回放前的 DeepSeek 合成开发诊断
+
+- **当时的执行范围。** 本机已准备好四道历史题的源码副本和独立评分器。当时自动审批拦截了真实任务调用，先做合成诊断。后续经用户确认已完成真实回放。[真实回放结果](#2026-12-14--magpie-deepseek-真实代码回放)
 - **合成诊断。** 从零编写四个 JavaScript 场景，覆盖导出报错、无目标引用渲染、整句术语对齐和已发布内容读取。参考解 27/27。空补丁的 14 项目标检查全部失败，13 项既有行为检查全部通过。首轮 pass@1 为 1/4（25%）。图形导出 5/5。引用渲染 3/5，空目标仍被传给转义函数。术语题没有源码补丁，只保留了 3/6 项既有行为。可见性题 7/11，读取过滤使用了 `row.released`。四道题的 Run 都标记完成，独立评分只认可第一题。
 - **题面修正。** 首轮术语题没写出 `source` 和 `value` 的区别，可见性题没写出发布状态存放在 `status` 字段。第二轮补齐两个输入契约，源码快照、参考解、评分输入与期望值保持同一份。两轮采用不同题集版本，均使用 `533b444` 的 Clone AI 运行时。
 - **第二轮。** pass@1 为 3/4（75%）。图形导出 5/5、引用渲染 5/5、可见性 11/11。术语题在 Main Agent 发出 4 次请求后结束，未派工、未生成补丁、也无可见回复，独立评分为 3/6。引用题题面未动，得分仍从 3/5 变为 5/5。每版每题只跑一次，两轮的差值不能归因到题面修正。图形题的两个内部 Run 显示失败，独立测试通过其补丁。
@@ -36,7 +49,7 @@
 
 **Benchmark run**
 
-- `synthetic-workflow-checks`，`development`，四个任务 ID 为 `diagram-unsupported-shape`、`catalog-reference-labels`、`caption-term-alignment`、`gallery-released-visibility`。首轮版本 `a33150caa7cd611c451ac61cb997890f75449a49faf08f8d797336bc70c18b67`，补齐题面版 `9a6a9e7043a61ad095cbc3939a84069513ac2d590bf173f34fa332d56c68d236`。Magpie DeepSeek V4.1 Flash，Main Agent 与 Worker 强度 `high`。Main Agent temperature `0`、seed `20261214`，Worker 采样采用端点默认值。每版每题一次，并发 2，每次 180 秒、24 次请求、每次请求最多 4,096 个补全 token。首轮 122.0 秒、48 次请求、252,243 个 Journal token，超时和基础设施错误均为 0。费用未取得。复现命令、环境和原始报告位置见[英文记录](optimizations.md#2026-12-14--deepseek-coding-diagnostics-while-the-historical-replay-awaits-approval)。
+- `synthetic-workflow-checks`，`development`，四个任务 ID 为 `diagram-unsupported-shape`、`catalog-reference-labels`、`caption-term-alignment`、`gallery-released-visibility`。首轮版本 `a33150caa7cd611c451ac61cb997890f75449a49faf08f8d797336bc70c18b67`，补齐题面版 `9a6a9e7043a61ad095cbc3939a84069513ac2d590bf173f34fa332d56c68d236`。Magpie DeepSeek V4.1 Flash，Main Agent 与 Worker 强度 `high`。Main Agent temperature `0`、seed `20261214`，Worker 采样采用端点默认值。每版每题一次，并发 2，每次 180 秒、24 次请求、每次请求最多 4,096 个补全 token。首轮 122.0 秒、48 次请求、252,243 个 Journal token，超时和基础设施错误均为 0。费用未取得。复现命令、环境和原始报告位置见[英文记录](optimizations.md#2026-12-14--deepseek-synthetic-coding-diagnostics-before-live-replay)。
 - 第二轮 130.3 秒、43 次请求、257,975 个 Journal token。两轮均无超时、Provider 错误和基础设施错误。离线重放每轮 27 项检查，与原评分完全一致。逐题证据和题集放在本机 `.clone-ai/benchmark/doc-translate-replay-2026-12-14/deepseek-synthetic/`，真实对照命令和源码范围存于旁边的 `deepseek-local/`。
 - **仓库校验。** 干净检出的 1,663 项 `npm test` 通过。`npm run typecheck`、`npm run gate` 通过。
 
@@ -50,7 +63,7 @@
 **Benchmark run**
 
 - 本地诊断集版本 `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`。数据集及任务 ID、版本、验证命令、用量、结果和测试哈希保存在本机 `.clone-ai/benchmark/` 下的报告。测试资格校验无模型。回放使用本机 MLX LM 0.32.0，macOS 27.0.1 arm64，Node 26.8.1，Python 3.12.10。Qwen3.5-9B-4bit 打开 thinking，小模型 Qwen3-0.6B 关闭 thinking。每项按配置运行一次，temperature 0、seed 20261214、每项最多 44 请求、每请求最多 2,048 补全 token。完整链路每项最多 240 秒。9B 首轮四项合计 518.8 秒、36 次请求、339,078 个 Journal token。小模型两项合计 9.0 秒、7 次请求、25,845 个 Journal token。模型调用无外部费用。具体复现方式见[英文记录](optimizations.md#2026-12-14--replay-historical-coding-tasks-in-a-private-repository)。
-- 补全项目上下文后的四项均达到时限，合计 960.2 秒、49 次请求、372,887 个 Journal token。两次单独派给 Worker 的诊断关闭 thinking，分别用时 300 和 180 秒，共 23 次请求，到期未写入最终用量。9B 两轮都为 0/4。Magpie DeepSeek 的本次真实任务成绩无实测数据。
+- 补全项目上下文后的四项均达到时限，合计 960.2 秒、49 次请求、372,887 个 Journal token。两次单独派给 Worker 的诊断关闭 thinking，分别用时 300 和 180 秒，共 23 次请求，到期未写入最终用量。9B 两轮都为 0/4。[后续 Magpie DeepSeek 回放](#2026-12-14--magpie-deepseek-真实代码回放)
 - **仓库校验。** `npm run typecheck`、`npm run gate` 与 `git diff --check` 通过。直接运行 `npm test` 遇到旧 Workspace-Bench 产物里的失效软链。干净检出中 1,663 项全部通过。
 
 ### 2026-12-14 —— 五十题降耗基线

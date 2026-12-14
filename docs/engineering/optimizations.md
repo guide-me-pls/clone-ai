@@ -31,13 +31,36 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
-### 2026-12-14 — DeepSeek coding diagnostics while the historical replay awaits approval
+### 2026-12-14 — Magpie DeepSeek historical coding replay
+
+- **Scope and result.** Clone AI's Main Agent, Kernel and Worker used Magpie DeepSeek V4.1 Flash on the four historical tasks. Each model workspace contained the selected historical Python modules and each grading copy contained the full parent snapshot. The reader task covered the backend contract. Pass@1 was **0/4**. Three tasks produced no source edit. The fourth produced an in-scope edit and left both target checks failing. All 115 pre-existing passing checks still passed. The four known fixes passed all 122 selected tests.
+- **Execution chain.** The Main Agent opened a read-only Run on every task. Only the rendering task reached a write-capable Run. Its final patch stripped the wrapper around unavailable references. The two independent rendering tests require that wrapper for reference metadata while removing the link styling. Its write-capable Worker made five calls to the named test and ended with `finish_reason: length`. The glossary Run completed as a read-only investigation, followed by a turn with no visible reply. The reader task reached the Worker round limit and the overall request limit in its two read-only Runs. Four failed Runs were exported. The completed glossary Run remains in the local journal.
+- **Comparison.** The earlier workspace-assisted Qwen3.5-9B run also scored 0/4 on the same historical tasks. All four of those attempts reached their deadlines. This run used source-scoped model workspaces, an explicit named-check instruction, higher completion limits and parallel execution. The setup differences and single attempt per task limit conclusions about changing the model alone. No runtime changes were made.
+
+**Benchmark run**
+
+- `doc-translate-historical-replay`, `diagnostic`, version `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`. Tasks `cgm-unknown-element`, `amm-reference-styling`, `toolbox-term-translation`, `toolbox-published-read`. Clone AI runtime `533b4442d1ed9858026431ae4cdab7451609bcd5`, macOS 27.0.1 arm64, Node 26.8.1, Python 3.12.10. Magpie at `http://127.0.0.1:3425`, model `my-provider/deepseek/deepseek-v4.1-flash`, effort `high` for Main Agent and Worker. The launcher sent temperature 0, seed 20261214, and at most 4,096 completion tokens per request. Each task ran once, concurrency 2, 240 seconds per task, 44 model requests per task and 28 rounds per Worker. The grader used the frozen historical tests without a provider or network access.
+
+  ```sh
+  # Run from the Clone AI checkout with fresh prepared historical snapshots.
+  replay=/private/tmp/clone-doc-translate-deepseek-20261214.ivKTQJAB
+  python=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12
+  /usr/bin/env -i PATH=/opt/homebrew/bin:/usr/bin:/bin HOME="$replay/home" TMPDIR="$replay/tmp" "$python" -B "$replay/run-batch.py"
+  for task in cgm-unknown-element amm-reference-styling toolbox-term-translation toolbox-published-read; do
+    "$python" -B "$replay/grade.py" candidate "$task"
+  done
+  ```
+
+- The batch took 374.8 seconds wall time, with 671.0 seconds summed across cases. All 161 requests returned HTTP 200. The Journal recorded 2,299,740 tokens, including 2,212,814 input and 86,926 output tokens. No case reached its wall-time limit. The gateway's billed cost was unavailable. The command `"$python" -B "$replay/save-live.py" 374.8` saved `deepseek-live/report.json` in the ignored historical replay directory with the commands, test hashes, per-task results, exact module revisions, patch and journal links. SHA-256 `77ee0a04b2de1ef50874fdc76e8be7757f67ca4e9c72e183e6e4aefbdac47074`.
+- **Repository checks.** All 1,663 `npm test` cases passed in the clean runtime checkout. `npm run typecheck` and `npm run gate` passed.
+
+### 2026-12-14 — DeepSeek synthetic coding diagnostics before live replay
 
 - **Scope.** The historical source and grader were prepared locally. Automatic approval review blocked the live command because reading even a small set of private Python files through Magpie would send source excerpts to its upstream model. Zero DeepSeek calls were made for the historical jobs. Separate JavaScript fixtures modeled export errors, unavailable links, ordered glossary alignment and released-item visibility in fictional catalogs. They use original code and invented data. The existing benchmark sends only those fixture files, synthetic prompts and the public Clone AI agent instructions. The independent grader holds the reference patches and expected outputs.
 - **Scoring.** A trial needs an in-scope source patch and all independent checks passing. The four reference patches pass 27/27. Empty patches fail all 14 target checks and preserve all 13 regression checks. The first run scored 1/4 (25% pass@1). Diagram export passed 5/5. Link rendering passed 3/5 because an eager `escapeHtml` call still received `null` even when the link would be omitted. Glossary alignment wrote no patch and passed the three existing checks. The gallery patch used `row.released` and passed 7/11. All four runs recorded a completed status, including the glossary run with no source change. The stored source and independent outcomes support these observations.
 - **Input correction.** The first glossary and gallery prompts omitted tested input field names. The follow-up adds the glossary `source` and `value` contract plus the gallery `status` and `deleted` contract. Fixture code, reference patches and all check inputs and expected outputs are identical. These are two dataset versions and two separate diagnostics on the same agent revision.
 - **Follow-up.** Pass@1 was 3/4 (75%). Diagram export passed 5/5, link rendering 5/5 and gallery visibility 11/11. Glossary alignment ended after four Main Agent requests with no visible reply, dispatch or patch and passed only 3/6 checks. The link prompt was identical between runs and its score changed from 3/5 to 5/5. Single attempts with two prompt edits provide no estimate of the change attributable to the clarification. The second diagram patch passed independently although both of its internal runs were marked failed. The synthetic harness used file tools, with acceptance performed by the independent Docker grader.
-- **Historical controls.** Offline replay reproduced seven target failures across all four parents and passed all 122 selected tests on the known fixes. The independent tests execute against full local snapshots. A scripted boundary check exercised both model-facing file tools and ran the allowlisted project test under Seatbelt. The older workspace run on local Qwen had four valid trials and 0/4. DeepSeek has no historical-source score for comparison. The reader scope covers one backend contract.
+- **Historical controls.** Offline replay reproduced seven target failures across all four parents and passed all 122 selected tests on the known fixes. The independent tests execute against full local snapshots. A scripted boundary check exercised both model-facing file tools and ran the allowlisted project test under Seatbelt. The older workspace run on local Qwen had four valid trials and 0/4. The reader scope covers one backend contract. [Subsequent DeepSeek run](#2026-12-14--magpie-deepseek-historical-coding-replay)
 
 **Benchmark run**
 

@@ -6,15 +6,23 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Record the Magpie DeepSeek historical coding replay
+
+Ran four independently graded historical coding tasks. The evaluation log
+records the 0/4 result, planning outcomes and test evidence.
+
+### 记录 Magpie DeepSeek 真实代码回放
+
+完成四道历史代码题的独立评分。评测日志记录 0/4、派工结果和验收证据。
+
 ### Record DeepSeek coding diagnostics
 
 Ran four independently graded synthetic coding tasks on Magpie DeepSeek V4.1
-Flash. The evaluation log records both prompt versions and the blocked private
-historical replay.
+Flash. The evaluation log records both prompt versions.
 
 ### 记录 DeepSeek 开发诊断
 
-用 Magpie DeepSeek V4.1 Flash 完成四道合成开发题的独立评分。评测日志记录了两版题面及真实源码回放的审批状态。
+用 Magpie DeepSeek V4.1 Flash 完成四道合成开发题的独立评分。评测日志记录了两版题面。
 
 ### Extend the workflow roadmap with historical development tasks
 
