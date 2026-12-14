@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { restrictProcessWorkspace } from "../../src/authority/scope.ts";
 import { runOwnerSample, type SampleOutcome } from "../owner/run.ts";
 import { writeFiles, type Files } from "./dataset.ts";
 
@@ -88,6 +89,7 @@ async function main(): Promise<void> {
       async prepareFixture(workspacePath) {
         await writeFiles(workspacePath, job.fixture);
         await writeFile(join(workspacePath, "commits.json"), '[{"message":"Benchmark starting point"}]\n');
+        restrictProcessWorkspace(workspacePath);
       },
     });
     send({ kind: "result", outcome });

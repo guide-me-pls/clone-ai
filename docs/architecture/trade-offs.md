@@ -36,6 +36,26 @@ future reader should reverse it.
 
 **Reversal condition.** Disable the interaction mode if calls cannot stay within the preview's configured scope, if browser state can cross Worker steps, or if independent inspection cannot reproduce the recorded result. Revisit the interface when an app-scoped desktop backend can meet the same observable contract.
 
+### Keep benchmark model reads inside the synthetic workspace
+
+**Decision.** Set a process-local filesystem boundary in each coding trial before invoking the agent. Invoke the same Main Agent and Worker with fresh fixture and Clone Home directories. Pin reads and model-addressable writes to the synthetic workspace and retain its independently graded paths. Refuse navigation to the evaluator, runtime, installation, and other trial paths. Continue to keep the provider key in the host relay. Use an offline provider to test that a file mounted outside the task cannot reappear in outbound tool messages.
+
+**Evidence.** The old trial mounted the runtime and dependencies for Node to load, and production tools intentionally support computer-wide inspection. The automated reviewer denied the requested model run because the old relay could forward material outside the synthetic case. The benchmark requires a different data boundary from a normal desktop session.
+
+**Alternatives considered.** Send the existing unconfined run after checking the repository visibility, filter individual serialized strings, or replace the real Agent with a fixture-only mock. The first two leave discovery paths open. A mock would change what is measured.
+
+**Reversal condition.** Replace the guard with an equivalent workspace-scoped runtime or broker when it can prove containment at every model-facing file tool. Reuse historic reports only under matching protocol versions.
+
+### Let a Worker start and observe an approved command by session ID
+
+**Decision.** Keep the existing synchronous `run_command` contract and add `start_command`, `poll_command` and `stop_command` to the opt-in agent-exec server. A handle is owned by its MCP server process and disappears when the Worker step ends. Track stdout/stderr within their existing bounds and expose the terminal exit code. Limit active processes and retained handles in the same server. Start and stop use the existing write-capable declarations and sandbox; polling reads a handle.
+
+**Evidence.** Codex's unified execution separates starting a process from reading or interacting with its session using a process ID. Clone AI's agent-exec currently waits for the subprocess to exit before it reports output, making long tests unavailable to the Worker during execution.
+
+**Alternatives considered.** Increase the synchronous timeout, give the Worker an unrestricted shell or introduce a durable process service immediately. The first still blocks; unrestricted shells bypass the owner command allowlist. A durable service is only warranted once cross-step process ownership is defined.
+
+**Reversal condition.** Remove the asynchronous tools if a step can leak processes or access another step's handle. Introduce run-owned process sessions only when an acceptance scenario requires a server to survive handoff between steps.
+
 ## 2026-12-14 — Freeze twenty distinct coding tasks and a measured pass target
 
 **Decision.** Make a twenty-task development manifest the default. Preserve

@@ -224,7 +224,24 @@ export function cloneSandboxRoot(home = homedir()): string {
   return canonicalPath(join(home, ".clone", "isolated-workspaces"), home);
 }
 
+// Only a trusted launcher sets this for an isolated process with one workspace.
+// Model-facing paths obey it even when a normal policy override would allow more.
+let processWorkspaceBoundary: string | undefined;
+
+export function restrictProcessWorkspace(path: string): void {
+  const boundary = canonicalPath(path);
+  if (processWorkspaceBoundary !== undefined && !pathWithin(processWorkspaceBoundary, boundary)) {
+    throw new Error("The process workspace boundary may only be narrowed.");
+  }
+  processWorkspaceBoundary = boundary;
+}
+
+export function outsideProcessWorkspace(path: string, home = homedir()): boolean {
+  return processWorkspaceBoundary !== undefined && !pathWithin(processWorkspaceBoundary, canonicalPath(path, home));
+}
+
 export function isForbiddenPath(path: string, home = homedir()): boolean {
+  if (outsideProcessWorkspace(path, home)) return true;
   const target = canonicalPath(path, home);
   const fold = isCaseSensitive(target) ? (value: string) => value : (value: string) => value.toLowerCase();
   const sandbox = fold(cloneSandboxRoot(home));

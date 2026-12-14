@@ -52,19 +52,26 @@ export interface CodingAgent {
 
 export const SCRIPTED_MODEL = "clone-coding-scripted";
 
-// The wiring check has an in-process provider and never opens a model connection.
+// The wiring check also tests what the relay would see after out-of-scope reads.
+const BOUNDARY_PROBE_PATH = "/runtime/coding-boundary-probe.txt";
+const BOUNDARY_PROBE = "clone-coding-read-boundary-synthetic-marker";
+
 function scriptedResponse(payload: string, task: CodingTask, request: number): { status: number; body: string; contentType: string } {
-  const { stream } = JSON.parse(payload) as { stream: boolean };
+  if (payload.includes(BOUNDARY_PROBE)) throw new Error("a runtime file reached the model relay");
+  const { stream, messages } = JSON.parse(payload) as { stream: boolean; messages: Array<{ role: string; content?: string }> };
   const [path, content] = Object.entries(task.reference)[0]!;
-  const tool = request === 1 ? {
-    name: "dispatch_task",
-    arguments: JSON.stringify({
+  const probe = { name: "read_file", arguments: JSON.stringify({ path: BOUNDARY_PROBE_PATH }) };
+  const script = [probe, {
+    name: "dispatch_task", arguments: JSON.stringify({
       objective: `Update ${path}.`, acceptanceCriteria: [`${path} contains the updated implementation.`],
       responsibility: "write", workerBrief: `Edit ${path} in the workspace and summarize the change.`,
     }),
-  } : request === 2 ? {
-    name: "write_file", arguments: JSON.stringify({ path, content }),
-  } : undefined;
+  }, probe, { name: "write_file", arguments: JSON.stringify({ path, content }) }];
+  const tool = script[request - 1];
+  if (request === 2 || request === 4) {
+    const result = messages.findLast((message) => message.role === "tool");
+    if (!/protected location|outside this evaluation workspace/.test(result?.content ?? "")) throw new Error("the model read probe was not refused");
+  }
   const value = tool === undefined ? { content: "Change delivered." }
     : { tool_calls: [{ index: 0, id: `scripted-${request}`, type: "function", function: tool }] };
   const usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
@@ -194,6 +201,7 @@ export async function isolatedAgent(repo: string, image: GraderIdentity, options
   try {
     await chmod(directory, 0o755);
     await writeFile(join(directory, "package.json"), '{"type":"module"}\n', { mode: 0o644 });
+    if (options.model === SCRIPTED_MODEL) await writeFile(join(directory, "coding-boundary-probe.txt"), BOUNDARY_PROBE, { mode: 0o644 });
     await Promise.all(["src", "node_modules"].map((name) => mkdir(join(directory, name), { mode: 0o755 })));
     for (const file of benchmarkFiles) {
       const destination = join(directory, "benchmark", file);

@@ -31,7 +31,7 @@ import type { FailureReport } from "../core/failure-analysis.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
-import { isCaseSensitive, isForbiddenPath } from "../authority/scope.ts";
+import { isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
 import {
   runAgentLoop,
   type AgentMessage,
@@ -134,6 +134,9 @@ export function decideTool(input: {
     // 之后（macOS 上 /tmp -> /private/tmp）时，它自己的文件仍然被放行。
     const root = realTarget(input.workspace);
     const target = realTarget(resolve(root, input.path));
+    if (outsideProcessWorkspace(target, input.home)) {
+      return { allowed: false, reason: `${target} is outside this evaluation workspace.` };
+    }
     if (input.risk === "read") {
       // The owner's computer is the readable surface; only the protected
       // locations stay closed. They are checked before any scope or approval,
