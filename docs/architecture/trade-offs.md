@@ -6,6 +6,43 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-14 — Coding tasks are graded from a clean fixture with an independent verifier
+
+**Decision.** Add a coding benchmark alongside the owner benchmark. Run the
+production Main Agent and its normal worker path in a fresh owner workspace.
+Capture the source changes, replay only allowed changes into a clean fixture,
+then execute the candidate in an offline Docker container. Keep the expected
+outcomes in the host verifier. Record target behavior and preserved behavior
+individually, and qualify every task with a reference solution and an empty
+change before sending it to a model. Version the prompts, fixture, verifier
+and cases. Keep public development results and any operator-supplied data
+identified in the run record. Use completed runs with matching protocols for
+comparison.
+
+**Evidence.** The existing `fix-failing-slugify-test` task runs the fixture's
+visible tests from the agent workspace through `benchmark/owner/checks.ts`.
+Those tests sample four input strings, and the grader has no distinct test of
+unseen inputs. The proposed counterexample is a patch that returns the
+expected strings for those inputs only. Clowder AI at `e6478174c` puts outcome
+evidence outside the evaluated system's control in Eval E3 and requires
+independent holdout evidence for promotion in F267. The [SWE-bench Pro V2
+protocol](https://github.com/scaleapi/SWE-bench_Pro-os/tree/v2.0.0/v2) uses a
+pristine regrade and reference/empty controls. This benchmark adopts the
+same checks for its small, local dataset.
+
+**Alternatives considered.** Extending the public tests would improve their
+coverage while still giving each agent the examples that decide its score.
+An LLM judge would add variable cost to checks with exact expected values.
+Running the full public suite would measure a broader distribution, with
+separate runner integration and a larger budget. Start with small fixtures
+covering routine work, a reproduced failure shape and multi-file tasks.
+
+**Reversal condition.** Move the verifier to a standard runner such as Harbor
+when the tasks need environment setup, dependencies or process I/O beyond
+this protocol, or when the reference/empty checks become unreliable across
+pinned environments. Treat the public tasks as development evidence until
+an independent owner supplies a fresh acceptance set.
+
 ## 2026-12-02 — A worker's tool results are bounded over its whole transcript, not over one round
 
 **Decision.** A worker step no longer re-sends every file it has read on each

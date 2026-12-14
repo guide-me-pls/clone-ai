@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-14 — The coding verifier catches a public-test false pass
+
+- **Claim.** The new coding grader rejects the slugify patch that memorizes the visible examples. It independently checks the changed behavior and preserves the original behavior on all three tasks.
+- **Evidence.** `npm run bench:coding -- qualify` records 20/20 reference checks, 14/14 target failures on empty patches, 6/6 preservation passes on empty patches, and 0/6 passes on the public-example lookup patch. The old owner grader accepted the lookup with a completed Run and a real public-test exit of 0. The scripted end-to-end run delivered a patch that passed 6/6. [Qualification](../../benchmark/results/coding/coding-qualify-2026-12-14T02-44-59-468Z.json) · [Scripted run](../../benchmark/results/coding/coding-smoke-2026-12-14T02-45-03-024Z.json)
+- **Where.** [Trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier) · [Execution](optimizations.md#2026-12-14--independent-code-verification-catches-a-public-test-false-pass)
+
 ## 2026-12-02 — A plan-proposal request now delivers, and an incomplete plan is refused before it runs
 
 - **Claim:** a request shaped like the pilot's task 269 ("look at the files, then write a summary") now ends with the summary file in the workspace: 3 of 3 live samples, each delivered by a dispatch in the same turn, median 19.7 s and 37,451 tokens. A request that explicitly asks for a plan is accepted on the first proposal with the new declaration check in force: 3 of 3, one `propose_work_plan` call each, none refused. An incomplete proposal (no deliverable step, or a read-only one, or both declaration styles at once) is refused before any run is created.

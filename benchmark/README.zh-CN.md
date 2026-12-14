@@ -19,6 +19,12 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
 `benchmark/results/native-<时间戳>.json`，包含精确的 `usage`（tokens 与模型调用次数）、
 `verification` 与 `failureReason`。
 
+## 代码评测（`npm run bench:coding`）
+
+每道题由容器里的 Main Agent 和 Worker 作答，独立评分器在干净副本重放源码改动。首批开发题涵盖日常修复、
+历史失败衍生的参数契约和跨模块特性。可以先运行 `npm run bench:coding -- qualify` 和
+`npm run bench:coding -- smoke`。详见[代码评测](coding/README.zh-CN.md)。
+
 ## 主 Agent 对比（`npm run bench:main`）
 
 用同一模型与每个任务独立的 clone home，把三条固定 Prompt 分别跑过 Pi 运行时与原生循环：

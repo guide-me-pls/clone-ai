@@ -1,0 +1,261 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-14T02:45:03.024Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "56bdc525c587e1fd392da87840fa2e8be38a12b2",
+    "dirty": true
+  },
+  "protocol": {
+    "provider": "scripted",
+    "agent": {
+      "model": "clone-coding-scripted",
+      "endpoint": "scripted",
+      "timeoutMs": 30000,
+      "maxCalls": 20,
+      "maxCompletionTokens": 2048,
+      "environment": {}
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "34c29c68e1cbbd6face50715eea344b6273082815b0b746dd0b715835b8ea99e",
+    "evaluatorVersion": "7100bfb98e877e1622cee5500cf7455bdadc559723050525c29f73a635a32213",
+    "sampling": {
+      "temperature": "provider-default",
+      "seed": "not-sent",
+      "effort": "provider-default"
+    },
+    "repeat": 1
+  },
+  "qualifications": [
+    {
+      "taskId": "slugify-lowercase",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "slugify-lowercase",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 0,
+      "durationMs": 1069,
+      "trace": {
+        "tools": [
+          "dispatch_task"
+        ],
+        "workerTools": [
+          "write_file"
+        ],
+        "runs": [
+          {
+            "id": "104382da-9375-4635-873f-9afbdc18a9b2",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "Change delivered."
+      },
+      "patch": {
+        "src/slugify.js": "export function slugify(text) {\n  return String(text)\n    .trim()\n    .replace(/[^a-zA-Z0-9]+/g, \"-\")\n    .replace(/^-+|-+$/g, \"\")\n    .toLowerCase();\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 1,
+    "evaluated": 1,
+    "resolved": 1,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 1,
+      "n": 1,
+      "rate": 1,
+      "low": 0.20654931437723745,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 1069,
+    "p90Ms": 1069,
+    "modelRequests": 4,
+    "tokens": 0,
+    "byTask": {
+      "slugify-lowercase": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-14T02:45:05.365Z"
+}

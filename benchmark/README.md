@@ -22,6 +22,14 @@ are recorded as JSON under `benchmark/results/native-<timestamp>.json` and
 include exact `usage` (tokens and model calls), `verification`, and
 `failureReason`.
 
+## Coding benchmark (`npm run bench:coding`)
+
+Code tasks run through the Main Agent and Worker in a disposable container.
+An independent verifier grades source changes replayed onto a clean fixture.
+The development suite covers a routine fix, an incident-derived input contract,
+and a cross-module feature. Start with `npm run bench:coding -- qualify` and
+`npm run bench:coding -- smoke`. See [the coding benchmark](coding/README.md).
+
 ## Main Agent comparison (`npm run bench:main`)
 
 Runs three fixed prompts through the Pi runtime and the native loop with the

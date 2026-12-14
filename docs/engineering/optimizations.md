@@ -31,6 +31,46 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-14 — Independent code verification catches a public-test false pass
+
+- **Goal.** Measure executable source changes produced by Clone AI and verify that the grader catches a patch that memorizes the visible tests. [Trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier)
+- **Change.** `benchmark/coding/` reuses the owner runner's Main Agent and Worker flow, captures allowed file changes, and replays them into a fresh verifier container. The manifest and grader are hashed. Both containers are offline, with a host relay for the selected model endpoint. CI runs `qualify` and `smoke`.
+- **Eval.** The pre-change `fix-failing-slugify-test` grader accepted `slugify-visible-only` with a synthetic `completed` Run and a real public test exit of 0. The new grader rejects the same behavior on all six independent checks. All 20 reference checks pass. The empty patches fail all 14 target checks and pass all six preservation checks. `node --experimental-strip-types --test test/benchmark-coding.test.ts` covers the false pass, patch scope, invalid controls, comparison and trial accounting. The clean local checkout passed all 1,653 tests. `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed. The original checkout's test run hit a dangling `candidate_output` link left by Workspace-Bench, so the full suite was repeated in a temporary checkout with Git metadata.
+
+**Benchmark run**
+
+- Dataset `clone-coding`, development, `f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6`. Mac arm64, host Node 26.8.1, Docker 29.8.1 Linux arm64, verifier Node 26.14.0. No case sampling. All checked inputs, expectations, and source fixtures are fixed in `manifest.json`.
+
+  ```sh
+  npm run bench:coding -- qualify --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  npm run bench:coding -- grade --only slugify-lowercase --patch /private/tmp/clone-coding-slugify-replay.json --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out benchmark/results/coding
+  ```
+
+  Qualification used no provider. `slugify-lowercase`, `args-limit-contract` and `batch-import-conflicts` passed their controls. The scripted provider used no model, effort, sampling, or paid tokens. `slugify-lowercase` passed 6/6, with four scripted responses, one Worker write and a completed Run, in 1.1 seconds for the trial. Saved patch replay passed the same six checks. [Qualification](../../benchmark/results/coding/coding-qualify-2026-12-14T02-44-59-468Z.json) · [Scripted run](../../benchmark/results/coding/coding-smoke-2026-12-14T02-45-03-024Z.json) · [Replay](../../benchmark/results/coding/coding-grade-2026-12-14T02-51-19-984Z.json)
+
+  ```sh
+  HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1 /opt/homebrew/bin/vllm serve /Users/qihoo/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca --served-model-name Qwen/Qwen3-0.6B --host 127.0.0.1 --port 48763 --max-model-len 12288 --enable-auto-tool-choice --tool-call-parser hermes --default-chat-template-kwargs '{"enable_thinking": false}'
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=0 CLONE_AI_NATIVE_MAX_ROUNDS=6 CLONE_AI_NATIVE_TIMEOUT_MS=35000 npm run bench:coding -- run --allow-dirty --endpoint http://127.0.0.1:48763 --model Qwen/Qwen3-0.6B --repeat 1 --timeout-ms 60000 --max-calls 5 --max-completion-tokens 320 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  ```
+
+  Local vLLM Metal 0.31.0, Qwen/Qwen3-0.6B at `c1899de2`, provider-default effort with thinking disabled, Main Agent temperature 0 and seed 0. Three trials completed in 18.0 seconds including qualification, with six successful requests and 38,107 journal tokens. The model proposed plans on all three tasks. One lacked a delivery step id, two supplied incomplete JSON, and none delivered a patch. Score 0/3. This is an exploratory run on a dirty worktree, with no model-capability before/after claim. [Local model run](../../benchmark/results/coding/coding-run-2026-12-14T02-49-57-593Z.json)
+
+- **Execution.** Pulled Clowder AI to `e6478174c`, verified its E3 and F267 source, checked the Scale and Harbor protocols, reproduced the false pass, and implemented the containers and CLI. The first container launch needed explicit mount points under the read-only runtime mount. Automated approval rejected the proposed Magpie/DeepSeek run because the relay could send mounted source. Two offline CPU Qwen attempts hit time limits (45.5 s and 100.8 s), prompting use of the already installed Metal runtime and verification of timeout reporting. About 17 minutes elapsed from the first full qualification to replay. No paid model calls completed.
+- **Scope and reversal.** The current protocol fits small JavaScript fixtures and an exact function-output oracle. Use Harbor or a comparable runner when tasks require broader process or dependency support, or when the two controls become unreliable across pinned environments. Independent owner-supplied tasks are needed for release acceptance. The three public tasks and one local sample per task are development evidence.
+
+**Benchmark run — local CPU diagnostics**
+
+- The commands below used the same snapshot and dataset. The temporary `clone-coding-qwen-local.py` server bound a random loopback port and used CPU PyTorch 2.14.1, Transformers 5.19.0, greedy decoding and `enable_thinking=False`. Restarting the server changed its port. Both runs used default effort, Main Agent temperature 0 and seed 0.
+
+  ```sh
+  HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 /Users/qihoo/study/inference-lab/.venv/bin/python /private/tmp/clone-coding-qwen-local.py
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=0 CLONE_AI_NATIVE_MAX_ROUNDS=6 CLONE_AI_NATIVE_TIMEOUT_MS=35000 npm run bench:coding -- run --allow-dirty --endpoint http://127.0.0.1:56904 --model Qwen/Qwen3-0.6B --repeat 1 --timeout-ms 45000 --max-calls 5 --max-completion-tokens 320 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=0 CLONE_AI_NATIVE_MAX_ROUNDS=5 CLONE_AI_NATIVE_TIMEOUT_MS=75000 npm run bench:coding -- run --allow-dirty --endpoint http://127.0.0.1:57133 --model Qwen/Qwen3-0.6B --only slugify-lowercase --repeat 1 --timeout-ms 100000 --max-calls 3 --max-completion-tokens 72 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  ```
+
+  Both attempted `slugify-lowercase` only, with two requests and zero completed responses each. The earlier run stopped as an infrastructure error at 45.5 seconds and the second classified the deadline as a timeout at 100.8 seconds. Reports `../../.clone-ai/benchmark/coding/coding-run-2026-12-14T02-41-45-193Z.json` and `../../.clone-ai/benchmark/coding/coding-run-2026-12-14T02-44-43-666Z.json` are local diagnostics. Journal usage was unavailable for the cancelled requests.
+
 ### 2026-12-02 — A worker's tool results are bounded over its whole transcript; the repeated rejected dispatch is checked where the pilot ran; a fresh worker per step stays
 
 - **Goal / hypothesis:** the pilot of 2026-12-01 spent 8,164,353 agent

@@ -21,6 +21,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint:tests
       - run: npm run gate
+      - run: docker pull node:26-bookworm
+      - run: npm run bench:coding -- qualify
+      - run: npm run bench:coding -- smoke
       # The same seed must list the same mutants every time, or a recorded
       # score cannot be compared with the next one.
       # 同一种子每次必须列出相同的变异体，否则记录下来的分数无法与下一次比较。

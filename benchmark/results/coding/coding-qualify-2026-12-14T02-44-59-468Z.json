@@ -1,0 +1,333 @@
+{
+  "kind": "coding-qualification",
+  "startedAt": "2026-12-14T02:44:59.468Z",
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      },
+      {
+        "id": "args-limit-contract",
+        "source": "incident-derived",
+        "capability": "input-validation",
+        "promptHash": "86a92e27fe9f0eb1ff1afbb35d0544297d3bc01f2ac2bd66f06b44d362d0287a"
+      },
+      {
+        "id": "batch-import-conflicts",
+        "source": "challenge",
+        "capability": "cross-module-feature",
+        "promptHash": "34ad56bf0518696f3b23f967183e12fd106cf046b32a9578df2d75a7a7492df5"
+      }
+    ]
+  },
+  "grader": {
+    "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+    "platform": "linux/arm64",
+    "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+  },
+  "qualifications": [
+    {
+      "taskId": "slugify-lowercase",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "args-limit-contract",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "batch-import-conflicts",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ]
+}

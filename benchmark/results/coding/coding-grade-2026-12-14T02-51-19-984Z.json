@@ -1,0 +1,57 @@
+{
+  "kind": "coding-grade",
+  "startedAt": "2026-12-14T02:51:19.984Z",
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      }
+    ]
+  },
+  "grader": {
+    "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+    "platform": "linux/arm64",
+    "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+  },
+  "grade": {
+    "passed": true,
+    "checks": [
+      {
+        "id": "mixed-title",
+        "group": "fail-to-pass",
+        "passed": true
+      },
+      {
+        "id": "upper-bounds",
+        "group": "fail-to-pass",
+        "passed": true
+      },
+      {
+        "id": "non-ascii-separators",
+        "group": "fail-to-pass",
+        "passed": true
+      },
+      {
+        "id": "all-separators",
+        "group": "pass-to-pass",
+        "passed": true
+      },
+      {
+        "id": "numeric-input",
+        "group": "pass-to-pass",
+        "passed": true
+      },
+      {
+        "id": "existing-lowercase",
+        "group": "pass-to-pass",
+        "passed": true
+      }
+    ]
+  }
+}

@@ -279,6 +279,8 @@ export interface RunnerOptions {
   questionGraceMs: number;
   keep: boolean;
   cap: CapState;
+  /** A benchmark can supply its own isolated fixture. */
+  prepareFixture?: (workspacePath: string) => Promise<void>;
   /** Test seam: the query the runner drives. Default is runMainAgentQuery. 测试切口：运行器驱动的查询；默认为 runMainAgentQuery。 */
   query?: typeof runMainAgentQuery;
   /** Where stdout goes; console.log by default. stdout 的去向；默认为 console.log。 */
@@ -288,7 +290,12 @@ export interface RunnerOptions {
 export interface SampleOutcome {
   sample: OwnerSample;
   workspacePath: string;
+  before: WorkspaceSnapshot;
+  after: WorkspaceSnapshot;
+  deadlineExceeded: boolean;
 }
+
+type SampleOptions = Pick<RunnerOptions, "model" | "baseUrl" | "timeoutMs" | "questionGraceMs" | "prepareFixture" | "query"> & { keep?: boolean };
 
 /** This directory, `benchmark/owner/`. 本目录，`benchmark/owner/`。 */
 const ownerDirectory = fileURLToPath(new URL(".", import.meta.url));
@@ -570,7 +577,7 @@ async function waitForRuns(runtime: { refresh: () => Promise<void>; listRuns: ()
 }
 
 /** One sample end to end; returns the record entry and the workspace it ran in. 端到端的一个样本；返回记录条目与它运行所在的工作区。 */
-export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): Promise<SampleOutcome> {
+export async function runOwnerSample(task: OwnerTask, options: SampleOptions): Promise<SampleOutcome> {
   const home = await mkdtemp(join(tmpdir(), "clone-ai-owner-home-"));
   // The copy gets a stable name inside its own temporary root, so a prompt
   // that names the folder reads like a path the owner would paste.
@@ -594,11 +601,16 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
   const broker = new OwnerQuestionBroker();
   const controller = new AbortController();
   const timers: NodeJS.Timeout[] = [];
+  let deadlineExceeded = false;
   let consumer: RunQueueConsumer | undefined;
   let assembly: Assembly | undefined;
   try {
     await mkdir(workspacePath, { recursive: true });
-    await cp(join(fixturesDirectory, task.fixture), workspacePath, { recursive: true });
+    if (options.prepareFixture === undefined) {
+      await cp(join(fixturesDirectory, task.fixture), workspacePath, { recursive: true });
+    } else {
+      await options.prepareFixture(workspacePath);
+    }
     if (task.git === true) await initFixtureGit(workspacePath);
     await prepareCloneHome(resolveClonePaths({ dataDirectory: home }));
     await seedCloneHome(task, home, workspacePath);
@@ -638,7 +650,10 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
       }
     }, 50);
     timers.push(poller);
-    const timeout = setTimeout(() => controller.abort(), Math.max(1_000, options.timeoutMs));
+    const timeout = setTimeout(() => {
+      deadlineExceeded = true;
+      controller.abort();
+    }, Math.max(1_000, deadline - Date.now()));
     timeout.unref?.();
     timers.push(timeout);
     const query = options.query ?? runMainAgentQuery;
@@ -736,7 +751,7 @@ export async function runOwnerSample(task: OwnerTask, options: RunnerOptions): P
     trace: { mainAgentTools, workerTools, runs },
     journal: keptEvents(events),
   };
-  return { sample, workspacePath };
+  return { sample, workspacePath, before, after, deadlineExceeded };
 }
 
 /**

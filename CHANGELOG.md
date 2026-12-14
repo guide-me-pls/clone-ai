@@ -6,6 +6,21 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Coding benchmark with independent verification
+
+`npm run bench:coding` lists, qualifies and runs coding tasks and can regrade
+saved patches. The Main Agent and Worker work in a disposable container. Source
+changes are graded in a fresh, offline container using separate target and
+regression checks. CI verifies reference and empty patches and exercises a
+scripted end-to-end trial. Live runs record the dataset and verifier versions,
+model, budget, tool calls and results for protocol-matched comparison.
+
+### 新增独立验收的代码评测
+
+`npm run bench:coding` 可以列出题目、验证评分器、运行评测和离线重评补丁。Main Agent 和 Worker 在临时容器里作答，
+源码改动在新的断网容器中接受目标与回归行为检查。CI 运行参考解、空补丁和端到端冒烟，实机报告记录题集、评分器、
+模型、预算、工具调用与结果，供同协议对照。
+
 ### A proposed plan must include the step that delivers
 
 When the Main Agent proposes a plan, it now states which step produces what you asked for — or, for a question or a check, that the plan is information-only. A proposal that names no delivering step, names a read-only one, or gives both declarations at once is refused before any work starts, with a message that says which of the two declarations to send. In a live check, a request that asks to look at two files and then write a summary delivered the file 3 times out of 3, and a request that asks for a plan was accepted on the first proposal 3 times out of 3.

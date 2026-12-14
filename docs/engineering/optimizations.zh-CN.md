@@ -26,6 +26,36 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— 独立代码评分抓住公开测试的假通过
+
+- **目标。** 衡量 Clone AI 实际交付的源码，并确认评分器能抓住只记住公开样例的补丁。[架构取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--代码任务在干净副本里独立验收)
+- **实现。** `benchmark/coding/` 复用现有所有者任务集的 Main Agent 与 Worker 路径，采集允许的源码改动，在另一个新容器重放并评分。题集与评分器用哈希标识。作答和评分容器均断网，模型请求由宿主转发至选定端点。CI 接入 `qualify` 和 `smoke`。
+- **前后对照。** `slugify-visible-only` 在旧 `fix-failing-slugify-test` 中真实运行公开测试得到退出码 0，在模拟 `completed` Run 下被判通过。新评分器中该补丁为 0/6。所有参考解共 20/20，所有空补丁的 14 项待实现行为均失败、6 项既有行为均通过。`node --experimental-strip-types --test test/benchmark-coding.test.ts` 验证假通过、改动范围、题目校验、比较和计数。干净 Git 检出的 `npm test` 为 1653/1653，`npm run typecheck`、`npm run lint:tests` 和 `npm run gate` 均通过。原工作区测试遇到旧 Workspace-Bench 残留的 `candidate_output` 断链，因此在临时检出完成全量验证。
+
+**Benchmark run**
+
+- `clone-coding` 开发集版本 `f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6`。Mac arm64、宿主 Node 26.8.1、Docker 29.8.1 Linux arm64、评分镜像 Node 26.14.0。题集未抽样，输入、期望和工作区由清单固定。
+
+  ```sh
+  npm run bench:coding -- qualify --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  npm run bench:coding -- grade --only slugify-lowercase --patch /private/tmp/clone-coding-slugify-replay.json --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out benchmark/results/coding
+  ```
+
+  资格验证无 Provider。`slugify-lowercase`、`args-limit-contract` 和 `batch-import-conflicts` 的参考解和空补丁均满足预期。冒烟使用脚本化 Provider，无模型、强度、采样和付费 token；`slugify-lowercase` 收到四次脚本化响应，Worker 写入一次，Run 完成，试跑用时 1.1 秒，评分 6/6。保存的补丁离线重评仍为 6/6。[资格验证](../../benchmark/results/coding/coding-qualify-2026-12-14T02-44-59-468Z.json) · [脚本化冒烟](../../benchmark/results/coding/coding-smoke-2026-12-14T02-45-03-024Z.json) · [补丁重评](../../benchmark/results/coding/coding-grade-2026-12-14T02-51-19-984Z.json)
+
+  ```sh
+  HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLLM_NO_USAGE_STATS=1 /opt/homebrew/bin/vllm serve /Users/qihoo/.cache/huggingface/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de289a04d12100db370d81485cdf75e47ca --served-model-name Qwen/Qwen3-0.6B --host 127.0.0.1 --port 48763 --max-model-len 12288 --enable-auto-tool-choice --tool-call-parser hermes --default-chat-template-kwargs '{"enable_thinking": false}'
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=0 CLONE_AI_NATIVE_MAX_ROUNDS=6 CLONE_AI_NATIVE_TIMEOUT_MS=35000 npm run bench:coding -- run --allow-dirty --endpoint http://127.0.0.1:48763 --model Qwen/Qwen3-0.6B --repeat 1 --timeout-ms 60000 --max-calls 5 --max-completion-tokens 320 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  ```
+
+  本机 vLLM Metal 0.31.0，模型 `Qwen/Qwen3-0.6B` 快照 `c1899de2`，强度由端点默认配置决定，关闭 thinking，Main Agent temperature 0、seed 0。三题各一次，含门禁耗时 18.0 秒，六次有效请求、38,107 个 Journal token。三题都尝试提出计划，一题缺交付步骤 ID，两题参数 JSON 不完整，三题均未落盘，解决数 0/3。这是未提交工作树的诊断记录。[本地模型实跑](../../benchmark/results/coding/coding-run-2026-12-14T02-49-57-593Z.json)
+
+- **执行链路。** 同步 Clowder AI 至 `e6478174c`，核对 E3、F267 与 Scale、Harbor 的公开协议，先复现旧评分假通过，再实现作答、重放和验证。首次启动的嵌套挂载点需要预先创建。自动审批因源码可能随转发请求发送而拦截 Magpie/DeepSeek 方案。两次离线 CPU 试跑超时（45.5 秒和 100.8 秒），随后用已安装的 Metal 推理完成。首次完整门禁至补丁重评约 17 分钟，无付费模型调用。
+- **适用范围与推翻条件。** 当前协议适用于小型 JavaScript 工作区和确定的函数结果。复杂构建、依赖、进程交互或固定环境下双向验证不稳定时，迁移至 Harbor 等标准执行器。三道公开题和一次本地模型样本用于开发诊断，发布验收需要独立维护的题集。
+
+两次 CPU 诊断使用同一题集及模型快照，临时回环端点以 PyTorch 2.14.1、Transformers 5.19.0、贪心解码运行，关闭 thinking。每次在首题发出两次请求且未收到完整响应。第一次 45.5 秒记为基础设施错误，第二次 100.8 秒正确记为超时。完整命令及本地记录路径见[英文执行日志](optimizations.md#benchmark-run--local-cpu-diagnostics)。
+
 ### 2026-12-02 —— Worker 的工具结果按整段对话记录设上限；重复被拒的派发在试点运行的地方得到检查；每一步仍然使用一个新的 Worker
 
 - **目标 / 假设：** 2026-12-01 的试点在三道题上花费了 8,164,353 个 Agent token，对其 journal 的

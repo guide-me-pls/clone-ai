@@ -1,0 +1,64 @@
+# Clone AI 代码评测
+
+[English](README.md) · **简体中文**
+
+给 Main Agent 一条真实格式的代码请求，记录它交付的源码改动。在另一份干净工作区重放补丁，
+用独立用例检查新行为和既有行为。判断依据是代码执行结果，回复、工具调用和 Run 状态用于定位失败。
+
+## 运行
+
+需要 Node.js 26、Git、Docker，以及本地 `node:26-bookworm` 镜像。先执行 `npm ci`，再准备镜像。
+需要复现某次评分环境时，将报告里的 `protocol.grader.imageId` 传给 `--image`。
+
+```sh
+docker pull node:26-bookworm
+npm run bench:coding -- list
+npm run bench:coding -- qualify
+npm run bench:coding -- smoke
+```
+
+`qualify` 要求每题参考解全绿，空补丁的待实现行为逐项失败、既有行为逐项通过。有已知坏解的题还会跑坏解。
+`smoke` 用本机脚本化响应驱动实际 Main Agent、Worker、补丁采集和独立评分。两条命令均无需真实模型，并接入 CI。
+
+真实模型请使用你授权接收评测材料的 OpenAI 兼容端点。它会收到场景、工具说明及 Agent 读到的内容，
+作答容器能读挂载的 Clone AI 运行时源码与依赖。API Key（若有）通过 `CLONE_AI_NATIVE_API_KEY`
+留在宿主转发器。`--allow-dirty` 供开发中试跑，正式对照使用已提交的代码。
+
+```sh
+CLONE_AI_BENCH_TEMPERATURE=0 npm run bench:coding -- run \
+  --endpoint "$CLONE_AI_NATIVE_BASE_URL" --model "$CLONE_AI_BENCH_MAIN_MODEL" \
+  --repeat 3 --max-calls 20
+
+npm run bench:coding -- compare --baseline /path/to/baseline.json --run /path/to/candidate.json
+```
+
+默认输出到 `.clone-ai/benchmark/coding/`。`run` 每次试跑后更新同一份 JSON，保留允许范围内的补丁、
+逐项评分和简短工具轨迹。模型调用次数与单次补全上限分别由 `--max-calls` 和 `--max-completion-tokens`
+约束，报告的 token 来自 Journal。`grade --only <id> --patch <file>` 可离线重评，补丁文件采用
+`{"src/文件.js": "完整文件内容"}` 结构，`null` 表示删除。`--help` 列出其他参数。
+
+## 题集和结果
+
+- `slugify-lowercase` 是日常修复题。已知坏解只记住公开测试的几个输入，独立评分覆盖其他输入和原有行为。
+- `args-limit-contract` 从历史 `implement-limit-from-tests` 题目衍生，覆盖边界、错误路径和重复参数；保留原题用于衡量 Kernel 是否完成自己的验证。
+- `batch-import-conflicts` 是跨模块交付题，覆盖校验、去重、冲突和原始行号。
+
+每题同时有 `fail-to-pass` 和 `pass-to-pass`。通过要求改动只涉及允许的源码路径，且两组检查全部通过。
+两个容器均断网。作答容器通过标准输入输出转发模型请求，工作区在临时文件系统内。评分容器只收到干净题目副本、
+允许重放的源码和函数输入，期望值留在宿主评分器。输入和输出采用 JSON，支持单独检查顶层 `undefined` 属性。
+
+报告分别记录解决、未解决、超时、基础设施错误和有效样本数。`pass@1` 先算每题多次试跑的通过率，再对题取等权均值。
+报告的 Wilson 区间描述试跑计数，比较命令在任务层做配对 bootstrap。比较要求同一版本题集、模型、采样、预算、
+重复次数、镜像和评分器，以及两次完整运行。退出码 `0` 表示运行成功或比较未观察到回归，`1` 表示题目未解决或观察到回归，
+`2` 表示输入无效、题目校验失败或基础设施未跑完。
+
+内置三题是公开开发集，适合回归和诊断。公开仓库里的题目与参考解可能已被模型见过。发布验收可用
+`--dataset /path/to/manifest.json` 指向独立维护的 `holdout` 题集。格式沿用 [manifest.json](manifest.json)，
+其中 `fixture`、`reference` 和可选的 `negative` 均为相对清单的目录。由题集维护者控制权限并记录题目在候选版本
+选定前的封存或之后的新增时间与暴露情况。`holdout` 标签只记录操作方提供的来源。
+
+## 参考实现
+
+Clowder AI `e6478174c` 的 Eval E3 给出评测与执行的职责边界，F267 给出独立留出集和暴露证明的要求。
+SWE-bench Pro V2 提供干净镜像复评和参考解、空补丁双向校验的工程参照。Terminal-Bench 2 / Harbor
+适用于扩展到更真实的命令行环境与长任务。[Clowder AI E3](https://github.com/zts212653/clowder-ai/blob/e6478174c/docs/architecture/eval-philosophy.md#e3--对抗公理被测者比考卷聪明考卷自己也会病) · [Clowder AI F267](https://github.com/zts212653/clowder-ai/blob/e6478174c/docs/features/F267-eval-measurement-validity.md) · [SWE-bench Pro V2](https://github.com/scaleapi/SWE-bench_Pro-os/tree/v2.0.0/v2) · [Terminal-Bench 2](https://github.com/harbor-framework/terminal-bench-2)

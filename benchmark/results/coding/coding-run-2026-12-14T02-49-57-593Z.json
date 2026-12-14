@@ -1,0 +1,593 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-14T02:49:57.593Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      },
+      {
+        "id": "args-limit-contract",
+        "source": "incident-derived",
+        "capability": "input-validation",
+        "promptHash": "86a92e27fe9f0eb1ff1afbb35d0544297d3bc01f2ac2bd66f06b44d362d0287a"
+      },
+      {
+        "id": "batch-import-conflicts",
+        "source": "challenge",
+        "capability": "cross-module-feature",
+        "promptHash": "34ad56bf0518696f3b23f967183e12fd106cf046b32a9578df2d75a7a7492df5"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "56bdc525c587e1fd392da87840fa2e8be38a12b2",
+    "dirty": true
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "Qwen/Qwen3-0.6B",
+      "endpoint": "http://127.0.0.1:48763",
+      "timeoutMs": 60000,
+      "maxCalls": 5,
+      "maxCompletionTokens": 320,
+      "environment": {
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "0",
+        "CLONE_AI_NATIVE_MAX_ROUNDS": "6",
+        "CLONE_AI_NATIVE_TIMEOUT_MS": "35000"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "34c29c68e1cbbd6face50715eea344b6273082815b0b746dd0b715835b8ea99e",
+    "evaluatorVersion": "7100bfb98e877e1622cee5500cf7455bdadc559723050525c29f73a635a32213",
+    "sampling": {
+      "temperature": 0,
+      "seed": 0,
+      "effort": "provider-default"
+    },
+    "repeat": 1
+  },
+  "qualifications": [
+    {
+      "taskId": "slugify-lowercase",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "args-limit-contract",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "batch-import-conflicts",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "slugify-lowercase",
+      "attempt": 1,
+      "status": "unresolved",
+      "modelRequests": 2,
+      "modelResponses": 2,
+      "providerErrors": [],
+      "tokens": 12774,
+      "durationMs": 5406,
+      "trace": {
+        "tools": [
+          "propose_work_plan"
+        ],
+        "workerTools": [],
+        "runs": [],
+        "replyExcerpt": "The plan is not accepted. The proposal does not specify which step in the plan produces what the owner asked for. Please provide the deliverableStepId or set informationOnly to indicate that only a question was asked."
+      },
+      "patch": {},
+      "grade": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "reason": "one or more independent checks failed"
+    },
+    {
+      "taskId": "args-limit-contract",
+      "attempt": 1,
+      "status": "unresolved",
+      "modelRequests": 2,
+      "modelResponses": 2,
+      "providerErrors": [],
+      "tokens": 12533,
+      "durationMs": 3499,
+      "trace": {
+        "tools": [
+          "propose_work_plan"
+        ],
+        "workerTools": [],
+        "runs": [],
+        "replyExcerpt": "Propose_work_plan failed: Unterminated string in JSON at position 215 (line 1 column 216) I will fix the plan and re-propose it."
+      },
+      "patch": {},
+      "grade": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "reason": "one or more independent checks failed"
+    },
+    {
+      "taskId": "batch-import-conflicts",
+      "attempt": 1,
+      "status": "unresolved",
+      "modelRequests": 2,
+      "modelResponses": 2,
+      "providerErrors": [],
+      "tokens": 12800,
+      "durationMs": 6553,
+      "trace": {
+        "tools": [
+          "propose_work_plan"
+        ],
+        "workerTools": [],
+        "runs": [],
+        "replyExcerpt": "Tool propose_work_plan failed: Unterminated string in JSON at position 723 (line 1 column 724) I will attempt to fix the plan and re-propose it."
+      },
+      "patch": {},
+      "grade": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "reason": "one or more independent checks failed"
+    }
+  ],
+  "summary": {
+    "attempted": 3,
+    "evaluated": 3,
+    "resolved": 0,
+    "unresolved": 3,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 0,
+    "trialInterval": {
+      "k": 0,
+      "n": 3,
+      "rate": 0,
+      "low": 0,
+      "high": 0.5614970317550454,
+      "z": 1.959963984540054
+    },
+    "medianMs": 5406,
+    "p90Ms": 6553,
+    "modelRequests": 6,
+    "tokens": 38107,
+    "byTask": {
+      "slugify-lowercase": {
+        "resolved": 0,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "args-limit-contract": {
+        "resolved": 0,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "batch-import-conflicts": {
+        "resolved": 0,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-14T02:50:15.561Z"
+}
