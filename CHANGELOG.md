@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Extend the workflow roadmap with historical development tasks
+
+Track source discovery, cross-file review, reproducible test environments,
+worktree handoff, parallel acceptance and release evidence as project-level
+capabilities to verify.
+
+### 按真实开发任务补充能力路线图
+
+将源码定位、跨文件审查、可复现的测试环境、工作树交接、并行验收与发布证据列为项目级验收项。
+
 ### Add a macOS Accessibility integration
 
 An optional MCP helper targets one owner-selected foreground app. It exposes
