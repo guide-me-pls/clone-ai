@@ -857,5 +857,223 @@
     ],
     "qualityPassed": false,
     "efficiencyPassed": false
+  },
+  "regressionBaseline": {
+    "dataset": {
+      "name": "clone-coding",
+      "version": "07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4",
+      "split": "development"
+    },
+    "gitCommit": "cfbac2b58099d5f25623334bb90ce6f3cacd2dd5",
+    "startedAt": "2026-12-14T07:01:19.191Z",
+    "finishedAt": "2026-12-14T07:09:32.748Z",
+    "rawSha256": "3ee11297dc0f4ee1170b8d9590c3894f7e75e5986033ea4a3242b6609df1fce6",
+    "summary": {
+      "attempted": 20,
+      "evaluated": 20,
+      "resolved": 18,
+      "unresolved": 2,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "passAt1": 0.9,
+      "trialInterval": {
+        "k": 18,
+        "n": 20,
+        "rate": 0.9,
+        "low": 0.6989663547715128,
+        "high": 0.9721335187862319,
+        "z": 1.959963984540054
+      },
+      "medianMs": 44802.5,
+      "p90Ms": 94741,
+      "modelRequests": 252,
+      "tokens": 1451945
+    },
+    "tasks": [
+      {
+        "taskId": "slugify-lowercase",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 47596,
+        "durationMs": 45113,
+        "failedChecks": []
+      },
+      {
+        "taskId": "args-limit-contract",
+        "status": "resolved",
+        "modelRequests": 11,
+        "modelResponses": 11,
+        "tokens": 67301,
+        "durationMs": 85984,
+        "failedChecks": []
+      },
+      {
+        "taskId": "batch-import-conflicts",
+        "status": "resolved",
+        "modelRequests": 14,
+        "modelResponses": 14,
+        "tokens": 93779,
+        "durationMs": 120989,
+        "failedChecks": []
+      },
+      {
+        "taskId": "pagination-zero-limit",
+        "status": "resolved",
+        "modelRequests": 16,
+        "modelResponses": 16,
+        "tokens": 88747,
+        "durationMs": 74112,
+        "failedChecks": []
+      },
+      {
+        "taskId": "invoice-schema-migration",
+        "status": "resolved",
+        "modelRequests": 9,
+        "modelResponses": 9,
+        "tokens": 50457,
+        "durationMs": 44471,
+        "failedChecks": []
+      },
+      {
+        "taskId": "csv-quoted-fields",
+        "status": "resolved",
+        "modelRequests": 11,
+        "modelResponses": 11,
+        "tokens": 63012,
+        "durationMs": 75509,
+        "failedChecks": []
+      },
+      {
+        "taskId": "stable-priority-sort",
+        "status": "resolved",
+        "modelRequests": 18,
+        "modelResponses": 18,
+        "tokens": 102929,
+        "durationMs": 63510,
+        "failedChecks": []
+      },
+      {
+        "taskId": "money-per-line-rounding",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 57384,
+        "durationMs": 44492,
+        "failedChecks": []
+      },
+      {
+        "taskId": "settings-layer-precedence",
+        "status": "unresolved",
+        "modelRequests": 18,
+        "modelResponses": 18,
+        "tokens": 105910,
+        "durationMs": 94741
+      },
+      {
+        "taskId": "teaser-public-compatibility",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 54375,
+        "durationMs": 29985,
+        "failedChecks": []
+      },
+      {
+        "taskId": "async-provider-fallback",
+        "status": "resolved",
+        "modelRequests": 9,
+        "modelResponses": 9,
+        "tokens": 51316,
+        "durationMs": 29793,
+        "failedChecks": []
+      },
+      {
+        "taskId": "order-transition-replay",
+        "status": "resolved",
+        "modelRequests": 12,
+        "modelResponses": 12,
+        "tokens": 63363,
+        "durationMs": 42825,
+        "failedChecks": []
+      },
+      {
+        "taskId": "utc-report-day",
+        "status": "resolved",
+        "modelRequests": 11,
+        "modelResponses": 11,
+        "tokens": 58223,
+        "durationMs": 34421,
+        "failedChecks": []
+      },
+      {
+        "taskId": "label-export-escaping",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 49861,
+        "durationMs": 20885,
+        "failedChecks": []
+      },
+      {
+        "taskId": "event-mapping-layer",
+        "status": "resolved",
+        "modelRequests": 21,
+        "modelResponses": 21,
+        "tokens": 141025,
+        "durationMs": 113154,
+        "failedChecks": []
+      },
+      {
+        "taskId": "inclusive-date-ranges",
+        "status": "resolved",
+        "modelRequests": 17,
+        "modelResponses": 17,
+        "tokens": 93100,
+        "durationMs": 62273,
+        "failedChecks": []
+      },
+      {
+        "taskId": "clear-memoized-report",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 50805,
+        "durationMs": 32799,
+        "failedChecks": []
+      },
+      {
+        "taskId": "dependency-order-cycles",
+        "status": "unresolved",
+        "modelRequests": 8,
+        "modelResponses": 8,
+        "tokens": 55222,
+        "durationMs": 43169,
+        "failedChecks": [
+          "diamond-with-declared-order",
+          "keep-target-order",
+          "cycle-detected-before-duplicate",
+          "missing-dependency"
+        ]
+      },
+      {
+        "taskId": "weighted-search-ranking",
+        "status": "resolved",
+        "modelRequests": 17,
+        "modelResponses": 17,
+        "tokens": 93773,
+        "durationMs": 78412,
+        "failedChecks": []
+      },
+      {
+        "taskId": "immutable-map-updates",
+        "status": "resolved",
+        "modelRequests": 10,
+        "modelResponses": 10,
+        "tokens": 63767,
+        "durationMs": 39660,
+        "failedChecks": []
+      }
+    ]
   }
 }
