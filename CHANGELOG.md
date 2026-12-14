@@ -14,12 +14,15 @@ changes are graded in a fresh, offline container using separate target and
 regression checks. CI verifies reference and empty patches and exercises a
 scripted end-to-end trial. Live runs record the dataset and verifier versions,
 model, budget, tool calls and results for protocol-matched comparison.
+The first Magpie DeepSeek V4.1 Flash baseline resolved 7 of 9 trials on the
+three-task development set. [Baseline report](benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json)
 
 ### 新增独立验收的代码评测
 
 `npm run bench:coding` 可以列出题目、验证评分器、运行评测和离线重评补丁。Main Agent 和 Worker 在临时容器里作答，
 源码改动在新的断网容器中接受目标与回归行为检查。CI 运行参考解、空补丁和端到端冒烟，实机报告记录题集、评分器、
 模型、预算、工具调用与结果，供同协议对照。
+Magpie DeepSeek V4.1 Flash 的首份基线在三道开发题上解决 7/9 次。[基线报告](benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json)
 
 ### A proposed plan must include the step that delivers
 

@@ -31,6 +31,26 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-14 — Magpie DeepSeek V4.1 Flash coding baseline
+
+- **Scope.** The owner selected DeepSeek V4.1 Flash as Clone AI's reference model. This is the first completed baseline for the three public development tasks under the independent coding grader. The run measured commit `ebc6d5e3537a825a22dbfc9c3d6e87447e92b7b1` with a clean tree. [Grader trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier)
+- **Score.** 7/9 resolved, task-weighted pass@1 77.8%, trial-level Wilson 95% interval 45.3%–93.7%. `slugify-lowercase` resolved 2/3, `args-limit-contract` 3/3, and `batch-import-conflicts` 2/3. One correctness failure and one timeout were counted. Infrastructure errors were zero. Median trial duration 38.5 s, p90 120.7 s. The run took 8 min 3 s, with 103 requests, 102 successful responses and 647,753 journal tokens. Billed cost was unavailable. [Run report](../../benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json)
+- **Review.** The eight saved patches reproduced their original results on all 54 checks in fresh containers (53 passed). The failed slugify patch lowercased before filtering non-ASCII characters. It converted the Kelvin sign `K` to `k`, producing `a-b-k-c` where the specified result was `a-b-c`. Batch import trial two ran for 120.7 s, and its trace records a failed Worker run and attempts to recover. No patch was saved for it. Slugify trial three passed all checks while the application reported `waiting_review`. Batch import trial three passed all checks after a completed Worker run and two failed runs. The benchmark measures the delivered patch within the trial budget.
+
+**Benchmark run**
+
+- Provider Magpie at `http://127.0.0.1:3425`, model `my-provider/deepseek/deepseek-v4.1-flash`, Main Agent and Worker effort `high`. The Main Agent sent temperature `0` and seed `20261214`. The Worker used its provider's sampling defaults. Dataset `clone-coding`, development, `f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6`, all three tasks with three independent trials each and no task sampling. Each trial had a 120,000 ms agent deadline, at most 16 model requests, and at most 4,096 completion tokens per request. Host macOS arm64 and Node v26.8.1, Docker 29.8.1 Linux arm64 and container Node v26.14.0.
+
+  ```sh
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high npm run bench:coding -- run --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash --repeat 3 --timeout-ms 120000 --max-calls 16 --max-completion-tokens 4096 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  ```
+
+  The runner exited 1 for the two unresolved trials. The report was archived byte for byte in `benchmark/results/coding/`. The same file passed the comparison command's compatibility check with zero difference against itself. The replay command used the recorded image and fixed task inputs, with no provider, model, or sampling. It printed the per-trial comparison and 54 matching results against the archived report.
+
+  ```sh
+  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  ```
+
 ### 2026-12-14 — Independent code verification catches a public-test false pass
 
 - **Goal.** Measure executable source changes produced by Clone AI and verify that the grader catches a patch that memorizes the visible tests. [Trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier)

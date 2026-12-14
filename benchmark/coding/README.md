@@ -32,13 +32,29 @@ tool results. The agent container can read the mounted Clone AI runtime source
 and its dependencies. `CLONE_AI_NATIVE_API_KEY`, when present, stays in the
 host relay. Use `--allow-dirty` for experiments and committed code for a comparison.
 
-```sh
-CLONE_AI_BENCH_TEMPERATURE=0 npm run bench:coding -- run \
-  --endpoint "$CLONE_AI_NATIVE_BASE_URL" --model "$CLONE_AI_BENCH_MAIN_MODEL" \
-  --repeat 3 --max-calls 20
+The project baseline uses Magpie's `my-provider/deepseek/deepseek-v4.1-flash`.
+The initial protocol sets both Main Agent and Worker reasoning effort to
+`high` and runs three trials per task.
 
-npm run bench:coding -- compare --baseline /path/to/baseline.json --run /path/to/candidate.json
+```sh
+CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+  --model my-provider/deepseek/deepseek-v4.1-flash --repeat 3 \
+  --timeout-ms 120000 --max-calls 16 --max-completion-tokens 4096 \
+  --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+
+npm run bench:coding -- compare \
+  --baseline benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
+  --run /path/to/candidate.json
+
+node --experimental-strip-types benchmark/coding/replay.ts \
+  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
 ```
+
+On commit `ebc6d5e`, the model resolved **7 of 9** trials (pass@1 **77.8%**).
+The parameter-validation task passed all three trials. Slugify and batch
+import passed two each. [Baseline report](../results/coding/coding-run-2026-12-14T02-57-49-574Z.json) · [Review](../../docs/engineering/optimizations.md#2026-12-14--magpie-deepseek-v41-flash-coding-baseline)
 
 The default report directory is `.clone-ai/benchmark/coding/`. The runner
 updates one JSON file after each trial, including the patch, per-check result

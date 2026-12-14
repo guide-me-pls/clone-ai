@@ -26,6 +26,26 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— Magpie DeepSeek V4.1 Flash 代码基线
+
+- **范围。** 按所有者指定，用 DeepSeek V4.1 Flash 作为 Clone AI 的基准模型。首份完整基线在干净提交 `ebc6d5e3537a825a22dbfc9c3d6e87447e92b7b1` 上运行，覆盖三道公开开发题。[评分架构取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--代码任务在干净副本里独立验收)
+- **得分。** 解决 7/9 次，pass@1 77.8%，按试跑计数的 Wilson 95% 区间为 45.3%–93.7%。`slugify-lowercase` 2/3，`args-limit-contract` 3/3，`batch-import-conflicts` 2/3。一次正确性失败、一次超时，基础设施错误 0。中位耗时 38.5 秒，p90 为 120.7 秒。整轮 8 分 3 秒，103 次模型请求、102 次有效响应、647,753 个 Journal token。账单金额未取得。[基线报告](../../benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json)
+- **复核。** 在干净容器里重评八份补丁，54 项判定全部复现，其中 53 项通过。slugify 第一次把小写转换放在过滤非 ASCII 字符之前，导致 `K` 变成 `k`，实际得到 `a-b-k-c`，预期为 `a-b-c`。跨模块题第二次在 Worker Run 失败并尝试恢复后于 120.7 秒超时，未保存可重评的补丁。slugify 第三次代码全过，但 Run 停在 `waiting_review`。跨模块题第三次代码全过，轨迹中包含一个完成和两个失败的 Run。官方得分依据限时交付的代码结果。
+
+**Benchmark run**
+
+- Provider 为本机 Magpie `http://127.0.0.1:3425`，模型 ID `my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 和 Worker 强度均为 `high`。Main Agent 发送 temperature `0`、seed `20261214`，Worker 使用端点采样默认值。题集 `clone-coding`、`development`，版本 `f4edcf53a1d643927430e58a36b1c5a878cd8b992339e4c053f4555375bbc6c6`。三题各三次，无题目抽样。每次时限 120,000 ms，最多 16 次模型请求，每次最多 4,096 个补全 token。Mac arm64，宿主 Node v26.8.1，Docker 29.8.1 Linux arm64，容器 Node v26.14.0。
+
+  ```sh
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high npm run bench:coding -- run --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash --repeat 3 --timeout-ms 120000 --max-calls 16 --max-completion-tokens 4096 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  ```
+
+  两次未解决使运行器退出 1，原始报告按字节归档至 `benchmark/results/coding/`。用 `compare` 对照结果自身，兼容性校验通过且差值为 0。复评使用报告指定的镜像和固定题集，无 Provider、模型或采样，命令逐次打印结果，54 项判定与归档一致。
+
+  ```sh
+  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  ```
+
 ### 2026-12-14 —— 独立代码评分抓住公开测试的假通过
 
 - **目标。** 衡量 Clone AI 实际交付的源码，并确认评分器能抓住只记住公开样例的补丁。[架构取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--代码任务在干净副本里独立验收)
