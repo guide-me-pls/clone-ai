@@ -1,0 +1,50 @@
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+
+import { loadAgentExecConfig } from "../mcp/agent-exec-server.ts";
+import { loadMcpConfig, MCP_CONFIG_FILE } from "../workers/mcp-client.ts";
+import { AGENT_EXEC_SERVER_ID, agentExecConfigPath, agentExecHasSandboxProfile } from "./agent-exec-mcp.ts";
+import { BROWSER_MCP_SERVER_ID } from "./browser-mcp.ts";
+
+/** Only owner-enabled, declared acceptance tools enter the planner's brief. 规划说明只列所有者开启并声明的验收工具。 */
+export async function acceptanceGuidance(dataDirectory: string, workspacePath: string): Promise<string[]> {
+  const { servers } = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
+  const guidance: string[] = [];
+  const browser = servers.find((server) => server.id === BROWSER_MCP_SERVER_ID && server.enabled);
+  if (browser !== undefined && sameWorkspace(browser.cwd, workspacePath)) {
+    const observations = ["browser_navigate", "browser_snapshot", "browser_console_messages"].filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "read"));
+    const actions = ["browser_click", "browser_type", "browser_select_option", "browser_take_screenshot"].filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "write"));
+    if (observations.length > 0) guidance.push(`- Local browser observation: ${observations.map((name) => `playwright.${name}`).join(", ")}.`);
+    if (actions.length > 0) guidance.push(`- Local browser acceptance in a write-capable Worker step: ${actions.map((name) => `playwright.${name}`).join(", ")}. Use current snapshot references and capture the resulting state.`);
+  }
+
+  const exec = servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
+  if (exec !== undefined && sameWorkspace(exec.cwd, workspacePath) && exec.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
+    const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
+    if (config !== undefined && config.commands.length > 0 && sameWorkspace(config.workspace, workspacePath)) {
+      const names = config.commands.map((command) => command.name).filter((name) => name.length <= 64).slice(0, 10);
+      if (names.length > 0 && agentExecHasSandboxProfile(dataDirectory, config.sandboxProfile)) {
+        guidance.push(`- Kernel acceptance can execute these named sandbox checks: ${names.join(", ")}. Use Approved check: <name> as a complete acceptance criterion in a reversible_write step.`);
+      }
+      const operations = ["list_commands", "start_command", "poll_command", "stop_command"].filter((name) => exec.tools?.some((tool) => tool.name === name && tool.risk !== "external" && tool.risk !== undefined));
+      guidance.push(`- Worker command checks: ${["run_command", ...operations].map((name) => `agent-exec.${name}`).join(", ")}. Run a named command from the owner catalog and inspect its exit status.`);
+    }
+  }
+
+  const desktop = servers.find((server) => server.id === "computer-use" && server.enabled);
+  if (desktop?.tools?.some((tool) => tool.name === "snapshot" && tool.risk === "read")) {
+    const actions = ["press", "set_text"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
+    guidance.push("- The Worker can inspect the configured foreground macOS app with computer-use.snapshot. Session and OS permissions apply.");
+    if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions.`);
+  }
+  return guidance;
+}
+
+function sameWorkspace(path: string | undefined, workspace: string): boolean {
+  if (path === undefined) return false;
+  try {
+    return realpathSync(path) === realpathSync(workspace);
+  } catch {
+    return false;
+  }
+}

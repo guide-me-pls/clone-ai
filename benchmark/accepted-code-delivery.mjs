@@ -64,6 +64,7 @@ try {
     const last = request.messages.at(-1);
     if (tools.includes("propose_work_plan")) {
       if (last.role === "tool") return modelReply(request, undefined, undefined, "The acceptance run is queued.");
+      assert.match(request.messages.find((message) => message.role === "system")?.content ?? "", /Kernel acceptance can execute these named sandbox checks: test/);
       return modelReply(request, "propose_work_plan", {
         summary: "Deliver the draft readiness flag",
         deliverableStepId: "deliver",

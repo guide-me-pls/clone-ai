@@ -13,7 +13,7 @@
  * 服务器条目、逐工具风险声明、命令检测启发式，以及服务器包裹每条命令所用的 Seatbelt profile。
  */
 import { access, readFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,6 +96,15 @@ export function agentExecServer(options: {
 
 export type ApprovedCheck = { passed: boolean; detail: string } | { unavailable: string };
 
+export function agentExecHasSandboxProfile(dataDirectory: string, path: string | undefined): boolean {
+  if (process.platform !== "darwin" || path === undefined || path !== agentExecSandboxPath(dataDirectory)) return false;
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export async function runApprovedCheck(dataDirectory: string, workspace: string, name: string): Promise<ApprovedCheck> {
   const catalog = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const enabled = catalog.servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
@@ -106,13 +115,10 @@ export async function runApprovedCheck(dataDirectory: string, workspace: string,
   if (load.config === undefined) return { unavailable: "the owner command catalog is unreadable" };
   try {
     if (realpathSync(load.config.workspace) !== realpathSync(workspace)) return { unavailable: "the command catalog belongs to another workspace" };
-    const requiredProfile = agentExecSandboxPath(dataDirectory);
-    if (process.platform !== "darwin" || load.config.sandboxProfile !== requiredProfile) {
-      return { unavailable: "this check requires the installed macOS sandbox profile" };
-    }
   } catch {
-    return { unavailable: "the workspace or its sandbox profile is unavailable" };
+    return { unavailable: "the workspace is unavailable" };
   }
+  if (!agentExecHasSandboxProfile(dataDirectory, load.config.sandboxProfile)) return { unavailable: "this check requires the installed macOS sandbox profile" };
   if (!load.config.commands.some((command) => command.name === name)) return { unavailable: "the command name is absent from the owner catalog" };
   const result = await runTool("run_command", { name }, { config: { ...load.config, allowUnsandboxed: false }, errors: [] });
   const execution = result.execution;

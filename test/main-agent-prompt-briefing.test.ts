@@ -20,6 +20,7 @@ import test, { type TestContext } from "node:test";
 
 import { prepareCloneHome, resolveClonePaths } from "../src/config/clone-home.ts";
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
+import { browserMcpServer } from "../src/integrations/browser-mcp.ts";
 import { compileMainAgentPrompt } from "../src/main-agent/prompt.ts";
 import { compileBriefing } from "../src/main-agent/situation-briefing.ts";
 import { kernelToolDefinitions } from "../src/main-agent/tools/kernel-tools.ts";
@@ -110,4 +111,18 @@ test("get_situation's description advertises the folder lookup", async (t) => {
   assert.ok(situation);
   assert.match(situation.description, /folders the twin learned/);
   assert.match(situation.description, /foldersOnly/);
+});
+test("the planner sees only enabled acceptance tools for its workspace", async (t) => {
+  const { dataDirectory, project } = await seededHome(t);
+  const config = join(dataDirectory, "mcp.json");
+  const browser = browserMcpServer(project, 8135, { interactive: true });
+  await writeFile(config, JSON.stringify({ servers: [browser, {
+    id: "computer-use", enabled: false, command: "unused", tools: [{ name: "snapshot", risk: "read" }],
+  }] }));
+  const matching = await compileMainAgentPrompt({ dataDirectory, cwd: project });
+  assert.match(matching.systemPrompt, /playwright\.browser_click/);
+  assert.match(matching.systemPrompt, /playwright\.browser_select_option/);
+  assert.doesNotMatch(matching.systemPrompt, /computer-use\.snapshot|Approved check:/);
+  const other = await compileMainAgentPrompt({ dataDirectory, cwd: dataDirectory });
+  assert.doesNotMatch(other.systemPrompt, /Installed acceptance tools|playwright\.browser_click/);
 });

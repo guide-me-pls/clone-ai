@@ -17,6 +17,7 @@
 import { resolve } from "node:path";
 
 import { createJournalStore } from "../core/sqlite-journal.ts";
+import { acceptanceGuidance } from "../integrations/acceptance-guidance.ts";
 import { MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { compileBriefing } from "./situation-briefing.ts";
 import { pushRelevantMemories } from "./memory-push.ts";
@@ -176,6 +177,7 @@ export async function compileMainAgentPrompt(options: {
     });
     const { describeExecutors } = await import("./tools/kernel-tools.ts");
     const executors = await describeExecutors(options.dataDirectory);
+    const acceptance = await acceptanceGuidance(options.dataDirectory, workspacePath).catch(() => []);
     briefing = compiled.text;
     const query = options.query?.trim();
     const pushed = query === undefined || query.length === 0
@@ -192,6 +194,7 @@ export async function compileMainAgentPrompt(options: {
       conversation,
       ...(instructions === undefined ? [] : [instructions.text]),
       executors.text,
+      ...(acceptance.length === 0 ? [] : [["Installed acceptance tools for this task.", ...acceptance].join("\n")]),
       compiled.text,
       ...(pushed === undefined ? [] : [pushed.text]),
     ].join("\n\n");

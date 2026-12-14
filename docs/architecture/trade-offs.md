@@ -76,6 +76,16 @@ future reader should reverse it.
 
 **Reversal condition.** Disable automatic checks if a plan can decide its argv, use the wrong workspace, or run without the sandbox. Replace the explicit criterion with a typed, versioned plan field when planners and clients can all persist and display it.
 
+### Describe installed acceptance capabilities to the planner
+
+**Decision.** Add short planner guidance for the known acceptance integrations when their owner configuration is enabled. List only declared operations. Browser and command guidance require a matching workspace. Native desktop tools identify the selected capability without including command lines or application data. Advertise the explicit Kernel check syntax only when that workspace has an installed command catalog.
+
+**Evidence.** Only a Worker sees its MCP tool schemas. In the earlier end-to-end scenario a script had to put the named check in the plan because the Main Agent could not discover that syntax or tell whether browser and desktop operations were enabled. Codex exposes available tools through its runtime tool catalog.
+
+**Alternatives considered.** Add permanent instructions for every integration or load all configured MCP schemas into the planner. A small conditional capability list keeps planning useful with no extra model call.
+
+**Reversal condition.** Replace the conditional guidance with discovery through the normal planner tool catalog when it can report the same scopes. Remove any hint that advertises an unavailable command or outside-workspace tool.
+
 ## 2026-12-14 — Freeze twenty distinct coding tasks and a measured pass target
 
 **Decision.** Make a twenty-task development manifest the default. Preserve

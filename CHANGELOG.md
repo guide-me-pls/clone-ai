@@ -24,12 +24,14 @@ controls by accessibility reference. It can verify the resulting DOM and
 save a named screenshot. The optional `agent-exec` integration can start,
 poll, and stop owner-approved commands within one Worker step. On macOS the
 Kernel can independently run a named, sandboxed acceptance check and record its exit.
+The Main Agent sees the installed acceptance capabilities for the current workspace.
 
 ### 本地页面交互验收与命令进度
 
 显式启用 Playwright 交互模式后，可以按可访问性节点点击、填写和选择，在操作后查看 DOM 并保存指定截图。
 `agent-exec` 增加命令会话，Worker 可在同一步骤内启动、查看和停止已批准的命令。macOS Kernel 可以
 独立实跑白名单中的具名验收命令并记录退出结果。
+Main Agent 可在规划时看到当前工作区已安装的验收能力。
 
 ### Measure coding efficiency task by task
 
