@@ -31,6 +31,30 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-14 — Freeze the historical regression set and attempt the routing repair
+
+- **Goal and hypothesis.** Put the four real Python jobs into a local re-runnable regression set. Fix the shared failure in which an explicit source edit is sent to an investigation-only Worker. [Trade-off](../architecture/trade-offs.md#2026-12-14--carry-explicit-source-edits-through-to-a-delivery-step)
+- **Benchmark.** `benchmark/real-coding/replay.py` locks each full parent snapshot, the model-visible file map, case spec, oracle and qualification reports. It applies only eligible changes in a fresh parent copy and runs the same pytest suite under Seatbelt without network access. The four empty submissions failed the same seven target checks and passed 115 checks. The four known fixes passed 122/122. The frozen set has already informed development and is a regression set.
+- **Repair chain.** Exported the observed failed Run with `npm run traces -- export`. Automatic approval review rejected using a projection of the private trace for the external repair model. A new scripted offline run with the public slugify fixture reproduced the same read-only dispatch using the actual Main Agent and Kernel. Its exported trace and generic repair brief were the inputs to `runRepairLane` in a non-privileged Docker container with networking disabled. The host relayed model requests to Magpie. One container setup attempt stopped at Git ownership before any model call. The next created `test/regression/native-main-agent-source-edit-dispatch.test.ts` and observed one failing assertion on the base revision. The fix Worker used its full 36 rounds. The repair stopped at the Kernel gate with no accepted commit or green regression. The runtime remains at the prior baseline and has no post-repair live score.
+- **What worked and what remains.** The native dispatch failure is reproducible without a paid model call. The real suite distinguishes the parents from the known fixes. This repair attempt did not produce a candidate. A future trial can address the dispatch decision separately from the prompt guidance. The reversal conditions remain the review-only, mixed-risk plan and authority cases in the trade-off.
+
+**Benchmark run**
+
+- Real regression suite `doc-translate-historical-replay`, `diagnostic`, historical version `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`. Frozen-manifest SHA-256 `5c9289cd8559caa5ba8692565c74fa178d32e0362e4975206403892028d665b5`. Tasks `amm-reference-styling`, `cgm-unknown-element`, `toolbox-published-read`, `toolbox-term-translation`. Both final controls used the same four original oracles and macOS 27.0.1 arm64 with Python 3.12.10. No provider, seed or temperature. One control execution per variant and task, 100-second pytest limit. Results are in `regression-v1/controls-before.json` and `regression-v1/controls-known.json` under the local historical replay directory. A first strict Seatbelt profile blocked Python bootstrap, and a second profile blocked the project's required runtime logs. The final profile allowed logging inside each disposable grading copy. Those setup errors are excluded from controls.
+
+  ```sh
+  python=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12
+  root=.clone-ai/benchmark/doc-translate-replay-2026-12-14/regression-v1
+  scratch=/private/tmp/clone-ai-real-repair-20261214
+  "$python" -B benchmark/real-coding/replay.py freeze --dataset "$root/dataset" --manifest "$root/manifest.json"
+  "$python" -B benchmark/real-coding/replay.py grade --dataset "$root/dataset" --manifest "$root/manifest.json" --out "$scratch/controls-empty-final" --control before
+  "$python" -B benchmark/real-coding/replay.py grade --dataset "$root/dataset" --manifest "$root/manifest.json" --out "$scratch/controls-known-final" --control known
+  ```
+
+- Scripted public reproduction `slugify-lowercase`, one attempt, format `public-reproducer-v1`, no provider or seed. `node --experimental-strip-types /private/tmp/clone-ai-real-repair-20261214/reproduce-public.mjs` with a clean environment, followed by `CLONE_AI_HOME=/private/tmp/clone-ai-real-repair-20261214/public-reproducer/owner npm run traces -- export`. It observed two Main Agent calls, one Worker call, one failed Run and no edit on `533b444`.
+- The repair run used Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, provider sampling defaults, 36 rounds per phase, maximum 8,192 completion tokens, one public trace and one attempt. Docker Linux arm64 Node 26.14.0 with image `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d`. From the Clone AI checkout the invocation was `/usr/bin/env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/Users/qihoo TMPDIR=/private/tmp /opt/homebrew/bin/node /private/tmp/clone-ai-real-repair-20261214/relay.mjs /private/tmp/clone-ai-real-repair-20261214/public-source-533b444.bundle 2`. The recorded run took 115.4 seconds. All 44 requests returned HTTP 200. The journal recorded 649,955 tokens across the test and fix phases. Billing was unavailable. The local `repair-attempt/public-repair-result-2.json` and companion scripts record the two phase IDs and evidence.
+- **Repository checks.** `npm test` passed all 1,663 cases in the clean runtime checkout. `npm run typecheck` and `npm run gate` passed.
+
 ### 2026-12-14 — Magpie DeepSeek historical coding replay
 
 - **Scope and result.** Clone AI's Main Agent, Kernel and Worker used Magpie DeepSeek V4.1 Flash on the four historical tasks. Each model workspace contained the selected historical Python modules and each grading copy contained the full parent snapshot. The reader task covered the backend contract. Pass@1 was **0/4**. Three tasks produced no source edit. The fourth produced an in-scope edit and left both target checks failing. All 115 pre-existing passing checks still passed. The four known fixes passed all 122 selected tests.

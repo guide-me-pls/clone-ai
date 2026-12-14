@@ -6,6 +6,28 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-14 — Carry explicit source edits through to a delivery step
+
+**Decision.** Use the owner's current request and selected workspace to preserve clear local source-edit intent through Main Agent planning. Brief a write-capable Worker to locate the code, edit it and gather the requested verification evidence. When the current request clearly requires a source edit, give the Main Agent corrective feedback if it tries to dispatch the entire task as a standalone read-only job or to declare an information-only plan. A complete delivery plan may contain read-only preparation. The Kernel still decides write authority, approvals and acceptance.
+
+**Evidence.** In four historical coding trials on Magpie DeepSeek V4.1 Flash, the Main Agent opened a read-only Run on every task. Three tasks never reached a write-capable step. The fourth produced a source edit but failed both of its target checks. The independent test set reproduced all seven target failures and accepted all 122 checks on the historical fixed revisions. A scripted model regression should reproduce the wrong dispatch without requiring live inference. A matched live replay with unchanged cases and oracle hashes is needed to measure actual delivery.
+
+**Alternatives considered.** Raising inference limits would give read-only investigation more time. Automatically converting a model-declared read into a write would remove a meaningful authority boundary. Supplying solution paths or reference patches in the replay would change the task. A turn-level contract can preserve explicit owner intent and leave execution within the existing planner and tool permissions.
+
+**Reversal condition.** Revert or narrow the turn-level guard if it blocks an explicit review-only request, quoted example, or genuinely ambiguous request, grants new authority, or prevents a complete mixed-risk plan from running. Revisit the routing hypothesis if the repaired workflow still fails to reach reversible writes on the frozen real tasks. Judge patch correctness with the original independent tests and record remaining failures separately.
+
+**Status.** Assumed. The repair lane reproduced the dispatch failure on a public fixture and stopped in the patch phase. No runtime candidate reached evaluation.
+
+### Keep qualified historical cases reproducible locally
+
+**Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.
+
+**Evidence.** The diagnostic runner kept its working copies under a temporary directory. Later attempts need identical inputs and test hashes to distinguish changes in the agent from changes in the evaluation.
+
+**Alternatives considered.** Reuse only the old score report, or put private artifacts in the public synthetic suite. Neither gives the owner a reproducible private regression set.
+
+**Reversal condition.** Replace this launcher when a maintained scorer can verify the same frozen inputs and red/green controls with equivalent isolation. Re-qualify any case when its source, test or runtime dependency changes.
+
 ## 2026-12-14 — Require broad, paired evidence for Agent efficiency
 
 **Decision.** Freeze a new fifty-task development set with fifty named capabilities and retain the original twenty-task manifest as a separate regression set. Compare the same model, effort, budgets, environment, tasks, repeats, and verifiers. Report token, request, and elapsed-time deltas per task. Journal tokens are the primary resource metric. For this promotion experiment, every new task must show fewer tokens and neither suite may lose a task's pass rate. Show every failed pair and the overall pass@1. Use 95% as the pass@1 target and identify trial counts and uncertainty. The first run freezes a baseline. Cases without a metered baseline completion require additional matched trials before a fifty-task efficiency claim. These public synthetic cases are development evidence.

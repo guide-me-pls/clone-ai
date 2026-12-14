@@ -26,6 +26,19 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— 冻结真实回归集并尝试修复只读派工
+
+- **目标。** 把四道真实任务固定为可复跑的回归集，并修复明确要求改源码却派成只读的共同问题。[取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--将明确的源码修改请求落实到交付步骤)
+- **评测。** `benchmark/real-coding/replay.py` 封存题目、完整父版本、模型可见文件范围及验收测试哈希。独立评分在一次性的父版本副本中应用改动，断网运行原测试。空补丁重现七项失败，其余 115 项通过。历史修复 **4/4 题、122/122 项**。这四题已经用于定位缺陷，作为后续持续回归。
+- **执行链路。** 导出真实失败 Run 后，自动审批拦截了将私有派工轨迹交给外部修复模型。用公开 slugify 用例和脚本化模型重新复现了相同的派工故障。把该轨迹交给 Clone AI 自身双阶段修复通道。测试和补丁在断网、非特权容器内执行。首次容器因检出目录属主问题退出，未调用模型。下一次成功生成回归测试，原版命中一个失败断言。补丁阶段用完 36 轮，Kernel 判定失败。没有通过门禁的提交和新的真实题分数。
+- **复盘。** 原故障可以用公开的小用例复现，真实评分的两组对照结果符合预期。自修复还需要验证更短的定位任务能否完成。只读审查、混合风险交付计划和授权保持用取舍条目中的回滚条件约束。
+
+**Benchmark run**
+
+- `doc-translate-historical-replay`，`diagnostic`，原始版本 `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`。封存清单 SHA-256 `5c9289cd8559caa5ba8692565c74fa178d32e0362e4975206403892028d665b5`。任务 `amm-reference-styling`、`cgm-unknown-element`、`toolbox-published-read`、`toolbox-term-translation`。两组对照各每题一次、pytest 时限 100 秒、无 Provider。macOS 27.0.1 arm64，Python 3.12.10。最终报告为本机评测目录下 `regression-v1/controls-before.json` 和 `regression-v1/controls-known.json`。评分器初次启动和项目日志写入受限的问题已修正并完整复验。[完整命令](optimizations.md#2026-12-14--freeze-the-historical-regression-set-and-attempt-the-routing-repair)
+- 公开复现 `slugify-lowercase` 使用脚本化模型，无外部 Provider。自修复使用 Magpie DeepSeek V4.1 Flash `high`、端点默认采样，单条公开轨迹，每阶段至多 36 轮、每请求至多 8,192 个补全 token。容器内运行用时 115.4 秒，44 次请求均为 HTTP 200，649,955 个 Journal token。费用未取得。失败门禁和运行参数记录在本机 `repair-attempt/public-repair-result-2.json`。
+- **仓库校验。** 干净运行时检出的 `npm test` 1,663 项全部通过。`npm run typecheck`、`npm run gate` 通过。
+
 ### 2026-12-14 —— Magpie DeepSeek 真实代码回放
 
 - **结果。** 用 Magpie DeepSeek V4.1 Flash 驱动 Clone AI 的 Main Agent、Kernel 和 Worker 跑四道历史题，**pass@1 为 0/4**。三题没有源码补丁，一题改了源码但未通过目标验收。模型按题读取选定的历史 Python 模块。独立评分把候选补丁重放到干净的完整父版本，断网运行原有验收测试。候选通过原本就通过的 115 项，七项目标测试仍然失败。历史修复版 122/122。权限题覆盖后端契约。

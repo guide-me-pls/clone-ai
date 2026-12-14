@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Replay frozen historical Python cases offline
+
+Freeze local task inputs and score candidate code on a clean historical parent.
+The scorer runs frozen acceptance tests under macOS Seatbelt and records each
+task's outcome and test count.
+
+### 断网复评封存的真实 Python 用例
+
+封存本地任务输入，在干净的历史版本上评分。评分器通过 macOS Seatbelt 断网执行固定验收测试，记录逐题结果和检查数量。
+
 ### Record the Magpie DeepSeek historical coding replay
 
 Ran four independently graded historical coding tasks. The evaluation log
