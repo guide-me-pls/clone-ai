@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-14 —— 代码评测覆盖二十种任务能力
+
+- **主张。** 开发集的能力覆盖从三种增加到二十种，保留历史三题及其可复评清单。
+- **证据。** `npm run bench:coding -- qualify` 验证二十题，参考解通过 111 项，空补丁的 68 项待实现行为均失败、43 项既有行为均通过。Magpie DeepSeek V4.1 Flash 每题试跑一次，解决 19/20。[资格报告](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json) · [二十题基线](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **记录。** [架构取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标) · [执行链路](optimizations.zh-CN.md#2026-12-14--二十题代码评测)
+
 ## 2026-12-14 —— 代码评分器抓住公开样例假通过
 
 - **主张。** 新评分器能拒绝只记住公开例子的 slugify 补丁，并独立验证三道题的新增行为和应保留的既有行为。

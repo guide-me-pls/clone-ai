@@ -33,29 +33,29 @@ and its dependencies. `CLONE_AI_NATIVE_API_KEY`, when present, stays in the
 host relay. Use `--allow-dirty` for experiments and committed code for a comparison.
 
 The project baseline uses Magpie's `my-provider/deepseek/deepseek-v4.1-flash`.
-The initial protocol sets both Main Agent and Worker reasoning effort to
-`high` and runs three trials per task.
+The twenty-task protocol sets Main Agent and Worker reasoning effort to
+`high` and runs one trial per task in batches of four.
 
 ```sh
 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
 npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
-  --model my-provider/deepseek/deepseek-v4.1-flash --repeat 3 \
-  --timeout-ms 120000 --max-calls 16 --max-completion-tokens 4096 \
+  --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+  --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
   --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
 
 npm run bench:coding -- compare \
-  --baseline benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
+  --baseline .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json \
   --run /path/to/candidate.json
 
 node --experimental-strip-types benchmark/coding/replay.ts \
-  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
-  benchmark/coding/manifest-v1.json
+  .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json
 ```
 
-On commit `ebc6d5e`, the model resolved **7 of 9** trials (pass@1 **77.8%**).
-The parameter-validation task passed all three trials. Slugify and batch
-import passed two each. [Baseline report](../results/coding/coding-run-2026-12-14T02-57-49-574Z.json) · [Review](../../docs/engineering/optimizations.md#2026-12-14--magpie-deepseek-v41-flash-coding-baseline)
+On commit `b033375`, the existing Agent resolved **19 of 20** trials (pass@1
+**95.0%**). [Baseline report](../results/coding/coding-twenty-task-summary-2026-12-14.json) · [Review](../../docs/engineering/optimizations.md#2026-12-14--twenty-task-coding-evaluation)
+
+The repository records the score summary and raw file hashes. The raw report required by `compare` and `replay.ts` is available in the original local runs or from a fresh run.
 
 The default report directory is `.clone-ai/benchmark/coding/`. The runner
 updates one JSON file after each trial, including the patch, per-check result
@@ -98,8 +98,9 @@ asynchronous recovery, state machines, time normalization, serialization,
 refactoring, intervals, cache invalidation, dependency graphs, relevance ranking,
 and immutable updates. The first twenty-task baseline targets at least 95% pass@1
 (19/20 with one trial per task). Use `--dataset benchmark/coding/manifest-v1.json`
-to rerun the original three-task baseline. Models may have seen public tasks and
-solutions. For release acceptance, use
+for the original three tasks or pass that manifest as the second argument to
+`replay.ts` for the historical report (7/9). Models may have seen public tasks
+and solutions. For release acceptance, use
 `--dataset /path/to/manifest.json` with an independently managed `holdout`
 dataset. See [manifest.json](manifest.json) for the format. Its `fixture`,
 `reference` and optional `negative` directories are relative to the manifest.

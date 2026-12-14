@@ -12,11 +12,14 @@ The manifest adds seventeen tasks across compatibility, parsing, numerical
 rounding, asynchronous recovery, state, and cross-module work. Existing
 three-task reports can be replayed with `benchmark/coding/manifest-v1.json`.
 `--concurrency` bounds evaluation of independent trials.
+The first twenty-task Magpie DeepSeek V4.1 Flash run resolved 19/20.
+[Report](benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
 
 ### 代码评测开发集扩到二十题
 
 新增十七道题，覆盖兼容性、解析、数值取整、异步恢复、状态和跨模块修改。原三题报告可用
 `benchmark/coding/manifest-v1.json` 复评，`--concurrency` 可以限制同时运行的独立试跑数。
+首轮 DeepSeek V4.1 Flash 二十题通过 19/20。[报告](benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
 
 ### Coding benchmark with independent verification
 

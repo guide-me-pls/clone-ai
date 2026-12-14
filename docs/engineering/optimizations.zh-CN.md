@@ -26,6 +26,24 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— 二十题代码评测
+
+- **目标。** 用生产 Main Agent 和 Worker 测量二十种不同的编码能力，实测 pass@1 至少 95%。新增十七题均为合成开发用例，旧三题的 Prompt、工作区与判分契约原样保留，历史入口为 `benchmark/coding/manifest-v1.json`。[取舍记录](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)
+- **基线。** 提交 `b033375` 使用原生产提示词和二十题清单，解决 **19/20**，pass@1 **95.0%**。`pagination-zero-limit` 留下未授权的 `page-limit-fix.patch`，被路径范围校验拒绝。Worker 轨迹报告源码已写入，后续派发为了补验收证据扩大了产物范围。整轮 7 分 33 秒，280 次模型请求，1,669,217 个 Journal token，单题中位 49.6 秒、p90 95.0 秒，零基础设施错误、零超时。每题一次，按试跑计数的 Wilson 95% 区间为 76.4%–99.1%。[基线报告](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **验证。** 参考解 111/111，空补丁的 68 项待实现行为全部失败、43 项既有行为全部通过。离线冒烟覆盖实际派发、Worker 写入与重评。首轮 19 份完整补丁离线重评，106 项结果一致。旧三题报告用 v1 清单复评，八份补丁的 54 项结果一致。扩大后的干净检出 `npm test` 共 1,655 项通过，lint、typecheck 和回归门禁通过。新增契约测试验证题数、类型、原三题版本和并发遇到基础设施错误时的结果保存。[资格报告](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json) · [冒烟记录](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+
+**Benchmark run**
+
+- Provider 为 Magpie 的 `my-provider/deepseek/deepseek-v4.1-flash`。Main Agent 和 Worker 强度均为 `high`，Main Agent temperature `0`、seed `20261214`。题集 `clone-coding`、`development`，版本 `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`。完整二十题，无题目抽样。四路并发，每题一次，时限 180 秒，最多 24 次模型请求，每次最多 4,096 个补全 token。宿主 macOS arm64、Node 26.8.1，Docker 29.8.1 Linux arm64，容器 Node 26.14.0。资格校验、冒烟和复评无付费模型调用。未取得网关账单金额。完整命令和归档位置见[英文执行记录](optimizations.md#2026-12-14--twenty-task-coding-evaluation)。
+
+#### 源码交付提示词试验
+
+- **变更。** 候选提交 `cb3d8ef` 提醒 Main Agent 在有明确范围时合并读取和改动，验收条件围绕实际源码交付。Worker 提示新增边界输入的处理顺序，并要求区分源码回读和真正运行测试。[取舍记录](../architecture/trade-offs.zh-CN.md#为有明确边界的源码改动写交付简报)
+- **结果。** 同题集、同预算下，候选 **18/20（90.0%）**，基线 **19/20（95.0%）**。分页题改为通过，124.5 秒和 24 次调用降至 33.1 秒和 10 次。但是 slugify 又在过滤前把 `K` 转成 `k`，配置合并题额外写出范围外的 `__check.mjs`。候选请求从 280 降至 232，Journal token 从 1,669,217 降至 1,303,128，整轮从 7 分 33 秒降至 5 分 45 秒，p90 从 95.0 秒降至 56.8 秒。两轮均无超时或基础设施错误。配对 bootstrap 差值 −5.0 个百分点，95% 区间 −25.0 至 +10.0 个百分点，包含零。候选未达到目标，仓库保留原生产提示词。候选补丁和原始轨迹留在本机评测目录，仓库归档逐题分数及原报告哈希。[候选报告](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **执行链路。** 先写取舍，再在干净本地副本实现并提交。新增提示词契约测试先红后绿，Worker brief 测试 20/20，候选全量 1,656 项通过，typecheck、lint、gate 通过。十九份保存补丁的 106 项复评分一致，其中 105 项通过。两轮各有一份提交因范围拒绝而未保存可复评补丁。每题一次，稳定性和成本都需要更多重复样本。后续候选仍按原题意与独立验收比较。
+
+同一 Magpie 模型、任务、seed、强度、镜像、样本数、并行度和预算。候选干净提交 `cb3d8ef598e5ec5c012fb9b93f6773f5cbe2a99b`。两轮均完整，因未解决任务退出 1；比较和离线复评无模型调用。[Benchmark run 完整命令](optimizations.md#source-delivery-prompt-experiment)
+
 ### 2026-12-14 —— Magpie DeepSeek V4.1 Flash 代码基线
 
 - **范围。** 按所有者指定，用 DeepSeek V4.1 Flash 作为 Clone AI 的基准模型。首份完整基线在干净提交 `ebc6d5e3537a825a22dbfc9c3d6e87447e92b7b1` 上运行，覆盖三道公开开发题。[评分架构取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--代码任务在干净副本里独立验收)
@@ -43,7 +61,7 @@
   两次未解决使运行器退出 1，原始报告按字节归档至 `benchmark/results/coding/`。用 `compare` 对照结果自身，兼容性校验通过且差值为 0。复评使用报告指定的镜像和固定题集，无 Provider、模型或采样，命令逐次打印结果，54 项判定与归档一致。
 
   ```sh
-  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json benchmark/coding/manifest-v1.json
   ```
 
 ### 2026-12-14 —— 独立代码评分抓住公开测试的假通过

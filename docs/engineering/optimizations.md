@@ -31,6 +31,40 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-14 — Twenty-task coding evaluation
+
+- **Goal.** Exercise twenty distinct coding capabilities with the production Main Agent and Worker and measure the owner's 95% pass@1 target. The seventeen additions are synthetic development cases. The original prompts, code fixtures, and cases are identical to the three-task set, which remains at `benchmark/coding/manifest-v1.json`. [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target)
+- **Measurement.** Commit `b033375` ran the expanded manifest with the existing production prompts. It resolved 19/20 for 95.0% pass@1. `pagination-zero-limit` failed the unchanged file-scope check after leaving `page-limit-fix.patch` in the fixture. The transcript reports a source write followed by recovery dispatches seeking extra verification artifacts. The report records 280 model requests and 1,669,217 journal tokens in 7 min 33 s, with a 49.6 s median and 95.0 s p90 per trial. There were zero infrastructure errors and no timeouts. One trial per task gives a trial-level Wilson 95% interval of 76.4%–99.1%. [Complete baseline](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **Correctness.** The twenty references passed all 111 checks. Empty patches failed all 68 changed-behavior checks and passed all 43 regression checks. The scripted smoke exercised the real dispatch, worker write, and regrade path. All 106 checks on the 19 intact first-run submissions matched on offline replay. The pre-existing three-task report still replayed with the v1 manifest (54 matching checks across eight available trials). The expanded checkout passed 1,655 tests, lint, typecheck, and the regression gate. The new contract tests cover the dataset counts and bounded scheduling, including saving a finished batch containing an infrastructure failure. [Qualification](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json) · [Smoke](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+
+**Benchmark run**
+
+- Dataset `clone-coding`, `development`, `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. The twenty task ids and per-task verdicts are in the reports. No task sampling. Magpie `my-provider/deepseek/deepseek-v4.1-flash`, Main Agent and Worker effort `high`, Main Agent temperature `0` and seed `20261214`. One trial per task in batches of four, 180,000 ms per trial, 24 model requests per trial, and up to 4,096 completion tokens per request. Host macOS arm64 and Node 26.8.1, Docker 29.8.1 Linux arm64, verifier image Node 26.14.0. Qualification, smoke and replay consumed no paid model calls. Gateway billing was not retrieved.
+
+  ```sh
+  npm run bench:coding -- qualify --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high npm run bench:coding -- run --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out .clone-ai/benchmark/coding
+  node --experimental-strip-types benchmark/coding/replay.ts .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json
+  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json benchmark/coding/manifest-v1.json
+  ```
+
+#### Source delivery prompt experiment
+
+- **Change and hypothesis.** `cb3d8ef` instructed the production Main Agent to delegate bounded source changes together and name the requested source deliverables. It instructed the Worker to consider operation order at boundaries and distinguish source readback from executed tests. The prompts were the only measured behavior change. [Trade-off](../architecture/trade-offs.md#bounded-code-changes-get-a-source-focused-brief)
+- **Result.** The candidate resolved **18/20 (90.0%)** against **19/20 (95.0%)** on the same tasks and protocol. Pagination passed in 33.1 s and 10 requests, down from 124.5 s and 24 requests on the failing baseline. The candidate lost slugify's Unicode separator case and left `__check.mjs` outside the config task's edit scope. Candidate totals were 232 requests and 1,303,128 journal tokens, versus 280 and 1,669,217. Wall time went from 7 min 33 s to 5 min 45 s, and p90 from 95.0 s to 56.8 s. No timeouts or infrastructure errors in either run. The paired bootstrap estimated a −5.0 percentage point difference (95% interval −25.0 to +10.0, 2,000 replicates, seed 20261130). The interval includes zero. The candidate missed the run target. Its exact patch and raw traces are retained in the local benchmark directory. The committed summary carries scores and raw-report hashes. [Candidate report](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **Execution and verification.** Recorded the decision before editing. The prompt contract test failed on the original prompt, then all 20 Worker brief tests passed on the candidate. The full clean candidate suite passed 1,656 tests. Lint, typecheck and gate passed. Offline replay agreed on all 106 checks across 19 saved candidate submissions, with 105 passing. A scope-rejected submission in each run had no saved in-scope patch. One trial per task limits the estimates of both reliability and cost. Preserve scoped delivery and independent judging when evaluating another candidate.
+
+**Benchmark run**
+
+- Same Magpie, task ids, seed, effort, image, sample count, concurrency and budgets as the baseline above. Candidate used a clean local clone at `cb3d8ef598e5ec5c012fb9b93f6773f5cbe2a99b` and saved the report beside the baseline. The runner exited 1 for each complete run with unresolved tasks. Replaying and comparing the saved files used no model.
+
+  ```sh
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high npm run bench:coding -- run --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding
+  npm run bench:coding -- compare --baseline .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json --run .clone-ai/benchmark/coding/coding-run-2026-12-14T03-58-06-298Z.json
+  node --experimental-strip-types benchmark/coding/replay.ts .clone-ai/benchmark/coding/coding-run-2026-12-14T03-58-06-298Z.json
+  ```
+
 ### 2026-12-14 — Magpie DeepSeek V4.1 Flash coding baseline
 
 - **Scope.** The owner selected DeepSeek V4.1 Flash as Clone AI's reference model. This is the first completed baseline for the three public development tasks under the independent coding grader. The run measured commit `ebc6d5e3537a825a22dbfc9c3d6e87447e92b7b1` with a clean tree. [Grader trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier)
@@ -48,7 +82,7 @@ file keeps every attempt, including the ones that did not work.
   The runner exited 1 for the two unresolved trials. The report was archived byte for byte in `benchmark/results/coding/`. The same file passed the comparison command's compatibility check with zero difference against itself. The replay command used the recorded image and fixed task inputs, with no provider, model, or sampling. It printed the per-trial comparison and 54 matching results against the archived report.
 
   ```sh
-  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json
+  node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json benchmark/coding/manifest-v1.json
   ```
 
 ### 2026-12-14 — Independent code verification catches a public-test false pass

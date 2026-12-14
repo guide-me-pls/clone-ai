@@ -45,6 +45,38 @@ Use independently managed cases for a claim about release readiness. Change
 the run budget in a new protocol when measurements justify a different cost
 or latency target.
 
+### Bounded code changes get a source-focused brief
+
+**Decision.** Give the Main Agent a reusable way to brief bounded source
+edits. Delegate source inspection and implementation together when the owner
+has supplied the paths and scope. Put the named source files and required
+behavior, including compatibility, into the criteria. Request a standalone
+artifact only when it is part of the delivery. Promise a test execution only
+when the tools can provide it. If the worker reports an unmet criterion,
+inspect the evidence and retry the remaining work that can actually be done.
+The Worker checks the effects of operation order on boundary inputs and
+labels a readback as such. This changes prompting and leaves the Kernel's
+independent verification and authority rules in force.
+
+**Evidence.** On the frozen twenty-task baseline, `pagination-zero-limit`
+spent 24 requests and left a `.patch` outside the allowed source scope.
+Its trace says the first write succeeded, and later dispatches pursued a diff
+locator for verification. In the previous three-task run, the batch import
+trace records a verification failure involving an unrelated file and a test
+script, followed by a timeout. The earlier slugify failure also showed an
+operation-order regression. The hypothesis is that grounded criteria reduce
+unnecessary recovery loops and protect explicitly preserved behavior.
+
+**Alternatives considered.** Special-casing the benchmark prompts would only
+change the test input. Relaxing verifier rules would change what completion
+means. A larger budget alone would give extra time to repeat an infeasible
+step. Test the production prompts with the same twenty tasks and provider
+protocol, recording the score, requests and timeouts.
+
+**Reversal condition.** Revert or narrow the prompting change if the matched
+run loses resolution rate, if it skips explicitly requested deliverables, or
+if follow-up data shows more unresolved work or unsupported claims of testing.
+
 ## 2026-12-14 — Coding tasks are graded from a clean fixture with an independent verifier
 
 **Decision.** Add a coding benchmark alongside the owner benchmark. Run the

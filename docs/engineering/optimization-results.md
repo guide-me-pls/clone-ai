@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-14 — The coding benchmark verifies twenty task types
+
+- **Claim.** The development benchmark covers twenty distinct capability labels, up from three. The original tasks and their replay manifest remain available.
+- **Evidence.** `npm run bench:coding -- qualify` passed 20/20 tasks with 111 reference checks, 68 expected target failures on empty patches, and 43 empty-patch regression passes. Magpie DeepSeek V4.1 Flash resolved 19/20 at one trial per task. [Qualification](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json) · [Twenty-task baseline](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
+- **Where.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-14--twenty-task-coding-evaluation)
+
 ## 2026-12-14 — The coding verifier catches a public-test false pass
 
 - **Claim.** The new coding grader rejects the slugify patch that memorizes the visible examples. It independently checks the changed behavior and preserves the original behavior on all three tasks.

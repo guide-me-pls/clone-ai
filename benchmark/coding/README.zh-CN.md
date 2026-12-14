@@ -24,27 +24,27 @@ npm run bench:coding -- smoke
 作答容器能读挂载的 Clone AI 运行时源码与依赖。API Key（若有）通过 `CLONE_AI_NATIVE_API_KEY`
 留在宿主转发器。`--allow-dirty` 供开发中试跑，正式对照使用已提交的代码。
 
-本项目的基准模型是 Magpie 中的 `my-provider/deepseek/deepseek-v4.1-flash`。首次基线固定 Main Agent 和 Worker 的推理强度为 `high`，每题运行三次。
+本项目的基准模型是 Magpie 中的 `my-provider/deepseek/deepseek-v4.1-flash`。二十题基线的 Main Agent 和 Worker 强度均为 `high`，每题一次，四路并行。
 
 ```sh
 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
 CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
 npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
-  --model my-provider/deepseek/deepseek-v4.1-flash --repeat 3 \
-  --timeout-ms 120000 --max-calls 16 --max-completion-tokens 4096 \
+  --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+  --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
   --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
 
 npm run bench:coding -- compare \
-  --baseline benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
+  --baseline .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json \
   --run /path/to/candidate.json
 
 node --experimental-strip-types benchmark/coding/replay.ts \
-  benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json \
-  benchmark/coding/manifest-v1.json
+  .clone-ai/benchmark/coding/coding-run-2026-12-14T03-49-16-144Z.json
 ```
 
-在提交 `ebc6d5e` 上，模型解决 **7/9** 次，pass@1 **77.8%**。参数校验三次全过，slugify 和批量导入各通过两次。
-[基线报告](../results/coding/coding-run-2026-12-14T02-57-49-574Z.json) · [复核记录](../../docs/engineering/optimizations.zh-CN.md#2026-12-14--magpie-deepseek-v41-flash-代码基线)
+扩大题集后，原版 Agent 在 `b033375` 上解决 **19/20**，pass@1 **95.0%**。[二十题报告](../results/coding/coding-twenty-task-summary-2026-12-14.json) · [复核记录](../../docs/engineering/optimizations.zh-CN.md#2026-12-14--二十题代码评测)
+
+仓库记录逐题得分和原始报告哈希。`compare` 和 `replay.ts` 使用原始报告，可从本机原运行目录读取，或按上面的命令重新生成。
 
 默认输出到 `.clone-ai/benchmark/coding/`。`run` 每次试跑后更新同一份 JSON，保留允许范围内的补丁、
 逐项评分和简短工具轨迹。模型调用次数与单次补全上限分别由 `--max-calls` 和 `--max-completion-tokens`
@@ -68,7 +68,8 @@ node --experimental-strip-types benchmark/coding/replay.ts \
 `2` 表示输入无效、题目校验失败或基础设施未跑完。
 
 内置二十题是公开开发集，适合回归和诊断。首次二十题基线以 pass@1 至少 95% 为目标，一题一次时对应至少 19/20。
-历史三题基线用 `--dataset benchmark/coding/manifest-v1.json` 重跑。公开仓库里的题目与参考解可能已被模型见过。发布验收可用
+历史三题报告记录了 **7/9**。运行历史题目时传入 `--dataset benchmark/coding/manifest-v1.json`，复评历史报告时将该清单作为 `replay.ts` 的第二个参数。
+公开仓库里的题目与参考解可能已被模型见过。发布验收可用
 `--dataset /path/to/manifest.json` 指向独立维护的 `holdout` 题集。格式沿用 [manifest.json](manifest.json)，
 其中 `fixture`、`reference` 和可选的 `negative` 均为相对清单的目录。由题集维护者控制权限并记录题目在候选版本
 选定前的封存或之后的新增时间与暴露情况。`holdout` 标签只记录操作方提供的来源。
