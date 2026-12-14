@@ -1,16 +1,5 @@
 # Optimization results
 
-## 2026-12-14 — Local browser actions and independent acceptance
-
-- The same Chrome fixture stops before form entry in observation mode and
-  records one correct submission in interaction mode. The independent
-  endpoint received no requests from a redirect to another port. The output
-  included a valid 15,640-byte PNG. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)
-- A Worker can start an approved command and obtain the exit and bounded output
-  later in the step. In a separate production Kernel integration, the same
-  approved check failed the Run at exit 7 and completed it at exit 0 after
-  the source change. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools) · [Trade-offs](../architecture/trade-offs.md#let-a-worker-start-and-observe-an-approved-command-by-session-id)
-
 **English** · [简体中文](optimization-results.zh-CN.md)
 
 This file records **what actually worked**, one entry per verified improvement,
@@ -25,6 +14,26 @@ of the decision and its reversal. The reasoning and the execution chain stay in
 citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
+
+## 2026-12-14 — Local browser actions and independent acceptance
+
+- The same Chrome fixture stops before form entry in observation mode and
+  records one correct submission in interaction mode. The independent
+  endpoint received no requests from a redirect to another port. The output
+  included a valid 15,640-byte PNG. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)
+- A Worker can start an approved command and obtain the exit and bounded output
+  later in the step. In a separate production Kernel integration, the same
+  approved check failed the Run at exit 7 and completed it at exit 0 after
+  the source change. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools) · [Trade-offs](../architecture/trade-offs.md#let-a-worker-start-and-observe-an-approved-command-by-session-id)
+
+## 2026-12-14 — Efficiency comparisons distinguish savings across coding tasks
+
+- The old comparison only showed correctness per task. The new report shows
+  cost per task and checks that both revisions completed before counting a
+  saving. Reanalysis found savings on 10 of 20 tasks and two quality losses in
+  the earlier prompt change. The new public breadth suite qualified all 50
+  scenarios, with 221 reference outcomes and matching empty-patch controls.
+  [Report](../../benchmark/results/coding/coding-breadth-baseline-2026-12-14.json) · [Trade-off](../architecture/trade-offs.md#2026-12-14--require-broad-paired-evidence-for-agent-efficiency) · [Execution](optimizations.md#2026-12-14--fifty-task-efficiency-baseline)
 
 ## 2026-12-14 — The coding benchmark verifies twenty task types
 

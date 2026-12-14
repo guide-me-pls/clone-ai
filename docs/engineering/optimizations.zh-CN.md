@@ -26,12 +26,23 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-14 —— 五十题降耗基线
+
+- **目标与门禁。** 新增 50 道能力各异的开发题，原 20 题保留回归。按题对照，同一尝试两版都通过且记录到 token 时才计入降耗。现在总 pass@1 目标至少 95%，每题通过率无下降，且新题逐题降低 Journal token 才接受降耗结论。[取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--用跨任务配对证据验证-agent-降耗)
+- **独立资格校验。** 参考解 221/221，空补丁保留 107 项旧行为，114 项目标行为均按预期失败。原 20 题哈希原样保留。用新规则重算上轮原始数据，两版均通过且用量可比较的有 17 题，其中 10 题降耗，`slugify-lowercase` 和 `settings-layer-precedence` 回退。[逐题摘要](../../benchmark/results/coding/coding-breadth-baseline-2026-12-14.json)
+- **新基线。** 原生产提示词测得 **42/50（84.0%）**，3 题超时、5 题未解决、基础设施错误 0，Wilson 95% 区间为 71.5%–91.7%。24 分 45 秒，701 次模型请求、3,897,276 个已记录 Journal token。末批有一小段时间与旧题复跑共享网关，最后一题超时且未返回 Journal 用量。两项未解决停在待审批，一项耗尽请求上限。题集测试 JavaScript 交付，界面、办公主题对应业务逻辑，另用真实应用流程验证 GUI 能力。
+- **候选与边界。** 精简提示词候选 `a7adff6` 将 Main Agent 固定文本由 9,989 字符压到 2,863，典型 Worker 文本由 999 压到 433。契约测试 38 项通过。自动审批拒绝将尚未发布的候选提示词发送给 DeepSeek，候选未跑分、未合入。原始跑分方案的文件读取边界也被拦截，之后做了合成工作区限制。离线脚本确认 Main Agent 和 Worker 都拒绝读取外部探针，并交付 6/6 评分补丁，新的原版运行获准实测。[取舍](../architecture/trade-offs.zh-CN.md#把评测模型的文件读取限制在合成工作区)
+
+**Benchmark run**
+
+- `clone-coding-breadth`，`development`，版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`。全 50 题每题一次，无抽样。Magpie DeepSeek V4.1 Flash，Main Agent 与 Worker 强度为 `high`，Main Agent temperature `0`、seed `20261214`，Worker 采样由端点决定。并发 4，180 秒时限，24 次模型请求，每请求至多 4,096 个补全 token。macOS arm64、Node 26.8.1，Docker Linux arm64、容器 Node 26.14.0。未获取模型账单。复现命令、原始报告位置、哈希和控制结果见[英文记录](optimizations.md#2026-12-14--fifty-task-efficiency-baseline)。
+
 ### 2026-12-14 —— 参考 Codex 实现浏览器、命令和原生验收
 
 - **目标。** 让同一个 Agent 能操作本地界面并获得独立验收证据。源码核对使用官方 `openai/codex@8b7448bd1489ccff187abb4d59a35809f9fd020d`，追到动态工具、过程 ID、计划、差异跟踪和桌面应用权限配置。[功能清单](codex-capability-roadmap.zh-CN.md)
 - **浏览器。** 原观察模式因缺 `browser_type` 在同一表单中断。交互模式填写项目名、选择优先级、点击保存，独立服务收到一条正确回执，界面显示已保存，PNG 文件实收 15,640 字节。点击跳转到另一个回环端口时，目标服务收到 0 次请求。实跑 Chrome 与 Playwright MCP 0.0.85。首次尝试发现自动快照写文件，改用显式快照后通过。[取舍](../architecture/trade-offs.zh-CN.md#按可访问性节点操作本地预览)
 - **命令。** 旧命令需要等退出。现在可以先取得会话 ID，再查看最终输出与退出码。进程测试验证了退出 3、开始和结束输出、主动停止、超时、跨进程句柄拒绝、步骤结束清理。原同步与沙箱接口也通过测试。[取舍](../architecture/trade-offs.zh-CN.md#worker-按句柄启动查看和停止已批准命令)
-- **验收。** 以前默认验收器没有接通已批准命令。现在 `Approved check: test` 由生产 Kernel 从所有者清单实跑。集成用例中代码未满足要求时退出 7，Run 失败。修改源码后同一命令退出 0，Run 完成。测试覆盖未授权名称、附带参数和只读步骤。[取舍](../architecture/trade-offs.zh-CN.md#由-kernel-运行显式声明的已批准验收命令)
+- **验收。** 以前默认验收器没有接通已批准命令。现在 `Approved check: test` 由生产 Kernel 从所有者清单实跑。集成用例中代码未满足要求时退出 7，Run 失败。修改源码后同一命令退出 0，Run 完成。shell 权限改为只观察后进入待复核。测试覆盖未授权名称、附带参数和只读步骤。[取舍](../architecture/trade-offs.zh-CN.md#由-kernel-运行显式声明的已批准验收命令)
 - **原生应用。** 增加 Swift MCP 和安装命令，按 bundle ID 选择应用。编译、工具枚举、无权限和后台拒绝已经测到。实机在 `com.apple.loginwindow`，计算器无法进入可操作的前台，正向读取、点击和文字输入还需桌面会话复测。[取舍](../architecture/trade-offs.zh-CN.md#按所有者指定的应用读取和操作-macos-界面)
 - **执行记录。** 先落取舍，再按功能逐项开发，浏览器用独立回执，开发测试读取真实退出。无子 Agent 或付费模型调用。本机旧 Workspace-Bench 忽略目录残留断链，整库套件使用干净检出。跨步骤服务、执行中继续引导、办公产物和原生视觉验收见清单。
 

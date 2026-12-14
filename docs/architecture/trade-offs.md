@@ -68,7 +68,7 @@ future reader should reverse it.
 
 ### Verify explicit named checks through the owner command catalog
 
-**Decision.** Recognize a complete acceptance-criterion line of the form `Approved check: <name>`. The Kernel invokes that command only through the installed `agent-exec` catalog, with the configured workspace, trusted runtime command implementation and a required OS sandbox. It reports the check name and actual exit status. Ordinary prose keeps its existing verifier. A missing catalog, workspace mismatch, unapproved name or unavailable sandbox leaves the criterion for owner review.
+**Decision.** Recognize a complete acceptance-criterion line of the form `Approved check: <name>`. The Kernel invokes that command only through the installed `agent-exec` catalog, with the configured workspace, trusted runtime command implementation and a required OS sandbox. Check current shell authority for `agent-exec <name>` before a new execution at acceptance. It reports the check name and actual exit status. Ordinary prose keeps its existing verifier. A missing catalog, refused shell action, workspace mismatch, unapproved name or unavailable sandbox leaves the criterion for owner review.
 
 **Evidence.** The production test verifier has an empty approved-arguments list. The command tool already has owner-approved names and a sandbox, but a Worker reporting that it ran a test supplies no independent result. This leaves a gap between implementation and acceptance.
 

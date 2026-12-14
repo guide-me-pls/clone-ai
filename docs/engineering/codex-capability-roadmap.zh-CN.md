@@ -1,5 +1,7 @@
 # 参照 Codex 实现 Clone AI 的开发与日常工作链路
 
+[English](codex-capability-roadmap.md)
+
 核对版本为 OpenAI `openai/codex@8b7448bd1489ccff187abb4d59a35809f9fd020d`，2026-12-14 的官方 `main`。公开源码可追到 Agent 循环、工具调度、App Server、命令会话、差异跟踪、浏览器来源配置和原生应用权限配置。原生应用的截图、可访问性树和输入后端以官方产品文档为参考。Clone AI 沿用自身 Main Agent、Kernel 与 Worker，通过可独立验收的功能逐项实现。[OpenAI 开源列表](https://learn.chatgpt.com/docs/open-source) · [原生 Computer Use](https://learn.chatgpt.com/docs/computer-use)
 
 ## 开发顺序

@@ -767,6 +767,7 @@ export class CloneRuntime {
     await this.changeStatus(run.id, "verifying");
     const verification = await this.#verifier.verify({
       run: this.requireRun(run.id),
+      task,
       plan,
       evidence: this.#state.evidenceByRun[run.id] ?? [],
     });

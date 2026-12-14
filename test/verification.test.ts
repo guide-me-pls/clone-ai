@@ -529,6 +529,11 @@ test("the production Kernel grades the actual delivered code through the owner's
   const after = await verify();
   assert.equal(after.status, "completed");
   assert.match(after.verification?.summary ?? "", /test exited 0/);
+  await writeFile(join(dataDirectory, "policies.json"), JSON.stringify({ version: 1, domains: { shell: "observe" }, policies: [] }));
+  await assembly.authority.load();
+  const restricted = await verify();
+  assert.equal(restricted.status, "waiting_review");
+  assert.match(restricted.verification?.unverifiedCriteria?.[0] ?? "", /shell domain is observe-only/);
   assert.match(await readFile(join(workspace, "accept.mjs"), "utf8"), /ready \? 0 : 7/);
 });
 

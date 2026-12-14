@@ -1,0 +1,861 @@
+{
+  "kind": "coding-breadth-baseline-summary",
+  "format": 1,
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda",
+    "tasks": [
+      {
+        "id": "chart-axis-domain",
+        "source": "routine",
+        "capability": "chart-scaling",
+        "promptHash": "ce70eee7a44aa72f1d5e70a4c5c7f164fe44127fbe5718fb73cc6b6588820589"
+      },
+      {
+        "id": "attachment-caption",
+        "source": "challenge",
+        "capability": "unicode-rendering",
+        "promptHash": "4a1ea98e6910cdc9e8fd5b1e273882a35b9fe9ba2fdad0af3d9f464803f572c8"
+      },
+      {
+        "id": "department-rollup",
+        "source": "routine",
+        "capability": "grouped-reporting",
+        "promptHash": "b936b772620a814fbb689879e0095b3cc5895ab6bfede7bdc87162fd431d5cd9"
+      },
+      {
+        "id": "format-incident-window",
+        "source": "routine",
+        "capability": "duration-formatting",
+        "promptHash": "da765d8382d9366c2c8bf3e995212dc9643e39f1e6b5aacbe5a30af36820d5de"
+      },
+      {
+        "id": "warehouse-redirect",
+        "source": "challenge",
+        "capability": "canonical-identifier",
+        "promptHash": "416a0dfa7e3ba8bd5edb08b8e4ba5355990f4ed7aed6ba8beac6c3608f456dac"
+      },
+      {
+        "id": "form-required-fields",
+        "source": "routine",
+        "capability": "field-validation",
+        "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+      },
+      {
+        "id": "inventory-backorder",
+        "source": "routine",
+        "capability": "stock-allocation",
+        "promptHash": "c4f61bdac26d804c7f5769e2ac2b8d6c344f2b0df1d02ab7aa71bdec968416e7"
+      },
+      {
+        "id": "export-column-projection",
+        "source": "routine",
+        "capability": "tabular-projection",
+        "promptHash": "9e645c0c6744223ddc691b0da80a3872a694e0939731aa2abb769fb930085423"
+      },
+      {
+        "id": "weighted-survey",
+        "source": "routine",
+        "capability": "weighted-aggregation",
+        "promptHash": "cf4e0ae38a4d519f9bf95cd9b8828994e1e9cabd19cce3cbe3655e1e1f1f07b8"
+      },
+      {
+        "id": "threshold-buckets",
+        "source": "routine",
+        "capability": "ordered-thresholding",
+        "promptHash": "fb67e3fe08cd4295e80e95693f905e60e265b12f9a6d346553c3dc1605259e2e"
+      },
+      {
+        "id": "release-note-blocks",
+        "source": "routine",
+        "capability": "markdown-structure",
+        "promptHash": "47306caf0757c13b060140f5449272f08561d5597d9998451dc65ab3be1d9fc2"
+      },
+      {
+        "id": "evidence-paths",
+        "source": "challenge",
+        "capability": "relative-link-resolution",
+        "promptHash": "59db52add87ab3f24a488041d8ac3c39f9c4e7e3130a59040d88b0982824da8a"
+      },
+      {
+        "id": "support-ticket-redaction",
+        "source": "routine",
+        "capability": "data-minimization",
+        "promptHash": "7a81e4c30a1681015e6255bc550d37ae8975668c57c6a4c15443116417b28cf6"
+      },
+      {
+        "id": "draft-revision-merge",
+        "source": "routine",
+        "capability": "version-conflict-detection",
+        "promptHash": "c950f485fdd6fa171bda9c14009a5c4387fc32d2aa5f47f9053be7bde8c01e9c"
+      },
+      {
+        "id": "filter-calendars",
+        "source": "routine",
+        "capability": "working-day-calculation",
+        "promptHash": "08c725b13269b4b4e9ad94d4edf6927e4bb66c38b80b62f42ee02f53a8aa36d2"
+      },
+      {
+        "id": "merge-retrieval-hits",
+        "source": "challenge",
+        "capability": "search-result-fusion",
+        "promptHash": "cf998991edca28a1d8c115610f5bbd84ca49bbfd88122bc2968be4b11eb68fc8"
+      },
+      {
+        "id": "move-before-card",
+        "source": "routine",
+        "capability": "drag-reorder-semantics",
+        "promptHash": "d252f244ba6ae44ef3a441dc0f813e114beb7304395751b2f5847ed04f58f30b"
+      },
+      {
+        "id": "bundle-discount",
+        "source": "routine",
+        "capability": "checkout-discount-selection",
+        "promptHash": "b17c86fdecbc38bb933458b60a1cc2b2d65c73a4084623b2a607cb692ac0d45a"
+      },
+      {
+        "id": "hook-retry-schedule",
+        "source": "routine",
+        "capability": "retry-backoff",
+        "promptHash": "f85a501e2f40395e305ff68209002b16f569b44ce4272a4fad2ed288f1d6da9a"
+      },
+      {
+        "id": "ordered-provider-probe",
+        "source": "routine",
+        "capability": "async-short-circuit",
+        "promptHash": "8c7067b86a3a7ec3537264c46c3080c5e0fe198739f7f8cd10dfe4055b048641"
+      },
+      {
+        "id": "duplicate-job-receipts",
+        "source": "challenge",
+        "capability": "event-idempotency",
+        "promptHash": "ff9cece984025d29d376c9aea1758d9a29a99f00088dbdf8101fad600b0aa15c"
+      },
+      {
+        "id": "pause-duration-ledger",
+        "source": "challenge",
+        "capability": "work-timer-state-machine",
+        "promptHash": "b72f06f8c071b2094f87ea3b408d4c42f379e97af3f0d68a8edbc0d7e544e12f"
+      },
+      {
+        "id": "push-counter-window",
+        "source": "challenge",
+        "capability": "rolling-rate-limit",
+        "promptHash": "b8084e6ddb2085da6bfa472d99b45da9558ad8e290d0479961d3e5cd090dba2a"
+      },
+      {
+        "id": "form-save-response",
+        "source": "routine",
+        "capability": "ui-save-feedback",
+        "promptHash": "d2a1c7f4b1864abff21d69c9ec75f4d15be31f277bc5557601b7633ebd08f9f5"
+      },
+      {
+        "id": "shelf-filter-query",
+        "source": "routine",
+        "capability": "ui-url-state",
+        "promptHash": "aacb672828592b4294e40838d063f3a744a5270e1c0389974c8f5adbe78d9698"
+      },
+      {
+        "id": "preview-locale-pack",
+        "source": "routine",
+        "capability": "localization-fallback",
+        "promptHash": "6e970328b97ef0fd06495d355f8706fb4b3aea1282de87ea278911ba5bcf7be1"
+      },
+      {
+        "id": "close-modal-focus",
+        "source": "challenge",
+        "capability": "keyboard-focus-restoration",
+        "promptHash": "508f335e161506bc73a2554f9081f31f3ad1f9347c828b3bc95478d0a238bb51"
+      },
+      {
+        "id": "column-sort-cycle",
+        "source": "routine",
+        "capability": "ui-sorting-interaction",
+        "promptHash": "58de38fc071ae3f5d91ab120c9d47f68c10d13e31062ea826ce515b774bbafc0"
+      },
+      {
+        "id": "import-record-locations",
+        "source": "routine",
+        "capability": "diagnostic-source-location",
+        "promptHash": "e5f001306bbe32c1d398eefe0c16130084ce618e41f6d1df293524765ba3c9e3"
+      },
+      {
+        "id": "contract-response-code",
+        "source": "challenge",
+        "capability": "cross-layer-api-mapping",
+        "promptHash": "0eebfc5af7c152aa4cbc47e3ce7d96a8408a9810aec77701228ca2bc97737238"
+      },
+      {
+        "id": "settle-resource-reservations",
+        "source": "challenge",
+        "capability": "transactional-reservation",
+        "promptHash": "980addbfdf2a602c3de3b53bb817259e5e5752b7cdcbea86d8a11687ff1e9b72"
+      },
+      {
+        "id": "stream-line-reassembly",
+        "source": "challenge",
+        "capability": "stream-framing",
+        "promptHash": "684a354b42d47e5977410dd23f89560c5e2a0adbaaf39824ef4a68714a03df9e"
+      },
+      {
+        "id": "worker-control-report",
+        "source": "routine",
+        "capability": "cancellation-outcome",
+        "promptHash": "919cdfce6c1fbd2a242ca14ffcec8a0bd89f3d05a4ea5b1b3a7f1081898462a6"
+      },
+      {
+        "id": "plan-dependency-waves",
+        "source": "challenge",
+        "capability": "bounded-schedule-ordering",
+        "promptHash": "11ff895099ab7c993042e5b5d9c1160eb95c75edd5a15c6aec0eebd2c736e98d"
+      },
+      {
+        "id": "check-artifact-manifest",
+        "source": "routine",
+        "capability": "deliverable-completeness",
+        "promptHash": "010346136dd632a39ae19dd2a9e18f6197855ef6f0e3cd8513d4c5f9aae4b1e3"
+      },
+      {
+        "id": "result-provenance-summary",
+        "source": "routine",
+        "capability": "evidence-provenance",
+        "promptHash": "43e1264df529cf921f907cd7e522d9d5a05d564c6d52442183217572ee564b9b"
+      },
+      {
+        "id": "select-review-thread",
+        "source": "routine",
+        "capability": "conversation-continuation",
+        "promptHash": "76adda76726b4a915027a95ecbdbc08980bc9c05bc0125400b5ae9cc419ae74f"
+      },
+      {
+        "id": "locale-sheet-variance",
+        "source": "routine",
+        "capability": "spreadsheet-difference",
+        "promptHash": "a69eca844704a52d3e7994b8c542fc69124c5898d6099fd7c719eb508c7efa1d"
+      },
+      {
+        "id": "deck-section-timing",
+        "source": "routine",
+        "capability": "presentation-timeline",
+        "promptHash": "0f343b18b2983cdf0caa075d1dca169cfad27f76d247a038f6d190362c41c904"
+      },
+      {
+        "id": "quote-duplicate-citations",
+        "source": "routine",
+        "capability": "citation-ordering",
+        "promptHash": "b09f196c0cf0e06880ac534d7cab673f04cab496cf3a270d5f2bf90162924d6a"
+      },
+      {
+        "id": "cli-verbosity-switches",
+        "source": "routine",
+        "capability": "cli-option-precedence",
+        "promptHash": "50af2ac425e5f12a0b5566dc70a584306029584263cb7e6d7fb0d98c4b73d6d9"
+      },
+      {
+        "id": "queue-cancel-owned-job",
+        "source": "routine",
+        "capability": "permission-aware-queue-update",
+        "promptHash": "c9feb05879b5e25365a955dd52a8c3c46a53f1b671a1db02aca4a7053eca2038"
+      },
+      {
+        "id": "build-error-tail",
+        "source": "routine",
+        "capability": "compiler-diagnostic-selection",
+        "promptHash": "f25ddd70c9e594467f653dbb6248467bd6f157c44c23bc309c15a83546be3c45"
+      },
+      {
+        "id": "test-shard-plan",
+        "source": "challenge",
+        "capability": "balanced-test-distribution",
+        "promptHash": "e45a4f5e7872382a0756cecacad5d57a849b05a376be186f682e54c40dbd163f"
+      },
+      {
+        "id": "worker-time-percentile",
+        "source": "routine",
+        "capability": "latency-percentile",
+        "promptHash": "09deced6f29a46c13c16750f0c47ac6a24a125f02f5382eee7174555d089d001"
+      },
+      {
+        "id": "json-record-import",
+        "source": "challenge",
+        "capability": "error-tolerant-ndjson",
+        "promptHash": "4e33591da6a0290759f8fa1738b63338fcbf3b4031556c4815241661d7f2341b"
+      },
+      {
+        "id": "rank-reviewer-confidence",
+        "source": "routine",
+        "capability": "inter-rater-agreement",
+        "promptHash": "f8f193f1ff1b829ccd3644eaaf8df3194d7556f1c7274ee50579313cdcb776b7"
+      },
+      {
+        "id": "retention-cutoff",
+        "source": "routine",
+        "capability": "record-retention-rule",
+        "promptHash": "1b4a2e8d4aa66b14761bae9fdec776bf3182d033ff1a886b51b22fe1671fda4b"
+      },
+      {
+        "id": "patch-worklist-rename",
+        "source": "challenge",
+        "capability": "change-log-normalization",
+        "promptHash": "2bddc51e1f36c9c79552e5f67c6aea827e0a605c33ed22bda9b4e008aa92c721"
+      },
+      {
+        "id": "resolve-template-variables",
+        "source": "challenge",
+        "capability": "single-pass-templating",
+        "promptHash": "cd55cdaa27642e597f23f17dd29ebd3f8efba95a3da107dcefb2ddcaed1ebaa0"
+      }
+    ]
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 180000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "89ef80a57badcd815d7b62c22556384bfad2d8b6cca2c806779d748753cdac01",
+    "evaluatorVersion": "5f1a2bdd3aa3ecc0d2abc045601204b682e1ce92006f274c003d1aed89507057",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 1,
+    "concurrency": 4
+  },
+  "git": {
+    "gitCommit": "cfbac2b58099d5f25623334bb90ce6f3cacd2dd5",
+    "dirty": false
+  },
+  "startedAt": "2026-12-14T06:38:43.430Z",
+  "finishedAt": "2026-12-14T07:03:28.568Z",
+  "rawSha256": "32537fd8961d4bd61af432377950ff567c6067eb844492c51d9809e586db3a06",
+  "summary": {
+    "attempted": 50,
+    "evaluated": 50,
+    "resolved": 42,
+    "unresolved": 5,
+    "timedOut": 3,
+    "infrastructureErrors": 0,
+    "passAt1": 0.84,
+    "trialInterval": {
+      "k": 42,
+      "n": 50,
+      "rate": 0.84,
+      "low": 0.7148578393696501,
+      "high": 0.916625793219666,
+      "z": 1.959963984540054
+    },
+    "medianMs": 54146,
+    "p90Ms": 114771,
+    "modelRequests": 701,
+    "tokens": 3897276
+  },
+  "tasks": [
+    {
+      "taskId": "chart-axis-domain",
+      "status": "resolved",
+      "modelRequests": 15,
+      "modelResponses": 15,
+      "tokens": 79488,
+      "durationMs": 57961,
+      "failedChecks": []
+    },
+    {
+      "taskId": "attachment-caption",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 53006,
+      "durationMs": 43761,
+      "failedChecks": []
+    },
+    {
+      "taskId": "department-rollup",
+      "status": "resolved",
+      "modelRequests": 15,
+      "modelResponses": 15,
+      "tokens": 85391,
+      "durationMs": 53713,
+      "failedChecks": []
+    },
+    {
+      "taskId": "format-incident-window",
+      "status": "unresolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "tokens": 36983,
+      "durationMs": 25886,
+      "failedChecks": [
+        "an-hour",
+        "remainder",
+        "whole-hours"
+      ]
+    },
+    {
+      "taskId": "warehouse-redirect",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 53656,
+      "durationMs": 37857,
+      "failedChecks": []
+    },
+    {
+      "taskId": "form-required-fields",
+      "status": "unresolved",
+      "modelRequests": 19,
+      "modelResponses": 19,
+      "tokens": 99269,
+      "durationMs": 79109,
+      "failedChecks": [
+        "own-field"
+      ]
+    },
+    {
+      "taskId": "inventory-backorder",
+      "status": "resolved",
+      "modelRequests": 12,
+      "modelResponses": 12,
+      "tokens": 61953,
+      "durationMs": 47631,
+      "failedChecks": []
+    },
+    {
+      "taskId": "export-column-projection",
+      "status": "resolved",
+      "modelRequests": 14,
+      "modelResponses": 14,
+      "tokens": 72954,
+      "durationMs": 73240,
+      "failedChecks": []
+    },
+    {
+      "taskId": "weighted-survey",
+      "status": "unresolved",
+      "modelRequests": 24,
+      "modelResponses": 24,
+      "tokens": 113035,
+      "durationMs": 87824,
+      "failedChecks": [
+        "unequal",
+        "zero-weights",
+        "ignored-row"
+      ]
+    },
+    {
+      "taskId": "threshold-buckets",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 50308,
+      "durationMs": 28298,
+      "failedChecks": []
+    },
+    {
+      "taskId": "release-note-blocks",
+      "status": "resolved",
+      "modelRequests": 11,
+      "modelResponses": 11,
+      "tokens": 67929,
+      "durationMs": 44916,
+      "failedChecks": []
+    },
+    {
+      "taskId": "evidence-paths",
+      "status": "timeout",
+      "modelRequests": 21,
+      "modelResponses": 20,
+      "tokens": 148015,
+      "durationMs": 180967
+    },
+    {
+      "taskId": "support-ticket-redaction",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 56893,
+      "durationMs": 28193,
+      "failedChecks": []
+    },
+    {
+      "taskId": "draft-revision-merge",
+      "status": "resolved",
+      "modelRequests": 15,
+      "modelResponses": 15,
+      "tokens": 78789,
+      "durationMs": 91485,
+      "failedChecks": []
+    },
+    {
+      "taskId": "filter-calendars",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 57822,
+      "durationMs": 42652,
+      "failedChecks": []
+    },
+    {
+      "taskId": "merge-retrieval-hits",
+      "status": "resolved",
+      "modelRequests": 16,
+      "modelResponses": 16,
+      "tokens": 94580,
+      "durationMs": 54579,
+      "failedChecks": []
+    },
+    {
+      "taskId": "move-before-card",
+      "status": "resolved",
+      "modelRequests": 14,
+      "modelResponses": 14,
+      "tokens": 70013,
+      "durationMs": 63592,
+      "failedChecks": []
+    },
+    {
+      "taskId": "bundle-discount",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 48813,
+      "durationMs": 27753,
+      "failedChecks": []
+    },
+    {
+      "taskId": "hook-retry-schedule",
+      "status": "resolved",
+      "modelRequests": 13,
+      "modelResponses": 13,
+      "tokens": 76945,
+      "durationMs": 60509,
+      "failedChecks": []
+    },
+    {
+      "taskId": "ordered-provider-probe",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 58786,
+      "durationMs": 31698,
+      "failedChecks": []
+    },
+    {
+      "taskId": "duplicate-job-receipts",
+      "status": "resolved",
+      "modelRequests": 19,
+      "modelResponses": 19,
+      "tokens": 92577,
+      "durationMs": 79047,
+      "failedChecks": []
+    },
+    {
+      "taskId": "pause-duration-ledger",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 48234,
+      "durationMs": 24451,
+      "failedChecks": []
+    },
+    {
+      "taskId": "push-counter-window",
+      "status": "timeout",
+      "modelRequests": 17,
+      "modelResponses": 16,
+      "tokens": 93619,
+      "durationMs": 180924
+    },
+    {
+      "taskId": "form-save-response",
+      "status": "resolved",
+      "modelRequests": 11,
+      "modelResponses": 11,
+      "tokens": 63003,
+      "durationMs": 34347,
+      "failedChecks": []
+    },
+    {
+      "taskId": "shelf-filter-query",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 58561,
+      "durationMs": 45620,
+      "failedChecks": []
+    },
+    {
+      "taskId": "preview-locale-pack",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 53442,
+      "durationMs": 47349,
+      "failedChecks": []
+    },
+    {
+      "taskId": "close-modal-focus",
+      "status": "resolved",
+      "modelRequests": 24,
+      "modelResponses": 24,
+      "tokens": 132922,
+      "durationMs": 114771,
+      "failedChecks": []
+    },
+    {
+      "taskId": "column-sort-cycle",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 61123,
+      "durationMs": 57015,
+      "failedChecks": []
+    },
+    {
+      "taskId": "import-record-locations",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 51900,
+      "durationMs": 34845,
+      "failedChecks": []
+    },
+    {
+      "taskId": "contract-response-code",
+      "status": "resolved",
+      "modelRequests": 19,
+      "modelResponses": 19,
+      "tokens": 111446,
+      "durationMs": 76253,
+      "failedChecks": []
+    },
+    {
+      "taskId": "settle-resource-reservations",
+      "status": "resolved",
+      "modelRequests": 17,
+      "modelResponses": 17,
+      "tokens": 101266,
+      "durationMs": 94230,
+      "failedChecks": []
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "status": "resolved",
+      "modelRequests": 23,
+      "modelResponses": 23,
+      "tokens": 157135,
+      "durationMs": 133663,
+      "failedChecks": []
+    },
+    {
+      "taskId": "worker-control-report",
+      "status": "resolved",
+      "modelRequests": 17,
+      "modelResponses": 17,
+      "tokens": 107531,
+      "durationMs": 61613,
+      "failedChecks": []
+    },
+    {
+      "taskId": "plan-dependency-waves",
+      "status": "unresolved",
+      "modelRequests": 16,
+      "modelResponses": 16,
+      "tokens": 98158,
+      "durationMs": 62175,
+      "failedChecks": [
+        "layers",
+        "missing",
+        "cycle"
+      ]
+    },
+    {
+      "taskId": "check-artifact-manifest",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 52202,
+      "durationMs": 34416,
+      "failedChecks": []
+    },
+    {
+      "taskId": "result-provenance-summary",
+      "status": "resolved",
+      "modelRequests": 11,
+      "modelResponses": 11,
+      "tokens": 64440,
+      "durationMs": 38107,
+      "failedChecks": []
+    },
+    {
+      "taskId": "select-review-thread",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 57520,
+      "durationMs": 34023,
+      "failedChecks": []
+    },
+    {
+      "taskId": "locale-sheet-variance",
+      "status": "resolved",
+      "modelRequests": 24,
+      "modelResponses": 24,
+      "tokens": 120774,
+      "durationMs": 110957,
+      "failedChecks": []
+    },
+    {
+      "taskId": "deck-section-timing",
+      "status": "resolved",
+      "modelRequests": 18,
+      "modelResponses": 18,
+      "tokens": 107713,
+      "durationMs": 106213,
+      "failedChecks": []
+    },
+    {
+      "taskId": "quote-duplicate-citations",
+      "status": "resolved",
+      "modelRequests": 15,
+      "modelResponses": 15,
+      "tokens": 83856,
+      "durationMs": 96063,
+      "failedChecks": []
+    },
+    {
+      "taskId": "cli-verbosity-switches",
+      "status": "resolved",
+      "modelRequests": 15,
+      "modelResponses": 15,
+      "tokens": 81204,
+      "durationMs": 51000,
+      "failedChecks": []
+    },
+    {
+      "taskId": "queue-cancel-owned-job",
+      "status": "resolved",
+      "modelRequests": 11,
+      "modelResponses": 11,
+      "tokens": 67792,
+      "durationMs": 38795,
+      "failedChecks": []
+    },
+    {
+      "taskId": "build-error-tail",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 48773,
+      "durationMs": 27085,
+      "failedChecks": []
+    },
+    {
+      "taskId": "test-shard-plan",
+      "status": "resolved",
+      "modelRequests": 19,
+      "modelResponses": 19,
+      "tokens": 113605,
+      "durationMs": 133889,
+      "failedChecks": []
+    },
+    {
+      "taskId": "worker-time-percentile",
+      "status": "resolved",
+      "modelRequests": 21,
+      "modelResponses": 21,
+      "tokens": 115981,
+      "durationMs": 61918,
+      "failedChecks": []
+    },
+    {
+      "taskId": "json-record-import",
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "tokens": 50742,
+      "durationMs": 33970,
+      "failedChecks": []
+    },
+    {
+      "taskId": "rank-reviewer-confidence",
+      "status": "resolved",
+      "modelRequests": 14,
+      "modelResponses": 14,
+      "tokens": 82822,
+      "durationMs": 52601,
+      "failedChecks": []
+    },
+    {
+      "taskId": "retention-cutoff",
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "tokens": 57184,
+      "durationMs": 38311,
+      "failedChecks": []
+    },
+    {
+      "taskId": "patch-worklist-rename",
+      "status": "unresolved",
+      "modelRequests": 18,
+      "modelResponses": 18,
+      "tokens": 97123,
+      "durationMs": 101418,
+      "failedChecks": [
+        "rename",
+        "dedup",
+        "dir-boundary"
+      ]
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "status": "timeout",
+      "modelRequests": 17,
+      "modelResponses": 16,
+      "tokens": 0,
+      "durationMs": 185397
+    }
+  ],
+  "historicalTwentyTaskComparison": {
+    "baseline": "b0333756993f5f73535c606cb6bf6c04e31ec772",
+    "candidate": "cb3d8ef598e5ec5c012fb9b93f6773f5cbe2a99b",
+    "baselineResolved": 19,
+    "candidateResolved": 18,
+    "meteredPassPairs": 17,
+    "reducedTasks": [
+      "args-limit-contract",
+      "batch-import-conflicts",
+      "csv-quoted-fields",
+      "stable-priority-sort",
+      "teaser-public-compatibility",
+      "event-mapping-layer",
+      "inclusive-date-ranges",
+      "clear-memoized-report",
+      "dependency-order-cycles",
+      "weighted-search-ranking"
+    ],
+    "regressedTasks": [
+      "slugify-lowercase",
+      "settings-layer-precedence"
+    ],
+    "qualityPassed": false,
+    "efficiencyPassed": false
+  }
+}

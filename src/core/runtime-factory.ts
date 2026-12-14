@@ -160,6 +160,11 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
   const failureCatalog = await loadOutcomeCatalog(paths.dataDirectory);
   const authority = new StandingPolicyStore(paths.dataDirectory, journal);
   await authority.load();
+  const policy = new AuthorityPolicyEngine({
+    config: () => authority.snapshot(),
+    // Repair worktrees already isolate writes. 修复工作树本身隔离写入。
+    ...(options.workspaceWritable === true ? { writableSandbox: true } : {}),
+  });
 
   // The executors the Kernel will accept in a plan. Read once here and cached
   // in a mutable set that a settings change can refresh, so validation stays
@@ -240,14 +245,22 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
     runtime = new CloneRuntime({
       capacityGate,
       journal,
-      policy: new AuthorityPolicyEngine({
-        config: () => authority.snapshot(),
-        // The repair lane's worktree is a sandbox, not the owner's machine.
-        // 修复通道的 worktree 是沙箱，不是所有者的机器。
-        ...(options.workspaceWritable === true ? { writableSandbox: true } : {}),
-      }),
+      policy,
       verifier: evidenceKinds === undefined
-        ? createDefaultVerifier({ workspacePath: paths.workspacePath, checkNamed: (name) => runApprovedCheck(paths.dataDirectory, paths.workspacePath, name) })
+        ? createDefaultVerifier({
+          workspacePath: paths.workspacePath,
+          checkNamed: async (name, { run, step, task }) => {
+            if (task === undefined) return { unavailable: "the run's task is unavailable for authorization" };
+            const decision = policy.evaluate({
+              run,
+              task,
+              step: { ...step, scopes: [{ domain: "shell", resource: `agent-exec ${name}`, access: "exec" }] },
+              approved: false,
+            });
+            if (decision.outcome !== "allowed") return { unavailable: decision.reason };
+            return runApprovedCheck(paths.dataDirectory, paths.workspacePath, name);
+          },
+        })
         // Only the plugins a narrowed evidence set can satisfy: the test plugin
         // would otherwise demand evidence the worker is not allowed to record.
         // 只保留收窄后的证据集能满足的插件；否则测试插件会索要 Worker 不允许记录的证据。

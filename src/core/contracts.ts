@@ -699,5 +699,5 @@ export interface PolicyJudgeResult {
 export type PolicyJudge = (input: PolicyJudgeInput) => Promise<PolicyJudgeResult>;
 
 export interface Verifier {
-  verify(input: { run: Run; plan: WorkPlan; evidence: Evidence[] }): Promise<VerificationResult>;
+  verify(input: { run: Run; plan: WorkPlan; evidence: Evidence[]; task?: Task }): Promise<VerificationResult>;
 }

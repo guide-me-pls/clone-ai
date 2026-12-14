@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 
-import type { Evidence, PlanStep, Verifier, VerificationResult } from "./contracts.ts";
+import type { Evidence, PlanStep, Run, Task, Verifier, VerificationResult } from "./contracts.ts";
 import type { ApprovedCheck } from "../integrations/agent-exec-mcp.ts";
 import { verifiedWorkspacePath } from "./verified-workspace-path.ts";
 
@@ -22,6 +22,8 @@ export function silentPass(runId: string): VerificationResult {
   };
 }
 
+type VerifyNamedCheck = (name: string, context: { run: Run; step: PlanStep; task?: Task }) => Promise<ApprovedCheck>;
+
 /**
  * Runs a named test command only if trusted code independently approved the
  * exact arguments. Model-authored plan text alone cannot authorize execution.
@@ -32,9 +34,9 @@ export class TestCommandVerifier implements Verifier {
   readonly #timeoutMs: number;
   readonly #runner: typeof runProcess;
   readonly #approvedCommands: readonly (readonly string[])[];
-  readonly #checkNamed?: (name: string) => Promise<ApprovedCheck>;
+  readonly #checkNamed?: VerifyNamedCheck;
 
-  constructor(options: { workspacePath?: string; timeoutMs?: number; runner?: typeof runProcess; approvedCommands?: readonly (readonly string[])[]; checkNamed?: (name: string) => Promise<ApprovedCheck> } = {}) {
+  constructor(options: { workspacePath?: string; timeoutMs?: number; runner?: typeof runProcess; approvedCommands?: readonly (readonly string[])[]; checkNamed?: VerifyNamedCheck } = {}) {
     this.#workspacePath = options.workspacePath;
     this.#timeoutMs = options.timeoutMs ?? 30_000;
     this.#runner = options.runner ?? runProcess;
@@ -46,25 +48,22 @@ export class TestCommandVerifier implements Verifier {
     const failures: string[] = [];
     const unverified: string[] = [];
     const checked: string[] = [];
-    const namedResults = new Map<string, Promise<ApprovedCheck>>();
     const summaries: string[] = [];
     let sawTest = false;
     for (const step of input.plan.steps) {
       const named = step.acceptanceCriteria.filter((criterion) => /^\s*Approved check\b/i.test(criterion));
       if (named.length > 0) {
         sawTest = true;
+        const names = new Set<string>();
         for (const criterion of new Set(named)) {
           const name = /^\s*Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})\s*$/i.exec(criterion)?.[1];
           if (name === undefined || this.#checkNamed === undefined || step.risk !== "reversible_write") {
             unverified.push(`${step.title}: named checks require a command name, a write-capable step and an enabled catalog`);
             continue;
           }
-          let check = namedResults.get(name);
-          if (check === undefined) {
-            check = this.#checkNamed(name);
-            namedResults.set(name, check);
-          }
-          const result = await check;
+          if (names.has(name)) continue;
+          names.add(name);
+          const result = await this.#checkNamed(name, { run: input.run, step, task: input.task });
           const label = `${step.title}: ${name}`;
           if ("unavailable" in result) unverified.push(`${label}: ${result.unavailable}`);
           else if (!result.passed) failures.push(`${label} ${result.detail}`);
