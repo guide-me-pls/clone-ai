@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Record source interface contracts for two coding fixtures
+
+The breadth fixtures describe the existing duration and change-event fields.
+The original grading inputs and expected results remain fixed. The coding
+Worker checks one changed behavior and one retained boundary before reporting.
+
+### 补齐两道代码题的源码接口契约
+
+广度夹具补齐既有的耗时和变更事件字段，评分输入与预期结果保持一致。源码 Worker 收尾前回读一个变更场景和一个应保留的边界场景。
+
 ### Enforce owner-named source files during direct edits
 
 An explicit limit to named source files can route a request to the coding

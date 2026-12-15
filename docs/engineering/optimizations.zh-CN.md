@@ -26,11 +26,25 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 给广度夹具补齐源码接口契约
+
+- **改动和验证。** 记录耗时和变更事件夹具的起始输入字段。源码 Worker 简报增加通用边界回读。50 道题原题面、可改路径、测试输入和预期结果保持一致。新增夹具正文形成新数据集版本，历史成绩仍可从对应提交复跑。[取舍](../architecture/trade-offs.zh-CN.md#在独立评分前提供历史接口契约)
+- **执行。** 对照失败补丁和起始源码，补齐两份接口文档，用原镜像验证控制组。`npm test` 通过 1,672/1,672，`npm run typecheck`、`npm run gate` 与 `git diff --check` 通过。自动审批拦截了带未公开 Worker 指令的一次真实在线尝试，尚未向模型发出请求，本机保留之前的回放。
+
+**Benchmark run**
+
+- `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding/contract-controls-20261215`。Development `clone-coding-breadth`，版本 `95d1c1429e5b20f5f963e703c08e59b2f17b5ded61b45f3b195c96b3b99ee84b`，无 Provider、采样或种子。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。两题的空补丁和参考解均满足原预期。报告 `contract-controls-20261215/coding-qualify-2026-12-15T02-47-58-122Z.json`。若控制组变了、泄露了解法、或混用了新旧版本结果，撤回夹具修改。
+
 ### 2026-12-15 —— 按明确的源码文件列表限制写入
 
 - **目标与假设。** 用户列出允许修改的文件时，用该列表识别源码任务并限制写入。Worker 可读取项目中的其他上下文。冲突、问法与引用仍走原对话路径。[取舍](../architecture/trade-offs.zh-CN.md#识别用户明确限定的源码修改文件)
 - **改动与功能验收。** `src/planning/source-edit-request.ts` 识别明确文件列表，`src/main-agent/source-delivery.ts`、`src/core/runtime.ts` 和 `src/workers/native-agent-worker.ts` 执行文件约束。`node --experimental-strip-types --test test/run-main-query.test.ts` 覆盖桌面入口、多个目标、输入不可变规则、只读反例以及仓库内其他文件拒写。静态检查识别了广度集 50 题中的 50 个明确约束，上一版的源码任务识别为 4 题。这个数字衡量路由覆盖。全量 `npm test` 通过 1,672/1,672，`npm run typecheck`、`npm run gate` 和 `git diff --check` 均通过。
 - **执行与回退。** 使用公开轨迹定位失配，再通过脚本化 Worker 和项目沙箱复现。第一版回归用例点名了受限文件，Kernel 在派发前停止。调整用例后，放行被点名的文件并验证受限文件仍拒写。若出现审查误派或配对退化，收窄或撤回该路由。成功率和成本以提交后的实测为准。
+- **`d61e343` 实测。** 原广度集 46/50，相对原基线仅 `test-shard-plan` 退化。可配对且两版都通过的 41 道全部降耗，合计 3,097,469 → 464,988 token。原 20 道为 19/20，`slugify-lowercase` 相对于两版基线退化。两组质量门禁均未通过，候选保留在评测分支。[后续取舍](../architecture/trade-offs.zh-CN.md#在独立评分前提供历史接口契约)
+
+**Benchmark run**
+
+- 沿用下一条的完整命令、环境、数据集版本和题目。输出目录改为 `source-file-limits-breadth-20261215` 和 `source-file-limits-regression-20261215`。Magpie DeepSeek V4.1 Flash high，每题一次，并发 4，180 秒、24 次、4,096 输出 token。广度 316.0 秒、278 次、581,092 token，原 20 题 111.9 秒、113 次、287,999 token。所有控制组和试跑都完成。两个输出目录的原始报告依次为 `coding-run-2026-12-15T02-36-36-340Z.json`、`coding-run-2026-12-15T02-42-39-684Z.json`。两组 `compare` 输出各自的 `paired.json`，原 20 题另保存相对于 `32ca3c2` 的 `paired-vs-32ca3c2.json`。
 
 ### 2026-12-15 —— 公开代码题同协议复跑
 
