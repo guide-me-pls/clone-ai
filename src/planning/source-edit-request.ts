@@ -13,6 +13,9 @@ const TEST_REQUEST = /\b(?:verify|validate|run\s+(?:the\s+)?tests?|tests?\s+(?:m
 const SKIP_TESTS = /\b(?:do not run|don['’]t run|skip|without running)\s+(?:the\s+)?tests?\b|(?:不(?:要|用)?|无需|跳过)\s*(?:运行|执行|跑)?\s*(?:回归)?测试/iu;
 const NAMED_CHECK = /(?:^|[\s`"“])Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})(?=$|[\s`"”'。。，,；;])/giu;
 const WORKSPACE_DECLARATION = /(?:^|[\s，。；])(?:(?:project|workspace) root(?:\s+is)?|working in|work in|根目录(?:是|为)|工作区(?:是|为|在)|项目在)\s*[:：]?\s*(`[^`\n]+`|"[^"\n]+"|(?:~\/|\/|[A-Za-z]:[\\/])[^\s，。；;]+)/giu;
+const LIMITED_EDIT = /(?:\b(?:limit|restrict|confine)\s+(?:(?:the|your)\s+)?(?:edits|changes|modifications)\s+to|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)|(?:只|仅)(?:能|准)?(?:修改|更改|编辑|改))\s*[:：]?\s*([\w.@~:/\\-]+(?:\s*(?:,|，|、|和|\band\b)\s*(?:(?:新建|创建|create\s+|add\s+)\s*)?[\w.@~:/\\-]+\.[\w-]+)*)/giu;
+const LIMITED_REFERENCE = /(?:只|仅)(?:修改|更改|编辑|改)(?:这个|该|此)(?:实现|源码|源代码)?文件|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)\s+this\s+(?:source\s+)?file\b/iu;
+const EDIT_PATH = /^(?:[\w.@~:/\\-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)$/iu;
 
 function requestProse(text: string): string {
   return text.replace(/^\s*(?:```|~~~)[^\n]*\n[\s\S]*?^\s*(?:```|~~~)[^\n]*$/gm, " ")
@@ -22,11 +25,41 @@ function requestProse(text: string): string {
     .trim();
 }
 
+function containsNoFileWrite(prose: string, hasExplicitTargets: boolean): boolean {
+  if (!hasExplicitTargets) return NO_WRITE.test(prose);
+  const behavior = /\b(?:return|returns)\b[^.!?\n]{0,180}\bwithout writing(?=\s*[.!?)])|(?:不|不要|不得)\s*修改\s*(?:传进来|传入|输入|参数|原数组|源数组)[^。；\n]*/giu;
+  return NO_WRITE.test(prose.replace(behavior, " "));
+}
+
 /** Select only explicit local implementation requests. 只识别明确要求本地改动源码的请求。 */
 export function isSourceEditRequest(text: string): boolean {
   const prose = requestProse(text);
-  if (prose.length === 0 || NO_WRITE.test(prose) || QUESTION.test(prose) || MULTI_STAGE.test(prose) || EXTERNAL_ACTION.test(prose)) return false;
-  return EXPLICIT_SOURCE_CHANGE.test(prose) || (EDIT_VERB.test(prose) && SOURCE_PATH.test(prose));
+  const paths = limitedSourcePaths(text);
+  const hasExplicitTargets = (paths?.length ?? 0) > 0;
+  if (prose.length === 0 || containsNoFileWrite(prose, hasExplicitTargets) || QUESTION.test(prose) || MULTI_STAGE.test(prose) || EXTERNAL_ACTION.test(prose)) return false;
+  return EXPLICIT_SOURCE_CHANGE.test(prose) || (EDIT_VERB.test(prose) && SOURCE_PATH.test(prose)) || hasExplicitTargets;
+}
+
+/** The user explicitly limited edits to these files. 用户明确将修改限定为这些文件。 */
+export function limitedSourcePaths(text: string): string[] | undefined {
+  const paths = new Set<string>();
+  const prose = requestProse(text);
+  for (const match of prose.matchAll(LIMITED_EDIT)) {
+    const selected = match[1]!.split(/\s*(?:,|，|、|\band\b|和)\s*/iu)
+      .map((path) => path.replace(/^(?:(?:新建|创建)\s*|(?:create|add)\s+)/iu, "").replace(/\.$/, ""));
+    if (selected.some((path) => !EDIT_PATH.test(path))) return undefined;
+    for (const path of selected) paths.add(path);
+  }
+  if (paths.size === 0 && LIMITED_REFERENCE.test(prose)) {
+    for (const match of prose.matchAll(/[\w.@~:/\\-]+/gu)) {
+      const path = match[0].replace(/\.$/, "");
+      if (!EDIT_PATH.test(path)) continue;
+      paths.add(path);
+      if (paths.size > 1) return undefined;
+    }
+    if (paths.size === 0) return undefined;
+  }
+  return [...paths];
 }
 
 /** Explicit absolute project roots in the owner's request. 用户请求明确给出的绝对项目路径。 */

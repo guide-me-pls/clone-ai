@@ -13,6 +13,7 @@ import { CloneConfigStore } from "../src/config/clone-config.ts";
 import { resolveClonePaths } from "../src/config/clone-home.ts";
 import { agentExecSandboxPath, agentExecSandboxProfile, agentExecServer } from "../src/integrations/agent-exec-mcp.ts";
 import { OwnerQuestionBroker } from "../src/main-agent/owner-questions.ts";
+import { isSourceEditRequest, limitedSourcePaths } from "../src/planning/source-edit-request.ts";
 import { NativeAgentWorker } from "../src/workers/native-agent-worker.ts";
 import { fileTools } from "../src/workers/native-worker-factory.ts";
 import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
@@ -225,6 +226,17 @@ test("the source edit route carries the installed named check to the Kernel", { 
   }
 });
 
+test("explicit file limits work with runtime behavior constraints and several source paths", () => {
+  const english = "On a conflict, return the current record without writing. Limit the changes to `src/read.ts` and add `src/types.ts`.";
+  const chinese = "修正 src/list.py 中的排序。不要修改传入的数组。只改这个实现文件。";
+  assert.equal(isSourceEditRequest(english), true);
+  assert.deepEqual(limitedSourcePaths(english), ["src/read.ts", "src/types.ts"]);
+  assert.equal(isSourceEditRequest(chinese), true);
+  assert.deepEqual(limitedSourcePaths(chinese), ["src/list.py"]);
+  assert.equal(isSourceEditRequest("Explain the reported change without writing. Limit the changes to src/read.ts."), false);
+  assert.equal(limitedSourcePaths("Only edit this file. See src/read.ts and src/types.ts."), undefined);
+});
+
 test("a Git project named from the desktop root receives edits and both check results", { skip: process.platform !== "darwin" }, async (t) => {
   const { requests, dataDirectory } = await turnHarness(t);
   const workspacePath = await mkdtemp(join(tmpdir(), "clone-main-coding-project-"));
@@ -243,8 +255,9 @@ test("a Git project named from the desktop root receives edits and both check re
   await writeFile(outside, "outside sentinel");
   await symlink(outside, join(workspacePath, "outside-link.mjs"));
   await symlink(danglingTarget, join(workspacePath, "dangling-link.mjs"));
-  await writeFile(join(workspacePath, "restricted.mjs"), "policy sentinel");
-  const result = await runMainAgentQuery(dataDirectory, `Workspace root is ${workspacePath}. Fix the code in state.mjs. Approved check: test`, { workspacePath: "/" });
+  await mkdir(join(workspacePath, "src"));
+  await writeFile(join(workspacePath, "src", "restricted.mjs"), "policy sentinel");
+  const result = await runMainAgentQuery(dataDirectory, `Workspace root is ${workspacePath}. The expected ready state is true. Limit the changes to \`state.mjs\`. Approved check: test`, { workspacePath: "/" });
   assert.equal(requests.length, 0);
   const [run] = result.newRuns;
   assert.equal(run?.status, "queued");
@@ -253,7 +266,7 @@ test("a Git project named from the desktop root receives edits and both check re
   t.after(assembly.close);
   await assembly.authority.addPolicy({
     label: "Protect one project file", maxAutonomy: "observe",
-    scopes: [{ domain: "files", resource: join(workspacePath, "restricted.mjs"), access: "write" }],
+    scopes: [{ domain: "files", resource: join(workspacePath, "src"), access: "write" }],
   });
   let round = 0;
   const tools = fileTools();
@@ -266,15 +279,17 @@ test("a Git project named from the desktop root receives edits and both check re
         const results = request.messages.filter((message) => message.role === "tool");
         if (round === 1) return { content: null, toolCalls: [
           call("outside", "read_file", { path: outside }),
+          call("in-project-other", "edit_file", { path: "accept.mjs", old_text: "7", new_text: "0" }),
           call("symlink", "write_file", { path: "outside-link.mjs", content: "must not write" }),
           call("dangling", "write_file", { path: "dangling-link.mjs", content: "must not create" }),
-          call("restricted", "write_file", { path: "restricted.mjs", content: "must not write" }),
+          call("restricted", "write_file", { path: "src/restricted.mjs", content: "must not write" }),
           call("other", "run_check", { name: "unapproved" }),
           call("no-op", "edit_file", { path: "state.mjs", old_text: "false", new_text: "false" }),
           call("before", "run_check", { name: "test" }),
         ] };
         if (round === 2) {
           assert.match(String(results.find((row) => row.toolCallId === "outside")?.content), /outside the selected/);
+          assert.match(String(results.find((row) => row.toolCallId === "in-project-other")?.content), /outside the step's granted write roots/);
           assert.match(String(results.find((row) => row.toolCallId === "symlink")?.content), /outside the selected/);
           assert.match(String(results.find((row) => row.toolCallId === "dangling")?.content), /does not resolve/);
           assert.match(String(results.find((row) => row.toolCallId === "restricted")?.content), /only allow observing/);
@@ -296,12 +311,12 @@ test("a Git project named from the desktop root receives edits and both check re
   });
   const execution = await assembly.runtime.execute(run!.id, new StaticAgentRegistry([worker]));
   const failure = (await assembly.journal.list()).find((event) => event.type === "execution.failed");
-  assert.equal(execution.status, "completed", JSON.stringify(failure?.payload ?? execution.verification));
+  assert.equal(execution.status, "completed", JSON.stringify(failure?.payload ?? execution.verification ?? execution.run));
   assert.match(execution.verification?.summary ?? "", /test exited 0/);
   assert.equal(await readFile(join(workspacePath, "state.mjs"), "utf8"), "export const ready = true;\n");
   assert.equal(await readFile(outside, "utf8"), "outside sentinel");
   await assert.rejects(readFile(danglingTarget), { code: "ENOENT" });
-  assert.equal(await readFile(join(workspacePath, "restricted.mjs"), "utf8"), "policy sentinel");
+  assert.equal(await readFile(join(workspacePath, "src", "restricted.mjs"), "utf8"), "policy sentinel");
 });
 
 test("review, examples, staged changes and external work stay on the conversational path", async (t) => {
@@ -312,6 +327,8 @@ test("review, examples, staged changes and external work stay on the conversatio
     "Review the patch for src/parser.ts. Do not edit the code.",
     "The reported request was ‘make a change’. \"Fix the parser in src/parser.ts.\"",
     "Example request `Please fix the parser in src/parser.ts.`",
+    "Example request `Limit the changes to src/parser.ts`",
+    "Please explain how to limit the changes to src/parser.ts.",
     "帮我看一下怎么修复代码。",
     "先给出方案再等我批准，然后修改代码。",
     "Fix the parser in src/parser.ts and git push the branch.",

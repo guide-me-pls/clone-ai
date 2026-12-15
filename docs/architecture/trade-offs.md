@@ -58,6 +58,16 @@ future reader should reverse it.
 
 **Reversal condition.** Disable or narrow the route if a review or ambiguous request gets a write plan, if it touches a different project, if an approval is lost, or if paired regression quality declines. Keep the first-attempt score of the unchanged acceptance tests and report recoveries separately.
 
+### Recognize an explicit source-file edit boundary
+
+**Decision.** Treat an instruction limiting changes to named files as a source edit when it names concrete source paths. For such a request the selected project remains readable and writes are limited to the named paths. Phrases asking how to edit, requiring a plan first, or asking for external actions continue through the conversational entry point.
+
+**Evidence.** The public regression rerun reached the scoped Worker on nine of the twenty prompts. All seven successful pairs among them lowered Journal tokens. Most of the fifty breadth prompts use a concrete edit boundary without an adjacent verb such as “fix” or “implement”. On `worker-control-report`, the general route dispatched an investigation and waited for a clarification while no edit was written. Several scope-bearing requests already name the files and a repository contract.
+
+**Alternatives considered.** Route every programming question as an edit, infer a source scope from filenames alone, or make the general charter shorter. An explicit edit boundary carries the owner's authorization and an enforceable path list. Other forms remain on the general route.
+
+**Reversal condition.** Narrow the recognition rule if a review, quoted request or cross-workspace task enters an edit plan. Keep changes out of files outside the explicit list. Retain paired scores and revert the broader rule if validated quality declines.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

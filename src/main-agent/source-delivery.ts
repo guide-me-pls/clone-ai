@@ -7,7 +7,7 @@ import { declaredWriteTargets } from "../authority/write-scopes.ts";
 import type { Run } from "../core/contracts.ts";
 import { installedSandboxCheckNames } from "../integrations/acceptance-guidance.ts";
 import { buildResponsibilityPlan } from "../planning/fallback-planner.ts";
-import { declaredSourceWorkspaces, isSourceEditRequest, sourceRequestChecks } from "../planning/source-edit-request.ts";
+import { declaredSourceWorkspaces, isSourceEditRequest, limitedSourcePaths, sourceRequestChecks } from "../planning/source-edit-request.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
 import { loadProjectInstructions } from "./project-instructions.ts";
 import { createKernelRuntimeSession, proposePlanToKernel } from "./tools/kernel-tools.ts";
@@ -35,12 +35,17 @@ export async function proposeSourceDelivery(input: SourceDeliveryInput): Promise
   const filesystemRoot = canonicalPath(resolve("/"));
   const workspace = configured === filesystemRoot || configured === undefined ? declarations[0] : configured;
   if (workspace === undefined || (declarations[0] !== undefined && declarations[0] !== workspace)) return undefined;
+  const namedTargets = limitedSourcePaths(input.text);
+  if (namedTargets === undefined) return undefined;
+  const writeTargets = [...new Set(namedTargets.map((path) => canonicalPath(path.startsWith("~/") ? path : resolve(workspace, path))))];
   const dataDirectory = canonicalPath(input.dataDirectory);
   if (pathWithin(workspace, filesystemRoot) || pathWithin(workspace, canonicalPath(homedir())) || isForbiddenPath(workspace)
     || pathWithin(workspace, dataDirectory) || pathWithin(dataDirectory, workspace)
     || forbiddenRoots().some((root) => pathWithin(workspace, root))
-    || declaredWriteTargets(input.text).some((target) => !pathWithin(workspace, canonicalPath(target)))) return undefined;
+    || [...writeTargets, ...declaredWriteTargets(input.text)].some((target) => isForbiddenPath(target) || !pathWithin(workspace, canonicalPath(target)))) return undefined;
   if (!(await stat(workspace).catch(() => undefined))?.isDirectory()) return undefined;
+  if ((await Promise.all(writeTargets.map((path) => stat(path).catch(() => undefined))))
+    .some((info) => info !== undefined && !info.isFile())) return undefined;
   if ((configured === undefined || configured === filesystemRoot)
     && !(await stat(resolve(workspace, ".git")).catch(() => undefined))) return undefined;
 
@@ -71,7 +76,7 @@ export async function proposeSourceDelivery(input: SourceDeliveryInput): Promise
         ...step,
         instructions: "Implement the owner's source change in the selected workspace.",
         sourceWorkspace: workspace,
-        scopes: [{ domain: "files", resource: workspace, access: "write" }],
+        scopes: (writeTargets.length === 0 ? [workspace] : writeTargets).map((resource) => ({ domain: "files", resource, access: "write" })),
         subagents: [{ ...workOrder, objective: "Deliver the requested source change.", workerBrief: brief }],
       }],
     });

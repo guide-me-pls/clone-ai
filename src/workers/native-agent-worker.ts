@@ -29,7 +29,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
-import { containsPath, realTarget } from "../authority/path-contains.ts";
+import { containsPath, realTarget, samePath } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { expandHome, isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
@@ -271,7 +271,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
       // worktree); the live owner tree never carries this flag.
       // 隔离副本是 Kernel 的沙箱，不是所有者的树，因此它是唯一无需计划 Scope 即可写的工作区。
       // 组装自身的工作区是沙箱时（修复 worktree）同理；所有者的活树绝不带此标记。
-      ...(input.workspaceIsolation === undefined && input.workspaceWritable !== true ? {} : { includeWorkspace: true }),
+      ...(sourceRoot !== undefined || (input.workspaceIsolation === undefined && input.workspaceWritable !== true) ? {} : { includeWorkspace: true }),
       // 全部放行 grants the whole files domain, so a live execution that
       // declared no `files` write scope still receives `/` as a write root.
       // Only an isolated/repair execution must stay inside the sandbox the
@@ -428,6 +428,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
               if (tool.risk === "write" && scopedPath !== undefined) {
                 const refused = input.authorizeSourceWrite?.(scopedPath);
                 if (refused !== undefined) return { behavior: "deny" as const, reason: refused };
+                if (!grants.writeRoots.some((root) => root === sourceRoot || samePath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
+                  return { behavior: "deny" as const, reason: "The file is outside the step's granted write roots. Use the files named in the request." };
+                }
               }
             }
             if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {

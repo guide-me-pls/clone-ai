@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Enforce owner-named source files during direct edits
+
+An explicit limit to named source files can route a request to the coding
+Worker. The Worker may read the selected project and can only modify the
+specified files.
+
+### 源码 Worker 按用户点名的文件限制修改
+
+明确限定了源码文件的请求可直接派给源码 Worker。Worker 能在选定项目中读取上下文，并且只能修改列出的文件。
+
+### Record a paired public coding regression run
+
+The original twenty tasks passed 20/20 with Magpie DeepSeek V4.1 Flash, up
+from 18/20 under the matching protocol. Ten of 18 successfully completed
+pairs used fewer Journal tokens.
+
+### 记录公开代码题配对回归
+
+Magpie DeepSeek V4.1 Flash 同协议复跑原 20 题，18/20 提升至 20/20。两版都通过且有用量的 18 题中，10 题的 Journal token 下降。
+
 ### Keep local code edits and acceptance in one workspace
 
 Clear source edit requests in a selected project keep the original request and

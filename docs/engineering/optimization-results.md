@@ -19,6 +19,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
 - A scripted desktop request now reaches a scoped Worker. A check grouped with an edit observes the edited file, and the independent Kernel check can finish after the Worker uses its last model round. Both native clients pass the continuation they previously dropped. The parent collection control makes the candidate-caused import failure count in the denominator. The verified outcomes are runtime and measurement fixes.
 - The before/after assertions and frozen regrade are reproducible with the commands and reports in the execution log. [Execution](optimizations.md#2026-12-15--scoped-source-delivery-and-truthful-replay-scoring) · [Trade-offs](../architecture/trade-offs.md#2026-12-15--finish-a-scoped-edit-from-its-check-result-and-score-broken-patches)
+- The original twenty public tasks scored 20/20 on `32ca3c2` with Magpie DeepSeek V4.1 Flash, from 18/20 on the paired baseline. The quality gate saw zero losses. Ten of 18 metered pass/pass pairs used fewer tokens. The paired quality interval includes zero. [Commands and reports](optimizations.md#2026-12-15--matched-public-coding-rerun)
 
 ## 2026-12-14 — Local browser actions and independent acceptance
 

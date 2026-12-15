@@ -26,6 +26,25 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 按明确的源码文件列表限制写入
+
+- **目标与假设。** 用户列出允许修改的文件时，用该列表识别源码任务并限制写入。Worker 可读取项目中的其他上下文。冲突、问法与引用仍走原对话路径。[取舍](../architecture/trade-offs.zh-CN.md#识别用户明确限定的源码修改文件)
+- **改动与功能验收。** `src/planning/source-edit-request.ts` 识别明确文件列表，`src/main-agent/source-delivery.ts`、`src/core/runtime.ts` 和 `src/workers/native-agent-worker.ts` 执行文件约束。`node --experimental-strip-types --test test/run-main-query.test.ts` 覆盖桌面入口、多个目标、输入不可变规则、只读反例以及仓库内其他文件拒写。静态检查识别了广度集 50 题中的 50 个明确约束，上一版的源码任务识别为 4 题。这个数字衡量路由覆盖。全量 `npm test` 通过 1,672/1,672，`npm run typecheck`、`npm run gate` 和 `git diff --check` 均通过。
+- **执行与回退。** 使用公开轨迹定位失配，再通过脚本化 Worker 和项目沙箱复现。第一版回归用例点名了受限文件，Kernel 在派发前停止。调整用例后，放行被点名的文件并验证受限文件仍拒写。若出现审查误派或配对退化，收窄或撤回该路由。成功率和成本以提交后的实测为准。
+
+### 2026-12-15 —— 公开代码题同协议复跑
+
+- **目标。** 用已推送的 `32ca3c26ee9ae6575a0e86dd4bc06be5244c7788` 核对旧题成功率，按两版都通过且有用量的配对逐题验证降耗。基线是 `cfbac2b58099d5f25623334bb90ce6f3cacd2dd5`。[取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--用跨任务配对证据验证-agent-降耗) · [运行时改动](#2026-12-15--限定工作区交付源码按独立验收复评)
+- **20 题结果。** 18/20 → 20/20，零题退化。新增通过 `settings-layer-precedence` 与 `dependency-order-cycles`。通过率差 +10 个百分点，按题配对自助法的 95% 区间为 0 到 +25 个百分点（2,000 次，种子 20261130）。20/20 的 Wilson 95% 区间为 83.9%–100%。两版都通过且有用量的 18 题中，10 题 token 下降，8 题上升，合计 1,290,813 → 802,351 token。所有尝试合计 1,451,945 → 826,120 token、252 → 171 次请求。质量门通过，逐题全量降耗未达标。
+- **路由覆盖。** 候选轨迹中 9 道走源码 Worker，其中可配对的 7 道全降，其余两道是基线未通过的恢复题。通用规划器负责另外 11 道，其中 3 道降低 token。改动同批包含路由、工具顺序和 Provider 协议，分组观察不能单独归因。
+- **50 题结果。** 42/50 → 45/50，差值 +6 个百分点，配对 95% 区间为 −6 到 +18。六题恢复，`worker-control-report`、`queue-cancel-owned-job`、`test-shard-plan` 三题退化。两版都通过且有用量的 39 题中，22 题 token 下降，合计从 2,922,146 升到 2,999,130。全部尝试 token 3,897,276 → 3,912,339，请求 701 → 654。质量与逐题降耗均未达门禁。
+
+**Benchmark run**
+
+- `clone-coding`，development，版本 `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`。全部题目 ID 见 `benchmark/coding/manifest.json` 与配对报告。Magpie `my-provider/deepseek/deepseek-v4.1-flash`，主代理和 Worker 都用 high。主代理 temperature 0、seed 20261214，Worker 用 Provider 默认采样。每题一次、并发 4、180 秒、24 次请求、4,096 输出 token。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。全部 20 题完成资格验证，候选全程 269.1 秒，p50 24.5 秒、p90 57.5 秒，无超时和基础设施错误。首次自动审批拒绝发送未公开的 Worker 指令，代码公开后才用隔离运行器提交公开题。网关账单不可见。
+- 完整命令见[英文记录](optimizations.md#2026-12-15--matched-public-coding-rerun)。本机报告位于 `.clone-ai/benchmark/coding/source-delivery-regression-20261215/`，原始 `coding-run-2026-12-15T02-00-03-772Z.json` SHA-256 `0cb4f44ed01af03f5a0dfdf8a4e34bea866600a0563bd577efaa2bd0b92c44fd`，`paired.json` SHA-256 `b5dd55b4ae4c781ecd70c720df25021976b439901bad762a10aab661bf4a6e5d`。
+- `clone-coding-breadth`，development，版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`。50 个题目 ID 在清单与配对报告中。沿用 20 题的模型、参数和环境。50 题均完成资格验证与试跑，含资格验证共 1,121.2 秒，p50 40.7 秒、p90 94.4 秒，无超时和基础设施错误。结果在 `.clone-ai/benchmark/coding/source-delivery-breadth-20261215/`，原始 `coding-run-2026-12-15T02-05-21-274Z.json` 与 `paired.json`。完整命令和校验值见[英文记录](optimizations.md#2026-12-15--matched-public-coding-rerun)。
+
 ### 2026-12-15 —— 限定工作区交付源码，按独立验收复评
 
 - **目标与改动。** 用户点名 Git 项目时，在同一受限 Worker 传递需求原文和项目规则。文件操作逐项校验。相邻编辑和检查顺序执行，Kernel 独立验收。两条原生 Chat 链路回传 Provider 续推理字段。评分器遇到候选无法收集测试时，再用同环境核对父版本。[派工取舍](../architecture/trade-offs.zh-CN.md#在受限代码计划里保留原始需求) · [检查反馈](../architecture/trade-offs.zh-CN.md#让源码-worker-拿到有上限的验收反馈) · [续推理](../architecture/trade-offs.zh-CN.md#跨工具调用保留-provider-的续推理字段) · [工具顺序与评分](../architecture/trade-offs.zh-CN.md#2026-12-15--根据验收结果收尾并给无法导入的补丁计分)

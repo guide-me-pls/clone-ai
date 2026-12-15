@@ -16,7 +16,7 @@
 
 ## 按真实开发任务扩展覆盖
 
-1. **项目选择与源码定位。** 将用户选定的仓库根目录和仓库规则提供给规划器和 Worker。Clone AI 的 `agent-tools` 已有文件名搜索、正文搜索与 Git 读取，当前由所有者按工作区配置给 Worker。用只描述现象的需求验收，从正确的工作区找到实现与测试，并记录搜索调用和耗时。[Codex 文件搜索](https://github.com/openai/codex/blob/8b7448bd1489ccff187abb4d59a35809f9fd020d/codex-rs/app-server/src/fuzzy_file_search.rs) · [Clone AI agent-tools](../../src/integrations/agent-tools-mcp.ts)
+1. **项目选择与源码定位。** 选定工作区或从桌面默认入口点名 Git 检出后，明确的源码修改可由一个 Worker 执行。Worker 收到用户原文与项目规则，按范围读取和搜索，精确编辑失败时可按报告的附近行号继续定位。脚本化桌面用例已验证从需求到补丁与独立验收的链路。[Codex 文件搜索](https://github.com/openai/codex/blob/8b7448bd1489ccff187abb4d59a35809f9fd020d/codex-rs/app-server/src/fuzzy_file_search.rs) · [Clone AI 验证记录](optimizations.zh-CN.md#2026-12-15--限定工作区交付源码按独立验收复评)
 2. **跨文件改动与审查。** 将变更限制在任务范围，保留统一差异和逐文件验收结果。以跨 API、服务和前端的权限改动验收，覆盖普通用户、管理员与未登录访问，并提供相对于基线的可审查差异。[Codex 补丁](https://github.com/openai/codex/tree/8b7448bd1489ccff187abb4d59a35809f9fd020d/codex-rs/apply-patch) · [Codex 差异跟踪](https://github.com/openai/codex/blob/8b7448bd1489ccff187abb4d59a35809f9fd020d/codex-rs/core/src/turn_diff_tracker.rs) · [代码审查](https://learn.chatgpt.com/docs/code-review)
 3. **可复现的项目测试环境。** 识别实际的 Python 解释器、单测和集成测试入口。按任务隔离依赖、配置与临时服务，保存退出码和失败摘要。验收要覆盖修复前能复现、提交后回归通过、服务缺失时能准确报告三种状态。[Codex 本地环境](https://learn.chatgpt.com/docs/environments/local-environment) · [Codex 远程连接](https://learn.chatgpt.com/docs/remote-connections)
 4. **任务级工作树与并行验收。** Clone AI 已在修复通道用独立工作树。为普通开发任务验证工作树创建、暂停、继续、交接与清理。对一批互不依赖的缺陷逐项分派验证，在主任务中汇总通过、失败与阻塞的证据。[Codex Worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees) · [Codex Subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)

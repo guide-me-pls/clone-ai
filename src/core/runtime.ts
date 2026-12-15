@@ -59,7 +59,7 @@ import {
 import { extractFileExpectations } from "./verification.ts";
 import { approvedCheckName, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { CLONE_DIRECTORY_NAME } from "../config/clone-home.ts";
-import { canonicalPath, isForbiddenPath, parseScope } from "../authority/scope.ts";
+import { canonicalPath, isForbiddenPath, parseScope, pathWithin } from "../authority/scope.ts";
 import { ensureWriteScopes } from "../authority/write-scopes.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
 
@@ -2239,10 +2239,11 @@ function assertPlanIsExecutable(steps: PlanStep[], knownAgentIds?: Set<string>):
       step.scopes.forEach((scope, index) => parseScope(scope, `Plan step ${step.id} scopes[${index}]`));
     }
     if (step.sourceWorkspace !== undefined) {
-      const [scope, extra] = step.scopes ?? [];
+      const scopes = step.scopes ?? [];
       const sourceWorkspace = parseScope({ domain: "files", resource: step.sourceWorkspace, access: "write" }).resource;
       if (step.risk !== "reversible_write" || sourceWorkspace !== canonicalPath(sourceWorkspace) || isForbiddenPath(sourceWorkspace)
-        || scope?.domain !== "files" || scope.access !== "write" || canonicalPath(scope.resource) !== sourceWorkspace || extra !== undefined) {
+        || scopes.length === 0 || scopes.some((scope) => scope.domain !== "files" || scope.access !== "write"
+          || isForbiddenPath(scope.resource) || !pathWithin(sourceWorkspace, canonicalPath(scope.resource)))) {
         throw new Error(`Plan step ${step.id} needs a reversible write scope on its source workspace.`);
       }
     }
