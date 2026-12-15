@@ -36,6 +36,7 @@
 **Benchmark run**
 
 - 同一固定镜像、公开清单与评分器，Magpie DeepSeek V4.1 Flash high。广度集 458.3 秒、361 次请求、1,052,611 token。原 20 题 148.5 秒、132 次请求、371,814 token。全部完成资格验证，无超时、Provider 或基础设施错误。耗时包含网关并发负载，账单不可用。[命令、数据集版本与报告哈希](optimizations.md#2026-12-15--read-different-parts-of-one-source-file-together)
+- 原版广度夹具同协议比较为 42/50 → 48/50。七题恢复，`test-shard-plan` 回退，`form-required-fields` 仍未通过。41 道成功且有用量的配对全部降耗，合计 3,097,469 → 858,645 token，减少 72.3%。质量与逐题效率门禁未过。`d445899` 的运行时代码及评测程序与 `c0c2cef` 相同。固定版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`，520.7 秒、381 次请求、1,189,205 token，无超时或基础设施错误。[命令与报告哈希](optimizations.md#2026-12-15--read-different-parts-of-one-source-file-together)
 
 ### 2026-12-15 —— 给具名源码检查留出收尾时间
 
