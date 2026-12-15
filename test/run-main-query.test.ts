@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +7,15 @@ import test, { type TestContext } from "node:test";
 
 import { runMainAgentQuery } from "../src/application/run-main-query.ts";
 import { readInvocations } from "../src/audit/invocation-ledger.ts";
+import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
+import type { WorkPlan } from "../src/core/contracts.ts";
 import { CloneConfigStore } from "../src/config/clone-config.ts";
 import { resolveClonePaths } from "../src/config/clone-home.ts";
+import { agentExecSandboxPath, agentExecSandboxProfile, agentExecServer } from "../src/integrations/agent-exec-mcp.ts";
 import { OwnerQuestionBroker } from "../src/main-agent/owner-questions.ts";
+import { NativeAgentWorker } from "../src/workers/native-agent-worker.ts";
+import { fileTools } from "../src/workers/native-worker-factory.ts";
+import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 import { pinEnv } from "./helpers/pinned-env.ts";
 
 interface ModelRequest {
@@ -161,6 +167,165 @@ test("a turn carries its text, images and documents to the model and closes its 
   // 桌面回合的 id 把这条台账行与所有者在对话里看到的那个回合对应起来。
   assert.equal(records[0]?.turnId, "turn-42");
   assert.equal(records[0]?.reply, "收到");
+});
+
+test("an explicit source edit keeps the full request, a scoped write and the owner approval boundary", async (t) => {
+  const { requests, dataDirectory } = await turnHarness(t);
+  const project = await mkdtemp(join(tmpdir(), "clone-main-project-"));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  const workspacePath = await realpath(project);
+  const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath });
+  t.after(assembly.close);
+  await assembly.authority.setDomainLevel("files", "act_with_approval");
+  await writeFile(join(workspacePath, "AGENTS.md"), "Preserve the project's renderer contracts.\n");
+
+  const prompt = `项目根目录是 ${workspacePath}。交付实际源码修改。\n\n修复渲染代码。保留结构化引用与字面显示。`;
+  const result = await runMainAgentQuery(dataDirectory, prompt, { workspacePath, conversationId: "project-task" });
+
+  assert.equal(requests.length, 0);
+  assert.equal(result.newRuns.length, 1);
+  const [run] = result.newRuns;
+  assert.equal(run?.status, "queued");
+  const events = await assembly.journal.list();
+  const plan = events.find((event) => event.type === "plan.created" && event.runId === run?.id)?.payload as WorkPlan;
+  assert.equal(plan.steps.length, 1);
+  const [step] = plan.steps;
+  assert.equal(step?.risk, "reversible_write");
+  assert.equal(step?.sourceWorkspace, workspacePath);
+  assert.deepEqual(step?.scopes, [{ domain: "files", resource: workspacePath, access: "write" }]);
+  assert.equal(step?.subagents?.length, 1);
+  assert.match(step?.subagents?.[0]?.workerBrief ?? "", /Preserve the project's renderer contracts/);
+  assert.equal(step?.subagents?.[0]?.workerBrief?.endsWith(`Owner request:\n${prompt}`), true);
+  assert.deepEqual((await readInvocations({ dataDirectory }))[0]?.newRuns, result.newRuns);
+
+  await assembly.runtime.refresh();
+  const execution = await assembly.runtime.execute(run!.id, new StaticAgentRegistry([]));
+  assert.equal(execution.status, "waiting_approval");
+});
+
+test("the source edit route carries the installed named check to the Kernel", { skip: process.platform !== "darwin" }, async (t) => {
+  const { requests, dataDirectory } = await turnHarness(t);
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-main-check-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  const profile = agentExecSandboxPath(dataDirectory);
+  const configPath = join(dataDirectory, "agent-exec.json");
+  await writeFile(profile, "(version 1)\n(allow default)\n");
+  await writeFile(configPath, JSON.stringify({ workspace: workspacePath, sandboxProfile: profile, commands: [{ name: "test", argv: ["/usr/bin/true"] }] }));
+  await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [agentExecServer({ workspace: workspacePath, configPath, serverPath: "unused" })] }));
+  const result = await runMainAgentQuery(dataDirectory, "Fix the parser in src/parser.ts and verify it. Approved check: test", { workspacePath });
+
+  assert.equal(requests.length, 0);
+  assert.equal(result.newRuns.length, 1);
+  const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath });
+  try {
+    const plan = (await assembly.journal.list()).find((event) => event.type === "plan.created")?.payload as WorkPlan;
+    assert.deepEqual(plan.steps[0]?.acceptanceCriteria, ["Approved check: test"]);
+  } finally {
+    assembly.close();
+  }
+});
+
+test("a Git project named from the desktop root receives edits and both check results", { skip: process.platform !== "darwin" }, async (t) => {
+  const { requests, dataDirectory } = await turnHarness(t);
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-main-coding-project-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  await mkdir(join(workspacePath, ".git"));
+  await writeFile(join(workspacePath, "state.mjs"), "export const ready = false;\n");
+  await writeFile(join(workspacePath, "accept.mjs"), "import { ready } from './state.mjs'; if (!ready) { console.error('Expected ready state'); process.exitCode = 7; }\n");
+  const profile = agentExecSandboxPath(dataDirectory);
+  const configPath = join(dataDirectory, "agent-exec.json");
+  await writeFile(profile, agentExecSandboxProfile(workspacePath));
+  await writeFile(configPath, JSON.stringify({ workspace: workspacePath, sandboxProfile: profile, commands: [{ name: "test", argv: [process.execPath, "accept.mjs"] }] }));
+  await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [agentExecServer({ workspace: workspacePath, configPath, serverPath: "unused" })] }));
+
+  const outside = join(dataDirectory, "outside.mjs");
+  const danglingTarget = join(dataDirectory, "not-created.mjs");
+  await writeFile(outside, "outside sentinel");
+  await symlink(outside, join(workspacePath, "outside-link.mjs"));
+  await symlink(danglingTarget, join(workspacePath, "dangling-link.mjs"));
+  await writeFile(join(workspacePath, "restricted.mjs"), "policy sentinel");
+  const result = await runMainAgentQuery(dataDirectory, `Workspace root is ${workspacePath}. Fix the code in state.mjs. Approved check: test`, { workspacePath: "/" });
+  assert.equal(requests.length, 0);
+  const [run] = result.newRuns;
+  assert.equal(run?.status, "queued");
+
+  const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath: "/" });
+  t.after(assembly.close);
+  await assembly.authority.addPolicy({
+    label: "Protect one project file", maxAutonomy: "observe",
+    scopes: [{ domain: "files", resource: join(workspacePath, "restricted.mjs"), access: "write" }],
+  });
+  let round = 0;
+  const tools = fileTools();
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const worker = new NativeAgentWorker({
+    id: "worker", label: "Worker", workCapabilities: ["drafting", "filesystem_read", "filesystem_write"], tools, maxRounds: 3,
+    createClient: () => ({
+      async complete(request) {
+        round += 1;
+        const results = request.messages.filter((message) => message.role === "tool");
+        if (round === 1) return { content: null, toolCalls: [
+          call("outside", "read_file", { path: outside }),
+          call("symlink", "write_file", { path: "outside-link.mjs", content: "must not write" }),
+          call("dangling", "write_file", { path: "dangling-link.mjs", content: "must not create" }),
+          call("restricted", "write_file", { path: "restricted.mjs", content: "must not write" }),
+          call("other", "run_check", { name: "unapproved" }),
+          call("no-op", "edit_file", { path: "state.mjs", old_text: "false", new_text: "false" }),
+          call("before", "run_check", { name: "test" }),
+        ] };
+        if (round === 2) {
+          assert.match(String(results.find((row) => row.toolCallId === "outside")?.content), /outside the selected/);
+          assert.match(String(results.find((row) => row.toolCallId === "symlink")?.content), /outside the selected/);
+          assert.match(String(results.find((row) => row.toolCallId === "dangling")?.content), /does not resolve/);
+          assert.match(String(results.find((row) => row.toolCallId === "restricted")?.content), /only allow observing/);
+          assert.match(String(results.find((row) => row.toolCallId === "other")?.content), /Choose a check/);
+          assert.match(String(results.find((row) => row.toolCallId === "no-op")?.content), /No change/);
+          assert.match(String(results.find((row) => row.toolCallId === "before")?.content), /Expected ready state/);
+          return { content: null, toolCalls: [
+            call("failing-edit", "edit_file", { path: "state.mjs", old_text: "export const", new_text: "export let" }),
+            call("failing-check", "run_check", { name: "test" }),
+          ] };
+        }
+        assert.match(String(results.find((row) => row.toolCallId === "failing-check")?.content), /Expected ready state/);
+        return { content: null, toolCalls: [
+          call("edit", "edit_file", { path: "state.mjs", old_text: "let ready = false", new_text: "const ready = true" }),
+          call("after", "run_check", { name: "test" }),
+        ] };
+      },
+    }),
+  });
+  const execution = await assembly.runtime.execute(run!.id, new StaticAgentRegistry([worker]));
+  const failure = (await assembly.journal.list()).find((event) => event.type === "execution.failed");
+  assert.equal(execution.status, "completed", JSON.stringify(failure?.payload ?? execution.verification));
+  assert.match(execution.verification?.summary ?? "", /test exited 0/);
+  assert.equal(await readFile(join(workspacePath, "state.mjs"), "utf8"), "export const ready = true;\n");
+  assert.equal(await readFile(outside, "utf8"), "outside sentinel");
+  await assert.rejects(readFile(danglingTarget), { code: "ENOENT" });
+  assert.equal(await readFile(join(workspacePath, "restricted.mjs"), "utf8"), "policy sentinel");
+});
+
+test("review, examples, staged changes and external work stay on the conversational path", async (t) => {
+  const { requests, dataDirectory } = await turnHarness(t);
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-main-review-"));
+  t.after(() => rm(workspacePath, { recursive: true, force: true }));
+  const prompts = [
+    "Review the patch for src/parser.ts. Do not edit the code.",
+    "The reported request was ‘make a change’. \"Fix the parser in src/parser.ts.\"",
+    "Example request `Please fix the parser in src/parser.ts.`",
+    "帮我看一下怎么修复代码。",
+    "先给出方案再等我批准，然后修改代码。",
+    "Fix the parser in src/parser.ts and git push the branch.",
+    "Help me with src/parser.ts.",
+    "Workspace root is /some/other/project. Fix the parser.",
+    "Fix the parser. Approved check: missing",
+  ];
+  for (const prompt of prompts) {
+    const result = await runMainAgentQuery(dataDirectory, prompt, { workspacePath });
+    assert.deepEqual(result.newRuns, [], prompt);
+  }
+  const fallback = await runMainAgentQuery(dataDirectory, "Fix the parser in src/parser.ts.", { workspacePath: "/" });
+  assert.deepEqual(fallback.newRuns, []);
+  assert.equal(requests.length, prompts.length + 1);
 });
 
 test("an image-only turn, an empty one and a document-only one are each named in the ledger", async (t) => {

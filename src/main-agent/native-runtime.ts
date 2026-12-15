@@ -197,12 +197,14 @@ type NativeContentPart = AgentContentPart;
 type NativeMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string | NativeContentPart[] }
-  | { role: "assistant"; content: string | null; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
+  | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
   | { role: "tool"; tool_call_id: string; content: string };
 
 interface NativeReply {
   content: string | null;
   toolCalls: Array<{ id: string; name: string; arguments: string }>;
+  reasoningContent?: string;
+  finishReason?: string;
   usage?: ModelUsage;
 }
 
@@ -671,6 +673,8 @@ function nativeChatModel(
       return {
         content: reply.content,
         toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
+        ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
+        ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
         ...(reply.usage === undefined ? {} : { usage: reply.usage }),
       };
     },
@@ -691,6 +695,7 @@ function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
       return {
         role: "assistant",
         content: typeof message.content === "string" ? message.content : null,
+        ...(message.reasoningContent === undefined ? {} : { reasoning_content: message.reasoningContent }),
         ...(message.toolCalls === undefined ? {} : {
           tool_calls: message.toolCalls.map((call) => ({
             id: call.id,
@@ -775,6 +780,7 @@ async function chat(
   const decoder = new TextDecoder();
   let buffer = "";
   let content = "";
+  let reasoningContent: string | undefined;
   let finishReason: string | undefined;
   let usage: ModelUsage | undefined;
   const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -790,6 +796,7 @@ async function chat(
         finish_reason?: string | null;
         delta?: {
           content?: string | null;
+          reasoning_content?: unknown;
           tool_calls?: Array<{
             index?: number;
             id?: string;
@@ -812,6 +819,7 @@ async function chat(
     if (typeof finish === "string" && finish.length > 0) finishReason = finish;
     const delta = chunk.choices?.[0]?.delta;
     if (delta === undefined) return;
+    if (typeof delta.reasoning_content === "string") reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
     if (typeof delta.content === "string" && delta.content.length > 0) {
       content += delta.content;
       try {
@@ -847,6 +855,7 @@ async function chat(
 
   return {
     content: content.length > 0 ? content : null,
+    ...(reasoningContent === undefined ? {} : { reasoningContent }),
     ...(finishReason === undefined ? {} : { finishReason }),
     toolCalls: [...toolCalls.entries()]
       .sort(([left], [right]) => left - right)

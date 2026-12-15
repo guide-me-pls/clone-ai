@@ -25,6 +25,8 @@ export type AgentContentPart =
 export interface AgentMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | AgentContentPart[] | null;
+  /** Provider continuation for this in-memory assistant message. 当前内存 assistant 消息的 Provider 续推理字段。 */
+  reasoningContent?: string;
   /** Set on a tool result message; matches the assistant's call id. 工具结果消息上的调用 id，与 assistant 的调用对应。 */
   toolCallId?: string;
   /** Set on an assistant message that requested tools. assistant 请求工具时设置。 */
@@ -155,6 +157,7 @@ export interface AgentModelRequest {
 export interface AgentModelResponse {
   content: string | null;
   toolCalls: AgentToolCall[];
+  reasoningContent?: string;
   usage?: ModelUsage;
   finishReason?: string;
 }
@@ -394,8 +397,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       toolCalls: response.toolCalls.length,
     });
 
+    messages.push({
+      role: "assistant",
+      content: response.content,
+      ...(response.reasoningContent === undefined ? {} : { reasoningContent: response.reasoningContent }),
+      ...(response.toolCalls.length === 0 ? {} : { toolCalls: response.toolCalls }),
+    });
     if (response.toolCalls.length === 0) {
-      messages.push({ role: "assistant", content: response.content });
       // `finish_reason` is how a provider says the answer was cut off. Reading
       // it is the difference between "the model finished" and "the model ran
       // out of output tokens mid-sentence", and the callers report the second
@@ -421,12 +429,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       );
       break;
     }
-
-    messages.push({
-      role: "assistant",
-      content: response.content,
-      toolCalls: response.toolCalls,
-    });
 
     if (options.maxTotalTokens !== undefined && usage.totalTokens >= options.maxTotalTokens) {
       // Keep tool-call pairing even when the turn stops before execution.
@@ -579,8 +581,8 @@ async function executeToolBatch(input: {
     }
 
     const safe = isSafe(tools, calls[index]!);
-    const group: AgentToolCall[] = [];
-    while (index < calls.length && isSafe(tools, calls[index]!) === safe) {
+    const group: AgentToolCall[] = [calls[index++]!];
+    while (safe && index < calls.length && isSafe(tools, calls[index]!)) {
       group.push(calls[index]!);
       index += 1;
     }

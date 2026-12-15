@@ -115,7 +115,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       },
       risk: "read",
       pathOf: (input) => String(input.path ?? ""),
-      run: async (call, { workspace }) => {
+      run: async (call, { workspace, maxTextChars }) => {
         const { readFile, stat } = await import("node:fs/promises");
         const target = resolveInWorkspace(workspace, String(call.input.path));
         // A device or FIFO can block forever or never end; machine-wide reads
@@ -168,7 +168,20 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         const lines = text.split("\n");
         const offset = Math.max(1, Math.trunc(Number(call.input.offset ?? 1)) || 1);
         const limit = Math.max(1, Math.trunc(Number(call.input.limit ?? 400)) || 400);
+        if (maxTextChars !== undefined && offset > lines.length) {
+          return { output: `Error: requested line ${offset} is past the end of the file (${lines.length} lines).`, isError: true };
+        }
         const window = lines.slice(offset - 1, offset - 1 + limit);
+        if (maxTextChars !== undefined) {
+          const budget = maxTextChars - 160;
+          let characters = 0;
+          const end = window.findIndex((line) => {
+            characters += line.length + 1;
+            return characters > budget;
+          });
+          if (end === 0) return { output: `Error: line ${offset} is too long for a complete read. Use text search to find a shorter nearby edit anchor.`, isError: true };
+          if (end > 0) window.length = end;
+        }
         const last = Math.min(lines.length, offset - 1 + window.length);
         const header = `(${lines.length} lines total; showing ${offset}-${last}${last < lines.length ? `; continue with offset=${last + 1}` : ""})`;
         return { output: `${header}\n${window.join("\n")}` };
@@ -195,7 +208,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
       risk: "write",
       pathOf: (input) => String(input.path ?? ""),
-      run: async (call, { workspace }) => {
+      run: async (call, { workspace, maxTextChars }) => {
         const { access, mkdir, writeFile } = await import("node:fs/promises");
         const { dirname } = await import("node:path");
         const target = resolveInWorkspace(workspace, String(call.input.path));
@@ -211,9 +224,12 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         // Even outside the repair lane, refuse to replace a file whose content
         // the model cannot have seen whole: a windowed read is not the file.
         // 即使在修复通道之外，也拒绝替换一个模型不可能完整看过的文件：窗口读取不等于文件本身。
+        const incoming = String(call.input.content ?? "");
         if (await access(target).then(() => true, () => false)) {
           const current = await (await import("node:fs/promises")).readFile(target, "utf8").catch(() => "");
-          const incoming = String(call.input.content ?? "");
+          if (maxTextChars !== undefined && current === incoming) {
+            return { output: `No change to ${String(call.input.path)}.`, changed: false };
+          }
           const looksLikeFragment = current.length > incoming.length * 1.5 && current.length - incoming.length > 2_000;
           if (looksLikeFragment) {
             return {
@@ -224,7 +240,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           }
         }
         await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, String(call.input.content ?? ""), "utf8");
+        await writeFile(target, incoming, "utf8");
         return { output: `Wrote ${String(call.input.path)}.` };
       },
     },
@@ -234,7 +250,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       parameters: { type: "object", properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" } }, required: ["path", "old_text", "new_text"] },
       risk: "write",
       pathOf: (input) => String(input.path ?? ""),
-      run: async (call, { workspace }) => {
+      run: async (call, { workspace, maxTextChars }) => {
         const { readFile, writeFile } = await import("node:fs/promises");
         const target = resolveInWorkspace(workspace, String(call.input.path));
         const oldText = String(call.input.old_text ?? "");
@@ -248,12 +264,15 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         }
         const first = source.indexOf(oldText);
         if (first < 0) {
-          return { output: "Error: old_text is not present in the file; read it and retry with an exact excerpt.", isError: true };
+          const candidates = maxTextChars === undefined ? "" : nearbyEditLines(source, oldText);
+          return { output: `Error: old_text is not present in the file; read it and retry with an exact excerpt.${candidates}`, isError: true };
         }
         if (source.indexOf(oldText, first + 1) >= 0) {
-          return { output: "Error: old_text occurs more than once; include more surrounding text.", isError: true };
+          const candidates = maxTextChars === undefined ? "" : nearbyEditLines(source, oldText);
+          return { output: `Error: old_text occurs more than once; include more surrounding text.${candidates}`, isError: true };
         }
         const next = source.slice(0, first) + newText + source.slice(first + oldText.length);
+        if (maxTextChars !== undefined && next === source) return { output: `No change to ${String(call.input.path)}.`, changed: false };
         // A one-line fix must not replace the file with a fragment. The guard is
         // deliberately blunt: an edit that removes most of the file is a
         // rewrite mistake, not an edit.
@@ -270,6 +289,18 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       },
     },
   ];
+}
+
+function nearbyEditLines(source: string, excerpt: string): string {
+  const lines = source.split("\n");
+  for (const anchor of excerpt.split("\n").map((line) => line.trim()).filter((line) => line.length >= 8).slice(0, 8)) {
+    const locations: number[] = [];
+    for (let index = 0; index < lines.length && locations.length < 5; index += 1) {
+      if (lines[index]?.includes(anchor)) locations.push(index + 1);
+    }
+    if (locations.length > 0) return ` Found nearby anchor text at line(s) ${locations.join(", ")}.`;
+  }
+  return "";
 }
 
 /**

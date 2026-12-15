@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Keep local code edits and acceptance in one workspace
+
+Clear source edit requests in a selected project keep the original request and
+project instructions in one scoped Worker plan. Edits finish before subsequent
+checks run, and the Kernel repeats the configured acceptance checks. Native
+chat clients keep provider continuation across tool calls. Historical replay
+counts collection failures introduced by a candidate as failed submissions.
+
+### 在同一工作区交付源码修改和验收
+
+已选项目内的明确源码修改请求在同一个 Worker 计划里保留原文和项目规则。编辑落盘后才执行后续检查，Kernel 独立重跑具名验收。原生 Chat 客户端跨工具调用保留 Provider 续推理字段。真实历史回放将候选补丁引入的测试收集失败计为未通过。
+
 ### Replay frozen historical Python cases offline
 
 Freeze local task inputs and score candidate code on a clean historical parent.

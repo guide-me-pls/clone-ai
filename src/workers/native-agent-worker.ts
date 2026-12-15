@@ -23,15 +23,16 @@
  * 因此放行逻辑无需网络即可测试，接入新 Provider 只是写一个小适配器，而不是重写。
  */
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
+import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
-import { isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
+import { expandHome, isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
 import {
   runAgentLoop,
   type AgentMessage,
@@ -53,10 +54,14 @@ export interface NativeToolSpec {
   /** JSON Schema for the tool input, sent to providers that use tool calling. 供使用 tool calling 的 Provider 使用的 JSON Schema。 */
   parameters?: Record<string, unknown>;
   risk: NativeToolRisk;
+  /** Working directory of an installed integration, when one is declared. 集成配置声明的工作目录。 */
+  integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
   pathOf?: (input: Record<string, unknown>) => string | undefined;
-  run: (call: NativeToolCall, context: { workspace: string }) => Promise<{
+  run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number }) => Promise<{
     output: string;
+    /** Whether a file write actually changed content, if reported by the tool. 工具报告文件内容是否实际变化。 */
+    changed?: boolean;
     /** Images the tool produced, forwarded to the model as content parts. 工具产出的图片，作为内容片段转给模型。 */
     images?: Array<{ mimeType: string; data: string }>;
     isError?: boolean;
@@ -247,12 +252,17 @@ export class NativeAgentWorker implements RuntimeAdapter {
    */
   async *execute(input: ExecutionAssignment): AsyncIterable<ExecutionEvent> {
     const workspace = resolve(input.workspacePath ?? process.cwd());
+    const sourceRoot = input.step.sourceWorkspace;
+    if (sourceRoot !== undefined && sourceRoot !== realTarget(workspace)) {
+      yield { type: "failed", message: "The source delivery workspace does not match the execution workspace." };
+      return;
+    }
     // A judge or the owner overrode a Kernel denial for this step. The
     // protected-path, .git and .rsi gates stand aside; the approval that
     // justifies it is in the journal.
     // 裁判或所有者为这一步覆盖了 Kernel 的拒绝。受保护路径、.git 与 .rsi 闸门让路；
     // 批准它的授权在 Journal 里。
-    const overrideProtection = input.policyOverride === true;
+    const overrideProtection = input.policyOverride === true && sourceRoot === undefined;
     const grants = resolveGrants(input.step.scopes, {
       workspace,
       // The isolated copy is the Kernel's sandbox, not the owner's tree, so it
@@ -277,7 +287,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
       // 于是 `resolveGrants` 返回空的 `writeRoots`，「全部放行」步骤的每次写入都被拒为
       // "outside the step's granted write roots"。工具闸门仍拒绝受保护位置、`.git` 与
       // `.rsi` 写入。
-      ...(input.workspaceIsolation !== undefined || input.workspaceWritable === true || input.unrestrictedDomains === undefined
+      ...(sourceRoot !== undefined || input.workspaceIsolation !== undefined || input.workspaceWritable === true || input.unrestrictedDomains === undefined
         ? {}
         : { unrestrictedDomains: input.unrestrictedDomains }),
       ...(overrideProtection ? { overrideProtection: true } : {}),
@@ -302,9 +312,33 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // 修复通道的证据目录（`.rsi/traces`）位于工作区内，是只读材料：模型必须能读，但任何 Worker
     // 都不该写。
     const evidenceRoot = realTarget(join(workspace, ".rsi"));
-    const offered = this.#config.tools.filter(
-      (tool) => stepAllows(tool.risk) && decideTool({ risk: tool.risk, grants, workspace, ...(overrideProtection ? { overrideProtection: true } : {}) }).allowed,
-    );
+    const offered = this.#config.tools.filter((tool) => stepAllows(tool.risk)
+      && (sourceRoot === undefined || sourceToolMatchesWorkspace(tool, sourceRoot))
+      && decideTool({ risk: tool.risk, grants, workspace, ...(overrideProtection ? { overrideProtection: true } : {}) }).allowed);
+    const checks = input.sourceChecks;
+    const passingChecks = new Set<string>();
+    let sourceWriteOccurred = false;
+    if (sourceRoot !== undefined && effectiveRisk === "reversible_write" && checks !== undefined) {
+      offered.push({
+        name: "run_check",
+        description: "Run a named workspace check and return its exit status and recent output. Check the final edit before finishing.",
+        parameters: { type: "object", properties: { name: { type: "string", enum: checks.names } }, required: ["name"], additionalProperties: false },
+        risk: "write",
+        run: async ({ input }, { signal }) => {
+          const name = input.name;
+          if (typeof name !== "string" || !checks.names.includes(name)) {
+            return { isError: true, output: "Choose a check from the tool's name field." };
+          }
+          const result = await checks.run(name, signal ?? new AbortController().signal);
+          if (sourceWriteOccurred && !("unavailable" in result) && result.passed) passingChecks.add(name);
+          else passingChecks.delete(name);
+          return "unavailable" in result
+            ? { isError: true, output: result.unavailable }
+            : { isError: !result.passed, output: redactMemoryPii(`${name}: ${result.detail}\n${sanitizeObserved(result.output ?? "")}`).text.trimEnd() };
+        },
+      });
+    }
+    const sourceCaseSensitive = sourceRoot === undefined || isCaseSensitive(sourceRoot);
     const sessionId = randomUUID();
     yield { type: "session_started", sessionId };
 
@@ -356,12 +390,15 @@ export class NativeAgentWorker implements RuntimeAdapter {
       try {
         const instructions = buildInstructions(input, grants.dropped.map((item) => `${item.scope.domain}:${item.scope.resource} (${item.reason})`));
         const messages: AgentMessage[] = [
-          { role: "system", content: systemPrompt(workerBriefOf(input), offered) },
+          { role: "system", content: systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined) },
           { role: "user", content: instructions },
         ];
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs)),
+          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : () => {
+            sourceWriteOccurred = true;
+            passingChecks.clear();
+          })),
           messages,
           maxRounds: effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds),
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
@@ -377,9 +414,21 @@ export class NativeAgentWorker implements RuntimeAdapter {
             // check entirely, so an object-valued path argument bypassed the gate.
             // 点名了路径却解析不出值的工具必须被拒绝：`pathOf` 返回 undefined 曾让包含检查
             // 被完全跳过，因此对象形态的路径参数可以绕过闸门。
-            const path = tool.pathOf === undefined ? undefined : tool.pathOf(request.input);
+            const path = tool.pathOf?.(request.input)
+              ?? (sourceRoot !== undefined && tool.integrationCwd !== undefined && !Object.hasOwn(request.input, "path") ? "." : undefined);
             if (tool.pathOf !== undefined && (typeof path !== "string" || path.length === 0)) {
               return { behavior: "deny" as const, reason: `The ${tool.name} call did not name a readable path.` };
+            }
+            const scopedPath = sourceRoot === undefined || path === undefined ? undefined : scopedSourcePath(sourceRoot, path, sourceCaseSensitive);
+            if (sourceRoot !== undefined) {
+              if (realTarget(workspace) !== sourceRoot || (path !== undefined && scopedPath === undefined)
+                || (tool.integrationCwd !== undefined && realTarget(tool.integrationCwd) !== sourceRoot)) {
+                return { behavior: "deny" as const, reason: `The path is outside the selected source workspace or does not resolve within it: ${sourceRoot}.` };
+              }
+              if (tool.risk === "write" && scopedPath !== undefined) {
+                const refused = input.authorizeSourceWrite?.(scopedPath);
+                if (refused !== undefined) return { behavior: "deny" as const, reason: refused };
+              }
             }
             if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {
               return { behavior: "deny" as const, reason: `${path} is repair evidence and is read-only.` };
@@ -388,11 +437,11 @@ export class NativeAgentWorker implements RuntimeAdapter {
               risk: tool.risk,
               grants,
               workspace,
-              ...(path === undefined ? {} : { path }),
+              ...(path === undefined ? {} : { path: scopedPath ?? path }),
               ...(overrideProtection ? { overrideProtection: true } : {}),
             });
             return decision.allowed
-              ? { behavior: "allow" as const }
+              ? { behavior: "allow" as const, ...(scopedPath === undefined ? {} : { updatedInput: { ...request.input, path: scopedPath } }) }
               : { behavior: "deny" as const, reason: decision.reason };
           },
           // A step has no round cap, and its files stay where it read them: a
@@ -419,6 +468,10 @@ export class NativeAgentWorker implements RuntimeAdapter {
           },
         });
         const usage: ModelUsage = { ...result.usage, durationMs: Math.max(0, Date.now() - startedAt) };
+        const verifiedDelivery = sourceRoot !== undefined && !controller.signal.aborted && sourceWriteOccurred
+          && checks !== undefined && checks.names.length > 0 && checks.names.every((name) => passingChecks.has(name));
+        const answerMissing = result.terminalReason === "max_turns"
+          || (result.terminalReason === "model_error" && result.error?.startsWith("The model's answer was cut off") === true);
 
         if (missingInputs.size > 0) {
           const detail = `Required input missing: ${[...missingInputs].join(", ")}`;
@@ -430,7 +483,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: budgetSignature(message), detail: message }, usage });
           return;
         }
-        if (result.terminalReason === "model_error") {
+        if (result.terminalReason === "model_error" && !(verifiedDelivery && answerMissing)) {
           const message = result.error ?? "The native worker's model call failed.";
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "unknown", signature: "native-worker-error", detail: message }, usage });
           return;
@@ -450,7 +503,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         // of an unfinished investigation as the step's answer.
         // 轮次上限就是上限，无论它来自计划还是 Worker 自己的默认值。把它报成 `completed`
         // 会把一次没做完的调查的片段当成步骤答案发布出去。
-        if (result.terminalReason === "max_turns") {
+        if (result.terminalReason === "max_turns" && !verifiedDelivery) {
           const limit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
           const message = result.error ?? (limit === undefined
             ? "The worker stopped without a final answer."
@@ -458,7 +511,8 @@ export class NativeAgentWorker implements RuntimeAdapter {
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "budget-model-calls", detail: message }, usage });
           return;
         }
-        if (result.reply.length > 0) push({ type: "message_delta", text: result.reply });
+        const reply = verifiedDelivery && answerMissing ? "The Worker changed source and passed its configured checks. The Kernel will verify the result independently." : result.reply.trim();
+        if (reply.length > 0) push({ type: "message_delta", text: reply });
         // Required artifacts must survive the observation cap: a worker that
         // explores many files before writing would otherwise have its one
         // artifact row dropped, and verification would fail after the write.
@@ -472,7 +526,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         if (input.workOrder === undefined && produced.size === 0 && input.step.requiredCapabilities?.includes("direct_response") && result.reply.trim().length > 0) {
           push({ type: "evidence", evidence: { kind: "observation", summary: result.reply.slice(0, 8_000), locator: `answer:${input.step.id}` } });
         }
-        push({ type: "completed", summary: result.reply.trim().length > 0 ? result.reply : "The native worker finished without a final message.", usage });
+        push({ type: "completed", summary: reply.length > 0 ? reply : "The native worker finished without a final message.", usage });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         const timedOut = controller.signal.aborted;
@@ -501,6 +555,38 @@ export class NativeAgentWorker implements RuntimeAdapter {
   }
 }
 
+function sourceToolMatchesWorkspace(tool: NativeToolSpec, root: string): boolean {
+  if (tool.pathOf === undefined) return false;
+  if (tool.integrationCwd === undefined) return !tool.name.includes(".");
+  return (tool.name === "agent-tools.search_text" || tool.name === "agent-tools.find_files") && realTarget(tool.integrationCwd) === root;
+}
+
+function scopedSourcePath(root: string, path: string, caseSensitive: boolean): string | undefined {
+  const absolute = resolve(root, expandHome(path));
+  const target = realTarget(absolute);
+  if (!containsPath(root, target, { caseSensitive })) return undefined;
+  // realTarget resolves the deepest existing ancestor for a new file. A
+  // dangling symbolic link also looks missing to realpath, but a write through
+  // it could create the target elsewhere. Check the unresolved path segments.
+  // realTarget 允许新文件，但悬空链接也可能看似不存在。逐级拒绝未解析的链接。
+  let current = absolute;
+  while (current !== root) {
+    try {
+      const entry = lstatSync(current, { throwIfNoEntry: false });
+      if (entry !== undefined) {
+        if (entry.isSymbolicLink()) realpathSync(current);
+        break;
+      }
+    } catch {
+      return undefined;
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+  return target;
+}
+
 /**
  * Adapt one worker tool to the shared loop. Tool gating is the loop's
  * `authorize` callback; this wrapper only runs the tool and tracks evidence.
@@ -513,14 +599,15 @@ function agentTool(
   produced: Map<string, { kind: "artifact" | "observation"; summary: string; locator: string }>,
   missingInputs: Set<string>,
   namedInputs: ReadonlySet<string>,
+  sourceWrite?: () => void,
 ): AgentToolSpec {
   return {
     name: tool.name,
     description: tool.description,
     ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
     parallelSafe: tool.risk === "read",
-    run: async (input) => {
-      const outcome = await tool.run({ name: tool.name, input }, { workspace });
+    run: async (input, { signal }) => {
+      const outcome = await tool.run({ name: tool.name, input }, { workspace, signal, ...(sourceWrite === undefined ? {} : { maxTextChars: 7_600 }) });
       if (outcome.isError !== true && tool.pathOf !== undefined) {
         const path = tool.pathOf(input);
         // A later successful read or write proves that an earlier absence no
@@ -529,10 +616,14 @@ function agentTool(
         if (path !== undefined) missingInputs.delete(normalizePath(path));
         if (path !== undefined) {
           const kind = tool.risk === "write" ? "artifact" : "observation";
+          if (kind === "artifact" && outcome.changed !== false) sourceWrite?.();
           const existing = produced.get(path);
           // A write to a path that was already read is still an artifact. The
           // first kind must not hide the write the verifier is looking for.
           // 已读过的路径再写入仍然是产物。先到的 kind 不能掩盖验证器要找的写入。
+          if (sourceWrite !== undefined && kind === "artifact" && outcome.changed === false) {
+            return { content: outcome.output, isError: false };
+          }
           if (existing === undefined || (kind === "artifact" && existing.kind !== "artifact")) {
             produced.set(path, {
               kind,

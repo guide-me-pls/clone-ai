@@ -216,6 +216,7 @@ export class EvidenceVerifier implements Verifier {
    * 允许该步骤写入的位置，因此也是验证器可以读取的位置。
    */
   #rootsForStep(step: PlanStep): Array<string | undefined> {
+    if (step.sourceWorkspace !== undefined) return [step.sourceWorkspace];
     const scopes = (step.scopes ?? [])
       .filter((scope) => scope.domain === "files" && scope.access !== "read")
       .map((scope) => scope.resource);

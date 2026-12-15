@@ -16,6 +16,8 @@ import { conversationIdOf } from "../main-agent/conversation.ts";
 import { withMainAgentSlot } from "../main-agent/main-agent-slots.ts";
 import { withMainAgentLock } from "../main-agent/prompt-lock.ts";
 import { runNativeMainAgentTurn, type NativeToolEvent } from "../main-agent/native-runtime.ts";
+import { proposeSourceDelivery } from "../main-agent/source-delivery.ts";
+import { beginMainAgentTurn, finishMainAgentTurn } from "../main-agent/turn-audit.ts";
 import { skillRootsFor } from "../skills/skill-loader.ts";
 import type { OwnerQuestionBroker } from "../main-agent/owner-questions.ts";
 import { beginInvocation, type InvocationCaller, type InvocationSurface } from "../audit/invocation-ledger.ts";
@@ -124,36 +126,58 @@ export async function runMainAgentQuery(
     // 修正的错误。先拿锁，使重复的 prompt 不会去等一个它用不上的槽位。
     const result = await withMainAgentLock(dataDirectory, () => withMainAgentSlot(
       dataDirectory,
-      () => runNativeMainAgentTurn({
-        dataDirectory,
-        text,
-        ledgerText: auditedPrompt,
-        source: options.source ?? "companion",
-        conversationId,
-        // The workspace is what the Main Agent's project instructions, its
-        // briefing and its sense of "what can a worker see" are built from.
-        // Omitting it used the daemon's process.cwd(): a request about a
-        // project in ~/work was answered while reading this repository's rules.
-        // 工作区决定了 Main Agent 的项目指令、简报，以及"Worker 能看到什么"。
-        // 省略它就等于用守护进程的 process.cwd()：一个关于 ~/work 项目的问题，
-        // 回答时读的却是本仓库的规则。
-        ...(options.workspacePath === undefined ? {} : { cwd: options.workspacePath }),
-        // The Main Agent gets the same skill roots the settings page scans.
-        // Without them the listing and the Skill(...) tools never reach a turn.
-        // Main Agent 拿到与设置页相同的技能根目录；没有它，技能列表与 Skill(...) 工具
-        // 永远到不了一个回合里。
-        skillRoots: skillRootsFor(dataDirectory, options.workspacePath ?? process.cwd()),
-        ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
-        ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
-        ...(options.images === undefined ? {} : { images: options.images }),
-        ...(options.documents === undefined ? {} : { documents: options.documents }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),
-        ...(options.model === undefined ? {} : { model: options.model }),
-        ...(options.effort === undefined ? {} : { effort: options.effort }),
-        ...(options.questions === undefined ? {} : { questions: options.questions }),
-        onMetadata: (metadata) => audit.note(metadata),
-      }),
+      async () => {
+        const run = images.length === 0 && documents.length === 0 ? await proposeSourceDelivery({
+          dataDirectory,
+          conversationId,
+          text,
+          ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        }) : undefined;
+        if (run !== undefined) {
+          const reply = `已提交源码修改任务（${run.id}）。`;
+          const turn = await beginMainAgentTurn({
+            dataDirectory,
+            text: auditedPrompt,
+            source: options.source ?? "companion",
+            conversationId,
+            ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
+          });
+          await finishMainAgentTurn(turn, { status: "completed", reply, spawnedRunIds: [run.id] });
+          try { options.onDelta?.(reply); } catch { /* The Run is already queued. 任务已入队。 */ }
+          return { reply, newRuns: [run] };
+        }
+        return runNativeMainAgentTurn({
+          dataDirectory,
+          text,
+          ledgerText: auditedPrompt,
+          source: options.source ?? "companion",
+          conversationId,
+          // The workspace is what the Main Agent's project instructions, its
+          // briefing and its sense of "what can a worker see" are built from.
+          // Omitting it used the daemon's process.cwd(): a request about a
+          // project in ~/work was answered while reading this repository's rules.
+          // 工作区决定了 Main Agent 的项目指令、简报，以及"Worker 能看到什么"。
+          // 省略它就等于用守护进程的 process.cwd()：一个关于 ~/work 项目的问题，
+          // 回答时读的却是本仓库的规则。
+          ...(options.workspacePath === undefined ? {} : { cwd: options.workspacePath }),
+          // The Main Agent gets the same skill roots the settings page scans.
+          // Without them the listing and the Skill(...) tools never reach a turn.
+          // Main Agent 拿到与设置页相同的技能根目录；没有它，技能列表与 Skill(...) 工具
+          // 永远到不了一个回合里。
+          skillRoots: skillRootsFor(dataDirectory, options.workspacePath ?? process.cwd()),
+          ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
+          ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
+          ...(options.images === undefined ? {} : { images: options.images }),
+          ...(options.documents === undefined ? {} : { documents: options.documents }),
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),
+          ...(options.model === undefined ? {} : { model: options.model }),
+          ...(options.effort === undefined ? {} : { effort: options.effort }),
+          ...(options.questions === undefined ? {} : { questions: options.questions }),
+          onMetadata: (metadata) => audit.note(metadata),
+        });
+      },
       {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(options.onQueued === undefined

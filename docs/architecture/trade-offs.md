@@ -18,6 +18,46 @@ future reader should reverse it.
 
 **Status.** Assumed. The repair lane reproduced the dispatch failure on a public fixture and stopped in the patch phase. No runtime candidate reached evaluation.
 
+### 2026-12-15 — Finish a scoped edit from its check result and score broken patches
+
+**Decision.** Run edits and checks in the order the assistant requested them, with each mutating call acting as a barrier in the shared tool loop. Keep parallel groups for read-only calls. If a final answer is cut off or the round limit is reached, accept the changed files for independent verification when every named check passed after the final write. Apply the normal Kernel verifier before marking the Run complete. A frozen test that fails to collect only for a candidate is a failed submission when the unchanged parent collects under the same verifier.
+
+**Evidence.** The scripted edit-and-check regression found that adjacent mutating calls started in parallel despite being documented as barriers. The check started before the edit was written. A candidate can also cause a collection failure by breaking module import. The grader needs a control to distinguish that failure from a broken test environment.
+
+**Alternatives considered.** Trust a final message, treat all round limits as success, or treat all pytest collection exits as evaluation infrastructure. Require a fresh passing check for every expected name and preserve canceled runs. Recheck collection failures on the parent before assigning blame to the patch.
+
+**Reversal condition.** Remove the Worker fallback if it can complete a Run after a failed or stale command result, a canceled run, or a no-op write. Reverse the scorer classification if a broken parent is counted as a failed candidate or a candidate collection error is excluded when the parent successfully collects.
+
+### Preserve provider continuation across tool calls
+
+**Decision.** Replay a provider's `reasoning_content` with its assistant message during the in-memory tool loop. Preserve the streamed finish reason as well. Account for continuation text in the context estimator. Keep provider continuation out of UI deltas, persistent conversation records and audit output.
+
+**Evidence.** DeepSeek documents full `reasoning_content` round-tripping for tool calls. A public arithmetic probe through Magpie returned the field with a tool call and completed after the exact continuation was sent back. Both native clients discarded the field in the original implementation. [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode)
+
+**Alternatives considered.** Rely on gateway compatibility behavior or disable reasoning globally. Preserve the provider's documented continuation when the response supplies it and keep the selected effort.
+
+**Reversal condition.** Gate the serialization by endpoint capability if another provider rejects its own continuation field. If it increases cost without better resolved outcomes, keep the protocol compliance claim and reconsider the inference settings in a new measured protocol.
+
+### Give scoped coding workers useful, bounded verification feedback
+
+**Decision.** Give the coding Worker a workspace-local check tool backed by the same shell policy and sandboxed command catalog the Kernel uses. Return bounded output along with exit status. Display only commands accepted by the catalog and run the independent verification again after the Worker stops. Include project instructions and point source reads at contiguous windows that fit the Worker result budget. A rejected exact edit can report nearby line numbers so the Worker can read and correct its anchor. Keep the exact-match requirement.
+
+**Evidence.** The named-check integration fixture gives the Worker a concrete failure from the first edit and exit 0 after the correction. The source read regression reproduced an announced line range larger than the shared loop could return. Exact edit failures previously gave the Worker no line numbers to reread.
+
+**Alternatives considered.** Leave test discovery to the model, increase round limits alone, or expose the independent scoring tests. First make the existing command useful for diagnosis. Record any change to model-visible fixture feedback or limits as a separate replay protocol.
+
+**Reversal condition.** Remove or narrow the scoped tool if it can run an unapproved command, cross workspaces, hide a failed check, or cause a measured quality regression. Keep frozen tests and score runs made with different inputs or budgets separately.
+
+### Preserve the original request in a scoped coding plan
+
+**Decision.** With the owner's explicit authorization for direct implementation, route clear local source edits in a selected project into one scoped Worker plan. When the desktop is using the machine root, a Git checkout explicitly named by the owner can supply the step's workspace. Carry that canonical root through queue execution and recovery. Check the actual write target against narrower standing policies, and resolve search paths before passing them to an integration. Reject unresolved links. Let the Worker search, edit and test on the same work order. Retain the owner's full request and exact installed acceptance commands, then use the normal Kernel queue and verifier. Questions, review-only requests, ambiguous work and remote actions retain the conversational entry point. Separate named acceptance from prose so a command mentioned as context cannot trigger a second test.
+
+**Evidence.** The public regression showed that a model-authored read dispatch can hide the actual edit request. The interactive Main Agent and fallback planner both summarize or reinterpret the request before it reaches the Worker. The scoped entry's functional regression shows that one reversible work order receives the exact owner text and chosen workspace.
+
+**Alternatives considered.** Reject wrong dispatches and ask the Main Agent to retry, automatically rewrite the model's tool arguments, or raise every inference budget. A bounded work order can carry the exact request and the trusted project without a second interpretation. Its scope and command still require the existing authority checks.
+
+**Reversal condition.** Disable or narrow the route if a review or ambiguous request gets a write plan, if it touches a different project, if an approval is lost, or if paired regression quality declines. Keep the first-attempt score of the unchanged acceptance tests and report recoveries separately.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

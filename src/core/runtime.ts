@@ -57,8 +57,9 @@ import {
   type IsolatedWorkspace,
 } from "./isolated-workspace.ts";
 import { extractFileExpectations } from "./verification.ts";
+import { approvedCheckName, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { CLONE_DIRECTORY_NAME } from "../config/clone-home.ts";
-import { parseScope } from "../authority/scope.ts";
+import { canonicalPath, isForbiddenPath, parseScope } from "../authority/scope.ts";
 import { ensureWriteScopes } from "../authority/write-scopes.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
 
@@ -73,6 +74,8 @@ export interface CloneRuntimeOptions {
   journal: JournalStore;
   policy: PolicyEngine;
   verifier: Verifier;
+  /** Runs the same policy-checked catalog command for the Worker and verifier. Worker 和验收器共用的命令入口。 */
+  checkNamed?: VerifyNamedCheck;
   memory: MemoryPipeline;
   /**
    * Optional recall port. When present, the Kernel compiles a scoped memory
@@ -243,6 +246,7 @@ export class CloneRuntime {
   readonly #artifactJudge?: (input: ArtifactJudgeInput) => Promise<ArtifactJudgeResult>;
   readonly #ownerDecisionNotifier?: OwnerDecisionNotifier;
   readonly #policyJudge?: PolicyJudge;
+  readonly #checkNamed?: VerifyNamedCheck;
   /** One notice per run/step/kind, so re-entering waiting_approval does not repeat it. 每个 Run/步骤/类型一条，重复进入等待不会重复通知。 */
   readonly #decisionNotices = new Set<string>();
   #state: RuntimeProjection = emptyProjection();
@@ -261,6 +265,7 @@ export class CloneRuntime {
     this.#artifactJudge = options.artifactJudge;
     this.#ownerDecisionNotifier = options.ownerDecisionNotifier;
     this.#policyJudge = options.policyJudge;
+    this.#checkNamed = options.checkNamed;
     this.#capacityGate = options.capacityGate ?? new CapacityGate();
     this.#workspacePath = options.workspacePath === undefined ? undefined : resolve(options.workspacePath);
     this.#workspaceLockFile = options.workspaceLockFile === undefined ? undefined : resolve(options.workspaceLockFile);
@@ -955,13 +960,38 @@ export class CloneRuntime {
     return this.#workspaceLockFile === undefined ? {} : { lockFile: this.#workspaceLockFile };
   }
 
+  private sourceAssignment(input: { run: Run; task: Task; step: PlanStep }): Pick<ExecutionAssignment, "sourceChecks" | "authorizeSourceWrite"> {
+    const { run, task, step } = input;
+    if (step.sourceWorkspace === undefined) return {};
+    const approved = this.#state.approvals[approvalKey(run.id, step.id)]?.grantedBy === "user";
+    const authorizeSourceWrite = (target: string): string | undefined => {
+      const decision = this.#policy.evaluate({ run, task, step: {
+        ...step, scopes: [{ domain: "files", resource: target, access: "write" }],
+      }, approved });
+      return decision.outcome === "allowed" ? undefined : decision.reason;
+    };
+    const check = this.#checkNamed;
+    const names = [...new Set(step.acceptanceCriteria.flatMap((criterion) => approvedCheckName(criterion) ?? []))];
+    if (check === undefined || names.length === 0) return { authorizeSourceWrite };
+    return {
+      authorizeSourceWrite,
+      sourceChecks: {
+        names,
+        run: async (name, signal) => names.includes(name)
+          ? check(name, { run, task, step }, { output: true, signal })
+          : { unavailable: "this check is absent from the step's acceptance criteria" },
+      },
+    };
+  }
+
   private async executeSingleAgent(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
     const release = await this.#capacityGate.acquire();
     try {
-      if (this.#workspacePath === undefined) {
+      const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
+      if (workspace === undefined) {
         return await this.executeSingleAgentUnlocked(input);
       }
-      return await workspaceExecutionLock.run(this.#workspacePath, () => this.executeSingleAgentUnlocked(input), this.#lockOptions());
+      return await workspaceExecutionLock.run(workspace, () => this.executeSingleAgentUnlocked(input), this.#lockOptions());
     } finally {
       release();
     }
@@ -986,12 +1016,13 @@ export class CloneRuntime {
       );
     }
     const memoryContext = await this.compileMemoryContext({ run: input.run, task: input.task, step: input.step });
-    await this.withExecutionWorkspace(input.step.risk, `${input.run.id}-${input.step.id}`, async (workspace) => {
+    await this.withExecutionWorkspace(input.step, input.step.risk, `${input.run.id}-${input.step.id}`, async (workspace) => {
       const assignment: ExecutionAssignment = {
         run: input.run,
         task: input.task,
         step: input.step,
         executor: { agentId: adapter.id, providerId: adapter.providerId },
+        ...this.sourceAssignment(input),
         ...(memoryContext === undefined ? {} : { memoryContext }),
         failureCatalog: this.#failureCatalog,
         ...(input.policyDecision.unrestrictedDomains === undefined || input.policyDecision.unrestrictedDomains.length === 0
@@ -1076,10 +1107,11 @@ export class CloneRuntime {
     // 锁之外持有：排队等 Workspace 的子 Agent 不能占着容量槽位。
     const release = await this.#capacityGate.acquire();
     try {
-      if (this.#workspacePath === undefined) {
+      const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
+      if (workspace === undefined) {
         return await this.dispatchSubagentUnlocked(input);
       }
-      return await workspaceExecutionLock.run(this.#workspacePath, () => this.dispatchSubagentUnlocked(input), this.#lockOptions());
+      return await workspaceExecutionLock.run(workspace, () => this.dispatchSubagentUnlocked(input), this.#lockOptions());
     } finally {
       release();
     }
@@ -1124,6 +1156,7 @@ export class CloneRuntime {
       step: input.step,
       executor: { agentId: adapter.id, providerId: adapter.providerId },
       workOrder: input.workOrder,
+      ...this.sourceAssignment(input),
       dependencyEvidence: this.dependencyEvidence(input.run.id, input.workOrder),
       ...(memoryContext === undefined ? {} : { memoryContext }),
       failureCatalog: this.#failureCatalog,
@@ -1171,7 +1204,7 @@ export class CloneRuntime {
       }
     }
 
-    return this.withExecutionWorkspace(input.workOrder.risk, `${input.run.id}-${input.workOrder.id}`, async (workspace) => {
+    return this.withExecutionWorkspace(input.step, input.workOrder.risk, `${input.run.id}-${input.workOrder.id}`, async (workspace) => {
       Object.assign(assignment, this.assignmentWorkspaceFields(workspace));
       while (attempt <= input.workOrder.budget.maxAttempts) {
       if (existing === undefined && attempt === 1) {
@@ -1328,10 +1361,17 @@ export class CloneRuntime {
    * 外部/不可逆工作拿到的不是所有者那棵树。可逆工作仍用活项目，所有者才能留下文件。
    */
   private async withExecutionWorkspace<T>(
+    step: PlanStep,
     risk: RiskClass,
     key: string,
     run: (workspace: ExecutionWorkspace) => Promise<T>,
   ): Promise<T> {
+    if (step.sourceWorkspace !== undefined) {
+      if (canonicalPath(step.sourceWorkspace) !== step.sourceWorkspace || isForbiddenPath(step.sourceWorkspace)) {
+        throw new Error("The source workspace no longer resolves to the approved directory.");
+      }
+      return run({ path: step.sourceWorkspace });
+    }
     if (this.#workspacePath === undefined || !requiresIsolatedWorkspace(risk)) {
       return run({ path: this.#workspacePath });
     }
@@ -1440,13 +1480,14 @@ export class CloneRuntime {
     allowedEvidenceKinds: ReadonlySet<Evidence["kind"]>,
   ): Promise<WorkspaceRecoveryAssessment | undefined> {
     const reportedChanges = report?.workspaceChanges;
+    const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
     let changes: WorkspaceChange[];
     let checkpointLocator = existing?.workspaceCheckpoint;
 
     if (reportedChanges !== undefined) {
       changes = [...reportedChanges];
     } else {
-      if (this.#workspacePath === undefined || this.#workspaceCheckpoints === undefined) return undefined;
+      if (workspace === undefined || this.#workspaceCheckpoints === undefined) return undefined;
       const current = existing ?? this.#state.subagents[subagentKey(input.run.id, input.workOrder.id)];
       checkpointLocator = current?.workspaceCheckpoint;
       if (checkpointLocator === undefined) {
@@ -1478,16 +1519,16 @@ export class CloneRuntime {
           checkpoint: checkpointLocator,
         };
       }
-      if (before.root !== undefined && before.root !== this.#workspacePath) {
+      if (before.root !== undefined && before.root !== workspace) {
         return {
           decision: "blocked",
           category: "recovery_blocked",
-          reason: `The Workspace checkpoint belongs to ${before.root}, not ${this.#workspacePath}.`,
+          reason: `The Workspace checkpoint belongs to ${before.root}, not ${workspace}.`,
           changes: [],
           checkpoint: checkpointLocator,
         };
       }
-      changes = diffWorkspace(before, await snapshotWorkspace(this.#workspacePath));
+      changes = diffWorkspace(before, await snapshotWorkspace(workspace));
     }
 
     const checkpoint = checkpointLocator === undefined ? {} : { checkpoint: checkpointLocator };
@@ -1534,10 +1575,10 @@ export class CloneRuntime {
     if (
       input.workOrder.risk === "reversible_write"
       && checkpointLocator !== undefined
-      && this.#workspacePath !== undefined
+      && workspace !== undefined
       && this.#workspaceCheckpoints !== undefined
     ) {
-      const restored = await this.#workspaceCheckpoints.restore(checkpointLocator, this.#workspacePath);
+      const restored = await this.#workspaceCheckpoints.restore(checkpointLocator, workspace);
       if (restored !== undefined && restored.restored.length > 0) {
         return {
           decision: "rerun",
@@ -2196,6 +2237,14 @@ function assertPlanIsExecutable(steps: PlanStep[], knownAgentIds?: Set<string>):
     if (step.scopes !== undefined) {
       if (!Array.isArray(step.scopes)) throw new Error(`Plan step ${step.id} scopes must be an array.`);
       step.scopes.forEach((scope, index) => parseScope(scope, `Plan step ${step.id} scopes[${index}]`));
+    }
+    if (step.sourceWorkspace !== undefined) {
+      const [scope, extra] = step.scopes ?? [];
+      const sourceWorkspace = parseScope({ domain: "files", resource: step.sourceWorkspace, access: "write" }).resource;
+      if (step.risk !== "reversible_write" || sourceWorkspace !== canonicalPath(sourceWorkspace) || isForbiddenPath(sourceWorkspace)
+        || scope?.domain !== "files" || scope.access !== "write" || canonicalPath(scope.resource) !== sourceWorkspace || extra !== undefined) {
+        throw new Error(`Plan step ${step.id} needs a reversible write scope on its source workspace.`);
+      }
     }
     if ((step.agentId === undefined) === (step.subagents === undefined)) {
       throw new Error(`Plan step ${step.id} must have exactly one executor or one subagent group.`);

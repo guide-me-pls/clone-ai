@@ -244,7 +244,7 @@ export function toolDefinitions(): AgentToolDefinition[] {
 }
 
 export async function runTool(
-  name: string, args: Record<string, unknown>, load: AgentExecConfigLoad, sessions = new Map<string, CommandSession>(),
+  name: string, args: Record<string, unknown>, load: AgentExecConfigLoad, sessions = new Map<string, CommandSession>(), signal?: AbortSignal,
 ): Promise<ToolRunResult> {
   if (name === "poll_command" || name === "stop_command") {
     const id = typeof args.sessionId === "string" ? args.sessionId : "";
@@ -279,9 +279,14 @@ export async function runTool(
     if (name === "start_command" && activeChildren.size >= MAX_ACTIVE_SESSIONS) {
       return { text: "Error: too many active commands. Poll or stop a running command before starting another.", isError: true };
     }
+    signal?.throwIfAborted();
     const execution = beginCommand(command, load.config);
     if ("text" in execution) return execution;
-    if (name === "run_command") return execution.done;
+    if (name === "run_command") {
+      signal?.addEventListener("abort", execution.stop, { once: true });
+      try { return await execution.done; }
+      finally { signal?.removeEventListener("abort", execution.stop); }
+    }
     if (sessions.size >= MAX_SESSIONS) {
       const oldest = [...sessions].find(([, session]) => session.status !== "running" && session.status !== "stopping");
       if (oldest !== undefined) sessions.delete(oldest[0]);

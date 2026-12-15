@@ -44,6 +44,7 @@ export interface OpenAiCompatibleClientOptions {
 interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | AgentContentPart[] | null;
+  reasoning_content?: string;
   tool_call_id?: string;
   tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>;
 }
@@ -102,6 +103,7 @@ export class OpenAiCompatibleClient implements AgentModel {
       choices?: Array<{
         message?: {
           content?: string | null;
+          reasoning_content?: unknown;
           tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
         };
         finish_reason?: string | null;
@@ -123,6 +125,7 @@ export class OpenAiCompatibleClient implements AgentModel {
     return {
       content,
       toolCalls,
+      ...(typeof message.reasoning_content === "string" ? { reasoningContent: message.reasoning_content } : {}),
       ...(finishReason === undefined ? {} : { finishReason }),
       ...(usage === undefined ? {} : { usage }),
     };
@@ -151,6 +154,7 @@ function toChatMessages(messages: readonly AgentMessage[]): ChatMessage[] {
       return {
         role: "assistant",
         content: typeof message.content === "string" ? message.content : null,
+        ...(message.reasoningContent === undefined ? {} : { reasoning_content: message.reasoningContent }),
         ...(message.toolCalls === undefined
           ? {}
           : {

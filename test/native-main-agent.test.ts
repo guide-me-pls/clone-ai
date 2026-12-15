@@ -29,6 +29,8 @@ test("the native main agent runs tools, streams the reply and audits the turn", 
     calls += 1;
     if (calls === 1) {
       return sseResponse([
+        { choices: [{ delta: { reasoning_content: "synthetic-" } }] },
+        { choices: [{ delta: { reasoning_content: "provider-continuation" } }] },
         { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "get_authority", arguments: "{}" } }] } }] },
         { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
         { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } },
@@ -58,12 +60,14 @@ test("the native main agent runs tools, streams the reply and audits the turn", 
   assert.equal(bodies.length, 2);
   const first = bodies[0] as { tools?: Array<{ function: { name: string } }> };
   assert.ok(first.tools?.some((tool) => tool.function.name === "get_authority"));
-  const second = bodies[1] as { messages: Array<{ role: string; content?: string }> };
+  const second = bodies[1] as { messages: Array<{ role: string; content?: string; reasoning_content?: string }> };
   assert.ok(second.messages.some((message) => message.role === "tool" && String(message.content).length > 0));
+  assert.equal(second.messages.findLast((message) => message.role === "assistant")?.reasoning_content, "synthetic-provider-continuation");
 
   const journal = createJournalStore(directory);
   try {
     const events = await journal.list();
+    assert.doesNotMatch(JSON.stringify(events), /synthetic-provider-continuation/);
     const started = events.find((event) => event.type === "main_agent.turn_started");
     const completed = events.find((event) => event.type === "main_agent.turn_completed");
     const toolStarted = events.find((event) => event.type === "agent.tool_started");

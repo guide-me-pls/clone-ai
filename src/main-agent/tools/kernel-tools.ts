@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { Type } from "typebox";
 
-import type { PlanStep } from "../../core/contracts.ts";
+import type { PlanStep, Run } from "../../core/contracts.ts";
 import type { CloneRuntime } from "../../core/runtime.ts";
 import { createRuntimeAssembly } from "../../core/runtime-factory.ts";
 import { resolveClonePaths } from "../../config/clone-home.ts";
@@ -66,13 +66,9 @@ export interface KernelToolsOptions {
   onRegister?: (tool: RegisteredToolSnapshot) => void;
 }
 
-export interface PlanProposalResult {
-  accepted: boolean;
-  runId?: string;
-  planId?: string;
-  runStatus?: string;
-  error?: string;
-}
+export type PlanProposalResult =
+  | { accepted: true; runId: string; planId: string; runStatus: Run["status"]; error?: never }
+  | { accepted: false; runId?: string; planId?: never; runStatus?: Run["status"]; error: string };
 
 /**
  * Build the Kernel runtime exactly like the query workflow does. The journal
@@ -293,6 +289,8 @@ export async function proposePlanToKernel(
     servesCommitmentId?: string;
     conversationId?: string;
     ownerDeliverable?: PlanDeliverableDeclaration;
+    /** Set only by the source-delivery entry. 仅由源码交付入口提供。 */
+    sourceWorkspace?: string;
   },
 ): Promise<PlanProposalResult> {
   // A conversation is answered, not executed. A one-step direct_response plan
@@ -317,6 +315,11 @@ export async function proposePlanToKernel(
     },
   });
   try {
+    if (Array.isArray(input.steps) && input.steps.some((step: PlanStep | null) => (
+      step?.sourceWorkspace !== undefined && step.sourceWorkspace !== input.sourceWorkspace
+    ))) {
+      throw new Error("A source workspace must come from the owner's selected project.");
+    }
     const plan = await runtime.attachPlan(run.id, {
       summary: input.summary,
       steps: input.steps as PlanStep[], // compile-time assertion; the Kernel is the runtime authority

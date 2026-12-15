@@ -59,6 +59,8 @@ export interface PlanStep {
    * Kernel 只追加执行契约与规划之后才解析出的事实。
    */
   workerBrief?: string;
+  /** Confine native file tools to the declared project scope. 将原生文件工具限制在声明的项目范围。 */
+  sourceWorkspace?: string;
   /**
    * A single bounded executor for this step. Mutually exclusive with subagents.
    * 该步骤的单个有边界执行者；不能与 subagents 同时存在。
@@ -493,6 +495,13 @@ export interface ExecutionAssignment {
     agentId: string;
     providerId: string;
   };
+  /** Commands the Kernel lets this source step request. Kernel 允许此源码步骤请求的验收命令。 */
+  sourceChecks?: {
+    names: readonly string[];
+    run: (name: string, signal: AbortSignal) => Promise<ApprovedCheck>;
+  };
+  /** Rechecks the actual target against the owner's file policy. 按实际目标复核所有者的文件策略。 */
+  authorizeSourceWrite?: (target: string) => string | undefined;
   /**
    * Defined only for a child agent. The parent Runtime remains the supervisor.
    * 只为子 Agent 定义；父 Runtime 始终是 Supervisor。
@@ -548,6 +557,9 @@ export interface ExecutionAssignment {
    */
   workspaceWritable?: true;
 }
+
+/** Outcome of a command from the independent owner catalog. 所有者命令清单中一项验收的结果。 */
+export type ApprovedCheck = { passed: boolean; detail: string; output?: string } | { unavailable: string };
 
 export interface MemoryContextPacket {
   items: Array<{ id: string; summary: string }>;

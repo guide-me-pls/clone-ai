@@ -135,7 +135,7 @@ def sandbox_path(path):
     return "(subpath " + json.dumps(str(path)) + ")"
 
 
-def grade(workspace, scratch, dataset, deps, python, test, selector, timeout):
+def grade(workspace, scratch, dataset, deps, python, test, selector, timeout, collect_only=False):
     boundaries = " ".join(map(sandbox_path, [workspace, scratch, deps]))
     ancestors = {path for location in (workspace, scratch, deps) for path in location.parents}
     metadata = " ".join(f"(literal {json.dumps(str(path))})" for path in sorted(ancestors))
@@ -150,6 +150,8 @@ def grade(workspace, scratch, dataset, deps, python, test, selector, timeout):
                    "PYTHONDONTWRITEBYTECODE": "1", "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTHONNOUSERSITE": "1",
                    "PYTHONPATH": os.pathsep.join((str(workspace), str(deps))), "LC_CTYPE": "UTF-8"}
     command = [str(python), "-m", "pytest", "-q", "--tb=short", "--rootdir=.", "-p", "no:cacheprovider", test]
+    if collect_only:
+        command.insert(-1, "--collect-only")
     if selector:
         command.extend(["-k", selector])
     started = time.monotonic()
@@ -199,8 +201,17 @@ def grade_case(case, frozen, output, deps, python, timeout, control):
     (workspace / "logs").mkdir(exist_ok=True)
     verdict, log = grade(workspace, scratch, case.parent, deps, python, spec["test"], spec["selector"], timeout)
     (output / "pytest.txt").write_text(log, encoding="utf-8")
+    collection_control = None
     if verdict["exit"] == 124:
         status = "grading-timeout"
+    elif control is None and production and verdict["exit"] == 2 and "ERROR collecting " in log:
+        parent = output / "collection-control"
+        shutil.copytree(case / "before", parent)
+        shutil.copyfile(case / "oracle.py", parent / relative_file(spec["test"]))
+        (parent / "logs").mkdir(exist_ok=True)
+        collection_control, parent_log = grade(parent, scratch, case.parent, deps, python, spec["test"], spec["selector"], timeout, collect_only=True)
+        (output / "pytest-parent-collection.txt").write_text(parent_log, encoding="utf-8")
+        status = "unresolved" if collection_control["exit"] == 0 else "grading-error"
     elif verdict["exit"] not in {0, 1} or not verdict["summary"]:
         status = "grading-error"
     else:
@@ -208,6 +219,8 @@ def grade_case(case, frozen, output, deps, python, timeout, control):
         status = "resolved" if all_passed and production and not invalid else "unresolved"
     row = {"id": case.name, "status": status, "changed": changed, "outOfScope": invalid, "productionEdits": production,
            "qualifiedTests": expected, "grader": verdict, "oracleSha256": frozen["oracleSha256"]}
+    if collection_control is not None:
+        row["parentCollection"] = collection_control
     write(output / "grade.json", row)
     print(f"{case.name} {status} {verdict['passedTests']}/{expected}", flush=True)
     return row

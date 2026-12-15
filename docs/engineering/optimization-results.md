@@ -15,6 +15,11 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-15 — Ordered edits, continuation and failed-submission scoring
+
+- A scripted desktop request now reaches a scoped Worker. A check grouped with an edit observes the edited file, and the independent Kernel check can finish after the Worker uses its last model round. Both native clients pass the continuation they previously dropped. The parent collection control makes the candidate-caused import failure count in the denominator. The verified outcomes are runtime and measurement fixes.
+- The before/after assertions and frozen regrade are reproducible with the commands and reports in the execution log. [Execution](optimizations.md#2026-12-15--scoped-source-delivery-and-truthful-replay-scoring) · [Trade-offs](../architecture/trade-offs.md#2026-12-15--finish-a-scoped-edit-from-its-check-result-and-score-broken-patches)
+
 ## 2026-12-14 — Local browser actions and independent acceptance
 
 - The same Chrome fixture stops before form entry in observation mode and

@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildSeatbeltProfile, sbString } from "../authority/seatbelt.ts";
+import type { ApprovedCheck } from "../core/contracts.ts";
 import { loadAgentExecConfig, runTool, toolDefinitions, type AgentExecCommand } from "../mcp/agent-exec-server.ts";
 import { loadMcpConfig, MCP_CONFIG_FILE, type McpServerConfig, type McpToolDeclaration } from "../workers/mcp-client.ts";
 import type { NativeToolRisk } from "../workers/native-agent-worker.ts";
@@ -94,8 +95,6 @@ export function agentExecServer(options: {
   };
 }
 
-export type ApprovedCheck = { passed: boolean; detail: string } | { unavailable: string };
-
 export function agentExecHasSandboxProfile(dataDirectory: string, path: string | undefined): boolean {
   if (process.platform !== "darwin" || path === undefined || path !== agentExecSandboxPath(dataDirectory)) return false;
   try {
@@ -105,7 +104,7 @@ export function agentExecHasSandboxProfile(dataDirectory: string, path: string |
   }
 }
 
-export async function runApprovedCheck(dataDirectory: string, workspace: string, name: string): Promise<ApprovedCheck> {
+export async function runApprovedCheck(dataDirectory: string, workspace: string, name: string, options: { output?: boolean; signal?: AbortSignal } = {}): Promise<ApprovedCheck> {
   const catalog = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const enabled = catalog.servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
   if (!enabled?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
@@ -115,16 +114,20 @@ export async function runApprovedCheck(dataDirectory: string, workspace: string,
   if (load.config === undefined) return { unavailable: "the owner command catalog is unreadable" };
   try {
     if (realpathSync(load.config.workspace) !== realpathSync(workspace)) return { unavailable: "the command catalog belongs to another workspace" };
+    if (options.output && (enabled.cwd === undefined || realpathSync(enabled.cwd) !== realpathSync(workspace))) {
+      return { unavailable: "the command integration belongs to another workspace" };
+    }
   } catch {
     return { unavailable: "the workspace is unavailable" };
   }
   if (!agentExecHasSandboxProfile(dataDirectory, load.config.sandboxProfile)) return { unavailable: "this check requires the installed macOS sandbox profile" };
   if (!load.config.commands.some((command) => command.name === name)) return { unavailable: "the command name is absent from the owner catalog" };
-  const result = await runTool("run_command", { name }, { config: { ...load.config, allowUnsandboxed: false }, errors: [] });
+  const result = await runTool("run_command", { name }, { config: { ...load.config, allowUnsandboxed: false }, errors: [] }, undefined, options.signal);
   const execution = result.execution;
   if (!execution?.sandboxed || execution.status === "failed") return { unavailable: "the sandboxed command could not start" };
-  if (execution.status === "timed_out") return { passed: false, detail: "timed out" };
-  return { passed: execution.exitCode === 0, detail: execution.exitCode === null ? "terminated before a normal exit" : `exited ${execution.exitCode}` };
+  const output = options.output ? { output: result.text.slice(-5_000) } : {};
+  if (execution.status === "timed_out") return { passed: false, detail: "timed out", ...output };
+  return { passed: execution.exitCode === 0, detail: execution.exitCode === null ? "terminated before a normal exit" : `exited ${execution.exitCode}`, ...output };
 }
 
 /**

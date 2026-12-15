@@ -94,6 +94,35 @@ test("a long file is read in named windows with an explicit total", async (t) =>
   assert.match(second.output, /line 401/);
 });
 
+test("a scoped read reports only the contiguous lines it actually returns", async (t) => {
+  const directory = await workspace(t);
+  const lines = Array.from({ length: 10 }, (_, i) => `${i + 1} ${"x".repeat(100)}`);
+  await writeFile(join(directory, "wide.txt"), lines.join("\n"));
+  const read = fileTools().find((tool) => tool.name === "read_file")!;
+  const readFrom = (offset: number) => read.run({ name: "read_file", input: { path: "wide.txt", offset } }, { workspace: directory, maxTextChars: 500 });
+  const first = await readFrom(1);
+  const second = await readFrom(4);
+  assert.match(first.output, /showing 1-3; continue with offset=4/);
+  assert.deepEqual(first.output.split("\n").slice(1), lines.slice(0, 3));
+  assert.deepEqual(second.output.split("\n").slice(1), lines.slice(3, 6));
+  assert.equal(first.output.length <= 500, true);
+  assert.equal((await readFrom(11)).isError, true);
+});
+
+test("a missing scoped edit reports the nearby line without changing the file", async (t) => {
+  const directory = await workspace(t);
+  const target = join(directory, "state.js");
+  const source = "// Fixture\nexport function currentState() {\n  return false;\n}\n";
+  await writeFile(target, source);
+  const edit = fileTools().find((tool) => tool.name === "edit_file")!;
+  const result = await edit.run({ name: "edit_file", input: {
+    path: "state.js", old_text: "export function currentState() {\n    return false;", new_text: "return true;",
+  } }, { workspace: directory, maxTextChars: 7_600 });
+  assert.equal(result.isError, true);
+  assert.match(result.output, /anchor text at line\(s\) 2/);
+  assert.equal(await readFile(target, "utf8"), source);
+});
+
 test("a window smaller than the loop's cap is what makes the read honest", async (t) => {
   const directory = await workspace(t);
   // 400 lines of 100 characters is ~40 KB; the loop keeps 8,000.

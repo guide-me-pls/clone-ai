@@ -10,7 +10,7 @@ import { StandingPolicyStore } from "../authority/standing-policy-store.ts";
 import { CloneRuntime } from "./runtime.ts";
 import { JsonWorkspaceCheckpointStore } from "./workspace-evidence.ts";
 import { createDefaultVerifier } from "./verification.ts";
-import { DiffFileVerifier } from "./verifier-plugins.ts";
+import { DiffFileVerifier, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { MemoryPipeline } from "../memory/memory-pipeline.ts";
 import { AgentMemoryWorker } from "../memory/agent-memory-worker.ts";
 import { ConversationMemoryWorker } from "../memory/conversation-memory-worker.ts";
@@ -242,25 +242,24 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
   let runtime: CloneRuntime;
   try {
     await readCapacityPin();
+    const checkNamed: VerifyNamedCheck = async (name, { run, step, task }, options) => {
+      if (task === undefined) return { unavailable: "the run's task is unavailable for authorization" };
+      const decision = policy.evaluate({
+        run,
+        task,
+        step: { ...step, scopes: [{ domain: "shell", resource: `agent-exec ${name}`, access: "exec" }] },
+        approved: false,
+      });
+      if (decision.outcome !== "allowed") return { unavailable: decision.reason };
+      return runApprovedCheck(paths.dataDirectory, step.sourceWorkspace ?? paths.workspacePath, name, options);
+    };
     runtime = new CloneRuntime({
       capacityGate,
       journal,
       policy,
+      checkNamed,
       verifier: evidenceKinds === undefined
-        ? createDefaultVerifier({
-          workspacePath: paths.workspacePath,
-          checkNamed: async (name, { run, step, task }) => {
-            if (task === undefined) return { unavailable: "the run's task is unavailable for authorization" };
-            const decision = policy.evaluate({
-              run,
-              task,
-              step: { ...step, scopes: [{ domain: "shell", resource: `agent-exec ${name}`, access: "exec" }] },
-              approved: false,
-            });
-            if (decision.outcome !== "allowed") return { unavailable: decision.reason };
-            return runApprovedCheck(paths.dataDirectory, paths.workspacePath, name);
-          },
-        })
+        ? createDefaultVerifier({ workspacePath: paths.workspacePath, checkNamed })
         // Only the plugins a narrowed evidence set can satisfy: the test plugin
         // would otherwise demand evidence the worker is not allowed to record.
         // 只保留收窄后的证据集能满足的插件；否则测试插件会索要 Worker 不允许记录的证据。

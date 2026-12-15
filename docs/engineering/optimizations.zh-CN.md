@@ -26,6 +26,16 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 限定工作区交付源码，按独立验收复评
+
+- **目标与改动。** 用户点名 Git 项目时，在同一受限 Worker 传递需求原文和项目规则。文件操作逐项校验。相邻编辑和检查顺序执行，Kernel 独立验收。两条原生 Chat 链路回传 Provider 续推理字段。评分器遇到候选无法收集测试时，再用同环境核对父版本。[派工取舍](../architecture/trade-offs.zh-CN.md#在受限代码计划里保留原始需求) · [检查反馈](../architecture/trade-offs.zh-CN.md#让源码-worker-拿到有上限的验收反馈) · [续推理](../architecture/trade-offs.zh-CN.md#跨工具调用保留-provider-的续推理字段) · [工具顺序与评分](../architecture/trade-offs.zh-CN.md#2026-12-15--根据验收结果收尾并给无法导入的补丁计分)
+- **确定性证据。** `node --experimental-strip-types --test test/main-agent.test.ts test/native-client.test.ts test/native-main-agent.test.ts test/native-worker-tools.test.ts test/run-main-query.test.ts test/verification.test.ts`。两项续推理断言在父版本失败，在修改版通过。相邻编辑和检查之前读到旧代码，修复后按顺序得到失败补丁退出 7、正确补丁退出 0，Kernel 再独立跑一次。用例覆盖越界、符号链接、文件策略及具名命令边界。干净检出 `npm test` 通过 1,671/1,671，`npm run typecheck` 与 `npm run gate` 均通过。
+- **执行链路。** 在本机比较冻结父版本与候选补丁，复现接口字段丢失和工具顺序问题，从桌面入口和 Worker 入口复验。真实历史任务的完整命令、用量、逐项结论和补丁保存在本机评测记录。已验证的收益限于运行链路与评分正确性，真实解决率提升仍待验证。各项回退条件见对应取舍。
+
+**Benchmark run**
+
+- 公开离线 `slugify-lowercase` smoke 使用脚本模型 `clone-coding-scripted`。数据集为 `clone-coding` 的 development `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`。一次、30 秒、默认 20 次调用与 2,048 token，无端点、温度或种子。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。`npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /private/tmp/clone-ai-src-execution-check-20261215-smoke` 六次脚本应答后通过 1/1。输出目录内 `coding-smoke-2026-12-14T17-52-26-457Z.json`，试跑前通过参考与空补丁控制组。
+
 ### 2026-12-14 —— 冻结真实回归集并尝试修复只读派工
 
 - **目标。** 把四道真实任务固定为可复跑的回归集，并修复明确要求改源码却派成只读的共同问题。[取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--将明确的源码修改请求落实到交付步骤)

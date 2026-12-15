@@ -473,15 +473,15 @@ test("a plan cannot authorize its own test command", async (t) => {
 
 test("the verifier independently grades a named approved check and reports its exit", async () => {
   const invoked: string[] = [];
-  const verify = async (criteria: string[], risk: PlanStep["risk"] = "reversible_write") => new TestCommandVerifier({
+  const verify = async (criteria: string[], risk: PlanStep["risk"] = "reversible_write", instructions = "Check the deliverable.", sourceWorkspace?: string) => new TestCommandVerifier({
     checkNamed: async (name) => {
       invoked.push(name);
       if (name === "unknown") return { unavailable: "the command name is absent from the owner catalog" };
       return name === "test" ? { passed: true, detail: "exited 0" } : { passed: false, detail: "exited 2" };
     },
-  }).verify({ run: run(), plan: planFor([{ id: "accept", title: "Acceptance", instructions: "Check the deliverable.", risk, acceptanceCriteria: criteria }]), evidence: [] });
+  }).verify({ run: run(), plan: planFor([{ id: "accept", title: "Acceptance", instructions, risk, acceptanceCriteria: criteria, sourceWorkspace }]), evidence: [] });
 
-  const pass = await verify(["Approved check: test", "Approved check: test"]);
+  const pass = await verify(["Approved check: test", "Approved check: test"], "reversible_write", "The project normally uses pytest for these tests.", "/project");
   assert.equal(pass.passed, true);
   assert.match(pass.summary, /test exited 0/);
   const fail = await verify(["Approved check: lint"]);

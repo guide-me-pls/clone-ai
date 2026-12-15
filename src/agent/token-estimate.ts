@@ -132,6 +132,7 @@ export function countCharacters(
   let characters = 0;
   let images = 0;
   for (const message of messages) {
+    characters += message.reasoningContent?.length ?? 0;
     if (typeof message.content === "string") characters += message.content.length;
     else if (Array.isArray(message.content)) {
       for (const part of message.content) {

@@ -22,8 +22,8 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
   if (exec !== undefined && sameWorkspace(exec.cwd, workspacePath) && exec.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
     const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
     if (config !== undefined && config.commands.length > 0 && sameWorkspace(config.workspace, workspacePath)) {
-      const names = config.commands.map((command) => command.name).filter((name) => name.length <= 64).slice(0, 10);
-      if (names.length > 0 && agentExecHasSandboxProfile(dataDirectory, config.sandboxProfile)) {
+      const names = sandboxCheckNames(dataDirectory, config).slice(0, 10);
+      if (names.length > 0) {
         guidance.push(`- Kernel acceptance can execute these named sandbox checks: ${names.join(", ")}. Use Approved check: <name> as a complete acceptance criterion in a reversible_write step.`);
       }
       const operations = ["list_commands", "start_command", "poll_command", "stop_command"].filter((name) => exec.tools?.some((tool) => tool.name === name && tool.risk !== "external" && tool.risk !== undefined));
@@ -38,6 +38,20 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
     if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions.`);
   }
   return guidance;
+}
+
+/** Names available to the independent verifier for one workspace. 独立验收器在当前工作区可执行的名称。 */
+export async function installedSandboxCheckNames(dataDirectory: string, workspacePath: string): Promise<string[]> {
+  const { servers } = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
+  const exec = servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
+  if (!sameWorkspace(exec?.cwd, workspacePath) || !exec?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) return [];
+  const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
+  return config === undefined || !sameWorkspace(config.workspace, workspacePath) ? [] : sandboxCheckNames(dataDirectory, config);
+}
+
+function sandboxCheckNames(dataDirectory: string, config: NonNullable<ReturnType<typeof loadAgentExecConfig>["config"]>): string[] {
+  if (!agentExecHasSandboxProfile(dataDirectory, config.sandboxProfile)) return [];
+  return config.commands.map((command) => command.name).filter((name) => /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/.test(name));
 }
 
 function sameWorkspace(path: string | undefined, workspace: string): boolean {

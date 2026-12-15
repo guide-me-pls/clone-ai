@@ -27,7 +27,7 @@ export function workerBriefOf(input: {
   return trimmed.length === 0 ? undefined : trimmed;
 }
 
-export function systemPrompt(brief: string | undefined, tools: readonly { name: string }[]): string {
+export function systemPrompt(brief: string | undefined, tools: readonly { name: string }[], scoped = false): string {
   const toolList = tools.map((tool) => tool.name).join(", ") || "(none)";
   if (brief !== undefined && brief.trim().length > 0) {
     return [
@@ -35,7 +35,9 @@ export function systemPrompt(brief: string | undefined, tools: readonly { name: 
       "",
       "Execution contract (fixed by the Kernel; the brief above is the task):",
       "The Kernel, not you, decides what is allowed. Call only the tools listed below.",
-      "Reads may reach any readable location on this computer except protected locations; a write is refused unless the path is inside a write root granted to this step, and the refusal is returned to you.",
+      scoped
+        ? 'Work only inside the selected workspace. Give search tools path "." to search its root, then use their line numbers to read narrow ranges.'
+        : "Reads may reach any readable location on this computer except protected locations; a write is refused unless the path is inside a write root granted to this step, and the refusal is returned to you.",
       "If the brief names a project or directory, read that exact path. If it cannot be found or read, say so and stop; do not review this workspace in its place.",
       "If a required input file is missing, say so and stop; never invent its contents.",
       "If the brief requires a file to be created or changed, call a write tool and wait for its success before answering.",

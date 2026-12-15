@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 
-import type { Evidence, PlanStep, Run, Task, Verifier, VerificationResult } from "./contracts.ts";
-import type { ApprovedCheck } from "../integrations/agent-exec-mcp.ts";
+import type { ApprovedCheck, Evidence, PlanStep, Run, Task, Verifier, VerificationResult } from "./contracts.ts";
 import { verifiedWorkspacePath } from "./verified-workspace-path.ts";
 
 /**
@@ -22,7 +21,11 @@ export function silentPass(runId: string): VerificationResult {
   };
 }
 
-type VerifyNamedCheck = (name: string, context: { run: Run; step: PlanStep; task?: Task }) => Promise<ApprovedCheck>;
+export type VerifyNamedCheck = (name: string, context: { run: Run; step: PlanStep; task?: Task }, options?: { output?: boolean; signal?: AbortSignal }) => Promise<ApprovedCheck>;
+
+export function approvedCheckName(criterion: string): string | undefined {
+  return /^\s*Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})\s*$/i.exec(criterion)?.[1];
+}
 
 /**
  * Runs a named test command only if trusted code independently approved the
@@ -56,7 +59,7 @@ export class TestCommandVerifier implements Verifier {
         sawTest = true;
         const names = new Set<string>();
         for (const criterion of new Set(named)) {
-          const name = /^\s*Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})\s*$/i.exec(criterion)?.[1];
+          const name = approvedCheckName(criterion);
           if (name === undefined || this.#checkNamed === undefined || step.risk !== "reversible_write") {
             unverified.push(`${step.title}: named checks require a command name, a write-capable step and an enabled catalog`);
             continue;
@@ -69,6 +72,7 @@ export class TestCommandVerifier implements Verifier {
           else if (!result.passed) failures.push(`${label} ${result.detail}`);
           else summaries.push(`${label} ${result.detail}.`);
         }
+        if (step.sourceWorkspace !== undefined) continue;
       }
       const command = extractTestCommand(step);
       if (command !== undefined) {

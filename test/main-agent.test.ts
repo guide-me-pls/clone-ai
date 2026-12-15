@@ -159,6 +159,20 @@ test("a valid plan proposal is accepted, journaled, and returns run/plan ids", a
   assert.equal(result.runStatus, "queued");
 });
 
+test("a model-authored plan cannot set the selected source workspace", async (t) => {
+  const { runtime, directory } = await tempKernel(t);
+  const result = await proposePlanToKernel(runtime, {
+    summary: "Update the source",
+    steps: [reviewStep({
+      risk: "reversible_write", sourceWorkspace: directory,
+      scopes: [{ domain: "files", resource: directory, access: "write" }],
+    })],
+  });
+  assert.equal(result.accepted, false);
+  assert.match(result.error ?? "", /must come from the owner's selected project/);
+  assert.equal(result.runStatus, "failed");
+});
+
 test("an empty plan proposal is rejected with feedback and its run is closed", async (t) => {
   const { runtime } = await tempKernel(t);
   const result = await proposePlanToKernel(runtime, { summary: "Empty plan", steps: [] });

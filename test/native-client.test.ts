@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { runAgentLoop } from "../src/agent/loop.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "../src/workers/native-agent-worker.ts";
 import { createConfiguredNativeWorker, fileTools, readNativeWorkerEnvironment } from "../src/workers/native-worker-factory.ts";
 import { OpenAiCompatibleClient, parseArguments, parseUsage, systemPrompt } from "../src/workers/openai-compatible-client.ts";
@@ -45,6 +46,33 @@ test("a configured completion cap reaches the provider request", async () => {
     signal: new AbortController().signal,
   });
   assert.equal(body?.max_tokens, 16000);
+});
+
+test("the Worker replays private provider continuation after a tool call", async () => {
+  const deltas: string[] = [];
+  let calls = 0;
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    calls += 1;
+    if (calls === 1) return Response.json({ choices: [{
+      message: { content: null, reasoning_content: "synthetic continuation", tool_calls: [{ id: "c1", function: { name: "lookup", arguments: "{}" } }] },
+      finish_reason: "tool_calls",
+    }] });
+    const { messages } = JSON.parse(String(init?.body));
+    assert.equal(messages[1].reasoning_content, "synthetic continuation");
+    assert.equal(messages[2].tool_call_id, "c1");
+    return Response.json({ choices: [{ message: { content: "Checked." }, finish_reason: "stop" }] });
+  };
+  const result = await runAgentLoop({
+    model: new OpenAiCompatibleClient({ baseUrl: "http://gateway", model: "m", fetchImpl }),
+    messages: [{ role: "user", content: "Check the fixture." }],
+    tools: [{ name: "lookup", description: "Read the fixture", run: async () => ({ content: "fixture found" }) }],
+    onDelta: (delta) => deltas.push(delta),
+    maxRounds: 3,
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.reply, "Checked.");
+  assert.deepEqual(deltas, ["Checked."]);
+  assert.equal(calls, 2);
 });
 
 test("the client sends neutral messages and returns tool calls and usage", async () => {
