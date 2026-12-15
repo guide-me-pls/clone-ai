@@ -13,7 +13,7 @@ Node 内建模块，因此安装器可以把一份文件复制到 clone home，�
 
 | 工具 | 风险 | 用途 |
 | --- | --- | --- |
-| `agent-tools.search_text` | read | 递归字面量/正则检索，可加 glob 过滤；返回 `path:line: text` |
+| `agent-tools.search_text` | read | 递归字面量或正则检索，可加 glob 过滤并读取相邻源码 |
 | `agent-tools.find_files` | read | glob 发现（`**/*.ts`、`*.md`），返回相对路径 |
 | `agent-tools.git_status` | read | 分支与工作区状态 |
 | `agent-tools.git_diff` | read | 统一 diff，可选暂存区或对某个提交 |
@@ -40,7 +40,7 @@ node --experimental-strip-types scripts/install-agent-tools.mjs \
 - `mcp.json` —— 已启用的 `agent-tools` 条目，每个工具都已声明并分级。文件中的其他服务器保持不变。
 
 用 `--print` 只查看条目而不写入；用 `--clone-home` 指向另一个 clone home。条目固定绝对 Node
-路径（daemon 可能由 launchd 以空 `PATH` 启动）；Node 升级后需要重跑安装器。重启运行时，
+路径（daemon 可能由 launchd 以空 `PATH` 启动）。Node 升级或更新内置检索工具时重跑安装器。重启运行时，
 Worker 才会用新的 `mcp.json` 重建工具表。
 
 ## 在任务里使用
@@ -55,6 +55,10 @@ Worker 才会用新的 `mcp.json` 重建工具表。
 
 于是“找到所有调用 `parseConfig` 的地方，改完用 `git_diff` 检查一下”这样的请求就够了：
 Worker 可以先检索，再检查自己的改动。
+
+使用 `regex: true` 可搜索 `parseConfig|loadConfig` 等多个备选模式。`context` 可设为 1–8，
+指定匹配前后各返回几行。匹配行用 `path:line: text`，相邻行用 `path-line- text`。
+上下文保留原有缩进，合并重叠范围，达到上限时给出提示。
 
 ## 安全边界
 

@@ -31,6 +31,28 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Search a small window around a source match
+
+- **Goal / hypothesis.** Locate callers and usable edit anchors with fewer source reads on larger projects. [Trade-off](../architecture/trade-offs.md#return-nearby-source-lines-in-one-search-request)
+- **Change.** `search_text` can return numbered context while preserving source indentation through the MCP boundary. The server merges overlap and limits output. Scoped Workers with the search tool get guidance on literal and regex matching.
+- **Functional eval.** `node --experimental-strip-types --test test/agent-tools-mcp.test.ts test/connectors.test.ts test/native-agent-worker.test.ts test/run-main-query.test.ts`. Both new context assertions failed on the parent. The direct implementation first passed, while the child-process assertion exposed collapsed indentation at the MCP boundary. The completed change passed 54/54, including directive redaction, protected paths and the desktop routing contract. Tests that bind loopback require a shell that permits local listeners.
+- **Execution and reversal.** Added failing search and integration assertions, implemented the server and retested through the native Worker transport. The deterministic runs used no model. In a clean copy, `npm test` passed 1,674/1,674 and `npm run typecheck` and `npm run gate` succeeded. Withdraw the option if it exceeds the scope, damages source formatting or increases read work on matched tasks. Live gains require matched replay.
+
+### 2026-12-15 — Complete the paired evaluation on `90f27f8`
+
+- **Public development.** On the revised breadth fixtures, both `32ca3c2` and `90f27f8` passed 49/50 (98%). `shelf-filter-query` recovered and `release-note-blocks` regressed. The candidate used less on 44 of 48 metered pass/pass pairs, with pair totals 3,737,641 → 910,170 tokens. The four successful pairs with higher usage were `form-save-response`, `column-sort-cycle`, `import-record-locations` and `patch-worklist-rename`. The comparison failed both breadth gates. The original twenty passed 20/20 on both revisions and 13 successful pairs used fewer tokens. The old fixture breadth result remains in the preceding experiment's record.
+- **Execution.** The interrupted public run had 32 resolved trials and stayed incomplete. Re-ran all fifty and compared the complete run with the matching committed baseline. The gateway handled concurrent work. Wall times describe this workstation run. Gateway billing was unavailable.
+
+**Benchmark run**
+
+- Public runs used Magpie `my-provider/deepseek/deepseek-v4.1-flash` with both effort settings `high`. The matched command in [the earlier run](#2026-12-15--matched-public-coding-rerun) specifies the environment, image, seed, temperature and limits. From the clean `90f27f8` checkout, use `--dataset benchmark/coding/breadth/manifest.json` and `--out "$root/breadth-contracts-rerun-90f27f8-20261215"` for `clone-coding-breadth` development version `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`. Use `--dataset benchmark/coding/manifest.json` and `--out "$root/source-context-parent-regression-20261215"` for `clone-coding` development version `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. The manifests and paired reports contain every task ID. The runs took 444.4 and 138.2 seconds, used 360 and 130 model requests, and recorded 956,585 and 336,735 tokens. Both qualified and graded all tasks without infrastructure failures or timeouts.
+
+  ```sh
+  root=/Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding
+  npm run bench:coding -- compare --baseline "$root/breadth-contracts-baseline-20261215/coding-run-2026-12-15T03-25-20-303Z.json" --run "$root/breadth-contracts-rerun-90f27f8-20261215/coding-run-2026-12-15T03-47-37-911Z.json" --require-efficiency --report "$root/breadth-contracts-rerun-90f27f8-20261215/paired.json"
+  npm run bench:coding -- compare --baseline "$root/source-delivery-regression-20261215/coding-run-2026-12-15T02-00-03-772Z.json" --run "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --require-quality --report "$root/source-context-parent-regression-20261215/paired.json"
+  ```
+
 ### 2026-12-15 — Resume a truncated source Worker before its first edit
 
 - **Change.** The source Worker can request one targeted continuation inside its existing budget after a provider reports an output limit before the first write. The post-edit review can read the actual edits even when the project also has a named command. Checks still run through the existing catalog and Kernel verifier. [Trade-off](../architecture/trade-offs.md#leave-workspace-check-output-with-its-caller)

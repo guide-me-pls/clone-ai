@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Search nearby source without paging through files
+
+The bundled `agent-tools.search_text` can include nearby source lines with
+indentation and line numbers, so scoped Workers can find edit anchors and
+callers in the same read-only request.
+
+### 一次检索读取相邻源码
+
+内置 `agent-tools.search_text` 支持返回带原始缩进和行号的相邻源码。源码 Worker 可在一次只读调用中定位编辑锚点和调用方。
+
 ### Review compatibility after a scoped edit
 
 Source requests that name retained behavior or repository contracts can get

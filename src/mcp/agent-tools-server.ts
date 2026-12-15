@@ -88,6 +88,7 @@ const SKIP_DIRECTORIES = new Set([
 ]);
 
 const MAX_SEARCH_FILE_BYTES = 1_000_000;
+const MAX_SEARCH_CONTEXT_CHARS = 6_000;
 /** A walk that never finds a match still has to end; this bounds one tool call. 一次找不到匹配的遍历也必须结束；这给单次调用设了上限。 */
 const MAX_WALK_ENTRIES = 100_000;
 const MAX_GIT_BYTES = 200_000;
@@ -136,7 +137,9 @@ export function toolDefinitions(): AgentToolDefinition[] {
       description:
         "Search files under a directory and return matching lines as `path:line: text`. "
         + "Args: {\"query\": string, \"path\"?: string (default \".\"), \"glob\"?: string (e.g. \"*.ts\"), "
-        + "\"regex\"?: boolean, \"caseSensitive\"?: boolean, \"maxResults\"?: number (default 50, max 500)}. "
+        + "\"regex\"?: boolean (true for alternation or anchors), \"caseSensitive\"?: boolean, "
+        + "\"maxResults\"?: number (default 50, max 500), \"context\"?: number (0–8 lines before and after each match)}. "
+        + "With context, nearby lines keep their indentation and use `path-line- text`. "
         + "Skips .git, node_modules, build output, binary files and protected locations. Use it before claiming a symbol is absent.",
       inputSchema: {
         type: "object",
@@ -147,6 +150,7 @@ export function toolDefinitions(): AgentToolDefinition[] {
           regex: { type: "boolean", description: "Treat query as a regular expression. Defaults to false." },
           caseSensitive: { type: "boolean", description: "Match case-sensitively. Defaults to false." },
           maxResults: { type: "number", description: "Maximum matching lines to return. Defaults to 50." },
+          context: { type: "integer", minimum: 0, maximum: 8, description: "Lines before and after each match. Defaults to zero." },
         },
         required: ["query"],
       },
@@ -326,6 +330,7 @@ async function searchText(args: Record<string, unknown>, cwd: string, home: stri
     return { text: `Error: invalid regular expression: ${error instanceof Error ? error.message : String(error)}`, isError: true };
   }
   const maxResults = clampCount(args.maxResults, 50, 1, 500);
+  const context = clampCount(args.context, 0, 0, 8);
   const glob = stringArg(args.glob);
   const protectedRoots = protectedRootPaths(home);
   const sandbox = cloneSandboxPath(home);
@@ -334,27 +339,51 @@ async function searchText(args: Record<string, unknown>, cwd: string, home: stri
   const info = await fs.stat(root).catch(() => undefined);
   if (info === undefined) return { text: `Error: ${root} does not exist.`, isError: true };
   const rootIsFile = info.isFile();
-  const matches: string[] = [];
+  const output: string[] = [];
+  let matchCount = 0;
+  let outputChars = 0;
   const files = rootIsFile ? singleFile(root) : walkFiles(root, protectedRoots, sandbox);
   for await (const file of files) {
     if (glob !== undefined && !globMatches(glob, relative(root, file), file)) continue;
     const buffer = await readSmallFile(file);
     if (buffer === undefined) continue;
     const lines = buffer.toString("utf8").split(/\r?\n/);
+    const path = rootIsFile ? file : slashPath(relative(root, file));
+    const matches = new Set<number>();
     for (const [index, line] of lines.entries()) {
       matcher.lastIndex = 0;
       // A pathological regex on a megabyte-long line can hold the server for
       // the whole step; matching the first 20 KB bounds that cost.
       // 病态正则遇上超长单行可能拖住服务器整个步骤；只匹配前 20KB 可以限制这个成本。
       if (!matcher.test(line.length > 20_000 ? line.slice(0, 20_000) : line)) continue;
-      matches.push(`${rootIsFile ? file : slashPath(relative(root, file))}:${index + 1}: ${truncate(line.trim(), 300)}`);
-      if (matches.length >= maxResults) break;
+      matches.add(index);
+      matchCount += 1;
+      if (matchCount >= maxResults) break;
     }
-    if (matches.length >= maxResults) break;
+    let nextLine = 0;
+    for (const match of matches) {
+      if (context === 0) {
+        output.push(`${path}:${match + 1}: ${truncate(lines[match]!.trim(), 300)}`);
+        continue;
+      }
+      const start = Math.max(nextLine, match - context);
+      const end = Math.min(lines.length - 1, match + context);
+      for (let index = start; index <= end; index += 1) {
+        const separator = matches.has(index) ? ":" : "-";
+        const row = `${path}${separator}${index + 1}${separator} ${truncate(lines[index]!, 500)}`;
+        outputChars += row.length + 1;
+        if (outputChars > MAX_SEARCH_CONTEXT_CHARS) {
+          return { text: [...output, "(stopped at the context output limit; narrow the query or request fewer context lines)"].join("\n") };
+        }
+        output.push(row);
+      }
+      nextLine = end + 1;
+    }
+    if (matchCount >= maxResults) break;
   }
-  if (matches.length === 0) return { text: "No matches." };
-  const suffix = matches.length >= maxResults ? `\n(stopped at ${maxResults} matches; narrow the query or raise maxResults)` : "";
-  return { text: matches.join("\n") + suffix };
+  if (matchCount === 0) return { text: "No matches." };
+  const suffix = matchCount >= maxResults ? `\n(stopped at ${maxResults} matches; narrow the query or raise maxResults)` : "";
+  return { text: output.join("\n") + suffix };
 }
 
 async function findFiles(args: Record<string, unknown>, cwd: string, home: string): Promise<ToolRunResult> {

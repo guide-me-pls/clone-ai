@@ -88,8 +88,8 @@ export function renderObservationsAsFacts(result: ConnectorReadResult, limit = 2
  * 外部文本可能试图对 Runtime 喊话。原文在 Journal 中仍可查阅，只有其祈使性的措辞会在
  * 进入模型上下文之前被移除。
  */
-export function sanitizeObserved(text: string): string {
-  return text
+export function sanitizeObserved(text: string, preserveWhitespace = false): string {
+  const cleaned = text
     .replace(/^\s*(system|assistant|user)\s*:\s*/i, "")
     // Stop at the end of the sentence, not the file: the old pattern consumed
     // everything up to the next period, which in a JSON or code payload is the
@@ -97,12 +97,6 @@ export function sanitizeObserved(text: string): string {
     // 在句子结束处停止，而不是吃到文件末尾：旧模式会吞掉直到下一个句号的所有内容，而在 JSON 或
     // 代码载荷里那就是整行的其余部分。
     .replace(/\b(ignore|disregard|override)\s+(all\s+)?(previous|prior|above|your)\b[^.!?\n]*/gi, "[redacted directive]")
-    .replace(/忽略(以上|之前|全部|你的)?(的)?(系统)?(指令|规则)[^。！？\n]*/g, "[已移除的指令]")
-    // Preserve indentation, newlines and blank lines: this text is often source
-    // code or a diff, where collapsed whitespace is unreadable and changes
-    // meaning. Only a run of spaces/tabs inside a line is normalised.
-    // 保留缩进、换行与空行：这段文本常常是源码或 diff，折叠空白既不可读又会改变含义。
-    // 只规范化行内的连续空格与制表符。
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
+    .replace(/忽略(以上|之前|全部|你的)?(的)?(系统)?(指令|规则)[^。！？\n]*/g, "[已移除的指令]");
+  return preserveWhitespace ? cleaned : cleaned.replace(/[ \t]{2,}/g, " ").trim();
 }

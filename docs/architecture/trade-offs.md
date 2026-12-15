@@ -96,6 +96,16 @@ future reader should reverse it.
 
 **Reversal condition.** Revert the extra review on named-check tasks if it repeatedly turns passing independent outcomes into failures or adds a long verification loop. Preserve the one-review limit, scope, and existing model budgets.
 
+### Return nearby source lines in one search request
+
+**Decision.** Let the installed `agent-tools.search_text` return a small, explicitly requested window around each match. Show line numbers and original indentation, merge overlapping windows, and bound output before the Worker receives it. Explain the regex flag and context option to scoped Workers that have this tool.
+
+**Evidence.** A search for caller names returns trimmed matches, so reading surrounding code and finding an exact edit anchor requires another request. Patterns with alternation also require an explicit regex flag. Codex's command tool can obtain both matches and `rg` context in one operation. Live token and success gains are assumed pending replay.
+
+**Alternatives considered.** Increase all request budgets, add a separate read tool, or enable regex for all existing searches. Extend the existing read-only tool with opt-in context and keep literal matching as the default.
+
+**Reversal condition.** Withdraw the context option if it bypasses source scope, loses match locations or exact indentation, or increases read work on the same public or historical tasks. Keep the independent test inputs, approvals and write bounds fixed.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

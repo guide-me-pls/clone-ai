@@ -16,7 +16,7 @@ the clone home and the server runs without a build step or a Python runtime.
 
 | Tool | Risk | Purpose |
 | --- | --- | --- |
-| `agent-tools.search_text` | read | Recursive literal or regex search, with a glob filter; returns `path:line: text` |
+| `agent-tools.search_text` | read | Recursive literal or regex search with a glob filter and optional nearby source lines |
 | `agent-tools.find_files` | read | Glob discovery (`**/*.ts`, `*.md`), returns relative paths |
 | `agent-tools.git_status` | read | Branch and working-tree status |
 | `agent-tools.git_diff` | read | Unified diff, optionally staged or against a commit |
@@ -48,8 +48,8 @@ This writes two things in the clone home (default `~/.clone`):
 Use `--print` to inspect the entry without writing it, and `--clone-home` to
 target another clone home. The entry pins the absolute Node path (the daemon can
 be started by launchd with an empty `PATH`); rerun the installer after a Node
-upgrade. Restart the runtime so the worker rebuilds its tool table from the new
-`mcp.json`.
+upgrade or to update the bundled search server. Restart the runtime so the
+worker rebuilds its tool table from the new `mcp.json`.
 
 ## Use it in a task
 
@@ -65,6 +65,11 @@ history explains the code. `fetch_url` needs a network scope.
 
 A request such as "找到所有调用 `parseConfig` 的地方，改完用 `git_diff` 检查一下"
 is then enough: the worker can search first and inspect its own change after.
+
+Set `regex: true` to search for alternatives such as `parseConfig|loadConfig`.
+Set `context` to 1–8 to include that many lines before and after each match.
+Matches use `path:line: text`. Nearby lines use `path-line- text`. Context
+keeps indentation, merges overlapping windows and reports its output limit.
 
 ## Safety boundary
 

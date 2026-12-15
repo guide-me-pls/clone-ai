@@ -26,6 +26,20 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 检索时读取匹配位置附近的源码
+
+- **目标与改动。** 大型工程的调用点和编辑锚点可以在一次搜索里获取。`search_text` 返回带行号的相邻源码，合并重叠范围，限制输出大小。MCP 转发保留缩进与外部文本的隔离。具备该工具的源码 Worker 能看到字面匹配和正则的使用说明。[取舍](../architecture/trade-offs.zh-CN.md#一次检索返回匹配位置与相邻源码)
+- **功能验收。** `node --experimental-strip-types --test test/agent-tools-mcp.test.ts test/connectors.test.ts test/native-agent-worker.test.ts test/run-main-query.test.ts`。新增上下文的两个断言在父版本失败。服务改完后，真实 MCP 子进程的断言又暴露了中转折叠缩进的问题。最终通过 54/54，覆盖指令清洗、受保护路径和桌面派工。本地回环测试需要能监听该地址的 shell。
+- **执行与推翻。** 先运行红测，再实现并经真实 Worker 中转复验。确定性验证无模型成本。干净副本 `npm test` 通过 1,674/1,674，`npm run typecheck` 和 `npm run gate` 通过。若越过范围、破坏源码格式或同题读取成本增加，撤回检索扩展。实际收益由同协议复跑判断。
+
+### 2026-12-15 —— 补完 `90f27f8` 的配对评测
+
+- **公共开发集。** 修订版广度集两侧都是 49/50（98%）。`shelf-filter-query` 恢复，`release-note-blocks` 退化。48 道有用量的成功配对中 44 道降耗，配对总量 3,737,641 → 910,170 token。`form-save-response`、`column-sort-cycle`、`import-record-locations`、`patch-worklist-rename` 的成功成本上升。广度质量和逐题效率门禁仍未通过。原 20 道两版均为 20/20，13 道成功配对降耗。原版广度夹具的成绩见此前记录。
+- **执行链路。** 上次中断的广度报告保存了 32 道通过。本轮完整重跑，与相同夹具上的已提交基线比较。网关同时处理其他请求，墙钟耗时反映此次本机实测。账单金额不可用。
+
+**Benchmark run**
+
+- 公共题使用 Magpie DeepSeek V4.1 Flash，两处强度 `high`，每题一次、并发 4。50 道 `clone-coding-breadth` 开发题版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，444.4 秒，360 次请求，956,585 token。原 20 道 `clone-coding` 开发题版本 `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`，138.2 秒，130 次请求，336,735 token。全部资格验证与评分完成，无基础设施错误。[完整命令、协议、清单与报告](optimizations.md#2026-12-15--complete-the-paired-evaluation-on-90f27f8)
 ### 2026-12-15 —— 源码 Worker 在首次写入前续接截断
 
 - **改动。** 第一次实际修改前遇见 Provider 输出上限，允许在原预算内追加一次定向续接。有具名项目验收的源码任务也能读取实际改动做一次复核。命令清单与 Kernel 独立验收继续适用。[取舍](../architecture/trade-offs.zh-CN.md#项目测试通过后继续复核需求边界)
