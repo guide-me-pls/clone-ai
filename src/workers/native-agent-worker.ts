@@ -397,6 +397,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           { role: "user", content: instructions },
         ];
         let sourceReviewRequested = false;
+        let sourceContinuationRequested = false;
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -413,14 +414,20 @@ export class NativeAgentWorker implements RuntimeAdapter {
           maxDurationMs: timeoutMs,
           signal: controller.signal,
           ...(sourceRoot === undefined || input.step.reviewSourceChange !== true ? {} : {
-            beforeFinish: () => {
+            beforeFinish: ({ truncated }) => {
+              if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
+                sourceContinuationRequested = true;
+                return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
+              }
               if (!sourceWriteOccurred || sourceReviewRequested) return undefined;
               sourceReviewRequested = true;
               const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
               return [
                 "Review the actual edits before delivering the result.",
                 `Changed files: ${changed.join(", ")}.`,
-                "Compare the final edits with the original request and the old excerpts in your tool calls. Trace a changed input and a preserved boundary case. Pay attention to processing order, which records supply the fields, and whether a required predecessor can be missing. If there is a mismatch, correct it within the same scope. Then report what was changed and checked.",
+                "Compare the final edits with the original request and the old excerpts in your tool calls. Trace a changed input and a preserved boundary case. Pay attention to processing order, which records supply the fields, and whether a required predecessor can be missing. If there is a mismatch, correct it within the same scope.",
+                ...(checks === undefined ? [] : [`Consider the named check output where available. After a correction, rerun: ${checks.names.join(", ")}.`]),
+                "Then report what was changed and checked.",
                 ...(editExcerpts.length === 0 ? [] : ["Recent edit excerpts in chronological order:", ...editExcerpts]),
               ].join("\n");
             },

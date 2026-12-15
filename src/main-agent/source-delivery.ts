@@ -76,7 +76,7 @@ export async function proposeSourceDelivery(input: SourceDeliveryInput): Promise
         ...step,
         instructions: "Implement the owner's source change in the selected workspace.",
         sourceWorkspace: workspace,
-        ...(checks.length === 0 && requestsSourceCompatibility(input.text) ? { reviewSourceChange: true } : {}),
+        ...(requestsSourceCompatibility(input.text) ? { reviewSourceChange: true } : {}),
         scopes: (writeTargets.length === 0 ? [workspace] : writeTargets).map((resource) => ({ domain: "files", resource, access: "write" })),
         subagents: [{ ...workOrder, objective: "Deliver the requested source change.", workerBrief: brief }],
       }],

@@ -88,6 +88,14 @@ future reader should reverse it.
 
 **Reversal condition.** Disable the review if it cannot preserve coverage under matched trials or raises successful-pair costs beyond the planner route. No review may waive a failed named check or broaden the permitted write set.
 
+### Leave workspace check output with its caller
+
+**Decision.** Allow the bounded scoped review after either an observed project check or a manual readback. An installed project check only measures its own coverage. The review can inspect failed output and editing excerpts, but only the owner-approved check and the Kernel verifier decide their respective outcomes. A provider output limit before the first edit can get one focused retry within the original budgets.
+
+**Evidence.** Independent real-project replays reproduce a project-level pass and a frozen behavior failure on the same patch. On such a task, suppressing the review whenever a named check exists suppresses a chance to inspect the requested compatibility. Another observed Worker stopped with the provider's output-limit reason without writing the change. A single continuation can recover from that protocol result.
+
+**Reversal condition.** Revert the extra review on named-check tasks if it repeatedly turns passing independent outcomes into failures or adds a long verification loop. Preserve the one-review limit, scope, and existing model budgets.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

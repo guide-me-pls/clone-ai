@@ -9,12 +9,12 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 ### Review compatibility after a scoped edit
 
 Source requests that name retained behavior or repository contracts can get
-one bounded post-edit review in the Worker when a named check is unavailable.
-The review sees before and after excerpts and can correct the same files.
+one bounded post-edit review with before and after excerpts. The Worker can
+continue once if a response reaches its output limit before the first edit.
 
 ### 受限编辑后复核原有行为
 
-请求点名需要保留的行为或仓库契约且没有具名验收时，源码 Worker 可在同一预算内追加一次复核。复核读取真实编辑前后片段，并在原有范围内修改。
+请求点名需要保留的行为或仓库契约时，源码 Worker 可在同一预算内追加一次复核。复核读取编辑前后片段，并在原有范围内修改。第一次写入前的输出截断可继续一次。
 
 ### Record source interface contracts for two coding fixtures
 

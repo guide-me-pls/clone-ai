@@ -241,7 +241,7 @@ export interface AgentLoopOptions {
   onDelta?: (delta: string) => void;
   onEvent?: (event: AgentLoopEvent) => void | Promise<void>;
   /** May request a final verification pass inside this turn's existing budgets. 可在当前预算内追加最后一次复核。 */
-  beforeFinish?: () => string | undefined;
+  beforeFinish?: (context: { truncated: boolean }) => string | undefined;
   /** Per-call authorization; deny/ask is returned to the model as a tool error. 逐次授权；deny/ask 作为工具错误返回给模型。 */
   authorize?: (request: AgentToolRequest) => AgentToolDecision | Promise<AgentToolDecision>;
   /** Resolves an `ask`; without it an ask becomes a denial. 解决 `ask`；缺省时 ask 变为拒绝。 */
@@ -421,8 +421,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       const stopped = !truncated
         && response.finishReason !== undefined
         && !NORMAL_FINISH_REASONS.has(response.finishReason);
-      if (!truncated && !stopped && !isAborted(options.signal) && (remainingRounds === undefined || remainingRounds > 1)) {
-        const followUp = options.beforeFinish?.();
+      if (!stopped && !isAborted(options.signal) && (remainingRounds === undefined || remainingRounds > 1)) {
+        const followUp = options.beforeFinish?.({ truncated });
         if (followUp !== undefined) {
           messages.push({ role: "user", content: followUp });
           reply = "";

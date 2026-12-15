@@ -214,7 +214,7 @@ test("the source edit route carries the installed named check to the Kernel", { 
   await writeFile(profile, "(version 1)\n(allow default)\n");
   await writeFile(configPath, JSON.stringify({ workspace: workspacePath, sandboxProfile: profile, commands: [{ name: "test", argv: ["/usr/bin/true"] }] }));
   await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [agentExecServer({ workspace: workspacePath, configPath, serverPath: "unused" })] }));
-  const result = await runMainAgentQuery(dataDirectory, "Fix the parser in src/parser.ts and verify it. Approved check: test", { workspacePath });
+  const result = await runMainAgentQuery(dataDirectory, "Fix the parser in src/parser.ts, preserve the API and verify it. Approved check: test", { workspacePath });
 
   assert.equal(requests.length, 0);
   assert.equal(result.newRuns.length, 1);
@@ -222,7 +222,7 @@ test("the source edit route carries the installed named check to the Kernel", { 
   try {
     const plan = (await assembly.journal.list()).find((event) => event.type === "plan.created")?.payload as WorkPlan;
     assert.deepEqual(plan.steps[0]?.acceptanceCriteria, ["Approved check: test"]);
-    assert.equal(plan.steps[0]?.reviewSourceChange, undefined);
+    assert.equal(plan.steps[0]?.reviewSourceChange, true);
   } finally {
     assembly.close();
   }

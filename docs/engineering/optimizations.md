@@ -31,6 +31,11 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Resume a truncated source Worker before its first edit
+
+- **Change.** The source Worker can request one targeted continuation inside its existing budget after a provider reports an output limit before the first write. The post-edit review can read the actual edits even when the project also has a named command. Checks still run through the existing catalog and Kernel verifier. [Trade-off](../architecture/trade-offs.md#leave-workspace-check-output-with-its-caller)
+- **Functional evidence.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` passed 83/83. The scripted Worker receives a truncated first reply, writes on the next request, sees the original and changed text at the review, and corrects the file without leaving the permitted scope. The named-check fixture verifies that the plan retains the command and the compatibility requirement. Revert the continuation if it repeats after the single retry, suppresses a real failure, or adds a quality or latency regression. Numerical live gains require a matched trial.
+
 ### 2026-12-15 — Recheck compatibility using the actual edits
 
 - **Decision and change.** Reserve one post-edit review request inside the native loop's existing budgets for scoped work that has a compatibility requirement and lacks a named check. The review sees recent before and after excerpts, can correct the same scoped files, and yields the final Worker reply. `src/agent/loop.ts`, source dispatch, the native Worker and file tools implement the path. [Trade-off](../architecture/trade-offs.md#recheck-requested-compatibility-after-the-source-edit)

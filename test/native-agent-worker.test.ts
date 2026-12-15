@@ -66,9 +66,13 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
   const edit = (id: string, old_text: string, new_text: string) => ({ id, name: "edit_file", arguments: JSON.stringify({ path: "contract.js", old_text, new_text }) });
   const requests: AgentModelRequest[] = [];
   const worker = new NativeAgentWorker({
-    id: "native", label: "Worker", tools: fileTools(), maxRounds: 5,
+    id: "native", label: "Worker", tools: fileTools(), maxRounds: 6,
     createClient: () => fakeClient([
-      { content: null, toolCalls: [edit("first", "'original'", "'intermediate'")] },
+      { content: null, toolCalls: [], finishReason: "length" },
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /previous response reached the output limit/);
+        return { content: null, toolCalls: [edit("first", "'original'", "'intermediate'")] };
+      },
       { content: "Draft complete.", toolCalls: [] },
       (request) => {
         assert.match(String(request.messages.at(-1)?.content), /Before:\n'original'\nAfter:\n'intermediate'/);
@@ -83,7 +87,7 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
     ...base.step, risk: "reversible_write", sourceWorkspace: directory, reviewSourceChange: true,
     scopes: [{ domain: "files", resource: target, access: "write" }], workerBrief: "Change the result and keep the export name.",
   } })) events.push(event);
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
   assert.equal(await readFile(target, "utf8"), "export const result = 'finished';\n");
   const completed = events.find((event) => event.type === "completed");
   assert.equal(completed?.summary, "Compatibility checked.");
