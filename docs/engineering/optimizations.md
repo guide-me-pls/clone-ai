@@ -36,6 +36,19 @@ file keeps every attempt, including the ones that did not work.
 - **Goal and change.** Use one authorized `read_file` call for a set of symbols in the same file. The optional `ranges` input preserves exact text and line positions in a bounded result. [Trade-off](../architecture/trade-offs.md#read-several-source-ranges-in-one-file-call)
 - **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/agent-tools-mcp.test.ts test/bilingual-documentation.test.ts`. The new case on the parent returns the whole file. It passes with the requested ranges, a rejected cross-workspace call and the first unread line after a bounded read. `npm run typecheck` passed.
 - **Execution and reversal.** Used the normal Worker tool dispatch with a scripted provider and both allowed and refused paths. Zero external model requests. A test-only use of an API above the TypeScript target was replaced with the repository's async iteration pattern. Full tests passed 1,676/1,676 in a clean copy, with typecheck and gate passing. Withdraw if range reuse breaks authorization, output boundaries or a single-window caller. Live results require matched replay.
+- **Public result at `c0c2cef`.** The revised breadth set scored 50/50 against 49/50 on `32ca3c2`, with zero losses. Forty-five of 49 metered pass/pass pairs used fewer tokens, with pair totals 3,797,204 → 1,037,934 (−72.7%). Four metered pairs used more and one baseline task did not pass, leaving the per-task efficiency gate unmet. The old twenty scored 20/20 versus 20/20 on `90f27f8`, with six lower pairs and 336,735 → 371,814 tokens (+10.4%). These are observations about the complete runtime under development, with one trial per task.
+
+**Benchmark run**
+
+- Used the two live invocations in [the `90f27f8` public evaluation](#2026-12-15--complete-the-paired-evaluation-on-90f27f8), from clean `c0c2cef`, with `--out "$root/source-ranges-candidate-breadth-20261215"` and `--out "$root/source-ranges-candidate-regression-20261215"`. Same pinned image, public manifests and task IDs, Magpie model, high effort, temperature, seed and request limits. All runs qualified and scored without provider errors, infrastructure errors or timeouts. Breadth took 458.3 seconds, 361 requests and 1,052,611 tokens. The old twenty took 148.5 seconds, 132 requests and 371,814 tokens. Other work shared the gateway during the live runs. Billing was unavailable.
+
+  ```sh
+  root=/Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding
+  npm run bench:coding -- compare --baseline "$root/breadth-contracts-baseline-20261215/coding-run-2026-12-15T03-25-20-303Z.json" --run "$root/source-ranges-candidate-breadth-20261215/coding-run-2026-12-15T04-39-24-564Z.json" --require-efficiency --report "$root/source-ranges-candidate-breadth-20261215/paired.json"
+  npm run bench:coding -- compare --baseline "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --run "$root/source-ranges-candidate-regression-20261215/coding-run-2026-12-15T04-35-18-723Z.json" --require-quality --report "$root/source-ranges-candidate-regression-20261215/paired.json"
+  ```
+
+- Breadth raw report SHA-256 `e022de0e0902eff7cc6ae6bf4a4f5bbb35550301647d8701217c36f16dd8e9d0` and comparison SHA-256 `4ec7c22c391f8fdf77f88a42513812a12358cd05c07f90af73abb9704ca30ac1`. Twenty-task comparison SHA-256 `03fb929e8c61775e2856986206c7d1c3a87058443c5951cf46a4068cd2625008`.
 
 ### 2026-12-15 — Leave time for approved source checks
 

@@ -31,6 +31,11 @@
 - **目标与改动。** 在一次受权 `read_file` 调用中检查同文件的多个符号。可选的 `ranges` 输出带行号边界并保留原始源码，限制结果大小。[取舍](../architecture/trade-offs.zh-CN.md#一次工具调用读取同一源码文件的多个区间)
 - **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/agent-tools-mcp.test.ts test/bilingual-documentation.test.ts`。父版本在新增用例返回整份文件。候选返回请求的区间，拒绝跨工作区读取，并报告截断后的第一个未读行。`npm run typecheck` 通过。
 - **执行与推翻。** 用脚本模型走正常 Worker 调用和路径核验，未调用外部模型。测试初版用了高于 TypeScript 目标的 API，已改为项目现有的异步迭代方式。干净副本全量通过 1,676/1,676，typecheck 和 gate 通过。若授权、输出边界或单区间调用出现回归，撤回多区间能力。真实收益以同协议复跑为准。
+- **`c0c2cef` 公开结果。** 修订版广度集 49/50 → 50/50，零掉题。49 道有用量的成功配对里 45 道下降，配对总量 3,797,204 → 1,037,934 token，下降 72.7%。四道成功题成本上升，另有一道基线未通过。逐题效率门禁未过。原 20 题 20/20 → 20/20，六道降耗，合计 336,735 → 371,814 token，上升 10.4%。这些是候选完整运行时每题一次的开发集结果。
+
+**Benchmark run**
+
+- 同一固定镜像、公开清单与评分器，Magpie DeepSeek V4.1 Flash high。广度集 458.3 秒、361 次请求、1,052,611 token。原 20 题 148.5 秒、132 次请求、371,814 token。全部完成资格验证，无超时、Provider 或基础设施错误。耗时包含网关并发负载，账单不可用。[命令、数据集版本与报告哈希](optimizations.md#2026-12-15--read-different-parts-of-one-source-file-together)
 
 ### 2026-12-15 —— 给具名源码检查留出收尾时间
 
