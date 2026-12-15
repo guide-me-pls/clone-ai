@@ -30,6 +30,12 @@
 
 - **决定与改动。** 涉及兼容性且无具名检查的受限源码任务，在原预算内追加一次复核。复核拿到最近编辑前后片段，可修改原有文件范围，并给出最后答复。改动涉及共享工具循环、源码派工、原生 Worker 和文件工具。[取舍](../architecture/trade-offs.zh-CN.md#编辑后复核需要保留的行为)
 - **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` 验证第一次编辑提前结束时，实际修改前后内容进入复核，Worker 修正后才交付。具名检查和其他任务沿用原路径。真实效果以提交后同协议复跑为准。若质量下降或成功配对成本高于通用路径，撤回复核。
+- **`ad71f7a` 实测。** 原 20 道恢复 20/20，保住了两次中间候选掉的 Unicode 行为。相对于同样 20/20 的稳定版 `32ca3c2`，总计 826,120 → 384,397 token，20 个成功配对中 12 个下降。原版广度 42/50 → 46/50，仍丢一题 `worker-control-report`。41 个成功配对全部降耗，合计 3,103,543 → 869,802 token。广度质量与全量降耗门禁仍未通过。仓库测试通过 1,673/1,673，typecheck 和 gate 通过。
+
+**Benchmark run**
+
+- 使用下文的同一套模型、预算、采样、并发和镜像。原 20 题 `clone-coding` development 版本不变，183.9 秒、138 次、384,397 token。输出 `scoped-review-regression-20261215/coding-run-2026-12-15T03-04-18-277Z.json` 和相对 `32ca3c2` 的 `paired.json`。原 50 题使用 `d61e343` 冻结内容 `40cc6b6…`，523.5 秒、385 次、1,124,351 token，无超时和基础设施错误。输出 `scoped-review-breadth-original-20261215/coding-run-2026-12-15T03-08-09-650Z.json` 和相对 `cfbac2b` 的 `paired.json`。完整调用与校验值见[英文记录](optimizations.md#2026-12-15--recheck-compatibility-using-the-actual-edits)。
+- 新补的接口夹具与原有夹具合计六题，控制组都通过。Development `clone-coding-breadth` 版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，无 Provider 和采样。报告 `contract-controls-expanded-20261215/coding-qualify-2026-12-15T03-16-50-740Z.json`，命令见英文记录。
 
 ### 2026-12-15 —— 给广度夹具补齐源码接口契约
 

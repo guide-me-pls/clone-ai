@@ -70,7 +70,7 @@ future reader should reverse it.
 
 ### Preserve pre-fix interface contracts during independent replay
 
-**Decision.** When the starting source and request leave a public input shape unspecified, version a fixture with a pre-fix caller or contract that supplies that shape. Independent test inputs and expected results remain fixed. Requalify empty and reference controls and report both historical and updated dataset versions. Include a small boundary review in the general source brief so a Worker has a chance to catch missing data, invalid references or accidental defaulting before it stops.
+**Decision.** When the starting source and request leave a public input shape or output label unspecified, version a fixture with a pre-fix caller or contract that supplies it. Independent test inputs and expected results remain fixed. Requalify empty and reference controls and report both historical and updated dataset versions. Include a small boundary review so the Worker has a chance to catch missing data, invalid references or accidental defaulting before it stops.
 
 **Evidence.** The scoped file-list candidate missed a placement case after guessing the duration property and missed a rename case after guessing the event discriminator. Neither property was present in the visible starting implementation or task documentation. Independent checks exposed additional implementation mistakes where the contract was available.
 
