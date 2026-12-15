@@ -471,6 +471,39 @@ test("the worker has no round cap unless the plan or owner sets one", () => {
   assert.equal(effectiveRoundLimit(undefined, 9), 9);
 });
 
+test("one file read returns several exact ranges without crossing the source workspace", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const outside = realpathSync(await workspace(t));
+  const filename = "source.py";
+  await writeFile(join(directory, filename), "one\n  two\n    three\nfour\nfive\nsix\nseven\n  eight\nnine\nten\n");
+  await writeFile(join(outside, filename), "OUTSIDE_SENTINEL\n");
+  const ranges = [{ start: 8, end: 9 }, { start: 3, end: 4 }, { start: 2, end: 3 }];
+  const call = (id: string, path: string) => ({ id, name: "read_file", arguments: JSON.stringify({ path, ranges }) });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({ id: "native", label: "Worker", tools: fileTools(), createClient: () => fakeClient([
+    { content: null, toolCalls: [call("inside", filename), call("outside", join(outside, filename))] },
+    { content: "Read the requested ranges.", toolCalls: [] },
+  ], requests) });
+  const base = assignment(directory);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: { ...base.step, sourceWorkspace: directory } })) events.push(event);
+  assert.equal(events.at(-1)?.type, "completed");
+  const results = requests[1]!.messages.filter((message) => message.role === "tool");
+  assert.equal(results[0]?.content, "(11 lines total)\n(lines 2-4)\n  two\n    three\nfour\n(lines 8-9)\n  eight\nnine");
+  assert.match(String(results[1]?.content), /outside the selected/);
+  assert.doesNotMatch(String(results[1]?.content), /OUTSIDE_SENTINEL/);
+
+  const read = fileTools().find(({ name }) => name === "read_file")!;
+  const invalid = await read.run({ name: "read_file", input: { path: filename, offset: 2, ranges } }, { workspace: directory });
+  assert.equal(invalid.isError, true);
+  const description = "X".repeat(1_000);
+  await writeFile(join(directory, filename), Array.from({ length: 20 }, (_, i) => `${i + 1} ${description}`).join("\n"));
+  const bounded = await read.run({ name: "read_file", input: { path: filename, ranges: [{ start: 2, end: 6 }, { start: 9, end: 11 }] } }, { workspace: directory, maxTextChars: 2_600 });
+  assert.ok(bounded.output.length <= 2_600);
+  assert.match(bounded.output, /\(lines 2-3\)/);
+  assert.match(bounded.output, /first unread line 4/);
+});
+
 test("a round limit set by the owner is still reported as a failure", async (t) => {
   const directory = await workspace(t);
   // No work order, hence no plan budget: the limit is the owner's setting.

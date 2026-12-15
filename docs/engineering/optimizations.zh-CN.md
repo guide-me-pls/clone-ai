@@ -26,11 +26,22 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 同一源码文件多段一起读取
+
+- **目标与改动。** 在一次受权 `read_file` 调用中检查同文件的多个符号。可选的 `ranges` 输出带行号边界并保留原始源码，限制结果大小。[取舍](../architecture/trade-offs.zh-CN.md#一次工具调用读取同一源码文件的多个区间)
+- **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/agent-tools-mcp.test.ts test/bilingual-documentation.test.ts`。父版本在新增用例返回整份文件。候选返回请求的区间，拒绝跨工作区读取，并报告截断后的第一个未读行。`npm run typecheck` 通过。
+- **执行与推翻。** 用脚本模型走正常 Worker 调用和路径核验，未调用外部模型。测试初版用了高于 TypeScript 目标的 API，已改为项目现有的异步迭代方式。干净副本全量通过 1,676/1,676，typecheck 和 gate 通过。若授权、输出边界或单区间调用出现回归，撤回多区间能力。真实收益以同协议复跑为准。
+
 ### 2026-12-15 —— 给具名源码检查留出收尾时间
 
 - **目标和变更。** 有具名验收的源码 Worker 在剩四轮时收到收尾提醒，提前结束时最多更正一次。检查工具只接收已声明的名称参数。搜索上下文继续由工具参数提供。通用 Agent 保留两轮时的提醒。[取舍](../architecture/trade-offs.zh-CN.md#给有具名检查的源码任务留出收尾轮次)
 - **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` 共 84/84。父版本脚本在第 2 次请求提前退出。候选实际写入、拒绝无效参数、用正确参数完成检查并在第 5 次请求收尾。桌面独立验收与原有两轮提醒也通过。
 - **执行与推翻。** 用脚本化客户端复现，核对轮次、工具参数和落盘内容。没有模型成本。干净副本的 `npm test` 为 1,675/1,675，typecheck 和 gate 通过。若权限改变、取消后仍继续、纠正多次或同协议质量出现退化，移除新增提醒或更正。
+- **`0ca6e8c` 公开回归。** 原 20 题相对 `90f27f8` 从 20/20 到 19/20。`slugify-lowercase` 的非 ASCII 分隔行为回退。19 道有用量的成功配对中 8 道省 token，合计从 319,433 增至 422,312。质量门禁未通过。
+
+**Benchmark run**
+
+- 同一 `clone-coding` 二十题开发集及 high 协议，Magpie DeepSeek V4.1 Flash，177.7 秒、146 次请求、436,786 token。无超时、基础设施或 Provider 错误。[完整命令、版本和报告](optimizations.md#2026-12-15--leave-time-for-approved-source-checks)
 
 ### 2026-12-15 —— 检索时读取匹配位置附近的源码
 

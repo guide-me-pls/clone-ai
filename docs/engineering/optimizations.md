@@ -31,11 +31,22 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Read different parts of one source file together
+
+- **Goal and change.** Use one authorized `read_file` call for a set of symbols in the same file. The optional `ranges` input preserves exact text and line positions in a bounded result. [Trade-off](../architecture/trade-offs.md#read-several-source-ranges-in-one-file-call)
+- **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/agent-tools-mcp.test.ts test/bilingual-documentation.test.ts`. The new case on the parent returns the whole file. It passes with the requested ranges, a rejected cross-workspace call and the first unread line after a bounded read. `npm run typecheck` passed.
+- **Execution and reversal.** Used the normal Worker tool dispatch with a scripted provider and both allowed and refused paths. Zero external model requests. A test-only use of an API above the TypeScript target was replaced with the repository's async iteration pattern. Full tests passed 1,676/1,676 in a clean copy, with typecheck and gate passing. Withdraw if range reuse breaks authorization, output boundaries or a single-window caller. Live results require matched replay.
+
 ### 2026-12-15 — Leave time for approved source checks
 
 - **Goal and change.** A named-check source Worker gets the wrap-up prompt at four remaining rounds and can correct one premature finish. The check accepts exactly its declared name argument. The scoped search option stays in the tool description. General Agent turns keep their two-round notice. [Trade-off](../architecture/trade-offs.md#reserve-time-to-finish-a-named-check-source-task)
 - **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts`. The scripted case stops on request two on the parent. The changed Worker finishes in five requests after editing, rejecting an invalid check call and successfully running the corrected call. All 84 tests passed, including desktop Kernel acceptance and the standard two-round notice.
 - **Execution and reversal.** Reproduced the failure with a scripted native client, then checked the schedule, tool arguments and file on disk. This test used no model. In a clean copy, `npm test` passed 1,675/1,675, and typecheck and gate passed. Remove the additional notice or correction if scope changes, cancellation is ignored, the correction repeats, or matched delivery quality declines.
+- **Public regression at `0ca6e8c`.** The original suite scored 19/20 against 20/20 on `90f27f8`. `slugify-lowercase` lost the non-ASCII separator case. Eight of 19 metered pass/pass pairs used fewer tokens. Aggregate pair usage rose 319,433 → 422,312. The quality requirement failed.
+
+**Benchmark run**
+
+- Used the exact twenty-task settings and invocation in [the `90f27f8` run](#2026-12-15--complete-the-paired-evaluation-on-90f27f8), with candidate `0ca6e8c` and `--out "$root/source-wrap-up-candidate-regression-20261215"`. Dataset `clone-coding` development `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`. Magpie DeepSeek V4.1 Flash high, 177.7 seconds, 146 requests and 436,786 tokens. Zero provider or infrastructure errors or timeouts. Compared with `npm run bench:coding -- compare --baseline "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --run "$root/source-wrap-up-candidate-regression-20261215/coding-run-2026-12-15T04-18-09-494Z.json" --require-quality --report "$root/source-wrap-up-candidate-regression-20261215/paired.json"`. The comparison exited 1.
 
 ### 2026-12-15 — Search a small window around a source match
 

@@ -103,13 +103,19 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       name: "read_file",
       description:
         "Read a UTF-8 text file or document anywhere on this computer. A long file is returned in windows: "
-        + "the reply names the total line count and the range it returned, so read the rest with offset.",
+        + "the reply names the total line count and the range it returned, so read the rest with offset. "
+        + "Use ranges to read several disjoint sections of one file in one call.",
       parameters: {
         type: "object",
         properties: {
           path: { type: "string" },
           offset: { type: "number", description: "First line to return, 1-based. Defaults to 1." },
           limit: { type: "number", description: "Number of lines to return. Defaults to 400." },
+          ranges: {
+            type: "array", minItems: 1, maxItems: 8,
+            description: "Inclusive line ranges. Use instead of offset and limit.",
+            items: { type: "object", properties: { start: { type: "integer", minimum: 1 }, end: { type: "integer", minimum: 1 } }, required: ["start", "end"] },
+          },
         },
         required: ["path"],
       },
@@ -166,6 +172,12 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         // 带明确总数的窗口读取，是让模型不把截断视图当成完整文件的关键。循环把每个工具结果截到
         // 8,000 字符；此前一个 20 KB 文件会无声地只给出前缀，随后的 write_file 用这段前缀替掉了其余部分。
         const lines = text.split("\n");
+        if (call.input.ranges !== undefined) {
+          if (call.input.offset !== undefined || call.input.limit !== undefined) {
+            return { output: "Error: use either ranges or offset and limit.", isError: true };
+          }
+          return readLineRanges(lines, call.input.ranges, maxTextChars ?? 7_600);
+        }
         const offset = Math.max(1, Math.trunc(Number(call.input.offset ?? 1)) || 1);
         const limit = Math.max(1, Math.trunc(Number(call.input.limit ?? 400)) || 400);
         if (maxTextChars !== undefined && offset > lines.length) {
@@ -293,6 +305,48 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       },
     },
   ];
+}
+
+function readLineRanges(lines: readonly string[], input: unknown, maxChars: number): { output: string; isError?: boolean } {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 8) {
+    return { output: "Error: ranges must contain 1 to 8 entries.", isError: true };
+  }
+  const selected: Array<{ start: number; end: number }> = [];
+  for (const item of input) {
+    const { start, end } = (item ?? {}) as { start?: unknown; end?: unknown };
+    if (typeof start !== "number" || typeof end !== "number" || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+      || start < 1 || start > end || start > lines.length) {
+      return { output: `Error: each range needs 1-based start and end lines. The file has ${lines.length} lines.`, isError: true };
+    }
+    selected.push({ start, end: Math.min(end, lines.length) });
+  }
+  const ranges: typeof selected = [];
+  selected.sort((a, b) => a.start - b.start);
+  for (const range of selected) {
+    const previous = ranges.at(-1);
+    if (previous !== undefined && range.start <= previous.end + 1) previous.end = Math.max(previous.end, range.end);
+    else ranges.push(range);
+  }
+  const output = [`(${lines.length} lines total)`];
+  let remaining = maxChars - output[0]!.length - 100;
+  for (const { start, end } of ranges) {
+    const window: string[] = [];
+    remaining -= `(lines ${start}-${end})\n`.length;
+    let next = start;
+    while (next <= end) {
+      const line = lines[next - 1]!;
+      if (line.length + 1 > remaining) break;
+      remaining -= line.length + 1;
+      window.push(line);
+      next += 1;
+    }
+    if (window.length > 0) output.push(`(lines ${start}-${next - 1})`, ...window);
+    if (next <= end) {
+      output.push(`(output limit reached; first unread line ${next})`);
+      break;
+    }
+  }
+  return { output: output.join("\n") };
 }
 
 function sourceEditExcerpt(before: string, after: string): string {

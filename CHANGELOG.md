@@ -6,6 +6,15 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Read disjoint ranges of a source file
+
+The Worker can request up to eight line ranges from an authorized file in
+one call. The result merges overlaps and reports where truncated output stopped.
+
+### 一次读取同一文件的多个区间
+
+Worker 可一次读取已授权文件最多八个行区间。结果合并重叠范围并标出截断位置。
+
 ### Leave room for scoped source checks
 
 Source Workers with a named local check receive their wrap-up notice earlier.

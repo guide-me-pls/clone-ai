@@ -116,6 +116,16 @@ future reader should reverse it.
 
 **Reversal condition.** Remove the early notice or correction if it changes the allowed paths or commands, retries after cancellation, consumes more than one finish correction, or loses quality in a matched run. Continue running Kernel acceptance independently of Worker checks.
 
+### Read several source ranges in one file call
+
+**Decision.** Add optional line ranges to `read_file`, using the same path authorization as a single window. A caller can inspect up to eight disjoint ranges in one file and one model request. Merge adjacent and overlapping ranges, preserve the requested file order, and identify the first unread line when the output limit is reached. Keep the single-window input and output contracts.
+
+**Evidence.** A source Worker that has already found multiple symbols still needs one `read_file` call for each noncontiguous range. A command-based coding agent can inspect such ranges in one `sed` invocation. Local tests can distinguish the new tool contract. A drop in model requests or a gain in completed tasks is assumed pending live replay.
+
+**Alternatives considered.** Increase the single-window output cap or make the whole file available. Those options send irrelevant source to the model and still perform poorly when symbols are far apart. A request that spans multiple file paths would require a separate authorization contract.
+
+**Reversal condition.** Remove the option if it can read a path beyond the caller's grant, omits a truncation boundary, breaks a single-window caller, or shows no benefit in matching source tasks.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.
