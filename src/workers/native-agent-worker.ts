@@ -24,7 +24,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
@@ -62,6 +62,8 @@ export interface NativeToolSpec {
     output: string;
     /** Whether a file write actually changed content, if reported by the tool. 工具报告文件内容是否实际变化。 */
     changed?: boolean;
+    /** Bounded excerpts from the successful write, for the current review only. 成功写入的有界片段，仅用于本轮复核。 */
+    changeExcerpt?: string;
     /** Images the tool produced, forwarded to the model as content parts. 工具产出的图片，作为内容片段转给模型。 */
     images?: Array<{ mimeType: string; data: string }>;
     isError?: boolean;
@@ -318,6 +320,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const checks = input.sourceChecks;
     const passingChecks = new Set<string>();
     let sourceWriteOccurred = false;
+    const editExcerpts: string[] = [];
     if (sourceRoot !== undefined && effectiveRisk === "reversible_write" && checks !== undefined) {
       offered.push({
         name: "run_check",
@@ -393,17 +396,35 @@ export class NativeAgentWorker implements RuntimeAdapter {
           { role: "system", content: systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined) },
           { role: "user", content: instructions },
         ];
+        let sourceReviewRequested = false;
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : () => {
+          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
             sourceWriteOccurred = true;
             passingChecks.clear();
+            if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
+              editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
+              if (editExcerpts.length > 4) editExcerpts.shift();
+            }
           })),
           messages,
           maxRounds: effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds),
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
           maxDurationMs: timeoutMs,
           signal: controller.signal,
+          ...(sourceRoot === undefined || input.step.reviewSourceChange !== true ? {} : {
+            beforeFinish: () => {
+              if (!sourceWriteOccurred || sourceReviewRequested) return undefined;
+              sourceReviewRequested = true;
+              const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
+              return [
+                "Review the actual edits before delivering the result.",
+                `Changed files: ${changed.join(", ")}.`,
+                "Compare the final edits with the original request and the old excerpts in your tool calls. Trace a changed input and a preserved boundary case. Pay attention to processing order, which records supply the fields, and whether a required predecessor can be missing. If there is a mismatch, correct it within the same scope. Then report what was changed and checked.",
+                ...(editExcerpts.length === 0 ? [] : ["Recent edit excerpts in chronological order:", ...editExcerpts]),
+              ].join("\n");
+            },
+          }),
           authorize: (request) => {
             const tool = offered.find((item) => item.name === request.call.name);
             if (tool === undefined) {
@@ -602,7 +623,7 @@ function agentTool(
   produced: Map<string, { kind: "artifact" | "observation"; summary: string; locator: string }>,
   missingInputs: Set<string>,
   namedInputs: ReadonlySet<string>,
-  sourceWrite?: () => void,
+  sourceWrite?: (input: Record<string, unknown>, outcome: Awaited<ReturnType<NativeToolSpec["run"]>>) => void,
 ): AgentToolSpec {
   return {
     name: tool.name,
@@ -619,7 +640,7 @@ function agentTool(
         if (path !== undefined) missingInputs.delete(normalizePath(path));
         if (path !== undefined) {
           const kind = tool.risk === "write" ? "artifact" : "observation";
-          if (kind === "artifact" && outcome.changed !== false) sourceWrite?.();
+          if (kind === "artifact" && outcome.changed !== false) sourceWrite?.(input, outcome);
           const existing = produced.get(path);
           // A write to a path that was already read is still an artifact. The
           // first kind must not hide the write the verifier is looking for.

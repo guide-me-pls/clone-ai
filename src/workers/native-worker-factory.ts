@@ -225,15 +225,16 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         // the model cannot have seen whole: a windowed read is not the file.
         // 即使在修复通道之外，也拒绝替换一个模型不可能完整看过的文件：窗口读取不等于文件本身。
         const incoming = String(call.input.content ?? "");
+        let previous = "";
         if (await access(target).then(() => true, () => false)) {
-          const current = await (await import("node:fs/promises")).readFile(target, "utf8").catch(() => "");
-          if (maxTextChars !== undefined && current === incoming) {
+          previous = await (await import("node:fs/promises")).readFile(target, "utf8").catch(() => "");
+          if (maxTextChars !== undefined && previous === incoming) {
             return { output: `No change to ${String(call.input.path)}.`, changed: false };
           }
-          const looksLikeFragment = current.length > incoming.length * 1.5 && current.length - incoming.length > 2_000;
+          const looksLikeFragment = previous.length > incoming.length * 1.5 && previous.length - incoming.length > 2_000;
           if (looksLikeFragment) {
             return {
-              output: `Error: ${String(call.input.path)} currently has ${current.length} characters and the new content has ${incoming.length}; `
+              output: `Error: ${String(call.input.path)} currently has ${previous.length} characters and the new content has ${incoming.length}; `
                 + "that would discard most of the file. Use edit_file with an exact old_text excerpt instead.",
               isError: true,
             };
@@ -241,7 +242,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         }
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, incoming, "utf8");
-        return { output: `Wrote ${String(call.input.path)}.` };
+        return { output: `Wrote ${String(call.input.path)}.`, ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(previous, incoming) }) };
       },
     },
     {
@@ -285,10 +286,19 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           };
         }
         await writeFile(target, next, "utf8");
-        return { output: `Edited ${String(call.input.path)} (${oldText.length} -> ${newText.length} characters).` };
+        return {
+          output: `Edited ${String(call.input.path)} (${oldText.length} -> ${newText.length} characters).`,
+          ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(oldText, newText) }),
+        };
       },
     },
   ];
+}
+
+function sourceEditExcerpt(before: string, after: string): string {
+  const limit = 1_000;
+  const excerpt = (text: string): string => text.length <= limit ? text : `${text.slice(0, limit / 2)}\n…\n${text.slice(-limit / 2)}`;
+  return `Before:\n${excerpt(before)}\nAfter:\n${excerpt(after)}`;
 }
 
 function nearbyEditLines(source: string, excerpt: string): string {

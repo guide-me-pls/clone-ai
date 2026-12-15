@@ -193,6 +193,7 @@ test("an explicit source edit keeps the full request, a scoped write and the own
   const [step] = plan.steps;
   assert.equal(step?.risk, "reversible_write");
   assert.equal(step?.sourceWorkspace, workspacePath);
+  assert.equal(step?.reviewSourceChange, true);
   assert.deepEqual(step?.scopes, [{ domain: "files", resource: workspacePath, access: "write" }]);
   assert.equal(step?.subagents?.length, 1);
   assert.match(step?.subagents?.[0]?.workerBrief ?? "", /Preserve the project's renderer contracts/);
@@ -221,6 +222,7 @@ test("the source edit route carries the installed named check to the Kernel", { 
   try {
     const plan = (await assembly.journal.list()).find((event) => event.type === "plan.created")?.payload as WorkPlan;
     assert.deepEqual(plan.steps[0]?.acceptanceCriteria, ["Approved check: test"]);
+    assert.equal(plan.steps[0]?.reviewSourceChange, undefined);
   } finally {
     assembly.close();
   }

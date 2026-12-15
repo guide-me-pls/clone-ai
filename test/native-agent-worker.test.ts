@@ -59,6 +59,36 @@ test("the gate refuses writes outside the write roots, network without a scope, 
   assert.equal(decideTool({ risk: "network", grants: { ...grants, network: true }, workspace: directory }).allowed, true);
 });
 
+test("a scoped compatibility review sees the actual edit and can correct it before finalizing", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "contract.js");
+  await writeFile(target, "export const result = 'original';\n");
+  const edit = (id: string, old_text: string, new_text: string) => ({ id, name: "edit_file", arguments: JSON.stringify({ path: "contract.js", old_text, new_text }) });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native", label: "Worker", tools: fileTools(), maxRounds: 5,
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [edit("first", "'original'", "'intermediate'")] },
+      { content: "Draft complete.", toolCalls: [] },
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /Before:\n'original'\nAfter:\n'intermediate'/);
+        return { content: null, toolCalls: [edit("correct", "'intermediate'", "'finished'")] };
+      },
+      { content: "Compatibility checked.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step, risk: "reversible_write", sourceWorkspace: directory, reviewSourceChange: true,
+    scopes: [{ domain: "files", resource: target, access: "write" }], workerBrief: "Change the result and keep the export name.",
+  } })) events.push(event);
+  assert.equal(requests.length, 4);
+  assert.equal(await readFile(target, "utf8"), "export const result = 'finished';\n");
+  const completed = events.find((event) => event.type === "completed");
+  assert.equal(completed?.summary, "Compatibility checked.");
+});
+
 test("a refused call returns a tool error to the model instead of killing the run", async (t) => {
   const directory = await workspace(t);
   await writeFile(join(directory, "note.md"), "remember the blue template", "utf8");

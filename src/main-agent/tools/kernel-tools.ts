@@ -316,7 +316,8 @@ export async function proposePlanToKernel(
   });
   try {
     if (Array.isArray(input.steps) && input.steps.some((step: PlanStep | null) => (
-      step?.sourceWorkspace !== undefined && step.sourceWorkspace !== input.sourceWorkspace
+      (step?.sourceWorkspace !== undefined || step?.reviewSourceChange !== undefined)
+      && (input.sourceWorkspace === undefined || step?.sourceWorkspace !== input.sourceWorkspace)
     ))) {
       throw new Error("A source workspace must come from the owner's selected project.");
     }

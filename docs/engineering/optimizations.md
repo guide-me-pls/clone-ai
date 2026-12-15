@@ -31,6 +31,11 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Recheck compatibility using the actual edits
+
+- **Decision and change.** Reserve one post-edit review request inside the native loop's existing budgets for scoped work that has a compatibility requirement and lacks a named check. The review sees recent before and after excerpts, can correct the same scoped files, and yields the final Worker reply. `src/agent/loop.ts`, source dispatch, the native Worker and file tools implement the path. [Trade-off](../architecture/trade-offs.md#recheck-requested-compatibility-after-the-source-edit)
+- **Functional evaluation.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` verifies that a first edit and premature answer lead to a second model request with actual before/after text. The model corrects the change before completion. Named-check and other work retain their existing path. Real model outcomes require a fresh run on a named revision. Remove the review if it fails to preserve quality or costs more than the paired successful planner path.
+
 ### 2026-12-15 — Supply source interface contracts in the breadth fixture
 
 - **Change and test.** Documented the pre-fix input fields for the duration and change-event fixtures. Added a general boundary readback to the coding Worker brief. The 50 task prompts, editable files, test arguments and expected results remain identical. The fixture content creates a new dataset version. Retain the original fixture revision for like-for-like historical scoring. [Trade-off](../architecture/trade-offs.md#preserve-pre-fix-interface-contracts-during-independent-replay)
@@ -39,6 +44,7 @@ file keeps every attempt, including the ones that did not work.
 **Benchmark run**
 
 - `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding/contract-controls-20261215`. Development `clone-coding-breadth` version `95d1c1429e5b20f5f963e703c08e59b2f17b5ded61b45f3b195c96b3b99ee84b`. No provider, sampling or seed. Both selected empty and reference controls kept their expected outcomes. The report is `contract-controls-20261215/coding-qualify-2026-12-15T02-47-58-122Z.json`. Runnable with macOS arm64 Node 26.8.1 and Linux arm64 Docker. Reverse the fixture change if either control changes, the docs expose the reference solution, or results with different versions are conflated.
+- The initial readback prompt in `3f13a54` still failed the original Unicode preservation case, 19/20. The 20-task run used the exact live command below with `--out "$root/boundary-check-regression-20261215"`, on the original `clone-coding` manifest. Magpie DeepSeek Flash high, one attempt per task, concurrency 4, 180 seconds, 24 requests, 4,096 completion tokens. Wall time 126.9 seconds, 114 calls and 302,816 tokens. Report `coding-run-2026-12-15T02-51-58-213Z.json`, SHA-256 `7ec7e3ef5311e395ae1ea59772d4418602bd173cefc61121fe7d1e8f35d5ef08`. Historical replay run parameters and independent evidence remain in the local record.
 
 ### 2026-12-15 — Enforce explicit source file limits
 

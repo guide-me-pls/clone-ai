@@ -78,6 +78,16 @@ future reader should reverse it.
 
 **Reversal condition.** Reject a new fixture if it changes the requested behavior, reveals expected outputs, adds a reference implementation, or shifts the original empty or reference outcomes. Record a new result only under its measured dataset version.
 
+### Recheck requested compatibility after the source edit
+
+**Decision.** An explicit source task that asks to keep behavior or follow a repository contract gets one post-edit review before its final answer, unless an installed mechanical check already provides the feedback. The review reads the diff, original request and repository instructions and can correct the same scoped files. The Worker allocates the review within its existing round and tool budgets.
+
+**Evidence.** Two successive candidates passed the project delivery contract and failed the same public preservation check. A prompt asking for an example inside the original turn did not change the result. The false pass was observable in the source diff, so one follow-up with the exact diff may catch this failure without a second planner or additional fixtures.
+
+**Alternatives considered.** Ask the same model to reason longer, give it the independent check, or increase all budgets. A bounded review can direct attention to the changed behavior without access to the oracle.
+
+**Reversal condition.** Disable the review if it cannot preserve coverage under matched trials or raises successful-pair costs beyond the planner route. No review may waive a failed named check or broaden the permitted write set.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

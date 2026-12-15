@@ -61,6 +61,8 @@ export interface PlanStep {
   workerBrief?: string;
   /** Confine native file tools to the declared project scope. 将原生文件工具限制在声明的项目范围。 */
   sourceWorkspace?: string;
+  /** Perform one post-edit compatibility review in the same work order. 同一工单内执行一次编辑后兼容性复核。 */
+  reviewSourceChange?: true;
   /**
    * A single bounded executor for this step. Mutually exclusive with subagents.
    * 该步骤的单个有边界执行者；不能与 subagents 同时存在。

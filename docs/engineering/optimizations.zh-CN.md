@@ -26,6 +26,11 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 用实际改动复核兼容性
+
+- **决定与改动。** 涉及兼容性且无具名检查的受限源码任务，在原预算内追加一次复核。复核拿到最近编辑前后片段，可修改原有文件范围，并给出最后答复。改动涉及共享工具循环、源码派工、原生 Worker 和文件工具。[取舍](../architecture/trade-offs.zh-CN.md#编辑后复核需要保留的行为)
+- **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` 验证第一次编辑提前结束时，实际修改前后内容进入复核，Worker 修正后才交付。具名检查和其他任务沿用原路径。真实效果以提交后同协议复跑为准。若质量下降或成功配对成本高于通用路径，撤回复核。
+
 ### 2026-12-15 —— 给广度夹具补齐源码接口契约
 
 - **改动和验证。** 记录耗时和变更事件夹具的起始输入字段。源码 Worker 简报增加通用边界回读。50 道题原题面、可改路径、测试输入和预期结果保持一致。新增夹具正文形成新数据集版本，历史成绩仍可从对应提交复跑。[取舍](../architecture/trade-offs.zh-CN.md#在独立评分前提供历史接口契约)
@@ -34,6 +39,7 @@
 **Benchmark run**
 
 - `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding/contract-controls-20261215`。Development `clone-coding-breadth`，版本 `95d1c1429e5b20f5f963e703c08e59b2f17b5ded61b45f3b195c96b3b99ee84b`，无 Provider、采样或种子。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。两题的空补丁和参考解均满足原预期。报告 `contract-controls-20261215/coding-qualify-2026-12-15T02-47-58-122Z.json`。若控制组变了、泄露了解法、或混用了新旧版本结果，撤回夹具修改。
+- `3f13a54` 的单句回读提示在线仍不过原 Unicode 行为，19/20。按下文完整 `run` 命令复跑原 20 题，输出改为 `boundary-check-regression-20261215`。相同的 DeepSeek Flash high、每题一次、并发 4、180 秒、24 次请求和 4,096 补全 token。实测 126.9 秒、114 次、302,816 token，报告 `coding-run-2026-12-15T02-51-58-213Z.json`。真实题调用和独立验收证据留在本机。
 
 ### 2026-12-15 —— 按明确的源码文件列表限制写入
 

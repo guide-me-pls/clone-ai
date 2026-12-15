@@ -16,6 +16,7 @@ const WORKSPACE_DECLARATION = /(?:^|[\s，。；])(?:(?:project|workspace) root(
 const LIMITED_EDIT = /(?:\b(?:limit|restrict|confine)\s+(?:(?:the|your)\s+)?(?:edits|changes|modifications)\s+to|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)|(?:只|仅)(?:能|准)?(?:修改|更改|编辑|改))\s*[:：]?\s*([\w.@~:/\\-]+(?:\s*(?:,|，|、|和|\band\b)\s*(?:(?:新建|创建|create\s+|add\s+)\s*)?[\w.@~:/\\-]+\.[\w-]+)*)/giu;
 const LIMITED_REFERENCE = /(?:只|仅)(?:修改|更改|编辑|改)(?:这个|该|此)(?:实现|源码|源代码)?文件|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)\s+this\s+(?:source\s+)?file\b/iu;
 const EDIT_PATH = /^(?:[\w.@~:/\\-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)$/iu;
+const SOURCE_COMPATIBILITY = /\b(?:preserve|retain|keep|compatibility|follow)\b|保留|保持|兼容|不变|沿用|继续|遵循/u;
 
 function requestProse(text: string): string {
   return text.replace(/^\s*(?:```|~~~)[^\n]*\n[\s\S]*?^\s*(?:```|~~~)[^\n]*$/gm, " ")
@@ -60,6 +61,11 @@ export function limitedSourcePaths(text: string): string[] | undefined {
     if (paths.size === 0) return undefined;
   }
   return [...paths];
+}
+
+/** Verify retained behavior or a referenced project contract after editing. 修改后复核既有行为与项目约定。 */
+export function requestsSourceCompatibility(text: string): boolean {
+  return SOURCE_COMPATIBILITY.test(requestProse(text).toLowerCase());
 }
 
 /** Explicit absolute project roots in the owner's request. 用户请求明确给出的绝对项目路径。 */
