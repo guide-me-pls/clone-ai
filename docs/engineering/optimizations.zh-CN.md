@@ -26,11 +26,22 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 给具名源码检查留出收尾时间
+
+- **目标和变更。** 有具名验收的源码 Worker 在剩四轮时收到收尾提醒，提前结束时最多更正一次。检查工具只接收已声明的名称参数。搜索上下文继续由工具参数提供。通用 Agent 保留两轮时的提醒。[取舍](../architecture/trade-offs.zh-CN.md#给有具名检查的源码任务留出收尾轮次)
+- **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` 共 84/84。父版本脚本在第 2 次请求提前退出。候选实际写入、拒绝无效参数、用正确参数完成检查并在第 5 次请求收尾。桌面独立验收与原有两轮提醒也通过。
+- **执行与推翻。** 用脚本化客户端复现，核对轮次、工具参数和落盘内容。没有模型成本。干净副本的 `npm test` 为 1,675/1,675，typecheck 和 gate 通过。若权限改变、取消后仍继续、纠正多次或同协议质量出现退化，移除新增提醒或更正。
+
 ### 2026-12-15 —— 检索时读取匹配位置附近的源码
 
 - **目标与改动。** 大型工程的调用点和编辑锚点可以在一次搜索里获取。`search_text` 返回带行号的相邻源码，合并重叠范围，限制输出大小。MCP 转发保留缩进与外部文本的隔离。具备该工具的源码 Worker 能看到字面匹配和正则的使用说明。[取舍](../architecture/trade-offs.zh-CN.md#一次检索返回匹配位置与相邻源码)
 - **功能验收。** `node --experimental-strip-types --test test/agent-tools-mcp.test.ts test/connectors.test.ts test/native-agent-worker.test.ts test/run-main-query.test.ts`。新增上下文的两个断言在父版本失败。服务改完后，真实 MCP 子进程的断言又暴露了中转折叠缩进的问题。最终通过 54/54，覆盖指令清洗、受保护路径和桌面派工。本地回环测试需要能监听该地址的 shell。
 - **执行与推翻。** 先运行红测，再实现并经真实 Worker 中转复验。确定性验证无模型成本。干净副本 `npm test` 通过 1,674/1,674，`npm run typecheck` 和 `npm run gate` 通过。若越过范围、破坏源码格式或同题读取成本增加，撤回检索扩展。实际收益由同协议复跑判断。
+- **`cea1eae` 公开题结果。** 50 题从 `32ca3c2` 的 49/50 到 50/50，零掉题。49 道成功且有用量的配对里 45 道降耗，合计 3,797,204 → 1,069,233 token。原 20 题对 `90f27f8` 保持 20/20，9 道降耗，总量 336,735 → 350,537 token。两套质量门禁通过，广度逐题效率门禁仍未通过。这两套题没有给 Worker 安装检索 MCP，用来衡量公开回归。
+
+**Benchmark run**
+
+- Magpie DeepSeek V4.1 Flash，`high`，每题一次、并发 4，使用同一固定镜像与协议。广度集 465.6 秒、382 次请求、1,089,834 token，原 20 题 154.8 秒、133 次请求、350,537 token。无超时、Provider 错误或基础设施错误。耗时包含网关并发负载，账单不可用。[命令、数据集与配对报告](optimizations.md#2026-12-15--search-a-small-window-around-a-source-match)
 
 ### 2026-12-15 —— 补完 `90f27f8` 的配对评测
 

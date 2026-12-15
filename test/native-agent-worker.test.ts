@@ -93,6 +93,51 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
   assert.equal(completed?.summary, "Compatibility checked.");
 });
 
+test("a named-check source worker leaves room to write and correct an invalid check call", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native", label: "Worker", tools: fileTools(), maxRounds: 5,
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [call("read", "read_file", { path: "state.js" })] },
+      (request) => {
+        assert.match(String(request.messages.find((message) => String(message.content).includes("Budget notice"))?.content), /4 model round\(s\) remain.*smallest remaining edit/);
+        return { content: "I found the file.", toolCalls: [] };
+      },
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /No source change has been recorded/);
+        return { content: null, toolCalls: [
+          call("write", "edit_file", { path: "state.js", old_text: "false", new_text: "true" }),
+          call("invalid", "run_check", { name: "test", path: "state.js" }),
+        ] };
+      },
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /run_check requires only.*"name": "test"/);
+        return { content: null, toolCalls: [call("check", "run_check", { name: "test" })] };
+      },
+      { content: "Changed state.js. The test passed.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const checked: string[] = [];
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Fix the state and run the approved check.",
+  }, sourceChecks: {
+    names: ["test"],
+    async run(name) {
+      checked.push(await readFile(target, "utf8"));
+      return { passed: true, detail: `${name} exited 0` };
+    },
+  } })) events.push(event);
+  assert.equal(requests.length, 5);
+  assert.deepEqual(checked, ["export const ready = true;\n"]);
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
 test("a refused call returns a tool error to the model instead of killing the run", async (t) => {
   const directory = await workspace(t);
   await writeFile(join(directory, "note.md"), "remember the blue template", "utf8");

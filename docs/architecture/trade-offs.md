@@ -106,6 +106,16 @@ future reader should reverse it.
 
 **Reversal condition.** Withdraw the context option if it bypasses source scope, loses match locations or exact indentation, or increases read work on the same public or historical tasks. Keep the independent test inputs, approvals and write bounds fixed.
 
+### Reserve time to finish a named-check source task
+
+**Decision.** For a scoped write with a named local check, send its existing wrap-up notice with four rounds remaining. Ask for the smallest remaining edit, the check with its declared arguments, and a concise result. If the model attempts to finish with no change or no successful check after its last write, offer one correction within the same budget. Other steps keep their current wrap-up and review. Limit the search option to explicit tool arguments rather than a separate standing instruction.
+
+**Evidence.** A scripted source Worker can stop normally before writing, or use its final tool call to send edit arguments to a check. The Kernel correctly rejects missing delivery and independently evaluates approval and acceptance. The Worker cannot correct the task once its round budget has expired. Live pass-rate and cost gains are assumed pending matched replay.
+
+**Alternatives considered.** Raise all turn limits, run owner commands outside the tool loop, or change the independent grader. Reserve existing rounds and let the same authorized Worker act on the next request.
+
+**Reversal condition.** Remove the early notice or correction if it changes the allowed paths or commands, retries after cancellation, consumes more than one finish correction, or loses quality in a matched run. Continue running Kernel acceptance independently of Worker checks.
+
 ### Keep qualified historical cases reproducible locally
 
 **Decision.** Freeze the four previously observed tasks, including the full parent snapshots, the original model-visible file maps and the independent acceptance tests. Keep the data on the owner's machine and check both empty and known fixes with the same offline grader.

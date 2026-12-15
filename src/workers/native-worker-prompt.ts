@@ -38,9 +38,6 @@ export function systemPrompt(brief: string | undefined, tools: readonly { name: 
       scoped
         ? 'Work only inside the selected workspace. Give search tools path "." to search its root, then use their line numbers to read narrow ranges.'
         : "Reads may reach any readable location on this computer except protected locations; a write is refused unless the path is inside a write root granted to this step, and the refusal is returned to you.",
-      ...(scoped && tools.some(({ name }) => name === "agent-tools.search_text") ? [
-        "Use search_text with regex: true for alternation (symbolA|symbolB). Request context: 3 and a small maxResults to see implementation or caller lines with their original indentation before deciding what to read next.",
-      ] : []),
       "If the brief names a project or directory, read that exact path. If it cannot be found or read, say so and stop; do not review this workspace in its place.",
       "If a required input file is missing, say so and stop; never invent its contents.",
       "If the brief requires a file to be created or changed, call a write tool and wait for its success before answering.",

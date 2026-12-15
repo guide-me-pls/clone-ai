@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Leave room for scoped source checks
+
+Source Workers with a named local check receive their wrap-up notice earlier.
+They get one correction if they try to finish before editing or checking the
+latest source. Invalid check calls receive the accepted argument shape.
+
+### 给源码 Worker 留出验收时间
+
+具备具名本地检查的源码 Worker 会更早收到收尾提醒。未修改源码或未验证最后一次改动便准备结束时，可在原预算内更正一次。参数错误时，检查工具返回可用的调用格式。
+
 ### Search nearby source without paging through files
 
 The bundled `agent-tools.search_text` can include nearby source lines with

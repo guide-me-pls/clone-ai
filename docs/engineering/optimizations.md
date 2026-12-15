@@ -31,12 +31,29 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Leave time for approved source checks
+
+- **Goal and change.** A named-check source Worker gets the wrap-up prompt at four remaining rounds and can correct one premature finish. The check accepts exactly its declared name argument. The scoped search option stays in the tool description. General Agent turns keep their two-round notice. [Trade-off](../architecture/trade-offs.md#reserve-time-to-finish-a-named-check-source-task)
+- **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts`. The scripted case stops on request two on the parent. The changed Worker finishes in five requests after editing, rejecting an invalid check call and successfully running the corrected call. All 84 tests passed, including desktop Kernel acceptance and the standard two-round notice.
+- **Execution and reversal.** Reproduced the failure with a scripted native client, then checked the schedule, tool arguments and file on disk. This test used no model. In a clean copy, `npm test` passed 1,675/1,675, and typecheck and gate passed. Remove the additional notice or correction if scope changes, cancellation is ignored, the correction repeats, or matched delivery quality declines.
+
 ### 2026-12-15 — Search a small window around a source match
 
 - **Goal / hypothesis.** Locate callers and usable edit anchors with fewer source reads on larger projects. [Trade-off](../architecture/trade-offs.md#return-nearby-source-lines-in-one-search-request)
 - **Change.** `search_text` can return numbered context while preserving source indentation through the MCP boundary. The server merges overlap and limits output. Scoped Workers with the search tool get guidance on literal and regex matching.
 - **Functional eval.** `node --experimental-strip-types --test test/agent-tools-mcp.test.ts test/connectors.test.ts test/native-agent-worker.test.ts test/run-main-query.test.ts`. Both new context assertions failed on the parent. The direct implementation first passed, while the child-process assertion exposed collapsed indentation at the MCP boundary. The completed change passed 54/54, including directive redaction, protected paths and the desktop routing contract. Tests that bind loopback require a shell that permits local listeners.
 - **Execution and reversal.** Added failing search and integration assertions, implemented the server and retested through the native Worker transport. The deterministic runs used no model. In a clean copy, `npm test` passed 1,674/1,674 and `npm run typecheck` and `npm run gate` succeeded. Withdraw the option if it exceeds the scope, damages source formatting or increases read work on matched tasks. Live gains require matched replay.
+- **Public result at `cea1eae`.** Breadth `49/50 → 50/50` against `32ca3c2`, with no losses. The `shelf-filter-query` trial recovered. Of 49 metered pass/pass pairs, 45 lowered usage. Their totals were 3,797,204 → 1,069,233. The original twenty maintained 20/20 compared with `90f27f8`, with 9/20 lower and 336,735 → 350,537 tokens overall. Quality passed both suites. The breadth efficiency requirement remains unmet. The public scenario runner supplies no search MCP to these tasks, so this sample does not establish a gain from contextual search.
+
+**Benchmark run**
+
+- The two commands in [the `90f27f8` public evaluation](#2026-12-15--complete-the-paired-evaluation-on-90f27f8) use the same published manifests, exact task IDs, runtime, image, Magpie model, high effort, temperature, seed and request limits. Run them on clean `cea1eae` with `--out "$root/source-context-candidate-breadth-20261215"` or `--out "$root/source-context-candidate-regression-20261215"` respectively. Breadth took 465.6 seconds, 382 requests and 1,089,834 tokens. The old twenty took 154.8 seconds, 133 requests and 350,537 tokens. Every trial qualified and finished with no provider or infrastructure errors and no timeouts. Wall times include shared gateway load. Billing was unavailable.
+
+  ```sh
+  root=/Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding
+  npm run bench:coding -- compare --baseline "$root/breadth-contracts-baseline-20261215/coding-run-2026-12-15T03-25-20-303Z.json" --run "$root/source-context-candidate-breadth-20261215/coding-run-2026-12-15T04-05-47-964Z.json" --require-efficiency --report "$root/source-context-candidate-breadth-20261215/paired.json"
+  npm run bench:coding -- compare --baseline "$root/source-context-parent-regression-20261215/coding-run-2026-12-15T03-56-33-969Z.json" --run "$root/source-context-candidate-regression-20261215/coding-run-2026-12-15T04-04-12-961Z.json" --require-quality --report "$root/source-context-candidate-regression-20261215/paired.json"
+  ```
 
 ### 2026-12-15 — Complete the paired evaluation on `90f27f8`
 

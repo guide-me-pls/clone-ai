@@ -242,6 +242,8 @@ export interface AgentLoopOptions {
   onEvent?: (event: AgentLoopEvent) => void | Promise<void>;
   /** May request a final verification pass inside this turn's existing budgets. 可在当前预算内追加最后一次复核。 */
   beforeFinish?: (context: { truncated: boolean }) => string | undefined;
+  /** Optional earlier wrap-up and its instructions. 可选的提前收尾轮次与提示。 */
+  wrapUp?: { remainingRounds: number; instructions: string };
   /** Per-call authorization; deny/ask is returned to the model as a tool error. 逐次授权；deny/ask 作为工具错误返回给模型。 */
   authorize?: (request: AgentToolRequest) => AgentToolDecision | Promise<AgentToolDecision>;
   /** Resolves an `ask`; without it an ask becomes a denial. 解决 `ask`；缺省时 ask 变为拒绝。 */
@@ -338,13 +340,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     // 为最终回答预留轮次尾部。没有这条，构建型任务会一直打磨到硬上限，即使工件已完成也会被判失败。
     // 剩余两轮：一轮做最后的必要检查，一轮回答。没有上限时，由模型决定何时停下，因此没有可预留的尾部。
     const remainingRounds = maxRounds === undefined ? undefined : maxRounds - round;
-    if (!budgetNoticeSent && remainingRounds !== undefined && remainingRounds <= 2 && remainingRounds > 0) {
+    if (!budgetNoticeSent && remainingRounds !== undefined && remainingRounds <= (options.wrapUp?.remainingRounds ?? 2) && remainingRounds > 0) {
       budgetNoticeSent = true;
       messages.push({
         role: "system",
         content: `Budget notice: only ${remainingRounds} model round(s) remain before the hard limit. `
-          + "Stop exploring, editing and polishing now. Run only the essential final check, then answer with a concise "
-          + "summary of what was built, what was verified, and what remains unverified. Do not start new work.",
+          + (options.wrapUp?.instructions ?? "Stop exploring, editing and polishing now. Run only the essential final check, then answer with a concise "
+            + "summary of what was built, what was verified, and what remains unverified. Do not start new work."),
       });
     }
 

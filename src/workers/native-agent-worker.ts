@@ -317,11 +317,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const offered = this.#config.tools.filter((tool) => stepAllows(tool.risk)
       && (sourceRoot === undefined || sourceToolMatchesWorkspace(tool, sourceRoot))
       && decideTool({ risk: tool.risk, grants, workspace, ...(overrideProtection ? { overrideProtection: true } : {}) }).allowed);
-    const checks = input.sourceChecks;
+    const checks = sourceRoot !== undefined && effectiveRisk === "reversible_write" ? input.sourceChecks : undefined;
     const passingChecks = new Set<string>();
     let sourceWriteOccurred = false;
     const editExcerpts: string[] = [];
-    if (sourceRoot !== undefined && effectiveRisk === "reversible_write" && checks !== undefined) {
+    const checkCalls = checks?.names.map((name) => `run_check({"name": ${JSON.stringify(name)}})`).join(", ");
+    if (checks !== undefined) {
       offered.push({
         name: "run_check",
         description: "Run a named workspace check and return its exit status and recent output. Check the final edit before finishing.",
@@ -329,8 +330,8 @@ export class NativeAgentWorker implements RuntimeAdapter {
         risk: "write",
         run: async ({ input }, { signal }) => {
           const name = input.name;
-          if (typeof name !== "string" || !checks.names.includes(name)) {
-            return { isError: true, output: "Choose a check from the tool's name field." };
+          if (typeof name !== "string" || !checks.names.includes(name) || Object.keys(input).length !== 1) {
+            return { isError: true, output: `Choose a check from the tool's name field. run_check requires only the name argument. Use ${checkCalls}. Send edits to edit_file.` };
           }
           const result = await checks.run(name, signal ?? new AbortController().signal);
           if (sourceWriteOccurred && !("unavailable" in result) && result.passed) passingChecks.add(name);
@@ -398,6 +399,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         ];
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
+        let sourceCheckCorrectionRequested = false;
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -413,13 +415,27 @@ export class NativeAgentWorker implements RuntimeAdapter {
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
           maxDurationMs: timeoutMs,
           signal: controller.signal,
-          ...(sourceRoot === undefined || input.step.reviewSourceChange !== true ? {} : {
+          ...(checkCalls === undefined ? {} : {
+            wrapUp: {
+              remainingRounds: 4,
+              instructions: `Make the smallest remaining edit now. Run the approved checks with their name argument only: ${checkCalls}. Fix any failing result if time permits, then report the actual outcome.`,
+            },
+          }),
+          ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
             beforeFinish: ({ truncated }) => {
               if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
                 sourceContinuationRequested = true;
                 return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
               }
-              if (!sourceWriteOccurred || sourceReviewRequested) return undefined;
+              const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
+              if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
+                sourceCheckCorrectionRequested = true;
+                return [
+                  sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
+                  ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
+                ].join("\n");
+              }
+              if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
               sourceReviewRequested = true;
               const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
               return [
