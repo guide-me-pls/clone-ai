@@ -26,6 +26,44 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-15 —— 项目规则中的示例路径不再被当作承诺交付文件
+
+- **目标和改动。** 源码派工把项目指令包在开始/结束标记内，并在提取文件期望前剥掉该段；所有者请求、步骤说明和验收条件仍照常扫描。`src/core/contracts.ts` 保存标记，`src/main-agent/project-instructions.ts` 和 `source-delivery.ts` 写入标记，`src/core/verification.ts` 在核验前移除。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **功能验收。** `node --experimental-strip-types --test test/verification.test.ts test/run-main-query.test.ts test/project-instructions.test.ts` 全部通过。新用例让项目规则示例路径不再成为文件期望，同时验证带结束标记和旧简报回退的所有者交付物仍被要求；旧实现会从项目规则示例中抽出不存在的路径。
+- **执行链路。** 本地真实历史回放中，一个已通过独立断网评分的补丁被 Kernel 因项目规则的示例路径而判失败；修复后同一计划提取的文件期望为空，Kernel 通过。任务身份与逐题评分结果保留在忽略的本地评测目录，不提交。
+- **Benchmark run。** 本地 `real-coding-expanded-2026-12-15`，Magpie `my-provider/deepseek/deepseek-v4.1-flash`，`max`，温度 0，种子 20261214，每题一次，独立 Seatbelt 评分；报告在忽略的本地运行目录。
+- **优点 / 缺点。** 不再把仓库规范当成交付清单。边界依赖标记；更结构化的交付物字段会是下一版改进点。 [推翻条件](../architecture/trade-offs.zh-CN.md)
+
+### 2026-12-15 —— 局部对象约束不再阻断源码交付路由
+
+- **目标和改动。** `src/planning/source-edit-request.ts` 只忽略“不要改传入的数组”“不得改动本地 CIR 源对象”这类内存对象约束；文件/代码本身的禁写仍保持只读。两条同义表达加了回归断言。
+- **功能验收。** `node --experimental-strip-types --test test/run-main-query.test.ts` 通过；旧正则把本地真实跨文件任务判成只读并交给通用 Main Agent，修复后进入源码 Worker。
+- **执行链路。** 题面含“不得改动本地 CIR 源对象”，`isSourceEditRequest` 在旧逻辑返回 false；修正后同一题记录到 1 个 Worker Run，独立评分通过。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **优点 / 缺点。** 保留对文件和代码的禁写；对象约束的正则仍有语言假设。若对象约束与文件禁写冲突，按取舍条目缩窄。
+
+### 2026-12-15 —— 真实源码任务保留足够的读取上下文
+
+- **目标和改动。** 限定工作区的源码 Worker 把单次读取文本上限从 7,600 提高到 12,000 字符，工具结果预算从 8,000/32,000/48,000 提高到 14,000/72,000/180,000；简报提示不要重复读取，也不搜索隐藏测试，具名检查是验收入口。通用 Agent 保持保守预算。`src/workers/native-agent-worker.ts`、`src/main-agent/source-delivery.ts` 及新增回归用例。
+- **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts` 22/22；新用例证明源码 Worker 保留超过旧 48KB 的转录，而通用 Worker 的原预算测试不变。`npm run typecheck` 通过。
+- **执行链路。** 首轮 DS `max` 真实全仓任务显示 24 回合内反复读取同一批大文件并搜索测试文件；扩大源码预算并在 48 回合下复跑，真实渲染与引用样式任务通过独立评分。任务身份与评分保留在忽略的本地目录。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **Benchmark run。** 同一 Magpie 模型，`max`，温度 0，种子 20261214，48 回合、60 次请求、16,384 输出 token，并发 2–3；先补齐任务契约缺失表达再冻结。报告在忽略的本地评测目录。
+- **优点 / 缺点。** 质量恢复；令牌总量未必低于之前结果，因此不把它写成降耗成果。
+
+### 2026-12-15 —— 已通过具名检查的源码任务不因重复成功检查失败
+
+- **目标与改动。** `src/workers/native-agent-worker.ts` 在 `no_progress` 终止时，若最后写入后的全部具名检查已通过，则交付为完成；没有写入或检查未通过仍失败。新增一个重复成功检查的 Worker 用例。
+- **功能验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts` 22/22 通过；本地真实前端页面任务在独立 Node 回归通过后，Kernel 在该修复后完成。
+- **执行链路。** 页面任务此前把成功的 `run_check` 连调 5 次，因重复守卫被判 `no_progress`；独立评分已确认补丁。修复后同一任务 Kernel completed。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **Benchmark run。** `real-coding-expanded-2026-12-15` 前端题在忽略的本地运行目录；逐题结果未提交。
+- **推翻条件。** 若让无写入、过期检查或失败检查的 Worker 完成，撤回。
+
+### 2026-12-15 —— 参照 Skydive 的实时桌面协作最小闭环
+
+- **目标和改动。** 扩展原生 `computer-use` 辅助程序（多 app 白名单、边界快照、ScreenCaptureKit 截图、引用/归一化坐标点击、滚动、受限按键、短暂点击穿透标注、用户输入 300ms 优先接管），桌面增加由活跃 Run 的 `computer-use.*` 工具驱动的实时操作条和停止按钮。`apps/desktop/macos/computer-use.swift`、`apps/desktop/ui/{index.html,app.js,components.css}`、`src/companion-server.ts`、`src/desktop/ui-locale.ts`、`src/integrations/acceptance-guidance.ts` 及安装器。
+- **功能验收。** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` 全过；`xcrun swiftc -target arm64-apple-macos13.5 ... -framework ScreenCaptureKit` typecheck 与编译通过，MCP 握手列出 8 个工具；`--overlay` 300ms 退出码 0。真实 Chrome 1200px 与 720px 截图/几何检查无裁切，HUD 文案完整。
+- **执行链路。** 读取 OpenAI 2026-12-14 Skydive 官方说明，对照本仓库 native Computer Use 后补最小可验收集；未验证真实 Screen Recording 截图授权路径与连续视频/语音流。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **缺点。** 截图需要屏幕录制权限；视觉操作还会加模型图像成本；3 秒 Dashboard 轮询不是 Skydive 的低延迟流。若截图或接管检查误伤，按取舍条目撤回。
+
 ### 2026-12-15 —— 同一源码文件多段一起读取
 
 - **目标与改动。** 在一次受权 `read_file` 调用中检查同文件的多个符号。可选的 `ranges` 输出带行号边界并保留原始源码，限制结果大小。[取舍](../architecture/trade-offs.zh-CN.md#一次工具调用读取同一源码文件的多个区间)

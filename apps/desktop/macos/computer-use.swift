@@ -1,18 +1,38 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 
-private let bundleId = CommandLine.arguments.count == 2 ? CommandLine.arguments[1] : ""
+private let bundleArgument = CommandLine.arguments.count == 2 ? CommandLine.arguments[1] : ""
+private let allowedBundleIds: [String] = bundleArgument
+    .split(separator: ",")
+    .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+    .filter { !$0.isEmpty }
 private let supportedButtons = ["AXButton", "AXCheckBox", "AXRadioButton"]
 private let editableFields = ["AXTextField", "AXTextArea"]
+
 private let tools: [[String: Any]] = [
-    ["name": "snapshot", "description": "Read the front window of the app selected by the owner.",
+    ["name": "snapshot", "description": "Read the front window of the app selected by the owner, including window and control bounds.",
+     "inputSchema": ["type": "object", "properties": [String: Any]()]],
+    ["name": "screenshot", "description": "Capture the selected app's front window as a PNG image for visual inspection.",
      "inputSchema": ["type": "object", "properties": [String: Any]()]],
     ["name": "press", "description": "Press a button or checkbox using a reference from the last snapshot.",
      "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"]], "required": ["ref"]]],
     ["name": "set_text", "description": "Set the value of a non-secure text field from the last snapshot.",
      "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"], "text": ["type": "string"]],
                      "required": ["ref", "text"]]],
+    ["name": "click", "description": "Click a control reference or a normalized window point (x/y in 0..1). Optional button is left or right; count is 1 or 2.",
+     "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"], "x": ["type": "number"], "y": ["type": "number"],
+                                                               "button": ["type": "string"], "count": ["type": "integer"]]]],
+    ["name": "scroll", "description": "Scroll the selected window at a reference or its center. deltaX and deltaY are -20..20 lines.",
+     "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"], "deltaX": ["type": "number"], "deltaY": ["type": "number"]]]],
+    ["name": "press_key", "description": "Press a bounded key (return, tab, escape, space, delete, arrows, home/end/page) or cmd+a/cmd+c/cmd+v.",
+     "inputSchema": ["type": "object", "properties": ["key": ["type": "string"], "modifiers": ["type": "array", "items": ["type": "string"]]], "required": ["key"]]],
+    ["name": "highlight", "description": "Draw a temporary click-through outline and label on the selected window. Use a snapshot ref or normalized x/y and optional width/height.",
+     "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"], "x": ["type": "number"], "y": ["type": "number"],
+                                                               "width": ["type": "number"], "height": ["type": "number"], "label": ["type": "string"],
+                                                               "durationMs": ["type": "integer"]]]],
 ]
 
 private enum ComputerError: Error {
@@ -39,25 +59,231 @@ private func secure(_ element: AXUIElement, _ role: String) -> Bool {
         (editableFields.contains(role) && label(element, "AXRoleDescription")?.localizedCaseInsensitiveContains("secure") == true)
 }
 
+private func elementFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = attribute(element, kAXPositionAttribute), CFGetTypeID(positionValue) == AXValueGetTypeID(),
+          let sizeValue = attribute(element, kAXSizeAttribute), CFGetTypeID(sizeValue) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+private func boundsDictionary(_ rect: CGRect) -> [String: Int] {
+    return ["x": Int(rect.origin.x.rounded()), "y": Int(rect.origin.y.rounded()),
+            "width": Int(rect.size.width.rounded()), "height": Int(rect.size.height.rounded())]
+}
+
+private struct CaptureResult: Sendable {
+    let png: Data
+    let width: Int
+    let height: Int
+}
+
+private func awaitCapture(_ operation: @escaping @Sendable () async throws -> CaptureResult) throws -> CaptureResult {
+    let semaphore = DispatchSemaphore(value: 0)
+    var result: Result<CaptureResult, Error>?
+    Task.detached {
+        do { result = .success(try await operation()) } catch { result = .failure(error) }
+        semaphore.signal()
+    }
+    semaphore.wait()
+    return try result!.get()
+}
+
+@available(macOS 14.0, *)
+private func captureWindow(appId: String, title: String) async throws -> CaptureResult {
+    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    let candidates = content.windows.filter { window in
+        window.owningApplication?.bundleIdentifier == appId && window.frame.width > 1 && window.frame.height > 1
+    }
+    guard let target = candidates.first(where: { $0.title == title })
+        ?? candidates.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
+        throw ComputerError.message("The selected app window is not available for capture.")
+    }
+    let scale = min(1.0, 1280.0 / max(target.frame.width, 1))
+    let configuration = SCStreamConfiguration()
+    configuration.width = max(1, Int(target.frame.width * scale))
+    configuration.height = max(1, Int(target.frame.height * scale))
+    configuration.showsCursor = false
+    let filter = SCContentFilter(desktopIndependentWindow: target)
+    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    let bitmap = NSBitmapImageRep(cgImage: image)
+    guard let png = bitmap.representation(using: .png, properties: [:]) else {
+        throw ComputerError.message("The window image could not be encoded.")
+    }
+    return CaptureResult(png: png, width: image.width, height: image.height)
+}
+
+private func synchronousCapture(appId: String, title: String) throws -> CaptureResult {
+    if #available(macOS 14.0, *) {
+        do { return try awaitCapture { try await captureWindow(appId: appId, title: title) } }
+        catch ComputerError.message(let message) { throw ComputerError.message(message) }
+        catch { throw ComputerError.message("Screen capture failed: \(error.localizedDescription). Grant Screen Recording to Clone AI and its Computer Use helper in System Settings.") }
+    }
+    throw ComputerError.message("Window screenshots require macOS 14 or newer. Use snapshot for a semantic view.")
+}
+
+private final class OverlayView: NSView {
+    let label: String
+    init(frame: NSRect, label: String) {
+        self.label = label
+        super.init(frame: frame)
+    }
+    required init?(coder: NSCoder) { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 3), xRadius: 10, yRadius: 10)
+        NSColor.systemBlue.withAlphaComponent(0.14).setFill()
+        outline.fill()
+        NSColor.systemBlue.withAlphaComponent(0.95).setStroke()
+        outline.lineWidth = 3
+        outline.stroke()
+        guard !label.isEmpty else { return }
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white]
+        let textSize = (label as NSString).size(withAttributes: attributes)
+        let pill = NSRect(x: 8, y: max(8, bounds.height - textSize.height - 16), width: textSize.width + 16, height: textSize.height + 8)
+        NSColor.systemBlue.withAlphaComponent(0.95).setFill()
+        NSBezierPath(roundedRect: pill, xRadius: 6, yRadius: 6).fill()
+        (label as NSString).draw(at: NSPoint(x: pill.minX + 8, y: pill.minY + 4), withAttributes: attributes)
+    }
+}
+
+private func runOverlay(_ raw: String) -> Int32 {
+    guard let data = raw.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let x = (object["x"] as? NSNumber)?.doubleValue, let y = (object["y"] as? NSNumber)?.doubleValue,
+          let width = (object["width"] as? NSNumber)?.doubleValue, let height = (object["height"] as? NSNumber)?.doubleValue,
+          width > 0, height > 0 else { return 2 }
+    let label = String((object["label"] as? String ?? "Clone AI").prefix(80))
+    let duration = min(5.0, max(0.3, (object["durationMs"] as? NSNumber)?.doubleValue ?? 1500) / 1000.0)
+    let screenHeight = NSScreen.screens.first?.frame.height ?? CGFloat(CGDisplayPixelsHigh(CGMainDisplayID()))
+    let frame = NSRect(x: x, y: screenHeight - y - height, width: width, height: height)
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.ignoresMouseEvents = true
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+    panel.hidesOnDeactivate = false
+    panel.contentView = OverlayView(frame: NSRect(x: 0, y: 0, width: width, height: height), label: label)
+    panel.orderFrontRegardless()
+    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+        panel.orderOut(nil)
+        NSApp.terminate(nil)
+    }
+    application.run()
+    return 0
+}
+
 private final class ComputerSession {
     private var pid: pid_t = 0
     private var window: AXUIElement?
     private var references: [String: AXUIElement] = [:]
+    private var overlayProcess: Process?
+    private var lastAgentInputAt = Date.distantPast
+    private var lastObservedCursor: CGPoint?
 
     func run(_ name: String, _ arguments: [String: Any]) throws -> [String: Any] {
         guard AXIsProcessTrusted() else {
             throw ComputerError.message("Grant Accessibility to the Clone AI Computer Use helper in System Settings.")
         }
-        let frontWindow = try currentWindow()
-        if name == "snapshot" {
+        let target = try currentTarget()
+        switch name {
+        case "snapshot":
             references.removeAll()
-            window = frontWindow
-            return ["app": bundleId, "window": label(frontWindow, kAXTitleAttribute) ?? "", "nodes": snapshot(frontWindow)]
+            window = target.window
+            lastObservedCursor = CGEvent(source: nil)?.location
+            return ["app": target.bundleId, "window": label(target.window, kAXTitleAttribute) ?? "",
+                    "windowBounds": boundsDictionary(elementFrame(target.window) ?? .zero), "nodes": snapshot(target.window)]
+        case "screenshot":
+            let title = label(target.window, kAXTitleAttribute) ?? ""
+            let capture = try synchronousCapture(appId: target.bundleId, title: title)
+            return ["app": target.bundleId, "window": title, "width": capture.width, "height": capture.height,
+                    "mimeType": "image/png", "__imageBase64": capture.png.base64EncodedString()]
+        case "highlight":
+            return try highlight(arguments, target: target)
+        case "click", "scroll", "press_key":
+            return try pointerAction(name, arguments, target: target)
+        case "press", "set_text":
+            return try elementAction(name, arguments, target: target)
+        default:
+            throw ComputerError.message("Unknown computer-use tool.")
         }
+    }
 
-        guard let ref = arguments["ref"] as? String, let element = references[ref],
-              let window, CFEqual(frontWindow, window), let elementWindow = elementAttribute(element, kAXWindowAttribute),
-              CFEqual(elementWindow, frontWindow) else {
+    private func currentTarget() throws -> (bundleId: String, app: NSRunningApplication, window: AXUIElement) {
+        let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        var targetId = allowedBundleIds.first ?? ""
+        if let frontmost, allowedBundleIds.contains(frontmost) {
+            targetId = frontmost
+        } else if allowedBundleIds.count > 1,
+                  let runningId = allowedBundleIds.first(where: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).filter { !$0.isTerminated }.isEmpty }) {
+            targetId = runningId
+        }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: targetId).filter { !$0.isTerminated }
+        guard running.count == 1, let app = running.first else {
+            throw ComputerError.message("Open exactly one instance of the configured macOS app.")
+        }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+            references.removeAll()
+            throw ComputerError.message("Bring the configured app to the foreground to use its window.")
+        }
+        if pid != app.processIdentifier {
+            pid = app.processIdentifier
+            references.removeAll()
+            window = nil
+        }
+        let root = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetMessagingTimeout(root, 0.15)
+        guard let focused = elementAttribute(root, kAXFocusedWindowAttribute) else {
+            throw ComputerError.message("The selected macOS app has no focused accessibility window.")
+        }
+        return (targetId, app, focused)
+    }
+
+    private func snapshot(_ root: AXUIElement) -> [[String: Any]] {
+        let deadline = Date().addingTimeInterval(3)
+        var nodes: [[String: Any]] = []
+        var pending = [(root, 0)]
+        var visited = Set<AXUIElement>()
+        let windowFrame = elementFrame(root)
+        while let (element, depth) = pending.popLast(), visited.count < 120, Date() < deadline {
+            guard visited.insert(element).inserted, let role = label(element, kAXRoleAttribute) else { continue }
+            if secure(element, role) {
+                nodes.append(["role": role, "depth": depth, "secure": true])
+                continue
+            }
+            var node: [String: Any] = ["role": role, "depth": depth]
+            node["title"] = label(element, kAXTitleAttribute) ?? label(element, kAXDescriptionAttribute)
+            if role == "AXStaticText" || editableFields.contains(role) { node["value"] = label(element, kAXValueAttribute) }
+            if supportedButtons.contains(role) || editableFields.contains(role) {
+                let ref = UUID().uuidString
+                node["ref"] = ref
+                node["enabled"] = (attribute(element, kAXEnabledAttribute) as? Bool) ?? true
+                references[ref] = element
+            }
+            if let frame = elementFrame(element) {
+                node["bounds"] = boundsDictionary(frame)
+                if node["ref"] != nil, let windowFrame, windowFrame.width > 0, windowFrame.height > 0 {
+                    node["center"] = ["x": (frame.midX - windowFrame.minX) / windowFrame.width,
+                                      "y": (frame.midY - windowFrame.minY) / windowFrame.height]
+                }
+            }
+            nodes.append(node)
+            if depth < 7, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+                pending.append(contentsOf: children.prefix(50).reversed().map { ($0, depth + 1) })
+            }
+        }
+        return nodes
+    }
+
+    private func elementAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+        guard let ref = arguments["ref"] as? String, let element = references[ref], let savedWindow = window,
+              CFEqual(target.window, savedWindow), let elementWindow = elementAttribute(element, kAXWindowAttribute),
+              CFEqual(elementWindow, target.window) else {
             references.removeAll()
             throw ComputerError.message("Capture the current window before acting on a control.")
         }
@@ -66,6 +292,7 @@ private final class ComputerSession {
         guard !secure(element, role), (attribute(element, kAXEnabledAttribute) as? Bool) != false else {
             throw ComputerError.message("That control is secure or disabled.")
         }
+        try ensureUserNotActive()
         let status: AXError
         if name == "press" && supportedButtons.contains(role) {
             status = AXUIElementPerformAction(element, kAXPressAction as CFString)
@@ -78,58 +305,173 @@ private final class ComputerSession {
             throw ComputerError.message("Use an enabled button or editable text field from the snapshot.")
         }
         guard status == .success else { throw ComputerError.message("Accessibility action failed (\(status.rawValue)). Capture the current state.") }
-        return ["app": bundleId, "performed": name, "ref": ref, "refreshSnapshot": true]
+        lastAgentInputAt = Date()
+        return ["app": target.bundleId, "performed": name, "ref": ref, "refreshSnapshot": true]
     }
 
-    private func currentWindow() throws -> AXUIElement {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).filter { !$0.isTerminated }
-        guard running.count == 1, let app = running.first else {
-            throw ComputerError.message("Open exactly one instance of the configured macOS app.")
+    private func pointerAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+        let windowFrame = elementFrame(target.window) ?? .zero
+        guard windowFrame.width > 0, windowFrame.height > 0 else { throw ComputerError.message("The window has no usable on-screen bounds.") }
+        switch name {
+        case "click":
+            let point: CGPoint
+            var usedRef: String?
+            if let ref = arguments["ref"] as? String, let element = references[ref], let saved = window, CFEqual(saved, target.window) {
+                guard let frame = elementFrame(element) else { throw ComputerError.message("That control has no on-screen bounds; use a normalized x/y click.") }
+                point = CGPoint(x: frame.midX, y: frame.midY)
+                usedRef = ref
+                references.removeAll()
+            } else if let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue {
+                guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { throw ComputerError.message("x and y must be normalized window coordinates in 0..1.") }
+                point = CGPoint(x: windowFrame.minX + x * windowFrame.width, y: windowFrame.minY + y * windowFrame.height)
+            } else {
+                throw ComputerError.message("click needs a snapshot ref or normalized x and y coordinates.")
+            }
+            try ensureUserNotActive()
+            let button = (arguments["button"] as? String ?? "left").lowercased()
+            guard button == "left" || button == "right" else { throw ComputerError.message("button must be left or right.") }
+            let count = (arguments["count"] as? NSNumber)?.intValue ?? 1
+            guard count == 1 || count == 2 else { throw ComputerError.message("count must be 1 or 2.") }
+            postClick(point, right: button == "right", count: count)
+            lastAgentInputAt = Date()
+            lastObservedCursor = point
+            var output: [String: Any] = ["app": target.bundleId, "performed": "click", "x": point.x, "y": point.y,
+                                         "count": count, "refreshSnapshot": true]
+            if let usedRef { output["ref"] = usedRef }
+            return output
+        case "scroll":
+            let dx = (arguments["deltaX"] as? NSNumber)?.doubleValue ?? 0
+            let dy = (arguments["deltaY"] as? NSNumber)?.doubleValue ?? 0
+            guard dx.isFinite, dy.isFinite, abs(dx) <= 20, abs(dy) <= 20, dx != 0 || dy != 0 else {
+                throw ComputerError.message("scroll needs deltaX/deltaY in -20..20, at least one non-zero.")
+            }
+            var point = CGPoint(x: windowFrame.midX, y: windowFrame.midY)
+            if let ref = arguments["ref"] as? String, let element = references[ref], let frame = elementFrame(element) {
+                point = CGPoint(x: frame.midX, y: frame.midY)
+                references.removeAll()
+            }
+            try ensureUserNotActive()
+            postMouseMove(point)
+            let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)
+            event?.post(tap: .cghidEventTap)
+            lastAgentInputAt = Date()
+            lastObservedCursor = point
+            return ["app": target.bundleId, "performed": "scroll", "deltaX": dx, "deltaY": dy]
+        case "press_key":
+            try pressKey(arguments, target: target)
+            lastAgentInputAt = Date()
+            return ["app": target.bundleId, "performed": "press_key", "key": (arguments["key"] as? String ?? "").lowercased()]
+        default: throw ComputerError.message("Unsupported pointer action.")
         }
-        if pid != app.processIdentifier {
-            pid = app.processIdentifier
-            references.removeAll()
-        }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-            references.removeAll()
-            throw ComputerError.message("Bring the configured app to the foreground to use its window.")
-        }
-        let root = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(root, 0.15)
-        guard let focused = elementAttribute(root, kAXFocusedWindowAttribute) else {
-            throw ComputerError.message("The selected macOS app has no focused accessibility window.")
-        }
-        return focused
     }
 
-    private func snapshot(_ root: AXUIElement) -> [[String: Any]] {
-        let deadline = Date().addingTimeInterval(3)
-        var nodes: [[String: Any]] = []
-        var pending = [(root, 0)]
-        var visited = Set<AXUIElement>()
-        while let (element, depth) = pending.popLast(), visited.count < 120, Date() < deadline {
-            guard visited.insert(element).inserted, let role = label(element, kAXRoleAttribute) else { continue }
-            if secure(element, role) {
-                nodes.append(["role": role, "depth": depth, "secure": true])
-                continue
-            }
-            var node: [String: Any] = ["role": role, "depth": depth]
-            node["title"] = label(element, kAXTitleAttribute) ?? label(element, kAXDescriptionAttribute)
-            if role == "AXStaticText" || editableFields.contains(role) {
-                node["value"] = label(element, kAXValueAttribute)
-            }
-            if supportedButtons.contains(role) || editableFields.contains(role) {
-                let ref = UUID().uuidString
-                node["ref"] = ref
-                node["enabled"] = (attribute(element, kAXEnabledAttribute) as? Bool) ?? true
-                references[ref] = element
-            }
-            nodes.append(node)
-            if depth < 7, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
-                pending.append(contentsOf: children.prefix(50).reversed().map { ($0, depth + 1) })
-            }
+    private func pressKey(_ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws {
+        let key = (arguments["key"] as? String ?? "").lowercased()
+        let rawModifiers = (arguments["modifiers"] as? [String] ?? []).map { $0.lowercased() }
+        let modifiers = Set(rawModifiers.map { modifier -> String in
+            if modifier == "command" || modifier == "meta" { return "cmd" }
+            if modifier == "control" { return "ctrl" }
+            if modifier == "option" { return "alt" }
+            return modifier
+        })
+        let simpleCodes: [String: CGKeyCode] = ["return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51,
+                                                "escape": 53, "right": 124, "left": 123, "down": 125, "up": 126, "home": 115,
+                                                "end": 119, "pageup": 116, "pagedown": 121]
+        let shortcutCodes: [String: CGKeyCode] = ["a": 0, "c": 8, "v": 9]
+        let code: CGKeyCode
+        if let simple = simpleCodes[key], modifiers.isEmpty {
+            code = simple
+        } else if let shortcut = shortcutCodes[key], modifiers == ["cmd"] {
+            if focusedIsSecure(target.window) { throw ComputerError.message("The focused field is secure; refusing keyboard input.") }
+            code = shortcut
+        } else {
+            throw ComputerError.message("Use a bounded key name or cmd+a/cmd+c/cmd+v.")
         }
-        return nodes
+        let flags: CGEventFlags = modifiers.contains("cmd") ? .maskCommand : []
+        let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+        down?.flags = flags
+        down?.post(tap: .cghidEventTap)
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
+        up?.flags = flags
+        up?.post(tap: .cghidEventTap)
+    }
+
+    private func focusedIsSecure(_ window: AXUIElement) -> Bool {
+        guard let focused = elementAttribute(window, kAXFocusedUIElementAttribute) else { return false }
+        return secure(focused, label(focused, kAXRoleAttribute) ?? "")
+    }
+
+    private func highlight(_ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+        let windowFrame = elementFrame(target.window) ?? .zero
+        var rect: CGRect?
+        if let ref = arguments["ref"] as? String, let element = references[ref] {
+            rect = elementFrame(element)
+        } else if let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue,
+                  let width = (arguments["width"] as? NSNumber)?.doubleValue ?? 0.18 as Double?,
+                  let height = (arguments["height"] as? NSNumber)?.doubleValue ?? 0.08 as Double? {
+            guard (0...1).contains(x), (0...1).contains(y), width > 0, height > 0, x + width <= 1.001, y + height <= 1.001 else {
+                throw ComputerError.message("highlight coordinates must be normalized inside the window.")
+            }
+            rect = CGRect(x: windowFrame.minX + x * windowFrame.width, y: windowFrame.minY + y * windowFrame.height,
+                          width: width * windowFrame.width, height: height * windowFrame.height)
+        }
+        guard let rect, windowFrame.width > 0, windowFrame.height > 0 else { throw ComputerError.message("highlight needs a snapshot ref or normalized x/y/width/height.") }
+        let clipped = rect.intersection(windowFrame)
+        guard !clipped.isNull, clipped.width > 1, clipped.height > 1 else { throw ComputerError.message("The highlight is outside the selected window.") }
+        let duration = min(5000, max(300, (arguments["durationMs"] as? NSNumber)?.intValue ?? 1500))
+        let labelText = String((arguments["label"] as? String ?? "Clone AI").prefix(80))
+        let payload: [String: Any] = ["x": clipped.minX, "y": clipped.minY, "width": clipped.width, "height": clipped.height,
+                                      "label": labelText, "durationMs": duration]
+        guard let json = String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8) else {
+            throw ComputerError.message("The highlight could not be encoded.")
+        }
+        overlayProcess?.terminate()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        process.arguments = ["--overlay", json]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        overlayProcess = process
+        return ["app": target.bundleId, "performed": "highlight", "bounds": boundsDictionary(clipped), "durationMs": duration]
+    }
+
+    private func ensureUserNotActive() throws {
+        let point = CGEvent(source: nil)?.location
+        if Date().timeIntervalSince(lastAgentInputAt) < 0.25 {
+            lastObservedCursor = point
+            return
+        }
+        if let previous = lastObservedCursor, let point,
+           hypot(point.x - previous.x, point.y - previous.y) > 1.5 {
+            throw ComputerError.message("The user is active. Pause desktop input and take a fresh snapshot after they stop.")
+        }
+        let keyAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        if keyAge.isFinite && keyAge >= 0 && keyAge < 0.2 {
+            throw ComputerError.message("The user is active. Pause desktop input and take a fresh snapshot after they stop.")
+        }
+        lastObservedCursor = point
+    }
+
+    private func postClick(_ point: CGPoint, right: Bool, count: Int) {
+        let downType: CGEventType = right ? .rightMouseDown : .leftMouseDown
+        let upType: CGEventType = right ? .rightMouseUp : .leftMouseUp
+        let button: CGMouseButton = right ? .right : .left
+        for state in 1...count {
+            let down = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: point, mouseButton: button)
+            down?.setIntegerValueField(.mouseEventClickState, value: Int64(state))
+            down?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.03)
+            let up = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: point, mouseButton: button)
+            up?.setIntegerValueField(.mouseEventClickState, value: Int64(state))
+            up?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+
+    private func postMouseMove(_ point: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
 }
 
@@ -137,7 +479,11 @@ private func encode(_ value: [String: Any]) throws -> String {
     return String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
 }
 
-if bundleId.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) == nil {
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--overlay" {
+    exit(runOverlay(CommandLine.arguments[2]))
+}
+
+if allowedBundleIds.isEmpty || allowedBundleIds.contains(where: { $0.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) == nil }) {
     FileHandle.standardError.write(Data("Supply the owner-selected app bundle ID.\n".utf8))
     exit(2)
 }
@@ -150,7 +496,7 @@ while let line = readLine() {
     switch method {
     case "initialize":
         result = ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Any]()],
-                  "serverInfo": ["name": "computer-use", "version": "0.1.0"]]
+                  "serverInfo": ["name": "computer-use", "version": "0.2.0"]]
     case "tools/list":
         result = ["tools": tools]
     case "tools/call":
@@ -159,7 +505,11 @@ while let line = readLine() {
         let arguments = params["arguments"] as? [String: Any] ?? [:]
         do {
             guard tools.contains(where: { $0["name"] as? String == name }) else { throw ComputerError.message("Unknown computer-use tool.") }
-            result = ["content": [["type": "text", "text": try encode(session.run(name, arguments))]]]
+            var payload = try session.run(name, arguments)
+            let image = payload.removeValue(forKey: "__imageBase64") as? String
+            var content: [[String: Any]] = [["type": "text", "text": try encode(payload)]]
+            if let image, !image.isEmpty { content.append(["type": "image", "data": image, "mimeType": "image/png"]) }
+            result = ["content": content]
         } catch ComputerError.message(let message) {
             result = ["isError": true, "content": [["type": "text", "text": message]]]
         } catch {

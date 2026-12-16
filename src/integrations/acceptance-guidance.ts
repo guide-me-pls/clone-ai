@@ -33,9 +33,13 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
 
   const desktop = servers.find((server) => server.id === "computer-use" && server.enabled);
   if (desktop?.tools?.some((tool) => tool.name === "snapshot" && tool.risk === "read")) {
-    const actions = ["press", "set_text"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
-    guidance.push("- The Worker can inspect the configured foreground macOS app with computer-use.snapshot. Session and OS permissions apply.");
-    if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions.`);
+    const observations = ["snapshot", "screenshot"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "read"));
+    const actions = ["press", "set_text", "click", "scroll", "press_key"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
+    guidance.push(`- The Worker can inspect the configured foreground macOS app with ${observations.map((name) => `computer-use.${name}`).join(", ")}. Session and OS permissions apply.`);
+    if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions. Your own mouse or keyboard input takes priority; an action is refused while you are active.`);
+    if (desktop.tools?.some((tool) => tool.name === "highlight" && tool.risk === "read")) {
+      guidance.push("- Use computer-use.highlight to point at a control on the screen; the overlay never intercepts your mouse.");
+    }
   }
   return guidance;
 }

@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import type { Evidence, PlanStep, Run, WorkPlan } from "../src/core/contracts.ts";
+import {
+  PROJECT_INSTRUCTIONS_END,
+  PROJECT_INSTRUCTIONS_HEADER,
+  type Evidence,
+  type PlanStep,
+  type Run,
+  type WorkPlan,
+} from "../src/core/contracts.ts";
 import { CompositeVerifier, createDefaultVerifier, EvidenceVerifier, extractFileExpectations } from "../src/core/verification.ts";
 import { DiffFileVerifier, TestCommandVerifier, mentionsTests } from "../src/core/verifier-plugins.ts";
 import { JsonlJournalStore } from "../src/core/journal.ts";
@@ -48,6 +55,56 @@ test("implementation identifiers do not become missing file expectations", async
   assert.equal(result.passed, true, "identifiers are not file expectations and do not block completion");
   assert.equal(result.needsReview, undefined);
   assert.doesNotMatch(result.summary, /does not exist on disk|could not be located/);
+});
+
+test("project instruction examples are context, not promised deliverables", async (t) => {
+  const workspace = await tempDir(t, "clone-ai-project-examples-");
+  const step: PlanStep = {
+    id: "edit",
+    title: "Edit",
+    risk: "reversible_write",
+    instructions: "Implement the owner's source change.",
+    workerBrief: [
+      "Locate the implementation and make the smallest complete edit.",
+      `${PROJECT_INSTRUCTIONS_HEADER}\n\n### AGENTS.md\n\n新增领域示例：api/suppliers_api.py、services/suppliers_service.py、schemas/suppliers_schema.py、schemas.py、schemas/user.py。`,
+      PROJECT_INSTRUCTIONS_END,
+      "Owner request:\n\n修复知识库停用保护，保留状态与版本。",
+    ].join("\n\n"),
+    acceptanceCriteria: ["Approved check: test"],
+  };
+  assert.deepEqual(extractFileExpectations(step), []);
+  const result = await new EvidenceVerifier({ workspacePath: workspace }).verify({
+    run: run(),
+    plan: planFor([step]),
+    evidence: [{ id: "ev", runId: "run-1", stepId: "edit", kind: "test", summary: "3 passed", createdAt: new Date().toISOString() }],
+  });
+  assert.equal(result.passed, true, result.summary);
+
+  const ownerNamed: PlanStep = {
+    ...step,
+    workerBrief: [
+      `${PROJECT_INSTRUCTIONS_HEADER}\n\n### AGENTS.md\n\n示例 api/suppliers_api.py`,
+      "Owner request:\n\nCreate out/result.md with the verified result.",
+    ].join("\n\n"),
+  };
+  assert.deepEqual(extractFileExpectations(ownerNamed).map((item) => item.path), ["out/result.md"],
+    "an owner deliverable after a legacy project block still counts");
+});
+
+test("an owner deliverable after marked project instructions is still required", () => {
+  const step: PlanStep = {
+    id: "write",
+    title: "Write",
+    risk: "reversible_write",
+    instructions: "Implement the request.",
+    workerBrief: [
+      `${PROJECT_INSTRUCTIONS_HEADER}\n\n### AGENTS.md\n\nExample services/suppliers_service.py.`,
+      PROJECT_INSTRUCTIONS_END,
+      "Owner request:\n\nCreate out/result.md.",
+    ].join("\n\n"),
+    acceptanceCriteria: ["out/result.md exists"],
+  };
+  assert.deepEqual(extractFileExpectations(step).map((item) => item.path), ["out/result.md"]);
 });
 
 test("file expectations distinguish paths and explicit root-level deliverables from code", () => {

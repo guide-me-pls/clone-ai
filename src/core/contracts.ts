@@ -8,6 +8,14 @@
 import type { Domain, Scope } from "../authority/scope.ts";
 import type { FailureReport, OutcomeCatalog } from "./failure-analysis.ts";
 
+/**
+ * Delimiters for organizational project rules appended to a Worker brief.
+ * They mark context that the Kernel must not read as a promised-deliverable
+ * contract. 项目规则段的分隔标记；这些是上下文，不能被 Kernel 当成交付契约。
+ */
+export const PROJECT_INSTRUCTIONS_HEADER = "Project instructions (owner-editable files in this workspace; organizational rules, not reviewed memories):";
+export const PROJECT_INSTRUCTIONS_END = "End of project instructions.";
+
 export type TriggerKind = "query" | "schedule" | "signal" | "manual";
 
 export type RunStatus =

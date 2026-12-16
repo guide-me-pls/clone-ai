@@ -1,7 +1,14 @@
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
-import type { Evidence, PlanStep, Verifier, VerificationResult } from "./contracts.ts";
+import {
+  PROJECT_INSTRUCTIONS_END,
+  PROJECT_INSTRUCTIONS_HEADER,
+  type Evidence,
+  type PlanStep,
+  type Verifier,
+  type VerificationResult,
+} from "./contracts.ts";
 import { DiffFileVerifier, TestCommandVerifier } from "./verifier-plugins.ts";
 import { verifiedPathInRoots } from "./verified-workspace-path.ts";
 
@@ -45,6 +52,33 @@ function isNegatedPath(sentence: string, candidateStart: number): boolean {
 }
 
 /**
+ * Remove organizational project instructions before looking for deliverables.
+ *
+ * Project rule files contain example paths that are not files of this task.
+ * The block has an explicit end marker in new briefs; older briefs fall back
+ * to the owner-request heading before the end of the text.
+ *
+ * 查找交付文件前先移除组织性的项目指令。规则文件里的示例路径不是本题文件；
+ * 新简报有明确结束标记，旧简报以所有者请求标题或文本末尾为边界。
+ */
+function withoutProjectInstructions(text: string): string {
+  let remaining = text;
+  for (;;) {
+    const start = remaining.indexOf(PROJECT_INSTRUCTIONS_HEADER);
+    if (start < 0) return remaining;
+    const afterHeader = start + PROJECT_INSTRUCTIONS_HEADER.length;
+    const markerEnd = remaining.indexOf(PROJECT_INSTRUCTIONS_END, afterHeader);
+    const ownerRequest = remaining.indexOf("\n\nOwner request:", afterHeader);
+    const ends = [
+      ...(markerEnd < 0 ? [] : [markerEnd + PROJECT_INSTRUCTIONS_END.length]),
+      ...(ownerRequest < 0 ? [] : [ownerRequest]),
+    ];
+    const end = ends.length === 0 ? remaining.length : Math.min(...ends);
+    remaining = `${remaining.slice(0, start)}\n${remaining.slice(end)}`;
+  }
+}
+
+/**
  * Recognises the file contract hidden in a plan step.
  *
  * Plans are written in prose by a model, so the contract has to be read out of
@@ -77,7 +111,8 @@ export function extractFileExpectations(step: PlanStep): FileExpectation[] {
   // 主 Agent 的简报属于步骤契约：只写在简报里的交付物仍是 Kernel 必须打开检查的文件。
   // 子 Agent 工作单的简报也要扫描，因为步骤要验证它的工作单。
   const briefs = [step.workerBrief ?? "", ...(step.subagents ?? []).map((order) => order.workerBrief ?? "")];
-  for (const assertion of [step.instructions, ...briefs, ...step.acceptanceCriteria]) {
+  for (const rawAssertion of [step.instructions, ...briefs, ...step.acceptanceCriteria]) {
+    const assertion = withoutProjectInstructions(rawAssertion);
     // A period inside a filename is not a sentence boundary.
     // 文件名中的点不是句子边界。
     for (const sentence of assertion.split(/\n|(?<=[。！？；])|(?<=[.!?;])(?=\s|$)/)) {

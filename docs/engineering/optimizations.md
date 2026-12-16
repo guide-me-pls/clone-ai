@@ -31,6 +31,44 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-15 — Example paths in project rules stop becoming promised deliverables
+
+- **Goal and change.** Wrap project instructions in source-delivery Worker briefs with start/end markers and strip that block before file-expectation extraction. Owner requests, step instructions and acceptance criteria are still scanned. `src/core/contracts.ts`, `src/main-agent/project-instructions.ts`, `source-delivery.ts` and `src/core/verification.ts`; [trade-off](../architecture/trade-offs.md).
+- **Functional eval.** `node --experimental-strip-types --test test/verification.test.ts test/run-main-query.test.ts test/project-instructions.test.ts` passed. New cases make a project-rule example path empty of expectations while an owner deliverable after the block still counts. The old extraction produced several nonexistent paths.
+- **Execution chain.** In a local historical replay, an independently accepted patch was failed by the Kernel because example paths in the project rules were read as deliverables. After the change the same plan extracted no file expectations and the Kernel completed. Private task identity and per-task grade remain only in ignored local artifacts.
+- **Benchmark run.** Local `real-coding-expanded-2026-12-15`, Magpie `my-provider/deepseek/deepseek-v4.1-flash`, `max`, temperature 0, seed 20261214, one trial per task, independent Seatbelt grading; report in ignored local run directory.
+- **Pros / cons.** Project rules no longer read as a deliverable list. Boundaries depend on markers; an explicit deliverable field is the next version. [Reversal condition](../architecture/trade-offs.md).
+
+### 2026-12-15 — A constraint on an in-memory object no longer blocks source-delivery routing
+
+- **Goal and change.** `src/planning/source-edit-request.ts` ignores only local-object prohibitions such as "do not modify the passed array" or "do not change the local CIR source object". File/code prohibitions still force read-only. Added assertions for both wording forms.
+- **Functional eval.** `node --experimental-strip-types --test test/run-main-query.test.ts` passed; the old regex routed a local real cross-file task to the general Main Agent, and the fix routes it to the source Worker.
+- **Execution chain.** The task prompt contains "不得改动本地 CIR 源对象"; `isSourceEditRequest` returned false before the change. After it, one Worker Run was recorded and independent grading passed. [Trade-off](../architecture/trade-offs.md).
+- **Pros / cons.** File and code prohibitions remain. The object pattern is language-specific; narrow it if it swallows a real no-write request.
+
+### 2026-12-15 — Real source tasks keep enough read context
+
+- **Goal and change.** Scoped source Workers raise the single read limit 7,600 → 12,000 characters and tool-result budgets 8,000/32,000/48,000 → 14,000/72,000/180,000. The brief says not to repeat reads or search hidden tests; named checks are the verification entry point. Generic Agents keep the conservative budget. `src/workers/native-agent-worker.ts`, `src/main-agent/source-delivery.ts` and regression tests.
+- **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts` 22/22; the new case proves a source Worker retains beyond the old 48KB transcript while the generic test is unchanged. `npm run typecheck` passed.
+- **Execution chain.** Initial DS `max` full-repo trials re-read the same large files and searched for tests within 24 rounds. With the source budget and 48 rounds, real rendering and styling tasks passed independent grading. Task identity and scores remain in ignored local artifacts. [Trade-off](../architecture/trade-offs.md).
+- **Benchmark run.** Same Magpie model, `max`, temperature 0, seed 20261214, 48 rounds, 60 requests, 16,384 completion tokens, concurrency 2–3; after completing missing task-contract wording we froze the final dataset. Reports in the ignored local evaluation directory.
+- **Pros / cons.** Quality recovered; total token cost may not be lower than the earlier result, so this is not reported as a savings gain.
+
+### 2026-12-15 — A source task that already passed its named checks is not failed for repeating them
+
+- **Goal and change.** In `src/workers/native-agent-worker.ts`, a `no_progress` terminal is delivered as complete when every named check passed after the last write; no write or a failed check still fails. Added a repeated successful-check Worker test.
+- **Functional eval.** `node --experimental-strip-types --test test/native-agent-worker.test.ts` 22/22. A local real frontend page task passed independent Node regression and its Kernel completed after this fix.
+- **Execution chain.** The page task previously called a successful `run_check` five times and got `no_progress`, while independent grading accepted the patch. After the fix the same task reached Kernel completed. [Trade-off](../architecture/trade-offs.md).
+- **Benchmark run.** `real-coding-expanded-2026-12-15` front-end task in ignored local run directory; per-task result not committed.
+- **Reversal condition.** Revert if a no-write, stale-check or failed-check Worker can complete.
+
+### 2026-12-15 — Minimal Skydive-style real-time desktop collaboration loop
+
+- **Goal and change.** Extend native `computer-use` with multi-app allowlists, bounds, ScreenCaptureKit screenshots, clicks by ref or normalized coordinates, scroll, bounded keys, temporary click-through highlights, a 300ms user-input takeover guard, plus a desktop live action strip driven by active `computer-use.*` runs with Stop. Files: `apps/desktop/macos/computer-use.swift`, desktop UI and locale, `src/companion-server.ts`, `src/integrations/acceptance-guidance.ts`, installer.
+- **Functional eval.** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` passed; `xcrun swiftc -target arm64-apple-macos13.5 ... -framework ScreenCaptureKit` typecheck and build passed; MCP handshake lists 8 tools; `--overlay` exits 0 after 300ms. Chrome at 1200px and 720px shows no clipped text.
+- **Execution chain.** Read OpenAI's 2026-12-14 Skydive announcement and help page, compared the repository's native computer use, added the smallest verifiable loop. Screen Recording authorization and continuous video/voice streaming were not verified. [Trade-off](../architecture/trade-offs.md).
+- **Cons / next.** Screenshot needs Screen Recording permission and adds image cost; the 3-second dashboard poll is not Skydive's low-latency stream. Revert parts per the trade-off if capture or takeover checks misfire.
+
 ### 2026-12-15 — Read different parts of one source file together
 
 - **Goal and change.** Use one authorized `read_file` call for a set of symbols in the same file. The optional `ranges` input preserves exact text and line positions in a bounded result. [Trade-off](../architecture/trade-offs.md#read-several-source-ranges-in-one-file-call)

@@ -400,6 +400,10 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
+        const wrapUpRounds = roundLimit === undefined
+          ? 4
+          : Math.min(8, Math.max(4, Math.ceil(roundLimit / 5)));
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -411,13 +415,13 @@ export class NativeAgentWorker implements RuntimeAdapter {
             }
           })),
           messages,
-          maxRounds: effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds),
+          maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
           maxDurationMs: timeoutMs,
           signal: controller.signal,
           ...(checkCalls === undefined ? {} : {
             wrapUp: {
-              remainingRounds: 4,
+              remainingRounds: wrapUpRounds,
               instructions: `Make the smallest remaining edit now. Run the approved checks with their name argument only: ${checkCalls}. Fix any failing result if time permits, then report the actual outcome.`,
             },
           }),
@@ -496,7 +500,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
           // of being re-sent on every later call of the step.
           // 步骤没有轮次上限，而它读过的文件还在原处：已经变旧的结果在下一次发送之前被裁剪，
           // 而不是在步骤之后的每次调用里重发。
-          toolResultBudget: { perResultChars: 8_000, totalChars: 32_000, transcriptChars: 48_000 },
+          toolResultBudget: sourceRoot === undefined
+            ? { perResultChars: 8_000, totalChars: 32_000, transcriptChars: 48_000 }
+            : { perResultChars: 14_000, totalChars: 72_000, transcriptChars: 180_000 },
           // Every round trip and every tool call reaches the Kernel, so its
           // budgets count real activity and the audit shows what happened.
           // 每次模型往返与每次工具调用都抵达 Kernel，使预算统计真实活动，审计也显示发生了什么。
@@ -519,6 +525,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && checks !== undefined && checks.names.length > 0 && checks.names.every((name) => passingChecks.has(name));
         const answerMissing = result.terminalReason === "max_turns"
           || (result.terminalReason === "model_error" && result.error?.startsWith("The model's answer was cut off") === true);
+        const repeatedAfterVerified = result.terminalReason === "no_progress" && verifiedDelivery;
 
         if (missingInputs.size > 0) {
           const detail = `Required input missing: ${[...missingInputs].join(", ")}`;
@@ -540,7 +547,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "timeout", signature: "native-worker-timeout", detail: message }, usage });
           return;
         }
-        if (result.terminalReason === "no_progress") {
+        if (result.terminalReason === "no_progress" && !repeatedAfterVerified) {
           const message = result.error ?? "The native worker repeated the same tool call without making progress.";
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "no_progress", signature: "native-worker-no-progress", detail: message }, usage });
           return;
@@ -558,7 +565,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "budget-model-calls", detail: message }, usage });
           return;
         }
-        const reply = verifiedDelivery && answerMissing ? "The Worker changed source and passed its configured checks. The Kernel will verify the result independently." : result.reply.trim();
+        const reply = verifiedDelivery && (answerMissing || repeatedAfterVerified)
+          ? "The Worker changed source and passed its configured checks. The Kernel will verify the result independently."
+          : result.reply.trim();
         if (reply.length > 0) push({ type: "message_delta", text: reply });
         // Required artifacts must survive the observation cap: a worker that
         // explores many files before writing would otherwise have its one
@@ -654,7 +663,7 @@ function agentTool(
     ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
     parallelSafe: tool.risk === "read",
     run: async (input, { signal }) => {
-      const outcome = await tool.run({ name: tool.name, input }, { workspace, signal, ...(sourceWrite === undefined ? {} : { maxTextChars: 7_600 }) });
+      const outcome = await tool.run({ name: tool.name, input }, { workspace, signal, ...(sourceWrite === undefined ? {} : { maxTextChars: 12_000 }) });
       if (outcome.isError !== true && tool.pathOf !== undefined) {
         const path = tool.pathOf(input);
         // A later successful read or write proves that an earlier absence no

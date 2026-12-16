@@ -38,6 +38,9 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, isAbsolute, resolve } from "node:path";
 
 import { containsPath, realTarget } from "../authority/path-contains.ts";
+import { PROJECT_INSTRUCTIONS_HEADER } from "../core/contracts.ts";
+
+export { PROJECT_INSTRUCTIONS_HEADER };
 
 /** Total bytes of instruction text the Main Agent will accept. 主 Agent 接受的指令文本总量（字节）。 */
 export const PROJECT_INSTRUCTIONS_MAX_BYTES = 64 * 1024;
@@ -156,7 +159,7 @@ export async function loadProjectInstructions(options: {
   if (sections.length === 0) return { text: "", sources, warnings };
 
   const header = [
-    "Project instructions (owner-editable files in this workspace; organizational rules, not reviewed memories):",
+    PROJECT_INSTRUCTIONS_HEADER,
     "Follow them when they apply to the work. If a rule conflicts with the owner's current message, say so and ask which wins.",
   ].join("\n");
   const text = `${header}\n\n${sections.join("\n\n")}`;
@@ -266,5 +269,3 @@ function isMissingFile(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error
     && (error as { code: string }).code === "ENOENT";
 }
-
-export const PROJECT_INSTRUCTIONS_HEADER = "Project instructions (owner-editable files in this workspace; organizational rules, not reviewed memories):";

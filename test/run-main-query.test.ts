@@ -8,7 +8,8 @@ import test, { type TestContext } from "node:test";
 import { runMainAgentQuery } from "../src/application/run-main-query.ts";
 import { readInvocations } from "../src/audit/invocation-ledger.ts";
 import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
-import type { WorkPlan } from "../src/core/contracts.ts";
+import { PROJECT_INSTRUCTIONS_END, type WorkPlan } from "../src/core/contracts.ts";
+import { extractFileExpectations } from "../src/core/verification.ts";
 import { CloneConfigStore } from "../src/config/clone-config.ts";
 import { resolveClonePaths } from "../src/config/clone-home.ts";
 import { agentExecSandboxPath, agentExecSandboxProfile, agentExecServer } from "../src/integrations/agent-exec-mcp.ts";
@@ -178,7 +179,10 @@ test("an explicit source edit keeps the full request, a scoped write and the own
   const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath });
   t.after(assembly.close);
   await assembly.authority.setDomainLevel("files", "act_with_approval");
-  await writeFile(join(workspacePath, "AGENTS.md"), "Preserve the project's renderer contracts.\n");
+  await writeFile(
+    join(workspacePath, "AGENTS.md"),
+    "Preserve the project's renderer contracts. Example modules: api/suppliers_api.py and services/suppliers_service.py.\n",
+  );
 
   const prompt = `项目根目录是 ${workspacePath}。交付实际源码修改。\n\n修复渲染代码。保留结构化引用与字面显示。`;
   const result = await runMainAgentQuery(dataDirectory, prompt, { workspacePath, conversationId: "project-task" });
@@ -196,8 +200,14 @@ test("an explicit source edit keeps the full request, a scoped write and the own
   assert.equal(step?.reviewSourceChange, true);
   assert.deepEqual(step?.scopes, [{ domain: "files", resource: workspacePath, access: "write" }]);
   assert.equal(step?.subagents?.length, 1);
-  assert.match(step?.subagents?.[0]?.workerBrief ?? "", /Preserve the project's renderer contracts/);
-  assert.equal(step?.subagents?.[0]?.workerBrief?.endsWith(`Owner request:\n${prompt}`), true);
+  const workerBrief = step?.subagents?.[0]?.workerBrief ?? "";
+  assert.match(workerBrief, /Preserve the project's renderer contracts/);
+  assert.match(workerBrief, /Do not search for or inspect test files/);
+  assert.equal(workerBrief.includes(PROJECT_INSTRUCTIONS_END), true);
+  assert.match(workerBrief, /End of project instructions\.\n\nOwner request:/);
+  assert.equal(workerBrief.endsWith(`Owner request:\n${prompt}`), true);
+  assert.deepEqual(extractFileExpectations(step!), [],
+    "paths listed as examples in AGENTS.md cannot become promised deliverables");
   assert.deepEqual((await readInvocations({ dataDirectory }))[0]?.newRuns, result.newRuns);
 
   await assembly.runtime.refresh();
@@ -231,10 +241,13 @@ test("the source edit route carries the installed named check to the Kernel", { 
 test("explicit file limits work with runtime behavior constraints and several source paths", () => {
   const english = "On a conflict, return the current record without writing. Limit the changes to `src/read.ts` and add `src/types.ts`.";
   const chinese = "修正 src/list.py 中的排序。不要修改传入的数组。只改这个实现文件。";
+  const scopedObject = "请修复 services/toolbox/parse.py 的任务级 CIR 工具详情。在工具项中保存副本，不得改动本地 CIR 源对象。请在当前工程里定位、修改并验证。";
   assert.equal(isSourceEditRequest(english), true);
   assert.deepEqual(limitedSourcePaths(english), ["src/read.ts", "src/types.ts"]);
   assert.equal(isSourceEditRequest(chinese), true);
   assert.deepEqual(limitedSourcePaths(chinese), ["src/list.py"]);
+  assert.equal(isSourceEditRequest(scopedObject), true);
+  assert.equal(isSourceEditRequest("只读审查 services/toolbox/parse.py，不得改动本地 CIR 源对象。"), false);
   assert.equal(isSourceEditRequest("Explain the reported change without writing. Limit the changes to src/read.ts."), false);
   assert.equal(limitedSourcePaths("Only edit this file. See src/read.ts and src/types.ts."), undefined);
 });

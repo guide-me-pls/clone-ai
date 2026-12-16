@@ -3174,10 +3174,19 @@ async function buildDashboard(dataDirectory: string, sessions: SessionStore, que
   // reachable only by opening the task record the notification pointed at.
   // 复核与审批一起出现：两者都是决定，且过去都只能通过通知指向的任务记录到达。
   const reviews = mainConversationReviews(visibleRuns, tasks, state.verificationByRun, runResultByRun(events));
+  const lastToolByRun = new Map<string, { tool: string; occurredAt: string }>();
+  for (const event of events) {
+    if (event.type !== "agent.tool_started" || event.runId === undefined) continue;
+    const tool = asRecord(event.payload).tool;
+    if (typeof tool === "string" && tool.length > 0) lastToolByRun.set(event.runId, { tool, occurredAt: event.occurredAt });
+  }
   const active = visibleRuns
     .filter((run) => ["planning", "queued", "running", "verifying"].includes(run.status))
     .slice(0, 4)
-    .map((run) => compactRun(run, tasks));
+    .map((run) => {
+      const last = lastToolByRun.get(run.id);
+      return { ...compactRun(run, tasks), ...(last === undefined ? {} : { currentTool: last.tool, currentToolAt: last.occurredAt }) };
+    });
   const subagents = Object.values(state.subagents)
     .filter((subagent) => visibleRunIds.has(subagent.runId))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
@@ -4793,7 +4802,7 @@ interface DashboardView {
   approvals: Array<{ runId: string; title: string; stepId: string; description: string; scopes?: Scope[]; reason?: string }>;
   reviews: MainConversationReview[];
   questions: PendingOwnerQuestion[];
-  active: Array<{ runId: string; title: string; status: string; updatedAt: string }>;
+  active: Array<{ runId: string; title: string; status: string; updatedAt: string; currentTool?: string; currentToolAt?: string }>;
   subagents: Array<{ runId: string; title: string; agentId: string; role: string; status: string; summary?: string; updatedAt: string }>;
   completed: Array<{ runId: string; title: string; status: string; updatedAt: string; evidenceCount: number }>;
   memories: Array<{ summary: string; confidence: string }>;

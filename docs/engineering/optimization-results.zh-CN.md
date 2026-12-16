@@ -11,6 +11,18 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-15 —— 真实历史开发任务回归
+
+- **主张。** 最终契约修订的本地真实历史回放全部通过独立断网验收。修复覆盖项目规则示例路径误判、局部对象禁写误路由、真实仓库读取上下文过小，以及通过具名检查后的重复成功检查被判 `no_progress`。题名、文件、逐题评分等私有证据只在被忽略的本地评测目录，不随提交发布。
+- **证据。** 本地忽略目录的 `FINAL-SUMMARY.json` 与逐题评分报告；确定性回归 `node --experimental-strip-types --test test/verification.test.ts test/run-main-query.test.ts test/native-agent-worker.test.ts` 通过，`npm run typecheck` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
+## 2026-12-15 —— 参照 Skydive 的实时电脑操作与页面展示
+
+- **主张。** 原生 `computer-use` 从 3 个语义工具扩到 8 个（增加 `screenshot`、`click`、`scroll`、`press_key`、`highlight`），支持多 app 白名单、边界坐标和 300ms 用户输入接管；桌面在活跃 Run 调用 `computer-use.*` 时显示实时操作条和停止按钮。真实 Chrome 在 1200px / 720px 宽度下无文本裁切。
+- **证据。** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` 全过；`xcrun swiftc ... -framework ScreenCaptureKit` typecheck/编译、MCP 8 工具握手和 `--overlay` 300ms 退出通过；截图 [desktop-hud.png](../../.clone-ai/benchmark/real-coding-expanded-2026-12-15/hud-check/desktop-hud.png)。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。限制：Screen Recording 授权路径和连续视频/语音流未验证。
+
 ## 2026-12-15 —— 编辑与测试顺序、续推理和失败计分
 
 - 脚本化桌面请求能在指定项目进入可写 Worker。同一批请求的测试读取编辑后的文件，Worker 到轮次上限后依据最新测试证据交给 Kernel 独立核验。两条原生接口通过续推理回传断言。父版本收集对照使候选补丁引起的导入失败计入分母。

@@ -15,6 +15,18 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-15 — Real historical development task regression
+
+- **Claim.** The final-contract local historical replay passed independent offline acceptance. Fixes cover project-rule example paths read as deliverables, local-object prohibitions blocking source routing, too-small read context for real repositories, and a passing named check failed as `no_progress`. Private task identity, files and grades remain only in the ignored local evaluation directory and are not published with the commit.
+- **Evidence.** Ignored local `FINAL-SUMMARY.json` and per-task grade files; deterministic `node --experimental-strip-types --test test/verification.test.ts test/run-main-query.test.ts test/native-agent-worker.test.ts` and `npm run typecheck` passed.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
+## 2026-12-15 — Skydive-style real-time desktop controls and UI
+
+- **Claim.** Native `computer-use` grew from 3 semantic tools to 8 (adding `screenshot`, `click`, `scroll`, `press_key`, `highlight`), with multi-app allowlists, bounds, a 300ms user-input takeover guard, and a desktop live strip with Stop for active `computer-use.*` runs. Real Chrome at 1200px and 720px clips no text.
+- **Evidence.** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` passed; `xcrun swiftc ... -framework ScreenCaptureKit` typecheck/build, MCP 8-tool handshake and 300ms `--overlay` exit passed; screenshot [desktop-hud.png](../../.clone-ai/benchmark/real-coding-expanded-2026-12-15/hud-check/desktop-hud.png).
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: Screen Recording authorization and continuous video/voice were not exercised.
+
 ## 2026-12-15 — Ordered edits, continuation and failed-submission scoring
 
 - A scripted desktop request now reaches a scoped Worker. A check grouped with an edit observes the edited file, and the independent Kernel check can finish after the Worker uses its last model round. Both native clients pass the continuation they previously dropped. The parent collection control makes the candidate-caused import failure count in the denominator. The verified outcomes are runtime and measurement fixes.

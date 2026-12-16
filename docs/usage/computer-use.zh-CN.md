@@ -2,7 +2,9 @@
 
 [English](computer-use.md)
 
-`computer-use` 是 Clone AI 的可选 MCP 服务。它通过 macOS 辅助功能读取所选应用的当前前台窗口，返回文本、角色和临时控件引用。可写 Worker 步骤可以按按钮和设置非安全文本框。它可用于验收真实桌面界面，也可操作辅助功能树完整的办公应用。
+`computer-use` 是 Clone AI 的可选 MCP 服务。它通过 macOS 辅助功能读取所选应用的当前前台窗口，返回文本、角色、边界和临时控件引用。可写 Worker 步骤可以按按钮和设置非安全文本框。它可用于验收真实桌面界面，也可操作辅助功能树完整的办公应用。
+
+参照 Skydive 的实时桌面协作还提供：当前窗口截图（作为模型图像块）、按引用或窗口归一化坐标点击、滚动、受限按键以及临时屏幕标注。`highlight` 是点击穿透的叠加层，不会抢鼠标。你最近 300 毫秒内移动鼠标或按键时，写操作会被拒绝；前台应用和允许列表仍会检查。
 
 从仓库根目录打包。首次试用可用 `--print` 检查配置，再用 `--clone-home` 指向独立的测试 Clone Home。
 
@@ -11,6 +13,8 @@ npm run desktop:mac:build
 node --experimental-strip-types scripts/install-computer-use.mjs \
   --app-id com.apple.calculator --print
 ```
+
+重复传入 `--app-id` 可以允许多个应用。只有允许列表中最前面的前台应用可被观察；切换到另一个允许应用就是一次接管。`screenshot` 除辅助功能外还需要给辅助程序授予“屏幕录制”权限；未授权时返回明确错误，语义快照继续可用。`click` 接受快照 `ref` 或窗口归一化 `x`、`y`（0 到 1）。`press_key` 允许导航键和 cmd+a、cmd+c、cmd+v。
 
 安装时去掉 `--print`，在 macOS「系统设置 → 隐私与安全性 → 辅助功能」授权辅助程序 `CloneAIComputerUse`，然后打开所选应用并放在前台。配置从选定 Clone Home 的 `mcp.json` 载入。授权或切换应用后，先请求 `computer-use.snapshot`，用返回的引用调用 `computer-use.press` 或 `computer-use.set_text`。每次操作后重新取快照确认结果。前台应用切换时调用会拒绝。要停用，在工具设置中关闭 `computer-use` 或撤回系统权限。
 

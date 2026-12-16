@@ -21,7 +21,7 @@ async function call(name, args = {}) {
 
 try {
   const tools = (await client.listTools(id)).map((tool) => tool.name).sort();
-  assert.deepEqual(tools, ["press", "set_text", "snapshot"]);
+  assert.deepEqual(tools, ["click", "highlight", "press", "press_key", "screenshot", "scroll", "set_text", "snapshot"]);
   if (flags.includes("--expect-denied")) {
     const result = await client.callTool(id, "snapshot", {});
     assert.equal(result.isError, true);

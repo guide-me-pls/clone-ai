@@ -6,6 +6,29 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Complete real historical coding tasks through shared delivery fixes
+
+Source Workers keep more of the read context from real repositories and do not
+search for hidden tests. Project instructions cannot turn their example paths
+into promised deliverables, scoped in-memory prohibitions no longer block
+source routing, and a source task that passed every named check is not failed
+when the model repeats that successful check.
+
+### 修复真实历史开发任务的共性交付问题
+
+源码 Worker 保留真实仓库更多的读取上下文，不搜索隐藏测试。项目指令中的示例路径不再被当作承诺交付文件，局部对象禁写不再阻断源码派工，通过全部具名检查的任务也不会因重复成功检查被判失败。
+
+### Skydive-style live desktop controls and activity strip
+
+The native computer-use helper adds window screenshots, reference or
+normalized-coordinate clicks, scroll, bounded keys and temporary screen
+highlights; write actions yield when you move or type. The desktop shows the
+current computer-use action for an active Run and a Stop button.
+
+### 仿 Skydive 的实时桌面操作与活动条
+
+原生 computer-use 辅助程序增加窗口截图、引用或归一化坐标点击、滚动、受限按键和临时屏幕标注；你移动或输入时写操作会先让你。桌面显示活跃 Run 的当前电脑操作和停止按钮。
+
 ### Read disjoint ranges of a source file
 
 The Worker can request up to eight line ranges from an authorized file in

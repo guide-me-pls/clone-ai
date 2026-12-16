@@ -4,8 +4,14 @@
 
 `computer-use` is an optional Clone AI MCP server. It uses macOS Accessibility
 to observe the current foreground window of an owner-selected app. It returns
-semantic roles, text and temporary control references. A write-capable Worker
-can press a button or set a non-secure text field by reference.
+semantic roles, text, bounds and temporary control references. A write-capable
+Worker can press a button or set a non-secure text field by reference.
+
+The Skydive-inspired desktop loop adds a window screenshot (as a model image
+block), reference or normalized-coordinate clicks, scroll, bounded key presses
+and temporary screen highlights. `highlight` is a click-through overlay and
+never takes the mouse. A write action is refused while you moved the mouse or
+typed within the last 300 ms; frontmost and allowlist checks still apply.
 
 From the repository root, build the helper and preview the MCP configuration.
 
@@ -14,6 +20,13 @@ npm run desktop:mac:build
 node --experimental-strip-types scripts/install-computer-use.mjs \
   --app-id com.apple.calculator --print
 ```
+
+Pass `--app-id` more than once to allow several apps. Only the frontmost app in
+the list can be observed; switching to another app is an immediate takeover.
+`screenshot` needs Screen Recording permission for the helper, in addition to
+Accessibility. Without it the tool returns a clear error and semantic snapshots
+continue to work. `click` accepts a snapshot `ref` or window-normalized `x` and
+`y` in 0..1. `press_key` allows navigation keys plus cmd+a, cmd+c and cmd+v.
 
 Omit `--print` to write the configuration. For a first trial, pass `--clone-home`
 to use a separate test configuration. Authorize `CloneAIComputerUse` in System

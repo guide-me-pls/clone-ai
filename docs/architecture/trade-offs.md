@@ -6,6 +6,66 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-15 — A source task that already passed its named checks is not failed for repeating them
+
+**Decision.** When a source Worker has actually written files and every named check passed after the last write, a `no_progress` terminal caused by repeating the same successful check is treated as a completed delivery and handed to the Kernel for independent verification. Without a write or without all checks passing, `no_progress` still fails as before.
+
+**Evidence.** A local frontend-display trial on DS `max` made all edits and its Node checks passed, then the model called the same successful `run_check` five times. The loop returned `no_progress` and the Worker reported an already-correct patch as failed; independent offline grading confirmed the patch.
+
+**Alternatives considered.** Removing the repeat guard for all tools would let failing loops consume the budget. Exempting only `run_check` leaves other successful repeated calls. Ignoring repeats inside the loop when there is no complete write would let unfinished tasks spend more. Use successful delivery only when every named check has passed since the last write.
+
+**Cost.** A model that repeats a passing check still wastes a few calls; it no longer turns a verifiable patch into a failure. If source is changed after a check passes, `passingChecks` is cleared, so this branch is unreachable.
+
+**Reversal condition.** Revert if this path lets a Worker complete with no write, a stale check, or a failed check. If repeated successful checks cost materially, first give a "checks passed, you may answer" notice before the watchdog instead of loosening it further.
+
+## 2026-12-15 — A minimal Skydive-style real-time desktop collaboration loop
+
+**Decision.** Extend the optional `computer-use` helper from semantic snapshots and ref-based button/text actions to a testable minimal real-time loop. One installer configuration can declare several allowed app bundle IDs. Snapshots include window and control bounds. Add `screenshot` (capture the current foreground app window with ScreenCaptureKit and return a PNG vision block; macOS 14+), `click` (a snapshot ref or normalized window coordinates, left/right and double), `scroll`, `press_key` (bounded key names and edit shortcuts), and `highlight` (a brief, non-activating, click-through on-screen annotation). Before any write action, refuse when the user moved, clicked or typed within 300 ms, and refuse when the frontmost app is not allowlisted. Add a small live desktop activity strip to the Clone AI desktop UI: when an active Run's last tool starts with `computer-use.`, show the action and a Stop button that uses the existing `/api/runs/:id/cancel`. This step does not add continuous video or live audio/voice streaming.
+
+**Evidence.** OpenAI's 2026-12-14 Skydive description centres on continuous screen awareness, interruptibility, user input taking priority, on-screen annotations and adjustable speed rather than a single model capability ([Meet Skydive](https://openai.com/index/meet-skydive/), [usage](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac)). Clone AI's native Computer Use currently has only an Accessibility snapshot and two control actions; its visual path and cross-app operation cannot satisfy a real acceptance task.
+
+**Alternatives considered.** Driving `screencapture` via the command line would require temp files and extra permission plumbing; ScreenCaptureKit returns a window image directly. The older CGWindowList API is deprecated on newer macOS. Intercepting every global input event for takeover would compete for system events; an action-time check of recent input plus frontmost-app changes gives the same priority rule for less risk. Arbitrary coordinates and modifier combinations widen mistakes; normalized window coordinates, key allowlists and a small edit-shortcut set constrain them. A screen-wide screenshot would include other windows; capture only the focused window of an allowed app.
+
+**Cost.** ScreenCaptureKit needs Screen Recording permission; without it `screenshot` returns a clear error while semantic tools work. An image adds one model-input cost. Multi-app allowlists and coordinate clicks widen the operated surface, still bounded by the step's write scope and Accessibility permission. The activity strip refreshes on the Dashboard's 3-second poll and is slower than Skydive's claimed 10× video stream; it has no real OSWorld score.
+
+**Reversal condition.** If Screen Recording is unavailable on the target Mac, capture times out, or adds many tokens without improving acceptance, drop back to `snapshot` and remove screenshot. If the user-input check blocks normal actions or an action fires after user takeover, add event-source tagging or an event tap and retest; otherwise disable automatic actions. Remove the HUD if it makes the persistent UI unreadable or cannot cancel a Run; keep the cancel path.
+
+## 2026-12-15 — A constraint on an in-memory object does not forbid editing code
+
+**Decision.** When deciding whether a request forbids writing files, ignore prohibitions that only constrain an in-memory or input object, such as “do not mutate the local CIR source object” or “do not modify the passed array.” A request that clearly asks to fix or modify source code, names a source file or asks to write a file can still enter the source-delivery path. Genuine read-only requests and “do not modify code/files” remain read-only.
+
+**Evidence.** A local real cross-file task asks for a source change while preserving its input object with “不得改动本地 CIR 源对象”. `isSourceEditRequest` treated “不得改动” as a blanket no-write sentence and routed the turn to the conversational Main Agent instead of the source Worker, so no patch was produced. An existing test already ignores “不要修改传入的数组”, which shows local-object constraints belong outside the no-write gate, but the wording was too narrow for equivalent expressions.
+
+**Alternatives considered.** Rewriting every user prompt to avoid those phrases would leave the routing defect for real users. Ignoring every no-write phrase whenever a positive edit verb appears would misroute “read-only review; do not modify files.” Matching only the literal “不要修改传入的数组” misses synonyms and other languages. Narrow the no-write exception to object-level data/arguments while retaining file, code and project prohibitions.
+
+**Cost.** An ambiguous request that says “do not modify the source-object source code” could be treated as editable source; a user who intends to forbid file changes should say “do not modify files/code.” If the object-level pattern is too broad, it can swallow a genuine project-level prohibition; regression tests should constrain it.
+
+**Reversal condition.** If real requests using “do not change … source object” actually mean no workspace edits, or if the exception misroutes a read-only request, narrow or remove it and use a structured write permission instead of string heuristics. If stronger models no longer depend on this routing shortcut, keep only explicit file or write declarations.
+
+## 2026-12-15 — Real source tasks keep enough read context
+
+**Decision.** Scoped source Workers raise the single `read_file` text limit from 7,600 to 12,000 characters and the retained tool-result budget from 8,000 per result / 32,000 per round / 48,000 per transcript to 14,000 / 72,000 / 180,000. Generic Agents and other Workers keep the original budget. The source brief states that installed named checks are the verification entry point, that hidden test files should not be searched for, and that already-read content should not be read again.
+
+**Evidence.** On a full real repository task, DS V4.1 Flash at `max` repeatedly re-read the same large files; 60 tool calls across 24 rounds were dominated by repeated reads and searches for test files, and no edit was made. Several other tasks showed the same pattern. The 48,000-character transcript cap cut previously read files down to 200 characters, so the model read them again, spending both time and tokens. DeepSeek V4.1 Flash reports a 1,048,576-token context window; 180,000 characters is a small fraction of it.
+
+**Alternatives considered.** Keeping the whole transcript forever would remove the context ceiling and raise generic costs. Raising budgets for every Worker has no evidence and could break the existing 50-task token savings. Increasing rounds alone leaves the repeated reads and test-file searches in place. Mentioning hidden tests only in the task prompt would mask the same navigation problem on real repositories.
+
+**Cost.** One source model call may carry more file text. When it prevents repeated reads, total calls and tokens usually fall, but short tasks may pay a slightly larger single prompt. Generic Agents keep the conservative budget, so comparisons must report both quality and paired token counts.
+
+**Reversal condition.** Reclaim part of the budget if paired evaluation shows higher tokens or latency at equal quality, or if the larger transcript triggers compaction or provider rejection; retain only the read limit that is shown to help. If hidden test files become directly readable and undermine evaluation authenticity, enforce the path restriction in the tool layer instead of relying on prompt wording.
+
+## 2026-12-15 — Example paths in project instructions are not promised deliverables
+
+**Decision.** When source delivery appends project instructions (`AGENTS.md` and related files) to a Worker brief, wrap that block with start and end markers. Before extracting file expectations from step instructions, worker briefs and acceptance criteria, strip that project-instructions block. Real paths in the owner request, step instructions and acceptance criteria still participate in verification. The Worker still receives the project instructions in its brief.
+
+**Evidence.** On Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `max`, a local historical replay showed the same task patch was independently accepted while the Kernel failed the Run because example paths in the project rules did not exist on disk. Those paths are documentation examples, not owner deliverables. The local task identity and its grading result stay in the ignored evaluation directory.
+
+**Alternatives considered.** Removing project instructions from the Worker brief would lose repository rules. Ignoring only paths that already exist would miss examples that were never real files. Requiring the model to list every deliverable in a separate machine field would change existing plans and tool contracts and make simple source requests more brittle. Skipping the whole Worker brief would miss a genuine deliverable named only there.
+
+**Cost.** A project-instructions block can no longer declare a deliverable for this work order. The block ends at its explicit marker. For older plans without that marker, `Owner request:` is the fallback boundary; if neither exists, the remainder of the brief is treated as project context. If real plans ever need rule files to declare deliverables, use an explicit structured field instead of guessing from rule prose.
+
+**Reversal condition.** Replace the text stripping with an explicit deliverable field if real tasks need deliverable declarations inside project instructions, or if a missing block boundary drops or misses the owner's request. A separately graded patch that fails still does not count as a success; only independently verified fixes are recorded as gains.
+
 ## 2026-12-14 — Carry explicit source edits through to a delivery step
 
 **Decision.** Use the owner's current request and selected workspace to preserve clear local source-edit intent through Main Agent planning. Brief a write-capable Worker to locate the code, edit it and gather the requested verification evidence. When the current request clearly requires a source edit, give the Main Agent corrective feedback if it tries to dispatch the entire task as a standalone read-only job or to declare an information-only plan. A complete delivery plan may contain read-only preparation. The Kernel still decides write authority, approvals and acceptance.

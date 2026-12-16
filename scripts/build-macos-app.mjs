@@ -78,7 +78,7 @@ try {
   execFileSync("/usr/bin/xcrun", [
     "swiftc", "-O", "-target", "arm64-apple-macos13.5",
     join(root, "apps", "desktop", "macos", "computer-use.swift"),
-    "-framework", "AppKit", "-framework", "ApplicationServices", "-o", computerUse,
+    "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "ScreenCaptureKit", "-o", computerUse,
   ], { cwd: root, stdio: "inherit", env: { ...process.env, CLANG_MODULE_CACHE_PATH: moduleCache, SWIFT_MODULE_CACHE_PATH: moduleCache } });
   await chmod(computerUse, 0o755);
   await writeFile(join(contents, "Info.plist"), plist(manifest.version));

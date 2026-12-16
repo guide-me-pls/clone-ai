@@ -26,9 +26,12 @@ function requestProse(text: string): string {
     .trim();
 }
 
-function containsNoFileWrite(prose: string, hasExplicitTargets: boolean): boolean {
-  if (!hasExplicitTargets) return NO_WRITE.test(prose);
-  const behavior = /\b(?:return|returns)\b[^.!?\n]{0,180}\bwithout writing(?=\s*[.!?)])|(?:不|不要|不得)\s*修改\s*(?:传进来|传入|输入|参数|原数组|源数组)[^。；\n]*/giu;
+function containsNoFileWrite(prose: string): boolean {
+  // A prohibition scoped to an in-memory/source object is a behavior
+  // constraint, not a ban on editing the project's files. Keep prohibitions
+  // on files/code themselves.
+  // 仅约束内存/源对象的禁令是行为约束，不是禁止修改项目文件。文件/代码本身的禁令保留。
+  const behavior = /\b(?:return|returns)\b[^.!?\n]{0,180}\bwithout writing(?=\s*[.!?)])|(?:不|不要|不得|请勿|禁止)\s*(?:修改|改动|更改|编辑|变更)\s*(?:[^\s。；,，]{1,24}\s+){0,3}(?:源对象|原对象|源数组|原数组|输入对象|输入数组|输入参数|传入对象|传入数组|传入参数|传入的数组|入参|源数据|原始数据)[^。；\n]*/giu;
   return NO_WRITE.test(prose.replace(behavior, " "));
 }
 
@@ -37,7 +40,7 @@ export function isSourceEditRequest(text: string): boolean {
   const prose = requestProse(text);
   const paths = limitedSourcePaths(text);
   const hasExplicitTargets = (paths?.length ?? 0) > 0;
-  if (prose.length === 0 || containsNoFileWrite(prose, hasExplicitTargets) || QUESTION.test(prose) || MULTI_STAGE.test(prose) || EXTERNAL_ACTION.test(prose)) return false;
+  if (prose.length === 0 || containsNoFileWrite(prose) || QUESTION.test(prose) || MULTI_STAGE.test(prose) || EXTERNAL_ACTION.test(prose)) return false;
   return EXPLICIT_SOURCE_CHANGE.test(prose) || (EDIT_VERB.test(prose) && SOURCE_PATH.test(prose)) || hasExplicitTargets;
 }
 

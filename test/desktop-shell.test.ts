@@ -4,11 +4,12 @@ import { join } from "node:path";
 import test from "node:test";
 
 test("the native desktop app is the only product entry", async () => {
-  const [manifestSource, indexSource, appSource, auditSource, macShell, devDriver, buildScript] = await Promise.all([
+  const [manifestSource, indexSource, appSource, auditSource, componentsCss, macShell, devDriver, buildScript] = await Promise.all([
     readFile(join(process.cwd(), "package.json"), "utf8"),
     readFile(join(process.cwd(), "apps/desktop/ui/index.html"), "utf8"),
     readFile(join(process.cwd(), "apps/desktop/ui/app.js"), "utf8"),
     readFile(join(process.cwd(), "apps/desktop/ui/audit.js"), "utf8"),
+    readFile(join(process.cwd(), "apps/desktop/ui/components.css"), "utf8"),
     readFile(join(process.cwd(), "apps/desktop/macos/main.swift"), "utf8"),
     readFile(join(process.cwd(), "scripts/desktop-dev.mjs"), "utf8"),
     readFile(join(process.cwd(), "scripts/build-macos-app.mjs"), "utf8"),
@@ -53,6 +54,11 @@ test("the native desktop app is the only product entry", async () => {
   assert.match(auditSource, /"\/api\/reporting\/bad-cases"/);
   assert.match(auditSource, /\/api\/improvement\/suggestions\//);
   assert.match(auditSource, /\/cancel/);
+  assert.match(indexSource, /id="computer-use-hud"/);
+  assert.match(appSource, /function renderComputerUseHud/);
+  assert.match(appSource, /data-cancel-run/);
+  assert.match(componentsCss, /\.skydive-hud/);
+  assert.match(buildScript, /ScreenCaptureKit/);
 
   assert.match(macShell, /NSToolbar/);
   assert.match(macShell, /NSSegmentedControl/);

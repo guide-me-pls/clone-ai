@@ -2405,3 +2405,45 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
 .question-other { display: flex; gap: 8px; margin-top: 8px; }
 .question-other input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--surface-raised); font-size: 12px; }
 .question-other button { padding: 6px 10px; }
+
+/* Skydive-style live desktop activity: a compact floating strip, not a modal.
+ * It appears only while an active Run reports a computer-use tool, and the
+ * Stop button is the ordinary Run cancel endpoint.
+ * 仿 Skydive 的实时电脑操作条：只在有活跃 Run 报告 computer-use 工具时显示，不遮挡输入区。 */
+.skydive-hud {
+  position: absolute;
+  top: 62px;
+  right: 20px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, calc(100% - 32px));
+  padding: 10px 12px;
+  border: 1px solid #cbd8ff;
+  border-radius: 14px;
+  background: rgba(248, 250, 255, .96);
+  box-shadow: 0 14px 36px rgba(37, 71, 143, .16), 0 1px 2px rgba(15, 23, 42, .04);
+  backdrop-filter: blur(14px);
+  color: #263657;
+}
+.skydive-hud[hidden] { display: none; }
+.skydive-pulse {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2855cb;
+  box-shadow: 0 0 0 5px rgba(40, 85, 203, .13);
+  animation: skydive-pulse 1.6s ease-in-out infinite;
+}
+.skydive-copy { display: grid; min-width: 0; flex: 1; gap: 1px; }
+.skydive-kicker { color: #58709f; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.skydive-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2d49; font-size: 12.5px; font-weight: 600; }
+.skydive-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #65769a; font-size: 10.5px; }
+.skydive-stop { flex: 0 0 auto; min-height: 28px; padding: 5px 10px; border-color: #b8c8f2; color: #274b9f; background: #fff; font-size: 11px; }
+.skydive-stop:hover { border-color: #7895df; }
+@keyframes skydive-pulse { 50% { opacity: .5; transform: scale(.82); } }
+@media (prefers-reduced-motion: reduce) { .skydive-pulse { animation: none; } }
+@media (max-width: 760px) { .skydive-hud { top: 54px; right: 8px; width: calc(100% - 16px); } .skydive-copy small { display: none; } }
+body.empty-conversation .skydive-hud { top: 14px; }

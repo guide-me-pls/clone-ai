@@ -138,6 +138,32 @@ test("a named-check source worker leaves room to write and correct an invalid ch
   assert.equal(events.at(-1)?.type, "completed");
 });
 
+test("a source worker whose named check already passed is not failed for repeating the check", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const responses: AgentModelResponse[] = [
+    { content: null, toolCalls: [call("read", "read_file", { path: "state.js" })] },
+    { content: null, toolCalls: [call("write", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] },
+    ...Array.from({ length: 5 }, (_value, index) => ({ content: null, toolCalls: [call(`check${index}`, "run_check", { name: "test" })] })),
+  ];
+  const worker = new NativeAgentWorker({
+    id: "native", label: "Worker", tools: fileTools(), maxRounds: 12,
+    createClient: () => fakeClient(responses),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Fix the state and run the approved check.",
+  }, sourceChecks: {
+    names: ["test"],
+    async run(name) { return { passed: true, detail: `${name} exited 0` }; },
+  } })) events.push(event);
+  assert.equal(events.at(-1)?.type, "completed");
+  assert.match(String((events.at(-1) as { summary?: string }).summary), /changed source and passed/);
+});
+
 test("a refused call returns a tool error to the model instead of killing the run", async (t) => {
   const directory = await workspace(t);
   await writeFile(join(directory, "note.md"), "remember the blue template", "utf8");
@@ -461,6 +487,37 @@ test("a step's later requests carry no more tool-result text than the transcript
     String(oldest.content),
     /^\(2401 lines total; showing 1-200; continue with offset=201\)\n[^\n]{40}\n\.\.\. \[20259 characters truncated\] \.\.\.\n[^\n]{100}$/,
   );
+});
+
+test("a source worker keeps a larger read window and transcript for a real repository", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await writeFile(
+    join(directory, "big.txt"),
+    Array.from({ length: 1_200 }, (_value, index) => `${String(index).padStart(5, "0")} ${"x".repeat(95)}\n`).join(""),
+    "utf8",
+  );
+  const sent: number[] = [];
+  const resultChars = (messages: AgentModelRequest["messages"]): number => messages
+    .filter((message) => message.role === "tool")
+    .reduce((sum, message) => sum + (typeof message.content === "string" ? message.content.length : 0), 0);
+  const responses: Array<AgentModelResponse | ((request: AgentModelRequest) => AgentModelResponse)> = Array.from(
+    { length: 6 },
+    (_value, index) => (request: AgentModelRequest) => {
+      sent.push(resultChars(request.messages));
+      return { content: null, toolCalls: [{ id: `w${index}`, name: "read_file", arguments: JSON.stringify({ path: "big.txt", offset: 1 + index * 100, limit: 100 }) }] };
+    },
+  );
+  responses.push({ content: "Read the relevant windows.", toolCalls: [] });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({ id: "n", label: "N", tools: fileTools(), createClient: () => fakeClient(responses, requests) });
+  const base = assignment(directory);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: { ...base.step, sourceWorkspace: directory } })) events.push(event);
+  assert.equal(events.some((event) => event.type === "completed"), true);
+  assert.ok(sent[1]! > 9_000, `a source read should keep a 10KB window, got ${sent[1]}`);
+  assert.ok(sent.at(-1)! > 48_000, `a source transcript should keep more than the generic 48KB budget, got ${sent.at(-1)}`);
+  const firstTool = requests.at(-1)!.messages.find((message) => message.role === "tool");
+  assert.doesNotMatch(String(firstTool?.content), /output limit reached/);
 });
 
 test("the worker has no round cap unless the plan or owner sets one", () => {
