@@ -26,6 +26,12 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— 描述清楚的源码缺陷直接派发写入任务
+
+- **目标和改动。** `MAIN_AGENT_CHARTER` 版本 17 指导 Main Agent 把描述清楚的源码缺陷直接交给一个完整的写任务，不再先启动只读 Worker 寻找测试、git 历史或 shell 输出。它也明确 Worker 只有文件工具与工作区实际安装并列出的验收工具，所以除非这些工具存在，不应要求 grep、`git log`、`git show` 或测试命令。`src/main-agent/prompt.ts`、`test/worker-brief.test.ts`；[取舍](../architecture/trade-offs.zh-CN.md)。
+- **功能验收。** `node --experimental-strip-types --test test/worker-brief.test.ts test/prompt-snapshot.test.ts test/bilingual-documentation.test.ts` 通过 27/27；`npm run typecheck`、`npm run lint:tests` 通过。这些检查验证 Charter 文本、版本 17、提示词快照与文档一致性。
+- **执行链路。** 仅修改提示词；确定性验证未调用模型或消耗 token。暴露只读循环的先前真实试跑记录在取舍条目中。变更后的在线试跑尚未进行，因此行为收益仍视为假设。[推翻条件](../architecture/trade-offs.zh-CN.md)
+
 ### 2026-12-16 —— 普通 git diff 验收措辞仍只是核对指令
 
 - **目标和改动。** `src/core/verifier-plugins.ts` 的 `mentionsDiff` 现在只在步骤点名 `.diff` 或 `.patch` 路径、unified diff、diff 文件，或明确要求创建、提供、输出或交付 diff 时才启用 `DiffFileVerifier`。编辑步骤验收标准中的普通 `git diff` 与 `git status/diff` 不再要求 diff 文件定位符。`test/verification.test.ts` 同时覆盖普通措辞与明确承诺 unified diff 的场景。 [取舍](../architecture/trade-offs.zh-CN.md)

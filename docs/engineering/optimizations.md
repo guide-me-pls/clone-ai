@@ -31,6 +31,12 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-16 — Clear source bugs go straight to one write dispatch
+
+- **Goal and change.** `MAIN_AGENT_CHARTER` version 17 tells the Main Agent to resolve a clear source bug directly into one complete write dispatch instead of spawning a preliminary read-only Worker to hunt for tests, git history or shell output. It also states that Workers have file tools plus only the acceptance tools installed and listed for their workspace, so instructions must not name grep, `git log`, `git show` or test commands unless available. `src/main-agent/prompt.ts`, `test/worker-brief.test.ts`; [trade-off](../architecture/trade-offs.md).
+- **Functional eval.** `node --experimental-strip-types --test test/worker-brief.test.ts test/prompt-snapshot.test.ts test/bilingual-documentation.test.ts` passed 27/27; `npm run typecheck` and `npm run lint:tests` passed. These checks verify the charter text, version 17, prompt snapshot and documentation consistency.
+- **Execution chain.** Prompt-only change; deterministic verification used no provider or tokens. The prior real trial that exposed the read-only loop is recorded in the trade-off. No post-change live trial has been run yet, so the behavioral improvement remains assumed. [Reversal condition](../architecture/trade-offs.md).
+
 ### 2026-12-16 — Generic git-diff wording stays a review instruction
 
 - **Goal and change.** `mentionsDiff` in `src/core/verifier-plugins.ts` now turns on `DiffFileVerifier` only for a `.diff` or `.patch` path, a unified diff or diff file, or an explicit request to create, provide or deliver a diff. Generic `git diff` and `git status/diff` in an edit step's acceptance criteria no longer require a diff-file locator. `test/verification.test.ts` covers generic wording alongside an explicit unified-diff deliverable. [Trade-off](../architecture/trade-offs.md).

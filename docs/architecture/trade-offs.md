@@ -6,6 +6,50 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-16 — A clear source bug goes straight to one write dispatch
+
+**Decision.** Guide the Main Agent to resolve a named project, create its
+isolated worktree, and dispatch one complete write task when the owner already
+stated the defect and target modules. Do not spawn a preliminary read-only
+worker to hunt for tests, git history, or shell output. Tell the Main Agent
+that a Worker has file read/write/edit tools plus only the acceptance tools
+installed for its workspace, so it must not instruct grep, `git log`, `git
+show`, or test commands unless those tools are actually installed and named.
+Keep Main Agent reads minimal and non-repetitive.
+
+**Evidence.** In the second Geelib doc_translate trial on Magpie DeepSeek V4.1
+Flash at `max`, the agent correctly discovered the only `doc_translate` mirror
+and created one isolated worktree, then spent all 80 model calls without a
+patch. It spawned two read-only Workers to look for tests and git history. The
+first hit its 40-round limit after 1,063,436 tokens because it had only file
+tools and its brief asked for shell commands. The second used 15 rounds and
+249,152 tokens. The actual write dispatch then hit the shared call cap with no
+edits. The fixture's `tests/` tree had been filtered out, amplifying the
+exploration, but the tool-contract and redundant-dispatch failure is in the
+agent path.
+
+**Status.** Deterministic tests verify the charter version and prompt wording.
+A post-change live trial at the same protocol has not been run yet, so the
+behavioral gain remains assumed.
+
+**Alternatives rejected.** Raising the call cap spends more tokens without
+removing the loop. Giving Workers unrestricted shell access weakens the
+permission boundary. Removing all read-only dispatches would hurt genuinely
+ambiguous investigations. Keeping the instruction in a single task prompt
+would leave the shared Main Agent failure for every source task.
+
+**Cost.** The Main Agent may sometimes dispatch a write Worker with less
+up-front understanding than a full read-only pass would provide; the Worker
+still reads the relevant files before editing and reports gaps. Complex or
+underspecified investigations can still use read-only dispatch when the
+missing information is real rather than a test or history hunt.
+
+**Reversal condition.** Revisit if direct write dispatches fail more often from
+missing context than they save in calls, or if real tasks need a separate
+read-only pass to find an unknown interface. If a general command tool is
+installed and explicitly listed for a Worker, update the guidance to name that
+tool rather than forbid commands.
+
 ## 2026-12-16 — Generic git-diff wording does not demand a diff-file artifact
 
 **Decision.** `mentionsDiff` activates `DiffFileVerifier` only when a step

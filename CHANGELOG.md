@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Direct write dispatch for clear source bugs
+
+The Main Agent charter now directs a clear source bug with named modules straight into one complete write dispatch after project discovery and worktree creation. It is told not to launch a preliminary read-only Run to hunt for tests, git history or shell output, and to instruct Workers only with tools installed and listed for their workspace. Charter version 17 records the guidance change.
+
+### 描述清楚的源码缺陷直接派发写入任务
+
+Main Agent Charter 现在指导模型在发现项目并创建工作树之后，把模块已经明确的源码缺陷直接交给一个完整的写任务，不再先启动只读 Run 寻找测试、git 历史或 shell 输出。它也被要求只让 Worker 使用工作区里实际安装并列出的工具。Charter 版本 17 记录了这次提示词变更。
+
 ### Project discovery, isolated worktrees, and explicit diff artifacts
 
 A source-editing request that names a Git project can now resolve the repository without an explicit workspace path. Clone AI creates a unique `clone-agent/...` branch and linked worktree under its clone home, journals the creation, and confines the edit to that worktree while leaving the original checkout untouched. The Main Agent gains read-only `find_project` and bounded `create_workspace` tools, and `dispatch_task` and `propose_work_plan` accept only registered isolated worktrees. Generic `git diff` wording in acceptance criteria no longer triggers a `.diff` or `.patch` deliverable check unless the step explicitly asks for a diff artifact.
