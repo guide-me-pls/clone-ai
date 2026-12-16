@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Direct evidence for localized fixes after real doc_translate history evaluation
+
+The Main Agent now reserves `verify_parallel` for multi-module changes or explicit owner review requests, verifier briefs stay on named files, and Worker briefs state required behavior directly without sending Workers to tests or lint configuration. `dispatch_task` reports actual changed files, and a completed single-file write withholds `verify_parallel` for the rest of that turn unless review was requested. All 15 frozen real `doc_translate` historical tasks passed independent offline acceptance, 39/39 qualified checks, with 14 completing within 600 seconds. The clean suite passes 1,736/1,736 with typecheck, gate, and test lint.
+
+### 真实 doc_translate 历史评测后，让局部修复直接交付证据
+
+主 Agent 现在只在多模块改动或所有者明确要求审查时使用 `verify_parallel`，验证者简报限定在点名文件内，Worker 简报直接写明要求行为，不再让 Worker 去测试或 lint 配置里推断。`dispatch_task` 返回实际改动文件；同一回合单文件写入完成后，除非要求审查，否则收起 `verify_parallel`。15 道冻结的真实 `doc_translate` 历史任务全部通过独立离线验收，39/39 合格检查通过，其中 14 题在 600 秒内完成。干净套件通过 1,736/1,736，类型检查、门禁与测试 lint 均通过。
+
 ### Parallel scoped write Workers and parallel repairs
 
 Workers are now independently schedulable write subagents. Each work order can declare file scopes, disjoint reversible scopes run concurrently under cross-process SQLite leases, and overlapping, unscoped, mixed read/write, or external waves serialize. `verify_parallel` accepts a `repairs` list so confirmed failures can be repaired by separate scoped Workers in one Run, while single `fix` remains for tightly coupled changes. Worker write grants are narrowed to the declared scope, tool output labels the new fields, and the clean suite passes 1,735/1,735 with typecheck, gate, and test lint.

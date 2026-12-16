@@ -16,7 +16,7 @@ import type { WorkPlan } from "../src/core/contracts.ts";
 import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
-import { runNativeMainAgentTurn } from "../src/main-agent/native-runtime.ts";
+import { localizedWriteCompletion, runNativeMainAgentTurn } from "../src/main-agent/native-runtime.ts";
 import { discoverProjects, resolveDiscoveredProject } from "../src/main-agent/project-discovery.ts";
 import { proposeSourceDelivery } from "../src/main-agent/source-delivery.ts";
 import { dispatchTaskTool, expandWorkspaceAliases } from "../src/main-agent/tools/dispatch-task.ts";
@@ -324,6 +324,18 @@ test("post-worktree discovery has a hard four-call budget in one Main Agent turn
     assert.ok(registered);
     t.after(() => discardAgentWorkspace({ projectRoot: repo, workspacePath, branch: registered!.branch }, { deleteBranch: true }).catch(() => undefined));
   }
+});
+
+test("a completed single-file write withholds verification in the same turn unless review was requested", () => {
+  const one = JSON.stringify({ accepted: true, status: "completed", changedFiles: ["services/example.py"] });
+  const many = JSON.stringify({ accepted: true, status: "completed", changedFiles: ["a.py", "b.py"] });
+  const params = { responsibility: "write" };
+  assert.equal(localizedWriteCompletion("请修复 Geelib #1 的这个缺陷。", params, one), "services/example.py");
+  assert.equal(localizedWriteCompletion("请修复 Geelib #1 的这个缺陷。", { responsibility: "read" }, one), undefined);
+  assert.equal(localizedWriteCompletion("请修复 Geelib #1 的这个缺陷。", params, many), undefined);
+  assert.equal(localizedWriteCompletion("请修复后帮我复核这个改动。", params, one), undefined);
+  assert.equal(localizedWriteCompletion("Please change this file, then review the result.", params, one), undefined);
+  assert.equal(localizedWriteCompletion("请修复这个缺陷。", params, JSON.stringify({ accepted: true, status: "waiting_approval" })), undefined);
 });
 
 test("a one-letter workspace alias in a dispatched brief expands to absolute paths", () => {

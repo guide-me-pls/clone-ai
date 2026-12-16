@@ -6,6 +6,59 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-16 — Do not spawn verification waves for localized fixes
+
+**Decision.** Treat `verify_parallel` as a tool for changes that span
+independent modules or risk areas, or when the owner explicitly asks for an
+independent review. A localized bug in one named file that a write Worker has
+already addressed with direct source evidence should be returned without an
+extra verification wave. When verification is warranted, the Main Agent names
+the concrete files or ranges in each check, and verifiers stop once those files
+support a verdict. Verifiers must not inspect unrelated tests, audit the
+repository, or prove file-touch bookkeeping that the Kernel scopes and evidence
+already record. Worker briefs state the required behavior directly and do not
+send the Worker to existing tests, lint configuration, or unrelated modules;
+unless a brief contains the exact path of a file under `tests/`, the Worker
+does not open test files and finishes once the
+named source is edited. After a successful single-file write dispatch in one
+turn, the Main Agent tool layer withholds `verify_parallel` for the rest of
+that turn unless the owner explicitly requested review or verification. The
+guard uses the actual changed files in the workspace; multi-file changes and
+explicit review requests keep the tool available.
+
+**Evidence.** In three real `doc_translate` historical tasks under Magpie
+DeepSeek V4.1 Flash max, all three candidate patches passed independent offline
+grading. The localized change that skipped `verify_parallel`
+(`amm-body-heading-duplicate-number`) finished in 249.5 seconds and 38 model
+requests. `amm-unclickable-ref-style` spawned three verifiers after a
+single-file fix and took 520.5 seconds and 122 requests; the two verifiers and
+repair Worker consumed about 3.3 million tokens. `aipc-parts-list-translation-prompt`
+also spawned a verifier wave and hit the 600-second harness deadline without a
+final reply even though its patch graded 6/6; one verifier spent 38 calls
+scanning tests and listing directories outside its worktree.
+After the first prompt tightening, `amm-empty-refblock-prefix` still spawned
+three verifiers after its single-file Worker completed, reached the
+600-second deadline at 129 model requests with no final reply, and its patch
+graded 3/3.
+
+**Alternatives rejected.** (a) Reintroduce default round or tool-call ceilings.
+The owner explicitly rejected arbitrary caps, and long real tasks can need many
+rounds. (b) Disable `verify_parallel`. It remains useful for multi-module
+audits and parallel repairs. (c) Hard-code a file allowlist inside
+`verify_parallel`. That would block legitimate discovery and add rigidity.
+(d) Add only another prose prohibition on verification for trivial answers. A
+similar rule already existed and did not stop the extra waves on single-file
+bugs. (e) Require only a reason string in `verify_parallel`. The model already
+judged these single-file changes worthy of three verifiers; free-text
+justification would not make the guard deterministic.
+
+**Reversal condition.** Remove or narrow the single-file guard if real tasks
+show regressions from skipping verification after a localized change. In that
+case allow verification from a concrete risk signal or explicit owner opt-in
+rather than restoring a blanket rule or round cap. The guard covers only
+single-file write dispatches completed in the same turn; re-check it if plans
+or other write paths begin producing single-file changes.
+
 ## 2026-12-16 — Expand a one-letter workspace alias in a dispatched brief
 
 **Decision.** When `dispatch_task` receives a registered `workspacePath`, look

@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-16 —— 15 个真实 doc_translate 历史缺陷通过独立验收
+
+- **主张。** Clone AI 在保持原始检出不变的情况下，解决了 AIPC 翻译、AMM 目录/渲染/阅读以及 NRC/TDMS 权限等 15 个真实 `doc_translate` 历史缺陷。加强后的验证指引与单文件写入守卫消除了不必要的验证波次，同时保留多模块验证与显式审查请求。
+- **证据。** 最终冻结 manifest `024a4f754845fc06597e3a595fd9f039e8376fa43dce437cf4e16024d9d591b3` 使用 Magpie `my-provider/deepseek/deepseek-v4.1-flash`、effort `max` 获得 **15/15 解决、39/39 合格检查通过**（`pass@1 = 1.0`）。其中 14 题在 600 秒截止前完成，一个复杂渲染任务虽在截止前产生正确补丁并独立评分 1/1，但回合超时。前后对照中，`amm-unclickable-ref-style` 从 520.5 秒 / 122 次请求降到 130.7 秒 / 14 次，`aipc-parts-list-translation-prompt` 从 600 秒超时 / 116 次降到 243.0 秒 / 21 次，`amm-empty-refblock-prefix` 从 600 秒超时 / 129 次降到 242.4 秒 / 29 次。结果：忽略本地 `.clone-ai/benchmark/doc-translate-history-expanded-20261216/grades/final-all-v2/report.json`。干净套件通过 **1,736/1,736**，类型检查、门禁与测试 lint 均通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
 ## 2026-12-16 —— 带范围的写入 Worker 并行修复且不争用同一文件
 
 - **主张。** Worker 现在是可以独立调度的写入子 Agent。工作单声明文件范围，互不重叠的范围通过跨进程 SQLite 租约并发执行，重叠范围、未声明范围以及读写混合波次自动串行。`verify_parallel` 支持 `repairs`，把每个确认失败交给一次 Run 内独立的带范围修复 Worker，紧耦合改动仍保留单个 `fix`。

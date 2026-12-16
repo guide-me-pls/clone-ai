@@ -22,8 +22,25 @@ import type { DispatchResponsibility } from "../../planning/fallback-planner.ts"
 import { WORKER_BRIEF_MAX_CHARS } from "../../planning/worker-brief.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
 import { Type } from "typebox";
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
+/** Files changed in a git workspace after a write dispatch. 写入派发后 git 工作区里改动的文件。 */
+async function changedWorkspaceFiles(root: string): Promise<string[]> {
+  try {
+    const [diff, untracked] = await Promise.all([
+      execFileAsync("/usr/bin/git", ["-C", root, "diff", "--name-only", "-z", "HEAD"], { encoding: "utf8" }),
+      execFileAsync("/usr/bin/git", ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8" }),
+    ]);
+    return [...new Set([...diff.stdout.split("\0"), ...untracked.stdout.split("\0")].filter(Boolean))].sort();
+  } catch {
+    return [];
+  }
+}
 
 export interface DispatchTaskOptions {
   dataDirectory: string;
@@ -280,6 +297,9 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
             ...(options.signal === undefined ? {} : { signal: options.signal }),
           },
         );
+        const changedFiles = result.status === "completed" && targetWorkspace !== undefined
+          ? await changedWorkspaceFiles(targetWorkspace)
+          : [];
         return {
           content: [{
             type: "text",
@@ -315,6 +335,7 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
                 },
               }),
               subagentsCompleted: result.subagentsCompleted,
+              ...(changedFiles.length === 0 ? {} : { changedFiles }),
             }, null, 2),
           }],
           details: {},

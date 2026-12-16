@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-16 — Fifteen real doc_translate historical bugs pass under independent acceptance
+
+- **Claim.** Clone AI resolves 15 real historical `doc_translate` defects across AIPC translation, AMM catalog/render/read, and NRC/TDMS permissions without changing the original checkout. Strengthened verification guidance plus a single-file write guard stops unnecessary verifier waves while preserving multi-module verification and explicit review requests.
+- **Evidence.** Final frozen manifest `024a4f754845fc06597e3a595fd9f039e8376fa43dce437cf4e16024d9d591b3` scored **15/15 resolved and 39/39 qualified checks passed** (`pass@1 = 1.0`) with Magpie `my-provider/deepseek/deepseek-v4.1-flash` at effort `max`. Fourteen turns finished before the 600-second deadline; one complex renderer task reached the deadline after producing a patch that independently graded 1/1. Paired runs reduced `amm-unclickable-ref-style` from 520.5 s / 122 requests to 130.7 s / 14, `aipc-parts-list-translation-prompt` from the 600 s deadline / 116 requests to 243.0 s / 21, and `amm-empty-refblock-prefix` from the 600 s deadline / 129 requests to 242.4 s / 29. Results: ignored `.clone-ai/benchmark/doc-translate-history-expanded-20261216/grades/final-all-v2/report.json`. Clean suite passed **1,736/1,736** with typecheck, gate, and test lint.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-16 — Scoped write Workers run parallel repairs without shared-file conflicts
 
 - **Claim.** Workers now act as independently schedulable write subagents. Work orders declare file scopes, disjoint scopes run concurrently under cross-process SQLite leases, and overlapping, unscoped, or mixed read/write waves serialize. `verify_parallel` accepts `repairs` so each confirmed failure can be assigned to a separate scoped repair Worker in one Run, while single `fix` remains for tightly coupled changes.

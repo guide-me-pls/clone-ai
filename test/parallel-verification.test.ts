@@ -159,6 +159,8 @@ test("parallel verification validates bounds and unique identifiers", () => {
   assert.equal(plan.steps[0]?.risk, "read_only");
   assert.equal(plan.steps[0]?.subagents?.length, 2);
   assert.equal(plan.steps[0]?.subagents?.every((order) => order.budget.maxModelCalls === undefined), true);
+  assert.match(plan.steps[0]?.subagents?.[0]?.workerBrief ?? "", /Scope guard: inspect only the exact files or ranges/);
+  assert.match(plan.steps[0]?.subagents?.[0]?.workerBrief ?? "", /Do not inspect unrelated tests/);
 });
 
 test("verifier output parsing accepts fenced JSON and marks malformed output inconclusive", () => {

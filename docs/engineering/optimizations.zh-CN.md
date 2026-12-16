@@ -26,6 +26,31 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— 真实 doc_translate 历史任务：停止对局部修复过度验证
+
+- **目标 / 假设：** 真实历史 `doc_translate` 任务在单文件 Worker 已给出直接证据后，不应再派生额外验证波次；确需验证时，验证者只检查明确点名的具体文件并尽快结束。目标是在不恢复任意轮次或工具调用上限的前提下，提升完成率与速度。
+- **取舍：** [局部修复不自动派生验证波次](../architecture/trade-offs.zh-CN.md#2026-12-16--局部修复不自动派生验证波次)。
+- **变更：** 收紧主 Agent Charter（`MAIN_AGENT_CHARTER_VERSION` 22），把 `verify_parallel` 限定为多模块或显式审查请求，禁止 Worker 简报引导 Worker 去测试或 lint 配置里推断需求，并要求具体文件/范围。为验证者简报增加范围守卫。在 `src/main-agent/native-runtime.ts` 增加单文件写入守卫：`dispatch_task` 返回实际 `changedFiles`；同一回合单文件写入完成后，除非所有者明确要求审查或验证，否则收起 `verify_parallel`。同步更新 Worker 执行契约、工具说明、GitHub RSI 检查与确定性测试。
+- **Eval：** `test/worker-brief.test.ts`、`test/parallel-verification.test.ts`、`test/project-workspace-tools.test.ts`、`test/runtime-capacity-sharing.test.ts` 与 `test/native-agent-worker.test.ts` 覆盖验证范围守卫、Charter v22、局部 Worker 完成指引、基于 `changedFiles` 的单文件识别、显式审查例外、多文件放行与既有并行写入行为。干净副本通过 **1,736/1,736 个测试**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过（213 个文件 lint 干净）。
+- **Benchmark run：** 2026-12-16 在 `/Users/qihoo/study/clone-ai`，每题执行：
+
+  ```sh
+  /usr/bin/caffeinate -s -i -m /opt/homebrew/bin/node --experimental-strip-types \
+    .clone-ai/benchmark/doc-translate-history-expanded-20261216/run_agent_case.mjs <case-id> 600 max
+  /usr/bin/caffeinate -s -i -m /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 \
+    -B benchmark/real-coding/replay.py grade \
+    --dataset .clone-ai/benchmark/doc-translate-history-expanded-20261216/dataset \
+    --manifest .clone-ai/benchmark/doc-translate-history-expanded-20261216/manifest.json \
+    --out .clone-ai/benchmark/doc-translate-history-expanded-20261216/grades/final-all-v2 \
+    --python /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12 --timeout 120
+  ```
+
+  Provider 与模型：Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`，温度 0，种子 20261214，每题一次，32,768 完成 token，600 秒单题超时，无默认轮次或调用上限，最多两题并发，每题在隔离 fake HOME 和 Agent 自建 git 工作树中运行。数据集：`doc-translate-history-expanded-20261216`，冻结 manifest SHA-256 `024a4f754845fc06597e3a595fd9f039e8376fa43dce437cf4e16024d9d591b3`，15 道历史案例、39 个合格检查，覆盖 AIPC 翻译、AMM 目录/渲染/阅读以及 NRC/TDMS 权限。每题原始检出保持不变。最终报告：忽略本地 `.clone-ai/benchmark/doc-translate-history-expanded-20261216/grades/final-all-v2/report.json`——**15/15 解决、39/39 检查通过、pass@1 1.0**。15 题中 14 题在 600 秒截止前完成回合；复杂的 `amm-graphic-reference-effectivity` 在截止时已写出正确补丁，独立评分 1/1。同题同模型的前后对照：`amm-unclickable-ref-style` 从 520.5 秒 / 122 次请求降到 130.7 秒 / 14 次；`aipc-parts-list-translation-prompt` 从 600 秒超时 / 116 次请求且无最终回复降到 243.0 秒 / 21 次；`amm-empty-refblock-prefix` 加确定性守卫后从 600 秒超时 / 129 次降到 242.4 秒 / 29 次；`amm-body-heading-duplicate-number` 从 249.5 秒 / 38 次降到 77.0 秒 / 15 次。另有两题耗时仍在 576.3 秒与 551.1 秒。两处独立 oracle（`amm-cross-section-chinese-title`、`amm-torque-range-units`）已改为验证行为，而不是限定一种 SQLAlchemy 调用形态或一种标记布局；最终评分前重跑了这两题的父提交与已知修复对照。
+- **执行链路：** 从冻结提交列表构建 15 个隔离历史夹具，在离线 Seatbelt 中验证红绿对照；用 Magpie DeepSeek V4.1 Flash max 运行前三题，并检查 Journal，发现单文件补丁后仍派生 2–3 个验证者。先写取舍，收紧提示词并复跑对照；提示词无法完全阻止 `amm-empty-refblock-prefix` 的额外验证后，增加确定性单文件守卫。修正两个拒绝合法替代实现的测试 oracle，保留原始候选补丁到忽略目录，并在最终 manifest 下统一重评全部 15 份候选补丁。目标项目生产代码只由 Agent 在自己的隔离工作树中修改。
+- **优点：** 15 个真实历史缺陷全部修复并通过独立验收。局部修复策略消除了最严重的过度验证循环，同时保留多模块与显式审查场景的 `verify_parallel`。`dispatch_task` 现在暴露实际改动文件，便于审计与策略判断。没有恢复任意轮次上限。
+- **缺点 / 下次：** 一个复杂渲染任务虽补丁正确，仍超过 600 秒评测期限，另有两题超过 550 秒。面对多条件复杂缺陷，Agent 仍偶尔读取多余源码上下文。本套 15 题使用冻结合成仓库镜像和离线计数评分；更广泛的真实仓库覆盖与更多任务类型的 token 降耗仍待后续推进。
+- **推翻条件：** 如果真实任务表明局部改动后跳过验证会漏掉回归，就移除或收窄单文件守卫。届时应按具体风险信号或所有者显式选择允许验证，而不是恢复全体规则或轮次上限。该守卫只覆盖同一回合内已完成的单文件写入派发；如果计划或其他写入路径开始产生单文件改动，需要复核它。
+
 ### 2026-12-16 —— 显式文件范围的并行写入 Worker 与并行修复
 
 - **目标 / 假设：** Worker 是独立子 Agent，主 Agent 应能把它拆成多个写入工作单。独立模块应能并发修改，同时避免两个 Worker 互相覆盖文件。

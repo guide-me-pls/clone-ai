@@ -61,6 +61,35 @@ import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 
+const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
+
+/**
+ * A completed single-file write dispatch does not need another verification
+ * wave in the same turn. The owner can ask for review explicitly, and
+ * multi-file changes keep verify_parallel available.
+ * 同一回合内已完成的单文件写入派发不需要再派生验证波次；所有者显式要求审查或多文件改动仍可使用。
+ */
+export function localizedWriteCompletion(
+  ownerText: string | undefined,
+  params: Record<string, unknown>,
+  resultText: string,
+): string | undefined {
+  if (params.responsibility !== "write") return undefined;
+  if (ownerText !== undefined && EXPLICIT_REVIEW_REQUEST.test(ownerText)) return undefined;
+  try {
+    const parsed = JSON.parse(resultText) as {
+      accepted?: unknown;
+      status?: unknown;
+      changedFiles?: unknown;
+    };
+    if (parsed.accepted !== true || parsed.status !== "completed") return undefined;
+    if (!Array.isArray(parsed.changedFiles) || parsed.changedFiles.length !== 1) return undefined;
+    return typeof parsed.changedFiles[0] === "string" ? parsed.changedFiles[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface NativeMainAgentEndpoint {
   baseUrl: string;
   model: string;
@@ -990,7 +1019,48 @@ function nativeTools(
   const discoveryTools = new Set(["read_file", "search_text", "find_files"]);
   let workspaceReady = false;
   let postWorkspaceDiscovery = 0;
+  let localizedWriteFile: string | undefined;
   return tools.map((tool) => {
+    if (tool.name === "dispatch_task") {
+      return {
+        ...tool,
+        execute: async (toolCallId: string, params: any) => {
+          const result = await tool.execute(toolCallId, params);
+          if (params?.responsibility === "write") {
+            const text = result.content.map((part) => part.type === "text" ? part.text ?? "" : "").join("\n");
+            let completed = false;
+            try {
+              const parsed = JSON.parse(text) as { accepted?: unknown; status?: unknown };
+              completed = parsed.accepted === true && parsed.status === "completed";
+            } catch {
+              // A malformed result cannot establish a localized write. 结果格式异常时不能认定局部写入完成。
+            }
+            if (completed) localizedWriteFile = localizedWriteCompletion(ownerText, params, text);
+          }
+          return result;
+        },
+      };
+    }
+    if (tool.name === "verify_parallel") {
+      return {
+        ...tool,
+        execute: async (toolCallId: string, params: any) => {
+          if (localizedWriteFile !== undefined) {
+            return {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  accepted: false,
+                  error: `A localized single-file change already completed in this turn (${localizedWriteFile}). The write Worker supplied direct evidence; return that result directly instead of spawning verifiers. Multi-file changes and explicitly requested reviews keep verify_parallel available.`,
+                }),
+              }],
+              details: { denied: true, reason: "localized-write-verification-guard" },
+            };
+          }
+          return tool.execute(toolCallId, params);
+        },
+      };
+    }
     if (tool.name === "create_workspace") {
       return {
         ...tool,

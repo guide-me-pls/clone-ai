@@ -312,13 +312,13 @@ test("a Chinese prohibition in the brief is not a write grant", () => {
 });
 
 test("the charter names the brief contract and its version moved", () => {
-  // 21 makes multiple write Workers with disjoint scopes the default decomposition; 20 adds parallel verification and consolidated repair; 19 adds built-in read-only search; 18 bounds pre-dispatch reads and prefers exact edits; 17 direct source dispatch and installed-tool guidance; 16 context-based project discovery and isolated worktrees; 15 the
+  // 22 skips verification waves for localized fixes; 21 makes multiple write Workers with disjoint scopes the default decomposition; 20 adds parallel verification and consolidated repair; 19 adds built-in read-only search; 18 bounds pre-dispatch reads and prefers exact edits; 17 direct source dispatch and installed-tool guidance; 16 context-based project discovery and isolated worktrees; 15 the
   // plan-completeness rule; 14 the ask_owner rule; 13 the
   // conversation-scoped continuation rule; 12 the on-demand learned-folder
   // rule; 11 the read_file and dispatch-result rules.
-  // 21 让多个范围互不重叠的写入 Worker 成为默认拆分方式；20 增加并行验证与统一修复；19 增加内置只读搜索；18 限制派发前读取并优先精确编辑；17 是直接源码派发与已安装工具提示；16 是上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
+  // 22 对局部修复跳过验证波次；21 让多个范围互不重叠的写入 Worker 成为默认拆分方式；20 增加并行验证与统一修复；19 增加内置只读搜索；18 限制派发前读取并优先精确编辑；17 是直接源码派发与已安装工具提示；16 是上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
   // 13 是按对话解析续做；12 是已知文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 21);
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 22);
   assert.match(MAIN_AGENT_CHARTER, /workerBrief/);
   assert.match(MAIN_AGENT_CHARTER, /complete prompt its worker receives/);
   assert.match(MAIN_AGENT_CHARTER, /absolute path or `~\/\.\.\.`/);
@@ -332,6 +332,8 @@ test("the charter names the brief contract and its version moved", () => {
   assert.match(MAIN_AGENT_CHARTER, /Workers are independent subagents/);
   assert.match(MAIN_AGENT_CHARTER, /disjoint file write scopes concurrently/);
   assert.match(MAIN_AGENT_CHARTER, /call verify_parallel with 2–8 narrow read-only checks/);
+  assert.match(MAIN_AGENT_CHARTER, /localized single-file bug that one write Worker has already fixed/);
+  assert.match(MAIN_AGENT_CHARTER, /not to inspect unrelated tests or audit the whole repository/);
   assert.match(MAIN_AGENT_CHARTER, /each repair names its triggering checkIds and exact writePaths/);
   assert.match(MAIN_AGENT_CHARTER, /Do not instruct it to run grep/);
   assert.match(MAIN_AGENT_CHARTER, /at most four combined read_file, search_text and find_files calls/);
@@ -340,6 +342,10 @@ test("the charter names the brief contract and its version moved", () => {
   assert.match(MAIN_AGENT_CHARTER, /Never resume another task's run/);
   assert.match(MAIN_AGENT_CHARTER, /call ask_owner with a short question/);
   assert.match(MAIN_AGENT_CHARTER, /the turn pauses, the owner clicks in the chat/);
+  assert.match(MAIN_AGENT_CHARTER, /Do not tell the Worker to inspect tests or test expectations/);
+  const localized = systemPrompt("Fix one small function in the named file.", [{ name: "edit_file" }], true);
+  assert.match(localized, /localized fix/);
+  assert.ok(localized.includes("Unless the brief contains the exact path of a file under tests/, do not open files under tests/"));
 });
 
 test("a brief of exactly the limit is accepted and one character more is not", () => {
