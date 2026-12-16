@@ -34,6 +34,7 @@ import { loadSkills, skillInvocation, skillListing, type SkillDefinition } from 
 import { McpHost, type McpServerConfig } from "../mcp/mcp-host.ts";
 import { frameMcpOutput } from "../workers/mcp-client.ts";
 import { dispatchTaskTool } from "./tools/dispatch-task.ts";
+import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
 import { composeAttachedDocuments, type DocumentAttachment } from "./attachments.ts";
 import { TokenCalibrator } from "../agent/token-estimate.ts";
@@ -895,6 +896,12 @@ function nativeTools(
       ...(ownerText === undefined ? {} : { query: ownerText }),
     }),
     dispatchTaskTool({
+      dataDirectory,
+      conversationId,
+      ...(workspacePath === undefined ? {} : { workspacePath }),
+      ...(signal === undefined ? {} : { signal }),
+    }),
+    verifyParallelTool({
       dataDirectory,
       conversationId,
       ...(workspacePath === undefined ? {} : { workspacePath }),

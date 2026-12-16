@@ -47,10 +47,16 @@
     branch: "分支",
     label: "标签",
     context: "上下文",
+    checks: "并行检查",
+    focus: "检查重点",
+    fix: "统一修复",
+    verdict: "结论",
+    findings: "发现",
   };
   /** The field each headline already says, so it is not repeated below. 标题已经说过的字段，下方不再重复。 */
   const HEADLINE_KEYS = {
     dispatch_task: "objective",
+    verify_parallel: "objective",
     daily_workspace_digest: "path",
     recent_file_changes: "path",
     read_file: "path",
@@ -86,6 +92,7 @@
   function headline(name, input) {
     const text = (key) => (typeof input[key] === "string" ? clip(input[key].replace(/\s+/g, " ").trim(), MAX_HEADLINE) : "");
     if (name === "dispatch_task") return text("objective") ? `派发任务：${text("objective")}` : "派发任务";
+    if (name === "verify_parallel") return text("objective") ? `并行验证：${text("objective")}` : "并行验证";
     if (name === "daily_workspace_digest") return text("path") ? `工作区摘要：${text("path")}` : "工作区摘要";
     if (name === "recent_file_changes") return text("path") ? `最近变更：${text("path")}` : "最近变更";
     if (name === "read_file") return text("path") ? `读取文件：${text("path")}` : "读取文件";

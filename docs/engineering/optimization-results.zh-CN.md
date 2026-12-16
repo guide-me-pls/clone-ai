@@ -11,6 +11,24 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-16 —— 并行验证子 Agent 发现并修复真实并发缺陷
+
+- **主张。** 四个只读验证子 Agent 能在一次 Kernel Run 内并发执行，保留每次尝试独立预算与兄弟证据，并通过新增 `verify_parallel` 工具把确认失败交给一个统一修复 Worker。默认工作单不再带模型或工具调用上限，只保留 30 分钟时长安全边界。
+- **证据。** Magpie `my-provider/deepseek/deepseek-v4.1-flash`、effort `max` 在 269,192 ms 内完成 4/4 只读检查，使用 166 次模型调用、3,874,489 total token。结果报告：忽略本地 `.clone-ai/benchmark/parallel-verification-live-20261216/report.json`。更早的运行暴露了共享 `#budget` 计数器在 `201 > 200` 失败、兄弟结果丢失，以及先裁剪再解析 JSON 的问题。最终端到端 `npm run rsi:github -- --dry-run --agent-verify` 通过四个确定性通道和 4/4 验证检查，状态 `clean`，耗时 349,196 ms、210 次模型调用、5,980,455 total token（忽略本地 `final-rsi-dry-run-report.json`）。干净副本测试通过 **1,727/1,727**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
+## 2026-12-16 —— 模型决定结束与 macOS 可回收 Worker 容量
+
+- **主张。** 默认执行由模型决定何时停下，不再有默认轮次、模型调用次数或工具调用次数上限。规划器与原生 Worker 安全边界保留取消、重复调用检测、Provider 超时与 30 分钟时长上限。macOS 上 Worker 容量计入 `vm_stat` 的非活跃页与投机页，缓存内存不再强迫串行派发。
+- **证据。** 45 次工具调用的循环在没有 `maxRounds` 时完成（`test/agent-loop.test.ts`）。容量测试覆盖可回收页与 `vm_stat` 解析（`test/capacity.test.ts`）。开发 Mac 上 `sampleCapacity()` 从报告 103 MB 空闲、1 个槽位，变为可用 6,093 MB、负载 14.77 时 4 个槽位。干净套件通过 **1,727/1,727**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
+## 2026-12-16 —— 围绕带闸门修复通道的 GitHub issue-to-PR 迭代
+
+- **主张。** `npm run rsi:github` 并行运行验证通道，把脱敏发现去重为 GitHub issue，在隔离 worktree 调用带闸门修复通道，推送分支并创建关联 issue 的草稿 PR。检查通过后才允许 ready 或可选自动合并，GitHub 或推送失败时保留本地报告与补丁。
+- **证据。** `node --experimental-strip-types --test test/github-iteration.test.ts` 通过 10/10，覆盖标记复用、保留标记的脱敏 issue 正文、Windows 路径脱敏、closing keyword 注入中和、PR 关联、检查失败时拒绝合并、自动合并失败信号、脏树拒绝与发现转轨迹。完整干净套件通过 **1,727/1,727**。本机 `gh` CLI 令牌无效，未执行真实 GitHub issue/PR 调用，干净 dry-run 路径状态为 `clean`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
 ## 2026-12-16 —— doc_translate 与 knowledge_base 的真实历史任务在隔离工作树中端到端解决
 
 - **主张。** 没有固定工作目录的 personal agent 能在 `doc_translate`、`knowledge_base` 和 `knowledge_base_web` 中独立发现项目，为每个任务自行创建 `clone-agent/...` 工作树，并使全部原始检出保持不变。这 8 道题覆盖 Python 与 Node、后端与前端行为，并在离线 Seatbelt 中独立验收。

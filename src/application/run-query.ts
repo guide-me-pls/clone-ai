@@ -77,6 +77,13 @@ export interface QueryWorkflowOptions {
    */
   planner?: WorkPlanner;
   /**
+   * Use the supplied planner even when keyword rules would pick the
+   * deterministic read-only step. Reserved for trusted callers that already
+   * built an executable plan, such as parallel verification.
+   * 即使关键词规则会选择确定性只读步骤，也使用传入的 Planner。仅供已构造可执行计划的受信任调用方使用，例如并行验证。
+   */
+  forcePlanner?: boolean;
+  /**
    * Explicit executor registry. Production leaves this unset so providers come
    * from settings; tests inject scripted adapters instead of reaching a real
    * provider. There is deliberately no implicit fake fallback.
@@ -299,7 +306,9 @@ async function runQueryWithin(
     // 读取它的结果。已声明的职责构建自己的只读或可逆写入步骤，无法表达外部动作，因此不得
     // 被关键词猜测拒绝："workbooks" 里的 "book" 与 "payment" 里的 "pay" 就这样让真实的
     // 派发失败过。
-    const deterministicPlanner = responsibility === undefined && shouldUseDeterministicPlanner(query, workerBrief);
+    const deterministicPlanner = responsibility === undefined
+      && options.forcePlanner !== true
+      && shouldUseDeterministicPlanner(query, workerBrief);
     if (responsibility !== undefined) {
       plan = buildResponsibilityPlan({
         query,

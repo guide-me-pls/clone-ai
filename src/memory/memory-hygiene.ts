@@ -27,7 +27,12 @@ const PII_RULES: readonly PiiRule[] = [
   { kind: "token", pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*\b/gi, replace: "Bearer [redacted]" },
   {
     kind: "token",
-    pattern: /\b(api[_-]?key|token|secret|password)\b\s*[:=]\s*\S+/gi,
+    pattern: /"(api[_-]?key|token|secret|password|authorization|credential)"\s*:\s*"(?:\\.|[^"\\])*"/gi,
+    replace: '"$1":"[redacted]"',
+  },
+  {
+    kind: "token",
+    pattern: /\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi,
     replace: "$1=[redacted]",
   },
   {

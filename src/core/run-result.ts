@@ -20,6 +20,16 @@ export interface RunResultSummary {
   occurredAt: string;
 }
 
+/** One subagent work order's latest durable status and reported answer. 一个子 Agent 工作单的最新持久状态与答复。 */
+export interface WorkOrderResultSummary {
+  workOrderId: string;
+  status: "completed" | "failed" | "cancelled";
+  summary?: string;
+  verificationPassed?: boolean;
+  verificationSummary?: string;
+  updatedAt: string;
+}
+
 /** Extracts the answer from a run's events. 从一个 Run 的事件中提取答复。 */
 export function runResultFromEvents(events: readonly JournalEvent[]): RunResultSummary | undefined {
   let last: { kind: "step"; summary: string; occurredAt: string } | { kind: "orders"; occurredAt: string } | undefined;
@@ -54,4 +64,50 @@ export async function readRunResult(journal: JournalStore, runId: string): Promi
     ? (await journal.list()).filter((event) => event.runId === runId)
     : await journal.listForRun(runId);
   return runResultFromEvents(events);
+}
+
+/**
+ * Extract each work order's final status and answer from a run's events.
+ * The worker's answer is data and has already been redacted where journaled.
+ * 从 Run 事件中提取每个工作单的最终状态与答复。Worker 的答复是数据，写入 Journal 时已脱敏。
+ */
+export function workOrderResultsFromEvents(events: readonly JournalEvent[]): WorkOrderResultSummary[] {
+  const byOrder = new Map<string, WorkOrderResultSummary>();
+  for (const event of events) {
+    const payload = event.payload as { workOrderId?: unknown; summary?: unknown; message?: unknown; passed?: unknown };
+    if (typeof payload.workOrderId !== "string") continue;
+    const current = byOrder.get(payload.workOrderId);
+    if (event.type === "subagent.completed") {
+      byOrder.set(payload.workOrderId, {
+        workOrderId: payload.workOrderId,
+        status: "completed",
+        ...(typeof payload.summary === "string" ? { summary: payload.summary } : {}),
+        ...(current?.verificationPassed === undefined ? {} : { verificationPassed: current.verificationPassed }),
+        ...(current?.verificationSummary === undefined ? {} : { verificationSummary: current.verificationSummary }),
+        updatedAt: event.occurredAt,
+      });
+    } else if (event.type === "subagent.failed" || event.type === "subagent.cancelled") {
+      byOrder.set(payload.workOrderId, {
+        workOrderId: payload.workOrderId,
+        status: event.type === "subagent.failed" ? "failed" : "cancelled",
+        ...(typeof payload.message === "string" ? { summary: payload.message } : {}),
+        updatedAt: event.occurredAt,
+      });
+    } else if (event.type === "subagent.verified" && current !== undefined) {
+      byOrder.set(payload.workOrderId, {
+        ...current,
+        ...(typeof payload.passed === "boolean" ? { verificationPassed: payload.passed } : {}),
+        ...(typeof payload.summary === "string" ? { verificationSummary: payload.summary } : {}),
+        updatedAt: current.updatedAt,
+      });
+    }
+  }
+  return [...byOrder.values()];
+}
+
+export async function readWorkOrderResults(journal: JournalStore, runId: string): Promise<WorkOrderResultSummary[]> {
+  const events = journal.listForRun === undefined
+    ? (await journal.list()).filter((event) => event.runId === runId)
+    : await journal.listForRun(runId);
+  return workOrderResultsFromEvents(events);
 }

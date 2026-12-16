@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CapacityGate, computeCapacity, type CapacitySnapshot } from "../src/core/capacity.ts";
+import { CapacityGate, computeCapacity, parseVmStatReclaimableBytes, type CapacitySnapshot } from "../src/core/capacity.ts";
 
 test("capacity is bound by CPU first on a small, idle machine", () => {
   const snapshot = computeCapacity({
@@ -25,6 +25,32 @@ test("capacity is bound by free memory when memory is scarce", () => {
   // (2048 - 1024) / 768 = 1
   assert.equal(snapshot.limit, 1);
   assert.match(snapshot.reason, /memory/);
+});
+
+test("reclaimable macOS pages count toward worker memory without hiding real scarcity", () => {
+  const base = {
+    cpuCount: 18,
+    loadAverage1m: 0,
+    freeMemoryBytes: 100 * 1024 * 1024,
+    totalMemoryBytes: 24 * 1024 * 1024 * 1024,
+  };
+  const scarce = computeCapacity(base);
+  assert.equal(scarce.limit, 1);
+  const reclaimable = computeCapacity({ ...base, reclaimableMemoryBytes: 4 * 1024 * 1024 * 1024 });
+  assert.equal(reclaimable.limit, 4);
+  assert.equal(reclaimable.availableMemoryMb, 4_196);
+});
+
+test("vm_stat parsing reads inactive and speculative pages", () => {
+  const sample = [
+    "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+    "Pages free:                                     6057.",
+    "Pages active:                                 222542.",
+    "Pages inactive:                               218485.",
+    "Pages speculative:                              1679.",
+  ].join("\n");
+  assert.equal(parseVmStatReclaimableBytes(sample), (218485 + 1679) * 16384);
+  assert.equal(parseVmStatReclaimableBytes("not vm_stat"), 0);
 });
 
 test("a loaded machine allows fewer slots than an idle one", () => {

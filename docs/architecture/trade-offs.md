@@ -11824,3 +11824,186 @@ recorded here. Take the primer away if `fs.watch` ever promises delivery from
 the moment it returns. No loaded pair of one launch and one event has been
 measured: the multiple is the nightly test's, and it is an assumption for
 this chain until one is.
+
+## 2026-12-16 — Let the model decide when a task ends
+
+**Decision.** Default execution and real-task replays carry no model-round
+limit. `runAgentLoop`, `NativeAgentWorker`, and the Main Agent runtime continue
+until the model stops requesting tools, the owner cancels, the repeated-call
+guard detects no progress, or an explicitly configured safety budget is
+reached. The 40-round ceiling seen in the 2026-12-16 real-task runs came from
+the private replay wrappers setting `CLONE_AI_NATIVE_MAX_ROUNDS=40`. Those
+wrappers omit the variable unless an operator supplies it. Explicit plan and
+owner budgets remain available for callers that need a hard ceiling. Default
+planner work orders omit `maxToolCalls` and `maxModelCalls`; a 30-minute wall
+clock ceiling remains as a catastrophic safety limit.
+
+**Evidence.** At `67dd801`, `effectiveRoundLimit(undefined, undefined)` already
+returns `undefined`, and production callers pass no default round count. The
+eight historical replay tasks needed up to 40 model calls. Earlier attempts
+on the AMM graphic task stopped at the wrapper's 40-round limit before the
+wider-budget run completed. A fixed ceiling interrupts legitimate long
+exploration, while the repeated-call guard, cancellation, and provider request
+timeout still stop stalled or abandoned work. A live DeepSeek V4.1 Flash max
+verification on 2026-12-16 hit the default 200-tool limit while four read-only
+verifiers were running, so default tool-call ceilings also interrupt valid
+work. The shared counter bug behind that particular 201st call is recorded in
+its own entry below.
+
+**Alternatives rejected.** (a) Raise the fixed ceiling from 40 to a larger
+number. Any fixed number can still cut a valid task. (b) Remove the
+repeated-call guard and cancellation. A stalled provider or model loop would
+consume tokens indefinitely. (c) Keep the ceiling hidden in benchmark wrappers
+while documenting a no-limit product policy. Measurements would continue to
+disagree with the policy.
+
+**Reversal condition.** Revisit the decision if a run without a round cap keeps
+making distinct tool calls past the wall-clock or token safety ceiling, or if
+the repeated-call guard misses a common stalled pattern. Add a tighter stall
+detector or an explicit budget before restoring a default round cap.
+
+## 2026-12-16 — Per-attempt counters and complete waves for concurrent subagents
+
+**Decision.** Model and tool call counters belong to one execution attempt,
+held locally by `consumeExecutionEvents`, rather than to the shared Runtime
+instance. A subagent wave waits for every ready work order to settle before
+the Runtime reports a failed run, preserving completed sibling evidence and
+stopping sibling writes before the run is closed as failed.
+
+**Evidence.** In the 2026-12-16 Magpie DeepSeek V4.1 Flash max parallel
+verification run, four read-only verifiers executed concurrently. Their
+individual tool counts were 59, 79, 36 and 26, but the Runtime kept one shared
+`#budget` field. The fourth concurrent execution observed a combined count of
+201 against one work order's 200-tool ceiling and failed with `Tool call budget
+exceeded: 201 > 200`. `Promise.all` returned immediately on that failure while
+three siblings were still running, so their results were missing from the
+report.
+
+**Alternatives rejected.** (a) Keep one Runtime-wide counter. Concurrent
+attempts overwrite and share it, so one work order's ceiling measures the
+whole wave. (b) Serialize all subagents to protect the counter. That removes
+the parallel verification capability. (c) Abort siblings on the first failure.
+Their completed independent evidence is useful for diagnosis and repair, and
+abruptly leaving them running after the Run fails can append late events.
+
+**Reversal condition.** Revisit waiting for the entire wave if a stalled
+sibling can block failure reporting past the run's duration ceiling. In that
+case, cancel active siblings and mark them cancelled, while retaining
+per-attempt counters.
+
+## 2026-12-16 — Acquire the workspace lock before a write subagent's capacity slot
+
+**Decision.** A subagent that needs the exclusive workspace lock waits for that
+lock before taking a worker capacity slot. A running writer holds both the
+workspace lock and one capacity slot. Read-only waves that share the workspace
+view bypass the write lock and take only capacity slots. The same ordering
+applies to single-agent steps that use the workspace lock.
+
+**Evidence.** The 2026-12-16 DeepSeek V4.1 Flash max verifier noted that
+`dispatchSubagent` acquired a capacity slot before waiting on
+`workspaceExecutionLock`, while the comment claimed the opposite. A wave of
+serialized writers could therefore occupy every capacity slot while only one
+writer ran, starving a concurrent read-only verification wave. This is
+especially visible after the capacity fix raised the slot count.
+
+**Alternatives rejected.** (a) Take capacity first and keep the old comment.
+Queued work would still hold scarce slots. (b) Allow write subagents to run
+without the workspace lock. Concurrent edits to one checkout can lose updates.
+(c) Serialize read-only verifiers with writers. That removes the parallel
+verification capability.
+
+**Reversal condition.** Reverse only if a real workload shows lock-before-slot
+starvation of writers by read-only work. In that case introduce a bounded
+fairness queue that lets waiting writers reserve capacity without holding a
+slot while queued.
+
+## 2026-12-16 — Parallel read-only verifier subagents and one consolidated repair
+
+**Decision.** Read-only work orders in the same dependency wave may execute
+concurrently, bounded by the existing machine capacity gate. Previously every
+subagent in a shared workspace waited on one exclusive workspace lock, even
+when the whole wave was read-only. `NativeAgentWorker` also receives completed
+dependency summaries as untrusted evidence, so a repair worker can act on the
+verifiers' findings. A new `verify_parallel` tool runs two to eight read-only
+verifier subagents in one Kernel Run, aggregates structured verdicts, and
+dispatches one write Worker with all confirmed findings when the caller
+requested a fix.
+
+**Evidence.** `src/core/runtime.ts` acquired `workspaceExecutionLock` for every
+`dispatchSubagent`, and `dependencyEvidence` contained recorded file
+observations without the verifier's final finding. True parallel verification
+needs concurrent starts for readers, and a single fix worker needs the
+aggregated findings. The existing capacity gate and exclusive write lock stay
+in force for any wave that contains a write work order.
+
+**Alternatives rejected.** (a) Spawn unmanaged model calls outside the Kernel.
+Those calls would lose scopes, evidence contracts, capacity limits, and audit
+records. (b) Give each verifier a separate git worktree. Copy and setup cost
+dominates short checks, and uncommitted target edits would be absent. (c) Run
+write work orders in parallel. Concurrent writes to one checkout can lose
+updates. (d) Make the write worker rediscover findings from file reads. That
+wastes calls and loses the verifier's judgment.
+
+**Reversal condition.** Restore exclusive workspace locking for read-only work
+orders if a verifier modifies files, or if another process writes to the same
+workspace during verification and readers observe partial state. If dependency
+summaries grow large enough to crowd the worker context, replace them with
+locator-backed report artifacts.
+
+## 2026-12-16 — GitHub issue tracking around the gated repair loop
+
+**Decision.** Add a maintenance command that runs verification lanes in
+parallel, deduplicates findings by a stable fingerprint, creates or reuses a
+GitHub issue with redacted evidence, invokes the existing gated repair lane in
+an isolated worktree, pushes the resulting branch, opens a PR linked to the
+issue, and waits for checks. Auto-merge is opt-in for a green PR. Repairs stay
+subject to the red regression test gate and the protected-path gate, and issue
+bodies carry sanitized summaries without local paths or raw traces.
+
+**Evidence.** `scripts/nightly-rsi.mjs` and `src/repair/repair-lane.ts` already
+produce isolated branches with regression-test gates and draft PRs. No
+repository code created issues or deduplicated findings. The user requested
+automatic issue creation and GitHub iteration after parallel verification. The
+local `gh` CLI currently reports an invalid token, so the loop must fall back
+to a local report and patch while preserving the repair result.
+
+**Alternatives rejected.** (a) Push fixes directly to `main`. That bypasses
+checks, issue linkage, and review history. (b) Open a new issue on every failed
+run. Duplicate issues would bury the tracker and repeat details. (c) Merge by
+default. A green local suite does not replace owner approval, and protected
+paths need review. (d) Put raw traces in issues. They contain local paths and
+may contain private project details.
+
+**Reversal condition.** Replace or disable automatic issue creation if the
+dedupe marker fails across GitHub API changes, if sanitized bodies omit the
+evidence a maintainer needs, or if the repository adopts an external issue
+tracker. Enable auto-merge by default only after branch protection and required
+checks are configured and verified.
+
+## 2026-12-16 — Count reclaimable macOS pages in worker capacity
+
+**Decision.** On macOS, `sampleCapacity` adds inactive and speculative pages
+reported by `vm_stat` to the free-memory measurement before computing worker
+slots. The existing 1 GB reserve and 768 MB per-worker assumption still apply.
+Other operating systems keep using `os.freemem()`. The measurement is cached
+briefly and falls back to `os.freemem()` if `vm_stat` is unavailable.
+
+**Evidence.** `src/main-agent/main-agent-capacity.ts` already documents that
+macOS reports only truly free pages through `os.freemem()`. On the development
+Mac, Node reported 103 MB free out of 24 GB while `vm_stat` reported about
+3.4 GB inactive and `memory_pressure` reported 29 percent system-wide free.
+The worker gate therefore reported one slot, forcing the two read-only
+verifier subagents to run one after another even after the workspace lock was
+relaxed.
+
+**Alternatives rejected.** (a) Treat CPU alone as the limit. Workers can use
+substantial memory, and ignoring memory risks swapping. (b) Ignore macOS
+accounting and always allow a fixed number of slots. That ignores real memory
+pressure. (c) Count all inactive pages as free. File-backed and dirty pages
+may require writeback. Inactive plus speculative pages with the existing
+reserve is the conservative available signal.
+
+**Reversal condition.** Revisit if `vm_stat` columns change, if worker
+processes start swapping or get memory-killed on macOS, or if Node exposes a
+reliable cross-platform available-memory API. Lower the reclaimable fraction
+first before removing parallel worker capacity.

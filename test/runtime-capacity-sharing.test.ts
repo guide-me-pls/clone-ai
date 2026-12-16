@@ -9,6 +9,9 @@ import { createRuntimeAssembly, type RuntimeAssembly } from "../src/core/runtime
 import { createKernelRuntimeSession } from "../src/main-agent/tools/kernel-tools.ts";
 import { CloneConfigStore } from "../src/config/clone-config.ts";
 import { resolveClonePaths } from "../src/config/clone-home.ts";
+import { runQuery } from "../src/application/run-query.ts";
+import type { ExecutionEvent, RuntimeAdapter, RuntimeCapabilities } from "../src/core/contracts.ts";
+import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 
 /**
  * A temporary clone home, closed before the directory is removed.
@@ -152,4 +155,140 @@ test("many temporary homes leave no shared gate behind", async (t) => {
     assert.notEqual(second.capacityGate, gate, "a closed home must not keep its gate");
     second.close();
   }
+});
+
+test("writers waiting for the workspace lock do not consume capacity slots from a read-only wave", async (t) => {
+  const { dataDirectory, workspacePath } = await tempHome(t);
+  await pinWorkers(dataDirectory, 2);
+  const started = Promise.withResolvers<void>();
+  const releaseWrites = Promise.withResolvers<void>();
+  t.after(() => releaseWrites.resolve());
+  let activeWrites = 0;
+  let maxActiveWrites = 0;
+  const worker: RuntimeAdapter = {
+    id: "worker",
+    providerId: "scripted",
+    async capabilities(): Promise<RuntimeCapabilities> {
+      return {
+        resume: false,
+        cancellation: false,
+        approvalCallback: false,
+        parallelAssignments: true,
+        work: ["research", "review", "filesystem_read", "filesystem_write"],
+        evidenceKinds: ["observation", "artifact"],
+      };
+    },
+    async *execute(input): AsyncIterable<ExecutionEvent> {
+      if (input.workOrder?.risk === "reversible_write") {
+        activeWrites += 1;
+        maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
+        started.resolve();
+        try {
+          await releaseWrites.promise;
+          yield {
+            type: "evidence",
+            evidence: { kind: "artifact", summary: "wrote output", locator: `${input.workOrder.id}.txt` },
+          };
+          yield { type: "completed", summary: `${input.workOrder.id} finished.` };
+        } finally {
+          activeWrites -= 1;
+        }
+        return;
+      }
+      yield { type: "evidence", evidence: { kind: "observation", summary: "read output", locator: "read.txt" } };
+      yield { type: "completed", summary: "read finished." };
+    },
+  };
+  const writePlanner = {
+    async plan() {
+      return {
+        summary: "Queue three serialized writes.",
+        steps: [{
+          id: "writes",
+          title: "Writes",
+          instructions: "Write three outputs.",
+          risk: "reversible_write" as const,
+          acceptanceCriteria: ["Every write order finishes."],
+          scopes: [{ domain: "files" as const, resource: workspacePath, access: "write" as const }],
+          subagents: ["a", "b", "c"].map((id) => ({
+            id: `write-${id}`,
+            role: "maker" as const,
+            title: `Write ${id}`,
+            objective: `Write ${id}.`,
+            inputs: [{ name: "request", description: "Write one output.", required: true }],
+            requiredCapabilities: ["filesystem_write"],
+            expectedArtifacts: [{
+              id: `artifact-${id}`,
+              kind: "artifact" as const,
+              description: "A written output.",
+              required: true,
+              locatorRequired: true,
+            }],
+            acceptanceCriteria: ["Record the write."],
+            risk: "reversible_write" as const,
+            budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+          })),
+        }],
+      };
+    },
+  };
+  const readPlanner = {
+    async plan() {
+      return {
+        summary: "Read one value concurrently.",
+        steps: [{
+          id: "reads",
+          title: "Read",
+          instructions: "Read one value.",
+          risk: "read_only" as const,
+          acceptanceCriteria: ["The read finishes."],
+          subagents: [{
+            id: "read-a",
+            role: "reviewer" as const,
+            title: "Read A",
+            objective: "Read one value.",
+            inputs: [{ name: "request", description: "Read one value.", required: true }],
+            requiredCapabilities: ["filesystem_read"],
+            expectedArtifacts: [{
+              id: "read-evidence",
+              kind: "observation" as const,
+              description: "Observed value.",
+              required: true,
+              locatorRequired: true,
+            }],
+            acceptanceCriteria: ["Report the observation."],
+            risk: "read_only" as const,
+            budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+          }],
+        }],
+      };
+    },
+  };
+  const writes = runQuery(dataDirectory, "Queue three writes.", {}, undefined, {
+    agents: new StaticAgentRegistry([worker]),
+    workspacePath,
+    planner: writePlanner,
+    forcePlanner: true,
+  });
+  await started.promise;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  let timedOut = false;
+  const read = await Promise.race([
+    runQuery(dataDirectory, "Read one value.", {}, undefined, {
+      agents: new StaticAgentRegistry([worker]),
+      workspacePath,
+      planner: readPlanner,
+      forcePlanner: true,
+    }),
+    new Promise<undefined>((resolve) => setTimeout(() => {
+      timedOut = true;
+      resolve(undefined);
+    }, 1_000)),
+  ]);
+  releaseWrites.resolve();
+  const written = await writes;
+  assert.equal(timedOut, false, "the read-only wave must not wait behind writers queued on the workspace lock");
+  assert.equal(read?.status, "completed");
+  assert.equal(written.status, "completed");
+  assert.equal(maxActiveWrites, 1, "write subagents still serialize on the workspace lock");
 });

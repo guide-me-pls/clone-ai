@@ -13,13 +13,22 @@
  * 会让并发取决于一次采样出的 token。Kernel 读取这份快照，共享限流器执行它，主 Agent
  * 只能读它来决定计划规模。
  */
-import { cpus, freemem, loadavg, totalmem } from "node:os";
+import { execFileSync } from "node:child_process";
+import { cpus, freemem, loadavg, platform, totalmem } from "node:os";
 
 export interface CapacityInput {
   cpuCount: number;
   loadAverage1m: number;
   freeMemoryBytes: number;
   totalMemoryBytes: number;
+  /**
+   * Reclaimable cache pages on systems where `os.freemem()` under-reports
+   * (macOS inactive and speculative pages). Added to free memory before the
+   * worker reserve is subtracted.
+   * `os.freemem()` 低估可用内存的系统上的可回收缓存页（macOS 非活跃页与投机页）。在扣除
+   * Worker 保留量前计入可用内存。
+   */
+  reclaimableMemoryBytes?: number;
   /** Owner-pinned ceiling; undefined or 0 means auto. 所有者固定上限；未设置或 0 表示自动。 */
   pinnedLimit?: number;
 }
@@ -29,6 +38,8 @@ export interface CapacitySnapshot {
   cpuCount: number;
   loadAverage1m: number;
   freeMemoryMb: number;
+  /** Free plus reclaimable memory when measured; absent in older snapshots. 实测时为空闲加可回收内存；旧快照可缺省。 */
+  availableMemoryMb?: number;
   totalMemoryMb: number;
   /** Slots the Kernel will allow at once. Kernel 同时允许的槽位数。 */
   limit: number;
@@ -53,6 +64,7 @@ const AUTO_CEILING = 16;
 export function computeCapacity(input: CapacityInput): CapacitySnapshot {
   const cpuCount = Math.max(1, Math.trunc(input.cpuCount));
   const freeMemoryMb = Math.max(0, Math.floor(input.freeMemoryBytes / (1024 * 1024)));
+  const availableMemoryMb = Math.max(0, Math.floor((input.freeMemoryBytes + Math.max(0, input.reclaimableMemoryBytes ?? 0)) / (1024 * 1024)));
   const totalMemoryMb = Math.max(0, Math.floor(input.totalMemoryBytes / (1024 * 1024)));
   const load = Number.isFinite(input.loadAverage1m) ? Math.max(0, input.loadAverage1m) : 0;
 
@@ -62,6 +74,7 @@ export function computeCapacity(input: CapacityInput): CapacitySnapshot {
       cpuCount,
       loadAverage1m: Number(load.toFixed(2)),
       freeMemoryMb,
+      availableMemoryMb,
       totalMemoryMb,
       limit,
       pinned: true,
@@ -75,27 +88,66 @@ export function computeCapacity(input: CapacityInput): CapacitySnapshot {
   // 两个独立上限。CPU：槽位不超过核数，也不超过"空闲一半核数"的量。内存：扣除保留余量后
   // 剩下的空闲内存，按每个 Worker 的假定工作集折算。
   const cpuBudget = Math.max(1, Math.floor(cpuCount * (load >= cpuCount * 0.5 ? 0.25 : 0.75)));
-  const memoryBudget = Math.max(1, Math.floor((freeMemoryMb - RESERVED_MEMORY_MB) / WORKER_MEMORY_MB));
+  const memoryBudget = Math.max(1, Math.floor((availableMemoryMb - RESERVED_MEMORY_MB) / WORKER_MEMORY_MB));
   const limit = Math.max(1, Math.min(AUTO_CEILING, cpuCount, cpuBudget, memoryBudget));
-  const binding = cpuBudget <= memoryBudget ? "CPU" : "free memory";
+  const binding = cpuBudget <= memoryBudget ? "CPU" : "available memory";
   return {
     cpuCount,
     loadAverage1m: Number(load.toFixed(2)),
     freeMemoryMb,
+    availableMemoryMb,
     totalMemoryMb,
     limit,
     pinned: false,
-    reason: `${limit} slot(s): bound by ${binding} (${cpuBudget} CPU budget, ${memoryBudget} memory budget, load ${load.toFixed(2)}).`,
+    reason: `${limit} slot(s): bound by ${binding} (${cpuBudget} CPU budget, ${memoryBudget} memory budget, ${availableMemoryMb} MB available, load ${load.toFixed(2)}).`,
   };
+}
+
+/**
+ * Parse macOS `vm_stat` output into reclaimable bytes (inactive plus
+ * speculative pages). Free pages are already reported by `os.freemem()`.
+ * 解析 macOS `vm_stat` 输出中的可回收字节（非活跃页加投机页）。空闲页已由
+ * `os.freemem()` 统计。
+ */
+export function parseVmStatReclaimableBytes(output: string): number {
+  const pageSize = /page size of (\d+) bytes/i.exec(output);
+  const inactive = /Pages inactive:\s+(\d+)/i.exec(output);
+  const speculative = /Pages speculative:\s+(\d+)/i.exec(output);
+  if (pageSize === null || inactive === null) return 0;
+  const size = Number(pageSize[1]);
+  const pages = Number(inactive[1]) + Number(speculative?.[1] ?? 0);
+  if (!Number.isFinite(size) || !Number.isFinite(pages) || size <= 0 || pages <= 0) return 0;
+  return size * pages;
+}
+
+let cachedReclaimable: { measuredAt: number; bytes: number } | undefined;
+const RECLAIMABLE_CACHE_MS = 2_000;
+
+function darwinReclaimableMemoryBytes(now = Date.now()): number {
+  if (cachedReclaimable !== undefined && now - cachedReclaimable.measuredAt < RECLAIMABLE_CACHE_MS) {
+    return cachedReclaimable.bytes;
+  }
+  let bytes = 0;
+  try {
+    const output = execFileSync("vm_stat", { encoding: "utf8", timeout: 1_000 });
+    bytes = parseVmStatReclaimableBytes(output);
+  } catch {
+    // A missing or timed-out vm_stat must not stop dispatch. 缺失或超时的 vm_stat 不得阻断派发。
+    bytes = 0;
+  }
+  cachedReclaimable = { measuredAt: now, bytes };
+  return bytes;
 }
 
 /** The live machine. 实时机器读数。 */
 export function sampleCapacity(options: { pinnedLimit?: number } = {}): CapacitySnapshot {
+  const reclaimableMemoryBytes = platform() === "darwin" ? darwinReclaimableMemoryBytes() : 0;
   return computeCapacity({
     cpuCount: cpus().length,
     loadAverage1m: loadavg()[0] ?? 0,
     freeMemoryBytes: freemem(),
     totalMemoryBytes: totalmem(),
+    ...(reclaimableMemoryBytes > 0 ? { reclaimableMemoryBytes } : {}),
     ...(options.pinnedLimit === undefined ? {} : { pinnedLimit: options.pinnedLimit }),
   });
 }

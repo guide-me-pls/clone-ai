@@ -26,6 +26,52 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— 模型决定结束与 macOS 可回收 Worker 容量
+
+- **目标与假设。** 从默认执行中移除任意的模型与工具调用上限，让长任务由模型在完成时自行结束，同时保留显式取消与停滞守卫；在 macOS 上让 Worker 容量计入可回收缓存页，而不再只看 `os.freemem()`。取舍：[模型决定结束](../architecture/trade-offs.zh-CN.md)、[macOS 可回收内存](../architecture/trade-offs.zh-CN.md)。
+- **改动。** 从确定性规划器与 LLM 规划器默认预算中移除 `maxToolCalls`，只保留 30 分钟时长安全上限，并将原生 Worker 回退超时提高到 30 分钟；真实回放脚本在操作者未显式传入时不再设置 `CLONE_AI_NATIVE_MAX_ROUNDS` 与 `CLONE_AI_BENCH_MAX_CALLS`。`scripts/nightly-rsi.mjs` 不再传入固定 `--max-turns`。`src/core/capacity.ts` 解析 macOS `vm_stat` 的非活跃页与投机页，缓存 2 秒，在扣除 1 GB 保留量与每 Worker 768 MB 假设前计入内存预算。主要文件：`src/planning/fallback-planner.ts`、`src/planning/llm-planner.ts`、`src/workers/native-agent-worker.ts`、`src/core/capacity.ts`、`src/main-agent/tools/kernel-tools.ts`、`scripts/nightly-rsi.mjs` 与测试。
+- **Eval。** `node --experimental-strip-types --test test/agent-loop.test.ts test/capacity.test.ts test/fallback-planner.test.ts test/llm-planner.test.ts test/native-agent-worker.test.ts` 通过。新增的 45 次工具调用回合在没有 `maxRounds` 时完成。开发 Mac 的实时检查中，`sampleCapacity()` 从报告 103 MB 空闲、1 个槽位，变为可用 6,093 MB、负载 14.77 时 4 个槽位。在干净副本 `/private/tmp/clone-ai-clean-20261216` 中运行 `npm test && npm run typecheck && npm run gate && npm run lint:tests`，**1,727/1,727 测试通过**，类型检查无错误，gate PASS，212 个测试文件 lint 干净。
+- **执行链路。** 检查循环、Worker 工厂、规划器与容量模块，在编辑前写取舍，移除隐藏上限，加入 `vm_stat` 解析与缓存，更新本地真实回放脚本，先跑定向测试再跑完整干净套件。并行验证诊断也显示默认 200 次工具上限会在四个子 Agent 并发时打断验证者。
+- **优点。** 默认工作不再被任意轮次或工具数打断。取消与重复调用检测继续生效。macOS 不再因为缓存内存显示“已占用”而把 Worker 串行化。评测调用方需要时仍可显式设置每次调用的预算。
+- **缺点 / 下次。** 30 分钟时长上限仍是硬性安全边界。本轮没有在移除上限后的条件下重跑真实历史任务，长源码任务的在线证据仍来自上一轮 8 题运行。macOS 解析依赖 `vm_stat` 列名，并在失败时退回 `os.freemem()`。
+- **推翻条件。** 只有在没有调用上限的运行越过时长或 token 安全边界后仍持续发起不同调用，或重复调用守卫漏掉常见停滞模式时，才恢复更紧的上限。macOS Worker 开始大量换页或被内存杀死时，降低可回收页折算比例。
+
+### 2026-12-16 —— 并行验证子 Agent、独立尝试计数与统一修复
+
+- **目标与假设。** 让任务把独立只读检查并行分发给多个子 Agent，汇总发现，再把确认失败交给一个写入 Worker。运行时必须允许只读波次重叠、隔离每次执行尝试的计数、避免写者在排队等工作区锁时占用容量槽位，并把完成的验证摘要送入修复 Worker 的上下文。取舍：[并行验证子 Agent](../architecture/trade-offs.zh-CN.md)、[每次尝试独立计数](../architecture/trade-offs.zh-CN.md)、[先锁后槽位](../architecture/trade-offs.zh-CN.md)。
+- **改动。** 主 Agent 新增 `verify_parallel`，新增 `src/application/parallel-verification.ts`。只读子 Agent 波次绕过独占工作区锁，同时保留共享容量闸门。预算计数移入 `consumeExecutionEvents` 局部变量，使并发尝试不会覆盖或共享计数。子 Agent 波次用 `Promise.allSettled` 等待落定，保留已完成兄弟的证据。写者先取得工作区锁再取得容量槽位。`NativeAgentWorker` 接收作为不可信数据的 `dependencyFindings`，`readWorkOrderResults` 提取每个工作单的状态与摘要，`redactAuditText` 对可解析 JSON 对象做保留结构的脱敏。较长的验证摘要先完整解析再裁剪展示文本。审计工具格式化器为 `verify_parallel` 增加字段标签与标题。主要文件：`src/core/runtime.ts`、`src/core/contracts.ts`、`src/core/run-result.ts`、`src/application/parallel-verification.ts`、`src/application/run-query.ts`、`src/main-agent/tools/verify-parallel.ts`、`src/main-agent/native-runtime.ts`、`src/main-agent/prompt.ts`、`src/workers/native-agent-worker.ts`、`src/memory/memory-hygiene.ts`、`apps/desktop/ui/tool-format.js` 与测试。
+- **Eval。** `node --experimental-strip-types --test test/parallel-verification.test.ts test/runtime-capacity-sharing.test.ts test/runtime.test.ts test/recovery-concurrency.test.ts test/memory-hygiene.test.ts test/tool-format.test.ts test/worker-brief.test.ts` 通过。新增回归覆盖并发工具预算、失败兄弟结果保留、超过 4,000 字符后的完整 JSON 解析、不破坏 JSON 的密钥脱敏、排队写者不占容量槽位，以及 `verify_parallel` 的 UI 格式化。干净副本套件通过 **1,727/1,727**。
+- **Benchmark run。** 2026-12-16 在仓库中执行的命令：
+
+  ```sh
+  /usr/bin/caffeinate -s -i -m env \
+    CLONE_AI_NATIVE_MODEL='my-provider/deepseek/deepseek-v4.1-flash' \
+    CLONE_AI_NATIVE_BASE_URL='http://127.0.0.1:3425' \
+    CLONE_AI_NATIVE_REASONING_EFFORT='max' \
+    CLONE_AI_NATIVE_MAX_TOKENS='32768' \
+    CLONE_AI_NATIVE_TIMEOUT_MS='300000' \
+    CLONE_AI_MEMORY_MINING='off' \
+    /opt/homebrew/bin/node --experimental-strip-types \
+    .clone-ai/benchmark/parallel-verification-live-20261216/run.mjs
+  ```
+
+  Provider 与模型：Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`。输入：四个只读检查（`loop-termination`、`parallel-verification`、`github-iteration`、`capacity-and-ui`），检查范围为 `src`、`test`、`scripts` 与 `apps/desktop/ui`，一次试跑，隔离自动化 home 并设置 `maxConcurrentWorkers: 4`，无模型或工具调用上限，30 分钟工作单时长上限，32,768 completion tokens，单次请求 300 秒超时，不写仓库。结果文件：忽略本地 `.clone-ai/benchmark/parallel-verification-live-20261216/report.json` 与其 `agent-home/journal.sqlite3`。最终直接运行 `7d3fad46-21b6-41b2-b2fa-7c90c2771828`：**4/4 检查完成并通过**，166 次模型调用，输入 3,797,382 token、输出 77,107 token、总计 3,874,489 token，耗时 269,192 ms。此前同一测试器做过两次诊断：第一次在 148,060 ms 时因四个并发验证者共享同一预算计数而报 `Tool call budget exceeded: 201 > 200`，进程退出时三个兄弟结果缺失；第二次在 695,283 ms 内完成四个检查，共 322 次模型调用，但一个检查因先裁剪再解析 JSON 被判为 inconclusive。中间两次运行目录被重跑覆盖，失败原因由确定性测试固定。直接运行报告了两条 `github-iteration` 低风险建议（去重搜索窗口与正文截断丢失标记），均已修复并由测试覆盖。所有修复完成后，`npm run rsi:github -- --repo /private/tmp/clone-ai-clean-20261216 --dry-run --agent-verify` 通过四个确定性通道及 **4/4 max effort 子 Agent 检查**，状态 `clean`，子 Agent 阶段使用 210 次模型调用、5,980,455 token、349,196 ms。该最终端到端报告保存于忽略本地 `.clone-ai/benchmark/parallel-verification-live-20261216/final-rsi-dry-run-report.json`。
+- **执行链路。** 检查共享循环、运行时、Worker 与验收路径，编辑前写取舍，实现并行验证工具与两阶段修复路径，跑第一次 max effort 真实验证，修复共享预算计数与兄弟落定，再跑第二次发现裁剪/脱敏与锁顺序问题，修复并补回归测试，最后再跑真实 max effort 验证。给验证简报加入定向读取指引后，最终运行的模型调用约为诊断运行的一半，耗时约为三分之一。
+- **优点。** 四个独立验证者在一个 Kernel 记录内并发执行，发现进入同一条修复路径；真实运行在用户遇到前找出了并发与解析缺陷，新测试无需网络即可复现。
+- **缺点 / 下次。** max effort 验证在直接运行中花费 166 次模型调用与 3.87 M token，在完整 GitHub dry run 中花费 210 次模型调用与 5.98 M token。前两次诊断原始报告被测试器覆盖，只保留后续报告。第一次完整 dry run 发现三条 GitHub 低风险加固问题（Windows 路径脱敏、PR 正文 closing keyword 注入、自动合并失败退出码），均已修复并由第二次干净 dry run 确认。
+- **推翻条件。** 如果观察到验证者修改文件，或跨进程写者造成撕裂读取，就恢复只读工作单的独占锁。如果停滞兄弟阻塞失败报告超过时长上限，就重新评估等待整波。只有未来 Adapter 无法报告每次尝试事件时，才重新评估独立计数。
+
+### 2026-12-16 —— 围绕带闸门修复通道的 GitHub issue-to-PR 迭代
+
+- **目标与假设。** 把验证发现变成去重、脱敏的 GitHub issue，运行既有隔离修复通道，并创建关联 issue 的草稿 PR，在检查通过后可选合并。取舍：[围绕带闸门修复回路的 GitHub issue 跟踪](../architecture/trade-offs.zh-CN.md)。
+- **改动。** 新增 `src/maintenance/github-iteration.ts`、`scripts/github-rsi.mjs` 与 `npm run rsi:github`。四个确定性通道并发运行。`--agent-verify` 追加只读并行验证子 Agent。发现按区域与失败标题生成指纹，去除密钥与本地用户路径，使用 `gh issue list --state all --search "<fingerprint> in:body"` 查找并复用仍打开的 issue。合成失败轨迹交给 `runRepairLane`。修复成功后推送分支，并在 PR 正文写入 `Fixes #N`。`gh pr checks --watch` 控制是否 ready 与可选自动合并。推送或 GitHub 失败时生成本地补丁与报告，不丢失修复结果。
+- **Eval。** `node --experimental-strip-types --test test/github-iteration.test.ts` 通过 10/10。覆盖并行通道执行、按标记去重、脱敏建 issue、Windows 与 file URL 路径脱敏、单行且中和 closing keyword 的 PR 正文、干净短路径、PR 关联、绿检查后自动合并顺序、失败检查在 ready/merge 前停止、自动合并失败状态、脏树拒绝，以及发现转轨迹。完整干净套件通过 **1,727/1,727**。
+- **Benchmark run。** 未执行真实 GitHub API 操作。本机 `gh auth status` 报告当前 GitHub CLI 令牌无效，因此建 issue 与 PR 边界通过注入命令执行器与 dry-run 规划验证。`npm run rsi:github -- --repo /private/tmp/clone-ai-clean-20261216 --dry-run --agent-verify` 在最终代码上通过四个确定性通道与 4/4 max effort 子 Agent 验证，状态 `clean`。CLI 捕获 issue 跟踪失败后继续本地修复，并在推送或 PR 创建失败时写本地报告或补丁。
+- **执行链路。** 检查既有修复通道与夜间 RSI 策略，实现前写取舍，构建纯解析与脱敏函数，加入可注入命令的编排与 CLI，再处理两次真实 `github-iteration` 验证者运行报告的低风险发现，修复搜索去重、标记保留截断、Windows/file URL 路径脱敏、closing keyword 注入与自动合并失败信号。
+- **优点。** 一条命令覆盖并行验证、去重、issue 关联、先写回归测试的修复、CI 检查与 PR 创建。既有受保护路径与测试哈希闸门保持中心地位。公开正文只含脱敏证据，并始终保留去重标记。
+- **缺点 / 下次。** 真实 GitHub issue/PR 行为仍需有效 `gh` 登录。GitHub 搜索索引在创建后可能短暂滞后，立即重跑在少数情况下仍可能重复建 issue。命令默认不自动合并。
+- **推翻条件。** 如果搜索去重或标记失效、脱敏正文反复缺少维护者需要的证据，或仓库改用其他跟踪系统，就关闭或替换自动建 issue。在分支保护与必需检查验证前，继续保持自动合并为显式选项。
+
 ### 2026-12-16 —— doc_translate 与 knowledge_base 的真实历史任务端到端通过
 
 - **目标与假设。** personal agent 应当能从对话上下文定位项目、自行创建隔离工作树，并在没有固定工作目录时修复真实历史缺陷。本轮共享运行时的改动加入内置只读源码搜索、工作树建立后限制 Main Agent 探索、写 Worker 轮次进度提醒、Kernel 文件期望排除正文表达式，以及展开简报中的工作区别名。取舍：[项目发现与隔离工作树](../architecture/trade-offs.zh-CN.md)、[内置搜索](../architecture/trade-offs.zh-CN.md)、[有界探索](../architecture/trade-offs.zh-CN.md)、[直接写派发](../architecture/trade-offs.zh-CN.md)、[Worker 收尾与进度提醒](../architecture/trade-offs.zh-CN.md)、[Kernel 文件期望](../architecture/trade-offs.zh-CN.md) 与 [工作区别名](../architecture/trade-offs.zh-CN.md)。

@@ -469,11 +469,10 @@ function observationContract(id: string, description: string) {
 
 function defaultWorkOrderBudget() {
   return {
-    // Rounds are not capped: the model decides when to stop. Duration and tool
-    // calls still bound the cost of one work order.
-    // 轮次不设上限：由模型决定何时停下。时长与工具调用次数仍然约束单个工作单的成本。
-    maxDurationMs: 10 * 60_000,
-    maxToolCalls: 200,
+    // Rounds and tool calls are not capped: the model decides when to stop.
+    // A long duration ceiling remains as a catastrophic safety limit.
+    // 轮次与工具调用不设上限：由模型决定何时停下。保留较长的时长上限作为极端安全边界。
+    maxDurationMs: 30 * 60_000,
     maxAttempts: 2,
   };
 }

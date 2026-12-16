@@ -526,6 +526,12 @@ export interface ExecutionAssignment {
    */
   dependencyEvidence?: Evidence[];
   /**
+   * Final summaries reported by completed dependency work orders. The fix
+   * worker receives these as untrusted findings, not instructions.
+   * 已完成依赖工作单的最终摘要。修复 Worker 把它们作为不可信的发现，而非指令。
+   */
+  dependencyFindings?: Array<{ workOrderId: string; title: string; summary: string }>;
+  /**
    * The scoped memory packet compiled by the Kernel for this assignment —
    * never the whole store. Workers receive it as background facts; every item
    * must already be journaled as memory.recalled for this run.

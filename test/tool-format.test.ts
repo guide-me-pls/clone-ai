@@ -80,6 +80,21 @@ test("project discovery and worktree creation read as actions in the audit view"
   assert.ok(create.indexOf("geelib-1112813") < create.indexOf("原始参数"));
 });
 
+test("parallel verification reads with its objective, checks and optional fix in words", () => {
+  const html = format("verify_parallel", JSON.stringify({
+    objective: "验证改动不会破坏主循环与对话入口",
+    checks: [
+      { id: "loop", title: "主循环", focus: "确认任务由模型决定结束" },
+      { id: "ui", title: "界面", focus: "确认审计页展示可读" },
+    ],
+    fix: { objective: "统一修复确认的问题" },
+  }));
+  assert.match(html, /并行验证：验证改动不会破坏主循环与对话入口/);
+  assert.match(html, /并行检查/);
+  assert.match(html, /统一修复/);
+  assert.ok(html.indexOf("主循环") < html.indexOf("原始参数"));
+});
+
 test("unknown tools keep a readable label and escape their values", () => {
   const html = format("some_tool", JSON.stringify({ alpha: "<script>x</script>", beta: 3 }));
   assert.match(html, /调用 some_tool/);

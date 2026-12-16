@@ -941,7 +941,7 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
           text: [
             `Concurrent worker slots: ${capacity.limit}${capacity.pinned ? " (pinned by the owner)" : " (auto)"}`,
             `CPU cores: ${capacity.cpuCount} · load (1m): ${capacity.loadAverage1m}`,
-            `Free memory: ${capacity.freeMemoryMb} MB of ${capacity.totalMemoryMb} MB`,
+            `Available memory: ${capacity.availableMemoryMb ?? capacity.freeMemoryMb} MB of ${capacity.totalMemoryMb} MB`,
             `Why: ${capacity.reason}`,
             "Independent steps in one plan run in parallel up to this limit; dependent steps still wait for their inputs.",
           ].join("\n"),

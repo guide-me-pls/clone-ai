@@ -15,6 +15,24 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-16 — Parallel verifier subagents find and fix real concurrency defects
+
+- **Claim.** Four read-only verifier subagents can run concurrently under one Kernel Run, preserve independent per-attempt budgets and sibling evidence, and route confirmed failures to one consolidated repair worker through the new `verify_parallel` tool. Default work orders no longer carry model or tool call ceilings, while a 30-minute duration safety bound remains.
+- **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` with effort `max` completed 4/4 read-only checks in 269,192 ms using 166 model calls and 3,874,489 total tokens. Result report: ignored `.clone-ai/benchmark/parallel-verification-live-20261216/report.json`. Earlier runs exposed a shared `#budget` counter failing at `201 > 200`, lost sibling results, and display clipping before JSON parsing. The final end-to-end `npm run rsi:github -- --dry-run --agent-verify` run passed four deterministic lanes and 4/4 verifier checks with status `clean` in 349,196 ms, 210 model calls, and 5,980,455 total tokens (ignored `final-rsi-dry-run-report.json`). Clean copy tests passed **1,727/1,727** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests`.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-16 — Model-decided completion and reclaimable macOS worker capacity
+
+- **Claim.** Default execution lets the model decide when to stop without a default round, model-call, or tool-call cap. Planner and native-worker safety bounds retain cancellation, repeated-call detection, provider timeouts, and a 30-minute duration ceiling. On macOS, worker capacity counts inactive and speculative pages from `vm_stat`, so cached memory no longer forces serial dispatch.
+- **Evidence.** A 45-tool-call loop completed without `maxRounds` (`test/agent-loop.test.ts`). Capacity tests cover reclaimable pages and `vm_stat` parsing (`test/capacity.test.ts`). On the development Mac, `sampleCapacity()` moved from 1 slot with 103 MB reported free to 4 slots with 6,093 MB available at load 14.77. Clean suite passed **1,727/1,727**.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
+## 2026-12-16 — GitHub issue-to-PR iteration around the gated repair lane
+
+- **Claim.** `npm run rsi:github` runs verification lanes concurrently, deduplicates sanitized findings into GitHub issues, invokes the gated repair lane in an isolated worktree, pushes a branch, and opens a linked draft PR. Checks must pass before readiness or opt-in auto-merge, and GitHub or push failures preserve a local report and patch.
+- **Evidence.** `node --experimental-strip-types --test test/github-iteration.test.ts` passed 10/10, covering marker reuse, sanitized issue bodies with preserved markers, Windows path redaction, closing-keyword injection neutralization, linked PRs, failed-check refusal before merge, auto-merge failure signaling, dirty-tree refusal, and finding traces. Clean suite passed **1,727/1,727**. Live GitHub issue/PR calls were not executed because the host's `gh` CLI token is invalid, while the clean dry-run path passed with status `clean`.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 ## 2026-12-16 — Real historical tasks from doc_translate and knowledge_base resolve in isolated worktrees
 
 - **Claim.** A personal agent with no configured working directory resolves all eight selected historical defects across `doc_translate`, `knowledge_base`, and `knowledge_base_web`, creates its own `clone-agent/...` worktree for each, and leaves every original checkout unchanged. The selected set covers Python and Node projects, backend and frontend behavior, and independent acceptance under offline Seatbelt.

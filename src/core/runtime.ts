@@ -232,8 +232,6 @@ export class CloneRuntime {
   readonly #memory: MemoryPipeline;
   /** Highest journal sequence already folded into the projection. 已并入投影的最高 Journal 序号。 */
   #appliedSequence = 0;
-  /** Per-execution-attempt call counts for the budget ceilings. 每次执行尝试的调用计数，用于预算上限。 */
-  #budget = { modelCalls: 0, toolCalls: 0 };
   readonly #memorySource?: WorkerMemorySource;
   readonly #failureCatalog: OutcomeCatalog;
   readonly #workspacePath?: string;
@@ -985,16 +983,15 @@ export class CloneRuntime {
   }
 
   private async executeSingleAgent(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
-    const release = await this.#capacityGate.acquire();
-    try {
-      const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
-      if (workspace === undefined) {
-        return await this.executeSingleAgentUnlocked(input);
-      }
-      return await workspaceExecutionLock.run(workspace, () => this.executeSingleAgentUnlocked(input), this.#lockOptions());
-    } finally {
-      release();
+    const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
+    if (workspace === undefined) {
+      return await this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input));
     }
+    return await workspaceExecutionLock.run(
+      workspace,
+      () => this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input)),
+      this.#lockOptions(),
+    );
   }
 
   private async executeSingleAgentUnlocked(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
@@ -1089,7 +1086,19 @@ export class CloneRuntime {
       if (ready.length === 0) {
         throw new Error(`Subagent work orders for step ${input.step.id} cannot make progress; check dependencies.`);
       }
-      await Promise.all(ready.map((order) => this.dispatchSubagent({ ...input, workOrder: order })));
+      // A wave made only of read-only work orders shares the workspace view.
+      // The capacity gate still bounds concurrency; any wave that contains a
+      // write keeps the exclusive workspace lock.
+      // 整波都是只读工作单时可以共享工作区视图。容量闸门仍限制并发数；包含写入的波次继续持有独占工作区锁。
+      const parallelReadOnly = ready.every((order) => order.risk === "read_only");
+      // Wait for the whole wave even when one work order fails, so sibling
+      // executions cannot keep writing after the run has been marked failed.
+      // 即使一个工作单失败也等待整波结束，避免同级执行在 Run 标记失败后继续写入。
+      const settled = await Promise.allSettled(
+        ready.map((order) => this.dispatchSubagent({ ...input, workOrder: order, parallelReadOnly })),
+      );
+      const failure = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failure !== undefined) throw failure.reason;
       outstanding = orders.filter((order) => !this.workOrderHasCompletedEvidence(input.run.id, order.id));
     }
   }
@@ -1098,20 +1107,28 @@ export class CloneRuntime {
     return (order.dependsOn ?? []).every((dependencyId) => this.workOrderHasCompletedEvidence(runId, dependencyId));
   }
 
-  private async dispatchSubagent(input: { run: Run; task: Task; step: PlanStep; workOrder: SubagentWorkOrder; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
-    // One slot per subagent, so a wide dependency wave cannot exceed what the
-    // machine can take. The slot is held through the workspace lock too: a
-    // waiting subagent must not hold a capacity slot while it queues for the
-    // workspace.
-    // 每个子 Agent 一个槽位，因此再宽的依赖波次也不会超过机器承受能力。槽位在 Workspace
-    // 锁之外持有：排队等 Workspace 的子 Agent 不能占着容量槽位。
-    const release = await this.#capacityGate.acquire();
+  private async dispatchSubagent(input: { run: Run; task: Task; step: PlanStep; workOrder: SubagentWorkOrder; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean; parallelReadOnly?: boolean }): Promise<void> {
+    // Wait for the exclusive workspace lock before taking a capacity slot, so
+    // a queued writer does not occupy a slot while another writer runs.
+    // Read-only waves share the workspace view and take only capacity slots.
+    // 先等待独占工作区锁，再取得容量槽位，使排队写者不占槽位等待另一个写者。
+    // 只读波次共享工作区视图，只占用容量槽位。
+    const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
+    if (workspace === undefined || input.parallelReadOnly === true) {
+      return await this.withCapacity(input.run.id, () => this.dispatchSubagentUnlocked(input));
+    }
+    return await workspaceExecutionLock.run(
+      workspace,
+      () => this.withCapacity(input.run.id, () => this.dispatchSubagentUnlocked(input)),
+      this.#lockOptions(),
+    );
+  }
+
+  /** Take one worker capacity slot for an execution and release it afterwards. 为一次执行取得一个 Worker 容量槽位，结束后释放。 */
+  private async withCapacity<T>(runId: string, operation: () => Promise<T>): Promise<T> {
+    const release = await this.#capacityGate.acquire(this.#executionGuards.get(runId)?.signal);
     try {
-      const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
-      if (workspace === undefined) {
-        return await this.dispatchSubagentUnlocked(input);
-      }
-      return await workspaceExecutionLock.run(workspace, () => this.dispatchSubagentUnlocked(input), this.#lockOptions());
+      return await operation();
     } finally {
       release();
     }
@@ -1150,6 +1167,10 @@ export class CloneRuntime {
       step: input.step,
       workOrder: input.workOrder,
     });
+    const dependencyFindings = (input.workOrder.dependsOn ?? [])
+      .map((dependencyId) => this.#state.subagents[subagentKey(input.run.id, dependencyId)])
+      .filter((item): item is SubagentRun => item !== undefined && item.status === "completed" && typeof item.summary === "string" && item.summary.length > 0)
+      .map((item) => ({ workOrderId: item.workOrderId, title: item.title, summary: item.summary! }));
     const assignment: ExecutionAssignment = {
       run: input.run,
       task: input.task,
@@ -1158,6 +1179,7 @@ export class CloneRuntime {
       workOrder: input.workOrder,
       ...this.sourceAssignment(input),
       dependencyEvidence: this.dependencyEvidence(input.run.id, input.workOrder),
+      ...(dependencyFindings.length === 0 ? {} : { dependencyFindings }),
       ...(memoryContext === undefined ? {} : { memoryContext }),
       failureCatalog: this.#failureCatalog,
       ...(input.policyDecision.unrestrictedDomains === undefined || input.policyDecision.unrestrictedDomains.length === 0
@@ -1912,9 +1934,9 @@ export class CloneRuntime {
     let completion: string | undefined;
     let sessionId: string | undefined;
     // Counts belong to this attempt: a retry opens a new stream with its own
-    // budget, and the attempt ceiling bounds the total.
-    // 计数属于本次尝试：重试开启新流、拥有自己的预算，而尝试次数上限约束总量。
-    this.#budget = { modelCalls: 0, toolCalls: 0 };
+    // budget, and concurrent subagent attempts need independent counters.
+    // 计数属于本次尝试：重试开启新的流并拥有自己的预算，并发子 Agent 也需要独立计数。
+    const budget = { modelCalls: 0, toolCalls: 0 };
     const signal = this.#executionGuards.get(input.run.id)?.signal;
     const cancel = (): void => {
       if (sessionId !== undefined && adapter.cancel !== undefined) void adapter.cancel(sessionId).catch(() => undefined);
@@ -1932,7 +1954,7 @@ export class CloneRuntime {
           if (event.usage !== undefined) await this.recordExecutionUsage(input, event.usage);
           continue;
         }
-        this.assertWithinBudget(input, event);
+        this.assertWithinBudget(input, event, budget);
         await this.recordExecutionEvent(input, event, allowedEvidenceKinds);
       }
       return completion;
@@ -1948,19 +1970,19 @@ export class CloneRuntime {
    * 统计 Adapter 报告的活动，并在到达上限时停止该步骤。计数按每次执行尝试计，因为重试开启新的流
    * 与新的计数；尝试次数上限才是约束总量的东西。
    */
-  private assertWithinBudget(input: ExecutionAssignment, event: ExecutionEvent): void {
+  private assertWithinBudget(input: ExecutionAssignment, event: ExecutionEvent, budget: { modelCalls: number; toolCalls: number }): void {
     if (event.type === "model_call") {
-      this.#budget.modelCalls += 1;
+      budget.modelCalls += 1;
       const ceiling = input.workOrder?.budget.maxModelCalls;
-      if (ceiling !== undefined && this.#budget.modelCalls > ceiling) {
-        throw new BudgetExceeded(`Model call budget exceeded: ${this.#budget.modelCalls} > ${ceiling}.`, "budget-model-calls");
+      if (ceiling !== undefined && budget.modelCalls > ceiling) {
+        throw new BudgetExceeded(`Model call budget exceeded: ${budget.modelCalls} > ${ceiling}.`, "budget-model-calls");
       }
     }
     if (event.type === "tool_started") {
-      this.#budget.toolCalls += 1;
+      budget.toolCalls += 1;
       const ceiling = input.workOrder?.budget.maxToolCalls;
-      if (ceiling !== undefined && this.#budget.toolCalls > ceiling) {
-        throw new BudgetExceeded(`Tool call budget exceeded: ${this.#budget.toolCalls} > ${ceiling}.`, "budget-tool-calls");
+      if (ceiling !== undefined && budget.toolCalls > ceiling) {
+        throw new BudgetExceeded(`Tool call budget exceeded: ${budget.toolCalls} > ${ceiling}.`, "budget-tool-calls");
       }
     }
   }
@@ -2601,11 +2623,90 @@ function evidenceAuthorization(capabilities: RuntimeCapabilities): ReadonlySet<E
   return new Set(capabilities.evidenceKinds ?? ["artifact", "tool_result", "test", "observation"]);
 }
 
-function redactAuditText(value: string): string {
+function redactSecretText(value: string): string {
   return value
     .replace(/-----BEGIN [^-]+ PRIVATE KEY-----[\s\S]*?-----END [^-]+ PRIVATE KEY-----/g, "[REDACTED_PRIVATE_KEY]")
     .replace(/\b(sk|rk)-[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_TOKEN]")
     .replace(/\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_TOKEN]")
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*\b/gi, "Bearer [REDACTED]")
-    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*\S+/gi, "$1=[REDACTED]");
+    // Preserve JSON structure: quoted pairs stay quoted, and unquoted values
+    // stop at JSON punctuation instead of consuming closing quotes or braces.
+    // 保留 JSON 结构：带引号键值保持引号，无引号值在 JSON 标点处停止，避免吞掉结束引号或括号。
+    .replace(/"(api[_-]?key|token|secret|password|authorization|credential)"\s*:\s*"(?:\\.|[^"\\])*"/gi, '"$1":"[REDACTED]"')
+    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi, "$1=[REDACTED]");
+}
+
+function matchingJsonBrace(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === "\"") inString = false;
+      continue;
+    }
+    if (character === "\"") {
+      inString = true;
+    } else if (character === "{") {
+      depth += 1;
+    } else if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function redactJsonValue(value: unknown): unknown {
+  if (typeof value === "string") return redactSecretText(value);
+  if (Array.isArray(value)) return value.map(redactJsonValue);
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+      key,
+      /^(?:api[_-]?key|token|secret|password|authorization|credential)$/i.test(key)
+        ? "[REDACTED]"
+        : redactJsonValue(entry),
+    ]));
+  }
+  return value;
+}
+
+/**
+ * Redact secrets inside parseable JSON objects while preserving their
+ * structure. A regex that crosses JSON strings or punctuation can destroy a
+ * verifier's structured verdict; parsing and reserializing avoids that.
+ * 在可解析的 JSON 对象内部脱敏并保留结构。跨 JSON 字符串或标点的正则会破坏验证者的
+ * 结构化结论；先解析再序列化可以避免。
+ */
+function redactJsonFragments(text: string): string {
+  let output = "";
+  let index = 0;
+  while (index < text.length) {
+    const start = text.indexOf("{", index);
+    if (start === -1) {
+      output += text.slice(index);
+      break;
+    }
+    const end = matchingJsonBrace(text, start);
+    if (end === -1) {
+      output += text.slice(index);
+      break;
+    }
+    try {
+      const parsed: unknown = JSON.parse(text.slice(start, end + 1));
+      output += text.slice(index, start) + JSON.stringify(redactJsonValue(parsed));
+      index = end + 1;
+    } catch {
+      output += text.slice(index, start + 1);
+      index = start + 1;
+    }
+  }
+  return output;
+}
+
+function redactAuditText(value: string): string {
+  return redactSecretText(redactJsonFragments(value));
 }

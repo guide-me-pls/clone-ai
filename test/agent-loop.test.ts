@@ -1474,3 +1474,21 @@ test("a turn that used exactly its duration budget does not ask the model again"
   assert.equal(result.durationMs, 1_000);
   assert.deepEqual(events.filter((event) => event.type === "budget_exhausted"), [{ type: "budget_exhausted", kind: "duration", limit: 1_000 }]);
 });
+
+test("without a round limit the model decides when to stop after more than forty rounds", async () => {
+  const calls: AgentModelResponse[] = Array.from({ length: 45 }, (_value, index) => ({
+    content: null,
+    toolCalls: [call(`call-${index}`, "read_note", { index })],
+  }));
+  calls.push({ content: "All checks complete.", toolCalls: [] });
+  const requests: AgentModelRequest[] = [];
+  const result = await runAgentLoop({
+    model: scriptedModel(calls, requests),
+    tools: [tool("read_note", async () => ({ content: "ok" }))],
+    messages: [userMessage("finish the long task")],
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.rounds, 46);
+  assert.equal(requests.length, 46);
+  assert.equal(result.reply, "All checks complete.");
+});

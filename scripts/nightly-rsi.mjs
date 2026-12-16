@@ -177,7 +177,6 @@ async function repair(traces) {
     {
       allow: ["Read", "Write", "Edit", "Bash(node --experimental-strip-types --test:*)", "Bash(ls:*)"],
       deny: ["WebFetch", "WebSearch"],
-      maxTurns: 12,
       out: phase1,
     },
   );
@@ -206,7 +205,6 @@ async function repair(traces) {
     {
       allow: ["Read", "Write", "Edit", "Bash(npm test:*)", "Bash(npx tsc:*)", "Bash(node --experimental-strip-types --test:*)", "Bash(git diff:*)"],
       deny: ["WebFetch", "WebSearch"],
-      maxTurns: 20,
       out: phase2,
     },
   );
@@ -340,7 +338,9 @@ async function sh(command, commandArgs) {
 
 /** One headless Claude Code phase with a narrow allowlist. 一个有窄白名单的无头 Claude Code 阶段。 */
 async function claude(prompt, options) {
-  const cliArgs = ["-p", prompt, "--output-format", "json", "--max-turns", String(options.maxTurns), "--allowedTools", options.allow.join(",")];
+  // No fixed turn cap: the model stops when the phase is complete.
+  // 不设固定回合上限：阶段完成后由模型自己停下。
+  const cliArgs = ["-p", prompt, "--output-format", "json", "--allowedTools", options.allow.join(",")];
   if (options.deny.length > 0) cliArgs.push("--disallowedTools", options.deny.join(","));
   const result = await sh(CLAUDE, cliArgs);
   await writeFile(options.out, JSON.stringify({ status: result.status, stdout: result.stdout.slice(-40_000), stderr: result.stderr.slice(-10_000) }, null, 2));

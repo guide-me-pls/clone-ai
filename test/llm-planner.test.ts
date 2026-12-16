@@ -384,7 +384,7 @@ test("a decoded step and its work orders are asserted whole", async () => {
   const plan = await new LlmWorkPlanner(new ScriptedPlannerModel([proposal]))
     .plan({ query: "调研这个主题", recalledMemories: [], availableAgents: agents });
   const request = { name: "request", description: "The owner's current request and approved context.", required: true };
-  const budget = { maxDurationMs: 600_000, maxToolCalls: 100, maxAttempts: 2 };
+  const budget = { maxDurationMs: 1_800_000, maxAttempts: 2 };
 
   assert.deepEqual(plan.steps, [{
     id: "prepare",

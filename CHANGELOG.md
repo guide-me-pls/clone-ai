@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Model-decided completion, parallel verification, and GitHub iteration
+
+Default execution now lets the model decide when to stop. Planner and worker budgets no longer impose default round, model-call, or tool-call ceilings, while cancellation, repeated-call detection, provider timeouts, and a 30-minute safety ceiling remain. macOS worker capacity counts reclaimable inactive and speculative memory, so cached RAM no longer forces serial dispatch. The Main Agent gains `verify_parallel`, which runs independent read-only verifier subagents concurrently, passes completed findings to dependent work, and can dispatch one consolidated repair worker. Audit formatting labels the new tool. A new `npm run rsi:github` maintenance command runs verification lanes concurrently, deduplicates sanitized findings into GitHub issues, drives the gated repair lane in an isolated worktree, and creates a linked draft PR with checks required before opt-in auto-merge. Clean tests pass 1,727/1,727 with typecheck, regression gate, and test lint.
+
+### 模型决定结束、并行验证与 GitHub 迭代
+
+默认执行现在由模型决定何时停下。规划器与 Worker 预算不再设置默认轮次、模型调用次数或工具调用次数上限，同时保留取消、重复调用检测、Provider 超时与 30 分钟安全上限。macOS Worker 容量计入可回收的非活跃页与投机页，缓存内存不再强制串行派发。主 Agent 新增 `verify_parallel`，并行运行独立只读验证子 Agent，把完成发现传给依赖工作，并可派发一个统一修复 Worker。审计格式化器为新工具增加可读标签。新增 `npm run rsi:github` 维护命令，并行运行验证通道，把脱敏发现去重为 GitHub issue，在隔离 worktree 驱动带闸门修复通道，并创建关联 issue 的草稿 PR，检查通过后才可选自动合并。干净测试套件通过 1,727/1,727，类型检查、回归门禁与测试 lint 均通过。
+
 ### Real historical task replay across doc_translate and knowledge_base
 
 Clone AI now resolves eight selected historical development tasks across `doc_translate`, `knowledge_base`, and `knowledge_base_web` from conversation context, creates its own isolated `clone-agent/...` worktree for each, and leaves every original checkout untouched. The final frozen-manifest run resolved 8/8 tasks and 27/27 independent checks under Seatbelt. The repository test suite passes 1,702/1,702 with typecheck, regression gate, and test lint.

@@ -420,8 +420,10 @@ function riskRank(risk: RiskClass): number {
 
 function budgetForRisk(risk: RiskClass): SubagentWorkOrder["budget"] {
   return {
-    maxDurationMs: 10 * 60_000,
-    maxToolCalls: 100,
+    // The model decides when work is complete. Only a long duration ceiling
+    // and the attempt limit remain as safety bounds.
+    // 由模型决定工作何时完成。仅保留较长的时长上限与尝试次数上限作为安全边界。
+    maxDurationMs: 30 * 60_000,
     // Retrying external actions can duplicate real-world effects. The Runtime
     // may retry planning, but never repeats a risky WorkOrder automatically.
     // 重试外部动作可能造成重复副作用。Runtime 可以重试规划，但绝不能自动重复
