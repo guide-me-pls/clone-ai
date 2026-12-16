@@ -15,6 +15,30 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-16 — Real historical tasks from doc_translate and knowledge_base resolve in isolated worktrees
+
+- **Claim.** A personal agent with no configured working directory resolves all eight selected historical defects across `doc_translate`, `knowledge_base`, and `knowledge_base_web`, creates its own `clone-agent/...` worktree for each, and leaves every original checkout unchanged. The selected set covers Python and Node projects, backend and frontend behavior, and independent acceptance under offline Seatbelt.
+- **Evidence.** Final frozen-manifest results: **8/8 tasks resolved and 27/27 qualified checks passed**, 227 model calls, 8,368,590 Journal tokens and 1,857,342 ms summed per-task time with Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `max`, temperature 0, seed 20261214, one trial per task. Per-task grades and raw reports are indexed in the ignored local `.clone-ai/benchmark/real-projects-final-summary.json`. A clean checkout passed `npm test` 1,702/1,702, plus `npm run typecheck`, `npm run gate`, and `npm run lint:tests`.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-16 — Source Workers find anchors and edit before their round budget runs out
+
+- **Claim.** Built-in `search_text`/`find_files`, a hard four-call Main Agent discovery bound after worktree creation, exact-edit guidance, Worker wrap-up windows, and half/three-quarter write-progress reminders reduce repeated whole-file reads and recovery dispatches in real repositories.
+- **Evidence.** Deterministic tests cover the search tools, four-call bound and both progress checkpoints (`test/project-workspace-tools.test.ts`, `test/native-agent-worker.test.ts`, `test/agent-loop.test.ts`; 78/78 on the Worker/loop pair). Under the combined final runtime, AMM catalog completed with 18 calls / 93 s / 265 K tokens versus an earlier 38 calls / 242 s / 1.52 M tokens; AIPC finished with one 24-round Worker (31 calls, 212 s) versus an earlier 40-round failure and 68-call recovery; AMM graphic finished in one 33-round Worker instead of failing at 40 rounds and timing out at 600 s. These live changes are not one-factor ablations.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
+## 2026-12-16 — Kernel file checks stop treating prose as missing files and expand workspace aliases
+
+- **Claim.** Mechanical validation no longer fails real source tasks on dotted member access (`grid.rows/grid.cells`), slash-separated extension lists (`.mp4/.webm/.mov`), existing nested bare filenames (`EmergencyAgentForm.jsx`), or a slash after a closing code span (`/target.title`). `dispatch_task` expands a one-letter workspace alias such as `W=<worktree>` before planning, so Worker and Kernel see the same absolute paths.
+- **Evidence.** `node --experimental-strip-types --test test/verification.test.ts` passed 32/32 and `test/project-workspace-tools.test.ts` passed 9/9. After these fixes, final real runs of AIPC (2/2), web media (3/3), and web subtypes (3/3) passed Kernel and independent grading; media fell from 72 calls / 492 s to 33 calls / 202 s, subtypes from 55 calls / 437 s to 34 calls / 259 s, and the alias-fixed subtype run verified a single Worker with no recovery dispatch.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
+## 2026-12-16 — Live desktop HUD is localized on first paint and yields to modals
+
+- **Claim.** The Skydive-style desktop activity strip now renders translated labels immediately instead of flashing raw locale keys, sits beneath settings/schedule/confirm modals, and the audit tool page formats the new project-discovery and search tools.
+- **Evidence.** `test/computer-use-hud.test.ts`, `test/desktop-shell.test.ts`, `test/ui-structure.test.ts`, and `test/tool-format.test.ts` passed in the clean suite. Headless Chrome at 1200×800 displayed `实时电脑操作 / 正在执行 点击控件 / 停止电脑操作`, computed HUD `z-index: 6` below the settings modal `z-index: 11`, and a five-call audit tool page whose first headline was `查找项目：doc_translate` with no horizontal overflow. Ignored screenshots: `.clone-ai/benchmark/ui-check/main-window.png` and `audit-tools.png`.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 ## 2026-12-16 — Project-scoped source edits discover projects and stay isolated
 
 - **Claim.** Requests naming a Git project without a workspace path can now resolve an unambiguous repository, create a dedicated `clone-agent/...` worktree under the clone home, and execute the edit there while the original checkout stays untouched. `dispatch_task` and `propose_work_plan` refuse unregistered workspace paths. Generic `git diff` acceptance wording no longer demands a `.diff` or `.patch` artifact unless a diff deliverable is explicitly requested.

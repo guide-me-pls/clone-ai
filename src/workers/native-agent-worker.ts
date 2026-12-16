@@ -400,10 +400,15 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
         const wrapUpRounds = roundLimit === undefined
           ? 4
           : Math.min(8, Math.max(4, Math.ceil(roundLimit / 5)));
+        const tracksSourceWriteProgress = sourceRoot !== undefined
+          && roundLimit !== undefined
+          && roundLimit >= 10
+          && offered.some((tool) => tool.risk === "write");
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -419,12 +424,30 @@ export class NativeAgentWorker implements RuntimeAdapter {
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
           maxDurationMs: timeoutMs,
           signal: controller.signal,
-          ...(checkCalls === undefined ? {} : {
-            wrapUp: {
-              remainingRounds: wrapUpRounds,
-              instructions: `Make the smallest remaining edit now. Run the approved checks with their name argument only: ${checkCalls}. Fix any failing result if time permits, then report the actual outcome.`,
+          wrapUp: {
+            remainingRounds: wrapUpRounds,
+            instructions: checkCalls === undefined
+              ? "This is the wrap-up window. If the requested change is already written, stop exploring and report the changed files and any unverified gaps. If it is not complete, make the smallest complete edit now and report what remains."
+              : `Make the smallest remaining edit now. Run the approved checks with their name argument only: ${checkCalls}. Fix any failing result if time permits, then report the actual outcome.`,
+          },
+          ...(tracksSourceWriteProgress ? {
+            checkpoint: ({ round, maxRounds }) => {
+              if (sourceWriteOccurred) return undefined;
+              const used = round + 1;
+              if (sourceProgressReminderStage === 0 && used >= Math.floor(maxRounds / 2)) {
+                sourceProgressReminderStage = 1;
+                return `Progress checkpoint: ${used} of ${maxRounds} model rounds are in use and no file has been written yet. `
+                  + "Stop broad exploration. Use the source already read and make the smallest complete edit now with edit_file (or write_file for a new file). "
+                  + "Keep enough rounds for a concise final report.";
+              }
+              if (sourceProgressReminderStage === 1 && used >= Math.floor((maxRounds * 3) / 4)) {
+                sourceProgressReminderStage = 2;
+                return `Progress checkpoint: ${maxRounds - used + 1} model round(s) remain and no file has been written yet. `
+                  + "Make the smallest complete edit now with edit_file; do not spend the remaining rounds on more broad searches.";
+              }
+              return undefined;
             },
-          }),
+          } : {}),
           ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
             beforeFinish: ({ truncated }) => {
               if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {

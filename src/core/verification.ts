@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import {
@@ -135,6 +135,17 @@ export function extractFileExpectations(step: PlanStep): FileExpectation[] {
           const prefix = sentence.slice(0, candidateStart).replace(/[`"']$/, "");
           const suffix = sentence.slice(match.index + match[0].length);
           if (/(?:目录|文件夹|\bdirectory|\bfolder)\s*[:：]?\s*$/i.test(prefix)) continue;
+          if (candidate.startsWith("/")) {
+            const preceding = sentence.slice(0, candidateStart);
+            const delimiter = preceding.at(-1);
+            const lastBefore = preceding.slice(0, -1).at(-1) ?? "";
+            const closesCode = (lastBefore.length > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$".includes(lastBefore))
+              || [")", "]", "}", "`", '"', "'"].includes(lastBefore);
+            if ((delimiter === "`" || delimiter === '"' || delimiter === "'") && closesCode) continue;
+            const absoluteSegments = candidate.split("/").filter(Boolean);
+            const absoluteExtension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
+            if (absoluteSegments.length === 1 && !rootExtensions.has(absoluteExtension)) continue;
+          }
           // A location searched for clues is context, not a promised file.
           // 搜索线索的位置是上下文，并非承诺交付的文件。
           if (/^\s*(?:里|中|内)的线索/.test(suffix)) continue;
@@ -145,6 +156,21 @@ export function extractFileExpectations(step: PlanStep): FileExpectation[] {
           if (isNegatedPath(sentence, candidateStart)) continue;
           const segments = candidate.split(/[/\\]/);
           if (segments.length > 1) {
+            // A dotted non-final segment is usually member access, not a
+            // directory. Keep dot-directories (.github), version-like
+            // directories (v1.2) and absolute/drive paths.
+            // 带点的非末段通常是成员访问而非目录；保留点目录、版本目录和绝对/盘符路径。
+            const windowsDrive = /^[A-Za-z]:$/.test(segments[0] ?? "");
+            if (!isAbsolute(candidate) && !candidate.startsWith("~/") && !windowsDrive) {
+              // A slash-separated list of short dot-prefixed extensions is
+              // prose, not a path. Keep longer dot-directories like .github.
+              // 斜杠分隔的短点前缀扩展名列表是说明文字而非路径；保留 `.github` 等较长点目录。
+              if (segments.every((segment) => /^\.[A-Za-z0-9]{1,5}$/.test(segment))) continue;
+              const suspect = segments.slice(0, -1).some((segment) => segment.includes(".")
+                && !segment.startsWith(".")
+                && !/^v?\d+(?:\.\d+)+$/i.test(segment));
+              if (suspect) continue;
+            }
             // Only SCREAMING_SNAKE_CASE segments are code constants. A single
             // uppercase directory such as macOS's `/var/.../T/` is still a real
             // path and must remain eligible for the workspace boundary check.
@@ -283,6 +309,27 @@ export class EvidenceVerifier implements Verifier {
         if (root === undefined) continue;
         candidates.push(resolve(root, expectation.path));
       }
+      const bareFilename = !expectation.path.includes("/") && !expectation.path.includes("\\");
+      if (bareFilename) {
+        let rootFileExists = false;
+        for (const candidate of candidates) {
+          const safe = await verifiedPathInRoots(candidate, roots);
+          if (safe === undefined) continue;
+          try {
+            if ((await stat(safe)).isFile()) {
+              rootFileExists = true;
+              break;
+            }
+          } catch {
+            // A missing root candidate may still refer to a nested existing file.
+            // 根目录候选不存在时，仍可能指代工作区内的既有嵌套文件。
+          }
+        }
+        if (!rootFileExists) {
+          const nested = await uniqueNestedWorkspaceFile(roots, expectation.path);
+          if (nested !== undefined) candidates.push(nested);
+        }
+      }
     }
     let absent = candidates.length === 0;
     for (const candidate of candidates) {
@@ -334,6 +381,48 @@ export class EvidenceVerifier implements Verifier {
       ? `"${expectation.path}" was promised but does not exist on disk`
       : `"${expectation.path}" is outside the roots this step may verify or is protected`;
   }
+}
+
+/**
+ * Find a uniquely named existing file without scanning dependency caches or
+ * the machine root. Used only for bare filenames whose workspace-root path
+ * is absent.
+ * 查找唯一的同名既有文件，跳过依赖缓存与机器根目录；仅用于根路径不存在的裸文件名。
+ */
+async function uniqueNestedWorkspaceFile(
+  roots: readonly (string | undefined)[],
+  filename: string,
+): Promise<string | undefined> {
+  const matches = new Set<string>();
+  const skipped = new Set([".git", "node_modules", ".venv", "venv", "dist", "build", "coverage"]);
+  let visited = 0;
+  const walk = async (directory: string, depth: number): Promise<void> => {
+    if (depth > 6 || visited >= 5_000 || matches.size > 1) return;
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      visited += 1;
+      if (visited > 5_000 || matches.size > 1) return;
+      const fullPath = resolve(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!skipped.has(entry.name)) await walk(fullPath, depth + 1);
+      } else if (entry.isFile() && entry.name === filename) {
+        matches.add(fullPath);
+      }
+    }
+  };
+  for (const root of roots) {
+    if (root === undefined) continue;
+    const base = resolve(root);
+    if (base === resolve("/")) continue;
+    await walk(base, 0);
+    if (matches.size > 1) return undefined;
+  }
+  return matches.size === 1 ? [...matches][0] : undefined;
 }
 
 /** Acceptance criteria that could need a review, counted once per clause. 可能需要复核的验收标准，按条计数（不重复）。 */

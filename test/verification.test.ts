@@ -156,6 +156,49 @@ test("a path a plan says not to claim is not a promised file", () => {
   assert.deepEqual(extractFileExpectations(mixed).map((item) => item.path), ["out/summary.md"]);
 });
 
+test("member-access slash expressions are not promised file paths", () => {
+  const step: PlanStep = {
+    id: "member",
+    title: "Edit parser",
+    risk: "reversible_write",
+    instructions: "Update services/toolbox/parse.py; keep `grid.rows/grid.cells` unchanged. Respect .github/workflows/ci.yml and v1.2/readme.md.",
+    acceptanceCriteria: ["`grid.rows/grid.cells` keeps its shape"],
+  };
+  assert.deepEqual(extractFileExpectations(step).map((item) => item.path), [
+    "services/toolbox/parse.py",
+    ".github/workflows/ci.yml",
+    "v1.2/readme.md",
+  ]);
+});
+
+test("slash-separated extension lists are not promised file paths", () => {
+  const step: PlanStep = {
+    id: "extensions",
+    title: "Update media helper",
+    risk: "reversible_write",
+    instructions: "Update src/api/emergency/emergencyEventApi.js. It currently infers type from extensions (.mp4/.webm/.mov); keep .github/workflows/ci.yml untouched.",
+    acceptanceCriteria: ["Do not add .ts/.tsx files"],
+  };
+  assert.deepEqual(extractFileExpectations(step).map((item) => item.path), [
+    "src/api/emergency/emergencyEventApi.js",
+    ".github/workflows/ci.yml",
+  ]);
+});
+
+test("a slash after a closing code span is not an absolute file path", () => {
+  const step: PlanStep = {
+    id: "operator",
+    title: "Render caption",
+    risk: "reversible_write",
+    instructions: "Use (`shown`/target.title) for the caption; keep /tmp/report.md and /README.md.",
+    acceptanceCriteria: [],
+  };
+  assert.deepEqual(extractFileExpectations(step).map((item) => item.path), [
+    "/tmp/report.md",
+    "/README.md",
+  ]);
+});
+
 test("a step that expects a test run still needs test evidence", () => {
   const step = (instructions: string, acceptanceCriteria: string[] = []): PlanStep =>
     ({ id: "t", title: "Test", risk: "reversible_write", instructions, acceptanceCriteria });
@@ -368,6 +411,35 @@ test("a write step's declared scope is a verification root outside the workspace
   });
   assert.equal(unscoped.passed, false);
   assert.match(unscoped.summary, /outside the roots this step may verify|protected/i);
+});
+
+test("a bare filename mentioned in a worker brief resolves a unique nested project file", async (t) => {
+  const workspace = await tempDir(t, "clone-ai-nested-name-");
+  const nested = join(workspace, "src", "features", "EmergencyAgentForm.jsx");
+  await mkdir(join(workspace, "src", "features"), { recursive: true });
+  await writeFile(nested, "export default function EmergencyAgentForm() { return null; }\n", "utf8");
+  const step: PlanStep = {
+    id: "write",
+    title: "Write",
+    risk: "reversible_write",
+    instructions: "Update display handling, possibly in EmergencyAgentForm.jsx if the call site lives there.",
+    acceptanceCriteria: ["Done"],
+    sourceWorkspace: workspace,
+  };
+  const evidence: Evidence[] = [{
+    id: "ev", runId: "run-1", stepId: "write", kind: "observation", summary: "updated", createdAt: new Date().toISOString(),
+  }];
+  const unique = await new EvidenceVerifier({ workspacePath: workspace }).verify({ run: run(), plan: planFor([step]), evidence });
+  assert.equal(unique.passed, true, unique.summary);
+
+  // Duplicate basenames remain ambiguous rather than verifying an arbitrary file.
+  // 同名文件重复时保持歧义，不随意验证其中一个。
+  const other = join(workspace, "src", "other", "EmergencyAgentForm.jsx");
+  await mkdir(join(workspace, "src", "other"), { recursive: true });
+  await writeFile(other, "export default function EmergencyAgentForm() { return null; }\n", "utf8");
+  const duplicate = await new EvidenceVerifier({ workspacePath: workspace }).verify({ run: run(), plan: planFor([step]), evidence });
+  assert.equal(duplicate.passed, false);
+  assert.match(duplicate.summary, /EmergencyAgentForm\.jsx.*does not exist on disk/);
 });
 
 test("the Kernel does not mark an external step completed when the adapter only produced an artifact", async (t) => {

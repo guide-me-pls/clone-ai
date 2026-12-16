@@ -6,6 +6,30 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Real historical task replay across doc_translate and knowledge_base
+
+Clone AI now resolves eight selected historical development tasks across `doc_translate`, `knowledge_base`, and `knowledge_base_web` from conversation context, creates its own isolated `clone-agent/...` worktree for each, and leaves every original checkout untouched. The final frozen-manifest run resolved 8/8 tasks and 27/27 independent checks under Seatbelt. The repository test suite passes 1,702/1,702 with typecheck, regression gate, and test lint.
+
+### doc_translate 与 knowledge_base 的真实历史任务回放
+
+Clone AI 现在能从对话上下文定位 `doc_translate`、`knowledge_base` 与 `knowledge_base_web` 的 8 道选定历史开发任务，为每个任务自行创建隔离的 `clone-agent/...` 工作树，并保持所有原始检出不变。最终冻结 manifest 运行解决 8/8 任务并通过 27/27 个独立 Seatbelt 检查。仓库测试套件通过 1,702/1,702，类型检查、回归门禁与测试 lint 均通过。
+
+### Built-in source search, bounded discovery, and write-progress reminders
+
+Main Agent and Workers gain built-in read-only `search_text` and `find_files`. After `create_workspace`, the Main Agent may spend at most four discovery calls before dispatching the write Worker. Round-limited Workers receive a wrap-up window, and write-capable source Workers that have not edited get reminders at half and three-quarter budget. `dispatch_task` also expands one-letter workspace aliases such as `W=<worktree>` to explicit absolute paths.
+
+### 内置源码搜索、有界探索与写进度提醒
+
+Main Agent 与 Worker 新增内置只读 `search_text` 与 `find_files`。`create_workspace` 后，Main Agent 在派发写 Worker 前最多进行四次探索调用。有轮次上限的 Worker 会获得收尾窗口，具备写能力的源码 Worker 若尚未编辑，会在一半与四分之三预算时收到提醒。`dispatch_task` 还会把 `W=<worktree>` 这类单字母工作区别名展开为明确绝对路径。
+
+### Precise Kernel file expectations and desktop display fixes
+
+Mechanical file checks no longer treat dotted member access, short slash-separated extension lists, or a slash after a closing code span as promised files. A bare filename that exists uniquely inside the workspace resolves to that nested file when no root file exists. The live computer-use strip renders localized labels on first paint and sits below settings, schedule, and confirm modals; the audit view formats the new project-discovery and search tools.
+
+### 精确的 Kernel 文件期望与桌面显示修复
+
+机械文件检查不再把带点成员访问、斜杠分隔短扩展名列表或闭合代码片段后的斜杠当作承诺文件。工作区根目录不存在裸文件名时，会解析唯一的同名嵌套文件。实时电脑操作条首次绘制即使用本地化文案，并位于设置、定时与确认弹窗之下；审计视图可读地展示新的项目发现与搜索工具。
+
 ### Direct write dispatch for clear source bugs
 
 The Main Agent charter now directs a clear source bug with named modules straight into one complete write dispatch after project discovery and worktree creation. It is told not to launch a preliminary read-only Run to hunt for tests, git history or shell output, and to instruct Workers only with tools installed and listed for their workspace. Charter version 17 records the guidance change.

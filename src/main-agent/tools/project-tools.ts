@@ -128,7 +128,7 @@ export function createWorkspaceTool(options: ProjectToolsOptions): PlainKernelTo
           content: [{ type: "text", text: JSON.stringify({
             created: true,
             ...workspace,
-            note: "Edit only inside workspacePath. Keep projectRoot untouched and report the workspacePath and branch.",
+            note: "Edit only inside workspacePath. Keep projectRoot untouched. Next, call dispatch_task with this workspacePath (or propose_work_plan with it as sourceWorkspace) and let the Worker read the code. After this tool, at most four read_file/search_text/find_files calls remain before dispatch.",
           }, null, 2) }],
           details: { workspace },
         };

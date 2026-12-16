@@ -2414,7 +2414,7 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
   position: absolute;
   top: 62px;
   right: 20px;
-  z-index: 20;
+  z-index: 6;
   display: flex;
   align-items: center;
   gap: 10px;

@@ -244,6 +244,11 @@ export interface AgentLoopOptions {
   beforeFinish?: (context: { truncated: boolean }) => string | undefined;
   /** Optional earlier wrap-up and its instructions. 可选的提前收尾轮次与提示。 */
   wrapUp?: { remainingRounds: number; instructions: string };
+  /**
+   * Optional per-round checkpoint. Return text to append as a system message.
+   * 可选的逐轮检查点。返回文本时追加一条系统消息。
+   */
+  checkpoint?: (context: { round: number; maxRounds: number; remainingRounds: number }) => string | undefined;
   /** Per-call authorization; deny/ask is returned to the model as a tool error. 逐次授权；deny/ask 作为工具错误返回给模型。 */
   authorize?: (request: AgentToolRequest) => AgentToolDecision | Promise<AgentToolDecision>;
   /** Resolves an `ask`; without it an ask becomes a denial. 解决 `ask`；缺省时 ask 变为拒绝。 */
@@ -348,6 +353,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           + (options.wrapUp?.instructions ?? "Stop exploring, editing and polishing now. Run only the essential final check, then answer with a concise "
             + "summary of what was built, what was verified, and what remains unverified. Do not start new work."),
       });
+    }
+    if (remainingRounds !== undefined) {
+      const checkpoint = options.checkpoint?.({ round, maxRounds: maxRounds!, remainingRounds });
+      if (checkpoint !== undefined && checkpoint.trim().length > 0) {
+        messages.push({ role: "system", content: checkpoint });
+      }
     }
 
     // The transcript budget runs before every model call, so it bounds what

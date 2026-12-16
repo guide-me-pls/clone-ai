@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -135,6 +135,76 @@ test("a named-check source worker leaves room to write and correct an invalid ch
   } })) events.push(event);
   assert.equal(requests.length, 5);
   assert.deepEqual(checked, ["export const ready = true;\n"]);
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
+test("a round-limited worker without named checks gets a wrap-up notice", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    maxRounds: 5,
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [call("read", "read_file", { path: "state.js" })] },
+      (request) => {
+        const notice = request.messages.find((message) => String(message.content).includes("Budget notice"));
+        assert.match(String(notice?.content), /wrap-up window.*stop exploring.*unverified gaps/);
+        return { content: null, toolCalls: [call("edit", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] };
+      },
+      { content: "Changed state.js and reported the unverified check.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step,
+    risk: "reversible_write",
+    sourceWorkspace: directory,
+    workerBrief: "Change the ready flag and report the result.",
+  } })) events.push(event);
+  assert.equal(requests.length, 3);
+  assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
+test("a source write worker that explores past halfway is reminded to edit before its budget runs out", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  for (let index = 1; index <= 8; index += 1) {
+    await writeFile(join(directory, `note${index}.js`), `export const note = ${index};\n`);
+  }
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const read = (index: number) => ({ content: null, toolCalls: [call(`read${index}`, "read_file", { path: `note${index}.js` })] });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native", label: "Worker", tools: fileTools(), maxRounds: 12,
+    createClient: () => fakeClient([
+      read(1), read(2), read(3), read(4), read(5),
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /Progress checkpoint: 6 of 12 model rounds.*no file has been written.*edit_file/);
+        return read(6);
+      },
+      read(7), read(8),
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /Progress checkpoint: 4 model round\(s\) remain.*Make the smallest complete edit now/);
+        return { content: null, toolCalls: [call("write", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] };
+      },
+      { content: "Changed state.js.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Change the ready flag and report the result.",
+  } })) events.push(event);
+  assert.equal(requests.length, 10);
+  assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
   assert.equal(events.at(-1)?.type, "completed");
 });
 
@@ -526,6 +596,21 @@ test("the worker has no round cap unless the plan or owner sets one", () => {
   assert.equal(effectiveRoundLimit(undefined, undefined), undefined);
   assert.equal(effectiveRoundLimit(7, undefined), 7);
   assert.equal(effectiveRoundLimit(undefined, 9), 9);
+});
+
+test("built-in search tools locate anchors inside the workspace", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await mkdir(join(directory, "src"), { recursive: true });
+  await writeFile(join(directory, "src", "rules.py"), "def target_anchor():\n    return 1\n");
+  const tools = fileTools();
+  const search = tools.find((tool) => tool.name === "search_text");
+  const find = tools.find((tool) => tool.name === "find_files");
+  assert.ok(search);
+  assert.ok(find);
+  const found = await search.run({ name: "search_text", input: { query: "target_anchor", path: "." } }, { workspace: directory });
+  assert.match(found.output, /src\/rules\.py:1: def target_anchor/);
+  const files = await find.run({ name: "find_files", input: { pattern: "*.py", path: "." } }, { workspace: directory });
+  assert.match(files.output, /src\/rules\.py/);
 });
 
 test("one file read returns several exact ranges without crossing the source workspace", async (t) => {

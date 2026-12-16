@@ -11,6 +11,30 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-16 —— doc_translate 与 knowledge_base 的真实历史任务在隔离工作树中端到端解决
+
+- **主张。** 没有固定工作目录的 personal agent 能在 `doc_translate`、`knowledge_base` 和 `knowledge_base_web` 中独立发现项目，为每个任务自行创建 `clone-agent/...` 工作树，并使全部原始检出保持不变。这 8 道题覆盖 Python 与 Node、后端与前端行为，并在离线 Seatbelt 中独立验收。
+- **证据。** 最终冻结 manifest 结果：**8/8 任务解决、27/27 个合格检查通过**，共 227 次模型调用、8,368,590 Journal token，单题耗时合计 1,857,342 ms；Provider 为 Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`，温度 0，种子 20261214，每题一次。逐题评分与原始报告索引在忽略本地 `.clone-ai/benchmark/real-projects-final-summary.json`。干净副本 `npm test` 通过 1,702/1,702，`npm run typecheck`、`npm run gate`、`npm run lint:tests` 均通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
+## 2026-12-16 —— 源码 Worker 在轮次耗尽前定位锚点并完成编辑
+
+- **主张。** 内置 `search_text`/`find_files`、工作树建立后 Main Agent 硬性四次探索上限、精确编辑指引、Worker 收尾窗口，以及一半/四分之三写进度提醒，减少了真实仓库中的反复整文件读取与恢复派发。
+- **证据。** 确定性测试覆盖搜索工具、四次上限和两档进度检查点（`test/project-workspace-tools.test.ts`、`test/native-agent-worker.test.ts`、`test/agent-loop.test.ts`；Worker/loop 组合 78/78）。组合最终运行时下，AMM 目录为 18 次调用 / 93 秒 / 265 K token，此前为 38 次 / 242 秒 / 1.52 M token；AIPC 由单个 24 轮 Worker 完成（31 次调用、212 秒），此前曾 40 轮失败并 68 次调用恢复；AMM 图引用由单个 33 轮 Worker 完成，未再 40 轮失败并 600 秒超时。在线变化不是单因素消融。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
+## 2026-12-16 —— Kernel 文件检查不再把正文当缺失文件并展开工作区别名
+
+- **主张。** 机械验收不再因带点成员访问（`grid.rows/grid.cells`）、斜杠分隔扩展名列表（`.mp4/.webm/.mov`）、既有嵌套裸文件名（`EmergencyAgentForm.jsx`）或闭合代码片段后的斜杠（`/target.title`）而误失败。`dispatch_task` 在规划前展开 `W=<worktree>` 这类单字母工作区别名，使 Worker 与 Kernel 看到相同绝对路径。
+- **证据。** `node --experimental-strip-types --test test/verification.test.ts` 通过 32/32，`test/project-workspace-tools.test.ts` 通过 9/9。修复后最终真实运行中，AIPC（2/2）、前端媒体（3/3）与前端子类型（3/3）均通过 Kernel 和独立评分；媒体由 72 次调用 / 492 秒降到 33 次 / 202 秒，子类型由 55 次 / 437 秒降到 34 次 / 259 秒，别名修复后的子类型试跑由单个 Worker 完成且没有恢复派发。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
+## 2026-12-16 —— 桌面实时 HUD 首帧本地化并让位于弹窗
+
+- **主张。** 仿 Skydive 桌面操作条在首次绘制即显示本地化文案而不是闪现 raw locale key，层级位于设置/定时/确认弹窗之下，审计工具页能可读展示新的项目发现与搜索工具。
+- **证据。** 干净套件中 `test/computer-use-hud.test.ts`、`test/desktop-shell.test.ts`、`test/ui-structure.test.ts`、`test/tool-format.test.ts` 通过。1200×800 的 headless Chrome 显示 `实时电脑操作 / 正在执行 点击控件 / 停止电脑操作`，HUD 计算样式 `z-index: 6` 低于设置弹窗 `z-index: 11`；五条调用的审计工具页首条标题为 `查找项目：doc_translate`，无水平溢出。忽略截图：`.clone-ai/benchmark/ui-check/main-window.png`、`audit-tools.png`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
 ## 2026-12-16 —— 源码编辑自动发现项目并保持隔离
 
 - **主张。** 点明 Git 项目但没有指定工作目录的源码修改请求，现在可以解析唯一无歧义的仓库，在 clone home 下创建独立的 `clone-agent/...` 工作树并在其中执行修改，同时保持原始检出不变。`dispatch_task` 与 `propose_work_plan` 会拒绝未登记的工作区路径。验收标准中的普通 `git diff` 措辞不再索要 `.diff` 或 `.patch` 交付物，除非明确要求 diff 产物。

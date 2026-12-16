@@ -6,6 +6,382 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-16 — Expand a one-letter workspace alias in a dispatched brief
+
+**Decision.** When `dispatch_task` receives a registered `workspacePath`, look
+for a single-letter alias definition such as `W=/absolute/workspace` in the
+objective, worker brief and acceptance criteria. If the right-hand side is the
+workspace path or a path inside it, replace `W/` references in those strings
+with the absolute path before planning and execution. The Worker and Kernel
+then see the same explicit paths.
+
+**Evidence.** In a final knowledge_base_web subtype trial, the Main Agent
+defined `工作目录 W=<isolated workspace>` in its brief and then listed write
+targets as `W/src/api/...`. The Worker understood the shorthand and edited the
+correct three files in the worktree, but Kernel verification treated
+`W/src/api/...` as literal relative paths and failed all three as missing. The
+Main Agent dispatched a second 11-call Worker, raising the run to 55 model
+calls and 436 seconds after the first patch was already correct. The prompt
+already asks for absolute paths; model shorthand still occurred.
+
+**Alternatives rejected.** Ignoring unknown single-letter prefixes in the
+verifier would also hide genuinely misspelled paths like `a/src/...`.
+Replacing every relative path by suffix matching could verify the wrong file.
+Adding another prompt-only prohibition repeats a rule the model already had.
+Rewriting the Worker's brief after it ran would not fix the Kernel check.
+
+**Cost.** If a brief defines `W=<workspace>` and later uses a real subdirectory
+named `W/`, the alias expansion would redirect it. Definitions are only
+recognized when the right-hand side equals or lies inside the registered
+worktree, and active aliases use a single ASCII letter, so ordinary prose and
+longer directory names are untouched.
+
+**Reversal condition.** Remove or narrow alias expansion if a real plan uses
+`W/` as an actual directory after defining `W=<workspace>`, or if multiple
+aliases produce ambiguous replacements. If models use longer placeholders,
+prefer a structured path map in the plan over expanding more free-text forms.
+
+## 2026-12-16 — A slash after a code span is not a root absolute path
+
+**Decision.** In `extractFileExpectations`, do not start an absolute path
+candidate at a `/` that immediately follows a closing inline-code backtick or
+closing quote whose preceding character is part of a code token. Also require
+a recognized file extension for a single-component absolute path such as
+`/README.md`; multi-component absolute paths keep any short extension. Thus
+code-like `shown`/target.title and `/target.title` are ignored while
+`/tmp/report.md`, `/README.md` and `/Users/me/report.pdf` stay eligible.
+
+**Evidence.** In the real AMM figure-reference trial, the first Worker wrote a
+33-call implementation, but Kernel verification failed with
+`"/target.title" is outside the roots this step may verify or is protected`.
+The Main Agent's brief contained `` (`shown`/target.title) `` to explain that
+the caption comes from the visible reference text rather than an EFFECT-bearing
+iteration. The absolute-path regex accepted the closing backtick as a leading
+delimiter and treated `/target.title` as an absolute path. That false failure
+forced a second 33-call Worker, taking the task to 75 model calls and 578
+seconds.
+
+**Alternatives rejected.** Removing absolute-path extraction would lose
+explicit deliverables such as `/tmp/report.md`. Requiring all absolute
+candidates to be backticked would still accept the backtick delimiter in this
+case and reject common prose paths. Requiring a fixed set of extensions for
+all absolute paths would break legitimate PDF, DOCX or image outputs.
+
+**Cost.** A genuine single-component absolute deliverable with an extension
+outside the root-level set, such as `/out.pdf`, will not be auto-extracted;
+write it under a directory (`/tmp/out.pdf`) or use a structured deliverable.
+A real path immediately after a closing inline-code token with no separating
+space is also ignored.
+
+**Reversal condition.** Widen the single-component extension set if a real
+root-absolute deliverable is missed, or remove the closing-code guard if a
+real path syntax legitimately places a path directly after a closing code
+span. If prose extraction produces more operator expressions, require a
+structured file-expectation field instead of adding more punctuation rules.
+
+## 2026-12-16 — A bare filename that exists uniquely in the workspace is not a missing root file
+
+**Decision.** When `EvidenceVerifier` has a root-level filename expectation
+with no directory separator, check the workspace root first. If no file exists
+there, search the authorized roots with a bounded walk (skipping `.git`,
+`node_modules`, virtualenv and build directories, capped at depth six and
+5,000 entries). If exactly one file with that basename exists, verify that
+file. If none or more than one exists, keep the previous missing or ambiguous
+failure. Paths with a directory separator and absolute paths keep their exact
+resolution.
+
+**Evidence.** In a real knowledge_base_web subtype trial, the first Worker
+wrote the requested three-file patch, but Kernel verification failed with
+`"EmergencyAgentForm.jsx" was promised but does not exist on disk`. The Main
+Agent's brief conditionally mentioned that existing component while describing
+which file might render original-event details. The file exists under
+`src/features/emergency-agent/EmergencyAgentForm.jsx`, not at the workspace
+root. The false missing-file failure forced a second 21-call Worker, taking the
+task to 58 model calls and 582 seconds while the first patch already passed
+independent grading.
+
+**Alternatives rejected.** Ignoring every bare filename would stop verifying
+genuine root deliverables such as `README.md`. Recursively accepting the first
+basename match could verify an unrelated same-named file. Requiring every
+reference in a brief to use a full path would still leave old plans and
+conditional notes unsupported. Treating all bare filenames as context would
+dilute root-level deliverable checks.
+
+**Cost.** If a task asks the Worker to create a new root file while exactly
+one nested file with the same name already exists, the verifier will read the
+nested file instead. Ambiguous duplicate basenames still fail. The bounded
+walk runs only after the root check misses and only for bare filename
+expectations.
+
+**Reversal condition.** Reverse or require a structured deliverable field if a
+real task repeatedly intends a new root file with an already-existing unique
+nested basename. Also narrow the walk if it becomes a measurable latency cost
+or escapes the authorized roots or protected-path checks.
+
+## 2026-12-16 — A slash-separated extension list is not a promised file
+
+**Decision.** While extracting promised files from plan and Worker brief text,
+treat a relative slash-separated token as an extension list rather than a path
+when it has at least two segments and every segment is a short dot-prefixed
+token (one to five ASCII letters or digits after the dot), such as
+`.mp4/.webm/.mov` or `.ts/.tsx`. Such tokens are ignored. Real paths such as
+`.github/workflows/ci.yml` and `src/app.ts` remain promised files.
+
+**Evidence.** In a real knowledge_base_web repair trial, the first Worker
+successfully edited both target source files, but Kernel verification failed
+with `".mp4/.webm/.mov" was promised but does not exist on disk`. The sequence
+came from the Main Agent's worker brief describing filename extensions
+recognized by the existing media helper. The false missing-file promise caused
+the Main Agent to dispatch a second Worker, raising the task to 72 model calls
+and 492 seconds even though the first patch was already correct under
+independent grading. The existing dotted-member rule did not catch it because
+every segment started with a dot and was exempted as a dot-directory.
+
+**Alternatives rejected.** Ignoring the Worker brief during file-expectation
+extraction could miss genuine deliverables stated only there. Requiring a
+quoted path would reject unquoted source files. Treating every dotted
+directory as invalid would break real hidden directories such as `.github`.
+Removing mechanical file verification entirely would lose an independent check
+against fabricated deliverables.
+
+**Cost.** A relative deliverable whose path consists entirely of short
+dot-prefixed segments, such as `.config/.env`, will not be auto-extracted; it
+can still be named as an absolute path or checked by the named acceptance
+test. Longer dot-directories such as `.github/workflows/ci.yml` keep their
+existing behavior.
+
+**Reversal condition.** Widen the rule if a real relative deliverable made
+only of short dot-segments must be mechanically verified, or if a different
+slash-separated non-file notation still becomes a missing-file failure. If
+plan text needs arbitrary literal paths, use a structured deliverable field
+instead of expanding prose regexes.
+
+## 2026-12-16 — Remind a write Worker before it spends its whole budget exploring
+
+**Decision.** When a write-capable source Worker has an explicit round limit of
+at least ten rounds, check before each model call whether any file write has
+occurred. If half the rounds are used with no write, append one system
+reminder telling the Worker to stop broad exploration, use the source already
+read, and make the smallest complete edit with `edit_file` or `write_file`.
+If three quarters are used with still no write, append one firmer reminder.
+Neither reminder blocks tools or changes the hard round limit.
+
+**Evidence.** In the Geelib #1110403 AIPC real trial, the first write Worker
+made 29 `search_text` and 18 `read_file` calls before its first edit; it reached
+the 40-round limit without a final answer. A second real doc_translate trial
+showed the same pattern, with extensive reading before a late edit. Built-in
+search and the edit preference gave the Worker the right tools, but the model
+still consumed almost its entire budget before writing, forcing a costly
+recovery dispatch.
+
+**Alternatives rejected.** Hard-blocking reads at the midpoint could prevent a
+Worker from confirming one missing anchor. Raising the round cap spends more
+tokens without changing the exploration habit. Prompting only in the initial
+charter was already tried and ignored. Failing early would discard partial
+understanding and valid work.
+
+**Cost.** On a task that genuinely needs more than half its rounds for reading,
+the reminder adds two short system messages and may nudge an early edit. The
+model can still perform targeted reads; the boundary remains the existing
+round, time, and tool budgets.
+
+**Reversal condition.** Remove the midpoint reminders if real trials show
+premature edits causing more regressions than recovered runs, if median input
+tokens rise without more resolved tasks, or if Workers still exhaust their
+round limit with no write after both reminders. In that case fix the measured
+tool-result or anchoring bottleneck rather than adding more reminders.
+
+## 2026-12-16 — Member-access slash expressions are not promised files
+
+**Decision.** When extracting promised files from plan text, reject a quoted
+relative candidate whose non-final path segment contains a dot and is neither
+a dot-directory (`.github`), a version-like segment (`v1.2`), nor a drive
+prefix. Thus code expressions such as `grid.rows/grid.cells` no longer become
+Kernel file promises, while real paths (`src/app.ts`, `.github/workflows/ci.yml`,
+`v1.2/file.py`) still do. Absolute paths are unchanged.
+
+**Evidence.** In the Geelib #1110403 AIPC run, the Worker wrote the requested
+parse.py change, but Kernel verification failed with
+`"grid.rows/grid.cells" was promised but does not exist on disk`. The Main
+Agent's acceptance criterion quoted `grid.rows/grid.cells` to describe the
+data shape. The false path promise forced extra dispatch attempts and helped
+exhaust the shared call budget. The bare/quoted path regex accepts any
+slash-containing token with a short final segment, so dotted member expressions
+were mistaken for directories and files.
+
+**Alternatives rejected.** Dropping quoted candidates would miss genuine quoted
+deliverables such as `` `out/report.md` ``. Requiring the file to exist would
+break checks for newly created files. Requiring generic file-intent words for
+all relative paths would stop verifying real source files named in bug-fix
+criteria. A global rule forbidding dots in directory names rejects real
+`.github` and versioned directories.
+
+**Cost.** A rare relative path with an arbitrary dotted directory segment such
+as `release.notes/readme.md` will not be auto-extracted as a promised file
+unless written as an absolute path. Dotted member expressions with only one
+slash-joined token are still accepted if they look exactly like a filename;
+the rule targets the common `object.field/object.field` shape observed in real
+plans.
+
+**Reversal condition.** Revert or widen if a real relative deliverable lives
+under a dotted non-version directory and is no longer mechanically verified, or
+if dotted code expressions still pass as missing files. If plan text needs
+arbitrary quoted paths, use an explicit structured file field instead of
+increasing regex scope.
+
+## 2026-12-16 — Bound Main Agent discovery after a worktree exists
+
+**Decision.** In one Main Agent turn, after `create_workspace` succeeds, allow
+at most four further `read_file`, `search_text` or `find_files` calls in total.
+When that budget is spent, those tools return a clear message telling the Main
+Agent to dispatch the write Worker with the worktree it already created, or
+report a concrete blocker. `get_run_status`, `dispatch_task`,
+`get_authority`, and owner questions remain available. The `create_workspace`
+result also states that the next step is dispatch.
+
+**Evidence.** In the third Geelib #1110403 AIPC trial after adding built-in
+search, the Main Agent created one worktree and then made more than 50
+`search_text`/`read_file` calls without ever dispatching the write Worker. The
+prompt asked for at most four reads, but the model ignored the prose limit.
+Earlier #1112813 and #1110403 trials showed the same pre-dispatch exploration
+pattern, wasting hundreds of thousands of tokens and exhausting the shared
+call budget.
+
+**Alternatives rejected.** Prompt-only limits were tried and ignored. A global
+read cap would break general personal-agent questions and document work.
+Blocking reads before worktree creation would prevent checking a small contract
+needed to name the project correctly. Raising the call cap only buys more
+search loops. Letting the Main Agent write the code itself would violate the
+Main Agent/Worker boundary.
+
+**Cost.** After creating a worktree, the Main Agent may only take a small
+number of extra peeks. If the Worker fails, the Main Agent cannot page through
+the whole codebase to debug it in the same turn; it must use the Run result,
+dispatch a focused follow-up Worker, or report a blocker. Lower-bound tasks
+that genuinely need the Main Agent to inspect many source files would need
+that limitation revisited.
+
+**Reversal condition.** Raise or remove the post-worktree budget if Workers
+frequently fail from briefs that the Main Agent could have improved with a
+few more reads. If a real multi-step source task needs Main Agent inspection
+between steps, reset the budget only at explicit step boundaries instead of
+removing it globally. If the model still reaches the cap by calling
+`create_workspace` repeatedly, limit workspace creation per turn as a separate
+fix.
+
+## 2026-12-16 — Built-in read-only search for Main Agent and Workers
+
+**Decision.** Make `search_text` and `find_files` built-in read-only tools for
+Workers and expose the same two tools to the Main Agent through the Kernel tool
+table. Both reuse the existing `agent-tools` implementation with its protected
+path checks, noise-directory skips, binary detection, file-size limit,
+100,000-entry walk bound and result caps. Worker calls still pass the normal
+path gate. When the Main Agent has no real workspace, it must name an explicit
+project path; search never defaults to `/` or the home directory.
+
+**Evidence.** In the Geelib #1110403 AIPC trial, after the Worker reached its
+edit point it had no search tool for its isolated worktree. The optional
+`agent-tools` MCP server was bound to another `cwd` and is filtered out for a
+source workspace, so the Worker read all 6,210 lines of
+`services/toolbox/parse.py` in 250-line chunks across dozens of calls and hit
+its 40-round limit before editing. The Main Agent also spent 14 filesystem
+tools locating the same anchor. The Geelib #1112813 trial repeated this
+full-file paging pattern. The repository already ships a bounded
+`search_text`/`find_files` implementation, but it was only available through a
+workspace-bound MCP process.
+
+**Alternatives rejected.** Configuring MCP per worktree cannot work reliably
+because the worktree path is created at runtime and may differ per task.
+Raising round and token budgets spends more without removing full-file paging.
+Prompt-only "use targeted reads" gives the model no targeted tool to call.
+Adding shell `grep`/`find` would widen the Worker's execution surface and
+command sandbox much more than needed for two read-only operations.
+
+**Cost.** Two extra tool schemas enter Worker and Main Agent prompts. A broad
+search can still walk up to 100,000 entries in one call, bounded by the
+existing implementation, and a configured `agent-tools` MCP server may expose
+duplicate similarly named tools for a matching workspace. Built-in search is
+read-only and cannot replace write evidence or acceptance checks.
+
+**Reversal condition.** Remove Main Agent exposure or one of the two tools if
+prompt size or duplicate tool choices reduce quality. If a search bypasses the
+protected-root or workspace gate, fix or disable the built-in path rather than
+relying on the model. If searching large repositories exceeds the existing
+budget frequently, raise only the measured walk limit or require a narrower
+subdirectory.
+
+## 2026-12-16 — Bound pre-dispatch reads and prefer exact edits
+
+**Decision.** For a clear source bug whose target modules are already named,
+the Main Agent reads at most four targeted `read_file` windows for contracts
+and anchors, then creates the worktree and dispatches the write Worker. Deeper
+source study belongs to the Worker inside the worktree. The fixed Worker
+contract tells it to use `edit_file` with exact excerpts for a small change to
+an existing file instead of rewriting a large file with `write_file`.
+
+**Evidence.** In the Geelib #1112813 AMM figure-reference trial, the Main Agent
+spent 24 model calls and repeated `read_file` across the renderer before its
+first dispatch. The Worker then tried to output a whole large file and ended
+with `finish_reason: length` under the 16,384-token completion cap. The second
+dispatch was still running when the 480-second case deadline expired, leaving
+zero accepted checks. The patch attempt was judged unresolved 0/1. The same
+pattern also appeared in earlier doc_translate trials where Main Agent reading
+dominated tokens before any write Worker started.
+
+**Alternatives rejected.** Raising the completion cap and timeout alone lets a
+model rewrite whole files and hides the exploration cost. Removing read tools
+from the Main Agent prevents checking real interface contracts. Forbidding
+`write_file` breaks new-file creation and legitimate large rewrites. A fixed
+tool-call cap without guidance teaches a pattern only after wasting calls.
+
+**Cost.** The Main Agent may dispatch with less context than a long reading
+pass would gather, so the write Worker has to read more. The four-window limit
+applies to clear source edits with named modules, not to open-ended research or
+review requests. Exact edits take more tool calls than one whole-file write
+when a change is actually large.
+
+**Reversal condition.** Raise or remove the four-window bound if direct
+dispatches fail more often from missing Main Agent context than they save.
+Relax the `edit_file` preference for new files or when a genuine full-file
+rewrite is smaller than several excerpts. If Workers still hit output limits,
+address the generation budget or file output tool separately.
+
+## 2026-12-16 — Every round-limited Worker gets a wrap-up window
+
+**Decision.** When a Worker has a round limit, send the `runAgentLoop` budget
+notice near the end of that budget even when no named acceptance check is
+installed. Workers with named checks keep the existing check-oriented notice.
+Other Workers are told to stop exploring if the requested change is already
+written and report changed files and unverified gaps, or to make the smallest
+complete edit and report. Hitting the hard round limit still fails; this does
+not auto-accept an unfinished patch.
+
+**Evidence.** In the Geelib #1110403 AIPC figure-heading trial on Magpie
+DeepSeek V4.1 Flash at `max`, the Worker wrote the complete correct patch into
+the isolated worktree and independent grading passed 2/2, but it kept reading
+the 6,000-line parser for context until the 40-round limit. The Kernel marked
+the Run failed and the Main Agent eventually timed out, while the patch on disk
+was already correct. The generic Worker path had no wrap-up notice because
+`wrapUp` was only supplied when `run_check` existed.
+
+**Alternatives rejected.** Raising the round limit spends more tokens and
+still ends in the same loop. Treating every max-round Worker as complete would
+accept half-written edits. Telling only the Main Agent to shorten the brief
+does not help a Worker that already has the correct objective but keeps
+exploring. Limiting reads globally would hurt tasks that genuinely need broader
+context.
+
+**Cost.** A Worker near its limit may stop without checking every related file
+and report those checks as unverified. The notice is one system message per
+round-limited step and only appears inside the wrap-up window. Named-check
+Workers are unchanged.
+
+**Reversal condition.** Remove the generic notice or move it later if
+round-limited Workers stop with missing edits that a continued pass would have
+completed. If Workers still reach the hard limit after making complete edits,
+fix the specific tool loop or auto-stop condition rather than auto-marking
+max-turn runs complete.
+
 ## 2026-12-16 — A clear source bug goes straight to one write dispatch
 
 **Decision.** Guide the Main Agent to resolve a named project, create its

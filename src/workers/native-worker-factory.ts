@@ -15,6 +15,7 @@ import { basename, join, resolve } from "node:path";
 
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
 import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
+import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
@@ -99,6 +100,52 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
   // 闸门批准的那个文件。
   const resolveInWorkspace = (workspace: string, path: string): string => resolve(workspace, path);
   return [
+    {
+      name: "search_text",
+      description:
+        "Search files under a directory and return matching lines as `path:line: text`. "
+        + "Use this to locate symbols and edit anchors instead of reading an entire large file.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Literal text, or a regular expression when regex is true." },
+          path: { type: "string", description: "Directory or file to search. Defaults to the workspace." },
+          glob: { type: "string", description: "Only search files whose base name or relative path matches this glob." },
+          regex: { type: "boolean", description: "Treat query as a regular expression. Defaults to false." },
+          caseSensitive: { type: "boolean", description: "Match case-sensitively. Defaults to false." },
+          maxResults: { type: "number", description: "Maximum matching lines to return. Defaults to 50." },
+          context: { type: "integer", minimum: 0, maximum: 8, description: "Lines before and after each match. Defaults to zero." },
+        },
+        required: ["query"],
+      },
+      risk: "read",
+      pathOf: (input) => String(input.path ?? "."),
+      run: async (call, { workspace }) => {
+        const result = await runAgentTool("search_text", call.input, { cwd: workspace });
+        return { output: result.text, ...(result.isError === true ? { isError: true } : {}) };
+      },
+    },
+    {
+      name: "find_files",
+      description:
+        "Find files under a directory by glob and return their relative paths. "
+        + "Use this before opening files when the path is not known.",
+      parameters: {
+        type: "object",
+        properties: {
+          pattern: { type: "string", description: "Glob to match; ** crosses directories." },
+          path: { type: "string", description: "Directory to search. Defaults to the workspace." },
+          maxResults: { type: "number", description: "Maximum paths to return. Defaults to 200." },
+        },
+        required: ["pattern"],
+      },
+      risk: "read",
+      pathOf: (input) => String(input.path ?? "."),
+      run: async (call, { workspace }) => {
+        const result = await runAgentTool("find_files", call.input, { cwd: workspace });
+        return { output: result.text, ...(result.isError === true ? { isError: true } : {}) };
+      },
+    },
     {
       name: "read_file",
       description:

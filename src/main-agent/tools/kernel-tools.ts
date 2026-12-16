@@ -34,6 +34,7 @@ import { recentFileChangesTool } from "./recent-changes.ts";
 import { dailyWorkspaceDigestTool } from "./daily-digest.ts";
 import { readFileTool } from "./read-file.ts";
 import { createWorkspaceTool, findProjectTool } from "./project-tools.ts";
+import { findFilesTool, searchTextTool } from "./search-files.ts";
 import { isAgentWorkspace } from "../../core/agent-workspace.ts";
 
 export interface KernelToolsOptions {
@@ -966,6 +967,14 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
     dataDirectory: options.dataDirectory,
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
     ...(options.query === undefined ? {} : { query: options.query }),
+  }));
+
+  register(searchTextTool({
+    ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+  }));
+
+  register(findFilesTool({
+    ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
   }));
 
   register(findProjectTool({

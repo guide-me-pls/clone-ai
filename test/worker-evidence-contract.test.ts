@@ -198,7 +198,7 @@ test("a read-only step is never offered a write tool, even when the whole files 
     // 跑完整个执行只是为了走到模型请求。
   }
 
-  assert.deepEqual(offered[0], ["read_file", "list_directory"]);
+  assert.deepEqual(offered[0], ["search_text", "find_files", "read_file", "list_directory"]);
   await assert.rejects(access(join(directory, "sneaky.txt")), /ENOENT/);
 });
 

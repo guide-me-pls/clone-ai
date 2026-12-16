@@ -23,7 +23,7 @@ import { WORKER_BRIEF_MAX_CHARS } from "../../planning/worker-brief.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
 import { Type } from "typebox";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export interface DispatchTaskOptions {
   dataDirectory: string;
@@ -87,6 +87,33 @@ export interface DispatchTaskInput {
  */
 export const ACCEPTANCE_CRITERIA_KEY = "acceptanceCriteria";
 export const ACCEPTANCE_CRITERIA_ALIAS = "acceptance_criteria";
+
+/**
+ * Expand a one-letter path alias defined in a brief, such as `W=/workspace`,
+ * when it names the registered worktree or a path inside it. The Worker and
+ * Kernel then both read explicit absolute paths instead of shorthand.
+ * 展开简报中代表已登记工作区或其内部路径的单字母别名，如 `W=/workspace`，
+ * 使 Worker 与 Kernel 都看到明确的绝对路径而非简写。
+ */
+export function expandWorkspaceAliases(text: string, workspacePath: string | undefined): string {
+  if (workspacePath === undefined || text.length === 0) return text;
+  const root = resolve(workspacePath);
+  const aliases = new Map<string, string>();
+  for (const match of text.matchAll(/(?:^|[\s，,；;（(])([A-Za-z])\s*=\s*(\/[^\s。；;，,）)`"']+)/g)) {
+    const alias = match[1]!;
+    const value = match[2]!.replace(/[.。]+$/, "");
+    const resolved = resolve(value);
+    const rel = relative(root, resolved);
+    if (resolved === root || (rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel))) {
+      aliases.set(alias, resolved);
+    }
+  }
+  let expanded = text;
+  for (const [alias, value] of aliases) {
+    expanded = expanded.replace(new RegExp(`\\b${alias}/`, "g"), `${value}/`);
+  }
+  return expanded;
+}
 
 /**
  * The criteria under one key: an array of strings, or one non-empty string.
@@ -230,16 +257,19 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
         const settings = options.settings ?? options.loadSettings === undefined
           ? options.settings
           : await options.loadSettings();
+        const expand = (text: string): string => targetWorkspace === undefined
+          ? text
+          : expandWorkspaceAliases(text, targetWorkspace);
         const result = await runQuery(
           options.dataDirectory,
-          validated.task.objective,
+          expand(validated.task.objective),
           {
             kind: "query",
             payload: {
               source: "main-agent",
               responsibility: validated.task.responsibility,
-              acceptanceCriteria: validated.task.acceptanceCriteria,
-              ...(validated.task.workerBrief === undefined ? {} : { workerBrief: validated.task.workerBrief }),
+              acceptanceCriteria: validated.task.acceptanceCriteria.map(expand),
+              ...(validated.task.workerBrief === undefined ? {} : { workerBrief: expand(validated.task.workerBrief) }),
               ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
             },
           },

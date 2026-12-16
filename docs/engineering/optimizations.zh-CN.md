@@ -26,6 +26,74 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— doc_translate 与 knowledge_base 的真实历史任务端到端通过
+
+- **目标与假设。** personal agent 应当能从对话上下文定位项目、自行创建隔离工作树，并在没有固定工作目录时修复真实历史缺陷。本轮共享运行时的改动加入内置只读源码搜索、工作树建立后限制 Main Agent 探索、写 Worker 轮次进度提醒、Kernel 文件期望排除正文表达式，以及展开简报中的工作区别名。取舍：[项目发现与隔离工作树](../architecture/trade-offs.zh-CN.md)、[内置搜索](../architecture/trade-offs.zh-CN.md)、[有界探索](../architecture/trade-offs.zh-CN.md)、[直接写派发](../architecture/trade-offs.zh-CN.md)、[Worker 收尾与进度提醒](../architecture/trade-offs.zh-CN.md)、[Kernel 文件期望](../architecture/trade-offs.zh-CN.md) 与 [工作区别名](../architecture/trade-offs.zh-CN.md)。
+- **改动。** Main 与 Worker 工具表新增 `search_text`、`find_files`；`create_workspace` 派发的写入限定在登记工作树；有轮次上限的写 Worker 在一半和四分之三预算时收到进度检查点；`EvidenceVerifier` 不再把成员访问、扩展名列表和代码片段后的斜杠当成路径，并在根目录没有裸文件名时解析唯一嵌套文件；`dispatch_task` 把 `W=<workspace>` 简写展开为绝对路径。主要文件：`src/agent/loop.ts`、`src/main-agent/native-runtime.ts`、`src/main-agent/prompt.ts`、`src/main-agent/tools/search-files.ts`、`src/main-agent/tools/dispatch-task.ts`、`src/workers/native-agent-worker.ts`、`src/workers/native-worker-factory.ts`、`src/workers/native-worker-prompt.ts`、`src/core/verification.ts` 及桌面工具格式化。
+- **功能验收。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts test/native-agent-worker.test.ts test/verification.test.ts test/agent-loop.test.ts test/mcp.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts test/tool-format.test.ts` 通过。干净副本中 `npm test` 通过 1,702/1,702，`npm run typecheck`、`npm run gate`、`npm run lint:tests` 通过。新增校验用例覆盖成员访问、扩展名列表、闭合代码片段后斜杠、嵌套裸文件名与工作区别名展开。
+- **Benchmark run。**
+  - **命令。** 每个历史任务使用独立 fake `HOME`、真实仓库镜像，并预置一条说明日常开发目录的历史对话：
+
+    ```sh
+    /usr/bin/caffeinate -s -i -m /opt/homebrew/bin/node --experimental-strip-types \
+      .clone-ai/benchmark/geelib-doc-translate-20261216/run_agent_case.mjs <doc-task-id> 600 max
+    /usr/bin/caffeinate -s -i -m /opt/homebrew/bin/node --experimental-strip-types \
+      .clone-ai/benchmark/knowledge-base-historical-20261216/run_kb_case.mjs <kb-task-id> 600 max
+    ```
+    Python 后端任务使用 `benchmark/real-coding/replay.py grade --dataset ... --manifest ... --out ... --only <task-id>` 在断网 Seatbelt 中评分；Node 前端任务使用 `GRADE_OUT=... /opt/homebrew/bin/node .clone-ai/benchmark/knowledge-base-historical-20261216/grade_js_case.mjs <task-id> candidate`。
+  - **输入。** 4 个 `doc_translate` 历史缺陷（AIPC 旧表头、AMM 目录配置、AMM 图页适用性范围、AMM 图引用）、2 个 `knowledge_base` 后端缺陷（私有化鉴权放行、PIT/search_after 切片分页）、2 个 `knowledge_base_web` 前端缺陷（应急子类型标签、详情媒体去重）。冻结 manifest：`doc_translate` `592be5f08d0d5d07af041dfa12b3f08d174bca90af68d25392486751a8425280`；`knowledge_base` `d4ec8edb12b10d2c82bd80a2dd2082674bfb3889307b7c6ba6f79d6f54ece5fd`；`knowledge_base_web` `d319103952b630ddf002ac49c2e2d1918c41d60507d0045f68f02d9869566a5f`。
+  - **评分参数。** Provider `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`，温度 0，种子 20261214，每题一次，40 轮，32,768 completion tokens，单题 600 秒超时，doc 任务 80 次模型调用、knowledge 任务 100 次，最多同时运行两个真实试跑。独立离线评分在全新副本中用冻结父版本与已知修复执行。
+  - **结果。** **8/8 真实任务解决，27/27 个合格检查通过**，共 227 次模型调用、8,368,590 Journal token，单题耗时合计 1,857,342 ms；8 次运行均创建独立工作树，原始检出保持干净。结果索引为忽略本地 `.clone-ai/benchmark/real-projects-final-summary.json`，逐题原始报告与评分在忽略的两个 benchmark 根目录。
+- **执行链路。** 套件复用同一个 Magpie 网关，每次并行两个任务以限制墙钟时间。每题都从无 workspacePath 开始；`find_project` 结合历史和 fake-home 上下文选对仓库（存在 `_web` 同级仓库时也能区分），`create_workspace` 创建 `clone-agent/...` 工作树，Main Agent 派发写 Worker。最终每次任务落在 12–40 次模型调用、54–435 秒内；复跑中观察到的整链路耗时/开销变化包括：媒体去重 72 → 33 次调用、492 → 202 秒；子类型标签 55 → 34 次调用、437 → 259 秒；AIPC 表头 68 → 31 次调用、472 → 212 秒；AMM 目录 38 → 18 次调用、1.52 M → 265 K Journal token。这些是组合运行时的观察，不是单因素消融。
+- **优点。** 8 个真实任务全部通过正常 personal-agent 路径完成，拥有可发现的项目根、可复核分支和独立验收，且未改动所有者的活检出。共享运行时规则都有确定性测试。
+- **缺点 / 下次。** AMM 渲染与分页这类高难任务仍需 27–33 个 Worker 轮次和超过 1 M token；8 道精选任务单次 8/8 通过不等于对 50 道任务达到统计意义上的 95% 保证。早期 9 次真实尝试暴露过验收器误判或题面契约不清；失败历史保留在忽略目录中，夹具题面现在明确写出可观察的 HTML/数据契约。Worker 在这些仓库仍没有已安装的 Python/Node 测试命令，编辑后复核依赖源码检查。最后一项运行时改动（工作区别名展开）由最终子类型复跑与确定性测试验证，其余 7 次运行在紧邻版本完成；所有候选补丁都用最终 manifest 重新独立评分。
+- **推翻条件。** 各规则只在对应取舍条目写明的条件下撤回；如果更大范围任务中出现真实的非别名单字母目录，或嵌套同名解析验证了错误文件，应缩窄对应规则，而不是取消独立验收。
+
+### 2026-12-16 —— 派发简报中的工作区别名展开为绝对路径
+
+- **目标与假设。** 模型有时在 Worker 简报中定义 `W=<worktree>` 简写，随后把文件写成 `W/src/...`。在规划前展开别名，让 Worker 与 Kernel 看到同一组明确路径。[取舍](../architecture/trade-offs.zh-CN.md)。
+- **改动。** `src/main-agent/tools/dispatch-task.ts` 的 `expandWorkspaceAliases` 识别右侧等于或位于已登记 `workspacePath` 内的单字母别名，并在 objective、acceptanceCriteria 和 workerBrief 中展开。
+- **验收。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts` 通过 9/9，覆盖工作树内别名展开及外部根不展开。新运行时上的最终子类型试跑由单个 Worker 完成：34 次调用、259 秒，Kernel 通过，独立评分 3/3。
+- **执行链路。** 该行为来自一次真实 `knowledge_base_web` 子类型试跑：第一个 Worker 已写对补丁，但 Kernel 校验按字面查找 `W/src/...`，使运行达到 55 次调用、437 秒。加入展开后同一任务为 34 次调用、259 秒且没有恢复派发。确定性测试未调用模型。
+- **优点 / 缺点。** Main Agent 生成的简写不再与 Kernel 路径校验冲突。若简报一边定义 `W=<worktree>` 一边把 `W/` 当真实子目录，会被重映射；取舍条目记录了推翻条件。
+- **推翻条件。** 如果真实相对 `W/` 目录跟在单字母工作区定义之后，或模型开始使用更长占位符，应缩窄或改用结构化路径映射。
+
+### 2026-12-16 —— 写 Worker 在耗尽轮次前获得进度检查点
+
+- **目标与假设。** 有写能力的源码 Worker 可能在编辑前花掉大部分 40 轮预算。`runAgentLoop` 增加可选逐轮 `checkpoint`；`NativeAgentWorker` 对不少于十轮的源码写步骤使用它：未发生写入时，在一半预算和四分之三预算各追加一条提醒。[取舍](../architecture/trade-offs.zh-CN.md)。
+- **改动。** `src/agent/loop.ts`、`src/workers/native-agent-worker.ts`，并在 `test/native-agent-worker.test.ts` 中用脚本化回归验证一半与四分之三提醒只在首次真实写入前触发。
+- **验收。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/agent-loop.test.ts` 通过 78/78。最终组合运行时中，AIPC 由 24 个 Worker 轮次完成（31 次调用、212 秒），此前曾出现 40 轮 Worker 失败和 68 次调用恢复；AMM 图引用由单个 33 轮 Worker 完成（40 次调用、404 秒），此前曾在 40 轮失败并在 600 秒超时。
+- **Benchmark run。** 与上方真实历史基准相同的 Magpie DeepSeek V4.1 Flash `max`、温度 0、种子 20261214、40 轮设置；逐题报告在忽略的 doc 基准目录。在线对比观察的是组合运行时，不是单独消融提醒。
+- **优点 / 缺点。** Worker 保留针对性读取工具并在硬上限内完成，只增加两条短消息。对特别依赖阅读的任务，中点提醒可能让模型略早编辑。
+- **推翻条件。** 如果早编辑导致回退增加或 token 上升而解决数没有增加，或两次提醒后仍未写入并耗尽轮次，就移除或调整检查点。
+
+### 2026-12-16 —— 内置源码搜索与有界探索取代盲目翻页
+
+- **目标与假设。** Main Agent 与 Worker 需要在没有固定 cwd 的真实仓库里定位锚点，而非反复读取整文件。新增内置只读 `search_text`、`find_files`，`create_workspace` 后 Main Agent 最多再探索四次，Worker 优先用 `edit_file` 做精确替换，所有有轮次上限的 Worker 获得收尾窗口。[取舍](../architecture/trade-offs.zh-CN.md)。
+- **改动。** `src/main-agent/tools/search-files.ts`、`src/main-agent/tools/kernel-tools.ts`、`src/main-agent/native-runtime.ts`、`src/workers/native-worker-factory.ts`、`src/workers/native-worker-prompt.ts`、`src/main-agent/prompt.ts` 及桌面审计标签/测试。
+- **验收。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts test/native-agent-worker.test.ts test/prompt-snapshot.test.ts test/tool-format.test.ts test/mcp.test.ts` 通过；硬性四次探索上限与内置搜索均有确定性覆盖。真实试跑中，AMM 目录由此前 38 次调用 / 242 秒 / 1.52 M token（旧 harness 上限）降到 18 次调用 / 93 秒 / 265 K token；AIPC 由 68 次 / 472 秒降到 31 次 / 212 秒。
+- **Benchmark run。** 命令与参数同上；原始报告在忽略的 `.clone-ai/benchmark/geelib-doc-translate-20261216/runs/`，最终评分在其 `grades-final/`。目录任务的对比也受到 completion token 上限、题面与检查点路径变化影响，因此只是观察，不是单变量实验。
+- **优点 / 缺点。** 探索有针对性，并在工作树建立后停止；Main Agent 不会在派发前翻遍仓库。短任务也会承担额外工具 Schema 和可能的编辑后复核。
+- **推翻条件。** 如果 Worker 因简报信息不足而失败，可提高探索上限；如果提示词变大损害工具选择，移除 Main 暴露；搜索越出授权根时继续保留路径过滤。
+
+### 2026-12-16 —— Kernel 文件期望不再把正文当成缺失文件
+
+- **目标与假设。** 机械文件验收必须检查真实交付物，但不能被代码表达式、扩展名列表、既有嵌套文件名或斜杠运算符误伤。[取舍：成员访问、扩展名列表、嵌套裸文件名、代码片段后斜杠](../architecture/trade-offs.zh-CN.md)。
+- **改动。** `src/core/verification.ts` 中 `extractFileExpectations` 与 `EvidenceVerifier` 现在忽略带点成员访问段、斜杠分隔短扩展名列表、闭合代码片段后的 `/`；拒绝未知扩展名的单段绝对路径；在根目录不存在裸文件名时解析工作区唯一的同名嵌套文件。`test/verification.test.ts` 为每条规则加回归。
+- **验收。** 干净套件中 `node --experimental-strip-types --test test/verification.test.ts` 通过 32/32。真实误判已修复：`grid.rows/grid.cells`（AIPC）、`.mp4/.webm/.mov` 与 `EmergencyAgentForm.jsx`（前端媒体/子类型）、`/target.title`（AMM 图引用）。最终 AIPC（2/2）、媒体（3/3）、子类型（3/3）均通过 Kernel 与独立评分，未再出现缺失文件重试。
+- **Benchmark run。** 命令与参数见上方真实任务块；最终评分与原始报告保留在忽略的本地产物。
+- **优点 / 缺点。** 假缺失不再迫使额外 Worker，真实交付物仍会被检查。若承诺的根级裸文件与唯一嵌套文件同名，会在嵌套位置验证；明确目录路径可避免歧义。
+- **推翻条件。** 若真实带点目录、扩展名根文件或嵌套同名交付物被误验，按对应取舍条目撤回该条规则。
+
+### 2026-12-16 —— 桌面实时操作条使用本地化文案并位于弹窗之下
+
+- **目标与假设。** 仿 Skydive 的实时活动条首次绘制不应闪现 raw locale key，也不能遮住设置/定时/确认弹窗；审计工具页应可读地展示新的源码发现工具。[取舍：仿 Skydive 桌面实时闭环](../architecture/trade-offs.zh-CN.md)。
+- **改动。** `apps/desktop/ui/app.js` 在调用 `renderComputerUseHud` 前应用 `/api/config` 的 UI strings；`apps/desktop/ui/components.css` 把 HUD 层级降低到弹窗之下；`test/computer-use-hud.test.ts` 守护两项行为。
+- **验收。** 干净套件中 `node --experimental-strip-types --test test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts test/tool-format.test.ts` 通过。1200×800 的 headless Chrome 显示 HUD 文案 `实时电脑操作 / 正在执行 点击控件 / 停止电脑操作`（无 raw key），计算样式 HUD `z-index: 6` 小于设置弹窗 `z-index: 11`；展开的审计工具页显示 5 次调用，首条标题 `查找项目：doc_translate`，无水平溢出。截图保留在忽略的 `.clone-ai/benchmark/ui-check/main-window.png` 与 `audit-tools.png`。
+- **执行链路。** 视觉检查启动临时本地 companion 服务，使用合成 Journal/回合与受控 dashboard 响应，再通过 CDP 控制 headless Chrome。没有调用模型 Provider 或消耗 token。
+- **优点 / 缺点。** 实时条首帧即为本地化文案，不再覆盖整页设置。该 CSS 规则作用于所有 HUD；未来层级更低的弹窗需要主动提高自身层级。
+- **推翻条件。** 如果电脑操作活跃时必须在设置页上方继续显示 HUD，或未来弹窗有意使用更低的层级，就重新评估。
+
 ### 2026-12-16 —— 描述清楚的源码缺陷直接派发写入任务
 
 - **目标和改动。** `MAIN_AGENT_CHARTER` 版本 17 指导 Main Agent 把描述清楚的源码缺陷直接交给一个完整的写任务，不再先启动只读 Worker 寻找测试、git 历史或 shell 输出。它也明确 Worker 只有文件工具与工作区实际安装并列出的验收工具，所以除非这些工具存在，不应要求 grep、`git log`、`git show` 或测试命令。`src/main-agent/prompt.ts`、`test/worker-brief.test.ts`；[取舍](../architecture/trade-offs.zh-CN.md)。

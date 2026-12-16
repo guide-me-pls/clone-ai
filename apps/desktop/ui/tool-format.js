@@ -63,6 +63,8 @@
     remember: "summary",
     find_project: "project",
     create_workspace: "projectRoot",
+    search_text: "query",
+    find_files: "pattern",
   };
   const MAX_TEXT = 240;
   const MAX_HEADLINE = 300;
@@ -96,6 +98,8 @@
     if (name === "remember") return text("summary") ? `写入记忆：${text("summary")}` : "写入记忆";
     if (name === "find_project") return text("project") ? `查找项目：${text("project")}` : "查找项目";
     if (name === "create_workspace") return text("projectRoot") ? `创建独立工作区：${text("projectRoot")}` : "创建独立工作区";
+    if (name === "search_text") return text("query") ? `搜索源码：${text("query")}` : "搜索源码";
+    if (name === "find_files") return text("pattern") ? `查找文件：${text("pattern")}` : "查找文件";
     return `调用 ${name}`;
   }
   function valueMarkup(value) {

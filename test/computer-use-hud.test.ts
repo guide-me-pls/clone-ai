@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -34,4 +34,17 @@ test("the dashboard exposes the last computer-use tool for the live desktop HUD"
   assert.equal(dashboard.active[0]?.currentTool, "computer-use.click");
   const page = await fetch(`${server.url}/`);
   assert.match(await page.text(), /id="computer-use-hud"/);
+});
+
+test("the live desktop HUD renders after localized UI strings are applied", async () => {
+  const source = await readFile(join(process.cwd(), "apps/desktop/ui/app.js"), "utf8");
+  const css = await readFile(join(process.cwd(), "apps/desktop/ui/components.css"), "utf8");
+  const dashboardAssignment = source.indexOf("state.dashboard = dashboard;");
+  const chromeApplied = source.indexOf("applyChrome(", dashboardAssignment);
+  const hudRendered = source.indexOf("renderComputerUseHud();", dashboardAssignment);
+  const hudZIndex = Number(/\.skydive-hud\s*\{[^}]*z-index:\s*(\d+)/s.exec(css)?.[1] ?? NaN);
+  assert.ok(dashboardAssignment >= 0);
+  assert.ok(chromeApplied > dashboardAssignment, "the refresh path must apply UI strings before rendering the HUD");
+  assert.ok(hudRendered > chromeApplied, "the HUD must render with translated labels instead of raw locale keys");
+  assert.ok(hudZIndex < 10, "the HUD must sit below schedule, settings and confirm modals");
 });

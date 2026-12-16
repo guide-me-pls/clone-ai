@@ -312,13 +312,13 @@ test("a Chinese prohibition in the brief is not a write grant", () => {
 });
 
 test("the charter names the brief contract and its version moved", () => {
-  // 17 carries direct source dispatch and installed-tool guidance; 16 context-based project discovery and isolated worktrees; 15 the
+  // 19 adds built-in read-only search; 18 bounds pre-dispatch reads and prefers exact edits; 17 direct source dispatch and installed-tool guidance; 16 context-based project discovery and isolated worktrees; 15 the
   // plan-completeness rule; 14 the ask_owner rule; 13 the
   // conversation-scoped continuation rule; 12 the on-demand learned-folder
   // rule; 11 the read_file and dispatch-result rules.
-  // 17 包含直接源码派发与已安装工具提示；16 是上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
+  // 19 增加内置只读搜索；18 限制派发前读取并优先精确编辑；17 是直接源码派发与已安装工具提示；16 是上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
   // 13 是按对话解析续做；12 是已知文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 17);
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 19);
   assert.match(MAIN_AGENT_CHARTER, /workerBrief/);
   assert.match(MAIN_AGENT_CHARTER, /complete prompt its worker receives/);
   assert.match(MAIN_AGENT_CHARTER, /absolute path or `~\/\.\.\.`/);
@@ -330,6 +330,8 @@ test("the charter names the brief contract and its version moved", () => {
   assert.match(MAIN_AGENT_CHARTER, /call create_workspace/);
   assert.match(MAIN_AGENT_CHARTER, /Do not launch a preliminary read-only Run/);
   assert.match(MAIN_AGENT_CHARTER, /Do not instruct it to run grep/);
+  assert.match(MAIN_AGENT_CHARTER, /at most four combined read_file, search_text and find_files calls/);
+  assert.match(MAIN_AGENT_CHARTER, /search_text, find_files/);
   assert.match(MAIN_AGENT_CHARTER, /refers to work this conversation already established/);
   assert.match(MAIN_AGENT_CHARTER, /Never resume another task's run/);
   assert.match(MAIN_AGENT_CHARTER, /call ask_owner with a short question/);

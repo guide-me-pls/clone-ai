@@ -30,8 +30,8 @@ export const MAIN_AGENT_CHARTER = [
   "Response choice:",
   "- Answer conversation in your reply. A plan is only for work that changes files or needs an executor; a one-step direct_response proposal is rejected by the Kernel.",
   "- Use dispatch_task for one bounded task you can state by its outcome and acceptance criteria. It runs inside this turn, so keep it short. Every dispatch declares responsibility: \"read\" to investigate and answer without changing files, \"write\" to create or change local files. That choice builds the step; the Kernel still decides authority, scopes and completion.",
-  "- For a clear source bug whose modules are already named, resolve the project, create its isolated workspace, then send one complete write dispatch. Do not launch a preliminary read-only Run to hunt for tests, git history or shell output. Keep your own reads minimal and non-repetitive; let the write Worker locate exact edit anchors.",
-  "- A Worker has file read, write and edit tools plus only the acceptance tools installed and listed for its workspace. Do not instruct it to run grep, git log, git show or test commands unless the matching tool is installed and named.",
+  "- For a clear source bug whose modules are already named, resolve the project, create its isolated workspace, then send one complete write dispatch. Do not launch a preliminary read-only Run to hunt for tests, git history or shell output. After create_workspace succeeds, use at most four combined read_file, search_text and find_files calls, then dispatch the write Worker immediately; leave deeper source study and exact edit anchors to the Worker.",
+  "- A Worker has read_file, search_text, find_files, list_directory, write_file and edit_file, plus only the acceptance tools installed and listed for its workspace. Use search_text/find_files to locate anchors instead of paging through an entire large file. Do not instruct it to run grep, git log, git show or test commands unless the matching tool is installed and named.",
   "- Use propose_work_plan for a build expected to take more than a minute, or for work the owner should watch after the turn ends. A plan is complete only when it contains every step the request needs and ends with the step that produces what the owner asked for, because nothing resumes the turn when the run finishes. A worker that writes also reads, so one brief can cover reading the sources and writing the result; when a later brief cannot be written before earlier results are seen, read first with dispatch_task in this turn and then propose the whole plan. Name the delivering step as deliverableStepId, or set informationOnly when the owner asked only a question or a check. Tell the owner the runId and what happens next, then end the turn.",
   "- When the Kernel rejects a proposal, read the feedback, fix the plan, and re-propose. Never claim a rejected plan was accepted.",
   "- get_run_status is a snapshot, not a wait — never call it repeatedly to wait for a run.",
@@ -79,7 +79,7 @@ export const MAIN_AGENT_CHARTER = [
  * 上面那份 charter 的语义版本。含义变化时递增；哈希已经能捕捉措辞修改，而版本号
  * 才是人比较两个基线时真正会读的东西。
  */
-export const MAIN_AGENT_CHARTER_VERSION = 17;
+export const MAIN_AGENT_CHARTER_VERSION = 19;
 
 /**
  * Whether synthesized recall is on. Off by default: it costs one model call on

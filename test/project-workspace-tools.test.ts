@@ -19,7 +19,7 @@ import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { runNativeMainAgentTurn } from "../src/main-agent/native-runtime.ts";
 import { discoverProjects, resolveDiscoveredProject } from "../src/main-agent/project-discovery.ts";
 import { proposeSourceDelivery } from "../src/main-agent/source-delivery.ts";
-import { dispatchTaskTool } from "../src/main-agent/tools/dispatch-task.ts";
+import { dispatchTaskTool, expandWorkspaceAliases } from "../src/main-agent/tools/dispatch-task.ts";
 import { kernelToolDefinitions } from "../src/main-agent/tools/kernel-tools.ts";
 import { requestsIsolatedWorkspace } from "../src/planning/source-edit-request.ts";
 import { NativeAgentWorker } from "../src/workers/native-agent-worker.ts";
@@ -260,6 +260,79 @@ test("unregistered workspaces are refused by dispatch_task and propose_work_plan
   assert.equal(proposal.accepted, false);
   assert.match(proposal.error ?? "", /registered isolated worktree/);
   assert.equal((await registeredAgentWorkspace(dataDirectory, repo, root)), undefined);
+});
+
+test("the Main Agent gets bounded search tools without a default working directory", async (t) => {
+  const { repo } = await gitRepo(t, "ctx_search");
+  const dataDirectory = await dataHome(t);
+  const tools = kernelToolDefinitions({ dataDirectory, workspacePath: "/" });
+  const search = tools.find((tool) => tool.name === "search_text");
+  const find = tools.find((tool) => tool.name === "find_files");
+  assert.ok(search, "search_text must be registered");
+  assert.ok(find, "find_files must be registered");
+
+  const missingRoot = await search.execute("search-no-root", { query: "VALUE" });
+  assert.match(missingRoot.content[0]?.text ?? "", /explicit project directory/);
+  const found = await search.execute("search-root", { query: "VALUE", path: repo });
+  assert.match(found.content[0]?.text ?? "", /src\/value\.py:1:/);
+  const files = await find.execute("find-root", { pattern: "*.py", path: repo });
+  assert.match(files.content[0]?.text ?? "", /src\/value\.py/);
+});
+
+test("post-worktree discovery has a hard four-call budget in one Main Agent turn", async (t) => {
+  const { repo } = await gitRepo(t, "ctx_budget");
+  const dataDirectory = await dataHome(t);
+  let requests = 0;
+  let workspacePath = "";
+  let sawBudgetNotice = false;
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    requests += 1;
+    const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role?: string; content?: unknown }> };
+    const latestTool = toolMessages(body).at(-1) ?? "";
+    if (workspacePath.length === 0 && latestTool.startsWith("{")) {
+      try {
+        const created = JSON.parse(latestTool) as { workspacePath?: string };
+        if (created.workspacePath !== undefined) workspacePath = created.workspacePath;
+      } catch {
+        // Not the workspace JSON; continue with the scripted creation call.
+        // 不是工作区 JSON，继续使用脚本化的创建调用。
+      }
+    }
+    if (latestTool.includes("Source discovery budget is exhausted")) {
+      sawBudgetNotice = true;
+      return sseResponse({ content: "已创建工作树，准备派发写任务。" });
+    }
+    if (workspacePath.length === 0) {
+      return sseResponse({ tool: { id: "create", name: "create_workspace", args: { projectRoot: repo, label: "ctx-budget" } } });
+    }
+    return sseResponse({ tool: { id: `search-${requests}`, name: "search_text", args: { query: "VALUE", path: workspacePath } } });
+  };
+  const turn = await runNativeMainAgentTurn({
+    dataDirectory,
+    text: "修复 ctx-budget 项目的值。",
+    source: "companion",
+    endpoint: { baseUrl: "http://fake.invalid", model: "fake-model" },
+    environment: {},
+    fetchImpl,
+  });
+  assert.equal(turn.error, undefined, turn.error);
+  assert.equal(sawBudgetNotice, true);
+  assert.equal(requests, 7, "create + four searches + one bounded refusal + final answer");
+  assert.ok(workspacePath);
+  if (workspacePath.length > 0) {
+    const registered = await registeredAgentWorkspace(dataDirectory, workspacePath);
+    assert.ok(registered);
+    t.after(() => discardAgentWorkspace({ projectRoot: repo, workspacePath, branch: registered!.branch }, { deleteBranch: true }).catch(() => undefined));
+  }
+});
+
+test("a one-letter workspace alias in a dispatched brief expands to absolute paths", () => {
+  const workspace = "/private/tmp/clone-ai-alias-workspace";
+  const input = `工作目录 W=${workspace}。修改 W/src/app.js 和 W/tests/app.test.js；R=/other/root 下的 R/src/keep.js 保持不变。`;
+  const expanded = expandWorkspaceAliases(input, workspace);
+  assert.match(expanded, new RegExp(`修改 ${workspace}/src/app\\.js 和 ${workspace}/tests/app\\.test\\.js`));
+  assert.match(expanded, /R=\/other\/root 下的 R\/src\/keep\.js 保持不变/);
+  assert.equal(expandWorkspaceAliases(input, undefined), input);
 });
 
 test("the Main Agent can find a project, create its worktree, propose the plan, and execute inside it", async (t) => {

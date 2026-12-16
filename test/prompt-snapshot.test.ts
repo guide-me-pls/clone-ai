@@ -124,6 +124,7 @@ test("every registered Kernel tool is visible to provenance", async (t) => {
   assert.deepEqual(names, [
     "create_workspace",
     "daily_workspace_digest",
+    "find_files",
     "find_project",
     "get_authority",
     "get_capacity",
@@ -137,6 +138,7 @@ test("every registered Kernel tool is visible to provenance", async (t) => {
     "record_state",
     "request_approval",
     "search_history",
+    "search_text",
   ]);
   for (const tool of registered) assert.doesNotThrow(() => hashCanonical(tool.parameters));
 });

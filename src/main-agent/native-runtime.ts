@@ -587,6 +587,8 @@ const PARALLEL_SAFE_KERNEL_TOOLS = new Set([
   "get_run_status",
   "get_situation",
   "find_project",
+  "find_files",
+  "search_text",
   "read_memory",
   "read_file",
   "recall_memory",
@@ -973,7 +975,54 @@ function nativeTools(
       },
     });
   }
-  return tools;
+  // Once the Main Agent has created its own worktree, source study belongs to
+  // the write Worker. A prose limit was ignored by the model across real
+  // Geelib trials, so enforce the last few discovery calls deterministically.
+  // 一旦 Main Agent 创建了自己的工作树，源码研究就属于写 Worker。真实 Geelib 试跑中模型
+  // 忽略了文字限制，因此最后几次发现调用需要确定性约束。
+  const discoveryTools = new Set(["read_file", "search_text", "find_files"]);
+  let workspaceReady = false;
+  let postWorkspaceDiscovery = 0;
+  return tools.map((tool) => {
+    if (tool.name === "create_workspace") {
+      return {
+        ...tool,
+        execute: async (toolCallId: string, params: any) => {
+          const result = await tool.execute(toolCallId, params);
+          const text = result.content.map((part) => part.type === "text" ? part.text ?? "" : "").join("\n");
+          try {
+            if ((JSON.parse(text) as { created?: unknown }).created === true) {
+              workspaceReady = true;
+              postWorkspaceDiscovery = 0;
+            }
+          } catch {
+            // A malformed tool result did not create a workspace.
+            // 结果格式异常，未创建工作区。
+          }
+          return result;
+        },
+      };
+    }
+    if (!discoveryTools.has(tool.name)) return tool;
+    return {
+      ...tool,
+      execute: async (toolCallId: string, params: any) => {
+        if (workspaceReady) {
+          if (postWorkspaceDiscovery >= 4) {
+            return {
+              content: [{
+                type: "text",
+                text: "Source discovery budget is exhausted for this turn after create_workspace. Call dispatch_task now with workspacePath, or propose_work_plan with sourceWorkspace, and let the write Worker inspect the code. Do not call read_file, search_text or find_files again in this turn unless a Run fails and you first explain the concrete blocker.",
+              }],
+              details: { denied: true, reason: "post-workspace-discovery-budget" },
+            };
+          }
+          postWorkspaceDiscovery += 1;
+        }
+        return tool.execute(toolCallId, params);
+      },
+    };
+  });
 }
 
 async function buildHistory(
