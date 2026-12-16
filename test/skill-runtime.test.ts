@@ -83,5 +83,5 @@ test("the Main Agent query passes the skill roots into the native runtime", asyn
   // change, so the listing and the Skill(...) tools never reached a turn.
   // 运行时支持技能，但此前没有调用方传入根目录，列表与 Skill(...) 工具因此从未进入回合。
   const source = await readFile(join(process.cwd(), "src", "application", "run-main-query.ts"), "utf8");
-  assert.match(source, /skillRoots: skillRootsFor\(dataDirectory, options\.workspacePath \?\? process\.cwd\(\)\)/);
+  assert.match(source, /skillRoots: skillRootsFor\(dataDirectory, options\.workspacePath \?\? "\/"\)/);
 });

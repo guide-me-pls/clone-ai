@@ -26,6 +26,19 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— 普通 git diff 验收措辞仍只是核对指令
+
+- **目标和改动。** `src/core/verifier-plugins.ts` 的 `mentionsDiff` 现在只在步骤点名 `.diff` 或 `.patch` 路径、unified diff、diff 文件，或明确要求创建、提供、输出或交付 diff 时才启用 `DiffFileVerifier`。编辑步骤验收标准中的普通 `git diff` 与 `git status/diff` 不再要求 diff 文件定位符。`test/verification.test.ts` 同时覆盖普通措辞与明确承诺 unified diff 的场景。 [取舍](../architecture/trade-offs.zh-CN.md)
+- **功能验收。** `node --experimental-strip-types --test test/verification.test.ts` 通过。新用例验证普通措辞凭源码证据即可通过，而明确要求 unified diff 的计划在缺少 `.diff` / `.patch` 定位符时仍失败。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过，干净副本的 `npm test` 通过 1,691/1,691。
+- **执行链路。** 本轮只做确定性验证，没有调用模型或消耗 token。促使本次修改的事故记录在取舍条目中。 [推翻条件](../architecture/trade-offs.zh-CN.md)
+
+### 2026-12-16 —— personal agent 自动发现项目并创建隔离工作树
+
+- **目标和改动。** 新增只读的 `find_project`、有界的 `create_workspace`，以及 `workspace.agent_created` Journal 事件。没有显式工作区时，`proposeSourceDelivery` 从上下文解析唯一无歧义的 Git 项目，在 clone home 下创建 `clone-agent/...` 工作树并将修改限制在其中。`dispatch_task` 与 `propose_work_plan` 拒绝未登记的工作区路径，`runQuery` 为可逆写入步骤授予仅限该登记工作树的 files 写 Scope。主要文件：`src/core/agent-workspace.ts`、`src/main-agent/project-discovery.ts`、`src/main-agent/tools/project-tools.ts`、`src/main-agent/source-delivery.ts`、`src/application/run-query.ts`、`src/main-agent/prompt.ts` 及桌面工具格式化。
+- **功能验收。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts` 通过 6/6：归一化精确匹配优先于 `_web` 同名项目、存在歧义时不创建工作树、原始检出保持干净、未登记路径被拒绝、脚本化 Main Agent 回合能在工作树内完成创建、计划和执行。干净副本的 `npm test` 通过 1,691/1,691，`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过。
+- **执行链路。** 使用临时 Git 仓库与脚本化 fetch 切口验证，没有调用在线模型或消耗 token。首次本地全量运行暴露出三处仅英文的源码注释、一处过时的 skill root 源码断言，以及被忽略的本地 `.clone-ai` 产物中的断链。注释和断言已修复；在不含 `.clone-ai` 的干净副本中重跑全量测试并全部通过。
+- **优点 / 缺点。** personal agent 无需固定目录即可从点名项目开始工作，每次修改都有可复核的分支和工作树。发现过程有界，已创建的工作树在清理前会保留。 [取舍](../architecture/trade-offs.zh-CN.md) · [推翻条件](../architecture/trade-offs.zh-CN.md)
+
 ### 2026-12-15 —— 项目规则中的示例路径不再被当作承诺交付文件
 
 - **目标和改动。** 源码派工把项目指令包在开始/结束标记内，并在提取文件期望前剥掉该段；所有者请求、步骤说明和验收条件仍照常扫描。`src/core/contracts.ts` 保存标记，`src/main-agent/project-instructions.ts` 和 `source-delivery.ts` 写入标记，`src/core/verification.ts` 在核验前移除。 [取舍](../architecture/trade-offs.zh-CN.md)

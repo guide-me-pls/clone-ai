@@ -4558,6 +4558,7 @@ function toTimelineItem(event: JournalEvent): { label: string; detail: string; o
     "agent.tool_completed": "Agent 结束工具",
     "evidence.recorded": "记录证据",
     "workspace.isolation.applied": "隔离工作落盘",
+    "workspace.agent_created": "创建独立工作区",
     "verification.completed": "记录验证结果",
     "memory.candidate.requested": "排队记忆复核",
     "memory.candidate.proposed": "提出记忆候选",
@@ -4653,6 +4654,11 @@ function detailFor(type: JournalEvent["type"], payload: Record<string, unknown>)
   if (type === "workspace.isolation.applied") {
     const copied = Array.isArray(payload.copied) ? payload.copied : [];
     return `隔离工作结束：${copied.length} 个文件回到工作区${payload.kept === true ? "，沙箱保留供检查" : ""}`;
+  }
+  if (type === "workspace.agent_created") {
+    const workspacePath = typeof payload.workspacePath === "string" ? payload.workspacePath : "";
+    const branch = typeof payload.branch === "string" ? `（分支 ${payload.branch}）` : "";
+    return `创建独立工作区 ${workspacePath}${branch}`;
   }
   if (type === "memory.recalled") {
     const memories = Array.isArray(payload.memories) ? payload.memories : [];

@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-16 —— 源码编辑自动发现项目并保持隔离
+
+- **主张。** 点明 Git 项目但没有指定工作目录的源码修改请求，现在可以解析唯一无歧义的仓库，在 clone home 下创建独立的 `clone-agent/...` 工作树并在其中执行修改，同时保持原始检出不变。`dispatch_task` 与 `propose_work_plan` 会拒绝未登记的工作区路径。验收标准中的普通 `git diff` 措辞不再索要 `.diff` 或 `.patch` 交付物，除非明确要求 diff 产物。
+- **证据。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts test/verification.test.ts` 通过；干净副本的 `npm test` 通过 1,691/1,691，`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)
+
 ## 2026-12-15 —— 真实历史开发任务回归
 
 - **主张。** 最终契约修订的本地真实历史回放全部通过独立断网验收。修复覆盖项目规则示例路径误判、局部对象禁写误路由、真实仓库读取上下文过小，以及通过具名检查后的重复成功检查被判 `no_progress`。题名、文件、逐题评分等私有证据只在被忽略的本地评测目录，不随提交发布。

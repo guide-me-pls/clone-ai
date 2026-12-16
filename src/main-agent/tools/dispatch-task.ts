@@ -15,11 +15,15 @@
  * 计划：计划仍由 Kernel 生成或校验，权威、预算与完成判定也仍归 Kernel。
  */
 import { runQuery } from "../../application/run-query.ts";
+import { canonicalPath } from "../../authority/scope.ts";
 import { defaultWorkerProfiles, type CloneSettings } from "../../config/worker-settings.ts";
+import { isAgentWorkspace } from "../../core/agent-workspace.ts";
 import type { DispatchResponsibility } from "../../planning/fallback-planner.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../../planning/worker-brief.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
 import { Type } from "typebox";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
 export interface DispatchTaskOptions {
   dataDirectory: string;
@@ -63,6 +67,12 @@ export interface DispatchTaskInput {
    * 只追加规划之后才解析出的事实。
    */
   workerBrief?: string;
+  /**
+   * Registered isolated worktree returned by create_workspace. When present,
+   * the worker is confined to this worktree instead of the live checkout.
+   * 由 create_workspace 返回的隔离工作树。存在时 Worker 被限制在此工作树内，而非活检出。
+   */
+  workspacePath?: string;
 }
 
 /**
@@ -140,6 +150,14 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
   if (workerBrief.length > WORKER_BRIEF_MAX_CHARS) {
     return { ok: false, error: `The worker brief is too long; keep it under ${WORKER_BRIEF_MAX_CHARS.toLocaleString("en-US")} characters.` };
   }
+  const rawWorkspace = record.workspacePath;
+  if (rawWorkspace !== undefined && typeof rawWorkspace !== "string") {
+    return { ok: false, error: "workspacePath must be a string returned by create_workspace." };
+  }
+  const workspacePath = typeof rawWorkspace === "string" ? rawWorkspace.trim() : "";
+  if (workspacePath.length > 0 && !isAbsolute(workspacePath) && !workspacePath.startsWith("~/")) {
+    return { ok: false, error: "workspacePath must be an absolute path returned by create_workspace." };
+  }
   return {
     ok: true,
     task: {
@@ -147,6 +165,7 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
       acceptanceCriteria: criteria,
       responsibility,
       ...(workerBrief.length === 0 ? {} : { workerBrief }),
+      ...(workspacePath.length === 0 ? {} : { workspacePath }),
     },
   };
 }
@@ -166,6 +185,7 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
       + "The objective is the outcome, not the method; acceptance criteria are what the Kernel checks where it can. "
       + "Write workerBrief as the worker's complete prompt: the objective, the approach, the exact absolute paths to read or write, "
       + "the boundary, the evidence that proves completion, and when to stop. The runtime appends only facts you cannot know. "
+      + "For edits to a git project, call create_workspace first and pass its returned workspacePath; the worker is then confined to that isolated worktree. "
       + "Returns runId, final status, the effective executor of each step, and the worker's final answer.",
     parameters: Type.Object({
       objective: Type.String({ description: "The outcome the work must achieve, in one or two sentences." }),
@@ -178,6 +198,9 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
       workerBrief: Type.Optional(Type.String({
         description: "The complete brief the worker receives. Self-contained: objective, approach, exact paths, boundary, evidence, stop condition.",
       })),
+      workspacePath: Type.Optional(Type.String({
+        description: "Registered isolated worktree path returned by create_workspace. Use it for edits to a discovered git project so the original checkout stays untouched.",
+      })),
     }),
     execute: async (_toolCallId, params) => {
       const validated = validateDispatchTask(params);
@@ -185,6 +208,25 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
         return { content: [{ type: "text", text: JSON.stringify({ accepted: false, error: validated.error }) }], details: {} };
       }
       try {
+        let targetWorkspace = options.workspacePath;
+        let sourceWorkspace: string | undefined;
+        if (validated.task.workspacePath !== undefined) {
+          const expanded = validated.task.workspacePath.startsWith("~/")
+            ? join(homedir(), validated.task.workspacePath.slice(2))
+            : validated.task.workspacePath;
+          const canonical = canonicalPath(expanded);
+          if (!(await isAgentWorkspace(options.dataDirectory, canonical))) {
+            return {
+              content: [{ type: "text", text: JSON.stringify({
+                accepted: false,
+                error: "workspacePath is not a registered isolated worktree. Call create_workspace first and use its workspacePath.",
+              }) }],
+              details: {},
+            };
+          }
+          targetWorkspace = canonical;
+          sourceWorkspace = canonical;
+        }
         const settings = options.settings ?? options.loadSettings === undefined
           ? options.settings
           : await options.loadSettings();
@@ -203,7 +245,8 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
           },
           settings ?? { agents: defaultWorkerProfiles() },
           {
-            ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+            ...(targetWorkspace === undefined ? {} : { workspacePath: targetWorkspace }),
+            ...(sourceWorkspace === undefined ? {} : { sourceWorkspace }),
             ...(options.signal === undefined ? {} : { signal: options.signal }),
           },
         );
@@ -214,6 +257,7 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
               accepted: true,
               runId: result.runId,
               status: result.status,
+              ...(targetWorkspace === undefined ? {} : { workspacePath: targetWorkspace }),
               ...(result.status === "failed" && result.failureReason !== undefined ? { failureReason: result.failureReason } : {}),
               ...(result.blocked === undefined ? {} : { blocked: result.blocked }),
               ...(result.routing === undefined ? {} : { routing: result.routing }),

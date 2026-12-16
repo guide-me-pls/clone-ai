@@ -62,6 +62,24 @@ test("a workspace digest states its path, date, diff switch and limit in words",
   assert.match(html, /60/);
 });
 
+test("project discovery and worktree creation read as actions in the audit view", () => {
+  const find = format("find_project", JSON.stringify({
+    project: "doc_translate",
+    context: "修复 Geelib #1112813",
+  }));
+  assert.match(find, /查找项目：doc_translate/);
+  assert.match(find, /上下文/);
+  assert.match(find, /修复 Geelib #1112813/);
+
+  const create = format("create_workspace", JSON.stringify({
+    projectRoot: "/Users/qihoo/work/doc_translate",
+    label: "geelib-1112813",
+  }));
+  assert.match(create, /创建独立工作区：\/Users\/qihoo\/work\/doc_translate/);
+  assert.match(create, /标签/);
+  assert.ok(create.indexOf("geelib-1112813") < create.indexOf("原始参数"));
+});
+
 test("unknown tools keep a readable label and escape their values", () => {
   const html = format("some_tool", JSON.stringify({ alpha: "<script>x</script>", beta: 3 }));
   assert.match(html, /调用 some_tool/);

@@ -651,6 +651,42 @@ test("a diff plugin reads the unified diff instead of trusting prose", async (t)
   assert.match(missing.summary, /\.diff \/ \.patch locator/);
 });
 
+test("generic git diff wording in an edit step does not demand a diff-file artifact", async (t) => {
+  const workspace = await tempDir(t, "clone-ai-diff-generic-");
+  const verifier = new DiffFileVerifier({ workspacePath: workspace });
+  const evidence: Evidence[] = [{
+    id: "ev-source", runId: "run-1", stepId: "edit", kind: "artifact",
+    summary: "edit_file wrote src/app.ts", locator: "src/app.ts", createdAt: "2026-09-08T00:00:01.000Z",
+  }];
+  const generic = await verifier.verify({
+    run: run(),
+    plan: planFor([{
+      id: "edit",
+      title: "Fix source",
+      instructions: "修改源代码并在结束时报告改动。",
+      risk: "reversible_write",
+      acceptanceCriteria: ["git status/diff 显示仅目标源码文件被修改，没有额外差异或补丁"],
+    }]),
+    evidence,
+  });
+  assert.equal(generic.passed, true);
+  assert.equal(generic.summary, "", "a non-diff deliverable stays with the normal verifier");
+
+  const explicit = await verifier.verify({
+    run: run(),
+    plan: planFor([{
+      id: "patch",
+      title: "Produce a patch",
+      instructions: "请生成 unified diff 文件用于交付。",
+      risk: "reversible_write",
+      acceptanceCriteria: ["交付 a.patch"],
+    }]),
+    evidence,
+  });
+  assert.equal(explicit.passed, false);
+  assert.match(explicit.summary, /\.diff \/ \.patch locator/);
+});
+
 test("createDefaultVerifier keeps the receipt gate in front of plugins", async () => {
   const verifier = createDefaultVerifier();
   const result = await verifier.verify({

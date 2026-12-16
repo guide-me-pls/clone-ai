@@ -17,6 +17,7 @@ const LIMITED_EDIT = /(?:\b(?:limit|restrict|confine)\s+(?:(?:the|your)\s+)?(?:e
 const LIMITED_REFERENCE = /(?:只|仅)(?:修改|更改|编辑|改)(?:这个|该|此)(?:实现|源码|源代码)?文件|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)\s+this\s+(?:source\s+)?file\b/iu;
 const EDIT_PATH = /^(?:[\w.@~:/\\-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)$/iu;
 const SOURCE_COMPATIBILITY = /\b(?:preserve|retain|keep|compatibility|follow)\b|保留|保持|兼容|不变|沿用|继续|遵循/u;
+const ISOLATED_WORKSPACE = /\b(?:isolated|separate|independent)\s+(?:worktree|workspace|checkout)\b|\bgit\s+worktree\b|(?:独立|单独|隔离)(?:的)?(?:工作区|工作树|工作副本|worktree)/iu;
 
 function requestProse(text: string): string {
   return text.replace(/^\s*(?:```|~~~)[^\n]*\n[\s\S]*?^\s*(?:```|~~~)[^\n]*$/gm, " ")
@@ -69,6 +70,11 @@ export function limitedSourcePaths(text: string): string[] | undefined {
 /** Verify retained behavior or a referenced project contract after editing. 修改后复核既有行为与项目约定。 */
 export function requestsSourceCompatibility(text: string): boolean {
   return SOURCE_COMPATIBILITY.test(requestProse(text).toLowerCase());
+}
+
+/** The owner explicitly asked for an isolated worktree or workspace. 用户明确要求独立工作树或工作区。 */
+export function requestsIsolatedWorkspace(text: string): boolean {
+  return ISOLATED_WORKSPACE.test(requestProse(text));
 }
 
 /** Explicit absolute project roots in the owner's request. 用户请求明确给出的绝对项目路径。 */

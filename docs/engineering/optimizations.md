@@ -31,6 +31,19 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-16 — Generic git-diff wording stays a review instruction
+
+- **Goal and change.** `mentionsDiff` in `src/core/verifier-plugins.ts` now turns on `DiffFileVerifier` only for a `.diff` or `.patch` path, a unified diff or diff file, or an explicit request to create, provide or deliver a diff. Generic `git diff` and `git status/diff` in an edit step's acceptance criteria no longer require a diff-file locator. `test/verification.test.ts` covers generic wording alongside an explicit unified-diff deliverable. [Trade-off](../architecture/trade-offs.md).
+- **Functional eval.** `node --experimental-strip-types --test test/verification.test.ts` passed. The new case verifies generic wording passes with ordinary source evidence while a requested unified diff still fails without a `.diff` / `.patch` locator. `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed, and a clean-checkout `npm test` passed 1,691/1,691.
+- **Execution chain.** Deterministic verification only; no provider calls or token cost were incurred in this pass. The incident that motivated the change is recorded in the trade-off entry. [Reversal condition](../architecture/trade-offs.md).
+
+### 2026-12-16 — Personal agent discovers projects and creates isolated worktrees
+
+- **Goal and change.** Add a read-only `find_project` tool, a bounded `create_workspace` tool and a `workspace.agent_created` journal event. `proposeSourceDelivery` resolves an unambiguous Git project from context when no workspace is set, creates a `clone-agent/...` worktree under the clone home and confines the step to it. `dispatch_task` and `propose_work_plan` reject unregistered workspace paths, and `runQuery` gives reversible-write steps a files write scope limited to the registered worktree. Main files: `src/core/agent-workspace.ts`, `src/main-agent/project-discovery.ts`, `src/main-agent/tools/project-tools.ts`, `src/main-agent/source-delivery.ts`, `src/application/run-query.ts`, `src/main-agent/prompt.ts` and the desktop tool formatter.
+- **Functional eval.** `node --experimental-strip-types --test test/project-workspace-tools.test.ts` passed 6/6: exact normalized lookup beats a `_web` sibling, ambiguous matches create no worktree, the original checkout stays clean, unregistered paths are refused, and a scripted Main Agent turn creates, plans and completes inside the worktree. A clean-checkout `npm test` passed 1,691/1,691; `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed.
+- **Execution chain.** Verified with temporary Git repositories and a scripted fetch seam, so no live model or token cost was incurred. The first full local run exposed three English-only source comments, a stale skill-root source assertion and a broken symlink in ignored local `.clone-ai` artifacts. The comments and assertion were fixed; the full suite was rerun in a clean copy without `.clone-ai` and passed.
+- **Pros / cons.** The personal agent can work from named projects without a fixed directory, and each edit has a reviewable branch and worktree. Discovery is bounded, and created worktrees remain until cleanup. [Trade-off](../architecture/trade-offs.md) · [Reversal condition](../architecture/trade-offs.md).
+
 ### 2026-12-15 — Example paths in project rules stop becoming promised deliverables
 
 - **Goal and change.** Wrap project instructions in source-delivery Worker briefs with start/end markers and strip that block before file-expectation extraction. Owner requests, step instructions and acceptance criteria are still scanned. `src/core/contracts.ts`, `src/main-agent/project-instructions.ts`, `source-delivery.ts` and `src/core/verification.ts`; [trade-off](../architecture/trade-offs.md).

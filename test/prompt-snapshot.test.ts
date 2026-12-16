@@ -122,7 +122,9 @@ test("every registered Kernel tool is visible to provenance", async (t) => {
 
   const names = registered.map((tool) => tool.name).sort();
   assert.deepEqual(names, [
+    "create_workspace",
     "daily_workspace_digest",
+    "find_project",
     "get_authority",
     "get_capacity",
     "get_run_status",

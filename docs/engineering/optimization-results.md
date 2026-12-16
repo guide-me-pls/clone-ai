@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-16 — Project-scoped source edits discover projects and stay isolated
+
+- **Claim.** Requests naming a Git project without a workspace path can now resolve an unambiguous repository, create a dedicated `clone-agent/...` worktree under the clone home, and execute the edit there while the original checkout stays untouched. `dispatch_task` and `propose_work_plan` refuse unregistered workspace paths. Generic `git diff` acceptance wording no longer demands a `.diff` or `.patch` artifact unless a diff deliverable is explicitly requested.
+- **Evidence.** `node --experimental-strip-types --test test/project-workspace-tools.test.ts test/verification.test.ts` passed; a clean-checkout `npm test` passed 1,691/1,691, and `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 ## 2026-12-15 — Real historical development task regression
 
 - **Claim.** The final-contract local historical replay passed independent offline acceptance. Fixes cover project-rule example paths read as deliverables, local-object prohibitions blocking source routing, too-small read context for real repositories, and a passing named check failed as `no_progress`. Private task identity, files and grades remain only in the ignored local evaluation directory and are not published with the commit.

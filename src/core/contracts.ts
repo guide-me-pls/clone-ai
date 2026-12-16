@@ -387,6 +387,9 @@ export type JournalEventType =
   // stayed in the sandbox, and whether that sandbox was kept for inspection.
   // 隔离工作结束：哪些点名文件落到了活树、哪些留在沙箱、沙箱是否保留供查看。
   | "workspace.isolation.applied"
+  // An agent-created isolated worktree for source edits.
+  // Agent 为源码修改创建的隔离工作树。
+  | "workspace.agent_created"
   | "verification.completed"
   // The artifact judge was consulted once: its decision, reason, whether it was
   // reachable, and a digest of what it saw. One event per consultation, so an

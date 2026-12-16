@@ -41,6 +41,12 @@
     url: "地址",
     offset: "起始位置",
     maxResults: "结果上限",
+    project: "项目",
+    projectRoot: "项目根目录",
+    workspacePath: "独立工作区",
+    branch: "分支",
+    label: "标签",
+    context: "上下文",
   };
   /** The field each headline already says, so it is not repeated below. 标题已经说过的字段，下方不再重复。 */
   const HEADLINE_KEYS = {
@@ -55,6 +61,8 @@
     search_memory: "query",
     read_memory: "id",
     remember: "summary",
+    find_project: "project",
+    create_workspace: "projectRoot",
   };
   const MAX_TEXT = 240;
   const MAX_HEADLINE = 300;
@@ -86,6 +94,8 @@
     if (name === "search_memory") return text("query") ? `检索记忆：${text("query")}` : "检索记忆";
     if (name === "read_memory") return text("id") ? `读取记忆：${text("id")}` : "读取记忆";
     if (name === "remember") return text("summary") ? `写入记忆：${text("summary")}` : "写入记忆";
+    if (name === "find_project") return text("project") ? `查找项目：${text("project")}` : "查找项目";
+    if (name === "create_workspace") return text("projectRoot") ? `创建独立工作区：${text("projectRoot")}` : "创建独立工作区";
     return `调用 ${name}`;
   }
   function valueMarkup(value) {

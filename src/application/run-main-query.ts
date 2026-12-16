@@ -135,7 +135,10 @@ export async function runMainAgentQuery(
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         }) : undefined;
         if (run !== undefined) {
-          const reply = `已提交源码修改任务（${run.id}）。`;
+          const isolated = run.isolated === true && run.workspacePath !== undefined
+            ? `已在独立工作区 ${run.workspacePath}${run.branch === undefined ? "" : `（分支 ${run.branch}）`} 中排队。`
+            : "";
+          const reply = `已提交源码修改任务（${run.id}）。${isolated}`;
           const turn = await beginMainAgentTurn({
             dataDirectory,
             text: auditedPrompt,
@@ -165,7 +168,7 @@ export async function runMainAgentQuery(
           // Without them the listing and the Skill(...) tools never reach a turn.
           // Main Agent 拿到与设置页相同的技能根目录；没有它，技能列表与 Skill(...) 工具
           // 永远到不了一个回合里。
-          skillRoots: skillRootsFor(dataDirectory, options.workspacePath ?? process.cwd()),
+          skillRoots: skillRootsFor(dataDirectory, options.workspacePath ?? "/"),
           ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
           ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
           ...(options.images === undefined ? {} : { images: options.images }),

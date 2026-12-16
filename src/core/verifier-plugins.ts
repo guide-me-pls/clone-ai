@@ -255,7 +255,14 @@ export function mentionsTests(step: PlanStep): boolean {
 
 export function mentionsDiff(step: PlanStep): boolean {
   const text = [step.instructions, ...step.acceptanceCriteria].join("\n");
-  return /(?:\bdiff\b|\.patch\b|unified diff|差异|补丁)/i.test(text);
+  // A source edit's acceptance criteria often say "git diff shows only these
+  // files" or "no regressions in the diff". Those describe checking a change,
+  // not delivering a diff file. Demand a locator only when the step names a
+  // diff artifact or explicitly asks to create/provide one.
+  // 源码编辑的验收标准常写“git diff 只显示这些文件”或“差异无回归”，这是在核对改动，
+  // 不是在交付 diff 文件。只有点名 diff 产物或明确要求创建/提供 diff 时才索要定位符。
+  if (/(?:\.(?:diff|patch)\b|\bunified diff\b|\bdiff\s+file\b|(?:diff|补丁|差异)\s*文件)/i.test(text)) return true;
+  return /(?:create|write|produce|generate|save|output|provide|deliver|提交|创建|写入|生成|输出|保存|提供|交付)[^\n]{0,48}\b(?:diff|patch)\b/i.test(text);
 }
 
 function looksLikeDiffLocator(locator: string): boolean {

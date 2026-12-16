@@ -312,19 +312,22 @@ test("a Chinese prohibition in the brief is not a write grant", () => {
 });
 
 test("the charter names the brief contract and its version moved", () => {
-  // 15 carries the plan-completeness rule; 14 the ask_owner rule; 13 the
+  // 16 carries context-based project discovery and isolated worktrees; 15 the
+  // plan-completeness rule; 14 the ask_owner rule; 13 the
   // conversation-scoped continuation rule; 12 the on-demand learned-folder
   // rule; 11 the read_file and dispatch-result rules.
-  // 15 包含计划完整性规则；14 是 ask_owner 规则；13 是按对话解析续做；12 是已知
-  // 文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 15);
+  // 16 包含上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
+  // 13 是按对话解析续做；12 是已知文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 16);
   assert.match(MAIN_AGENT_CHARTER, /workerBrief/);
   assert.match(MAIN_AGENT_CHARTER, /complete prompt its worker receives/);
   assert.match(MAIN_AGENT_CHARTER, /absolute path or `~\/\.\.\.`/);
   assert.match(MAIN_AGENT_CHARTER, /call read_file before answering/);
   assert.match(MAIN_AGENT_CHARTER, /never ask the owner to paste a file's contents/);
   assert.match(MAIN_AGENT_CHARTER, /Learned folders are not listed in the briefing/);
-  assert.match(MAIN_AGENT_CHARTER, /never assume the clone home or the last project/);
+  assert.match(MAIN_AGENT_CHARTER, /Never assume the clone home or the last project/);
+  assert.match(MAIN_AGENT_CHARTER, /call find_project/);
+  assert.match(MAIN_AGENT_CHARTER, /call create_workspace/);
   assert.match(MAIN_AGENT_CHARTER, /refers to work this conversation already established/);
   assert.match(MAIN_AGENT_CHARTER, /Never resume another task's run/);
   assert.match(MAIN_AGENT_CHARTER, /call ask_owner with a short question/);

@@ -586,6 +586,7 @@ const PARALLEL_SAFE_KERNEL_TOOLS = new Set([
   "get_authority",
   "get_run_status",
   "get_situation",
+  "find_project",
   "read_memory",
   "read_file",
   "recall_memory",

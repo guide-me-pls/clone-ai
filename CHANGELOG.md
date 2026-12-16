@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Project discovery, isolated worktrees, and explicit diff artifacts
+
+A source-editing request that names a Git project can now resolve the repository without an explicit workspace path. Clone AI creates a unique `clone-agent/...` branch and linked worktree under its clone home, journals the creation, and confines the edit to that worktree while leaving the original checkout untouched. The Main Agent gains read-only `find_project` and bounded `create_workspace` tools, and `dispatch_task` and `propose_work_plan` accept only registered isolated worktrees. Generic `git diff` wording in acceptance criteria no longer triggers a `.diff` or `.patch` deliverable check unless the step explicitly asks for a diff artifact.
+
+### 自动发现项目、隔离工作树与明确的 diff 产物
+
+点名 Git 项目的源码修改请求现在无需显式工作目录即可定位仓库。Clone AI 会在 clone home 下创建唯一的 `clone-agent/...` 分支和 linked worktree，把创建事实写入 Journal，并将修改限制在该工作树内，保持原始检出不变。Main Agent 新增只读的 `find_project` 和有界的 `create_workspace` 工具，`dispatch_task` 与 `propose_work_plan` 只接受已登记的隔离工作树。验收标准中的普通 `git diff` 措辞不再索要 `.diff` 或 `.patch` 交付物，除非步骤明确要求 diff 产物。
+
 ### Make the coding smoke check recognize a source-workspace refusal
 
 The coding smoke check now recognizes the refusal a source-scoped Worker returns for an out-of-workspace read. This restores the GitHub Actions `npm run bench:coding -- smoke` step, which has failed since the source-workspace boundary was added.

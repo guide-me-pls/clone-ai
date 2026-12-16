@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { canonicalPath } from "../authority/scope.ts";
 import { createConfiguredAgentRegistry } from "../workers/configured-worker-registry.ts";
 import { workCapabilitiesForRole } from "../workers/capabilities.ts";
 import type { AgentRegistry, MemoryCandidate, OwnerDecisionNotifier, PlanStep, PolicyJudge, TriggerKind, VerificationResult } from "../core/contracts.ts";
 import { createRuntimeAssembly } from "../core/runtime-factory.ts";
+import { isAgentWorkspace } from "../core/agent-workspace.ts";
 import type { CloneRuntime, DispatchResult } from "../core/runtime.ts";
 import type { JournalStore } from "../core/journal.ts";
 import { GovernedMemorySource } from "../memory/md-memory-store.ts";
@@ -49,6 +51,12 @@ export interface QueryRunResult {
 
 export interface QueryWorkflowOptions {
   workspacePath?: string;
+  /**
+   * A registered isolated worktree that confines every reversible-write step.
+   * It must equal workspacePath and come from create_workspace.
+   * 限制每个可逆写入步骤的已登记隔离工作树。它必须等于 workspacePath，并由 create_workspace 创建。
+   */
+  sourceWorkspace?: string;
   /**
    * Owner-facing notification when the run stops for an approval or a review.
    * The scheduler and the desktop request route pass the daemon notifier; tests
@@ -140,6 +148,15 @@ export async function runQuery(
   settings?: CloneSettings,
   options: QueryWorkflowOptions = {},
 ): Promise<QueryRunResult> {
+  if (options.sourceWorkspace !== undefined) {
+    const sourceWorkspace = canonicalPath(options.sourceWorkspace);
+    if (options.workspacePath === undefined || canonicalPath(options.workspacePath) !== sourceWorkspace) {
+      throw new Error("A source workspace must match the query workspacePath.");
+    }
+    if (!(await isAgentWorkspace(dataDirectory, sourceWorkspace))) {
+      throw new Error("A source workspace must be a registered isolated worktree created by create_workspace.");
+    }
+  }
   const assembly = await createRuntimeAssembly({
     dataDirectory,
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
@@ -325,13 +342,26 @@ async function runQueryWithin(
   }
   const workerDescriptors = describeWorkers(agents, workerStatuses);
   const routedPlan = assignWorkersPerStep(plan, routed.decision, workerDescriptors);
+  const sourceWorkspace = options.sourceWorkspace === undefined ? undefined : canonicalPath(options.sourceWorkspace);
+  const executablePlan = sourceWorkspace === undefined
+    ? routedPlan.plan
+    : {
+        ...routedPlan.plan,
+        steps: routedPlan.plan.steps.map((step) => step.risk === "reversible_write"
+          ? {
+              ...step,
+              sourceWorkspace,
+              scopes: [{ domain: "files" as const, resource: sourceWorkspace, access: "write" as const }],
+            }
+          : step),
+      };
   // Each step's executor is journaled with its reason: a multi-agent plan is
   // only auditable if the owner can see why each worker got its step.
   // 每个步骤的执行者连同原因一起写入 Journal：只有当所有者能看到每个 Worker 为何拿到
   // 它那一步时，多 Agent 计划才是可审计的。
   await recorder.recordStepAssignments(run.id, routedPlan.assignments);
   try {
-    await runtime.attachPlan(run.id, routedPlan.plan);
+    await runtime.attachPlan(run.id, executablePlan);
   } catch (error: unknown) {
     // A plan the Kernel rejects must close its Run: the queue only claims
     // `queued` work, so a Run left in `planning` would freeze forever. The

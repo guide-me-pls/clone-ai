@@ -33,6 +33,8 @@ import { CloneConfigStore } from "../../config/clone-config.ts";
 import { recentFileChangesTool } from "./recent-changes.ts";
 import { dailyWorkspaceDigestTool } from "./daily-digest.ts";
 import { readFileTool } from "./read-file.ts";
+import { createWorkspaceTool, findProjectTool } from "./project-tools.ts";
+import { isAgentWorkspace } from "../../core/agent-workspace.ts";
 
 export interface KernelToolsOptions {
   dataDirectory: string;
@@ -699,6 +701,7 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
       + "Every step that writes declares a files write scope for each target: "
       + "[{domain: files|shell|network, resource, access: read|write|exec}] (files: absolute path; network: host). "
       + "Name each target: at a narrower files autonomy an unscoped write is denied; at 全部放行 it is allowed, and the exact scope is what the audit shows. "
+      + "For edits to a discovered git project, first call create_workspace and set the edit step's sourceWorkspace to its workspacePath, with a files write scope on that worktree. "
       + "Reads need no scope: a worker may read any readable location on this computer except protected locations. "
       + "Every proposal states what the owner asked for: name the step that produces it as deliverableStepId, "
       + "or set informationOnly when the owner asked only a question or a check; a proposal that names neither is refused before any run is created. "
@@ -737,11 +740,38 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
         const payload = { accepted: false, error: checked.error, validExecutors: described.text };
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }], details: {} };
       }
+      const sourceWorkspaces: string[] = [];
+      for (const step of Array.isArray(params.steps) ? params.steps : []) {
+        if (typeof step !== "object" || step === null || !("sourceWorkspace" in step)) continue;
+        const value = (step as { sourceWorkspace?: unknown }).sourceWorkspace;
+        if (value === undefined || value === null) continue;
+        if (typeof value !== "string" || value.trim().length === 0) {
+          return { content: [{ type: "text", text: JSON.stringify({
+            accepted: false,
+            error: "sourceWorkspace must be the workspacePath returned by create_workspace.",
+          }, null, 2) }], details: {} };
+        }
+        if (!sourceWorkspaces.includes(value)) sourceWorkspaces.push(value);
+      }
+      if (sourceWorkspaces.length > 1) {
+        return { content: [{ type: "text", text: JSON.stringify({
+          accepted: false,
+          error: "A plan may target only one isolated source workspace. Create and use one worktree for this task.",
+        }, null, 2) }], details: {} };
+      }
+      const sourceWorkspace = sourceWorkspaces[0];
+      if (sourceWorkspace !== undefined && !(await isAgentWorkspace(options.dataDirectory, sourceWorkspace))) {
+        return { content: [{ type: "text", text: JSON.stringify({
+          accepted: false,
+          error: "sourceWorkspace is not a registered isolated worktree. Call create_workspace first and use its workspacePath.",
+        }, null, 2) }], details: {} };
+      }
       const result = await withKernel((runtime) => proposePlanToKernel(runtime, {
         summary: params.summary,
         steps: params.steps,
         ...(typeof params.servesCommitmentId === "string" ? { servesCommitmentId: params.servesCommitmentId } : {}),
         ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
+        ...(sourceWorkspace === undefined ? {} : { sourceWorkspace }),
         ownerDeliverable: checked.declaration,
       }));
       // A rejection carries the valid executors, so the next attempt can be right.
@@ -933,6 +963,18 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
   }));
 
   register(readFileTool({
+    dataDirectory: options.dataDirectory,
+    ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+    ...(options.query === undefined ? {} : { query: options.query }),
+  }));
+
+  register(findProjectTool({
+    dataDirectory: options.dataDirectory,
+    ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+    ...(options.query === undefined ? {} : { query: options.query }),
+  }));
+
+  register(createWorkspaceTool({
     dataDirectory: options.dataDirectory,
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
     ...(options.query === undefined ? {} : { query: options.query }),

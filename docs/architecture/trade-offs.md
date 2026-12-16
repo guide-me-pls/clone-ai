@@ -6,6 +6,92 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-16 — Generic git-diff wording does not demand a diff-file artifact
+
+**Decision.** `mentionsDiff` activates `DiffFileVerifier` only when a step
+explicitly asks for a diff artifact: a `.diff` or `.patch` path, a unified
+diff, a diff/patch file, or an explicit request to create, provide, output or
+deliver a diff. Generic `git diff`, `git status/diff`, "差异" or "补丁" phrases
+in an edit step's acceptance criteria describe how to check the code change and
+no longer require a `.diff` or `.patch` evidence locator.
+
+**Evidence.** In the first Geelib doc_translate trial on Magpie DeepSeek V4.1
+Flash at `max`, the Worker correctly edited both target files in its isolated
+worktree, then the Kernel failed the Run with `Diff verification failed. 在本地
+完成请求: a diff review needs a .diff / .patch locator` because the Main Agent's
+acceptance criteria mentioned `git status/diff`. The second dispatch re-applied
+the same patch and completed, doubling model tokens for no code change.
+
+**Alternatives rejected.** Removing `DiffFileVerifier` would let a plan promise
+a real diff file and never check it. Making the Main Agent avoid the word
+`diff` in criteria treats the symptom and still breaks real owner requests that
+mention `git diff`. Changing evidence kinds globally would also drop real
+artifact checks.
+
+**Cost.** A plan that says only "provide a diff" without an explicit artifact
+path, format, or file noun will no longer force the file verifier. Source edits
+remain covered by changed-file/evidence checks and independent grading. A plan
+that explicitly promises a unified diff or `.patch` file still fails without
+that artifact.
+
+**Reversal condition.** Revert if a real plan delivers a malformed or missing
+diff artifact without an explicit `.diff`, `.patch`, unified-diff or
+diff-file request, or if the Kernel accepts a source edit with no write
+evidence. If owners start writing "diff" to mean a deliverable file, add a
+structured artifact kind instead of broad keyword matching.
+
+## 2026-12-16 — Personal agent discovers projects and creates its own isolated worktrees
+
+**Decision.** Remove the fixed-workspace prerequisite for source work. Add a
+read-only `find_project` tool and a bounded `create_workspace` tool to the Main
+Agent. When no explicit project directory is supplied, resolve a named project
+from explicit paths, learned owner folders, prior task records, the active real
+workspace, and a bounded Spotlight or common-workspace-root fallback. Only an
+unambiguous git project proceeds automatically. Before editing a discovered git
+project, create a unique linked worktree and `clone-agent/...` branch under the
+clone home's `isolated-workspaces` directory, journal the creation, and pass the
+worktree as the step's `sourceWorkspace` with a files write scope limited to
+that worktree. Allow `dispatch_task` and `propose_work_plan` to target only
+worktrees registered by this path. Let `proposeSourceDelivery` discover and
+isolate when no explicit workspace is configured. Configured workspaces remain
+live unless the request asks for an isolated workspace or worktree.
+
+**Evidence.** Clone AI's personal-agent prompt already says the computer is the
+workspace and there is no fixed working directory. `proposeSourceDelivery`,
+however, returned undefined unless `workspacePath` or an absolute path
+declaration was supplied, and `requiresIsolatedWorkspace` isolated only
+external or irreversible steps. A source edit to a discovered repository would
+therefore touch the live checkout or fail to route. On this machine,
+`knownOwnerFolders` recovers `/Users/qihoo/work` from prior requests, while a
+request naming `doc_translate` and Geelib #1112813 contains no path. The needed
+chain is project name, discovered repository, independent branch and worktree,
+fix, and independent acceptance.
+
+**Alternatives rejected.** Requiring the owner to name a working directory on
+every request contradicts the personal-agent contract. Guessing the first
+repository under a folder can select `doc_translate_web` for a `doc_translate`
+request. Editing the live checkout directly discards isolation and risks
+conflicts with ongoing work. A plain directory copy loses git diff and branch
+identity. Giving the Main Agent an unrestricted shell or file writer would
+bypass the Kernel. Two narrow tools keep discovery read-only and workspace
+creation owned by the runtime.
+
+**Cost.** Each task leaves a worktree and branch until removed. The worktree
+starts at current `HEAD` plus untracked nonignored inputs, so uncommitted
+tracked edits are not carried. Symlinked dependency directories such as
+`.venv` and `node_modules` keep tests runnable without copying them, while the
+worker path gate still refuses writes through links. Discovery scans bounded
+learned folders and may find no match or several matches. The agent then asks
+or searches history instead of guessing. The extra tools add prompt tokens.
+
+**Reversal condition.** Revert or narrow if project discovery selects the wrong
+repository, a path outside the registered worktree becomes writable, the
+original checkout changes, or worktrees make common project tasks fail. If
+discovery latency or prompt cost outweighs the benefit, keep `find_project`
+and `create_workspace` explicit and let `proposeSourceDelivery` require a
+resolved path again. If owners want edits directly in the live checkout by
+default, make isolation opt-in rather than removing the tools.
+
 ## 2026-12-15 — A source task that already passed its named checks is not failed for repeating them
 
 **Decision.** When a source Worker has actually written files and every named check passed after the last write, a `no_progress` terminal caused by repeating the same successful check is treated as a completed delivery and handed to the Kernel for independent verification. Without a write or without all checks passing, `no_progress` still fails as before.

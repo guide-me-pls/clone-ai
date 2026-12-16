@@ -5,6 +5,66 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-16 —— 普通 git diff 验收措辞不再索要独立 diff 文件
+
+**决定。** 只有步骤明确要求交付 diff 文件时才启用 `DiffFileVerifier`：包括 `.diff` 或
+`.patch` 路径、unified diff、diff/patch 文件，或明确写出创建、提供、输出、交付 diff 的要求。
+编辑步骤验收标准中的普通 `git diff`、`git status/diff`、“差异”或“补丁”措辞，只是说明如何
+核对代码改动，不再强制要求 `.diff` / `.patch` 证据定位符。
+
+**依据。** 在 Magpie DeepSeek V4.1 Flash `max` 的第一次 Geelib doc_translate 试跑中，
+Worker 已在隔离工作树里正确修改两个目标文件，Kernel 却因 Main Agent 的验收标准提到
+`git status/diff` 而报 `Diff verification failed. 在本地完成请求: a diff review needs a
+.diff / .patch locator`。第二次派发重新应用了同一补丁后通过，白白翻倍了模型 token。
+
+**否决的备选。** 删除 `DiffFileVerifier` 会让真正承诺 diff 文件的计划失去检查。要求 Main
+Agent 在验收标准里回避 `diff` 只是掩盖症状，真实所有者请求仍会写 `git diff`。全局缩减证据
+类型也会误删真正的产物校验。
+
+**代价。** 只写“提供 diff”而没有格式、路径或文件名词的计划不再强制文件校验。源码修改仍由
+改动文件证据和独立验收覆盖。明确承诺 unified diff 或 `.patch` 文件的计划仍然必须提供产物。
+
+**推翻条件。** 如果真实计划没有写 `.diff`、`.patch`、unified diff 或 diff 文件，却交付了
+损坏或缺失的 diff 产物而未被发现，或 Kernel 接受了没有写入证据的源码修改，就撤回。若所有者
+开始用“diff”直接指代交付文件，应增加结构化产物类型，而不是恢复宽泛关键词匹配。
+
+## 2026-12-16 —— personal agent 自动发现项目并自建隔离工作树
+
+**决定。** 移除源码任务必须先有固定工作目录的前提。给 Main Agent 增加只读的
+`find_project` 工具和有界的 `create_workspace` 工具。没有显式项目目录时，从请求里的绝对
+路径、已学会的所有者文件夹、历史任务记录、当前真实工作区，以及有界的 Spotlight 或常见
+工作根目录回退中解析项目名。只有唯一且无歧义的 Git 项目才自动继续。修改发现的 Git 项目
+之前，在 clone home 的 `isolated-workspaces` 下创建一个独立的 linked worktree 和
+`clone-agent/...` 分支，把创建事实写入 Journal，并把该 worktree 作为步骤的
+`sourceWorkspace`，同时只授予该 worktree 的 files 写 Scope。`dispatch_task` 与
+`propose_work_plan` 只接受通过这条路径登记的工作树。`proposeSourceDelivery` 在没有显式
+工作区时自动发现并隔离。已显式配置的工作区仍在原地修改，除非请求明确要求独立工作区或
+worktree。
+
+**依据。** Clone AI 的 personal agent 提示词已经声明整台电脑是工作区，没有固定工作目录。
+但 `proposeSourceDelivery` 在没有 `workspacePath` 或绝对路径声明时直接返回 undefined，
+而 `requiresIsolatedWorkspace` 只隔离外部或不可逆步骤。因此对已发现仓库的源码修改会落到
+所有者活树，或者根本无法路由。本机的 `knownOwnerFolders` 能从历史请求中恢复
+`/Users/qihoo/work`，而点名 `doc_translate` 与 Geelib #1112813 的请求本身没有路径。需要的
+链路是项目名、发现仓库、独立分支与工作树、修复、独立验收。
+
+**否决的备选。** 每次要求所有者重新指定工作目录不符合 personal agent 约定。猜文件夹里的
+第一个仓库可能把 `doc_translate` 请求送到 `doc_translate_web`。直接修改活树会失去隔离，
+并可能与正在进行的工作冲突。普通目录副本会丢失 git diff 与分支身份。给 Main Agent
+不受限的 shell 或写文件能力会绕过 Kernel。两个窄工具让发现保持只读，并让运行时负责创建
+工作区。
+
+**代价。** 每个任务都会留下一个 worktree 与分支，直到清理。工作树从当前 `HEAD` 加未跟踪
+且未忽略的输入开始，因此不会携带已跟踪文件的未提交改动。符号链接 `.venv`、`node_modules`
+等依赖目录可让测试直接运行而无需复制，Worker 路径闸门仍会拒绝穿过链接的写入。发现过程
+只扫描有界的学习目录，可能没有匹配或有多个匹配。此时 Agent 应询问或搜索历史，不自行猜。
+新增工具会增加提示词 token。
+
+**推翻条件。** 如果项目发现选错仓库、登记工作树之外的路径变得可写、原始检出被改动，或
+worktree 让常见项目任务无法完成，就撤回或收窄。若发现延迟或提示词成本大于收益，保留显式
+`find_project` 与 `create_workspace`，让 `proposeSourceDelivery` 重新要求已解析路径。若
+所有者希望默认直接修改活树，就把隔离改成显式选项，而不是删除工具。
+
 ## 2026-12-15 —— 已通过具名检查的源码任务不因重复成功检查被判失败
 
 **决定。** 源码 Worker 已实际写入且每一项具名检查在最后一次写入后都通过时，即使循环因模型重复调用同一个检查达到重复阈值而 `no_progress`，也按已完成处理并把补丁交给 Kernel 独立验收。没有实际写入或没有通过的检查时仍按原来的 `no_progress` 失败。
