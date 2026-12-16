@@ -52,6 +52,10 @@
     fix: "统一修复",
     verdict: "结论",
     findings: "发现",
+    repairs: "并行修复",
+    checkIds: "触发检查",
+    writePaths: "写入路径",
+    title: "标题",
   };
   /** The field each headline already says, so it is not repeated below. 标题已经说过的字段，下方不再重复。 */
   const HEADLINE_KEYS = {
@@ -112,7 +116,18 @@
   function valueMarkup(value) {
     if (Array.isArray(value)) {
       const shown = value.slice(0, MAX_ITEMS);
-      const items = shown.map((item) => `<li>${esc(typeof item === "object" && item !== null ? JSON.stringify(item) : scalar(item))}</li>`).join("");
+      const compact = (entry) => Array.isArray(entry)
+        ? entry.map(compact).join("、")
+        : typeof entry === "object" && entry !== null ? JSON.stringify(entry) : scalar(entry);
+      const items = shown.map((item) => {
+        const markup = typeof item === "object" && item !== null && !Array.isArray(item)
+          ? Object.entries(item)
+            .filter(([, entry]) => entry !== undefined)
+            .map(([key, entry]) => `${esc(label(key))}：${esc(compact(entry))}`)
+            .join("；")
+          : esc(typeof item === "object" && item !== null ? JSON.stringify(item) : scalar(item));
+        return `<li>${markup}</li>`;
+      }).join("");
       const more = value.length > shown.length ? `<li>还有 ${value.length - shown.length} 项，见原始参数</li>` : "";
       return `<ul class="au-tool-list">${items}${more}</ul>`;
     }

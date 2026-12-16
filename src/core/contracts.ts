@@ -174,6 +174,12 @@ export interface SubagentWorkOrder {
   risk: RiskClass;
   budget: WorkOrderBudget;
   dependsOn?: string[];
+  /**
+   * Optional per-order scope override. Write work orders with disjoint files
+   * scopes may execute concurrently; omitted scopes inherit the step's scopes.
+   * 可选的逐工作单 Scope 覆盖。文件写 Scope 互不重叠的写入工作单可以并发；缺省继承步骤 Scope。
+   */
+  scopes?: Scope[];
 }
 
 export interface WorkPlan {

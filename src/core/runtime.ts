@@ -48,7 +48,7 @@ import {
   type WorkspaceChange,
   type WorkspaceCheckpointStore,
 } from "./workspace-evidence.ts";
-import { workspaceExecutionLock, type WorkspaceLockOptions } from "./workspace-lock.ts";
+import { writeScopeLock, writeScopeLockFile } from "./write-scope-lock.ts";
 import {
   applyIsolatedArtifacts,
   looksLikeRelativeFile,
@@ -59,7 +59,7 @@ import {
 import { extractFileExpectations } from "./verification.ts";
 import { approvedCheckName, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { CLONE_DIRECTORY_NAME } from "../config/clone-home.ts";
-import { canonicalPath, isForbiddenPath, parseScope, pathWithin } from "../authority/scope.ts";
+import { canonicalPath, isForbiddenPath, parseScope, pathWithin, type Scope } from "../authority/scope.ts";
 import { ensureWriteScopes } from "../authority/write-scopes.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
 
@@ -513,9 +513,17 @@ export class CloneRuntime {
     // 写入步骤必须点名一个写 Scope。没有默认文件夹：没有点名目标的步骤不携带写 Scope，
     // 由权限策略拒绝它，而不是让 Kernel 发明一个工作区授权。
     const task = this.requireTask(run.taskId);
+    // Order-level scopes narrow each Worker's write roots. The step carries
+    // their union for policy approval and final verification.
+    // 工作单级 Scope 收窄每个 Worker 的写入根。步骤携带它们的并集，用于策略审批与最终验证。
+    const withOrderScopes = input.steps.map((step) => {
+      const orderScopes = step.subagents?.flatMap((order) => order.scopes ?? []) ?? [];
+      if (orderScopes.length === 0) return step;
+      return { ...step, scopes: mergeScopes([...(step.scopes ?? []), ...orderScopes]) };
+    });
     const steps = this.#workspaceWritable
-      ? input.steps
-      : ensureWriteScopes(input.steps, {
+      ? withOrderScopes
+      : ensureWriteScopes(withOrderScopes, {
         requestText: `${task.title}\n${task.objective}`,
       });
     assertPlanIsExecutable(steps, this.#knownAgentIds?.());
@@ -954,10 +962,6 @@ export class CloneRuntime {
     return this.#workspacePath;
   }
 
-  #lockOptions(): WorkspaceLockOptions {
-    return this.#workspaceLockFile === undefined ? {} : { lockFile: this.#workspaceLockFile };
-  }
-
   private sourceAssignment(input: { run: Run; task: Task; step: PlanStep }): Pick<ExecutionAssignment, "sourceChecks" | "authorizeSourceWrite"> {
     const { run, task, step } = input;
     if (step.sourceWorkspace === undefined) return {};
@@ -987,11 +991,15 @@ export class CloneRuntime {
     if (workspace === undefined) {
       return await this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input));
     }
-    return await workspaceExecutionLock.run(
-      workspace,
-      () => this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input)),
-      this.#lockOptions(),
-    );
+    const lockFile = writeScopeLockFile(this.#workspaceLockFile, workspace);
+    const release = lockFile === undefined
+      ? undefined
+      : await writeScopeLock.acquire(lockFile, ["*"], { signal: this.#executionGuards.get(input.run.id)?.signal });
+    try {
+      return await this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input));
+    } finally {
+      if (release !== undefined) await release().catch(() => undefined);
+    }
   }
 
   private async executeSingleAgentUnlocked(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
@@ -1086,16 +1094,20 @@ export class CloneRuntime {
       if (ready.length === 0) {
         throw new Error(`Subagent work orders for step ${input.step.id} cannot make progress; check dependencies.`);
       }
-      // A wave made only of read-only work orders shares the workspace view.
-      // The capacity gate still bounds concurrency; any wave that contains a
-      // write keeps the exclusive workspace lock.
-      // 整波都是只读工作单时可以共享工作区视图。容量闸门仍限制并发数；包含写入的波次继续持有独占工作区锁。
-      const parallelReadOnly = ready.every((order) => order.risk === "read_only");
+      // Read-only waves share the workspace view. A pure wave of reversible
+      // writes uses each order's own scopes so disjoint files run concurrently.
+      // Mixed read/write waves and external or irreversible waves serialize
+      // through the whole-workspace lease to avoid reading a partially written
+      // tree or overlapping side effects.
+      // 只读波次共享工作区视图。纯可逆写入波次使用每个工作单自己的 Scope，让互不重叠文件并发。
+      // 读写混合波次以及外部或不可逆波次通过整工作区租约串行，避免读到半成品或重叠副作用。
+      const readOnlyWave = ready.every((order) => order.risk === "read_only");
+      const forceExclusiveWorkspace = !readOnlyWave && ready.some((order) => order.risk !== "reversible_write");
       // Wait for the whole wave even when one work order fails, so sibling
       // executions cannot keep writing after the run has been marked failed.
       // 即使一个工作单失败也等待整波结束，避免同级执行在 Run 标记失败后继续写入。
       const settled = await Promise.allSettled(
-        ready.map((order) => this.dispatchSubagent({ ...input, workOrder: order, parallelReadOnly })),
+        ready.map((order) => this.dispatchSubagent({ ...input, workOrder: order, readOnlyWave, forceExclusiveWorkspace })),
       );
       const failure = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
       if (failure !== undefined) throw failure.reason;
@@ -1107,21 +1119,34 @@ export class CloneRuntime {
     return (order.dependsOn ?? []).every((dependencyId) => this.workOrderHasCompletedEvidence(runId, dependencyId));
   }
 
-  private async dispatchSubagent(input: { run: Run; task: Task; step: PlanStep; workOrder: SubagentWorkOrder; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean; parallelReadOnly?: boolean }): Promise<void> {
-    // Wait for the exclusive workspace lock before taking a capacity slot, so
-    // a queued writer does not occupy a slot while another writer runs.
-    // Read-only waves share the workspace view and take only capacity slots.
-    // 先等待独占工作区锁，再取得容量槽位，使排队写者不占槽位等待另一个写者。
-    // 只读波次共享工作区视图，只占用容量槽位。
+  private async dispatchSubagent(input: { run: Run; task: Task; step: PlanStep; workOrder: SubagentWorkOrder; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean; readOnlyWave?: boolean; forceExclusiveWorkspace?: boolean }): Promise<void> {
+    // Write scopes are leased before capacity slots, so queued conflicting
+    // writers do not hold slots and disjoint scopes can run together.
+    // 写入 Scope 在容量槽位之前租用，使冲突写者排队时不占槽位，互不重叠范围可以同时运行。
     const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
-    if (workspace === undefined || input.parallelReadOnly === true) {
-      return await this.withCapacity(input.run.id, () => this.dispatchSubagentUnlocked(input));
+    const runWithCapacity = () => this.withCapacity(input.run.id, () => this.dispatchSubagentUnlocked(input));
+    if (workspace === undefined || input.readOnlyWave === true) {
+      return await runWithCapacity();
     }
-    return await workspaceExecutionLock.run(
-      workspace,
-      () => this.withCapacity(input.run.id, () => this.dispatchSubagentUnlocked(input)),
-      this.#lockOptions(),
-    );
+    const lockFile = writeScopeLockFile(this.#workspaceLockFile, workspace);
+    const resources = input.forceExclusiveWorkspace === true
+      ? ["*"]
+      : this.writeResources(input.step, input.workOrder);
+    const release = lockFile === undefined
+      ? undefined
+      : await writeScopeLock.acquire(lockFile, resources, { signal: this.#executionGuards.get(input.run.id)?.signal });
+    try {
+      return await runWithCapacity();
+    } finally {
+      if (release !== undefined) await release().catch(() => undefined);
+    }
+  }
+
+  private writeResources(step: PlanStep, order: SubagentWorkOrder): string[] {
+    const scopes = order.scopes ?? step.scopes ?? [];
+    const writes = scopes.filter((scope) => scope.access !== "read");
+    if (writes.length === 0 || writes.some((scope) => scope.domain !== "files")) return ["*"];
+    return writes.map((scope) => scope.resource);
   }
 
   /** Take one worker capacity slot for an execution and release it afterwards. 为一次执行取得一个 Worker 容量槽位，结束后释放。 */
@@ -2404,6 +2429,15 @@ function assertSubagentOrders(
         + `A read-only worker can only record observation or tool_result evidence; raise the work order's risk to "reversible_write" if it must write, or change the contract kind.`,
       );
     }
+    if (order.scopes !== undefined) {
+      if (!Array.isArray(order.scopes) || order.scopes.length === 0) {
+        throw new Error(`Subagent work order ${order.id} scopes must be a non-empty array when present.`);
+      }
+      order.scopes.forEach((scope, index) => parseScope(scope, `Subagent work order ${order.id} scopes[${index}]`));
+      if (order.risk === "read_only" && order.scopes.some((scope) => scope.access !== "read")) {
+        throw new Error(`Subagent work order ${order.id} is read_only and cannot declare write scopes.`);
+      }
+    }
     assertBudget(order);
     if (
       (order.risk === "external_side_effect" || order.risk === "irreversible")
@@ -2709,4 +2743,16 @@ function redactJsonFragments(text: string): string {
 
 function redactAuditText(value: string): string {
   return redactSecretText(redactJsonFragments(value));
+}
+
+function mergeScopes(scopes: readonly Scope[]): Scope[] {
+  const seen = new Set<string>();
+  const merged: Scope[] = [];
+  for (const scope of scopes) {
+    const key = `${scope.domain}\u0000${scope.access}\u0000${scope.resource}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(scope);
+  }
+  return merged;
 }

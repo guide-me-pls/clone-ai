@@ -698,6 +698,7 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
       + "Write workerBrief on every step and every subagent order: it is the complete prompt its worker receives — "
       + "objective, approach, exact absolute paths to read or write, boundary, evidence contract, and stop condition. "
       + "The runtime appends only the execution contract and the facts it resolves after planning. "
+      + "Each subagent work order may include its own scopes array. Give independent write orders disjoint file scopes so the Kernel can run them concurrently up to capacity; overlapping or omitted scopes serialize. "
       + "A read_only subagent may only require observation or tool_result evidence; artifact and receipt contracts need a write-capable or external step. "
       + "Every step that writes declares a files write scope for each target: "
       + "[{domain: files|shell|network, resource, access: read|write|exec}] (files: absolute path; network: host). "

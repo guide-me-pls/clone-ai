@@ -88,7 +88,7 @@ const AGENT_CHECKS = [
     id: "parallel-verification",
     title: "Parallel verification and unified repair",
     focus:
-      "Verify read-only verifier work orders in one wave run concurrently within capacity, each attempt has independent counters, writer lock waits do not consume capacity slots, completed verifier summaries reach dependent repair work, and verify_parallel validates bounds and parses full structured verdicts. Inspect the relevant functions in src/core/runtime.ts, src/application/parallel-verification.ts, src/main-agent/tools/verify-parallel.ts and focused tests; do not audit unrelated runtime sections.",
+      "Verify read-only verifier work orders run concurrently within capacity, each attempt has independent counters, per-order write scopes allow disjoint write Workers to run concurrently while overlapping scopes serialize, writer lock waits do not consume capacity slots, verify_parallel repairs map checkIds to independent writePaths, and per-order scopes narrow Worker grants. Inspect the relevant functions in src/core/runtime.ts, src/core/write-scope-lock.ts, src/application/parallel-verification.ts, src/main-agent/tools/verify-parallel.ts and focused tests; do not audit unrelated runtime sections.",
   },
   {
     id: "github-iteration",

@@ -28,7 +28,7 @@ async function tempDir(t: TestContext, prefix: string): Promise<string> {
 
 async function prepareDataDirectory(t: TestContext, prefix: string): Promise<string> {
   const directory = await tempDir(t, prefix);
-  await writeFile(join(directory, "config.json"), JSON.stringify({ version: 1, maxConcurrentWorkers: 2 }));
+  await writeFile(join(directory, "config.json"), JSON.stringify({ version: 1, maxConcurrentWorkers: 4 }));
   return directory;
 }
 
@@ -36,6 +36,7 @@ async function prepareWorkspace(t: TestContext, prefix: string): Promise<string>
   const directory = await tempDir(t, prefix);
   await mkdir(join(directory, "src"), { recursive: true });
   await writeFile(join(directory, "src", "sample.ts"), "export function answer(): number { return 1; }\n");
+  await writeFile(join(directory, "src", "other.ts"), "export const label = 'old';\n");
   return directory;
 }
 
@@ -50,6 +51,8 @@ class ParallelWorker implements RuntimeAdapter {
   readonly assignments: ExecutionAssignment[] = [];
   active = 0;
   maxActive = 0;
+  activeWrites = 0;
+  maxActiveWrites = 0;
 
   async capabilities(): Promise<RuntimeCapabilities> {
     return {
@@ -96,16 +99,23 @@ class ParallelWorker implements RuntimeAdapter {
         };
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      yield {
-        type: "evidence",
-        evidence: {
-          kind: "artifact",
-          summary: "Updated src/sample.ts.",
-          locator: "src/sample.ts",
-        },
-      };
-      yield { type: "completed", summary: "Applied one consolidated fix." };
+      this.activeWrites += 1;
+      this.maxActiveWrites = Math.max(this.maxActiveWrites, this.activeWrites);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        const locator = input.workOrder?.scopes?.[0]?.resource ?? "src/sample.ts";
+        yield {
+          type: "evidence",
+          evidence: {
+            kind: "artifact",
+            summary: `Updated ${locator}.`,
+            locator,
+          },
+        };
+        yield { type: "completed", summary: `Applied repair ${input.workOrder?.id ?? "step"}.` };
+      } finally {
+        this.activeWrites -= 1;
+      }
     } finally {
       this.active -= 1;
     }
@@ -221,6 +231,104 @@ test("confirmed verifier failures reach one consolidated fix worker", async (t) 
   assert.match(brief, /answer returns the wrong value/);
   assert.match(brief, /src\/sample\.ts/);
   assert.doesNotMatch(brief, /loop-pass/);
+});
+
+test("verify_parallel repairs run concurrently on disjoint write paths with only their own findings", async (t) => {
+  const dataDirectory = await prepareDataDirectory(t, "clone-repairs-data-");
+  const workspacePath = await prepareWorkspace(t, "clone-repairs-workspace-");
+  const samplePath = join(workspacePath, "src", "sample.ts");
+  const otherPath = join(workspacePath, "src", "other.ts");
+  const worker = new ParallelWorker();
+  const report = await runParallelVerification({
+    dataDirectory,
+    workspacePath,
+    objective: "Verify two modules and repair them with separate Workers.",
+    checks: [
+      { id: "runtime-fail", title: "Runtime", focus: "Check runtime behavior." },
+      { id: "ui-fail", title: "UI", focus: "Check UI behavior." },
+    ],
+    repairs: [
+      { id: "runtime-fix", title: "Fix runtime", objective: "Repair runtime behavior.", checkIds: ["runtime-fail"], writePaths: [samplePath] },
+      { id: "ui-fix", title: "Fix UI", objective: "Repair UI behavior.", checkIds: ["ui-fail"], writePaths: [otherPath] },
+    ],
+    agents: new StaticAgentRegistry([worker]),
+  });
+  assert.equal(report.status, "fix-completed");
+  assert.equal(report.repairs?.length, 2);
+  assert.equal(report.repairs?.every((repair) => repair.status === "completed"), true);
+  assert.equal(worker.maxActiveWrites >= 2, true, "disjoint repair scopes must run in parallel");
+  const runtime = worker.assignments.find((assignment) => assignment.workOrder?.id === "repair-runtime-fix");
+  const ui = worker.assignments.find((assignment) => assignment.workOrder?.id === "repair-ui-fix");
+  assert.ok(runtime);
+  assert.ok(ui);
+  assert.equal(runtime.workOrder?.scopes?.length, 1);
+  assert.match(runtime.workOrder?.scopes?.[0]?.resource ?? "", /src\/sample\.ts$/);
+  assert.match(ui.workOrder?.scopes?.[0]?.resource ?? "", /src\/other\.ts$/);
+  assert.match(runtime.workOrder?.workerBrief ?? "", /runtime-fail/);
+  assert.doesNotMatch(runtime.workOrder?.workerBrief ?? "", /ui-fail/);
+  assert.match(ui.workOrder?.workerBrief ?? "", /ui-fail/);
+  assert.doesNotMatch(ui.workOrder?.workerBrief ?? "", /runtime-fail/);
+  assert.match(runtime.workOrder?.workerBrief ?? "", /sample\.ts/);
+  assert.match(ui.workOrder?.workerBrief ?? "", /other\.ts/);
+});
+
+test("overlapping repair write paths serialize while both repairs complete", async (t) => {
+  const dataDirectory = await prepareDataDirectory(t, "clone-overlap-data-");
+  const workspacePath = await prepareWorkspace(t, "clone-overlap-workspace-");
+  const sharedPath = join(workspacePath, "src", "sample.ts");
+  const worker = new ParallelWorker();
+  const report = await runParallelVerification({
+    dataDirectory,
+    workspacePath,
+    objective: "Repair two findings that touch one file.",
+    checks: [
+      { id: "runtime-fail", title: "Runtime", focus: "Check runtime behavior." },
+      { id: "ui-fail", title: "UI", focus: "Check UI behavior." },
+    ],
+    repairs: [
+      { id: "runtime-fix", objective: "Repair runtime behavior.", checkIds: ["runtime-fail"], writePaths: [sharedPath] },
+      { id: "ui-fix", objective: "Repair UI behavior.", checkIds: ["ui-fail"], writePaths: [sharedPath] },
+    ],
+    agents: new StaticAgentRegistry([worker]),
+  });
+  assert.equal(report.status, "fix-completed");
+  assert.equal(report.repairs?.length, 2);
+  assert.equal(worker.maxActiveWrites, 1, "overlapping write scopes must serialize");
+});
+
+test("repair validation requires valid checks, workspace paths and one repair mode", async (t) => {
+  const workspacePath = await prepareWorkspace(t, "clone-repair-validation-");
+  const base = {
+    dataDirectory: "/tmp/demo",
+    workspacePath,
+    objective: "Verify and repair.",
+    checks: [
+      { id: "one", title: "One", focus: "One." },
+      { id: "two", title: "Two", focus: "Two." },
+    ],
+  };
+  assert.throws(
+    () => validateParallelVerificationInput({
+      ...base,
+      fix: { objective: "One fix." },
+      repairs: [{ id: "one-fix", objective: "Fix one.", checkIds: ["one"], writePaths: [join(workspacePath, "src", "sample.ts")] }],
+    }),
+    /either fix or repairs/,
+  );
+  assert.throws(
+    () => validateParallelVerificationInput({
+      ...base,
+      repairs: [{ id: "one-fix", objective: "Fix one.", checkIds: ["missing"], writePaths: [join(workspacePath, "src", "sample.ts")] }],
+    }),
+    /existing verification checks/,
+  );
+  assert.throws(
+    () => validateParallelVerificationInput({
+      ...base,
+      repairs: [{ id: "one-fix", objective: "Fix one.", checkIds: ["one"], writePaths: ["/tmp/outside-workspace.ts"] }],
+    }),
+    /inside the selected workspace/,
+  );
 });
 
 test("a dependent fix order receives completed verifier findings", async (t) => {

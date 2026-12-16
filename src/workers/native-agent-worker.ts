@@ -29,7 +29,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
-import { containsPath, realTarget, samePath } from "../authority/path-contains.ts";
+import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { expandHome, isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
@@ -265,7 +265,14 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // 裁判或所有者为这一步覆盖了 Kernel 的拒绝。受保护路径、.git 与 .rsi 闸门让路；
     // 批准它的授权在 Journal 里。
     const overrideProtection = input.policyOverride === true && sourceRoot === undefined;
-    const grants = resolveGrants(input.step.scopes, {
+    // An order-level file scope narrows this Worker's write roots. It must not
+    // be widened by the step's allow-all files grant or an owned workspace.
+    // 工作单级文件 Scope 收窄该 Worker 的写入根，不能被步骤的全部放行或可写工作区放宽。
+    const orderFileWrites = input.workOrder?.scopes?.some((scope) => scope.domain === "files" && scope.access !== "read") === true;
+    const unrestrictedDomains = orderFileWrites && input.unrestrictedDomains !== undefined
+      ? input.unrestrictedDomains.filter((domain) => domain !== "files")
+      : input.unrestrictedDomains;
+    const grants = resolveGrants(input.workOrder?.scopes ?? input.step.scopes, {
       workspace,
       // The isolated copy is the Kernel's sandbox, not the owner's tree, so it
       // is the one workspace that is writable without a plan scope. The same
@@ -273,7 +280,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
       // worktree); the live owner tree never carries this flag.
       // 隔离副本是 Kernel 的沙箱，不是所有者的树，因此它是唯一无需计划 Scope 即可写的工作区。
       // 组装自身的工作区是沙箱时（修复 worktree）同理；所有者的活树绝不带此标记。
-      ...(sourceRoot !== undefined || (input.workspaceIsolation === undefined && input.workspaceWritable !== true) ? {} : { includeWorkspace: true }),
+      ...(orderFileWrites || sourceRoot !== undefined || (input.workspaceIsolation === undefined && input.workspaceWritable !== true) ? {} : { includeWorkspace: true }),
       // 全部放行 grants the whole files domain, so a live execution that
       // declared no `files` write scope still receives `/` as a write root.
       // Only an isolated/repair execution must stay inside the sandbox the
@@ -289,9 +296,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
       // 于是 `resolveGrants` 返回空的 `writeRoots`，「全部放行」步骤的每次写入都被拒为
       // "outside the step's granted write roots"。工具闸门仍拒绝受保护位置、`.git` 与
       // `.rsi` 写入。
-      ...(sourceRoot !== undefined || input.workspaceIsolation !== undefined || input.workspaceWritable === true || input.unrestrictedDomains === undefined
+      ...(sourceRoot !== undefined || input.workspaceIsolation !== undefined || input.workspaceWritable === true || unrestrictedDomains === undefined
         ? {}
-        : { unrestrictedDomains: input.unrestrictedDomains }),
+        : { unrestrictedDomains }),
       ...(overrideProtection ? { overrideProtection: true } : {}),
     });
     // A step's declared risk caps what it may be offered: a read_only step has
@@ -499,7 +506,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               if (tool.risk === "write" && scopedPath !== undefined) {
                 const refused = input.authorizeSourceWrite?.(scopedPath);
                 if (refused !== undefined) return { behavior: "deny" as const, reason: refused };
-                if (!grants.writeRoots.some((root) => root === sourceRoot || samePath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
+                if (!grants.writeRoots.some((root) => containsPath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
                   return { behavior: "deny" as const, reason: "The file is outside the step's granted write roots. Use the files named in the request." };
                 }
               }

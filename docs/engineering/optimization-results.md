@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-16 — Scoped write Workers run parallel repairs without shared-file conflicts
+
+- **Claim.** Workers now act as independently schedulable write subagents. Work orders declare file scopes, disjoint scopes run concurrently under cross-process SQLite leases, and overlapping, unscoped, or mixed read/write waves serialize. `verify_parallel` accepts `repairs` so each confirmed failure can be assigned to a separate scoped repair Worker in one Run, while single `fix` remains for tightly coupled changes.
+- **Evidence.** The clean checkout passed **1,735/1,735 tests** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests`. A live Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort run repaired `a.ts` and `b.ts` with two parallel Workers in 12,752 ms total. The repair phase completed in 4,948 ms wall time for two Workers whose durations summed to 9,104 ms, with 4.17 seconds of real overlap, 8 repair model calls, and 18,973 tokens (ignored report `.clone-ai/benchmark/parallel-write-workers-live-20261216/report.json` and Journal `agent-home/journal.sqlite3`).
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-16 — Parallel verifier subagents find and fix real concurrency defects
 
 - **Claim.** Four read-only verifier subagents can run concurrently under one Kernel Run, preserve independent per-attempt budgets and sibling evidence, and route confirmed failures to one consolidated repair worker through the new `verify_parallel` tool. Default work orders no longer carry model or tool call ceilings, while a 30-minute duration safety bound remains.

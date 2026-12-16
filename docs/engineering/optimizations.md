@@ -31,6 +31,32 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-16 — Parallel write Workers with explicit scopes and parallel repairs
+
+- **Goal / hypothesis:** Workers are independent subagents that the Main Agent should be able to split into several write work orders. Independent modules should be edited concurrently without letting two Workers overwrite each other.
+- **Trade-off:** [Parallel write Workers with explicit per-order file scopes](../architecture/trade-offs.md#2026-12-16--parallel-write-workers-with-explicit-per-order-file-scopes).
+- **Change:** Added SQLite-backed cross-process write-scope leases in `src/core/write-scope-lock.ts`. `SubagentWorkOrder` accepts `scopes`, and `src/core/runtime.ts` merges order scopes into step scopes and schedules pure reversible write waves by disjoint scope while serializing overlapping scopes, unscoped writes, mixed read/write waves, and external or irreversible work orders. `src/workers/native-agent-worker.ts` narrows write grants to the order's declared scope before capacity acquisition. `verify_parallel` now accepts `repairs`, each naming triggering check IDs and write paths. `src/application/parallel-verification.ts` builds one scoped write work order per repair and dispatches them together in one Run, while the single `fix` option remains for tightly coupled changes. Prompt guidance, tool schema, desktop tool labels, GitHub RSI checks, and tests were updated.
+- **Eval:** `test/write-scope-lock.test.ts`, `test/parallel-verification.test.ts`, `test/runtime-capacity-sharing.test.ts`, `test/native-agent-worker.test.ts`, `test/worker-brief.test.ts`, and `test/tool-format.test.ts` cover disjoint concurrency, overlapping parent/child scopes, wildcard contention, cancellation, dead-PID cleanup, narrowed order grants, parallel repairs receiving only their own findings, validation failures, UI labels, and serialization of mixed or external work-order waves. The clean checkout `/private/tmp/clone-ai-clean-20261216` passed **1,735/1,735 tests**, `npm run typecheck`, `npm run gate`, and `npm run lint:tests` (213 test files clean).
+- **Benchmark run:** On 2026-12-16 in `/Users/qihoo/study/clone-ai`:
+
+  ```sh
+  /usr/bin/caffeinate -s -i -m env \
+    CLONE_AI_NATIVE_MODEL='my-provider/deepseek/deepseek-v4.1-flash' \
+    CLONE_AI_NATIVE_BASE_URL='http://127.0.0.1:3425' \
+    CLONE_AI_NATIVE_REASONING_EFFORT='max' \
+    CLONE_AI_NATIVE_MAX_TOKENS='32768' \
+    CLONE_AI_NATIVE_TIMEOUT_MS='300000' \
+    CLONE_AI_MEMORY_MINING='off' \
+    /opt/homebrew/bin/node --experimental-strip-types \
+    .clone-ai/benchmark/parallel-write-workers-live-20261216/run.mjs
+  ```
+
+  Provider and model: Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `max`. Inputs: two independent fixture files (`a.ts` exported `answer()` returning `1` and needed `2`; `b.ts` exported `label = "old"` and needed `"new"`), two read-only checks, two scoped repair orders with separate `writePaths`, an isolated automation home with `maxConcurrentWorkers: 4`, no round/call ceilings, 32,768 completion tokens, 300-second per-request timeout, one trial. Result file: ignored `.clone-ai/benchmark/parallel-write-workers-live-20261216/report.json`; timing in its `agent-home/journal.sqlite3`. Both checks failed as expected and both repairs completed with `verificationPassed: true`, producing `return 2` and `label = "new"`. The repair phase ran from `09:13:08.118Z` to `09:13:13.066Z` (4,948 ms wall) while Worker durations were 4,172 ms and 4,932 ms (9,104 ms summed, 4.17 s overlapped). Total run: 12,752 ms, 15 model calls, 33,785 tokens (verification 7 calls / 14,812 tokens; repairs 8 calls / 18,973 tokens).
+- **Execution chain:** Inspected the existing consolidated repair path and whole-workspace lock, wrote the trade-offs before editing, added scoped leases and runtime wave classification, narrowed worker grants, added per-repair work orders and validation, updated prompt/tool/UI/tests, ran the clean-copy regression suite, ran one live Magpie max repair scenario, and checked the Journal timestamps to confirm actual overlap. The live run succeeded on its first attempt with no retries.
+- **Pros:** Independent repairs now run as separate subagents with real overlap and narrower permissions. Overlapping or unscoped writes still serialize, preserving filesystem safety. The Main Agent retains the choice between parallel `repairs` and a tightly coupled single `fix`.
+- **Cons / next time:** Lease coordination is scoped to one clone-home runtime directory; multiple clone homes editing the same checkout still require a workspace-global lock. Parallel write evidence currently uses a two-file fixture. Re-run representative multi-module real tasks under the new `repairs` flow before claiming end-to-end speedups on production histories.
+- **Reversal condition:** Restore whole-workspace serialization if two Workers with declared disjoint scopes ever produce conflicting edits, if an adapter writes outside its granted scopes, or if cross-process lease overhead slows small single-file repairs. If multiple clone homes edit one workspace, replace the clone-home lease file with a workspace-global shared/exclusive lock.
+
 ### 2026-12-16 — Model-decided completion and reclaimable macOS worker capacity
 
 - **Goal / hypothesis.** Remove arbitrary model and tool call ceilings from default execution so long real tasks finish when the model decides, keep explicit cancellation and stall guards, and make worker capacity on macOS reflect reclaimable cache pages instead of `os.freemem()` alone. Trade-offs: [model-decided termination](../architecture/trade-offs.md), [macOS reclaimable memory](../architecture/trade-offs.md).

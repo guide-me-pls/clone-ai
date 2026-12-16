@@ -26,6 +26,32 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-16 —— 显式文件范围的并行写入 Worker 与并行修复
+
+- **目标 / 假设：** Worker 是独立子 Agent，主 Agent 应能把它拆成多个写入工作单。独立模块应能并发修改，同时避免两个 Worker 互相覆盖文件。
+- **取舍：** [显式文件范围的并行写入 Worker](../architecture/trade-offs.zh-CN.md#2026-12-16--显式文件范围的并行写入-worker)。
+- **变更：** 在 `src/core/write-scope-lock.ts` 增加基于 SQLite 的跨进程写范围租约。`SubagentWorkOrder` 支持 `scopes`，`src/core/runtime.ts` 把工作单范围合并到步骤范围，按互不重叠范围调度纯可逆写入波次，同时串行化重叠范围、未声明范围、读写混合波次以及外部或不可逆工作单。`src/workers/native-agent-worker.ts` 在取得容量槽位前把写入授权收窄到工作单声明的范围。`verify_parallel` 支持 `repairs`，每项声明触发它的检查 ID 与写入路径。`src/application/parallel-verification.ts` 为每个修复生成独立带范围的工作单，并在一次 Run 中一起派发；紧耦合改动仍可使用单个 `fix`。提示词、工具 schema、桌面工具标签、GitHub RSI 检查与测试同步更新。
+- **Eval：** `test/write-scope-lock.test.ts`、`test/parallel-verification.test.ts`、`test/runtime-capacity-sharing.test.ts`、`test/native-agent-worker.test.ts`、`test/worker-brief.test.ts` 与 `test/tool-format.test.ts` 覆盖互不重叠并发、父子目录范围冲突、通配范围争用、取消、死亡 PID 清理、工作单权限收窄、并行修复只收到自己的发现、校验失败、UI 标签，以及混合或外部工作单波次的串行化。干净副本 `/private/tmp/clone-ai-clean-20261216` 通过 **1,735/1,735 个测试**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过（213 个测试文件 lint 干净）。
+- **Benchmark run：** 2026-12-16 在 `/Users/qihoo/study/clone-ai` 执行：
+
+  ```sh
+  /usr/bin/caffeinate -s -i -m env \
+    CLONE_AI_NATIVE_MODEL='my-provider/deepseek/deepseek-v4.1-flash' \
+    CLONE_AI_NATIVE_BASE_URL='http://127.0.0.1:3425' \
+    CLONE_AI_NATIVE_REASONING_EFFORT='max' \
+    CLONE_AI_NATIVE_MAX_TOKENS='32768' \
+    CLONE_AI_NATIVE_TIMEOUT_MS='300000' \
+    CLONE_AI_MEMORY_MINING='off' \
+    /opt/homebrew/bin/node --experimental-strip-types \
+    .clone-ai/benchmark/parallel-write-workers-live-20261216/run.mjs
+  ```
+
+  Provider 与模型：Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`。输入：两个独立夹具文件（`a.ts` 导出返回 `1` 的 `answer()`，目标为 `2`；`b.ts` 导出 `label = "old"`，目标为 `"new"`）、两个只读检查、两个各自声明 `writePaths` 的修复工作单、隔离的自动化 home（`maxConcurrentWorkers: 4`）、无轮次或调用上限、32,768 完成 token、300 秒单请求超时、一次试跑。结果文件：忽略本地 `.clone-ai/benchmark/parallel-write-workers-live-20261216/report.json`；时间线在其 `agent-home/journal.sqlite3`。两个检查按预期失败，两个修复都完成且 `verificationPassed: true`，最终得到 `return 2` 与 `label = "new"`。修复阶段从 `09:13:08.118Z` 到 `09:13:13.066Z`（墙钟 4,948 ms），两个 Worker 实际耗时分别为 4,172 ms 与 4,932 ms（合计 9,104 ms，重叠约 4.17 秒）。整次运行 12,752 ms、15 次模型调用、33,785 token（验证 7 次 / 14,812 token；修复 8 次 / 18,973 token）。
+- **执行链路：** 检查既有统一修复路径与整工作区锁，编辑前写取舍，加入范围租约与运行时波次分类，收窄 Worker 授权，加入按修复拆分的工作单与校验，更新提示词、工具、UI 与测试，运行干净副本回归套件，运行一次 Magpie max 真实修复场景，并通过 Journal 时间戳确认实际重叠。实跑首次成功，无重试。
+- **优点：** 独立修复现在作为不同子 Agent 真实并发，并拥有更窄的写权限。重叠或未声明范围的写入仍会串行，保持文件安全。主 Agent 可以继续在并行 `repairs` 与紧耦合单个 `fix` 之间选择。
+- **缺点 / 下次：** 租约只在一个 clone home 的运行时目录内协调，多个 clone home 同时编辑同一检出仍需要工作区级全局锁。当前真实并行写入证据使用两文件夹具。在宣称生产历史端到端提速前，应在新 `repairs` 流程下重跑有代表性的多模块真实任务。
+- **推翻条件：** 如果声明互不重叠范围的两个 Worker 仍产生冲突修改、Adapter 写入授权范围之外，或跨进程租约开销拖慢小修复，就恢复整工作区串行。如果多个 clone home 同时编辑同一工作区，就用工作区级共享/独占锁替换 clone-home 租约文件。
+
 ### 2026-12-16 —— 模型决定结束与 macOS 可回收 Worker 容量
 
 - **目标与假设。** 从默认执行中移除任意的模型与工具调用上限，让长任务由模型在完成时自行结束，同时保留显式取消与停滞守卫；在 macOS 上让 Worker 容量计入可回收缓存页，而不再只看 `os.freemem()`。取舍：[模型决定结束](../architecture/trade-offs.zh-CN.md)、[macOS 可回收内存](../architecture/trade-offs.zh-CN.md)。

@@ -93,6 +93,62 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
   assert.equal(completed?.summary, "Compatibility checked.");
 });
 
+test("an order-level write scope narrows the Worker below the step scopes", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const a = join(directory, "a.txt");
+  const b = join(directory, "b.txt");
+  await writeFile(a, "alpha\n");
+  await writeFile(b, "beta\n");
+  const edit = (id: string, file: string, old_text: string, new_text: string) => ({
+    id,
+    name: "edit_file",
+    arguments: JSON.stringify({ path: file, old_text, new_text }),
+  });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [edit("escape", "b.txt", "beta", "hacked")] },
+      { content: null, toolCalls: [edit("inside", "a.txt", "alpha", "changed")] },
+      { content: "Done.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [
+    { domain: "files", resource: a, access: "write" },
+    { domain: "files", resource: b, access: "write" },
+  ]);
+  const workOrder: NonNullable<ExecutionAssignment["workOrder"]> = {
+    id: "write-a",
+    role: "maker",
+    title: "Write A",
+    objective: "Change A only.",
+    inputs: [{ name: "request", description: "Change A only.", required: true }],
+    requiredCapabilities: ["filesystem_read", "filesystem_write"],
+    expectedArtifacts: [{ id: "a-artifact", kind: "artifact", description: "A changed.", required: true, locatorRequired: true }],
+    acceptanceCriteria: ["A changed."],
+    risk: "reversible_write",
+    budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+    workerBrief: "Edit only a.txt inside your granted write scope.",
+    scopes: [{ domain: "files", resource: a, access: "write" }],
+  };
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({
+    ...base,
+    workOrder,
+    step: { ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Change A only." },
+  })) events.push(event);
+  assert.equal(await readFile(b, "utf8"), "beta\n");
+  assert.equal(await readFile(a, "utf8"), "changed\n");
+  assert.equal(events.at(-1)?.type, "completed");
+  const denied = requests[1]?.messages
+    .filter((message) => message.role === "tool")
+    .map((message) => String(message.content))
+    .join("\n") ?? "";
+  assert.match(denied, /outside the step's granted write roots/);
+});
+
 test("a named-check source worker leaves room to write and correct an invalid check call", async (t) => {
   const directory = realpathSync(await workspace(t));
   const target = join(directory, "state.js");

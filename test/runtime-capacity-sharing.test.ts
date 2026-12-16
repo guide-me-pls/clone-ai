@@ -292,3 +292,94 @@ test("writers waiting for the workspace lock do not consume capacity slots from 
   assert.equal(written.status, "completed");
   assert.equal(maxActiveWrites, 1, "write subagents still serialize on the workspace lock");
 });
+
+test("external work orders serialize even when their declared file scopes are disjoint", async (t) => {
+  const { dataDirectory, workspacePath } = await tempHome(t);
+  await pinWorkers(dataDirectory, 4);
+  const a = join(workspacePath, "a.txt");
+  const b = join(workspacePath, "b.txt");
+  let active = 0;
+  let maxActive = 0;
+  const worker: RuntimeAdapter = {
+    id: "worker",
+    providerId: "scripted",
+    async capabilities(): Promise<RuntimeCapabilities> {
+      return {
+        resume: false,
+        cancellation: false,
+        approvalCallback: false,
+        parallelAssignments: true,
+        work: ["filesystem_read", "filesystem_write", "external_action"],
+        evidenceKinds: ["observation", "artifact", "receipt"],
+      };
+    },
+    async *execute(input): AsyncIterable<ExecutionEvent> {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        if (input.workOrder?.risk === "external_side_effect") {
+          yield {
+            type: "evidence",
+            evidence: { kind: "receipt", summary: "External action recorded.", locator: `receipt:${input.workOrder.id}` },
+          };
+        } else {
+          yield {
+            type: "evidence",
+            evidence: { kind: "artifact", summary: "Reversible write recorded.", locator: a },
+          };
+        }
+        yield { type: "completed", summary: `${input.workOrder?.id ?? "step"} finished.` };
+      } finally {
+        active -= 1;
+      }
+    },
+  };
+  const planner = {
+    async plan() {
+      return {
+        summary: "Run one reversible write and one external action.",
+        steps: [{
+          id: "mixed-risk",
+          title: "Mixed-risk work",
+          instructions: "Run one reversible write and one external action.",
+          risk: "external_side_effect" as const,
+          acceptanceCriteria: ["Both work orders finish."],
+          subagents: [{
+            id: "write-a",
+            role: "maker" as const,
+            title: "Write A",
+            objective: "Record a reversible write.",
+            inputs: [{ name: "request", description: "Write A.", required: true }],
+            requiredCapabilities: ["filesystem_write"],
+            expectedArtifacts: [{ id: "artifact-a", kind: "artifact" as const, description: "A write.", required: true, locatorRequired: true }],
+            acceptanceCriteria: ["Write recorded."],
+            risk: "reversible_write" as const,
+            budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+            scopes: [{ domain: "files" as const, resource: a, access: "write" as const }],
+          }, {
+            id: "external-b",
+            role: "maker" as const,
+            title: "Run external action",
+            objective: "Record an external action.",
+            inputs: [{ name: "request", description: "Run external action.", required: true }],
+            requiredCapabilities: ["external_action"],
+            expectedArtifacts: [{ id: "receipt-b", kind: "receipt" as const, description: "An external receipt.", required: true, locatorRequired: true }],
+            acceptanceCriteria: ["Receipt recorded."],
+            risk: "external_side_effect" as const,
+            budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+            scopes: [{ domain: "files" as const, resource: b, access: "write" as const }],
+          }],
+        }],
+      };
+    },
+  };
+  const result = await runQuery(dataDirectory, "Run mixed-risk work.", {}, undefined, {
+    agents: new StaticAgentRegistry([worker]),
+    workspacePath,
+    planner,
+    forcePlanner: true,
+  });
+  assert.equal(result.status, "completed", result.failureReason);
+  assert.equal(maxActive, 1, "external work orders must not overlap other writes");
+});

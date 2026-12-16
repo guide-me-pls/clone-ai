@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-16 —— 带范围的写入 Worker 并行修复且不争用同一文件
+
+- **主张。** Worker 现在是可以独立调度的写入子 Agent。工作单声明文件范围，互不重叠的范围通过跨进程 SQLite 租约并发执行，重叠范围、未声明范围以及读写混合波次自动串行。`verify_parallel` 支持 `repairs`，把每个确认失败交给一次 Run 内独立的带范围修复 Worker，紧耦合改动仍保留单个 `fix`。
+- **证据。** 干净副本通过 **1,735/1,735 个测试**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。一次 Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort 实跑由两个并行 Worker 修改 `a.ts` 与 `b.ts`，总耗时 12,752 ms；修复阶段墙钟 4,948 ms，两个 Worker 耗时合计 9,104 ms，实际重叠 4.17 秒，修复阶段 8 次模型调用、18,973 token（忽略本地报告 `.clone-ai/benchmark/parallel-write-workers-live-20261216/report.json` 与 Journal `agent-home/journal.sqlite3`）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
 ## 2026-12-16 —— 并行验证子 Agent 发现并修复真实并发缺陷
 
 - **主张。** 四个只读验证子 Agent 能在一次 Kernel Run 内并发执行，保留每次尝试独立预算与兄弟证据，并通过新增 `verify_parallel` 工具把确认失败交给一个统一修复 Worker。默认工作单不再带模型或工具调用上限，只保留 30 分钟时长安全边界。

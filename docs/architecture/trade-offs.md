@@ -11917,6 +11917,40 @@ starvation of writers by read-only work. In that case introduce a bounded
 fairness queue that lets waiting writers reserve capacity without holding a
 slot while queued.
 
+## 2026-12-16 — Parallel write Workers with explicit per-order file scopes
+
+**Decision.** Workers are independent subagents that the Main Agent may split
+into several write work orders. Each work order may declare its own filesystem
+write scopes. A pure wave of reversible write orders acquires per-scope
+cross-process leases before capacity slots: disjoint file scopes run
+concurrently, while overlapping scopes, unscoped writes, and mixed read/write
+waves serialize. `verify_parallel` accepts a `repairs` list where each repair
+names the failure checks that trigger it and its write paths. Active repairs
+are dispatched together in one Run, so independent modules are repaired in
+parallel. The single `fix` option remains for tightly coupled changes.
+
+**Evidence.** The first implementation collapsed all confirmed verification
+failures into one consolidated fix worker, and `dispatchSubagent` held one
+whole-workspace lock for every non-readonly order. The user identified this as
+an unnecessary serialization: Workers are subagents, and the Main Agent should
+choose the split. The four-verifier live check took 349 seconds and found
+independent runtime, UI and GitHub findings; one repair worker would serialize
+their edits even when they touch different files.
+
+**Alternatives rejected.** (a) Keep one consolidated repair Worker. Independent
+module fixes would wait on each other and lose the subagent model. (b) Run all
+write orders without scope leases. Two Workers could overwrite the same file.
+(c) Give each repair its own worktree and merge afterward. That adds branch and
+merge overhead, conflict resolution, and a second acceptance path. (d) Require
+the Main Agent to open separate Runs per repair. That adds round trips, while a
+single Run already supports concurrent work orders.
+
+**Reversal condition.** Restore whole-workspace serialization if two Workers
+with declared disjoint scopes ever produce conflicting edits, if an adapter
+writes outside its granted scopes, or if cross-process lease overhead slows
+small single-file repairs. If multiple clone homes edit one workspace, replace
+the clone-home lease file with a workspace-global shared/exclusive lock.
+
 ## 2026-12-16 — Parallel read-only verifier subagents and one consolidated repair
 
 **Decision.** Read-only work orders in the same dependency wave may execute

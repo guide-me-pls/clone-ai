@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Parallel scoped write Workers and parallel repairs
+
+Workers are now independently schedulable write subagents. Each work order can declare file scopes, disjoint reversible scopes run concurrently under cross-process SQLite leases, and overlapping, unscoped, mixed read/write, or external waves serialize. `verify_parallel` accepts a `repairs` list so confirmed failures can be repaired by separate scoped Workers in one Run, while single `fix` remains for tightly coupled changes. Worker write grants are narrowed to the declared scope, tool output labels the new fields, and the clean suite passes 1,735/1,735 with typecheck, gate, and test lint.
+
+### 带范围的并行写入 Worker 与并行修复
+
+Worker 现在是可独立调度的写入子 Agent。每个工作单可以声明文件范围，互不重叠的可逆范围通过跨进程 SQLite 租约并发执行，重叠范围、未声明范围、读写混合波次以及外部动作波次自动串行。`verify_parallel` 支持 `repairs` 列表，把确认失败在同一次 Run 中交给不同的带范围 Worker 修复，紧耦合改动仍可使用单个 `fix`。Worker 写权限收窄到声明范围，工具输出为新字段增加可读标签。干净套件通过 1,735/1,735，类型检查、门禁与测试 lint 均通过。
+
 ### Model-decided completion, parallel verification, and GitHub iteration
 
 Default execution now lets the model decide when to stop. Planner and worker budgets no longer impose default round, model-call, or tool-call ceilings, while cancellation, repeated-call detection, provider timeouts, and a 30-minute safety ceiling remain. macOS worker capacity counts reclaimable inactive and speculative memory, so cached RAM no longer forces serial dispatch. The Main Agent gains `verify_parallel`, which runs independent read-only verifier subagents concurrently, passes completed findings to dependent work, and can dispatch one consolidated repair worker. Audit formatting labels the new tool. A new `npm run rsi:github` maintenance command runs verification lanes concurrently, deduplicates sanitized findings into GitHub issues, drives the gated repair lane in an isolated worktree, and creates a linked draft PR with checks required before opt-in auto-merge. Clean tests pass 1,727/1,727 with typecheck, regression gate, and test lint.

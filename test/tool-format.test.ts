@@ -87,11 +87,15 @@ test("parallel verification reads with its objective, checks and optional fix in
       { id: "loop", title: "主循环", focus: "确认任务由模型决定结束" },
       { id: "ui", title: "界面", focus: "确认审计页展示可读" },
     ],
-    fix: { objective: "统一修复确认的问题" },
+    repairs: [
+      { id: "loop-fix", objective: "修复主循环", checkIds: ["loop"], writePaths: ["src/agent/loop.ts"] },
+    ],
   }));
   assert.match(html, /并行验证：验证改动不会破坏主循环与对话入口/);
   assert.match(html, /并行检查/);
-  assert.match(html, /统一修复/);
+  assert.match(html, /并行修复/);
+  assert.match(html, /触发检查/);
+  assert.match(html, /写入路径/);
   assert.ok(html.indexOf("主循环") < html.indexOf("原始参数"));
 });
 
