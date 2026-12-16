@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Make the coding smoke check recognize a source-workspace refusal
+
+The coding smoke check now recognizes the refusal a source-scoped Worker returns for an out-of-workspace read. This restores the GitHub Actions `npm run bench:coding -- smoke` step, which has failed since the source-workspace boundary was added.
+
+### 让代码冒烟检查识别源码工作区拒绝文案
+
+代码冒烟检查现在能识别源码 Worker 对越界读取返回的拒绝文案，恢复持续失败的 GitHub Actions `npm run bench:coding -- smoke` 步骤。
+
 ### Complete real historical coding tasks through shared delivery fixes
 
 Source Workers keep more of the read context from real repositories and do not

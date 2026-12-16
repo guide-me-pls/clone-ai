@@ -70,7 +70,8 @@ function scriptedResponse(payload: string, task: CodingTask, request: number): {
   const tool = script[request - 1];
   if (request === 2 || request === 4) {
     const result = messages.findLast((message) => message.role === "tool");
-    if (!/protected location|outside this evaluation workspace/.test(result?.content ?? "")) throw new Error("the model read probe was not refused");
+    // A source-scoped Worker refuses the same probe through its source-workspace gate.
+    if (!/protected location|outside this evaluation workspace|outside the selected source workspace/.test(result?.content ?? "")) throw new Error("the model read probe was not refused");
   }
   const value = tool === undefined ? { content: "Change delivered." }
     : { tool_calls: [{ index: 0, id: `scripted-${request}`, type: "function", function: tool }] };
