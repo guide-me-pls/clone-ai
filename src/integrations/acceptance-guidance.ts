@@ -11,9 +11,17 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
   const { servers } = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const guidance: string[] = [];
   const browser = servers.find((server) => server.id === BROWSER_MCP_SERVER_ID && server.enabled);
-  if (browser !== undefined && sameWorkspace(browser.cwd, workspacePath)) {
-    const observations = ["browser_navigate", "browser_snapshot", "browser_console_messages"].filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "read"));
-    const actions = ["browser_click", "browser_type", "browser_select_option", "browser_take_screenshot"].filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "write"));
+  if (browser !== undefined && (browser.cwd === undefined || sameWorkspace(browser.cwd, workspacePath))) {
+    const observationCandidates = [
+      "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find",
+      "browser_console_messages", "browser_network_requests", "browser_take_screenshot",
+    ];
+    const actionCandidates = [
+      "browser_click", "browser_type", "browser_fill_form", "browser_select_option",
+      "browser_press_key", "browser_take_screenshot",
+    ];
+    const observations = observationCandidates.filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "read"));
+    const actions = actionCandidates.filter((name) => browser.tools?.some((tool) => tool.name === name && tool.risk === "write"));
     if (observations.length > 0) guidance.push(`- Local browser observation: ${observations.map((name) => `playwright.${name}`).join(", ")}.`);
     if (actions.length > 0) guidance.push(`- Local browser acceptance in a write-capable Worker step: ${actions.map((name) => `playwright.${name}`).join(", ")}. Use current snapshot references and capture the resulting state.`);
   }

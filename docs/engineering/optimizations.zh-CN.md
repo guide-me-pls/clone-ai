@@ -26,6 +26,27 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 真实项目工作的项目知识画像与可视化观察
+
+- **目标 / 假设：** 在一个跨仓库内部服务项目完成多轮真实任务后，Agent 应已经知道前端仓库位置、核心模块需求、测试与特定运营方环境 URL，并能在真实页面上做可视化核对，而不必每次重新摸索。把核验后的项目画像存到 clone home，并附在 `find_project` 结果上；同时向 Worker 暴露 Playwright 与 computer-use 观察工具。
+- **取舍：** [在项目发现结果中返回项目知识画像](../architecture/trade-offs.zh-CN.md#2026-12-17--在项目发现结果中返回项目知识画像)。
+- **变更：** 新增 `src/main-agent/project-knowledge.ts`，提供校验、原子写入 `<cloneHome>/project-knowledge.json`、拒绝带凭据或查询参数 URL、生成有界 JSON 视图等能力。`src/main-agent/project-discovery.ts` 与 `src/main-agent/tools/project-tools.ts` 在 `find_project` 结果中附带匹配的 `projectKnowledge`。`src/integrations/acceptance-guidance.ts` 识别全局 Playwright 只读观察工具与只读截图。新增 `test/project-knowledge.test.ts`，扩展 `test/computer-use.test.ts`。向所有者 clone home 写入核验后的项目画像，并归档仍指向已删除需求文档的过期记忆。`<cloneHome>/mcp.json` 配置 24 个声明过的 Playwright 工具与允许访问的测试/本地来源，并为 Google Chrome 安装 `computer-use` helper。
+- **Eval：** `node --experimental-strip-types --test test/project-knowledge.test.ts test/computer-use.test.ts test/project-workspace-tools.test.ts test/browser-mcp.test.ts` 通过。干净副本通过 **1,741/1,741 个测试**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过（214 个测试文件 lint 干净）。对所有者 clone home 实测 `find_project` 返回项目画像，包含独立前端仓库、13 个标注环境、5 条需求摘要与 4 条可视化排查/修复流程。Playwright MCP 只读访问两个可达测试入口并抓取快照，均返回 HTTP 200；两个仅内网可达的端点在当前主机不可达，已在画像中标注。Google Chrome 的 computer-use MCP 握手列出全部 8 个工具。
+- **Benchmark run：** 2026-12-17 对内部服务仓库的一名开发者非合并历史生成忽略本地目录：340 个原始提交去重为 275 个独立变更，其中 228 个带测试、52 个分类为 feature。构建并校验首批 3 个案例，每个隔离 Agent home 均复制项目画像。执行命令：
+
+  ```sh
+  node --experimental-strip-types <local-benchmark-dir>/run_agent_case.mjs <case-id> 600 max
+  python3 -B benchmark/real-coding/replay.py grade \
+    --dataset <local-benchmark-dir>/dataset --manifest <local-benchmark-dir>/manifest.json \
+    --out <local-grade-dir> --timeout 120
+  ```
+
+  Provider/模型：Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`，温度 0，种子 20261214，每题一次，600 秒超时。结果：3/3 个独立功能复现通过离线评分——配置加载 1/1（53.8 秒、16 次请求）、用户访问来源筛选 1/1（183.5 秒、42 次请求）、对象存储 URL 改写 1/1（64.7 秒、15 次请求）。报告保留在忽略本地评测产物中。
+- **执行链路：** 检查两个项目仓库的文档与安全环境键，只读探测文档中记录的环境 URL，生成 275 项提交清单，编辑前写取舍，实现并测试项目画像存储与 `find_project` 接入，向所有者 clone home 写入画像，归档过期记忆，更新 Playwright/computer-use 配置，验证两个 MCP 工具面，并运行首批 3 个功能回放。三份候选补丁均一次通过，无重试。
+- **优点：** 项目事实在 Agent 定位项目时直接到达；URL 与流程带有来源和核验日期。Playwright 现在可观察两个可达测试入口，computer-use 在获得系统权限后提供 Skydive 式实时 Chrome 观察。复现活动已有去重清单和通过校验的首批案例。
+- **缺点 / 下次：** 画像是人工核验的，文档、URL 或项目归属变化后需重新生成；环境可达性依赖 VPN/内网。computer-use 截图需要 macOS 屏幕录制/辅助功能授权。275 个变更中目前只独立复现了 3 个，剩余功能与可视化 bug 批次仍需排期运行。
+- **推翻条件：** 如果过期项目事实导致错误假设或工具误用，就移除或收窄画像附带。如果画像超过工具结果预算，`find_project` 只返回索引，并新增按需读取画像的工具。如果多个不相关检出共用一份画像，应按规范路径拆分并从来源重新生成。
+
 ### 2026-12-16 —— 真实 doc_translate 历史任务：停止对局部修复过度验证
 
 - **目标 / 假设：** 真实历史 `doc_translate` 任务在单文件 Worker 已给出直接证据后，不应再派生额外验证波次；确需验证时，验证者只检查明确点名的具体文件并尽快结束。目标是在不恢复任意轮次或工具调用上限的前提下，提升完成率与速度。

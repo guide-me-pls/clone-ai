@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-17 —— 项目发现时返回项目知识画像并支持真实页面可视化验证
+
+- **主张。** `find_project` 现在返回已核验的持久项目画像。已写入的画像标明独立前端仓库，概括模块需求，列出带用途的测试与特定运营方环境 URL，并给出可视化排障修复流程。Playwright 与 computer-use 已配置并暴露给 Worker 做实时观察。
+- **证据。** `test/project-knowledge.test.ts` 与 `test/computer-use.test.ts` 通过；干净套件通过 **1,741/1,741**，类型检查、门禁与测试 lint 通过。对所有者 clone home 实测 `find_project` 返回含 13 个标注环境的项目画像。Playwright 只读访问可达测试入口并抓取快照，返回 HTTP 200。computer-use MCP 握手列出 8 个工具。首批 3 个开发者历史功能独立复现通过离线评分；340 个原始提交已去重为 275 个目录变更。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
 ## 2026-12-16 —— 15 个真实 doc_translate 历史缺陷通过独立验收
 
 - **主张。** Clone AI 在保持原始检出不变的情况下，解决了 AIPC 翻译、AMM 目录/渲染/阅读以及 NRC/TDMS 权限等 15 个真实 `doc_translate` 历史缺陷。加强后的验证指引与单文件写入守卫消除了不必要的验证波次，同时保留多模块验证与显式审查请求。

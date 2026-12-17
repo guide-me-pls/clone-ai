@@ -6,6 +6,39 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — Return project knowledge with project discovery
+
+**Decision.** Store verified project profiles in
+`<cloneHome>/project-knowledge.json` and attach the matching profile to
+`find_project` results. A profile records project identity, frontend and
+backend locations, core modules, requirement summaries, environment URLs,
+visual verification workflows, and source paths. The Main Agent receives this
+context at the moment it locates a project, before it dispatches a Worker.
+
+**Evidence.** After a series of real historical fixes on an internal
+multi-repository service project, the Agent still had no persistent summary of
+the project's frontend repository, core module requirements, or test and
+operator-specific environment URLs. Those facts are spread across two
+repositories, environment files, and deployment docs, so every new task had to
+rediscover them. Existing owner memory also pointed to removed requirement
+documents, and the five-slot standing-memory block is for personal facts rather
+than growing project dossiers.
+
+**Alternatives rejected.** (a) Put every project fact into owner-authored
+standing memories. Five slots would crowd out the owner's personal context and
+hide which facts came from project documentation. (b) Add project facts to the
+global Main Agent charter. That does not scale to multiple projects and makes
+stale data hard to remove. (c) Let each Worker reread README and deployment docs
+every time. That repeats work and still misses cross-repository relationships
+and URL purpose. (d) Write profiles into the project checkout. That dirties the
+original repository and makes isolated worktrees inherit unrelated changes.
+
+**Reversal condition.** Remove or narrow profile attachment if stale project
+facts cause wrong assumptions or tool misuse. If profiles grow beyond a
+tool-result budget, return a short index from `find_project` and add an
+explicit on-demand profile tool. If multiple unrelated checkouts share one
+profile, split profiles by canonical path and regenerate them from sources.
+
 ## 2026-12-16 — Do not spawn verification waves for localized fixes
 
 **Decision.** Treat `verify_parallel` as a tool for changes that span

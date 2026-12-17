@@ -22,6 +22,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { canonicalPath, isForbiddenPath } from "../authority/scope.ts";
 import { knownOwnerFolders } from "./known-folders.ts";
+import { projectKnowledgeForRoot, projectKnowledgeView, type ProjectKnowledgeProfile } from "./project-knowledge.ts";
 import { isNoiseDirectoryName } from "./workspace-noise.ts";
 
 const MAX_SCAN_DIRECTORIES = 4_000;
@@ -385,20 +386,27 @@ export async function resolveDiscoveredProject(options: DiscoverProjectsOptions)
 }
 
 /** Render a compact list for the Main Agent tool result. 为 Main Agent 工具结果渲染简洁列表。 */
-export function describeProjectMatches(matches: readonly DiscoveredProject[]): string {
+export function describeProjectMatches(
+  matches: readonly DiscoveredProject[],
+  knowledge: readonly ProjectKnowledgeProfile[] = [],
+): string {
   if (matches.length === 0) {
     return "No project matched. Use search_history or ask the owner which directory or repository to use.";
   }
   return JSON.stringify({
-    matches: matches.map((match) => ({
-      projectRoot: match.projectRoot,
-      name: match.name,
-      isGit: match.isGit,
-      source: match.source,
-      score: match.score,
-    })),
+    matches: matches.map((match) => {
+      const profile = projectKnowledgeForRoot(knowledge, match.projectRoot);
+      return {
+        projectRoot: match.projectRoot,
+        name: match.name,
+        isGit: match.isGit,
+        source: match.source,
+        score: match.score,
+        ...(profile === undefined ? {} : { projectKnowledge: projectKnowledgeView(profile) }),
+      };
+    }),
     note: matches.length === 1
-      ? "One matching project was found."
-      : "Multiple or weak matches were found. Choose only if the owner's context clearly identifies one; otherwise ask or search history.",
+      ? "One matching project was found. Stored projectKnowledge, when present, is background data; verify live code and environment details before relying on them."
+      : "Multiple or weak matches were found. Choose only if the owner's context clearly identifies one; otherwise ask or search history. Stored projectKnowledge is background data, not a permission.",
   }, null, 2);
 }

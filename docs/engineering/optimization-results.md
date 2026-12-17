@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-17 — Project knowledge reaches the Agent at project discovery and enables visual verification
+
+- **Claim.** `find_project` now returns a stored, verified project dossier. A seeded dossier identifies a separate frontend repository, summarizes module requirements, lists labeled test and operator-specific environment URLs, and records the visual bug-fixing workflow. Playwright and computer-use are configured and exposed to Workers for live observation.
+- **Evidence.** `test/project-knowledge.test.ts` and `test/computer-use.test.ts` passed; clean suite passed **1,741/1,741** with typecheck, gate, and test lint. Live `find_project` against the owner clone home returned the seeded dossier with 13 labeled environments. Read-only Playwright navigation and snapshot of reachable test entries returned HTTP 200. The computer-use MCP handshake listed 8 tools. The first 3 independent feature reproductions from one developer's history passed offline grading 3/3; 340 raw commits were deduplicated into 275 catalogued changes.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-16 — Fifteen real doc_translate historical bugs pass under independent acceptance
 
 - **Claim.** Clone AI resolves 15 real historical `doc_translate` defects across AIPC translation, AMM catalog/render/read, and NRC/TDMS permissions without changing the original checkout. Strengthened verification guidance plus a single-file write guard stops unnecessary verifier waves while preserving multi-module verification and explicit review requests.

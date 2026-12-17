@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Project dossiers in project discovery and visual browser observation
+
+`find_project` now attaches validated project profiles stored in the clone home. A seeded profile identifies a separate frontend repository, summarizes module requirements, lists labeled test and operator-specific environment URLs, and records visual verification workflows. Playwright MCP exposes declared read-only observation and guarded interaction tools for configured test/local origins, and the computer-use helper is installed for Chrome with Skydive-style HUD integration. Three initial historical feature changes were independently reimplemented by Clone AI and passed offline grading; 275 unique changes were catalogued for the remaining campaign. Clean tests pass 1,741/1,741 with typecheck, gate, and test lint.
+
+### 项目发现返回项目画像与可视化浏览器观察
+
+`find_project` 现在附带保存在 clone home 中的已校验项目画像。已写入的画像标明独立前端仓库，概括模块需求，列出带用途的测试与特定运营方环境 URL，并记录可视化验证流程。Playwright MCP 向 Worker 暴露声明过的只读观察与受控交互工具，允许访问配置的测试/本地来源；computer-use helper 已为 Chrome 安装并接入 Skydive 式 HUD。首批 3 个历史功能由 Clone AI 独立复现并通过离线评分，275 个独立变更已编目用于后续批次。干净测试通过 1,741/1,741，类型检查、门禁与测试 lint 均通过。
+
 ### Direct evidence for localized fixes after real doc_translate history evaluation
 
 The Main Agent now reserves `verify_parallel` for multi-module changes or explicit owner review requests, verifier briefs stay on named files, and Worker briefs state required behavior directly without sending Workers to tests or lint configuration. `dispatch_task` reports actual changed files, and a completed single-file write withholds `verify_parallel` for the rest of that turn unless review was requested. All 15 frozen real `doc_translate` historical tasks passed independent offline acceptance, 39/39 qualified checks, with 14 completing within 600 seconds. The clean suite passes 1,736/1,736 with typecheck, gate, and test lint.

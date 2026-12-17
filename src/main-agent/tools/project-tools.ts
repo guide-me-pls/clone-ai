@@ -17,6 +17,7 @@ import { Type } from "typebox";
 
 import { canonicalPath } from "../../authority/scope.ts";
 import { createAgentWorkspace, recordAgentWorkspaceCreated } from "../../core/agent-workspace.ts";
+import { loadProjectKnowledge } from "../project-knowledge.ts";
 import { describeProjectMatches, discoverProjects, type DiscoveredProject } from "../project-discovery.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
 
@@ -41,7 +42,7 @@ export function findProjectTool(options: ProjectToolsOptions): PlainKernelTool {
       "Locate a project directory on this computer from the owner's context. Read-only. "
       + "Pass the project name (for example doc_translate or knowledge-base), or an explicit path, and optional context. "
       + "Searches explicit paths, the active workspace, folders learned from past requests, bounded common workspace roots and Spotlight. "
-      + "Returns candidate projectRoot paths and whether each is a git repository. "
+      + "Returns candidate projectRoot paths and whether each is a git repository, plus stored projectKnowledge (frontend/backend locations, modules, requirements, environment URLs, verified workflows) when available. "
       + "When matches conflict or are weak, do not guess: use search_history or ask the owner.",
     parameters: Type.Object({
       project: Type.Optional(Type.String({
@@ -74,8 +75,9 @@ export function findProjectTool(options: ProjectToolsOptions): PlainKernelTool {
           details: {},
         };
       }
+      const knowledge = await loadProjectKnowledge(options.dataDirectory);
       return {
-        content: [{ type: "text", text: describeProjectMatches(matches) }],
+        content: [{ type: "text", text: describeProjectMatches(matches, knowledge) }],
         details: { matches },
       };
     },

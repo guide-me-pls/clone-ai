@@ -49,3 +49,23 @@ test("computer-use guidance names screenshots, coordinates, keys and takeover pr
   assert.match(text, /computer-use\.highlight/);
   assert.match(text, /takes priority/);
 });
+
+test("a global Playwright server exposes read-only visual observation guidance", async (t) => {
+  const directory = await temporary(t, "clone-ai-browser-guidance-");
+  await writeFile(join(directory, MCP_CONFIG_FILE), JSON.stringify({
+    servers: [{
+      id: "playwright", enabled: true, transport: "stdio", command: "/bin/true",
+      tools: [
+        { name: "browser_navigate", risk: "read" },
+        { name: "browser_snapshot", risk: "read" },
+        { name: "browser_console_messages", risk: "read" },
+        { name: "browser_take_screenshot", risk: "read" },
+        { name: "browser_click", risk: "write" },
+      ],
+    }],
+  }));
+  const text = (await acceptanceGuidance(directory, directory)).join("\n");
+  assert.match(text, /Local browser observation: playwright\.browser_navigate, playwright\.browser_snapshot/);
+  assert.match(text, /playwright\.browser_take_screenshot/);
+  assert.match(text, /playwright\.browser_click/);
+});
