@@ -26,6 +26,45 @@ protocol and is unchanged.
 `--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
 采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
 
+### Computer-use runs several actions in one call
+
+The native `computer-use` helper gains `act`: it runs several bounded actions
+(`press`, `set_text`, `click`, `scroll`, `press_key`) in order against the
+references the caller already captured, and returns one result per action plus
+a fresh snapshot. Every action keeps the checks it has alone, the batch stops at
+the first failure and reports what already ran, and at most 12 actions run per
+call. Measured live against Calculator, a `2 + 3` flow takes 2 tool calls
+instead of 11.
+
+### computer-use 一次调用执行多个动作
+
+原生 `computer-use` 辅助程序新增 `act`：它按顺序针对调用方已捕获的引用执行多个有界动作
+（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份
+新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，
+每次调用最多 12 个动作。对计算器的真实测量显示，`2 + 3` 流程从 11 次工具调用降到 2 次。
+
+### Memory mining learns from real task outcomes
+
+Task mining is on by default for real work and now reads how a Run actually
+ended: its final answer, verification verdict and summary, recorded failure
+reason and category, and the owner's label. A Run whose trigger names it as a
+probe — `repair-lane`, `benchmark`, `eval`, `evaluation`, `selfcheck`,
+`nightly-rsi` — is not mined, and a trigger without a source is the runtime's
+own work and is mined. Candidates still cite evidence ids only; the outcome
+lines are context. The mining call uses the owner's configured reasoning
+effort. Ten new tests cover the outcome context, the probe boundary, and the
+effort field; the memory regression gate stays at 32 cases with 100%
+agreement.
+
+### 记忆提炼从真实任务结局学习
+
+真实工作的任务提炼默认开启，并读取 Run 真正的结局：最终答复、验证结论与摘要、已记录的
+失败原因与分类，以及所有者判定。触发表明它是探针——`repair-lane`、`benchmark`、`eval`、
+`evaluation`、`selfcheck`、`nightly-rsi`——的 Run 不被提炼；没有来源的触发是 Runtime
+自己的工作，照常提炼。候选仍只引用 Evidence id，结局行只是上下文。提炼调用使用所有者
+配置的推理强度。新增十个测试覆盖结局上下文、探针边界与强度字段；记忆回归门禁保持 32 例、
+一致性 100%。
+
 ### Agent-distilled project knowledge with compact indexes and section reads
 
 Clone AI now distills project knowledge itself from bounded project materials and its own terminal Run evidence. The model receives placeholders for private paths, hosts, URLs, Run ids, and Evidence ids; the result is restored and validated locally, and only profiles marked `agent-distilled` are accepted. `find_project` reports `missing`, `stale`, or `current` and returns a compact index, while `read_project_knowledge` returns one bounded, pageable section. Descriptive text is clipped to stored limits with a warning, identity fields are never clipped, and a refused refresh is audited as a tool error. The final live DeepSeek V4.1 Flash max-effort turn accepted its first refresh and read all 21 environments and 5 workflows without truncation. The clean suite passes 1,760/1,760 with typecheck, gate, and test lint.
