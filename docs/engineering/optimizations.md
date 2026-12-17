@@ -31,6 +31,16 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-17 — Hard tier evaluated: still saturated across four agents
+
+- **Goal / hypothesis:** Add tasks harder than breadth so the same model separates agent harnesses.
+- **Trade-off:** [The hard tier is its own dataset, not more breadth tasks](../architecture/trade-offs.md#2026-12-17--the-hard-tier-is-its-own-dataset-not-more-breadth-tasks).
+- **Change:** `benchmark/coding/hard/manifest.json` plus `fixtures/`, `reference/`, `negative/` for six challenge tasks (`grapheme-truncate`, `iso-week-year`, `half-even-format`, `topo-order`, `canonical-json`, `proto-safe-merge`), 8–15 hidden checks each. `bench:coding -- qualify --dataset benchmark/coding/hard/manifest.json` reports all six READY with no model call (dataset version `44e1ffe376d6…`).
+- **Eval:** `npm run bench:coding -- qualify --dataset benchmark/coding/hard/manifest.json` — 6/6 READY (after `carry-to-integer` moved to pass-to-pass and the proto-safe-merge negative changed to a shallow proto-safe merge).
+- **Benchmark run:** 2026-12-17, DeepSeek V4.1 Flash `high`, timeout 240 s, repeat 1. Clone AI: 6/6, 146,680 tokens, per task 24.9 / 19.9 / 35.1 / 16.9 / 75.5 / 46.5 s (`benchmark/results/coding/coding-run-2026-12-17T09-25-17-530Z.json`). Claude Code 6/6, 12.0 / 9.4 / 14.0 / 15.0 / 56.2 / 124.3 s; Codex 6/6, 22.1 / 19.6 / 105.3 / 19.5 / 134.3 / 47.2 s; Pi 6/6, 10.6 / 26.1 / 35.3 / 12.8 / 55.0 / 15.6 s (`benchmark/results/agents/agent-{claude,codex,pi}-*.json`).
+- **Outcome:** all four passed all six. The tasks are subtler than breadth but not hard enough to separate harnesses; only duration differs (Codex p90 134 s, Claude p90 124 s vs Clone AI 75.5 s max, Pi 55 s p90). Next difficulty step is longer multi-file tasks, not more single-function edge cases.
+- **Reversal condition:** Merge the hard manifest into breadth when regenerating the old baselines is cheap.
+
 ### 2026-12-17 — Agent harness comparison on the same model and tasks
 
 - **Goal / hypothesis:** With the same model and effort, the harness should not be the reason a capable model looks weak. Compare Clone AI against mainstream agent CLIs on the same fixtures, with the same independent grader, so a gap is visible before optimizing anything.

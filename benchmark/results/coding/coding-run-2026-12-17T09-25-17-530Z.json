@@ -1,0 +1,1958 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:25:17.530Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding-hard",
+    "split": "development",
+    "version": "44e1ffe376d6365048e2107539a8bf2f578bf43f797c0ab3d7edb0cd2bd3a907",
+    "tasks": [
+      {
+        "id": "grapheme-truncate",
+        "source": "challenge",
+        "capability": "unicode-truncation",
+        "promptHash": "5f64d059304f2c1daa47da0ddf4889ce945f53516b23fae3465535956446c174"
+      },
+      {
+        "id": "iso-week-year",
+        "source": "challenge",
+        "capability": "calendar-iso-week",
+        "promptHash": "cf3e6863740f596963f188ef8d246d7605b5b21d9ce1cac72df6c582fd96186e"
+      },
+      {
+        "id": "half-even-format",
+        "source": "challenge",
+        "capability": "decimal-rounding",
+        "promptHash": "5bd0edd671ea5eb4edacb4f5231a9a6dc248e2a22caa26ddb51d86f124e344c1"
+      },
+      {
+        "id": "topo-order",
+        "source": "challenge",
+        "capability": "dependency-graph",
+        "promptHash": "7b11ebc2fe889e173da06c513897d3cca52900a5b29a21ef14ce13d06162ee20"
+      },
+      {
+        "id": "canonical-json",
+        "source": "challenge",
+        "capability": "serialization",
+        "promptHash": "e058686ec1f3ef16fec48b3b32248215d01579526adfd8c3eed4133447bdd282"
+      },
+      {
+        "id": "proto-safe-merge",
+        "source": "challenge",
+        "capability": "own-property-merge",
+        "promptHash": "16f39ba60dc7035bf7a6a14c6f8bab348dac625f90d7b34248cffb4309683369"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "7c4f46ebcc81735ae245dc487f9b6d762de9897c",
+    "dirty": false
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 240000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "a70fe8024f64c4cd4e0048592f2b36fda6aa7f16aa0c02f713e2e4aa58e61b7c",
+    "evaluatorVersion": "5f1a2bdd3aa3ecc0d2abc045601204b682e1ce92006f274c003d1aed89507057",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 1,
+    "concurrency": 4
+  },
+  "qualifications": [
+    {
+      "taskId": "grapheme-truncate",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "iso-week-year",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "half-even-format",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "topo-order",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "canonical-json",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "proto-safe-merge",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "grapheme-truncate",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 20587,
+      "durationMs": 24948,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "list_directory",
+          "list_directory",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "94b71e1f-3f9d-403f-8788-8cf476d0e1fa",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（94b71e1f-3f9d-403f-8788-8cf476d0e1fa）。"
+      },
+      "patch": {
+        "src/grapheme-truncate.mjs": "const encoder = new TextEncoder();\nconst segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });\n\nfunction utf8ByteLength(value) {\n  return encoder.encode(value).length;\n}\n\nexport function truncate(text, maxBytes) {\n  if (!(maxBytes > 0)) return '';\n\n  let result = '';\n  let bytesUsed = 0;\n\n  for (const { segment } of segmenter.segment(text)) {\n    const segmentBytes = utf8ByteLength(segment);\n    if (bytesUsed + segmentBytes > maxBytes) break;\n    result += segment;\n    bytesUsed += segmentBytes;\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "iso-week-year",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 19536,
+      "durationMs": 19939,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "2f1d010e-73c3-452f-bd3b-ad1cf601f968",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（2f1d010e-73c3-452f-bd3b-ad1cf601f968）。"
+      },
+      "patch": {
+        "src/iso-week-year.mjs": "export function isoWeek(dateString) {\n  const [year, month, day] = dateString.split(\"-\").map(Number);\n  const time = Date.UTC(year, month - 1, day);\n  // ISO weekday: Monday = 0 ... Sunday = 6.\n  const isoDayOfWeek = (new Date(time).getUTCDay() + 6) % 7;\n  // The Thursday of the same ISO week determines the ISO week-year.\n  const thursday = new Date(time + (3 - isoDayOfWeek) * 86_400_000);\n  const isoWeekYear = thursday.getUTCFullYear();\n  const jan4 = Date.UTC(isoWeekYear, 0, 4);\n  const jan4IsoDayOfWeek = (new Date(jan4).getUTCDay() + 6) % 7;\n  // Monday of the week containing Jan 4, i.e. the first Monday of week 1.\n  const week1Monday = jan4 - jan4IsoDayOfWeek * 86_400_000;\n  const isoWeekNumber = Math.round((thursday.getTime() - 3 * 86_400_000 - week1Monday) / (7 * 86_400_000)) + 1;\n  return [isoWeekYear, isoWeekNumber];\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "half-even-format",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 36954,
+      "durationMs": 35136,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "list_directory",
+          "search_text",
+          "edit_file",
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "94bb62b0-8d89-417f-b582-f8d2e59be029",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（94bb62b0-8d89-417f-b582-f8d2e59be029）。"
+      },
+      "patch": {
+        "src/half-even-format.mjs": "function incrementDigits(digits) {\n  const chars = digits.split(\"\");\n  for (let i = chars.length - 1; i >= 0; i -= 1) {\n    if (chars[i] === \"9\") {\n      chars[i] = \"0\";\n    } else {\n      chars[i] = String(Number(chars[i]) + 1);\n      return chars.join(\"\");\n    }\n  }\n  return \"1\" + chars.join(\"\");\n}\n\nexport function roundHalfEven(value, digits) {\n  const match = /^\\s*([+-]?)(\\d*)(?:\\.(\\d*))?\\s*$/.exec(String(value));\n  if (!match || (match[2] === \"\" && (match[3] === undefined || match[3] === \"\"))) {\n    throw new RangeError(`Invalid decimal value: ${value}`);\n  }\n\n  const negative = match[1] === \"-\";\n  let intPart = match[2].replace(/^0+/, \"\") || \"0\";\n  const fracPart = match[3] || \"\";\n  const places = Number(digits);\n\n  let keptInt;\n  let keptFrac;\n\n  if (fracPart.length <= places) {\n    keptInt = intPart;\n    keptFrac = fracPart.padEnd(places, \"0\");\n  } else {\n    const kept = intPart + fracPart.slice(0, places);\n    const firstDropped = fracPart[places];\n    const rest = fracPart.slice(places + 1);\n    const hasSticky = /[1-9]/.test(rest);\n    const isHalf = firstDropped === \"5\" && !hasSticky;\n    const isMoreThanHalf = firstDropped > \"5\" || (firstDropped === \"5\" && hasSticky);\n    const lastKept = kept[kept.length - 1];\n    const roundUp = isMoreThanHalf || (isHalf && Number(lastKept) % 2 === 1);\n\n    const rounded = roundUp ? incrementDigits(kept) : kept;\n    if (places > 0) {\n      const padded = rounded.padStart(places + 1, \"0\");\n      keptInt = padded.slice(0, padded.length - places);\n      keptFrac = padded.slice(padded.length - places);\n    } else {\n      keptInt = rounded;\n      keptFrac = \"\";\n    }\n    intPart = keptInt.replace(/^0+/, \"\") || \"0\";\n  }\n\n  const isZero = intPart === \"0\" && !/[1-9]/.test(keptFrac);\n  const sign = negative && !isZero ? \"-\" : \"\";\n  const suffix = places > 0 ? \".\" + keptFrac : \"\";\n  return sign + intPart + suffix;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "topo-order",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 13323,
+      "durationMs": 16861,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "write_file"
+        ],
+        "runs": [
+          {
+            "id": "a033a4ae-aac9-4755-ab69-9afb60eacb50",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（a033a4ae-aac9-4755-ab69-9afb60eacb50）。"
+      },
+      "patch": {
+        "src/topo-order.mjs": "export function topoOrder(nodes) {\n  // Resolve nodes first so dependencies pointing to nodes defined later in the\n  // list are recognized, while unknown dependency ids are ignored.\n  const depsById = new Map();\n  for (const node of nodes) {\n    depsById.set(node.id, node.deps ?? []);\n  }\n\n  const indegree = new Map();\n  const dependents = new Map();\n  for (const id of depsById.keys()) {\n    indegree.set(id, 0);\n    dependents.set(id, []);\n  }\n\n  for (const [id, deps] of depsById) {\n    const seenDeps = new Set();\n    for (const dep of deps) {\n      if (!depsById.has(dep) || seenDeps.has(dep)) continue;\n      seenDeps.add(dep);\n      indegree.set(id, indegree.get(id) + 1);\n      dependents.get(dep).push(id);\n    }\n  }\n\n  // Ready ids kept in ascending order; the first entry is always the\n  // lexicographically smallest available id.\n  const ready = [];\n  for (const [id, count] of indegree) {\n    if (count === 0) insertSorted(ready, id);\n  }\n\n  const out = [];\n  while (ready.length > 0) {\n    const id = ready.shift();\n    out.push(id);\n    for (const dependent of dependents.get(id)) {\n      const next = indegree.get(dependent) - 1;\n      indegree.set(dependent, next);\n      if (next === 0) insertSorted(ready, dependent);\n    }\n  }\n\n  return out.length === depsById.size ? out : null;\n}\n\nfunction insertSorted(list, value) {\n  let low = 0;\n  let high = list.length;\n  while (low < high) {\n    const mid = (low + high) >>> 1;\n    if (list[mid] < value) low = mid + 1;\n    else high = mid;\n  }\n  list.splice(low, 0, value);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "canonical-json",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 30239,
+      "durationMs": 75457,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "find_files",
+          "list_directory",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "d0fd6f54-056e-4c8c-9da7-9920f5013595",
+            "status": "failed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（d0fd6f54-056e-4c8c-9da7-9920f5013595）。"
+      },
+      "patch": {
+        "src/canonical-json.mjs": "export function canonicalJson(value) {\n  return serialize(value, new Set());\n}\n\nfunction serialize(value, stack) {\n  if (value !== null && (typeof value === 'object' || typeof value === 'function')) {\n    if (typeof value.toJSON === 'function') {\n      value = value.toJSON();\n    }\n  }\n\n  // Primitives (and undefined, functions, symbols) follow JSON.stringify exactly.\n  if (value === null || typeof value !== 'object') {\n    return JSON.stringify(value);\n  }\n\n  // Boxed primitives serialize like their primitive counterparts.\n  if (value instanceof Number || value instanceof String || value instanceof Boolean) {\n    return JSON.stringify(value);\n  }\n\n  if (stack.has(value)) {\n    throw new TypeError('Converting circular structure to JSON');\n  }\n  stack.add(value);\n\n  let text;\n  if (Array.isArray(value)) {\n    const items = [];\n    for (let i = 0; i < value.length; i += 1) {\n      const item = serialize(value[i], stack);\n      items.push(item === undefined ? 'null' : item);\n    }\n    text = `[${items.join(',')}]`;\n  } else {\n    // Object.keys yields own enumerable string keys; default sort is UTF-16 code-unit order.\n    const members = [];\n    for (const key of Object.keys(value).sort()) {\n      const item = serialize(value[key], stack);\n      if (item !== undefined) {\n        members.push(`${JSON.stringify(key)}:${item}`);\n      }\n    }\n    text = `{${members.join(',')}}`;\n  }\n\n  stack.delete(value);\n  return text;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "proto-safe-merge",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 26041,
+      "durationMs": 46470,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "search_text",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "fb12f051-316a-498c-8ca0-d8227dcd8092",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（fb12f051-316a-498c-8ca0-d8227dcd8092）。"
+      },
+      "patch": {
+        "src/proto-safe-merge.mjs": "function isPlainObject(value) {\n  if (value === null || typeof value !== 'object') return false;\n  const proto = Object.getPrototypeOf(value);\n  return proto === Object.prototype || proto === null;\n}\n\n// Define an own data property so inherited setters (e.g. for `constructor`) are\n// never triggered and `__proto__` can never mutate the prototype chain.\nfunction setOwn(target, key, value) {\n  Object.defineProperty(target, key, {\n    value,\n    writable: true,\n    enumerable: true,\n    configurable: true,\n  });\n}\n\nfunction mergeInto(target, source) {\n  for (const key of Object.keys(source)) {\n    if (key === '__proto__') continue;\n    const patchValue = source[key];\n    if (!isPlainObject(patchValue)) {\n      setOwn(target, key, patchValue);\n      continue;\n    }\n    const baseValue = Object.prototype.hasOwnProperty.call(target, key)\n      ? target[key]\n      : undefined;\n    const merged = isPlainObject(baseValue) ? baseValue : {};\n    mergeInto(merged, patchValue);\n    setOwn(target, key, merged);\n  }\n}\n\nexport function mergeConfig(base, patch) {\n  const result = {};\n  if (base !== null && typeof base === 'object') mergeInto(result, base);\n  if (patch !== null && typeof patch === 'object') mergeInto(result, patch);\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 6,
+    "evaluated": 6,
+    "resolved": 6,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 6,
+      "n": 6,
+      "rate": 1,
+      "low": 0.6096657120978346,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 30042,
+    "p90Ms": 75457,
+    "modelRequests": 34,
+    "tokens": 146680,
+    "byTask": {
+      "grapheme-truncate": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "iso-week-year": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "half-even-format": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "topo-order": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "canonical-json": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "proto-safe-merge": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T09:27:15.630Z"
+}

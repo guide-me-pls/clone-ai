@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — The hard tier is its own dataset, not more breadth tasks
+
+**Decision.** Six challenge tasks live in `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) instead of being appended to the breadth manifest.
+
+**Evidence.** DeepSeek V4.1 Flash already resolves 20/20 on the development set and 49/50 on breadth, so extra tasks in either set change its version and invalidate the recorded baselines for no discriminating gain. A separate manifest keeps both existing baselines valid.
+
+**Alternatives rejected.** (a) Appending to breadth — invalidates the 49/50 baseline. (b) Using external benchmarks — different models and judges. (c) Freezing tasks after one model run — the first run is evidence, not qualification.
+
+**Reversal condition.** Merge the two manifests once regenerating the old baselines is cheap (the runs cost under a dollar and a few minutes).
+
 ## 2026-12-17 — Agent harnesses are compared outside the product, on the same fixture and grader
 
 **Decision.** `benchmark/agents/run.ts` runs an external agent CLI headless on

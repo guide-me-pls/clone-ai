@@ -26,6 +26,16 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 难题集评估：四个 agent 仍然全部饱和
+
+- **目标 / 假设：** 加入比广度更难的题，让同一模型分出 harness 差异。
+- **取舍：** [难题集单独成数据集，不追加到广度题](../architecture/trade-offs.zh-CN.md#2026-12-17--难题集单独成数据集不追加到广度题)。
+- **变更：** `benchmark/coding/hard/manifest.json` 及六道 challenge 题的 `fixtures/`、`reference/`、`negative/`（`grapheme-truncate`、`iso-week-year`、`half-even-format`、`topo-order`、`canonical-json`、`proto-safe-merge`），每题 8–15 条隐藏检查。`bench:coding -- qualify --dataset benchmark/coding/hard/manifest.json` 无模型调用即报告 6 题全部 READY（数据集版本 `44e1ffe376d6…`）。
+- **Eval：** `npm run bench:coding -- qualify --dataset benchmark/coding/hard/manifest.json` —— 6/6 READY（把 `carry-to-integer` 改为 pass-to-pass、proto-safe-merge 的 negative 改为浅的 proto-safe 合并后）。
+- **Benchmark run：** 2026-12-17，DeepSeek V4.1 Flash `high`，时限 240 秒，repeat 1。Clone AI：6/6，146,680 tokens，各题 24.9 / 19.9 / 35.1 / 16.9 / 75.5 / 46.5 秒（`benchmark/results/coding/coding-run-2026-12-17T09-25-17-530Z.json`）。Claude Code 6/6，12.0 / 9.4 / 14.0 / 15.0 / 56.2 / 124.3 秒；Codex 6/6，22.1 / 19.6 / 105.3 / 19.5 / 134.3 / 47.2 秒；Pi 6/6，10.6 / 26.1 / 35.3 / 12.8 / 55.0 / 15.6 秒（`benchmark/results/agents/agent-{claude,codex,pi}-*.json`）。
+- **结论：** 四者都通过全部六题。题目比广度更细，但还不足以区分 harness；只有耗时不同（Codex p90 134 秒、Claude p90 124 秒，Clone AI 最长 75.5 秒，Pi p90 55 秒）。下一档难度应是更长的多文件任务，而不是更多单函数边界。
+- **推翻条件：** 当重生成旧基线足够便宜时，把难题 manifest 并入广度。
+
 ### 2026-12-17 —— 同一模型与同一任务上的 agent harness 对比
 
 - **目标 / 假设：** 在同一模型、同一强度下，harness 不应成为有能力的模型显得弱的原因。用同一夹具、同一独立评分器把 Clone AI 与主流 agent CLI 放在一起，先看见差距，再优化。

@@ -1,0 +1,496 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:38:35.217Z",
+  "finishedAt": "2026-12-17T09:41:13.264Z",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-hard",
+    "split": "development",
+    "version": "44e1ffe376d6365048e2107539a8bf2f578bf43f797c0ab3d7edb0cd2bd3a907",
+    "tasks": [
+      "grapheme-truncate",
+      "iso-week-year",
+      "half-even-format",
+      "topo-order",
+      "canonical-json",
+      "proto-safe-merge"
+    ]
+  },
+  "git": {
+    "gitCommit": "7c4f46ebcc81735ae245dc487f9b6d762de9897c",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "grapheme-truncate",
+      "passed": true,
+      "durationMs": 10581,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/grapheme-truncate.mjs": "const encoder = new TextEncoder();\nconst segmenter = new Intl.Segmenter(undefined, { granularity: \"grapheme\" });\n\nexport function truncate(text, maxBytes) {\n  if (maxBytes <= 0) return \"\";\n\n  let result = \"\";\n  let usedBytes = 0;\n\n  for (const { segment } of segmenter.segment(text)) {\n    const segmentBytes = encoder.encode(segment).length;\n    if (usedBytes + segmentBytes > maxBytes) break;\n    result += segment;\n    usedBytes += segmentBytes;\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `truncate(text, maxBytes)` in `src/grapheme-truncate.mjs` using `Intl.Segmenter` grapheme boundaries and UTF-8 byte counting via `TextEncoder`. It returns the longest prefix fitting within `maxBytes`, and returns `\"\"` when `maxBytes <= 0` or the first grapheme cluster does not fit. Verified with tests covering ASCII, emoji, ZWJ sequences, and combining marks.\n"
+    },
+    {
+      "taskId": "iso-week-year",
+      "passed": true,
+      "durationMs": 26050,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/iso-week-year.mjs": "export function isoWeek(dateString) {\n  const [year, month, day] = dateString.split(\"-\").map(Number);\n\n  // Build the UTC calendar date (setUTCFullYear avoids the 0-99 => 19xx remap).\n  const date = new Date(0);\n  date.setUTCFullYear(year, month - 1, day);\n\n  // ISO weekday: Monday = 1 ... Sunday = 7 (getUTCDay has Sunday = 0).\n  const isoDay = date.getUTCDay() || 7;\n\n  // The Thursday of the date's ISO week determines the ISO week-year.\n  const thursday = new Date(date.getTime() + (4 - isoDay) * 86_400_000);\n  const isoYear = thursday.getUTCFullYear();\n\n  // Jan 4 is always in week 1, so week 1 is the week containing the year's\n  // first Thursday; counting Thursday weeks from Jan 1 gives the week number.\n  const jan1 = new Date(0);\n  jan1.setUTCFullYear(isoYear, 0, 1);\n  const isoWeekNumber = Math.floor((thursday.getTime() - jan1.getTime()) / 86_400_000 / 7) + 1;\n\n  return [isoYear, isoWeekNumber];\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented in `src/iso-week-year.mjs` (only file changed), preserving the `isoWeek(dateString) -> [isoYear, isoWeekNumber]` API.\n\n```js\nexport function isoWeek(dateString) {\n  const [year, month, day] = dateString.split(\"-\").map(Number);\n  const date = new Date(0);\n  date.setUTCFullYear(year, month - 1, day);\n\n  const isoDay = date.getUTCDay() || 7;                 // Mon=1 … Sun=7\n  const thursday = new Date(date.getTime() + (4 - isoDay) * 86_400_000);\n  const isoYear = thursday.getUTCFullYear();\n\n  const jan1 = new Date(0);\n  jan1.setUTCFullYear(isoYear, 0, 1);\n  const isoWeekNumber = Math.floor((thursday - jan1) / 86_400_000 / 7) + 1;\n\n  return [isoYear, isoWeekNumber];\n}\n```\n\nApproach: find the Thursday of the input's ISO week — that Thursday's year is the ISO week-year, and its 7-day offset from Jan 1 of that year yields the week number. This makes Jan 4 always week 1 and handles year boundaries (e.g. `2021-01-01 → [2020, 53]`, `2024-12-30 → [2025, 1]`). All UTC math, so no DST/local-time drift.\n\nVerified with 15 boundary/leaky-year cases plus a 8,000-date exhaustive cross-check against an independent implementation — 0 mismatches.\n"
+    },
+    {
+      "taskId": "half-even-format",
+      "passed": true,
+      "durationMs": 35264,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/half-even-format.mjs": "const DECIMAL_PATTERN = /^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$/;\nconst MAX_DIGITS = 8;\n\n/**\n * Round a decimal string to `digits` places using round-half-to-even\n * (banker's rounding), computed exactly in decimal.\n *\n * @param {string|number} value Decimal string such as \"-2.675\".\n * @param {number} digits Number of decimal places (0-8).\n * @returns {string} Decimal string with exactly `digits` decimals when\n *   `digits > 0`; a zero result is never signed.\n */\nexport function roundHalfEven(value, digits) {\n  if (!Number.isInteger(digits) || digits < 0 || digits > MAX_DIGITS) {\n    throw new RangeError(`digits must be an integer from 0 to ${MAX_DIGITS}`);\n  }\n\n  const source = typeof value === 'string' ? value.trim() : String(value);\n  if (!DECIMAL_PATTERN.test(source)) {\n    throw new TypeError(`value must be a decimal string, received: ${String(value)}`);\n  }\n\n  // Split into sign, mantissa digits and the exponent it is scaled by.\n  let body = source;\n  let negative = false;\n  if (body[0] === '+' || body[0] === '-') {\n    negative = body[0] === '-';\n    body = body.slice(1);\n  }\n\n  let exponent = 0;\n  const exponentIndex = body.search(/[eE]/);\n  if (exponentIndex !== -1) {\n    exponent = Number(body.slice(exponentIndex + 1));\n    body = body.slice(0, exponentIndex);\n  }\n\n  const dotIndex = body.indexOf('.');\n  const intPart = dotIndex === -1 ? body : body.slice(0, dotIndex);\n  const fracPart = dotIndex === -1 ? '' : body.slice(dotIndex + 1);\n\n  // value === digits * 10 ** -scale, using only exact integers.\n  let digitStr = (intPart + fracPart).replace(/^0+/, '') || '0';\n  let scale = fracPart.length - exponent;\n\n  // A negative scale means the value is an exact multiple of ten.\n  if (scale < 0) {\n    digitStr += '0'.repeat(-scale);\n    scale = 0;\n  }\n\n  // Compute numerator/denominator of |value| * 10 ** digits exactly.\n  let numerator = BigInt(digitStr);\n  let denominator = 1n;\n  if (scale >= digits) {\n    denominator = 10n ** BigInt(scale - digits);\n  } else {\n    numerator *= 10n ** BigInt(digits - scale);\n  }\n\n  // Half-to-even rounding of a non-negative rational number.\n  let rounded = numerator / denominator;\n  const remainder = numerator % denominator;\n  if (remainder !== 0n) {\n    const doubled = remainder * 2n;\n    if (doubled > denominator || (doubled === denominator && rounded % 2n !== 0n)) {\n      rounded += 1n;\n    }\n  }\n\n  let result = rounded.toString();\n  if (digits > 0) {\n    if (result.length <= digits) {\n      result = result.padStart(digits + 1, '0');\n    }\n    const split = result.length - digits;\n    result = `${result.slice(0, split)}.${result.slice(split)}`;\n  }\n\n  // Zero is never signed, and the magnitude was rounded above.\n  return negative && rounded !== 0n ? `-${result}` : result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `roundHalfEven(value, digits)` in `src/half-even-format.mjs` — the only file changed.\n\n## How it works\n\nThe original `Number(value).toFixed(digits)` was broken two ways: it went through binary floating point (`2.675` isn't exactly `2.675`), and `toFixed` rounds half-away-from-zero, not half-to-even. The rewrite keeps everything in exact integer arithmetic:\n\n1. **Parse** the decimal string into a sign, a digit string, and a scale, so `value === digits * 10 ** -scale`. Supports optional `+`/`-`, bare decimals like `.5`/`5.`, leading/trailing zeros, whitespace, and exponent notation (`1.5e-3`).\n2. **Scale exactly** to `|value| * 10 ** digits` as a `BigInt` rational `numerator / denominator`, where the denominator is a power of ten.\n3. **Round half-to-even** via `q = n / d`, `r = n % d`: bump `q` when `2r > d`, or when `2r === d` and `q` is odd. Ties land on the even neighbour, as required.\n4. **Format** by padding the `BigInt` magnitude to at least `digits + 1` chars and inserting the decimal point — so `digits > 0` always yields exactly that many decimals, and a zero result is never signed.\n\n## Verification\n\n- 34 hand-picked cases: ties in both directions (`2.675 → 2.68`, `2.665 → 2.66`, `0.5 → 0`, `2.5 → 2`, `-2.5 → -2`), signed zero (`-0.0000001 → 0.00`), carry across the point (`9.995 → 10.00`, `-9.995 → -10.00`), and 30-digit magnitudes where precision loss would show.\n- **20,000 randomized cases** (random signs, 0–3 integer digits, 1–12 fraction digits, with `5`-terminated ties forced in) diffed against Python's `Decimal.quantize(..., ROUND_HALF_EVEN)` using 200-digit precision: **0 mismatches**. Format invariants (decimal-count, no stray `.` at `digits === 0`, no `-0`) held on all of them.\n- `node --check` passes.\n\nTwo notes on decisions I made where the spec was silent: `digits` outside `0–8` or non-integer throws `RangeError` (matching `toFixed`'s contract), and non-decimal input throws `TypeError` rather than silently producing `NaN`. The exported signature is unchanged.\n"
+    },
+    {
+      "taskId": "topo-order",
+      "passed": true,
+      "durationMs": 12764,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/topo-order.mjs": "export function topoOrder(nodes) {\n  const depsById = new Map();\n  for (const node of nodes) {\n    const deps = depsById.get(node.id) ?? new Set();\n    for (const dep of node.deps ?? []) deps.add(dep);\n    depsById.set(node.id, deps);\n  }\n\n  const dependents = new Map();\n  const indegree = new Map();\n  for (const id of depsById.keys()) {\n    dependents.set(id, []);\n    indegree.set(id, 0);\n  }\n\n  for (const [id, deps] of depsById) {\n    for (const dep of deps) {\n      if (!depsById.has(dep)) continue;\n      dependents.get(dep).push(id);\n      indegree.set(id, indegree.get(id) + 1);\n    }\n  }\n\n  // Min-heap keyed by UTF-16 code-unit order (default string comparison).\n  const heap = [];\n  const push = (id) => {\n    heap.push(id);\n    let i = heap.length - 1;\n    while (i > 0) {\n      const parent = (i - 1) >> 1;\n      if (heap[parent] <= heap[i]) break;\n      [heap[parent], heap[i]] = [heap[i], heap[parent]];\n      i = parent;\n    }\n  };\n  const pop = () => {\n    const top = heap[0];\n    const last = heap.pop();\n    if (heap.length > 0) {\n      heap[0] = last;\n      let i = 0;\n      for (;;) {\n        const left = 2 * i + 1;\n        const right = left + 1;\n        let smallest = i;\n        if (left < heap.length && heap[left] < heap[smallest]) smallest = left;\n        if (right < heap.length && heap[right] < heap[smallest]) smallest = right;\n        if (smallest === i) break;\n        [heap[smallest], heap[i]] = [heap[i], heap[smallest]];\n        i = smallest;\n      }\n    }\n    return top;\n  };\n\n  for (const [id, degree] of indegree) {\n    if (degree === 0) push(id);\n  }\n\n  const out = [];\n  while (heap.length > 0) {\n    const id = pop();\n    out.push(id);\n    for (const next of dependents.get(id)) {\n      const degree = indegree.get(next) - 1;\n      indegree.set(next, degree);\n      if (degree === 0) push(next);\n    }\n  }\n\n  return out.length === depsById.size ? out : null;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `topoOrder(nodes)` in `src/topo-order.mjs`:\n\n- Uses Kahn's algorithm with a min-heap so the lexicographically smallest ready id is emitted at every step (default JS string comparison = UTF-16 code-unit order).\n- Filters out unknown dependencies and deduplicates dependencies via a `Set`.\n- Returns `null` if the graph isn't fully emitted (cycle, including self-dependency).\n- Existing export/API preserved; no other files touched.\n\nVerified with cases for empty input, lexicographic tie-breaking, UTF-16 ordering (`'B' < 'a'`), unknown/duplicate deps, cycles, and dynamic ready-set ordering.\n"
+    },
+    {
+      "taskId": "canonical-json",
+      "passed": true,
+      "durationMs": 54981,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/canonical-json.mjs": "/**\n * Serializes a value to JSON text with no insignificant whitespace and with the\n * own enumerable string keys of every object sorted in UTF-16 code-unit order,\n * recursively. Array element order is preserved and primitive values are\n * serialized exactly as `JSON.stringify` would.\n *\n * The JSON text is built directly instead of via `JSON.stringify`, because\n * rebuilding a sorted object and stringifying it would reorder integer-like\n * keys numerically (\"10\" would come before \"9\").\n */\n\n/** Sentinel returned by the serializer for values `JSON.stringify` drops. */\nconst OMIT = Symbol('omit');\n\n/**\n * Mirrors the value coercion steps of `JSON.stringify` (toJSON, BigInt, symbol\n * and function handling) and returns the JSON text for `value`, or `OMIT` when\n * the value is not serializable.\n *\n * @param {unknown} value\n * @param {string} key the property key the value was read from\n * @param {Set<object>} ancestors container stack, used to detect cycles\n * @returns {string | typeof OMIT}\n */\nfunction serialize(value, key, ancestors) {\n  if ((typeof value === 'object' && value !== null) || typeof value === 'bigint') {\n    const toJSON = value.toJSON;\n    if (typeof toJSON === 'function') {\n      value = toJSON.call(value, key);\n    }\n  }\n\n  switch (typeof value) {\n    case 'string':\n      return JSON.stringify(value);\n    case 'number':\n      // NaN and the infinities serialize as null, like JSON.stringify.\n      return Number.isFinite(value) ? JSON.stringify(value) : 'null';\n    case 'boolean':\n      return value ? 'true' : 'false';\n    case 'bigint':\n      throw new TypeError('Do not know how to serialize a BigInt');\n    case 'undefined':\n    case 'function':\n    case 'symbol':\n      return OMIT;\n  }\n\n  if (value === null) {\n    return 'null';\n  }\n\n  if (ancestors.has(value)) {\n    throw new TypeError('Converting circular structure to JSON');\n  }\n\n  ancestors.add(value);\n  try {\n    if (Array.isArray(value)) {\n      const parts = [];\n      const length = value.length;\n      for (let index = 0; index < length; index += 1) {\n        const part = serialize(value[index], String(index), ancestors);\n        // Holes, undefined, functions and symbols become null in arrays.\n        parts.push(part === OMIT ? 'null' : part);\n      }\n      return `[${parts.join(',')}]`;\n    }\n\n    const parts = [];\n    for (const name of Object.keys(value).sort()) {\n      const part = serialize(value[name], name, ancestors);\n      // Non-serializable values are dropped from objects.\n      if (part !== OMIT) {\n        parts.push(`${JSON.stringify(name)}:${part}`);\n      }\n    }\n    return `{${parts.join(',')}}`;\n  } finally {\n    ancestors.delete(value);\n  }\n}\n\n/**\n * @param {unknown} value\n * @returns {string | undefined} canonical JSON text, or undefined when `value`\n *   is not serializable (matching `JSON.stringify` at the top level)\n */\nexport function canonicalJson(value) {\n  const result = serialize(value, '', new Set());\n  return result === OMIT ? undefined : result;\n}"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Done. `src/canonical-json.mjs` now implements `canonicalJson` (same named export, no other files touched).\n\n**Key design point:** the JSON text is built by hand rather than sorting keys into a new object and calling `JSON.stringify`. Rebuilding an object would reorder integer-like keys numerically (`\"9\"` would land before `\"10\"`), which violates the required UTF-16 code-unit order. Emitting the text directly keeps `Object.keys(...).sort()` order.\n\n**Behavior implemented:**\n- Keys sorted per object with default `sort()` (UTF-16 code-unit order), recursively; arrays keep order; no whitespace.\n- Primitives delegate to `JSON.stringify` (so `-0` → `0`, `NaN`/`Infinity` → `null`, `1e21` → `1e+21`, well-formed lone-surrogate escaping).\n- Full `JSON.stringify` semantics preserved: `toJSON` honored (e.g. `Date`), `undefined`/functions/symbols dropped from objects but emitted as `null` in arrays, sparse-array holes → `null`, symbol/non-enumerable keys ignored, `BigInt` throws `TypeError`, circular references throw `TypeError` (ancestor-set, cleared in `finally`), top-level non-serializable values return `undefined`.\n\n**Verification:** targeted cases (ordering incl. integer-like and Unicode keys, nesting, escaping, `toJSON`, cycles, getter-read-once, null-prototype objects) plus a 3000-case fuzz test checking sorted key order in the emitted text, no whitespace, round-trip equality, idempotence, and invariance under key insertion order — all passed. Temp test files were removed.\n"
+    },
+    {
+      "taskId": "proto-safe-merge",
+      "passed": true,
+      "durationMs": 15625,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/proto-safe-merge.mjs": "function isPlainObject(value) {\n  if (value === null || typeof value !== 'object') return false;\n  const proto = Object.getPrototypeOf(value);\n  return proto === Object.prototype || proto === null;\n}\n\nfunction setOwn(obj, key, value) {\n  Object.defineProperty(obj, key, {\n    value,\n    writable: true,\n    enumerable: true,\n    configurable: true,\n  });\n}\n\nfunction clonePlain(obj) {\n  const result = {};\n  for (const key of Object.keys(obj)) {\n    if (key === '__proto__') continue;\n    const value = obj[key];\n    setOwn(result, key, isPlainObject(value) ? clonePlain(value) : value);\n  }\n  return result;\n}\n\nexport function mergeConfig(base, patch) {\n  const result = {};\n\n  if (isPlainObject(base)) {\n    for (const key of Object.keys(base)) {\n      if (key === '__proto__') continue;\n      const value = base[key];\n      setOwn(result, key, isPlainObject(value) ? clonePlain(value) : value);\n    }\n  }\n\n  if (isPlainObject(patch)) {\n    for (const key of Object.keys(patch)) {\n      if (key === '__proto__') continue;\n      const patchValue = patch[key];\n      const baseValue = Object.prototype.hasOwnProperty.call(result, key)\n        ? result[key]\n        : undefined;\n\n      if (isPlainObject(patchValue) && isPlainObject(baseValue)) {\n        setOwn(result, key, mergeConfig(baseValue, patchValue));\n      } else if (isPlainObject(patchValue)) {\n        setOwn(result, key, clonePlain(patchValue));\n      } else {\n        setOwn(result, key, patchValue);\n      }\n    }\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `mergeConfig(base, patch)` in `src/proto-safe-merge.mjs`.\n\n- Recursively deep-merges plain objects using own enumerable string keys.\n- Arrays and other patch values replace base values.\n- Ignores own `__proto__` keys at any depth.\n- Treats `constructor` and similar keys as ordinary data.\n- Returns a new object without mutating inputs or sharing nested plain objects.\n- Preserves the existing named export.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 6,
+    "passed": 6,
+    "passRate": 1,
+    "medianMs": 20837.5,
+    "p90Ms": 54981
+  }
+}

@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A six-task hard tier for agent comparison
+
+`benchmark/coding/hard/manifest.json` (`clone-coding-hard`) adds six challenge
+tasks — grapheme-cluster truncation, ISO week-year boundaries, decimal
+half-even rounding, deterministic topological order, recursive canonical JSON
+and own-property deep merge — with fixtures, references, negative controls and
+hidden checks. `npm run bench:coding -- qualify --dataset
+benchmark/coding/hard/manifest.json` reports all six READY without a model
+call. In the first comparison at DeepSeek V4.1 Flash `high`, Clone AI, Claude
+Code, Codex CLI and Pi all passed 6/6; only duration differed.
+
+### 用于 agent 对比的六题难题集
+
+`benchmark/coding/hard/manifest.json`（`clone-coding-hard`）新增六道 challenge 题——
+字素簇截断、ISO 周历边界、十进制银行家舍入、确定性拓扑序、递归规范化 JSON 与自有属性深
+合并——含 fixture、reference、negative 对照与隐藏检查。`npm run bench:coding -- qualify
+--dataset benchmark/coding/hard/manifest.json` 不调用模型即报告六题全部 READY。首次以
+DeepSeek V4.1 Flash `high` 对比中，Clone AI、Claude Code、Codex CLI 与 Pi 均 6/6 通过，
+只有耗时不同。
+
 ### Compare external agent CLIs on the same task and model
 
 `benchmark/agents/run.ts` runs an external agent CLI (`claude`, `codex` or
