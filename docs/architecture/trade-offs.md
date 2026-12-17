@@ -6,6 +6,98 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — Computer-use batches several actions per call
+
+**Decision.** The `computer-use` helper accepts an `actions` array on a new
+`act` tool: each entry is one bounded action (`press`, `set_text`, `click`,
+`scroll`, `press_key`) executed in order against the same captured window, and
+the call returns one result per action plus a fresh snapshot at the end. Every
+action keeps the checks it has alone — the control must come from the current
+snapshot, the window must still be the captured one, secure and disabled
+controls are refused, and the user-input takeover guard runs before each write.
+The batch stops at the first failed action and reports which one failed and
+what the earlier actions already did. A batch is capped at 12 actions, and
+`act` is a write tool.
+
+**Evidence.** Measured on this Mac with Calculator in the foreground: a
+`2 + 3` flow takes 11 tool calls (5 presses, 6 snapshots) and 199 ms of tool
+time, and it reaches the right display. The tool time is not the cost; each
+tool call is one model round trip. On the same day, MiniMax-M4 at `max` effort
+spent 100–300 s on individual calls during real `doc_translate` replays on
+large prompts (79 of 551 calls over 30 s, 19 in the 100–300 s band, slowest
+279 s), so eleven round trips is the difference between a finished task and a
+deadline. A later calibration on five small `bench:coding` tasks measured
+4.4–9.5 s per request, so the tail follows the context size rather than being
+a fixed model latency.
+The helper already clears its references after every write, which forces the
+snapshot that makes the next action a separate round trip.
+
+**Alternatives rejected.** (a) Letting a model issue several tool calls in one
+round. The loop already executes a batch, but the helper invalidates every
+reference after one write, so the second call in the same round always fails.
+(b) Keeping references valid across writes. A stale reference would press a
+control that no longer exists, which is how a wrong button gets pressed.
+(c) Removing the snapshot from the result. The model would act blind on the
+next round; one trailing snapshot is what makes the batch safe to continue.
+(d) An unbounded batch. One mistaken plan would replay many actions before the
+model sees a result.
+
+**Cost and guardrails.** One call now performs several writes, so a wrong plan
+does more before the model can react; the 12-action cap and stop-at-first-
+failure bound that. The trailing snapshot makes each `act` result larger than a
+single action's. The takeover guard still runs before every action, so the
+user keeps priority inside a batch.
+
+**Reversal condition.** Remove `act` if a batch ever performs an action the
+user did not intend, if a stop-at-first-failure leaves the app in a state the
+model cannot recover from, or if the trailing snapshot makes results too large
+to be useful. Lower the cap before removing the per-action checks.
+
+## 2026-12-17 — Memory mining learns from real task outcomes, not evidence lists alone
+
+**Decision.** A task Run is mined for durable memory by default. A Run whose
+trigger names it as a probe — `repair-lane`, `benchmark`, `eval`, `evaluation`,
+`selfcheck`, `nightly-rsi` — is not. A trigger with no source is the runtime's
+own accepted work and is mined: the first shape was an allowlist
+(`desktop-client`, `main-agent`, `whatsapp`, `schedule`), which silently
+stopped mining runs the runtime accepts without a source. The miner receives
+the run's terminal answer, its verification verdict and summary, its recorded
+failure reason and category, and the owner's label when one exists, in
+addition to the evidence lines. Candidates continue to cite evidence ids; the
+added outcome lines are context, and a lesson that claims a failure still has
+to cite an evidence line that records one. The mining call uses the owner's
+configured reasoning effort.
+
+**Evidence.** The live clone home contained 39 terminal Runs and 12 mining
+requests. Task mining was off unless `CLONE_AI_MEMORY_MINING=all`, and every
+request that did run received only evidence summaries. The two surviving
+project candidates were static file inventories; the one promoted lesson
+repeated its task. The same journal already held the final answers,
+verification summaries, failure reasons, and owner labels that distinguish a
+real task that worked from one that merely listed files. No recent real
+project task produced a candidate about how the work was done or verified.
+
+**Alternatives rejected.** (a) Keep task mining opt-in. The tasks that matter
+most are exactly the ones whose lessons never get mined. (b) Mine every Run
+including benchmarks. A benchmark's synthetic objective would become durable
+memory about work the owner never did. (c) Let candidates cite outcome lines
+instead of evidence ids. The existing promotion gate verifies cited evidence
+against the run; a second citation kind would weaken that check. (d) Have the
+miner infer success from an answer's wording. The verification verdict and the
+owner label are the recorded truth.
+
+**Cost and guardrails.** One model call runs per terminal real Run. Outcome
+lines are bounded, and a candidate still needs at least one existing evidence
+id. A failed run's lesson still has to cite an evidence line that records a
+failure, and a candidate that only restates the task is still refused. Owner
+approval remains the only path to durable memory.
+
+**Reversal condition.** Turn real-task mining off again if it floods the review
+list with candidates that repeat their task, if benchmark Runs start producing
+candidates, or if the added outcome context makes lessons cite failures they
+did not observe. Add the offending source to the probe list before dropping
+the outcome context.
+
 ## 2026-12-17 — Oversized distilled text is clipped with a warning, not retried
 
 **Decision.** Before a distilled profile is validated, every generated
