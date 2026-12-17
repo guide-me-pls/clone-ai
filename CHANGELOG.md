@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A run record is comparable only with the same model and sampling
+
+`bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose
+model, effort, temperature or seed differ from the run's, and refuse a
+baseline that predates one of those fields instead of comparing an absent
+value with a known one. Two models are two systems, so a paired difference
+over them measures the models rather than a change in this one. The new
+`--allow-different-model` flag compares two models on purpose: the report
+prints both models with their sampling above the table, and the exit code is
+0 rather than a regression gate. `bench:coding` already refused a differing
+protocol and is unchanged.
+
+### 运行记录只与同一模型、同一采样可比
+
+`bench:compare`、`bench:main` 与 `bench:owner` 拒绝模型、强度、温度或种子与本次运行
+不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。两个模型是
+两套系统，因此在它们之上算出的配对差测的是模型，而不是本系统的变化。新增的
+`--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
+采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
+
 ### Agent-distilled project knowledge with compact indexes and section reads
 
 Clone AI now distills project knowledge itself from bounded project materials and its own terminal Run evidence. The model receives placeholders for private paths, hosts, URLs, Run ids, and Evidence ids; the result is restored and validated locally, and only profiles marked `agent-distilled` are accepted. `find_project` reports `missing`, `stale`, or `current` and returns a compact index, while `read_project_knowledge` returns one bounded, pageable section. Descriptive text is clipped to stored limits with a warning, identity fields are never clipped, and a refused refresh is audited as a tool error. The final live DeepSeek V4.1 Flash max-effort turn accepted its first refresh and read all 21 environments and 5 workflows without truncation. The clean suite passes 1,760/1,760 with typecheck, gate, and test lint.

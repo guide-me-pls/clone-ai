@@ -6,6 +6,52 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A run record is comparable only with the same model and sampling
+
+**Decision.** `compatibilityReasons` refuses a baseline whose `model`,
+`effort`, `temperature` or `seed` differ from the run's, with the same exit 2
+the task-set rule already produces. A record that predates one of these fields
+is refused as a baseline rather than compared with a missing value. A new
+`--allow-different-model` flag on `bench:compare` and `bench:main` names the
+one intended use — measuring one model against another — and prints both
+models above the table, so a cross-model difference can never be read as a
+regression of the same system. `bench:coding` already refuses a differing
+protocol and keeps doing so.
+
+**Evidence.** `benchmark/compare.ts` and `benchmark/run-record.ts` checked
+`taskSetVersion`, `repeat` and the task ids only. The committed records under
+`benchmark/results/` carry a model per file — `deepseek/deepseek-v4.1-flash`
+in 20 of them, `my-provider/deepseek/deepseek-v4.1-flash` in 3, one
+`Qwen/Qwen3-0.6B`, one `anthropic/claude-sonnet-5-5` — and the same task set
+has been run on several of them. Comparing a record from one model with a
+record from another therefore returned a paired difference and a decision
+over two different systems, and the report printed both model ids in a line
+that reads like a provenance note rather than a warning. The owner's next
+evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, so the
+first comparison this rule meets is exactly that one.
+
+**Alternatives rejected.** (a) Leaving the rule as it is and relying on the
+printed model line. A decision is an exit code, and a CI gate reads the exit
+code. (b) Refusing every differing model with no way out. Comparing two
+models is the point of a model change, and a rule with no escape gets
+disabled. (c) Hashing the model into `taskSetVersion`. The task set is a
+property of the tasks; folding the model in would make one model's record
+look like a different benchmark rather than the same one on another model.
+(d) Comparing only `model` and ignoring effort. `max` and `low` on the same
+model are different systems: `docs/engineering/optimizations.md` records
+`max` effort spending a whole completion ceiling on hidden reasoning.
+
+**Cost and guards.** A cross-model comparison now needs an explicit flag and
+its report says so. Records written before `effort`, `temperature` or `seed`
+existed cannot gate a change; they remain readable and quotable as signals.
+`bench:coding` is untouched: its `protocol differs` refusal is stricter than
+this rule and already covers the model.
+
+**Reversal condition.** Reverse it if a legitimate gating workflow needs a
+baseline from another model or another effort without the flag — for example
+a provider that silently changes the model behind one id, which would make
+the rule refuse every comparison rather than catch a real one.
+
 ## 2026-12-17 — Oversized distilled text is clipped with a warning, not retried
 
 **Decision.** Before a distilled profile is validated, every generated

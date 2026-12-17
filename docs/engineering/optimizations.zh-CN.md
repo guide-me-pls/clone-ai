@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 运行记录只与同一模型、同一采样可比
+
+- **目标 / 假设：** 作为变更门禁的比较必须测的是本系统，而不是两个模型。兼容性规则只检查任务集、重复次数与任务 id，因此一个模型的记录与另一个模型的记录比较，会在两套不同的系统上给出配对差与判定——而所有者下一个评测模型是 `max` 强度的 `my-provider/minimax/MiniMax-M4`，这使它恰好成为这条规则遇到的第一次比较。
+- **取舍：** [运行记录只与同一模型、同一采样可比](../architecture/trade-offs.zh-CN.md#2026-12-17--运行记录只与同一模型同一采样可比)。
+- **变更：** `benchmark/run-record.ts` 拒绝 `model`、`effort`、`temperature` 或 `seed` 与本次运行不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。`benchmark/compare.ts`、`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 接受 `--allow-different-model`：它比较两个模型，在表格上方打印两者的模型与采样，退出码为 0 而不是回退门禁。`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 现在把计划中的采样参数写进用来核对基线的记录，因此强度不同会在第一个样本花费模型调用之前就被拒绝。`benchmark/coding/run.ts` 把 `protocol.sampling` 带进 `asRunRecord`，使它自身更严的 `protocol differs` 拒绝与共享规则不再在"哪份文件缺字段"上互相矛盾。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-compare.test.ts test/benchmark-run-record.test.ts test/benchmark-owner-run.test.ts test/benchmark-owner-checks.test.ts test/benchmark-stats.test.ts test/benchmark-model-env.test.ts test/benchmark-coding.test.ts` —— **73 个全部通过**。变更前同一命令通过 69 个：变更后 `test/benchmark-coding.test.ts` 的两个用例与两个兼容性用例失败，原因是 `asRunRecord` 丢掉了协议里的采样参数，而测试夹具也没有采样字段。`npm run typecheck` 通过。`npm run gate` 通过，`baseline unchanged`。在已提交的真实记录上：把 `main-agent-2026-12-02T07-38-20-225Z.json` 与一份改名为 `max` 强度 `my-provider/minimax/MiniMax-M4` 的副本比较，会以退出码 2 被拒绝，并同时点名模型与强度；加上 `--allow-different-model` 后退出码为 0，并在表格之前打印跨模型说明。两份早于采样字段的旧记录被拒绝作为基线。`compareCodingRuns` 仍以 `protocol differs` 拒绝换了模型的比较，说明更严的 coding 路径没有被削弱。
+- **Benchmark run：** 无。本变更是确定性契约变更，没有调用模型，也没有对任何任务集计分。
+- **执行链路：** 阅读兼容性规则、三个运行器的基线核对与 coding 比较；从已提交记录确认同一任务集确实在多个模型上跑过；用两种语言写下取舍条目；实现规则、开关与两处缺失的采样通路；跑 benchmark 测试，暴露出 `asRunRecord` 丢掉了 `protocol.sampling`、测试夹具也没有采样字段；两处都修好后重跑到 73 个全过。除夹具外，还在真实已提交记录上验证过。未使用子 Agent，无付费模型调用，一轮修正。
+- **优点：** 跨模型的差不会再被读成本系统的回退，且拒绝发生在第一个样本之前，因此不兼容的基线不会花费任何模型调用。开关保留了唯一的正当用途——测量一个模型对另一个模型——并在报告里写明。coding 路径更严的协议检查未被触碰。
+- **缺点 / 下次：** 在采样字段出现之前写下的记录不能再作为变更门禁；它们仍可读取、仍可作为信号引用。开关是覆盖四个字段的单一开关，因此"模型不同且温度不同"的跨模型比较与"只有模型不同"用的是同一个开关；更细的开关需要先有存在的理由。
+- **推翻条件：** 如果某个正当的门禁流程需要在没有开关的情况下使用另一个模型或另一个强度的基线——例如某个 Provider 在同一个 id 背后悄悄更换模型，那会让这条规则拒绝每一次比较，而不是抓住真实的那一次——就推翻它。
+
 ### 2026-12-17 —— Agent 自提炼项目知识、紧凑索引与按章节读取
 
 - **目标 / 假设：** 项目知识必须由 Clone AI 自己学习，而不是由所有者手写或外部脚本注入。Agent 应从项目文档、安全环境 URL、关联仓库和自身已结束 Run 的证据中提炼画像，保证每条事实可审计，并让结果不超过主 Agent 的工具预算。
