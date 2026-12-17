@@ -6,6 +6,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The benchmark test endpoint scripts the Main Agent and workers separately
+
+The fake endpoint behind the Main Agent benchmark tests can now keep one
+outcome queue for the Main Agent and another for workers. Its memory-miner
+probe does not consume either queue. The `inspect-then-deliver` guard cases
+therefore drive the intended proposal deterministically instead of letting a
+worker follow-up request take the Main Agent's next scripted tool call.
+
+### 基准测试端点分别编排 Main Agent 与 Worker
+
+Main Agent 基准测试所用的假端点现在可以为 Main Agent 与 Worker 各保留一条结果队列，
+记忆提炼探针不消耗其中任何一条。因此 `inspect-then-deliver` 的防退用例会确定地执行
+预期中的提案，而不会再让 Worker 的后续请求拿走 Main Agent 下一个脚本化工具调用。
+
 ### A timeout is a limit of the harness, not a wrong answer
 
 `bench:coding` still counts a timed-out trial in the pass-rate denominator,
