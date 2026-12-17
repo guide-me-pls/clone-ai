@@ -150,6 +150,7 @@ test("a run that hit the time limit cannot gate a change, and names the tasks an
   assert.throws(() => compareCodingRuns(limited, record), refusal, "the baseline is the limited side");
   assert.throws(() => compareCodingRuns(record, limited), refusal, "the run is the limited side");
   // The refusal names the attempt when the protocol repeats.
+  // 当协议重复时，拒绝消息会点名 attempt。
   const repeated = measuredRun([
     measuredTrial("one", 1),
     { ...measuredTrial("one", 1), attempt: 2, status: "timeout" },
