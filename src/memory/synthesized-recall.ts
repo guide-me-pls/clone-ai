@@ -196,6 +196,8 @@ export async function completeWithNativeEndpoint(
     timeoutMs?: number;
     /** The provider's reasoning effort; the judge uses "low" to keep a verdict cheap. Provider 的推理强度；裁判用 "low" 让判定便宜。 */
     effort?: string;
+    /** Ask the provider for a JSON object when the caller has a fixed schema. 当调用方有固定 schema 时向 Provider 请求 JSON 对象。 */
+    responseFormat?: "json_object";
     fallback?: { model?: string; baseUrl?: string; apiKey?: string };
   } = {},
 ): Promise<string> {
@@ -213,6 +215,7 @@ export async function completeWithNativeEndpoint(
       stream: false,
       ...(options.maxTokens === undefined ? {} : { max_tokens: options.maxTokens }),
       ...(options.effort === undefined ? {} : { reasoning_effort: options.effort }),
+      ...(options.responseFormat === undefined ? {} : { response_format: { type: options.responseFormat } }),
     }),
     signal: AbortSignal.timeout(options.timeoutMs ?? endpoint.timeoutMs ?? 60_000),
   });

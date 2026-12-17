@@ -42,7 +42,8 @@ export function findProjectTool(options: ProjectToolsOptions): PlainKernelTool {
       "Locate a project directory on this computer from the owner's context. Read-only. "
       + "Pass the project name (for example doc_translate or knowledge-base), or an explicit path, and optional context. "
       + "Searches explicit paths, the active workspace, folders learned from past requests, bounded common workspace roots and Spotlight. "
-      + "Returns candidate projectRoot paths and whether each is a git repository, plus stored projectKnowledge (frontend/backend locations, modules, requirements, environment URLs, verified workflows) when available. "
+      + "Returns candidate projectRoot paths, whether each is a git repository, and a compact projectKnowledge index (frontend/backend paths, section counts, learned Run ids, freshness) when available. "
+      + "The index omits the facts themselves: read only the needed section with read_project_knowledge. If knowledgeStatus is missing or stale, call refresh_project_knowledge for the selected project before relying on remembered project facts. "
       + "When matches conflict or are weak, do not guess: use search_history or ask the owner.",
     parameters: Type.Object({
       project: Type.Optional(Type.String({

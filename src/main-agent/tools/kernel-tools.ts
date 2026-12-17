@@ -34,6 +34,7 @@ import { recentFileChangesTool } from "./recent-changes.ts";
 import { dailyWorkspaceDigestTool } from "./daily-digest.ts";
 import { readFileTool } from "./read-file.ts";
 import { createWorkspaceTool, findProjectTool } from "./project-tools.ts";
+import { readProjectKnowledgeTool, refreshProjectKnowledgeTool } from "./project-knowledge-tool.ts";
 import { findFilesTool, searchTextTool } from "./search-files.ts";
 import { isAgentWorkspace } from "../../core/agent-workspace.ts";
 
@@ -647,7 +648,11 @@ export interface PlainKernelTool {
   label: string;
   description: string;
   parameters: unknown;
-  execute: (toolCallId: string, params: any) => Promise<{ content: Array<{ type: string; text?: string }>; details?: unknown }>;
+  execute: (toolCallId: string, params: any) => Promise<{
+    content: Array<{ type: string; text?: string }>;
+    /** Set `isError` when the call completed but its domain outcome was refused. 调用完成但领域结果被拒绝时设置 `isError`。 */
+    details?: unknown;
+  }>;
 }
 
 /**
@@ -982,6 +987,14 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
     dataDirectory: options.dataDirectory,
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
     ...(options.query === undefined ? {} : { query: options.query }),
+  }));
+
+  register(refreshProjectKnowledgeTool({
+    dataDirectory: options.dataDirectory,
+  }));
+
+  register(readProjectKnowledgeTool({
+    dataDirectory: options.dataDirectory,
   }));
 
   register(createWorkspaceTool({

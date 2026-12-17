@@ -121,6 +121,43 @@ test("the native main agent includes prior turns from the ledger", async (t) => 
   assert.ok(body?.messages.some((message) => message.role === "assistant" && message.content === "Noted."));
 });
 
+test("a Kernel tool that refuses its domain outcome is audited as an error", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-tool-error-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  let calls = 0;
+  const fetchImpl = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return sseResponse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "refresh", type: "function", function: { name: "refresh_project_knowledge", arguments: JSON.stringify({ projectRoot: "relative/project" }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "The refresh was refused." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "Refresh the project knowledge.",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "test-model" },
+    fetchImpl,
+  });
+  assert.equal(result.reply, "The refresh was refused.");
+
+  const journal = createJournalStore(directory);
+  try {
+    const completed = (await journal.list()).find((event) => event.type === "agent.tool_completed");
+    assert.equal((completed?.payload as { tool?: string; isError?: boolean }).tool, "refresh_project_knowledge");
+    assert.equal((completed?.payload as { isError?: boolean }).isError, true);
+  } finally {
+    (journal as { close?: () => void }).close?.();
+  }
+});
+
 test("documents reach the model once while the ledger keeps only the manifest", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-documents-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));

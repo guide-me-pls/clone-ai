@@ -6,13 +6,21 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Agent-distilled project knowledge with compact indexes and section reads
+
+Clone AI now distills project knowledge itself from bounded project materials and its own terminal Run evidence. The model receives placeholders for private paths, hosts, URLs, Run ids, and Evidence ids; the result is restored and validated locally, and only profiles marked `agent-distilled` are accepted. `find_project` reports `missing`, `stale`, or `current` and returns a compact index, while `read_project_knowledge` returns one bounded, pageable section. Descriptive text is clipped to stored limits with a warning, identity fields are never clipped, and a refused refresh is audited as a tool error. The final live DeepSeek V4.1 Flash max-effort turn accepted its first refresh and read all 21 environments and 5 workflows without truncation. The clean suite passes 1,760/1,760 with typecheck, gate, and test lint.
+
+### Agent 自提炼项目知识、紧凑索引与按章节读取
+
+Clone AI 现在从有界项目材料和自身已结束 Run 的证据中自行提炼项目知识。模型只收到私有路径、主机、URL、Run id 与 Evidence id 的占位符；结果在本地还原并校验，只有带 `agent-distilled` 标记的画像才被接受。`find_project` 返回 `missing`、`stale` 或 `current` 状态与紧凑索引，`read_project_knowledge` 返回一个有界、可翻页章节。描述性文本按存储上限裁剪并警告，身份字段绝不裁剪，被拒绝的刷新作为工具错误写入审计。最终一次 DeepSeek V4.1 Flash max-effort 真实回合首次刷新即被接受，并完整读取 21 个环境与 5 条工作流，无截断。干净套件通过 1,760/1,760，类型检查、门禁与测试 lint 均通过。
+
 ### Project dossiers in project discovery and visual browser observation
 
-`find_project` now attaches validated project profiles stored in the clone home. A seeded profile identifies a separate frontend repository, summarizes module requirements, lists labeled test and operator-specific environment URLs, and records visual verification workflows. Playwright MCP exposes declared read-only observation and guarded interaction tools for configured test/local origins, and the computer-use helper is installed for Chrome with Skydive-style HUD integration. Three initial historical feature changes were independently reimplemented by Clone AI and passed offline grading; 275 unique changes were catalogued for the remaining campaign. Clean tests pass 1,741/1,741 with typecheck, gate, and test lint.
+`find_project` attaches validated project profiles stored in the clone home. Playwright MCP exposes declared read-only observation and guarded interaction tools for configured test/local origins, and the computer-use helper is installed for Chrome with Skydive-style HUD integration. Three initial historical feature changes were independently reimplemented by Clone AI and passed offline grading; 275 unique changes were catalogued for the remaining campaign. The earlier hand-authored profile was a retrieval prototype and is superseded by the Agent-distilled path above.
 
 ### 项目发现返回项目画像与可视化浏览器观察
 
-`find_project` 现在附带保存在 clone home 中的已校验项目画像。已写入的画像标明独立前端仓库，概括模块需求，列出带用途的测试与特定运营方环境 URL，并记录可视化验证流程。Playwright MCP 向 Worker 暴露声明过的只读观察与受控交互工具，允许访问配置的测试/本地来源；computer-use helper 已为 Chrome 安装并接入 Skydive 式 HUD。首批 3 个历史功能由 Clone AI 独立复现并通过离线评分，275 个独立变更已编目用于后续批次。干净测试通过 1,741/1,741，类型检查、门禁与测试 lint 均通过。
+`find_project` 附带保存在 clone home 中的已校验项目画像。Playwright MCP 向 Worker 暴露声明过的只读观察与受控交互工具，允许访问配置的测试/本地来源；computer-use helper 已为 Chrome 安装并接入 Skydive 式 HUD。首批 3 个历史功能由 Clone AI 独立复现并通过离线评分，275 个独立变更已编目用于后续批次。此前的手工画像只是检索原型，已由上面的 Agent 自提炼路径取代。
 
 ### Direct evidence for localized fixes after real doc_translate history evaluation
 

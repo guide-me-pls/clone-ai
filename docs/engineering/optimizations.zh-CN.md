@@ -26,6 +26,32 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— Agent 自提炼项目知识、紧凑索引与按章节读取
+
+- **目标 / 假设：** 项目知识必须由 Clone AI 自己学习，而不是由所有者手写或外部脚本注入。Agent 应从项目文档、安全环境 URL、关联仓库和自身已结束 Run 的证据中提炼画像，保证每条事实可审计，并让结果不超过主 Agent 的工具预算。
+- **取舍：** [项目画像由 Agent 自己提炼](../architecture/trade-offs.zh-CN.md#2026-12-17--项目画像由-agent-自己提炼)、[项目提炼失败必须作为工具错误返回](../architecture/trade-offs.zh-CN.md#2026-12-17--项目提炼失败必须作为工具错误返回)、[项目发现只返回画像索引](../architecture/trade-offs.zh-CN.md#2026-12-17--项目发现只返回画像索引细节按章节读取) 与 [超长提炼文本带警告裁剪](../architecture/trade-offs.zh-CN.md#2026-12-17--超长提炼文本带警告裁剪而不是整份拒绝重试)。
+- **变更：** 新增 `src/main-agent/project-knowledge-distiller.ts` 与 `src/main-agent/tools/project-knowledge-tool.ts`。收集器读取有界 README/docs、包身份、安全环境基础 URL、文档引用的 web-client 仓库，以及 clone home Journal 中匹配项目的已结束 Run。模型只看到私有路径、主机、URL、Run id 与 Evidence id 的占位符；JSON 在本地还原。描述性文本按存储上限裁剪并警告，无效身份字段被丢弃或用已观察值替代，类型错误的可选字段在校验前丢弃。画像必须带 `origin: "agent-distilled"`，因此此前手工写入的种子会被忽略。`find_project` 返回 `missing`、`stale` 或 `current` 状态与紧凑索引；`read_project_knowledge` 返回一个有界、可翻页章节。`PlainKernelTool.details.isError` 现在进入共享循环与审计。Charter v24 明确要求 Agent 自己刷新并按需读取章节。
+- **Eval：** `node --experimental-strip-types --test test/project-knowledge.test.ts test/project-knowledge-distiller.test.ts test/native-main-agent.test.ts test/prompt-snapshot.test.ts test/worker-brief.test.ts test/tool-format.test.ts test/project-workspace-tools.test.ts` 通过 **82/82**。真实画像的紧凑索引为 1,070 字符；六个章节结果为 1,319–3,796 字符，低于 8,000 字符工具预算。测试覆盖原始清单排除、占位符往返、无关 Run 排除、过期 Run 替换、web-client 路径修复、畸形候选修复、描述文本裁剪、身份字段丢弃与替代、错误可选类型、missing/stale/current 三态、单次发现只带一个索引、有界分页与错误传播。干净 Git clone `/private/tmp/clone-ai-clean-git-final-20261217` 通过 `npm test` **1,760/1,760**、`npm run typecheck`、`npm run gate` 与 `npm run lint:tests`（215 个文件干净）。
+- **Benchmark run：** 2026-12-17 通过 companion API 在所有者 clone home 上运行真实回合，Provider 为 Magpie `my-provider/deepseek/deepseek-v4.1-flash`，effort `max`，每回合一次：
+
+  ```sh
+  env CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash \
+    CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 \
+    CLONE_AI_NATIVE_REASONING_EFFORT=max CLONE_AI_MAIN_EFFORT=max \
+    node --experimental-strip-types src/desktop-sidecar.ts
+  curl -sS --max-time 900 -H "Authorization: Bearer $token" \
+    -H 'content-type: application/json' --data-binary @<request.json> \
+    http://127.0.0.1:<port>/api/main-agent/query
+  ```
+
+  最终刷新并读取回合：66,155 ms、5 次模型调用、67,605 Journal token。刷新首次调用即被接受，耗时 55,923 ms。Agent 读取 47 份有界来源、5 个项目 Run 与 19 条 Evidence；持久化画像含 8 条需求、12 个模块、21 个环境、5 条工作流与 20 个来源。前端路径为已观察到的 web client，5 个学习来源 Run 全部属于该项目。两次章节读取完整返回 21 个环境与 5 条工作流，`omitted: 0` 且没有 `nextOffset`。1 个畸形环境 URL 被丢弃并报告。结果在 clone home Journal 与 `project-knowledge.json`（SHA-256 `688631ebb775e7d63653464f6f9794e9976ebe6177206d34a10e7bf6acea72b0`）；私有路径、URL 与 Run 细节不进入仓库。
+
+  描述文本裁剪之前的同模型真实诊断：176,999 ms、5 次模型调用、59,411 Journal token。第一次刷新因一条模块描述超过 300 字符，在 97,247 ms 后被拒绝，重试才成功。加入裁剪后，最终刷新首次调用即被接受。这是同模型诊断，不是受控质量 benchmark。
+- **执行链路：** 从生效 clone home 移除手工种子，加入自提炼工具，运行 Magpie 真实回合，并把每次失败作为下一次修正的证据：16k 输出上限被隐藏推理耗尽、模型候选畸形、前端路径错误、历史 Run 混入无关项目、被拒绝结果被审计成成功、`focus` 夹带私有路径、完整画像超过工具预算，以及一条超长模块描述迫使重试。经所有者明确授权，工作 Agent 在修复通道无法完成这项跨层功能后直接实现这些变更。目标项目检出未被修改。
+- **优点：** 画像现在来自 Clone AI 自己的材料与工作历史，每个学习来源 Run 与 Evidence id 都可追溯，私有基础设施在模型调用前完成占位化，发现结果符合工具预算。真实运行中 Agent 自己发现并报告了错误前端与无关 Run。最终刷新不再因一句超长文本丢弃完整画像。
+- **缺点 / 下次：** 关联仓库扫描只到两层目录，可能漏掉更深层前端。`max` 强度下每次刷新需要一次较大的模型调用。有 1 条畸形环境候选被丢弃，但持久化警告没有点名。被裁剪的正文可能丢失句尾，不过警告会点名具体字段与数量。
+- **推翻条件：** 如果自提炼引用无依据事实或反复调用却不改变画像，就移除自动刷新。如果章节读取比被截断的完整结果更耗上下文，就恢复完整画像。如果有调用方依赖拒绝是普通文本，就移除错误信号。如果裁剪反复改变重要事实，就恢复整份拒绝。
+
 ### 2026-12-17 —— 真实项目工作的项目知识画像与可视化观察
 
 - **目标 / 假设：** 在一个跨仓库内部服务项目完成多轮真实任务后，Agent 应已经知道前端仓库位置、核心模块需求、测试与特定运营方环境 URL，并能在真实页面上做可视化核对，而不必每次重新摸索。把核验后的项目画像存到 clone home，并附在 `find_project` 结果上；同时向 Worker 暴露 Playwright 与 computer-use 观察工具。

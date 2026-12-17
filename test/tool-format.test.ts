@@ -80,6 +80,24 @@ test("project discovery and worktree creation read as actions in the audit view"
   assert.ok(create.indexOf("geelib-1112813") < create.indexOf("原始参数"));
 });
 
+test("self-distilled project knowledge exposes its history provenance in words", () => {
+  const html = format("refresh_project_knowledge", JSON.stringify({
+    projectRoot: "/Users/example/work/project",
+    focus: "frontend and test environments",
+  }));
+  assert.match(html, /刷新项目知识：\/Users\/example\/work\/project/);
+  assert.match(html, /检查重点/);
+  assert.match(html, /frontend and test environments/);
+
+  const read = format("read_project_knowledge", JSON.stringify({
+    projectRoot: "/Users/example/work/project",
+    section: "environments",
+  }));
+  assert.match(read, /读取项目知识：\/Users\/example\/work\/project/);
+  assert.match(read, /画像章节/);
+  assert.match(read, /environments/);
+});
+
 test("parallel verification reads with its objective, checks and optional fix in words", () => {
   const html = format("verify_parallel", JSON.stringify({
     objective: "验证改动不会破坏主循环与对话入口",

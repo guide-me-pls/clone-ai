@@ -11,10 +11,16 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-17 —— Clone AI 自己提炼并读取项目知识
+
+- **主张。** 项目知识由 Clone AI 从有界项目材料和自身已结束 Run 的证据中提炼。`find_project` 返回紧凑且带新鲜度状态的索引，`read_project_knowledge` 按需返回一个有界章节；私有路径、主机、URL、Run id 与 Evidence id 在模型调用前完成占位化；超长描述文本不再让完整画像被丢弃。
+- **证据。** 聚焦套件通过 **82/82**；干净 Git clone `/private/tmp/clone-ai-clean-git-final-20261217` 通过 **1,760/1,760**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests`（215 个文件干净）均通过。最终一次 Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort 真实回合中，刷新首次调用即在 55,923 ms 内被接受，并完整读取 21 个环境与 5 条工作流，`omitted: 0`。此前同模型诊断因一条超长模块描述，经历一次 97,247 ms 的拒绝刷新和一次重试。真实索引为 1,070 字符，章节为 1,319–3,796 字符，低于 8,000 字符工具结果预算。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
+
 ## 2026-12-17 —— 项目发现时返回项目知识画像并支持真实页面可视化验证
 
-- **主张。** `find_project` 现在返回已核验的持久项目画像。已写入的画像标明独立前端仓库，概括模块需求，列出带用途的测试与特定运营方环境 URL，并给出可视化排障修复流程。Playwright 与 computer-use 已配置并暴露给 Worker 做实时观察。
-- **证据。** `test/project-knowledge.test.ts` 与 `test/computer-use.test.ts` 通过；干净套件通过 **1,741/1,741**，类型检查、门禁与测试 lint 通过。对所有者 clone home 实测 `find_project` 返回含 13 个标注环境的项目画像。Playwright 只读访问可达测试入口并抓取快照，返回 HTTP 200。computer-use MCP 握手列出 8 个工具。首批 3 个开发者历史功能独立复现通过离线评分；340 个原始提交已去重为 275 个目录变更。
+- **主张。** `find_project` 返回持久项目画像，Playwright 与 computer-use 已配置并暴露给 Worker 做实时观察。此前的手工种子只是检索原型；当前画像由上面的 Agent 自提炼路径产生。
+- **证据。** `test/project-knowledge.test.ts` 与 `test/computer-use.test.ts` 通过；该版本的干净套件通过 **1,741/1,741**，类型检查、门禁与测试 lint 通过。Playwright 只读访问可达测试入口并抓取快照，返回 HTTP 200。computer-use MCP 握手列出 8 个工具。首批 3 个开发者历史功能独立复现通过离线评分；340 个原始提交已去重为 275 个目录变更。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)
 
 ## 2026-12-16 —— 15 个真实 doc_translate 历史缺陷通过独立验收

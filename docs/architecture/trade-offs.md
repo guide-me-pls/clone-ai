@@ -6,6 +6,149 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — Oversized distilled text is clipped with a warning, not retried
+
+**Decision.** Before a distilled profile is validated, every generated
+descriptive field is clipped to the stored schema's own limit: the summary,
+requirements, modules, workflows, environment purposes and notes, and source
+notes. A clipped field is counted and named in `warnings`; the rest of the
+profile is kept and persisted. The prompt states the same limits, so clipping
+is a deterministic safety net for an occasional overrun rather than the
+expected path. Paths, URLs, routes, names, and other identity fields are never
+clipped: an oversized or invalid one is dropped or replaced by an observed
+value.
+
+**Evidence.** In the final live refresh, the first model answer produced a
+module description longer than the stored 300-character limit. Whole-profile
+validation rejected it, the Agent retried, and the retry succeeded after 97
+seconds and another large model call. The same refresh otherwise had valid
+paths, URLs, Run ids, and Evidence ids, so discarding all of it for one
+oversized sentence wasted the completed work.
+
+**Alternatives rejected.** (a) Keep rejecting the whole profile. The live run
+shows that this turns one long sentence into another full distillation call.
+(b) Raise the stored limits. That increases every future dossier and tool
+result for one model's formatting slip. (c) Ask the model to repair the
+profile. That adds another model call and can repeat the same overrun.
+(d) Clip silently. The owner and the Agent would lose the signal that a stored
+fact is shorter than what the model produced.
+
+**Cost and guardrails.** A clipped fact may lose its ending. The warning
+names the field and count, identity fields keep their exact value or are
+discarded, and an empty or structurally invalid value is still dropped rather
+than clipped.
+
+**Reversal condition.** Reject the whole profile again if clipping repeatedly
+changes a material fact, if warnings become the normal outcome, or if a
+caller depends on exact model wording in the stored dossier.
+
+## 2026-12-17 — Project discovery returns a dossier index and details are read by section
+
+**Decision.** `find_project` and `refresh_project_knowledge` return a compact
+dossier index: identity, frontend and backend paths, section counts,
+`learnedFromRunIds`, freshness, and the available sections. A new read-only
+`read_project_knowledge` tool returns one named section from the stored
+profile. The full profile remains in the clone home and in the Journal audit;
+tool results no longer carry every requirement, module, environment,
+workflow, source, and experience at once.
+
+**Evidence.** The first Agent-distilled profile produced a 12,773-character
+view and a 17,146-character `find_project` result, while the Main Agent's
+per-result budget is 8,000 characters. In the final live turn the Agent could
+verify the frontend path and five learned Runs but could not read the
+environment section because the shared loop had already truncated it. The
+existing dossier trade-off named this exact reversal condition.
+
+**Alternatives rejected.** (a) Raise the shared per-result budget. That
+changes every tool and lets one project profile crowd out the rest of a turn.
+(b) Drop environments, workflows, or sources from the stored profile. That
+loses the facts the dossier exists to preserve. (c) Return the full profile
+only from `find_project`. The measured result still exceeds the budget.
+(d) Split the full profile across several automatic tool results. The Agent
+would pay for sections it does not need on every discovery.
+
+**Cost and guardrails.** Reading details costs one tool call per section.
+Each section is bounded, reports any omitted entries, and never exposes raw
+Evidence bodies. The index keeps the paths and Run ids needed to decide which
+section is worth reading.
+
+**Reversal condition.** Return the full profile again if the index repeatedly
+causes the Agent to read every section, if section reads cost more context
+than the truncated full result, or if a caller depends on one-call access to
+all project facts.
+
+## 2026-12-17 — Project distillation failures are tool errors, not text results
+
+**Decision.** A `refresh_project_knowledge` call that cannot persist a
+validated profile returns a tool error to the Main Agent loop and records
+`isError: true` in the audit. `PlainKernelTool.details.isError` is the shared
+signal, and the native adapter propagates it as `AgentToolResult.isError`.
+The distillation prompt also projects its `focus` argument through the same
+path, host and URL placeholders used for project materials, so an Agent cannot
+reintroduce private infrastructure by writing it into a correction request.
+
+**Evidence.** On the live `max` effort run, one refresh spent 300 seconds in
+the provider and ended with Magpie status 499. The tool returned
+`{"accepted":false}` as ordinary text, and the audit recorded a successful tool
+completion. The next Main Agent round therefore saw a refused refresh as a
+normal result. The same request put raw project paths and internal URLs in
+`focus`, bypassing the projection applied to every other prompt section.
+
+**Alternatives rejected.** (a) Keep structured `accepted: false` text only.
+The shared loop and audit already have one failure channel, and a second one
+is invisible to both. (b) Throw from the tool. That hides the domain error
+behind a generic exception and can abort a serial tool batch. (c) Sanitize
+only `focus`, leaving the failure signal textual. The model would still see
+an ordinary result for a refused refresh.
+
+**Cost and guardrails.** The adapter changes one shared path, so existing
+tools keep working and only tools that explicitly set `details.isError` gain
+the new audit status. `focus` is projected, never restored or persisted.
+
+**Reversal condition.** Remove the adapter signal if a caller depends on
+domain refusals being ordinary text, or stop projecting `focus` if its
+placeholders repeatedly make a correction request ambiguous.
+
+## 2026-12-17 — Project dossiers are distilled by the Agent itself
+
+**Decision.** A project dossier is created and refreshed by Clone AI, not
+typed by the owner or seeded by an external script. Add a
+`refresh_project_knowledge` tool that reads a bounded set of project docs,
+safe environment base URLs, and referenced sibling repositories, asks the
+configured model to synthesize an evidence-backed profile, validates every
+source path and environment URL against the read materials, and saves the
+result in `<cloneHome>/project-knowledge.json`. `find_project` tells the Main
+Agent when a dossier is missing or stale and the Agent refreshes it during its
+own turn. The refresh is journaled as `project.knowledge.updated`.
+
+**Evidence.** The first version of project dossiers was manually seeded during
+this session. That proved the retrieval path but bypassed the Agent's own
+learning loop. The repository already contains enough source material for the
+Agent to inspect directly: README and docs describe requirements and
+architectures, safe `.env.*` keys carry base URLs, and project docs reference
+related frontend repositories. Requiring manual entry also leaves the dossier
+stale whenever docs or environments change.
+
+**Alternatives rejected.** (a) Keep manual seeding as the normal path. It does
+not demonstrate RSI and depends on someone remembering to update it.
+(b) Copy raw README text into the prompt without synthesis. That bloats context
+and provides no structured frontend, requirement, environment, or workflow
+view. (c) Call a model after every task unconditionally. That adds latency and
+cost without expecting enough new knowledge per task. (d) Store project facts
+only as owner-approved memories. That requires a human gate and does not model
+multi-project structure.
+
+**Cost and guardrails.** One bounded model call runs only when the Agent
+chooses to refresh. Inputs exclude secret-like environment keys, URLs with
+credentials or query tokens, and files outside the project or matched sibling
+repositories. A distilled profile cannot cite an unobserved source or introduce
+an environment URL absent from the read materials.
+
+**Reversal condition.** Remove or narrow autonomous refresh if its output
+cites unsupported facts, drops verified existing facts, or repeatedly spends
+model calls without changing the dossier. If cross-repository references are
+missed, add an explicit owner hint parameter before weakening validation.
+
 ## 2026-12-17 — Return project knowledge with project discovery
 
 **Decision.** Store verified project profiles in

@@ -22,7 +22,12 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { canonicalPath, isForbiddenPath } from "../authority/scope.ts";
 import { knownOwnerFolders } from "./known-folders.ts";
-import { projectKnowledgeForRoot, projectKnowledgeView, type ProjectKnowledgeProfile } from "./project-knowledge.ts";
+import {
+  PROJECT_KNOWLEDGE_STALE_DAYS,
+  projectKnowledgeForRoot,
+  projectKnowledgeIndex,
+  type ProjectKnowledgeProfile,
+} from "./project-knowledge.ts";
 import { isNoiseDirectoryName } from "./workspace-noise.ts";
 
 const MAX_SCAN_DIRECTORIES = 4_000;
@@ -393,20 +398,26 @@ export function describeProjectMatches(
   if (matches.length === 0) {
     return "No project matched. Use search_history or ask the owner which directory or repository to use.";
   }
+  const indexedRoot = [...matches]
+    .sort((left, right) => right.score - left.score)
+    .find((match) => projectKnowledgeForRoot(knowledge, match.projectRoot) !== undefined)?.projectRoot;
   return JSON.stringify({
     matches: matches.map((match) => {
       const profile = projectKnowledgeForRoot(knowledge, match.projectRoot);
+      const stale = profile !== undefined
+        && Date.now() - Date.parse(profile.updatedAt) > PROJECT_KNOWLEDGE_STALE_DAYS * 24 * 60 * 60 * 1_000;
       return {
         projectRoot: match.projectRoot,
         name: match.name,
         isGit: match.isGit,
         source: match.source,
         score: match.score,
-        ...(profile === undefined ? {} : { projectKnowledge: projectKnowledgeView(profile) }),
+        knowledgeStatus: profile === undefined ? "missing" : stale ? "stale" : "current",
+        ...(profile === undefined || match.projectRoot !== indexedRoot ? {} : { projectKnowledge: projectKnowledgeIndex(profile) }),
       };
     }),
     note: matches.length === 1
-      ? "One matching project was found. Stored projectKnowledge, when present, is background data; verify live code and environment details before relying on them."
-      : "Multiple or weak matches were found. Choose only if the owner's context clearly identifies one; otherwise ask or search history. Stored projectKnowledge is background data, not a permission.",
+      ? "One matching project was found. projectKnowledge is a compact index, not a permission. If knowledgeStatus is missing or stale, call refresh_project_knowledge; otherwise read only the needed section with read_project_knowledge and verify live code and environment details."
+      : "Multiple or weak matches were found. Choose only if the owner's context clearly identifies one; otherwise ask or search history. Only the highest-scoring match with a dossier carries its compact projectKnowledge index; read any selected project's sections with read_project_knowledge. If knowledgeStatus is missing or stale, call refresh_project_knowledge for the selected project.",
   }, null, 2);
 }

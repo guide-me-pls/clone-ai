@@ -617,6 +617,7 @@ const PARALLEL_SAFE_KERNEL_TOOLS = new Set([
   "get_run_status",
   "get_situation",
   "find_project",
+  "read_project_knowledge",
   "find_files",
   "search_text",
   "read_memory",
@@ -632,9 +633,16 @@ function nativeAgentTools(tools: readonly PlainKernelTool[]): AgentToolSpec[] {
     description: tool.description,
     ...(tool.parameters === undefined ? {} : { parameters: tool.parameters as Record<string, unknown> }),
     parallelSafe: PARALLEL_SAFE_KERNEL_TOOLS.has(tool.name),
-    run: async (args, context) => ({
-      content: toolText(await tool.execute(context.toolCallId, args)),
-    }),
+    run: async (args, context) => {
+      const result = await tool.execute(context.toolCallId, args);
+      const details = typeof result.details === "object" && result.details !== null && !Array.isArray(result.details)
+        ? result.details as { isError?: unknown }
+        : undefined;
+      return {
+        content: toolText(result),
+        ...(details?.isError === true ? { isError: true } : {}),
+      };
+    },
   }));
 }
 

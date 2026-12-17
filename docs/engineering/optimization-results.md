@@ -15,10 +15,16 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-17 — Clone AI distills and reads its own project knowledge
+
+- **Claim.** Project knowledge is distilled by Clone AI from bounded project materials and its own terminal Run evidence. `find_project` returns a compact, fresh-or-stale index, `read_project_knowledge` returns one bounded section on demand, private paths, hosts, URLs, Run ids, and Evidence ids are projected before the model call, and oversized descriptive text no longer discards a complete profile.
+- **Evidence.** The focused suite passed **82/82**; the clean Git clone `/private/tmp/clone-ai-clean-git-final-20261217` passed **1,760/1,760** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests` (215 files clean). The final live Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort turn accepted its first refresh in 55,923 ms and read all 21 environments and 5 workflows with `omitted: 0`. The preceding same-model diagnostic needed a 97,247 ms rejected refresh and a retry for one oversized module description. The live index is 1,070 characters and its sections are 1,319–3,796 characters against the 8,000-character tool result budget.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-17 — Project knowledge reaches the Agent at project discovery and enables visual verification
 
-- **Claim.** `find_project` now returns a stored, verified project dossier. A seeded dossier identifies a separate frontend repository, summarizes module requirements, lists labeled test and operator-specific environment URLs, and records the visual bug-fixing workflow. Playwright and computer-use are configured and exposed to Workers for live observation.
-- **Evidence.** `test/project-knowledge.test.ts` and `test/computer-use.test.ts` passed; clean suite passed **1,741/1,741** with typecheck, gate, and test lint. Live `find_project` against the owner clone home returned the seeded dossier with 13 labeled environments. Read-only Playwright navigation and snapshot of reachable test entries returned HTTP 200. The computer-use MCP handshake listed 8 tools. The first 3 independent feature reproductions from one developer's history passed offline grading 3/3; 340 raw commits were deduplicated into 275 catalogued changes.
+- **Claim.** `find_project` returns a stored project dossier, and Playwright and computer-use are configured and exposed to Workers for live observation. The earlier hand-authored seed was the retrieval prototype only; the dossier is now produced by the Agent-distilled path above.
+- **Evidence.** `test/project-knowledge.test.ts` and `test/computer-use.test.ts` passed; clean suite passed **1,741/1,741** with typecheck, gate, and test lint at that revision. Read-only Playwright navigation and snapshot of reachable test entries returned HTTP 200. The computer-use MCP handshake listed 8 tools. The first 3 independent feature reproductions from one developer's history passed offline grading 3/3; 340 raw commits were deduplicated into 275 catalogued changes.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
 ## 2026-12-16 — Fifteen real doc_translate historical bugs pass under independent acceptance

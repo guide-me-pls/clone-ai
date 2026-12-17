@@ -56,6 +56,15 @@
     checkIds: "触发检查",
     writePaths: "写入路径",
     title: "标题",
+    origin: "知识来源",
+    experiences: "项目经验",
+    learnedFromRunIds: "学习来源 Run",
+    historyRunIds: "历史 Run",
+    historyEvidenceCount: "历史证据数",
+    knowledgeStatus: "知识状态",
+    projectKnowledge: "项目知识",
+    section: "画像章节",
+    nextOffset: "下一偏移",
   };
   /** The field each headline already says, so it is not repeated below. 标题已经说过的字段，下方不再重复。 */
   const HEADLINE_KEYS = {
@@ -72,6 +81,8 @@
     read_memory: "id",
     remember: "summary",
     find_project: "project",
+    refresh_project_knowledge: "projectRoot",
+    read_project_knowledge: "projectRoot",
     create_workspace: "projectRoot",
     search_text: "query",
     find_files: "pattern",
@@ -108,6 +119,8 @@
     if (name === "read_memory") return text("id") ? `读取记忆：${text("id")}` : "读取记忆";
     if (name === "remember") return text("summary") ? `写入记忆：${text("summary")}` : "写入记忆";
     if (name === "find_project") return text("project") ? `查找项目：${text("project")}` : "查找项目";
+    if (name === "refresh_project_knowledge") return text("projectRoot") ? `刷新项目知识：${text("projectRoot")}` : "刷新项目知识";
+    if (name === "read_project_knowledge") return text("projectRoot") ? `读取项目知识：${text("projectRoot")}` : "读取项目知识";
     if (name === "create_workspace") return text("projectRoot") ? `创建独立工作区：${text("projectRoot")}` : "创建独立工作区";
     if (name === "search_text") return text("query") ? `搜索源码：${text("query")}` : "搜索源码";
     if (name === "find_files") return text("pattern") ? `查找文件：${text("pattern")}` : "查找文件";

@@ -421,6 +421,9 @@ export type JournalEventType =
   | "memory.deleted"
   | "memory.mutation.discarded"
   | "memory.recalled"
+  // The Agent synthesized a source-backed project dossier from bounded project
+  // materials. Agent 从有界项目材料中提炼出带来源的项目画像。
+  | "project.knowledge.updated"
   // The improvement loop: a suggestion derived from outcomes, and the owner's
   // decision on it. 改进环路：由结局得出的建议，以及所有者对它的决定。
   // A conversation turn asked for memory mining, and that request was drained.
