@@ -6,6 +6,44 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A six-task hard tier for agent comparison
+
+`benchmark/coding/hard/manifest.json` (`clone-coding-hard`) adds six challenge
+tasks — grapheme-cluster truncation, ISO week-year boundaries, decimal
+half-even rounding, deterministic topological order, recursive canonical JSON
+and own-property deep merge — with fixtures, references, negative controls and
+hidden checks. `npm run bench:coding -- qualify --dataset
+benchmark/coding/hard/manifest.json` reports all six READY without a model
+call. In the first comparison at DeepSeek V4.1 Flash `high`, Clone AI, Claude
+Code, Codex CLI and Pi all passed 6/6; only duration differed.
+
+### 用于 agent 对比的六题难题集
+
+`benchmark/coding/hard/manifest.json`（`clone-coding-hard`）新增六道 challenge 题——
+字素簇截断、ISO 周历边界、十进制银行家舍入、确定性拓扑序、递归规范化 JSON 与自有属性深
+合并——含 fixture、reference、negative 对照与隐藏检查。`npm run bench:coding -- qualify
+--dataset benchmark/coding/hard/manifest.json` 不调用模型即报告六题全部 READY。首次以
+DeepSeek V4.1 Flash `high` 对比中，Clone AI、Claude Code、Codex CLI 与 Pi 均 6/6 通过，
+只有耗时不同。
+
+### Compare external agent CLIs on the same task and model
+
+`benchmark/agents/run.ts` runs an external agent CLI (`claude`, `codex` or
+`pi`) headless on a coding task fixture with the same model id and effort,
+then captures the patch and grades it with Clone AI's own Docker checker. It
+is a measurement tool and does not reintroduce a CLI provider into the
+product. Captured output replaces the home directory with `~`, and the record
+carries the agent, model, effort, dataset version, patch, per-check grade and
+the fairness departures.
+
+### 在同一任务与同一模型上比较外部 agent CLI
+
+`benchmark/agents/run.ts` 在同一个编码任务夹具上以 headless 方式运行外部 agent CLI
+（`claude`、`codex` 或 `pi`），使用相同的模型 id 与强度，然后捕获补丁并用 Clone AI
+自己的 Docker 评分器评分。它是测量工具，不会把 CLI Provider 重新引入产品。捕获的输出
+会把主目录替换为 `~`，记录携带 agent、模型、强度、数据集版本、补丁、逐项评分以及公平性
+差异说明。
+
 ### Agent-distilled project knowledge with compact indexes and section reads
 
 Clone AI now distills project knowledge itself from bounded project materials and its own terminal Run evidence. The model receives placeholders for private paths, hosts, URLs, Run ids, and Evidence ids; the result is restored and validated locally, and only profiles marked `agent-distilled` are accepted. `find_project` reports `missing`, `stale`, or `current` and returns a compact index, while `read_project_knowledge` returns one bounded, pageable section. Descriptive text is clipped to stored limits with a warning, identity fields are never clipped, and a refused refresh is audited as a tool error. The final live DeepSeek V4.1 Flash max-effort turn accepted its first refresh and read all 21 environments and 5 workflows without truncation. The clean suite passes 1,760/1,760 with typecheck, gate, and test lint.

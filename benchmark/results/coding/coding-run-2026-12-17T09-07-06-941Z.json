@@ -1,0 +1,680 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:07:06.941Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      {
+        "id": "form-required-fields",
+        "source": "routine",
+        "capability": "field-validation",
+        "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+      },
+      {
+        "id": "stream-line-reassembly",
+        "source": "challenge",
+        "capability": "stream-framing",
+        "promptHash": "684a354b42d47e5977410dd23f89560c5e2a0adbaaf39824ef4a68714a03df9e"
+      },
+      {
+        "id": "resolve-template-variables",
+        "source": "challenge",
+        "capability": "single-pass-templating",
+        "promptHash": "cd55cdaa27642e597f23f17dd29ebd3f8efba95a3da107dcefb2ddcaed1ebaa0"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "4165b55acb5b3741ad936ae460adc9dfc5c175c5",
+    "dirty": false
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 240000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "a70fe8024f64c4cd4e0048592f2b36fda6aa7f16aa0c02f713e2e4aa58e61b7c",
+    "evaluatorVersion": "5f1a2bdd3aa3ecc0d2abc045601204b682e1ce92006f274c003d1aed89507057",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 2,
+    "concurrency": 1
+  },
+  "qualifications": [
+    {
+      "taskId": "form-required-fields",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "form-required-fields",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "providerErrors": [],
+      "tokens": 24956,
+      "durationMs": 16105,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "search_text",
+          "find_files",
+          "find_files",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "af2bb92f-9e7b-4e0c-8d18-22f44141ceef",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（af2bb92f-9e7b-4e0c-8d18-22f44141ceef）。"
+      },
+      "patch": {
+        "src/form-required-fields.mjs": "export function validate(values, requiredFields) {\n  const source = values ?? {};\n  return requiredFields.filter(field => {\n    if (!Object.prototype.hasOwnProperty.call(source, field)) return true;\n    const value = source[field];\n    if (value === null || value === undefined) return true;\n    if (typeof value === 'string' && value.trim() === '') return true;\n    return false;\n  });\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 31150,
+      "durationMs": 42141,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "find_files",
+          "list_directory",
+          "read_file",
+          "edit_file",
+          "read_file",
+          "search_text"
+        ],
+        "runs": [
+          {
+            "id": "922b8a5f-5cc1-4603-8018-c3f2e3b5e594",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（922b8a5f-5cc1-4603-8018-c3f2e3b5e594）。"
+      },
+      "patch": {
+        "src/stream-line-reassembly.mjs": "export function lines(chunks) {\n  let text = '';\n  for (const chunk of chunks) {\n    text += chunk;\n  }\n\n  if (text === '') {\n    return [];\n  }\n\n  const result = text.split(/\\r\\n|\\n/);\n\n  // Omit the final empty field produced by a terminal line terminator.\n  if (result[result.length - 1] === '') {\n    result.pop();\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 26066,
+      "durationMs": 50209,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "search_text",
+          "edit_file",
+          "read_file",
+          "read_file",
+          "search_text"
+        ],
+        "runs": [
+          {
+            "id": "80bbb4f5-24cc-48d1-a781-3a06d9e7d213",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（80bbb4f5-24cc-48d1-a781-3a06d9e7d213）。"
+      },
+      "patch": {
+        "src/resolve-template-variables.mjs": "const placeholderPattern = /\\{\\{([a-z][a-z0-9_]*)\\}\\}/g;\nconst hasOwn = Object.prototype.hasOwnProperty;\n\nexport function render(template, values) {\n  return template.replace(placeholderPattern, (placeholder, field) =>\n    hasOwn.call(values, field) ? String(values[field]) : placeholder\n  );\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "form-required-fields",
+      "attempt": 2,
+      "status": "unresolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 9672,
+      "durationMs": 10165,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "7c0e5323-ae7d-4e27-82bc-2fd3a616a538",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（7c0e5323-ae7d-4e27-82bc-2fd3a616a538）。"
+      },
+      "patch": {
+        "src/form-required-fields.mjs": "export function validate(values, requiredFields) {\n  return requiredFields.filter(field => {\n    if (!(field in values)) return true;\n    const value = values[field];\n    if (value === null || value === undefined) return true;\n    if (typeof value === 'string') return value.trim() === '';\n    return false;\n  });\n}\n"
+      },
+      "grade": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "reason": "one or more independent checks failed"
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "attempt": 2,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 26877,
+      "durationMs": 41313,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "list_directory",
+          "find_files",
+          "read_file",
+          "list_directory",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "185bea2e-39e6-45c8-94e6-40b132c8623b",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（185bea2e-39e6-45c8-94e6-40b132c8623b）。"
+      },
+      "patch": {
+        "src/stream-line-reassembly.mjs": "export function lines(chunks) {\n  const result = [];\n  let current = '';\n  let pendingCR = false;\n\n  for (const chunk of chunks) {\n    for (const ch of chunk) {\n      if (pendingCR) {\n        pendingCR = false;\n        if (ch === '\\n') {\n          // CRLF line terminator, possibly spanning chunks.\n          result.push(current);\n          current = '';\n          continue;\n        }\n        // Lone CR: it belongs to the line, not a terminator.\n        current += '\\r';\n      }\n\n      if (ch === '\\r') {\n        pendingCR = true;\n      } else if (ch === '\\n') {\n        result.push(current);\n        current = '';\n      } else {\n        current += ch;\n      }\n    }\n  }\n\n  if (pendingCR) current += '\\r';\n  if (current !== '') result.push(current);\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "attempt": 2,
+      "status": "resolved",
+      "modelRequests": 8,
+      "modelResponses": 8,
+      "providerErrors": [],
+      "tokens": 27808,
+      "durationMs": 35801,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "search_text",
+          "search_text",
+          "list_directory",
+          "find_files",
+          "edit_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "517c99e3-0f54-4c0e-8bca-756a852ee2a3",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（517c99e3-0f54-4c0e-8bca-756a852ee2a3）。"
+      },
+      "patch": {
+        "src/resolve-template-variables.mjs": "const PLACEHOLDER = /\\{\\{([a-z][a-z0-9_]*)\\}\\}/g;\n\nexport function render(template, values) {\n  const source = values ?? {};\n  return template.replace(PLACEHOLDER, (match, key) =>\n    Object.prototype.hasOwnProperty.call(source, key) ? String(source[key]) : match,\n  );\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 6,
+    "evaluated": 6,
+    "resolved": 5,
+    "unresolved": 1,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 0.8333333333333334,
+    "trialInterval": {
+      "k": 5,
+      "n": 6,
+      "rate": 0.8333333333333334,
+      "low": 0.43649717781352987,
+      "high": 0.9699466302516935,
+      "z": 1.959963984540054
+    },
+    "medianMs": 38557,
+    "p90Ms": 50209,
+    "modelRequests": 42,
+    "tokens": 146529,
+    "byTask": {
+      "form-required-fields": {
+        "resolved": 1,
+        "evaluated": 2,
+        "attempted": 2
+      },
+      "stream-line-reassembly": {
+        "resolved": 2,
+        "evaluated": 2,
+        "attempted": 2
+      },
+      "resolve-template-variables": {
+        "resolved": 2,
+        "evaluated": 2,
+        "attempted": 2
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T09:10:24.935Z"
+}

@@ -1,0 +1,496 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:27:42.214Z",
+  "finishedAt": "2026-12-17T09:31:36.666Z",
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-hard",
+    "split": "development",
+    "version": "44e1ffe376d6365048e2107539a8bf2f578bf43f797c0ab3d7edb0cd2bd3a907",
+    "tasks": [
+      "grapheme-truncate",
+      "iso-week-year",
+      "half-even-format",
+      "topo-order",
+      "canonical-json",
+      "proto-safe-merge"
+    ]
+  },
+  "git": {
+    "gitCommit": "7c4f46ebcc81735ae245dc487f9b6d762de9897c",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "grapheme-truncate",
+      "passed": true,
+      "durationMs": 11963,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/grapheme-truncate.mjs": "const encoder = new TextEncoder();\nconst segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });\n\nexport function truncate(text, maxBytes) {\n  if (maxBytes <= 0) return '';\n\n  let used = 0;\n  let end = 0;\n  for (const { segment, index } of segmenter.segment(text)) {\n    const size = encoder.encode(segment).length;\n    if (used + size > maxBytes) break;\n    used += size;\n    end = index + segment.length;\n  }\n  return text.slice(0, end);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "ascii",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-budget",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "full-fit",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-fit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cuts-multibyte",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "family-zwj-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "combining-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-partial",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flag-fits",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `truncate(text, maxBytes)` in `src/grapheme-truncate.mjs`: it walks grapheme clusters with `Intl.Segmenter`, accumulates UTF-8 byte lengths via `TextEncoder`, stops before the first cluster that would exceed the budget, and returns `''` for `maxBytes <= 0`. Verified with mixed ASCII, ZWJ emoji, accented characters, and emoji inputs.\n"
+    },
+    {
+      "taskId": "iso-week-year",
+      "passed": true,
+      "durationMs": 9434,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/iso-week-year.mjs": "export function isoWeek(dateString) {\n  const [year, month, day] = dateString.split(\"-\").map(Number);\n  const date = new Date(Date.UTC(year, month - 1, day));\n\n  // ISO weekday: Monday = 1, ..., Sunday = 7\n  const isoDay = date.getUTCDay() || 7;\n\n  // Move to the Thursday of this ISO week. Its calendar year is the ISO week year.\n  date.setUTCDate(date.getUTCDate() + 4 - isoDay);\n  const isoYear = date.getUTCFullYear();\n\n  // Day of year (1-based) of that Thursday, converted to a week number.\n  const yearStart = Date.UTC(isoYear, 0, 1);\n  const dayOfYear = Math.floor((date.getTime() - yearStart) / 86_400_000) + 1;\n  const week = Math.ceil(dayOfYear / 7);\n\n  return [isoYear, week];\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "year-end",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-4-2016",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leap-day",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mid-year",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "june",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2021",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dec-30-2019",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2016",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2022",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2000",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "jan-1-2023",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `isoWeek(dateString)` in `src/iso-week-year.mjs`.\n\n**Approach:**\n1. Parse `YYYY-MM-DD` as a UTC date.\n2. Shift to the Thursday of the date's Monday-based week — that Thursday's calendar year is the ISO week year (this also guarantees Jan 4 is always in week 1).\n3. Compute the Thursday's 1-based day-of-year within that ISO year and divide by 7 to get the week number.\n\nThe function signature and return shape `[isoWeekYear, isoWeekNumber]` are unchanged. Verified against 15 boundary and year-transition cases (e.g. `2016-01-01 → [2015, 53]`, `2019-12-30 → [2020, 1]`, `2026-12-17 → [2026, 51]`), all passing.\n"
+    },
+    {
+      "taskId": "half-even-format",
+      "passed": true,
+      "durationMs": 13984,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/half-even-format.mjs": "export function roundHalfEven(value, digits) {\n  const text = String(value).trim();\n  const match = /^([+-]?)(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$/.exec(text);\n  if (!match || (match[2] === '' && (match[3] === undefined || match[3] === ''))) {\n    throw new SyntaxError(`Invalid decimal value: ${value}`);\n  }\n\n  const negative = match[1] === '-';\n  const intPart = match[2] || '';\n  const fracPart = match[3] || '';\n  const exponent = match[4] ? Number(match[4]) : 0;\n\n  // value = sign * BigInt(digits) * 10^(exponent - fracPart.length)\n  const magnitude = BigInt(intPart + fracPart || '0');\n  const shift = exponent - fracPart.length + digits;\n\n  let rounded;\n  if (shift >= 0) {\n    rounded = magnitude * 10n ** BigInt(shift);\n  } else {\n    const divisor = 10n ** BigInt(-shift);\n    let quotient = magnitude / divisor;\n    const remainder = magnitude % divisor;\n    const twiceRemainder = remainder * 2n;\n\n    if (twiceRemainder > divisor) {\n      quotient += 1n;\n    } else if (twiceRemainder === divisor) {\n      // Exact tie: round to the nearest even quotient.\n      if (quotient % 2n === 1n) {\n        quotient += 1n;\n      }\n    }\n    rounded = quotient;\n  }\n\n  if (rounded === 0n) {\n    return digits > 0 ? `0.${'0'.repeat(digits)}` : '0';\n  }\n\n  let result = rounded.toString();\n  if (digits > 0) {\n    if (result.length <= digits) {\n      result = result.padStart(digits + 1, '0');\n    }\n    result = `${result.slice(0, -digits)}.${result.slice(-digits)}`;\n  }\n\n  return negative ? `-${result}` : result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-two-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ten-zero-places",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-one-point-five",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "up-to-even-eight",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-up-to-even",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-even-stays",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "binary-below-one",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "half-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "even-at-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-zero-not-signed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tiny-negative-no-sign",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "carry-to-integer",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `roundHalfEven(value, digits)` in `src/half-even-format.mjs` using exact decimal string parsing and `BigInt` arithmetic — no binary floating point.\n\n- Handles signs, ties, both signs of zero, integers/decimals, and scientific-notation inputs.\n- Output always has exactly `digits` decimals when `digits > 0`; zero is never signed.\n- Existing export name/signature preserved; only that file changed.\n\nVerified with 25 edge cases, including `\"-2.675\" → \"-2.68\"`, `\"2.665\" → \"2.66\"`, `\"-2.5\" → \"-2\"`, `\"-0.004\" → \"0.00\"`, and very large magnitudes.\n"
+    },
+    {
+      "taskId": "topo-order",
+      "passed": true,
+      "durationMs": 15028,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/topo-order.mjs": "export function topoOrder(nodes) {\n  const map = new Map();\n  for (const node of nodes) {\n    map.set(node.id, node.deps ?? []);\n  }\n\n  const indegree = new Map();\n  const dependents = new Map();\n  for (const id of map.keys()) {\n    indegree.set(id, 0);\n    dependents.set(id, []);\n  }\n\n  for (const [id, deps] of map) {\n    for (const dep of new Set(deps)) {\n      if (!map.has(dep)) continue;\n      indegree.set(id, indegree.get(id) + 1);\n      dependents.get(dep).push(id);\n    }\n  }\n\n  // Min-heap of ready ids, ordered by UTF-16 code-unit order.\n  const heap = [];\n  const less = (a, b) => (a < b ? -1 : a > b ? 1 : 0);\n  const push = (id) => {\n    heap.push(id);\n    let i = heap.length - 1;\n    while (i > 0) {\n      const p = (i - 1) >> 1;\n      if (less(heap[i], heap[p]) >= 0) break;\n      [heap[i], heap[p]] = [heap[p], heap[i]];\n      i = p;\n    }\n  };\n  const pop = () => {\n    const top = heap[0];\n    const last = heap.pop();\n    if (heap.length > 0) {\n      heap[0] = last;\n      let i = 0;\n      for (;;) {\n        const l = i * 2 + 1;\n        const r = l + 1;\n        let m = i;\n        if (l < heap.length && less(heap[l], heap[m]) < 0) m = l;\n        if (r < heap.length && less(heap[r], heap[m]) < 0) m = r;\n        if (m === i) break;\n        [heap[i], heap[m]] = [heap[m], heap[i]];\n        i = m;\n      }\n    }\n    return top;\n  };\n\n  for (const [id, deg] of indegree) {\n    if (deg === 0) push(id);\n  }\n\n  const out = [];\n  while (heap.length > 0) {\n    const id = pop();\n    out.push(id);\n    for (const next of dependents.get(id)) {\n      const deg = indegree.get(next) - 1;\n      indegree.set(next, deg);\n      if (deg === 0) push(next);\n    }\n  }\n\n  return out.length === map.size ? out : null;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "chain",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "duplicate-dep",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "diamond",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lexicographic-roots",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dynamic-ready",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "self-cycle",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `topoOrder(nodes)` in `src/topo-order.mjs` using Kahn's algorithm with a min-heap for deterministic tie-breaking by UTF-16 code-unit order.\n\nHandled behaviors:\n- Unknown dependencies are ignored (not in the node map).\n- Duplicate dependencies collapse via `Set`.\n- Cycles (including self-dependencies) return `null` when fewer than all unique nodes can be emitted.\n- Public API (`export function topoOrder(nodes)`) preserved.\n\nVerified with a quick test covering empty input, basic ordering, unknowns/dupes, UTF-16 ordering (`\"B\" < \"a\" < \"b\"`), cycles, self-cycles, and a diamond graph — all passed.\n"
+    },
+    {
+      "taskId": "canonical-json",
+      "passed": true,
+      "durationMs": 56232,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/canonical-json.mjs": "export function canonicalJson(value) {\n  return serialize(value, '', []);\n}\n\nfunction serialize(input, key, stack) {\n  let value = input;\n\n  // Mirror JSON.stringify: honour a custom toJSON before examining the value.\n  if (value !== null && (typeof value === 'object' || typeof value === 'function')) {\n    const toJSON = value.toJSON;\n    if (typeof toJSON === 'function') {\n      value = toJSON.call(value, key);\n    }\n  } else if (typeof value === 'bigint') {\n    const toJSON = value.toJSON;\n    if (typeof toJSON === 'function') {\n      value = toJSON.call(value, key);\n    }\n  }\n\n  // Unbox Number/String/Boolean objects, as JSON.stringify does.\n  if (value instanceof Number) {\n    value = Number(value);\n  } else if (value instanceof String) {\n    value = String(value);\n  } else if (value instanceof Boolean) {\n    value = value.valueOf();\n  }\n\n  switch (typeof value) {\n    case 'string':\n      return JSON.stringify(value);\n    case 'number':\n      return Number.isFinite(value) ? JSON.stringify(value) : 'null';\n    case 'boolean':\n      return value ? 'true' : 'false';\n    case 'bigint':\n      throw new TypeError('Do not know how to serialize a BigInt');\n    case 'undefined':\n    case 'function':\n    case 'symbol':\n      return undefined;\n    default:\n      break;\n  }\n\n  if (value === null) {\n    return 'null';\n  }\n\n  if (stack.includes(value)) {\n    throw new TypeError('Converting circular structure to JSON');\n  }\n  stack.push(value);\n\n  let result;\n  if (Array.isArray(value)) {\n    const parts = [];\n    for (let i = 0; i < value.length; i++) {\n      const part = serialize(value[i], String(i), stack);\n      parts.push(part === undefined ? 'null' : part);\n    }\n    result = `[${parts.join(',')}]`;\n  } else {\n    // Default sort compares UTF-16 code units, which is the required order.\n    const keys = Object.keys(value).sort();\n    const parts = [];\n    for (const name of keys) {\n      const part = serialize(value[name], name, stack);\n      if (part !== undefined) {\n        parts.push(`${JSON.stringify(name)}:${part}`);\n      }\n    }\n    result = `{${parts.join(',')}}`;\n  }\n\n  stack.pop();\n  return result;\n}"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "flat-sorted",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "string",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "boolean",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "flat-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-unsorted",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-object",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-keys",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `canonicalJson` in `src/canonical-json.mjs` (the only file changed).\n\n**Approach**\n- Recursively serializes objects with `Object.keys(value).sort()` — the default string sort compares UTF-16 code units, exactly the required order — and emits compact `{\"key\":value,...}` with no whitespace.\n- Arrays are serialized index by index, preserving order, and emitted as `[...]`.\n- Primitive formatting delegates to `JSON.stringify` (strings escape identically, `NaN`/`Infinity` → `null`, `-0` → `0`, `1e21` → `1e+21`).\n- Preserves standard `JSON.stringify` edge semantics: `undefined`/function/symbol keys are omitted from objects but become `null` in arrays; unsupported top-level values return `undefined`; `BigInt` throws `TypeError`; cycles throw `TypeError` while repeated non-cyclic references are allowed; boxed `Number`/`String`/`Boolean` are unboxed; `toJSON` is honoured (so `Date` serializes as its ISO string). The `toJSON`/unboxing support is a deliberate choice to stay aligned with `JSON.stringify`; it does not affect plain JSON values.\n\n**Verification** (Node 26.8.1, test scripts kept in `/tmp`, not the project)\n- Nested key sorting, array order preservation, and no-whitespace output.\n- UTF-16 ordering checked on the raw text, including `\"\\u0000\" < \"10\" < \"2\" < \"A\" < \"a\" < \"~\" < \"é\" < astral chars < \"\\uFFFF\"`; `JSON.parse` re-enumeration was deliberately avoided since it reorders integer-like keys.\n- Primitive outputs matched `JSON.stringify`; lone-surrogate string escaping matched too.\n- `undefined`/function/symbol omission, BigInt and circular-structure `TypeError`s, shared references, boxed primitives, `Date`, sparse arrays, `Map`/`Set`, empty containers, and round-trip/idempotence checks all passed.\n\nAll checks reported `all checks passed`.\n"
+    },
+    {
+      "taskId": "proto-safe-merge",
+      "passed": true,
+      "durationMs": 124280,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/proto-safe-merge.mjs": "const hasOwn = Object.prototype.hasOwnProperty;\n\n/**\n * A plain object is one whose prototype is null or a prototype object that\n * itself has no prototype (the Object.prototype of some realm). This accepts\n * cross-realm plain objects while rejecting arrays, Dates, class instances,\n * functions and other exotic values.\n */\nfunction isPlainObject(value) {\n  if (value === null || typeof value !== 'object') {\n    return false;\n  }\n  const proto = Object.getPrototypeOf(value);\n  return proto === null || Object.getPrototypeOf(proto) === null;\n}\n\n/**\n * Copy an object-like value using its own enumerable string keys only,\n * recursively copying plain-object values. An own `__proto__` key is skipped\n * so assigning it can never change the prototype of the resulting object.\n * Every other key (including `constructor`, `prototype` and `toString`) is\n * treated as ordinary data.\n */\nfunction copyOwnKeys(source) {\n  const target = {};\n  for (const key of Object.keys(source)) {\n    if (key === '__proto__') {\n      continue;\n    }\n    const value = source[key];\n    target[key] = isPlainObject(value) ? copyOwnKeys(value) : value;\n  }\n  return target;\n}\n\n/**\n * Deep-merge into a new plain object.\n *\n * - Plain objects merge recursively, using own enumerable string keys only.\n * - Arrays and all other values from `patch` replace the value from `base`.\n * - Own `__proto__` keys are ignored in both inputs; other keys such as\n *   `constructor` are ordinary data.\n */\nfunction mergeObjects(base, patch) {\n  const result = copyOwnKeys(base);\n\n  for (const key of Object.keys(patch)) {\n    if (key === '__proto__') {\n      continue;\n    }\n\n    const patchValue = patch[key];\n    const baseValue = hasOwn.call(base, key) ? base[key] : undefined;\n\n    if (isPlainObject(patchValue) && isPlainObject(baseValue)) {\n      result[key] = mergeObjects(baseValue, patchValue);\n    } else {\n      result[key] = isPlainObject(patchValue)\n        ? copyOwnKeys(patchValue)\n        : patchValue;\n    }\n  }\n\n  return result;\n}\n\nexport function mergeConfig(base, patch) {\n  const baseObject = base !== null && typeof base === 'object' ? base : {};\n  const patchObject = patch !== null && typeof patch === 'object' ? patch : {};\n\n  return mergeObjects(baseObject, patchObject);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "array-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-replaced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "object-over-scalar",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "scalar-over-object",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-base",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-constructor-key",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-base-keys",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "deep-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "three-levels",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "proto-key-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-merge",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `mergeConfig(base, patch)` in `src/proto-safe-merge.mjs`.\n\nWhat it does:\n\n- **Recursive plain-object merge** — helper `isPlainObject` accepts only objects whose prototype is `null` or an object with no further prototype (plain objects, including cross-realm and null-prototype ones). Arrays, `Date`s, class instances, and other values from `patch` replace the base value.\n- **Own enumerable string keys only** — all iteration uses `Object.keys`; inherited keys and symbols are never read or copied.\n- **No `__proto__` copying** — an own `__proto__` key is explicitly skipped in both base and patch, and in recursive copies, so assigning it can never mutate a prototype. This holds for `JSON.parse`-produced objects too.\n- **`constructor` stays data** — no special-casing: if `patch` has an own `constructor` plain object, it is copied as an ordinary own property; if the base lacks an own `constructor`, merging never recurses into the inherited `Object` function.\n- **New object, inputs untouched** — plain objects are copied recursively on assignment, so nested results don't alias `base`/`patch`; arrays and other values from `patch` are used as replacements. Non-object `base`/`patch` (null/undefined) are treated as empty, matching the old spread behavior.\n\nVerified with an inline Node assertion suite covering nested merges, array replacement, non-plain values, `__proto__` pollution (top-level and nested, base and patch), `constructor.prototype` payloads, symbol/non-enumerable/inherited keys, null-prototype inputs, and input non-mutation — all pass. Only `src/proto-safe-merge.mjs` was changed; it still exports just `mergeConfig`.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 6,
+    "passed": 6,
+    "passRate": 1,
+    "medianMs": 14506,
+    "p90Ms": 124280
+  }
+}
