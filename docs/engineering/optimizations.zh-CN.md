@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
+
+- **目标 / 假设：** 超时不能被读成错误的答案。`pass@1` 把超时的 trial 与未解决的 trial 算成同一种失败，于是慢模型看起来像差模型，受上限约束的运行回答不了"这个模型是不是更好"——只能回答"它是不是比上限慢"。
+- **取舍：** [超时是 harness 的上限，不是错误的答案](../architecture/trade-offs.zh-CN.md#2026-12-17--超时是-harness-的上限不是错误的答案)。
+- **变更：** `benchmark/coding/run.ts` 仍把超时计入通过率的分母——移出会让慢跑因为分母变小而显得更好——但把它报告出来：`summarize` 新增 `timeoutRate`，运行打印 `time limit <ms>, timeouts <n>/<attempted>`，有 trial 撞线时再打印一行 `Timeout-limited`；`requireComplete` 在任一侧存在超时时拒绝比较，并点名任务、attempt 与上限。`test/benchmark-coding.test.ts` 覆盖超时率、两个方向的拒绝，以及重复协议下的 attempt 标签。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts` —— **11 个全部通过**（变更前 10 例）。`npm run typecheck` 通过。在已提交的真实记录上：`coding-run-2026-12-14T02-57-49-574Z.json`（9 个 trial 里 1 个超时，上限 120,000 ms）现在被拒绝，消息为 `1 of 9 trials hit the 120000 ms limit (batch-import-conflicts#2)`；50 题的广度汇总记录里有 3 个超时（上限 180,000 ms），其原始运行一旦参与比较就不能再作门禁。
+- **Benchmark run：** 对 `my-provider/minimax/MiniMax-M4` `max` 强度的标定，五道开发题、各一个 trial、`--timeout-ms 600000`：`slugify-lowercase` 40.1 秒 / 7 次请求，`batch-import-conflicts` 85.8 秒 / 9，`invoice-schema-migration` 40.2 秒 / 6，`async-provider-fallback` 47.9 秒 / 11，`dependency-order-cycles` 53.3 秒 / 6；5/5 解决，最慢 85.8 秒，单次请求 4.4–9.5 秒，共 174,761 tokens。记录：`benchmark/results/coding/coding-m4-max-calibration-2026-12-17T08-08-56.json` 与 `...-08-10-03.json`（`dirty: true`，仅作信号）。命令：`CLONE_AI_MAIN_EFFORT=max CLONE_AI_NATIVE_REASONING_EFFORT=max CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 npm run bench:coding -- run --dataset benchmark/coding/manifest.json --only ... --model my-provider/minimax/MiniMax-M4 --repeat 1 --timeout-ms 600000 --max-calls 24 --max-completion-tokens 4096 --allow-dirty`。computer-use 取舍条目里记录的 100–300 秒单次调用没有在这里复现；所有者随后改用 DeepSeek V4.1 做实际基线，因此没有 M4 基线被门禁。**变更后的 DeepSeek V4.1 基线：** 开发集 20 题——20/20 解决，0 超时，412,076 tokens，中位 21.0 秒，p90 29.2 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-25-47-167Z.json`（commit `4f97d57`，工作树干净）；广度 50 题——49/50 解决（`form-required-fields` 未通过独立检查），0 超时，1,135,241 tokens，中位 21.7 秒，p90 33.3 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-34-43-205Z.json`（commit `5283dc9`，工作树干净）。两次都使用 `--model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 --timeout-ms 240000 --max-calls 24 --max-completion-tokens 4096`，强度 `high`、温度 0、种子 20261214。此前的广度基线（42/50，180,000 ms）不可比较：协议因时限不同而不同，且它含 3 个超时。
+- **执行链路：** 阅读 `summarize`、`requireComplete` 与两份含超时的已提交记录；用两种语言写下取舍条目；实现超时率、打印的上限与拒绝规则；补测试；跑 typecheck 与 coding 套件，一次通过；除夹具外还在真实 20 题记录上验证了拒绝。未使用子 Agent，所有者把评测模型切回 DeepSeek 之前有一轮付费的 M4 标定。
+- **优点：** 超时现在在被引用的数字里、在运行输出里、在比较门禁里都可见，且拒绝消息点名任务、attempt 与上限。分母没有改变，因此历史 `pass@1` 仍可比较。
+- **缺点 / 下次：** 所有含超时的既有基线都失去门禁资格，所有者必须用足够高的时限重跑出零超时的基线。标定只有五道题，不是全集，尾部仍未测量。
+- **推翻条件：** 如果超时成为主要失败模式、拒绝门禁阻塞了一切进展，就推翻它——改为用超时率自身的阈值来比较，而不是一概拒绝任何超时。
+
 ### 2026-12-17 —— 运行记录只与同一模型、同一采样可比
 
 - **目标 / 假设：** 作为变更门禁的比较必须测的是本系统，而不是两个模型。兼容性规则只检查任务集、重复次数与任务 id，因此一个模型的记录与另一个模型的记录比较，会在两套不同的系统上给出配对差与判定——而所有者下一个评测模型是 `max` 强度的 `my-provider/minimax/MiniMax-M4`，这使它恰好成为这条规则遇到的第一次比较。

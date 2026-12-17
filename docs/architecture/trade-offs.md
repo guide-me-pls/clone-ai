@@ -6,6 +6,46 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
+
+**Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
+removing it would let a slow run improve by shrinking what it is measured
+against — but a timeout stops being invisible. `summarize` reports
+`timeoutRate`; the run prints the time limit it used and how many trials hit
+it; and `compareCodingRuns` refuses to gate when either side has a timeout,
+naming the tasks, the limit and the count. The record stays readable and
+quotable as a signal.
+
+**Evidence.** The committed records already contain the confusion.
+`benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json`
+(DeepSeek, `high`, limit 120,000 ms) has one trial at **120,749 ms** recorded
+as `timeout`. `benchmark/results/coding/coding-breadth-baseline-2026-12-14.json`
+(limit 180,000 ms) has **3 timeouts of 50** with `p90Ms` 114,771, and its
+0.84 `pass@1` counts those three as unresolved, exactly like wrong code. A
+calibration of MiniMax-M4 at `max` effort on five tasks resolved 5 of 5 with a
+slowest trial of 85.8 s and 4.4–9.5 s per request, so the limit is not
+obviously too small — but five samples cannot bound a tail, and a trial 4 ms
+under the limit on one day is over it on another.
+
+**Alternatives rejected.** (a) Dropping timeouts from `evaluated`. A run that
+timed out half its tasks would look better because its denominator shrank.
+(b) Leaving it invisible and explaining it in prose. The number that gets
+quoted is `pass@1`; a 0.84 with three hidden timeouts reads as capability.
+(c) Refusing to write a record that contains a timeout. That throws away the
+evidence a later reader needs. (d) Raising the default limit. The limit is
+already in `protocol.timeoutMs` and a differing protocol is refused; what was
+missing is that the report never said which limit it used.
+
+**Cost and guards.** An existing baseline that contains a timeout can no
+longer gate a change: the owner has to raise the limit and rerun to get a
+gating baseline. That is intended — a timeout-limited baseline understates
+capability, so gating on it would hide exactly the thing a model change is
+supposed to show.
+
+**Reversal condition.** Reverse it if timeouts become the dominant failure
+mode and refusing to gate blocks all progress — then compare a timeout rate
+with its own threshold instead of refusing any timeout outright.
+
 ## 2026-12-17 — A run record is comparable only with the same model and sampling
 
 **Decision.** `compatibilityReasons` refuses a baseline whose `model`,
