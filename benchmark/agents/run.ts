@@ -87,6 +87,16 @@ export interface CommandResult {
 const OUTPUT_LIMIT = 64 * 1024;
 
 /**
+ * Replace the owner's home directory with `~` in captured output, so a record
+ * committed to the repository never carries a local path.
+ *
+ * 捕获的输出里把所有者主目录替换成 `~`，使提交进仓库的记录不会带上本机路径。
+ */
+export function sanitizeHome(text: string, home: string | undefined = process.env.HOME): string {
+  return home === undefined || home.length === 0 ? text : text.replaceAll(home, "~");
+}
+
+/**
  * Run one agent command to completion or the time limit. Output is kept as a
  * bounded tail: the record is evidence, not a transcript.
  *
@@ -102,7 +112,7 @@ export function runCommand(invocation: AgentInvocation, options: { workspace: st
     });
     let output = "";
     const collect = (chunk: Buffer): void => {
-      output = (output + chunk.toString("utf8")).slice(-OUTPUT_LIMIT);
+      output = sanitizeHome((output + chunk.toString("utf8")).slice(-OUTPUT_LIMIT));
     };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);

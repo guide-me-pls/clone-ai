@@ -1,0 +1,160 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:04:51.452Z",
+  "finishedAt": "2026-12-17T09:05:40.273Z",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      "form-required-fields",
+      "stream-line-reassembly",
+      "resolve-template-variables"
+    ]
+  },
+  "git": {
+    "gitCommit": "4165b55acb5b3741ad936ae460adc9dfc5c175c5",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "form-required-fields",
+      "passed": true,
+      "durationMs": 9541,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/form-required-fields.mjs": "export function validate(values, requiredFields) {\n  const source = values ?? {};\n\n  return requiredFields.filter(field => {\n    if (!Object.prototype.hasOwnProperty.call(source, field)) {\n      return true;\n    }\n\n    const value = source[field];\n\n    if (value === null || value === undefined) {\n      return true;\n    }\n\n    return typeof value === 'string' && value.trim() === '';\n  });\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Updated `src/form-required-fields.mjs` so `validate`:\n\n- Only reads own properties (ignores prototype values)\n- Treats absent, `null`, `undefined`, and whitespace-only strings as missing\n- Preserves `0` and `false` as valid\n- Keeps original required-field ordering and public API\n"
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "passed": true,
+      "durationMs": 21502,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/stream-line-reassembly.mjs": "export function lines(chunks) {\n  const result = [];\n  let current = '';\n  let carryCR = false;\n\n  for (const chunk of chunks) {\n    if (chunk.length === 0) continue;\n\n    let i = 0;\n    if (carryCR) {\n      if (chunk.charCodeAt(0) === 10) {\n        result.push(current);\n        current = '';\n        i = 1;\n      } else {\n        current += '\\r';\n      }\n      carryCR = false;\n    }\n\n    let start = i;\n    while (i < chunk.length) {\n      const code = chunk.charCodeAt(i);\n\n      if (code === 13) {\n        current += chunk.slice(start, i);\n        if (i + 1 < chunk.length) {\n          if (chunk.charCodeAt(i + 1) === 10) {\n            result.push(current);\n            current = '';\n            i += 2;\n          } else {\n            current += '\\r';\n            i += 1;\n          }\n          start = i;\n        } else {\n          carryCR = true;\n          i += 1;\n          start = i;\n        }\n      } else if (code === 10) {\n        current += chunk.slice(start, i);\n        result.push(current);\n        current = '';\n        i += 1;\n        start = i;\n      } else {\n        i += 1;\n      }\n    }\n\n    current += chunk.slice(start);\n  }\n\n  if (carryCR) {\n    current += '\\r';\n  }\n  if (current !== '') {\n    result.push(current);\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented stream line reassembly in `src/stream-line-reassembly.mjs`, preserving the `lines(chunks)` export.\n\nHandles:\n- LF and CRLF terminators, including CRLF split across chunks\n- Empty interior lines\n- Omission of the trailing empty field after terminal newlines\n- Nonempty tails and lone CR characters\n\nVerified against explicit edge cases and 20,000 randomized chunk-splitting tests.\n"
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "passed": true,
+      "durationMs": 16247,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/resolve-template-variables.mjs": "const hasOwn = Object.prototype.hasOwnProperty;\nconst PLACEHOLDER = /\\{\\{([a-z][a-z0-9_]*)\\}\\}/g;\n\nexport function render(template, values) {\n  if (values == null) return template;\n  return template.replace(PLACEHOLDER, (match, field) =>\n    hasOwn.call(values, field) ? String(values[field]) : match\n  );\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Updated `src/resolve-template-variables.mjs` to do a single-pass global regex replacement:\n\n- Replaces every occurrence of `{{field}}` where `field` matches `[a-z][a-z0-9_]*` and is an own property of `values`.\n- Only scans the original template, so replacement text is never reinterpreted.\n- Leaves unknown keys, prototype-inherited keys, non-conforming fields, and malformed syntax untouched.\n- Converts values with `String(...)` (numbers/booleans become `\"5\"`, `\"true\"`, `\"false\"`).\n- Preserves the existing `render(template, values)` export signature.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 3,
+    "passed": 3,
+    "passRate": 1,
+    "medianMs": 16247,
+    "p90Ms": 21502
+  }
+}

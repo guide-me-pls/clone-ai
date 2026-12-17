@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 同一模型与同一任务上的 agent harness 对比
+
+- **目标 / 假设：** 在同一模型、同一强度下，harness 不应成为有能力的模型显得弱的原因。用同一夹具、同一独立评分器把 Clone AI 与主流 agent CLI 放在一起，先看见差距，再优化。
+- **取舍：** [Agent harness 在产品之外比较，共用同一夹具与评分器](../architecture/trade-offs.zh-CN.md#2026-12-17--agent-harness-在产品之外比较共用同一夹具与评分器)。
+- **变更：** `benchmark/agents/run.ts` 落盘编码夹具，以给定模型与强度 headless 运行一个外部 agent CLI，快照工作区，用 `capturePatch` 捕获补丁，并用既有 Docker 评分器评分。适配 `claude`、`codex`、`pi`；捕获输出里的主目录替换为 `~`。`test/benchmark-agents.test.ts` 覆盖三种调用形状、用假评分器走通夹具→快照→补丁→评分的接线、改到可编辑文件之外记为失败 trial、以及挂起 agent 在上限处被杀掉。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-agents.test.ts test/bilingual-documentation.test.ts` —— **6/6**。`npm run typecheck` 通过。
+- **Benchmark run：** 2026-12-17，macOS arm64 Node 26.8.1，Docker `node:26-bookworm`，网关 `http://127.0.0.1:3425`。数据集 `clone-coding-breadth` `development` `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`；任务 `form-required-fields`、`resolve-template-variables`、`stream-line-reassembly`；模型 `my-provider/deepseek/deepseek-v4.1-flash`，强度 `high`，时限 240,000 ms。外部 agent：`node --experimental-strip-types benchmark/agents/run.ts --agent <claude|codex|pi> --model my-provider/deepseek/deepseek-v4.1-flash --effort high --dataset benchmark/coding/breadth/manifest.json --only form-required-fields,resolve-template-variables,stream-line-reassembly --timeout-ms 240000 --out /private/tmp/agent-compare`（记录 `benchmark/results/agents/agent-{claude,codex,pi}-*.json`）：**Claude Code 3/3**，12.5 / 15.0 / 16.2 秒；**Codex CLI 3/3**，27.2 / 20.7 / 49.7 秒；**Pi 3/3**，9.5 / 21.5 / 16.2 秒。Clone AI 在同三题上以 `--repeat 2 --concurrency 1 --timeout-ms 240000 --max-calls 24 --max-completion-tokens 4096`、`CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214` 运行（记录 `benchmark/results/coding/coding-run-2026-12-17T09-07-06-941Z.json`）：**5/6** —— `form-required-fields` 1/2（16.1 秒通过，10.2 秒未解决），`stream-line-reassembly` 2/2（42.1 / 41.3 秒），`resolve-template-variables` 2/2（50.2 / 35.8 秒）。
+- **执行链路：** 先探测三个 CLI 的网关/模型/强度连通性；实现对比器与测试并提交；运行三个外部 agent 与一次 Clone AI 重跑；对比轨迹。弱链路证据：失败的 `form-required-fields` trial 只做了 **2 次工具调用**（`read_file`、`edit_file`）就写了 `field in values`，把 `{}` 当成拥有 `constructor`；通过的那次做了 9 次工具调用并用 `hasOwnProperty`。Clone AI 的 worker 工具是 `read_file / search_text / find_files / list_directory / edit_file`——**没有 shell 或测试工具**，因此交付前跑不了项目自带的检查。更早的广度记录里 `resolve-template-variables` 被标记为 `failed` 而独立评分通过（验证误杀），且 Main Agent 派发前没有使用工具。差异：外部 CLI 在宿主机运行，自带系统提示、MCP 与默认采样；Clone AI 在容器内以温度 0、种子 20261214 运行。
+- **优点：** 每个 agent 使用同一模型 id 与强度、同一夹具、同一隐藏检查与同一 Docker 评分器；记录保留补丁与逐项检查结果。
+- **缺点 / 下次：** n=3 题、repeat 1（Clone AI repeat 2）只是方向性信号，不是排名；外部 CLI 的 token 用量尚未采集，采样默认值也不同。下一步：给 worker 一条受治理的测试执行通路，并修复验证误杀。
+- **推翻条件：** 当每个 CLI 都能在同一个容器里运行且不泄露自己的凭据时，把比较移进容器。
+
 ### 2026-12-17 —— Agent 自提炼项目知识、紧凑索引与按章节读取
 
 - **目标 / 假设：** 项目知识必须由 Clone AI 自己学习，而不是由所有者手写或外部脚本注入。Agent 应从项目文档、安全环境 URL、关联仓库和自身已结束 Run 的证据中提炼画像，保证每条事实可审计，并让结果不超过主 Agent 的工具预算。
