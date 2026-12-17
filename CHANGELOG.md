@@ -6,6 +6,23 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A timeout is a limit of the harness, not a wrong answer
+
+`bench:coding` still counts a timed-out trial in the pass-rate denominator,
+but it no longer hides it: the summary gains `timeoutRate`, the run prints the
+time limit it used and how many trials hit it, and a comparison in which
+either side has a timeout is refused with the tasks, the attempt and the
+limit named. A timeout-limited record stays readable and quotable as a
+signal. Existing baselines that contain a timeout stop gating until they are
+rerun under a limit that produces none.
+
+### 超时是 harness 的上限，不是错误的答案
+
+`bench:coding` 仍把超时的 trial 计入通过率的分母，但不再隐藏它：汇总新增
+`timeoutRate`，运行打印它使用的时限与撞线的 trial 数，任一侧存在超时的比较会被拒绝，
+并点名任务、attempt 与上限。受超时限制的记录仍可读取，仍可作为信号引用。含超时的既有
+基线会失去门禁资格，直到用不产生超时的上限重跑。
+
 ### A run record is comparable only with the same model and sampling
 
 `bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose

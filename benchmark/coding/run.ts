@@ -105,12 +105,18 @@ export function summarize(trials: Trial[]) {
     }];
   }));
   const taskRates = Object.values(byTask).filter((group) => group.evaluated > 0).map((group) => group.resolved / group.evaluated);
+  const timedOut = trials.filter((trial) => trial.status === "timeout").length;
   return {
     attempted: trials.length,
     evaluated: evaluated.length,
     resolved,
     unresolved: trials.filter((trial) => trial.status === "unresolved").length,
-    timedOut: trials.filter((trial) => trial.status === "timeout").length,
+    timedOut,
+    // A timeout is a limit of the harness, not an answer: report how much of
+    // the run the limit governed so a slow run cannot be read as a wrong one.
+    // 超时是 harness 的上限，不是答案：报告这个上限支配了运行的多大比例，使慢跑不会被读成
+    // 写错。
+    timeoutRate: trials.length === 0 ? 0 : timedOut / trials.length,
     infrastructureErrors: trials.length - evaluated.length,
     passAt1: taskRates.length === 0 ? null : taskRates.reduce((sum, rate) => sum + rate, 0) / taskRates.length,
     trialInterval: evaluated.length === 0 ? null : wilson(resolved, evaluated.length),
@@ -225,6 +231,21 @@ function requireComplete(record: CodingRun): void {
     if (!expected.delete(`${trial.taskId}:${trial.attempt}`) || !["resolved", "unresolved", "timeout"].includes(trial.status)) {
       throw new Error("comparison requires every trial exactly once and no infrastructure errors");
     }
+  }
+  // A timeout measures the limit, not the model. Gating on a run that hit it
+  // would read "slow" as "wrong", which is the one thing this benchmark must
+  // not do. The record stays readable and quotable as a signal.
+  // 超时测的是上限，不是模型。拿撞上上限的运行做门禁会把"慢"读成"错"，而这正是本基准绝不能
+  // 做的事。记录仍可读取，仍可作为信号引用。
+  const timedOut = record.trials.filter((trial) => trial.status === "timeout");
+  if (timedOut.length > 0) {
+    const names = timedOut
+      .map((trial) => `${trial.taskId}${record.protocol.repeat > 1 ? `#${trial.attempt}` : ""}`)
+      .join(", ");
+    throw new Error(
+      `comparison requires a run without timeouts: ${timedOut.length} of ${record.trials.length} trials hit the `
+      + `${record.protocol.agent.timeoutMs} ms limit (${names}); a timeout is a harness limit, not a wrong answer`,
+    );
   }
 }
 
@@ -432,7 +453,17 @@ async function main(): Promise<number> {
     record.complete = true;
     record.finishedAt = new Date().toISOString();
     await store(path, record);
-    console.log(`Resolved ${record.summary.resolved}/${record.summary.evaluated}, ${record.summary.tokens} tokens, ${record.summary.modelRequests} model requests`);
+    console.log(
+      `Resolved ${record.summary.resolved}/${record.summary.evaluated}, ${record.summary.tokens} tokens, `
+      + `${record.summary.modelRequests} model requests; time limit ${record.protocol.agent.timeoutMs} ms, `
+      + `timeouts ${record.summary.timedOut}/${record.summary.attempted}`,
+    );
+    if (record.summary.timedOut > 0) {
+      console.log(
+        `Timeout-limited: ${record.summary.timedOut} trial(s) hit the ${record.protocol.agent.timeoutMs} ms limit; `
+        + "the record is a signal, not a gate.",
+      );
+    }
     return record.summary.resolved === record.summary.evaluated ? 0 : 1;
   } finally {
     await agent.close();
