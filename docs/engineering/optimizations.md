@@ -31,6 +31,16 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-18 — Extreme tier: still 4/4 for all four agents
+
+- **Goal / hypothesis:** Push beyond the saturated six-task hard tier with four longer, stateful tasks.
+- **Trade-off:** [An extreme tier with parser, range, cache and patch semantics](../architecture/trade-offs.md#2026-12-18--an-extreme-tier-with-parser-range-cache-and-patch-semantics).
+- **Change:** `benchmark/coding/extreme/manifest.json` plus fixtures, references, negatives and 8-25 hidden checks for `expr-eval`, `semver-range`, `lru-ttl` and `json-patch` (dataset version `60a0e77597cf…`).
+- **Eval:** `npm run bench:coding -- qualify --dataset benchmark/coding/extreme/manifest.json` — 4/4 READY, no model call.
+- **Benchmark run:** 2026-12-18, DeepSeek V4.1 Flash high, timeout 240 s, repeat 1. Clone AI 4/4, 195,968 tokens, per task 26.3 / 68.8 / 24.3 / 65.4 s (`benchmark/results/coding/coding-run-2026-12-18T01-18-16-138Z.json`); Claude Code 4/4, 17.4 / 152.9 / 19.3 / 174.9 s; Codex 4/4, 42.9 / 128.3 / 43.2 / 208.8 s; Pi 4/4, 32.8 / 139.6 / 32.8 / 43.9 s (`benchmark/results/agents/agent-{claude,codex,pi}-2026-12-18T*.json`).
+- **Outcome:** correctness still saturates at 4/4; only durations separate (Clone AI max 68.8 s, Pi 139.6 s, Claude 174.9 s, Codex 208.8 s, close to the 240 s limit). Further difficulty must come from multi-file scope or hidden behavioural requirements, not more single-function edge cases.
+- **Reversal condition:** Fold into the hard manifest when regenerating the old baseline is cheap.
+
 ### 2026-12-17 — Hard tier evaluated: still saturated across four agents
 
 - **Goal / hypothesis:** Add tasks harder than breadth so the same model separates agent harnesses.

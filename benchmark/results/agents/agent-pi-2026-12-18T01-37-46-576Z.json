@@ -1,0 +1,457 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-18T01:33:35.117Z",
+  "finishedAt": "2026-12-18T01:37:46.576Z",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-extreme",
+    "split": "development",
+    "version": "60a0e77597cff5ff7cdaed3f973f836fc1414febccfaf5a4966db5a864bbdf96",
+    "tasks": [
+      "expr-eval",
+      "semver-range",
+      "lru-ttl",
+      "json-patch"
+    ]
+  },
+  "git": {
+    "gitCommit": "3a36b6542460194259f5717874fb19970c285ac9",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "expr-eval",
+      "passed": true,
+      "durationMs": 32759,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/expr-eval.mjs": "export function evaluate(text) {\n  if (typeof text !== \"string\") return null;\n\n  let pos = 0;\n  const len = text.length;\n\n  function skipWhitespace() {\n    while (pos < len && /\\s/.test(text[pos])) pos++;\n  }\n\n  function parseNumber() {\n    skipWhitespace();\n    const start = pos;\n    let sawDigit = false;\n\n    while (pos < len && text[pos] >= \"0\" && text[pos] <= \"9\") {\n      sawDigit = true;\n      pos++;\n    }\n\n    if (pos < len && text[pos] === \".\") {\n      pos++;\n      while (pos < len && text[pos] >= \"0\" && text[pos] <= \"9\") {\n        sawDigit = true;\n        pos++;\n      }\n    }\n\n    if (!sawDigit) {\n      pos = start;\n      return null;\n    }\n\n    return Number(text.slice(start, pos));\n  }\n\n  function parseExpression() {\n    let value = parseTerm();\n    if (value === null) return null;\n\n    for (;;) {\n      skipWhitespace();\n      const op = text[pos];\n      if (op !== \"+\" && op !== \"-\") break;\n      pos++;\n\n      const right = parseTerm();\n      if (right === null) return null;\n      value = op === \"+\" ? value + right : value - right;\n    }\n\n    return value;\n  }\n\n  function parseTerm() {\n    let value = parseUnary();\n    if (value === null) return null;\n\n    for (;;) {\n      skipWhitespace();\n      const op = text[pos];\n      if (op !== \"*\" && op !== \"/\") break;\n      pos++;\n\n      const right = parseUnary();\n      if (right === null) return null;\n\n      if (op === \"/\") {\n        if (right === 0) return null;\n        value = value / right;\n      } else {\n        value = value * right;\n      }\n    }\n\n    return value;\n  }\n\n  function parseUnary() {\n    skipWhitespace();\n    const op = text[pos];\n    if (op === \"+\") {\n      pos++;\n      return parseUnary();\n    }\n    if (op === \"-\") {\n      pos++;\n      const value = parseUnary();\n      return value === null ? null : -value;\n    }\n    return parsePower();\n  }\n\n  function parsePower() {\n    const base = parsePrimary();\n    if (base === null) return null;\n\n    skipWhitespace();\n    if (text[pos] === \"^\") {\n      pos++;\n      const exponent = parseUnary();\n      if (exponent === null) return null;\n      return Math.pow(base, exponent);\n    }\n\n    return base;\n  }\n\n  function parsePrimary() {\n    skipWhitespace();\n    if (pos >= len) return null;\n\n    if (text[pos] === \"(\") {\n      pos++;\n      const value = parseExpression();\n      if (value === null) return null;\n      skipWhitespace();\n      if (text[pos] !== \")\") return null;\n      pos++;\n      return value;\n    }\n\n    return parseNumber();\n  }\n\n  const result = parseExpression();\n  if (result === null) return null;\n\n  skipWhitespace();\n  if (pos !== len) return null;\n\n  return Number.isFinite(result) ? result : null;\n}"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "div-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-op",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unbalanced",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-token",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "letters",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lone-minus",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-parens",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "precedence",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "parens",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "right-assoc",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unary-below-power",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "parens-negative",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negative-exponent",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "division",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "left-subtraction",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "left-division",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leading-dot",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-minus",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unary-plus",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-numbers",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented recursive-descent expression parsing and evaluation in `src/expr-eval.mjs`.\n\nSupports:\n- `+ - * /` with standard precedence and parentheses\n- Unary `+`/`-`\n- Right-associative `^`, binding tighter than unary minus (`-2^2 === -4`, `2^3^2 === 512`)\n- Integer/decimal numbers including `.5` and `1.5`\n- Whitespace ignoring\n- `null` for syntax errors, division by zero, empty input, and non-finite results\n\nPublic API (`export function evaluate(text)`) is preserved, and only `src/expr-eval.mjs` was changed.\n"
+    },
+    {
+      "taskId": "semver-range",
+      "passed": true,
+      "durationMs": 139633,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/semver-range.mjs": "const X_IDENTIFIER = /^[xX*]$/;\nconst NUMERIC_IDENTIFIER = /^\\d+$/;\n\nconst VERSION_RE =\n  /^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/;\n\nconst PARTIAL_RE =\n  /^(\\d+|[xX*])(?:\\.(\\d+|[xX*]))?(?:\\.(\\d+|[xX*]))?(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$/;\n\nfunction parsePrerelease(value) {\n  return value ? value.split('.') : [];\n}\n\nfunction parseVersion(value) {\n  if (typeof value !== 'string') return null;\n\n  const match = VERSION_RE.exec(value.trim());\n  if (!match) return null;\n\n  return {\n    major: Number(match[1]),\n    minor: Number(match[2]),\n    patch: Number(match[3]),\n    prerelease: parsePrerelease(match[4]),\n  };\n}\n\nfunction parsePartial(value) {\n  const match = PARTIAL_RE.exec(value);\n  if (!match) return null;\n\n  const raw = [match[1], match[2], match[3]];\n  const isX = [];\n  const numbers = [];\n\n  for (let i = 0; i < 3; i += 1) {\n    const part = raw[i];\n    if (part === undefined || X_IDENTIFIER.test(part)) {\n      isX[i] = true;\n      numbers[i] = 0;\n    } else {\n      isX[i] = false;\n      numbers[i] = Number(part);\n    }\n  }\n\n  // A wildcard component cannot be followed by a concrete component.\n  if (\n    (isX[0] && ((raw[1] !== undefined && !isX[1]) || (raw[2] !== undefined && !isX[2]))) ||\n    (isX[1] && raw[2] !== undefined && !isX[2])\n  ) {\n    return null;\n  }\n\n  // Prereleases are only meaningful on fully specified versions.\n  if ((isX[0] || isX[1] || isX[2]) && match[4] !== undefined) {\n    return null;\n  }\n\n  return {\n    major: numbers[0],\n    minor: numbers[1],\n    patch: numbers[2],\n    majorX: isX[0],\n    minorX: isX[1],\n    patchX: isX[2],\n    prerelease: parsePrerelease(match[4]),\n  };\n}\n\nfunction makeVersion(major, minor, patch, prerelease = []) {\n  return { major, minor, patch, prerelease };\n}\n\nfunction makeComparator(op, version) {\n  return { op, version };\n}\n\nfunction nextUpper(partial) {\n  if (partial.minorX) {\n    return makeVersion(partial.major + 1, 0, 0);\n  }\n  return makeVersion(partial.major, partial.minor + 1, 0);\n}\n\nfunction lowerBound(partial) {\n  return makeVersion(\n    partial.major,\n    partial.minorX ? 0 : partial.minor,\n    partial.patchX ? 0 : partial.patch,\n    partial.prerelease,\n  );\n}\n\nfunction expandXRange(partial) {\n  const lower = lowerBound(partial);\n  const upper = nextUpper(partial);\n  return [makeComparator('>=', lower), makeComparator('<', upper)];\n}\n\nfunction expandPrimitive(partial, op) {\n  const lower = lowerBound(partial);\n  const isFull = !partial.minorX && !partial.patchX;\n\n  if (isFull && (op === '=' || op === '')) {\n    return [makeComparator('=', lower)];\n  }\n\n  switch (op) {\n    case '>=':\n      return [makeComparator('>=', lower)];\n    case '<':\n      return [makeComparator('<', lower)];\n    case '<=':\n      return isFull\n        ? [makeComparator('<=', lower)]\n        : [makeComparator('<', nextUpper(partial))];\n    case '>':\n      return isFull\n        ? [makeComparator('>', lower)]\n        : [makeComparator('>=', nextUpper(partial))];\n    case '=':\n    case '':\n      return expandXRange(partial);\n    default:\n      return null;\n  }\n}\n\nfunction expandCaret(partial) {\n  const lower = lowerBound(partial);\n\n  if (partial.major > 0) {\n    return [makeComparator('>=', lower), makeComparator('<', makeVersion(partial.major + 1, 0, 0))];\n  }\n\n  if (partial.minorX) {\n    return [makeComparator('>=', lower), makeComparator('<', makeVersion(1, 0, 0))];\n  }\n\n  if (partial.minor > 0) {\n    return [makeComparator('>=', lower), makeComparator('<', makeVersion(0, partial.minor + 1, 0))];\n  }\n\n  if (partial.patchX) {\n    return [makeComparator('>=', lower), makeComparator('<', makeVersion(0, 1, 0))];\n  }\n\n  return [makeComparator('>=', lower), makeComparator('<', makeVersion(0, 0, partial.patch + 1))];\n}\n\nfunction expandTilde(partial) {\n  const lower = lowerBound(partial);\n\n  if (partial.minorX) {\n    return [makeComparator('>=', lower), makeComparator('<', makeVersion(partial.major + 1, 0, 0))];\n  }\n\n  return [makeComparator('>=', lower), makeComparator('<', makeVersion(partial.major, partial.minor + 1, 0))];\n}\n\nfunction expandToken(token) {\n  let op = '';\n\n  if (token.startsWith('>=') || token.startsWith('<=')) {\n    op = token.slice(0, 2);\n  } else if (token[0] === '>' || token[0] === '<' || token[0] === '=' || token[0] === '^' || token[0] === '~') {\n    op = token[0];\n  }\n\n  const partial = parsePartial(token.slice(op.length));\n  if (!partial) return null;\n\n  // Any wildcard version (for example *, x, or 1.x with a wildcard major)\n  // contributes no constraints on its own.\n  if (partial.majorX) return [];\n\n  if (op === '^') return expandCaret(partial);\n  if (op === '~') return expandTilde(partial);\n\n  return expandPrimitive(partial, op);\n}\n\nfunction compareIdentifiers(a, b) {\n  const aNumeric = NUMERIC_IDENTIFIER.test(a);\n  const bNumeric = NUMERIC_IDENTIFIER.test(b);\n\n  if (aNumeric && bNumeric) {\n    return Number(a) - Number(b);\n  }\n  if (aNumeric) return -1;\n  if (bNumeric) return 1;\n\n  if (a < b) return -1;\n  if (a > b) return 1;\n  return 0;\n}\n\nfunction compareVersions(a, b) {\n  if (a.major !== b.major) return a.major - b.major;\n  if (a.minor !== b.minor) return a.minor - b.minor;\n  if (a.patch !== b.patch) return a.patch - b.patch;\n\n  const aHasPrerelease = a.prerelease.length > 0;\n  const bHasPrerelease = b.prerelease.length > 0;\n\n  if (!aHasPrerelease && !bHasPrerelease) return 0;\n  if (!aHasPrerelease) return 1;\n  if (!bHasPrerelease) return -1;\n\n  const length = Math.min(a.prerelease.length, b.prerelease.length);\n\n  for (let i = 0; i < length; i += 1) {\n    const comparison = compareIdentifiers(a.prerelease[i], b.prerelease[i]);\n    if (comparison !== 0) return comparison;\n  }\n\n  return a.prerelease.length - b.prerelease.length;\n}\n\nfunction compareWithOperator(version, comparator) {\n  const comparison = compareVersions(version, comparator.version);\n\n  switch (comparator.op) {\n    case '=':\n      return comparison === 0;\n    case '>':\n      return comparison > 0;\n    case '>=':\n      return comparison >= 0;\n    case '<':\n      return comparison < 0;\n    case '<=':\n      return comparison <= 0;\n    default:\n      return false;\n  }\n}\n\nfunction parseComparatorSet(input) {\n  // Allow whitespace between an operator and its version, e.g. \">= 1.2.3\".\n  const normalized = input.replace(/([<>=~^]+)\\s+(\\S+)/g, '$1$2');\n  const tokens = normalized.split(/\\s+/).filter(Boolean);\n  const comparators = [];\n\n  for (const token of tokens) {\n    const expanded = expandToken(token);\n    if (expanded === null) return null;\n    comparators.push(...expanded);\n  }\n\n  return comparators;\n}\n\nfunction satisfiesComparatorSet(version, comparators) {\n  for (const comparator of comparators) {\n    if (!compareWithOperator(version, comparator)) return false;\n  }\n\n  if (version.prerelease.length > 0) {\n    return comparators.some(\n      (comparator) =>\n        comparator.version.prerelease.length > 0 &&\n        comparator.version.major === version.major &&\n        comparator.version.minor === version.minor &&\n        comparator.version.patch === version.patch,\n    );\n  }\n\n  return true;\n}\n\nexport function satisfies(version, range) {\n  const parsedVersion = parseVersion(version);\n  if (!parsedVersion || typeof range !== 'string') return false;\n\n  return range.split('||').some((set) => {\n    const comparators = parseComparatorSet(set.trim());\n    return comparators !== null && satisfiesComparatorSet(parsedVersion, comparators);\n  });\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "exact-match",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exact-differs",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-major-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-zero-minor-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-zero-zero-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tilde-minor-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "and-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "or-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "x-upper",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "prerelease-excluded",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "prerelease-other-tuple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "prerelease-numeric",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "prerelease-prefix",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star-prerelease",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-lower",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-inside",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "caret-zero-minor-inside",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tilde-inside",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "and-inside",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "or-second",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "x-inside",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "prerelease-allowed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "build-ignored",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star-any",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `satisfies(version, range)` in `src/semver-range.mjs`.\n\nIt now supports:\n- Exact versions and `=`\n- `>`, `>=`, `<`, `<=`\n- `^` and `~`\n- Wildcards: `*`, `1.x`, `1.2.x`\n- `||` comparator sets\n- Build metadata ignored\n- Numeric/alphanumeric prerelease identifier ordering\n- Prerelease gating based on matching `major.minor.patch` comparators\n\nOnly `src/semver-range.mjs` was changed, and the existing `satisfies` export is preserved. Validation tests passed.\n"
+    },
+    {
+      "taskId": "lru-ttl",
+      "passed": true,
+      "durationMs": 32768,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/lru-ttl.mjs": "export function runCache(operations, capacity, ttlMs) {\n  const store = new Map();\n  const results = [];\n\n  const purgeExpired = (at) => {\n    for (const [key, entry] of store) {\n      if (at >= entry.storedAt + ttlMs) store.delete(key);\n    }\n  };\n\n  for (const [kind, key, a, b] of operations) {\n    // `set` carries a value plus a timestamp; `get` carries only a timestamp.\n    const isSet = kind === \"set\";\n    const value = isSet ? a : undefined;\n    const at = isSet ? b : a;\n\n    if (isSet) {\n      purgeExpired(at);\n      if (!(capacity > 0)) continue;\n      store.delete(key);\n      while (store.size >= capacity) {\n        store.delete(store.keys().next().value);\n      }\n      store.set(key, { value, storedAt: at });\n      continue;\n    }\n\n    purgeExpired(at);\n    const entry = store.get(key);\n    if (entry === undefined) {\n      results.push(null);\n      continue;\n    }\n    // A successful read makes the key most-recently used.\n    store.delete(key);\n    store.set(key, entry);\n    results.push(entry.value);\n  }\n\n  return results;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "basic",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "capacity-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "expiry-boundary",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "expired-frees-capacity",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lru-get-refresh",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "update-refresh",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ttl-reset-on-set",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tie-time",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `runCache` in `src/lru-ttl.mjs` (only file changed; signature unchanged).\n\nHow it works:\n- `Map` insertion order tracks recency (front = least recently used).\n- Each op first purges all entries satisfying `at >= storedAt + ttlMs`, so expired entries never occupy capacity.\n- `set`: ignored when `capacity <= 0`; otherwise deletes any prior key, evicts from the front while at/over capacity, then inserts with a fresh `storedAt`.\n- `get`: purges, then returns `null` for missing/expired keys or pushes the value and moves the key to the back (most-recently used).\n- Returns the `get` results in order.\n\nVerified behaviors: expiry boundary, LRU eviction, read-refresh, overwrite + TTL restart, `capacity <= 0`, and `ttlMs = 0`.\n"
+    },
+    {
+      "taskId": "json-patch",
+      "passed": true,
+      "durationMs": 43855,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/json-patch.mjs": "const hasOwn = (object, key) =>\n  Object.prototype.hasOwnProperty.call(object, key);\n\nconst isObject = (value) =>\n  value !== null && typeof value === \"object\" && !Array.isArray(value);\n\nfunction setOwn(object, key, value) {\n  Object.defineProperty(object, key, {\n    value,\n    writable: true,\n    enumerable: true,\n    configurable: true,\n  });\n}\n\nfunction cloneValue(value) {\n  if (Array.isArray(value)) {\n    const copy = new Array(value.length);\n    for (let index = 0; index < value.length; index += 1) {\n      if (hasOwn(value, index)) copy[index] = cloneValue(value[index]);\n    }\n    return copy;\n  }\n\n  if (isObject(value)) {\n    const copy = {};\n    for (const key of Object.keys(value)) {\n      setOwn(copy, key, cloneValue(value[key]));\n    }\n    return copy;\n  }\n\n  return value;\n}\n\nfunction parsePointer(pointer) {\n  if (typeof pointer !== \"string\") return null;\n  if (pointer === \"\") return [];\n  if (!pointer.startsWith(\"/\")) return null;\n\n  const tokens = [];\n  for (const part of pointer.slice(1).split(\"/\")) {\n    let token = \"\";\n    for (let index = 0; index < part.length; index += 1) {\n      if (part[index] !== \"~\") {\n        token += part[index];\n        continue;\n      }\n\n      const escaped = part[index + 1];\n      if (escaped === \"0\") token += \"~\";\n      else if (escaped === \"1\") token += \"/\";\n      else return null;\n      index += 1;\n    }\n    tokens.push(token);\n  }\n  return tokens;\n}\n\nfunction parseArrayIndex(token) {\n  if (!/^(?:0|[1-9][0-9]*)$/.test(token)) return null;\n  const index = Number(token);\n  return Number.isSafeInteger(index) ? index : null;\n}\n\nfunction readAt(document, tokens) {\n  let current = document;\n\n  for (const token of tokens) {\n    if (Array.isArray(current)) {\n      const index = parseArrayIndex(token);\n      if (\n        index === null ||\n        index >= current.length ||\n        !hasOwn(current, index)\n      ) {\n        return { found: false };\n      }\n      current = current[index];\n    } else if (isObject(current)) {\n      if (!hasOwn(current, token)) return { found: false };\n      current = current[token];\n    } else {\n      return { found: false };\n    }\n  }\n\n  return { found: true, value: current };\n}\n\nfunction getParent(document, tokens) {\n  let parent = document;\n\n  for (let position = 0; position < tokens.length - 1; position += 1) {\n    const token = tokens[position];\n    if (Array.isArray(parent)) {\n      const index = parseArrayIndex(token);\n      if (index === null || index >= parent.length || !hasOwn(parent, index)) {\n        return null;\n      }\n      parent = parent[index];\n    } else if (isObject(parent)) {\n      if (!hasOwn(parent, token)) return null;\n      parent = parent[token];\n    } else {\n      return null;\n    }\n  }\n\n  return { parent, key: tokens[tokens.length - 1] };\n}\n\nfunction addValue(document, tokens, value) {\n  if (tokens.length === 0) {\n    return { ok: true, doc: cloneValue(value) };\n  }\n\n  const location = getParent(document, tokens);\n  if (location === null) return { ok: false };\n\n  const { parent, key } = location;\n  if (Array.isArray(parent)) {\n    let index;\n    if (key === \"-\") {\n      index = parent.length;\n    } else {\n      index = parseArrayIndex(key);\n      if (index === null || index > parent.length) return { ok: false };\n    }\n    parent.splice(index, 0, cloneValue(value));\n    return { ok: true, doc: document };\n  }\n\n  if (isObject(parent)) {\n    setOwn(parent, key, cloneValue(value));\n    return { ok: true, doc: document };\n  }\n\n  return { ok: false };\n}\n\nfunction removeValue(document, tokens) {\n  if (tokens.length === 0) {\n    return { ok: true, doc: undefined, value: document };\n  }\n\n  const location = getParent(document, tokens);\n  if (location === null) return { ok: false };\n\n  const { parent, key } = location;\n  if (Array.isArray(parent)) {\n    const index = parseArrayIndex(key);\n    if (index === null || index >= parent.length || !hasOwn(parent, index)) {\n      return { ok: false };\n    }\n    const [removed] = parent.splice(index, 1);\n    return { ok: true, doc: document, value: removed };\n  }\n\n  if (isObject(parent)) {\n    if (!hasOwn(parent, key)) return { ok: false };\n    const removed = parent[key];\n    delete parent[key];\n    return { ok: true, doc: document, value: removed };\n  }\n\n  return { ok: false };\n}\n\nfunction replaceValue(document, tokens, value) {\n  if (tokens.length === 0) {\n    return { ok: true, doc: cloneValue(value) };\n  }\n\n  const location = getParent(document, tokens);\n  if (location === null) return { ok: false };\n\n  const { parent, key } = location;\n  if (Array.isArray(parent)) {\n    const index = parseArrayIndex(key);\n    if (index === null || index >= parent.length || !hasOwn(parent, index)) {\n      return { ok: false };\n    }\n    parent[index] = cloneValue(value);\n    return { ok: true, doc: document };\n  }\n\n  if (isObject(parent)) {\n    if (!hasOwn(parent, key)) return { ok: false };\n    setOwn(parent, key, cloneValue(value));\n    return { ok: true, doc: document };\n  }\n\n  return { ok: false };\n}\n\nfunction deepEqual(left, right) {\n  if (left === right) return true;\n  if (\n    left === null ||\n    right === null ||\n    typeof left !== \"object\" ||\n    typeof right !== \"object\"\n  ) {\n    return false;\n  }\n\n  const leftArray = Array.isArray(left);\n  const rightArray = Array.isArray(right);\n  if (leftArray !== rightArray) return false;\n\n  if (leftArray) {\n    if (left.length !== right.length) return false;\n    for (let index = 0; index < left.length; index += 1) {\n      if (hasOwn(left, index) !== hasOwn(right, index)) return false;\n      if (!deepEqual(left[index], right[index])) return false;\n    }\n    return true;\n  }\n\n  const leftKeys = Object.keys(left);\n  const rightKeys = Object.keys(right);\n  if (leftKeys.length !== rightKeys.length) return false;\n\n  for (const key of leftKeys) {\n    if (!hasOwn(right, key)) return false;\n    if (!deepEqual(left[key], right[key])) return false;\n  }\n  return true;\n}\n\nfunction isProperPrefix(prefix, tokens) {\n  if (prefix.length >= tokens.length) return false;\n  for (let index = 0; index < prefix.length; index += 1) {\n    if (prefix[index] !== tokens[index]) return false;\n  }\n  return true;\n}\n\nexport function applyPatch(document, operations) {\n  if (!Array.isArray(operations)) return { ok: false };\n\n  let doc = cloneValue(document);\n\n  for (const operation of operations) {\n    if (!isObject(operation)) return { ok: false };\n\n    if (operation.op === \"add\") {\n      if (!hasOwn(operation, \"value\")) return { ok: false };\n      const tokens = parsePointer(operation.path);\n      if (tokens === null) return { ok: false };\n      const result = addValue(doc, tokens, operation.value);\n      if (!result.ok) return { ok: false };\n      doc = result.doc;\n    } else if (operation.op === \"remove\") {\n      const tokens = parsePointer(operation.path);\n      if (tokens === null) return { ok: false };\n      const result = removeValue(doc, tokens);\n      if (!result.ok) return { ok: false };\n      doc = result.doc;\n    } else if (operation.op === \"replace\") {\n      if (!hasOwn(operation, \"value\")) return { ok: false };\n      const tokens = parsePointer(operation.path);\n      if (tokens === null) return { ok: false };\n      const result = replaceValue(doc, tokens, operation.value);\n      if (!result.ok) return { ok: false };\n      doc = result.doc;\n    } else if (operation.op === \"move\") {\n      const fromTokens = parsePointer(operation.from);\n      const pathTokens = parsePointer(operation.path);\n      if (fromTokens === null || pathTokens === null) return { ok: false };\n      if (isProperPrefix(fromTokens, pathTokens)) return { ok: false };\n\n      const removed = removeValue(doc, fromTokens);\n      if (!removed.ok) return { ok: false };\n      doc = removed.doc;\n\n      const added = addValue(doc, pathTokens, removed.value);\n      if (!added.ok) return { ok: false };\n      doc = added.doc;\n    } else if (operation.op === \"copy\") {\n      const fromTokens = parsePointer(operation.from);\n      const pathTokens = parsePointer(operation.path);\n      if (fromTokens === null || pathTokens === null) return { ok: false };\n\n      const source = readAt(doc, fromTokens);\n      if (!source.found) return { ok: false };\n\n      const added = addValue(doc, pathTokens, source.value);\n      if (!added.ok) return { ok: false };\n      doc = added.doc;\n    } else if (operation.op === \"test\") {\n      if (!hasOwn(operation, \"value\")) return { ok: false };\n      const tokens = parsePointer(operation.path);\n      if (tokens === null) return { ok: false };\n      const target = readAt(doc, tokens);\n      if (!target.found || !deepEqual(target.value, operation.value)) {\n        return { ok: false };\n      }\n    } else {\n      return { ok: false };\n    }\n  }\n\n  return { ok: true, doc };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "add-top",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "replace-top",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-op",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "test-fail",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing-path",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-out-of-range",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-add",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-append",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "array-insert",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "remove-key",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "remove-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "replace-nested",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "move",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "copy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "test-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escape-slash",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escape-tilde",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escape-order",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `applyPatch(document, operations)` in `src/json-patch.mjs`.\n\nSupports:\n- `add`, `remove`, `replace`, `move`, `copy`, `test`\n- RFC 6901 pointers with `~0` / `~1` decoding and strict escape validation\n- Array insertion, `-` append, index validation\n- Deep equality for `test`\n- Atomic failure with `{ ok: false }`\n- Full immutability via deep cloning\n- Root-path operations and proper-prefix validation for `move`\n"
+    }
+  ],
+  "summary": {
+    "tasks": 4,
+    "passed": 4,
+    "passRate": 1,
+    "medianMs": 38311.5,
+    "p90Ms": 139633
+  }
+}
