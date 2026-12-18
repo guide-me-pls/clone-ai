@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-18 — A brutal tier: gitignore, cron and CSV semantics
+
+**Decision.** Three tasks live in `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`, each with fixture, reference, negative and 11–18 hidden checks.
+
+**Evidence.** The extreme four were solved 4/4 by all four agents at DeepSeek V4.1 Flash high; these three add pattern anchoring, Vixie cron day semantics and RFC 4180 quoting.
+
+**Alternatives rejected.** Appending to `clone-coding-extreme` (invalidates its version); another single-function edge-case task (the previous tiers saturated).
+
+**Reversal condition.** Merge into the extreme manifest when regenerating its baseline is cheap.
+
 ## 2026-12-18 — An extreme tier with parser, range, cache and patch semantics
 
 **Decision.** Four tasks live in `benchmark/coding/extreme/manifest.json` (`clone-coding-extreme`): `expr-eval`, `semver-range`, `lru-ttl`, `json-patch`. Each has a failing fixture, a reference, a negative control and 8–25 hidden checks; all four qualify READY with no model call.

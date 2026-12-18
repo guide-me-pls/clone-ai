@@ -31,6 +31,13 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-18 — Brutal tier: four agents still 3/3
+
+- **Change:** `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`; 18 / 11 / 14 hidden checks; dataset version `77bffacab0d1…`.
+- **Eval:** `npm run bench:coding -- qualify --dataset benchmark/coding/brutal/manifest.json` — 3/3 READY, no model call.
+- **Benchmark run:** DeepSeek V4.1 Flash high, 240 s, repeat 1. Clone AI 3/3 (65.6 / 49.5 / 29.6 s, 155,061 tokens); Claude Code 3/3 (30.7 / 38.2 / 19.8 s); Codex 3/3 (146.2 / 80.1 / 168.2 s); Pi 3/3 (65.8 / 50.7 / 21.4 s). Records under `benchmark/results/agents/` and `benchmark/results/coding/coding-run-2026-12-18T01-58-46-979Z.json`.
+- **Outcome:** still saturated. Three tiers (hard, extreme, brutal) added without a single agent failure; only duration differs. Next difficulty axis must be multi-file scope or spec-in-tests, not another single-function edge-case task.
+
 ### 2026-12-18 — Extreme tier: still 4/4 for all four agents
 
 - **Goal / hypothesis:** Push beyond the saturated six-task hard tier with four longer, stateful tasks.

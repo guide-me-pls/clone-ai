@@ -1,0 +1,674 @@
+{
+  "format": 1,
+  "name": "clone-coding-brutal",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "gitignore-match",
+      "source": "challenge",
+      "capability": "gitignore-semantics",
+      "prompt": "Work in {workspace}. Implement `isIgnored(path, isDirectory, patterns)` in `src/gitignore-match.mjs`. `patterns` is an array of gitignore-like lines (trimmed; empty lines and `#` comments skipped). A trailing `/` matches directories only (and everything under them). A leading `/` or any other `/` anchors the pattern to the root; otherwise the pattern matches a single path segment at any depth. `*` and `?` do not cross `/`; `**` does. `!` negates, and the last matching pattern wins; the default is not ignored. Limit the changes to `src/gitignore-match.mjs` and preserve the existing public API.",
+      "entry": "src/gitignore-match.mjs",
+      "exportName": "isIgnored",
+      "editable": [
+        "src/gitignore-match.mjs"
+      ],
+      "fixture": "fixtures/gitignore-match",
+      "reference": "reference/gitignore-match",
+      "negative": "negative/gitignore-match",
+      "cases": [
+        {
+          "id": "plain-false",
+          "group": "pass-to-pass",
+          "args": [
+            "a/b.txt",
+            false,
+            [
+              "*.log"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "dir-only-not-dir",
+          "group": "pass-to-pass",
+          "args": [
+            "build",
+            false,
+            [
+              "build/"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "anchored-miss",
+          "group": "pass-to-pass",
+          "args": [
+            "lib/src/app.js",
+            false,
+            [
+              "/src/app.js"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "anchored-hit",
+          "group": "fail-to-pass",
+          "args": [
+            "src/app.js",
+            false,
+            [
+              "/src/app.js"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "dir-under",
+          "group": "fail-to-pass",
+          "args": [
+            "build/output.js",
+            false,
+            [
+              "build/"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "dir-itself",
+          "group": "fail-to-pass",
+          "args": [
+            "build",
+            true,
+            [
+              "build/"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "segment",
+          "group": "fail-to-pass",
+          "args": [
+            "a/b/notes.txt",
+            false,
+            [
+              "notes.txt"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "star",
+          "group": "fail-to-pass",
+          "args": [
+            "a/b/foo.md",
+            false,
+            [
+              "*.md"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "anchored-star-miss",
+          "group": "pass-to-pass",
+          "args": [
+            "a/b/foo.md",
+            false,
+            [
+              "src/*.md"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "double-star-prefix",
+          "group": "fail-to-pass",
+          "args": [
+            "a/b/c.log",
+            false,
+            [
+              "**/*.log"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "double-star-suffix",
+          "group": "fail-to-pass",
+          "args": [
+            "logs/a/b.txt",
+            false,
+            [
+              "logs/**"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "double-star-middle",
+          "group": "fail-to-pass",
+          "args": [
+            "a/x/y/b.js",
+            false,
+            [
+              "a/**/b.js"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "negated",
+          "group": "pass-to-pass",
+          "args": [
+            "build/keep.txt",
+            false,
+            [
+              "build/",
+              "!build/keep.txt"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "negation-order",
+          "group": "fail-to-pass",
+          "args": [
+            "a/keep.txt",
+            false,
+            [
+              "!a/keep.txt",
+              "a/keep.txt"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "negation-last",
+          "group": "pass-to-pass",
+          "args": [
+            "a/keep.txt",
+            false,
+            [
+              "a/keep.txt",
+              "!a/keep.txt"
+            ]
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "question",
+          "group": "fail-to-pass",
+          "args": [
+            "a/b.md",
+            false,
+            [
+              "a/?.md"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "comments",
+          "group": "fail-to-pass",
+          "args": [
+            "x",
+            false,
+            [
+              "# comment",
+              "",
+              "x"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "node-modules",
+          "group": "fail-to-pass",
+          "args": [
+            "node_modules/pkg/index.js",
+            false,
+            [
+              "node_modules/"
+            ]
+          ],
+          "expected": {
+            "returns": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cron-next",
+      "source": "challenge",
+      "capability": "cron-scheduling",
+      "prompt": "Work in {workspace}. Implement `nextRuns(expression, fromISO, count)` in `src/cron-next.mjs`. `expression` is a 5-field cron (minute hour day-of-month month day-of-week) evaluated in UTC; support `*`, lists, ranges, and `/step`. Day-of-week accepts 0-7 with 0 and 7 both Sunday. When both day-of-month and day-of-week are restricted (neither is `*`), a day matches if either matches; when one is `*` the other alone decides. Return up to `count` ISO strings strictly after `fromISO`, or `null` for an invalid expression or when no match is found within about a year. Limit the changes to `src/cron-next.mjs` and preserve the existing public API.",
+      "entry": "src/cron-next.mjs",
+      "exportName": "nextRuns",
+      "editable": [
+        "src/cron-next.mjs"
+      ],
+      "fixture": "fixtures/cron-next",
+      "reference": "reference/cron-next",
+      "negative": "negative/cron-next",
+      "cases": [
+        {
+          "id": "bad-fields",
+          "group": "pass-to-pass",
+          "args": [
+            "not a cron",
+            "2026-01-01T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "bad-month",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0 1 13 *",
+            "2026-01-01T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "every-15",
+          "group": "fail-to-pass",
+          "args": [
+            "*/15 * * * *",
+            "2026-01-01T00:00:00Z",
+            3
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-01T00:15:00.000Z",
+              "2026-01-01T00:30:00.000Z",
+              "2026-01-01T00:45:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "weekday",
+          "group": "fail-to-pass",
+          "args": [
+            "0 9 * * 1-5",
+            "2026-01-02T10:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-05T09:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "monthly",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0 1 * *",
+            "2026-01-15T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": [
+              "2026-02-01T00:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "dom-dow-or",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0 13 * 5",
+            "2026-01-05T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-09T00:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "dow-7",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0 * * 7",
+            "2026-01-05T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-11T00:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "step-range",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0-6/2 * * *",
+            "2026-01-01T00:00:00Z",
+            3
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-01T02:00:00.000Z",
+              "2026-01-01T04:00:00.000Z",
+              "2026-01-01T06:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "lists",
+          "group": "fail-to-pass",
+          "args": [
+            "5,35 * * * *",
+            "2026-01-01T00:00:00Z",
+            3
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-01T00:05:00.000Z",
+              "2026-01-01T00:35:00.000Z",
+              "2026-01-01T01:05:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "month-bound",
+          "group": "fail-to-pass",
+          "args": [
+            "0 0 1 12 *",
+            "2026-01-01T00:00:00Z",
+            1
+          ],
+          "expected": {
+            "returns": [
+              "2026-12-01T00:00:00.000Z"
+            ]
+          }
+        },
+        {
+          "id": "strict-after",
+          "group": "fail-to-pass",
+          "args": [
+            "0 * * * *",
+            "2026-01-01T00:00:00Z",
+            2
+          ],
+          "expected": {
+            "returns": [
+              "2026-01-01T01:00:00.000Z",
+              "2026-01-01T02:00:00.000Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "csv-parse",
+      "source": "challenge",
+      "capability": "record-parsing",
+      "prompt": "Work in {workspace}. Implement `parseCsv(text)` in `src/csv-parse.mjs` per RFC 4180: comma-separated fields, `\\n`, `\\r\\n` or `\\r` record endings, a leading UTF-8 BOM ignored, quoted fields that may contain commas and newlines, `\"\"` for a literal quote inside a quoted field, empty fields preserved, and no extra row for a trailing record ending. An unterminated quote returns `null`; an empty input returns `[]`. Return an array of rows of strings. Limit the changes to `src/csv-parse.mjs` and preserve the existing public API.",
+      "entry": "src/csv-parse.mjs",
+      "exportName": "parseCsv",
+      "editable": [
+        "src/csv-parse.mjs"
+      ],
+      "fixture": "fixtures/csv-parse",
+      "reference": "reference/csv-parse",
+      "negative": "negative/csv-parse",
+      "cases": [
+        {
+          "id": "simple",
+          "group": "pass-to-pass",
+          "args": [
+            "a,b"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "two-rows",
+          "group": "pass-to-pass",
+          "args": [
+            "a,b\nc,d"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ],
+              [
+                "c",
+                "d"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "trailing-newline",
+          "group": "pass-to-pass",
+          "args": [
+            "a,b\n"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            ""
+          ],
+          "expected": {
+            "returns": []
+          }
+        },
+        {
+          "id": "spaces",
+          "group": "pass-to-pass",
+          "args": [
+            " a , b "
+          ],
+          "expected": {
+            "returns": [
+              [
+                " a ",
+                " b "
+              ]
+            ]
+          }
+        },
+        {
+          "id": "trailing-comma",
+          "group": "pass-to-pass",
+          "args": [
+            "a,"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                ""
+              ]
+            ]
+          }
+        },
+        {
+          "id": "empty-fields",
+          "group": "pass-to-pass",
+          "args": [
+            "a,,c"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "",
+                "c"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "quoted-comma",
+          "group": "fail-to-pass",
+          "args": [
+            "a,\"b,c\""
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b,c"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "escaped-quote",
+          "group": "fail-to-pass",
+          "args": [
+            "a,\"b\"\"c\""
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b\"c"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "quoted-newline",
+          "group": "fail-to-pass",
+          "args": [
+            "a,\"b\nc\",d"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b\nc",
+                "d"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "crlf",
+          "group": "fail-to-pass",
+          "args": [
+            "a,b\r\nc,d"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ],
+              [
+                "c",
+                "d"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "bom",
+          "group": "fail-to-pass",
+          "args": [
+            "﻿a,b"
+          ],
+          "expected": {
+            "returns": [
+              [
+                "a",
+                "b"
+              ]
+            ]
+          }
+        },
+        {
+          "id": "unterminated",
+          "group": "fail-to-pass",
+          "args": [
+            "a,\"b"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "lone-quote",
+          "group": "fail-to-pass",
+          "args": [
+            "\""
+          ],
+          "expected": {
+            "returns": null
+          }
+        }
+      ]
+    }
+  ]
+}
