@@ -1,0 +1,1177 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-18T01:58:46.979Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding-brutal",
+    "split": "development",
+    "version": "77bffacab0d17dbeaec92e05f36bf093cc06f95137680513bf4bfa64a80964de",
+    "tasks": [
+      {
+        "id": "gitignore-match",
+        "source": "challenge",
+        "capability": "gitignore-semantics",
+        "promptHash": "46c231085b0aeabf45d73f3ac4624fed0fb052e4ebf4f53c40400d5b63a88cdb"
+      },
+      {
+        "id": "cron-next",
+        "source": "challenge",
+        "capability": "cron-scheduling",
+        "promptHash": "789f215758427f08dc20d360c6d2e6e8471e11f4d322f6b21d44395cc8ff1574"
+      },
+      {
+        "id": "csv-parse",
+        "source": "challenge",
+        "capability": "record-parsing",
+        "promptHash": "d32fe34e40ed8259cf91651edd962a871a231ef6debe7c8187594df5eb0f02b5"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "a7bbf552ab16dc4b673cac1382f83f38ccc16dd7",
+    "dirty": false
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 240000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "a70fe8024f64c4cd4e0048592f2b36fda6aa7f16aa0c02f713e2e4aa58e61b7c",
+    "evaluatorVersion": "5f1a2bdd3aa3ecc0d2abc045601204b682e1ce92006f274c003d1aed89507057",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 1,
+    "concurrency": 3
+  },
+  "qualifications": [
+    {
+      "taskId": "gitignore-match",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "cron-next",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "csv-parse",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "gitignore-match",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 7,
+      "providerErrors": [],
+      "tokens": 44467,
+      "durationMs": 65570,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "find_files",
+          "search_text",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "b63b7e96-62df-4a1c-9cb8-0220ae3f8618",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（b63b7e96-62df-4a1c-9cb8-0220ae3f8618）。"
+      },
+      "patch": {
+        "src/gitignore-match.mjs": "const REGEX_SPECIAL = /[.*+?^${}()|[\\]\\\\|]/g;\n\nfunction globToRegex(pattern) {\n  let source = '';\n  let i = 0;\n\n  while (i < pattern.length) {\n    const ch = pattern[i];\n\n    if (ch === '*') {\n      let j = i;\n      while (j < pattern.length && pattern[j] === '*') j += 1;\n\n      if (j - i >= 2) {\n        if (pattern[j] === '/') {\n          source += '(?:.*/)?';\n          i = j + 1;\n        } else {\n          source += '.*';\n          i = j;\n        }\n      } else {\n        source += '[^/]*';\n        i = j;\n      }\n      continue;\n    }\n\n    if (ch === '?') {\n      source += '[^/]';\n      i += 1;\n      continue;\n    }\n\n    source += ch.replace(REGEX_SPECIAL, '\\\\$&');\n    i += 1;\n  }\n\n  return new RegExp(`^${source}$`);\n}\n\nfunction normalizeSegments(path) {\n  if (typeof path !== 'string') return [];\n\n  let value = path.trim();\n  while (value.startsWith('./')) value = value.slice(2);\n  value = value.replace(/^\\/+/, '').replace(/\\/+$/, '');\n\n  if (value === '' || value === '.') return [];\n\n  return value.split('/').filter((segment) => segment !== '' && segment !== '.');\n}\n\nexport function isIgnored(path, isDirectory, patterns) {\n  const segments = normalizeSegments(path);\n  if (segments.length === 0 || !Array.isArray(patterns)) return false;\n\n  let ignored = false;\n\n  for (const raw of patterns) {\n    if (typeof raw !== 'string') continue;\n\n    let line = raw.trim();\n    if (line === '' || line.startsWith('#')) continue;\n\n    let negated = false;\n    if (line.startsWith('!')) {\n      negated = true;\n      line = line.slice(1).trim();\n    }\n\n    let directoryOnly = false;\n    if (line.endsWith('/')) {\n      directoryOnly = true;\n      line = line.replace(/\\/+$/, '');\n    }\n\n    let anchored = false;\n    if (line.startsWith('/')) {\n      anchored = true;\n      line = line.replace(/^\\/+/, '');\n    }\n\n    if (line === '') continue;\n    if (line.includes('/')) anchored = true;\n\n    const matcher = globToRegex(line);\n    let matched = false;\n\n    if (anchored) {\n      for (let i = 1; i <= segments.length; i += 1) {\n        const candidate = segments.slice(0, i).join('/');\n        if (!matcher.test(candidate)) continue;\n\n        const isFullPath = i === segments.length;\n        if (!isFullPath || !directoryOnly || isDirectory) {\n          matched = true;\n          break;\n        }\n      }\n    } else {\n      for (let i = 0; i < segments.length; i += 1) {\n        if (!matcher.test(segments[i])) continue;\n\n        const isLastSegment = i === segments.length - 1;\n        if (!isLastSegment || !directoryOnly || isDirectory) {\n          matched = true;\n          break;\n        }\n      }\n    }\n\n    if (matched) ignored = !negated;\n  }\n\n  return ignored;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "cron-next",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "providerErrors": [],
+      "tokens": 90074,
+      "durationMs": 49459,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "find_files",
+          "list_directory",
+          "read_file",
+          "edit_file",
+          "edit_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "312efc57-61e2-40b9-ad2a-93dac30ee978",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（312efc57-61e2-40b9-ad2a-93dac30ee978）。"
+      },
+      "patch": {
+        "src/cron-next.mjs": "const DAY_MS = 86400000;\nconst HOUR_MS = 3600000;\nconst MINUTE_MS = 60000;\n// Keep the search window to about a year so unsatisfiable schedules fail fast.\nconst MAX_DAY_OFFSET = 366;\n\nfunction parseFieldValues(token, min, max) {\n  if (typeof token !== 'string' || token.length === 0) return null;\n\n  const values = new Set();\n  for (const part of token.split(',')) {\n    if (part.length === 0) return null;\n\n    const segments = part.split('/');\n    if (segments.length > 2) return null;\n    const rangePart = segments[0];\n    const stepPart = segments[1];\n\n    let step = 1;\n    if (stepPart !== undefined) {\n      if (!/^\\d+$/.test(stepPart)) return null;\n      step = Number(stepPart);\n      if (step <= 0) return null;\n    }\n\n    let start;\n    let end;\n    if (rangePart === '*') {\n      start = min;\n      end = max;\n    } else if (/^\\d+$/.test(rangePart)) {\n      start = Number(rangePart);\n      end = stepPart === undefined ? start : max;\n    } else {\n      const bounds = /^(\\d+)-(\\d+)$/.exec(rangePart);\n      if (!bounds) return null;\n      start = Number(bounds[1]);\n      end = Number(bounds[2]);\n    }\n\n    if (start < min || end > max || start > end) return null;\n    for (let value = start; value <= end; value += step) values.add(value);\n  }\n\n  return values;\n}\n\nexport function nextRuns(expression, fromISO, count) {\n  if (typeof expression !== 'string') return null;\n  const text = expression.trim();\n  if (text.length === 0) return null;\n\n  const fields = text.split(/\\s+/);\n  if (fields.length !== 5) return null;\n\n  const minutes = parseFieldValues(fields[0], 0, 59);\n  const hours = parseFieldValues(fields[1], 0, 23);\n  const daysOfMonth = parseFieldValues(fields[2], 1, 31);\n  const months = parseFieldValues(fields[3], 1, 12);\n  const rawDaysOfWeek = parseFieldValues(fields[4], 0, 7);\n  if (!minutes || !hours || !daysOfMonth || !months || !rawDaysOfWeek) return null;\n\n  // Day-of-week accepts 0-7 with both 0 and 7 meaning Sunday.\n  const daysOfWeek = new Set();\n  for (const value of rawDaysOfWeek) daysOfWeek.add(value === 7 ? 0 : value);\n\n  // A day field is unrestricted only when it is literally '*', per the day rule.\n  const domRestricted = fields[2] !== '*';\n  const dowRestricted = fields[4] !== '*';\n\n  const limit = Math.floor(Number(count));\n  const from = fromISO instanceof Date ? new Date(fromISO.getTime()) : new Date(fromISO);\n  if (Number.isNaN(from.getTime())) return null;\n  if (!Number.isFinite(limit) || limit <= 0) return [];\n\n  const fromMs = from.getTime();\n  const minuteList = [...minutes].sort((a, b) => a - b);\n  const hourList = [...hours].sort((a, b) => a - b);\n  const dayStartMs = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());\n\n  const results = [];\n  for (let offset = 0; offset <= MAX_DAY_OFFSET; offset += 1) {\n    const dayMs = dayStartMs + offset * DAY_MS;\n    const day = new Date(dayMs);\n    if (!months.has(day.getUTCMonth() + 1)) continue;\n\n    const domMatch = daysOfMonth.has(day.getUTCDate());\n    const dowMatch = daysOfWeek.has(day.getUTCDay());\n    let dayMatch;\n    if (domRestricted && dowRestricted) dayMatch = domMatch || dowMatch;\n    else if (domRestricted) dayMatch = domMatch;\n    else if (dowRestricted) dayMatch = dowMatch;\n    else dayMatch = true;\n    if (!dayMatch) continue;\n\n    for (const hour of hourList) {\n      for (const minute of minuteList) {\n        const time = dayMs + hour * HOUR_MS + minute * MINUTE_MS;\n        if (time <= fromMs) continue;\n        results.push(new Date(time).toISOString());\n        if (results.length >= limit) return results;\n      }\n    }\n  }\n\n  return results.length > 0 ? results : null;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "csv-parse",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 20520,
+      "durationMs": 29610,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "write_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "06d20a77-e0b1-488d-b20e-83d1bbcfb3a5",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（06d20a77-e0b1-488d-b20e-83d1bbcfb3a5）。"
+      },
+      "patch": {
+        "src/csv-parse.mjs": "export function parseCsv(text) {\n  if (typeof text !== \"string\" || text.length === 0) return [];\n\n  let i = 0;\n  // Ignore a leading UTF-8 BOM.\n  if (text.charCodeAt(0) === 0xfeff) i = 1;\n\n  const rows = [];\n  let row = [];\n  let field = \"\";\n  let inQuotes = false;\n  let rowHasContent = false;\n\n  while (i < text.length) {\n    const ch = text[i];\n\n    if (inQuotes) {\n      if (ch === '\"') {\n        if (text[i + 1] === '\"') {\n          field += '\"';\n          i += 2;\n          continue;\n        }\n        inQuotes = false;\n        i += 1;\n        continue;\n      }\n      field += ch;\n      i += 1;\n      continue;\n    }\n\n    if (ch === '\"') {\n      inQuotes = true;\n      rowHasContent = true;\n      i += 1;\n      continue;\n    }\n\n    if (ch === \",\") {\n      row.push(field);\n      field = \"\";\n      rowHasContent = true;\n      i += 1;\n      continue;\n    }\n\n    if (ch === \"\\n\" || ch === \"\\r\") {\n      row.push(field);\n      rows.push(row);\n      row = [];\n      field = \"\";\n      rowHasContent = false;\n      i += ch === \"\\r\" && text[i + 1] === \"\\n\" ? 2 : 1;\n      continue;\n    }\n\n    field += ch;\n    rowHasContent = true;\n    i += 1;\n  }\n\n  // Unterminated quoted field.\n  if (inQuotes) return null;\n\n  // Only emit a final record if the input did not end with a record ending.\n  if (rowHasContent || field.length > 0 || row.length > 0) {\n    row.push(field);\n    rows.push(row);\n  }\n\n  return rows;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 3,
+    "evaluated": 3,
+    "resolved": 3,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 3,
+      "n": 3,
+      "rate": 1,
+      "low": 0.4385029682449546,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 49459,
+    "p90Ms": 65570,
+    "modelRequests": 22,
+    "tokens": 155061,
+    "byTask": {
+      "gitignore-match": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "cron-next": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "csv-parse": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-18T01:59:56.197Z"
+}
