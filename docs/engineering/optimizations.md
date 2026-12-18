@@ -31,6 +31,14 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-18 — Multi-file tier: all four agents fail template-engine, differently
+
+- **Change:** `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files + visible `test/spec.test.mjs`) and `query-parse`; 20 and 16 hidden checks; dataset version `ab12aa02628e…`.
+- **Eval:** `npm run bench:coding -- qualify --dataset benchmark/coding/multi/manifest.json` — 2/2 READY, no model call.
+- **Benchmark run:** DeepSeek V4.1 Flash high, 240 s, repeat 1. Clone AI **1/2**: `template-engine` unresolved with an **empty patch** (worker made 4 read calls, no `edit_file`, run ended `waiting_review`), `query-parse` passed (30.3 s). Claude Code 1/2 (`template-engine` 17/20: `if-falsy-zero`, `if-empty-string`, `if-inside-each`); Codex 1/2 (same three); Pi 1/2 (same three). All four pass `query-parse`.
+- **Outcome:** first failures across every agent. External agents fail a single semantic point (`{{#if}}` truthiness for `0`/`""`); Clone AI fails the chain before writing code — the run parks in `waiting_review` and no patch is captured.
+- **Next:** optimize Clone AI's chain so a worker's edit is not lost to `waiting_review` (new issue with the trace).
+
 ### 2026-12-18 — Brutal tier: four agents still 3/3
 
 - **Change:** `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`; 18 / 11 / 14 hidden checks; dataset version `77bffacab0d1…`.

@@ -1,0 +1,254 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-18T03:07:02.328Z",
+  "finishedAt": "2026-12-18T03:07:47.319Z",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-multi",
+    "split": "development",
+    "version": "ab12aa02628efd2ab3803be1cf33349a78f6b43f4bb8fbf0e17f8ca966330a78",
+    "tasks": [
+      "template-engine",
+      "query-parse"
+    ]
+  },
+  "git": {
+    "gitCommit": "c64752449f19e2d1e3ae0b780b8b24b3fed5d285",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "template-engine",
+      "passed": false,
+      "durationMs": 33046,
+      "exitCode": 0,
+      "timedOut": false,
+      "reason": "one or more independent checks failed",
+      "patch": {
+        "src/index.mjs": "import { parse } from \"./parse.mjs\";\nimport { renderNodes } from \"./render.mjs\";\n\nexport function render(template, context) {\n  return renderNodes(parse(template).children, context);\n}\n",
+        "src/parse.mjs": "const TOKEN_RE = /\\{\\{\\{([\\s\\S]*?)\\}\\}\\}|\\{\\{([\\s\\S]*?)\\}\\}/g;\n\nfunction tokenize(template) {\n  const tokens = [];\n  let lastIndex = 0;\n  let match;\n\n  TOKEN_RE.lastIndex = 0;\n  while ((match = TOKEN_RE.exec(template)) !== null) {\n    if (match.index > lastIndex) {\n      tokens.push({ type: \"text\", value: template.slice(lastIndex, match.index) });\n    }\n\n    if (match[1] !== undefined) {\n      tokens.push({ type: \"raw\", value: match[1].trim() });\n    } else {\n      tokens.push({ type: \"tag\", value: match[2].trim() });\n    }\n\n    lastIndex = TOKEN_RE.lastIndex;\n  }\n\n  if (lastIndex < template.length) {\n    tokens.push({ type: \"text\", value: template.slice(lastIndex) });\n  }\n\n  return tokens;\n}\n\nexport function parse(template) {\n  const root = { type: \"root\", children: [] };\n  const stack = [{ node: root, target: root.children, kind: \"root\" }];\n\n  const top = () => stack[stack.length - 1];\n  const emit = (node) => {\n    top().target.push(node);\n  };\n\n  for (const token of tokenize(String(template))) {\n    if (token.type === \"text\") {\n      if (token.value !== \"\") {\n        emit({ type: \"text\", value: token.value });\n      }\n      continue;\n    }\n\n    if (token.type === \"raw\") {\n      emit({ type: \"variable\", path: token.value, raw: true });\n      continue;\n    }\n\n    const tag = token.value;\n\n    if (tag === \"\") {\n      continue;\n    }\n\n    if (tag.startsWith(\"!\")) {\n      // Comment: ignore its contents entirely.\n      continue;\n    }\n\n    if (tag === \"else\") {\n      const frame = top();\n      if (frame.kind === \"if\") {\n        frame.target = frame.node.inverse;\n      }\n      continue;\n    }\n\n    if (tag.startsWith(\"#if\")) {\n      const path = tag.slice(3).trim();\n      const node = { type: \"if\", path, children: [], inverse: [] };\n      emit(node);\n      stack.push({ node, target: node.children, kind: \"if\" });\n      continue;\n    }\n\n    if (tag.startsWith(\"#each\")) {\n      const path = tag.slice(5).trim();\n      const node = { type: \"each\", path, children: [] };\n      emit(node);\n      stack.push({ node, target: node.children, kind: \"each\" });\n      continue;\n    }\n\n    if (tag.startsWith(\"/\")) {\n      const name = tag.slice(1).trim();\n      const frame = top();\n      if (frame.kind === name && frame.kind !== \"root\") {\n        stack.pop();\n      }\n      continue;\n    }\n\n    emit({ type: \"variable\", path: tag, raw: false });\n  }\n\n  return root;\n}\n",
+        "src/render.mjs": "const HTML_ESCAPES = {\n  \"&\": \"&amp;\",\n  \"<\": \"&lt;\",\n  \">\": \"&gt;\",\n  '\"': \"&quot;\",\n  \"'\": \"&#39;\",\n};\n\nfunction escapeHtml(value) {\n  return value.replace(/[&<>\"']/g, (ch) => HTML_ESCAPES[ch]);\n}\n\nfunction stringify(value) {\n  if (value === null || value === undefined) {\n    return \"\";\n  }\n  return String(value);\n}\n\nfunction isObjectLike(value) {\n  return (\n    value !== null &&\n    (typeof value === \"object\" ||\n      typeof value === \"function\" ||\n      typeof value === \"string\")\n  );\n}\n\nfunction hasSegment(value, segment) {\n  return isObjectLike(value) && segment in Object(value);\n}\n\nfunction walkSegments(value, segments) {\n  let current = value;\n  for (const segment of segments) {\n    if (!hasSegment(current, segment)) {\n      return undefined;\n    }\n    current = current[segment];\n  }\n  return current;\n}\n\nfunction resolvePath(path, scopes) {\n  let expr = path.trim();\n  if (expr === \"\") {\n    return undefined;\n  }\n\n  let startIndex = scopes.length - 1;\n\n  while (expr.startsWith(\"../\")) {\n    startIndex -= 1;\n    expr = expr.slice(3);\n  }\n\n  if (startIndex < 0) {\n    return undefined;\n  }\n\n  if (expr === \"this\" || expr === \".\") {\n    return scopes[startIndex].value;\n  }\n\n  if (expr.startsWith(\"@\")) {\n    const meta = scopes[startIndex].meta;\n    if (meta && Object.prototype.hasOwnProperty.call(meta, expr.slice(1))) {\n      return meta[expr.slice(1)];\n    }\n    return undefined;\n  }\n\n  if (expr.startsWith(\"this.\")) {\n    return walkSegments(scopes[startIndex].value, expr.slice(5).split(\".\"));\n  }\n\n  const segments = expr.split(\".\");\n  const first = segments[0];\n\n  for (let i = startIndex; i >= 0; i -= 1) {\n    const value = scopes[i].value;\n    if (hasSegment(value, first)) {\n      return walkSegments(value, segments);\n    }\n  }\n\n  return undefined;\n}\n\nfunction renderNodesInternal(nodes, scopes) {\n  let output = \"\";\n\n  for (const node of nodes) {\n    switch (node.type) {\n      case \"text\":\n        output += node.value;\n        break;\n\n      case \"variable\": {\n        const value = resolvePath(node.path, scopes);\n        const text = stringify(value);\n        output += node.raw ? text : escapeHtml(text);\n        break;\n      }\n\n      case \"if\": {\n        const value = resolvePath(node.path, scopes);\n        output += renderNodesInternal(\n          value ? node.children : node.inverse,\n          scopes,\n        );\n        break;\n      }\n\n      case \"each\": {\n        const value = resolvePath(node.path, scopes);\n        if (Array.isArray(value)) {\n          for (let index = 0; index < value.length; index += 1) {\n            scopes.push({\n              value: value[index],\n              meta: {\n                index,\n                first: index === 0,\n                last: index === value.length - 1,\n              },\n            });\n            output += renderNodesInternal(node.children, scopes);\n            scopes.pop();\n          }\n        }\n        break;\n      }\n\n      default:\n        break;\n    }\n  }\n\n  return output;\n}\n\nexport function renderNodes(nodes, context = {}) {\n  return renderNodesInternal(nodes, [{ value: context, meta: {} }]);\n}\n"
+      },
+      "grade": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "plain-text",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escape",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "raw",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dot-path",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "if-falsy-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "if-false-no-else",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "if-empty-string",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "each-this",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "each-index",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "parent-scope",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "nested-each",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "whitespace",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "comment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "each-non-array",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "if-inside-each",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-each",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "null-nested",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "false-value",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `render(template, context)` across the three allowed files:\n\n- **`src/parse.mjs`**: Tokenizes and builds an AST supporting text, `{{path}}`, `{{{path}}}`, `{{#if}}...{{else}}...{{/if}}`, `{{#each}}...{{/each}}` with arbitrary nesting, and `{{! comments }}`.\n- **`src/render.mjs`**: Renders the AST with HTML escaping for `{{path}}`, raw output for `{{{path}}}`, dot-path resolution, scope-stack lookup for parent scope and `../`, `this`, `@index`, JS truthiness for `if`, array iteration for `each`, and empty string for missing/null/undefined values.\n- **`src/index.mjs`**: Passes context through to `renderNodes` while keeping `render` exported.\n\nAll 5 visible tests pass, along with additional checks for nesting, raw output, falsy values, and `../` parent paths.\n"
+    },
+    {
+      "taskId": "query-parse",
+      "passed": true,
+      "durationMs": 10736,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/query-parse.mjs": "function decodeComponent(value) {\n  const replaced = value.replace(/\\+/g, \" \");\n  try {\n    return decodeURIComponent(replaced);\n  } catch {\n    return replaced;\n  }\n}\n\nexport function parseQuery(text) {\n  const out = {};\n  for (const part of String(text).replace(/^\\?/, \"\").split(\"&\")) {\n    if (part === \"\") continue;\n    const eq = part.indexOf(\"=\");\n    const name = decodeComponent(eq === -1 ? part : part.slice(0, eq));\n    const value = decodeComponent(eq === -1 ? \"\" : part.slice(eq + 1));\n    if (Object.hasOwn(out, name)) {\n      const existing = out[name];\n      if (Array.isArray(existing)) {\n        existing.push(value);\n      } else {\n        out[name] = [existing, value];\n      }\n    } else {\n      Object.defineProperty(out, name, {\n        value,\n        writable: true,\n        enumerable: true,\n        configurable: true,\n      });\n    }\n  }\n  return out;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "case-0",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-1",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-2",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-3",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-4",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-5",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-6",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-7",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-8",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-9",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-10",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-11",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-12",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-13",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-14",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "case-15",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `parseQuery` in `src/query-parse.mjs` only. Handles leading `?`, empty segments, first `=` split, `+` and percent-decoding with literal fallback for malformed sequences, ordered array values for repeats, empty-string values for missing `=`, and safe own-property handling for names like `__proto__`.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 2,
+    "passed": 1,
+    "passRate": 0.5,
+    "medianMs": 21891,
+    "p90Ms": 33046
+  }
+}
