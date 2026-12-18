@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-18 —— 多文件层：规格写在可见测试里
+
+**决定。** 两道题放在 `benchmark/coding/multi/manifest.json`（`clone-coding-multi`）：`template-engine`（三个可编辑文件 + 夹具内可见 `test/spec.test.mjs`）与 `query-parse`。
+
+**依据。** hard、extreme、brutal 三层共 13 道单函数题被四家 agent 在 DeepSeek V4.1 Flash high 下全部通过（3/3–6/6）。这一层考察跨文件探索与从可见测试推断行为。
+
+**否决的备选。** 再写单函数边界题（已饱和）；没有可见规格的大题（评分不公平）。
+
+**可推翻条件。** 当重生成 extreme 基线足够便宜时并入该 manifest。
+
 ## 2026-12-18 —— brutal 层：gitignore、cron 与 CSV 语义
 
 **决定。** 三道题放在 `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`，各含 fixture、reference、negative 与 11–18 条隐藏检查。

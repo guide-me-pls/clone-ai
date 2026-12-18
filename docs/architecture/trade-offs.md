@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-18 — A multi-file tier with the spec in visible tests
+
+**Decision.** Two tasks live in `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files plus a visible `test/spec.test.mjs` in the fixture) and `query-parse`.
+
+**Evidence.** All 13 single-function tasks across hard, extreme and brutal were solved 3/3–6/6 by all four agents at DeepSeek V4.1 Flash high. This tier tests exploration across files and reading the fixture's tests to infer behaviour.
+
+**Alternatives rejected.** Another single-function edge-case task (saturated); a giant task with no visible spec (unfair rubric).
+
+**Reversal condition.** Fold into the extreme manifest when regenerating its baseline is cheap.
+
 ## 2026-12-18 — A brutal tier: gitignore, cron and CSV semantics
 
 **Decision.** Three tasks live in `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`, each with fixture, reference, negative and 11–18 hidden checks.
