@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-18 —— brutal 层：gitignore、cron 与 CSV 语义
+
+**决定。** 三道题放在 `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`，各含 fixture、reference、negative 与 11–18 条隐藏检查。
+
+**依据。** 极端四题被四家 agent 在 DeepSeek V4.1 Flash high 下全部 4/4；这三题加入路径锚定、Vixie cron 的日语义与 RFC 4180 引号规则。
+
+**否决的备选。** 追加到 `clone-coding-extreme`（让其版本失效）；再写一道单函数边界题（前几层已饱和）。
+
+**可推翻条件。** 当重生成 extreme 基线足够便宜时并入该 manifest。
+
 ## 2026-12-18 —— 极端难度层：解析、版本范围、缓存与补丁语义
 
 **决定。** 四道题放在 `benchmark/coding/extreme/manifest.json`（`clone-coding-extreme`）：`expr-eval`、`semver-range`、`lru-ttl`、`json-patch`。每道含必败 fixture、reference、negative 对照与 8–25 条隐藏检查；四题无模型调用即 qualify READY。
