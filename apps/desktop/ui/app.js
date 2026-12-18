@@ -3185,7 +3185,10 @@ function logBasisMarkup(entry, conversationId) {
   if (!entry.journaled) return "";
   const preview = plainPreview(entry.input || "").slice(0, 24);
   const audit = `<button class="log-basis-open" type="button" data-open-turn-audit="${escape(entry.id)}" data-open-turn-conversation="${escape(conversationId || "")}" aria-label="查看审计：${escape(preview || "本回合")} · ${escape(time(entry.startedAt))}">查看审计 ›</button>`;
-  return `<div class="log-basis">${audit}</div>`;
+  const fork = entry.status === "completed" && String(entry.reply || "").trim().length > 0
+    ? `<button class="log-basis-open" type="button" data-fork-turn="${escape(entry.id)}" data-fork-conversation="${escape(conversationId || "")}">从这里分叉</button>`
+    : "";
+  return `<div class="log-basis">${audit}${fork}</div>`;
 }
 function logElapsed(startedAt) {
   const ms = Date.now() - Date.parse(startedAt);
@@ -3822,6 +3825,40 @@ function currentStream() {
   return state.streams.get(state.selectedId);
 }
 function stopActiveTurn() { currentStream()?.stop(); }
+async function queueFollowUp(conversationId, text) {
+  const trimmed = String(text ?? "").trim();
+  if (trimmed.length === 0) {
+    announce("请输入想补充的内容。", true);
+    return;
+  }
+  const headers = { "content-type": "application/json" };
+  if (window.CLONE_AI_TOKEN) headers["x-clone-ai-token"] = window.CLONE_AI_TOKEN;
+  try {
+    const response = await fetch("/api/main-agent/queue", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ conversationId, text: trimmed }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      announce(payload.error || `排队失败：${response.status}`, true);
+      return;
+    }
+    $("query").value = "";
+    resizeComposer();
+    const live = document.querySelector(".log-entry--live");
+    if (live) {
+      const note = document.createElement("div");
+      note.className = "log-step";
+      note.dataset.queuedFollowUp = String(payload.id || "");
+      note.innerHTML = `<span class="log-step-label">已排队</span><div class="log-step-body">${richText(trimmed)}</div>`;
+      live.querySelector(".log-entry-body")?.appendChild(note);
+    }
+    announce("已排入当前回合；下一次模型调用前会看到。");
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
 /**
  * The send slot reflects the selected conversation, not the whole window.
  * 发送槽位反映所选对话的状态，而不是整个窗口。
@@ -3858,7 +3895,12 @@ async function createSession(query) { const button = $("submit"); button.disable
       ? selectedSession.id
       : selectedSession?.conversationId ?? selectedSession?.parentId ?? "";
   if (conversationId && state.streams.has(conversationId)) {
-    announce("这个任务仍在处理中；等它结束，或先停止它再发送。", true);
+    if (state.attachments.length > 0) {
+      announce("当前回合仍在处理中；附件请等它结束后再发送。", true);
+      syncComposer();
+      return;
+    }
+    await queueFollowUp(conversationId, query);
     syncComposer();
     return;
   }
@@ -4068,7 +4110,18 @@ async function createSession(query) { const button = $("submit"); button.disable
     // 实际运行的选择属于这个对话，包括在欢迎页现场生成的 id；跟随设置的回合不写条目，
     // 对话保持默认。
     if (turnModel || turnEffort) writeTurnChoice(conversationId, { model: turnModel, effort: turnEffort });
-    if (state.streams.has(conversationId)) throw new Error("这个对话仍在处理中；等它结束再发送。");
+    if (state.streams.has(conversationId)) {
+      if (outgoingAttachments.length > 0) {
+        announce("当前回合仍在处理中；附件请等它结束后再发送。", true);
+        syncComposer();
+        return;
+      }
+      card.remove();
+      queryCard.remove();
+      await queueFollowUp(conversationId, query);
+      syncComposer();
+      return;
+    }
     state.streams.set(conversationId, { stop: stopTurn });
     syncComposer();
     const preparedAttachments = await attachmentRequest;
@@ -4329,8 +4382,23 @@ async function deleteSession(id) {
   // 主对话是所有者最初线程的固定入口；删除它会让侧栏失去回到该线程的唯一入口。
   if (id === MAIN_CONVERSATION_ID) { announce("主对话始终保留在列表中。", true); return; }
   const session = (state.dashboard?.sessions || []).find((item) => item.id === id); const message = session?.kind === "conversation" ? `从列表删除这个对话？它的 ${session?.childCount || 0} 个任务会一起从列表移除。审计记录、记忆和备份会保留，但列表里不再显示。` : session?.parentId ? "从列表删除这条任务？审计记录会保留。" : "从列表删除这条任务？这不会删除本机审计日志、记忆或备份。"; if (!(await confirmDialog(message, "删除"))) return; try { await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }); state.scrollPositions.delete(id); state.openDisclosures.delete(id); state.disclosureScrollPositions.delete(id); if (state.selectedId === id) { state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); } await refresh({ preserveScroll: false }); announce("会话已从列表删除；审计记录仍然保留。"); } catch (error) { announce(error.message, true); } }
+async function forkConversationAtTurn(conversationId, turnId) {
+  if (!conversationId || !turnId) return;
+  try {
+    const result = await api(`/api/conversations/${encodeURIComponent(conversationId)}/fork`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ turnId, newConversationId: mintConversationId() }),
+    });
+    await refresh({ preserveScroll: false });
+    await selectSession(result.conversationId, { scrollToBottom: true });
+    announce(`已从该回合分叉出新对话（${result.copiedTurns} 个回合）。`);
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
 $("session-list").addEventListener("click", (event) => { const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
-$("conversation-inner").addEventListener("click", (event) => { const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
+$("conversation-inner").addEventListener("click", (event) => { const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const fork = event.target.closest("[data-fork-turn]"); if (fork) { void forkConversationAtTurn(fork.dataset.forkConversation || "", fork.dataset.forkTurn || ""); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
 $("conversation-inner").addEventListener("toggle", rememberDisclosure, true);
 $("conversation-inner").addEventListener("scroll", rememberDisclosureScroll, true);
 document.querySelector(".settings-nav")?.addEventListener("keydown", (event) => {
