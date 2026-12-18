@@ -6,6 +6,203 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — The Main Agent reads its MCP servers through the owner's own declarations
+
+**Decision.** A Main Agent turn connects to the same `mcp.json` the worker
+uses, and offers exactly the tools the owner declared there **as `read`** —
+nothing else. A turn has no step, so it has no write scopes and no network
+grant: a tool declared `write`, `network` or `external` (which includes every
+undeclared tool) is not offered to the Main Agent at all, and executing stays
+with a Kernel step. Every offered tool is reached through the worker's
+`McpClient` and the `mcpToolSpecs` adapter, so the turn inherits the worker's
+gate: a server must be `enabled`, a tool that names a path is checked per call
+against the protected locations, and output is sanitized and framed as
+observed data. The Main Agent's `McpHost` is not used by the turn; it stays
+the probe used by the installer. A turn with no `mcp.json`, with every server
+disabled, or with no declared read tool offers no MCP tool and its tool table
+is byte-for-byte what it was before.
+
+**Evidence.** `runNativeMainAgentTurn` accepts `mcpServers` and builds an
+`McpHost`, but no production caller passes the option: `run-main-query.ts`
+passes skill roots and never MCP, and the only reference to `mcpServers`
+outside the runtime is a benchmark test. The owner-enabled servers on this
+machine declare 41 tools across four servers, 23 of them `read` — the
+inspection surface a Main Agent turn cannot see today. `McpHost` exposes every
+tool a server lists, including undeclared ones and the `agent-exec` command
+catalog, so routing the turn through it would have handed the Main Agent a
+write tool it must not hold.
+
+**Alternatives rejected.** (a) Give the Main Agent every tool a server lists.
+The server's own `tools/list` is not authority — a server would declare itself
+harmless. (b) Build a second Main-Agent-only MCP client. Two clients means two
+sets of gate rules that can drift. (c) Offer the declared `write` and
+`network` tools too, so the Main Agent can click, press and run catalog
+commands itself. A turn has no step scopes, no network grant and no
+verification; `agent-exec.run_command` and the computer-use write tools are a
+step's work under the Kernel. (d) Wait for a tool-search layer first. The
+declarations already bound the table; search only changes how many schemas are
+sent per request.
+
+**Cost and guardrails.** Each turn starts one child process per enabled
+server and closes it when the turn ends, whatever path the turn took. A
+server that fails to start contributes no tool and is reported, never thrown.
+A tool whose declared path field yields no readable value is refused per call,
+as it is for a worker. The offered tools are read tools, so they may run
+concurrently with the Main Agent's own read tools.
+
+**Reversal condition.** Remove this if a Main Agent MCP call ever performs an
+effect the owner did not declare as a `read` in `mcp.json`, if the per-turn
+child processes outlive a cancelled turn, or if connecting four servers
+measurably delays the first model call of a turn. Narrow the table further —
+rather than removing it — if a declared read tool proves too broad for
+conversation.
+
+## 2026-12-17 — Owner hooks run as commands with an exit-code contract, and can only narrow
+
+**Decision.** A `hooks.json` in the clone home configures two events,
+`PreToolUse` and `PostToolUse`, each entry naming a command. A hook runs with
+the tool name and its arguments as JSON on standard input, in a minimal
+environment, with its own timeout. `PreToolUse` may block: exit code 2 with a
+reason on standard error refuses the call, and the reason is returned to the
+model as the tool result so the turn continues. Any other non-zero exit, a
+timeout, or malformed output is recorded and does not change the decision. A
+hook cannot allow a call the loop's authorization refused, and cannot widen
+an input beyond what the model sent. `PostToolUse` is telemetry: it sees the
+result and cannot turn a successful tool into a failure. With no `hooks.json`
+the turn passes no hooks and behaves exactly as before.
+
+**Evidence.** `AgentHooks` and `decideTool` already implement this shape —
+`deny` beats `ask` beats `allow`, `updatedInput` from the last allowing
+source wins — and `test/agent-loop.test.ts` proves a hook can rewrite input,
+deny, and observe a result. No caller passes `hooks`: a search for `hooks:`
+across `src/` returns only the loop's own definition and the worker tests. The
+`agent-exec` server already runs owner-named commands with `spawn`, an argv
+array, a minimal environment and no shell, which is the contract reused here.
+
+**Alternatives rejected.** (a) In-process hooks. A hook is owner code; it
+must not share the daemon's address space or credentials. (b) A shell
+command line. A shell turns the hook's own configuration into an injection
+surface. (c) Events beyond tool calls. Start with the two the loop already
+defines; a stop or compaction event earns its own decision. (d) Letting a
+hook return an allow that overrides authorization. The Kernel's gate is the
+authority; a hook that can lift it is a second authority.
+
+**Cost and guardrails.** A hook adds latency to every tool call it matches,
+bounded by its timeout. A hook that blocks repeatedly can stop a turn's
+progress, so the block reason is what the model reads. Hook output is capped
+and never carries credentials: the environment is the minimal set, not the
+daemon's.
+
+**Reversal condition.** Remove `hooks.json` if a hook is ever able to allow a
+call the gate refused, if a hook's output reaches the model as instructions
+rather than as a tool result, or if hook latency becomes a measurable share of
+a turn. Drop `PostToolUse` first if only one event has to go.
+
+## 2026-12-17 — A follow-up sent to a running turn is queued into it, not refused
+
+**Decision.** While a conversation's turn is running, a message sent to that
+conversation is appended to a per-turn input queue instead of being refused
+with 409. The loop drains the queue before each model call and appends each
+drained message as a user message, so a follow-up reaches the model at the
+next round boundary. A queued message is marked as the owner's own words, not
+as an instruction from a tool result. The queue is bounded and in memory: it
+belongs to a live turn, and a daemon restart loses the turn and the queue
+together. When no turn is running, nothing changes: the message starts a turn.
+The existing 409 for a duplicate turn id, a hidden conversation, and a
+non-stream retry of a finished turn stay as they are.
+
+**Evidence.** `withMainAgentLock` fails closed and the companion answers 409
+`The Main Agent is already answering another request in this conversation.`
+for a second prompt in the same conversation, and the desktop refuses to send
+at all (`这个任务仍在处理中`) when its own stream is live. The loop already
+re-reads the transcript before every model call, so a queue has a natural
+drain point between rounds. A long turn with no way to correct it is the
+failure this closes: the owner sees the agent work for minutes on an
+assumption they already changed.
+
+**Alternatives rejected.** (a) Keep the 409 and let the owner wait. It is the
+behavior that makes a running turn uncorrectable. (b) Abort the running turn
+and start a new one. The first turn may already have dispatched a Run; aborting
+it loses work and leaves the Run's outcome to recovery. (c) Persist the queue.
+A persisted message would outlive the only turn that could consume it.
+(d) Deliver queued text as a system message. A system message is the
+developer's voice; the follow-up is the owner's.
+
+**Cost and guardrails.** A queued message changes a turn's direction after it
+started, so the turn's reply may not match its first request; the turn record
+carries the queued text so the audit shows it. The queue is bounded, so a
+client that keeps sending cannot grow a turn without limit. A turn already
+inside a tool call receives the message at the next round, not mid-call.
+
+**Reversal condition.** Remove the queue if a queued message ever reaches the
+model as anything other than the owner's own words, if a turn's record cannot
+show what was queued into it, or if queued messages make a turn's result
+ambiguous to the verification that follows it. Revert to the 409 before
+allowing a queued message to mutate a dispatched Run.
+
+## 2026-12-17 — A worker can open a local image, under the attachment validator
+
+**Decision.** The worker's built-in tool table gains `view_image`: it reads
+one image file by path and returns it as an image part on the tool result, so
+the model sees the picture. The bytes pass the same validator the owner's
+attachments pass — a supported signature (PNG, JPEG, GIF, WebP), the
+attachment size ceiling, and a declared type that matches the bytes — and the
+path passes the step's gate exactly like `read_file`. The tool is a read: a
+read-only step may use it, and it never writes.
+
+**Evidence.** The loop already forwards `result.images` as content parts on
+the tool message and the worker's client already serializes them, but no
+built-in tool populates `images`: the only source is an MCP screenshot. A
+worker that renders a page or draws a chart can write the file and cannot look
+at it. The attachment validator is one function, `parseAttachments`, and
+refuses a wrong signature, a non-base64 payload and an oversized image.
+
+**Alternatives rejected.** (a) Let `read_file` return image bytes. Its
+contract is text and documents; a binary result there is what the binary check
+exists to refuse. (b) A separate validator with a looser ceiling. Two
+validators means an image that one accepts and the other refuses. (c) Return
+the image as a data URL in the text. The loop carries images as content parts;
+text would spend the result budget on base64.
+
+**Cost and guardrails.** An image costs context tokens in every later request
+of the step, which is why the result budget keeps images out of its character
+count and the tool returns one image per call.
+
+**Reversal condition.** Remove `view_image` if an image it returns is ever
+one the attachment validator would refuse, if the path gate can be bypassed
+through it, or if images measurably crowd a step's transcript.
+
+## 2026-12-17 — A conversation can be forked from a completed turn
+
+**Decision.** A completed turn can be forked into a new conversation that
+inherits the turns up to and including it. The fork copies the ledger rows
+into the new conversation id with their original timestamps, so history order
+is preserved, and it records a `conversation.forked` event naming the source
+conversation, the turn, and the new conversation. Only completed turns with a
+visible reply can be forked: a started, failed or interrupted turn has no
+settled content to inherit. Forking never copies the source conversation's
+runs, memories or prompt lock.
+
+**Evidence.** No file under `src/` mentions a fork. The ledger is already
+conversation-scoped and append-only, and `buildHistory` reads exactly the rows
+of one conversation, so a copied prefix is a complete conversation. The
+alternative the owner has today is retyping context into a new conversation.
+
+**Alternatives rejected.** (a) Fork by copying the model transcript. The
+ledger is the conversation record; a second record would drift. (b) Let the
+model fork. A conversation boundary is an owner decision. (c) Copy the
+forked conversation's runs too. A Run belongs to the work that was asked for;
+the fork is a new line of work from the same context.
+
+**Cost and guardrails.** The ledger file grows by the copied rows. A forked
+conversation's history is a copy, so a later correction in the source does not
+reach the fork — which is what a fork means.
+
+**Reversal condition.** Remove forking if a fork ever carries a run, a
+memory or a lock from its source, if the copied rows cannot be distinguished
+from the source's in the audit, or if forks are used to bypass the
+conversation lock.
+
 ## 2026-12-17 — Oversized distilled text is clipped with a warning, not retried
 
 **Decision.** Before a distilled profile is validated, every generated

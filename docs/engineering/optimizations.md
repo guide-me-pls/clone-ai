@@ -31,6 +31,66 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-17 — Main Agent MCP read surface
+
+- **Goal / hypothesis:** A Main Agent turn should see the owner-declared MCP inspection surface without gaining a write, network or external-effect tool. The turn has no step scopes, so only declarations marked `read` cross the boundary.
+- **Trade-off:** [The Main Agent reads its MCP servers through the owner's own declarations](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations).
+- **Change:** `src/main-agent/native-runtime.ts` now loads `<cloneHome>/mcp.json` with the worker's `loadMcpConfigSync`, `enabledServers`, `McpClient` and `mcpToolSpecs`, filters the resulting table to `risk === "read"`, applies the worker's protected-path gate when a declaration names a path, frames output as untrusted MCP observation, and closes the client in the turn's `finally` block. `test/mcp.test.ts` adds a real stdio server proving a read tool is offered and a write-declared tool is not.
+- **Eval:** `node --experimental-strip-types --test test/mcp.test.ts` passed **16/16**. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic contract and process-lifecycle eval.
+- **Execution chain:** Inspected the worker MCP path and the Main Agent's unused `McpHost`, wrote the trade-off first, replaced the dead option with the worker client, added the read-only filter and path gate, then ran a real child-process MCP test. No retry was needed.
+- **Pros:** The Main Agent can inspect owner-enabled MCP sources without a second authority or a write-capable server surface. A failed server contributes no tool and cannot outlive the turn.
+- **Cons / next time:** Each turn starts one child per enabled server. A future tool-search layer may be needed if the declared read schemas become a large share of the request.
+- **Reversal condition:** Remove this if a Main Agent MCP call performs an effect not declared `read`, if a child outlives a cancelled turn, or if connecting four servers measurably delays the first model call.
+
+### 2026-12-17 — Owner command hooks
+
+- **Goal / hypothesis:** Owners should be able to run policy and telemetry code around tool calls without sharing the daemon's address space or gaining the ability to widen a Kernel denial.
+- **Trade-off:** [Owner hooks run as commands with an exit-code contract, and can only narrow](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow).
+- **Change:** Added `src/agent/command-hooks.ts` and `test/command-hooks.test.ts`. `hooks.json` names `PreToolUse` and `PostToolUse` commands with argv arrays, minimal environments and bounded timeouts. Exit 2 denies with stderr, exit 0 can return `updatedInput` or a deny decision, other failures are recorded without changing the decision, and post hooks cannot fail a successful tool. Both the Main Agent runtime and native worker now pass the loaded hooks to the shared loop; the loop exposes the conversation id and drains queued input at round boundaries.
+- **Eval:** `node --experimental-strip-types --test test/command-hooks.test.ts` passed **13/13**; `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Benchmark run:** No provider benchmark was run; the eval is deterministic process, timeout and decision-contract coverage.
+- **Execution chain:** Reused the `agent-exec` spawn/minimal-environment contract, wrote the trade-off first, implemented the loader and composite hook, wired both loop call sites, then added tests for deny, rewrite, timeout, malformed output, matcher selection and post-hook telemetry.
+- **Pros:** Hooks are owner code but not owner credentials; the Kernel remains the only authority that can allow a call. A broken hook is visible without turning every tool call into a failure.
+- **Cons / next time:** A hook adds latency up to its timeout. Only tool-call events are supported; stop and compaction events need their own decisions.
+- **Reversal condition:** Remove `hooks.json` if a hook can allow a gate-refused call, if hook output reaches the model as instructions rather than a tool result, or if hook latency becomes a measurable share of a turn.
+
+### 2026-12-17 — Steer a running turn instead of refusing it
+
+- **Goal / hypothesis:** An owner correction sent while a turn is running should reach the next model boundary instead of being lost to a 409 or waiting until the turn has already committed to an assumption.
+- **Trade-off:** [A follow-up sent to a running turn is queued into it, not refused](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused).
+- **Change:** Added `src/main-agent/turn-input-queue.ts` and `src/main-agent/active-turn-input.ts`, added `drainQueuedInput` and `conversationId` to the shared loop, registered a bounded in-memory queue around each native Main Agent turn, and recorded drained text in the turn ledger and `main_agent.input_queued` journal event. The companion exposes `POST /api/main-agent/queue`, the stream route queues text-only follow-ups, and the desktop composer sends a follow-up to the active turn instead of refusing it. A follow-up that arrives during the final answer gets one more model boundary.
+- **Eval:** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Benchmark run:** No provider benchmark was run; the eval covers queue bounds, conversation isolation, drain timing and final-answer steering deterministically.
+- **Execution chain:** Inspected the existing 409 paths in the companion and desktop, wrote the trade-off first, implemented the bounded queue and active registry, added the loop drain point, wired the API and UI, then added a final-answer boundary test after noticing the queue could otherwise be lost when no tool call followed.
+- **Pros:** A long turn is now correctable without aborting dispatched work. Queued text is visibly the owner's words and remains auditable.
+- **Cons / next time:** Attachments still wait for the next turn; queued text can change the turn's direction after it started. Cross-process steering is not implemented because the queue belongs to the live turn.
+- **Reversal condition:** Remove the queue if queued text reaches the model as anything other than the owner's own words, if the turn record cannot show what was queued, or if queued messages make verification ambiguous.
+
+### 2026-12-17 — Worker view_image
+
+- **Goal / hypothesis:** A worker that renders a page or draws a chart should be able to look at the resulting image through the same attachment validator the owner's images use.
+- **Trade-off:** [A worker can open a local image, under the attachment validator](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator).
+- **Change:** Added `src/workers/view-image-tool.ts` and `test/view-image-tool.test.ts`, exported `validateImageData` from `src/main-agent/attachments.ts`, and added `view_image` to the worker's built-in file tools. The tool is a `read`, returns one image content part, and refuses unsupported signatures, oversized images and non-regular files.
+- **Eval:** `test/view-image-tool.test.ts` passed **10/10**; `test/mcp.test.ts` passed **16/16**; `test/worker-evidence-contract.test.ts` now expects the read-only tool table with `view_image`. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Benchmark run:** No provider benchmark was run; the eval exercises real PNG, JPEG, GIF and WebP bytes plus the shared attachment validator.
+- **Execution chain:** Inspected the loop's existing image-part support and the attachment parser, wrote the trade-off first, extracted the shared validator, added the tool and wired it into the worker factory, then ran the focused image and MCP suites.
+- **Pros:** Workers can inspect visual output without a second validator or a base64 text result. The path gate remains the same as `read_file`.
+- **Cons / next time:** An image consumes context tokens in every later request of the step, so the tool returns one image per call.
+- **Reversal condition:** Remove `view_image` if it returns an image the attachment validator would refuse, if its path gate can be bypassed, or if images measurably crowd a step's transcript.
+
+### 2026-12-17 — Fork a conversation from a completed turn
+
+- **Goal / hypothesis:** An owner should be able to branch a conversation at a settled turn without retyping context or copying runs, memories or locks.
+- **Trade-off:** [A conversation can be forked from a completed turn](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn).
+- **Change:** Added `src/main-agent/conversation-fork.ts` and `test/conversation-fork.test.ts`, added the `conversation.forked` journal event, exposed `POST /api/conversations/:id/fork`, and added a “从这里分叉” action to completed turn cards. The fork copies only completed rows with visible replies up to the chosen turn, preserves timestamps and ledger order, and reports a journal failure without discarding the copied history.
+- **Eval:** `test/conversation-fork.test.ts` passed **14/14**; the companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Benchmark run:** No provider benchmark was run; the eval is deterministic ledger and API coverage.
+- **Execution chain:** Inspected the conversation ledger and session routes, wrote the trade-off first, implemented the copy and journal event, added the API and UI action, then tested source isolation, invalid ids, non-completed turns, missing replies and journal failure.
+- **Pros:** The new conversation starts from the same settled context and can diverge without mutating the source. Runs and locks are deliberately not inherited.
+- **Cons / next time:** The ledger grows by the copied rows; a later source correction does not reach the fork.
+- **Reversal condition:** Remove forking if a fork carries a run, memory or lock from its source, if copied rows cannot be distinguished in the audit, or if forks bypass the conversation lock.
+
 ### 2026-12-17 — Agent-distilled project knowledge with compact indexes and section reads
 
 - **Goal / hypothesis:** Project knowledge must be learned by Clone AI itself, not written by the owner or injected by an external script. The Agent should distill project docs, safe environment URLs, related repositories, and its own terminal Run evidence, keep every fact auditable, and still return results that fit the Main Agent's tool budget.

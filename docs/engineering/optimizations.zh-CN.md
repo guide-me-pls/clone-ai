@@ -26,6 +26,66 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 主 Agent 的 MCP 读取面
+
+- **目标 / 假设：** 主 Agent 回合应看到所有者声明的 MCP 检视工具，但不能获得写入、网络或外部副作用工具。回合没有步骤 Scope，因此只有声明为 `read` 的工具能越过边界。
+- **取舍：** [主 Agent 通过所有者自己的声明读取 MCP 服务器](../architecture/trade-offs.zh-CN.md#2026-12-17--主-agent-通过所有者自己的声明读取-mcp-服务器)。
+- **变更：** `src/main-agent/native-runtime.ts` 现在用 Worker 的 `loadMcpConfigSync`、`enabledServers`、`McpClient` 与 `mcpToolSpecs` 读取 `<cloneHome>/mcp.json`，把工具表过滤到 `risk === "read"`，在声明点名路径时应用 Worker 的受保护路径闸门，把输出包裹为不可信 MCP 观察，并在回合 `finally` 中关闭客户端。`test/mcp.test.ts` 增加真实 stdio 服务器，证明读工具会被提供、声明为写的工具不会。
+- **Eval：** `node --experimental-strip-types --test test/mcp.test.ts` 通过 **16/16**。完整套件通过 **1,821/1,821**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的契约与进程生命周期 eval。
+- **执行链路：** 检查 Worker 的 MCP 路径与主 Agent 未使用的 `McpHost`，先写取舍，再用 Worker 客户端替换死选项，加入只读过滤与路径闸门，最后用真实子进程 MCP 测试验证。无需重试。
+- **优点：** 主 Agent 能检视所有者开启的 MCP 来源，而不需要第二套权威或可写服务器面。启动失败的服务器不贡献工具，也不能活过回合。
+- **缺点 / 下次：** 每个回合会为每个已开启服务器启动一个子进程。若已声明的读 Schema 占请求比例变大，可能需要工具搜索层。
+- **推翻条件：** 若主 Agent 的 MCP 调用产生未声明为 `read` 的效果、子进程活过被取消的回合，或连接四个服务器可测量地拖慢首次模型调用，则移除本条。
+
+### 2026-12-17 —— 所有者命令 Hook
+
+- **目标 / 假设：** 所有者应能在工具调用前后运行策略与遥测代码，而不共享守护进程地址空间，也不能放宽 Kernel 的拒绝。
+- **取舍：** [所有者 Hook 以命令方式运行、遵守退出码契约，且只能收紧](../architecture/trade-offs.zh-CN.md#2026-12-17--所有者-hook-以命令方式运行遵守退出码契约且只能收紧)。
+- **变更：** 新增 `src/agent/command-hooks.ts` 与 `test/command-hooks.test.ts`。`hooks.json` 用 argv 数组、最小环境与有界超时声明 `PreToolUse` 与 `PostToolUse` 命令。退出码 2 以 stderr 拒绝；退出码 0 可返回 `updatedInput` 或拒绝决定；其他失败被记录但不改变决定；后置 Hook 不能把成功工具变成失败。主 Agent 运行时与原生 Worker 都向共享循环传入加载后的 Hook；循环暴露对话 id，并在轮次边界排空排队输入。
+- **Eval：** `node --experimental-strip-types --test test/command-hooks.test.ts` 通过 **13/13**；`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 是确定性的进程、超时与决定契约覆盖。
+- **执行链路：** 复用 `agent-exec` 的 spawn/最小环境契约，先写取舍，实现加载器与组合 Hook，接入两个循环调用点，再覆盖拒绝、改写、超时、畸形输出、匹配器选择与后置遥测。
+- **优点：** Hook 是所有者代码但不继承所有者凭据；Kernel 仍是唯一能放行调用的权威。坏 Hook 可见，却不会让每次工具调用都失败。
+- **缺点 / 下次：** Hook 会增加最多一个超时的延迟。目前只支持工具调用事件；停止与压缩事件需要各自的决定。
+- **推翻条件：** 若 Hook 能放行闸门拒绝的调用、Hook 输出作为指令而非工具结果到达模型，或 Hook 延迟成为回合中可测量的一部分，则移除 `hooks.json`。
+
+### 2026-12-17 —— 引导运行中的回合，而不是拒绝
+
+- **目标 / 假设：** 回合运行期间发送的所有者纠正应在下一个模型边界到达，而不是被 409 丢掉，或等回合已经押定假设之后才到。
+- **取舍：** [发给运行中回合的跟进被排入其中，而不是被拒绝](../architecture/trade-offs.zh-CN.md#2026-12-17--发给运行中回合的跟进被排入其中而不是被拒绝)。
+- **变更：** 新增 `src/main-agent/turn-input-queue.ts` 与 `src/main-agent/active-turn-input.ts`，在共享循环加入 `drainQueuedInput` 与 `conversationId`，为每个原生主 Agent 回合注册有界内存队列，并把排空文本写入回合台账与 `main_agent.input_queued` Journal 事件。Companion 暴露 `POST /api/main-agent/queue`，流式路由排入纯文本跟进，桌面输入框把跟进发给活动回合而不是拒绝。最终回答生成期间到达的跟进会获得额外一个模型边界。
+- **Eval：** `test/turn-input-queue.test.ts` 通过 **12/12**，`test/active-turn-input.test.ts` 通过 **6/6**，`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 确定性覆盖队列上限、对话隔离、排空时机与最终回答引导。
+- **执行链路：** 检查 Companion 与桌面的既有 409 路径，先写取舍，实现有界队列与活动登记表，加入循环排空点，接入 API 与 UI，再补最终回答边界测试，因为否则没有后续工具调用时队列会被丢掉。
+- **优点：** 长回合现在可以在不中止已派发工作的情况下被纠正。排队文本明确是所有者原话，并保持可审计。
+- **缺点 / 下次：** 附件仍要等下一回合；排队文本可能在回合开始后改变方向。队列属于活回合，因此未实现跨进程引导。
+- **推翻条件：** 若排队消息以所有者原话之外的任何身份到达模型、回合记录无法显示排入内容，或排队消息使验证含糊，则移除队列。
+
+### 2026-12-17 —— Worker 的 view_image
+
+- **目标 / 假设：** 渲染页面或绘制图表的 Worker 应能通过与所有者图片相同的附件校验器查看结果。
+- **取舍：** [Worker 可以打开本地图片，且走附件校验器](../architecture/trade-offs.zh-CN.md#2026-12-17--worker-可以打开本地图片且走附件校验器)。
+- **变更：** 新增 `src/workers/view-image-tool.ts` 与 `test/view-image-tool.test.ts`，从 `src/main-agent/attachments.ts` 导出 `validateImageData`，并把 `view_image` 加入 Worker 内建文件工具。该工具是 `read`，返回一个图片内容片段，拒绝不支持的签名、超限图片与非普通文件。
+- **Eval：** `test/view-image-tool.test.ts` 通过 **10/10**；`test/mcp.test.ts` 通过 **16/16**；`test/worker-evidence-contract.test.ts` 现在期望包含 `view_image` 的只读工具表。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 使用真实 PNG、JPEG、GIF 与 WebP 字节及共享附件校验器。
+- **执行链路：** 检查循环既有图片片段支持与附件解析器，先写取舍，抽出共享校验器，加入工具并接入 Worker 工厂，再跑聚焦图片与 MCP 套件。
+- **优点：** Worker 无需第二套校验器或 base64 文本结果即可检视视觉输出。路径闸门与 `read_file` 相同。
+- **缺点 / 下次：** 图片会在步骤之后的每次请求中消耗上下文 token，因此每次调用只返回一张图。
+- **推翻条件：** 若它返回的图片曾是附件校验器会拒绝的、路径闸门可被绕过，或图片可测量地挤占步骤对话记录，则移除 `view_image`。
+
+### 2026-12-17 —— 从已完成回合分叉对话
+
+- **目标 / 假设：** 所有者应能在一个已定型回合处分叉对话，而不必重打上下文，也不复制 Run、记忆或锁。
+- **取舍：** [对话可以从一个已完成回合分叉](../architecture/trade-offs.zh-CN.md#2026-12-17--对话可以从一个已完成回合分叉)。
+- **变更：** 新增 `src/main-agent/conversation-fork.ts` 与 `test/conversation-fork.test.ts`，加入 `conversation.forked` Journal 事件，暴露 `POST /api/conversations/:id/fork`，并在已完成回合卡片加入“从这里分叉”。分叉只复制到所选回合为止、带可见回复的已完成行，保留时间戳与台账顺序；Journal 失败时报告错误但不丢弃已复制历史。
+- **Eval：** `test/conversation-fork.test.ts` 通过 **14/14**；Companion API 测试覆盖成功分叉与未完成回合冲突。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 是确定性的台账与 API 覆盖。
+- **执行链路：** 检查对话台账与会话路由，先写取舍，实现复制与 Journal 事件，加入 API 与 UI 动作，再测试来源隔离、非法 id、未完成回合、缺失回复与 Journal 失败。
+- **优点：** 新对话从同一份已定型上下文开始，可以分道扬镳而不修改来源。Run 与锁刻意不继承。
+- **缺点 / 下次：** 台账会因复制行而增长；来源之后的更正不会到达分叉。
+- **推翻条件：** 若分叉携带来源的 Run、记忆或锁，复制行在审计中无法区分，或分叉被用来绕过对话锁，则移除分叉。
+
 ### 2026-12-17 —— Agent 自提炼项目知识、紧凑索引与按章节读取
 
 - **目标 / 假设：** 项目知识必须由 Clone AI 自己学习，而不是由所有者手写或外部脚本注入。Agent 应从项目文档、安全环境 URL、关联仓库和自身已结束 Run 的证据中提炼画像，保证每条事实可审计，并让结果不超过主 Agent 的工具预算。

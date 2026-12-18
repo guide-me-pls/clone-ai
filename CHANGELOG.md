@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Codex personal-agent parity: MCP read tools, owner hooks, steer, view_image, and fork
+
+The Main Agent now reads owner-enabled MCP servers through the same `mcp.json` declarations as Workers, but exposes only tools declared `read`; write, network and external tools remain step work. Owner hooks run from `hooks.json` as bounded child processes with a `PreToolUse` deny/rewrite contract and `PostToolUse` telemetry that cannot fail a tool. A follow-up sent to a running conversation is queued into that turn instead of returning 409, is recorded in the turn ledger, and gets one more model boundary if it arrives during the final answer. Workers gain `view_image`, which opens a local PNG, JPEG, GIF or WebP through the shared attachment validator. A completed turn can be forked into a new conversation through the API and a “从这里分叉” action, copying only settled rows and recording `conversation.forked`. The full suite passes 1,821/1,821 with typecheck, gate, and test lint.
+
+### Codex 个人 Agent 对齐：MCP 读工具、所有者 Hook、引导、view_image 与分叉
+
+主 Agent 现在通过与 Worker 相同的 `mcp.json` 声明读取所有者已开启的 MCP 服务器，但只暴露声明为 `read` 的工具；写入、网络与外部工具仍属于步骤工作。所有者 Hook 从 `hooks.json` 以有界子进程运行，`PreToolUse` 可以拒绝或改写输入，`PostToolUse` 是遥测且不能让工具失败。发给运行中对话的跟进会排入该回合而不是返回 409，并写入回合台账；若在最终回答期间到达，还会获得额外一个模型边界。Worker 新增 `view_image`，通过共享附件校验器打开本地 PNG、JPEG、GIF 或 WebP。已完成回合可以通过 API 与“从这里分叉”动作分叉到新对话，只复制已定型行并记录 `conversation.forked`。完整套件通过 1,821/1,821，类型检查、门禁与测试 lint 均通过。
+
 ### Agent-distilled project knowledge with compact indexes and section reads
 
 Clone AI now distills project knowledge itself from bounded project materials and its own terminal Run evidence. The model receives placeholders for private paths, hosts, URLs, Run ids, and Evidence ids; the result is restored and validated locally, and only profiles marked `agent-distilled` are accepted. `find_project` reports `missing`, `stale`, or `current` and returns a compact index, while `read_project_knowledge` returns one bounded, pageable section. Descriptive text is clipped to stored limits with a warning, identity fields are never clipped, and a refused refresh is audited as a tool error. The final live DeepSeek V4.1 Flash max-effort turn accepted its first refresh and read all 21 environments and 5 workflows without truncation. The clean suite passes 1,760/1,760 with typecheck, gate, and test lint.
