@@ -1,0 +1,1325 @@
+{
+  "format": 1,
+  "name": "clone-coding-extreme",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "expr-eval",
+      "source": "challenge",
+      "capability": "expression-parser",
+      "prompt": "Work in {workspace}. Implement `evaluate(text)` in `src/expr-eval.mjs`. Parse and evaluate an arithmetic expression: `+ - * /`, parentheses, unary `+`/`-`, and `^` (right-associative, binding tighter than unary minus, so `-2^2` is `-4` and `2^3^2` is `512`). Whitespace is ignored; numbers may be integers or decimals such as `1.5` or `.5`. Return the numeric result, or `null` for a syntax error, division by zero, an empty expression, or a non-finite result. Limit the changes to `src/expr-eval.mjs` and preserve the existing public API.",
+      "entry": "src/expr-eval.mjs",
+      "exportName": "evaluate",
+      "editable": [
+        "src/expr-eval.mjs"
+      ],
+      "fixture": "fixtures/expr-eval",
+      "reference": "reference/expr-eval",
+      "negative": "negative/expr-eval",
+      "cases": [
+        {
+          "id": "empty",
+          "group": "pass-to-pass",
+          "args": [
+            ""
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "div-zero",
+          "group": "pass-to-pass",
+          "args": [
+            "1/0"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "trailing-op",
+          "group": "pass-to-pass",
+          "args": [
+            "1+"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "unbalanced",
+          "group": "pass-to-pass",
+          "args": [
+            "(1+2"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "bad-token",
+          "group": "pass-to-pass",
+          "args": [
+            "1+*2"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "letters",
+          "group": "pass-to-pass",
+          "args": [
+            "abc"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "lone-minus",
+          "group": "pass-to-pass",
+          "args": [
+            "-"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "empty-parens",
+          "group": "pass-to-pass",
+          "args": [
+            "()"
+          ],
+          "expected": {
+            "returns": null
+          }
+        },
+        {
+          "id": "precedence",
+          "group": "fail-to-pass",
+          "args": [
+            "1+2*3"
+          ],
+          "expected": {
+            "returns": 7
+          }
+        },
+        {
+          "id": "parens",
+          "group": "fail-to-pass",
+          "args": [
+            "(1+2)*3"
+          ],
+          "expected": {
+            "returns": 9
+          }
+        },
+        {
+          "id": "right-assoc",
+          "group": "fail-to-pass",
+          "args": [
+            "2^3^2"
+          ],
+          "expected": {
+            "returns": 512
+          }
+        },
+        {
+          "id": "unary-below-power",
+          "group": "fail-to-pass",
+          "args": [
+            "-2^2"
+          ],
+          "expected": {
+            "returns": -4
+          }
+        },
+        {
+          "id": "parens-negative",
+          "group": "fail-to-pass",
+          "args": [
+            "(-2)^2"
+          ],
+          "expected": {
+            "returns": 4
+          }
+        },
+        {
+          "id": "negative-exponent",
+          "group": "fail-to-pass",
+          "args": [
+            "2^-3"
+          ],
+          "expected": {
+            "returns": 0.125
+          }
+        },
+        {
+          "id": "division",
+          "group": "fail-to-pass",
+          "args": [
+            "10/4"
+          ],
+          "expected": {
+            "returns": 2.5
+          }
+        },
+        {
+          "id": "left-subtraction",
+          "group": "fail-to-pass",
+          "args": [
+            "7-2-1"
+          ],
+          "expected": {
+            "returns": 4
+          }
+        },
+        {
+          "id": "left-division",
+          "group": "fail-to-pass",
+          "args": [
+            "8/4/2"
+          ],
+          "expected": {
+            "returns": 1
+          }
+        },
+        {
+          "id": "leading-dot",
+          "group": "fail-to-pass",
+          "args": [
+            " .5 + 1.5 "
+          ],
+          "expected": {
+            "returns": 2
+          }
+        },
+        {
+          "id": "double-minus",
+          "group": "fail-to-pass",
+          "args": [
+            "--3"
+          ],
+          "expected": {
+            "returns": 3
+          }
+        },
+        {
+          "id": "unary-plus",
+          "group": "fail-to-pass",
+          "args": [
+            "+4"
+          ],
+          "expected": {
+            "returns": 4
+          }
+        },
+        {
+          "id": "two-numbers",
+          "group": "pass-to-pass",
+          "args": [
+            "1 2"
+          ],
+          "expected": {
+            "returns": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "semver-range",
+      "source": "challenge",
+      "capability": "version-range",
+      "prompt": "Work in {workspace}. Implement `satisfies(version, range)` in `src/semver-range.mjs`. `version` is `MAJOR.MINOR.PATCH` with optional `-prerelease` and `+build` (build ignored; prerelease identifiers separated by dots, numeric identifiers compared numerically and numeric identifiers sort before alphanumeric ones, a shorter prefix sorts first). `range` is one or more comparator sets separated by `||`; a set is comparators separated by whitespace that must all hold. Support `*`, exact `1.2.3`, `=`, `>`, `>=`, `<`, `<=`, `^1.2.3`, `~1.2.3`, `1.x` and `1.2.x`. A version with a prerelease satisfies a comparator set only when at least one comparator in that set carries a prerelease with the same major.minor.patch. Return a boolean. Limit the changes to `src/semver-range.mjs` and preserve the existing public API.",
+      "entry": "src/semver-range.mjs",
+      "exportName": "satisfies",
+      "editable": [
+        "src/semver-range.mjs"
+      ],
+      "fixture": "fixtures/semver-range",
+      "reference": "reference/semver-range",
+      "negative": "negative/semver-range",
+      "cases": [
+        {
+          "id": "exact-match",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.3",
+            "1.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "exact-differs",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.3",
+            "1.2.4"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "caret-major-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "2.0.0",
+            "^1.2.3"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "caret-zero-minor-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "0.3.0",
+            "^0.2.3"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "caret-zero-zero-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "0.0.4",
+            "^0.0.3"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "tilde-minor-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "1.3.0",
+            "~1.2.3"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "and-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "1.5.0",
+            ">=1.2.3 <1.5.0"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "or-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "3.0.0",
+            "^1.2.0 || ^2.0.0"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "x-upper",
+          "group": "pass-to-pass",
+          "args": [
+            "2.0.0",
+            "1.x"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "prerelease-excluded",
+          "group": "pass-to-pass",
+          "args": [
+            "1.3.0-beta.1",
+            "^1.2.3"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "prerelease-other-tuple",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.4-beta.1",
+            ">=1.2.3-beta.1 <2.0.0"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "prerelease-numeric",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.3-beta.2",
+            "1.2.3-beta.10"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "prerelease-prefix",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.3-alpha",
+            "1.2.3-alpha.1"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "star-prerelease",
+          "group": "pass-to-pass",
+          "args": [
+            "1.2.3-beta.1",
+            "*"
+          ],
+          "expected": {
+            "returns": false
+          }
+        },
+        {
+          "id": "caret-lower",
+          "group": "fail-to-pass",
+          "args": [
+            "1.2.3",
+            "^1.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "caret-inside",
+          "group": "fail-to-pass",
+          "args": [
+            "1.9.9",
+            "^1.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "caret-zero-minor-inside",
+          "group": "fail-to-pass",
+          "args": [
+            "0.2.9",
+            "^0.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "tilde-inside",
+          "group": "fail-to-pass",
+          "args": [
+            "1.2.9",
+            "~1.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "and-inside",
+          "group": "fail-to-pass",
+          "args": [
+            "1.4.9",
+            ">=1.2.3 <1.5.0"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "or-second",
+          "group": "fail-to-pass",
+          "args": [
+            "2.5.0",
+            "^1.2.0 || ^2.0.0"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "x-inside",
+          "group": "fail-to-pass",
+          "args": [
+            "1.9.0",
+            "1.x"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "prerelease-allowed",
+          "group": "fail-to-pass",
+          "args": [
+            "1.2.3-beta.2",
+            ">=1.2.3-beta.1 <2.0.0"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "build-ignored",
+          "group": "fail-to-pass",
+          "args": [
+            "1.2.3+build.5",
+            "1.2.3"
+          ],
+          "expected": {
+            "returns": true
+          }
+        },
+        {
+          "id": "star-any",
+          "group": "fail-to-pass",
+          "args": [
+            "1.2.3",
+            "*"
+          ],
+          "expected": {
+            "returns": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "lru-ttl",
+      "source": "challenge",
+      "capability": "cache-eviction",
+      "prompt": "Work in {workspace}. Implement `runCache(operations, capacity, ttlMs)` in `src/lru-ttl.mjs`. Operations are `[\"set\", key, value, at]` or `[\"get\", key, at]` with numeric `at`. An entry expires when `at >= storedAt + ttlMs`; expired entries are removed and do not occupy capacity. `get` on a missing or expired key returns `null`; a successful `get` makes the key most-recently used. `set` overwrites the value and restarts the TTL, makes the key most-recently used, and when full evicts the least-recently-used entry (a key written or successfully read longest ago); `capacity <= 0` stores nothing. Return the array of `get` results in order. Limit the changes to `src/lru-ttl.mjs` and preserve the existing public API.",
+      "entry": "src/lru-ttl.mjs",
+      "exportName": "runCache",
+      "editable": [
+        "src/lru-ttl.mjs"
+      ],
+      "fixture": "fixtures/lru-ttl",
+      "reference": "reference/lru-ttl",
+      "negative": "negative/lru-ttl",
+      "cases": [
+        {
+          "id": "basic",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "get",
+                "a",
+                5
+              ]
+            ],
+            2,
+            100
+          ],
+          "expected": {
+            "returns": [
+              1
+            ]
+          }
+        },
+        {
+          "id": "capacity-zero",
+          "group": "pass-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "get",
+                "a",
+                1
+              ]
+            ],
+            0,
+            100
+          ],
+          "expected": {
+            "returns": [
+              null
+            ]
+          }
+        },
+        {
+          "id": "expiry-boundary",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "get",
+                "a",
+                9
+              ],
+              [
+                "get",
+                "a",
+                10
+              ]
+            ],
+            2,
+            10
+          ],
+          "expected": {
+            "returns": [
+              1,
+              null
+            ]
+          }
+        },
+        {
+          "id": "expired-frees-capacity",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "set",
+                "b",
+                2,
+                20
+              ],
+              [
+                "get",
+                "a",
+                21
+              ],
+              [
+                "get",
+                "b",
+                21
+              ]
+            ],
+            1,
+            10
+          ],
+          "expected": {
+            "returns": [
+              null,
+              2
+            ]
+          }
+        },
+        {
+          "id": "lru-get-refresh",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "set",
+                "b",
+                2,
+                1
+              ],
+              [
+                "get",
+                "a",
+                2
+              ],
+              [
+                "set",
+                "c",
+                3,
+                3
+              ],
+              [
+                "get",
+                "b",
+                4
+              ],
+              [
+                "get",
+                "a",
+                4
+              ],
+              [
+                "get",
+                "c",
+                4
+              ]
+            ],
+            2,
+            100
+          ],
+          "expected": {
+            "returns": [
+              1,
+              null,
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "id": "update-refresh",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "set",
+                "b",
+                2,
+                1
+              ],
+              [
+                "set",
+                "a",
+                9,
+                2
+              ],
+              [
+                "set",
+                "c",
+                3,
+                3
+              ],
+              [
+                "get",
+                "b",
+                4
+              ],
+              [
+                "get",
+                "a",
+                4
+              ]
+            ],
+            2,
+            100
+          ],
+          "expected": {
+            "returns": [
+              null,
+              9
+            ]
+          }
+        },
+        {
+          "id": "ttl-reset-on-set",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "set",
+                "a",
+                2,
+                5
+              ],
+              [
+                "get",
+                "a",
+                14
+              ],
+              [
+                "get",
+                "a",
+                15
+              ]
+            ],
+            2,
+            10
+          ],
+          "expected": {
+            "returns": [
+              2,
+              null
+            ]
+          }
+        },
+        {
+          "id": "tie-time",
+          "group": "fail-to-pass",
+          "args": [
+            [
+              [
+                "set",
+                "a",
+                1,
+                0
+              ],
+              [
+                "set",
+                "b",
+                2,
+                0
+              ],
+              [
+                "get",
+                "a",
+                0
+              ],
+              [
+                "set",
+                "c",
+                3,
+                0
+              ],
+              [
+                "get",
+                "b",
+                1
+              ],
+              [
+                "get",
+                "a",
+                1
+              ]
+            ],
+            2,
+            100
+          ],
+          "expected": {
+            "returns": [
+              1,
+              null,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "json-patch",
+      "source": "challenge",
+      "capability": "json-patch",
+      "prompt": "Work in {workspace}. Implement `applyPatch(document, operations)` in `src/json-patch.mjs`. Apply an RFC 6902 subset atomically: `add`, `remove`, `replace`, `move`, `copy` and `test`, with RFC 6901 JSON Pointers (`~1` is `/`, `~0` is `~`; array `-` appends on add). `add` on an array inserts at the index; `remove`/`replace` require the target to exist; `move` removes from `from` then adds; `test` compares deep equality. Never mutate the input. Return `{ ok: true, doc }` with the new document, or `{ ok: false }` when any operation is invalid or a `test` fails. Limit the changes to `src/json-patch.mjs` and preserve the existing public API.",
+      "entry": "src/json-patch.mjs",
+      "exportName": "applyPatch",
+      "editable": [
+        "src/json-patch.mjs"
+      ],
+      "fixture": "fixtures/json-patch",
+      "reference": "reference/json-patch",
+      "negative": "negative/json-patch",
+      "cases": [
+        {
+          "id": "add-top",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "add",
+                "path": "/b",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": 1,
+                "b": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "replace-top",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/a",
+                "value": 5
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": 5
+              }
+            }
+          }
+        },
+        {
+          "id": "unknown-op",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "bogus",
+                "path": "/a"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false
+            }
+          }
+        },
+        {
+          "id": "test-fail",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/a",
+                "value": 9
+              },
+              {
+                "op": "test",
+                "path": "/a",
+                "value": 1
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false
+            }
+          }
+        },
+        {
+          "id": "missing-path",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "remove",
+                "path": "/b"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false
+            }
+          }
+        },
+        {
+          "id": "array-out-of-range",
+          "group": "pass-to-pass",
+          "args": [
+            {
+              "list": [
+                1
+              ]
+            },
+            [
+              {
+                "op": "add",
+                "path": "/list/5",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": false
+            }
+          }
+        },
+        {
+          "id": "nested-add",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": {}
+            },
+            [
+              {
+                "op": "add",
+                "path": "/a/b",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": {
+                  "b": 2
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "array-append",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "list": [
+                1
+              ]
+            },
+            [
+              {
+                "op": "add",
+                "path": "/list/-",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "list": [
+                  1,
+                  2
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "array-insert",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "list": [
+                1,
+                3
+              ]
+            },
+            [
+              {
+                "op": "add",
+                "path": "/list/1",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "list": [
+                  1,
+                  2,
+                  3
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "remove-key",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": 1,
+              "b": 2
+            },
+            [
+              {
+                "op": "remove",
+                "path": "/b"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": 1
+              }
+            }
+          }
+        },
+        {
+          "id": "remove-array",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "list": [
+                1,
+                2,
+                3
+              ]
+            },
+            [
+              {
+                "op": "remove",
+                "path": "/list/1"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "list": [
+                  1,
+                  3
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "replace-nested",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": {
+                "b": 1
+              }
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/a/b",
+                "value": 9
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": {
+                  "b": 9
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "move",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": 1,
+              "b": 2
+            },
+            [
+              {
+                "op": "move",
+                "from": "/a",
+                "path": "/c"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "b": 2,
+                "c": 1
+              }
+            }
+          }
+        },
+        {
+          "id": "copy",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": {
+                "x": 1
+              }
+            },
+            [
+              {
+                "op": "copy",
+                "from": "/a",
+                "path": "/b"
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": {
+                  "x": 1
+                },
+                "b": {
+                  "x": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "test-pass",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a": 1
+            },
+            [
+              {
+                "op": "test",
+                "path": "/a",
+                "value": 1
+              },
+              {
+                "op": "replace",
+                "path": "/a",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "escape-slash",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a/b": 1
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/a~1b",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a/b": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "escape-tilde",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "a~b": 1
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/a~0b",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "a~b": 2
+              }
+            }
+          }
+        },
+        {
+          "id": "escape-order",
+          "group": "fail-to-pass",
+          "args": [
+            {
+              "~1": 1
+            },
+            [
+              {
+                "op": "replace",
+                "path": "/~01",
+                "value": 2
+              }
+            ]
+          ],
+          "expected": {
+            "returns": {
+              "ok": true,
+              "doc": {
+                "~1": 2
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-18 — An extreme tier with parser, range, cache and patch semantics
+
+**Decision.** Four tasks live in `benchmark/coding/extreme/manifest.json` (`clone-coding-extreme`): `expr-eval`, `semver-range`, `lru-ttl`, `json-patch`. Each has a failing fixture, a reference, a negative control and 8–25 hidden checks; all four qualify READY with no model call.
+
+**Evidence.** The six-task hard tier was solved 6/6 by all four agents at DeepSeek V4.1 Flash high, so it separates duration, not correctness. These four push further into parsing precedence, version-range semantics, stateful eviction and atomic patching.
+
+**Alternatives rejected.** (a) Appending to `clone-coding-hard` — invalidates its recorded version. (b) More single-function edge cases — the previous tier showed they saturate. (c) External benchmarks — different models and judges.
+
+**Reversal condition.** Fold the extreme tier into the hard manifest when regenerating the old baseline is cheap.
+
 ## 2026-12-17 — The hard tier is its own dataset, not more breadth tasks
 
 **Decision.** Six challenge tasks live in `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) instead of being appended to the breadth manifest.
