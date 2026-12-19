@@ -429,14 +429,38 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && offered.some((tool) => tool.risk === "write");
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
-            sourceWriteOccurred = true;
-            passingChecks.clear();
-            if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
-              editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
-              if (editExcerpts.length > 4) editExcerpts.shift();
-            }
-          })),
+          tools: offered.map((tool) => {
+            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
+              sourceWriteOccurred = true;
+              passingChecks.clear();
+              if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
+                editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
+                if (editExcerpts.length > 4) editExcerpts.shift();
+              }
+            });
+            const testsTool = tool.name === "write_file" || tool.name === "edit_file"
+              ? offered.find((candidate) => candidate.name === "run_tests")
+              : undefined;
+            if (testsTool === undefined) return spec;
+            const base = spec.run;
+            return {
+              ...spec,
+              run: async (input, context) => {
+                const result = await base(input, context);
+                if (result.isError === true) return result;
+                // The Kernel runs the workspace's tests itself after every
+                // successful write and hands the output back with the write
+                // result, so verification does not depend on the model
+                // choosing to call run_tests.
+                // 写成功后 Kernel 自己运行工作区测试，并把输出随写结果一起交回；验证不依赖模型
+                // 主动调用 run_tests。
+                const tests = await testsTool.run({ name: "run_tests", input: {} }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
+                testsRunSinceWrite = tests.isError !== true;
+                testsPrompted = false;
+                return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
+              },
+            };
+          }),
           messages,
           maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
