@@ -105,6 +105,14 @@ const state = {
   outlineOpen: false,
   outlineTargets: [],
   outlineFrame: 0,
+  // The command palette is a keyboard-first launcher over existing owner
+  // actions. It never owns a second copy of an action.
+  // 命令面板是覆盖既有所有者动作的键盘优先启动器，不拥有动作的第二份实现。
+  commandPaletteOpen: false,
+  commandPaletteIndex: 0,
+  commandPaletteItems: [],
+  commandPaletteReturnFocus: null,
+  theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
 // 与服务端解析器及 Claude 应用的每消息上限一致。
@@ -816,6 +824,72 @@ function applyChrome(locale, strings) {
   if (state.toolsCatalog) renderToolsCatalog(state.toolsCatalog);
   if (state.toolsStack.length > 0) renderToolsDetail();
 }
+
+/**
+ * Apply the owner's appearance choice. `system` follows the OS and is the
+ * default; the explicit choices exist for screenshots, low-light work, and
+ * contrast debugging.
+ * 应用所有者的外观选择。`system` 跟随系统且为默认；显式选择用于截图、低光工作与对比度调试。
+ */
+function applyTheme(theme, { persist = true } = {}) {
+  const next = ["system", "light", "dark"].includes(theme) ? theme : "system";
+  state.theme = next;
+  document.documentElement.dataset.theme = next;
+  if (persist) localStorage.setItem("clone-ai:theme", next);
+  const select = $("config-theme");
+  if (select && select.value !== next) select.value = next;
+}
+
+function initTheme() {
+  applyTheme(localStorage.getItem("clone-ai:theme") || "system", { persist: false });
+  const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+  media?.addEventListener?.("change", () => {
+    if (state.theme === "system") applyTheme("system", { persist: false });
+  });
+}
+
+/**
+ * Modal focus isolation. The app shell becomes inert while a dialog owns the
+ * interaction; the dialog restores the previous focus when it closes.
+ * 模态焦点隔离。对话框拥有交互时应用外壳变为 inert；关闭后恢复之前焦点。
+ */
+function setModalInert(active) {
+  const shell = document.querySelector(".app-shell");
+  const anyOpen = active || ["settings-modal", "schedule-modal", "confirm-modal", "command-palette"]
+    .some((id) => $(id)?.getAttribute("aria-hidden") === "false");
+  if (shell instanceof HTMLElement) shell.inert = anyOpen;
+  document.body.classList.toggle("modal-open", anyOpen);
+}
+
+function focusableElements(root) {
+  if (!(root instanceof HTMLElement)) return [];
+  return [...root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+    .filter((element) => element instanceof HTMLElement && !element.hidden && element.getAttribute("aria-hidden") !== "true");
+}
+
+function trapTabKey(event, root) {
+  if (event.key !== "Tab") return false;
+  const focusable = focusableElements(root);
+  if (focusable.length === 0) return false;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+    return true;
+  }
+  if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+    return true;
+  }
+  return false;
+}
+
+function isEditableTarget(target) {
+  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+}
+
 const api = async (path, options = {}) => {
   const headers = new Headers(options.headers);
   if (window.CLONE_AI_TOKEN) headers.set("x-clone-ai-token", window.CLONE_AI_TOKEN);
@@ -3093,11 +3167,31 @@ function markdownTableMarkup(table) {
   const csvAttribute = escape(csv).replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
   return `<div class="md-table-wrap"><div class="md-table-tools"><button class="md-table-export" type="button" data-export-table data-export-csv="${csvAttribute}" title="导出 CSV（Excel 可直接打开）" aria-label="导出这张表为 CSV">导出 CSV</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
+/**
+ * A small, truthful diff renderer for fenced `diff` blocks. It marks added,
+ * removed, hunk and context lines; it does not pretend to be a code editor or
+ * invent line numbers the tool did not return.
+ * fenced `diff` 块的小而诚实的渲染器。它标记新增、删除、hunk 与上下文行；不冒充代码
+ * 编辑器，也不编造工具没有返回的行号。
+ */
+function diffMarkup(code) {
+  const lines = String(code ?? "").replace(/^\n+|\n+$/g, "").split("\n");
+  return `<div class="md-diff" role="group" aria-label="代码差异"><div class="md-diff__head"><span>diff</span><span>${lines.length} 行</span></div><pre class="md-diff__body">${lines.map((line) => {
+    const tone = line.startsWith("+") && !line.startsWith("+++") ? "added"
+      : line.startsWith("-") && !line.startsWith("---") ? "removed"
+        : line.startsWith("@@") ? "hunk"
+          : "context";
+    return `<span class="md-diff__line md-diff__line--${tone}">${escape(line) || " "}</span>`;
+  }).join("")}</pre></div>`;
+}
 function richText(value) {
   const blocks = [];
   const source = String(value ?? "").replace(/\r\n?/g, "\n")
     .replace(/```(\w*)\n?([\s\S]*?)```/g, (match, lang, code) => {
-      const index = blocks.push(`<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code>复制</button><pre class="md-code"><code>${escape(code.replace(/^\n+|\n+$/g, ""))}</code></pre></div>`) - 1;
+      const body = String(lang).toLowerCase() === "diff"
+        ? diffMarkup(code)
+        : `<pre class="md-code"><code>${escape(code.replace(/^\n+|\n+$/g, ""))}</code></pre>`;
+      const index = blocks.push(`<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code>复制</button>${body}</div>`) - 1;
       return `\n\u0000BLOCK${index}\u0000\n`;
     });
   // Tables leave the source before escaping; their generated markup is restored
@@ -3822,6 +3916,122 @@ function currentStream() {
   return state.streams.get(state.selectedId);
 }
 function stopActiveTurn() { currentStream()?.stop(); }
+
+function commandPaletteCommands() {
+  const sessions = (state.dashboard?.sessions || []).filter((session) => session.id !== state.selectedId).slice(0, 8);
+  return [
+    { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
+    { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
+    { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
+    { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
+    { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
+    { id: "settings-agents", label: "设置：Agent", detail: "模型、网关与 Worker 目录", icon: "users", run: () => { openSettings(); selectSettingsSection("agents"); } },
+    { id: "settings-tools", label: "设置：工具与技能", detail: "MCP、技能与市场", icon: "layers", run: () => { openSettings(); selectSettingsSection("tools"); } },
+    { id: "settings-memory", label: "设置：记忆与数据", detail: "记忆库、导出与候选", icon: "book", run: () => { openSettings(); selectSettingsSection("memory"); } },
+    { id: "settings-audit", label: "设置：审计与轨迹", detail: "回合、运行记录与工具调用", icon: "terminal", run: () => { openSettings(); selectSettingsSection("audit"); } },
+    { id: "settings-safety", label: "设置：权限与安全", detail: "自主档位与外部动作确认", icon: "shield", run: () => { openSettings(); selectSettingsSection("safety"); } },
+    ...sessions.map((session) => ({
+      id: `session-${session.id}`,
+      label: session.title || session.preview || session.id,
+      detail: session.kind === "conversation" ? "打开对话" : "打开任务记录",
+      icon: "chat",
+      run: () => { void selectSession(session.id, { scrollToBottom: true }); },
+    })),
+  ];
+}
+
+function renderCommandPalette(query = "") {
+  const normalized = query.trim().toLowerCase();
+  const all = commandPaletteCommands();
+  const items = normalized.length === 0
+    ? all
+    : all.filter((item) => `${item.label} ${item.detail}`.toLowerCase().includes(normalized));
+  state.commandPaletteItems = items;
+  state.commandPaletteIndex = Math.min(state.commandPaletteIndex, Math.max(0, items.length - 1));
+  const list = $("command-palette-list");
+  if (!list) return;
+  list.innerHTML = items.length === 0
+    ? `<div class="command-palette__empty">没有匹配的动作</div>`
+    : items.map((item, index) => `<button class="command-palette__item" type="button" role="option" id="command-palette-item-${index}" aria-selected="${index === state.commandPaletteIndex}" data-command-id="${escape(item.id)}">${icon(item.icon)}<span><strong>${escape(item.label)}</strong><small>${escape(item.detail)}</small></span>${item.keys ? `<em>${escape(item.keys)}</em>` : ""}</button>`).join("");
+  const active = list.querySelector(`[data-command-id="${CSS.escape(items[state.commandPaletteIndex]?.id || "")}"]`);
+  active?.setAttribute("aria-selected", "true");
+  $("command-palette-input")?.setAttribute("aria-activedescendant", items.length === 0 ? "" : `command-palette-item-${state.commandPaletteIndex}`);
+}
+
+function openCommandPalette(query = "") {
+  if (state.commandPaletteOpen) {
+    $("command-palette-input")?.focus();
+    return;
+  }
+  state.commandPaletteOpen = true;
+  state.commandPaletteIndex = 0;
+  state.commandPaletteReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const modal = $("command-palette");
+  modal?.setAttribute("aria-hidden", "false");
+  setModalInert(true);
+  const input = $("command-palette-input");
+  if (input) {
+    input.value = query;
+    renderCommandPalette(query);
+    input.focus();
+  }
+}
+
+function closeCommandPalette({ restoreFocus = true } = {}) {
+  if (!state.commandPaletteOpen) return;
+  state.commandPaletteOpen = false;
+  $("command-palette")?.setAttribute("aria-hidden", "true");
+  setModalInert(false);
+  const previous = state.commandPaletteReturnFocus;
+  state.commandPaletteReturnFocus = null;
+  if (restoreFocus && previous instanceof HTMLElement && document.contains(previous)) previous.focus();
+}
+
+function runCommandPaletteItem(item) {
+  if (!item) return;
+  closeCommandPalette({ restoreFocus: false });
+  item.run();
+}
+
+function handleCommandPaletteKeydown(event) {
+  if (!state.commandPaletteOpen) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeCommandPalette();
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const count = state.commandPaletteItems.length;
+    if (count === 0) return;
+    state.commandPaletteIndex = (state.commandPaletteIndex + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+    renderCommandPalette($("command-palette-input")?.value || "");
+    return;
+  }
+  if (event.key === "Enter") {
+    event.preventDefault();
+    runCommandPaletteItem(state.commandPaletteItems[state.commandPaletteIndex]);
+  }
+}
+
+$("command-palette-input")?.addEventListener("input", (event) => {
+  state.commandPaletteIndex = 0;
+  renderCommandPalette(event.target instanceof HTMLInputElement ? event.target.value : "");
+});
+$("command-palette-input")?.addEventListener("keydown", handleCommandPaletteKeydown);
+$("command-palette-list")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-command-id]");
+  if (!button) return;
+  runCommandPaletteItem(state.commandPaletteItems.find((item) => item.id === button.dataset.commandId));
+});
+$("command-palette")?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-command-close]")) closeCommandPalette();
+});
+$("config-theme")?.addEventListener("change", (event) => {
+  if (event.target instanceof HTMLSelectElement) applyTheme(event.target.value);
+});
+
 /**
  * The send slot reflects the selected conversation, not the whole window.
  * 发送槽位反映所选对话的状态，而不是整个窗口。
@@ -3931,8 +4141,9 @@ async function createSession(query) { const button = $("submit"); button.disable
   inner.appendChild(queryCard);
   const card = document.createElement("article"); card.className = "log-entry log-entry--live";
   card.dataset.logStatus = "started";
-  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small></div><div class="log-entry-body"><div class="log-step"><span class="log-step-label">结果</span><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><div class="tool-timeline" data-tool-timeline hidden></div><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
+  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small></div><div class="log-entry-body"><div class="log-step"><span class="log-step-label">结果</span><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><div class="tool-timeline" data-tool-timeline role="status" aria-live="polite" aria-label="工具调用" hidden></div><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
   inner.appendChild(card);
+  $("conversation").setAttribute("aria-busy", "true");
   const target = card.querySelector(".clone-text");
   const liveStatus = card.querySelector("[data-live-status]");
   const pending = card.querySelector("[data-response-pending]");
@@ -3974,7 +4185,12 @@ async function createSession(query) { const button = $("submit"); button.disable
     }).join("");
   };
   const noteTool = (payload) => {
-    const key = `${payload.tool}`;
+    // A turn may call the same tool twice concurrently. The call id is the
+    // only stable identity; keying by tool name merged those rows and made the
+    // timeline lie about completion order.
+    // 一个回合可能并发调用同一工具两次。调用 id 才是唯一稳定身份；按工具名合并行会让
+    // 时间线谎报完成顺序。
+    const key = payload.toolCallId || `${payload.tool}-${timelineRows.size}`;
     const previous = timelineRows.get(key) ?? { tool: payload.tool, phase: "started" };
     timelineRows.set(key, { ...previous, ...payload });
     renderTimeline();
@@ -4212,6 +4428,7 @@ async function createSession(query) { const button = $("submit"); button.disable
     if (pendingTimer !== null) clearInterval(pendingTimer);
     target.removeAttribute("data-streaming");
     target.classList.remove("is-streaming");
+    $("conversation").removeAttribute("aria-busy");
   }
   if (failed) {
     await api("/api/main-agent/interruptions", {
@@ -4257,15 +4474,15 @@ async function reject(id) { const button = document.querySelector(`[data-reject=
 async function reviewResult(id, decision) { const message = decision === "accept" ? t("review-accept-confirm") : t("review-reject-confirm"); if (!(await confirmDialog(message, t("confirm")))) return; try { const result = await api(`/api/runs/${encodeURIComponent(id)}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision }) }); await refresh({ preserveScroll: true, scrollToBottom: true }); announce(result.status === "waiting_review" ? t("status-review") : t("review-saved")); } catch (error) { announce(error.message, true); } }
 function resizeComposer() { const input = $("query"); input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 132)}px`; }
 function renderScheduleOptions() { const kind = $("schedule-kind").value; const options = $("schedule-options"); $("schedule-time").hidden = kind === "interval"; $("schedule-time").required = kind !== "interval"; if (kind === "interval") { options.innerHTML = `<label>每隔</label><input id="schedule-interval-value" type="number" min="1" max="10080" value="30" aria-label="间隔时长"/><select id="schedule-interval-unit" aria-label="间隔单位"><option value="1">分钟</option><option value="60">小时</option></select><span class="schedule-cron-help">按固定间隔触发，例如每隔 5 分钟；首次触发要等一个间隔，客户端关闭期间错过的不会补跑。</span>`; return; } if (kind === "weekly") { options.innerHTML = `<label>在这些日子执行：</label>${["日", "一", "二", "三", "四", "五", "六"].map((day, index) => `<label><input type="checkbox" name="schedule-weekday" value="${index}" ${index === 1 ? "checked" : ""}/>周${day}</label>`).join("")}`; return; } if (kind === "monthly") { options.innerHTML = `<label>每月 <input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } if (kind === "yearly") { options.innerHTML = `<label>每年 <select id="schedule-month">${Array.from({ length: 12 }, (_, index) => `<option value="${index + 1}">${index + 1} 月</option>`).join("")}</select><input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } options.innerHTML = `<span class="schedule-cron-help">每天在所选时间触发；如果客户端稍后启动，当天会补触发一次。</span>`; }
-function openSchedules() { notifyDesktopNavigation("schedules"); $("schedule-modal").setAttribute("aria-hidden", "false"); renderScheduleOptions(); $("schedule-query").focus(); }
+function openSchedules() { notifyDesktopNavigation("schedules"); $("schedule-modal").setAttribute("aria-hidden", "false"); setModalInert(true); renderScheduleOptions(); $("schedule-query").focus(); }
 function focusComposerIfVisible() {
   setTimeout(() => {
     const settingsOpen = $("settings-modal").getAttribute("aria-hidden") === "false";
     const schedulesOpen = $("schedule-modal").getAttribute("aria-hidden") === "false";
-    if (!settingsOpen && !schedulesOpen && !document.body.classList.contains("sidebar-open")) $("query").focus();
+    if (!settingsOpen && !schedulesOpen && !state.commandPaletteOpen && !document.body.classList.contains("sidebar-open")) $("query").focus();
   }, 40);
 }
-function closeSchedules() { $("schedule-modal").setAttribute("aria-hidden", "true"); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
+function closeSchedules() { $("schedule-modal").setAttribute("aria-hidden", "true"); setModalInert(false); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
 function selectSettingsSection(section, forceReset = false, options = {}) {
   const content = document.querySelector(".settings-content");
   const previous = state.settingsSection;
@@ -4315,14 +4532,47 @@ function moveSettingsFocus(direction) {
   target.focus();
 }
 
-function openSettings() { selectSettingsSection(state.settingsSection); $("settings-modal").setAttribute("aria-hidden", "false"); }
-function closeSettings() { $("settings-modal").setAttribute("aria-hidden", "true"); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
+function openSettings() { selectSettingsSection(state.settingsSection); $("settings-modal").setAttribute("aria-hidden", "false"); setModalInert(true); }
+function closeSettings() { $("settings-modal").setAttribute("aria-hidden", "true"); setModalInert(false); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
 async function createSchedule(query) { const button = $("schedule-create"); const kind = $("schedule-kind").value; const body = { query, kind, time: $("schedule-time").value }; if (kind === "weekly") body.weekdays = [...document.querySelectorAll('input[name="schedule-weekday"]:checked')].map((input) => Number(input.value)); if (kind === "monthly" || kind === "yearly") body.dayOfMonth = Number($("schedule-day").value); if (kind === "yearly") body.month = Number($("schedule-month").value); if (kind === "interval") body.intervalMinutes = Math.max(1, Math.floor(Number($("schedule-interval-value").value) || 0)) * Number($("schedule-interval-unit").value); button.disabled = true; try { await api("/api/schedules", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); $("schedule-query").value = ""; await refresh(); announce("定时任务已保存到本地运行时。"); } catch (error) { announce(error.message, true); } finally { button.disabled = false; } }
 async function setScheduleEnabled(id, enabled) { try { await api(`/api/schedules/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) }); await refresh(); announce(enabled ? "定时任务已启用。" : "定时任务已暂停。"); } catch (error) { announce(error.message, true); } }
 async function resolveScheduleOccurrence(id, resolution) { const message = resolution === "retry" ? t("schedule-retry-confirm") : t("schedule-dismiss-confirm"); if (!(await confirmDialog(message, t("confirm")))) return; try { await api(`/api/schedules/occurrences/${encodeURIComponent(id)}/resolve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resolution }) }); await refresh(); announce(t("schedule-resolved")); } catch (error) { announce(error.message, true); } }
 async function resolveReportDelivery(day, resolution) { const message = resolution === "retry" ? t("report-retry-confirm") : t("report-dismiss-confirm"); if (!(await confirmDialog(message, t("confirm")))) return; try { await api(`/api/reporting/deliveries/${encodeURIComponent(day)}/resolve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resolution, confirmChecked: true }) }); await refresh(); announce(t("schedule-resolved")); } catch (error) { await refresh(); announce(error.message, true); } }
 async function searchMemories(query) { try { const result = await api(`/api/memory/governed/recall?q=${encodeURIComponent(query)}`); renderMemorySearch(result.matches || []); } catch (error) { announce(error.message, true); } }
-function confirmDialog(message, okLabel) { return new Promise((resolve) => { const modal = $("confirm-modal"); $("confirm-message").textContent = message; const ok = $("confirm-ok"); ok.textContent = okLabel || "确认"; modal.setAttribute("aria-hidden", "false"); const done = (result) => { modal.setAttribute("aria-hidden", "true"); ok.onclick = $("confirm-cancel").onclick = modal.onclick = null; resolve(result); }; ok.onclick = () => done(true); $("confirm-cancel").onclick = () => done(false); modal.onclick = (event) => { if (event.target === modal) done(false); }; }); }
+function confirmDialog(message, okLabel) {
+  return new Promise((resolve) => {
+    const modal = $("confirm-modal");
+    const ok = $("confirm-ok");
+    const cancel = $("confirm-cancel");
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    $("confirm-message").textContent = message;
+    ok.textContent = okLabel || "确认";
+    modal.setAttribute("aria-hidden", "false");
+    setModalInert(true);
+    const done = (result) => {
+      modal.setAttribute("aria-hidden", "true");
+      setModalInert(false);
+      document.removeEventListener("keydown", onKeydown, true);
+      ok.onclick = cancel.onclick = modal.onclick = null;
+      if (previous instanceof HTMLElement && document.contains(previous)) previous.focus();
+      resolve(result);
+    };
+    const onKeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        done(false);
+        return;
+      }
+      trapTabKey(event, modal);
+    };
+    ok.onclick = () => done(true);
+    cancel.onclick = () => done(false);
+    modal.onclick = (event) => { if (event.target === modal) done(false); };
+    document.addEventListener("keydown", onKeydown, true);
+    cancel.focus();
+  });
+}
 async function deleteSession(id) {
   // The main conversation is the pinned entry to the owner's original thread;
   // deleting it would remove the only way back to that thread.
@@ -4330,7 +4580,7 @@ async function deleteSession(id) {
   if (id === MAIN_CONVERSATION_ID) { announce("主对话始终保留在列表中。", true); return; }
   const session = (state.dashboard?.sessions || []).find((item) => item.id === id); const message = session?.kind === "conversation" ? `从列表删除这个对话？它的 ${session?.childCount || 0} 个任务会一起从列表移除。审计记录、记忆和备份会保留，但列表里不再显示。` : session?.parentId ? "从列表删除这条任务？审计记录会保留。" : "从列表删除这条任务？这不会删除本机审计日志、记忆或备份。"; if (!(await confirmDialog(message, "删除"))) return; try { await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }); state.scrollPositions.delete(id); state.openDisclosures.delete(id); state.disclosureScrollPositions.delete(id); if (state.selectedId === id) { state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); } await refresh({ preserveScroll: false }); announce("会话已从列表删除；审计记录仍然保留。"); } catch (error) { announce(error.message, true); } }
 $("session-list").addEventListener("click", (event) => { const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
-$("conversation-inner").addEventListener("click", (event) => { const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
+$("conversation-inner").addEventListener("click", (event) => { const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code, .md-diff__body"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
 $("conversation-inner").addEventListener("toggle", rememberDisclosure, true);
 $("conversation-inner").addEventListener("scroll", rememberDisclosureScroll, true);
 document.querySelector(".settings-nav")?.addEventListener("keydown", (event) => {
@@ -4526,7 +4776,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && currentStream() !== undefined) { event.preventDefault(); stopActiveTurn(); }
+  if (event.key === "Escape" && !state.commandPaletteOpen && currentStream() !== undefined) { event.preventDefault(); stopActiveTurn(); }
 });
 $("request-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("query").value.trim(); if (query.length === 0 && state.attachments.length === 0 && state.attachmentsPending.length === 0) { announce("请输入你想推进的事情，或添加图片/视频/文档。", true); return; } void createSession(query); });
 $("composer-model").addEventListener("change", saveComposerChoice);
@@ -4679,7 +4929,35 @@ $("query").addEventListener("keydown", (event) => {
   }
   if (!event.shiftKey) { event.preventDefault(); $("request-form").requestSubmit(); }
 });
-document.addEventListener("keydown", (event) => { if (event.key === "Escape") { setSidebarOpen(false); closeSchedules(); closeSettings(); setConversationOutline(false); } });
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented) return;
+  const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && key === "k") {
+    event.preventDefault();
+    openCommandPalette();
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && key === "n") {
+    event.preventDefault();
+    $("new-session").click();
+    return;
+  }
+  if (event.key === "?" && !isEditableTarget(event.target)) {
+    event.preventDefault();
+    openCommandPalette("?");
+    return;
+  }
+  if (event.key === "Escape") {
+    if (state.commandPaletteOpen) {
+      closeCommandPalette();
+      return;
+    }
+    setSidebarOpen(false);
+    closeSchedules();
+    closeSettings();
+    setConversationOutline(false);
+  }
+});
 function updateScrollBottom() { const viewport = $("conversation"); const far = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 160; $("scroll-bottom").classList.toggle("visible", far); }
 $("conversation").addEventListener("scroll", rememberCurrentScroll, { passive: true });
 $("conversation").addEventListener("scroll", updateScrollBottom, { passive: true });
@@ -4712,5 +4990,6 @@ window.openMobileBinding = openMobileBinding;
 window.selectSettingsSection = selectSettingsSection;
 window.setSidebarOpen = setSidebarOpen;
 window.cloneMarkdownForPreview = richText;
+initTheme();
 notifyDesktopNavigation("ready");
 if (location.protocol === "http:" || location.protocol === "https:") { void refresh({ preserveScroll: false }); state.refreshTimer = setInterval(() => { if (!document.hidden) void refresh(); }, 3000); }

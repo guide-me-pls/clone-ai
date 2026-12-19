@@ -210,6 +210,8 @@ export interface NativeMainAgentOptions {
 /** One tool-call progress event for the interface. 面向界面的单次工具调用进度事件。 */
 export interface NativeToolEvent {
   phase: "started" | "completed";
+  /** Stable identity for one tool call, so concurrent calls never merge in the UI. 单次工具调用的稳定身份，使并发调用不会在界面中合并。 */
+  toolCallId: string;
   tool: string;
   isError?: boolean;
   denied?: boolean;
@@ -519,7 +521,7 @@ ${listing}`;
       onEvent: async (event) => {
         if (event.type === "tool_started") {
           const inputSummary = summarizeArguments(event.arguments);
-          options.onToolEvent?.({ phase: "started", tool: event.tool });
+          options.onToolEvent?.({ phase: "started", toolCallId: event.toolCallId, tool: event.tool });
           await recordNativeToolStarted(turn, {
             toolCallId: event.toolCallId,
             tool: event.tool,
@@ -528,6 +530,7 @@ ${listing}`;
         } else if (event.type === "tool_completed") {
           options.onToolEvent?.({
             phase: "completed",
+            toolCallId: event.toolCallId,
             tool: event.tool,
             isError: event.isError,
             ...(event.denied === true ? { denied: true } : {}),

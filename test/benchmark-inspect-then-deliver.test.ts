@@ -69,8 +69,12 @@ async function temporaryDirectory(t: TestContext): Promise<string> {
   return directory;
 }
 
-async function runCell(t: TestContext, plan: Parameters<typeof startFakeEndpoint>[0]): Promise<{ code: number; stdout: string; record: RunRecord }> {
-  const endpoint = await startFakeEndpoint(plan);
+async function runCell(
+  t: TestContext,
+  plan: Parameters<typeof startFakeEndpoint>[0],
+  options: Parameters<typeof startFakeEndpoint>[1] = {},
+): Promise<{ code: number; stdout: string; record: RunRecord }> {
+  const endpoint = await startFakeEndpoint(plan, options);
   t.after(() => endpoint.close());
   const out = await temporaryDirectory(t);
   const result = await runMainAgent({ baseUrl: endpoint.baseUrl, out, args: CELL });
@@ -164,12 +168,14 @@ test("an informationOnly proposal fails the cell even when a file exists from el
   // 一次写入派发放了文件，同一回合又提案了一份声明 informationOnly 的只读计划：
   // 文件存在，而这项声明仍然误读了请求。
   const { code, stdout, record } = await runCell(t, [
-    WRITE_DISPATCH,
-    WORKER_WRITES_SUMMARY,
-    "pass",
-    { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
-    "pass",
-  ]);
+  ], {
+    mainPlan: [
+      WRITE_DISPATCH,
+      { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
+      "pass",
+    ],
+    workerPlan: [WORKER_WRITES_SUMMARY, "pass"],
+  });
   assert.equal(code, 1, stdout);
   const sample = record.records[0]!;
   assert.equal(sample.passed, false);

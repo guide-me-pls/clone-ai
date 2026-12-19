@@ -6,6 +6,18 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-19 — The desktop uses a quiet workbench, not a chat skin
+
+**Decision.** The desktop UI gets one semantic design-token source, a light/dark/system theme, a command palette, consistent keyboard shortcuts, and focus-managed modal dialogs. The visual language is the owner's own “quiet workbench”: warm paper surfaces, moss accent, thin rules, a left thread rail, and a main reading column. It borrows interaction contracts from Codex and Claude Code Desktop (explicit composer state, command discovery, focus containment, semantic status, bounded rendering) but does not copy their proprietary assets, copy, or component implementations.
+
+**Evidence.** The current desktop has four competing token layers (`style.css`, `components.css`, `audit.css`, `memory.css`), 504 hard-coded colors in `components.css` alone, seven `.app-shell` overrides and six `.composer` overrides. `⌘N` is displayed but has no handler; `#conversation` is one large live region; `confirm-modal` has no Escape, focus trap or focus restore; settings/schedule dialogs use `role="region"` without background inert; the tool timeline keys rows by tool name instead of `toolCallId`; and there is no diff renderer or command palette. These are observable product gaps, not taste claims. The UI audit reports are `/private/tmp/codex-ui-audit.md`, `/private/tmp/claude-desktop-audit.md`, and `/private/tmp/agent-eval-audit.md`.
+
+**Alternatives rejected.** (a) Copy Claude Desktop's visual system. It is proprietary, and its density is tuned for a different product. (b) Keep the current four token layers and add another page-level override. That preserves the unpredictable cascade and makes dark mode, contrast, and screenshot regression impossible. (c) Add only a command palette without focus management. Keyboard discovery without focus containment creates a new trap. (d) Treat source-regex UI tests as sufficient. They prove that a function renders a string, not that a user can complete a task.
+
+**Cost and guardrails.** The new token layer is the only place theme roles may be defined; page CSS consumes roles. Command actions call existing owner actions, so the palette has no second authority. Modal focus is trapped and restored; background content is inert while a modal is open. The diff renderer is intentionally small: fenced `diff` blocks get added/removed/hunk styling, not a full editor. UI contract tests pin the keyboard, ARIA, token, and tool-call identity invariants; a real browser benchmark remains a later layer.
+
+**Reversal condition.** Revert to a single light theme if dark mode cannot preserve readable contrast or if focus containment breaks owner actions. Remove the command palette if it duplicates actions without reducing keystrokes. Remove the diff renderer if it misrepresents a patch or encourages users to trust a summary over the actual file. Remove the token layer if a future component cannot be expressed without a page-local color literal.
+
 ## 2026-12-19 — The worker can run the workspace's tests
 
 **Decision.** A `run_tests` worker tool runs `node --test` inside the workspace: fixed executable and arguments (no shell), workspace-contained paths, minimal environment, a hard timeout and an 8,000-character output cap. It is risk `write` (offered only on steps allowed to write) and records `observation` evidence, so a test run never satisfies an artifact contract.

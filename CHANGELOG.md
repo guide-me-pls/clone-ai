@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Quiet Workbench: one token layer, command palette, focus and diff
+
+The desktop now uses one semantic token layer with light/dark/system themes, a `⌘K`/`Ctrl+K` command palette over existing owner actions, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and the UI contract now pins keyboard, ARIA, token and tool-call identity behavior. The full suite passes 1770/1770 with typecheck, gate, test lint, and bilingual documentation.
+
+### 静默工作台：单源 token、命令面板、焦点与 diff
+
+桌面端现在使用单一语义 token 层，支持亮色/暗色/跟随系统；新增 `⌘K`/`Ctrl+K` 命令面板，覆盖既有所有者动作；加入 `⌘N`/`Ctrl+N` 新请求、带焦点隔离的模态框、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约测试钉住键盘、ARIA、token 与工具调用身份行为。完整套件通过 1770/1770，类型检查、门禁、测试 lint 与双语文档均通过。
+
 ### Workers can run the workspace's tests
 
 The native worker gains `run_tests`: it runs `node --test` inside the workspace without a shell, with workspace-contained paths, a minimal environment, a hard timeout and an 8,000-character output cap. It is offered only on steps that may write and records `observation` evidence, so a test run never satisfies an artifact contract.

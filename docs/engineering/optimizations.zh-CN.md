@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-19 —— 静默工作台：单源 token、命令面板、焦点与 diff
+
+- **目标 / 假设：** 桌面端应像成熟的 Agent 工作台，而不是聊天皮肤：一套语义视觉系统、可发现的键盘动作、可预测的焦点、真实的工具时间线，以及可审查的 diff。
+- **取舍：** [桌面端采用“静默工作台”，而不是聊天皮肤](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤)。
+- **变更：** 新增 `apps/desktop/ui/tokens.css` 作为唯一语义 token 源，支持亮色/暗色/跟随系统；新增 `command-palette.css` 与 `⌘K`/`Ctrl+K` 命令面板，覆盖既有所有者动作；加入 `⌘N`/`Ctrl+N` 新请求；移除整个对话区的 live region，改为 pending/tool 行的聚焦状态播报；加入模态焦点陷阱、背景 inert 与焦点恢复；加入 fenced `diff` 渲染器；实时工具行改用 `toolCallId` 为键；新增 `test/ui-interaction-contract.test.ts`。四个并行 Worker 的审计报告在 `/private/tmp/codex-ui-audit.md`、`/private/tmp/claude-desktop-audit.md`、`/private/tmp/agent-eval-audit.md` 与当前 UI 盘点报告。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` 通过 **68/68**。完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与 `test/bilingual-documentation.test.ts` **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与源码/渲染 eval。真实浏览器截图、axe 与性能 benchmark 是下一层。
+- **执行链路：** 四个只读子 Agent 分别审计 Codex UI、Claude Desktop UI、当前 Clone AI UI 与 agent eval。主 Agent 先写取舍，再实现 token/主题层、命令面板、键盘/焦点契约、diff 渲染器、工具调用身份与 UI 契约测试，最后先跑聚焦测试再跑完整套件。
+- **优点：** 桌面端现在有单一外观来源、可发现的键盘路径、模态焦点隔离、稳定的工具时间线与可审查的 diff 面。UI eval 不再只是“渲染函数返回了字符串”；它钉住键盘、ARIA、token 与身份契约。
+- **缺点 / 下次：** 命令面板仍是客户端动作，尚未包含 slash 命令或文件 mention。diff 渲染器刻意很小，不替代完整编辑器。真实浏览器 E2E、截图回归、axe 与长对话性能预算仍缺失。
+- **推翻条件：** 若暗色对比度或焦点隔离破坏所有者动作，则退回单一亮色主题。若命令面板没有减少击键，则移除。若 diff 渲染器误报补丁，则移除。若组件无法在不写页面局部颜色字面量的情况下表达，则移除 token 层。
+
 ### 2026-12-18 —— brutal 层：四家仍全部 3/3
 
 - **变更：** `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`；18 / 11 / 14 条隐藏检查；数据集版本 `77bffacab0d1…`。
