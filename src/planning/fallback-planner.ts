@@ -1,4 +1,5 @@
 import type { PlanStep, WorkPlan } from "../core/contracts.ts";
+import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 
 export type FallbackPlan = Pick<WorkPlan, "summary" | "steps">;
 
@@ -472,7 +473,7 @@ function defaultWorkOrderBudget() {
     // Rounds and tool calls are not capped: the model decides when to stop.
     // A long duration ceiling remains as a catastrophic safety limit.
     // 轮次与工具调用不设上限：由模型决定何时停下。保留较长的时长上限作为极端安全边界。
-    maxDurationMs: 30 * 60_000,
+    maxDurationMs: workOrderMaxDurationMs(),
     maxAttempts: 2,
   };
 }

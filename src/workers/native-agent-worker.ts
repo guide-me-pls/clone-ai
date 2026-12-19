@@ -28,6 +28,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
+import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
@@ -363,7 +364,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
 
     const controller = new AbortController();
     this.#executions.set(sessionId, controller);
-    const timeoutMs = this.#config.timeoutMs ?? (input.workOrder?.budget.maxDurationMs ?? 30 * 60_000);
+    const timeoutMs = this.#config.timeoutMs ?? (input.workOrder?.budget.maxDurationMs ?? workOrderMaxDurationMs());
     const timeout = setTimeout(() => controller.abort(new Error("Native worker timed out.")), timeoutMs);
     const budget = input.workOrder?.budget;
     const startedAt = Date.now();
@@ -586,11 +587,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
               });
             } else if (event.type === "tool_completed") {
               push({ type: "tool_completed", toolCallId: event.toolCallId, tool: event.tool, isError: event.isError, durationMs: event.durationMs });
+              // write_file/edit_file run the tests inside their wrapper and
+              // record the result there; resetting here would overwrite that
+              // result before beforeFinish sees it.
+              // write_file/edit_file 在包装器里已经跑过测试并记录了结果；在这里重置会
+              // 覆盖那个结果，使 beforeFinish 误以为还没跑测试。
               if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
-              else if ((event.tool === "write_file" || event.tool === "edit_file") && event.isError !== true) {
-                testsRunSinceWrite = false;
-                testsPrompted = false;
-              }
             }
           },
         });

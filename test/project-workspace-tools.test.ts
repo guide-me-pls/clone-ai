@@ -305,7 +305,7 @@ test("post-worktree discovery has a hard four-call budget in one Main Agent turn
     if (workspacePath.length === 0) {
       return sseResponse({ tool: { id: "create", name: "create_workspace", args: { projectRoot: repo, label: "ctx-budget" } } });
     }
-    return sseResponse({ tool: { id: `search-${requests}`, name: "search_text", args: { query: "VALUE", path: workspacePath } } });
+    return sseResponse({ tool: { id: `search-${requests}`, name: "search_text", args: { query: `VALUE`, path: workspacePath } } });
   };
   const turn = await runNativeMainAgentTurn({
     dataDirectory,
@@ -322,6 +322,64 @@ test("post-worktree discovery has a hard four-call budget in one Main Agent turn
   if (workspacePath.length > 0) {
     const registered = await registeredAgentWorkspace(dataDirectory, workspacePath);
     assert.ok(registered);
+    t.after(() => discardAgentWorkspace({ projectRoot: repo, workspacePath, branch: registered!.branch }, { deleteBranch: true }).catch(() => undefined));
+  }
+});
+
+test("a dispatch_task result returns the post-worktree read budget so the Main Agent can verify", async (t) => {
+  const { repo } = await gitRepo(t, "ctx_redispatch");
+  const dataDirectory = await dataHome(t);
+  let requests = 0;
+  let workspacePath = "";
+  let sawBudgetNotice = false;
+  let sawDispatchResult = false;
+  let sawReadAfterDispatch = false;
+  let awaitingVerification = false;
+  const fetchImpl: typeof fetch = async (_url, init) => {
+    requests += 1;
+    const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role?: string; content?: unknown }> };
+    const latestTool = toolMessages(body).at(-1) ?? "";
+    if (workspacePath.length === 0 && latestTool.startsWith("{")) {
+      try {
+        const created = JSON.parse(latestTool) as { workspacePath?: string };
+        if (created.workspacePath !== undefined) workspacePath = created.workspacePath;
+      } catch {
+        // Not the workspace JSON; continue with the scripted creation call.
+      }
+    }
+    if (latestTool.includes("Source discovery budget is exhausted")) {
+      sawBudgetNotice = true;
+      return sseResponse({ tool: { id: "dispatch", name: "dispatch_task", args: { objective: "probe" } } });
+    }
+    if (latestTool.includes("\"accepted\":false")) {
+      sawDispatchResult = true;
+      awaitingVerification = true;
+      return sseResponse({ tool: { id: "verify-read", name: "search_text", args: { query: "VALUE", path: workspacePath } } });
+    }
+    if (awaitingVerification) {
+      sawReadAfterDispatch = true;
+      return sseResponse({ content: "已核对。" });
+    }
+    if (workspacePath.length === 0) {
+      return sseResponse({ tool: { id: "create", name: "create_workspace", args: { projectRoot: repo, label: "ctx-redispatch" } } });
+    }
+    return sseResponse({ tool: { id: `search-${requests}`, name: "search_text", args: { query: `VALUE-${requests}`, path: workspacePath } } });
+  };
+  const turn = await runNativeMainAgentTurn({
+    dataDirectory,
+    text: "修复 ctx-redispatch 项目的值。",
+    source: "companion",
+    endpoint: { baseUrl: "http://fake.invalid", model: "fake-model" },
+    environment: {},
+    fetchImpl,
+  });
+  assert.equal(turn.error, undefined, turn.error);
+  assert.equal(sawBudgetNotice, true, "the pre-dispatch budget still denies a fifth search");
+  assert.equal(sawDispatchResult, true, "the scripted dispatch returns its result");
+  assert.equal(sawReadAfterDispatch, true, "a read after the dispatch is allowed again");
+  assert.ok(workspacePath);
+  if (workspacePath.length > 0) {
+    const registered = await registeredAgentWorkspace(dataDirectory, workspacePath);
     t.after(() => discardAgentWorkspace({ projectRoot: repo, workspacePath, branch: registered!.branch }, { deleteBranch: true }).catch(() => undefined));
   }
 });

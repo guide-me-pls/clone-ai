@@ -20,6 +20,7 @@ import type { CloneSettings } from "../config/worker-settings.ts";
 import { canonicalPath, isForbiddenPath, pathWithin } from "../authority/scope.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
+import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { runQuery, type QueryRunResult } from "./run-query.ts";
 
 export const MIN_PARALLEL_CHECKS = 2;
@@ -359,7 +360,7 @@ export function buildParallelVerificationPlan(normalized: NormalizedInput): { su
     acceptanceCriteria: check.acceptanceCriteria,
     risk: "read_only",
     budget: {
-      maxDurationMs: 30 * 60_000,
+      maxDurationMs: workOrderMaxDurationMs(),
       maxAttempts: 2,
     },
     workerBrief: verifierBrief(normalized.objective, check),
@@ -626,7 +627,7 @@ export function buildParallelRepairPlan(
       acceptanceCriteria: repair.acceptanceCriteria,
       risk: "reversible_write" as const,
       budget: {
-        maxDurationMs: 30 * 60_000,
+        maxDurationMs: workOrderMaxDurationMs(),
         maxAttempts: 2,
       },
       workerBrief,

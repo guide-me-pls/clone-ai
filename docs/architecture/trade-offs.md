@@ -6,6 +6,22 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-19 — A real-task replay budget follows the model's call latency, and the Agent can verify what the Worker changed
+
+**Decision.** Three changes target the 22-case MiniMax-M4 real-task replay (14/22 resolved, pass@1 0.636 before).
+
+1. `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` overrides the WorkOrder duration ceiling (default stays 30 minutes). The replay harness runs each case with a 3,600 s timeout, 160 model calls and a 3,600 s WorkOrder ceiling, against 1,800 s and 80 calls before.
+2. `run_tests` runs pytest (`python3 -m pytest`) when the requested paths end in `.py`, or when the workspace is a Python project without `package.json` (a `pyproject.toml`, `pytest.ini`, `setup.cfg` or `tests/`). The Node runner is unchanged for Node workspaces.
+3. A `dispatch_task` result resets the Main Agent's four-call post-worktree discovery budget, so it can read the Worker's change back to verify it instead of finishing on the Worker's report alone.
+
+**Evidence.** Five of the eight unresolved cases were stopped mid-work by the budget, not by a wrong answer: `amm-graphic-reference-name-column` and `amm-torque-range-units` hit the 1,800 s turn deadline while the Worker was editing, and `aipc-legacy-figure-heading`, `amm-cross-section-chinese-title` and `amm-graphic-reference-effectivity` hit the 80-call cap. 157 of 961 model calls took over 30 s (slowest 279 s; the same model finishes most calls in 1–5 s). The 30-minute WorkOrder ceiling was chosen for a model that answers in seconds. A second failure mode is unverified work: in `amm-empty-refblock-prefix` the Main Agent replied "我的直接读取预算已用尽", could not read the changed file after the Worker ran, and finished on the Worker's report — the patch called a non-existent attribute (`Source.number_nodes`) on the test stub. `amm-figure-sheet-and-breaker-effectivity` fails with a `KeyError` that the repository's own `tests/test_airbus_amm_render.py` already catches (`test_named_circuit_breaker_records_become_the_source_four_column_table`), so a worker that can run pytest can see it; the Node-only `run_tests` could not run it.
+
+**Alternatives rejected.** (a) Keep 1,800 s / 80 calls and better prompts only: five cases were cut off mid-edit, so no prompt change can make the Worker finish work it had not finished. (b) Raise the default WorkOrder ceiling for every owner: a longer safety ceiling is only needed where the model is slow; an environment override keeps the product default. (c) A general shell tool for pytest: the same risk as the rejected shell runner — a fixed executable, fixed arguments and a hard timeout keep the test runner bounded. (d) Removing the discovery budget: the budget exists to stop pre-dispatch wandering (one Main Agent turn made sixteen discovery calls instead of dispatching). Resetting it after a dispatch keeps that guard and removes only the part that hid the Worker's result.
+
+**Cost and guardrails.** A doubled budget can double the cost of a case that would have failed anyway; the replay runs two cases at a time and the cap still bounds each. A reset after every dispatch lets the Main Agent make up to four reads per Worker result; a turn that never dispatches is still refused after four reads. pytest is only chosen when the workspace or the path is unambiguously Python.
+
+**Reversal condition.** Drop the longer budget if a case with the larger budget resolves no more than the same case at 1,800 s / 80 calls, or if cost per resolved task doubles. Drop pytest support if a Node workspace is ever routed to pytest or a Python workspace's tests cannot start. Restore the non-resetting discovery budget if the Main Agent starts reading instead of dispatching again after a failed Worker.
+
 ## 2026-12-19 — The worker can run the workspace's tests
 
 **Decision.** A `run_tests` worker tool runs `node --test` inside the workspace: fixed executable and arguments (no shell), workspace-contained paths, minimal environment, a hard timeout and an 8,000-character output cap. It is risk `write` (offered only on steps allowed to write) and records `observation` evidence, so a test run never satisfies an artifact contract.
