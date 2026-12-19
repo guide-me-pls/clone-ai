@@ -228,6 +228,33 @@ test("a round-limited worker without named checks gets a wrap-up notice", async 
   assert.equal(events.at(-1)?.type, "completed");
 });
 
+test("a successful write runs the workspace's tests without asking the worker to run them again", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  const call = (id: string, name: string, args: Record<string, string>) => ({ id, name, arguments: JSON.stringify(args) });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    maxRounds: 6,
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [call("edit", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] },
+      { content: "Changed state.js and ran the tests.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step, risk: "reversible_write", workerBrief: "Change the ready flag and run the tests.",
+  } })) events.push(event);
+  assert.equal(requests.length, 2, "the Kernel's test run satisfies verification without another model round");
+  assert.match(String(requests[1]?.messages.filter((message) => message.role === "tool").at(-1)?.content), /\[run_tests\][\s\S]*exit 0/);
+  assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
 test("a source write worker that explores past halfway is reminded to edit before its budget runs out", async (t) => {
   const directory = realpathSync(await workspace(t));
   const target = join(directory, "state.js");
@@ -816,4 +843,27 @@ test("a failed read of a file the plan never named is not a missing required inp
   })) events.push(event);
   assert.equal(events.some((event) => event.type === "completed"), true);
   assert.equal(events.some((event) => event.type === "failed"), false);
+});
+
+test("a source-workspace worker is offered run_tests", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await writeFile(join(directory, "state.js"), "export const ready = false;\n");
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [{ id: "run", name: "run_tests", arguments: "{}" }] },
+      { content: "Ran the tests.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: directory, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({
+    ...base,
+    step: { ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Run the workspace's tests." },
+  })) events.push(event);
+  const offered = (requests[0]?.tools ?? []).map((tool) => tool.name);
+  assert.ok(offered.includes("run_tests"), `run_tests must be offered in a source workspace, got [${offered.join(", ")}]`);
 });

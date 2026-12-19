@@ -478,6 +478,15 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         },
       },
       risk: "write",
+      // Without a path the source-workspace filter drops the tool: a Worker in
+      // an isolated worktree was never offered run_tests, so neither the
+      // automatic test run nor pytest could reach a real project.
+      // 没有 path 时 source-workspace 过滤会把它丢掉：隔离 worktree 里的 Worker 从未被提供
+      // run_tests，自动测试运行与 pytest 都无法触达真实项目。
+      pathOf: (input) => {
+        const paths = input.paths;
+        return Array.isArray(paths) && typeof paths[0] === "string" ? paths[0] : ".";
+      },
       evidenceKind: "observation",
       run: async (call, { workspace, signal, maxTextChars }) => {
         const root = resolve(workspace);
