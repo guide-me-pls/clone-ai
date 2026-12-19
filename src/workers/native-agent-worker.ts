@@ -415,6 +415,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        const runTestsAvailable = offered.some((tool) => tool.name === "run_tests");
+        let testsRunSinceWrite = true;
+        let testsPrompted = false;
         let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
         const wrapUpRounds = roundLimit === undefined
@@ -463,21 +466,25 @@ export class NativeAgentWorker implements RuntimeAdapter {
               return undefined;
             },
           } : {}),
-          ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
+          ...((sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined)) && !runTestsAvailable ? {} : {
             beforeFinish: ({ truncated }) => {
-              if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
+              if (sourceRoot !== undefined && truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
                 sourceContinuationRequested = true;
                 return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
               }
               const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
-              if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
+              if (sourceRoot !== undefined && !sourceCheckCorrectionRequested && pendingChecks.length > 0) {
                 sourceCheckCorrectionRequested = true;
                 return [
                   sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
                   ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
                 ].join("\n");
               }
-              if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
+              if (runTestsAvailable && !testsRunSinceWrite && !testsPrompted) {
+                testsPrompted = true;
+                return "You changed files. Run the workspace's tests with run_tests now and fix any failures before answering.";
+              }
+              if (sourceRoot === undefined || !sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
               sourceReviewRequested = true;
               const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
               return [
@@ -555,6 +562,11 @@ export class NativeAgentWorker implements RuntimeAdapter {
               });
             } else if (event.type === "tool_completed") {
               push({ type: "tool_completed", toolCallId: event.toolCallId, tool: event.tool, isError: event.isError, durationMs: event.durationMs });
+              if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
+              else if ((event.tool === "write_file" || event.tool === "edit_file") && event.isError !== true) {
+                testsRunSinceWrite = false;
+                testsPrompted = false;
+              }
             }
           },
         });
