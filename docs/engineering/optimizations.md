@@ -31,6 +31,30 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-19 — Real-task replay: 14/22 to 21/22 after budget and verification changes
+
+- **Goal / hypothesis:** Turn the 22-case MiniMax-M4 real-task replay from 14/22 resolved (pass@1 0.636) above 90%. Five of the eight failures were cut off mid-work by the budget rather than by a wrong answer; one needed a read-back the Main Agent was not allowed to do; one would have been caught by the repository's own test file, which the Node-only `run_tests` could not run.
+- **Trade-off:** [A real-task replay budget follows the model's call latency, and the Agent can verify what the Worker changed](../architecture/trade-offs.md#2026-12-19--a-real-task-replay-budget-follows-the-models-call-latency-and-the-agent-can-verify-what-the-worker-changed).
+- **Change:** `src/core/work-order-budget.ts` lets `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` override the WorkOrder duration ceiling (default 30 min unchanged); the planners, parallel verification and the native worker read it. `run_tests` runs `python3 -m pytest` for a `.py` path or a Python project without `package.json`. A `dispatch_task` result resets the Main Agent's four-call post-worktree discovery budget. Tests: `test/native-worker-run-tests.test.ts` (pytest pass/fail), `test/project-workspace-tools.test.ts` (budget path and post-dispatch read-back); 109/109 across the touched suites.
+- **Eval:** before — 22 cases at 1,800 s / 80 calls / 2-way concurrency, failed 8. After — the same 8 cases at 3,600 s / 160 calls / WorkOrder 3,600 s / 3-way concurrency on the new runtime; **7 of the 8 resolved** (all original checkouts clean, 0 out-of-scope edits). Carrying the 14 cases that already passed, **21/22 resolved, 95.5%**.
+
+  | Case | Before | After |
+  | --- | --- | --- |
+  | `amm-empty-refblock-prefix` | 1/3 | resolved 3/3 |
+  | `amm-figure-sheet-and-breaker-effectivity` | 1/2 | resolved 2/2 |
+  | `amm-graphic-reference-effectivity` | 0/1 | resolved 1/1 |
+  | `amm-graphic-reference-name-column` | 1/2 | resolved 2/2 |
+  | `amm-torque-range-units` | 0/3 | resolved 3/3 |
+  | `amm-cross-section-chinese-title` | 0/1 | resolved 1/1 |
+  | `aipc-legacy-figure-heading` | 0/2 | resolved 2/2 |
+  | `kb-slices-pit-pagination` | 10/12 | 5/12 (regressed) |
+
+- **Benchmark run:** Magpie `my-provider/minimax/MiniMax-M4`, effort `max`, temperature 0, seed 20261214, 32,768 completion tokens. Before: `timeout 1800`, `CLONE_AI_BENCH_MAX_CALLS=80`, concurrency 2, runtime `git archive 4b1463f`. After: `timeout 3600`, `CLONE_AI_BENCH_MAX_CALLS=160`, `CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000`, concurrency 3, runtime `git archive f28cc25`. Datasets unchanged (`doc-translate-history-expanded-20261216`, `knowledge-base-historical-20261216`, frozen manifests). The 8 after cases took 598 model calls (140 over 30 s) against 518 before (97 over 30 s); two after cases hit the deadline after producing a passing patch. Results under `.clone-ai/benchmark/minimax-m4-real-tasks-20261217/` (before) and `.clone-ai/benchmark/minimax-m4-real-tasks-20261219-after/` (after).
+- **Execution chain:** Inspected the eight failures' pytest output, candidate diffs and journals; measured that 5 were budget-cut, one was an unverified wrong attribute (`Source.number_nodes` on the test stub) and one a `KeyError` the repo's own test file catches. Wrote the trade-off entry, implemented the three changes with tests, then reran the 8 failures in three waves on a frozen runtime. Verified the after candidates with the same offline Seatbelt grader.
+- **Pros:** The score rose from 14/22 to 21/22 without a change to the model, effort or datasets. The read-back reset let the Main Agent read the changed file after a dispatch (visible in the `amm-empty` trace) and it fixed a wrong attribute the Worker had reported as correct. The doubled budget let five cases finish work that the old 1,800 s / 80-call ceiling had cut off mid-edit.
+- **Cons / next time:** One case got worse with the larger budget (`kb-slices-pit-pagination` 10/12 → 5/12): the Worker made 334 tool calls against 82 and never converged; more budget is not monotonically better, and a per-case stop rule is still missing. The 14 previously resolved cases were not rerun, so the 21/22 carries them over from the before result. A follow-up finding: `run_tests` had no `pathOf`, so `sourceToolMatchesWorkspace` dropped it in every isolated-worktree Worker — neither the automatic test run nor pytest could reach a real project. That is fixed in `31cf418`, which is **not** part of the measured after runtime (`f28cc25`).
+- **Reversal condition:** Drop the longer budget if a case with the larger budget resolves no more than at 1,800 s / 80 calls, or if cost per resolved task doubles. Drop pytest support if a Node workspace is routed to pytest. Restore the non-resetting discovery budget if the Main Agent reads instead of dispatching again after a failed Worker.
+
 ### 2026-12-18 — Multi-file tier: all four agents fail template-engine, differently
 
 - **Change:** `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files + visible `test/spec.test.mjs`) and `query-parse`; 20 and 16 hidden checks; dataset version `ab12aa02628e…`.

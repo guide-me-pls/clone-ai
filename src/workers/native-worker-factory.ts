@@ -172,6 +172,7 @@ function runPytest(
         HOME: process.env.HOME ?? "",
         // The repositories' test fixtures select their config through ENV; the
         // grader uses "local" and the same default keeps a worker closer to it.
+        // 这些仓库的测试夹具通过 ENV 选择配置；判分器使用 "local"，同样的默认值让 worker 更接近它。
         ENV: process.env.ENV ?? "local",
         PYTHONDONTWRITEBYTECODE: "1",
       },

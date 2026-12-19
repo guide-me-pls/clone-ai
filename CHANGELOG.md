@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Real-task replay: 14/22 to 21/22 with a calibrated budget and verified edits
+
+`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` overrides the 30-minute WorkOrder ceiling, `run_tests` runs pytest for Python workspaces, and a `dispatch_task` result returns the Main Agent's read budget so it can verify the Worker's change. The 22-case MiniMax-M4 real-task replay went from 14/22 resolved (63.6%) to 21/22 (95.5%): 7 of the 8 previously unresolved cases resolved at 3,600 s / 160 calls, one regressed.
+
+### 真实任务回放：校准预算并验证改动后 14/22 升到 21/22
+
+`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 可覆盖 30 分钟的 WorkOrder 时长上限，`run_tests` 对 Python 工作区运行 pytest，`dispatch_task` 返回后恢复 Main Agent 的读取预算以便验证 Worker 的改动。22 例 MiniMax-M4 真实任务回放从 14/22 resolved（63.6%）升至 21/22（95.5%）：之前未通过的 8 个案例中 7 个在 3,600 秒 / 160 次调用下通过，1 个退化。
+
 ### Workers can run the workspace's tests
 
 The native worker gains `run_tests`: it runs `node --test` inside the workspace without a shell, with workspace-contained paths, a minimal environment, a hard timeout and an 8,000-character output cap. It is offered only on steps that may write and records `observation` evidence, so a test run never satisfies an artifact contract.

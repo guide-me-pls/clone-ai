@@ -26,6 +26,30 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-19 —— 真实任务回放：预算与验证改动后 14/22 升到 21/22
+
+- **目标 / 假设：** 把 22 例 MiniMax-M4 真实任务回放从 14/22 resolved（pass@1 0.636）提到 90% 以上。8 个失败中有 5 个是被预算中途截断而非答案错误；1 个需要 Main Agent 读回改动却做不到；1 个的缺陷已被仓库自身测试文件覆盖，而只跑 Node 的 `run_tests` 跑不了。
+- **取舍：** [真实任务回放预算跟随模型的调用延迟，并允许 Agent 验证 Worker 的改动](../architecture/trade-offs.zh-CN.md#2026-12-19--真实任务回放预算跟随模型的调用延迟并允许-agent-验证-worker-的改动)。
+- **变更：** `src/core/work-order-budget.ts` 允许 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 覆盖 WorkOrder 时长上限（默认 30 分钟不变）；planner、并行验证与原生 worker 都读取它。`run_tests` 对 `.py` 路径或没有 `package.json` 的 Python 项目运行 `python3 -m pytest`。`dispatch_task` 返回后重置 Main Agent 的 4 次 worktree 后发现预算。测试：`test/native-worker-run-tests.test.ts`（pytest 通过/失败）、`test/project-workspace-tools.test.ts`（预算路径与 dispatch 后读回）；相关套件 109/109。
+- **Eval：** 之前——22 个案例、1,800 秒 / 80 次调用 / 2 路并发，失败 8 个。之后——同样 8 个案例、3,600 秒 / 160 次调用 / WorkOrder 3,600 秒 / 3 路并发，新运行时；**8 个中 7 个 resolved**（原始检出全部干净、0 越界改动）。加上之前已通过的 14 个，**21/22 resolved，95.5%**。
+
+  | 案例 | 之前 | 之后 |
+  | --- | --- | --- |
+  | `amm-empty-refblock-prefix` | 1/3 | resolved 3/3 |
+  | `amm-figure-sheet-and-breaker-effectivity` | 1/2 | resolved 2/2 |
+  | `amm-graphic-reference-effectivity` | 0/1 | resolved 1/1 |
+  | `amm-graphic-reference-name-column` | 1/2 | resolved 2/2 |
+  | `amm-torque-range-units` | 0/3 | resolved 3/3 |
+  | `amm-cross-section-chinese-title` | 0/1 | resolved 1/1 |
+  | `aipc-legacy-figure-heading` | 0/2 | resolved 2/2 |
+  | `kb-slices-pit-pagination` | 10/12 | 5/12（退化） |
+
+- **Benchmark run：** Magpie `my-provider/minimax/MiniMax-M4`，强度 `max`，temperature 0，seed 20261214，32,768 completion tokens。之前：`timeout 1800`、`CLONE_AI_BENCH_MAX_CALLS=80`、并发 2、运行时 `git archive 4b1463f`。之后：`timeout 3600`、`CLONE_AI_BENCH_MAX_CALLS=160`、`CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000`、并发 3、运行时 `git archive f28cc25`。数据集不变（`doc-translate-history-expanded-20261216`、`knowledge-base-historical-20261216`，冻结 manifest）。之后 8 个案例共 598 次模型调用（140 次超过 30 秒），之前 518 次（97 次超过 30 秒）；两个之后案例在产出可过补丁后撞期限。结果位于 `.clone-ai/benchmark/minimax-m4-real-tasks-20261217/`（之前）与 `.clone-ai/benchmark/minimax-m4-real-tasks-20261219-after/`（之后）。
+- **执行链路：** 检查 8 个失败的 pytest 输出、候选补丁与 journal；测得 5 个被预算截断，一个是未经验证的错误属性（测试替身上的 `Source.number_nodes`），一个是仓库自身测试文件能抓到的 `KeyError`。写下取舍条目，实现三项改动与测试，然后在冻结运行时上分三波重跑 8 个失败案例，用同一离线 Seatbelt 判分器验证候选。
+- **优点：** 模型、强度与数据集都不变，分数从 14/22 升到 21/22。读回重置让 Main Agent 在 dispatch 后能读改动文件（`amm-empty` trace 可见），并修正了 Worker 报告为正确的错误属性。翻倍预算让 5 个被 1,800 秒 / 80 次截断的案例得以完成编辑。
+- **缺点 / 下次：** 一个案例在更大预算下变差（`kb-slices-pit-pagination` 10/12 → 5/12）：Worker 做了 334 次工具调用（之前 82 次）且始终没收敛；更多预算并非单调更好，仍缺少按案例的停止规则。之前已通过的 14 个案例没有重跑，21/22 沿用之前结果。一个后续发现：`run_tests` 没有 `pathOf`，`sourceToolMatchesWorkspace` 在每个隔离 worktree 的 Worker 中都把它过滤掉了——自动测试运行与 pytest 都无法触达真实项目。该问题在 `31cf418` 修复，但**不在**被测量的之后运行时（`f28cc25`）中。
+- **推翻条件：** 如果更大预算的案例通过数不多于 1,800 秒 / 80 次下，或每个已解决任务成本翻倍，就去掉更长预算。如果 Node 工作区被路由到 pytest，就去掉 pytest 支持。如果 Main Agent 在 Worker 失败后只读不再派发，就恢复不重置的发现预算。
+
 ### 2026-12-18 —— brutal 层：四家仍全部 3/3
 
 - **变更：** `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`；18 / 11 / 14 条隐藏检查；数据集版本 `77bffacab0d1…`。

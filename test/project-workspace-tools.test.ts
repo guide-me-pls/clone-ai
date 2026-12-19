@@ -345,6 +345,7 @@ test("a dispatch_task result returns the post-worktree read budget so the Main A
         if (created.workspacePath !== undefined) workspacePath = created.workspacePath;
       } catch {
         // Not the workspace JSON; continue with the scripted creation call.
+        // 不是工作区 JSON；继续使用脚本化的创建调用。
       }
     }
     if (latestTool.includes("Source discovery budget is exhausted")) {
