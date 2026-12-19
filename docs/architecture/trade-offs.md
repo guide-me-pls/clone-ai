@@ -6,6 +6,26 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-19 — The worker can run the workspace's tests
+
+**Decision.** A `run_tests` worker tool runs `node --test` inside the workspace: fixed executable and arguments (no shell), workspace-contained paths, minimal environment, a hard timeout and an 8,000-character output cap. It is risk `write` (offered only on steps allowed to write) and records `observation` evidence, so a test run never satisfies an artifact contract.
+
+**Evidence.** In the multi-file tier Clone AI's worker read four files and returned without editing (`benchmark/results/coding/coding-run-2026-12-18T02-27-39-238Z.json`); a rerun edited but failed `if-falsy-zero`, `if-empty-string` and `if-inside-each`, which the fixture's visible `test/spec.test.mjs` already covers. The worker's tools were file-only, so it could not run that test; Claude Code, Codex and Pi all can.
+
+**Alternatives rejected.** A general shell tool (unbounded, bypasses the Kernel); letting the worker name arbitrary commands; recording test output as an artifact.
+
+**Reversal condition.** Replace it with a sandboxed command runner once that covers more than Node tests with the same guarantees.
+
+## 2026-12-18 — A multi-file tier with the spec in visible tests
+
+**Decision.** Two tasks live in `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files plus a visible `test/spec.test.mjs` in the fixture) and `query-parse`.
+
+**Evidence.** All 13 single-function tasks across hard, extreme and brutal were solved 3/3–6/6 by all four agents at DeepSeek V4.1 Flash high. This tier tests exploration across files and reading the fixture's tests to infer behaviour.
+
+**Alternatives rejected.** Another single-function edge-case task (saturated); a giant task with no visible spec (unfair rubric).
+
+**Reversal condition.** Fold into the extreme manifest when regenerating its baseline is cheap.
+
 ## 2026-12-18 — A brutal tier: gitignore, cron and CSV semantics
 
 **Decision.** Three tasks live in `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`, each with fixture, reference, negative and 11–18 hidden checks.

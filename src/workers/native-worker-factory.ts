@@ -10,8 +10,9 @@
  * 配置是显式的：没有 CLONE_AI_NATIVE_MODEL 时工厂返回 undefined，不猜任何 Provider。
  * 因此在所有者显式开启之前，默认运行时仍使用沙箱化的 CLI Worker。
  */
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
 import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
@@ -86,6 +87,48 @@ export type WriteFileMode = "overwrite" | "refuse-existing";
  * 普通任务需要 `overwrite`：重新生成报告或改写配置是正常操作，只允许新建的工具做不到。
  * 模式是每个 Worker 的设置而非全局设置，因此安全网不会变成能力倒退。
  */
+/**
+ * Run `node --test` inside the workspace with no shell, a minimal environment
+ * and a hard timeout. Only the runner's own arguments are passed; the caller
+ * has already checked that every path stays inside the workspace.
+ * 在工作区内运行 `node --test`：不经 shell、最小环境变量、硬超时。只传递运行器自己的参数；
+ * 调用方已核对每个路径都在工作区内。
+ */
+function runNodeTests(
+  workspace: string,
+  targets: readonly string[],
+  requested: readonly string[],
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  limit: number,
+): Promise<{ exitCode: number; output: string }> {
+  return new Promise((resolvePromise) => {
+    const child = spawn(process.execPath, ["--test", ...targets], {
+      cwd: workspace,
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "test" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const onAbort = (): void => { child.kill("SIGKILL"); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let settled = false;
+    const finish = (exitCode: number, note?: string): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      const label = requested.length > 0 ? requested.join(" ") : "(discovered)";
+      resolvePromise({ exitCode, output: `node --test ${label}\nexit ${exitCode}${note === undefined ? "" : ` (${note})`}\n${output}` });
+    };
+    child.on("error", (error) => finish(1, error.message));
+    child.on("close", (code) => finish(code ?? 1));
+  });
+}
+
 export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): NativeToolSpec[] {
   const writeFileMode = options.writeFileMode ?? "overwrite";
   // Resolve, not join. The gate (`decideTool`) already resolves a path against
@@ -349,6 +392,38 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           output: `Edited ${String(call.input.path)} (${oldText.length} -> ${newText.length} characters).`,
           ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(oldText, newText) }),
         };
+      },
+    },
+    {
+      name: "run_tests",
+      description:
+        "Run Node's built-in test runner in the workspace (node --test) and return the exit code and the tail of its output. "
+        + "Use this after editing to verify the change. Paths are optional workspace-relative test files or directories; "
+        + "without them the runner discovers the workspace's tests.",
+      parameters: {
+        type: "object",
+        properties: {
+          paths: { type: "array", items: { type: "string" }, description: "Workspace-relative test files or directories." },
+          timeoutMs: { type: "number", description: "Timeout in milliseconds, 1000-60000. Default 30000." },
+        },
+      },
+      risk: "write",
+      evidenceKind: "observation",
+      run: async (call, { workspace, signal, maxTextChars }) => {
+        const root = resolve(workspace);
+        const requested = Array.isArray(call.input.paths) ? call.input.paths.map((item) => String(item)) : [];
+        const targets: string[] = [];
+        for (const item of requested) {
+          const resolved = resolveInWorkspace(root, item);
+          if (resolved !== root && !resolved.startsWith(root + sep)) {
+            return { output: `Error: ${item} is outside the workspace.`, isError: true };
+          }
+          targets.push(resolved);
+        }
+        const timeoutMs = Math.min(60_000, Math.max(1_000, Number(call.input.timeoutMs ?? 30_000)));
+        const limit = Math.min(maxTextChars ?? 8_000, 8_000);
+        const result = await runNodeTests(root, targets, requested, timeoutMs, signal, limit);
+        return { output: result.output, isError: result.exitCode !== 0 };
       },
     },
   ];

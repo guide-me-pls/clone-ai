@@ -5,6 +5,26 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-19 —— Worker 可以运行工作区里的测试
+
+**决定。** 新增 `run_tests` 工具，在工作区内运行 `node --test`：固定可执行文件与参数（不经 shell）、路径限定在工作区内、最小环境变量、硬超时与 8,000 字符输出上限。风险等级为 `write`（只在允许写入的步骤提供），证据类型记为 `observation`，因此测试运行永远不会满足产物契约。
+
+**依据。** 多文件层中 Clone AI 的 worker 读了四个文件却没有编辑就返回（`benchmark/results/coding/coding-run-2026-12-18T02-27-39-238Z.json`）；重跑时编辑了，却败在 `if-falsy-zero`、`if-empty-string`、`if-inside-each`——这些夹具里的可见 `test/spec.test.mjs` 早已覆盖。worker 的工具只有文件类，跑不了这个测试；Claude Code、Codex 与 Pi 都能跑。
+
+**否决的备选。** 通用 shell 工具（无界、绕过 Kernel）；让 worker 指定任意命令；把测试输出当作产物证据。
+
+**可推翻条件。** 当出现一个沙箱化命令运行器、能在同等保证下覆盖 Node 测试之外的命令时，替换它。
+
+## 2026-12-18 —— 多文件层：规格写在可见测试里
+
+**决定。** 两道题放在 `benchmark/coding/multi/manifest.json`（`clone-coding-multi`）：`template-engine`（三个可编辑文件 + 夹具内可见 `test/spec.test.mjs`）与 `query-parse`。
+
+**依据。** hard、extreme、brutal 三层共 13 道单函数题被四家 agent 在 DeepSeek V4.1 Flash high 下全部通过（3/3–6/6）。这一层考察跨文件探索与从可见测试推断行为。
+
+**否决的备选。** 再写单函数边界题（已饱和）；没有可见规格的大题（评分不公平）。
+
+**可推翻条件。** 当重生成 extreme 基线足够便宜时并入该 manifest。
+
 ## 2026-12-18 —— brutal 层：gitignore、cron 与 CSV 语义
 
 **决定。** 三道题放在 `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`，各含 fixture、reference、negative 与 11–18 条隐藏检查。
