@@ -31,6 +31,18 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-19 — Quiet Workbench: one token layer, command palette, focus and diff
+
+- **Goal / hypothesis:** The desktop should feel like a mature agent workbench rather than a chat skin: one semantic visual system, discoverable keyboard actions, predictable focus, a truthful tool timeline, and reviewable diffs.
+- **Trade-off:** [The desktop uses a quiet workbench, not a chat skin](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin).
+- **Change:** Added `apps/desktop/ui/tokens.css` as the single semantic token source with light/dark/system themes; added `command-palette.css` and the `⌘K`/`Ctrl+K` command palette over existing owner actions; added `⌘N`/`Ctrl+N` new-request handling; removed the conversation-wide live region and added focused live status on pending/tool rows; added modal focus traps, background inert and focus restore; added a fenced `diff` renderer; keyed live tool rows by `toolCallId`; and added `test/ui-interaction-contract.test.ts`. The four parallel workers' reports are `/private/tmp/codex-ui-audit.md`, `/private/tmp/claude-desktop-audit.md`, `/private/tmp/agent-eval-audit.md`, and the current UI inventory.
+- **Eval:** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` passed **68/68**. The full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and `test/bilingual-documentation.test.ts` **2/2**.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic UI contract and source/render eval. A real browser screenshot/axe/performance benchmark remains the next layer.
+- **Execution chain:** Four read-only subagents audited Codex UI, Claude Desktop UI, the current Clone AI UI, and agent eval. The main agent wrote the trade-off first, implemented the token/theme layer, command palette, keyboard/focus contract, diff renderer, tool-call identity, and UI contract tests, then ran focused tests before the full suite.
+- **Pros:** The desktop now has one appearance source, a discoverable keyboard path, modal focus containment, a stable tool timeline, and a reviewable diff surface. The UI eval is no longer only “the render function returned a string”; it pins keyboard, ARIA, token and identity contracts.
+- **Cons / next time:** The command palette is client-side and does not yet include slash commands or file mentions. The diff renderer is intentionally small and does not replace a full editor. A real browser E2E, screenshot regression, axe pass and long-conversation performance budget are still missing.
+- **Reversal condition:** Revert to a single light theme if dark contrast or focus containment breaks owner actions. Remove the palette if it does not reduce keystrokes. Remove the diff renderer if it misrepresents a patch. Remove the token layer if a component cannot be expressed without a page-local color literal.
+
 ### 2026-12-18 — Multi-file tier: all four agents fail template-engine, differently
 
 - **Change:** `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files + visible `test/spec.test.mjs`) and `query-parse`; 20 and 16 hidden checks; dataset version `ab12aa02628e…`.

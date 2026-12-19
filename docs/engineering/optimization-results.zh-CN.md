@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-19 —— 静默工作台给桌面端一套真实交互契约
+
+- **主张。** 桌面端现在有单一语义 token 层、亮色/暗色/跟随系统、键盘优先命令面板、模态焦点隔离、稳定的工具调用时间线与可审查的 fenced diff 面。UI 行为由确定性契约测试钉住，而不只是源码字符串断言。
+- **证据。** 聚焦 UI/native 套件通过 **68/68**；完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。四份并行审计保留在 `/private/tmp/*-audit.md`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤) · [执行链路](optimizations.zh-CN.md#2026-12-19--静默工作台单源-token命令面板焦点与-diff)
+
 ## 2026-12-17 —— Clone AI 自己提炼并读取项目知识
 
 - **主张。** 项目知识由 Clone AI 从有界项目材料和自身已结束 Run 的证据中提炼。`find_project` 返回紧凑且带新鲜度状态的索引，`read_project_knowledge` 按需返回一个有界章节；私有路径、主机、URL、Run id 与 Evidence id 在模型调用前完成占位化；超长描述文本不再让完整画像被丢弃。

@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-19 — Quiet Workbench gives the desktop a real interaction contract
+
+- **Claim.** The desktop now has one semantic token layer, light/dark/system appearance, a keyboard-first command palette, modal focus containment, a stable tool-call timeline, and a reviewable fenced diff surface. UI behavior is pinned by a deterministic contract test rather than only source-string assertions.
+- **Evidence.** The focused UI/native suite passed **68/68**; the full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and bilingual documentation **2/2**. The four parallel audits are preserved under `/private/tmp/*-audit.md`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin) · [Execution](optimizations.md#2026-12-19--quiet-workbench-one-token-layer-command-palette-focus-and-diff)
+
 ## 2026-12-17 — Clone AI distills and reads its own project knowledge
 
 - **Claim.** Project knowledge is distilled by Clone AI from bounded project materials and its own terminal Run evidence. `find_project` returns a compact, fresh-or-stale index, `read_project_knowledge` returns one bounded section on demand, private paths, hosts, URLs, Run ids, and Evidence ids are projected before the model call, and oversized descriptive text no longer discards a complete profile.
