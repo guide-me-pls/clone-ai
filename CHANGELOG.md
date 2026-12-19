@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Workers can run the workspace's tests
+
+The native worker gains `run_tests`: it runs `node --test` inside the workspace without a shell, with workspace-contained paths, a minimal environment, a hard timeout and an 8,000-character output cap. It is offered only on steps that may write and records `observation` evidence, so a test run never satisfies an artifact contract.
+
+### Worker 可以运行工作区的测试
+
+原生 worker 新增 `run_tests`：在工作区内以无 shell 方式运行 `node --test`，路径限定在工作区内、最小环境变量、硬超时、输出上限 8,000 字符。它只在允许写入的步骤提供，并把证据类型记为 `observation`，因此测试运行不会满足产物契约。
+
 ### A six-task hard tier for agent comparison
 
 `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) adds six challenge

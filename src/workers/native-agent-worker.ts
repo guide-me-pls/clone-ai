@@ -54,6 +54,14 @@ export interface NativeToolSpec {
   /** JSON Schema for the tool input, sent to providers that use tool calling. 供使用 tool calling 的 Provider 使用的 JSON Schema。 */
   parameters?: Record<string, unknown>;
   risk: NativeToolRisk;
+  /**
+   * Evidence kind this tool produces, when it differs from the default
+   * (`artifact` for writes, `observation` for reads). A test run writes no
+   * artifact and must not satisfy an artifact contract.
+   * 该工具产出的证据类型，当它不同于默认值时使用（写为 `artifact`，读为 `observation`）。
+   * 测试运行不产出 artifact，不得满足产物契约。
+   */
+  evidenceKind?: "artifact" | "observation";
   /** Working directory of an installed integration, when one is declared. 集成配置声明的工作目录。 */
   integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
@@ -701,7 +709,7 @@ function agentTool(
         // 后续成功读取或写入证明先前的缺失已不再适用。只有步骤结束时仍缺失的输入才会导致失败。
         if (path !== undefined) missingInputs.delete(normalizePath(path));
         if (path !== undefined) {
-          const kind = tool.risk === "write" ? "artifact" : "observation";
+          const kind = tool.evidenceKind ?? (tool.risk === "write" ? "artifact" : "observation");
           if (kind === "artifact" && outcome.changed !== false) sourceWrite?.(input, outcome);
           const existing = produced.get(path);
           // A write to a path that was already read is still an artifact. The

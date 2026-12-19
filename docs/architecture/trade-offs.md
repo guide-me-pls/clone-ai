@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-19 — The worker can run the workspace's tests
+
+**Decision.** A `run_tests` worker tool runs `node --test` inside the workspace: fixed executable and arguments (no shell), workspace-contained paths, minimal environment, a hard timeout and an 8,000-character output cap. It is risk `write` (offered only on steps allowed to write) and records `observation` evidence, so a test run never satisfies an artifact contract.
+
+**Evidence.** In the multi-file tier Clone AI's worker read four files and returned without editing (`benchmark/results/coding/coding-run-2026-12-18T02-27-39-238Z.json`); a rerun edited but failed `if-falsy-zero`, `if-empty-string` and `if-inside-each`, which the fixture's visible `test/spec.test.mjs` already covers. The worker's tools were file-only, so it could not run that test; Claude Code, Codex and Pi all can.
+
+**Alternatives rejected.** A general shell tool (unbounded, bypasses the Kernel); letting the worker name arbitrary commands; recording test output as an artifact.
+
+**Reversal condition.** Replace it with a sandboxed command runner once that covers more than Node tests with the same guarantees.
+
 ## 2026-12-18 — A multi-file tier with the spec in visible tests
 
 **Decision.** Two tasks live in `benchmark/coding/multi/manifest.json` (`clone-coding-multi`): `template-engine` (three editable files plus a visible `test/spec.test.mjs` in the fixture) and `query-parse`.
