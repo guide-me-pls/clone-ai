@@ -455,7 +455,10 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 // choosing to call run_tests.
                 // 写成功后 Kernel 自己运行工作区测试，并把输出随写结果一起交回；验证不依赖模型
                 // 主动调用 run_tests。
+                const autoId = `kernel-run-tests-${Date.now()}`;
+                push({ type: "tool_started", toolCallId: autoId, tool: "run_tests", inputSummary: "automatic after write" });
                 const tests = await testsTool.run({ name: "run_tests", input: {} }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
+                push({ type: "tool_completed", toolCallId: autoId, tool: "run_tests", isError: tests.isError === true, durationMs: 0 });
                 testsRunSinceWrite = tests.isError !== true;
                 testsPrompted = false;
                 return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
