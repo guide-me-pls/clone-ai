@@ -50,8 +50,26 @@ export interface FakeEndpoint {
   close(): Promise<void>;
 }
 
-export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<FakeEndpoint> {
+export interface FakeEndpointOptions {
+  /**
+   * Optional independent scripts for the Main Agent (`stream: true`) and the
+   * Worker (`stream: false`). Without them both sides draw from `plan` in
+   * arrival order, which is useful for single-client cells but racy when a
+   * turn and its drained run overlap.
+   * 可选的 Main Agent（`stream: true`）与 Worker（`stream: false`）独立脚本。
+   * 不提供时两边按到达顺序共享 `plan`，适合单客户端格；当回合与排空 Run 重叠时会产生竞态。
+   */
+  mainPlan?: readonly Outcome[];
+  workerPlan?: readonly Outcome[];
+}
+
+export async function startFakeEndpoint(
+  plan: readonly Outcome[] = [],
+  options: FakeEndpointOptions = {},
+): Promise<FakeEndpoint> {
   let queue: Outcome[] = [...plan];
+  let mainQueue: Outcome[] | undefined = options.mainPlan === undefined ? undefined : [...options.mainPlan];
+  let workerQueue: Outcome[] | undefined = options.workerPlan === undefined ? undefined : [...options.workerPlan];
   const requests: Array<Record<string, unknown>> = [];
   const server = createServer((request, response) => {
     if (request.url !== "/v1/chat/completions") {
@@ -65,7 +83,7 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
     request.on("end", () => {
       const body = JSON.parse(raw) as Record<string, unknown>;
       requests.push(body);
-      const outcome = queue.shift() ?? "pass";
+      const outcome = (body.stream === true ? mainQueue?.shift() : workerQueue?.shift()) ?? queue.shift() ?? "pass";
       if (outcome === "error") {
         response.writeHead(400, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: { message: "model `fake-model` is not served by this gateway", type: "invalid_request_error" } }));
@@ -115,6 +133,8 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
     requests,
     setPlan(next: readonly Outcome[]): void {
       queue = [...next];
+      if (mainQueue !== undefined) mainQueue = [...next];
+      if (workerQueue !== undefined) workerQueue = [...next];
     },
     close(): Promise<void> {
       server.closeAllConnections?.();
