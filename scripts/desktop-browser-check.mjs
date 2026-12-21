@@ -474,6 +474,22 @@ function accessibilityAuditExpression() {
     }
     const untypedButtons = [...document.querySelectorAll("button:not([type])")].filter(isVisible);
     if (untypedButtons.length > 0) add("button-type", untypedButtons.length + " visible button(s) without type");
+    const nestedInteractive = [...document.querySelectorAll('button button, a[href] a[href], button a[href], a[href] button, [role="button"] [role="button"]')].filter(isVisible);
+    if (nestedInteractive.length > 0) add("nested-interactive", nestedInteractive.length + " nested interactive element(s)");
+    for (const attribute of ["aria-expanded", "aria-pressed", "aria-selected"]) {
+      const allowed = attribute === "aria-pressed" ? ["true", "false", "mixed"] : ["true", "false"];
+      for (const element of document.querySelectorAll("[" + attribute + "]")) {
+        const value = element.getAttribute(attribute);
+        if (!allowed.includes(value)) add("aria-valid-attr-value", (element.id || element.tagName) + " " + attribute + "=" + value);
+      }
+    }
+    for (const option of document.querySelectorAll('[role="option"]')) {
+      if (option.closest('[role="listbox"]') === null) add("aria-required-parent", (option.id || option.textContent.trim() || "option").slice(0, 32));
+    }
+    for (const tab of document.querySelectorAll('[role="tab"]')) {
+      const selected = tab.getAttribute("aria-selected");
+      if (selected !== "true" && selected !== "false") add("tab-selected", tab.id || tab.textContent.trim() || "tab");
+    }
     for (const tab of document.querySelectorAll('[role="tab"]')) {
       const panelId = tab.getAttribute("aria-controls");
       if (!panelId || !document.getElementById(panelId)) add("aria-controls", (tab.id || tab.textContent.trim() || "tab") + " -> " + panelId);
