@@ -6,6 +6,50 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Domain suites need 20 discriminating cases and a real grounding slice
+
+**Decision.** Expand the UI, grounding and persistence development suites from
+their saturated pilots (2, 5 and 3 cases) to 20 scored cases each. Grounding
+uses a 20-case slice of the Apache-2.0 OSWorld-G benchmark (original desktop
+screenshots and instructions, boxes converted from `[x, y, width, height]` to
+`[x1, y1, x2, y2]`); the five hand-drawn SVG cases stay as `manifest.pilot.json`
+for schema smoke tests. Persistence grows to 20 deterministic LoCoMo-shaped
+multi-session scenarios across recall, updates, temporal reasoning, negation
+and abstention, and gains an on-demand LoCoMo converter instead of vendoring
+the CC BY-NC dataset. UI grows to 20 browser-checked tasks spanning responsive
+layout, accessibility, forms, state, persistence and asynchronous interaction;
+every task ships a starter fixture, a reference implementation and a check
+script, and references must pass while starters fail. The grounding runner
+accepts `--agent clone-ai` and sends the screenshot through the real image
+attachment path. Every suite reports Wilson intervals, per-dimension checks and
+repeat consistency.
+
+**Evidence.** On 2026-12-21 every reference agent and Clone AI passed the
+initial pilots at 100%: grounding 5/5, persistence 3/3, UI 2/2. Those points
+carry 95% Wilson lower bounds of 0.566, 0.439 and 0.342, so the suites cannot
+distinguish an improvement and cannot estimate a failure rate. The coding
+suites show the same ceiling effect unless the task tier is deliberately
+harder. OSWorld-G supplies real professional GUI screenshots with annotated
+targets under a repository licence compatible with a small attributed slice;
+LoCoMo's non-commercial licence makes an on-demand converter safer than
+vendoring its conversations.
+
+**Alternatives rejected.** (a) Append more easy synthetic cases: a higher pass
+count with no headroom still produces no optimisation signal. (b) Vendor the
+full ScreenSpot/OSWorld-G/LoCoMo datasets: licence, attribution and repository
+size costs exceed the value of a development slice. (c) Use an LLM judge for
+UI/screenshot quality: it adds cost and non-determinism before deterministic
+DOM and point-in-box checks are exhausted. (d) Keep only Clone AI vs external
+agents: the user's primary comparison is Clone AI before vs after, so the
+suite must have measurable headroom rather than rank other products.
+
+**Reversal condition.** Replace the slice with a harder holdout when two
+repeats show every compared agent at or above 95% (ceiling). Replace the
+synthetic persistence scenarios with imported upstream LoCoMo cases once the
+licence permits redistribution and the conversion can keep the same per-turn
+budget. Return to a smaller smoke suite only if a 20-case domain costs more
+than it reveals in routine iteration.
+
 ## 2026-12-21 — Domain registry plus grounding and persistence slices
 
 **Decision.** Add `benchmark/domains.yaml` (clowder-ai-style eval-domain registry), `benchmark/grounding/` (ScreenSpot-style screenshot grounding, hit@1) and `benchmark/persistence/` (LoCoMo-style multi-session recall). Both slices are synthetic but use the upstream schemas so official ScreenSpot/LoCoMo JSON converts one-for-one.
