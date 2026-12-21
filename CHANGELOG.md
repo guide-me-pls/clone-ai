@@ -6,6 +6,24 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Benchmark workspaces are isolated and named; write Workers finish their artifacts; UI briefs cover browser semantics
+
+`benchmark/clone-ai/run-task.ts` now restricts model-facing file access to the
+task's temporary workspace, so persistence runs no longer write or read the
+owner's `~/MEMORY.md` across scenarios. The Main Agent is told its explicit
+workspace path and that "this directory" means that workspace, not `~`. A
+write Worker whose required file artifact is still missing after it stops
+receives one focused continuation to make the edit. Browser-UI briefs add the
+`input` event, `submit`/`preventDefault`, and empty-required-field rules.
+
+### 基准工作区隔离并被明确告知；写 Worker 补全产物；UI 简报覆盖浏览器语义
+
+`benchmark/clone-ai/run-task.ts` 现在把模型侧的文件访问限制在任务的临时工作区内，持久
+记忆运行不再跨场景读写所有者的 `~/MEMORY.md`。Main Agent 会收到显式工作区路径，并知道
+“这个目录”指的是工作区而不是 `~`。写 Worker 在停下时若仍缺少必需文件产物，会收到一次
+聚焦的续做指令去完成编辑。浏览器 UI 简报补充 `input` 事件、`submit`/`preventDefault`
+以及必填字段为空即无效的规则。
+
 ### Persistence exclusion and abstention vocabulary calibrated from real replies
 
 The shared persistence negation scope now recognizes retired/stale/previous

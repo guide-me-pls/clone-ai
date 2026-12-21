@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
 import { runMainAgentQuery } from "../../src/application/run-main-query.ts";
+import { restrictProcessWorkspace } from "../../src/authority/scope.ts";
 import { prepareCloneHome, resolveClonePaths } from "../../src/config/clone-home.ts";
 import { createRuntimeAssembly } from "../../src/core/runtime-factory.ts";
 
@@ -26,6 +27,12 @@ if (workspace === undefined || prompt === undefined || model === undefined) {
   console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]...");
   process.exit(2);
 }
+// A benchmark task owns one temporary workspace. Restricting the process keeps
+// model-facing reads and writes from resolving into the owner's home (an early
+// persistence run wrote ~/MEMORY.md and leaked facts between scenarios).
+// 一个基准任务只拥有一个临时工作区。限制进程可避免模型侧的读写落到所有者主目录
+// （早期持久记忆运行写过 ~/MEMORY.md，让不同场景互相泄漏事实）。
+restrictProcessWorkspace(workspace);
 process.env.CLONE_AI_MAIN_RUNTIME = "native";
 process.env.CLONE_AI_MAIN_MODEL = model;
 process.env.CLONE_AI_NATIVE_MODEL = model;

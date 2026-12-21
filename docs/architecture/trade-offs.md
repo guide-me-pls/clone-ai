@@ -6,6 +6,111 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — A benchmark process may touch only its task workspace
+
+**Decision.** `benchmark/clone-ai/run-task.ts` calls `restrictProcessWorkspace(workspace)`
+before creating the runtime. Every model-facing read and write in that
+process is confined to the temporary workspace the runner created, including
+the UI, persistence and grounding suites. The host still reads attachments
+and writes run output; only the Worker's model-facing file boundary narrows.
+
+**Evidence.** A persistence baseline started seven hours earlier created
+`/Users/qihoo/MEMORY.md` (birth `2026-12-21 15:18` local time) and appended
+all twenty scenarios into it. Fresh scenario workspaces never received their
+own `MEMORY.md`; answers cited `/Users/qihoo/MEMORY.md`, and the file contained
+facts from earlier scenarios. That both polluted the owner's home and made
+later scenarios read state from unrelated tasks. The coding runner already
+calls `restrictProcessWorkspace` for the same reason.
+
+**Alternatives rejected.** (a) Leave the home writable and trust prompts to
+stay in the workspace: the baseline shows the agent resolving "this directory"
+to the real home. (b) A fixture-specific deny list for `~/MEMORY.md`: the next
+suite would leak through another filename. (c) Restrict only writes: reads of
+the shared file were also part of the cross-scenario contamination.
+
+**Reversal condition.** If a benchmark task truly needs an input outside the
+workspace, stage a copy inside the workspace or pass an explicit read
+allowlist. Do not remove the per-process boundary for the whole suite.
+
+## 2026-12-21 — The Main Agent is told the current task workspace
+
+**Decision.** `machineGuidance(workspacePath)` names the explicit task
+workspace when a turn has one. It states that "this directory", "here", and
+bare file names resolve inside that workspace, while `~/` remains the owner's
+home directory. The line is omitted when the turn has no explicit workspace,
+so the machine-wide prompt is unchanged.
+
+**Evidence.** `compileMainAgentPrompt` received `cwd`, but the prompt still
+said only "This computer is the workspace. There is no fixed working
+directory." In the persistence suite the Main Agent read and tried to write
+`~/MEMORY.md` instead of the provided temporary workspace's `MEMORY.md`, and
+reported that its note had not been saved. Once the benchmark process is
+isolated to its workspace, the agent needs the workspace path to resolve the
+requested note at all.
+
+**Alternatives rejected.** (a) Special-case `MEMORY.md`: the ambiguity applies
+to every relative path a user names. (b) Rely on a tool call to discover the
+directory: the agent already guessed before reading. (c) Redefine `~/` as the
+workspace: that would break ordinary home-directory requests.
+
+**Reversal condition.** Remove the line if a structured workspace field in a
+tool result makes the prompt redundant, or if the extra paragraph measurably
+degrades unrelated turns. Keep the distinction between workspace-relative
+paths and `~/`.
+
+## 2026-12-21 — A write Worker gets one continuation before an empty review
+
+**Decision.** When a Worker stops without calling a file-write tool while its
+work order requires a durable file artifact, the Worker receives one
+`beforeFinish` continuation telling it to make the smallest complete edit from
+what it already read. This runs only when `edit_file` or `write_file` is
+offered, a required artifact has kind `artifact`, and no artifact exists yet;
+it is attempted once per turn.
+
+**Evidence.** In the 2026-12-18 multi-file coding run, `template-engine`
+finished after four read calls with an empty patch and Run status
+`waiting_review` while Claude Code, Codex and Pi all produced a patch. The
+existing continuation hooks only fired for truncated output, pending named
+checks, or after a write; a Worker that stopped before writing had no path
+back to the required edit.
+
+**Alternatives rejected.** (a) Let the Kernel park every unwritten write order
+in `waiting_review`: it turns a recoverable planning stop into an owner
+interrupt and loses the patch. (b) Automatically retry the whole WorkOrder:
+unbounded duplication and cost. (c) Relax the artifact contract: it would
+accept an empty delivery as completed.
+
+**Reversal condition.** Remove or narrow the continuation if Workers begin
+editing when a write was not actually wanted, or if it raises median model
+calls without improving resolved tasks. It should not fire for read-only or
+receipt-only work orders.
+
+## 2026-12-21 — Browser-UI briefs carry event and empty-field rules
+
+**Decision.** When a Worker brief describes browser UI work, its execution
+contract adds one compact rule: bind live text filters to the `input` event,
+handle form `submit` with `preventDefault`, and treat every required field as
+invalid when empty, including a confirmation field when both password and
+confirmation are empty. Non-UI briefs are unchanged.
+
+**Evidence.** In the 20-task UI baseline, `form-validation` failed
+`empty-submit-invalid` with generated code whose `isValidConfirm` only tested
+`value === passwordInput.value` (empty equals empty). `data-table` failed
+its live filter and empty-state checks in one run while a fresh generation
+that listened to `input` passed all checks, so the criterion was exposed only
+when the Worker guessed the wrong browser convention. Both are general web
+semantics, not fixture-specific requirements.
+
+**Alternatives rejected.** (a) Loosen the UI checks to accept empty
+confirmations or change-only filters: both would accept pages that break for
+keyboard or real typing users. (b) Put fixture ids or test values in the
+prompt: that tests memorization rather than UI correctness. (c) Require a
+browser in the Worker: too heavy for a two-line semantic gap.
+
+**Reversal condition.** Remove the rule if it leaks into non-UI briefs, raises
+cost without improving the UI suite, or if the browser checks are replaced by
+a broader rendered-behaviour verifier.
+
 ## 2026-12-21 — Persistence exclusion checks read negation, not just substrings
 
 **Decision.** `mustExclude` in the persistence suite is evaluated per

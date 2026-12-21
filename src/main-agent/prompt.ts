@@ -99,9 +99,12 @@ export function memorySynthesisEnabled(environment: NodeJS.ProcessEnv = process.
   return value === "1" || value === "on" || value === "true";
 }
 
-export function machineGuidance(): string {
+export function machineGuidance(workspacePath?: string): string {
   return [
     "This computer is the workspace. There is no fixed working directory.",
+    ...(workspacePath === undefined ? [] : [
+      `This turn's workspace is ${workspacePath}. "This directory", "here", and bare file names in the request resolve inside this workspace; "~/" is the owner's home directory, not the workspace.`,
+    ]),
     "A named project is located by find_project from explicit paths, learned folders, conversation context and bounded local search. Before editing a discovered git project, create_workspace gives the task its own branch and worktree; the original checkout stays untouched.",
     "Reads may reach any readable location on this computer except protected locations (credentials, browser profiles, and Clone AI's own audit trail); a read needs no scope.",
     "No folder is writable implicitly. A step that writes should declare a files write scope for its exact targets; at 全部放行, which is the default for files, shell and network, the Kernel allows the whole domain and an unscoped write, while protected locations, unenforced domains and .git/.rsi writes still stop. A narrower domain level restores scoped checks and confirmation.",
@@ -159,7 +162,7 @@ export async function compileMainAgentPrompt(options: {
   // The internal base still locates project instructions and briefings; it is
   // not named in the prompt and is not a permission.
   // 内部基准仍用于定位项目指令与简报；它不在 Prompt 里点名，也不是权限。
-  const machine = machineGuidance();
+  const machine = machineGuidance(workspacePath);
   const conversation = conversationGuidance(options.conversationId ?? MAIN_AGENT_DEFAULT_CONVERSATION_ID);
   // A question tool the runtime does not offer must not be implied by the
   // charter alone: a real integrity run showed the model calling ask_owner,

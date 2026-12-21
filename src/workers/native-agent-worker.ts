@@ -416,7 +416,17 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        let artifactContinuationRequested = false;
         const runTestsAvailable = offered.some((tool) => tool.name === "run_tests");
+        const requiredArtifactContracts = (input.workOrder?.expectedArtifacts ?? [])
+          .filter((artifact) => artifact.required && artifact.kind === "artifact");
+        const requiresArtifactWrite = requiredArtifactContracts.length > 0
+          && offered.some((tool) => tool.risk === "write" && (tool.name === "write_file" || tool.name === "edit_file"));
+        const hasBeforeFinish = sourceRoot !== undefined
+          || input.step.reviewSourceChange === true
+          || checks !== undefined
+          || runTestsAvailable
+          || requiresArtifactWrite;
         let testsRunSinceWrite = true;
         let testsPrompted = false;
         let sourceProgressReminderStage = 0;
@@ -494,7 +504,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               return undefined;
             },
           } : {}),
-          ...((sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined)) && !runTestsAvailable ? {} : {
+          ...(!hasBeforeFinish ? {} : {
             beforeFinish: ({ truncated }) => {
               if (sourceRoot !== undefined && truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
                 sourceContinuationRequested = true;
@@ -507,6 +517,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
                   sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
                   ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
                 ].join("\n");
+              }
+              const wroteArtifact = sourceWriteOccurred || [...produced.values()].some((item) => item.kind === "artifact");
+              if (requiresArtifactWrite && !wroteArtifact && !artifactContinuationRequested) {
+                artifactContinuationRequested = true;
+                const descriptions = requiredArtifactContracts.map((artifact) => artifact.description).join("; ");
+                return `No file has been written yet. This work order requires a durable file artifact${descriptions.length === 0 ? "" : ` (${descriptions})`}, and a plan or summary does not satisfy it. Use edit_file or write_file now to make the smallest complete change from the material you already read, then report the changed path and anything you could not verify.`;
               }
               if (runTestsAvailable && !testsRunSinceWrite && !testsPrompted) {
                 testsPrompted = true;

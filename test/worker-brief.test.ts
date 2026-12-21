@@ -98,6 +98,17 @@ test("the brief path carries only Kernel-resolved facts in the user message", ()
   assert.doesNotMatch(text, /do not review this workspace in its place/);
 });
 
+test("browser UI briefs carry the event and empty-field rules, coding briefs do not", () => {
+  const uiBrief = "Work in /tmp/app. Build a signup form in index.html with inputs and a submit button.";
+  const uiPrompt = systemPrompt(uiBrief, [{ name: "read_file" }, { name: "write_file" }]);
+  assert.match(uiPrompt, /live text filtering to the `input` event/);
+  assert.match(uiPrompt, /confirmation field when both password and confirmation are empty/);
+
+  const codingBrief = "Fix the parser in src/parser.ts and keep its exported API.";
+  const codingPrompt = systemPrompt(codingBrief, [{ name: "read_file" }, { name: "edit_file" }]);
+  assert.doesNotMatch(codingPrompt, /confirmation field when both password and confirmation are empty/);
+});
+
 test("dependency evidence is rendered as a required input", () => {
   const text = buildInstructions({
     ...assignment("BRIEF"),

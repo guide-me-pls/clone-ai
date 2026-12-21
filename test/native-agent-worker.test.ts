@@ -435,6 +435,52 @@ test("successful writes become artifact evidence the verifier can check", async 
   assert.equal(await readFile(join(directory, "out/note.md"), "utf8"), "hi");
 });
 
+test("a write worker that stops before editing is asked once to produce its artifact", async (t) => {
+  const directory = await workspace(t);
+  const target = join(directory, "state.js");
+  await writeFile(target, "export const ready = false;\n");
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "n",
+    label: "N",
+    tools: fileTools(),
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [{ id: "r", name: "read_file", arguments: JSON.stringify({ path: "state.js" }) }] },
+      { content: "I read the file and have a plan.", toolCalls: [] },
+      (request) => {
+        assert.match(String(request.messages.at(-1)?.content), /No file has been written yet/);
+        assert.match(String(request.messages.at(-1)?.content), /state\.js is updated/);
+        return { content: null, toolCalls: [{ id: "e", name: "edit_file", arguments: JSON.stringify({ path: "state.js", old_text: "false", new_text: "true" }) }] };
+      },
+      { content: "Updated state.js.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: directory, access: "write" }]);
+  const workOrder: NonNullable<ExecutionAssignment["workOrder"]> = {
+    id: "update-state",
+    role: "maker",
+    title: "Update state",
+    objective: "Update state.js.",
+    inputs: [],
+    requiredCapabilities: ["filesystem_read", "filesystem_write"],
+    expectedArtifacts: [{ id: "state", kind: "artifact", description: "state.js is updated", required: true, locatorRequired: true }],
+    acceptanceCriteria: ["state.js is updated."],
+    risk: "reversible_write",
+    budget: { maxDurationMs: 60_000, maxAttempts: 1 },
+    workerBrief: "Change state.js from false to true.",
+  };
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({
+    ...base,
+    workOrder,
+    step: { ...base.step, risk: "reversible_write", workerBrief: "Change state.js from false to true." },
+  })) events.push(event);
+  assert.equal(requests.length, 4);
+  assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
+  assert.equal(events.at(-1)?.type, "completed");
+  assert.equal(events.filter((event) => event.type === "evidence" && event.evidence.kind === "artifact").length, 1);
+});
+
 test("a missing declared required input fails instead of allowing invention", async (t) => {
   const directory = await workspace(t);
   const worker = new NativeAgentWorker({
