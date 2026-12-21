@@ -107,6 +107,10 @@ test("pass@1 weights tasks equally and keeps infrastructure errors out of the de
   assert.equal(summary.evaluated, 3);
   assert.equal(summary.infrastructureErrors, 1);
   assert.equal(summary.timedOut, 1);
+  assert.deepEqual(summary.consistency.tasks.map((task) => task.taskId), ["one", "two", "three"]);
+  assert.equal(summary.consistency.tasks[1]!.passRate, 0);
+  assert.equal(summary.consistency.tasks[2]!.passAll, false);
+  assert.ok(Math.abs(summary.consistency.passAllRate - 1 / 3) < 1e-9);
 });
 
 function measuredRun(trials: Trial[]): CodingRun {

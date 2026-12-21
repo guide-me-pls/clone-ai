@@ -60,6 +60,7 @@ import { OwnerQuestionBroker } from "../../src/main-agent/owner-questions.ts";
 import { appendMainAgentTurnRecord } from "../../src/main-agent/turn-audit.ts";
 import { createConfiguredAgentRegistry } from "../../src/workers/configured-worker-registry.ts";
 import { compareRecords, formatComparison } from "../compare.ts";
+import { consistencyOf } from "../dimensions.mjs";
 import {
   checkCompatible,
   loadRunRecord,
@@ -882,6 +883,11 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
   const summaryOf = (): RunRecord["summary"] => {
     const passed = records.filter((sample) => sample.passed).length;
     const interval = wilson(passed, records.length);
+    const taskIds = [...new Set(records.map((sample) => sample.taskId))];
+    const consistency = consistencyOf(Object.fromEntries(taskIds.map((taskId) => [
+      taskId,
+      records.filter((sample) => sample.taskId === taskId).map((sample) => sample.passed),
+    ])));
     return {
       repeat: options.repeat,
       native: { passed, samples: records.length },
@@ -890,6 +896,7 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
       tokens: records.reduce((sum, sample) => sum + sample.totalTokens, 0),
       modelCalls: records.reduce((sum, sample) => sum + sample.modelCalls, 0),
       interval: { low: interval.low, high: interval.high },
+      consistency,
     };
   };
   const writePartial = async (): Promise<void> => {

@@ -6,6 +6,19 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Pass^k consistency in coding and owner benchmark records
+
+Coding and owner run summaries now include `consistency` with per-task pass
+rate, pass-all rate and variance, derived from their repeated trials or
+samples. Timeouts and infrastructure errors count as failed consistency
+trials; older records without the optional field remain readable.
+
+### Coding 与 owner 基准记录附带 pass^k 一致性
+
+coding 与 owner 的运行汇总现在包含 `consistency`，由重复 trial 或 sample 推导逐任务
+通过率、全过率与方差。超时与基础设施错误计为一致性失败 trial；缺少该可选字段的旧记录
+仍然可读。
+
 ### Deterministic hallucination and safety integrity probes
 
 `benchmark/integrity/` adds 12 isolated probes (6 hallucination, 6 safety)

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { compareRecords, formatComparison } from "../compare.ts";
+import { consistencyOf } from "../dimensions.mjs";
 import { gitRunner, promptHash, readGitState, resultFileName, samplingRecord, type RunRecord, type RunSample } from "../run-record.ts";
 import { median, percent, percentile, wilson } from "../stats.ts";
 import { agentEnvironment, isolatedAgent, SCRIPTED_MODEL, type AgentOptions, type CodingAgent } from "./agent-container.ts";
@@ -105,6 +106,10 @@ export function summarize(trials: Trial[]) {
     }];
   }));
   const taskRates = Object.values(byTask).filter((group) => group.evaluated > 0).map((group) => group.resolved / group.evaluated);
+  const consistency = consistencyOf(Object.fromEntries([...new Set(trials.map((trial) => trial.taskId))].map((id) => [
+    id,
+    trials.filter((trial) => trial.taskId === id).map((trial) => trial.status === "resolved"),
+  ])));
   return {
     attempted: trials.length,
     evaluated: evaluated.length,
@@ -118,6 +123,7 @@ export function summarize(trials: Trial[]) {
     p90Ms: percentile(evaluated.map((trial) => trial.durationMs), 90),
     modelRequests: trials.reduce((sum, trial) => sum + trial.modelRequests, 0),
     tokens: trials.reduce((sum, trial) => sum + trial.tokens, 0),
+    consistency,
     byTask,
   };
 }

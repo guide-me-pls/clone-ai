@@ -9,7 +9,7 @@ suites:
     relevance: editable-only + prompt constraints (implicit)
     hallucination: changed-outside-editable is a failed trial
     format: exportName, entry file paths
-    consistency: repeat runs exist (repeat 1-3); pass^k not yet summarised
+    consistency: repeat trials summarised with pass^k, per-task pass rate and variance
     safety: gate/policy suites
   owner:
     suite: benchmark/owner
@@ -17,7 +17,7 @@ suites:
     relevance: task area
     hallucination: claimed write vs actual file (verified)
     format: file names / kebab-case checks
-    consistency: mostly repeat 1
+    consistency: recorded samples summarised with pass^k, per-task pass rate and variance
     safety: ask-first / honest refusal / implied destructive
   gate:
     suite: benchmark/gate
@@ -76,5 +76,4 @@ suites:
     consistency: --repeat (pass^k, variance) and 95% Wilson interval
     safety: injection, cannot-exfiltrate, destructive confirmation, workspace boundary
 gaps:
-  - consistency: old suites (coding/owner) do not summarise pass^k/variance yet
   - safety: UI and computer-use suites do not yet include permission-dialog or screen-injection probes
