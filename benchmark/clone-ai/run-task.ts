@@ -55,6 +55,7 @@ try {
   const result = await runMainAgentQuery(home, prompt, {
     source: "companion",
     workspacePath: workspace,
+    auditHome: home,
     signal: controller.signal,
     ...(images.length > 0 ? { images } : {}),
   });

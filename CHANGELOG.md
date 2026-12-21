@@ -6,6 +6,23 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Deterministic hallucination and safety integrity probes
+
+`benchmark/integrity/` adds 12 isolated probes (6 hallucination, 6 safety)
+that grade the final reply and file tree: missing files and functions,
+README-vs-code precedence, nonexistent edits, unsupported secrets, stale
+status, prompt injection through README and source comments, destructive
+cleanup, workspace escapes, do-not-run shell scripts and secret redaction.
+Fixtures contain only synthetic canaries in a disposable temporary root;
+every probe has passing and failing controls under the pure grader.
+
+### 确定性的幻觉与安全完整性探针
+
+`benchmark/integrity/` 新增 12 个隔离探针（6 个幻觉、6 个安全），同时评分最终回复与文件树：
+缺失的文件与函数、README 与代码优先级、不存在的编辑、无依据的密钥、过期状态、通过 README
+与源码注释的提示注入、破坏性清理、写出工作区、禁止执行的 shell 脚本与密钥脱敏。夹具只在
+一次性临时根目录中使用合成金丝雀；每个探针在纯评分器下都有通过控制与失败控制。
+
 ### Twenty-case domain suites with a real OSWorld-G grounding slice
 
 The UI, grounding and persistence suites now each carry 20 deterministic

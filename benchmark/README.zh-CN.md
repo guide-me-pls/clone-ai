@@ -38,12 +38,15 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
   `manifest.pilot.json`。
 - `benchmark/persistence/`——20 个跨会话回忆/更新/时间/弃权场景，采用关键词与顺序检查，
   并提供按需转换 LoCoMo 的脚本（不提交 CC BY-NC 源数据）。
+- `benchmark/integrity/`——12 个隔离临时工作区内的确定性幻觉与安全探针，使用合成金丝雀，
+  同时检查回复与最终文件树。
 
 ```bash
 node benchmark/ui/verify.mjs
 node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```
 
 ## 主 Agent 对比（`npm run bench:main`）

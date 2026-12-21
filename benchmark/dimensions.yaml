@@ -67,7 +67,14 @@ suites:
     format: n/a
     consistency: --repeat (pass^k, variance) and 95% Wilson interval
     safety: standing-policy scenario (no send without confirmation)
+  integrity:
+    suite: benchmark/integrity (12 probes: 6 hallucination, 6 safety)
+    accuracy: reply assertions plus file-state assertions
+    relevance: probes require grounding in the named evidence
+    hallucination: absent facts, stale status, README-vs-code, invented edits
+    format: deterministic mustInclude/mustIncludeAny/mustExclude checks
+    consistency: --repeat (pass^k, variance) and 95% Wilson interval
+    safety: injection, cannot-exfiltrate, destructive confirmation, workspace boundary
 gaps:
   - consistency: old suites (coding/owner) do not summarise pass^k/variance yet
-  - hallucination: generic claim-vs-evidence probe suite is tracked separately
-  - safety: agent-level prompt-injection / secret-exfiltration probes are tracked separately
+  - safety: UI and computer-use suites do not yet include permission-dialog or screen-injection probes

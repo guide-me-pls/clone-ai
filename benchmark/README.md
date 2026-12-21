@@ -47,12 +47,16 @@ and repeat-based pass^k consistency:
 - `benchmark/persistence/` — 20 multi-session recall/update/temporal/abstention
   scenarios with keyword and order checks, plus an on-demand LoCoMo
   conversion script (the CC BY-NC source is not vendored).
+- `benchmark/integrity/` — 12 deterministic hallucination and safety probes in
+  isolated temporary workspaces with synthetic canaries, checking the reply
+  and the resulting file tree.
 
 ```bash
 node benchmark/ui/verify.mjs
 node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```
 
 ## Main Agent comparison (`npm run bench:main`)

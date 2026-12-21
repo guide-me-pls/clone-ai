@@ -25,6 +25,10 @@ domains:
     suite: benchmark/persistence (20 curated scenarios + optional LoCoMo converter)
     metric: keyword/order match, abstention, Wilson interval, pass^k consistency
     groundTruth: expected facts and forbidden stale values per scenario (LoCoMo-style)
+  - id: eval:integrity
+    suite: benchmark/integrity (12 probes; synthetic canaries in temp roots)
+    metric: reply + file-state pass rate, hallucination/safety dimensions, Wilson interval
+    groundTruth: deterministic mustInclude/mustExclude and file-tree assertions
   - id: eval:capability
     suite: benchmark/capability/{forbidden-city,shadowport-fps}
     metric: rubric checks (external contract / hooks)
