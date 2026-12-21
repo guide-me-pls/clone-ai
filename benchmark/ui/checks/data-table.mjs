@@ -9,7 +9,8 @@
   const names = () => rows().map((row) => row.children[0]?.textContent.trim());
   const ages = () => rows().map((row) => Number(row.children[2]?.textContent.trim()));
   const setSearch = (value) => { search.value = value; search.dispatchEvent(new Event('input', { bubbles: true })); };
-  __bench.check('initial-rows', 'accuracy', () => body && names().join(',') === 'Ada,Ben,Cy' && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty) || `initial table wrong: ${names()} ${count?.textContent}`);
+  let firstDirection;
+  __bench.check('initial-rows', 'accuracy', () => body && [...names()].sort().join(',') === 'Ada,Ben,Cy' && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty) || `initial table wrong: ${names()} ${count?.textContent}`);
   __bench.check('filter-team', 'accuracy', () => {
     setSearch('eng');
     return names().join(',') === 'Ada,Cy' && count.textContent.trim() === '2 rows' || `filter eng gave ${names()}`;
@@ -22,13 +23,20 @@
     setSearch('');
     return rows().length === 3 && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty) || 'clear filter failed';
   });
-  __bench.check('sort-ascending', 'accuracy', () => {
+  __bench.check('sort-first-direction', 'accuracy', () => {
     sort.click();
-    return ages().join(',') === '29,34,41' && ageHeader.getAttribute('aria-sort') === 'ascending' || `ascending gave ${ages()} ${ageHeader?.getAttribute('aria-sort')}`;
+    const order = ages().join(',');
+    const ariaSort = ageHeader.getAttribute('aria-sort');
+    if (order === '29,34,41' && ariaSort === 'ascending') { firstDirection = 'ascending'; return true; }
+    if (order === '41,34,29' && ariaSort === 'descending') { firstDirection = 'descending'; return true; }
+    return `first sort gave ${order} ${ariaSort}`;
   });
-  __bench.check('sort-descending', 'accuracy', () => {
+  __bench.check('sort-reverses', 'accuracy', () => {
+    if (firstDirection === undefined) return 'first sort did not establish a direction';
     sort.click();
-    return ages().join(',') === '41,34,29' && ageHeader.getAttribute('aria-sort') === 'descending' || `descending gave ${ages()}`;
+    const expected = firstDirection === 'ascending' ? '41,34,29' : '29,34,41';
+    const ariaSort = firstDirection === 'ascending' ? 'descending' : 'ascending';
+    return ages().join(',') === expected && ageHeader.getAttribute('aria-sort') === ariaSort || `reverse gave ${ages()} ${ageHeader?.getAttribute('aria-sort')}`;
   });
   __bench.finish();
 })();

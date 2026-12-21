@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### UI data-table check accepts valid ordering choices
+
+The `data-table` check now treats the initial rows as a set of names and
+accepts either ascending-first or descending-first sorting as long as the
+second click reverses both the order and `aria-sort`. This removes two
+requirements the prompt never stated.
+
+### UI data-table 检查接受合法的排序选择
+
+`data-table` 检查现在把初始行视为姓名集合，并接受先升序或先降序，只要第二次点击同时反转
+排序与 `aria-sort`。这移除了题目没有声明的两项隐藏要求。
+
 ### UI todo-list filter check counts visible rows
 
 The `todo-list` check now counts visible `<li>` elements instead of every DOM
