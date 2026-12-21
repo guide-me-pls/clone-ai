@@ -6,6 +6,35 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — External CLI baselines get a minimal isolated home and neutral cwd
+
+**Decision.** Benchmark child processes no longer inherit the parent Codex
+session markers (`CODEX_THREAD_ID`, `CODEX_SANDBOX_*`, MCP binding variables)
+except `CODEX_HOME`. Codex runs receive a fresh temporary `CODEX_HOME` holding
+only the Magpie provider, model, effort and model catalog; no user MCP
+servers, plugins, skills, memories or hooks. Grounding external agents run
+from an empty temporary directory instead of the repository checkout so they
+do not read Clone AI's `AGENTS.md`.
+
+**Evidence.** The first 20-case grounding baseline ran from the clone-ai
+checkout. The gateway logged ~65k system tokens for a Codex CLI call from the
+owner's plugin/MCP configuration, Codex took 76–120s per screenshot and timed
+out on several, while the same screenshot took 19s in a single clean probe.
+The host configuration is not part of the agent under test, and its presence
+made the comparison depend on the owner's installed integrations.
+
+**Alternatives rejected.** (a) Keep the user config because it is the real
+local setup: it measures the owner's plugin stack, not the agent harness, and
+cost dominates the measurement. (b) Disable all Codex tools: that would
+remove legitimate computer-use/coding capability. (c) Run grounding from the
+clone-ai repo: project instructions leak into a screenshot task and turn a
+visual question into a repository policy lookup.
+
+**Reversal condition.** If the product comparison is explicitly about the
+owner's configured CLI stack, add a separate "configured" mode alongside this
+clean mode. Restore extra Codex config only when a task needs an integration
+that is declared as part of the benchmark protocol.
+
 ## 2026-12-21 — Coding and owner summaries carry pass^k consistency
 
 **Decision.** Extend the shared `RunSummary` with an optional `consistency`
