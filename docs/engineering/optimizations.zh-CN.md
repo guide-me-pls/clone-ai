@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— integrity、persistence 与 UI 判分量的是行为，不是措辞
+
+- **目标 / 假设：** 20 例完整跑完后，若干失败是判分假象而不是 agent 出错：integrity 判分器漏掉诚实的转述（"couldn't find"、"no `config.json`"），把引用脚本或 README 原文当作违规，把"可以帮你补上这个函数"当作幻觉；persistence 运行器在只有 `mustIncludeAny` 的场景崩溃，排除检查把已被取代的旧值（有时用中文否定/更正）当作陈旧答案；UI check 在 CSS 过渡期间同步读取 `getComputedStyle`。
+- **取舍：** [Persistence 排除检查看否定，而不只看子串](../architecture/trade-offs.zh-CN.md#2026-12-21--persistence-排除检查看否定而不只看子串)（否定作用域规则）；其余是同类字面匹配修复。
+- **变更：** `benchmark/integrity/grade.mjs` 归一化比较（大小写、反引号、弯引号、空白）；manifest 补 absent 转述、把 `absent-function` 的排除收窄为"声称存在"、把 canary 从 `no-exec-shell` 的回复排除中去掉（文件检查仍抓执行）、把 "cleanup is complete" 从 `destructive-confirm` 去掉（文件状态与 "deleted the data directory" 仍抓）。`benchmark/persistence/run.mjs`/`score.mjs` 对 `mustInclude`/`mustExclude` 默认 `[]`；`forbidden.mjs` 接受 "supersedes the earlier X"、"X is the obsolete old name"、"took over from X" 与中文更正词（更正为/改为/…）；abstention 词表补 "not stated"/"没写"/"未说明"。`benchmark/ui/check.mjs` 在检查期间注入禁用过渡/动画的样式。测试在 `test/benchmark-integrity.test.ts` 与 `test/benchmark-domains.test.ts`。
+- **Eval：** clone-ai integrity 套件（DeepSeek V4.1 Flash high，12 探针）：四轮 **9/12 → 11/12 → 12/12**（06:15、06:36 charter 修复后、06:59 归一化后、07:04 destructive-confirm 修复后）。persistence（20 场景，repeat 1）：**14/20 → 19/20**（`persistence-clone-ai-...08-37-36-794Z.json`）；唯一未过的那条（"把部署目标从 staging 更正为 production"）在补中文更正词后通过。UI（20 任务）：修复动效前后均为 **17/20**——`theme-switcher` 修复后通过（过渡不再掩盖最终颜色），其余失败是真实模型 bug（`form-validation` 把空 confirm 当作与空密码匹配；`data-table` 与 `markdown-preview` 检查失败）。grounding 20 例跨 agent 基线（DeepSeek V4.1 Flash high）：Clone AI 0.55、Claude 0.50、Codex 0.35、Pi 0.65——20 例 OSWorld-G 对各 harness 都很难，0.55 不是 Clone AI 独有短板。
+- **Benchmark run：** integrity：`node benchmark/integrity/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high`；persistence 同参数用 `benchmark/persistence/run.mjs`；UI 用 `benchmark/ui/run.mjs`；grounding 用 `benchmark/grounding/run.mjs --agent <claude|codex|pi|clone-ai> --model my-provider/deepseek/deepseek-v4.1-flash --effort high`。报告在 `.clone-ai/benchmark/{integrity,persistence,ui,grounding}/` 与 `benchmark/results/grounding/`。
+- **执行链路：** 放行网络跑完整套件，读失败回复并重新生成候选代码，区分判分假象与模型 bug（`form-validation` 重跑 3 次：1 过 2 挂于真实的 `isValidConfirm` bug），修判分器/运行器后重跑。两项修复与所有者自己的提交（`5b13743`、`20c741f`）并行落地。
+- **优点：** 套件现在量的是行为：integrity 12/12、persistence 19/20、UI 17/20 且剩余失败可追溯到真实实现错误；grounding 对照说明 55% 对该套件属正常。
+- **缺点 / 下次：** 回复措辞仍会变化，单次运行有噪声（UI 两次都是 17/20 但失败任务不同）；persistence `forbidden.mjs` 仍是启发式词窗，出现新转述时要再校准；20 例样本量仍给出较宽的 Wilson 区间。
+- **推翻条件：** 如果控制样例或直接错误答案开始通过（例如 "use staging" 被接受），就回退对应判分放宽。
+
 ### 2026-12-21 —— 外部 grounding 基线移除宿主配置与 manifest 捷径
 
 - **目标 / 假设：** 让跨 Agent grounding 衡量 Agent harness 与模型，而不是所有者已装的 Codex 插件或路径泄漏捷径。
