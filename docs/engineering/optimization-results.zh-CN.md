@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 五十题广度基准
+
+- **主张。** personal-agent 分支在干净树上用真实 Provider 通过 50 道冻结广度开发题中的 48 道：pass@1 0.96（Wilson 95% 86.5%–98.9%），0 超时、0 基础设施或 Provider 错误，478 秒内 359 次模型请求、1,141,414 token；两道未通过题被点名（`form-required-fields`、`threshold-buckets`）。
+- **证据。** Magpie `my-provider/deepseek/deepseek-v4.1-flash`、`high` 强度、temperature 0、种子 20261214，每任务一次试验、并发 4、上限 180 秒 / 24 次调用 / 4,096 token，数据集 `clone-coding-breadth` 版本 `c63f70ac…`，评分镜像 `sha256:a267362a…`。原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab462…`；提交摘要 [coding-breadth-summary-2026-12-21.json](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。历史 `cfbac2b` 基线在数据集版本 `40cc6b6e…` 上为 42/50、701 次请求、3,897,276 token；数据集与版本不同，差异只作描述。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标) · [执行链路](optimizations.zh-CN.md#2026-12-21--在-personal-agent-分支上运行真实-provider-五十题广度基准)
+
 ## 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 二十题基准
 
 - **主张。** personal-agent 分支在干净树上用真实 Provider 通过全部二十道冻结开发编码题：20/20，pass@1 1.0（Wilson 95% 83.9%–100%），0 超时、0 基础设施或 Provider 错误，173 秒内 481,035 token、130 次模型请求。

@@ -26,6 +26,35 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 五十题广度基准
+
+- **目标 / 假设：** 作为二十题运行的后续，用真实 Provider 测量该分支在五十道广度编码场景上的覆盖，并如实记录未通过的题目。
+- **取舍：** [冻结二十道不同类型的代码题和实测目标](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)。广度集采用同一套可执行检查协议；本次运行未决定新的行为。
+- **变更：** 本步无代码改动。运行在干净树上测量提交 `b889693`（`dirty: false`）。
+- **Eval：** 本次运行本身；全部 50 题资格验证 READY，50 次实时试验均完成评分。
+- **Benchmark run：**
+  - **命令：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d \
+      --dataset benchmark/coding/breadth/manifest.json
+    ```
+  - **Provider / 模型 / 强度：** 本地 Magpie 网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 与 native worker 强度 `high`，temperature 0，种子 20261214。
+  - **数据集 / 切分 / 版本 / 任务 id：** `clone-coding-breadth`，development，`c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`；`benchmark/coding/breadth/manifest.json` 中的五十个任务，每任务一次试验，并发 4。
+  - **评分参数：** 可执行的 fail-to-pass 与 pass-to-pass 检查；单次试验上限 180,000 ms、24 次模型调用、4,096 输出 token；pass@1 取逐任务通过率均值；试验级 Wilson 区间 z = 1.95996；评分镜像 `sha256:a267362a…`（`linux/arm64`），agentVersion `11edb49f…`，evaluatorVersion `906b1387…`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro，18 核，24 GB），本地 Docker；试验耗时包含网关延迟；总墙钟 478.0 秒（7 分 58 秒）。
+  - **结果文件：** 原始 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab4628962460f12d7393ffdb593a23fbcfea915a3a796195fce2b5e18777b`；提交的摘要 [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。
+  - **指标：** 提交 `b8896937ddf14523b6c03cd0b9489c05616acb97`，complete，尝试 50 / 评估 50 / **通过 48**，未通过 2、超时 0、基础设施错误 0、Provider 错误 0，pass@1 **0.96**，Wilson 95% **86.5%–98.9%**，中位数 **19.4 s**，p90 **33.5 s**，**359** 次模型请求，**1,141,414** token。未通过：`form-required-fields`（`own-field`）与 `threshold-buckets`（`exclusive-assignment`、`equal-boundaries`）。
+  - **前后对比：** 2026-12-14 广度历史基线 `cfbac2b` 在数据集版本 `40cc6b6e…` 上为 42/50（84%），701 次请求、3,897,276 token、中位数 54.1 秒。数据集与 Agent/评估器版本都不同，因此只作描述性对比：通过 +6、请求 −48.8%、token −70.7%、中位数耗时 −64.2%。按网关列出的 DeepSeek V4.1 Flash 价格，token 成本至多约 $0.68（全部按 completion 计的上界；未记录精确账单）。
+- **执行链路：** 二十题运行记录后，主 Agent 在后台用同一协议运行广度清单；50 题全部通过资格验证、50 次试验完成评分，无重试、超时、Provider 或基础设施错误。检查了两道未通过题以确认是真实结果不匹配而非基础设施故障，并把不含补丁的公开摘要保存到 `benchmark/results/coding/`。
+- **优点：** 用真实 Provider 广覆盖五十道编码场景；分支通过 48/50 且零基础设施失败；两道未通过题连同失败检查项被点名，后续工作可以直接从证据出发。
+- **缺点 / 下次：** 每任务单次试验，没有同协议且同数据集的配对基线用于效率门禁，也未重跑两道未通过题来区分波动与系统性缺口；成本为界估计而非账单。
+- **推翻条件：** 当模型、强度、数据集版本、评分镜像或基准协议变化时重跑并重记；在声称效率收益前，先用同数据集版本的配对运行解决两道未通过题。
+
 ### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 二十题基准
 
 - **目标 / 假设：** 在关闭 PR 前用真实 Provider 在冻结的二十题编码套件上验证 personal-agent 分支，确认 UI、eval 与工作台改动没有影响运行时编码路径。
@@ -51,7 +80,7 @@
   - **前后对比：** 2026-12-14 历史基线 `b033375` 通过 19/20（95.0%），280 次请求、1,669,217 token，中位数 49.6 s、p90 95.0 s、7 分 33 秒。Agent 与评估器版本不同，因此这是描述性对比而非同协议配对门禁：通过 +1、请求 −53.6%、token −71.2%、中位数耗时 −62.6%。按网关列出的 DeepSeek V4.1 Flash 价格，481,035 token 至多约 $0.29（全部按 completion 计的上界；未记录精确账单）。
 - **执行链路：** 确定性套件通过后，主 Agent 先用一次极小 chat completion 验证网关，再在后台运行上面的标准二十题命令；运行完成，无重试、无 Provider 错误。检查了原始报告的 git 干净状态与协议字段，并把不含补丁的公开摘要保存到 `benchmark/results/coding/`。
 - **优点：** 该分支在冻结开发集上经真实 Provider 端到端运行；20 次试验全部通过，无基础设施或 Provider 错误；确认编码路径仍满足 95% pass@1 目标。
-- **缺点 / 下次：** 本次每任务仅一次试验，且没有同协议的配对基线或重复样本，因此单独不能证明相对历史基线的效率提升；50 题广度集也未对 Provider 重跑。
+- **缺点 / 下次：** 本次每任务仅一次试验，且没有同协议的配对基线或重复样本，因此单独不能证明相对历史基线的效率提升；广度集单独运行（见上一条）。
 - **推翻条件：** 当模型、强度、评分镜像或基准协议变化时重跑并重记；在同协议配对基线与候选运行出现之前，历史对比只作描述。
 
 ### 2026-12-21 —— 运行 diff 把 Journal 证据与写入调用映射到当前 git 变更

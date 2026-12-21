@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Real-provider breadth benchmark: 48/50 on the fifty-task suite
+
+On commit `b889693` with a clean tree, the same Magpie DeepSeek V4.1 Flash `high` protocol ran the fifty-task breadth suite: 48/50 resolved (pass@1 0.96, Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests, 1,141,414 tokens and a 19.4 s median in 478 seconds. The two unresolved tasks were `form-required-fields` (`own-field`) and `threshold-buckets` (`exclusive-assignment`, `equal-boundaries`). The public summary is [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The full test suite passes 1804/1804.
+
+### 真实 Provider 广度基准：五十题 48/50
+
+在干净树的提交 `b889693` 上，同样的 Magpie DeepSeek V4.1 Flash `high` 协议运行了五十题广度集：通过 48/50（pass@1 0.96，Wilson 95% 86.5%–98.9%），0 超时、0 基础设施或 Provider 错误，359 次模型请求、1,141,414 token，中位数 19.4 秒，总耗时 478 秒。两道未通过题为 `form-required-fields`（`own-field`）与 `threshold-buckets`（`exclusive-assignment`、`equal-boundaries`）。公开摘要见 [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
+
 ### Real-provider benchmark re-run: 20/20 on the twenty-task suite
 
 On commit `c2c7199` with a clean tree, Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0 and seed 20261214 resolved all 20 frozen development coding tasks in 173 seconds: pass@1 1.0, 0 timeouts, 0 infrastructure or provider errors, 130 model requests and 481,035 tokens (median 18.5 s, p90 32.5 s). The historical 2026-12-14 baseline resolved 19/20 with 280 requests and 1,669,217 tokens. The public summary is [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The full test suite passes 1804/1804.

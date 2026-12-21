@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
+
+- **Claim.** The personal-agent branch resolves 48 of 50 frozen breadth development tasks with a real provider on a clean tree: pass@1 0.96 (Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests and 1,141,414 tokens in 478 s; the two misses are named (`form-required-fields`, `threshold-buckets`).
+- **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, dataset `clone-coding-breadth` version `c63f70ac…`, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab462…`; committed summary [coding-breadth-summary-2026-12-21.json](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The historical `cfbac2b` baseline was 42/50 on dataset version `40cc6b6e…` with 701 requests and 3,897,276 tokens; dataset and versions differ, so the delta is descriptive.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-fifty-task-breadth-benchmark-on-the-personal-agent-branch)
+
 ## 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
 
 - **Claim.** The personal-agent branch resolves all twenty frozen development coding tasks with a real provider on a clean tree: 20/20, pass@1 1.0 (Wilson 95% 83.9%–100%), 0 timeouts, 0 infrastructure or provider errors, 481,035 tokens and 130 model requests in 173 s.
