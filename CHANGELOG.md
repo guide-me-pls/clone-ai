@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Real-provider benchmark re-run: 20/20 on the twenty-task suite
+
+On commit `c2c7199` with a clean tree, Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0 and seed 20261214 resolved all 20 frozen development coding tasks in 173 seconds: pass@1 1.0, 0 timeouts, 0 infrastructure or provider errors, 130 model requests and 481,035 tokens (median 18.5 s, p90 32.5 s). The historical 2026-12-14 baseline resolved 19/20 with 280 requests and 1,669,217 tokens. The public summary is [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The full test suite passes 1804/1804.
+
+### 真实 Provider 基准重跑：二十题 20/20
+
+在干净树的提交 `c2c7199` 上，Magpie `my-provider/deepseek/deepseek-v4.1-flash`、`high` 强度、temperature 0、种子 20261214 在 173 秒内通过全部 20 道冻结开发编码题：pass@1 1.0，0 超时、0 基础设施或 Provider 错误，130 次模型请求、481,035 token（中位数 18.5 秒，p90 32.5 秒）。2026-12-14 历史基线为 19/20、280 次请求、1,669,217 token。公开摘要见 [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
+
 ### A run trace shows its own file diff
 
 Opening a run in the `工作台` trace tab now fetches `GET /api/runs/:id/diff` and renders collapsible per-file diffs for the files that run wrote (candidates from write-tool JSON summaries and evidence locators, limited to the workspace and clipped at 40,000 characters per patch; untracked files are flagged). The audit and task views now use an `h2` level for evidence subheadings and semantic tokens for the remaining low-contrast task-view text, and the browser harness seeds a real git repository with a completed write run so the workbench, diff and both themes are exercised end to end. The full suite passes 1804/1804.

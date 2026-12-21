@@ -31,6 +31,34 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
+
+- **Goal / hypothesis:** Verify the personal-agent branch with a real provider on the frozen twenty-task coding suite before closing the PR, confirming that the UI, eval and workbench changes did not disturb the runtime's coding path.
+- **Trade-off:** [Freeze twenty distinct coding tasks and a measured pass target](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target). No new behaviour was decided; this run records evidence under the existing protocol.
+- **Change:** No code change in this step. The run measured commit `c2c7199` on a clean tree (`dirty: false`) after all deterministic checks passed.
+- **Eval:** The run itself; qualification was 20/20 READY (`qualifications` in the raw report) and every live trial scored.
+- **Benchmark run:**
+  - **Command:**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+  - **Provider / model / effort:** local Magpie gateway `http://127.0.0.1:3425`, `my-provider/deepseek/deepseek-v4.1-flash`, Main Agent and native worker effort `high`, temperature 0, seed 20261214.
+  - **Dataset / split / version / task ids:** `clone-coding`, development, `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`; the twenty bundled task ids from `benchmark/coding/manifest.json` (`slugify-lowercase` … `immutable-map-updates`), one trial per task, concurrency 4.
+  - **Scoring parameters:** executable fail-to-pass and pass-to-pass checks; per-trial limits 180,000 ms, 24 model calls and 4,096 completion tokens; pass@1 averages per-task pass rates; trial-level Wilson interval z = 1.95996; grader image `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d` (`linux/arm64`), agentVersion `11edb49f…`, evaluatorVersion `906b1387…`.
+  - **Machine / runtime notes:** macOS arm64 (M5 Pro, 18 cores, 24 GB), local Docker; gateway latency included in trial durations; wall time 173.2 s.
+  - **Result files:** raw `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382e0dbff9795427cc0b82a6a39b2ecac4b974f5fdd885308196b29cf04`; committed summary [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json).
+  - **Metrics:** commit `c2c7199108b7e58dd0b955c1f8272fd44bb0b5cc`, complete, 20 attempted / 20 evaluated / **20 resolved**, 0 unresolved, 0 timeouts, 0 infrastructure errors, 0 provider errors, pass@1 **1.0**, Wilson 95% **83.9%–100%**, median **18.5 s**, p90 **32.5 s**, **130** model requests, **481,035** tokens.
+  - **Before / after:** the historical 2026-12-14 baseline `b033375` resolved 19/20 (95.0%) with 280 requests, 1,669,217 tokens, median 49.6 s and p90 95.0 s in 7 min 33 s. Agent and evaluator versions differ, so this is a descriptive comparison, not a protocol-paired gate: +1 resolved, −53.6% requests, −71.2% tokens, −62.6% median time. At the gateway's listed DeepSeek V4.1 Flash rates the 481,035 tokens cost at most about $0.29 (all-completion upper bound; no exact invoice is recorded).
+- **Execution chain:** After the deterministic suites passed, the main agent verified the gateway with one tiny chat completion, then ran the standard twenty-task command above in the background; the run completed without retries or provider errors. The raw report was inspected for git cleanliness and protocol fields, and a public summary without patches was saved under `benchmark/results/coding/`.
+- **Pros:** The branch was exercised end to end against a real provider on the frozen development suite; all 20 trials resolved with no infrastructure or provider errors; the run confirms the coding path still meets the 95% pass@1 target.
+- **Cons / next time:** The run is a single trial per task with no paired baseline on the same protocol and no repeated samples, so it cannot by itself establish an efficiency gain over the historical baseline; the full 50-task breadth suite was not re-run against a provider.
+- **Reversal condition:** Re-run and re-record when the model, effort, grader image or benchmark protocol changes; treat the historical comparison as descriptive until a protocol-paired baseline and candidate run exist.
+
 ### 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
 
 - **Goal / hypothesis:** Let a run's trace show the files that run wrote, as current git patches, instead of forcing the owner to guess from the repository-wide diff or from tool-call lines.

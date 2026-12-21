@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
+
+- **Claim.** The personal-agent branch resolves all twenty frozen development coding tasks with a real provider on a clean tree: 20/20, pass@1 1.0 (Wilson 95% 83.9%–100%), 0 timeouts, 0 infrastructure or provider errors, 481,035 tokens and 130 model requests in 173 s.
+- **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382…`; committed summary [coding-twenty-task-summary-2026-12-21.json](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The historical `b033375` baseline was 19/20 with 280 requests, 1,669,217 tokens and a 49.6 s median; versions differ, so the delta is descriptive.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-twenty-task-benchmark-on-the-personal-agent-branch)
+
 ## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
 
 - **Claim.** Opening a run in the workbench now shows the files that run wrote as collapsible current git patches, bounded to workspace-contained candidates (max 20) and 40,000 characters per patch, with untracked files flagged; the seeded browser run also fixed an `h1 → h5` heading jump and several task-view dark/light contrast failures.

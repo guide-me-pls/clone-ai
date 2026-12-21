@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 二十题基准
+
+- **主张。** personal-agent 分支在干净树上用真实 Provider 通过全部二十道冻结开发编码题：20/20，pass@1 1.0（Wilson 95% 83.9%–100%），0 超时、0 基础设施或 Provider 错误，173 秒内 481,035 token、130 次模型请求。
+- **证据。** Magpie `my-provider/deepseek/deepseek-v4.1-flash`、`high` 强度、temperature 0、种子 20261214，每任务一次试验、并发 4、上限 180 秒 / 24 次调用 / 4,096 token，评分镜像 `sha256:a267362a…`。原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382…`；提交摘要 [coding-twenty-task-summary-2026-12-21.json](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json)。历史 `b033375` 基线为 19/20、280 次请求、1,669,217 token、中位数 49.6 秒；版本不同，差异只作描述。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标) · [执行链路](optimizations.zh-CN.md#2026-12-21--在-personal-agent-分支上运行真实-provider-二十题基准)
+
 ## 2026-12-21 —— 运行 diff 把 Journal 证据与写入调用映射到当前 git 变更
 
 - **主张。** 在工作台打开某个 Run 时，会以可折叠的当前 git 补丁显示该 Run 写过的文件，候选限定在工作区内（最多 20 个）且每个补丁不超过 40,000 字符，未跟踪文件只做标记；预置浏览器 Run 还修复了 `h1 → h5` 标题跳跃与多处任务视图亮/暗对比度失败。
