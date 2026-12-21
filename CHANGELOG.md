@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Desktop browser check runs against the served shell
+
+`npm run browser:e2e` starts an isolated Companion server, drives the served desktop page in headless Chrome over the DevTools Protocol, asserts 16 behaviors and writes `report.json`, `report.txt` plus light, dark and mobile screenshots to `.clone-ai/browser-check`. It caught and now guards two regressions: Companion served and allowed none of the four new stylesheets (`tokens.css`, `dark-theme.css`, `command-palette.css`, `slash-menu.css`), and the mobile composer squeezed option labels while the notice covered the hint. CI runs the check when Chrome is present and records an explicit skip otherwise. The full suite passes 1794/1794.
+
+### 桌面浏览器检查针对真实服务的页面运行
+
+`npm run browser:e2e` 启动隔离的 Companion 服务，通过 DevTools Protocol 在无头 Chrome 中驱动真实服务的桌面页面，断言 16 项行为，并把 `report.json`、`report.txt` 以及亮色、暗色、移动端三张截图写入 `.clone-ai/browser-check`。它发现并继续守护两处回归：Companion 既未提供也未放行四个新样式表（`tokens.css`、`dark-theme.css`、`command-palette.css`、`slash-menu.css`），移动端 composer 挤压选项标签且通知盖住输入提示。CI 在存在 Chrome 时运行该检查，否则写入明确的跳过记录。完整套件通过 1794/1794。
+
 ### Mentions attach a bounded content snapshot
 
 Selecting an `@` file mention now also attaches a frozen, bounded text snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment text validation. Binary files, files over 1 MB, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply. The full suite passes 1790/1790.

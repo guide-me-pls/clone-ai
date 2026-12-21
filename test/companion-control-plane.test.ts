@@ -57,6 +57,22 @@ test("health is public; approve without a bearer is 401", async (t) => {
   assert.match(await page.text(), new RegExp(`CLONE_AI_TOKEN="${token}"`));
 });
 
+test("every stylesheet and script the served page links to is served without a token", async (t) => {
+  const { url } = await companion(t);
+  const html = await (await fetch(`${url}/`)).text();
+  const assets = [...html.matchAll(/(?:href|src)="\.\/([^"]+\.(?:css|js))"/g)].map((match) => match[1] ?? "");
+  for (const required of ["tokens.css", "dark-theme.css", "command-palette.css", "slash-menu.css", "app.js"]) {
+    assert.ok(assets.includes(required), `${required} must be linked from the page`);
+  }
+  for (const asset of assets) {
+    const response = await fetch(`${url}/${asset}`);
+    assert.equal(response.status, 200, `${asset} must be served`);
+    const expectedType = asset.endsWith(".css") ? "text/css" : "text/javascript";
+    assert.match(response.headers.get("content-type") ?? "", new RegExp(`^${expectedType}`));
+    assert.ok((await response.text()).length > 0, `${asset} must not be empty`);
+  }
+});
+
 test("mentions API lists workspace files by query and skips generated directories", async (t) => {
   const { url, token, workspacePath } = await companion(t);
   await mkdir(join(workspacePath, "src"), { recursive: true });

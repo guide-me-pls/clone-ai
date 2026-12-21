@@ -462,7 +462,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   // 缺少源码已经在调用的函数，第一次点击就以 "Can't find variable" 失败。每次请求重读只花
   // 几次文件读取，却能让窗口显示磁盘上真正的源码。
   const reloadClientAssets = process.env.CLONE_AI_DEV_MODE === "1";
-  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs] = await Promise.all([
+  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss] = await Promise.all([
     readFile(clientPath, "utf8"),
     readFile(join(clientDirectory, "style.css"), "utf8"),
     readFile(join(clientDirectory, "components.css"), "utf8"),
@@ -473,8 +473,12 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     readFile(join(clientDirectory, "memory.css"), "utf8"),
     readFile(join(clientDirectory, "memory.js"), "utf8"),
     readFile(join(clientDirectory, "tool-format.js"), "utf8"),
+    readFile(join(clientDirectory, "tokens.css"), "utf8"),
+    readFile(join(clientDirectory, "dark-theme.css"), "utf8"),
+    readFile(join(clientDirectory, "command-palette.css"), "utf8"),
+    readFile(join(clientDirectory, "slash-menu.css"), "utf8"),
   ]);
-  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs };
+  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss };
   const clientPathFor = {
     client: clientPath,
     clientCss: join(clientDirectory, "style.css"),
@@ -486,6 +490,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     memoryCss: join(clientDirectory, "memory.css"),
     memoryJs: join(clientDirectory, "memory.js"),
     toolFormatJs: join(clientDirectory, "tool-format.js"),
+    tokensCss: join(clientDirectory, "tokens.css"),
+    darkThemeCss: join(clientDirectory, "dark-theme.css"),
+    commandPaletteCss: join(clientDirectory, "command-palette.css"),
+    slashMenuCss: join(clientDirectory, "slash-menu.css"),
   } as const;
   const serveAsset = async (key: keyof typeof clientAssets): Promise<string> => (
     reloadClientAssets ? await readFile(clientPathFor[key], "utf8").catch(() => clientAssets[key]) : clientAssets[key]
@@ -812,6 +820,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
             ...(request.url === "/components.css" ? { componentCss: await serveAsset("componentCss") } : {}),
             ...(request.url === "/audit.css" ? { auditCss: await serveAsset("auditCss") } : {}),
             ...(request.url === "/memory.css" ? { memoryCss: await serveAsset("memoryCss") } : {}),
+            ...(request.url === "/tokens.css" ? { tokensCss: await serveAsset("tokensCss") } : {}),
+            ...(request.url === "/dark-theme.css" ? { darkThemeCss: await serveAsset("darkThemeCss") } : {}),
+            ...(request.url === "/command-palette.css" ? { commandPaletteCss: await serveAsset("commandPaletteCss") } : {}),
+            ...(request.url === "/slash-menu.css" ? { slashMenuCss: await serveAsset("slashMenuCss") } : {}),
           }
         : {};
       await handleRequest(request, response, {
@@ -835,6 +847,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         memoryCss,
         memoryJs,
         toolFormatJs,
+        tokensCss,
+        darkThemeCss,
+        commandPaletteCss,
+        slashMenuCss,
         ...fresh,
         schedules,
         sessions,
@@ -984,6 +1000,10 @@ async function handleRequest(
     memoryCss: string;
     memoryJs: string;
     toolFormatJs: string;
+    tokensCss: string;
+    darkThemeCss: string;
+    commandPaletteCss: string;
+    slashMenuCss: string;
     schedules: ScheduleStore;
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
@@ -1069,6 +1089,26 @@ async function handleRequest(
   if (request.method === "GET" && url.pathname === "/components.css") {
     response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
     response.end(context.componentCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/tokens.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.tokensCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/dark-theme.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.darkThemeCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/command-palette.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.commandPaletteCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/slash-menu.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.slashMenuCss);
     return;
   }
   if (request.method === "GET" && url.pathname === "/app.js") {

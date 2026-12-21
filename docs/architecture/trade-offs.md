@@ -6,6 +6,18 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Desktop browser checks run against the served shell
+
+**Decision.** Add a repeatable `npm run browser:e2e` script that starts an isolated Companion server, drives the served desktop page in headless Chrome through the DevTools Protocol, asserts 16 behaviors (mount, unique ids, accessible names, landmarks, slash commands, light/dark contrast, mention snapshot, command palette, settings Tab containment, mobile layout, console cleanliness), and writes `report.json`, `report.txt` and three PNG screenshots to `.clone-ai/browser-check`. CI runs it with `CLONE_AI_CHROME_NO_SANDBOX=1`; when no Chrome or Chromium exists it writes a skipped report and exits 0. Fix the two regressions the first runs found: Companion omitted the four new stylesheets from its asset table and auth allow-list, and the mobile composer squeezed option labels while the notice covered the hint.
+
+**Evidence.** Earlier browser checks loaded the UI from a static file server, so they never exercised Companion's hardcoded asset list. The served page had no `tokens.css`, `dark-theme.css`, `command-palette.css` or `slash-menu.css`: custom properties computed to the empty string and the shell rendered unstyled. After routing and allowing the files, the first passing run still showed a mobile screenshot with `模型`/`强度` wrapped vertically and the notice over the hint. Before the fixes four contrast checks failed with empty tokens and the mobile assertions failed; after them the check passes 16/16 with three screenshots, 0 console errors, dark `theme-color=#151814`, and contrast lows of 8.64 (dark) and 5.87 (light). `npm test` passes 1794/1794.
+
+**Alternatives rejected.** (a) Adding Playwright or Puppeteer as a dependency. The repository forbids new dependencies for this work and raw CDP is sufficient for one page. (b) Keeping static-server checks. They cannot catch server asset wiring or auth allow-lists. (c) Asserting only source strings. Those assertions missed this regression for several commits. (d) Hard-failing CI when Chrome is absent. A loud skipped report is honest without blocking environments that have no browser.
+
+**Cost and guardrails.** A local run takes about 2–3 seconds, uses temporary profile, workspace and data directories, makes no provider request, writes only under the chosen output directory, and leaves no browser or server process behind. Chrome is discovered from `CLONE_AI_CHROME`, platform paths, then `PATH`; `CLONE_AI_CHROME_NO_SANDBOX=1` is only needed in restricted CI.
+
+**Reversal condition.** Replace the CDP harness with a maintained browser test framework if the suite grows to multi-page journeys, or drop the CI step if headless Chrome proves unstable on the runner image.
+
 ## 2026-12-21 — Mentioned text files attach a bounded content snapshot
 
 **Decision.** When the owner selects an `@` mention, keep inserting the path token and also attach a frozen, bounded snapshot of that file as an ordinary document attachment through a read-only `GET /api/mentions/snapshot` endpoint. Only regular text files inside the current `readSearchRoots` set are read; binaries, files over 1 MB, protected locations, traversal and symlink escapes attach nothing and keep the path token.

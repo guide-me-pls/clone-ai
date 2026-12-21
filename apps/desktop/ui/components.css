@@ -1152,7 +1152,13 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
  * 后，闭合态控件再说明一次。 */
 .composer-effort-caveat { color: #806b48; font-size: 10px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
 .composer-option-note { margin-left: auto; color: #81877f; font-size: 10.5px; white-space: nowrap; }
-@media (max-width: 560px) { .composer-option-note, .composer-effort-caveat { display: none; } .composer-option select { max-width: 132px; } }
+@media (max-width: 560px) {
+  .composer-option-note, .composer-effort-caveat { display: none; }
+  .composer-options { gap: 8px; }
+  .composer-option { flex: 1 1 0; gap: 5px; white-space: nowrap; }
+  .composer-option > span { flex: 0 0 auto; white-space: nowrap; }
+  .composer-option select { flex: 1 1 auto; width: 100%; max-width: none; }
+}
 
 .c-button--primary { border-color: #202020; color: #fff; background: #202020; box-shadow: none; }
 .c-button--primary:hover:not(:disabled) { background: #000; }
@@ -1240,6 +1246,7 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
   .topbar { min-height: 52px; padding: 0 16px; }
   .conversation { padding: 22px 16px 16px; }
   .composer-wrap { padding: 0 16px 14px; }
+  .notice { right: 12px; bottom: 182px; left: 12px; max-width: none; text-align: center; }
   .conversation-outline-toggle { right: 16px; bottom: 142px; }
   .conversation-outline { right: 16px; bottom: 186px; width: min(300px, calc(100% - 32px)); }
   body.empty-conversation .conversation { padding: 18px 16px 0; }

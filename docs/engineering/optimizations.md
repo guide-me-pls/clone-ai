@@ -31,6 +31,18 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — Desktop browser checks run against the served shell
+
+- **Goal / hypothesis:** Make browser verification reproducible and pointed at the page Companion actually serves, so missing assets, unnamed controls, contrast failures, focus leaks and mobile layout regressions fail a command instead of escaping into a report.
+- **Trade-off:** [Desktop browser checks run against the served shell](../architecture/trade-offs.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell).
+- **Change:** `scripts/desktop-browser-check.mjs` (+ `.d.mts`) starts a temp Companion server, launches headless Chrome via `--remote-debugging-port=0`, drives the page over DevTools Protocol, runs 16 checks and writes `report.json`, `report.txt` and three PNG screenshots. `src/companion-server.ts` and `src/companion-auth.ts` now serve and allow `tokens.css`, `dark-theme.css`, `command-palette.css` and `slash-menu.css`; `apps/desktop/ui/components.css` keeps mobile composer option labels on one line and lifts the notice above the composer; `package.json` adds `browser:e2e`; `.github/workflows/ci.yml` runs it with `CLONE_AI_CHROME_NO_SANDBOX=1`; `test/companion-control-plane.test.ts` and `test/desktop-browser-check.test.ts` pin served assets and helper behavior.
+- **Eval:** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **16/16** checks in 3.0s with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and three screenshots; Companion API suite passed **37/37**; browser-check helper suite passed **3/3**; the full suite passed **1794/1794** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean) and bilingual documentation **2/2**. Before the asset fix, all four contrast checks failed with empty token values and the mobile screenshot showed wrapped `模型`/`强度` labels.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic real-browser eval plus Node tests.
+- **Execution chain:** While checking the mention snapshot against the live Companion preview, the page rendered unstyled; the main agent wrote a CDP probe, found the hardcoded asset table and auth allow-list omissions, fixed both, built the full 16-check script, fixed the mobile composer and notice CSS it exposed, added unit tests and a CI step, then ran the full suite. Chrome 159 was used locally; no provider cost was incurred.
+- **Pros:** Verification now targets the real served shell; the regression class (new asset wired in HTML but missing in the server or auth list) is pinned by a token-free fetch test; three screenshots give an inspectable record; the script exits honestly with a skipped report where no browser exists.
+- **Cons / next time:** The suite covers one page and one viewport per form factor; screenshots are captured but not pixel-diffed; Chrome discovery depends on platform paths and `PATH`; Linux CI behavior was not observed locally before this PR run.
+- **Reversal condition:** Replace the CDP harness with a maintained browser test framework if the suite grows to multi-page journeys, or drop the CI step if headless Chrome proves unstable on the runner image.
+
 ### 2026-12-21 — Mentioned text files attach a bounded snapshot
 
 - **Goal / hypothesis:** Let Codex/Claude-style `@file` mentions carry the file's current text as an ordinary document attachment, so the model neither spends a separate `read_file` round trip nor reads a different version later.

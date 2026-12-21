@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
+
+- **目标 / 假设：** 让浏览器验证可重复，并指向 Companion 真正提供的页面，使缺失资源、无名控件、对比度失败、焦点泄漏与移动端布局回归由命令失败暴露，而不是停留在报告里。
+- **取舍：** [桌面浏览器检查针对真实服务页面运行](../architecture/trade-offs.zh-CN.md#2026-12-21--桌面浏览器检查针对真实服务页面运行)。
+- **变更：** `scripts/desktop-browser-check.mjs`（附 `.d.mts`）启动临时 Companion 服务，以 `--remote-debugging-port=0` 启动无头 Chrome，经 DevTools Protocol 驱动页面，执行 16 项检查并写出 `report.json`、`report.txt` 与三张 PNG 截图。`src/companion-server.ts` 与 `src/companion-auth.ts` 现在提供并放行 `tokens.css`、`dark-theme.css`、`command-palette.css` 与 `slash-menu.css`；`apps/desktop/ui/components.css` 让移动端 composer 选项标签保持单行并把通知移到输入框上方；`package.json` 新增 `browser:e2e`；`.github/workflows/ci.yml` 以 `CLONE_AI_CHROME_NO_SANDBOX=1` 运行它；`test/companion-control-plane.test.ts` 与 `test/desktop-browser-check.test.ts` 钉住资源服务与辅助函数。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 3.0 秒内通过 **16/16** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与三张截图；Companion API 套件通过 **37/37**；浏览器脚本辅助套件通过 **3/3**；完整套件通过 **1794/1794**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。资源修复前，四项对比度检查因 token 为空失败，移动端截图显示 `模型`/`强度` 标签换行。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的真实浏览器 eval 加 Node 测试。
+- **执行链路：** 在真实 Companion 预览上验证提及快照时发现页面没有样式；主 Agent 写 CDP 探针，找到硬编码资源表与鉴权白名单遗漏，修复两处，构建完整的 16 项检查脚本，修复它暴露的移动端 composer 与通知样式，补单测与 CI 步骤，最后运行完整套件。本地使用 Chrome 159；未产生 Provider 成本。
+- **优点：** 验证现在针对真实服务的页面；新资源只在 HTML 接线却漏在服务端或鉴权清单的回归由免 token 资源请求测试钉住；三张截图提供可检查的记录；无浏览器环境以跳过报告诚实退出。
+- **缺点 / 下次：** 套件覆盖单页与每种形态一个视口；截图只保存而不做像素对比；Chrome 发现依赖平台路径与 `PATH`；本次 PR 运行前尚未本地观察 Linux CI 行为。
+- **推翻条件：** 若套件扩展到多页面流程，改用维护中的浏览器测试框架；若无头 Chrome 在 runner 镜像上不稳定，则移除 CI 步骤。
+
 ### 2026-12-21 —— 提及的文本文件附带受边界约束的快照
 
 - **目标 / 假设：** 让 Codex/Claude 风格的 `@file` 提及把文件当前正文作为普通文档附件携带，模型既不需要多一次 `read_file` 往返，也不会稍后读到不同版本。

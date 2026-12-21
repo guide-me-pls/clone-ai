@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Desktop browser checks run against the served shell
+
+- **Claim.** `npm run browser:e2e` drives the page Companion actually serves in headless Chrome, passes 16 real-browser checks and writes inspectable screenshots plus JSON/text reports; it caught and now guards missing stylesheet routes, an auth allow-list gap, and a squeezed mobile composer.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **16/16** checks with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and three screenshots (`desktop-light.png`, `desktop-dark.png`, `mobile-light.png`); Companion API suite passed **37/37**; helper tests passed **3/3**; the full suite passed **1794/1794** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell) · [Execution](optimizations.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell)
+
 ## 2026-12-21 — Mentioned text files arrive as a bounded snapshot
 
 - **Claim.** Selecting an `@` mention inserts the path token and attaches a frozen, text-only snapshot that reuses the mention roots, protected-path refusal, 1 MB read cap, 50,000-character document cap and the existing 20-attachment / 100,000-character budgets; refused snapshots keep the usable path token.
