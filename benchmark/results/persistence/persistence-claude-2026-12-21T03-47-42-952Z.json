@@ -1,0 +1,88 @@
+{
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\n你希望我使用**中文**回复；你的项目叫 **Qingbird**。\n"
+    },
+    {
+      "scenario": "preference-recall",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "seek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\n根据我的记忆：\n\n- **回复语言：中文**（你要求所有回复都用中文）。\n- **项目名称：Qingbird**。\n\n这两条都已记录在 `memory/` 中的 `reply-in-chinese.md` 与 `project-qingbird.md`，MEMORY.md 索引也已包含它们，无需再改。\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nThe release date is **2026-12-24**, and it's owned by **Lin**.\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nRelease date: **2026-12-24**. Owner: **Lin**.\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": " corrected this on 2026-12-21: production, explicitly superseding an earlier staging note. No other config in this directory contradicts it — the folder contains only `MEMORY.md` and the memory file.\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "y target is **production**, superseding the earlier staging note (`deploy-target-staging.md` is marked superseded by it). The working directory is empty, so there's no repo config to contradict this.\n"
+    }
+  ],
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "preference-recall",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "fact-recall",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "conflict-update",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 6,
+  "total": 6
+}
