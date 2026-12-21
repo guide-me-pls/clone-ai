@@ -6,6 +6,24 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Declared local dispatches outrank keyword routing, and template-engine checks match the visible spec
+
+A Main Agent dispatch with explicit `responsibility: "read"` or `"write"` now
+routes by that local contract instead of letting a content word such as
+"deploy" block the task as `external_action` (for example, recording a deploy
+target in `MEMORY.md`). The multi-file `template-engine` benchmark reference
+and hidden expectations now agree with its visible `test/spec.test.mjs`:
+`{{else}}` renders the false branch, `0` and `""` select it, and a per-item
+condition renders `x-x`.
+
+### 已声明的本地派发优先于关键词路由；template-engine 检查与可见规格一致
+
+带显式 `responsibility: "read"` 或 `"write"` 的 Main Agent 派发现在按该本地契约路由，
+不会因为内容里出现“deploy”就被当成 `external_action` 阻断（例如把部署目标记录到
+`MEMORY.md`）。多文件 `template-engine` 基准的参考实现与隐藏期望现在与其可见的
+`test/spec.test.mjs` 一致：`{{else}}` 渲染假分支，`0` 与 `""` 进入该分支，逐项条件渲染
+`x-x`。
+
 ### Saved benchmark result tails redact local paths
 
 Grounding, UI, persistence and integrity runners now remove local home and

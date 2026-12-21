@@ -6,6 +6,34 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — A declared dispatch responsibility outranks keyword routing
+
+**Decision.** When a Main Agent dispatch carries an explicit `responsibility`
+of `read` or `write`, routing uses that local capability contract instead of
+letting a content word such as "deploy" route the task to `external_action`.
+The reply still keeps any explicit agent selection or exclusion, and the
+Kernel's risk and policy gates are unchanged.
+
+**Evidence.** A persistence scenario's first turn asked the agent to record
+that the deploy target was staging. The Main Agent dispatched a local write
+of `MEMORY.md`, but `runQuery` classified the text as `operations` and wrote
+`dispatch.blocked NO_MATCHING_AGENT: external_action` before the declared
+responsibility was applied. The note was lost, and a later turn produced a
+different answer from the same scenario. The same keyword guess had already
+been rejected for the planner's external-action pre-check; routing still
+applied it one layer earlier.
+
+**Alternatives rejected.** (a) Add `external_action` to the local worker's
+capabilities: it would advertise an executor that cannot perform external
+effects. (b) Drop external-action routing entirely: real side-effect requests
+must still be refused without a connector. (c) Ask the Main Agent to reword
+the objective: the content word is part of the fact being recorded, not a
+request to deploy.
+
+**Reversal condition.** Revisit if a declared `write` dispatch ever needs an
+external action as part of its step; that should be a separate connector step,
+not a keyword override. Keep read/write declarations narrow.
+
 ## 2026-12-21 — A benchmark process may touch only its task workspace
 
 **Decision.** `benchmark/clone-ai/run-task.ts` calls `restrictProcessWorkspace(workspace)`

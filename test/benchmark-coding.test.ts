@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
 
 import { capturePatch, digest, loadDataset, type Files } from "../benchmark/coding/dataset.ts";
 import { evaluateOutcome, qualify, type Grader } from "../benchmark/coding/grader.ts";
@@ -11,6 +15,7 @@ import { OWNER_TASKS } from "../benchmark/owner/tasks.ts";
 const manifest = fileURLToPath(new URL("../benchmark/coding/manifest.json", import.meta.url));
 const originalManifest = fileURLToPath(new URL("../benchmark/coding/manifest-v1.json", import.meta.url));
 const breadthManifest = fileURLToPath(new URL("../benchmark/coding/breadth/manifest.json", import.meta.url));
+const multiManifest = fileURLToPath(new URL("../benchmark/coding/multi/manifest.json", import.meta.url));
 const graderIdentity = { platform: "linux/arm64", imageId: "image", version: "version" };
 
 function snapshot(files: Files, skipped: WorkspaceSnapshot["skipped"] = {}): WorkspaceSnapshot {
@@ -60,6 +65,33 @@ test("the public-example lookup passes the owner checker and fails the independe
   assert.equal(previous.passed, true);
   const candidateResults = task!.cases.map((item) => evaluateOutcome(item.expected, { returns: slugify(...item.args) }));
   assert.equal(candidateResults.filter((item) => item.passed).length, 0);
+});
+
+test("the multi-file template reference satisfies both the visible spec and every hidden check", async (t) => {
+  const { tasks } = await loadDataset(multiManifest);
+  const task = tasks.find((item) => item.id === "template-engine");
+  assert.ok(task, "template-engine must exist");
+  const directory = await mkdtemp(join(tmpdir(), "clone-template-reference-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  for (const [path, content] of Object.entries(task.reference)) {
+    if (content === null) throw new Error(`${path} must be a reference file`);
+    const target = join(directory, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content);
+  }
+  await mkdir(join(directory, "test"), { recursive: true });
+  const spec = task.fixture["test/spec.test.mjs"];
+  if (typeof spec !== "string") throw new Error("the visible spec must be text");
+  await writeFile(join(directory, "test/spec.test.mjs"), spec);
+  execFileSync(process.execPath, ["--test", "test/spec.test.mjs"], { cwd: directory, stdio: "pipe" });
+  const { render } = await import(pathToFileURL(join(directory, task.entry)).href) as { render: (template: string, context: unknown) => unknown };
+  for (const item of task.cases) {
+    assert.equal(
+      evaluateOutcome(item.expected, { returns: render(item.args[0] as string, item.args[1]) }).passed,
+      true,
+      `${item.id} must match the reference implementation`,
+    );
+  }
 });
 
 test("patch capture uses the frozen fixture and rejects edits outside source scope", async () => {
