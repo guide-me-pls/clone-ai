@@ -1,4 +1,4 @@
-(() => {
+(async () => {
   const search = document.getElementById('table-search');
   const sort = document.getElementById('sort-age');
   const body = document.querySelector('tbody');
@@ -8,20 +8,32 @@
   const rows = () => [...document.querySelectorAll('tbody tr')];
   const names = () => rows().map((row) => row.children[0]?.textContent.trim());
   const ages = () => rows().map((row) => Number(row.children[2]?.textContent.trim()));
-  const setSearch = (value) => { search.value = value; search.dispatchEvent(new Event('input', { bubbles: true })); };
+  const waitFor = async (predicate, timeout = 300) => {
+    const started = performance.now();
+    for (;;) {
+      if (predicate()) return true;
+      if (performance.now() - started >= timeout) return false;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const setSearch = (value) => {
+    search.value = value;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    search.dispatchEvent(new KeyboardEvent('keyup', { key: 'g', bubbles: true }));
+  };
   let firstDirection;
   __bench.check('initial-rows', 'accuracy', () => body && [...names()].sort().join(',') === 'Ada,Ben,Cy' && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty) || `initial table wrong: ${names()} ${count?.textContent}`);
-  __bench.check('filter-team', 'accuracy', () => {
+  await __bench.checkAsync('filter-team', 'accuracy', async () => {
     setSearch('eng');
-    return names().join(',') === 'Ada,Cy' && count.textContent.trim() === '2 rows' || `filter eng gave ${names()}`;
+    return await waitFor(() => names().join(',') === 'Ada,Cy' && count.textContent.trim() === '2 rows') || `filter eng gave ${names()}`;
   });
-  __bench.check('empty-filter', 'accuracy', () => {
+  await __bench.checkAsync('empty-filter', 'accuracy', async () => {
     setSearch('zzz');
-    return rows().length === 0 && count.textContent.trim() === '0 rows' && __bench.isVisible(empty) && empty.textContent.trim() === 'No results' || 'empty state failed';
+    return await waitFor(() => rows().length === 0 && count.textContent.trim() === '0 rows' && __bench.isVisible(empty) && empty.textContent.trim() === 'No results') || 'empty state failed';
   });
-  __bench.check('clear-filter', 'accuracy', () => {
+  await __bench.checkAsync('clear-filter', 'accuracy', async () => {
     setSearch('');
-    return rows().length === 3 && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty) || 'clear filter failed';
+    return await waitFor(() => rows().length === 3 && count.textContent.trim() === '3 rows' && !__bench.isVisible(empty)) || 'clear filter failed';
   });
   __bench.check('sort-first-direction', 'accuracy', () => {
     sort.click();

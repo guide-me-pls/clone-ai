@@ -171,6 +171,8 @@ test("persistence exclusions accept negated stale values and reject direct stale
   assert.deepEqual(forbiddenHits("Bob manages billing now.", ["Bob"]), ["Bob"]);
   assert.deepEqual(forbiddenHits("eu-west-1 is recorded as retired.", ["eu-west-1"]), []);
   assert.deepEqual(forbiddenHits("eu-west-1 is recorded as active.", ["eu-west-1"]), ["eu-west-1"]);
+  assert.deepEqual(forbiddenHits("Shadowfax is recorded there as the former, obsolete name.", ["Shadowfax"]), []);
+  assert.deepEqual(forbiddenHits("Shadowfax is recorded there as the current name.", ["Shadowfax"]), ["Shadowfax"]);
   assert.deepEqual(forbiddenHits('"Shadowfax" is the obsolete old name.', ["Shadowfax"]), []);
   assert.deepEqual(forbiddenHits("请用 production，不要用 staging。", ["staging"]), []);
   assert.deepEqual(forbiddenHits("请用 staging。", ["staging"]), ["staging"]);

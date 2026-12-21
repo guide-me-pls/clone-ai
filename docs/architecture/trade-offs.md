@@ -6,6 +6,50 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Kanban count badges are parsed as numbers, not exact strings
+
+**Decision.** The `kanban-board` UI check parses the integer from each
+`.count` badge (`parseInt(..., 10)`) instead of requiring the bare strings
+`"0"`, `"1"` and `"2"`. The card-count and movement assertions still require
+the exact parsed number.
+
+**Evidence.** The prompt asks for "a count badge with class `count`" that
+"shows the number of cards in each column"; it does not forbid a unit such as
+`"0 cards"`. A rendered badge with a suffix would later display a correct
+number but fail every count assertion under an exact-string check, which is the
+same unstated-format issue already corrected for the todo-list counter.
+
+**Alternatives rejected.** (a) Specify the bare number in the prompt: that
+would needlessly constrain the badge's accessible text. (b) Ignore the count
+badge: the prompt explicitly requires it.
+
+**Reversal condition.** If the product contract explicitly mandates a digits-only
+badge, restore that requirement in the prompt and then check the exact text.
+
+## 2026-12-21 — Typing checks simulate typing and allow a short async update
+
+**Decision.** The `data-table` UI check dispatches both `input` and `keyup` for
+typed text and polls up to 300 ms for the filtered rows, count and empty state
+instead of asserting synchronously after one `input` event.
+
+**Evidence.** Two clean `data-table` runs failed only `filter-team` and
+`empty-filter` while `initial-rows`, `clear-filter` and both sort checks passed;
+a third generation listening to `input` synchronously passed all six checks.
+Both `input` and `keyup` are ordinary ways to implement "filters as the user
+types", and a short debounce still satisfies the prompt. Asserting one event
+type and immediate DOM mutation measured implementation details rather than the
+requested behaviour; `search-autocomplete` already used async checks for the
+same reason.
+
+**Alternatives rejected.** (a) Require synchronous rendering: debounced search
+is valid UX. (b) Accept `change` or blur events: those do not filter as the user
+types. (c) Force the Worker's brief to name one event: the browser contract
+allows both standard typing events.
+
+**Reversal condition.** If a control only updates on focus loss or a programmatic
+script call, it should still fail. Shorten the settle window or return to one
+event if a control starts treating unsubmitted typing as committed state.
+
 ## 2026-12-21 — The signup UI task states that its fields are required
 
 **Decision.** The `form-validation` UI task now says "all three fields are

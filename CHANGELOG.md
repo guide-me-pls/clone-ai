@@ -6,6 +6,22 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Typing UI checks settle asynchronously, kanban counts parse numbers, and retired-name wording is recognized
+
+The `data-table` check now dispatches both `input` and `keyup` and waits up
+to 300 ms for the filtered result, so debounced typing filters are measured by
+behaviour. `kanban-board` parses count badges as integers instead of exact
+strings. Persistence exclusions recognize recorded-retirement phrasing such as
+`recorded there as the former, obsolete name` while still rejecting current
+claims.
+
+### 输入类 UI 检查等待异步稳定，看板计数按数字解析，退役名称措辞可识别
+
+`data-table` 检查现在同时派发 `input` 与 `keyup`，并最多等待 300 ms 让过滤结果稳定，
+因此防抖输入过滤按行为衡量。`kanban-board` 把计数徽章解析为整数，而不是要求精确字符串。
+持久记忆排除项识别“recorded there as the former, obsolete name”这类记录为退役的措辞，
+同时继续拒绝当前主张。
+
 ### Auto-scopes ignore slash labels, UI checks follow computed visibility, and signup fields are explicitly required
 
 Write-scope extraction now ignores quoted slash labels such as `"/year"` and
