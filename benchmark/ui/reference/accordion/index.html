@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Accordion</title></head>
+<body>
+<main>
+  <div class="accordion-item"><button class="accordion-trigger" aria-expanded="true">Shipping</button><div class="accordion-panel">Ships in 2 days</div></div>
+  <div class="accordion-item"><button class="accordion-trigger" aria-expanded="false">Returns</button><div class="accordion-panel" hidden>30-day returns</div></div>
+  <div class="accordion-item"><button class="accordion-trigger" aria-expanded="false">Warranty</button><div class="accordion-panel" hidden>2-year warranty</div></div>
+</main>
+<script>
+const items = [...document.querySelectorAll('.accordion-item')];
+function setOpen(target) {
+  items.forEach((item) => {
+    const open = item === target;
+    item.querySelector('.accordion-trigger').setAttribute('aria-expanded', String(open));
+    item.querySelector('.accordion-panel').hidden = !open;
+  });
+}
+for (const item of items) {
+  const trigger = item.querySelector('.accordion-trigger');
+  trigger.addEventListener('click', () => {
+    const wasOpen = trigger.getAttribute('aria-expanded') === 'true';
+    setOpen(wasOpen ? undefined : item);
+  });
+}
+</script>
+</body>
+</html>

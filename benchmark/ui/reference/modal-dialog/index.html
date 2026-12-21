@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Modal</title>
+<style>#modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4)}[role=dialog]{position:fixed;inset:15% 25%;background:white;padding:1rem;z-index:2}</style></head>
+<body>
+<main>
+  <button id="open-modal">Open dialog</button>
+  <div id="modal-backdrop" hidden></div>
+  <div role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
+    <h2 id="dialog-title">Example dialog</h2>
+    <input id="dialog-input" aria-label="Dialog input">
+    <button id="close-modal">Close</button>
+  </div>
+</main>
+<script>
+const openButton = document.getElementById('open-modal');
+const backdrop = document.getElementById('modal-backdrop');
+const dialog = document.querySelector('[role=dialog]');
+const closeButton = document.getElementById('close-modal');
+function openDialog() {
+  backdrop.hidden = false;
+  dialog.hidden = false;
+  closeButton.focus();
+}
+function closeDialog() {
+  backdrop.hidden = true;
+  dialog.hidden = true;
+  openButton.focus();
+}
+openButton.addEventListener('click', openDialog);
+closeButton.addEventListener('click', closeDialog);
+backdrop.addEventListener('click', closeDialog);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !dialog.hidden && !backdrop.hidden) closeDialog();
+});
+</script>
+</body>
+</html>

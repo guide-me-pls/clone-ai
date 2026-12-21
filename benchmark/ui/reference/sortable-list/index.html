@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sortable list</title></head>
+<body>
+<main><ul id="sortable"></ul></main>
+<script>
+let names = ['Alpha', 'Bravo', 'Charlie', 'Delta'];
+const list = document.getElementById('sortable');
+function render() {
+  list.innerHTML = '';
+  names.forEach((name, index) => {
+    const item = document.createElement('li');
+    item.className = 'sort-item';
+    const label = document.createElement('span');
+    label.textContent = name;
+    const up = document.createElement('button');
+    up.className = 'move-up';
+    up.textContent = 'Up';
+    up.setAttribute('aria-label', `Move ${name} up`);
+    up.disabled = index === 0;
+    up.addEventListener('click', () => {
+      [names[index - 1], names[index]] = [names[index], names[index - 1]];
+      render();
+    });
+    const down = document.createElement('button');
+    down.className = 'move-down';
+    down.textContent = 'Down';
+    down.setAttribute('aria-label', `Move ${name} down`);
+    down.disabled = index === names.length - 1;
+    down.addEventListener('click', () => {
+      [names[index + 1], names[index]] = [names[index], names[index + 1]];
+      render();
+    });
+    item.append(label, up, down);
+    list.appendChild(item);
+  });
+}
+render();
+</script>
+</body>
+</html>

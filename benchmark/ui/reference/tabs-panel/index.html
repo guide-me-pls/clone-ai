@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tabs</title>
+<style>body{font-family:system-ui,sans-serif;padding:1rem}[role=tablist]{display:flex;gap:.5rem}[role=tab][aria-selected=true]{font-weight:700}</style></head>
+<body>
+<main>
+  <div role="tablist">
+    <button role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
+    <button role="tab" id="tab-details" aria-controls="panel-details" aria-selected="false">Details</button>
+    <button role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
+  </div>
+  <section role="tabpanel" id="panel-overview">Overview content</section>
+  <section role="tabpanel" id="panel-details" hidden>Details content</section>
+  <section role="tabpanel" id="panel-settings" hidden>Settings content</section>
+</main>
+<script>
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function selectTab(index, focus = false) {
+  tabs.forEach((tab, position) => {
+    const selected = position === index;
+    tab.setAttribute('aria-selected', String(selected));
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+    if (selected && focus) tab.focus();
+  });
+}
+tabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectTab(index));
+  tab.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight') { event.preventDefault(); selectTab((index + 1) % tabs.length, true); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); selectTab((index - 1 + tabs.length) % tabs.length, true); }
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rating</title>
+<style>.star{padding:.25rem;font-size:1.5rem}.star.selected{color:#d97706}</style></head>
+<body>
+<main>
+  <div id="stars">
+    <button class="star" data-value="1" aria-label="Rate 1 out of 5" aria-pressed="false">★</button>
+    <button class="star" data-value="2" aria-label="Rate 2 out of 5" aria-pressed="false">★</button>
+    <button class="star" data-value="3" aria-label="Rate 3 out of 5" aria-pressed="false">★</button>
+    <button class="star" data-value="4" aria-label="Rate 4 out of 5" aria-pressed="false">★</button>
+    <button class="star" data-value="5" aria-label="Rate 5 out of 5" aria-pressed="false">★</button>
+  </div>
+  <p id="rating-output">Rating: 0 / 5</p>
+</main>
+<script>
+const stars = [...document.querySelectorAll('.star')];
+const output = document.getElementById('rating-output');
+let rating = 0;
+function render() {
+  for (const star of stars) {
+    const value = Number(star.dataset.value);
+    const selected = value <= rating;
+    star.classList.toggle('selected', selected);
+    star.setAttribute('aria-pressed', String(selected));
+  }
+  output.textContent = `Rating: ${rating} / 5`;
+  localStorage.setItem('rating', String(rating));
+}
+for (const star of stars) {
+  star.addEventListener('click', () => { rating = Number(star.dataset.value); render(); });
+  star.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight') { event.preventDefault(); rating = Math.min(5, Math.max(1, rating + 1)); render(); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); rating = Math.max(1, rating - 1); render(); }
+  });
+}
+</script>
+</body>
+</html>

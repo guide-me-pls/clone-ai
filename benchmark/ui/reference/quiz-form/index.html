@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quiz</title></head>
+<body>
+<main>
+  <form id="quiz-form">
+    <fieldset><legend>2 + 2?</legend>
+      <label><input type="radio" name="q1" value="3">3</label>
+      <label><input type="radio" name="q1" value="4">4</label>
+      <label><input type="radio" name="q1" value="5">5</label>
+    </fieldset>
+    <fieldset><legend>Capital of Japan?</legend>
+      <label><input type="radio" name="q2" value="Beijing">Beijing</label>
+      <label><input type="radio" name="q2" value="Tokyo">Tokyo</label>
+      <label><input type="radio" name="q2" value="Seoul">Seoul</label>
+    </fieldset>
+    <fieldset><legend>HTML stands for?</legend>
+      <label><input type="radio" name="q3" value="HyperText Markup Language">HyperText Markup Language</label>
+      <label><input type="radio" name="q3" value="HighText Machine Language">HighText Machine Language</label>
+      <label><input type="radio" name="q3" value="Hyperlink Text Markup Language">Hyperlink Text Markup Language</label>
+    </fieldset>
+    <button id="submit-quiz" type="submit">Submit</button>
+  </form>
+  <p id="quiz-result"></p>
+  <p id="unanswered-count"></p>
+</main>
+<script>
+const form = document.getElementById('quiz-form');
+const correct = { q1: '4', q2: 'Tokyo', q3: 'HyperText Markup Language' };
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const answers = Object.fromEntries(Object.keys(correct).map((name) => [name, form.elements[name].value]));
+  const unanswered = Object.values(answers).filter((value) => !value).length;
+  document.getElementById('unanswered-count').textContent = `Unanswered: ${unanswered}`;
+  if (unanswered > 0) {
+    document.getElementById('quiz-result').textContent = 'Answer all questions';
+    return;
+  }
+  const score = Object.keys(correct).filter((name) => answers[name] === correct[name]).length;
+  document.getElementById('quiz-result').textContent = `Score: ${score}/3`;
+});
+</script>
+</body>
+</html>

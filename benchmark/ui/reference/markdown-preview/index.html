@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Markdown preview</title></head>
+<body>
+<main>
+  <textarea id="markdown-input" rows="10" cols="60"></textarea>
+  <div id="markdown-preview"></div>
+</main>
+<script>
+const input = document.getElementById('markdown-input');
+const preview = document.getElementById('markdown-preview');
+function escapeHtml(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}
+function inline(text) {
+  const code = [];
+  const protectedText = text.replace(/`([^`]+)`/g, (_match, value) => {
+    code.push(`<code>${value}</code>`);
+    return `\u0000${code.length - 1}\u0000`;
+  });
+  const formatted = protectedText
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  return formatted.replace(/\u0000(\d+)\u0000/g, (_match, index) => code[Number(index)]);
+}
+function render() {
+  const lines = escapeHtml(input.value).split('\n');
+  const output = [];
+  let paragraph = [];
+  let list = [];
+  const flushParagraph = () => {
+    if (paragraph.length > 0) output.push(`<p>${inline(paragraph.join(' '))}</p>`);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (list.length > 0) output.push(`<ul>${list.map((item) => `<li>${inline(item)}</li>`).join('')}</ul>`);
+    list = [];
+  };
+  for (const line of lines) {
+    if (line.trim() === '') { flushParagraph(); flushList(); continue; }
+    const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (heading) {
+      flushParagraph(); flushList();
+      const level = heading[1].length;
+      output.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      continue;
+    }
+    const item = /^-\s+(.*)$/.exec(line);
+    if (item) { flushParagraph(); list.push(item[1]); continue; }
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph(); flushList();
+  preview.innerHTML = output.join('\n');
+}
+input.addEventListener('input', render);
+render();
+</script>
+</body>
+</html>
