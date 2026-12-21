@@ -14,7 +14,7 @@
 ## 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
 
 - **主张。** 顶栏 `工作台` 开关打开只读三标签面板——受边界约束的文件与快照、git 状态/diff/日志、最近运行轨迹——宽屏为第三列、窄屏为覆盖抽屉，支持标签方向键、Escape/焦点恢复与命令面板入口。
-- **证据。** Companion API 套件通过 **39/39**；聚焦 UI 套件通过 **73/73**；`npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，四张截图与 0 控制台错误，包括工作台文件查看器、变更与轨迹标签及 Escape 焦点恢复；完整套件通过 **1797/1797**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。
+- **证据。** Companion API 套件通过 **39/39**；聚焦 UI 套件通过 **74/74**；`npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，四张截图与 0 控制台错误，包括工作台文件查看器、变更与轨迹标签及 Escape 焦点恢复；完整套件通过 **1798/1798**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边) · [执行链路](optimizations.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边)
 
 ## 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
@@ -26,7 +26,7 @@
 ## 2026-12-21 —— 提及的文本文件附带受边界约束的快照
 
 - **主张。** 选择 `@` 提及会插入路径 token，并附加冻结快照（文本至 1 MB，PDF/.docx/.doc 提取至 10 MB）；快照复用提及根目录、受保护路径拒绝、50,000 字符单文档上限以及既有 20 个附件 / 100,000 字符预算；快照被拒时仍保留可用路径 token。
-- **证据。** Companion API 套件在首个提交通过 **36/36**，在二进制快照与工作台测试之后通过 **39/39**；聚焦 UI 套件在首个提交通过 **72/72**；完整套件在首个提交通过 **1790/1790**，最终状态通过 **1797/1797**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览展示 `@Mention` 菜单，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` 附件 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`；docx 夹具快照提取为 `sample.docx.txt` 并包含 `Hello from a PDF fixture`。
+- **证据。** Companion API 套件在首个提交通过 **36/36**，在二进制快照与工作台测试之后通过 **39/39**；聚焦 UI 套件在首个提交通过 **72/72**；完整套件在首个提交通过 **1790/1790**，最终状态通过 **1798/1798**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览展示 `@Mention` 菜单，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` 附件 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`；docx 夹具快照提取为 `sample.docx.txt` 并包含 `Hello from a PDF fixture`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的内容快照) · [执行链路](optimizations.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的快照)
 
 ## 2026-12-21 —— 斜杠命令接受带校验的类型化参数

@@ -1976,6 +1976,16 @@ function renderAgentPage() {
   const signature = JSON.stringify([settings.agents, gateway, mainAgentModel, state.gatewayLoading]);
   if (state.signatures.agentPage === signature) return;
   state.signatures.agentPage = signature;
+  // A background gateway poll can change this card while the owner is tabbing
+  // through it; remember the focused control so replacing the panel does not
+  // drop keyboard focus onto the page body.
+  // 后台网关轮询可能在所有者 Tab 浏览时改变这张卡片；记住聚焦控件，避免替换面板
+  // 时把键盘焦点丢到页面 body 上。
+  const previousFocus = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null;
+  const previousFocusId = previousFocus?.id ?? "";
+  const previousFocusAttribute = previousFocus === null
+    ? undefined
+    : ["data-gateway-apply", "data-gateway-refresh", "data-gateway-clear", "data-settings-refresh"].find((name) => previousFocus.hasAttribute(name));
   const gatewayState = gateway?.running
     ? { label: t("gateway-running"), tone: "success" }
     : gateway?.installed
@@ -2037,6 +2047,13 @@ function renderAgentPage() {
     <p class="agent-role-note">${escape(t("workers-external-note"))}</p>
     <p class="agent-role-note">${escape(t("agents-note"))}</p>
   </div>`;
+  if (previousFocus !== null) {
+    const selector = previousFocusId.length > 0
+      ? `#${CSS.escape(previousFocusId)}`
+      : previousFocusAttribute === undefined ? "" : `[${previousFocusAttribute}]`;
+    const next = selector.length > 0 ? host.querySelector(selector) : null;
+    if (next instanceof HTMLElement && (document.activeElement === document.body || document.activeElement === null)) next.focus();
+  }
 }
 function selectedGatewayModel(current, models) {
   return models.some((model) => model.id === current) ? current : models[0]?.id || "";

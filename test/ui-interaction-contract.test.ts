@@ -490,6 +490,12 @@ test("the workbench switches tabs, hides panels and renders changes", () => {
   assert.match(rendered.host.innerHTML, /not a git repository/);
 });
 
+test("a background gateway refresh restores focus after re-rendering the agent page", () => {
+  const app = readFileSyncForTest();
+  assert.match(app, /const previousFocus = document\.activeElement instanceof HTMLElement && host\.contains\(document\.activeElement\)/);
+  assert.match(app, /if \(next instanceof HTMLElement && \(document\.activeElement === document\.body \|\| document\.activeElement === null\)\) next\.focus\(\)/);
+});
+
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {
   const app = readFileSyncForTest();
   const start = app.indexOf("function handleSlashKeydown");

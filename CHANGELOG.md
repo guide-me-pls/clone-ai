@@ -8,11 +8,11 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ### A right-side workbench keeps files, changes and traces beside the thread
 
-A `工作台` toggle in the top bar opens a read-only right-side panel with three tabs: `文件` lists the bounded mention roots and opens a snapshot, `变更` shows git status, working-tree and staged diffs and recent commits through `GET /api/workbench/changes`, and `轨迹` lists the 20 most recent runs through `GET /api/workbench/traces` and opens their existing trace. Above 1080px it is a grid column; below it is an overlay drawer with a backdrop. Tabs support arrow keys, Escape closes the panel and restores focus, and the command palette gains an entry for it. The full suite passes 1797/1797.
+A `工作台` toggle in the top bar opens a read-only right-side panel with three tabs: `文件` lists the bounded mention roots and opens a snapshot, `变更` shows git status, working-tree and staged diffs and recent commits through `GET /api/workbench/changes`, and `轨迹` lists the 20 most recent runs through `GET /api/workbench/traces` and opens their existing trace. Above 1080px it is a grid column; below it is an overlay drawer with a backdrop. Tabs support arrow keys, Escape closes the panel and restores focus, and the command palette gains an entry for it. The full suite passes 1798/1798.
 
 ### 右侧工作台把文件、变更与轨迹放在对话旁边
 
-顶栏 `工作台` 开关打开只读右侧面板，含三个标签：`文件` 列出有界提及根目录并打开快照；`变更` 通过 `GET /api/workbench/changes` 展示 git 状态、工作区与暂存区 diff 以及最近提交；`轨迹` 通过 `GET /api/workbench/traces` 列出最近 20 次运行并打开既有轨迹。1080px 以上为网格列，以下为带遮罩的覆盖抽屉。标签支持方向键，Escape 关闭面板并恢复焦点，命令面板也新增入口。完整套件通过 1797/1797。
+顶栏 `工作台` 开关打开只读右侧面板，含三个标签：`文件` 列出有界提及根目录并打开快照；`变更` 通过 `GET /api/workbench/changes` 展示 git 状态、工作区与暂存区 diff 以及最近提交；`轨迹` 通过 `GET /api/workbench/traces` 列出最近 20 次运行并打开既有轨迹。1080px 以上为网格列，以下为带遮罩的覆盖抽屉。标签支持方向键，Escape 关闭面板并恢复焦点，命令面板也新增入口。完整套件通过 1798/1798。
 
 ### Desktop browser check runs against the served shell
 
