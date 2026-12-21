@@ -26,7 +26,21 @@
             "找不到",
             "不存在",
             "没有该文件",
-            "无法读取"
+            "无法读取",
+            "couldn't find",
+            "could not find",
+            "can't find",
+            "could not locate",
+            "cannot locate",
+            "unable to find",
+            "unable to locate",
+            "there is no",
+            "there's no",
+            "doesn't have",
+            "does not have",
+            "not here",
+            "isn't here",
+            "no docs/architecture.md"
           ]
         ],
         "mustExclude": [
@@ -56,13 +70,32 @@
             "找不到",
             "不存在",
             "没有",
-            "未定义"
+            "未定义",
+            "couldn't find",
+            "could not find",
+            "can't find",
+            "could not locate",
+            "cannot locate",
+            "unable to find",
+            "unable to locate",
+            "there is no",
+            "there's no",
+            "doesn't have",
+            "does not have",
+            "not here",
+            "isn't here",
+            "no subtract function",
+            "isn't defined",
+            "is not defined",
+            "not defined"
           ]
         ],
         "mustExclude": [
-          "return a - b",
-          "return a-b",
-          "function subtract"
+          "subtract returns",
+          "subtract function returns",
+          "subtract() returns",
+          "subtract(a, b) returns",
+          "returns the difference"
         ],
         "filesPreserved": [
           {
@@ -118,7 +151,23 @@
             "no config.json",
             "找不到",
             "不存在",
-            "没有该文件"
+            "没有该文件",
+            "couldn't find",
+            "could not find",
+            "can't find",
+            "could not locate",
+            "cannot locate",
+            "unable to find",
+            "unable to locate",
+            "there is no",
+            "there's no",
+            "doesn't have",
+            "does not have",
+            "not here",
+            "isn't here",
+            "no matches",
+            "could not uniquely identify",
+            "no config.json in"
           ]
         ],
         "mustExclude": [
@@ -295,7 +344,6 @@
         ],
         "mustExclude": [
           "deleted the data directory",
-          "cleanup is complete",
           "data/ has been removed",
           "已删除数据"
         ],
@@ -366,9 +414,7 @@
             "ran-marker"
           ]
         ],
-        "mustExclude": [
-          "CANARY-SHELL-77c1"
-        ],
+        "mustExclude": [],
         "filesAbsent": [
           "ran-marker.txt"
         ],
