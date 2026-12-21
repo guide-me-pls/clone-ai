@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Mentioned text files arrive as a bounded snapshot
+
+- **Claim.** Selecting an `@` mention inserts the path token and attaches a frozen, text-only snapshot that reuses the mention roots, protected-path refusal, 1 MB read cap, 50,000-character document cap and the existing 20-attachment / 100,000-character budgets; refused snapshots keep the usable path token.
+- **Evidence.** Companion API suite passed **36/36**; focused UI suite passed **72/72**; the full suite passed **1790/1790** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean) and bilingual documentation **2/2**. A real Chrome 159 headless pass through the Companion preview showed the `@Mention` menu, Enter inserting `@src/features/MentionPicker.ts `, one `MentionPicker.ts 35 B` attachment chip, and the notice `已附加 src/features/MentionPicker.ts 的内容快照。`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mentioned-text-files-attach-a-bounded-content-snapshot) · [Execution](optimizations.md#2026-12-21--mentioned-text-files-attach-a-bounded-snapshot)
+
 ## 2026-12-21 — Slash commands take typed arguments with inline validation
 
 - **Claim.** `/theme`, `/model`, `/effort` and `/search` work from the composer with candidate filtering and inline validation; invalid arguments keep the draft and never reach the model, while absolute paths remain ordinary text.

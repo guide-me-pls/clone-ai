@@ -120,6 +120,7 @@ const state = {
   mentionItems: [],
   mentionIndex: 0,
   mentionQuery: null,
+  mentionSnapshots: new Set(),
   theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
@@ -4346,6 +4347,45 @@ function insertMention(value, caret, path) {
   return { value: `${text.slice(0, mention.start)}${insertion}${text.slice(caret)}`, caret: mention.start + insertion.length };
 }
 
+async function attachMentionSnapshot(item) {
+  const path = typeof item?.value === "string" ? item.value : item?.path;
+  if (typeof path !== "string" || path.length === 0 || typeof item?.root !== "string" || typeof item?.path !== "string") return;
+  if (state.mentionSnapshots.has(path) || state.attachments.some((entry) => entry.fromMention === path)) {
+    announce(t("mention-duplicate").replace("{path}", path));
+    return;
+  }
+  if (state.attachments.length >= MAX_ATTACHMENTS) {
+    announce(t("mention-budget").replace("{path}", path), true);
+    return;
+  }
+  state.mentionSnapshots.add(path);
+  try {
+    const snapshot = await api(`/api/mentions/snapshot?root=${encodeURIComponent(item.root)}&path=${encodeURIComponent(item.path)}`);
+    if (typeof snapshot?.text !== "string" || snapshot.text.length === 0) return;
+    if (state.attachments.some((entry) => entry.fromMention === path)) return;
+    if (state.attachments.length >= MAX_ATTACHMENTS || attachmentDocumentCharacters() + snapshot.text.length > MAX_TOTAL_DOCUMENT_CHARS) {
+      announce(t("mention-budget").replace("{path}", path), true);
+      return;
+    }
+    const attachment = {
+      kind: "document",
+      name: typeof snapshot.name === "string" && snapshot.name.length > 0 ? snapshot.name : item.path.split("/").pop() || "file",
+      mimeType: typeof snapshot.mimeType === "string" ? snapshot.mimeType : "text/plain",
+      text: snapshot.text,
+      size: Number.isFinite(snapshot.bytes) ? snapshot.bytes : snapshot.text.length,
+      fromMention: path,
+    };
+    state.attachments.push(attachment);
+    prefetchAttachmentPayload(attachment);
+    renderAttachments();
+    announce(t(snapshot.truncated === true ? "mention-attached-truncated" : "mention-attached").replace("{path}", path));
+  } catch (error) {
+    announce(t("mention-snapshot-failed").replace("{path}", path).replace("{reason}", error instanceof Error ? error.message : ""), true);
+  } finally {
+    state.mentionSnapshots.delete(path);
+  }
+}
+
 function renderMentionMenu() {
   const input = $("query");
   const menu = $("mention-menu");
@@ -4356,7 +4396,7 @@ function renderMentionMenu() {
   }
   state.mentionIndex = Math.min(state.mentionIndex, state.mentionItems.length - 1);
   menu.hidden = false;
-  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">文件提及 · ↑↓ 选择 · Enter 插入 · Esc 关闭</div>${state.mentionItems.map((item, index) => {
+  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">文件提及 · ↑↓ 选择 · Enter 插入并附加 · Esc 关闭</div>${state.mentionItems.map((item, index) => {
     const name = item.path.split("/").pop() || item.path;
     return `<button class="slash-menu__item" type="button" tabindex="-1" role="option" id="mention-item-${index}" aria-selected="${index === state.mentionIndex}" data-mention-index="${index}">${icon("folder")}<span><strong>${escape(name)}</strong><small>${escape(item.path)} · ${escape(item.rootNote || "")}</small></span><code>@${escape(item.path)}</code></button>`;
   }).join("")}`;
@@ -4427,6 +4467,7 @@ function selectMention(index) {
   closeMentionMenu();
   resizeComposer();
   input.focus();
+  void attachMentionSnapshot(item);
 }
 
 function handleMentionKeydown(event) {

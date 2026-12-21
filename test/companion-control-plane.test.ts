@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -77,6 +77,53 @@ test("mentions API lists workspace files by query and skips generated directorie
   const allBody = await all.json() as { mentions: Array<{ path: string }> };
   assert.ok(allBody.mentions.some((item) => item.path === "README.md"));
   assert.ok(allBody.mentions.every((item) => !item.path.startsWith("node_modules/")));
+});
+
+test("mention snapshots read bounded text from allowed roots and refuse escapes", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await writeFile(join(workspacePath, "src", "app.ts"), "export const app = 1;\n");
+  await writeFile(join(workspacePath, "notes.bin"), "\u0000\u0001binary");
+  await writeFile(join(workspacePath, "huge.txt"), "a".repeat(1_000_001));
+  await writeFile(join(workspacePath, "long.md"), "b".repeat(50_010));
+  const outside = await mkdtemp(join(tmpdir(), "clone-ai-control-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(join(outside, "secret.txt"), "outside secret\n");
+  await symlink(join(outside, "secret.txt"), join(workspacePath, "escape.txt"));
+
+  const root = encodeURIComponent(workspacePath);
+  const okResponse = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=src%2Fapp.ts`);
+  assert.equal(okResponse.status, 200);
+  const okBody = await okResponse.json() as { path: string; name: string; mimeType: string; text: string; bytes: number; truncated: boolean };
+  assert.equal(okBody.path, "src/app.ts");
+  assert.equal(okBody.name, "app.ts");
+  assert.equal(okBody.mimeType, "text/plain");
+  assert.equal(okBody.text, "export const app = 1;\n");
+  assert.equal(okBody.bytes, Buffer.byteLength("export const app = 1;\n"));
+  assert.equal(okBody.truncated, false);
+
+  const truncated = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=long.md`);
+  assert.equal(truncated.status, 200);
+  const truncatedBody = await truncated.json() as { text: string; truncated: boolean };
+  assert.equal(truncatedBody.truncated, true);
+  assert.equal(truncatedBody.text.length, 50_000);
+
+  const traversal = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=..%2Fsecret.txt`);
+  assert.equal(traversal.status, 400);
+  const absolute = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=%2Fetc%2Fpasswd`);
+  assert.equal(absolute.status, 400);
+  const escaped = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=escape.txt`);
+  assert.equal(escaped.status, 403);
+  const binary = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=notes.bin`);
+  assert.equal(binary.status, 415);
+  const huge = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=huge.txt`);
+  assert.equal(huge.status, 413);
+  const foreignRoot = await companionFetch(url, token, `/api/mentions/snapshot?root=${encodeURIComponent(outside)}&path=secret.txt`);
+  assert.equal(foreignRoot.status, 403);
+  const missing = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=missing.txt`);
+  assert.equal(missing.status, 404);
+  const anonymous = await fetch(`${url}/api/mentions/snapshot?root=${root}&path=src%2Fapp.ts`);
+  assert.equal(anonymous.status, 401);
 });
 
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {

@@ -6,6 +6,18 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Mentioned text files attach a bounded content snapshot
+
+**Decision.** When the owner selects an `@` mention, keep inserting the path token and also attach a frozen, bounded snapshot of that file as an ordinary document attachment through a read-only `GET /api/mentions/snapshot` endpoint. Only regular text files inside the current `readSearchRoots` set are read; binaries, files over 1 MB, protected locations, traversal and symlink escapes attach nothing and keep the path token.
+
+**Evidence.** The mention entry deliberately left content out, so the model had to spend a `read_file` call and read whatever the file held later, not what the owner saw when mentioning it. Attachments already own text validation, the 50,000-character per-document and 100,000-character total caps, binary detection and removable chips. The previous mention trade-off's reversal condition named this exact step: if the Agent needs a frozen snapshot, turn it into a governed content attachment. A real Chrome 159 headless check through the Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts`, Enter inserted `@src/features/MentionPicker.ts ` and one 35 B snapshot chip, and the notice read `已附加 src/features/MentionPicker.ts 的内容快照。`.
+
+**Alternatives rejected.** (a) Auto-calling `read_file` from the renderer. The renderer cannot read local paths and must not gain filesystem access. (b) Injecting text into the prompt server-side. That bypasses attachment validation and caps. (c) Attaching PDF or Office bytes as snapshots. Binary extraction belongs to the existing attachment pipeline; the path stays available for `read_file`. (d) A new search index. Reads stay per selection from the same roots.
+
+**Cost and guardrails.** The endpoint re-derives `readSearchRoots` on every request, canonicalizes root and target, refuses absolute paths, `..`, symlink escapes, protected roots and non-regular files, caps reads at 1 MB, truncates text at `MAX_DOCUMENT_CHARACTERS` with a `truncated` flag, and validates the text through `parseAttachments`. The composer keeps the existing 20-attachment and 100,000-character budgets; duplicate mentions do not re-attach; a refused snapshot only announces why the path has no content.
+
+**Reversal condition.** Drop the automatic snapshot if owners find mention tokens unexpectedly consume context, or replace it with an explicit attach action beside the mention menu.
+
 ## 2026-12-21 — Slash commands accept typed arguments with inline validation
 
 **Decision.** Parse a leading slash token into command plus optional arguments; add `/theme`, `/model`, `/effort` and `/search`; show argument candidates in the same composer menu; execute valid selections through the existing owner actions; reject extra arguments on no-argument commands in the menu without submitting them; keep an absolute path such as `/Users/...` as ordinary text unless its token names a known command.

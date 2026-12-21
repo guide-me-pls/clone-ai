@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Mentions attach a bounded content snapshot
+
+Selecting an `@` file mention now also attaches a frozen, bounded text snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment text validation. Binary files, files over 1 MB, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply. The full suite passes 1790/1790.
+
+### 提及会附带受边界约束的内容快照
+
+选择 `@` 文件提及后，现在还会通过新的鉴权 `GET /api/mentions/snapshot` 端点把冻结、有界的文本快照作为普通文档附件附加；该端点复用提及根目录与附件文本校验。二进制文件、超过 1 MB 的文件、受保护位置以及路径或符号链接逃逸都不附加内容，只保留路径 token；20 个附件与 100,000 字符预算继续生效。完整套件通过 1790/1790。
+
 ### Verification reads deliverable branches, not prose artifacts
 
 The file verifier no longer treats browser probes, dump files, library names such as `Three.js` or `.app` bundles as promised files, handles Chinese list punctuation, enforces explicit `> N bytes` screenshot thresholds, and verifies conditional acceptance criteria as any-of branches. The owner-facing authority selector now offers only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `observe`/`prepare`/`act_with_approval` values stay readable and migratable. The full suite passes 1788/1788.

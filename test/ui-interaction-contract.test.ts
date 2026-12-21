@@ -362,6 +362,68 @@ test("@ mentions detect token boundaries and insert a workspace path", () => {
   assert.equal(inserted?.caret, "hello @src/app.ts ".length);
 });
 
+test("@ mention selection attaches a bounded snapshot and respects attachment budgets", async () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("async function attachMentionSnapshot");
+  const end = app.indexOf("function renderMentionMenu", start);
+  assert.ok(start >= 0 && end > start, "attachMentionSnapshot must exist");
+  assert.match(app, /input\.focus\(\);\s*void attachMentionSnapshot\(item\);/);
+  const requests: string[] = [];
+  const responses: Array<Promise<Record<string, unknown>> | Record<string, unknown>> = [];
+  const notices: Array<{ message: string; error: boolean }> = [];
+  const prefetched: Array<Record<string, unknown>> = [];
+  const counters = { renders: 0 };
+  const state = { mentionSnapshots: new Set<string>(), attachments: [] as Array<Record<string, unknown>> };
+  const attach = runInNewContext(
+    `const MAX_ATTACHMENTS = 20;
+     const MAX_TOTAL_DOCUMENT_CHARS = 100000;
+     const t = (key) => key;
+     const announce = (message, error = false) => notices.push({ message, error });
+     const api = async (path) => { requests.push(path); return responses.shift(); };
+     const prefetchAttachmentPayload = (item) => prefetched.push(item);
+     const renderAttachments = () => { counters.renders += 1; };
+     const attachmentDocumentCharacters = () => state.attachments.reduce((total, item) => total + (item.kind === "document" ? item.text.length : 0), 0);
+     ${app.slice(start, end)};
+     attachMentionSnapshot`,
+    { state, requests, responses, notices, prefetched, counters },
+  ) as (item: Record<string, unknown>) => Promise<void>;
+
+  responses.push({ name: "app.ts", mimeType: "text/plain", text: "export const app = 1;", bytes: 22, truncated: false });
+  await attach({ path: "src/app.ts", value: "src/app.ts", root: "/ws" });
+  assert.equal(requests[0], "/api/mentions/snapshot?root=%2Fws&path=src%2Fapp.ts");
+  assert.equal(state.attachments.length, 1);
+  assert.deepEqual(
+    { kind: state.attachments[0]?.kind, name: state.attachments[0]?.name, size: state.attachments[0]?.size, fromMention: state.attachments[0]?.fromMention },
+    { kind: "document", name: "app.ts", size: 22, fromMention: "src/app.ts" },
+  );
+  assert.equal(counters.renders, 1);
+  assert.equal(prefetched.length, 1);
+  assert.equal(notices.at(-1)?.message, "mention-attached");
+
+  await attach({ path: "src/app.ts", value: "src/app.ts", root: "/ws" });
+  assert.equal(requests.length, 1);
+  assert.equal(notices.at(-1)?.message, "mention-duplicate");
+
+  state.attachments.length = 0;
+  responses.push({ name: "long.md", mimeType: "text/markdown", text: "b".repeat(10), bytes: 10, truncated: true });
+  await attach({ path: "long.md", value: "long.md", root: "/ws" });
+  assert.equal(notices.at(-1)?.message, "mention-attached-truncated");
+
+  state.attachments.length = 0;
+  for (let index = 0; index < 20; index += 1) state.attachments.push({ kind: "image" });
+  await attach({ path: "other.ts", value: "other.ts", root: "/ws" });
+  assert.equal(requests.length, 2);
+  assert.equal(notices.at(-1)?.message, "mention-budget");
+  assert.equal(notices.at(-1)?.error, true);
+
+  state.attachments.length = 0;
+  responses.push(Promise.reject(new Error("refused")));
+  await attach({ path: "denied.txt", value: "denied.txt", root: "/ws" });
+  assert.equal(notices.at(-1)?.message, "mention-snapshot-failed");
+  assert.equal(notices.at(-1)?.error, true);
+  assert.equal(state.mentionSnapshots.size, 0);
+});
+
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {
   const app = readFileSyncForTest();
   const start = app.indexOf("function handleSlashKeydown");

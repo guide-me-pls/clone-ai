@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 提及的文本文件附带受边界约束的快照
+
+- **主张。** 选择 `@` 提及会插入路径 token，并附加冻结、仅文本的快照；快照复用提及根目录、受保护路径拒绝、1 MB 读取上限、50,000 字符单文档上限以及既有 20 个附件 / 100,000 字符预算；快照被拒时仍保留可用路径 token。
+- **证据。** Companion API 套件通过 **36/36**；聚焦 UI 套件通过 **72/72**；完整套件通过 **1790/1790**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览展示 `@Mention` 菜单，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` 附件 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的内容快照) · [执行链路](optimizations.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的快照)
+
 ## 2026-12-21 —— 斜杠命令接受带校验的类型化参数
 
 - **主张。** `/theme`、`/model`、`/effort` 与 `/search` 可在输入框中带候选过滤与内联校验使用；无效参数保留草稿且绝不发给模型，绝对路径仍为普通文本。

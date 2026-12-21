@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { JournalEvent, MemoryCandidate, MemorySensitivity, MemoryType, OwnerDecisionNotifier, Run, Task, VerificationResult } from "./core/contracts.ts";
@@ -43,14 +43,14 @@ import {
 import { acquireCompanionInstanceLock } from "./companion-instance.ts";
 import { MemoryGovernance } from "./memory/memory-governance.ts";
 import { ImprovementService } from "./improvement/improvement-service.ts";
-import { MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
+import { MAX_DOCUMENT_CHARACTERS, MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
 import { extractBinaryDocuments, type AttachmentReport } from "./main-agent/document-extract.ts";
 import { buildAttention } from "./opportunity/attention.ts";
 import { PersonalStateStore } from "./state/personal-state-store.ts";
 import { sweepConnectors } from "./connectors/connector-registry.ts";
 import { scanMemoryPii } from "./memory/memory-hygiene.ts";
 import { describeAuthority, StandingPolicyStore } from "./authority/standing-policy-store.ts";
-import { expandHome } from "./authority/scope.ts";
+import { canonicalPath, expandHome, isForbiddenPath } from "./authority/scope.ts";
 import { describeExport, EXPORT_EXCLUDES, exportOwnerData } from "./config/export.ts";
 import { OpportunityService } from "./opportunity/opportunity-service.ts";
 import { RunQueueConsumer } from "./application/run-queue.ts";
@@ -1243,6 +1243,89 @@ async function handleRequest(
       });
     } catch (error: unknown) {
       sendJson(response, 500, { error: error instanceof Error ? error.message : "The file mention search failed." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/mentions/snapshot") {
+    // The snapshot reuses the mention roots and the attachment text rules, so a
+    // mention cannot read outside the folders the mention list can see.
+    // 快照复用提及根目录与附件文本规则，因此提及不能读取提及列表之外的位置。
+    const requestedRoot = (url.searchParams.get("root") ?? "").trim();
+    const relativePath = (url.searchParams.get("path") ?? "").trim();
+    const home = homedir();
+    const refuse = (status: number, error: string): void => {
+      sendJson(response, status, { error });
+    };
+    if (requestedRoot.length === 0 || relativePath.length === 0 || requestedRoot.length > 4_096 || relativePath.length > 512) {
+      refuse(400, "A root and a relative path are required.");
+      return;
+    }
+    if (isAbsolute(relativePath) || relativePath.includes("\u0000") || relativePath.split(/[\\/]/).includes("..")) {
+      refuse(400, "The path must stay inside the selected root.");
+      return;
+    }
+    try {
+      const roots = await readSearchRoots({
+        dataDirectory: context.dataDirectory,
+        workspacePath: context.workspacePath,
+      }, home);
+      const canonicalRoot = canonicalPath(requestedRoot, home);
+      const root = roots.find((candidate) => canonicalPath(candidate.path, home) === canonicalRoot);
+      if (root === undefined) {
+        refuse(403, "That folder is not a workspace or learned read folder.");
+        return;
+      }
+      const resolvedRoot = canonicalPath(root.path, home);
+      const target = canonicalPath(join(resolvedRoot, relativePath), home);
+      if (target !== resolvedRoot && !target.startsWith(`${resolvedRoot}${sep}`)) {
+        refuse(403, "The file is outside the selected root.");
+        return;
+      }
+      if (isForbiddenPath(target, home)) {
+        refuse(403, "The file is in a protected location.");
+        return;
+      }
+      const info = await stat(target);
+      if (!info.isFile()) {
+        refuse(400, "Only regular files can be attached.");
+        return;
+      }
+      if (info.size > 1_000_000) {
+        refuse(413, "The file is larger than 1 MB; only its path was inserted.");
+        return;
+      }
+      const text = await readFile(target, "utf8");
+      const truncated = text.length > MAX_DOCUMENT_CHARACTERS;
+      const parsed = parseAttachments([{
+        kind: "document",
+        name: basename(target),
+        text: truncated ? text.slice(0, MAX_DOCUMENT_CHARACTERS) : text,
+      }]);
+      if (!parsed.ok) {
+        refuse(415, parsed.error);
+        return;
+      }
+      const document = parsed.documents[0];
+      if (document === undefined) {
+        refuse(415, "The file is not a supported text document.");
+        return;
+      }
+      sendJson(response, 200, {
+        path: relativePath,
+        name: document.name,
+        mimeType: document.mimeType,
+        text: document.text,
+        bytes: Buffer.byteLength(document.text, "utf8"),
+        truncated,
+      });
+    } catch (error: unknown) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        refuse(404, "The file no longer exists.");
+        return;
+      }
+      refuse(500, error instanceof Error ? error.message : "The file snapshot read failed.");
     }
     return;
   }

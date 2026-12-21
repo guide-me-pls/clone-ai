@@ -31,6 +31,18 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — Mentioned text files attach a bounded snapshot
+
+- **Goal / hypothesis:** Let Codex/Claude-style `@file` mentions carry the file's current text as an ordinary document attachment, so the model neither spends a separate `read_file` round trip nor reads a different version later.
+- **Trade-off:** [Mentioned text files attach a bounded content snapshot](../architecture/trade-offs.md#2026-12-21--mentioned-text-files-attach-a-bounded-content-snapshot).
+- **Change:** `src/companion-server.ts` adds authenticated `GET /api/mentions/snapshot?root=&path=` that re-derives `readSearchRoots`, canonicalizes root and target, refuses absolute paths, `..`, symlink escapes, protected locations, non-regular files and files over 1 MB, caps text at `MAX_DOCUMENT_CHARACTERS`, and validates through `parseAttachments`; `apps/desktop/ui/app.js` adds `attachMentionSnapshot`, pending-path dedupe and attachment/document budget checks, and calls it from `selectMention`; `src/desktop/ui-locale.ts` adds the bilingual notices; `test/companion-control-plane.test.ts` and `test/ui-interaction-contract.test.ts` cover the API and composer behavior.
+- **Eval:** Companion API suite passed **36/36**; focused UI suite passed **72/72**; the full suite passed **1790/1790** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean) and bilingual documentation **2/2**. A real Chrome 159 headless pass through the Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts`, Enter inserted `@src/features/MentionPicker.ts `, one `MentionPicker.ts 35 B` chip appeared, and the notice read `已附加 src/features/MentionPicker.ts 的内容快照。`.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic API/UI contract eval plus a real-browser interaction check.
+- **Execution chain:** The remaining-gap list named mention content snapshots as the next step after path insertion. The main agent wrote the trade-off, added the snapshot route and composer wiring, added API and VM tests, updated the test-lint allow-list line numbers, ran focused and full suites, then verified the live preview through Chrome DevTools Protocol. No provider cost was incurred.
+- **Pros:** `@file` now behaves like a frozen attachment; owners see and can remove the chip before sending; the existing root, protection, validation and budget rules remain the only authority; refused snapshots still leave a usable path token.
+- **Cons / next time:** Binary documents and PDFs still attach only the path; the snapshot reads the whole file up to 1 MB into memory before truncating; there is no dedicated token-cost display beyond the existing chip size.
+- **Reversal condition:** Drop the automatic snapshot if owners find mention tokens unexpectedly consume context, or replace it with an explicit attach action beside the mention menu.
+
 ### 2026-12-21 — Slash commands accept typed arguments with inline validation
 
 - **Goal / hypothesis:** Let owners configure model, effort, theme and search from the composer without leaving the keyboard, while invalid command arguments never become model prompts.

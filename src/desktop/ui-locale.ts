@@ -341,6 +341,11 @@ const ZH = {
   "external-unavailable-detail": "发送与发布在有受治理的动作连接器之前没有 Provider，且绝不会被路由到 CLI。",
   "local-request-failed": "本地请求失败。",
   you: "你",
+  "mention-attached": "已附加 {path} 的内容快照。",
+  "mention-attached-truncated": "已附加 {path} 的内容快照（超过 50,000 字符，仅取前段）。",
+  "mention-duplicate": "{path} 的内容已经附加过了。",
+  "mention-budget": "附件已达上限或文档字符预算不足，{path} 只插入了路径。",
+  "mention-snapshot-failed": "已插入 {path} 的路径，但未附加内容：{reason}",
 } as const;
 
 export type UiStringKey = keyof typeof ZH;
@@ -680,6 +685,11 @@ const EN: Record<UiStringKey, string> = {
   "external-unavailable-detail": "Sending and publishing have no provider until a governed action connector exists; they are never routed to a CLI.",
   "local-request-failed": "Local request failed.",
   you: "You",
+  "mention-attached": "Attached a content snapshot of {path}.",
+  "mention-attached-truncated": "Attached a content snapshot of {path} (truncated to the first 50,000 characters).",
+  "mention-duplicate": "The content of {path} is already attached.",
+  "mention-budget": "Attachment limit or document budget reached; only the path for {path} was inserted.",
+  "mention-snapshot-failed": "Inserted the path for {path}, but did not attach its content: {reason}",
 };
 
 export function uiStrings(locale: UiLocale): Record<UiStringKey, string> {
