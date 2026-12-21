@@ -1,7 +1,7 @@
 {
   "format": 2,
   "name": "clone-ui",
-  "version": "2026-12-21.browser-checks.20",
+  "version": "2026-12-21.browser-checks.20.1",
   "split": "development",
   "tasks": [
     {
@@ -32,7 +32,7 @@
     {
       "id": "form-validation",
       "capability": "forms-validation",
-      "prompt": "Work in {workspace}. Build a signup form in index.html with novalidate. Inputs ids: email (type email), password (type password), confirm (type password). Button type submit with text \"Create account\". On submit, prevent page reload and validate: email must contain @ and a dot after it; password must be at least 8 characters; confirm must equal password. Show an error message for each failing field inside an element with id=\"email-error\", \"password-error\", \"confirm-error\" and set aria-invalid=\"true\" on the invalid input and \"false\" on valid ones. Clear the corresponding error text when that field becomes valid after a submit. When all fields are valid, show \"Account created\" in id=\"form-status\" and clear the errors. Do not use external libraries or network resources.",
+      "prompt": "Work in {workspace}. Build a signup form in index.html with novalidate. Inputs ids: email (type email), password (type password), confirm (type password). Button type submit with text \"Create account\". On submit, prevent page reload and validate: all three fields are required; email must contain @ and a dot after it; password must be at least 8 characters; confirm must be non-empty and equal password. Show an error message for each failing field inside an element with id=\"email-error\", \"password-error\", \"confirm-error\" and set aria-invalid=\"true\" on the invalid input and \"false\" on valid ones. Clear the corresponding error text when that field becomes valid after a submit. When all fields are valid, show \"Account created\" in id=\"form-status\" and clear the errors. Do not use external libraries or network resources.",
       "fixture": "fixtures/form-validation",
       "reference": "reference/form-validation",
       "checks": "checks/form-validation.mjs"

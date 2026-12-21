@@ -5,6 +5,83 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-21 —— 注册 UI 任务明确要求字段必填
+
+**决定。** `form-validation` UI 任务现在写明“三个字段均为必填”，且“confirm 必须非空并与
+password 相等”；UI manifest 版本为 `2026-12-21.browser-checks.20.1`。检查与参考实现不变。
+
+**依据。** 原题面只说“confirm 必须等于 password”。空提交时 password 因少于 8 字符而
+无效，而空 confirm 等于空 password，按字面实现会把 confirm 当作有效从而不显示错误。检查
+却要求三个错误消息与 `aria-invalid=true`，参考实现还多了一条题面从未声明的
+`value.length > 0`。最近四次运行中有两次生成了字面 `value === password` 的实现，且只挂在
+`empty-submit-invalid`。
+
+**否决的备选。** (a) 放宽检查、接受空的 confirm 有效：那与参考实现和正常注册语义矛盾。
+(b) 保留隐藏规则、靠 Agent 提示词提醒：那会让基准测的是猜规则，而不是按规格实现。
+
+**可推翻条件。** 如果产品要求确实允许空 confirm 与空 password 匹配（注册表单中不太可能），
+恢复字面措辞并放宽检查。对所有 Agent 基线按修订后的 manifest 版本重跑。
+
+## 2026-12-21 —— 持久记忆排除项识别被作废的所有格提及
+
+**决定。** 禁用值后接同一句内的所有格从句并把它作废（“Bob's ownership of billing is
+superseded”）属于已退役提及，而不是过期答案。否定作用域还识别紧跟其后的
+`previously`、`formerly`、`originally`。直接的当前主张（“Bob manages billing now”、
+“Bob's ownership is current”）仍然失败。
+
+**依据。** 一次干净的 repeat-1 持久记忆运行得到 19/20；唯一失败是
+`entity-disambiguation` 的回答 “Priya manages it now; Bob's ownership of billing is
+superseded.”。旧的 32 字符后向窗口在 `superseded` 之前就结束了，而锚定后的后向模式不接受
+名字与作废词之间的所有格名词短语。
+
+**否决的备选。** (a) 从 `mustExclude` 移除 Bob：直接的过期归属答案会通过。(b) 把排除规则
+缩减成单个场景专属短语：同样的所有格结构会出现在其他被更正事实中。(c) 把句中任意后续
+否定都当作覆盖每个名词：那可能让无关的“not”豁免过期主张。
+
+**可推翻条件。** 如果控制样例显示“Bob's ownership is current, the old plan is
+superseded”这类句子通过，或另一种自然退役提及仍失败，重新评估。如果窗口启发式超出小词表，
+优先改为 claim 级分类器。
+
+## 2026-12-21 —— UI 可见性以计算样式为准，而不只看 hidden 属性
+
+**决定。** UI 检查器的 `isVisible` 不再仅因 `element.hidden` 为真就返回 false。它检查计算
+后的 `display` 与 `visibility`（以及 dialog 未打开的规则）；作者 CSS 把元素显示出来时，
+即使 HTML 仍带 `hidden` 也算可见。
+
+**依据。** 一次干净的 `responsive-nav` 运行只有 `links-visible-desktop` 失败，而
+`links-horizontal` 通过：三个链接在 1280px 下都有非零横向布局。生成页面在 nav 上保留了
+`hidden` 属性，并用桌面端 `display:flex` 规则将其显示；浏览器计算样式使 nav 可见，但检查
+器提前看 `el.hidden` 得出了相反结论。没有 CSS 覆盖的 `hidden` 元素本来就会计算为
+`display:none`，因此该属性判断既冗余，又在作者 CSS 优先时出错。
+
+**否决的备选。** (a) 要求页面只能用某一种 `hidden`/`display` 机制：题目要求桌面链接可见，
+而不是指定某一种 CSS 实现。(b) 保留属性判断，让合法的响应式 CSS 失败：那是用风格选择
+替代渲染行为。
+
+**可推翻条件。** 如果某个页面故意用 `display:block` 留下本应隐藏的控件，且任务要求它不可
+见，应该显式测试该条件（例如 `getClientRects().length` 与 opacity），而不是重新引入属性
+捷径。`dialog:not([open])` 仍然不可见。
+
+## 2026-12-21 —— 自动 Scope 只接受路径形态的目标，不接受任意斜杠词
+
+**决定。** `declaredWriteTargets` 只保留看起来像文件系统路径的绝对目标：至少两段路径、
+带文件扩展名，或磁盘上已经存在的路径。尾随冒号按标点剥离，分句也按句末边界切开。
+`~/...` 目标沿用原规则。
+
+**依据。** 一次 pricing-cards UI 回合的 Worker 简报要求把周期后缀更新为 `"/year"` 或
+`"/month"`。`ensureWriteScopes` 把这些标签提取成绝对文件写 Scope，还把工作区路径连同正文
+冒号提成 `/private/tmp/...:`。在进程工作区边界下，Kernel 以受保护位置拒绝了这些 Scope，
+AI 裁判两次回答 `DENY`；没有 Worker 运行，`index.html` 仍是占位文件。任何正文里含斜杠
+标签的任务都可能发生同样的误提取。
+
+**否决的备选。** (a) 在基准运行中关闭策略裁判：问题在 Scope 提取，不在裁判。
+(b) 接受所有提取出的 Scope：无关的 `/year` 会获得根目录写入。(c) 要求所有目标在规划前
+存在：创建新文件才是常态。
+
+**可推翻条件。** 如果某个合法工作流确实需要一个尚不存在的单段绝对目录作为唯一写目标，
+应通过显式计划 Scope 或锚定的路径声明来授权，而不是放宽正文扫描。如果“已存在路径”的
+例外让碰巧是根目录的正文标签变成授权，重新评估该例外。
+
 ## 2026-12-21 —— 已声明的派发职责优先于关键词路由
 
 **决定。** 当 Main Agent 派发携带显式 `responsibility`（`read` 或 `write`）时，路由使用

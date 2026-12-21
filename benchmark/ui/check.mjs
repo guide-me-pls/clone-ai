@@ -42,7 +42,7 @@ const server = createServer(async (request, response) => {
   __noMotion.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}";
   document.head.appendChild(__noMotion);
   const __isVisible = (el) => {
-    if (!el || el.hidden) return false;
+    if (!el) return false;
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") return false;
     if (el.tagName === "DIALOG" && !el.open) return false;

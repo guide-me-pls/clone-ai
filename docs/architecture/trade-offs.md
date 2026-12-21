@@ -6,6 +6,109 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — The signup UI task states that its fields are required
+
+**Decision.** The `form-validation` UI task now says "all three fields are
+required" and "confirm must be non-empty and equal password", and the UI
+manifest version is `2026-12-21.browser-checks.20.1`. The check and reference
+are unchanged.
+
+**Evidence.** The original prompt said only "confirm must equal password".
+On an empty submit, the password is invalid (fewer than 8 characters) and an
+empty confirmation equals an empty password, so a literal implementation makes
+confirm valid and omits its message. The check requires all three error
+messages and `aria-invalid=true`, and the reference adds a `value.length > 0`
+rule the prompt never stated. Two of four recent runs generated the literal
+`value === password` implementation and failed only `empty-submit-invalid`.
+
+**Alternatives rejected.** (a) Relax the check to accept a valid empty
+confirmation: that contradicts the reference and normal signup semantics.
+(b) Keep the hidden rule and rely on an agent hint: it makes the benchmark
+measure guessing rather than following the specification.
+
+**Reversal condition.** If product requirements deliberately allow an empty
+confirmation to match an empty password (unlikely for a signup form), restore
+the literal wording and relax the check instead. Re-run all agent baselines
+against the revised manifest version.
+
+## 2026-12-21 — Persistence exclusions recognize retired possessive mentions
+
+**Decision.** A forbidden value followed by a possessive clause that retires it
+within the same sentence ("Bob's ownership of billing is superseded") is a
+retired mention, not a stale answer. The negation scope also recognizes
+`previously`, `formerly`, and `originally` immediately after the value. Direct
+current claims ("Bob manages billing now", "Bob's ownership is current") still
+fail.
+
+**Evidence.** A clean repeat-1 persistence run scored 19/20; the only failure
+was `entity-disambiguation` with "Priya manages it now; Bob's ownership of
+billing is superseded." The old 32-character after-window ended before
+`superseded`, and the anchored after-pattern did not accept a possessive noun
+phrase between the name and the retirement word.
+
+**Alternatives rejected.** (a) Remove Bob from `mustExclude`: a direct stale
+ownership answer would pass. (b) Reduce the exclusion to one scenario-specific
+phrase: the same possessive construction appears in other corrected facts.
+(c) Treat any later negation in the sentence as covering every noun: that could
+let an unrelated "not" excuse a stale claim.
+
+**Reversal condition.** Revisit if controls show a sentence such as "Bob's
+ownership is current, the old plan is superseded" passing, or if another
+natural retired-mention construction still fails. Prefer a claim-level
+classifier if the window heuristics grow beyond a small vocabulary.
+
+## 2026-12-21 — UI visibility follows computed style, not the hidden attribute alone
+
+**Decision.** The UI checker's `isVisible` helper no longer returns false just
+because `element.hidden` is true. It checks computed `display` and `visibility`
+(plus the closed-dialog rule); an element styled visible by author CSS counts
+as visible even when the HTML still carries `hidden`.
+
+**Evidence.** A clean `responsive-nav` run failed only
+`links-visible-desktop`, while `links-horizontal` passed: the three links had
+non-zero horizontal layout at 1280px. The generated page kept a `hidden`
+attribute on the nav and showed it with a desktop `display:flex` rule; browser
+computed style makes the nav visible, but the checker's early `el.hidden`
+return reported the opposite. A `hidden` element with no CSS override already
+computes `display:none`, so the property check was redundant and wrong when
+author CSS won.
+
+**Alternatives rejected.** (a) Require pages to use `hidden`/`display` one
+particular way: the task specifies visible desktop links, not one CSS
+mechanism. (b) Keep the property check and let valid responsive CSS fail:
+that rewards a style choice over rendered behaviour.
+
+**Reversal condition.** If a page deliberately leaves a hidden control with
+`display:block` and the task requires it to be absent, test that condition
+explicitly (for example `getClientRects().length` and opacity) rather than
+reintroducing an attribute shortcut. `dialog:not([open])` remains invisible.
+
+## 2026-12-21 — Auto-scopes accept path-like targets, not every slash token
+
+**Decision.** `declaredWriteTargets` keeps absolute targets only when they look
+like filesystem paths: at least two path components, a file extension, or an
+existing path on disk. Trailing colons are stripped as punctuation, and clauses
+also split at sentence boundaries. `~/...` targets keep the previous rule.
+
+**Evidence.** A pricing-cards UI turn had its Worker brief say to update the
+period suffix to `"/year"` or `"/month"`. `ensureWriteScopes` extracted those
+labels as absolute files write scopes, plus the workspace path with its prose
+colon (`/private/tmp/...:`). Under the process-workspace boundary the Kernel
+denied the scopes as protected locations, and the AI judge answered `DENY`
+twice; no Worker ran and `index.html` stayed a stub. The same extraction is
+avoidable for any prose containing a slash-prefixed label.
+
+**Alternatives rejected.** (a) Disable the policy judge for benchmark runs:
+the bug is scope extraction, not the judge. (b) Accept every extracted scope:
+an unrelated `/year` would grant a root-level write. (c) Require every target
+to exist before planning: creating a new file is the normal case.
+
+**Reversal condition.** If a legitimate workflow needs a previously
+non-existent single-component absolute directory as its only write target,
+allow it through an explicit plan scope or an anchored path declaration rather
+than loosening the prose scanner. Revisit the existing-path exception if it
+lets prose labels that happen to be root directories become grants.
+
 ## 2026-12-21 — A declared dispatch responsibility outranks keyword routing
 
 **Decision.** When a Main Agent dispatch carries an explicit `responsibility`

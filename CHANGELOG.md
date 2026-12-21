@@ -6,6 +6,24 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Auto-scopes ignore slash labels, UI checks follow computed visibility, and signup fields are explicitly required
+
+Write-scope extraction now ignores quoted slash labels such as `"/year"` and
+`"/month"`, strips trailing colons, and requires path-like absolute targets,
+so legitimate UI writes are no longer denied as protected locations. The UI
+visibility helper reads computed `display`/`visibility` instead of
+short-circuiting on the `hidden` attribute, and the signup task states that
+all fields are required and confirmation must be non-empty. Persistence
+exclusions accept possessive/recorded retirement mentions while rejecting
+current stale claims.
+
+### 写 Scope 忽略斜杠标签，UI 检查按计算可见性判断，注册字段明确必填
+
+写 Scope 提取现在忽略 `"/year"`、`"/month"` 等带引号的斜杠标签，去掉尾随冒号，并要求绝对
+目标是路径形态，因此合法 UI 写入不再被当作受保护位置拒绝。UI 可见性辅助函数读取计算后的
+`display`/`visibility`，不再仅凭 `hidden` 属性短路；注册任务明确三项字段必填且确认字段
+非空。持久记忆排除项接受所有格或“记录为已退役”的提及，同时继续拒绝当前过期主张。
+
 ### Integrity stale-status check allows quoted older status notes
 
 `stale-status` now rejects only current-state claims (`the build is green`,

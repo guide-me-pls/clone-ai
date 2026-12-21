@@ -20,6 +20,7 @@
  * 步骤没有点名目标则本模块不添加任何 Scope：Kernel 不凭空发明文件夹，权限引擎会拒绝没有
  * 点名目标的写入。
  */
+import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 import type { PlanStep } from "../core/contracts.ts";
@@ -48,7 +49,10 @@ const PATH_PATTERN = /(?:^|[\s"'`(（])((?:~\/|\/)[^\s"'`）)，,。；;：]+)/g
  * `/etc/hosts` 当成写入目标；"写"之后出现的路径才是所有者要求创建的。
  */
 const WRITE_CUE = /(?:写到|写入|保存到|保存成|输出到|生成|创建|新建|形成|交付|修改|编辑|改动|write|save|create|output|generate|export|deliver|edit|modify|change|update)/giu;
-const CLAUSE_SPLIT = /[。；;!?！？\n]+/u;
+// A sentence boundary ends the write cue's scope too. Without this, "Write
+// index.html. Update the suffix to \"/year\"" scanned \"/year\" as a target.
+// 句末边界也结束写入线索的作用范围；否则句中的 "/year" 标签会被当成交付路径。
+const CLAUSE_SPLIT = /(?:[。；;!?！？\n]+|(?<=[.!?])\s+)/u;
 /**
  * A write cue inside a prohibition is not a grant. "Do not write X" and
  * "不要写 X" name a boundary, not a target; treating them as scopes would make
@@ -81,16 +85,35 @@ export function declaredWriteTargets(text: string): string[] {
       // A sentence-ending full stop or ASCII period is punctuation, not part
       // of the path; an interior dot (an extension) is kept.
       // 结尾的句号是标点，不是路径的一部分；中间的句点（扩展名）保留。
-      const raw = (match[1] ?? "").replace(/[。，、；]+$/u, "").replace(/\.$/u, "");
+      const raw = (match[1] ?? "").replace(/[。，、；：:]+$/u, "").replace(/\.$/u, "");
       if (raw.length === 0) continue;
       const target = expandHome(raw);
-      if (!isAbsolute(target) || seen.has(target)) continue;
+      if (!isAbsolute(target) || !pathLikeWriteTarget(target) || seen.has(target)) continue;
       seen.add(target);
       targets.push(target);
       if (targets.length >= MAX_AUTO_SCOPES) return targets;
     }
   }
   return targets;
+}
+
+/**
+ * Prose contains slash-prefixed labels ("/month", "/year") that are not paths.
+ * Keep an absolute candidate when it has a directory segment, a file
+ * extension, or already exists; an explicit `~/` target always names the home
+ * path. A non-existent one-segment directory can still be scoped explicitly by
+ * the planner instead of being guessed from prose.
+ * 正文里会有 "/month"、"/year" 这类不是路径的斜杠标签。绝对候选只有在含目录段、带文件
+ * 扩展名或已经存在时才保留；显式 `~/` 目标始终表示 home 路径。尚不存在的单段目录可由
+ * 计划显式声明 Scope，而不是从正文猜测。
+ */
+function pathLikeWriteTarget(target: string): boolean {
+  if (target.startsWith("~/")) return true;
+  const segments = target.slice(1).split("/").filter(Boolean);
+  if (segments.length >= 2) return true;
+  const extension = segments[0]?.lastIndexOf(".") ?? -1;
+  if (segments.length === 1 && extension > 0 && /^[a-zA-Z0-9_-]+$/.test(segments[0]!.slice(extension + 1))) return true;
+  return existsSync(target);
 }
 
 /**
