@@ -1271,7 +1271,7 @@ async function handleRequest(
       }, homedir());
       const mentions: Array<{ path: string; value: string; root: string; rootNote: string }> = [];
       for (const root of roots.slice(0, 4)) {
-        const found = await runTool("find_files", { pattern: "**/*", path: root.path, maxResults: 200 }, { cwd: root.path });
+        const found = await runTool("find_files", { pattern: "**/*", path: root.path, maxResults: 1_000 }, { cwd: root.path });
         if (found.isError) continue;
         for (const line of found.text.split("\n")) {
           const relativePath = line.trim();

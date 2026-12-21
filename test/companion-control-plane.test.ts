@@ -94,6 +94,17 @@ test("mentions API lists workspace files by query and skips generated directorie
   const allBody = await all.json() as { mentions: Array<{ path: string }> };
   assert.ok(allBody.mentions.some((item) => item.path === "README.md"));
   assert.ok(allBody.mentions.every((item) => !item.path.startsWith("node_modules/")));
+
+  await mkdir(join(workspacePath, "bulk"), { recursive: true });
+  await Promise.all(Array.from({ length: 260 }, (_, index) => writeFile(
+    join(workspacePath, "bulk", `file-${String(index + 1).padStart(3, "0")}.txt`),
+    "x\n",
+  )));
+  await writeFile(join(workspacePath, "bulk", "zzzz-TargetThing.ts"), "export const target = true;\n");
+  const deep = await companionFetch(url, token, "/api/mentions?q=targetthing");
+  assert.equal(deep.status, 200);
+  const deepBody = await deep.json() as { mentions: Array<{ path: string }> };
+  assert.ok(deepBody.mentions.some((item) => item.path === "bulk/zzzz-TargetThing.ts"));
 });
 
 test("mention snapshots read bounded text from allowed roots and refuse escapes", async (t) => {

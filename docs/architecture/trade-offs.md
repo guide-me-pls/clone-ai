@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — File mention search scans the tool's full 1,000-match ceiling
+
+**Decision.** Raise the `find_files` scan behind `GET /api/mentions` from 200 to 1,000 matches per root (the tool's maximum), keeping the in-memory case-insensitive substring filter and the existing 30-candidate response and 12-item menu caps. Rejected alternatives: (a) an in-memory or on-disk index of every workspace file — a new cache and invalidation channel; (b) a new substring parameter on the `find_files` Kernel tool — changes the model-facing tool schema and MCP contract; (c) an unbounded walk — violates the bounded-search guardrail.
+
+**Evidence.** `find_files` stops at `maxResults` matches in walk order, and `/api/mentions` asked for `pattern: "**/*", maxResults: 200` before filtering by the query. This repository has 1,057 non-ignored files, so a mention query only inspected roughly the first fifth of the tree (files sorted after the two-hundredth match could never appear). The regression test seeds 260 files before a target in the same directory and asserts `q=targetthing` finds `bulk/zzzz-TargetThing.ts`.
+
+**Cost and guardrails.** The search stays read-only through existing roots: `find_files` is still bounded at 1,000 matches and the walk at 20,000 visited entries, generated and protected directories are skipped as before, and the response/menu caps stay at 30/12. A debounced query now walks more entries per keystroke; on very large trees the 20,000-entry walk ceiling still applies.
+
+**Reversal condition.** Replace this with a real file index if owners need much faster search across very large repositories, or lower the ceiling if mention-menu latency on huge trees becomes noticeable; extend the scan cap only by changing `find_files`' own ceiling.
+
 ## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
 
 **Decision.** Add `GET /api/runs/:id/diff`: collect candidate file paths from the run's `agent.tool_started` events for write/edit/patch/create/delete/move/rename tools (parsing the JSON `inputSummary`) and from `evidence.recorded` locators, resolve them inside the workspace with canonical-path and forbidden-path checks (at most 20), match them against `git_status --porcelain` paths (including repository-subdirectory suffixes), and return bounded working-tree and staged `git_diff` patches (40,000 characters per file) plus an untracked flag. A non-git workspace returns `available: false` with the git message. The workbench trace viewer fetches this when opening a run and renders collapsible per-file diffs above the timeline.
@@ -98,7 +108,7 @@ future reader should reverse it.
 
 **Alternatives rejected.** (a) Raw filesystem browsing from the renderer. That would break the desktop/daemon boundary. (b) Injecting file bodies through the mention menu. Attachments already own content limits and governance. (c) Triggering on every `@`. That would break email addresses and URLs. (d) A new permissions channel. Mentions only use the existing read-only search roots.
 
-**Cost and guardrails.** `readSearchRoots` skips the home/filesystem root, protected locations and generated directories; the walk is bounded to 200 entries per root; responses are capped at 30 candidates and the menu shows 12; only token-boundary `@` opens it; emails, URLs and code-like `@` stay untouched. Inserted text is still subject to the Main Agent's own `read_file`/scope policy.
+**Cost and guardrails.** `readSearchRoots` skips the home/filesystem root, protected locations and generated directories; the walk is bounded to 200 matches per root at introduction and raised to 1,000 in the later mention-search entry; responses are capped at 30 candidates and the menu shows 12; only token-boundary `@` opens it; emails, URLs and code-like `@` stay untouched. Inserted text is still subject to the Main Agent's own `read_file`/scope policy.
 
 **Reversal condition.** Replace path insertion with governed content attachments if the agent needs a frozen snapshot rather than a path that can change, or remove the menu if `@` becomes ambiguous in normal prose.
 

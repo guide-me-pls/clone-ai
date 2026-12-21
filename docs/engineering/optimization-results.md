@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — File mention search scans the full 1,000-match ceiling
+
+- **Claim.** `@` mentions and the workbench Files filter now inspect up to 1,000 `find_files` matches per root instead of only the first 200, so files sorted deep in a repository are discoverable while the 30-candidate/12-item menu caps stay bounded.
+- **Evidence.** `test/companion-control-plane.test.ts` seeds 260 files before `bulk/zzzz-TargetThing.ts` in the same directory and asserts `q=targetthing` finds the target (the 263rd walk match, unreachable under the old 200-match scan); Companion API suite passed **41/41**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**. The repository itself has 1,057 non-ignored files.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mention-search-scans-the-tools-full-1000-match-ceiling) · [Execution](optimizations.md#2026-12-21--file-mention-search-scans-the-full-1000-match-ceiling)
+
 ## 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
 
 - **Claim.** The personal-agent branch resolves 48 of 50 frozen breadth development tasks with a real provider on a clean tree: pass@1 0.96 (Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests and 1,141,414 tokens in 478 s; the two misses are named (`form-required-fields`, `threshold-buckets`).

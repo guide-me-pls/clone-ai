@@ -31,6 +31,18 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — File mention search scans the full 1,000-match ceiling
+
+- **Goal / hypothesis:** Make `@` mentions and the workbench Files filter search the whole ordinary repository instead of only the first 200 `find_files` matches.
+- **Trade-off:** [File mention search scans the tool's full 1,000-match ceiling](../architecture/trade-offs.md#2026-12-21--file-mention-search-scans-the-tools-full-1000-match-ceiling).
+- **Change:** `src/companion-server.ts` raises the `find_files` scan inside `GET /api/mentions` from 200 to 1,000 matches per root (the tool maximum), keeping the case-insensitive in-memory filter and the 30-candidate/12-item menu caps; `test/companion-control-plane.test.ts` seeds 260 files before a target in the same directory and asserts `q=targetthing` finds `bulk/zzzz-TargetThing.ts`.
+- **Eval:** Companion API suite passed **41/41**; the new regression asserts the target (the 263rd walk match) is found, which the previous 200-match scan could not reach; the repository itself has 1,057 non-ignored files; the full suite passed **1804/1804** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean) and bilingual documentation **2/2**.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic API regression eval.
+- **Execution chain:** While reviewing the workspace file surfaces, the main agent noticed `/api/mentions` filtered a 200-match `find_files` list in memory and confirmed the repository has 1,057 files. It wrote the trade-off, raised the ceiling to the tool maximum, added the 260-file regression, updated the older mention-entry constraints and ran the focused and full suites. No provider cost was incurred.
+- **Pros:** Mention and workbench search now cover the whole ordinary repository up to the 20,000-entry walk ceiling; no index, cache or model-facing tool change is introduced; existing response and menu caps keep the UI bounded.
+- **Cons / next time:** Every debounced query still walks the tree until 1,000 matches or 20,000 visited entries, so very large repositories remain capped and may feel slower; there is no filename index or fuzzy ranking.
+- **Reversal condition:** Replace this with a real file index if owners need much faster search across very large repositories, or lower the ceiling if mention-menu latency on huge trees becomes noticeable; extend the scan cap only by changing `find_files`' own ceiling.
+
 ### 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
 
 - **Goal / hypothesis:** Measure the branch's coverage across the fifty breadth coding scenarios with a real provider, as a follow-up to the twenty-task run, and record any unresolved tasks honestly.
@@ -181,7 +193,7 @@ file keeps every attempt, including the ones that did not work.
 - **Benchmark run:** No provider benchmark was run; this is a deterministic API/UI eval plus a real browser/Companion check.
 - **Execution chain:** The feature audit identified missing `@` composition. The main agent reused the existing bounded search implementation, added the API, added the composer menu and boundary parser, ran focused and full tests, and verified the live preview against a temporary Companion server. No provider cost was incurred.
 - **Pros:** Workspace files are discoverable from the caret; generated directories and protected roots stay excluded; insertion uses relative paths for the workspace and absolute paths for learned roots so `read_file` can resolve them; no file bodies cross a new channel.
-- **Cons / next time:** The endpoint walks up to 200 entries per root and filters in memory; it does not yet index huge repositories or attach content snapshots. Mentioning a file still asks the model to call `read_file` rather than injecting it immediately.
+- **Cons / next time:** At introduction the endpoint walked up to 200 entries per root and filtered in memory (raised to 1,000 in a later entry); it does not index huge repositories. Content snapshots were added in a later entry.
 - **Reversal condition:** Replace path insertion with governed attachments if the agent needs a frozen snapshot, or remove the menu if `@` becomes ambiguous in prose.
 
 ### 2026-12-21 — Eval results fail closed on types, samples and ambiguity

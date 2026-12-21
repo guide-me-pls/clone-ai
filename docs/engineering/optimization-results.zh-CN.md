@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 文件提及搜索扫描到 1,000 匹配上限
+
+- **主张。** `@` 提及与工作台文件筛选现在每根最多检查 1,000 条 `find_files` 匹配而不是只检查前 200 条，因此排在仓库深处的文件也能被发现，同时 30 候选/12 项菜单上限保持有界。
+- **证据。** `test/companion-control-plane.test.ts` 在同一目录先写入 260 个文件，再放入 `bulk/zzzz-TargetThing.ts`，断言 `q=targetthing` 能找到目标（遍历顺序第 263 个匹配，旧的 200 条扫描无法到达）；Companion API 套件通过 **41/41**；完整套件通过 **1804/1804**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。仓库本身有 1,057 个未忽略文件。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及搜索扫描到工具-1000-匹配上限) · [执行链路](optimizations.zh-CN.md#2026-12-21--文件提及搜索扫描到-1000-匹配上限)
+
 ## 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 五十题广度基准
 
 - **主张。** personal-agent 分支在干净树上用真实 Provider 通过 50 道冻结广度开发题中的 48 道：pass@1 0.96（Wilson 95% 86.5%–98.9%），0 超时、0 基础设施或 Provider 错误，478 秒内 359 次模型请求、1,141,414 token；两道未通过题被点名（`form-required-fields`、`threshold-buckets`）。

@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### File mentions search up to 1,000 matches per root
+
+`GET /api/mentions` now asks `find_files` for up to 1,000 matches per root (the tool ceiling) instead of 200 before applying the case-insensitive query filter, so files that sort after the first two hundred paths are no longer invisible to `@` mentions or the workbench Files filter. The response stays capped at 30 candidates and the menu at 12; a regression seeds 260 files before a target in the same directory and asserts the target is found. The full suite passes 1804/1804.
+
+### 文件提及每根最多搜索 1,000 条匹配
+
+`GET /api/mentions` 现在向 `find_files` 请求每根最多 1,000 条匹配（工具上限）而不是 200 条，再做大小写不敏感的查询过滤，因此排在前两百个路径之后的文件不再对 `@` 提及或工作台文件筛选不可见。响应仍上限 30 个候选、菜单 12 项；回归测试在同一目录先写入 260 个文件再放目标文件并断言能找到目标。完整套件通过 1804/1804。
+
 ### Real-provider breadth benchmark: 48/50 on the fifty-task suite
 
 On commit `b889693` with a clean tree, the same Magpie DeepSeek V4.1 Flash `high` protocol ran the fifty-task breadth suite: 48/50 resolved (pass@1 0.96, Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests, 1,141,414 tokens and a 19.4 s median in 478 seconds. The two unresolved tasks were `form-required-fields` (`own-field`) and `threshold-buckets` (`exclusive-assignment`, `equal-boundaries`). The public summary is [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The full test suite passes 1804/1804.
