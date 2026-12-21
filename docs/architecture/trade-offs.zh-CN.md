@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-21 —— 域注册表与 grounding、持久记忆切片
+
+**决定。** 新增 `benchmark/domains.yaml`（clowder-ai 风格的评测域注册表）、`benchmark/grounding/`（ScreenSpot 风格截图定位，hit@1）与 `benchmark/persistence/`（LoCoMo 风格跨会话记忆）。两个切片都是合成的，但沿用上游 schema，官方 ScreenSpot / LoCoMo 的 JSON 可以一对一转换。
+
+**依据。** 评测盘点显示没有可评分的 UI/grounding/持久记忆任务；clowder-ai 提供的是域/指标注册表而非数据集；ScreenSpot/OSWorld-G 与 LoCoMo/LongMemEval 是公开格式。
+
+**否决的备选。** 直接 vendoring 上游数据集（许可以及体积问题）；用截图裁判（需要模型裁判；点命中与关键词打分是确定性的）。
+
+**可推翻条件。** 当网络允许按许可证下载上游切分时，用转换后的真实切片替换合成样例。
+
 ## 2026-12-21 —— 零依赖 UI 评测套件：用浏览器检查复用同一套 agent 对比
 
 **决定。** `benchmark/ui/` 评测 UI/设计任务：题目 prompt + 起始工作区，由 `check.mjs` 评分——它起静态服务器、注入检查脚本、用 `--dump-dom` 运行无头 Chrome 并读取 JSON 结果。零 npm 依赖；Chrome 是唯一外部工具。`run.mjs` 在任务上运行外部 agent CLI 并评分。

@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Grounding and persistence eval slices, plus a domain registry
+
+`benchmark/grounding/` adds ScreenSpot-style screenshot grounding (hit@1 against annotated boxes, with `score.mjs` and an agent runner). `benchmark/persistence/` adds LoCoMo-style multi-session recall. `benchmark/domains.yaml` registers every eval domain and its metric, modelled on clowder-ai's eval-domains.
+
+### Grounding 与持久记忆评测切片 + 域注册表
+
+`benchmark/grounding/` 新增 ScreenSpot 风格截图定位（对标注框的 hit@1，含 `score.mjs` 与运行器）；`benchmark/persistence/` 新增 LoCoMo 风格跨会话记忆；`benchmark/domains.yaml` 参照 clowder-ai 的 eval-domains 登记每个评测域及其指标。
+
 ### A zero-dependency UI eval suite
 
 `benchmark/ui/` adds scored UI tasks (pricing cards with responsive stacking and an annual toggle; a todo list with filters, count and localStorage) checked by `check.mjs` via headless Chrome `--dump-dom` with no npm dependency, plus `run.mjs` to run an external agent CLI and grade it.

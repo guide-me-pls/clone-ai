@@ -1,0 +1,43 @@
+# Eval domain registry, modelled on clowder-ai's docs/harness-feedback/eval-domains.
+# Each domain names its suite, the metric it reports, and where its cases live.
+domains:
+  - id: eval:rules
+    suite: benchmark/gate
+    metric: agreement, falsePass, falseFail
+    groundTruth: written beside the rule (fixture labels)
+  - id: eval:coding
+    suite: benchmark/coding/{manifest,breadth,hard,extreme,brutal,multi}/manifest.json
+    metric: passAt1 (task-weighted), timeoutRate, durationMs
+    groundTruth: hidden checks replayed by the Docker grader (never the agent's report)
+  - id: eval:owner
+    suite: benchmark/owner
+    metric: per-area pass rate (A-G), Wilson interval
+    groundTruth: state read from the workspace after the turn
+  - id: eval:ui
+    suite: benchmark/ui
+    metric: check pass rate (DOM, computed style, interaction, localStorage)
+    groundTruth: check scripts run in headless Chrome via --dump-dom
+  - id: eval:grounding
+    suite: benchmark/grounding
+    metric: hit@1 (predicted point inside the target box), center distance
+    groundTruth: annotated bounding boxes (ScreenSpot-style)
+  - id: eval:persistence
+    suite: benchmark/persistence
+    metric: exact / keyword match on the answer after N sessions
+    groundTruth: expected answer per scenario (LoCoMo-style)
+  - id: eval:capability
+    suite: benchmark/capability/{forbidden-city,shadowport-fps}
+    metric: rubric checks (external contract / hooks)
+    groundTruth: supervisor-side checkers, not the workspace report
+  - id: eval:computer-use
+    suite: benchmark/macos-computer-use.mjs (smoke)
+    metric: tool contract pass; timeout/interrupt latency (to add)
+    groundTruth: app state read after the action
+  - id: eval:memory-retrieval
+    suite: benchmark/long-memory-eval.ts
+    metric: recallAny/recallAll/ndcg at k, per LongMemEval type
+    groundTruth: LongMemEval cleaned dataset
+  - id: eval:external-office
+    suite: benchmark/external/workspace-bench
+    metric: rubric pass rate / task success (upstream judge)
+    groundTruth: Workspace-Bench Lite

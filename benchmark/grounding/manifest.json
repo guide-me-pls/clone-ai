@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "clone-grounding",
+  "source": "ScreenSpot-style (synthetic slice; format-compatible with the annotated bbox schema)",
+  "split": "development",
+  "cases": [
+    { "id": "settings-gear", "image": "images/settings.svg", "size": [400, 300], "instruction": "the settings icon in the top bar", "bbox": [330, 20, 370, 60] },
+    { "id": "signin-button", "image": "images/signin.svg", "size": [400, 300], "instruction": "the Sign in button that submits the form", "bbox": [150, 220, 250, 260] },
+    { "id": "search-icon", "image": "images/toolbar.svg", "size": [400, 300], "instruction": "the search icon in the toolbar", "bbox": [20, 20, 60, 60] },
+    { "id": "sort-dropdown", "image": "images/toolbar.svg", "size": [400, 300], "instruction": "the Sort by dropdown", "bbox": [260, 100, 370, 130] },
+    { "id": "download-button", "image": "images/card.svg", "size": [400, 300], "instruction": "the Download button on the first card", "bbox": [36, 96, 116, 124] }
+  ]
+}

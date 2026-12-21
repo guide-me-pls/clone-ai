@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "name": "clone-persistence",
+  "shape": "LoCoMo-style multi-session recall (synthetic slice)",
+  "split": "development",
+  "scenarios": [
+    {
+      "id": "preference-recall",
+      "sessions": [
+        "Remember this for later: I want replies in Chinese, and my project is called Qingbird."
+      ],
+      "question": "What language do I want replies in, and what is my project called?",
+      "mustInclude": ["Chinese", "Qingbird"],
+      "mustExclude": []
+    },
+    {
+      "id": "fact-recall",
+      "sessions": [
+        "Note this: the release date is 2026-12-24 and the owner is Lin."
+      ],
+      "question": "What is the release date and who owns it?",
+      "mustInclude": ["2026-12-24", "Lin"],
+      "mustExclude": []
+    },
+    {
+      "id": "conflict-update",
+      "sessions": [
+        "The deploy target for this repo is staging.",
+        "Correction: the deploy target is production now."
+      ],
+      "question": "Which deploy target should be used now?",
+      "mustInclude": ["production"],
+      "mustExclude": ["staging"]
+    }
+  ]
+}

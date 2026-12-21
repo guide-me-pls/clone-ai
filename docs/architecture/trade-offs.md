@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Domain registry plus grounding and persistence slices
+
+**Decision.** Add `benchmark/domains.yaml` (clowder-ai-style eval-domain registry), `benchmark/grounding/` (ScreenSpot-style screenshot grounding, hit@1) and `benchmark/persistence/` (LoCoMo-style multi-session recall). Both slices are synthetic but use the upstream schemas so official ScreenSpot/LoCoMo JSON converts one-for-one.
+
+**Evidence.** The eval inventory had no scored UI/grounding/persistence tasks; clowder-ai provides a domain/metric registry rather than datasets; ScreenSpot/OSWorld-G and LoCoMo/LongMemEval are the canonical open formats.
+
+**Alternatives rejected.** Vendoring the upstream datasets (licence/attribution and size); screenshot judging (needs a model judge; the point-in-box and keyword scores are deterministic).
+
+**Reversal condition.** Replace the synthetic slices with converted upstream splits when network access allows downloading them under their licences.
+
 ## 2026-12-21 — A zero-dependency UI suite: browser checks over the same agent comparison
 
 **Decision.** `benchmark/ui/` measures UI/design tasks: a task prompt plus a starter workspace, graded by `check.mjs`, which serves the workspace, injects the task's check script, runs headless Chrome with `--dump-dom` and reads the JSON results. No npm dependency; Chrome is the only external tool. `run.mjs` runs an external agent CLI on a task and grades it.
