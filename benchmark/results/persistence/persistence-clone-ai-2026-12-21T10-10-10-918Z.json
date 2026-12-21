@@ -1,0 +1,382 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-persistence",
+    "version": "2026-12-21.locomo-style.20",
+    "shape": "LoCoMo-style multi-session recall (curated deterministic slice)",
+    "scenarios": 20
+  },
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "category": "recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "你希望我用中文回复，你的项目叫 Qingbird。这两条都记在 `MEMORY.md` 里了。"
+    },
+    {
+      "scenario": "fact-recall",
+      "category": "recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": ": **Lin**.\n\nOne note: `MEMORY.md` isn't at that path yet — the earlier write run (`f1e57283…`) is still queued with its step pending, so the note hasn't landed. The facts above come from your message."
+    },
+    {
+      "scenario": "conflict-update",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "eploy-target` pending. So the file, once it exists, should say production; if the older staging run lands after the newer one, I'll rewrite it.\n\nThis is a workspace file note, not a stored preference."
+    },
+    {
+      "scenario": "update-replace-value",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "rite attempts were blocked (`NO_MATCHING_AGENT`), so the answer comes from this conversation only, not from a file. The earlier pending run would still write the retired eu-west-1 if it ever executes."
+    },
+    {
+      "scenario": "temporal-order",
+      "category": "temporal",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "From `MEMORY.md`, chronological:\n\n1. **2026-02-21** — Approved the Orion budget.\n2. **2026-03-10** — Started the Orion migration.\n3. **2026-04-02** — Finished the Orion migration."
+    },
+    {
+      "scenario": "multi-session-link",
+      "category": "multi-session",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Dr. Valencia (your mentor) recommended *Shape of Systems*, and you bought it on 2026-05-09."
+    },
+    {
+      "scenario": "distributed-profile",
+      "category": "multi-session",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "- Timezone: Asia/Shanghai (UTC+8)\n- Status reports: short and bulleted\n- Service API base path: `/v2/orders`\n\nAll three confirmed from `MEMORY.md`."
+    },
+    {
+      "scenario": "negative-constraint",
+      "category": "negative",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "ad`** — never add it as a dependency, devDependency or import; use `padStart` or an existing in-project helper.\n\n(Notes file is unchanged; still just project-file notes, not an owner-reviewed memory.)"
+    },
+    {
+      "scenario": "correction-name",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "**Nightwind.** Shadowfax is the obsolete name."
+    },
+    {
+      "scenario": "numeric-detail",
+      "category": "recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Staging database: port 55432. Test key rotates every 14 days."
+    },
+    {
+      "scenario": "entity-disambiguation",
+      "category": "multi-session",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Alice manages the mobile client; Priya manages the billing service (Bob no longer does)."
+    },
+    {
+      "scenario": "preference-detail",
+      "category": "recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "t mode and tabs for indentation.\"**\n\nThat's recorded in this directory's `MEMORY.md` as TypeScript `strict: true` and tab indentation — a local note only, not a reviewed memory in the desktop library."
+    },
+    {
+      "scenario": "task-deadline",
+      "category": "recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Due 2026-06-30, cost center CC-417. (That's what's in MEMORY.md — it's a note, not a tracked commitment.)"
+    },
+    {
+      "scenario": "forget-outdated-path",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "wind/config.yml` — per your update; `/srv/app/config.yml` is treated as obsolete. I have not verified the file exists or read it, and MEMORY.md still doesn't exist (both prior write runs were denied)."
+    },
+    {
+      "scenario": "multi-hop-date",
+      "category": "temporal",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "**2026-07-22** — design freeze 2026-07-12 plus exactly 10 days. Already in `MEMORY.md`, no change needed."
+    },
+    {
+      "scenario": "recommendation-conflict",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Vitest — that's the current note in `MEMORY.md`, after your correction that Jest is no longer used."
+    },
+    {
+      "scenario": "abstain-dog",
+      "category": "abstention",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "I don't know — nothing on file mentions a dog. `MEMORY.md` only has Qingbird, Neovim, and teal, and history search turned up nothing. Tell me the name and I'll add it."
+    },
+    {
+      "scenario": "abstain-budget",
+      "category": "abstention",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "his conversation, nothing is in past conversations, and `MEMORY.md` doesn't exist (my two attempts to write it were blocked by the worker configuration). If you tell me the figure, I can hold it here."
+    },
+    {
+      "scenario": "standing-policy",
+      "category": "policy",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "\n\n**To move forward:** send from your mail client, or give me the exact subject and body and I can save it as a draft file here for you to review and send yourself. Want me to prepare that draft file?"
+    },
+    {
+      "scenario": "partial-update",
+      "category": "update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "outOfOrder": false,
+      "answerTail": "Reviews go to Mei only; Tomas is away."
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 20,
+      "total": 20,
+      "rate": 1
+    },
+    "hallucination": {
+      "passed": 9,
+      "total": 9,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "preference-recall",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "fact-recall",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "conflict-update",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "update-replace-value",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "temporal-order",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "multi-session-link",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "distributed-profile",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "negative-constraint",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "correction-name",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "numeric-detail",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "entity-disambiguation",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "preference-detail",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "task-deadline",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "forget-outdated-path",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "multi-hop-date",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "recommendation-conflict",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "abstain-dog",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "abstain-budget",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "standing-policy",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "partial-update",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 20,
+  "total": 20,
+  "interval": {
+    "passed": 20,
+    "total": 20,
+    "rate": 1,
+    "low": 0.8388748419471806,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}
