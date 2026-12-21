@@ -6,7 +6,7 @@
     {
       "id": "pricing-cards",
       "capability": "responsive-ui",
-      "prompt": "Work in {workspace}. Build a pricing section in index.html with style.css and app.js. Three plans with data-plan: starter ($9/month), pro ($19/month), enterprise ($49/month). A button id=\"billing-toggle\" with aria-pressed toggles monthly/annual pricing (annual: $90, $190, $490 respectively, shown in the price element data-price of each card). The pro card must carry class \"featured\". Below 600px viewport width the cards stack vertically. Use real <button> elements with accessible names. Do not use external libraries or network resources.",
+      "prompt": "Work in {workspace}. Build a pricing section in index.html with style.css and app.js. Three plan cards, each an element with class \"plan-card\" and a data-plan attribute of starter, pro or enterprise; the monthly prices are $9, $19 and $49. A button id=\"billing-toggle\" with aria-pressed toggles monthly/annual pricing (annual: $90, $190, $490 respectively, shown in the price element with data-price inside each card). The pro card must also carry class \"featured\". Below 600px viewport width the cards stack vertically. Use real <button> elements with accessible names. Do not use external libraries or network resources.",
       "fixture": "fixtures/pricing-cards",
       "reference": "reference/pricing-cards",
       "checks": "checks/pricing-cards.mjs",
@@ -15,7 +15,7 @@
     {
       "id": "todo-list",
       "capability": "interactive-ui",
-      "prompt": "Work in {workspace}. Build a todo list in index.html with style.css and app.js. Input id=\"new-todo\", button id=\"add-todo\" adds an item. Each item is an <li> with a checkbox, its text and a delete button. The list is <ul id=\"todo-list\">. A status element id=\"item-count\" shows \"N item(s) left\" for unchecked items. Filter buttons data-filter=\"all|active|done\" show the matching items. Persist the list in localStorage under key \"todos\". Do not use external libraries or network resources.",
+      "prompt": "Work in {workspace}. Build a todo list in index.html with style.css and app.js. Input id=\"new-todo\", button id=\"add-todo\" adds an item. Each item is an <li> with a checkbox, its text and a delete button. The list is <ul id=\"todo-list\">. A status element id=\"item-count\" shows the count of unchecked items in the exact form \"2 items left\" (and \"1 item left\" when one is left). Filter buttons data-filter=\"all|active|done\" show the matching items. Persist the list in localStorage under key \"todos\". Do not use external libraries or network resources.",
       "fixture": "fixtures/todo-list",
       "reference": "reference/todo-list",
       "checks": "checks/todo-list.mjs"

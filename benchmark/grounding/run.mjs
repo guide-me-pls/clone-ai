@@ -19,15 +19,16 @@ const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"))
 const cases = manifest.cases.filter((item) => only === undefined || item.id === only);
 
 function ask(caseItem) {
+  const imagePath = join(here, caseItem.image);
   const prompt = `The image at ${join(here, caseItem.image)} is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
     + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels.`;
   const call = agent === "claude"
     ? { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
-      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} }
-      : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, prompt], env: {} };
+      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-i", imagePath, "--", prompt], env: {} }
+      : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, `@${imagePath}`, prompt], env: {} };
   return new Promise((resolveRun) => {
-    const child = spawn(call.command, call.args, { env: { ...process.env, ...call.env } });
+    const child = spawn(call.command, call.args, { env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
     let text = "";
     const collect = (chunk) => { text = (text + chunk.toString("utf8")).slice(-4000); };
     child.stdout.on("data", collect); child.stderr.on("data", collect);
@@ -44,7 +45,7 @@ for (const caseItem of cases) {
   const point = match ? [Number(match[1]), Number(match[2])] : undefined;
   const bbox = caseItem.bbox;
   const hit = point !== undefined && point[0] >= bbox[0] && point[0] <= bbox[2] && point[1] >= bbox[1] && point[1] <= bbox[3];
-  results.push({ task: caseItem.id, hit, point });
+  results.push({ task: caseItem.id, hit, point, tail: response.text.slice(-300) });
   console.log(`${hit ? "PASS" : "FAIL"} ${caseItem.id}${point ? ` @ ${point.join(",")}` : " (no point parsed)"}`);
 }
 await mkdir(out, { recursive: true });

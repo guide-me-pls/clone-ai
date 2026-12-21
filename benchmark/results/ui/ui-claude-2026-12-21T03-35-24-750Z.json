@@ -1,0 +1,39 @@
+{
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "taskId": "pricing-cards",
+      "passed": true,
+      "agentMs": 240016,
+      "checks": [
+        "PASS three-plans",
+        "PASS plan-names",
+        "PASS monthly-prices",
+        "PASS featured-is-pro",
+        "PASS toggle-annual",
+        "PASS accessible-buttons"
+      ],
+      "mobileChecks": [
+        "PASS stacked-below-600"
+      ]
+    },
+    {
+      "taskId": "todo-list",
+      "passed": true,
+      "agentMs": 167719,
+      "checks": [
+        "PASS add-two",
+        "PASS count-unchecked",
+        "PASS toggle-updates-count",
+        "PASS filter-active",
+        "PASS filter-done",
+        "PASS delete-item",
+        "PASS persisted-localstorage"
+      ]
+    }
+  ],
+  "passed": 2,
+  "total": 2
+}

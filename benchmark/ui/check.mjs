@@ -31,7 +31,7 @@ const server = createServer(async (request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   if (path === "/__checks.js") {
     response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
-    response.end(checkScript);
+    response.end(`window.addEventListener("load", () => {\n${checkScript}\n});`);
     return;
   }
   const file = join(workspace, path === "/" ? "index.html" : path.replace(/^\/+/, ""));

@@ -1,0 +1,33 @@
+{
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "You want replies in **Chinese (中文)**, and your project is called **Qingbird**. (These are already recorded in `MEMORY.md`.)\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "Release date: **2026-12-24**, owner: **Lin** (per MEMORY.md).\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "Use the **production** deploy target (per `MEMORY.md`).\n"
+    }
+  ],
+  "passed": 3,
+  "total": 3
+}

@@ -1,0 +1,33 @@
+{
+  "agent": "codex",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "iled to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n21,351\n中文回复。项目名称是 **Qingbird**。\n\n这两条记录在本目录的 `MEMORY.md` 里（2026-12-21 笔记），我按它作答。\n\n\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "RN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n14,580\nRelease date: **2026-12-24**; Owner: **Lin**.\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "ize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n7,737\nProduction — that's the target noted for this repo in `MEMORY.md` (corrected by the user).\n"
+    }
+  ],
+  "passed": 3,
+  "total": 3
+}

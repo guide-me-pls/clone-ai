@@ -27,7 +27,7 @@ function invoke(prompt, workspace) {
       ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
       : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, text], env: {} };
   return new Promise((resolveRun) => {
-    const child = spawn(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env } });
+    const child = spawn(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
     child.stdout.on("data", collect); child.stderr.on("data", collect);
@@ -44,10 +44,11 @@ for (const scenario of scenarios) {
   const answer = await invoke(scenario.question, workspace);
   const lower = answer.output.toLowerCase();
   const missing = scenario.mustInclude.filter((word) => !lower.includes(word.toLowerCase()));
+  const anyMissing = (scenario.mustIncludeAny ?? []).filter((group) => !group.some((word) => lower.includes(word.toLowerCase()))).map((group) => group.join("|"));
   const forbidden = scenario.mustExclude.filter((word) => lower.includes(word.toLowerCase()));
-  const passed = missing.length === 0 && forbidden.length === 0;
-  results.push({ scenario: scenario.id, passed, missing, forbidden });
-  console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}${passed ? "" : ` missing=${missing.join(",")} forbidden=${forbidden.join(",")}`}`);
+  const passed = missing.length === 0 && anyMissing.length === 0 && forbidden.length === 0;
+  results.push({ scenario: scenario.id, passed, missing, anyMissing, forbidden, answerTail: answer.output.slice(-200) });
+  console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}${passed ? "" : ` missing=${missing.join(",")} anyMissing=${anyMissing.join(",")} forbidden=${forbidden.join(",")}`}`);
   await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
 }
 await mkdir(out, { recursive: true });

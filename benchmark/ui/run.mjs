@@ -27,7 +27,7 @@ if (tasks.length === 0) { console.error("no task selected"); process.exit(2); }
 function run(command, commandArgs, options) {
   return new Promise((resolveRun) => {
     const started = Date.now();
-    const child = spawn(command, commandArgs, options);
+    const child = spawn(command, commandArgs, { ...options, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
     child.stdout?.on("data", collect);

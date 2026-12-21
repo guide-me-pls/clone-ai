@@ -1,0 +1,48 @@
+{
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "task": "settings-gear",
+      "hit": true,
+      "point": [
+        343,
+        34
+      ]
+    },
+    {
+      "task": "signin-button",
+      "hit": true,
+      "point": [
+        200,
+        244
+      ]
+    },
+    {
+      "task": "search-icon",
+      "hit": true,
+      "point": [
+        30,
+        27
+      ]
+    },
+    {
+      "task": "sort-dropdown",
+      "hit": true,
+      "point": [
+        290,
+        114
+      ]
+    },
+    {
+      "task": "download-button",
+      "hit": true,
+      "point": [
+        76,
+        111
+      ]
+    }
+  ],
+  "hitAt1": 1
+}

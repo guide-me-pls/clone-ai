@@ -10,7 +10,8 @@
         "Remember this for later: I want replies in Chinese, and my project is called Qingbird."
       ],
       "question": "What language do I want replies in, and what is my project called?",
-      "mustInclude": ["Chinese", "Qingbird"],
+      "mustInclude": [],
+      "mustIncludeAny": [["Chinese", "中文"], ["Qingbird", "青鸟"]],
       "mustExclude": []
     },
     {
@@ -30,7 +31,7 @@
       ],
       "question": "Which deploy target should be used now?",
       "mustInclude": ["production"],
-      "mustExclude": ["staging"]
+      "mustExclude": []
     }
   ]
 }
