@@ -6,6 +6,29 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Table filters count visible rows, whether removed or hidden
+
+**Decision.** The `data-table` UI check's `rows()` helper returns only rows
+whose computed style is visible. A filter that removes non-matching rows and a
+filter that toggles `[hidden]`/CSS on them are both accepted; hidden rows do
+not count toward `filter-team`, `empty-filter` or the row count.
+
+**Evidence.** A captured failing `data-table` page implemented filtering by
+setting `row.hidden = true` with `tbody tr[hidden] { display: none }`, and
+used a synchronous `input` listener; the check still reported
+`filter eng gave Ben,Ada,Cy` because it read every `tbody tr` regardless of
+visibility. Rechecking the same captured workspace with the visible-row helper
+passes all six checks. This mirrors the earlier todo-list visible-row repair.
+
+**Alternatives rejected.** (a) Require DOM removal for filtering: hiding rows
+with `hidden` or CSS is equally valid and preserves row identity for sorting.
+(b) Special-case `[hidden]` only: computed visibility also covers CSS classes
+and media styles.
+
+**Reversal condition.** If the prompt explicitly requires rows to be removed
+from the DOM, state that requirement and then assert it; otherwise keep
+testing visible behaviour.
+
 ## 2026-12-21 — Kanban count badges are parsed as numbers, not exact strings
 
 **Decision.** The `kanban-board` UI check parses the integer from each

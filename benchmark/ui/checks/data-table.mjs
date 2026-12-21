@@ -5,7 +5,11 @@
   const ageHeader = document.getElementById('age-header');
   const count = document.getElementById('row-count');
   const empty = document.getElementById('empty-state');
-  const rows = () => [...document.querySelectorAll('tbody tr')];
+  // A filter may remove rows or hide them with [hidden]/CSS. Count only the
+  // rows actually visible to the user; hidden rows still exist in the DOM.
+  // 过滤可以移除行，也可以用 [hidden]/CSS 隐藏行。只统计用户实际可见的行；
+  // 隐藏行仍留在 DOM 中。
+  const rows = () => [...document.querySelectorAll('tbody tr')].filter((row) => __bench.isVisible(row));
   const names = () => rows().map((row) => row.children[0]?.textContent.trim());
   const ages = () => rows().map((row) => Number(row.children[2]?.textContent.trim()));
   const waitFor = async (predicate, timeout = 300) => {

@@ -6,6 +6,17 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### UI data-table checks count visible rows, including CSS-hidden rows
+
+The table check now counts only rows that are actually visible, so filtering
+that toggles `hidden` or CSS classes passes alongside filtering that removes
+DOM rows.
+
+### UI data-table 检查只统计可见行，包括 CSS 隐藏的行
+
+表格检查现在只统计实际可见的行，因此通过 `hidden` 或 CSS 类切换实现的过滤，与移除 DOM
+行的过滤一样可以通过。
+
 ### Typing UI checks settle asynchronously, kanban counts parse numbers, and retired-name wording is recognized
 
 The `data-table` check now dispatches both `input` and `keyup` and waits up
