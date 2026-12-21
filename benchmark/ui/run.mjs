@@ -19,7 +19,7 @@ const only = flag("task");
 const repeat = Math.max(1, Number(flag("repeat", "1")));
 const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "ui")));
 const keep = has("--keep");
-if (!["claude", "codex", "pi"].includes(agent) || !model) { console.error("--agent claude|codex|pi and --model are required"); process.exit(2); }
+if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.error("--agent claude|codex|pi|clone-ai and --model are required"); process.exit(2); }
 
 const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
 const tasks = manifest.tasks.filter((task) => only === undefined || task.id === only);
@@ -41,6 +41,7 @@ function run(command, commandArgs, options) {
 
 function invocation(task, workspace) {
   const prompt = task.prompt.replaceAll("{workspace}", workspace);
+  if (agent === "clone-ai") return { command: process.execPath, args: ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", prompt, "--model", model, "--effort", effort], env: {} };
   if (agent === "claude") return { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--output-format", "text", "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } };
   if (agent === "codex") return { command: "codex", args: ["exec", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} };
   return { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, prompt], env: {} };

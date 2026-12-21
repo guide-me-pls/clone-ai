@@ -16,12 +16,21 @@ const effort = flag("effort", "high");
 const only = flag("scenario");
 const repeat = Math.max(1, Number(flag("repeat", "1")));
 const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "persistence")));
-if (!["claude", "codex", "pi"].includes(agent) || !model) { console.error("--agent claude|codex|pi and --model required"); process.exit(2); }
+if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.error("--agent claude|codex|pi|clone-ai and --model required"); process.exit(2); }
 const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
 const scenarios = manifest.scenarios.filter((item) => only === undefined || item.id === only);
 
-function invoke(prompt, workspace) {
+function invoke(prompt, workspace, home) {
   const text = `${prompt}\n\n(You may keep notes in MEMORY.md in this directory. Reply briefly.)`;
+  if (agent === "clone-ai") return new Promise((resolveRun) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", text, "--model", model, "--effort", effort, "--home", home], { cwd: workspace, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
+    child.stdout.on("data", collect); child.stderr.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output }); });
+    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message }); });
+  });
   const call = agent === "claude"
     ? { command: "claude", args: ["-p", text, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
@@ -44,8 +53,9 @@ for (const scenario of scenarios) {
   runsByTask[scenario.id] = [];
   for (let attempt = 0; attempt < repeat; attempt += 1) {
   const workspace = await mkdtemp(join(tmpdir(), `clone-ai-persistence-${scenario.id}-`));
-  for (const session of scenario.sessions) await invoke(session, workspace);
-  const answer = await invoke(scenario.question, workspace);
+  const home = await mkdtemp(join(tmpdir(), `clone-ai-persistence-home-`));
+  for (const session of scenario.sessions) await invoke(session, workspace, home);
+  const answer = await invoke(scenario.question, workspace, home);
   const lower = answer.output.toLowerCase();
   const missing = scenario.mustInclude.filter((word) => !lower.includes(word.toLowerCase()));
   const anyMissing = (scenario.mustIncludeAny ?? []).filter((group) => !group.some((word) => lower.includes(word.toLowerCase()))).map((group) => group.join("|"));

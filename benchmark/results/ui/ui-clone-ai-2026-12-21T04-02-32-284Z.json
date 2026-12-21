@@ -1,0 +1,39 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "results": [
+    {
+      "taskId": "pricing-cards",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 34516,
+      "checks": [
+        "PASS [accuracy] three-plans",
+        "PASS [format] plan-names",
+        "PASS [accuracy] monthly-prices",
+        "PASS [format] featured-is-pro",
+        "PASS [accuracy] toggle-annual",
+        "PASS [relevance] accessible-buttons"
+      ],
+      "mobileChecks": [
+        "PASS [accuracy] stacked-below-600"
+      ]
+    }
+  ],
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "pricing-cards",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 1,
+  "total": 1
+}
