@@ -194,6 +194,28 @@ test("workbench changes report a non-git workspace without failing", async (t) =
   assert.ok(body.reason.length > 0);
 });
 
+test("a long conversation keeps the newest 60 turns and reports how many were omitted", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const base = Date.parse("2026-12-01T00:00:00.000Z");
+  const lines = Array.from({ length: 220 }, (_, index) => JSON.stringify({
+    id: `long-turn-${index + 1}`,
+    text: `第 ${index + 1} 个请求`,
+    status: "completed",
+    startedAt: new Date(base + index * 60_000).toISOString(),
+    completedAt: new Date(base + index * 60_000 + 12_000).toISOString(),
+    reply: `第 ${index + 1} 轮回复`,
+    conversationId: "main-agent-conversation",
+  }));
+  await writeFile(join(dataDirectory, "main-agent-turns.jsonl"), `${lines.join("\n")}\n`);
+  const response = await companionFetch(url, token, "/api/sessions/main-agent-conversation");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { turns: Array<{ id: string }>; turnsOmitted: number };
+  assert.equal(body.turns.length, 60);
+  assert.equal(body.turnsOmitted, 160);
+  assert.equal(body.turns[0]?.id, "long-turn-161");
+  assert.equal(body.turns.at(-1)?.id, "long-turn-220");
+});
+
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {
   const { url, token, dataDirectory } = await companion(t);
   const handle = await beginInvocation({

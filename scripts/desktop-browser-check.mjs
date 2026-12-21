@@ -11,6 +11,8 @@
  * Usage:
  *   npm run browser:e2e
  *   npm run browser:e2e -- --out .clone-ai/browser-check
+ *   npm run browser:e2e -- --write-baseline .clone-ai/browser-baseline
+ *   npm run browser:e2e -- --baseline .clone-ai/browser-baseline
  *   CLONE_AI_CHROME=/path/to/chrome CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e
  *
  * 桌面外壳的真实浏览器检查：可重复运行的 eval，不是产品 CLI。
@@ -26,6 +28,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 
 import { startCompanionServer } from "../src/companion-server.ts";
 
@@ -73,6 +76,153 @@ export function outputDirectoryFromArgs(args = process.argv.slice(2), cwd = proc
   return resolve(cwd, target);
 }
 
+export function baselineDirectoriesFromArgs(args = process.argv.slice(2), cwd = process.cwd()) {
+  const readArg = (flag) => {
+    const index = args.indexOf(flag);
+    const value = index >= 0 ? args[index + 1] : undefined;
+    return typeof value === "string" && value.trim().length > 0 ? resolve(cwd, value) : undefined;
+  };
+  return { compare: readArg("--baseline"), write: readArg("--write-baseline") };
+}
+
+export function decodePng(buffer) {
+  if (buffer.length < 8 || buffer.readUInt32BE(0) !== 0x89504e47 || buffer.readUInt32BE(4) !== 0x0d0a1a0a) {
+    throw new Error("not a PNG file");
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const chunks = [];
+  while (offset + 8 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString("ascii", offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+      interlace = data[12];
+    } else if (type === "IDAT") {
+      chunks.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset += 12 + length;
+  }
+  if (bitDepth !== 8 || interlace !== 0 || (colorType !== 6 && colorType !== 2)) {
+    throw new Error(`unsupported PNG format: depth=${bitDepth} color=${colorType} interlace=${interlace}`);
+  }
+  const channels = colorType === 6 ? 4 : 3;
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  const pixels = Buffer.alloc(width * height * 4);
+  let previous = Buffer.alloc(stride);
+  let position = 0;
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[position];
+    position += 1;
+    const row = Buffer.from(raw.subarray(position, position + stride));
+    position += stride;
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= channels ? row[x - channels] : 0;
+      const up = previous[x];
+      const upLeft = x >= channels ? previous[x - channels] : 0;
+      if (filter === 1) row[x] = (row[x] + left) & 0xff;
+      else if (filter === 2) row[x] = (row[x] + up) & 0xff;
+      else if (filter === 3) row[x] = (row[x] + ((left + up) >> 1)) & 0xff;
+      else if (filter === 4) {
+        const estimate = left + up - upLeft;
+        const leftDistance = Math.abs(estimate - left);
+        const upDistance = Math.abs(estimate - up);
+        const diagonalDistance = Math.abs(estimate - upLeft);
+        const predictor = leftDistance <= upDistance && leftDistance <= diagonalDistance
+          ? left
+          : upDistance <= diagonalDistance ? up : upLeft;
+        row[x] = (row[x] + predictor) & 0xff;
+      }
+    }
+    for (let x = 0; x < width; x += 1) {
+      const source = x * channels;
+      const target = (y * width + x) * 4;
+      pixels[target] = row[source];
+      pixels[target + 1] = row[source + 1];
+      pixels[target + 2] = row[source + 2];
+      pixels[target + 3] = channels === 4 ? row[source + 3] : 255;
+    }
+    previous = row;
+  }
+  return { width, height, pixels };
+}
+
+export function dominantColor(image, rect) {
+  const left = Math.max(0, Math.floor(rect.x));
+  const top = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(image.width, Math.floor(rect.x + rect.width));
+  const bottom = Math.min(image.height, Math.floor(rect.y + rect.height));
+  if (right <= left || bottom <= top) throw new Error("empty image region");
+  const buckets = new Map();
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const index = (y * image.width + x) * 4;
+      const red = image.pixels[index];
+      const green = image.pixels[index + 1];
+      const blue = image.pixels[index + 2];
+      const key = ((red >> 4) << 8) | ((green >> 4) << 4) | (blue >> 4);
+      const entry = buckets.get(key) ?? { count: 0, red: 0, green: 0, blue: 0 };
+      entry.count += 1;
+      entry.red += red;
+      entry.green += green;
+      entry.blue += blue;
+      buckets.set(key, entry);
+    }
+  }
+  let best;
+  for (const entry of buckets.values()) {
+    if (best === undefined || entry.count > best.count) best = entry;
+  }
+  return {
+    r: Math.round(best.red / best.count),
+    g: Math.round(best.green / best.count),
+    b: Math.round(best.blue / best.count),
+    share: best.count / ((right - left) * (bottom - top)),
+  };
+}
+
+export function imageDifference(first, second) {
+  if (first.width !== second.width || first.height !== second.height) {
+    return { meanDiff: 255, changedFraction: 1 };
+  }
+  let total = 0;
+  let changed = 0;
+  const pixels = first.width * first.height;
+  for (let index = 0; index < pixels; index += 1) {
+    const offset = index * 4;
+    const red = Math.abs(first.pixels[offset] - second.pixels[offset]);
+    const green = Math.abs(first.pixels[offset + 1] - second.pixels[offset + 1]);
+    const blue = Math.abs(first.pixels[offset + 2] - second.pixels[offset + 2]);
+    total += red + green + blue;
+    if (Math.max(red, green, blue) > 24) changed += 1;
+  }
+  return { meanDiff: total / (pixels * 3), changedFraction: changed / pixels };
+}
+
+export function averageBrightness(image) {
+  let total = 0;
+  let samples = 0;
+  for (let y = 0; y < image.height; y += 16) {
+    for (let x = 0; x < image.width; x += 16) {
+      const offset = (y * image.width + x) * 4;
+      total += (image.pixels[offset] + image.pixels[offset + 1] + image.pixels[offset + 2]) / 3;
+      samples += 1;
+    }
+  }
+  return samples === 0 ? 0 : total / samples;
+}
+
 export function reportText(report) {
   if (report.skipped) return `desktop browser check: SKIP (${report.browser || "no Chrome or Chromium found"})\n`;
   const passed = report.checks.filter((check) => check.ok).length;
@@ -86,6 +236,38 @@ export function reportText(report) {
     for (const shot of report.screenshots) lines.push(`  ${shot.name} (${shot.bytes} bytes)`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+export function longConversationTurns(count = 220) {
+  const base = Date.parse("2026-12-01T00:00:00.000Z");
+  return Array.from({ length: count }, (_, index) => {
+    const startedAt = new Date(base + index * 60_000).toISOString();
+    const completedAt = new Date(base + index * 60_000 + 12_000).toISOString();
+    const reply = [
+      `## 结论 ${index + 1}`,
+      "",
+      `第 ${index + 1} 轮回复：整理了当前工作区状态与下一步。`,
+      "",
+      "- 已完成：读取并核对输入材料",
+      "- 待确认：下一步范围与优先级",
+      "- 风险：外部动作需要所有者确认",
+      "",
+      "```ts",
+      `export const turn = ${index + 1};`,
+      "```",
+      "",
+      "补充说明：" + "这是一段用于长对话渲染预算的稳定中文文本，包含 **强调**、`代码` 与 [链接](https://example.com)。".repeat(12),
+    ].join("\n");
+    return {
+      id: `long-turn-${index + 1}`,
+      text: `第 ${index + 1} 个请求：请总结当前进展并给出下一步。`,
+      status: "completed",
+      startedAt,
+      completedAt,
+      reply,
+      conversationId: "main-agent-conversation",
+    };
+  });
 }
 
 class DevToolsConnection {
@@ -261,12 +443,145 @@ function accessibleNamesExpression() {
   })()`;
 }
 
-async function captureScreenshot(connection, outputDirectory, screenshots, name) {
+function accessibilityAuditExpression() {
+  return `(() => {
+    const violations = [];
+    const add = (rule, detail) => violations.push(rule + ": " + detail);
+    const isVisible = (element) => {
+      if (element.closest("[hidden]")) return false;
+      const style = getComputedStyle(element);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      return element.getClientRects().length > 0;
+    };
+    if (!document.documentElement.lang) add("html-lang", "html has no lang");
+    if (!document.title.trim()) add("document-title", "document title is empty");
+    for (const hidden of document.querySelectorAll('[aria-hidden="true"]')) {
+      for (const focusable of hidden.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')) {
+        if (isVisible(focusable)) {
+          add("aria-hidden-focus", focusable.id || focusable.tagName);
+          break;
+        }
+      }
+    }
+    const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(isVisible).map((heading) => Number(heading.tagName.slice(1)));
+    for (let index = 1; index < headings.length; index += 1) {
+      if (headings[index] - headings[index - 1] > 1) {
+        add("heading-order", "h" + headings[index - 1] + " -> h" + headings[index]);
+        break;
+      }
+    }
+    const untypedButtons = [...document.querySelectorAll("button:not([type])")].filter(isVisible);
+    if (untypedButtons.length > 0) add("button-type", untypedButtons.length + " visible button(s) without type");
+    for (const tab of document.querySelectorAll('[role="tab"]')) {
+      const panelId = tab.getAttribute("aria-controls");
+      if (!panelId || !document.getElementById(panelId)) add("aria-controls", (tab.id || tab.textContent.trim() || "tab") + " -> " + panelId);
+      if (!tab.closest('[role="tablist"]')) add("tablist", tab.id || tab.textContent.trim() || "tab");
+    }
+    for (const panel of document.querySelectorAll('[role="tabpanel"]')) {
+      const labelledBy = panel.getAttribute("aria-labelledby");
+      if (!labelledBy || !document.getElementById(labelledBy)) add("tabpanel-label", panel.id || "tabpanel");
+    }
+    for (const dialog of document.querySelectorAll('[role="dialog"], [role="alertdialog"]')) {
+      if (!isVisible(dialog)) continue;
+      const labelledBy = dialog.getAttribute("aria-labelledby");
+      const named = (dialog.getAttribute("aria-label") || "").trim().length > 0
+        || (labelledBy !== null && labelledBy.split(/\\s+/).every((id) => document.getElementById(id) !== null));
+      if (!named) add("dialog-name", dialog.className || "dialog");
+    }
+    for (const nav of document.querySelectorAll("nav")) {
+      if (!isVisible(nav)) continue;
+      const labelledBy = nav.getAttribute("aria-labelledby");
+      const named = (nav.getAttribute("aria-label") || "").trim().length > 0
+        || (labelledBy !== null && document.getElementById(labelledBy) !== null);
+      if (!named) add("nav-name", nav.className || "nav");
+    }
+    const parseColor = (value) => {
+      const match = value.match(/rgba?\\(([^)]+)\\)/);
+      if (!match) return undefined;
+      const parts = match[1].split(/[, ]+/).filter(Boolean).map(Number);
+      return parts.length >= 3 ? { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 } : undefined;
+    };
+    const luminance = ({ r, g, b }) => {
+      const channel = (value) => {
+        const scaled = value / 255;
+        return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const background = (element) => {
+      let node = element;
+      while (node) {
+        const colour = parseColor(getComputedStyle(node).backgroundColor);
+        if (colour && colour.a >= 0.9) return colour;
+        node = node.parentElement;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    };
+    const textElements = [...document.querySelectorAll("body *")].filter((element) => {
+      if (!isVisible(element)) return false;
+      if (element.closest('[aria-hidden="true"]')) return false;
+      return [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim().length > 0);
+    });
+    let checked = 0;
+    const contrastViolations = [];
+    for (const element of textElements) {
+      const style = getComputedStyle(element);
+      const foreground = parseColor(style.color);
+      const backdrop = background(element);
+      if (!foreground || !backdrop) continue;
+      checked += 1;
+      const first = luminance(foreground);
+      const second = luminance(backdrop);
+      const ratio = (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+      const size = Number.parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const large = size >= 24 || (size >= 18.66 && weight >= 700);
+      const minimum = large ? 3 : 4.5;
+      if (ratio + 0.01 < minimum) {
+        const label = String(element.id || element.className || element.tagName).slice(0, 32);
+        contrastViolations.push(label + "=" + ratio.toFixed(2) + "/" + minimum);
+      }
+    }
+    if (contrastViolations.length > 0) {
+      add("color-contrast", contrastViolations.slice(0, 8).join(" | ") + (contrastViolations.length > 8 ? " (+" + (contrastViolations.length - 8) + ")" : ""));
+    }
+    return { checked, violations };
+  })()`;
+}
+
+async function auditAccessibility(connection) {
+  return connection.evaluate(accessibilityAuditExpression());
+}
+
+async function captureScreenshot(connection, outputDirectory, screenshots, name, baseline = {}) {
   const result = await connection.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
-  const bytes = Buffer.from(result.data, "base64");
-  await writeFile(join(outputDirectory, name), bytes);
-  screenshots.push({ name, bytes: bytes.length });
-  return bytes.length;
+  const buffer = Buffer.from(result.data, "base64");
+  await writeFile(join(outputDirectory, name), buffer);
+  screenshots.push({ name, bytes: buffer.length });
+  if (baseline.write !== undefined) {
+    await mkdir(baseline.write, { recursive: true });
+    await writeFile(join(baseline.write, name), buffer);
+  }
+  let difference;
+  if (baseline.compare !== undefined && existsSync(join(baseline.compare, name))) {
+    difference = imageDifference(decodePng(await readFile(join(baseline.compare, name))), decodePng(buffer));
+  }
+  return { bytes: buffer.length, buffer, difference };
+}
+
+function assertRegionColor(image, rect, expected, tolerance, label) {
+  const colour = dominantColor(image, rect);
+  const delta = Math.max(Math.abs(colour.r - expected[0]), Math.abs(colour.g - expected[1]), Math.abs(colour.b - expected[2]));
+  assert.ok(delta <= tolerance, `${label} dominant colour rgb(${colour.r},${colour.g},${colour.b}) is ${delta} away from expected rgb(${expected.join(",")})`);
+  assert.ok(colour.share >= 0.5, `${label} dominant colour covers only ${(colour.share * 100).toFixed(0)}% of the region`);
+  return `rgb(${colour.r},${colour.g},${colour.b})`;
+}
+
+function assertBaselineDifference(result, label) {
+  if (result.difference === undefined) return "";
+  assert.ok(result.difference.meanDiff <= 1.5, `${label} differs from baseline by mean ${result.difference.meanDiff.toFixed(2)} (budget 1.5)`);
+  assert.ok(result.difference.changedFraction <= 0.04, `${label} changed ${(result.difference.changedFraction * 100).toFixed(1)}% of pixels from baseline (budget 4%)`);
+  return `; baseline mean diff ${result.difference.meanDiff.toFixed(2)}, changed ${(result.difference.changedFraction * 100).toFixed(1)}%`;
 }
 
 function parseColor(value) {
@@ -346,7 +661,9 @@ async function run() {
   const checks = [];
   const screenshots = [];
   const consoleErrors = [];
+  const baseline = baselineDirectoriesFromArgs();
   let browserName = "";
+  let darkScreenshot;
   let server;
   let chrome;
   let connection;
@@ -485,8 +802,17 @@ async function run() {
     await runCheck("contrast-dark", "dark semantic tokens resolve to readable contrast", async () =>
       assertContrast(connection, "dark"));
 
-    await runCheck("screenshot-desktop-dark", "desktop dark screenshot is written", async () =>
-      `desktop-dark.png (${await captureScreenshot(connection, outputDirectory, screenshots, "desktop-dark.png")} bytes)`);
+    await runCheck("screenshot-desktop-dark", "desktop dark screenshot has dark canvas and sidebar pixels", async () => {
+      darkScreenshot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-dark.png", baseline);
+      const image = decodePng(darkScreenshot.buffer);
+      assert.equal(image.width, 1440);
+      assert.equal(image.height, 900);
+      const canvas = assertRegionColor(image, { x: 1220, y: 100, width: 180, height: 160 }, [21, 24, 20], 8, "dark canvas");
+      const sidebar = assertRegionColor(image, { x: 20, y: 500, width: 180, height: 160 }, [27, 31, 26], 8, "dark sidebar");
+      const brightness = averageBrightness(image);
+      assert.ok(brightness < 90, `dark screenshot is unexpectedly bright (${brightness.toFixed(1)})`);
+      return `desktop-dark.png (${darkScreenshot.bytes} bytes), canvas ${canvas}, sidebar ${sidebar}, brightness ${brightness.toFixed(1)}${assertBaselineDifference(darkScreenshot, "desktop-dark.png")}`;
+    });
 
     await runCheck("slash-theme-light", "typed /theme light returns to the light tokens", async () => {
       await focusComposer(connection);
@@ -508,8 +834,17 @@ async function run() {
     await runCheck("contrast-light", "light semantic tokens resolve to readable contrast", async () =>
       assertContrast(connection, "light"));
 
-    await runCheck("screenshot-desktop-light", "desktop light screenshot is written", async () =>
-      `desktop-light.png (${await captureScreenshot(connection, outputDirectory, screenshots, "desktop-light.png")} bytes)`);
+    await runCheck("screenshot-desktop-light", "desktop light screenshot has light canvas pixels and differs from dark", async () => {
+      const shot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-light.png", baseline);
+      const image = decodePng(shot.buffer);
+      const canvas = assertRegionColor(image, { x: 1220, y: 100, width: 180, height: 160 }, [255, 255, 255], 6, "light canvas");
+      const brightness = averageBrightness(image);
+      assert.ok(brightness > 190, `light screenshot is unexpectedly dark (${brightness.toFixed(1)})`);
+      assert.ok(darkScreenshot !== undefined, "dark screenshot must be captured first");
+      const themeDelta = imageDifference(decodePng(darkScreenshot.buffer), image).meanDiff;
+      assert.ok(themeDelta > 60, `light and dark screenshots differ by only ${themeDelta.toFixed(1)} mean levels`);
+      return `desktop-light.png (${shot.bytes} bytes), canvas ${canvas}, brightness ${brightness.toFixed(1)}, theme delta ${themeDelta.toFixed(1)}${assertBaselineDifference(shot, "desktop-light.png")}`;
+    });
 
     await runCheck("slash-invalid-argument", "invalid slash arguments are refused inline and keep the draft", async () => {
       await focusComposer(connection);
@@ -628,7 +963,8 @@ async function run() {
           button?.click();
         })()`);
         await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && (document.querySelector("#workbench-file-content")?.textContent ?? "").includes("export const mentionPicker = true;")', 5000);
-        const workbenchShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench.png");
+        const workbenchShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench.png", baseline);
+        const workbenchPanel = assertRegionColor(decodePng(workbenchShot.buffer), { x: 1200, y: 650, width: 180, height: 100 }, [255, 254, 250], 4, "workbench surface");
         await connection.evaluate('document.querySelector("#workbench-file-back").click()');
         await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
         await connection.evaluate(`document.querySelector('[data-workbench-tab="changes"]').click()`);
@@ -640,13 +976,91 @@ async function run() {
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
         await waitFor(connection, 'document.activeElement?.id === "workbench-toggle"', 3000);
-        return `${names.length} files listed, snapshot viewer (${workbenchShot} bytes), changes and trace tabs, Escape restored focus`;
+        return `${names.length} files listed, snapshot viewer (${workbenchShot.bytes} bytes, panel ${workbenchPanel}), changes and trace tabs, Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#workbench")?.hidden === false').catch(() => false);
         if (stillOpen) {
           await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
           await sleep(100);
         }
+      }
+    });
+
+    await runCheck("settings-sections", "every settings section renders named controls without contrast violations", async () => {
+      try {
+        await focusComposer(connection);
+        await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        let checkedText = 0;
+        for (const section of ["audit", "agents", "tools", "mobile", "memory", "context", "safety", "situation"]) {
+          await connection.evaluate(`document.querySelector('[data-settings-section="${section}"]').click()`);
+          await waitFor(connection, `document.querySelector('[data-settings-panel="${section}"]')?.hidden === false`, 3000);
+          await sleep(160);
+          const panel = await connection.evaluate(`(() => {
+            const node = document.querySelector('[data-settings-panel="${section}"]');
+            return { text: (node?.textContent ?? "").trim().length, overflow: document.documentElement.scrollWidth - window.innerWidth };
+          })()`);
+          assert.ok(panel.text > 10, `settings panel ${section} is empty`);
+          assert.ok(panel.overflow <= 1, `settings panel ${section} overflows by ${panel.overflow}px`);
+          const names = await connection.evaluate(accessibleNamesExpression());
+          assert.equal(names.count, 0, `settings ${section} has unnamed controls: ${names.unnamed.join(", ")}`);
+          const audit = await auditAccessibility(connection);
+          assert.deepEqual(audit.violations, [], `settings ${section} accessibility: ${audit.violations.join(" | ")}`);
+          checkedText += audit.checked;
+        }
+        await connection.evaluate('document.querySelector("#settings-close").click()');
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
+        return `8 sections audited (${checkedText} text nodes checked), no overflow, unnamed controls or contrast violations`;
+      } finally {
+        const stillOpen = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);
+        if (stillOpen) {
+          await connection.evaluate('document.querySelector("#settings-close")?.click()').catch(() => undefined);
+          await sleep(100);
+        }
+      }
+    });
+
+    await runCheck("a11y-dark", "dark theme keeps the page, settings and workbench above contrast and ARIA rules", async () => {
+      try {
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "/theme dark" });
+        await waitFor(connection, 'document.querySelector("#slash-menu")?.hidden === false && (document.querySelector("#slash-menu")?.textContent ?? "").includes("/theme dark")', 5000);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, 'document.documentElement.dataset.theme === "dark"', 5000);
+        const pageAudit = await auditAccessibility(connection);
+        assert.deepEqual(pageAudit.violations, [], `dark page accessibility: ${pageAudit.violations.join(" | ")}`);
+        await connection.evaluate('document.querySelector("#workbench-toggle").click()');
+        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false', 3000);
+        await waitFor(connection, 'document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
+        const workbenchAudit = await auditAccessibility(connection);
+        assert.deepEqual(workbenchAudit.violations, [], `dark workbench accessibility: ${workbenchAudit.violations.join(" | ")}`);
+        await connection.evaluate('document.querySelector("#workbench-close").click()');
+        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true', 3000);
+        await focusComposer(connection);
+        await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        let checkedText = pageAudit.checked + workbenchAudit.checked;
+        for (const section of ["audit", "agents", "tools", "mobile", "memory", "context", "safety", "situation"]) {
+          await connection.evaluate(`document.querySelector('[data-settings-section="${section}"]').click()`);
+          await waitFor(connection, `document.querySelector('[data-settings-panel="${section}"]')?.hidden === false`, 3000);
+          await sleep(140);
+          const audit = await auditAccessibility(connection);
+          assert.deepEqual(audit.violations, [], `dark settings ${section} accessibility: ${audit.violations.join(" | ")}`);
+          checkedText += audit.checked;
+        }
+        await connection.evaluate('document.querySelector("#settings-close").click()');
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "/theme light" });
+        await waitFor(connection, 'document.querySelector("#slash-menu")?.hidden === false && (document.querySelector("#slash-menu")?.textContent ?? "").includes("/theme light")', 5000);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, 'document.documentElement.dataset.theme === "light"', 5000);
+        return `dark page, workbench and 8 settings sections audited (${checkedText} text nodes checked); theme restored to light`;
+      } finally {
+        const stillOpen = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);
+        if (stillOpen) await connection.evaluate('document.querySelector("#settings-close")?.click()').catch(() => undefined);
+        const stillDark = await connection.evaluate('document.documentElement.dataset.theme === "dark"').catch(() => false);
+        if (stillDark) await connection.evaluate('window.applyTheme("light")').catch(() => undefined);
       }
     });
 
@@ -687,8 +1101,72 @@ async function run() {
       assert.ok(drawer.width <= drawer.viewport && drawer.width >= 360, `workbench drawer width ${drawer.width} in viewport ${drawer.viewport}`);
       await connection.evaluate('document.querySelector("#workbench-backdrop").click()');
       await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
-      const bytes = await captureScreenshot(connection, outputDirectory, screenshots, "mobile-light.png");
-      return `no overflow; sidebar and workbench drawers toggled open and closed; mobile-light.png (${bytes} bytes)`;
+      const mobileShot = await captureScreenshot(connection, outputDirectory, screenshots, "mobile-light.png", baseline);
+      const mobileImage = decodePng(mobileShot.buffer);
+      assert.equal(mobileImage.width, 390);
+      assert.equal(mobileImage.height, 844);
+      const mobileCanvas = assertRegionColor(mobileImage, { x: 140, y: 120, width: 120, height: 80 }, [255, 255, 255], 6, "mobile canvas");
+      return `no overflow; sidebar and workbench drawers toggled open and closed; mobile-light.png (${mobileShot.bytes} bytes, canvas ${mobileCanvas})${assertBaselineDifference(mobileShot, "mobile-light.png")}`;
+    });
+
+    await runCheck("long-conversation-budget", "a 220-turn thread loads within the server and browser budget", async () => {
+      const longData = await mkdtemp(join(tmpdir(), "clone-browser-long-home-"));
+      const longWorkspace = await mkdtemp(join(tmpdir(), "clone-browser-long-ws-"));
+      let longServer;
+      try {
+        await writeFile(join(longData, "main-agent-turns.jsonl"), `${longConversationTurns().map((turn) => JSON.stringify(turn)).join("\n")}\n`);
+        longServer = await startCompanionServer({ port: 0, dataDirectory: longData, workspacePath: longWorkspace });
+        const apiStarted = performance.now();
+        const response = await fetch(`${longServer.url}/api/sessions/main-agent-conversation`, {
+          headers: { authorization: `Bearer ${longServer.token}`, "x-clone-ai-token": longServer.token },
+        });
+        assert.equal(response.status, 200);
+        const session = await response.json();
+        const apiMs = performance.now() - apiStarted;
+        assert.equal(session.turns?.length, 60);
+        assert.equal(session.turnsOmitted, 160);
+        assert.ok(apiMs < 1000, `session API took ${apiMs.toFixed(0)}ms (budget 1000ms)`);
+
+        await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+        const navStarted = Date.now();
+        await connection.send("Page.navigate", { url: longServer.url });
+        await waitFor(connection, 'document.readyState === "complete" && document.querySelector("#startup-screen")?.classList.contains("ready") === true', 20000);
+        await waitFor(connection, 'document.querySelectorAll("#conversation-inner .log-entry").length === 60', 15000);
+        const initialMs = Date.now() - navStarted;
+        const graph = await connection.evaluate(`({
+          entries: document.querySelectorAll("#conversation-inner .log-entry").length,
+          nodes: document.querySelectorAll("*").length,
+          omitted: document.querySelector(".log-omitted")?.textContent?.trim() ?? "",
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        })`);
+        assert.match(graph.omitted, /160/);
+        assert.ok(graph.nodes < 40_000, `long conversation DOM has ${graph.nodes} nodes (budget 40000)`);
+        assert.ok(graph.overflow <= 1, `long conversation has ${graph.overflow}px horizontal overflow`);
+        assert.ok(initialMs < 6000, `initial long-conversation load took ${initialMs}ms (budget 6000ms)`);
+
+        await connection.evaluate('document.querySelector("#new-session").click()');
+        await waitFor(connection, 'document.querySelectorAll("#conversation-inner .log-entry").length === 0', 5000);
+        const switchStarted = Date.now();
+        await connection.evaluate(`document.querySelector('[data-session="main-agent-conversation"]').click()`);
+        await waitFor(connection, 'document.querySelectorAll("#conversation-inner .log-entry").length === 60', 10000);
+        const switchMs = Date.now() - switchStarted;
+        assert.ok(switchMs < 4000, `switching back took ${switchMs}ms (budget 4000ms)`);
+        await waitFor(connection, 'getComputedStyle(document.querySelector("#startup-screen")).visibility === "hidden"', 3000);
+        const longShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-long-conversation.png", baseline);
+        const longImage = decodePng(longShot.buffer);
+        const longCanvas = assertRegionColor(longImage, { x: 1180, y: 560, width: 180, height: 100 }, [255, 255, 255], 6, "long-conversation canvas");
+        return `api ${apiMs.toFixed(0)}ms (60 turns, 160 omitted); initial ${initialMs}ms; switch ${switchMs}ms; ${graph.nodes} DOM nodes; screenshot ${longShot.bytes} bytes (canvas ${longCanvas})${assertBaselineDifference(longShot, "desktop-long-conversation.png")}`;
+      } finally {
+        try {
+          await longServer?.close();
+        } catch {
+          // The long-conversation preview may already be closed. 长对话预览可能已经关闭。
+        }
+        await Promise.all([
+          rm(longData, { recursive: true, force: true }),
+          rm(longWorkspace, { recursive: true, force: true }),
+        ]).catch(() => undefined);
+      }
     });
 
     await runCheck("no-console-errors", "no uncaught exceptions or console errors were emitted", async () => {

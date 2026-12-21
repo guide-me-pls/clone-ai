@@ -6,6 +6,22 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Accessibility and screenshot checks gate the shell
+
+`npm run browser:e2e` now audits the initial page, every workbench tab and all eight settings sections in light and dark themes for ARIA wiring, heading order, button types, dialog/nav names and real text contrast (0 violations over 531 light and 588 dark text nodes), and asserts captured pixels (dark canvas and sidebar colours, light canvas, workbench surface, mobile and long-conversation canvases, brightness bounds and the dark-to-light delta) with optional `--write-baseline` / `--baseline` pixel diffing. The audit exposed and fixed real defects: dark-theme settings had white header/content surfaces with light text, the `新请求` shortcut badge and mobile primary buttons failed contrast, and many light-theme captions and hints used raw greys below 4.5:1; colours now come from semantic tokens (`--qw-text-tertiary` light `#626a62` / dark `#96a094`, `--surface-raised`, `--qw-success-soft`, `--qw-accent-contrast`). The full suite passes 1802/1802.
+
+### 可访问性与截图像素检查为外壳设闸
+
+`npm run browser:e2e` 现在在亮暗两套主题下审计初始页、工作台各标签与设置全部八个分区的 ARIA 接线、标题层级、按钮 type、dialog/nav 命名与实际文本对比度（亮色 531、暗色 588 个文本节点零违规），并对截图做像素断言（暗色画布与侧栏颜色、亮色画布、工作台表面、移动端与长对话画布、亮度边界以及亮暗差值），支持可选 `--write-baseline` / `--baseline` 像素对比。审计发现并修复了真实缺陷：暗色设置头部与内容仍是白底浅字、`新请求` 快捷键徽章与移动端主按钮对比度失败、大量浅色说明与提示使用低于 4.5:1 的原生灰色；颜色现已来自语义 token（`--qw-text-tertiary` 亮 `#626a62` / 暗 `#96a094`、`--surface-raised`、`--qw-success-soft`、`--qw-accent-contrast`）。完整套件通过 1802/1802。
+
+### Long conversations meet a server and browser budget
+
+`npm run browser:e2e` now seeds an isolated Companion home with 220 completed main-conversation turns and checks the newest 60 turns load with `turnsOmitted: 160`, measuring the API, initial browser load and switch-back time against server and browser budgets, capping DOM nodes at 40,000, and saving `desktop-long-conversation.png`. Locally the session API answered in 18–27ms, the full page loaded in 113–116ms, switching back took 103–110ms and the thread rendered 4,445 DOM nodes. The full suite passes 1800/1800.
+
+### 长对话满足服务端与浏览器性能预算
+
+`npm run browser:e2e` 现在向隔离的 Companion 主目录写入 220 个已完成的主对话回合，检查最新 60 个回合带 `turnsOmitted: 160` 正常加载，对照服务端与浏览器预算测量 API、首次加载与切回耗时，将 DOM 节点上限设为 40,000，并保存 `desktop-long-conversation.png`。本地会话 API 18–27ms，整页加载 113–116ms，切回 103–110ms，线程渲染 4,445 个 DOM 节点。完整套件通过 1800/1800。
+
 ### A right-side workbench keeps files, changes and traces beside the thread
 
 A `工作台` toggle in the top bar opens a read-only right-side panel with three tabs: `文件` lists the bounded mention roots and opens a snapshot, `变更` shows git status, working-tree and staged diffs and recent commits through `GET /api/workbench/changes`, and `轨迹` lists the 20 most recent runs through `GET /api/workbench/traces` and opens their existing trace. Above 1080px it is a grid column; below it is an overlay drawer with a backdrop. Tabs support arrow keys, Escape closes the panel and restores focus, and the command palette gains an entry for it. The full suite passes 1798/1798.

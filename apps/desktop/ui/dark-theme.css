@@ -99,6 +99,12 @@ html[data-theme="dark"] .new-session:hover {
   background: var(--qw-accent-hover);
 }
 
+html[data-theme="dark"] .new-session kbd {
+  border-color: color-mix(in srgb, var(--qw-accent-contrast) 26%, transparent);
+  color: color-mix(in srgb, var(--qw-accent-contrast) 78%, transparent);
+  background: color-mix(in srgb, var(--qw-accent-contrast) 10%, transparent);
+}
+
 html[data-theme="dark"] .schedule-button {
   color: var(--qw-text-secondary);
 }

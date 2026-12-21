@@ -22,7 +22,7 @@
   --qw-border-strong: #c8c4b8;
   --qw-text: #20241f;
   --qw-text-secondary: #5f665d;
-  --qw-text-tertiary: #6f776f;
+  --qw-text-tertiary: #626a62;
   --qw-accent: #2f6b4f;
   --qw-accent-hover: #24563f;
   --qw-accent-contrast: #ffffff;
@@ -108,7 +108,7 @@ html[data-theme="dark"] {
   --qw-border-strong: #4a5348;
   --qw-text: #eef2eb;
   --qw-text-secondary: #b8c0b5;
-  --qw-text-tertiary: #8f998d;
+  --qw-text-tertiary: #96a094;
   --qw-accent: #7fc9a4;
   --qw-accent-hover: #9adbb9;
   --qw-accent-contrast: #102018;

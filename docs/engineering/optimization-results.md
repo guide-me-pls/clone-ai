@@ -15,6 +15,18 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
+
+- **Claim.** Light and dark themes now pass the shared accessibility audit with zero violations over 531 light and 588 dark text nodes across the initial page, workbench and all eight settings sections; real screenshots are guarded by dominant-colour and brightness assertions plus optional baseline pixel diffing; fixed dark-mode settings surfaces (heading contrast 1.13 → dark tokens), the `新请求` shortcut badge and mobile primary buttons, and dozens of light-theme low-contrast labels.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks in 6.5s with 0 accessibility violations and five pixel-asserted screenshots; a `--write-baseline` then `--baseline` run measured mean diff 0.00 on four screenshots and 0.66 (0.1% pixels) on dark; helper tests passed **6/6**; Companion API suite passed **40/40**; the full suite passed **1802/1802** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell)
+
+## 2026-12-21 — Long conversations have a server and browser performance budget
+
+- **Claim.** A seeded 220-turn main conversation returns the newest 60 turns with `turnsOmitted: 160` in about 20ms, loads end to end in the browser in about 115ms, switches back in about 105ms, and stays at 4,445 DOM nodes with no horizontal overflow.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **18/18** checks with 5 screenshots and recorded api 18–27ms, initial 113–116ms, switch 103–110ms and 4,445 DOM nodes; Companion API suite passed **40/40**; helper tests passed **4/4**; the full suite passed **1800/1800** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget) · [Execution](optimizations.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget)
+
 ## 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
 
 - **Claim.** The `工作台` toggle opens a read-only three-tab panel — bounded files with snapshots, git status/diffs/log, and recent run traces — as a third column on wide screens and an overlay drawer on narrow screens, with arrow-key tabs, Escape/focus restoration and a command-palette entry.

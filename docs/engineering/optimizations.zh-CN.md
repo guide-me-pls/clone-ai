@@ -26,6 +26,30 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 可访问性与截图像素检查为桌面外壳设闸
+
+- **目标 / 假设：** 让对比度、ARIA 接线与渲染像素成为每个设置分区、工作台标签和主题的通过/失败条件，并修复审计暴露出的真实低对比文本与暗色表面遗漏。
+- **取舍：** [可访问性与截图像素检查为桌面外壳设闸](../architecture/trade-offs.zh-CN.md#2026-12-21--可访问性与截图像素检查为桌面外壳设闸)。
+- **变更：** `scripts/desktop-browser-check.mjs` 新增 `accessibilityAuditExpression`、`settings-sections` 与 `a11y-dark` 检查、`decodePng`、`dominantColor`、`imageDifference`、`averageBrightness`、截图检查中的像素断言以及可选 `--write-baseline` / `--baseline` 对比；`scripts/desktop-browser-check.d.mts` 与 `test/desktop-browser-check.test.ts` 声明并钉住这些辅助函数。UI 修复把浅色 `--qw-text-tertiary` 调到 `#626a62`、暗色调到 `#96a094`，把 `components.css`、`style.css`、`memory.css` 中原生灰蓝色替换为语义 token，把设置头部/内容、状态卡、移动端主按钮与运行提示映射到 token，补上暗色 `新请求` kbd 样式，并让主按钮使用 `--qw-accent-contrast`。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 6.5 秒内通过 **20/20** 项检查，初始页、工作台与设置全部 8 个分区在亮色 **531**、暗色 **588** 个文本节点上 **0** 可访问性违规，5 张截图全部带像素断言（暗色画布 rgb(20,23,19)、侧栏 rgb(26,29,25)、亮度 25.3；亮色画布 rgb(255,255,255)、亮度 249.7、亮暗平均差 226.7；工作台面板 rgb(255,254,250)）；先 `--write-baseline` 再 `--baseline` 测得四张截图均值差 0.00、暗色 0.66（0.1% 像素）；浏览器脚本辅助套件 **6/6**；Companion API 套件 **40/40**；完整套件通过 **1802/1802**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的可访问性、像素与契约 eval。
+- **执行链路：** 剩余差距复盘点名 axe 级别审计与截图回归。主 Agent 写临时 CDP 探针，先在亮色、再在暗色下扫描初始页、全部设置分区与工作台标签，分多轮修复 token 与组件对比度直到两套主题均零违规，然后把审计与 PNG 辅助函数接入 harness，加入像素断言与基线模式，本地实测基线的写入与对比，最后运行完整套件。未产生 Provider 成本。
+- **优点：** 暗色设置此前是浅底浅字（标题对比度 1.13），现已可读；`新请求` 快捷键徽章与移动端主按钮在暗色下不再失败；浅色提示与说明在全外壳升到 4.5:1 以上；两套主题的回归现在都会让 `npm run browser:e2e` 失败；截图既有 CI 中的确定性颜色断言，也有本地可选像素对比。
+- **缺点 / 下次：** 手写规则集窄于完整 axe-core（不含 live region 播报、`main` 之外的 landmark 唯一性、表单错误关联）；对比度用最近不透明背景近似渐变；基线依赖机器且不提交。
+- **推翻条件：** 若仓库接受该依赖或组件表面超出规则集覆盖，则用 axe-core 替换手写审计；若截图在共享 CI 镜像上达到字节级稳定，则移除可选基线模式。
+
+### 2026-12-21 —— 长对话拥有服务端与浏览器性能预算
+
+- **目标 / 假设：** 通过在真实浏览器 harness 中测量预置的 220 回合线程，守护 60 回合对话面板，防止台账读取无界增长或渲染退化为二次复杂度。
+- **取舍：** [长对话拥有服务端与浏览器性能预算](../architecture/trade-offs.zh-CN.md#2026-12-21--长对话拥有服务端与浏览器性能预算)。
+- **变更：** `scripts/desktop-browser-check.mjs` 导出 `longConversationTurns()` 并新增 `long-conversation-budget` 检查：独立的临时 Companion 主目录写入 220 个已完成的主对话回合（带真实中文 Markdown 回复）；检查断言 API 返回 60 个回合且 `turnsOmitted: 160`，测量服务端、首次加载与切回耗时，DOM 节点上限 40,000，要求无横向溢出，并保存 `desktop-long-conversation.png`。`test/desktop-browser-check.test.ts` 钉住台账夹具，`test/companion-control-plane.test.ts` 钉住 60 回合上限与最新回合顺序。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **18/18** 项检查，5 张截图：220 回合会话 API **18–27ms**（可见 60、省略 160）、首次整页加载 **113–116ms**、切走再切回 **103–110ms**、**4,445** 个 DOM 节点、横向溢出 **0px**；Companion API 套件 **40/40**；浏览器脚本辅助套件 **4/4**；完整套件通过 **1800/1800**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的服务端与真实浏览器性能 eval。
+- **执行链路：** 剩余差距复盘点名长对话性能。主 Agent 写取舍，加入台账夹具与隔离的长对话服务检查，补 60 回合上限测试，发现首张截图有淡出的启动标记后改为等待启动过渡结束再截图，随后运行 harness 与完整套件。未产生 Provider 成本。
+- **优点：** 上限、省略计数与真实渲染路径一并测量；预算对共享 CI runner 足够宽松，同时把实际耗时写入 `report.json`；长线程使用隔离主目录，既有 17 项 UI 检查仍面对空对话。
+- **缺点 / 下次：** 预置回复是合成的，短于每回合 20,000 字符上限；测量覆盖加载与切换，不含向已很长线程继续流式追加；绝对预算在更慢 runner 上可能需要校准。
+- **推翻条件：** 若套件迁移到绝对计时不可比共享浏览器网格，则改用相对基线的回归阈值。
+
 ### 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
 
 - **目标 / 假设：** 给所有者提供 Codex/Claude 风格的工作区上下文：受边界约束的文件与快照、只读 git 变更与最近运行轨迹，且不离开对话、不新增写权限。

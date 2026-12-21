@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  averageBrightness,
+  baselineDirectoriesFromArgs,
+  decodePng,
   discoverBrowser,
+  dominantColor,
+  imageDifference,
+  longConversationTurns,
   outputDirectoryFromArgs,
   reportText,
   type BrowserCheckReport,
@@ -46,4 +52,41 @@ test("reportText summarizes passing, failing and skipped runs", () => {
   assert.match(failText, /FAIL shell-loads — missing/);
   const skipText = reportText({ ...base, ok: true, skipped: true, checks: [], screenshots: [] });
   assert.match(skipText, /desktop browser check: SKIP/);
+});
+
+test("longConversationTurns builds a repeatable completed ledger", () => {
+  const turns = longConversationTurns();
+  assert.equal(turns.length, 220);
+  assert.equal(turns[0]?.conversationId, "main-agent-conversation");
+  assert.equal(turns[0]?.status, "completed");
+  assert.match(turns[0]?.reply ?? "", /结论 1/);
+  assert.ok(turns.every((turn, index) => index === 0 || Date.parse(turn.startedAt) > Date.parse(turns[index - 1]!.startedAt)));
+  assert.equal(longConversationTurns(2).length, 2);
+});
+
+test("decodePng, dominantColor and imageDifference read and compare real pixels", () => {
+  const image = decodePng(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC", "base64"));
+  assert.equal(image.width, 2);
+  assert.equal(image.height, 2);
+  assert.deepEqual([...image.pixels.subarray(0, 4)], [255, 0, 0, 255]);
+  const bottomRight = dominantColor(image, { x: 1, y: 1, width: 1, height: 1 });
+  assert.deepEqual({ r: bottomRight.r, g: bottomRight.g, b: bottomRight.b, share: bottomRight.share }, { r: 255, g: 255, b: 255, share: 1 });
+  assert.equal(Math.round(averageBrightness(image)), 85);
+  const identical = imageDifference(image, image);
+  assert.deepEqual(identical, { meanDiff: 0, changedFraction: 0 });
+  const inverted = decodePng(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC", "base64"));
+  inverted.pixels[0] = 0;
+  inverted.pixels[1] = 255;
+  inverted.pixels[2] = 255;
+  const difference = imageDifference(image, inverted);
+  assert.ok(difference.meanDiff > 50);
+  assert.equal(difference.changedFraction, 0.25);
+});
+
+test("baselineDirectoriesFromArgs resolves --baseline and --write-baseline", () => {
+  assert.deepEqual(baselineDirectoriesFromArgs([], "/repo"), { compare: undefined, write: undefined });
+  assert.deepEqual(baselineDirectoriesFromArgs(["--baseline", "shots", "--write-baseline", "out/shots"], "/repo"), {
+    compare: "/repo/shots",
+    write: "/repo/out/shots",
+  });
 });
