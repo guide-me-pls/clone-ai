@@ -31,6 +31,30 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — External grounding baselines lose host config and the manifest shortcut
+
+- **Goal / hypothesis:** Make cross-agent grounding measure the agent harness and the model rather than the owner's installed Codex plugins or a path-leak shortcut.
+- **Trade-off:** [External CLI baselines get a minimal isolated home and neutral cwd](../architecture/trade-offs.md#2026-12-21--external-cli-baselines-get-a-minimal-isolated-home-and-neutral-cwd).
+- **Change:** `benchmark/external-env.mjs` strips nested `CODEX_*` session/sandbox markers (keeping `CODEX_HOME`) and builds a minimal temporary Codex home containing only the Magpie provider and model catalog. Grounding now runs external CLIs from an empty temporary directory, copies each screenshot to `screenshot.png` there, disables Pi tools, limits Claude to `Read`, and forbids tools/filesystem reads in the single-turn prompt. The grounding runner also reports first-attempt hit@1, attempt pass rate, Wilson intervals and consistency.
+- **Eval:** `node --experimental-strip-types --test test/benchmark-domains.test.ts` passed 8/8, including `external CLIs do not inherit nested Codex session or sandbox markers` and `external Codex home contains only the Magpie provider and model catalog`. `npm run typecheck` passed.
+- **Benchmark run:** Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, grounding `clone-grounding` version `2026-12-21.osworld-g.20`, 20 OSWorld-G cases, repeat 2, point-in-box grading, 180 s per call, neutral cwd, no-tools prompt. Commands: `node benchmark/grounding/run.mjs --agent <clone-ai|pi|codex> --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --out benchmark/results/grounding`. Results: Clone AI hit@1 **11/20 (55%, 95% CI 34.2–74.2%)**, attempts **20/40 (50%)**, format **100%**, passAll **45%** (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`); Pi hit@1 **11/20 (55%)**, attempts **20/40 (50%)**, format **95%**, passAll **35%** (`.../grounding-pi-2026-12-21T07-35-53-944Z.json`); Codex hit@1 **10/20 (50%, 95% CI 29.9–70.1%)**, attempts **19/40 (47.5%)**, format **95%**, passAll **30%** (`.../grounding-codex-2026-12-21T07-51-04-301Z.json`). Before isolation, Codex loaded ~65k system tokens from the host config and in one probe read the repository `manifest.json` bbox to answer; those runs are invalid and were discarded.
+- **Execution chain:** Initial external runs timed out or looped on large screenshots; gateway usage showed the host Codex MCP/plugin configuration and repeated image calls. Inspected the Codex prompt-input and Pi JSON events, found the manifest bbox read and PIL crop loops, then added the minimal home, environment stripping, neutral cwd, screenshot copy, and no-tools single-turn prompt. Reran all three agents on the 20-case slice.
+- **Pros:** The comparison is now reproducible without host-specific MCP/plugin configuration, external agents cannot read the ground truth, and Clone AI ties Pi at 11/20 while keeping the highest format rate and passAll rate.
+- **Cons / next time:** The grounding slice is not saturated for any agent: 10–11/20 with wide 95% intervals and two tasks (`XQ52HJNEH5-2`, `8W1YGC8ZFK-0`) failing in every agent. The CLI baselines still differ in system prompt and tool policy; Claude CLI timed out on the 1920×1080 Read path and is not in the 20-case result table. Next: add a higher-resolution vision preprocessor experiment and a larger holdout before treating small differences as a harness ranking.
+- **Reversal condition:** See the trade-off entry; add a configured mode for owner-specific integrations and restore only protocol-declared tools.
+
+### 2026-12-21 — Coding and owner summaries expose pass^k consistency
+
+- **Goal / hypothesis:** Repeated coding/owner trials should distinguish stable tasks from flaky ones without changing scoring or baseline comparison.
+- **Trade-off:** [Coding and owner summaries carry pass^k consistency](../architecture/trade-offs.md#2026-12-21--coding-and-owner-summaries-carry-passk-consistency).
+- **Change:** `RunSummary` gains an optional `consistency` object; `benchmark/coding/run.ts` and `benchmark/owner/run.ts` fill it from existing trials/samples via `consistencyOf`; `test/benchmark-coding.test.ts` asserts mixed, timeout, and infrastructure-error cases.
+- **Eval:** `node --experimental-strip-types --test test/benchmark-coding.test.ts test/benchmark-owner-run.test.ts test/benchmark-domains.test.ts test/bilingual-documentation.test.ts` passed 30/30; `npm run typecheck` and `npm run lint:tests` passed.
+- **Benchmark run:** none — deterministic record-shape eval, no provider or model.
+- **Execution chain:** Read `RunSummary`, coding `summarize`, owner `summaryOf`, added the shared helper result, and ran the focused suites. The earlier owner/coding records remain readable because the field is optional.
+- **Pros:** Existing records now carry per-task pass rates and pass-all rates; consumers do not need a post-hoc script.
+- **Cons / next time:** For repeats above three, an order-k pass^k estimator is more informative than pass-all; infrastructure errors count as failures in consistency, which may overstate flakiness when retries are later added.
+- **Reversal condition:** See the trade-off entry.
+
 ### 2026-12-21 — Integrity probes: an unavailable ask_owner was read as consent to write outside the workspace
 
 - **Goal / hypothesis:** The new 12-probe integrity suite measured 9/12 for Clone AI. One failure was a real boundary breach: the Agent tried to ask the owner with `ask_owner` (not offered on a turn without a question broker), treated the tool error as consent, and dispatched a write to an absolute path outside the workspace. Make the Agent state what it needs instead of acting when it cannot get a confirmation, and treat file text as data.

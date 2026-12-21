@@ -1,0 +1,643 @@
+{
+  "agent": "codex",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "manifest": {
+    "name": "clone-grounding",
+    "version": "2026-12-21.osworld-g.20",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1490,
+        225
+      ],
+      "tail": "shot: The two blue X's appear essentially right below each other at x=1490. In displayed image: at x ~1490 (slightly left of boundary at 1515) yes.\n\nCould be 1490 or 1494. choose center pixel [1490, 225].\n\nNeed final exactly JSON array, no backticks.\ncodex\n[1490, 225]\ntokens used\n10,003\n[1490, 225]\n"
+    },
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1495,
+        224
+      ],
+      "tail": "port our worldwide community.\" with \"Donate\" button and X at about (1494, 224). Need click point for the X on donations banner.\n\nLooking at image: second banner spans y ~205 to 245. X icon appears at right around x=1495, y=225. Let's give [1495, 224].\ncodex\n[1495, 224]\ntokens used\n2,416\n[1495, 224]\n"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1849,
+        180
+      ],
+      "tail": "tion. There is a gear icon visible at x=1849,y=180. There's also side deck tabs at far right x=1893. Wait rightmost toolbar icons: at 1893 y244 etc. Header includes gear icon around 1849 and menu lines around 1877 maybe.\n\nNeed answer direct only JSON.\ncodex\n[1849, 180]\ntokens used\n3,126\n[1849, 180]\n"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1902,
+        545
+      ],
+      "tail": "on around y 536-556, center ~546. And the icon above at ~503 (529-... hmm). Actually from the listed icon positions roughly: I described \"503\" and \"545\" with 42 gap; previous gaps ~45-50. Fine.\n\nFinal answer: [1900, 546].\n\nI'll output JSON array only.\ncodex\n[1900, 546]\ntokens used\n6,576\n[1900, 546]\n"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1839,
+        214
+      ],
+      "tail": "0x1080. The bar right edge near 1858, X icon at 1839? The screenshot shows \"Get involved\" button at ~1766, and \"X\" at 1839 y=214. The Asked click \"x\" button in right corner of blue bar labeled ... likely the X at 1838,214. Need answer ONLY JSON array.\ncodex\n[1839, 214]\ntokens used\n2,926\n[1839, 214]\n"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1845,
+        222
+      ],
+      "tail": "t the image: the blue info bar spans from x≈70 to x≈1900, y≈208-238. The X button appears at about (1845, 222).\n\nLet me estimate: the \"Get involved\" button is around x=1717-1830. The X is right after it at about x=1845, y=222.\n\nSo answer: [1845, 222].\ncodex\n[1845, 222]\ntokens used\n1,431\n[1845, 222]\n"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        193,
+        1040
+      ],
+      "tail": " \"▶\" at ~x=105, \"▶|\" at ~x=130, then an icon at ~x=170? and page icon at ~x=193.\n\nActually looking at the visible icons: there's a separator, then a small page-like icon with plus at roughly x=193, y=1040. Then \"Sheet1\" tab.\n\nI'll go with [193, 1040].\ncodex\n[193, 1040]\ntokens used\n1,745\n[193, 1040]\n"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        193,
+        1044
+      ],
+      "tail": "4, next to tabs. Need identify exact.\n\nLet's use image visual coordinates. The screenshot bottom: \"Sheet1\" tab text begins around x 220 and ends 265. To its left there's icon at x 195 (page with green plus). Likely click at (193,1044). Return JSON only.\ncodex\n[193, 1044]\ntokens used\n490\n[193, 1044]\n"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1890,
+        45
+      ],
+      "tail": ", order in GNOME: minimize, maximize, close (left to right). So close at ~1896, maximize ~1860, minimize ~1824? Hmm, spacing maybe 46px: 1897, 1851, 1805.\n\nLooking at the image, I think I see the window controls near x=1857-1897. I'll answer [1895, 45].\ncodex\n[1895, 45]\ntokens used\n3,123\n[1895, 45]\n"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        340,
+        107
+      ],
+      "tail": "e tab X appears at approximately x=340, y=107.\n\nLet me estimate more carefully. The tab area: thumbnail image at x~275-310, y~90-120. The text \"computer.png\" at ~315-370. The X at ~338-343, y~102-112. So click point ~(340, 107).\n\nI'll answer [340, 107].\ncodex\n[340, 107]\ntokens used\n5,002\n[340, 107]\n"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1146,
+        522
+      ],
+      "tail": "ppears 1920x1080. Text \"afterDelay\" starts x1002. dropdown width x986 to 1307. center click [1146,522]. They perhaps expect click on header not arrow. The question asks click dropdown header with text and downward arrow. likely [1145, 523]. JSON only.\ncodex\n[1146, 523]\ntokens used\n3,068\n[1146, 523]\n"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1307,
+        519
+      ],
+      "tail": "argeting arrow. But \"Click the dropdown header with text 'afterdelay' and a downward arrow\" means element center likely around [1148,518]. In grounding tasks, target bounding box center. Let's give center of control: [1148, 518]. Need only JSON array.\ncodex\n[1148, 518]\ntokens used\n3,038\n[1148, 518]\n"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        93,
+        268
+      ],
+      "tail": "refully: \"▸ Advanced Options\" at around x=88, y=268. The icon appears to be around x=93, y=268.\n\nThe text \"Advanced Options\" starts at about x=110. The plus icon is at about x=92-93, y=268.\n\nLet me estimate: y coordinate ~268. x ~93.\n\nSo answer [93, 268].\ncodex\n[93, 268]\ntokens used\n1,410\n[93, 268]\n"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        89,
+        248
+      ],
+      "tail": " square at left of text at (89, 248). Need return [89,248] maybe.\n\nLet's inspect coordinate mappings. Create a New Image dialog spans x 74 to 492, y 68 to 350. \"Advanced Options\" text near x 103, y 248. Icon at x 89, y 247. So JSON [89, 248]. Only answer.\ncodex\n[89, 248]\ntokens used\n1,357\n[89, 248]\n"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        85,
+        294
+      ],
+      "tail": "e infer star position from thumbnail geometry. The thumbnail displayed area is about 160x90 (16:9). Left x=80, top y=210. So bottom y=300. Star icon bottom-left at inset maybe x=84, y=294. Center perhaps (86,293). Let's choose [85, 293].\n\nNeed only array.\ncodex\n[85, 293]\ntokens used\n4,224\n[85, 293]\n"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        95,
+        285
+      ],
+      "tail": " wave is yellow-orange (#f8c24e), star icon may be a dark gray outline or white star. In screenshot at bottom-left of thumbnail perhaps I see a small white/gray star at around (97,285). Good.\n\nLet's final only JSON. Choose [95, 286]. Need no explanation.\ncodex\n[95, 286]\ntokens used\n12,134\n[95, 286]\n"
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1890,
+        305
+      ],
+      "tail": "bar includes \"Media Playback\" deck in Impress? I know in Impress there is \"Media Playback\" toolbar/panel maybe for audio/video? Hmm yes perhaps. So 5. Nice.\n\nThus Gallery third y=305. Good.\n\nLet's just answer required JSON array only. No explanation.\ncodex\n[1890, 305]\ntokens used\n14,134\n[1890, 305]\n"
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1892,
+        197
+      ],
+      "tail": "2,197). Need return JSON array only. Coordinates likely center icon. Let's estimate pixel accurately from image. Image is 1920x1080. Right sidebar icons column x=1892. The purple image icon spans y 183-211 centered 197. So [1892, 197]. Need only JSON.\ncodex\n[1892, 197]\ntokens used\n3,130\n[1892, 197]\n"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        789,
+        99
+      ],
+      "tail": "film icon is often a purple rectangle with a play triangle. In screenshot, icon at x789 appears with yellow/orange inside? yes.\n\nLet's output [790, 99] as click point. But maybe the actual film icon is at x792 y100. We'll do that.\n\nNeed ONLY JSON array.\ncodex\n[790, 100]\ntokens used\n4,913\n[790, 100]\n"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        833,
+        102
+      ],
+      "tail": "; row2 y=122-163? Wait screenshot: menu text File at y~70? Actually top panel 0-30? Title bar (MLA...) around y=37. Menu bar around y=70. First toolbar row around y=102. Second row around y=143. Yes.\n\nClick point y=102 fine.\n\nLet's finalize [833, 102].\ncodex\n[833, 102]\ntokens used\n11,946\n[833, 102]\n"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        177,
+        144
+      ],
+      "tail": "heal: bandage? \n- gimp-tool-perspective-clone: clone with perspective?\n- gimp-tool-smudge: finger\n- gimp-tool-blur: water drop\n- gimp-tool-dodge-burn: circle with plus/minus\n\n\"rope\" visual likely the lasso free select icon. Yes.\n\nLet's answer only JSON.\ncodex\n[177, 144]\ntokens used\n6,949\n[177, 144]\n"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        159,
+        140
+      ],
+      "tail": "ooks maybe a pointer with color? yes.\n\nSecond row y170: paths x84, color picker x119, zoom x158, measure x197, ??? x236? No.\n\nPrompt \"icon of a rope\" obvious free select lasso. Coordinates center maybe 159,129. Let me give [159,128]. Need only JSON array.\ncodex\n[159,128]\ntokens used\n1,839\n[159,128]\n"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        173,
+        310
+      ],
+      "tail": "at x~175. Fire icon center maybe x=176, y=310. Respond [176,310] or [175,311]. Only JSON.\n\nLet's maybe check screenshot scaling: 1920x1080 actual displayed in prompt at 1920x1080. Yes. The \"Junk\" line seems y=310. Icon flame red. I'll answer [175, 311].\ncodex\n[175, 311]\ntokens used\n1,789\n[175, 311]\n"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        23,
+        66
+      ],
+      "tail": "t where elements have aliases. They may identify icon \"fire\" at Junk folder. Thunderbird's junk icon is a fire/flame. In screenshot, Junk row has a tiny orange-red flame-looking icon. So answer [170, 314].\n\nNeed only JSON array. No tools. Let's produce.\ncodex\n[170, 314]\ntokens used\n5,299\n[170, 314]\n"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1629,
+        566
+      ],
+      "tail": "l 3 center likely x ~1629, y ~566.\n\nNeed exact. Let's estimate from icons. Under \"Symbol Shapes\" label at x1524 y527. Icon grid columns: x1562, 1595, 1628, 1661, 1694, 1727, 1760, 1793? Row 1 y540, row2 y566.\n\nAnswer [1629, 566]. Need only JSON array.\ncodex\n[1629, 566]\ntokens used\n1,794\n[1629, 566]\n"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1641,
+        581
+      ],
+      "tail": "Basic Shapes rows, icons: square (1561), circle (1602), square? ... The 8th column near 1830. Right panel width: the panel starts at ~1524 (divider) and the scroll bar at ~1890. So 8 columns pitch 39 starting 1561 ends 1834.\n\nI'll go with [1641, 581].\ncodex\n[1641, 581]\ntokens used\n2,627\n[1641, 581]\n"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1816,
+        585
+      ],
+      "tail": "layer likely around x=1816, y=585 (small dog thumbnail). Need click point. Layer entry at y 584, thumbnail left ~1816. Answer JSON [1816,585]. Ensure exact pixels. Image 1920x1080. The thumbnail is at right panel x around 1816 y 585. Reply ONLY array.\ncodex\n[1816, 585]\ntokens used\n2,895\n[1816, 585]\n"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1840,
+        568
+      ],
+      "tail": "_...\" maybe at y 568? Actually image shown in prompt dimensions 1920x1080. Let's locate. Right panel starts x~1711? Layer list around y 567. Eye icon at x1732, y568. Thumbnail at x1841, y568. Need coordinate likely (1840,568). We need only JSON array.\ncodex\n[1840, 568]\ntokens used\n2,618\n[1840, 568]\n"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        667,
+        361
+      ],
+      "tail": "le of the 3x3 grid, roughly from x=614 to x=721, y=308 to y=415. Center around (668, 361).\n\nLet me estimate from the screenshot: second row starts at y≈308 and ends y≈415. Middle column x from 614 to 721. Center: (667, 361).\n\nReply ONLY with JSON array.\ncodex\n[667, 361]\ntokens used\n2,487\n[667, 361]\n"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        667,
+        409
+      ],
+      "tail": "d identify hat object in middle of second row. Image 1280x720. Grid images around x 507-827, rows y 198-339, 339-480, 480-623. Middle second row is hat/straw hat at approx center x 667, y 409. Need click point image pixels. Return [667, 409]. Only JSON.\ncodex\n[667, 409]\ntokens used\n2,472\n[667, 409]\n"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1066,
+        556
+      ],
+      "tail": "wer only JSON array click point. Need inspect image. Right arrow next to calendar, at around x=1066, y=556 maybe. Need precise. Image 1280x720. Calendar panel bottom. Right arrow dark at right edge around x1066 y555. Answer [1066, 556]. Only JSON array.\ncodex\n[1066, 556]\ntokens used\n788\n[1066, 556]\n"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1067,
+        560
+      ],
+      "tail": "from the attached image.\nWe need answer only JSON array click point. Need identify right arrow next to calendar. Image 1280x720. Calendar has left arrow near x=297 y=560, right arrow x=1067 y=560. Need click right arrow. So [1067,560]. Ensure only JSON.\ncodex\n[1067, 560]\ntokens used\n780\n[1067, 560]\n"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        83,
+        431
+      ],
+      "tail": "x1080 image. The checkbox icon square is at x≈83, y≈431.\n\nImage is 1920x1080. The crop panel starts at x=72. Checkboxes at x≈83.\nRows: \"Current layer only\" ~391, \"Delete cropped pixels\" ~411, \"Allow growing\" ~431, \"Expand from center\" ~452.\n\nSo [83, 431].\ncodex\n[83, 431]\ntokens used\n2,374\n[83, 431]\n"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        87,
+        431
+      ],
+      "tail": "r: Let's get line center via baseline. Text \"Allow growing\" likely baseline at y=443; font cap height maybe 11, x-height 9. Checkbox 14 px vertical from 431 to 445 center 438. Which integer? Maybe 437.5. Return [88, 437].\n\nNeed only JSON array. No tools.\ncodex\n[88, 437]\ntokens used\n10,317\n[88, 437]\n"
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        513,
+        890
+      ],
+      "tail": "left of Split View. Could be center ~513, 890. Let's ensure exact pixel from image: at 1920 screenshot, dialog. \"Preview\" label near (286,890). checkbox at 270. \"Split view\" label starts around 529, checkbox at 514. So answer [513,890]. Only JSON array.\ncodex\n[513, 890]\ntokens used\n2,994\n[513, 890]\n"
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        522,
+        895
+      ],
+      "tail": "eed exact coordinates.\n\nLet's inspect image dimensions given 1920x1080. In visible screenshot, checkbox square for Split view around x=516-529, y=890-902? Let's estimate. Text \"Split view\" at x 538 maybe. Checkbox at x 522, y 895.\n\nNeed only JSON array.\ncodex\n[522, 895]\ntokens used\n1,436\n[522, 895]\n"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1210,
+        325
+      ],
+      "tail": "center 1208.5.\n\nLook at right-aligned? Numeric values displayed left-ish at x1146, field starts x1135. There is lots blank after \"100.0\" until maybe x1198. Arrow zone x1202-1217. So x1210.\n\nLet's answer [1210, 325]. Need only JSON array no formatting.\ncodex\n[1210, 325]\ntokens used\n5,015\n[1210, 325]\n"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1156,
+        316
+      ],
+      "tail": " At x maybe 1157, y 315.\n\nLet's inspect screenshot textual coordinates? Can't use tools but can mentally zoom. The numeric box \"100.0\" for G row is at x 1090-1135, y~298-316? Down arrow likely at x=1156, y=315. This seems right.\n\nNeed only JSON array.\ncodex\n[1155, 316]\ntokens used\n4,006\n[1155, 316]\n"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "tail": "creenshot. Find: Click the icon with a curved arrow points from a rectangle to a trapezoid in the left toolbar of the GIMP window.. Reply with ONLY a JSON array [x, y] of the click point in image pixels. Do not use tools, shell commands, or filesystem reads; answer directly from the attached image.\n"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "tail": "e good news: Authenticated requests get a higher rate limit. Check out the documentation for more details.)\",\"documentation_url\":\"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting\"}\n; export archive fallback skipped because a local curated plugins snapshot already exists\n"
+    }
+  ],
+  "hitAt1": 0.5,
+  "hitAt1Interval": {
+    "passed": 10,
+    "total": 20,
+    "rate": 0.5,
+    "low": 0.2992980081982123,
+    "high": 0.7007019918017877,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.475,
+  "attemptInterval": {
+    "passed": 19,
+    "total": 40,
+    "rate": 0.475,
+    "low": 0.329354701126789,
+    "high": 0.6250263789330753,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 0.95,
+  "dimensions": {
+    "accuracy": {
+      "passed": 19,
+      "total": 40,
+      "rate": 0.475
+    },
+    "format": {
+      "passed": 38,
+      "total": 40,
+      "rate": 0.95
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "OH23HT37NP-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "XQ52HJNEH5-2",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "07JVNIBSB9-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "17VE1HC7Z9-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "2ENZHM7E2X-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "0FOB4CLBT2-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "6GNDSETVY9-0",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "1GTGZ3A3V8-1",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "X85C51OAHA-1",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "9GDGV3U5J4-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "ZX1JN9R9C5-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "2X4C2ZQ4NN-0",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "R20F17BPDI-3",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "KHXS7B1U44-6",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "CSX8vMhbjY-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZNXMeuznz8-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "AQZO503SQJ-1",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "FQX7O9Z3HY-0",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "CK2N607SQT-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "8W1YGC8ZFK-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      }
+    ],
+    "passAllRate": 0.3,
+    "variance": 0.161875
+  }
+}

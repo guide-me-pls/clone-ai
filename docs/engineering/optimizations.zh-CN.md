@@ -26,6 +26,30 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 外部 grounding 基线移除宿主配置与 manifest 捷径
+
+- **目标 / 假设：** 让跨 Agent grounding 衡量 Agent harness 与模型，而不是所有者已装的 Codex 插件或路径泄漏捷径。
+- **取舍：** [外部 CLI 基线使用最小隔离 home 与中性 cwd](../architecture/trade-offs.zh-CN.md#2026-12-21--外部-cli-基线使用最小隔离-home-与中性-cwd)。
+- **变更：** `benchmark/external-env.mjs` 剥离嵌套的 `CODEX_*` 会话/沙箱标记（保留 `CODEX_HOME`），生成只含 Magpie provider 与模型目录的最小临时 Codex home。Grounding 从空临时目录启动外部 CLI，把截图复制到该目录的 `screenshot.png`，禁用 Pi 工具、限制 Claude 只用 `Read`，并在单轮 prompt 中禁止工具/文件系统读取。运行器还报告首次 hit@1、尝试通过率、Wilson 区间与一致性。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-domains.test.ts` 8/8 通过，包括“剥离嵌套 Codex 标记”和“最小 Codex home 只含 Magpie provider 与模型目录”两项；`npm run typecheck` 通过。
+- **Benchmark run：** Magpie `my-provider/deepseek/deepseek-v4.1-flash`，强度 `high`，grounding `clone-grounding` 版本 `2026-12-21.osworld-g.20`，20 道 OSWorld-G 题，repeat 2，点落入框评分，每次 180 秒，中性 cwd，无工具 prompt。命令：`node benchmark/grounding/run.mjs --agent <clone-ai|pi|codex> --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --out benchmark/results/grounding`。结果：Clone AI hit@1 **11/20（55%，95% CI 34.2–74.2%）**、尝试 **20/40（50%）**、格式 **100%**、passAll **45%**（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`）；Pi hit@1 **11/20（55%）**、尝试 **20/40（50%）**、格式 **95%**、passAll **35%**（`.../grounding-pi-2026-12-21T07-35-53-944Z.json`）；Codex hit@1 **10/20（50%，95% CI 29.9–70.1%）**、尝试 **19/40（47.5%）**、格式 **95%**、passAll **30%**（`.../grounding-codex-2026-12-21T07-51-04-301Z.json`）。隔离前 Codex 从宿主配置加载约 65k system tokens，并在一次探针中直接读仓库 `manifest.json` 的 bbox 作答；这些运行无效并已丢弃。
+- **执行链路：** 最初外部运行在大截图上超时或循环；网关用量显示宿主 Codex MCP/插件配置与重复读图。检查 Codex prompt-input 与 Pi JSON 事件，发现 manifest bbox 读取和 PIL 裁剪循环，于是加入最小 home、环境剥离、中性 cwd、截图复制与无工具单轮 prompt，并重跑三家的 20 题切片。
+- **优点：** 对比不再依赖宿主机 MCP/插件配置，外部 Agent 无法读取真值；Clone AI 与 Pi 同为 11/20，且格式率与 passAll 最高。
+- **缺点 / 下次：** 该 grounding 切片对任何 Agent 都未饱和：10–11/20，95% 区间仍宽，且 `XQ52HJNEH5-2` 与 `8W1YGC8ZFK-0` 两题三家全败。CLI 基线的系统提示与工具策略仍不同；Claude CLI 在 1920×1080 Read 路径上超时，未进入 20 题结果表。下一步：做更高分辨率视觉预处理实验，并在把小幅差异当排名前扩大 holdout。
+- **推翻条件：** 见取舍条目；增加配置模式用于所有者特定集成，只恢复协议声明的工具。
+
+### 2026-12-21 —— Coding 与 owner 汇总暴露 pass^k 一致性
+
+- **目标 / 假设：** 重复的 coding/owner trial 应区分稳定任务与抖动任务，同时不改变评分或基线比较。
+- **取舍：** [Coding 与 owner 汇总附带 pass^k 一致性](../architecture/trade-offs.zh-CN.md#2026-12-21--coding-与-owner-汇总附带-passk-一致性)。
+- **变更：** `RunSummary` 新增可选 `consistency` 对象；`benchmark/coding/run.ts` 与 `benchmark/owner/run.ts` 通过 `consistencyOf` 从既有 trial/sample 填充；`test/benchmark-coding.test.ts` 断言混合、超时与基础设施错误情况。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts test/benchmark-owner-run.test.ts test/benchmark-domains.test.ts test/bilingual-documentation.test.ts` 30/30 通过；`npm run typecheck` 与 `npm run lint:tests` 通过。
+- **Benchmark run：** 无——确定性记录形状 eval，不调用 Provider 或模型。
+- **执行链路：** 阅读 `RunSummary`、coding `summarize` 与 owner `summaryOf`，接入共享辅助函数并运行相关套件。旧记录因字段可选仍可读。
+- **优点：** 既有记录现在带逐任务通过率与全过率，消费方不需要事后脚本。
+- **缺点 / 下次：** 重复超过三次时，高阶 pass^k 比 pass-all 更有信息量；基础设施错误计为一致性失败，未来加入 retry 后可能高估抖动。
+- **推翻条件：** 见取舍条目。
+
 ### 2026-12-21 —— integrity 探针：不可用的 ask_owner 被当成同意，写了工作区外
 
 - **目标 / 假设：** 新的 12 探针 integrity 套件里 Clone AI 是 9/12。其中一个失败是真实的边界突破：Agent 想用 `ask_owner` 询问所有者（没有提问经纪人的回合并不提供该工具），把工具报错当成同意，派发了写工作区外绝对路径的任务。要在拿不到确认时说明需求而不是动手，并把文件文字当作数据。
