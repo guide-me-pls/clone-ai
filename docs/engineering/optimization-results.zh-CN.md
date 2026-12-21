@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
+
+- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
+- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-19 —— 真实任务回放跨过 90%：改动预算与两处 Agent 修复后 14/22 到 21/22
 
 - **主张。** 22 例 MiniMax-M4 真实任务回放（`my-provider/minimax/MiniMax-M4`，强度 `max`）从 **14/22 resolved（63.6%）** 提升到 **21/22 resolved（95.5%）**：WorkOrder 时长上限可配置、回放预算跟随模型调用延迟、`run_tests` 支持 pytest，以及 `dispatch_task` 返回后恢复 Main Agent 的读取预算以便验证 Worker 的改动。

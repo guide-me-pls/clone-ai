@@ -1,0 +1,403 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-grounding",
+    "version": "2026-12-21.osworld-g.20",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1490,
+        219
+      ],
+      "tail": "[1490, 219]"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1861,
+        206
+      ],
+      "tail": "[1861, 206]"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1898,
+        225
+      ],
+      "tail": "[1898, 225]"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        237,
+        1044
+      ],
+      "tail": "[237, 1044]"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        343,
+        110
+      ],
+      "tail": "[343, 110]"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1140,
+        533
+      ],
+      "tail": "[1140, 533]"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        95,
+        265
+      ],
+      "tail": "[95, 265]"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        101,
+        243
+      ],
+      "tail": "[101, 243]"
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1898,
+        613
+      ],
+      "tail": "[1898, 613]"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        767,
+        102
+      ],
+      "tail": "[767, 102]"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        184,
+        150
+      ],
+      "tail": "[184, 150]"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        160,
+        316
+      ],
+      "tail": "[160, 316]"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "tail": "The turn was cancelled.\n"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1828,
+        569
+      ],
+      "tail": "[1828, 569]"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        666,
+        383
+      ],
+      "tail": "[666, 383]"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1069,
+        558
+      ],
+      "tail": "[1069, 558]"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        91,
+        438
+      ],
+      "tail": "[91, 438]"
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        516,
+        897
+      ],
+      "tail": "[516, 897]"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1210,
+        318
+      ],
+      "tail": "[1210, 318]"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "tail": "The turn was cancelled.\n"
+    }
+  ],
+  "hitAt1": 0.6,
+  "hitAt1Interval": {
+    "passed": 12,
+    "total": 20,
+    "rate": 0.6,
+    "low": 0.3865815007622531,
+    "high": 0.781193467627183,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.6,
+  "attemptInterval": {
+    "passed": 12,
+    "total": 20,
+    "rate": 0.6,
+    "low": 0.3865815007622531,
+    "high": 0.781193467627183,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 0.9,
+  "dimensions": {
+    "accuracy": {
+      "passed": 12,
+      "total": 20,
+      "rate": 0.6
+    },
+    "format": {
+      "passed": 18,
+      "total": 20,
+      "rate": 0.9
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "OH23HT37NP-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "XQ52HJNEH5-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "07JVNIBSB9-1",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "17VE1HC7Z9-0",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "2ENZHM7E2X-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "0FOB4CLBT2-1",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "6GNDSETVY9-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "1GTGZ3A3V8-1",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "X85C51OAHA-1",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "9GDGV3U5J4-0",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "ZX1JN9R9C5-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "2X4C2ZQ4NN-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "R20F17BPDI-3",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "KHXS7B1U44-6",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CSX8vMhbjY-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZNXMeuznz8-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "AQZO503SQJ-1",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "FQX7O9Z3HY-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CK2N607SQT-2",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "8W1YGC8ZFK-0",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      }
+    ],
+    "passAllRate": 0.6,
+    "variance": 0.24000000000000007
+  }
+}

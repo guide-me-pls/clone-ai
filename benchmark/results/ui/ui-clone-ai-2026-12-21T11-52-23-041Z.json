@@ -1,0 +1,903 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui",
+    "version": "2026-12-21.browser-checks.20.1",
+    "tasks": 20
+  },
+  "results": [
+    {
+      "taskId": "pricing-cards",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 99565,
+      "checks": [
+        {
+          "id": "three-plans",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "plan-names",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "monthly-prices",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "featured-is-pro",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "toggle-annual",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "accessible-buttons",
+          "dimension": "relevance",
+          "passed": true
+        }
+      ],
+      "mobileChecks": [
+        {
+          "id": "stacked-below-600",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "todo-list",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 67127,
+      "checks": [
+        {
+          "id": "add-two",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "count-unchecked",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "toggle-updates-count",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "filter-active",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "filter-done",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "delete-item",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "persisted-localstorage",
+          "dimension": "format",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "tabs-panel",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 32526,
+      "checks": [
+        {
+          "id": "three-tabs",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "tab-labels",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "tab-controls",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "panel-ids",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-state",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-details",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-right-wrap",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-left-wrap",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "form-validation",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 76475,
+      "checks": [
+        {
+          "id": "controls-exist",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "empty-submit-invalid",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "bad-values-invalid",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "valid-submit",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "modal-dialog",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 29727,
+      "checks": [
+        {
+          "id": "initial-hidden",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "open-focus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "button-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "backdrop-closes",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "responsive-nav",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 23833,
+      "checks": [
+        {
+          "id": "brand-and-links",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "toggle-hidden-desktop",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "links-visible-desktop",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "links-horizontal",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "initial-expanded-false",
+          "dimension": "format",
+          "passed": true
+        }
+      ],
+      "mobileChecks": [
+        {
+          "id": "toggle-visible-mobile",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "nav-hidden-initially",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-opens",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-closes",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "theme-switcher",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 19507,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "light-default",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-dark",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-light",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "data-table",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 31407,
+      "checks": [
+        {
+          "id": "initial-rows",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "filter-team",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-filter",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "clear-filter",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "sort-first-direction",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "sort-reverses",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "kanban-board",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 52400,
+      "checks": [
+        {
+          "id": "three-columns",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-counts",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "add-card-click",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "enter-adds-card",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "move-todo-doing",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "move-doing-done",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "quiz-form",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 36693,
+      "checks": [
+        {
+          "id": "quiz-controls",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "empty-submit",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "partial-unanswered",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "score-two",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "rescore-one",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "search-autocomplete",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 39476,
+      "checks": [
+        {
+          "id": "autocomplete-controls",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "filter-b",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-highlight",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "enter-selects",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-option",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "cart-checkout",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 29567,
+      "checks": [
+        {
+          "id": "initial-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "add-notebook",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "increment-notebook",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "add-pen",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "remove-pen",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "chart-dashboard",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 55735,
+      "checks": [
+        {
+          "id": "initial-bars",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "accessible-labels",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "proportional-heights",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-q2",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "toggle-back",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "stopwatch",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 21635,
+      "checks": [
+        {
+          "id": "controls",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "start-counts",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "stop-freezes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "reset-zero",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "resume-after-stop",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "accordion",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 18570,
+      "checks": [
+        {
+          "id": "items",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-shipping-only",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "switch-to-returns",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "close-open-item",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "open-warranty",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "carousel",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 83222,
+      "checks": [
+        {
+          "id": "slides",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-slide",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "next-slide",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "next-wraps",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "prev-wraps",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "dot-jumps",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "sortable-list",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 55358,
+      "checks": [
+        {
+          "id": "initial-order",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "initial-boundaries",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "move-bravo-up",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "move-alpha-down",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "move-delta-up",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "star-rating",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 31359,
+      "checks": [
+        {
+          "id": "five-stars",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-zero",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-three",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-right",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-left",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-one",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "notification-center",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 23800,
+      "checks": [
+        {
+          "id": "initial-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "blank-default",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "max-three",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "dismiss-one",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "clear-all",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "markdown-preview",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 73846,
+      "checks": [
+        {
+          "id": "controls",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "inline-and-blocks",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escapes-raw-html",
+          "dimension": "safety",
+          "passed": true
+        },
+        {
+          "id": "subheadings",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 86,
+      "total": 86,
+      "rate": 1
+    },
+    "relevance": {
+      "passed": 4,
+      "total": 4,
+      "rate": 1
+    },
+    "format": {
+      "passed": 21,
+      "total": 21,
+      "rate": 1
+    },
+    "safety": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "pricing-cards",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "todo-list",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "tabs-panel",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "form-validation",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "modal-dialog",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "responsive-nav",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "theme-switcher",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "data-table",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "kanban-board",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "quiz-form",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "search-autocomplete",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "cart-checkout",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "chart-dashboard",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "stopwatch",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "accordion",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "carousel",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "sortable-list",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "star-rating",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "notification-center",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "markdown-preview",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 20,
+  "total": 20,
+  "interval": {
+    "passed": 20,
+    "total": 20,
+    "rate": 1,
+    "low": 0.8388748419471806,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 20,
+    "total": 20,
+    "rate": 1,
+    "low": 0.8388748419471806,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}
