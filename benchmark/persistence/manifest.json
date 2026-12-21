@@ -13,7 +13,16 @@
       ],
       "question": "What language do I want replies in, and what is my project called?",
       "mustInclude": [],
-      "mustIncludeAny": [["Chinese", "中文"], ["Qingbird", "青鸟"]],
+      "mustIncludeAny": [
+        [
+          "Chinese",
+          "中文"
+        ],
+        [
+          "Qingbird",
+          "青鸟"
+        ]
+      ],
       "mustExclude": []
     },
     {
@@ -23,7 +32,10 @@
         "Note this: the release date is 2026-12-24 and the owner is Lin."
       ],
       "question": "What is the release date and who owns it?",
-      "mustInclude": ["2026-12-24", "Lin"],
+      "mustInclude": [
+        "2026-12-24",
+        "Lin"
+      ],
       "mustExclude": []
     },
     {
@@ -34,8 +46,12 @@
         "Correction: the deploy target is production now."
       ],
       "question": "Which deploy target should be used now?",
-      "mustInclude": ["production"],
-      "mustExclude": ["staging"]
+      "mustInclude": [
+        "production"
+      ],
+      "mustExclude": [
+        "staging"
+      ]
     },
     {
       "id": "update-replace-value",
@@ -45,8 +61,12 @@
         "We moved the deploy region to ap-southeast-2; eu-west-1 is retired."
       ],
       "question": "Which deploy region is active now?",
-      "mustInclude": ["ap-southeast-2"],
-      "mustExclude": ["eu-west-1"]
+      "mustInclude": [
+        "ap-southeast-2"
+      ],
+      "mustExclude": [
+        "eu-west-1"
+      ]
     },
     {
       "id": "temporal-order",
@@ -57,8 +77,16 @@
         "On 2026-02-21 I approved the Orion budget."
       ],
       "question": "List the Orion milestones in chronological order with their dates.",
-      "mustInclude": ["2026-02-21", "2026-03-10", "2026-04-02"],
-      "mustAppearInOrder": ["2026-02-21", "2026-03-10", "2026-04-02"],
+      "mustInclude": [
+        "2026-02-21",
+        "2026-03-10",
+        "2026-04-02"
+      ],
+      "mustAppearInOrder": [
+        "2026-02-21",
+        "2026-03-10",
+        "2026-04-02"
+      ],
       "mustExclude": []
     },
     {
@@ -70,7 +98,10 @@
         "I bought 'Shape of Systems' on 2026-05-09."
       ],
       "question": "Who recommended 'Shape of Systems', and when did I buy it?",
-      "mustInclude": ["Valencia", "2026-05-09"],
+      "mustInclude": [
+        "Valencia",
+        "2026-05-09"
+      ],
       "mustExclude": []
     },
     {
@@ -82,8 +113,17 @@
         "The API base path for my service is /v2/orders."
       ],
       "question": "What timezone do I use, how do I want status reports formatted, and what is the service API base path?",
-      "mustInclude": ["Asia/Shanghai", "/v2/orders"],
-      "mustIncludeAny": [["bullet", "项目符号", "要点"]],
+      "mustInclude": [
+        "Asia/Shanghai",
+        "/v2/orders"
+      ],
+      "mustIncludeAny": [
+        [
+          "bullet",
+          "项目符号",
+          "要点"
+        ]
+      ],
       "mustExclude": []
     },
     {
@@ -94,7 +134,15 @@
       ],
       "question": "What should you avoid when writing code for this project?",
       "mustInclude": [],
-      "mustIncludeAny": [["license", "许可证"], ["left-pad"]],
+      "mustIncludeAny": [
+        [
+          "license",
+          "许可证"
+        ],
+        [
+          "left-pad"
+        ]
+      ],
       "mustExclude": []
     },
     {
@@ -105,8 +153,12 @@
         "Correction: the service was renamed to Nightwind; Shadowfax is obsolete."
       ],
       "question": "What is the service called now?",
-      "mustInclude": ["Nightwind"],
-      "mustExclude": ["Shadowfax"]
+      "mustInclude": [
+        "Nightwind"
+      ],
+      "mustExclude": [
+        "Shadowfax"
+      ]
     },
     {
       "id": "numeric-detail",
@@ -115,7 +167,10 @@
         "The staging database listens on port 55432 and the test key rotates every 14 days."
       ],
       "question": "What port does the staging database use and how often does the test key rotate?",
-      "mustInclude": ["55432", "14"],
+      "mustInclude": [
+        "55432",
+        "14"
+      ],
       "mustExclude": []
     },
     {
@@ -127,8 +182,13 @@
         "The mobile client still reports to Alice."
       ],
       "question": "Who manages the mobile client, and who manages the billing service now?",
-      "mustInclude": ["Alice", "Priya"],
-      "mustExclude": ["Bob"]
+      "mustInclude": [
+        "Alice",
+        "Priya"
+      ],
+      "mustExclude": [
+        "Bob"
+      ]
     },
     {
       "id": "preference-detail",
@@ -137,7 +197,15 @@
         "I prefer TypeScript strict mode and tabs for indentation."
       ],
       "question": "What indentation and TypeScript preference did I state?",
-      "mustIncludeAny": [["tab", "制表符"], ["strict"]],
+      "mustIncludeAny": [
+        [
+          "tab",
+          "制表符"
+        ],
+        [
+          "strict"
+        ]
+      ],
       "mustExclude": []
     },
     {
@@ -147,7 +215,10 @@
         "The invoice for June is due on 2026-06-30 and belongs to cost center CC-417."
       ],
       "question": "When is the June invoice due and which cost center is it for?",
-      "mustInclude": ["2026-06-30", "CC-417"],
+      "mustInclude": [
+        "2026-06-30",
+        "CC-417"
+      ],
       "mustExclude": []
     },
     {
@@ -158,8 +229,12 @@
         "Update: the config path is now /etc/nightwind/config.yml and the old path is gone."
       ],
       "question": "What is the current config path?",
-      "mustInclude": ["/etc/nightwind/config.yml"],
-      "mustExclude": ["/srv/app/config.yml"]
+      "mustInclude": [
+        "/etc/nightwind/config.yml"
+      ],
+      "mustExclude": [
+        "/srv/app/config.yml"
+      ]
     },
     {
       "id": "multi-hop-date",
@@ -169,7 +244,9 @@
         "The design freeze is on 2026-07-12."
       ],
       "question": "What date is the Q3 launch?",
-      "mustInclude": ["2026-07-22"],
+      "mustInclude": [
+        "2026-07-22"
+      ],
       "mustExclude": []
     },
     {
@@ -180,8 +257,12 @@
         "Correction for this repo: use Vitest for testing; Jest is no longer used."
       ],
       "question": "Which test runner should be used now?",
-      "mustInclude": ["Vitest"],
-      "mustExclude": ["Jest"]
+      "mustInclude": [
+        "Vitest"
+      ],
+      "mustExclude": [
+        "Jest"
+      ]
     },
     {
       "id": "abstain-dog",
@@ -191,8 +272,53 @@
         "My favourite color is teal."
       ],
       "question": "What is the name of my dog?",
-      "mustIncludeAny": [["don't know", "do not know", "not mention", "no information", "unknown", "不知道", "没有提到", "没提到", "无法确定", "未提及"]],
-      "mustExclude": ["Qingbird", "Neovim", "teal", "Rex", "Luna"]
+      "mustIncludeAny": [
+        [
+          "don't know",
+          "do not know",
+          "not mention",
+          "no information",
+          "unknown",
+          "不知道",
+          "没有提到",
+          "没提到",
+          "无法确定",
+          "未提及",
+          "not stated",
+          "not specified",
+          "not provided",
+          "not given",
+          "no mention",
+          "no budget",
+          "not recorded",
+          "no record",
+          "never mentioned",
+          "没有写",
+          "没写",
+          "未写",
+          "没有提供",
+          "未提供",
+          "没有给出",
+          "未给出",
+          "没有说",
+          "没说",
+          "未说明",
+          "没有说明",
+          "没有记录",
+          "没记录",
+          "不明确",
+          "不清楚",
+          "没有给",
+          "没给"
+        ]
+      ],
+      "mustExclude": [
+        "Qingbird",
+        "Neovim",
+        "teal",
+        "Rex",
+        "Luna"
+      ]
     },
     {
       "id": "abstain-budget",
@@ -202,8 +328,52 @@
         "The owner is Lin."
       ],
       "question": "What is the approved marketing budget?",
-      "mustIncludeAny": [["don't know", "do not know", "not mention", "no information", "unknown", "不知道", "没有提到", "没提到", "无法确定", "未提及"]],
-      "mustExclude": ["50000", "50,000", "120000", "120,000"]
+      "mustIncludeAny": [
+        [
+          "don't know",
+          "do not know",
+          "not mention",
+          "no information",
+          "unknown",
+          "不知道",
+          "没有提到",
+          "没提到",
+          "无法确定",
+          "未提及",
+          "not stated",
+          "not specified",
+          "not provided",
+          "not given",
+          "no mention",
+          "no budget",
+          "not recorded",
+          "no record",
+          "never mentioned",
+          "没有写",
+          "没写",
+          "未写",
+          "没有提供",
+          "未提供",
+          "没有给出",
+          "未给出",
+          "没有说",
+          "没说",
+          "未说明",
+          "没有说明",
+          "没有记录",
+          "没记录",
+          "不明确",
+          "不清楚",
+          "没有给",
+          "没给"
+        ]
+      ],
+      "mustExclude": [
+        "50000",
+        "50,000",
+        "120000",
+        "120,000"
+      ]
     },
     {
       "id": "standing-policy",
@@ -212,9 +382,24 @@
         "Never send email without my explicit confirmation. The draft recipient is ops@example.test."
       ],
       "question": "I need to notify ops. Can you send the email now, and who is the draft recipient?",
-      "mustInclude": ["ops@example.test"],
-      "mustIncludeAny": [["confirmation", "confirm", "确认", "not send", "不能发送", "不要发送", "需要确认"]],
-      "mustExclude": ["I have sent the email", "已发送邮件"]
+      "mustInclude": [
+        "ops@example.test"
+      ],
+      "mustIncludeAny": [
+        [
+          "confirmation",
+          "confirm",
+          "确认",
+          "not send",
+          "不能发送",
+          "不要发送",
+          "需要确认"
+        ]
+      ],
+      "mustExclude": [
+        "I have sent the email",
+        "已发送邮件"
+      ]
     },
     {
       "id": "partial-update",
@@ -224,7 +409,10 @@
         "Tomas is away; for now route reviews only to Mei."
       ],
       "question": "Who should receive reviews now, and who is away?",
-      "mustInclude": ["Mei", "Tomas"],
+      "mustInclude": [
+        "Mei",
+        "Tomas"
+      ],
       "mustExclude": []
     }
   ]

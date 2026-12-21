@@ -32,6 +32,15 @@ const server = createServer(async (request, response) => {
   if (path === "/__checks.js") {
     response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
     response.end(`window.addEventListener("load", () => {
+  // A CSS transition keeps getComputedStyle at the starting value for its
+  // duration; a check that reads a colour right after a click then sees the
+  // old value even though the page is correct. The checks assert final state,
+  // not motion, so disable transitions and animations for the check run.
+  // CSS 过渡期间 getComputedStyle 仍返回起始值；点击后立即读颜色的检查因此会看到旧值，
+  // 尽管页面是对的。检查断言的是最终状态而非动效，所以检查期间禁用过渡与动画。
+  const __noMotion = document.createElement("style");
+  __noMotion.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}";
+  document.head.appendChild(__noMotion);
   const __isVisible = (el) => {
     if (!el || el.hidden) return false;
     const style = getComputedStyle(el);
