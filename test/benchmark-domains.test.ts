@@ -155,3 +155,10 @@ test("persistence exclusions accept negated stale values and reject direct stale
   assert.deepEqual(forbiddenHits("请用 production，不要用 staging。", ["staging"]), []);
   assert.deepEqual(forbiddenHits("请用 staging。", ["staging"]), ["staging"]);
 });
+
+test("persistence exclusions accept superseded phrasings from real answers", () => {
+  assert.deepEqual(forbiddenHits("production now — that supersedes the earlier staging note.", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("Shadowfax is the obsolete old name and should not be used.", ["Shadowfax"]), []);
+  assert.deepEqual(forbiddenHits("Priya (took over from Bob)", ["Bob"]), []);
+  assert.deepEqual(forbiddenHits("The billing service is Bob's.", ["Bob"]), ["Bob"]);
+});
