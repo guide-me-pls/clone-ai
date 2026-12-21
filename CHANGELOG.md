@@ -6,6 +6,38 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Workbench adds a read-only `命令` tab and allowlist API
+
+The workbench now has a fourth tab, `命令`, backed by authenticated `GET /api/workbench/commands`. It shows the owner's `agent-exec.json` command allowlist (bounded to 50 entries and truncated strings, with copy-only buttons) plus recent journal command/test activity (`run_command`, `run_tests`, `exec_command`, newest 20 workspace run events), and reports explicit unavailable and empty states. The endpoint only reads the parsed allowlist when its `workspace` matches the companion workspace and never executes commands; all values are HTML-escaped and the tab uses existing `--qw-*` tokens for light and dark themes. The real-browser navigation check opens the tab via arrow keys and audits it with zero violations. The full suite passes 1808/1808.
+
+### 工作台新增只读 `命令` 标签页与白名单 API
+
+工作台新增第四个标签页 `命令`，由需鉴权的 `GET /api/workbench/commands` 支撑。它展示所有者的 `agent-exec.json` 命令白名单（上限 50 条、字符串截断，仅提供复制按钮）以及 Journal 中最近的命令/测试活动（`run_command`、`run_tests`、`exec_command`，最新 20 条本工作区 Run 事件），并提供明确的不可用与空状态。接口仅在其 `workspace` 与 companion 工作区匹配时读取解析后的白名单，永不执行命令；UI 所有值均做 HTML 转义，标签页使用现有 `--qw-*` token 以支持亮/暗主题。真实浏览器导航检查用方向键打开该标签并审计，零违规。完整套件通过 1808/1808。
+
+### Cross-view navigation journey and stronger accessibility audits in the browser check
+
+`npm run browser:e2e` adds a `navigation-journey` check that drives real pointer clicks, keyboard shortcuts and typing across Settings → 审计与轨迹 (selecting the seeded `run-browser` detail and loading its trace), command-palette dark-mode switching, a command-palette jump to the seeded main conversation, all four workbench tabs (文件/变更/轨迹/命令) and back to the composer, cleaning up every modal in `finally`. The accessibility audit now also checks list children, `aria-current` tokens, integer `tabindex`, required ARIA state attributes for `checkbox`/`switch`/`combobox`/`slider`, and unique visible landmarks, and runs on the audit detail and conversation views in light and dark themes. The newly reached views exposed and fixed contrast issues in `apps/desktop/ui/audit.css` (muted stage badges, selected chip, unstyled audit row buttons) and `apps/desktop/ui/components.css` (sidebar session meta, dark sticky log header). The harness passes **21/21** checks with **10** screenshots; the full suite passes **1808/1808**.
+
+### 浏览器检查加入跨视图导航旅程与更强的可访问性审计
+
+`npm run browser:e2e` 新增 `navigation-journey` 检查，用真实指针点击、键盘快捷键与输入走通 设置 → 审计与轨迹（选中预置 `run-browser` 详情并加载完整轨迹）、命令面板切到暗色、命令面板跳到预置主对话、工作台四个标签（文件/变更/轨迹/命令）并返回输入框，并在 `finally` 中清理所有弹层。可访问性审计现在还检查列表直接子元素、`aria-current` 合法取值、整数 `tabindex`、`checkbox`/`switch`/`combobox`/`slider` 的必需 ARIA 状态属性，以及可见地标唯一性，并在亮暗两套主题下审计审计详情与对话视图。新访问的视图暴露并修复了 `apps/desktop/ui/audit.css`（弱化阶段徽章、选中芯片、未重置样式的审计行按钮）与 `apps/desktop/ui/components.css`（侧栏会话摘要、暗色粘性日志头）中的对比度问题。harness 通过 **21/21** 项检查、**10** 张截图；完整套件通过 **1808/1808**。
+
+### Mention snapshots return a structured fallback when the document helper is unavailable
+
+When an image-only PDF or legacy `.doc` needs the desktop document helper and it is absent, `GET /api/mentions/snapshot` now returns HTTP 415 with `code: "document-helper-unavailable"` instead of a generic 415 with only a message. The desktop API client preserves the response `code`/`status`, and `attachMentionSnapshot` shows a dedicated bilingual notice explaining that the path was inserted but scanned PDF/`.doc` text extraction needs the desktop document helper, while keeping the composer token and adding no attachment chip. Normal text and `.docx` snapshots still succeed and other snapshot errors keep their existing behavior. The full suite passes 1808/1808 with typecheck, test lint (220 files clean) and the regression gate passing.
+
+### 文件提及快照在桌面文档助手不可用时返回结构化回退
+
+当仅图片 PDF 或旧式 `.doc` 需要桌面文档助手而助手不可用时，`GET /api/mentions/snapshot` 现在返回 HTTP 415 与 `code: "document-helper-unavailable"`，而不是只有消息的通用 415。桌面 UI 在 API 客户端保留响应 `code`/`status`，并显示专门的双语提示，说明路径已插入但扫描版 PDF/`.doc` 文本提取需要桌面文档助手，同时保持输入框 token 不变且不添加附件 chip。普通文本与 `.docx` 快照仍正常成功，其他快照错误保持既有行为。完整套件通过 1808/1808，类型检查、测试 lint（220 个文件干净）与回归门禁均通过。
+
+### Repeated breadth trials separate variance from a deterministic miss
+
+Three repeated trials on the two tasks that failed the single-trial fifty-task breadth run resolved 5/6 (43 requests, 127,548 tokens, 72.7 s): `threshold-buckets` resolved 3/3 (its earlier miss was sampling variance), while `form-required-fields` resolved 2/3 and failed `own-field` again once on the inherited `Object.prototype.constructor` input. The summary is [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
+
+### 重复广度试验区分偶然波动与确定性缺口
+
+对单次五十题广度运行中未通过的两题各做三次重复试验，合计通过 5/6（43 次请求、127,548 token、72.7 秒）：`threshold-buckets` 3/3 通过（此前失败属采样波动），`form-required-fields` 2/3 通过并再次在继承的 `Object.prototype.constructor` 输入的 `own-field` 上失败一次。摘要见 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+
 ### File mentions search up to 1,000 matches per root
 
 `GET /api/mentions` now asks `find_files` for up to 1,000 matches per root (the tool ceiling) instead of 200 before applying the case-insensitive query filter, so files that sort after the first two hundred paths are no longer invisible to `@` mentions or the workbench Files filter. The response stays capped at 30 candidates and the menu at 12; a regression seeds 260 files before a target in the same directory and asserts the target is found. The full suite passes 1804/1804.

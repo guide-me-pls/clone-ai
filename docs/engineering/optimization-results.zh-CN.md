@@ -11,6 +11,30 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
+
+- **主张。** 仅图片 PDF 与旧式 `.doc` 提及快照在桌面文档助手不可用时返回 HTTP 415 与 `code: "document-helper-unavailable"`，桌面 UI 显示专门的双语提示并保留输入框中已插入的 `@path` token、不添加附件 chip；普通文本与 `.docx` 快照仍正常成功。
+- **证据。** `test/companion-control-plane.test.ts` 在 `CLONE_AI_DOCUMENT_TOOL` 未设置时写入 `test/fixtures/scanned.pdf.b64` 与 `sample.doc.b64`：改动前 `code` 为 `undefined`，改动后两者均返回 415、结构化代码且无 `text`，`notes.bin` 仍为不带代码的 415；Companion 套件通过 **42/42**；分支上文档/UI 聚焦套件通过 **88/88**；合并后 `npm test` 通过 **1808/1808**，类型检查、门禁与测试 lint（220 个文件干净）通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及快照以结构化代码报告缺少文档助手) · [执行链路](optimizations.zh-CN.md#2026-12-21--文件提及快照以结构化代码报告缺少文档助手)
+
+## 2026-12-21 —— 工作台只读展示白名单命令与最近命令活动
+
+- **主张。** 工作台新增第四个 `命令` 标签页，由需鉴权的 `GET /api/workbench/commands` 支撑，展示所有者的 `agent-exec.json` 白名单（上限 50 条、字符串截断）与 Journal 中最近命令/测试活动（`run_command`/`run_tests`/`exec_command` 的最新 20 条本工作区 Run 事件），包含明确的不可用/空状态、HTML 转义与仅复制操作；接口永不执行命令。
+- **证据。** 聚焦 API eval 在改动前失败 `404 !== 200`、改动后 1/1 通过；完整 companion control-plane 文件 **42/42**；聚焦 UI eval 在改动前因缺少标签失败、改动后 2/2 通过；完整 UI interaction contract **20/20**；合并后完整套件 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 2/2 通过；合并后的真实浏览器 `navigation-journey` 用方向键打开 `命令` 标签并审计 45 个文本节点，0 违规。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--工作台以只读方式展示命令不授予执行权限) · [执行链路](optimizations.zh-CN.md#2026-12-21--工作台只读命令标签页与白名单-api)
+
+## 2026-12-21 —— 在浏览器 harness 中加入跨视图导航旅程与更多 axe 风格规则
+
+- **主张。** `npm run browser:e2e` 现在会驱动真实的跨视图旅程（设置 → 审计标签 → 预置 `run-browser` 详情 → 完整轨迹 → 命令面板切主题 → 命令面板跳主对话 → 点击与方向键切换工作台文件/变更/轨迹/命令标签 → 输入框），并在亮暗两套主题下用新增确定性 axe 风格规则审计审计详情与对话视图；合并后运行通过 **21/21** 项检查、**10** 张截图、0 可访问性违规，并暴露/修复了审计与任务视图的五处 CSS 对比度缺陷。
+- **证据。** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 Chrome/159 上通过 **21/21** 项检查、**10** 张截图、0 可访问性违规与 0 运行时错误；新检查审计 **135**（审计详情亮色）、**134**（审计详情暗色）、**32**（对话暗色）、**33**（对话亮色）与 **45**（命令标签）个文本节点，0 违规，3 条轨迹项与 1 条日志记录。合并后 `npm test` 通过 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 2/2 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--跨视图导航旅程与更多-axe-风格规则为桌面外壳设闸) · [执行链路](optimizations.zh-CN.md#2026-12-21--在浏览器-harness-中加入跨视图导航旅程与更多-axe-风格规则)
+
+## 2026-12-21 —— 重复广度试验区分偶然波动与确定性缺口
+
+- **主张。** 对两道广度未通过题各做三次重复试验表明：`threshold-buckets` 属采样波动（3/3 通过），而 `form-required-fields` 是真实的继承属性推理缺口（2/3 通过；失败的那次再次在 `{}` 需要 `constructor` 的 `own-field` 上失败）。
+- **证据。** `form-required-fields` 单次广度 0/1 → 重复 **2/3**（一次失败 `own-field`）；`threshold-buckets` 0/1 → **3/3**；合计 5/6 通过，43 次模型请求，127,548 token，72.7 秒，中位数 20.7 秒，p90 32.1 秒，0 错误/超时。原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263…`；提交摘要 [coding-breadth-repeat-2026-12-21.json](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标) · [执行链路](optimizations.zh-CN.md#2026-12-21--重复广度试验区分偶然波动与确定性缺口)
+
 ## 2026-12-21 —— 文件提及搜索扫描到 1,000 匹配上限
 
 - **主张。** `@` 提及与工作台文件筛选现在每根最多检查 1,000 条 `find_files` 匹配而不是只检查前 200 条，因此排在仓库深处的文件也能被发现，同时 30 候选/12 项菜单上限保持有界。

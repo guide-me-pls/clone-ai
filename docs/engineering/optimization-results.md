@@ -15,6 +15,30 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
+
+- **Claim.** Image-only PDF and legacy `.doc` mention snapshots now return HTTP 415 with `code: "document-helper-unavailable"` when the desktop document helper is unavailable, and the desktop UI shows a dedicated bilingual notice while keeping the inserted `@path` token in the composer and adding no attachment chip; normal text and `.docx` snapshots still succeed.
+- **Evidence.** `test/companion-control-plane.test.ts` seeds `test/fixtures/scanned.pdf.b64` and `sample.doc.b64` with `CLONE_AI_DOCUMENT_TOOL` unset: before the change `code` was `undefined`, after both return 415 with the structured code and no `text` field, and `notes.bin` remains 415 without a code; Companion suite passed **42/42**; document/UI focused suites passed **88/88** on the branch; merged `npm test` passed **1808/1808** with typecheck, gate and test lint (220 files clean) passing.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code) · [Execution](optimizations.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code)
+
+## 2026-12-21 — Workbench shows allowlisted commands and recent command activity read-only
+
+- **Claim.** The workbench now has a fourth `命令` tab backed by authenticated `GET /api/workbench/commands`, showing the owner's `agent-exec.json` allowlist (bounded to 50 entries, strings truncated) and recent journal command/test activity (newest 20 workspace run events for `run_command`/`run_tests`/`exec_command`) with explicit unavailable/empty states, HTML escaping and copy-only actions; the endpoint never executes commands.
+- **Evidence.** Focused API eval passed 1/1 after failing `404 !== 200` before; full companion control-plane file **42/42**; focused UI eval passed 2/2 after failing on the missing tab before; full UI interaction contract **20/20**; merged full suite **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2; the merged real-browser `navigation-journey` check opens the `命令` tab via arrow keys and audits 45 text nodes with 0 violations.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-workbench-exposes-commands-read-only-without-execution-authority) · [Execution](optimizations.md#2026-12-21--workbench-read-only-commands-tab-and-allowlist-api)
+
+## 2026-12-21 — Cross-view navigation journey and extra axe-style rules in the browser harness
+
+- **Claim.** `npm run browser:e2e` now drives a real cross-view journey (Settings → audit tab → seeded `run-browser` detail → full trace → command-palette theme switch → command-palette jump to the main conversation → workbench 文件/变更/轨迹/命令 tabs via click and arrow keys → composer) and audits the audit detail and conversation views in both light and dark themes with additional deterministic axe-style rules; the merged run passes **21/21** checks with **10** screenshots and 0 accessibility violations, and exposed/fixed five CSS contrast defects in audit and task views.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **21/21** checks, **10** screenshots, 0 accessibility violations and 0 runtime errors on Chrome/159; the new check audited **135** text nodes (audit detail light), **134** (audit detail dark), **32** (conversation dark), **33** (conversation light) and **45** (commands tab) with 0 violations, 3 trace items and 1 log entry. Merged `npm test` passed **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-in-the-browser-harness)
+
+## 2026-12-21 — Repeated breadth trials separate variance from a deterministic miss
+
+- **Claim.** Three repeated trials on the two breadth misses show `threshold-buckets` was sampling variance (3/3 resolved) while `form-required-fields` is a real inherited-property reasoning gap (2/3 resolved; the failed attempt again failed `own-field` on `{}` with required `constructor`).
+- **Evidence.** `form-required-fields` 0/1 in the single-trial breadth run → **2/3** in repeats (failed `own-field` once); `threshold-buckets` 0/1 → **3/3**; combined 5/6 resolved, 43 model requests, 127,548 tokens, 72.7 s, median 20.7 s, p90 32.1 s, 0 errors/timeouts. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263…`; committed summary [coding-breadth-repeat-2026-12-21.json](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--repeated-breadth-trials-separate-variance-from-a-deterministic-miss)
+
 ## 2026-12-21 — File mention search scans the full 1,000-match ceiling
 
 - **Claim.** `@` mentions and the workbench Files filter now inspect up to 1,000 `find_files` matches per root instead of only the first 200, so files sorted deep in a repository are discoverable while the 30-candidate/12-item menu caps stay bounded.

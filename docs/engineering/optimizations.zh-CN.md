@@ -26,6 +26,71 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
+
+- **目标 / 假设：** 用诚实、显式的结构化回退收尾"仅图片 PDF 与 `.doc` 提及提取依赖桌面文档助手"的缺口，而不是原始通用 415。结构化 `code` 与专用 UI 提示应告知所有者：路径已插入，但扫描版 PDF/`.doc` 文本提取需要桌面助手，同时不附加原始字节或空快照。
+- **取舍：** [文件提及快照以结构化代码报告缺少文档助手](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及快照以结构化代码报告缺少文档助手)。
+- **变更：** `src/main-agent/document-extract.ts` 新增 `DOCUMENT_HELPER_UNAVAILABLE_CODE`、缺少助手或 spawn `ENOENT` 时抛出的类型化 `DocumentHelperUnavailableError`，以及失败 `BinaryExtractionResult` 上的可选 `code`。`src/companion-server.ts` 仅在 `GET /api/mentions/snapshot` 透传该代码。`apps/desktop/ui/app.js` 在 `api()` 保留 `code`/`status`，并让 `attachMentionSnapshot` 遇到该代码或规范助手消息时显示专用提示，保持路径 token 与附件列表不变。`src/desktop/ui-locale.ts` 新增双语 `mention-document-helper-unavailable` 文案。测试：`test/companion-control-plane.test.ts`、`test/document-extract.test.ts`、`test/ui-interaction-contract.test.ts`，以及 `benchmark/gate/test-lint-allow.json` 行号更新。
+- **Eval：** 改动前新断言失败（`actual undefined, expected "document-helper-unavailable"`，415 仅有 `error`）；改动后聚焦快照测试通过；合并后 `test/companion-control-plane.test.ts` **42/42** 通过；分支上文档/UI 聚焦套件 **88/88** 通过；合并后完整套件 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过；普通文本与 `.docx` 快照仍以 200 成功，`notes.bin` 仍为不带代码的 415。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API 与 UI 契约回归 eval。
+- **执行链路：** 委派给隔离子 Agent（Darwin），worktree `/private/tmp/parity-gaps/doc-fallback`。子 Agent 先补失败回归，再实现类型化错误与代码透传、在 `api()` 保留 `code`/`status`、添加双语提示与 VM 测试，运行聚焦/完整套件与门禁，提交 `bf80e02` 并提供双语文档块；主 Agent cherry-pick 为 `df1b760`，仅解决共享 test-lint 白名单行号。未产生 Provider 成本。
+- **优点：** 明确的机器可读回退（`code: "document-helper-unavailable"`），不含原始字节或空快照的变通；其他快照失败保持既有状态码与载荷；UI 把助手不可用与通用失败区分开，同时保留路径 token 与附件预算。
+- **缺点 / 下次：** UI 为了兼容旧版 Daemon 仍在结构化代码之外保留消息正则，其他快照失败也还没有共享错误码枚举；由于没有桌面助手，真实 OCR/`.doc` 成功路径未重跑。
+- **推翻条件：** 若文档提取迁移到服务端且不再依赖桌面助手，或所有快照失败改用共享的结构化错误码契约，则移除或替换此回退；若旧版 Daemon 不再可能出现，则去掉 UI 消息正则，只依赖结构化 `code`。
+
+### 2026-12-21 —— 工作台只读命令标签页与白名单 API
+
+- **目标 / 假设：** 通过在只读工作台中展示所有者白名单命令与最近命令/测试活动，补齐"只读终端/命令面板"缺口，同时不授予 UI 任何执行权限。
+- **取舍：** [工作台以只读方式展示命令，不授予执行权限](../architecture/trade-offs.zh-CN.md#2026-12-21--工作台以只读方式展示命令不授予执行权限)。
+- **变更：** `src/companion-server.ts` 新增需鉴权的 `GET /api/workbench/commands`，返回 `{ available, reason, commands, recent }`：命令来自 `<dataDirectory>/agent-exec.json`（`loadAgentExecConfig`/`agentExecConfigPath`），校验规范化工作区匹配，限制 50 条并截断字符串；最近活动配对 Journal 中 `run_command`/`run_tests`/`exec_command`（含 MCP 限定名）的 `agent.tool_started`/`agent.tool_completed`，按序号取最新 20 条，仅限本工作区 `run.created` Run id。`apps/desktop/ui/index.html`、`app.js` 与 `workbench.css` 增加第四个 `命令` 标签页、`loadWorkbenchCommands`/`renderWorkbenchCommands`、转义、仅复制按钮、空/不可用状态、刷新接线与 `--qw-*` token 样式。测试扩展 `test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts`。
+- **Eval：** 改动前（基线 `224a4db`）聚焦 API 测试失败 `404 !== 200`，聚焦 UI 测试因缺少标签/接线失败。改动后聚焦 API 1/1、聚焦 UI 2/2；完整 companion control-plane **42/42**；完整 UI interaction contract **20/20**；合并后完整套件 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过；合并后的真实浏览器 `navigation-journey` 检查用方向键打开 `命令` 标签并在其中审计 **45** 个文本节点，0 违规。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API 与 UI 契约测试 eval。
+- **执行链路：** 委派给隔离子 Agent（Ptolemy），worktree `/private/tmp/parity-gaps/terminal`。子 Agent 定位白名单加载器，先写失败 API/UI 测试，实现只读端点与第四标签，修正重复辅助函数与类型窄化错误，平移两处 test-lint 白名单行号，运行聚焦套件/类型检查/lint，提交 `a19463b` 并写双语文档块；主 Agent cherry-pick 为 `003ffc7`（仅解决共享白名单冲突），并扩展浏览器导航检查审计新标签。未产生 Provider 成本。
+- **优点：** 通过既有只读来源补上只读命令可见性；单一鉴权处理器；无新依赖、无执行路径、响应有界、工作区收束、UI 全量转义；浏览器 harness 现在在暗色下覆盖新标签。
+- **缺点 / 下次：** 最近活动只包含带 `run.created` id 的 Run 级 Journal 事件；白名单未按 `mcp.json` 启用状态过滤；按设计未加入执行或交互式终端。
+- **推翻条件：** 若所有者需要从工作台启动或停止命令（需另行设计带显式审批的执行接口），若命令元数据需对本地 companion UI 保密，或若白名单迁出 `agent-exec.json` / Journal 不再记录工具事件，则应推翻。
+
+### 2026-12-21 —— 在浏览器 harness 中加入跨视图导航旅程与更多 axe 风格规则
+
+- **目标 / 假设：** 通过在无头 Chrome 中驱动真实点击、键盘快捷键与主题/视图切换，补上剩余的多页面/跨路由 E2E 与 axe 级审计缺口，同时保持既有浏览器检查及其契约不变。
+- **取舍：** [跨视图导航旅程与更多 axe 风格规则为桌面外壳设闸](../architecture/trade-offs.zh-CN.md#2026-12-21--跨视图导航旅程与更多-axe-风格规则为桌面外壳设闸)。
+- **变更：** `scripts/desktop-browser-check.mjs` 为 `main-agent-conversation` 预置一条回合记录，新增 CDP 指针辅助 `clickSelector`，在 `accessibilityAuditExpression` 增加五条确定性规则（`list`、`aria-current`、`tabindex`、`aria-required-attr`、`landmark-unique`），对比度诊断补充解析后的背景色，并新增带 `finally` 清理的 `navigation-journey` 检查；合并后的 harness 还会走查第四个 `命令` 标签并审计它。`apps/desktop/ui/audit.css` 修复审计详情对比度（`--au-mute` 改为 `#667085`、选中芯片改为 `var(--accent-ink)`、重置 `.au-row` 按钮样式）；`apps/desktop/ui/components.css` 修复 `.session-meta` 为 `var(--muted)`、粘性 `.log-entry-head` 为 `var(--surface)` / `var(--line)`。
+- **Eval：** 变更前通过 **20/20** 项检查、6 张截图；合并后通过 **21/21** 项检查、**10** 张截图，0 可访问性违规、0 运行时错误；新检查审计亮色审计详情 **135**、暗色 **134**、暗色对话 **32**、亮色对话 **33**、命令标签 **45** 个文本节点，记录 3 条轨迹项与 1 条日志记录，通过点击与方向键切换文件/变更/轨迹/命令标签并返回输入框。`node --check` 通过，`npm run lint:tests` 220 个文件干净，`npm run typecheck` 通过，`npm run gate` PASS，合并后 `npm test` **1808/1808**，辅助测试 **6/6**。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的真实浏览器、单元与 lint eval。
+- **执行链路：** 委派给隔离子 Agent（Lagrange），worktree `/private/tmp/parity-gaps/e2e`。子 Agent 阅读 harness 与 UI 钩子，加入点击辅助、五条规则与旅程检查，多轮运行 harness 并修复 `audit.css`/`components.css` 中真实的亮暗对比度缺陷，运行完整套件/门禁，提交 `f470859` 并提供双语文档块；主 Agent cherry-pick 为 `4e52741`，并在合并命令标签工作后追加其审计。未产生 Provider 成本。
+- **优点：** 真实覆盖设置、审计详情、命令面板、对话与全部四个工作台标签之间的指针/键盘/焦点流转；审计四种新视图/主题组合与命令标签；发现并修复真实对比度缺陷且不改 `app.js`/`index.html`；保留既有检查 id；`finally` 清理避免级联失败。
+- **缺点 / 下次：** 可访问性审计仍是手写 axe 风格子集而非完整 axe-core；旅程依赖预置夹具 id 与 data 属性；220 ms 过渡等待基于时间；命令面板主题动作后焦点留在隐藏输入框（已规避未修改）；新视图截图未做像素基线。
+- **推翻条件：** 若接受浏览器测试依赖或外壳超出该规则子集，则用 axe-core 和/或 Playwright 替换；新增路由/弹层/工作台标签时扩展检查；预置会话 id 或稳定 data 属性变化时更新或移除选择器。
+
+### 2026-12-21 —— 重复广度试验区分偶然波动与确定性缺口
+
+- **目标 / 假设：** 对单次五十题广度运行中未通过的两题（`form-required-fields`、`threshold-buckets`）各重跑三次，判断每个缺口是确定性推理缺口还是采样波动。
+- **取舍：** [冻结二十道不同类型的代码题和实测目标](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)。无代码改动；在提交 `224a4db` 上测量同一冻结协议。
+- **变更：** 无代码改动。重复试验在干净 worktree 的提交 `224a4db`（`dirty: false`）上运行；提交摘要为 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+- **Eval：** 6 次试验（2 题 × repeat 3）：**5/6 通过**（合并 pass@1 0.833）。`form-required-fields` 通过 **2/3**（第 1 次仍失败 `own-field`——继承的 `Object.prototype.constructor` 被当成存在，与首次失败一致）；`threshold-buckets` 通过 **3/3**（此前单次失败属采样波动）。43 次模型请求、127,548 token、墙钟 72.7 秒、中位数 20.7 秒、p90 32.1 秒，0 超时/基础设施/Provider 错误。
+- **Benchmark run：**
+  - **命令：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash \
+      --dataset benchmark/coding/breadth/manifest.json \
+      --only form-required-fields,threshold-buckets --repeat 3 --concurrency 2 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+  - **Provider / 模型 / 强度：** 本地 Magpie 网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 与 native worker 强度 `high`，temperature 0，种子 20261214。
+  - **数据集 / 切分 / 版本 / 任务 id：** `clone-coding-breadth`，development，`c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`；任务 `form-required-fields`、`threshold-buckets`；`repeat: 3`，并发 2。
+  - **评分参数：** 与五十题运行相同的可执行检查与单次上限（180,000 ms、24 次调用、4,096 输出 token）；评分镜像 `sha256:a267362a…`（`linux/arm64`），agentVersion `11edb49f…`，evaluatorVersion `906b1387…`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro，18 核，24 GB），本地 Docker；墙钟 72.7 秒。
+  - **结果文件：** 原始 `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263686f83963ce009982802158caa0c2ba33ca76cf07cfbd7cc68db08d3`；提交摘要 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+  - **指标 / 前后对比：** `form-required-fields` 单次广度 0/1 → 本次 2/3（仍有一次失败 `own-field`）；`threshold-buckets` 0/1 → 3/3（属于波动而非系统性缺口）。
+- **执行链路：** 为此任务启动了子 Agent，但其沙箱无法访问 Docker socket（`unix:///Users/qihoo/.docker/run/docker.sock` 权限拒绝），因此按指示停止；主 Agent 在干净 worktree `/private/tmp/parity-gaps/bench` 用提权会话运行上面的精确命令，检查六次试验并保存原始报告与摘要。测量本身未改动代码或文档；按网关列出的 DeepSeek V4.1 Flash 价格 token 成本至多约 $0.08。
+- **优点：** 区分了确定性推理缺口（`own-field` 需要 `Object.hasOwn`）与普通采样波动（`threshold-buckets`）；重复运行给出每题 3 次观察而不是凭单次猜测。
+- **缺点 / 下次：** 每题三次仍是小样本；未尝试用提示或 Agent 改动修复继承属性行为，因为那会在没有通用规则的情况下过拟合冻结基准。
+- **推翻条件：** 当模型、强度或数据集版本变化时重跑；只能通过带配对前后 eval 的通用 Agent 改进解决 `own-field`，而不是针对单题的提示微调。
+
 ### 2026-12-21 —— 文件提及搜索扫描到 1,000 匹配上限
 
 - **目标 / 假设：** 让 `@` 提及与工作台文件筛选搜索整个普通仓库，而不是只扫描 `find_files` 的前 200 条匹配。

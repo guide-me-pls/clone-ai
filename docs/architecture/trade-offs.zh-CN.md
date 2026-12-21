@@ -5,6 +5,36 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
+
+**决定。** 当 `GET /api/mentions/snapshot` 因桌面文档助手（用于扫描版 PDF OCR 与旧式 `.doc`）不可用而提取二进制文档失败时，返回 HTTP 415，响应体为 `{ error: <既有清晰消息>, code: "document-helper-unavailable" }`，而不是没有 `code` 的 415。`extractBinaryDocuments` 现在携带可选的结构化失败代码（`DOCUMENT_HELPER_UNAVAILABLE_CODE`）：`resolveDocumentTool()` 找不到助手，或启动已配置助手时出现 `ENOENT`，都会抛出带代码的类型化错误。桌面 API 客户端在抛出的错误上保留响应体的 `code` 与 HTTP `status`，`attachMentionSnapshot` 显示专门的双语提示（新增 `mention-document-helper-unavailable` 中英文文案），同时保持输入框里已插入的 `@path` 路径不变，也不添加附件 chip。其他提取失败保持既有 415 行为且不带 `code`。否决的备选：只返回通用 415、回退原始字节、在服务端 OCR 或新增依赖、返回 200 加空文本。
+
+**依据。** 回归测试 `test/companion-control-plane.test.ts`（清除 `CLONE_AI_DOCUMENT_TOOL`）请求 `test/fixtures/scanned.pdf.b64` 与 `sample.doc.b64` 快照：改动前返回 HTTP 415 且没有 `code`；改动后两者均返回 415 与 `code: "document-helper-unavailable"`，同时普通文本与 `.docx` 快照仍以 200 成功，`notes.bin` 仍返回不带 `code` 的 415。`test/document-extract.test.ts` 覆盖两种模式的结构化代码；`test/ui-interaction-contract.test.ts` 检查专用提示与 `api()` 保留 `code`/`status`。合并后完整套件通过 **1808/1808**；类型检查、测试 lint（220 个文件干净）与门禁均通过。
+
+**代价与护栏。** 不新增依赖、不回退原始字节、不新增文件系统或网络路径。快照仍拒绝超过 10 MB 的文件并保留既有字符上限；结构化 `code` 是增量字段，只在助手不可用失败时出现。UI 的消息正则只匹配规范的助手消息，使仅返回原始 415 消息的旧版 Daemon 也能显示专用提示。
+
+**推翻条件。** 若文档提取迁移到服务端且不再依赖桌面助手，或所有快照失败改用共享的结构化错误码契约，则移除或替换此回退；若旧版 Daemon 不再可能出现，则去掉 UI 消息正则，只依赖结构化 `code`。
+
+## 2026-12-21 —— 工作台以只读方式展示命令，不授予执行权限
+
+**决定。** 新增需鉴权的 `GET /api/workbench/commands` 与工作台第四个标签页 `命令`，只读展示所有者的 `agent-exec.json` 白名单与 Journal 中最近的命令/测试工具活动。接口永不执行命令，也不返回执行控制；浏览器 UI 不持有任何执行权限。否决的备选：(a) 从浏览器复用 agent-exec MCP 工具——会让 Web UI 获得执行权限并绕过 Worker 步骤风险边界；(b) 另建命令历史文件——与 Journal 重复且偏离真实审计轨迹；(c) 只展示白名单不展示最近活动——所有者无法知道命令是否真的运行过、属于哪个 Run、结果如何。
+
+**依据。** 变更前工作台只有文件、变更与运行轨迹；白名单只存在于 `<dataDirectory>/agent-exec.json`（由 `src/mcp/agent-exec-server.ts` 的 `loadAgentExecConfig` 解析），命令工具调用只存在于 Journal 的 `agent.tool_started`/`agent.tool_completed` 事件。新增的聚焦契约测试在基线 `224a4db` 上失败（API 路由 404；命令标签页不存在），实现后通过（聚焦 API 1/1，完整 companion control-plane 文件 **42/42**；完整 UI interaction contract 文件 **20/20**）。真实浏览器导航检查现在也会用方向键切到 `命令` 标签并在其中审计 45 个文本节点，0 违规。
+
+**代价与护栏。** 接口沿用现有 companion bearer 鉴权门禁（匿名请求返回 401）。只有当配置的 `workspace` 与 companion 工作区规范化路径一致时才读取解析后的白名单；缺失、不可读、无效或属于其他工作区的配置返回 `available:false` 与不暴露文件路径的简短原因（仍返回最近活动）。白名单上限 50 条，展示字符串会截断（name 80、command/cwd 300、summary 240 字符）。最近活动仅限命令/测试工具（`run_command`、`run_tests`、`exec_command`，含 MCP 限定名），按 Journal 序号取最新 20 条，且仅包含本工作区 Journal 中存在 `run.created` 事件的 Run id。UI 所有渲染值都经 HTML 转义，仅提供复制操作。
+
+**推翻条件。** 若所有者需要从工作台启动或停止命令（需另行设计带显式审批的执行接口），若命令元数据需对本地 companion UI 保密，或若白名单迁出 `agent-exec.json` / Journal 不再记录工具事件，则应推翻。
+
+## 2026-12-21 —— 跨视图导航旅程与更多 axe 风格规则为桌面外壳设闸
+
+**决定。** 为 `scripts/desktop-browser-check.mjs` 增加 `navigation-journey` 检查，用真实指针点击、键盘快捷键与输入驱动跨视图流转：从初始预置任务视图按 `Ctrl+,` 打开设置并进入「审计与轨迹」标签，切到运行记录，选中预置的 `run-browser` 审计条目，打开其完整轨迹，在亮/暗两套主题下审计审计详情；通过命令面板切到暗色；用命令面板跳到预置的 `main-agent-conversation`；用点击与方向键切换工作台「文件/变更/轨迹/命令」标签；最后返回输入框。每个弹层/工作台状态都在 `finally` 块清理。同时扩展 `accessibilityAuditExpression` 的确定性 axe 风格规则：可见 `ul`/`ol` 的直接子元素必须是 `li`/`script`/`template`；`aria-current` 只能是 `page|step|location|date|time|true|false`；所有 `[tabindex]` 必须是整数；外壳使用的角色必须携带必需状态（`checkbox`/`switch` 需要 `aria-checked`，`combobox` 需要 `aria-expanded`，`slider` 需要 `aria-valuenow`）；两个可见地标不得拥有相同角色与可访问名称。否决的备选：引入 Playwright/axe-core、只用 jsdom、在 `app.js`/`index.html` 硬编码新测试 id、跳过预置对话。
+
+**依据。** 变更前 harness 通过 **20/20** 项检查、6 张截图。变更并合并后通过 **21/21** 项检查、**10** 张截图，Chrome/159 上约 8–12 秒；新检查在亮色审计详情审计 **135** 个文本节点、暗色审计详情 **134** 个、暗色对话视图 **32** 个、亮色对话视图 **33** 个，均 0 违规，合并后还审计 `命令` 标签（45 节点）。访问这些视图暴露了真实对比度缺陷并在 CSS 中最小修复：`.session-meta` 在亮色侧栏为 `#9c9c9c`（改为 `var(--muted)`）；审计阶段数字徽章白字配 `--au-mute: #8791a1`（改为 `#667085`）；选中的审计芯片白字配暗色强调色（改为 `var(--accent-ink)`）；未重置样式的 `<button class="au-row">` 使用暗色 `ButtonFace` `#6b6b6b`（改为透明并重置字体）；粘性 `.log-entry-head` 在暗色仍为 `#fff`（改为 `var(--surface)` / `var(--line)`）。选中的会话行背景有 140 ms 过渡，因此检查在切主题后等待 220 ms。
+
+**代价与护栏。** 不调用 Provider；单次 harness 约 8–12 秒，并新增四张截图。新规则是有界的确定性 DOM/计算样式扫描；审计在亮暗两套主题的真实视图上运行；清理逻辑即使失败也会关闭弹层、工作台并恢复亮色主题。导航检查依赖预置的 `run-browser`、预置的 `main-agent-conversation` 回合与现有元素 id；重命名时需同步更新选择器。不加新 npm 依赖，本步未修改 `app.js`/`index.html`。
+
+**推翻条件。** 若接受浏览器测试依赖或外壳超出该规则子集，则用 axe-core 和/或 Playwright 替换；新增路由/弹层/工作台标签时扩展检查；预置会话 id 或稳定 data 属性变化时更新或移除选择器。
+
 ## 2026-12-21 —— 文件提及搜索扫描到工具 1,000 匹配上限
 
 **决定。** 把 `GET /api/mentions` 背后的 `find_files` 扫描从每根 200 条提高到 1,000 条匹配（工具上限），保留内存中的大小写不敏感子串过滤，以及既有 30 个候选响应与 12 项菜单上限。否决的备选：(a) 为所有工作区文件建内存或磁盘索引——新增缓存与失效通道；(b) 给 `find_files` Kernel 工具加子串参数——改变面向模型的工具 Schema 与 MCP 契约；(c) 无界遍历——破坏有界搜索护栏。
