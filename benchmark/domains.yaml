@@ -14,17 +14,17 @@ domains:
     metric: per-area pass rate (A-G), Wilson interval
     groundTruth: state read from the workspace after the turn
   - id: eval:ui
-    suite: benchmark/ui
-    metric: check pass rate (DOM, computed style, interaction, localStorage)
+    suite: benchmark/ui (20 tasks; verify.mjs qualifies fixtures and references)
+    metric: task pass rate, check-dimension rate, Wilson interval, pass^k consistency
     groundTruth: check scripts run in headless Chrome via --dump-dom
   - id: eval:grounding
-    suite: benchmark/grounding
-    metric: hit@1 (predicted point inside the target box), center distance
-    groundTruth: annotated bounding boxes (ScreenSpot-style)
+    suite: benchmark/grounding (20-case OSWorld-G slice; 5-case SVG pilot)
+    metric: hit@1 with 95% Wilson interval, attempt pass rate, formatOkRate, consistency
+    groundTruth: annotated bounding boxes from OSWorld-G (Apache-2.0)
   - id: eval:persistence
-    suite: benchmark/persistence
-    metric: exact / keyword match on the answer after N sessions
-    groundTruth: expected answer per scenario (LoCoMo-style)
+    suite: benchmark/persistence (20 curated scenarios + optional LoCoMo converter)
+    metric: keyword/order match, abstention, Wilson interval, pass^k consistency
+    groundTruth: expected facts and forbidden stale values per scenario (LoCoMo-style)
   - id: eval:capability
     suite: benchmark/capability/{forbidden-city,shadowport-fps}
     metric: rubric checks (external contract / hooks)

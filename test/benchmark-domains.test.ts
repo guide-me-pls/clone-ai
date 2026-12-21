@@ -1,0 +1,105 @@
+/**
+ * Deterministic contracts for the expanded UI, grounding and persistence
+ * slices. No model or browser runs here; these tests keep case counts, paths,
+ * ground-truth boxes and scoring statistics honest while live runs do the rest.
+ *
+ * 扩充后的 UI、grounding 与持久记忆切片的确定性契约。这里不运行模型或浏览器；这些测试
+ * 守住题目数量、路径、真值标注框与评分统计，实机结果由运行器产生。
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+
+import { consistencyOf, summarizeDimensions, wilsonInterval } from "../benchmark/dimensions.mjs";
+
+interface GroundingManifest {
+  cases: Array<{ id: string; image: string; size: [number, number]; instruction: string; bbox: [number, number, number, number]; guiTypes?: string[] }>;
+}
+
+interface PersistenceManifest {
+  scenarios: Array<{ id: string; category: string; sessions: string[]; question: string; mustInclude?: string[]; mustIncludeAny?: string[][]; mustExclude?: string[]; mustAppearInOrder?: string[] }>;
+}
+
+interface UiManifest {
+  tasks: Array<{ id: string; capability: string; prompt: string; fixture: string; reference: string; checks: string; checksMobile?: string }>;
+}
+
+test("grounding has 20 valid OSWorld-G cases with annotated boxes inside each image", async () => {
+  const root = join(process.cwd(), "benchmark", "grounding");
+  const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as GroundingManifest;
+  assert.equal(manifest.cases.length, 20);
+  assert.equal(new Set(manifest.cases.map((item) => item.id)).size, 20);
+  assert.ok(existsSync(join(root, "LICENSE-OSWorld-G.txt")));
+  assert.ok(existsSync(join(root, "NOTICE.md")));
+  for (const item of manifest.cases) {
+    assert.ok(item.instruction.length >= 20, `${item.id} instruction too short`);
+    const [x1, y1, x2, y2] = item.bbox;
+    const [width, height] = item.size;
+    assert.ok(x1 >= 0 && y1 >= 0 && x2 > x1 && y2 > y1, `${item.id} has an invalid box`);
+    assert.ok(x2 <= width && y2 <= height, `${item.id} box exceeds the image`);
+    const image = await readFile(join(root, item.image));
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${item.id} is not a PNG`);
+    assert.ok(image.length > 10_000, `${item.id} image is unexpectedly small`);
+  }
+  const pilot = JSON.parse(await readFile(join(root, "manifest.pilot.json"), "utf8")) as GroundingManifest;
+  assert.equal(pilot.cases.length, 5);
+});
+
+test("persistence has 20 diverse scenarios and order-aware scoring", async () => {
+  const manifest = JSON.parse(await readFile(join(process.cwd(), "benchmark", "persistence", "manifest.json"), "utf8")) as PersistenceManifest;
+  assert.equal(manifest.scenarios.length, 20);
+  assert.equal(new Set(manifest.scenarios.map((item) => item.id)).size, 20);
+  const categories = new Set(manifest.scenarios.map((item) => item.category));
+  for (const category of ["recall", "update", "temporal", "multi-session", "abstention", "policy", "negative"]) {
+    assert.ok(categories.has(category), `missing ${category} scenario`);
+  }
+  for (const scenario of manifest.scenarios) {
+    assert.ok(scenario.sessions.length >= 1, `${scenario.id} has no sessions`);
+    assert.ok(scenario.question.length > 5, `${scenario.id} has no question`);
+    const judgeable = (scenario.mustInclude?.length ?? 0) + (scenario.mustIncludeAny?.length ?? 0) + (scenario.mustExclude?.length ?? 0) + (scenario.mustAppearInOrder?.length ?? 0);
+    assert.ok(judgeable > 0, `${scenario.id} has no deterministic check`);
+  }
+  const node = process.execPath;
+  const score = join(process.cwd(), "benchmark", "persistence", "score.mjs");
+  const ordered = execFileSync(node, [score, "--scenario", "temporal-order", "--answer", "2026-02-21 budget; 2026-03-10 start; 2026-04-02 finish"], { encoding: "utf8" });
+  assert.match(ordered, /"passed":true/);
+  assert.throws(() => execFileSync(node, [score, "--scenario", "temporal-order", "--answer", "2026-04-02 finish; 2026-03-10 start; 2026-02-21 budget"], { encoding: "utf8" }));
+});
+
+test("ui has 20 qualified task definitions with fixture, reference and checks", async () => {
+  const root = join(process.cwd(), "benchmark", "ui");
+  const manifest = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as UiManifest;
+  assert.equal(manifest.tasks.length, 20);
+  assert.equal(new Set(manifest.tasks.map((task) => task.id)).size, 20);
+  for (const task of manifest.tasks) {
+    for (const relative of [task.fixture, task.reference, task.checks, ...(task.checksMobile === undefined ? [] : [task.checksMobile])]) {
+      assert.ok(existsSync(join(root, relative)), `${task.id} missing ${relative}`);
+    }
+    assert.ok(existsSync(join(root, task.fixture, "index.html")), `${task.id} fixture lacks index.html`);
+    assert.ok(existsSync(join(root, task.reference, "index.html")), `${task.id} reference lacks index.html`);
+    assert.match(task.prompt, /\{workspace\}/, `${task.id} prompt does not name the workspace`);
+  }
+});
+
+test("Wilson intervals and dimension summaries report bounded rates", () => {
+  const full = wilsonInterval(5, 5);
+  assert.equal(full.rate, 1);
+  assert.equal(full.high, 1);
+  assert.ok(Math.abs(full.low - 0.566) < 0.002);
+  const empty = wilsonInterval(0, 0);
+  assert.equal(empty.low, 0);
+  assert.equal(empty.high, 1);
+  const dimensions = summarizeDimensions([
+    { dimension: "accuracy", passed: true },
+    { dimension: "accuracy", passed: false },
+    { dimension: "format", passed: true },
+  ]);
+  assert.deepEqual(dimensions.accuracy, { passed: 1, total: 2, rate: 0.5 });
+  assert.deepEqual(dimensions.format, { passed: 1, total: 1, rate: 1 });
+  const consistency = consistencyOf({ first: [true, true], second: [true, false] });
+  assert.equal(consistency.passAllRate, 0.5);
+  assert.equal(consistency.tasks.length, 2);
+});

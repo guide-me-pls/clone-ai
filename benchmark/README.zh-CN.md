@@ -25,6 +25,27 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
 历史失败衍生的参数契约和跨模块特性。可以先运行 `npm run bench:coding -- qualify` 和
 `npm run bench:coding -- smoke`。详见[代码评测](coding/README.zh-CN.md)。
 
+## 域套件：UI、grounding 与持久记忆
+
+三个评分开发套件衡量编码之外的能力。每个套件都有 20 道题、确定性检查、95% Wilson 区间、
+分维度结果与基于重复的 pass^k 一致性：
+
+- `benchmark/ui/`——20 道浏览器检查 UI 题（响应式布局、无障碍、表单、状态、持久化、
+  图表、计时器与安全 Markdown）。`verify.mjs` 无需模型校准 fixture 与参考实现；
+  `run.mjs` 支持 `clone-ai`、`claude`、`codex` 与 `pi`。
+- `benchmark/grounding/`——来自 OSWorld-G（Apache-2.0）的 20 张真实桌面截图，以点落入
+  标注框的 hit@1 评分。`clone-ai` 通过真实附件链发送图片；原 5 题 SVG 试点保留在
+  `manifest.pilot.json`。
+- `benchmark/persistence/`——20 个跨会话回忆/更新/时间/弃权场景，采用关键词与顺序检查，
+  并提供按需转换 LoCoMo 的脚本（不提交 CC BY-NC 源数据）。
+
+```bash
+node benchmark/ui/verify.mjs
+node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
+```
+
 ## 主 Agent 对比（`npm run bench:main`）
 
 用同一模型与每个任务独立的 clone home，把三条固定 Prompt 分别跑过 Pi 运行时与原生循环：

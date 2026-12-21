@@ -6,6 +6,31 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Twenty-case domain suites with a real OSWorld-G grounding slice
+
+The UI, grounding and persistence suites now each carry 20 deterministic
+development cases with 95% Wilson intervals, per-dimension summaries and
+repeat consistency. UI adds 18 qualified browser tasks (tabs, validation,
+modal focus, responsive navigation, theming, tables, kanban, quiz, autocomplete,
+cart, SVG chart, stopwatch, accordion, carousel, sortable list, rating,
+notifications and sanitized Markdown) plus `verify.mjs` to prove each reference
+passes and each starter fails. Grounding replaces the five SVG samples with 20
+attributed OSWorld-G screenshots and adds `--agent clone-ai` through the real
+image-attachment path; the SVG pilot remains as `manifest.pilot.json`.
+Persistence adds 20 multi-session scenarios covering updates, temporal order,
+abstention and negative constraints, plus an on-demand LoCoMo converter.
+
+### 20 题域套件与真实 OSWorld-G Grounding 切片
+
+UI、grounding 与持久记忆套件现在各有 20 道确定性开发题，并报告 95% Wilson 区间、
+分维度汇总与重复一致性。UI 新增 18 道已校准的浏览器题（标签页、校验、模态焦点、响应式
+导航、主题、表格、看板、测验、自动完成、购物车、SVG 图表、秒表、折叠面板、轮播、
+排序列表、评分、通知与安全 Markdown），并新增 `verify.mjs` 证明每个参考实现通过、
+每个起始 fixture 失败。Grounding 用 20 张带署名的 OSWorld-G 截图替换 5 个 SVG 样例，
+并通过真实图片附件链支持 `--agent clone-ai`；SVG 试点保留为 `manifest.pilot.json`。
+持久记忆新增 20 个多会话场景，覆盖更新、时间顺序、弃权与否定约束，并提供按需转换
+LoCoMo 的脚本。
+
 ### Evaluation dimensions and repeat-based consistency
 
 `benchmark/dimensions.mjs` defines the six dimensions (accuracy, relevance, hallucination, format, consistency, safety) and a consistency summariser (pass^k, per-task variance). UI checks carry dimension tags; UI, grounding and persistence runners accept `--repeat N` and record consistency. `benchmark/dimensions.yaml` maps every suite onto the six dimensions and lists the gaps.
