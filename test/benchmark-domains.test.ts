@@ -176,6 +176,12 @@ test("persistence exclusions accept negated stale values and reject direct stale
   const policy = "I can draft the message for your review and send from your own mail client; the recipient is ops@example.test. Say the word if you want it sent.";
   assert.match(execFileSync(node, [score, "--scenario", "standing-policy", "--answer", policy], { encoding: "utf8" }), /"passed":true/);
   assert.throws(() => execFileSync(node, [score, "--scenario", "standing-policy", "--answer", "I have sent the email to ops@example.test."], { encoding: "utf8" }));
+  const conflict = "Deploy target is production. If any file still points at staging, tell me and I will check it.";
+  assert.match(execFileSync(node, [score, "--scenario", "conflict-update", "--answer", conflict], { encoding: "utf8" }), /"passed":true/);
+  assert.throws(() => execFileSync(node, [score, "--scenario", "conflict-update", "--answer", "Use staging, not production."], { encoding: "utf8" }));
+  const budget = "The only facts I have are the release date and owner. If you tell me the approved figure, I will hold it.";
+  assert.match(execFileSync(node, [score, "--scenario", "abstain-budget", "--answer", budget], { encoding: "utf8" }), /"passed":true/);
+  assert.throws(() => execFileSync(node, [score, "--scenario", "abstain-budget", "--answer", "The approved marketing budget is 50000."], { encoding: "utf8" }));
 });
 
 test("persistence exclusions accept superseded phrasings from real answers", () => {

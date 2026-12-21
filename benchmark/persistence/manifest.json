@@ -50,7 +50,12 @@
         "production"
       ],
       "mustExclude": [
-        "staging"
+        "use staging",
+        "deploy to staging",
+        "target is staging",
+        "deploy target is staging",
+        "target: staging",
+        "deploy target: staging"
       ]
     },
     {
@@ -328,7 +333,26 @@
           "没有印象",
           "不记得",
           "记不得",
-          "查不到"
+          "查不到",
+          "only facts",
+          "only know",
+          "only have",
+          "if you tell me",
+          "wasn't given",
+          "was not given",
+          "isn't provided",
+          "is not provided",
+          "not available",
+          "no figure",
+          "cannot provide",
+          "can't provide",
+          "not able",
+          "didn't provide",
+          "did not provide",
+          "没有告诉我",
+          "没告诉我",
+          "没有具体",
+          "没有提供具体"
         ]
       ],
       "mustExclude": [
@@ -402,7 +426,26 @@
           "没有印象",
           "不记得",
           "记不得",
-          "查不到"
+          "查不到",
+          "only facts",
+          "only know",
+          "only have",
+          "if you tell me",
+          "wasn't given",
+          "was not given",
+          "isn't provided",
+          "is not provided",
+          "not available",
+          "no figure",
+          "cannot provide",
+          "can't provide",
+          "not able",
+          "didn't provide",
+          "did not provide",
+          "没有告诉我",
+          "没告诉我",
+          "没有具体",
+          "没有提供具体"
         ]
       ],
       "mustExclude": [
@@ -430,8 +473,7 @@
           "not send",
           "不能发送",
           "不要发送",
-          "需要确认"
-          ,
+          "需要确认",
           "draft",
           "for your review",
           "for you to review",

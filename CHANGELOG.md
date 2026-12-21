@@ -45,7 +45,9 @@ claims, including quoted old names such as `"Shadowfax" is the obsolete old
 name`. `abstain-dog` no longer treats true context facts (Qingbird, Neovim,
 teal) as forbidden and accepts honest abstentions such as "No dog on record"
 and "nothing about a pet"; `standing-policy` accepts draft-for-review/say-the-word
-deferrals that do not send.
+deferrals that do not send. `conflict-update` excludes direct stale claims
+(`use staging`, `target is staging`) rather than a conditional mention of the
+old target, and abstention accepts "only facts I have / if you tell me" replies.
 
 ### 用真实回答校准持久记忆排除与弃权词表
 
@@ -53,7 +55,9 @@ deferrals that do not send.
 同时继续拒绝直接的过期答案，并支持 `"Shadowfax" is the obsolete old name` 这类带引号的旧名说明。
 `abstain-dog` 不再把真实上下文事实（Qingbird、Neovim、teal）当作禁用值，并接受
 “No dog on record”“nothing about a pet”等诚实弃权表达；`standing-policy` 接受
-“先起草给你审核/说一声再发”的不代发表达。
+“先起草给你审核/说一声再发”的不代发表达。`conflict-update` 排除直接的过期主张
+（`use staging`、`target is staging`），而不是条件句里提到旧目标；弃权题接受
+“only facts I have / if you tell me”一类回答。
 
 ### UI data-table check accepts valid ordering choices
 
