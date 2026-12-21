@@ -2,12 +2,13 @@
 // Ask an agent to ground an instruction in a screenshot and score hit@1.
 //   node benchmark/grounding/run.mjs --agent clone-ai --model <id> [--task id] [--effort high]
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
+import { externalEnv, prepareCodexHome } from "../external-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -23,6 +24,8 @@ if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const cases = manifest.cases.filter((item) => only === undefined || item.id === only);
 if (cases.length === 0) { console.error("no case selected"); process.exit(2); }
+const codex = agent === "codex" ? await prepareCodexHome({ model, effort, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425" }) : undefined;
+const externalCwd = agent === "clone-ai" ? undefined : await mkdtemp(join(tmpdir(), "clone-ai-grounding-cwd-"));
 
 async function askCloneAi(imagePath, prompt) {
   const workspace = await mkdtemp(join(tmpdir(), "clone-ai-grounding-workspace-"));
@@ -49,26 +52,34 @@ async function askCloneAi(imagePath, prompt) {
   }
 }
 
-function ask(caseItem) {
+async function ask(caseItem) {
   const imagePath = join(here, caseItem.image);
   if (agent === "clone-ai") {
     const prompt = `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
-      + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels.`;
+      + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels. `
+      + "Do not use tools, shell commands, or filesystem reads; answer directly from the attached image.";
     return askCloneAi(imagePath, prompt);
   }
-  const prompt = `The image at ${imagePath} is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
-    + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels.`;
+  const externalImage = join(externalCwd, "screenshot.png");
+  await copyFile(imagePath, externalImage);
+  const prompt = agent === "claude"
+    ? `The image at ${externalImage} is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. Use the Read tool at most once to view it. Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels. Do not run shell commands or use other tools.`
+    : `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels. Do not use tools, shell commands, or filesystem reads; answer directly from the attached image.`;
   const call = agent === "claude"
-    ? { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
+    ? { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--tools", "Read", "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
-      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-i", imagePath, "--", prompt], env: {} }
-      : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, `@${imagePath}`, prompt], env: {} };
+      ? { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-c", `model_reasoning_effort="${effort}"`, "-i", externalImage, "--", prompt], env: {} }
+      : { command: "pi", args: ["-p", "--no-session", "--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes", "--provider", "magpie", "--model", `${model}:${effort}`, `@${externalImage}`, prompt], env: {} };
   return new Promise((resolveRun) => {
-    const child = spawn(call.command, call.args, { env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(call.command, call.args, {
+      ...(externalCwd === undefined ? {} : { cwd: externalCwd }),
+      env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let text = "";
     const collect = (chunk) => { text = (text + chunk.toString("utf8")).slice(-4000); };
     child.stdout.on("data", collect); child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 180_000);
     child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, text }); });
     child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, text: error.message }); });
   });
@@ -114,4 +125,6 @@ await writeFile(path, `${JSON.stringify({
   consistency,
 }, null, 2)}\n`, "utf8");
 console.log(`hit@1 ${firstHits.filter(Boolean).length}/${firstHits.length} (95% CI ${hitAt1.low.toFixed(3)}–${hitAt1.high.toFixed(3)})\nReport: ${path}`);
+if (externalCwd !== undefined) await rm(externalCwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
+if (codex !== undefined) await codex.cleanup();
 process.exit(results.every((r) => r.hit) ? 0 : 1);

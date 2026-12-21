@@ -9,11 +9,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../benchmark/dimensions.mjs";
+import { externalEnv, prepareCodexHome } from "../benchmark/external-env.mjs";
 
 interface GroundingManifest {
   cases: Array<{ id: string; image: string; size: [number, number]; instruction: string; bbox: [number, number, number, number]; guiTypes?: string[] }>;
@@ -102,4 +104,33 @@ test("Wilson intervals and dimension summaries report bounded rates", () => {
   const consistency = consistencyOf({ first: [true, true], second: [true, false] });
   assert.equal(consistency.passAllRate, 0.5);
   assert.equal(consistency.tasks.length, 2);
+});
+
+test("external CLIs do not inherit nested Codex session or sandbox markers", () => {
+  const env = externalEnv({}, { HOME: "/tmp/home", CODEX_HOME: "/tmp/codex", CODEX_THREAD_ID: "parent", CODEX_SANDBOX_NETWORK_DISABLED: "1", PATH: "/bin" });
+  assert.equal(env.HOME, "/tmp/home");
+  assert.equal(env.CODEX_HOME, "/tmp/codex");
+  assert.equal(env.CODEX_THREAD_ID, undefined);
+  assert.equal(env.CODEX_SANDBOX_NETWORK_DISABLED, undefined);
+});
+
+test("external Codex home contains only the Magpie provider and model catalog", async () => {
+  const root = await mkdtemp(join(tmpdir(), "clone-ai-codex-home-test-"));
+  try {
+    const catalog = join(root, "catalog.json");
+    await writeFile(catalog, '{"models":[]}\n', "utf8");
+    const prepared = await prepareCodexHome({ model: "my-provider/test/model", effort: "high", baseUrl: "http://127.0.0.1:3425", catalog });
+    const config = await readFile(join(prepared.home, "config.toml"), "utf8");
+    assert.match(config, /model_provider = "magpie"/);
+    assert.match(config, /model = "my-provider\/test\/model"/);
+    assert.match(config, /base_url = "http:\/\/127\.0\.0\.1:3425\/v1"/);
+    for (const forbidden of ["mcp_servers", "plugins", "memories", "hooks", "AGENTS.md"]) {
+      assert.equal(config.includes(forbidden), false, `minimal config leaked ${forbidden}`);
+    }
+    assert.ok(existsSync(join(prepared.home, "magpie-models.json")));
+    await prepared.cleanup();
+    assert.equal(existsSync(prepared.home), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

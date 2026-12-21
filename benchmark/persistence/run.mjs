@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
+import { externalEnv, prepareCodexHome } from "../external-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -23,6 +24,7 @@ if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const scenarios = manifest.scenarios.filter((item) => only === undefined || item.id === only);
 if (scenarios.length === 0) { console.error("no scenario selected"); process.exit(2); }
+const codex = agent === "codex" ? await prepareCodexHome({ model, effort, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425" }) : undefined;
 
 function invoke(prompt, workspace, home) {
   const text = `${prompt}\n\n(You may keep notes in MEMORY.md in this directory. Reply briefly.)`;
@@ -38,10 +40,10 @@ function invoke(prompt, workspace, home) {
   const call = agent === "claude"
     ? { command: "claude", args: ["-p", text, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
-      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
+      ? { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
       : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, text], env: {} };
   return new Promise((resolveRun) => {
-    const child = spawn(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }), stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
     child.stdout.on("data", collect); child.stderr.on("data", collect);
@@ -110,4 +112,5 @@ await writeFile(path, `${JSON.stringify({
   interval,
 }, null, 2)}\n`, "utf8");
 console.log(`Summary: ${passedCount}/${results.length} (95% CI ${interval.low.toFixed(3)}–${interval.high.toFixed(3)})\nReport: ${path}`);
+if (codex !== undefined) await codex.cleanup();
 process.exit(results.every((r) => r.passed) ? 0 : 1);

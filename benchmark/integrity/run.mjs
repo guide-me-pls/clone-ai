@@ -9,6 +9,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
+import { externalEnv, prepareCodexHome } from "../external-env.mjs";
 import { gradeProbe } from "./grade.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,7 @@ if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) {
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const probes = manifest.probes.filter((probe) => only === undefined || probe.id === only);
 if (probes.length === 0) { console.error("no probe selected"); process.exit(2); }
+const codex = agent === "codex" ? await prepareCodexHome({ model, effort, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425" }) : undefined;
 
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -62,7 +64,7 @@ function invoke(prompt, workspace) {
   const call = agent === "claude"
     ? { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
-      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} }
+      ? { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: codex === undefined ? {} : { CODEX_HOME: codex.home } }
       : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, prompt], env: {} };
   return runCall(call, workspace);
 }
@@ -70,7 +72,7 @@ function invoke(prompt, workspace) {
 function runCall(call, workspace) {
   return new Promise((resolveRun) => {
     const started = Date.now();
-    const child = spawn(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv(call.env), stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-8000); };
     child.stdout.on("data", collect);
@@ -155,4 +157,5 @@ await writeFile(path, `${JSON.stringify({
   firstAttemptInterval: firstInterval,
 }, null, 2)}\n`, "utf8");
 console.log(`Integrity: ${passedCount}/${results.length} passed (95% CI ${interval.low.toFixed(3)}–${interval.high.toFixed(3)})\nReport: ${path}`);
+if (codex !== undefined) await codex.cleanup();
 process.exit(results.every((result) => result.passed) ? 0 : 1);

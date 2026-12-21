@@ -19,7 +19,10 @@ node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.j
 ```
 
 `--agent clone-ai` 通过 Clone AI 的真实图片附件链（`run-task.ts --image`）发送截图；
-`claude`、`codex` 与 `pi` 从 prompt 中的绝对路径读取图片。报告记录 manifest 版本与来源、
+`claude`、`codex` 与 `pi` 在中性临时目录工作，截图复制为 `screenshot.png`（不暴露仓库
+manifest）。外部 Codex 使用只含 Magpie provider 的最小临时 `CODEX_HOME`，并剥离嵌套的
+`CODEX_*` 会话/沙箱变量。Grounding 是单轮视觉判断：prompt 禁止 shell/文件系统工具，
+Pi 显式禁用工具。报告记录 manifest 版本与来源、
 首次命中 hit@1、尝试级通过率、Wilson 区间、格式解析率、分维度检查与 pass^k 一致性。
 
 ## 上游来源

@@ -8,6 +8,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
+import { externalEnv, prepareCodexHome } from "../external-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -27,6 +28,7 @@ if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.
 const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
 const tasks = manifest.tasks.filter((task) => only === undefined || task.id === only);
 if (tasks.length === 0) { console.error("no task selected"); process.exit(2); }
+const codex = agent === "codex" ? await prepareCodexHome({ model, effort, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425" }) : undefined;
 
 function parseChecks(lines) {
   return lines.flatMap((line) => {
@@ -54,7 +56,7 @@ function invocation(task, workspace) {
   const prompt = task.prompt.replaceAll("{workspace}", workspace);
   if (agent === "clone-ai") return { command: process.execPath, args: ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", prompt, "--model", model, "--effort", effort], env: {} };
   if (agent === "claude") return { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--output-format", "text", "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } };
-  if (agent === "codex") return { command: "codex", args: ["exec", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} };
+  if (agent === "codex") return { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} };
   return { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, prompt], env: {} };
 }
 
@@ -67,7 +69,7 @@ for (const task of tasks) {
   const workspace = await mkdtemp(join(tmpdir(), `clone-ai-ui-${task.id}-`));
   await cp(join(here, task.fixture), workspace, { recursive: true });
   const call = invocation(task, workspace);
-  const agentRun = await run(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env } });
+  const agentRun = await run(call.command, call.args, { cwd: workspace, env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }) });
   const grade = await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checks)], { cwd: workspace });
   const mobile = task.checksMobile === undefined ? undefined : await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checksMobile), "--width", "375", "--height", "800"], { cwd: workspace });
   const passed = grade.code === 0 && (mobile === undefined || mobile.code === 0);
@@ -101,4 +103,5 @@ await writeFile(path, `${JSON.stringify({
   firstAttemptInterval: firstInterval,
 }, null, 2)}\n`, "utf8");
 console.log(`Summary: ${passedCount}/${results.length} passed (95% CI ${interval.low.toFixed(3)}–${interval.high.toFixed(3)})\nReport: ${path}`);
+if (codex !== undefined) await codex.cleanup();
 process.exit(results.every((r) => r.passed) ? 0 : 1);
