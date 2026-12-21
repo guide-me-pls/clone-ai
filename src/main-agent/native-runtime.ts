@@ -368,6 +368,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     query: options.text,
     ...(options.environment === undefined ? {} : { environment: options.environment }),
+    askOwner: options.questions !== undefined,
   });
   // The tool is created before the turn exists; the callback writes the search
   // provenance into the turn once the loop starts.
