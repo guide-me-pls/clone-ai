@@ -108,6 +108,7 @@ test("mentions API lists workspace files by query and skips generated directorie
 });
 
 test("mention snapshots read bounded text from allowed roots and refuse escapes", async (t) => {
+  pinEnv(t, { CLONE_AI_DOCUMENT_TOOL: undefined });
   const { url, token, workspacePath } = await companion(t);
   await mkdir(join(workspacePath, "src"), { recursive: true });
   await writeFile(join(workspacePath, "src", "app.ts"), "export const app = 1;\n");
@@ -116,6 +117,10 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   await writeFile(join(workspacePath, "long.md"), "b".repeat(50_010));
   const docxFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.docx.b64"), "utf8")).trim();
   await writeFile(join(workspacePath, "sample.docx"), Buffer.from(docxFixture, "base64"));
+  const scannedFixture = (await readFile(join(process.cwd(), "test", "fixtures", "scanned.pdf.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "scanned.pdf"), Buffer.from(scannedFixture, "base64"));
+  const docFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.doc.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "sample.doc"), Buffer.from(docFixture, "base64"));
   const outside = await mkdtemp(join(tmpdir(), "clone-ai-control-outside-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
   await writeFile(join(outside, "secret.txt"), "outside secret\n");
@@ -147,6 +152,20 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   assert.equal(docxBody.extracted, true);
   assert.match(docxBody.text, /Hello from a PDF fixture/);
 
+  const scanned = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=scanned.pdf`);
+  assert.equal(scanned.status, 415);
+  const scannedBody = await scanned.json() as { error?: string; code?: string; text?: string };
+  assert.equal(scannedBody.code, "document-helper-unavailable");
+  assert.match(scannedBody.error ?? "", /desktop app's document tool/);
+  assert.equal(scannedBody.text, undefined);
+
+  const legacyDoc = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=sample.doc`);
+  assert.equal(legacyDoc.status, 415);
+  const legacyDocBody = await legacyDoc.json() as { error?: string; code?: string; text?: string };
+  assert.equal(legacyDocBody.code, "document-helper-unavailable");
+  assert.match(legacyDocBody.error ?? "", /desktop app's document tool/);
+  assert.equal(legacyDocBody.text, undefined);
+
   const traversal = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=..%2Fsecret.txt`);
   assert.equal(traversal.status, 400);
   const absolute = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=%2Fetc%2Fpasswd`);
@@ -155,6 +174,8 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   assert.equal(escaped.status, 403);
   const binary = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=notes.bin`);
   assert.equal(binary.status, 415);
+  const binaryBody = await binary.json() as { error?: string; code?: string };
+  assert.equal(binaryBody.code, undefined);
   const huge = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=huge.txt`);
   assert.equal(huge.status, 413);
   const foreignRoot = await companionFetch(url, token, `/api/mentions/snapshot?root=${encodeURIComponent(outside)}&path=secret.txt`);

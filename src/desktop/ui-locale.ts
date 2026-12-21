@@ -345,6 +345,7 @@ const ZH = {
   "mention-attached-truncated": "已附加 {path} 的内容快照（超过 50,000 字符，仅取前段）。",
   "mention-duplicate": "{path} 的内容已经附加过了。",
   "mention-budget": "附件已达上限或文档字符预算不足，{path} 只插入了路径。",
+  "mention-document-helper-unavailable": "已插入 {path} 的路径，但扫描版 PDF / .doc 的文本提取需要桌面文档助手；请在 Clone AI 桌面端重试。",
   "mention-snapshot-failed": "已插入 {path} 的路径，但未附加内容：{reason}",
 } as const;
 
@@ -689,6 +690,7 @@ const EN: Record<UiStringKey, string> = {
   "mention-attached-truncated": "Attached a content snapshot of {path} (truncated to the first 50,000 characters).",
   "mention-duplicate": "The content of {path} is already attached.",
   "mention-budget": "Attachment limit or document budget reached; only the path for {path} was inserted.",
+  "mention-document-helper-unavailable": "Inserted the path for {path}, but scanned PDF / .doc text extraction needs the desktop document helper; retry inside the Clone AI desktop app.",
   "mention-snapshot-failed": "Inserted the path for {path}, but did not attach its content: {reason}",
 };
 

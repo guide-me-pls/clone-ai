@@ -1304,8 +1304,8 @@ async function handleRequest(
     const requestedRoot = (url.searchParams.get("root") ?? "").trim();
     const relativePath = (url.searchParams.get("path") ?? "").trim();
     const home = homedir();
-    const refuse = (status: number, error: string): void => {
-      sendJson(response, status, { error });
+    const refuse = (status: number, error: string, code?: string): void => {
+      sendJson(response, status, code === undefined ? { error } : { error, code });
     };
     if (requestedRoot.length === 0 || relativePath.length === 0 || requestedRoot.length > 4_096 || relativePath.length > 512) {
       refuse(400, "A root and a relative path are required.");
@@ -1360,7 +1360,7 @@ async function handleRequest(
         }
         const extraction = await extractBinaryDocuments(parsed.binaryDocuments, { remainingCharacters: MAX_DOCUMENT_CHARACTERS });
         if (!extraction.ok) {
-          refuse(415, extraction.error);
+          refuse(415, extraction.error, extraction.code);
           return;
         }
         const document = extraction.documents[0];

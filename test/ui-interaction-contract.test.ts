@@ -422,6 +422,59 @@ test("@ mention selection attaches a bounded snapshot and respects attachment bu
   assert.equal(notices.at(-1)?.message, "mention-snapshot-failed");
   assert.equal(notices.at(-1)?.error, true);
   assert.equal(state.mentionSnapshots.size, 0);
+
+  state.attachments.length = 0;
+  const rendersBeforeHelperFailure = counters.renders;
+  const prefetchedBeforeHelperFailure = prefetched.length;
+  const helperError = Object.assign(
+    new Error("scanned.pdf: OCR needs the desktop app's document tool; open Clone AI and retry."),
+    { code: "document-helper-unavailable" },
+  );
+  responses.push(Promise.reject(helperError));
+  await attach({ path: "scanned.pdf", value: "scanned.pdf", root: "/ws" });
+  assert.equal(notices.at(-1)?.message, "mention-document-helper-unavailable");
+  assert.equal(notices.at(-1)?.error, true);
+  assert.equal(state.attachments.length, 0);
+  assert.equal(counters.renders, rendersBeforeHelperFailure);
+  assert.equal(prefetched.length, prefetchedBeforeHelperFailure);
+  assert.equal(state.mentionSnapshots.size, 0);
+
+  responses.push(Promise.reject(new Error("sample.doc: Legacy .doc needs the desktop app's document tool; open Clone AI and retry.")));
+  await attach({ path: "sample.doc", value: "sample.doc", root: "/ws" });
+  assert.equal(notices.at(-1)?.message, "mention-document-helper-unavailable");
+  assert.equal(notices.at(-1)?.error, true);
+  assert.equal(state.attachments.length, 0);
+  assert.equal(state.mentionSnapshots.size, 0);
+});
+
+test("the desktop API client keeps the structured error code and status", async () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("const api = async");
+  const end = app.indexOf("const SIDEBAR_MIN", start);
+  assert.ok(start >= 0 && end > start, "api client must exist");
+  const apiWithStructuredError = runInNewContext(
+    `${app.slice(start, end)}; api`,
+    {
+      Headers,
+      window: {},
+      t: (key: string) => key,
+      fetch: async () => ({
+        ok: false,
+        status: 415,
+        json: async () => ({
+          error: "scanned.pdf: OCR needs the desktop app's document tool; open Clone AI and retry.",
+          code: "document-helper-unavailable",
+        }),
+      }),
+    },
+  ) as (path: string) => Promise<unknown>;
+  await assert.rejects(apiWithStructuredError("/api/mentions/snapshot"), (error: unknown) => {
+    const failure = error as { message?: string; code?: string; status?: number };
+    assert.equal(failure.code, "document-helper-unavailable");
+    assert.equal(failure.status, 415);
+    assert.match(failure.message ?? "", /desktop app's document tool/);
+    return true;
+  });
 });
 
 test("the workbench switches tabs, hides panels and renders changes", () => {

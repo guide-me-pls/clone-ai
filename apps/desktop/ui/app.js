@@ -947,7 +947,12 @@ const api = async (path, options = {}) => {
   if (window.CLONE_AI_TOKEN) headers.set("x-clone-ai-token", window.CLONE_AI_TOKEN);
   const response = await fetch(path, { ...options, headers });
   const body = response.status === 204 ? {} : await response.json();
-  if (!response.ok) throw new Error(body.error || t("local-request-failed"));
+  if (!response.ok) {
+    const error = new Error(body.error || t("local-request-failed"));
+    if (typeof body.code === "string") error.code = body.code;
+    error.status = response.status;
+    throw error;
+  }
   return body;
 };
 const SIDEBAR_MIN = 220;
@@ -4404,7 +4409,13 @@ async function attachMentionSnapshot(item) {
     renderAttachments();
     announce(t(snapshot.truncated === true ? "mention-attached-truncated" : "mention-attached").replace("{path}", path));
   } catch (error) {
-    announce(t("mention-snapshot-failed").replace("{path}", path).replace("{reason}", error instanceof Error ? error.message : ""), true);
+    const message = error && typeof error === "object" && typeof error.message === "string" ? error.message : "";
+    const code = error && typeof error === "object" ? error.code : undefined;
+    if (code === "document-helper-unavailable" || /needs the desktop app's document tool/i.test(message)) {
+      announce(t("mention-document-helper-unavailable").replace("{path}", path), true);
+    } else {
+      announce(t("mention-snapshot-failed").replace("{path}", path).replace("{reason}", message), true);
+    }
   } finally {
     state.mentionSnapshots.delete(path);
   }
