@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Fix the coding benchmark agent container after dimension reporting
+
+The isolated coding runtime now packages `benchmark/dimensions.mjs`, which
+`benchmark/owner/run.ts` imports when it records repeat consistency. Without
+that file the CI smoke failed before the scripted agent could start.
+
+### 修复加入维度统计后的 coding 基准 agent 容器
+
+隔离的 coding 运行时现在会打包 `benchmark/dimensions.mjs`；
+`benchmark/owner/run.ts` 在记录重复一致性时依赖它。缺少该文件会让 CI smoke
+在脚本化 agent 启动前就失败。
+
 ### Pass^k consistency in coding and owner benchmark records
 
 Coding and owner run summaries now include `consistency` with per-task pass
