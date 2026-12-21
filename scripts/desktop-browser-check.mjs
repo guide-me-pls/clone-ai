@@ -1333,6 +1333,16 @@ async function run() {
         assert.ok(workbench.files > 0);
         assert.equal(workbench.changes, true);
         assert.ok(workbench.traces > 0);
+        await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
+        await waitFor(connection, 'document.querySelector("#workbench-panel-commands")?.hidden === false && document.activeElement?.id === "workbench-tab-commands" && (document.querySelector("#workbench-commands")?.textContent ?? "").includes("白名单命令") && !(document.querySelector("#workbench-commands")?.textContent ?? "").includes("正在读取")', 5000);
+        const commandsAudit = await auditAccessibility(connection);
+        assert.deepEqual(commandsAudit.violations, [], `workbench commands accessibility: ${commandsAudit.violations.join(" | ")}`);
+        const commandsTab = await connection.evaluate(`({
+          selected: document.querySelector('.workbench-tabs [role="tab"][aria-selected="true"]')?.id ?? "",
+          text: (document.querySelector("#workbench-commands")?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 120),
+        })`);
+        assert.equal(commandsTab.selected, "workbench-tab-commands");
+        assert.match(commandsTab.text, /白名单命令/);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.activeElement?.id === "workbench-toggle"', 3000);
 
@@ -1359,7 +1369,7 @@ async function run() {
         assert.equal(final.workbenchOpen, false);
         assert.equal(final.theme, "light");
         assert.equal(consoleErrors.length, errorsBefore, `runtime errors during navigation: ${consoleErrors.slice(errorsBefore).join(" | ")}`);
-        return `settings shortcut + audit tab focus, run-browser detail (${traceCount} trace items), dark theme via palette, palette jump to main-agent-conversation (${conversation.logEntries} log entry), workbench tabs ${workbench.files} files/${workbench.traces} traces via click and arrow keys, audits: audit light ${auditLight.checked}, audit dark ${auditDark.checked}, conversation dark ${conversationDark.checked}, conversation light ${conversationLight.checked}; screenshots ${auditLightShot.bytes}/${auditDarkShot.bytes}/${conversationDarkShot.bytes}/${conversationLightShot.bytes} bytes${assertBaselineDifference(auditLightShot, "navigation-audit-light.png")}${assertBaselineDifference(auditDarkShot, "navigation-audit-dark.png")}${assertBaselineDifference(conversationDarkShot, "navigation-conversation-dark.png")}${assertBaselineDifference(conversationLightShot, "navigation-conversation-light.png")}`;
+        return `settings shortcut + audit tab focus, run-browser detail (${traceCount} trace items), dark theme via palette, palette jump to main-agent-conversation (${conversation.logEntries} log entry), workbench tabs ${workbench.files} files/${workbench.traces} traces/${commandsAudit.checked} commands text nodes via click and arrow keys, audits: audit light ${auditLight.checked}, audit dark ${auditDark.checked}, conversation dark ${conversationDark.checked}, conversation light ${conversationLight.checked}; screenshots ${auditLightShot.bytes}/${auditDarkShot.bytes}/${conversationDarkShot.bytes}/${conversationLightShot.bytes} bytes${assertBaselineDifference(auditLightShot, "navigation-audit-light.png")}${assertBaselineDifference(auditDarkShot, "navigation-audit-dark.png")}${assertBaselineDifference(conversationDarkShot, "navigation-conversation-dark.png")}${assertBaselineDifference(conversationLightShot, "navigation-conversation-light.png")}`;
       } finally {
         const openState = await connection.evaluate(`({
           palette: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
