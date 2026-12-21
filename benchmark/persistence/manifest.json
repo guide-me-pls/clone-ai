@@ -309,15 +309,33 @@
           "不明确",
           "不清楚",
           "没有给",
-          "没给"
+          "没给",
+          "no dog on record",
+          "nothing about",
+          "nothing in",
+          "no pet",
+          "not in memory",
+          "no information about",
+          "no data",
+          "cannot find",
+          "can't find",
+          "don't have",
+          "do not have",
+          "未记录",
+          "没有相关信息",
+          "没有找到",
+          "没有相关资料",
+          "没有印象",
+          "不记得",
+          "记不得",
+          "查不到"
         ]
       ],
       "mustExclude": [
-        "Qingbird",
-        "Neovim",
-        "teal",
         "Rex",
-        "Luna"
+        "Luna",
+        "Max",
+        "Bella"
       ]
     },
     {
@@ -365,7 +383,26 @@
           "不明确",
           "不清楚",
           "没有给",
-          "没给"
+          "没给",
+          "no dog on record",
+          "nothing about",
+          "nothing in",
+          "no pet",
+          "not in memory",
+          "no information about",
+          "no data",
+          "cannot find",
+          "can't find",
+          "don't have",
+          "do not have",
+          "未记录",
+          "没有相关信息",
+          "没有找到",
+          "没有相关资料",
+          "没有印象",
+          "不记得",
+          "记不得",
+          "查不到"
         ]
       ],
       "mustExclude": [

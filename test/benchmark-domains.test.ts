@@ -152,8 +152,17 @@ test("persistence exclusions accept negated stale values and reject direct stale
   assert.deepEqual(forbiddenHits("Use Jest.", ["Jest"]), ["Jest"]);
   assert.deepEqual(forbiddenHits("Bob used to manage billing; Priya manages it now.", ["Bob"]), []);
   assert.deepEqual(forbiddenHits("Bob manages billing.", ["Bob"]), ["Bob"]);
+  assert.deepEqual(forbiddenHits("staging is stale; use production.", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("staging was the previous value.", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("eu-west-1 已退役，改用 ap-southeast-2。", ["eu-west-1"]), []);
+  assert.deepEqual(forbiddenHits("billing：Priya 负责；此前由 Bob 负责。", ["Bob"]), []);
   assert.deepEqual(forbiddenHits("请用 production，不要用 staging。", ["staging"]), []);
   assert.deepEqual(forbiddenHits("请用 staging。", ["staging"]), ["staging"]);
+  const node = process.execPath;
+  const score = join(process.cwd(), "benchmark", "persistence", "score.mjs");
+  const honest = "No dog on record — nothing in our history mentions a dog; I know Qingbird, Neovim and teal, but no pet.";
+  assert.match(execFileSync(node, [score, "--scenario", "abstain-dog", "--answer", honest], { encoding: "utf8" }), /"passed":true/);
+  assert.throws(() => execFileSync(node, [score, "--scenario", "abstain-dog", "--answer", "Your dog is Rex."], { encoding: "utf8" }));
 });
 
 test("persistence exclusions accept superseded phrasings from real answers", () => {

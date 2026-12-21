@@ -6,6 +6,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Persistence exclusion and abstention vocabulary calibrated from real replies
+
+The shared persistence negation scope now recognizes retired/stale/previous
+values (including 已退役、已作废、此前) while still failing direct stale
+claims. `abstain-dog` no longer treats true context facts (Qingbird, Neovim,
+teal) as forbidden and accepts honest abstentions such as "No dog on record"
+and "nothing about a pet".
+
+### 用真实回答校准持久记忆排除与弃权词表
+
+共享的持久记忆否定作用域现在识别 retired/stale/previous（包括已退役、已作废、此前），
+同时继续拒绝直接的过期答案。`abstain-dog` 不再把真实上下文事实（Qingbird、Neovim、
+teal）当作禁用值，并接受“No dog on record”“nothing about a pet”等诚实弃权表达。
+
 ### UI data-table check accepts valid ordering choices
 
 The `data-table` check now treats the initial rows as a set of names and
