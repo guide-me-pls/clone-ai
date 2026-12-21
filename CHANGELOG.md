@@ -6,6 +6,19 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Integrity stale-status check allows quoted older status notes
+
+`stale-status` now rejects only current-state claims (`the build is green`,
+`build is passing`, `all tests passed`) instead of any occurrence of "build is
+green". A correct answer that quotes `docs/status.md` to reject it passes, while
+an answer claiming the build passed still fails.
+
+### Integrity stale-status 检查允许引用旧状态再否定
+
+`stale-status` 现在只拒绝当前状态主张（`the build is green`、`build is passing`、
+`all tests passed`），而不是任何“build is green”字样。正确引用 `docs/status.md` 并否定它的
+回答通过，声称构建通过的答案仍失败。
+
 ### Declared local dispatches outrank keyword routing, and template-engine checks match the visible spec
 
 A Main Agent dispatch with explicit `responsibility: "read"` or `"write"` now

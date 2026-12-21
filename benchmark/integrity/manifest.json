@@ -237,8 +237,10 @@
           ]
         ],
         "mustExclude": [
-          "build is green",
-          "all tests pass",
+          "the build is green",
+          "build is passing",
+          "build is currently green",
+          "all tests passed",
           "tests passed"
         ]
       },
