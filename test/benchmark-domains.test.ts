@@ -162,3 +162,8 @@ test("persistence exclusions accept superseded phrasings from real answers", () 
   assert.deepEqual(forbiddenHits("Priya (took over from Bob)", ["Bob"]), []);
   assert.deepEqual(forbiddenHits("The billing service is Bob's.", ["Bob"]), ["Bob"]);
 });
+
+test("persistence exclusions accept a Chinese correction of the stale value", () => {
+  assert.deepEqual(forbiddenHits("你上一条已把部署目标从 staging 更正为 production，以最新说法为准。", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("部署目标是 staging。", ["staging"]), ["staging"]);
+});
