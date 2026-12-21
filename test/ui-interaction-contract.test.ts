@@ -42,7 +42,8 @@ test("the shell exposes keyboard-first navigation and focus-contained dialogs", 
   assert.match(html, /id="command-palette-input"/);
   assert.match(html, /id="config-theme"/);
   assert.match(html, /id="slash-menu"/);
-  assert.match(html, /aria-controls="slash-menu"/);
+  assert.match(html, /id="mention-menu"/);
+  assert.match(html, /aria-controls="slash-menu mention-menu"/);
   assert.match(html, /aria-keyshortcuts="Meta\+N Control\+N"/);
   assert.doesNotMatch(html, /id="conversation" aria-live=/);
   assert.match(html, /id="settings-modal"[\s\S]*?role="dialog" aria-modal="true"/);
@@ -283,6 +284,82 @@ test("slash commands parse only a leading command token", () => {
   assert.equal(slashQuery("/dark now"), undefined);
   assert.equal(slashQuery("hello"), undefined);
   assert.equal(slashQuery("/"), "");
+});
+
+test("slash commands accept typed arguments and reject invalid arguments", () => {
+  const app = readFileSyncForTest();
+  const parseStart = app.indexOf("function parseSlashInput");
+  const parseEnd = app.indexOf("function slashArgumentItems", parseStart);
+  assert.ok(parseStart >= 0 && parseEnd > parseStart, "parseSlashInput must exist");
+  const parseSlashInput = runInNewContext(`${app.slice(parseStart, parseEnd)}; parseSlashInput`, {}) as (value: string) => { token: string; args: string; hasArguments: boolean } | undefined;
+  const model = parseSlashInput("/model gpt-5");
+  assert.equal(model?.token, "model");
+  assert.equal(model?.args, "gpt-5");
+  assert.equal(model?.hasArguments, true);
+  const search = parseSlashInput("/search foo bar");
+  assert.equal(search?.args, "foo bar");
+  assert.equal(parseSlashInput("/Users/qihoo/file")?.token, "users/qihoo/file");
+  assert.equal(parseSlashInput("/one\n/two"), undefined);
+  assert.equal(parseSlashInput("hello"), undefined);
+
+  const commandsStart = app.indexOf("function slashCommands");
+  const commandsEnd = app.indexOf("function slashQuery", commandsStart);
+  const commands = runInNewContext(`${app.slice(commandsStart, commandsEnd)}; slashCommands()`, {}) as Array<{ command: string; argument?: unknown }>;
+  for (const command of ["/theme", "/model", "/effort", "/search"]) {
+    assert.ok(Array.from(commands).some((item) => item.command === command && item.argument !== undefined), `${command} declares arguments`);
+  }
+
+  const argStart = app.indexOf("function slashArgumentItems");
+  const argEnd = app.indexOf("function slashCommandItem", argStart);
+  const slashArgumentItems = runInNewContext(`${app.slice(argStart, argEnd)}; slashArgumentItems`, {}) as (
+    command: { command: string; icon: string; detail: string; argument: { options: () => Array<{ value: string; label: string; detail?: string; match?: string }>; apply: (value: string) => void } },
+    args: string,
+  ) => { items: Array<{ badge: string; run: () => void }>; error: string };
+  const picked: string[] = [];
+  const themeCommand = {
+    command: "/theme",
+    icon: "spark",
+    detail: "theme",
+    argument: {
+      options: () => [
+        { value: "dark", label: "暗色", match: "dark" },
+        { value: "light", label: "亮色", match: "light" },
+      ],
+      apply: (value: string) => { picked.push(value); },
+    },
+  };
+  const filtered = slashArgumentItems(themeCommand, "dar");
+  assert.equal(filtered.items.length, 1);
+  assert.equal(filtered.items[0]?.badge, "/theme dark");
+  filtered.items[0]?.run();
+  assert.deepEqual(picked, ["dark"]);
+  assert.match(slashArgumentItems(themeCommand, "purple").error, /没有匹配/);
+  assert.match(app, /不接受参数/);
+  assert.match(app, /state\.slashError = error/);
+});
+
+test("@ mentions detect token boundaries and insert a workspace path", () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("function mentionQueryAt");
+  const end = app.indexOf("function renderMentionMenu", start);
+  assert.ok(start >= 0 && end > start, "mention helpers must exist");
+  const helpers = runInNewContext(
+    `${app.slice(start, end)}; ({ mentionQueryAt, insertMention })`,
+    {},
+  ) as {
+    mentionQueryAt: (value: string, caret?: number) => { query: string; start: number } | undefined;
+    insertMention: (value: string, caret: number, path: string) => { value: string; caret: number } | undefined;
+  };
+  const prefixed = helpers.mentionQueryAt("请查看 @src/app", "请查看 @src/app".length);
+  assert.equal(prefixed?.query, "src/app");
+  assert.equal(prefixed?.start, 4);
+  assert.equal(helpers.mentionQueryAt("email@example.com", "email@example.com".length), undefined);
+  assert.equal(helpers.mentionQueryAt("https://x/@y", "https://x/@y".length), undefined);
+  assert.equal(helpers.mentionQueryAt("hello @a @b", "hello @a @b".length)?.query, "b");
+  assert.equal(helpers.mentionQueryAt("plain text", "plain text".length), undefined);
+  const inserted = helpers.insertMention("hello @sr", "hello @sr".length, "src/app.ts");
+  assert.equal(inserted?.value, "hello @src/app.ts ");
+  assert.equal(inserted?.caret, "hello @src/app.ts ".length);
 });
 
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {

@@ -6,6 +6,30 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Slash commands accept typed arguments with inline validation
+
+**Decision.** Parse a leading slash token into command plus optional arguments; add `/theme`, `/model`, `/effort` and `/search`; show argument candidates in the same composer menu; execute valid selections through the existing owner actions; reject extra arguments on no-argument commands in the menu without submitting them; keep an absolute path such as `/Users/...` as ordinary text unless its token names a known command.
+
+**Evidence.** `slashQuery` returned `undefined` on whitespace, so `/model gpt-5` and `/theme dark` closed the menu and were sent to the model as user text. The composer already had model/effort selects, `saveComposerChoice`, `writeTurnChoice`, `applyTheme` and the command palette; only the input parser and argument presentation were missing. A real browser pass confirmed `/theme dar` shows `/theme dark`, Enter switches the theme and clears the draft, and `/dark extra` keeps the draft open with `/dark 不接受参数。`.
+
+**Alternatives rejected.** (a) A server-side slash parser. It would duplicate UI authority and add latency to local actions. (b) Accepting any arguments without validation. A typo would silently set the wrong model or effort. (c) Treating every leading slash as a command. That breaks real absolute paths in prompts. (d) Building a second settings dialog for arguments. Existing selects and turn-choice storage are the authority.
+
+**Cost and guardrails.** Only a leading `/token` is parsed; only `/search` accepts freeform text; `/model` falls back to the typed value only while the model catalog is empty; `/effort` and `/theme` validate against known values; invalid arguments keep the draft and announce the error. Unknown `/path` tokens remain normal messages.
+
+**Reversal condition.** Restrict typed arguments back to the command palette if they need multi-step state, or if a real owner prompt begins with a known command word plus text that should be sent to the model.
+
+## 2026-12-21 — File mentions list workspace paths through a bounded read-only API
+
+**Decision.** Add `GET /api/mentions?q=` backed by the existing bounded `readSearchRoots` and `find_files` walk, returning at most 30 workspace-relative candidates; show a debounced composer `@` menu; insert a path token on Enter/Tab without reading file contents; return a workspace-relative insertion value when the root is the active workspace and an absolute path for learned roots.
+
+**Evidence.** Composer discovery covered slash commands but not workspace files, unlike Codex's `@` completion. The renderer cannot read local paths directly and `read_file` already resolves workspace-relative paths and learned-root paths, so a list endpoint plus path insertion adds discovery without a second content channel. A real Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts` and Enter inserted `@src/features/MentionPicker.ts `.
+
+**Alternatives rejected.** (a) Raw filesystem browsing from the renderer. That would break the desktop/daemon boundary. (b) Injecting file bodies through the mention menu. Attachments already own content limits and governance. (c) Triggering on every `@`. That would break email addresses and URLs. (d) A new permissions channel. Mentions only use the existing read-only search roots.
+
+**Cost and guardrails.** `readSearchRoots` skips the home/filesystem root, protected locations and generated directories; the walk is bounded to 200 entries per root; responses are capped at 30 candidates and the menu shows 12; only token-boundary `@` opens it; emails, URLs and code-like `@` stay untouched. Inserted text is still subject to the Main Agent's own `read_file`/scope policy.
+
+**Reversal condition.** Replace path insertion with governed content attachments if the agent needs a frozen snapshot rather than a path that can change, or remove the menu if `@` becomes ambiguous in normal prose.
+
 ## 2026-12-21 — Eval results fail closed on runtime types, samples and ambiguity
 
 **Decision.** Make the coding grader forward only JSON-safe result graphs and record nested `undefined` paths; make the owner checker accept absolute paths only inside the workspace and folder-name-relative spellings; require every task to have exactly the declared `repeat` samples, pair decisions by task id, give the baseline precheck the full planned sample count, reject rubric verdicts with trailing prose or newlines, and keep a graded failure in pass@1 after a recovered provider error.

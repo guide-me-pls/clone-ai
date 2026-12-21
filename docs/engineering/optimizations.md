@@ -31,6 +31,30 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — Slash commands accept typed arguments with inline validation
+
+- **Goal / hypothesis:** Let owners configure model, effort, theme and search from the composer without leaving the keyboard, while invalid command arguments never become model prompts.
+- **Trade-off:** [Slash commands accept typed arguments with inline validation](../architecture/trade-offs.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation).
+- **Change:** `apps/desktop/ui/app.js` adds `parseSlashInput`, argument-aware `slashCommands`, `slashArgumentItems` and error-state rendering for `/theme`, `/model`, `/effort` and freeform `/search`; valid selections reuse `saveComposerChoice`, `applyTheme` and `openCommandPalette`. `apps/desktop/ui/slash-menu.css` styles argument errors; `test/ui-interaction-contract.test.ts` covers parsing, filtering, validation and execution.
+- **Eval:** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/ui-syntax.test.ts` passed **71/71**; `node --experimental-strip-types --test test/companion-control-plane.test.ts` passed **35/35**; the full suite passed **1787/1787** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean) and bilingual documentation **2/2**. A real browser check confirmed `/theme dar` shows `/theme dark`, Enter switches the theme and clears the draft, `/dark extra` keeps the draft with `/dark 不接受参数。`, and `/Users/qihoo/file` stays ordinary text.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic UI contract and real-browser interaction eval.
+- **Execution chain:** The feature audit identified the `slashQuery` whitespace dead end. The main agent implemented token/argument parsing, candidate filtering, validation and error interception, added VM tests, then verified in a static browser. No provider cost was incurred.
+- **Pros:** Model/effort/theme/search are keyboard-accessible from the composer; typos are caught inline; existing owner actions remain the only authority; absolute paths still work as prose.
+- **Cons / next time:** `/model` relies on the loaded model catalog; when it is empty the typed value is accepted with a visible caveat. Arguments are single-step rather than a persistent parser for multi-word semantics.
+- **Reversal condition:** Restrict typed arguments back to the command palette if they need multi-step state, or if a real prompt begins with a known command word plus text meant for the model.
+
+### 2026-12-21 — File mentions list workspace paths through a bounded read-only API
+
+- **Goal / hypothesis:** Give the composer Codex-style file discovery without adding a second content or permission channel.
+- **Trade-off:** [File mentions list workspace paths through a bounded read-only API](../architecture/trade-offs.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api).
+- **Change:** `src/companion-server.ts` adds `GET /api/mentions?q=` backed by `readSearchRoots` and `runTool("find_files")`; `apps/desktop/ui/app.js` adds token-boundary `mentionQueryAt`, `insertMention`, debounced lookup, keyboard navigation and path insertion; `apps/desktop/ui/index.html` adds the mention listbox and aria-controls; `test/companion-control-plane.test.ts` and `test/ui-interaction-contract.test.ts` cover API bounds and composer insertion.
+- **Eval:** Companion API suite passed **35/35**; focused UI suite passed **71/71**; the full suite passed **1787/1787** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean) and bilingual documentation **2/2**. A real Companion preview confirmed `@Mention` returned `src/features/MentionPicker.ts` and Enter inserted `@src/features/MentionPicker.ts ` while ignoring emails and URLs.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic API/UI eval plus a real browser/Companion check.
+- **Execution chain:** The feature audit identified missing `@` composition. The main agent reused the existing bounded search implementation, added the API, added the composer menu and boundary parser, ran focused and full tests, and verified the live preview against a temporary Companion server. No provider cost was incurred.
+- **Pros:** Workspace files are discoverable from the caret; generated directories and protected roots stay excluded; insertion uses relative paths for the workspace and absolute paths for learned roots so `read_file` can resolve them; no file bodies cross a new channel.
+- **Cons / next time:** The endpoint walks up to 200 entries per root and filters in memory; it does not yet index huge repositories or attach content snapshots. Mentioning a file still asks the model to call `read_file` rather than injecting it immediately.
+- **Reversal condition:** Replace path insertion with governed attachments if the agent needs a frozen snapshot, or remove the menu if `@` becomes ambiguous in prose.
+
 ### 2026-12-21 — Eval results fail closed on types, samples and ambiguity
 
 - **Goal / hypothesis:** Make benchmark scores and verdicts reflect the same thing on every re-run: no JSON coercion false passes, no out-of-workspace read matches, no positional task pairing, no missing-sample confidence, and no decisive verdict from hedged judge prose.

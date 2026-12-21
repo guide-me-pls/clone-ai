@@ -11,6 +11,18 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 斜杠命令接受带校验的类型化参数
+
+- **主张。** `/theme`、`/model`、`/effort` 与 `/search` 可在输入框中带候选过滤与内联校验使用；无效参数保留草稿且绝不发给模型，绝对路径仍为普通文本。
+- **证据。** 聚焦 UI 套件通过 **71/71**；Companion API 套件通过 **35/35**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实浏览器检查确认 `/theme dar` → `/theme dark` + Enter、`/dark extra` 被拒绝且保留草稿、`/Users/qihoo/file` 保持散文。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验) · [执行链路](optimizations.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验)
+
+## 2026-12-21 —— 文件提及在输入框中发现工作区路径
+
+- **主张。** token 边界的 `@` 通过只读 API 列出有界的工作区/已学习根路径，并在 Enter/Tab 时插入可解析路径 token，忽略邮箱与 URL。
+- **证据。** Companion API 套件通过 **35/35**；聚焦 UI 套件通过 **71/71**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Companion 预览确认 `@Mention` 列出 `src/features/MentionPicker.ts` 并插入 `@src/features/MentionPicker.ts `。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径) · [执行链路](optimizations.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径)
+
 ## 2026-12-21 —— Eval 测量对类型、样本数与歧义 fail closed
 
 - **主张。** Coding 结果拒绝非 JSON 运行时类型，所有者读取只匹配工作区内路径，比较要求声明的逐任务样本数并按任务 id 配对，评分标准判定拒绝尾随散文，已恢复 Provider 错误不再把评分失败排除出 pass@1。

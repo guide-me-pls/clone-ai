@@ -15,6 +15,18 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Slash commands take typed arguments with inline validation
+
+- **Claim.** `/theme`, `/model`, `/effort` and `/search` work from the composer with candidate filtering and inline validation; invalid arguments keep the draft and never reach the model, while absolute paths remain ordinary text.
+- **Evidence.** Focused UI suite passed **71/71**; Companion API suite passed **35/35**; full suite passed **1787/1787** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real browser check confirmed `/theme dar` → `/theme dark` + Enter, `/dark extra` rejected with draft retained, and `/Users/qihoo/file` left as prose.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation) · [Execution](optimizations.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation)
+
+## 2026-12-21 — File mentions discover workspace paths from the composer
+
+- **Claim.** `@` at a token boundary lists bounded workspace/learned-root paths through a read-only API and inserts a resolvable path token on Enter/Tab, ignoring emails and URLs.
+- **Evidence.** Companion API suite passed **35/35**; focused UI suite passed **71/71**; full suite passed **1787/1787** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts` and inserted `@src/features/MentionPicker.ts `.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api) · [Execution](optimizations.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api)
+
 ## 2026-12-21 — Eval measurements fail closed on types, samples and ambiguity
 
 - **Claim.** Coding outcomes reject non-JSON runtime types, owner reads only match workspace-contained paths, comparisons require the declared per-task sample count and pair by task id, rubric verdicts reject trailing prose, and recovered provider errors no longer exclude graded failures from pass@1.

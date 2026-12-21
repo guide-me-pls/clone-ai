@@ -116,6 +116,10 @@ const state = {
   schedulesReturnFocus: null,
   slashItems: [],
   slashIndex: 0,
+  slashError: "",
+  mentionItems: [],
+  mentionIndex: 0,
+  mentionQuery: null,
   theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
@@ -4070,12 +4074,62 @@ function handleCommandPaletteKeydown(event) {
 }
 
 function slashCommands() {
+  const themeOptions = [
+    { value: "system", label: "跟随系统", detail: "使用 macOS 的亮暗设置", match: "system" },
+    { value: "light", label: "亮色", detail: "暖纸底与墨绿强调", match: "light" },
+    { value: "dark", label: "暗色", detail: "低光环境下的工作台", match: "dark" },
+  ];
   return [
     { command: "/new", label: "新请求", detail: "清空当前输入并开始一个新的 Main Agent 输入", icon: "plus", run: () => $("new-session").click() },
     { command: "/stop", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", run: () => stopActiveTurn() },
     { command: "/dark", label: "外观：暗色", detail: "切换到低光工作台", icon: "spark", run: () => applyTheme("dark") },
     { command: "/light", label: "外观：亮色", detail: "切换到暖纸底亮色", icon: "spark", run: () => applyTheme("light") },
     { command: "/system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
+    {
+      command: "/theme", label: "外观主题", detail: "切换 system / light / dark", icon: "spark",
+      argument: {
+        options: () => themeOptions,
+        apply: (value) => {
+          applyTheme(value);
+          announce(`外观已切换为 ${themeOptions.find((item) => item.value === value)?.label ?? value}。`);
+        },
+      },
+    },
+    {
+      command: "/model", label: "模型", detail: "为当前对话选择模型", icon: "cpu",
+      argument: {
+        options: () => [
+          { value: "", label: "跟随设置", detail: "使用全局默认模型", match: "default" },
+          ...selectableModels().map((model) => ({ value: model.value, label: model.label, detail: "模型", match: model.value })),
+        ],
+        acceptUnknownWhenEmpty: true,
+        apply: (value) => {
+          const select = $("composer-model");
+          if (select) select.value = value;
+          saveComposerChoice();
+          announce(value ? `模型已设置为 ${value}。` : "模型已恢复为跟随设置。");
+        },
+      },
+    },
+    {
+      command: "/effort", label: "推理强度", detail: "为当前对话选择推理强度", icon: "cpu",
+      argument: {
+        options: () => [
+          { value: "", label: "跟随设置", detail: "使用全局默认强度", match: "default" },
+          ...EFFORT_LEVELS.map((level) => ({ value: level, label: effortLevelLabel(level), detail: "推理强度", match: level })),
+        ],
+        apply: (value) => {
+          const select = $("composer-effort");
+          if (select) select.value = value;
+          saveComposerChoice();
+          announce(value ? `推理强度已设置为 ${value}。` : "推理强度已恢复为跟随设置。");
+        },
+      },
+    },
+    {
+      command: "/search", label: "搜索", detail: "在命令面板中搜索会话与动作", icon: "search",
+      argument: { freeform: true, apply: (value) => openCommandPalette(value) },
+    },
     { command: "/settings", label: "打开设置", detail: "模型、工具、记忆与权限", icon: "settings", run: () => openSettings() },
     { command: "/audit", label: "打开审计", detail: "查看回合与运行记录", icon: "terminal", run: () => { openSettings(); selectSettingsSection("audit"); } },
     { command: "/memory", label: "打开记忆", detail: "查看记忆库与导出", icon: "book", run: () => { openSettings(); selectSettingsSection("memory"); } },
@@ -4091,34 +4145,127 @@ function slashQuery(value) {
   return body.toLowerCase();
 }
 
+function parseSlashInput(value) {
+  const text = String(value ?? "");
+  if (!text.startsWith("/") || text.includes("\n")) return undefined;
+  const match = /^\/([^ \t\r\n]*)(?:[ \t]+([\s\S]*))?$/.exec(text);
+  if (match === null) return undefined;
+  const rawArgs = match[2];
+  return { token: (match[1] ?? "").toLowerCase(), args: (rawArgs ?? "").trim(), hasArguments: rawArgs !== undefined };
+}
+
+function slashArgumentItems(command, args) {
+  const spec = command.argument;
+  if (spec === undefined) return { items: [], error: "" };
+  if (spec.freeform === true) {
+    return {
+      items: [{
+        key: `${command.command}:run`,
+        label: args ? `搜索：${args}` : "打开命令面板",
+        detail: command.detail,
+        icon: command.icon,
+        badge: args ? `${command.command} ${args}` : command.command,
+        run: () => spec.apply(args),
+      }],
+      error: "",
+    };
+  }
+  const options = spec.options === undefined ? [] : spec.options();
+  const needle = args.toLowerCase();
+  const matched = options
+    .filter((option) => needle.length === 0 || `${option.value} ${option.label} ${option.match ?? ""}`.toLowerCase().includes(needle))
+    .sort((left, right) => {
+      const leftRank = (left.value.toLowerCase() === needle || (left.match ?? "").toLowerCase() === needle) ? 0 : 1;
+      const rightRank = (right.value.toLowerCase() === needle || (right.match ?? "").toLowerCase() === needle) ? 0 : 1;
+      return leftRank - rightRank;
+    });
+  if (matched.length === 0 && needle.length > 0) {
+    if (spec.acceptUnknownWhenEmpty === true && options.length <= 1) {
+      matched.push({ value: args, label: args, detail: "按输入设置（模型列表尚未加载）", match: args });
+    } else {
+      return { items: [], error: `${command.command} 没有匹配「${args}」的参数。` };
+    }
+  }
+  return {
+    items: matched.map((option) => ({
+      key: `${command.command}:${option.value}`,
+      label: option.label,
+      detail: option.detail ?? command.detail,
+      icon: command.icon,
+      badge: option.value === "" ? `${command.command} default` : `${command.command} ${option.value}`,
+      run: () => spec.apply(option.value),
+    })),
+    error: "",
+  };
+}
+
+function slashCommandItem(command) {
+  return { key: command.command, label: command.label, detail: command.detail, icon: command.icon, badge: command.command, run: command.run };
+}
+
 function renderSlashMenu() {
   const input = $("query");
   const menu = $("slash-menu");
   if (!(input instanceof HTMLTextAreaElement) || !(menu instanceof HTMLElement)) return;
-  const query = slashQuery(input.value);
-  if (query === undefined) {
+  const parsed = parseSlashInput(input.value);
+  if (parsed === undefined) {
     closeSlashMenu();
     return;
   }
-  const items = slashCommands().filter((item) =>
-    item.command.slice(1).startsWith(query) || item.label.toLowerCase().includes(query));
-  if (items.length === 0) {
+  const commands = slashCommands();
+  const exact = commands.find((command) => command.command === `/${parsed.token}`);
+  let items = [];
+  let error = "";
+  if (parsed.hasArguments) {
+    if (exact === undefined) {
+      closeSlashMenu();
+      return;
+    }
+    if (exact.argument === undefined) {
+      error = `${exact.command} 不接受参数。`;
+    } else {
+      const result = slashArgumentItems(exact, parsed.args);
+      items = result.items;
+      error = result.error;
+    }
+  } else if (parsed.token.length === 0) {
+    items = commands.map(slashCommandItem);
+  } else if (exact !== undefined) {
+    if (exact.argument === undefined) {
+      items = [slashCommandItem(exact)];
+    } else {
+      const result = slashArgumentItems(exact, "");
+      items = result.items;
+      error = result.error;
+    }
+  } else {
+    items = commands
+      .filter((command) => command.command.slice(1).startsWith(parsed.token) || command.label.toLowerCase().includes(parsed.token))
+      .map(slashCommandItem);
+  }
+  if (items.length === 0 && error.length === 0) {
     closeSlashMenu();
     return;
   }
   state.slashItems = items;
-  state.slashIndex = Math.min(state.slashIndex, items.length - 1);
+  state.slashError = error;
+  state.slashIndex = Math.min(state.slashIndex, Math.max(0, items.length - 1));
   menu.hidden = false;
-  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">快捷命令 · ↑↓ 选择 · Enter 执行 · Esc 关闭</div>${items.map((item, index) =>
-    `<button class="slash-menu__item" type="button" tabindex="-1" role="option" id="slash-item-${index}" aria-selected="${index === state.slashIndex}" data-slash-command="${escape(item.command)}">${icon(item.icon)}<span><strong>${escape(item.label)}</strong><small>${escape(item.detail)}</small></span><code>${escape(item.command)}</code></button>`).join("")}`;
-  menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  const hint = error.length > 0 ? "参数需要修正 · Esc 关闭" : "快捷命令 · ↑↓ 选择 · Enter 执行 · Esc 关闭";
+  const rows = items.map((item, index) =>
+    `<button class="slash-menu__item" type="button" tabindex="-1" role="option" id="slash-item-${index}" aria-selected="${index === state.slashIndex}" data-slash-key="${escape(item.key)}">${icon(item.icon)}<span><strong>${escape(item.label)}</strong><small>${escape(item.detail)}</small></span><code>${escape(item.badge)}</code></button>`).join("");
+  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">${escape(hint)}</div>${error.length > 0 ? `<div class="slash-menu__error" role="alert">${escape(error)}</div>` : rows}`;
+  if (items.length > 0) menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   input.setAttribute("aria-expanded", "true");
-  input.setAttribute("aria-activedescendant", `slash-item-${state.slashIndex}`);
+  if (items.length > 0) input.setAttribute("aria-activedescendant", `slash-item-${state.slashIndex}`);
+  else input.removeAttribute("aria-activedescendant");
 }
 
 function closeSlashMenu() {
+  closeMentionMenu();
   state.slashItems = [];
   state.slashIndex = 0;
+  state.slashError = "";
   const menu = $("slash-menu");
   if (menu instanceof HTMLElement) {
     menu.hidden = true;
@@ -4141,7 +4288,7 @@ function executeSlashCommand(item) {
 }
 
 function handleSlashKeydown(event) {
-  if (state.slashItems.length === 0) return false;
+  if (state.slashItems.length === 0 && !state.slashError) return false;
   if (event.isComposing || event.keyCode === 229) return false;
   if (event.key === "Escape") {
     event.preventDefault();
@@ -4149,6 +4296,15 @@ function handleSlashKeydown(event) {
     closeSlashMenu();
     return true;
   }
+  if (state.slashError) {
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      announce(state.slashError, true);
+      return true;
+    }
+    return false;
+  }
+  if (state.slashItems.length === 0) return false;
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     const count = state.slashItems.length;
@@ -4169,16 +4325,154 @@ function handleSlashKeydown(event) {
   return false;
 }
 
+let mentionTimer = null;
+let mentionEpoch = 0;
+
+function mentionQueryAt(value, caret = String(value ?? "").length) {
+  const text = String(value ?? "");
+  const position = Math.max(0, Math.min(text.length, Number.isFinite(caret) ? caret : text.length));
+  const before = text.slice(0, position);
+  const match = /(?:^|[ (\t\r\n（])@([^ \t\r\n@]{0,80})$/.exec(before);
+  if (match === null) return undefined;
+  const query = match[1] ?? "";
+  return { query, start: position - query.length - 1 };
+}
+
+function insertMention(value, caret, path) {
+  const text = String(value ?? "");
+  const mention = mentionQueryAt(text, caret);
+  if (mention === undefined) return undefined;
+  const insertion = `@${path} `;
+  return { value: `${text.slice(0, mention.start)}${insertion}${text.slice(caret)}`, caret: mention.start + insertion.length };
+}
+
+function renderMentionMenu() {
+  const input = $("query");
+  const menu = $("mention-menu");
+  if (!(input instanceof HTMLTextAreaElement) || !(menu instanceof HTMLElement)) return;
+  if (state.mentionItems.length === 0) {
+    closeMentionMenu();
+    return;
+  }
+  state.mentionIndex = Math.min(state.mentionIndex, state.mentionItems.length - 1);
+  menu.hidden = false;
+  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">文件提及 · ↑↓ 选择 · Enter 插入 · Esc 关闭</div>${state.mentionItems.map((item, index) => {
+    const name = item.path.split("/").pop() || item.path;
+    return `<button class="slash-menu__item" type="button" tabindex="-1" role="option" id="mention-item-${index}" aria-selected="${index === state.mentionIndex}" data-mention-index="${index}">${icon("folder")}<span><strong>${escape(name)}</strong><small>${escape(item.path)} · ${escape(item.rootNote || "")}</small></span><code>@${escape(item.path)}</code></button>`;
+  }).join("")}`;
+  menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  input.setAttribute("aria-expanded", "true");
+  input.setAttribute("aria-activedescendant", `mention-item-${state.mentionIndex}`);
+}
+
+function closeMentionMenu() {
+  mentionEpoch += 1;
+  if (mentionTimer !== null) {
+    clearTimeout(mentionTimer);
+    mentionTimer = null;
+  }
+  const wasOpen = state.mentionItems.length > 0 || state.mentionQuery !== null;
+  state.mentionItems = [];
+  state.mentionIndex = 0;
+  state.mentionQuery = null;
+  const menu = $("mention-menu");
+  if (menu instanceof HTMLElement) {
+    menu.hidden = true;
+    menu.innerHTML = "";
+  }
+  const input = $("query");
+  if (input instanceof HTMLTextAreaElement && wasOpen && state.slashItems.length === 0 && !state.slashError) {
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+}
+
+function updateMentionMenu() {
+  const input = $("query");
+  if (!(input instanceof HTMLTextAreaElement)) return;
+  const mention = mentionQueryAt(input.value, input.selectionStart ?? input.value.length);
+  if (mention === undefined) {
+    closeMentionMenu();
+    return;
+  }
+  if (state.mentionQuery === mention.query) return;
+  state.mentionQuery = mention.query;
+  mentionEpoch += 1;
+  const epoch = mentionEpoch;
+  if (mentionTimer !== null) clearTimeout(mentionTimer);
+  mentionTimer = window.setTimeout(() => {
+    mentionTimer = null;
+    void api(`/api/mentions?q=${encodeURIComponent(mention.query)}`).then((result) => {
+      if (epoch !== mentionEpoch) return;
+      state.mentionItems = (Array.isArray(result?.mentions) ? result.mentions : []).slice(0, 12);
+      state.mentionIndex = 0;
+      renderMentionMenu();
+    }).catch(() => {
+      if (epoch === mentionEpoch) closeMentionMenu();
+    });
+  }, 120);
+}
+
+function selectMention(index) {
+  const input = $("query");
+  const item = state.mentionItems[index];
+  if (!(input instanceof HTMLTextAreaElement) || item === undefined) return;
+  const next = insertMention(input.value, input.selectionStart ?? input.value.length, item.value ?? item.path);
+  if (next === undefined) {
+    closeMentionMenu();
+    return;
+  }
+  input.value = next.value;
+  input.setSelectionRange(next.caret, next.caret);
+  closeMentionMenu();
+  resizeComposer();
+  input.focus();
+}
+
+function handleMentionKeydown(event) {
+  if (state.mentionItems.length === 0) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMentionMenu();
+    return true;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const count = state.mentionItems.length;
+    state.mentionIndex = (state.mentionIndex + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+    renderMentionMenu();
+    return true;
+  }
+  if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey)) {
+    event.preventDefault();
+    selectMention(state.mentionIndex);
+    return true;
+  }
+  return false;
+}
+
 $("query")?.addEventListener("input", () => {
   state.slashIndex = 0;
   renderSlashMenu();
+  if (state.slashItems.length > 0 || state.slashError) closeMentionMenu();
+  else updateMentionMenu();
 });
 $("slash-menu")?.addEventListener("click", (event) => {
-  const item = event.target.closest("[data-slash-command]");
-  if (item) executeSlashCommand(state.slashItems.find((candidate) => candidate.command === item.dataset.slashCommand));
+  const item = event.target.closest("[data-slash-key]");
+  if (item) executeSlashCommand(state.slashItems.find((candidate) => candidate.key === item.dataset.slashKey));
 });
+$("mention-menu")?.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-mention-index]");
+  if (item) selectMention(Number(item.dataset.mentionIndex));
+});
+$("query")?.addEventListener("click", updateMentionMenu);
 document.addEventListener("click", (event) => {
-  if (!(event.target instanceof Element) || !event.target.closest("#slash-menu, #query")) closeSlashMenu();
+  if (!(event.target instanceof Element) || !event.target.closest("#slash-menu, #mention-menu, #query")) {
+    closeSlashMenu();
+    closeMentionMenu();
+  }
 });
 
 $("command-palette-input")?.addEventListener("input", (event) => {
@@ -4288,6 +4582,7 @@ async function createSession(query) { const button = $("submit"); button.disable
   state.attachments = [];
   renderAttachments();
   $("query").value = ""; resizeComposer();
+  closeMentionMenu();
   document.body.classList.remove("empty-conversation");
   const inner = $("conversation-inner");
   const welcome = inner.querySelector(".welcome"); if (welcome) inner.innerHTML = "";
@@ -5182,6 +5477,7 @@ $("query").addEventListener("compositionstart", () => { isComposing = true; });
 $("query").addEventListener("compositionend", () => { isComposing = false; lastCompositionEndAt = Date.now(); });
 $("query").addEventListener("keydown", (event) => {
   if (handleSlashKeydown(event)) return;
+  if (handleMentionKeydown(event)) return;
   if (event.key !== "Enter") return;
   if (isComposing || Date.now() - lastCompositionEndAt < IME_ENTER_GRACE_MS || event.isComposing || event.keyCode === 229) {
     event.preventDefault();

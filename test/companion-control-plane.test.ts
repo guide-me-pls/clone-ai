@@ -18,7 +18,7 @@ import { beginInvocation, invocationLedgerPath } from "../src/audit/invocation-l
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { createJournalStore, SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 
-async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string }> {
+async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string; workspacePath: string }> {
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-control-"));
   const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-control-ws-"));
   let server: RunningCompanionServer | undefined;
@@ -28,7 +28,7 @@ async function companion(t: TestContext): Promise<{ url: string; token: string; 
     await rm(workspacePath, { recursive: true, force: true });
   });
   server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
-  return { url: server.url, token: server.token, dataDirectory };
+  return { url: server.url, token: server.token, dataDirectory, workspacePath };
 }
 
 test("health is public; approve without a bearer is 401", async (t) => {
@@ -55,6 +55,28 @@ test("health is public; approve without a bearer is 401", async (t) => {
   const page = await fetch(`${url}/`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), new RegExp(`CLONE_AI_TOKEN="${token}"`));
+});
+
+test("mentions API lists workspace files by query and skips generated directories", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await writeFile(join(workspacePath, "src", "app.ts"), "export const app = 1;\n");
+  await writeFile(join(workspacePath, "README.md"), "# demo\n");
+  await mkdir(join(workspacePath, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(workspacePath, "node_modules", "pkg", "app.ts"), "skip\n");
+
+  const found = await companionFetch(url, token, "/api/mentions?q=app");
+  assert.equal(found.status, 200);
+  const body = await found.json() as { mentions: Array<{ path: string; value: string; root: string; rootNote: string }>; roots: Array<{ path: string; note: string }> };
+  assert.deepEqual(body.mentions.map((item) => item.path), ["src/app.ts"]);
+  assert.equal(body.mentions[0]?.value, "src/app.ts");
+  assert.ok(body.roots.some((root) => root.note === "workspace"));
+  assert.equal(body.mentions[0]?.rootNote, "workspace");
+
+  const all = await companionFetch(url, token, "/api/mentions");
+  const allBody = await all.json() as { mentions: Array<{ path: string }> };
+  assert.ok(allBody.mentions.some((item) => item.path === "README.md"));
+  assert.ok(allBody.mentions.every((item) => !item.path.startsWith("node_modules/")));
 });
 
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,6 +62,8 @@ import { BadCaseLog } from "./reporting/bad-case-log.ts";
 import { readJsonFile } from "./config/json-file.ts";
 import { MdMemoryStore, GovernedMemorySource } from "./memory/md-memory-store.ts";
 import { knownOwnerFolders } from "./main-agent/known-folders.ts";
+import { readSearchRoots } from "./main-agent/tools/read-file.ts";
+import { runTool } from "./mcp/agent-tools-server.ts";
 import { captureWorkspaceLedger } from "./main-agent/workspace-ledger.ts";
 import { WorkspaceWatcher } from "./main-agent/workspace-watch.ts";
 import { readTurnChoice, readTurnChoices, writeTurnChoice } from "./main-agent/turn-choice-store.ts";
@@ -1204,6 +1207,43 @@ async function handleRequest(
       effortLevels: EFFORT_LEVELS,
       models: piModels,
     });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/mentions") {
+    const rawQuery = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
+    const query = rawQuery.toLowerCase();
+    try {
+      const roots = await readSearchRoots({
+        dataDirectory: context.dataDirectory,
+        workspacePath: context.workspacePath,
+        ...(rawQuery.length === 0 ? {} : { query: rawQuery }),
+      }, homedir());
+      const mentions: Array<{ path: string; value: string; root: string; rootNote: string }> = [];
+      for (const root of roots.slice(0, 4)) {
+        const found = await runTool("find_files", { pattern: "**/*", path: root.path, maxResults: 200 }, { cwd: root.path });
+        if (found.isError) continue;
+        for (const line of found.text.split("\n")) {
+          const relativePath = line.trim();
+          if (relativePath.length === 0 || relativePath.startsWith("(")) continue;
+          if (query.length > 0 && !relativePath.toLowerCase().includes(query)) continue;
+          mentions.push({
+            path: relativePath,
+            value: root.note === "workspace" ? relativePath : join(root.path, relativePath),
+            root: root.path,
+            rootNote: root.note,
+          });
+          if (mentions.length >= 30) break;
+        }
+        if (mentions.length >= 30) break;
+      }
+      sendJson(response, 200, {
+        roots: roots.map((root) => ({ path: root.path, note: root.note })),
+        mentions,
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The file mention search failed." });
+    }
     return;
   }
 

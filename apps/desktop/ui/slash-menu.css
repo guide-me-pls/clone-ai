@@ -36,6 +36,14 @@
   font-size: 10.5px;
 }
 
+.slash-menu__error {
+  padding: 12px;
+  color: var(--qw-danger);
+  background: var(--qw-danger-soft);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .slash-menu__item {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;

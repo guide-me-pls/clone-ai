@@ -26,6 +26,30 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 斜杠命令接受类型化参数并内联校验
+
+- **目标 / 假设：** 让所有者不离开键盘即可在输入框配置模型、推理强度、主题与搜索，同时无效参数绝不变成发给模型的提示。
+- **取舍：** [斜杠命令接受类型化参数并内联校验](../architecture/trade-offs.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验)。
+- **变更：** `apps/desktop/ui/app.js` 新增 `parseSlashInput`、带参数的新 `slashCommands`、`slashArgumentItems` 与 `/theme`、`/model`、`/effort`、自由文本 `/search` 的错误状态渲染；合法选择复用 `saveComposerChoice`、`applyTheme` 与 `openCommandPalette`。`apps/desktop/ui/slash-menu.css` 增加参数错误样式；`test/ui-interaction-contract.test.ts` 覆盖解析、过滤、校验与执行。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/ui-syntax.test.ts` 通过 **71/71**；`node --experimental-strip-types --test test/companion-control-plane.test.ts` 通过 **35/35**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实浏览器检查确认 `/theme dar` 展示 `/theme dark`，Enter 切换主题并清空草稿，`/dark extra` 保留草稿并显示 `/dark 不接受参数。`，`/Users/qihoo/file` 仍为普通文本。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与真实浏览器交互 eval。
+- **执行链路：** 功能审计指出 `slashQuery` 遇空白关闭的问题。主 Agent 实现 token/参数解析、候选过滤、校验与错误拦截，补 VM 测试，再用静态浏览器验证。未产生 Provider 成本。
+- **优点：** 模型/强度/主题/搜索可从输入框键盘访问；拼写错误被内联拦截；既有所有者动作仍是唯一权威；绝对路径继续作为普通文本工作。
+- **缺点 / 下次：** `/model` 依赖已加载的模型目录；目录为空时按输入接受并显示提示。参数目前是单步模型，而非多词持久解析器。
+- **推翻条件：** 若类型化参数需要多步状态，或真实提示以已知命令词加应发给模型的文本开头，则退回只保留命令面板。
+
+### 2026-12-21 —— 文件提及通过有界只读 API 列出工作区路径
+
+- **目标 / 假设：** 为输入框提供 Codex 风格的文件发现，而不引入第二条内容或权限通道。
+- **取舍：** [文件提及通过有界只读 API 列出工作区路径](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径)。
+- **变更：** `src/companion-server.ts` 新增 `GET /api/mentions?q=`，基于 `readSearchRoots` 与 `runTool("find_files")`；`apps/desktop/ui/app.js` 新增 token 边界 `mentionQueryAt`、`insertMention`、防抖查询、键盘导航与路径插入；`apps/desktop/ui/index.html` 新增 mention listbox 与 aria-controls；`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 覆盖 API 边界与输入框插入。
+- **Eval：** Companion API 套件通过 **35/35**；聚焦 UI 套件通过 **71/71**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Companion 预览确认 `@Mention` 返回 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts `，同时忽略邮箱与 URL。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API/UI eval 与真实浏览器/Companion 检查。
+- **执行链路：** 功能审计指出缺少 `@` 组合输入。主 Agent 复用既有有界搜索实现，加入 API、输入框菜单与边界解析，运行聚焦与完整测试，并用临时 Companion 服务验证真实预览。未产生 Provider 成本。
+- **优点：** 可从光标处发现工作区文件；生成目录与受保护根继续被排除；工作区用相对路径、已学习根用绝对路径，使 `read_file` 能解析；没有新的正文通道。
+- **缺点 / 下次：** 接口每根最多遍历 200 项并在内存中过滤，尚未为超大仓库建索引或附带内容快照；提及文件仍要求模型调用 `read_file`，而不是立即注入内容。
+- **推翻条件：** 若 Agent 需要冻结快照，改为受治理的内容附件；若 `@` 在正常散文中产生歧义，则移除该菜单。
+
 ### 2026-12-21 —— Eval 结果对运行时类型、样本数与歧义 fail closed
 
 - **目标 / 假设：** 让基准分数与判定在每次重跑中测的是同一件事：不被 JSON 强制转换骗过，不匹配工作区之外的读取，不按记录顺序配对，不让缺样本产生自信结论，也不把含糊的裁判散文当决定性判定。
