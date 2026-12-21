@@ -1020,7 +1020,7 @@ body { color: #202020; }
 .status-dot.completed { background: #4d9669; }
 .status-dot.needs-attention { background: #b85b5b; }
 .session-title { color: #333; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
-.session-meta { margin-top: 1px; color: #9c9c9c; font-size: 10.5px; line-height: 1.25; }
+.session-meta { margin-top: 1px; color: var(--muted); font-size: 10.5px; line-height: 1.25; }
 .empty-sessions { padding: 9px 8px; color: var(--muted); font-size: 12px; }
 .session-delete { right: 3px; width: 22px; height: 22px; border-radius: 5px; color: #aaa; }
 .session-delete:hover { color: #a34a4a; background: #f6e8e8; }
@@ -1897,8 +1897,8 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
   row-gap: 4px;
   padding: 3px 0 5px;
   border: 0;
-  border-bottom: 1px solid #f1f1eb;
-  background: #fff;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 /* The author strip pins only inside its own answer: while any part of the
  * answer is on screen, its author, status and time are still there; the next

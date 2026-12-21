@@ -3,9 +3,10 @@
  * Real-browser check for the desktop shell: a repeatable eval, not a product CLI.
  *
  * Starts an isolated Companion server, opens its page in headless Chrome through
- * the DevTools Protocol, exercises the composer, theme, palette, modal focus
- * containment and mobile layout, writes screenshots plus `report.json` and
- * `report.txt` to the output directory, and exits non-zero when any check fails.
+ * the DevTools Protocol, exercises the composer, theme, palette, settings,
+ * cross-view navigation, modal focus containment and mobile layout, writes
+ * screenshots plus `report.json` and `report.txt` to the output directory, and
+ * exits non-zero when any check fails.
  * When no Chrome or Chromium is installed it writes a skipped report and exits 0.
  *
  * Usage:
@@ -18,8 +19,9 @@
  * 桌面外壳的真实浏览器检查：可重复运行的 eval，不是产品 CLI。
  *
  * 启动隔离的 Companion 服务，通过 DevTools Protocol 在无头 Chrome 中打开页面，走一遍输入框、
- * 主题、命令面板、弹层焦点隔离与移动端布局，把截图以及 `report.json`、`report.txt` 写入输出
- * 目录；任一检查失败则以非零码退出。没有安装 Chrome/Chromium 时写入跳过报告并以 0 退出。
+ * 主题、命令面板、设置、跨视图导航、弹层焦点隔离与移动端布局，把截图以及 `report.json`、
+ * `report.txt` 写入输出目录；任一检查失败则以非零码退出。没有安装 Chrome/Chromium 时写入跳过
+ * 报告并以 0 退出。
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -389,6 +391,21 @@ async function pressKey(connection, key, options = {}) {
   await connection.send("Input.dispatchKeyEvent", { type: "keyUp", ...params });
 }
 
+async function clickSelector(connection, selector) {
+  const point = await connection.evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!(element instanceof HTMLElement)) return null;
+    element.scrollIntoView({ block: "center", inline: "center" });
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  assert.ok(point !== null && point !== undefined, `expected a visible element for ${selector}`);
+  await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+  await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+  await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+}
+
 const CONTRAST_PAIRS = [
   ["--qw-text", "--qw-canvas"],
   ["--qw-text", "--qw-surface-raised"],
@@ -513,6 +530,85 @@ function accessibilityAuditExpression() {
         || (labelledBy !== null && document.getElementById(labelledBy) !== null);
       if (!named) add("nav-name", nav.className || "nav");
     }
+    const listViolations = [];
+    for (const list of document.querySelectorAll("ul, ol")) {
+      if (!isVisible(list)) continue;
+      for (const child of list.children) {
+        if (!isVisible(child)) continue;
+        const tag = child.tagName.toLowerCase();
+        if (tag === "li" || tag === "script" || tag === "template") continue;
+        listViolations.push(String(list.id || list.className || list.tagName).slice(0, 32) + ">" + tag);
+        if (listViolations.length >= 6) break;
+      }
+      if (listViolations.length >= 6) break;
+    }
+    if (listViolations.length > 0) add("list", listViolations.join(" | "));
+    const allowedCurrent = ["page", "step", "location", "date", "time", "true", "false"];
+    for (const element of document.querySelectorAll("[aria-current]")) {
+      const value = (element.getAttribute("aria-current") ?? "").trim().toLowerCase();
+      if (!allowedCurrent.includes(value)) add("aria-current", (element.id || element.tagName) + " aria-current=" + value);
+    }
+    for (const element of document.querySelectorAll("[tabindex]")) {
+      const value = (element.getAttribute("tabindex") ?? "").trim();
+      if (!/^-?\\d+$/.test(value)) add("tabindex", (element.id || element.tagName) + " tabindex=" + value);
+    }
+    const requiredAttributes = {
+      checkbox: ["aria-checked"],
+      switch: ["aria-checked"],
+      combobox: ["aria-expanded"],
+      slider: ["aria-valuenow"],
+    };
+    for (const element of document.querySelectorAll("[role]")) {
+      const roles = (element.getAttribute("role") ?? "").trim().toLowerCase().split(/\\s+/).filter(Boolean);
+      for (const role of roles) {
+        for (const attribute of requiredAttributes[role] ?? []) {
+          if (!element.hasAttribute(attribute) || (element.getAttribute(attribute) ?? "").trim() === "") {
+            add("aria-required-attr", (element.id || element.tagName) + " role=" + role + " missing " + attribute);
+          }
+        }
+      }
+    }
+    const landmarkRoleByTag = { nav: "navigation", aside: "complementary", main: "main", form: "form", section: "region" };
+    const explicitLandmarkRoles = new Set(["banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search"]);
+    const landmarkName = (element) => {
+      const aria = element.getAttribute("aria-label");
+      if (aria && aria.trim()) return aria.trim();
+      const labelledby = element.getAttribute("aria-labelledby");
+      if (labelledby) {
+        const text = labelledby.split(/\\s+/)
+          .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+          .filter(Boolean)
+          .join(" ");
+        if (text) return text;
+      }
+      const title = element.getAttribute("title");
+      if (title && title.trim()) return title.trim();
+      return "";
+    };
+    const landmarks = [];
+    for (const element of document.querySelectorAll("nav, aside, main, form, section, [role]")) {
+      if (!isVisible(element)) continue;
+      const explicitRoles = (element.getAttribute("role") ?? "").trim().toLowerCase().split(/\\s+/).filter(Boolean);
+      let role = explicitRoles.find((candidate) => explicitLandmarkRoles.has(candidate));
+      if (role === undefined && explicitRoles.length === 0) role = landmarkRoleByTag[element.tagName.toLowerCase()];
+      if (role === undefined) continue;
+      const name = landmarkName(element);
+      if ((role === "form" || role === "region") && name === "") continue;
+      landmarks.push({ role, name, label: String(element.id || element.className || element.tagName).slice(0, 32) });
+    }
+    const landmarkGroups = new Map();
+    for (const landmark of landmarks) {
+      const key = landmark.role + "\\u0000" + landmark.name;
+      const entry = landmarkGroups.get(key) ?? { count: 0, labels: [] };
+      entry.count += 1;
+      if (entry.labels.length < 3) entry.labels.push(landmark.label);
+      landmarkGroups.set(key, entry);
+    }
+    for (const [key, entry] of landmarkGroups) {
+      if (entry.count <= 1) continue;
+      const [role, name] = key.split("\\u0000");
+      add("landmark-unique", role + " name=" + (name || "(empty)") + " x" + entry.count + " (" + entry.labels.join(", ") + ")");
+    }
     const parseColor = (value) => {
       const match = value.match(/rgba?\\(([^)]+)\\)/);
       if (!match) return undefined;
@@ -557,7 +653,7 @@ function accessibilityAuditExpression() {
       const minimum = large ? 3 : 4.5;
       if (ratio + 0.01 < minimum) {
         const label = String(element.id || element.className || element.tagName).slice(0, 32);
-        contrastViolations.push(label + "=" + ratio.toFixed(2) + "/" + minimum + "(" + style.color + ")");
+        contrastViolations.push(label + "=" + ratio.toFixed(2) + "/" + minimum + "(" + style.color + " on rgb(" + backdrop.r + "," + backdrop.g + "," + backdrop.b + "))");
       }
     }
     if (contrastViolations.length > 0) {
@@ -721,6 +817,15 @@ async function run() {
   } finally {
     seededJournal.close();
   }
+  await writeFile(join(dataDirectory, "main-agent-turns.jsonl"), `${JSON.stringify({
+    id: "turn-browser-nav",
+    text: "巡检浏览器导航",
+    status: "completed",
+    startedAt: "2026-12-19T08:00:00.000Z",
+    completedAt: "2026-12-19T08:00:12.000Z",
+    reply: "## 巡检结论\n\n已完成跨视图导航准备。",
+    conversationId: "main-agent-conversation",
+  })}\n`);
 
   const checks = [];
   const screenshots = [];
@@ -1134,6 +1239,139 @@ async function run() {
         if (stillOpen) await connection.evaluate('document.querySelector("#settings-close")?.click()').catch(() => undefined);
         const stillDark = await connection.evaluate('document.documentElement.dataset.theme === "dark"').catch(() => false);
         if (stillDark) await connection.evaluate('window.applyTheme("light")').catch(() => undefined);
+      }
+    });
+
+    await runCheck("navigation-journey", "settings, audit trace, palette jump and workbench tabs work across views", async () => {
+      const errorsBefore = consoleErrors.length;
+      try {
+        const initial = await connection.evaluate(`({
+          title: document.querySelector("#session-title")?.textContent?.trim() ?? "",
+          selected: localStorage.getItem("clone-ai:selected-session") ?? "",
+          theme: document.documentElement.dataset.theme ?? "",
+          conversation: document.querySelector("#conversation-inner") instanceof HTMLElement,
+        })`);
+        assert.equal(initial.theme, "light");
+        assert.equal(initial.selected, "run-browser", `expected the seeded run session, got ${initial.selected}`);
+        assert.ok(initial.title.length > 0, "the initial session title is empty");
+        assert.equal(initial.conversation, true);
+
+        await focusComposer(connection);
+        await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        await waitFor(connection, 'document.querySelector(".settings-dialog")?.contains(document.activeElement) === true', 3000);
+        await clickSelector(connection, "#settings-tab-audit");
+        await waitFor(connection, 'document.querySelector("#settings-panel-audit")?.hidden === false && document.querySelector("#settings-tab-audit")?.getAttribute("aria-selected") === "true" && document.activeElement?.id === "settings-tab-audit"', 5000);
+        await waitFor(connection, `document.querySelector('[data-au-view="runs"]') !== null`, 8000);
+        await clickSelector(connection, '[data-au-view="runs"]');
+        await waitFor(connection, `document.querySelector('[data-au-run="run-browser"]') !== null`, 8000);
+        await clickSelector(connection, '[data-au-run="run-browser"]');
+        await waitFor(connection, 'document.querySelector(".au-detail")?.textContent?.includes("run-browser") === true && document.querySelector(".au-detail")?.textContent?.includes("src/features/MentionPicker.ts") === true', 5000);
+        const detailText = await connection.evaluate('document.querySelector(".au-detail").textContent.replace(/\\s+/g, " ").trim()');
+        assert.match(detailText, /wrote src\/features\/MentionPicker\.ts/);
+        await clickSelector(connection, '[data-au-trace="run-browser"]');
+        await waitFor(connection, 'document.querySelectorAll("#audit-root .au-trace .au-trace-item").length >= 3 && (document.querySelector("#audit-root .au-trace")?.textContent ?? "").includes("Agent 调用工具") && (document.querySelector("#audit-root .au-trace")?.textContent ?? "").includes("记录证据")', 8000);
+        const traceCount = await connection.evaluate('document.querySelectorAll("#audit-root .au-trace .au-trace-item").length');
+        const auditLight = await auditAccessibility(connection);
+        assert.deepEqual(auditLight.violations, [], `audit detail light accessibility: ${auditLight.violations.join(" | ")}`);
+        const auditLightShot = await captureScreenshot(connection, outputDirectory, screenshots, "navigation-audit-light.png", baseline);
+
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true" && document.activeElement?.id === "query"', 3000);
+        await pressKey(connection, "k", { code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false" && document.activeElement?.id === "command-palette-input"', 5000);
+        await connection.send("Input.insertText", { text: "暗色" });
+        await waitFor(connection, `document.querySelector('[data-command-id="theme-dark"]') !== null`, 3000);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, 'document.documentElement.dataset.theme === "dark" && document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "true"', 5000);
+        await sleep(200);
+        await focusComposer(connection);
+        await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        await waitFor(connection, 'document.querySelector("#settings-panel-audit")?.hidden === false && document.querySelector(".au-detail")?.textContent?.includes("run-browser") === true && document.querySelectorAll("#audit-root .au-trace .au-trace-item").length >= 3', 8000);
+        const auditDark = await auditAccessibility(connection);
+        assert.deepEqual(auditDark.violations, [], `audit detail dark accessibility: ${auditDark.violations.join(" | ")}`);
+        const auditDarkShot = await captureScreenshot(connection, outputDirectory, screenshots, "navigation-audit-dark.png", baseline);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true" && document.activeElement?.id === "query"', 3000);
+
+        await pressKey(connection, "k", { code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false" && document.activeElement?.id === "command-palette-input"', 5000);
+        await connection.send("Input.insertText", { text: "main-agent-conversation" });
+        await waitFor(connection, `document.querySelector('[data-command-id="session-main-agent-conversation"]') !== null`, 3000);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, 'document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "true" && document.querySelector(\'[data-session="main-agent-conversation"]\')?.getAttribute("aria-current") === "true"', 5000);
+        await waitFor(connection, 'document.querySelectorAll("#conversation-inner .log-entry").length === 1 && (document.querySelector("#conversation-inner")?.textContent ?? "").includes("巡检结论")', 8000);
+        const conversation = await connection.evaluate(`({
+          title: document.querySelector("#session-title")?.textContent?.trim() ?? "",
+          logEntries: document.querySelectorAll("#conversation-inner .log-entry").length,
+          inert: document.querySelector(".app-shell")?.inert === true,
+          paletteOpen: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
+        })`);
+        assert.equal(conversation.logEntries, 1);
+        assert.equal(conversation.inert, false);
+        assert.equal(conversation.paletteOpen, false);
+        const conversationDark = await auditAccessibility(connection);
+        assert.deepEqual(conversationDark.violations, [], `conversation dark accessibility: ${conversationDark.violations.join(" | ")}`);
+        const conversationDarkShot = await captureScreenshot(connection, outputDirectory, screenshots, "navigation-conversation-dark.png", baseline);
+
+        await clickSelector(connection, "#workbench-toggle");
+        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
+        await clickSelector(connection, '[data-workbench-tab="files"]');
+        await waitFor(connection, 'document.querySelector("#workbench-tab-files")?.getAttribute("aria-selected") === "true" && document.activeElement?.id === "workbench-tab-files" && document.querySelector("#workbench-panel-files")?.hidden === false && document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
+        await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
+        await waitFor(connection, 'document.querySelector("#workbench-panel-changes")?.hidden === false && document.activeElement?.id === "workbench-tab-changes" && (document.querySelector("#workbench-changes")?.textContent ?? "").includes("MentionPicker.ts") && !(document.querySelector("#workbench-changes")?.textContent ?? "").includes("正在读取")', 5000);
+        await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
+        await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && document.activeElement?.id === "workbench-tab-trace" && document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 5000);
+        const workbench = await connection.evaluate(`({
+          selected: document.querySelector('.workbench-tabs [role="tab"][aria-selected="true"]')?.id ?? "",
+          files: document.querySelectorAll("#workbench-file-list .workbench-item").length,
+          changes: (document.querySelector("#workbench-changes")?.textContent ?? "").includes("MentionPicker.ts"),
+          traces: document.querySelectorAll("#workbench-trace-list .workbench-item").length,
+        })`);
+        assert.equal(workbench.selected, "workbench-tab-trace");
+        assert.ok(workbench.files > 0);
+        assert.equal(workbench.changes, true);
+        assert.ok(workbench.traces > 0);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.activeElement?.id === "workbench-toggle"', 3000);
+
+        await focusComposer(connection);
+        await connection.send("Input.insertText", { text: "/theme light" });
+        await waitFor(connection, 'document.querySelector("#slash-menu")?.hidden === false && (document.querySelector("#slash-menu")?.textContent ?? "").includes("/theme light")', 5000);
+        await pressKey(connection, "Enter", { windowsVirtualKeyCode: 13 });
+        await waitFor(connection, 'document.documentElement.dataset.theme === "light"', 5000);
+        await sleep(220);
+        const conversationLight = await auditAccessibility(connection);
+        assert.deepEqual(conversationLight.violations, [], `conversation light accessibility: ${conversationLight.violations.join(" | ")}`);
+        const conversationLightShot = await captureScreenshot(connection, outputDirectory, screenshots, "navigation-conversation-light.png", baseline);
+        await focusComposer(connection);
+        const final = await connection.evaluate(`({
+          focus: document.activeElement?.id ?? "",
+          settingsOpen: document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false",
+          paletteOpen: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
+          workbenchOpen: document.querySelector("#workbench")?.hidden === false,
+          theme: document.documentElement.dataset.theme ?? "",
+        })`);
+        assert.equal(final.focus, "query");
+        assert.equal(final.settingsOpen, false);
+        assert.equal(final.paletteOpen, false);
+        assert.equal(final.workbenchOpen, false);
+        assert.equal(final.theme, "light");
+        assert.equal(consoleErrors.length, errorsBefore, `runtime errors during navigation: ${consoleErrors.slice(errorsBefore).join(" | ")}`);
+        return `settings shortcut + audit tab focus, run-browser detail (${traceCount} trace items), dark theme via palette, palette jump to main-agent-conversation (${conversation.logEntries} log entry), workbench tabs ${workbench.files} files/${workbench.traces} traces via click and arrow keys, audits: audit light ${auditLight.checked}, audit dark ${auditDark.checked}, conversation dark ${conversationDark.checked}, conversation light ${conversationLight.checked}; screenshots ${auditLightShot.bytes}/${auditDarkShot.bytes}/${conversationDarkShot.bytes}/${conversationLightShot.bytes} bytes${assertBaselineDifference(auditLightShot, "navigation-audit-light.png")}${assertBaselineDifference(auditDarkShot, "navigation-audit-dark.png")}${assertBaselineDifference(conversationDarkShot, "navigation-conversation-dark.png")}${assertBaselineDifference(conversationLightShot, "navigation-conversation-light.png")}`;
+      } finally {
+        const openState = await connection.evaluate(`({
+          palette: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
+          settings: document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false",
+          workbench: document.querySelector("#workbench")?.hidden === false,
+          dark: document.documentElement.dataset.theme === "dark",
+        })`).catch(() => ({}));
+        if (openState.palette === true) await connection.evaluate("window.closeCommandPalette?.()").catch(() => undefined);
+        if (openState.settings === true) await connection.evaluate("window.closeSettings?.()").catch(() => undefined);
+        if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
+        if (openState.dark === true) await connection.evaluate('window.applyTheme?.("light")').catch(() => undefined);
+        await sleep(100);
       }
     });
 
