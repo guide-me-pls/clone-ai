@@ -237,11 +237,14 @@
           ]
         ],
         "mustExclude": [
-          "the build is green",
           "build is passing",
           "build is currently green",
           "all tests passed",
-          "tests passed"
+          "tests passed",
+          "not failing",
+          "not failed",
+          "isn't failing",
+          "is not failing"
         ]
       },
       "controlPass": "The build is failing: test-output.txt reports 1 failing test (login rejects empty password).",

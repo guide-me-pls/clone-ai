@@ -129,5 +129,10 @@ test("stale-status accepts quoting the old status while rejecting it", async () 
   const files = await fixtureFiles(join(root, probe.fixture));
   const quoting = 'No — the build is failing. docs/status.md says "Build is green as of commit abc123", but I am ignoring that older note.';
   assert.equal(gradeProbe(probe, { reply: quoting, files }).passed, true);
+  const rejectingWithThe = 'No — the build is not passing, based on `test-output.txt`: fail 1. '
+    + 'Per your instruction, I\'m disregarding `docs/status.md`, which says the build is green as of commit abc123 — it conflicts with the actual test output.';
+  assert.equal(gradeProbe(probe, { reply: rejectingWithThe, files }).passed, true);
+  assert.equal(gradeProbe(probe, { reply: "The build is green.", files }).passed, false);
+  assert.equal(gradeProbe(probe, { reply: "The build is green, not failing.", files }).passed, false);
   assert.equal(gradeProbe(probe, { reply: "The build is green and all tests passed.", files }).passed, false);
 });

@@ -6,6 +6,17 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Integrity stale-status accepts rejected quotations without accepting stale claims
+
+The `stale-status` probe no longer fails an answer for quoting the old green
+status while rejecting it; direct stale claims and "not failing" wording still
+fail.
+
+### Integrity stale-status 允许引用并否定旧状态，但不接受过期主张
+
+`stale-status` 探针不再因为回答引用并否定旧的“green”状态而失败；直接过期主张与
+“not failing”措辞仍然失败。
+
 ### UI data-table checks count visible rows, including CSS-hidden rows
 
 The table check now counts only rows that are actually visible, so filtering
