@@ -226,6 +226,119 @@ test("workbench changes report a non-git workspace without failing", async (t) =
   assert.ok(body.reason.length > 0);
 });
 
+test("workbench commands expose the allowlist and recent command activity without executing", async (t) => {
+  const { url, token, dataDirectory, workspacePath } = await companion(t);
+  const journal = createJournalStore(dataDirectory);
+  const now = new Date().toISOString();
+  try {
+    await journal.append({
+      type: "run.created",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { id: "run-commands", taskId: "task-commands", status: "completed", createdAt: now, updatedAt: now },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-1", tool: "agent-exec.run_command", inputSummary: JSON.stringify({ name: "test" }) },
+    });
+    await journal.append({
+      type: "agent.tool_completed",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-1", tool: "agent-exec.run_command", isError: false, durationMs: 1234 },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-2", tool: "run_tests", inputSummary: "paths=[\"test/a.test.ts\"]" },
+    });
+    await journal.append({
+      type: "agent.tool_completed",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-2", tool: "run_tests", isError: true, durationMs: 50 },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-read", tool: "read_file", inputSummary: "README.md" },
+    });
+    // 工作区外 Run 的工具事件不得出现在工作台。 A tool event for a run outside this workspace must not appear.
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-foreign",
+      runId: "run-foreign",
+      payload: { toolCallId: "call-foreign", tool: "run_command", inputSummary: "foreign" },
+    });
+  } finally {
+    (journal as { close?: () => void }).close?.();
+  }
+
+  const missing = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(missing.status, 200);
+  const missingBody = await missing.json() as {
+    available: boolean;
+    reason: string;
+    commands: unknown[];
+    recent: Array<{ runId: string; tool: string; summary: string; status: string; at: string; durationMs?: number }>;
+  };
+  assert.equal(missingBody.available, false);
+  assert.ok(missingBody.reason.length > 0);
+  assert.deepEqual(missingBody.commands, []);
+  assert.equal(missingBody.recent.length, 2);
+  assert.deepEqual(missingBody.recent.map((item) => item.tool), ["run_tests", "agent-exec.run_command"]);
+  assert.equal(missingBody.recent[0]?.status, "failed");
+  assert.equal(missingBody.recent[0]?.durationMs, 50);
+  assert.equal(missingBody.recent[1]?.status, "completed");
+  assert.equal(missingBody.recent[1]?.summary, "{\"name\":\"test\"}");
+  assert.equal(missingBody.recent[1]?.durationMs, 1234);
+  assert.ok(missingBody.recent.every((item) => item.runId === "run-commands"));
+
+  const commands: Array<{ name: string; argv: string[]; description?: string }> = [
+    { name: "test", argv: ["npm", "run", "test"] },
+    { name: "lint", argv: ["npm", "run", "lint"], description: "Lint" },
+  ];
+  for (let index = 1; index <= 55; index += 1) {
+    commands.push({ name: `extra-${index}`, argv: ["node", "--version"] });
+  }
+  await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({ workspace: workspacePath, commands }));
+
+  const listed = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(listed.status, 200);
+  const listedBody = await listed.json() as {
+    available: boolean;
+    reason: string;
+    commands: Array<{ name: string; command: string; cwd?: string }>;
+    recent: Array<{ runId: string; tool: string }>;
+  };
+  assert.equal(listedBody.available, true);
+  assert.equal(listedBody.reason, "");
+  assert.equal(listedBody.commands.length, 50);
+  assert.deepEqual(listedBody.commands.slice(0, 2).map((item) => item.name), ["test", "lint"]);
+  assert.equal(listedBody.commands[0]?.command, "npm run test");
+  assert.equal(listedBody.commands[0]?.cwd, workspacePath);
+  assert.equal(listedBody.recent.length, 2);
+
+  await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({
+    workspace: join(tmpdir(), "clone-ai-control-other-workspace"),
+    commands: [{ name: "test", argv: ["npm", "run", "test"] }],
+  }));
+  const foreign = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(foreign.status, 200);
+  const foreignBody = await foreign.json() as { available: boolean; reason: string; commands: unknown[]; recent: unknown[] };
+  assert.equal(foreignBody.available, false);
+  assert.match(foreignBody.reason, /another workspace/);
+  assert.equal(foreignBody.commands.length, 0);
+  assert.equal(foreignBody.recent.length, 2);
+
+  const anonymous = await fetch(`${url}/api/workbench/commands`);
+  assert.equal(anonymous.status, 401);
+});
+
 test("a long conversation keeps the newest 60 turns and reports how many were omitted", async (t) => {
   const { url, token, dataDirectory } = await companion(t);
   const base = Date.parse("2026-12-01T00:00:00.000Z");

@@ -485,17 +485,18 @@ test("the workbench switches tabs, hides panels and renders changes", () => {
   assert.match(html, /data-workbench-tab="files"/);
   assert.match(html, /data-workbench-tab="changes"/);
   assert.match(html, /data-workbench-tab="trace"/);
+  assert.match(html, /data-workbench-tab="commands"/);
   const start = app.indexOf("function selectWorkbenchTab");
   const end = app.indexOf("async function loadWorkbenchFiles", start);
   assert.ok(start >= 0 && end > start, "selectWorkbenchTab must exist");
   const loaded: string[] = [];
   const state: { workbenchTab?: string; workbenchFilesLoaded?: boolean } = { workbenchFilesLoaded: true };
-  const buttons = ["files", "changes", "trace"].map((name) => ({
+  const buttons = ["files", "changes", "trace", "commands"].map((name) => ({
     dataset: { workbenchTab: name },
     attributes: {} as Record<string, string>,
     setAttribute(key: string, value: string) { this.attributes[key] = value; },
   }));
-  const panels = ["files", "changes", "trace"].map((name) => ({ dataset: { workbenchPanel: name }, hidden: name !== "files" }));
+  const panels = ["files", "changes", "trace", "commands"].map((name) => ({ dataset: { workbenchPanel: name }, hidden: name !== "files" }));
   const selectTab = runInNewContext(
     `const state = stateRef;
      const document = {
@@ -504,19 +505,26 @@ test("the workbench switches tabs, hides panels and renders changes", () => {
      const loadWorkbenchFiles = async () => { loaded.push("files"); };
      const loadWorkbenchChanges = async () => { loaded.push("changes"); };
      const loadWorkbenchTrace = async () => { loaded.push("trace"); };
+     const loadWorkbenchCommands = async () => { loaded.push("commands"); };
      ${app.slice(start, end)};
      selectWorkbenchTab`,
     { stateRef: state, buttons, panels, loaded },
   ) as (tab: string) => void;
   selectTab("changes");
   assert.equal(state.workbenchTab, "changes");
-  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "true", "false"]);
-  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "0", "-1"]);
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true]);
+  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "true", "false", "false"]);
+  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "0", "-1", "-1"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true, true]);
   assert.deepEqual(loaded, ["changes"]);
+  selectTab("commands");
+  assert.equal(state.workbenchTab, "commands");
+  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "false", "false", "true"]);
+  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "-1", "-1", "0"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, false]);
+  assert.deepEqual(loaded, ["changes", "commands"]);
   selectTab("unknown");
   assert.equal(state.workbenchTab, "files");
-  assert.deepEqual(loaded, ["changes"]);
+  assert.deepEqual(loaded, ["changes", "commands"]);
 
   const renderStart = app.indexOf("function renderWorkbenchChanges");
   const renderEnd = app.indexOf("async function loadWorkbenchTrace", renderStart);
@@ -541,6 +549,67 @@ test("the workbench switches tabs, hides panels and renders changes", () => {
   assert.match(rendered.meta.textContent, /工作区状态与差异/);
   rendered.render({ available: false, reason: "not a git repository" });
   assert.match(rendered.host.innerHTML, /not a git repository/);
+});
+
+test("the workbench commands tab renders the allowlist read-only and escapes values", () => {
+  const app = readFileSyncForTest();
+  const html = readFileSync(join(ui, "index.html"), "utf8");
+  assert.match(html, /id="workbench-tab-commands"[^>]*data-workbench-tab="commands"[^>]*aria-controls="workbench-panel-commands"/);
+  assert.match(html, /id="workbench-panel-commands"[^>]*role="tabpanel"[^>]*aria-labelledby="workbench-tab-commands"/);
+  assert.match(html, /id="workbench-commands-refresh"/);
+  assert.match(app, /async function loadWorkbenchCommands/);
+  assert.match(app, /if \(next === "commands"\) void loadWorkbenchCommands\(\);/);
+  assert.match(app, /\$\("workbench-commands-refresh"\)\?\.addEventListener\("click", \(\) => \{ void loadWorkbenchCommands\(\); \}\);/);
+  assert.match(app, /\$\("workbench-commands"\)\?\.addEventListener\("click"/);
+  const start = app.indexOf("function renderWorkbenchCommands");
+  const end = app.indexOf("async function loadWorkbenchTrace", start);
+  assert.ok(start >= 0 && end > start, "renderWorkbenchCommands must exist");
+  const rendered = runInNewContext(
+    `class HTMLElement {}
+     const host = new HTMLElement();
+     host.innerHTML = "";
+     const meta = new HTMLElement();
+     meta.textContent = "";
+     const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
+     const $ = (id) => id === "workbench-commands" ? host : meta;
+     ${app.slice(start, end)};
+     ({ render: renderWorkbenchCommands, host, meta })`,
+    {},
+  ) as { render: (result: Record<string, unknown> | undefined) => void; host: { innerHTML: string }; meta: { textContent: string } };
+  rendered.render({
+    available: true,
+    reason: "",
+    commands: [{ name: "test<i>", command: "npm run test && echo <script>alert(1)</script>", cwd: "/ws" }],
+    recent: [{
+      runId: "run-1",
+      tool: "run_command",
+      summary: "{\"name\":\"<b>test</b>\"}",
+      status: "completed",
+      at: "2026-12-01T00:00:00.000Z",
+      durationMs: 42,
+    }],
+  });
+  assert.match(rendered.host.innerHTML, /test&lt;i&gt;/);
+  assert.doesNotMatch(rendered.host.innerHTML, /<script>/);
+  assert.match(rendered.host.innerHTML, /&lt;script&gt;/);
+  assert.match(rendered.host.innerHTML, /npm run test/);
+  assert.match(rendered.host.innerHTML, /aria-label="复制命令 test&lt;i&gt;"/);
+  assert.match(rendered.host.innerHTML, /最近命令活动（1）/);
+  assert.match(rendered.host.innerHTML, /42 ms/);
+  assert.match(rendered.meta.textContent, /命令白名单（1）/);
+
+  rendered.render({ available: true, reason: "", commands: [], recent: [] });
+  assert.match(rendered.host.innerHTML, /命令白名单为空/);
+  assert.match(rendered.host.innerHTML, /还没有记录到命令或测试工具调用/);
+  assert.match(rendered.meta.textContent, /命令白名单（0）/);
+
+  rendered.render({ available: false, reason: "缺少 <白名单>", commands: [], recent: [] });
+  assert.match(rendered.host.innerHTML, /缺少 &lt;白名单&gt;/);
+  assert.doesNotMatch(rendered.host.innerHTML, /命令白名单为空/);
+  assert.match(rendered.host.innerHTML, /还没有记录到命令或测试工具调用/);
+
+  rendered.render(undefined);
+  assert.match(rendered.host.innerHTML, /当前没有可读取的命令白名单/);
 });
 
 test("a background gateway refresh restores focus after re-rendering the agent page", () => {

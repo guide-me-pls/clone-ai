@@ -64,6 +64,8 @@ import { MdMemoryStore, GovernedMemorySource } from "./memory/md-memory-store.ts
 import { knownOwnerFolders } from "./main-agent/known-folders.ts";
 import { readSearchRoots } from "./main-agent/tools/read-file.ts";
 import { runTool } from "./mcp/agent-tools-server.ts";
+import { loadAgentExecConfig } from "./mcp/agent-exec-server.ts";
+import { agentExecConfigPath } from "./integrations/agent-exec-mcp.ts";
 import { captureWorkspaceLedger } from "./main-agent/workspace-ledger.ts";
 import { WorkspaceWatcher } from "./main-agent/workspace-watch.ts";
 import { readTurnChoice, readTurnChoices, writeTurnChoice } from "./main-agent/turn-choice-store.ts";
@@ -1480,6 +1482,25 @@ async function handleRequest(
       sendJson(response, 200, { runs });
     } catch (error: unknown) {
       sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench traces could not be read." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/commands") {
+    // Read-only command surface: the owner allowlist and recent command
+    // activity, never an execution path. No worker or MCP tool is invoked.
+    // 只读命令面板：只展示所有者白名单与最近命令活动，不提供执行路径，也不调用 Worker 或 MCP 工具。
+    try {
+      const allowlist = readWorkbenchCommandAllowlist(context.dataDirectory, context.workspacePath);
+      const events = await context.journal.list();
+      sendJson(response, 200, {
+        available: allowlist.available,
+        reason: allowlist.reason,
+        commands: allowlist.commands,
+        recent: summarizeWorkbenchCommands(events),
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench commands could not be read." });
     }
     return;
   }
@@ -4504,6 +4525,126 @@ async function buildSession(dataDirectory: string, runId: string, settings: { ag
     activity: runEvents.slice(-16).reverse().map(toTimelineItem),
     trace: runEvents.map(toTraceItem),
   };
+}
+
+const WORKBENCH_COMMAND_LIMIT = 50;
+const WORKBENCH_RECENT_COMMAND_LIMIT = 20;
+const WORKBENCH_NAME_LIMIT = 80;
+const WORKBENCH_COMMAND_TEXT_LIMIT = 300;
+const WORKBENCH_SUMMARY_LIMIT = 240;
+const WORKBENCH_COMMAND_TOOLS = new Set(["run_command", "run_tests", "exec_command"]);
+
+interface WorkbenchCommandEntry {
+  name: string;
+  command: string;
+  cwd?: string;
+}
+
+interface WorkbenchRecentCommand {
+  runId: string;
+  tool: string;
+  summary: string;
+  status: string;
+  at: string;
+  durationMs?: number;
+}
+
+function clipWorkbenchText(value: string, limit: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= limit) return trimmed;
+  return `${trimmed.slice(0, Math.max(1, limit - 1))}…`;
+}
+
+function isWorkbenchCommandTool(tool: string): boolean {
+  const base = tool.trim().split(/__|\./).filter((part) => part.length > 0).pop() ?? "";
+  return WORKBENCH_COMMAND_TOOLS.has(base);
+}
+
+function readWorkbenchCommandAllowlist(
+  dataDirectory: string,
+  workspacePath: string,
+): { available: boolean; reason: string; commands: WorkbenchCommandEntry[] } {
+  const load = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
+  if (load.config === undefined) {
+    const missing = load.errors.some((error) => error.includes("ENOENT"));
+    return {
+      available: false,
+      reason: missing
+        ? "No agent-exec command allowlist is configured for this workspace."
+        : "The agent-exec command allowlist could not be read.",
+      commands: [],
+    };
+  }
+  const config = load.config;
+  if (canonicalPath(config.workspace, homedir()) !== canonicalPath(workspacePath, homedir())) {
+    return {
+      available: false,
+      reason: "The agent-exec command allowlist belongs to another workspace.",
+      commands: [],
+    };
+  }
+  const commands = config.commands.slice(0, WORKBENCH_COMMAND_LIMIT).map((entry): WorkbenchCommandEntry => ({
+    name: clipWorkbenchText(entry.name, WORKBENCH_NAME_LIMIT),
+    command: clipWorkbenchText(entry.argv.join(" "), WORKBENCH_COMMAND_TEXT_LIMIT),
+    cwd: clipWorkbenchText(config.workspace, WORKBENCH_COMMAND_TEXT_LIMIT),
+  }));
+  return { available: true, reason: "", commands };
+}
+
+function summarizeWorkbenchCommands(events: readonly JournalEvent[]): WorkbenchRecentCommand[] {
+  const workspaceRunIds = new Set<string>();
+  for (const event of events) {
+    if (event.type === "run.created" && typeof event.runId === "string" && event.runId.length > 0) {
+      workspaceRunIds.add(event.runId);
+    }
+  }
+  const entries = new Map<string, { command: WorkbenchRecentCommand; order: number }>();
+  for (const event of events) {
+    if (event.type !== "agent.tool_started" && event.type !== "agent.tool_completed") continue;
+    if (event.runId === undefined || !workspaceRunIds.has(event.runId)) continue;
+    const payload = asRecord(event.payload);
+    const tool = typeof payload.tool === "string" ? payload.tool.trim() : "";
+    if (tool.length === 0 || !isWorkbenchCommandTool(tool)) continue;
+    const toolCallId = typeof payload.toolCallId === "string" && payload.toolCallId.length > 0
+      ? payload.toolCallId
+      : `${tool}-${entries.size}`;
+    const key = `${event.runId}::${toolCallId}`;
+    const existing = entries.get(key);
+    if (event.type === "agent.tool_started") {
+      const summary = typeof payload.inputSummary === "string"
+        ? clipWorkbenchText(payload.inputSummary, WORKBENCH_SUMMARY_LIMIT)
+        : existing?.command.summary ?? "";
+      entries.set(key, {
+        command: {
+          runId: event.runId,
+          tool,
+          summary,
+          status: existing?.command.status ?? "running",
+          at: existing?.command.at ?? event.occurredAt,
+        },
+        order: event.sequence,
+      });
+      continue;
+    }
+    const durationMs = typeof payload.durationMs === "number" && Number.isFinite(payload.durationMs) && payload.durationMs >= 0
+      ? Math.trunc(payload.durationMs)
+      : existing?.command.durationMs;
+    entries.set(key, {
+      command: {
+        runId: event.runId,
+        tool,
+        summary: existing?.command.summary ?? (typeof payload.inputSummary === "string" ? clipWorkbenchText(payload.inputSummary, WORKBENCH_SUMMARY_LIMIT) : ""),
+        status: payload.isError === true ? "failed" : "completed",
+        at: existing?.command.at ?? event.occurredAt,
+        ...(durationMs === undefined ? {} : { durationMs }),
+      },
+      order: event.sequence,
+    });
+  }
+  return [...entries.values()]
+    .sort((left, right) => right.order - left.order)
+    .slice(0, WORKBENCH_RECENT_COMMAND_LIMIT)
+    .map((entry) => entry.command);
 }
 
 async function loadRuntimeView(dataDirectory: string) {

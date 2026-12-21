@@ -74,6 +74,7 @@
           <button type="button" role="tab" id="workbench-tab-files" data-workbench-tab="files" aria-selected="true" aria-controls="workbench-panel-files" tabindex="0">文件</button>
           <button type="button" role="tab" id="workbench-tab-changes" data-workbench-tab="changes" aria-selected="false" aria-controls="workbench-panel-changes" tabindex="-1">变更</button>
           <button type="button" role="tab" id="workbench-tab-trace" data-workbench-tab="trace" aria-selected="false" aria-controls="workbench-panel-trace" tabindex="-1">轨迹</button>
+          <button type="button" role="tab" id="workbench-tab-commands" data-workbench-tab="commands" aria-selected="false" aria-controls="workbench-panel-commands" tabindex="-1">命令</button>
         </div>
         <section class="workbench-panel" id="workbench-panel-files" role="tabpanel" aria-labelledby="workbench-tab-files" data-workbench-panel="files">
           <div class="workbench-toolbar">
@@ -100,6 +101,10 @@
             <ol class="workbench-trace-items" id="workbench-trace-items"></ol>
           </div>
           <div class="workbench-list" id="workbench-trace-list"><p class="workbench-empty">正在读取最近运行…</p></div>
+        </section>
+        <section class="workbench-panel" id="workbench-panel-commands" role="tabpanel" aria-labelledby="workbench-tab-commands" data-workbench-panel="commands" hidden>
+          <div class="workbench-toolbar"><span class="workbench-meta" id="workbench-commands-meta">只读 · 不执行</span><button type="button" class="workbench-refresh" id="workbench-commands-refresh" aria-label="刷新命令列表">刷新</button></div>
+          <div class="workbench-list" id="workbench-commands"><p class="workbench-empty">正在读取命令白名单…</p></div>
         </section>
       </aside>
     </div>

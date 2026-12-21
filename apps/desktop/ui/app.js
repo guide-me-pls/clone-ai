@@ -127,6 +127,7 @@ const state = {
   workbenchFileQuery: "",
   workbenchFilesLoaded: false,
   workbenchTraces: [],
+  workbenchCommands: [],
   theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
@@ -4004,7 +4005,7 @@ function commandPaletteCommands(query = "") {
   return [
     { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
-    { id: "workbench", label: "打开工作台", detail: "文件、变更与运行轨迹", icon: "layers", run: () => setWorkbenchOpen(true) },
+    { id: "workbench", label: "打开工作台", detail: "文件、变更、轨迹与命令", icon: "layers", run: () => setWorkbenchOpen(true) },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
     { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
     { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
@@ -5159,7 +5160,7 @@ function setWorkbenchOpen(open) {
 }
 
 function selectWorkbenchTab(tab) {
-  const next = ["files", "changes", "trace"].includes(tab) ? tab : "files";
+  const next = ["files", "changes", "trace", "commands"].includes(tab) ? tab : "files";
   state.workbenchTab = next;
   for (const button of document.querySelectorAll("[data-workbench-tab]")) {
     const selected = button.dataset.workbenchTab === next;
@@ -5172,6 +5173,7 @@ function selectWorkbenchTab(tab) {
   if (next === "files" && !state.workbenchFilesLoaded) void loadWorkbenchFiles();
   if (next === "changes") void loadWorkbenchChanges();
   if (next === "trace") void loadWorkbenchTrace();
+  if (next === "commands") void loadWorkbenchCommands();
 }
 
 async function loadWorkbenchFiles(query = state.workbenchFileQuery) {
@@ -5260,6 +5262,57 @@ function renderWorkbenchChanges(result) {
   host.innerHTML = sections.length === 0
     ? `<p class="workbench-empty">工作区干净，没有未提交的改动。</p>`
     : `${sections.join("")}${result.truncated === true ? `<p class="workbench-empty">部分输出过长已截断。</p>` : ""}`;
+}
+
+async function loadWorkbenchCommands() {
+  const host = $("workbench-commands");
+  if (!(host instanceof HTMLElement)) return;
+  host.innerHTML = `<p class="workbench-empty">正在读取命令白名单…</p>`;
+  try {
+    const result = await api("/api/workbench/commands");
+    state.workbenchCommands = Array.isArray(result?.commands) ? result.commands : [];
+    renderWorkbenchCommands(result);
+  } catch (error) {
+    host.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取命令白名单失败。")}</p>`;
+  }
+}
+
+function renderWorkbenchCommands(result) {
+  const host = $("workbench-commands");
+  const meta = $("workbench-commands-meta");
+  if (!(host instanceof HTMLElement)) return;
+  const commands = Array.isArray(result?.commands) ? result.commands : [];
+  const recent = Array.isArray(result?.recent) ? result.recent : [];
+  if (meta instanceof HTMLElement) {
+    meta.textContent = result?.available === true ? `命令白名单（${commands.length}）` : "只读 · 不可用";
+  }
+  const sections = [];
+  if (result?.available === true) {
+    if (commands.length === 0) {
+      sections.push(`<p class="workbench-empty">命令白名单为空。所有者可以在 agent-exec.json 中添加命令。</p>`);
+    } else {
+      const rows = commands.map((item, index) => {
+        const name = escape(item.name || "");
+        const cwd = item.cwd ? `<small>目录：${escape(item.cwd)}</small>` : "";
+        return `<li class="workbench-command"><div class="workbench-command-head"><b>${name}</b><button type="button" class="workbench-copy" data-copy-command="${index}" aria-label="复制命令 ${name}">复制</button></div><code>${escape(item.command || "")}</code>${cwd}</li>`;
+      }).join("");
+      sections.push(`<section class="workbench-section"><h3>白名单命令（只读，不会在此执行）</h3><ul class="workbench-command-list">${rows}</ul></section>`);
+    }
+  } else {
+    sections.push(`<section class="workbench-section"><h3>白名单命令（只读，不会在此执行）</h3><p class="workbench-empty">${escape(result?.reason || "当前没有可读取的命令白名单。")}</p></section>`);
+  }
+  if (recent.length === 0) {
+    sections.push(`<section class="workbench-section"><h3>最近命令活动</h3><p class="workbench-empty">还没有记录到命令或测试工具调用。</p></section>`);
+  } else {
+    const statusLabels = { running: "运行中", completed: "已完成", failed: "失败" };
+    const rows = recent.map((item) => {
+      const duration = typeof item.durationMs === "number" ? ` · ${Math.round(item.durationMs)} ms` : "";
+      const summary = item.summary ? `<code>${escape(item.summary)}</code>` : "";
+      return `<li class="workbench-command-activity-item"><b>${escape(item.tool || "")}</b><span>${escape(statusLabels[item.status] || item.status || "")}${escape(duration)}</span>${summary}<small>${escape(item.runId || "")} · ${escape(item.at || "")}</small></li>`;
+    }).join("");
+    sections.push(`<section class="workbench-section"><h3>最近命令活动（${recent.length}）</h3><ul class="workbench-command-activity">${rows}</ul></section>`);
+  }
+  host.innerHTML = sections.join("");
 }
 
 async function loadWorkbenchTrace() {
@@ -5615,6 +5668,13 @@ $("workbench-file-query")?.addEventListener("input", (event) => {
 $("workbench-files-refresh")?.addEventListener("click", () => { state.workbenchFilesLoaded = false; void loadWorkbenchFiles(); });
 $("workbench-changes-refresh")?.addEventListener("click", () => { void loadWorkbenchChanges(); });
 $("workbench-trace-refresh")?.addEventListener("click", () => { void loadWorkbenchTrace(); });
+$("workbench-commands-refresh")?.addEventListener("click", () => { void loadWorkbenchCommands(); });
+$("workbench-commands")?.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-copy-command]") : null;
+  if (!(button instanceof HTMLElement)) return;
+  const entry = state.workbenchCommands[Number(button.dataset.copyCommand)];
+  if (entry !== undefined) void copyText(String(entry.command ?? ""), "命令已复制。");
+});
 $("workbench-file-list")?.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-workbench-file]") : null;
   if (button instanceof HTMLElement) void openWorkbenchFile(Number(button.dataset.workbenchFile));

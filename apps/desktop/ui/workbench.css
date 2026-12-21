@@ -90,6 +90,7 @@ body.workbench-open .app-shell {
 .workbench-close:focus-visible,
 .workbench-refresh:focus-visible,
 .workbench-back:focus-visible,
+.workbench-copy:focus-visible,
 .workbench-item:focus-visible { outline: 2px solid var(--qw-accent); outline-offset: 2px; }
 
 .workbench-panel { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; }
@@ -267,6 +268,76 @@ body.workbench-open .app-shell {
 .workbench-trace-item b { color: var(--qw-text); font-size: 11.5px; font-weight: 600; }
 .workbench-trace-item span { color: var(--qw-text-secondary); font-size: 11px; line-height: 1.5; }
 .workbench-trace-item time { color: var(--qw-text-tertiary); font-size: 10px; }
+
+.workbench-command-list,
+.workbench-command-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workbench-command,
+.workbench-command-activity-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--qw-border);
+  border-radius: 8px;
+  background: var(--qw-canvas);
+}
+.workbench-command-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.workbench-command-head b,
+.workbench-command-activity-item b {
+  overflow: hidden;
+  color: var(--qw-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workbench-command code,
+.workbench-command-activity-item code {
+  color: var(--qw-text-secondary);
+  font-family: var(--qw-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.workbench-command small,
+.workbench-command-activity-item small {
+  overflow: hidden;
+  color: var(--qw-text-tertiary);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workbench-command-activity-item span {
+  color: var(--qw-text-secondary);
+  font-size: 11px;
+}
+.workbench-copy {
+  flex: none;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--qw-border);
+  border-radius: 999px;
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface-raised);
+  cursor: pointer;
+  font: inherit;
+  font-size: 10.5px;
+}
+.workbench-copy:hover { border-color: var(--qw-border-strong); color: var(--qw-text); }
+.workbench-section .workbench-empty { margin: 4px 0 0; }
 
 @media (max-width: 1080px) {
   body.workbench-open .app-shell { grid-template-columns: var(--sidebar-width) 1px minmax(0, 1fr); }
