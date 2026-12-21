@@ -17,6 +17,27 @@ export function externalEnv(extra = {}, source = process.env) {
 }
 
 /**
+ * Remove local home and temp paths from saved result tails before they are
+ * committed. Agent replies can mention unrelated files found by Spotlight;
+ * those names are not part of an evaluation record.
+ * 在提交前从保存的结果尾部移除本地 home 与临时路径。Agent 回复可能提到 Spotlight 找到的
+ * 无关文件，那些名称不属于评测记录。
+ */
+export function redactLocalPaths(value) {
+  if (typeof value === "string") {
+    return value
+      .replace(/\/(?:Users|home)\/[\w.-]+\/[^\s"'`)\]}>;,.]+/g, "<local-path>")
+      .replace(/[A-Za-z]:\\Users\\[^\s"'`)\]}>;,]+/g, "<local-path>")
+      .replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^\s"'`)\]}>;,]+/g, "<local-path>");
+  }
+  if (Array.isArray(value)) return value.map(redactLocalPaths);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactLocalPaths(entry)]));
+  }
+  return value;
+}
+
+/**
  * Build a minimal CODEX_HOME with only the Magpie provider and model catalog.
  * User MCP servers, plugins, skills, memories and hooks stay out of a clean
  * benchmark measurement. 生成只含 Magpie provider 与模型目录的最小 CODEX_HOME，

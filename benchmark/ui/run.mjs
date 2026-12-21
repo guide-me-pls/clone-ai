@@ -8,7 +8,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
-import { externalEnv, prepareCodexHome } from "../external-env.mjs";
+import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -91,7 +91,7 @@ const interval = wilsonInterval(passedCount, results.length);
 const firstInterval = wilsonInterval(firstTaskRuns.filter(Boolean).length, firstTaskRuns.length);
 await mkdir(out, { recursive: true });
 const path = join(out, `ui-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
-await writeFile(path, `${JSON.stringify({
+await writeFile(path, `${JSON.stringify(redactLocalPaths({
   agent, model, effort, repeat,
   manifest: { name: manifest.name, version: manifest.version ?? null, tasks: tasks.length },
   results,
@@ -101,7 +101,7 @@ await writeFile(path, `${JSON.stringify({
   total: results.length,
   interval,
   firstAttemptInterval: firstInterval,
-}, null, 2)}\n`, "utf8");
+}), null, 2)}\n`, "utf8");
 console.log(`Summary: ${passedCount}/${results.length} passed (95% CI ${interval.low.toFixed(3)}–${interval.high.toFixed(3)})\nReport: ${path}`);
 if (codex !== undefined) await codex.cleanup();
 process.exit(results.every((r) => r.passed) ? 0 : 1);

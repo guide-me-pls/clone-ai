@@ -6,6 +6,19 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Saved benchmark result tails redact local paths
+
+Grounding, UI, persistence and integrity runners now remove local home and
+temporary paths from saved result JSON with a shared `redactLocalPaths` helper.
+Agent replies that mention unrelated Spotlight files no longer leak private
+project names into committed results.
+
+### 保存的基准结果尾部会脱敏本地路径
+
+Grounding、UI、持久记忆与 integrity 运行器现在通过共享的 `redactLocalPaths` 在保存结果前
+移除本地 home 与临时路径。提到无关 Spotlight 文件的 Agent 回复不再把私有项目名带进
+提交的结果。
+
 ### Benchmark workspaces are isolated and named; write Workers finish their artifacts; UI briefs cover browser semantics
 
 `benchmark/clone-ai/run-task.ts` now restricts model-facing file access to the

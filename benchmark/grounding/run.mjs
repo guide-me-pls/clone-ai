@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
-import { externalEnv, prepareCodexHome } from "../external-env.mjs";
+import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -112,7 +112,7 @@ const hitAt1 = wilsonInterval(firstHits.filter(Boolean).length, firstHits.length
 const attemptInterval = wilsonInterval(results.filter((result) => result.hit).length, results.length);
 await mkdir(out, { recursive: true });
 const path = join(out, `grounding-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
-await writeFile(path, `${JSON.stringify({
+await writeFile(path, `${JSON.stringify(redactLocalPaths({
   agent, model, effort, repeat,
   manifest: { name: manifest.name, version: manifest.version ?? null, source: manifest.source ?? null, cases: cases.length },
   results,
@@ -123,7 +123,7 @@ await writeFile(path, `${JSON.stringify({
   formatOkRate: results.filter((r) => r.formatOk).length / results.length,
   dimensions,
   consistency,
-}, null, 2)}\n`, "utf8");
+}), null, 2)}\n`, "utf8");
 console.log(`hit@1 ${firstHits.filter(Boolean).length}/${firstHits.length} (95% CI ${hitAt1.low.toFixed(3)}–${hitAt1.high.toFixed(3)})\nReport: ${path}`);
 if (externalCwd !== undefined) await rm(externalCwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
 if (codex !== undefined) await codex.cleanup();

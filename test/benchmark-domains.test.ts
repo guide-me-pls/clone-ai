@@ -15,7 +15,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../benchmark/dimensions.mjs";
-import { externalEnv, prepareCodexHome } from "../benchmark/external-env.mjs";
+import { externalEnv, prepareCodexHome, redactLocalPaths } from "../benchmark/external-env.mjs";
 import { forbiddenHits } from "../benchmark/persistence/forbidden.mjs";
 
 interface GroundingManifest {
@@ -113,6 +113,15 @@ test("external CLIs do not inherit nested Codex session or sandbox markers", () 
   assert.equal(env.CODEX_HOME, "/tmp/codex");
   assert.equal(env.CODEX_THREAD_ID, undefined);
   assert.equal(env.CODEX_SANDBOX_NETWORK_DISABLED, undefined);
+});
+
+test("saved result tails redact local home and temp paths without touching URLs", () => {
+  const redacted = redactLocalPaths({
+    tail: "seen /Users/alice/work/private/project and /tmp/run-123; see http://127.0.0.1:3425/v1",
+    nested: ["C:\\Users\\alice\\secret.txt"],
+  });
+  assert.equal(redacted.tail, "seen <local-path> and <local-path>; see http://127.0.0.1:3425/v1");
+  assert.equal(redacted.nested[0], "<local-path>");
 });
 
 test("external Codex home contains only the Magpie provider and model catalog", async () => {
