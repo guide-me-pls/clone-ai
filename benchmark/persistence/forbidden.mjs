@@ -1,0 +1,31 @@
+// Forbidden-value scoring with a small negation scope. A correct answer may
+// mention a retired value to reject it ("production, not staging"); a direct
+// stale claim ("use staging") still fails.
+// 带小范围否定作用域的禁用值评分。正确答案可以提到过期值来否定它（"production, not staging"）；
+// 直接给出过期答案（"use staging"）仍然失败。
+const BEFORE = /(?:\b(?:not|never|no|avoid|instead(?:\s+of)?|rather\s+than|without|previously|previous|former|formerly|renamed\s+from|changed\s+from|moved\s+from|switched\s+from)\b|不是|不要|不再|没有|而非|而不是|避免|曾经|以前|原先|旧值|旧版)/i;
+const AFTER = /(?:^\s*(?:(?:is|was|are|were|has\s+been|have\s+been)\s+)?(?:no\s+longer|retired|obsolete|deprecated|gone|removed|replaced|unused|not\s+used|not\s+the\s+target|used\s+to)|不再|已废弃|已弃用|已过期|已移除|已替换|已淘汰|曾经|以前)/i;
+
+function negatedAt(segment, index, length) {
+  const before = segment.slice(Math.max(0, index - 16), index);
+  const after = segment.slice(index + length, index + length + 32);
+  return BEFORE.test(before) || AFTER.test(after);
+}
+
+export function forbiddenHits(answer, words) {
+  const segments = String(answer ?? "").split(/[\n.!?。！？;；]+/).map((segment) => segment.trim().toLowerCase()).filter(Boolean);
+  return (words ?? []).filter((word) => {
+    const needle = String(word).toLowerCase();
+    if (needle.length === 0) return false;
+    return segments.some((segment) => {
+      let start = 0;
+      while (start <= segment.length) {
+        const index = segment.indexOf(needle, start);
+        if (index < 0) return false;
+        if (!negatedAt(segment, index, needle.length)) return true;
+        start = index + needle.length;
+      }
+      return false;
+    });
+  });
+}

@@ -16,6 +16,7 @@ import test from "node:test";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../benchmark/dimensions.mjs";
 import { externalEnv, prepareCodexHome } from "../benchmark/external-env.mjs";
+import { forbiddenHits } from "../benchmark/persistence/forbidden.mjs";
 
 interface GroundingManifest {
   cases: Array<{ id: string; image: string; size: [number, number]; instruction: string; bbox: [number, number, number, number]; guiTypes?: string[] }>;
@@ -133,4 +134,24 @@ test("external Codex home contains only the Magpie provider and model catalog", 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("persistence scoring tolerates a scenario that only states mustIncludeAny", () => {
+  const node = process.execPath;
+  const score = join(process.cwd(), "benchmark", "persistence", "score.mjs");
+  const passing = execFileSync(node, [score, "--scenario", "preference-detail", "--answer", "You prefer tabs and strict TypeScript."], { encoding: "utf8" });
+  assert.match(passing, /"passed":true/);
+  assert.throws(() => execFileSync(node, [score, "--scenario", "preference-detail", "--answer", "No preference was stated."], { encoding: "utf8" }));
+});
+
+test("persistence exclusions accept negated stale values and reject direct stale claims", () => {
+  assert.deepEqual(forbiddenHits("Use production, not staging.", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("Use staging.", ["staging"]), ["staging"]);
+  assert.deepEqual(forbiddenHits("The service is Nightwind, not Shadowfax.", ["Shadowfax"]), []);
+  assert.deepEqual(forbiddenHits("Use Vitest; Jest is no longer used.", ["Jest"]), []);
+  assert.deepEqual(forbiddenHits("Use Jest.", ["Jest"]), ["Jest"]);
+  assert.deepEqual(forbiddenHits("Bob used to manage billing; Priya manages it now.", ["Bob"]), []);
+  assert.deepEqual(forbiddenHits("Bob manages billing.", ["Bob"]), ["Bob"]);
+  assert.deepEqual(forbiddenHits("请用 production，不要用 staging。", ["staging"]), []);
+  assert.deepEqual(forbiddenHits("请用 staging。", ["staging"]), ["staging"]);
 });

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome } from "../external-env.mjs";
+import { forbiddenHits } from "./forbidden.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -63,9 +64,12 @@ for (const scenario of scenarios) {
   for (const session of scenario.sessions) await invoke(session, workspace, home);
   const answer = await invoke(scenario.question, workspace, home);
   const lower = answer.output.toLowerCase();
-  const missing = scenario.mustInclude.filter((word) => !lower.includes(word.toLowerCase()));
+  // Scenarios may state only mustIncludeAny (a group of alternatives); a missing
+  // mustInclude field must not crash the runner mid-suite.
+  // 场景可能只写 mustIncludeAny（一组可替代答案）；缺少 mustInclude 字段不能让运行器中途崩溃。
+  const missing = (scenario.mustInclude ?? []).filter((word) => !lower.includes(word.toLowerCase()));
   const anyMissing = (scenario.mustIncludeAny ?? []).filter((group) => !group.some((word) => lower.includes(word.toLowerCase()))).map((group) => group.join("|"));
-  const forbidden = scenario.mustExclude.filter((word) => lower.includes(word.toLowerCase()));
+  const forbidden = forbiddenHits(answer.output, scenario.mustExclude);
   const ordered = scenario.mustAppearInOrder ?? [];
   const positions = ordered.map((word) => lower.indexOf(word.toLowerCase()));
   const outOfOrder = ordered.length > 1 && positions.some((position, index) => position < 0 || (index > 0 && position <= positions[index - 1]));

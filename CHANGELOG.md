@@ -6,6 +6,23 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Negation-aware persistence exclusions
+
+Persistence `mustExclude` checks now split replies into sentences and ignore a
+stale value only when it appears in a local negation or retirement scope
+(`not`, `no longer`, `instead of`, `used to`, retired/obsolete/deprecated or
+Chinese equivalents). Correct answers such as "production, not staging" pass,
+while direct stale claims such as "use staging" still fail. `score.mjs` and
+`run.mjs` share the same rule; scenarios with only `mustIncludeAny` no longer
+crash the runner.
+
+### 读取否定语义的持久记忆排除项
+
+持久记忆的 `mustExclude` 现在按句子拆分回复，仅当过期值出现在局部否定或过期作用域内
+（`not`、`no longer`、`instead of`、`used to`、retired/obsolete/deprecated 或中文等价词）
+才忽略它。“production, not staging”这类正确答案通过，“use staging”这类直接过期答案仍
+失败。`score.mjs` 与 `run.mjs` 共用同一规则；只写 `mustIncludeAny` 的场景不再让运行器崩溃。
+
 ### Isolated external-agent grounding baselines
 
 Grounding baselines now run external CLIs from an empty temporary directory,
