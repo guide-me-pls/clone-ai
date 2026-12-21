@@ -6,6 +6,54 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Eval results fail closed on runtime types, samples and ambiguity
+
+**Decision.** Make the coding grader forward only JSON-safe result graphs and record nested `undefined` paths; make the owner checker accept absolute paths only inside the workspace and folder-name-relative spellings; require every task to have exactly the declared `repeat` samples, pair decisions by task id, give the baseline precheck the full planned sample count, reject rubric verdicts with trailing prose or newlines, and keep a graded failure in pass@1 after a recovered provider error.
+
+**Evidence.** The independent eval audit found five concrete false-result paths: `JSON.stringify` turned `Date` into a string and `Map`/`Set` into `{}`; `pathMatches` accepted `/elsewhere/notes/...` by suffix; `compatibilityReasons` never checked per-task sample counts and `decide` paired first-seen arrays positionally; `parseRubricVerdict("PASS but I am not sure")` returned `pass`; and a recovered `HTTP 500` turned an `unresolved` grade into an excluded `infrastructure-error`. The first sample-count check also exposed that the Main Agent baseline precheck declared one planned sample per task instead of `repeat`, which is now covered by the live run test.
+
+**Alternatives rejected.** (a) Coerce special runtime types to plain JSON. That would recreate the false passes. (b) Accept suffix-equivalent absolute paths. A read outside the workspace proves nothing about the copied task. (c) Compare runs with missing samples by trusting the declared repeat field. A truncated file could then produce a confident improvement or regression. (d) Take the first token of a judge answer. A contradictory or hedged answer is unavailable, not decisive.
+
+**Cost and guardrails.** Expected coding results remain JSON data; valid candidates with top-level or nested `undefined` properties keep explicit `undefinedKeys` metadata. Public comparison APIs still reject incompatible records with named reasons. Existing legacy run records and owner-task samples keep their tests; the rubric still strips explicit `**PASS**` / `"FAIL".` decoration and terminal punctuation.
+
+**Reversal condition.** Revisit if a legitimate task requires a non-JSON return type and gains an explicit codec in the manifest, if an owner task genuinely reads outside its workspace by design, or if a future benchmark protocol no longer promises `repeat` samples per task.
+
+## 2026-12-21 — Streaming coalesces and approvals bind to their step
+
+**Decision.** Coalesce SSE reply deltas into one animation-frame text write, auto-follow the bottom only when the owner is already near it, patch live tool rows in place and hide the ticking elapsed counter from the live region. Send the rendered approval's `stepId` with the approve request. Trap Tab in settings, schedule and command-palette dialogs, skip hidden/disabled/inert controls, restore the opener when closing, and report mobile sidebar expansion with `aria-expanded`.
+
+**Evidence.** Every `delta` previously set `textContent` and read `scrollHeight` synchronously, making a long stream O(n²) and yanking a scrolled-up reader back to the bottom. Every tool event rebuilt the entire timeline HTML, and the once-per-second pending clock sat inside `role="status" aria-live="polite"`. The server already enforced `expectedStepId` on `/api/runs/:id/approve`, but the desktop sent no body, so an approval rendered for one step could approve another. Settings and schedule modals lacked Tab traps and opener restoration; `focusableElements` ignored disabled controls and hidden ancestors.
+
+**Alternatives rejected.** (a) Throttle deltas with a fixed timer. Animation frames align with paint and collapse bursts. (b) Keep rebuilding the timeline. Patching rows preserves node identity and focus. (c) Batch by run id only. The step is the authority unit the Kernel validates. (d) Always return focus to the composer. Restoring the opener preserves the owner's place and keyboard context.
+
+**Cost and guardrails.** A pending frame is cancelled before the final markdown render or failure so it cannot overwrite settled output. Approval requests without a rendered step id remain valid for legacy callers, while cards produced from session/dashboard data carry the id. Focus trapping only wraps visible enabled controls and is skipped while a confirm dialog owns focus. Tests pin the request body, frame coalescing, in-place rows, live-region hiding, focus filtering and restoration.
+
+**Reversal condition.** Revisit if a browser environment cannot use `requestAnimationFrame` or if in-place tool rows drift from the settled render. Restore composer focus if owners report losing their place after closing a dialog more often than returning to the opener.
+
+## 2026-12-21 — The file verifier ignores prose context and honours alternatives
+
+**Decision.** Extract file contracts only from real deliverable paths: skip system and `.app` bundles, command-temporary artifacts, library identifiers such as `Three.js`, and conditional sentences in briefs; treat conditional acceptance criteria as explicit any-of branches (for example `selftest.json` or a failure report, and the three screenshots or a report); parse an explicit `> N bytes` threshold into `minBytes`; and keep one honest failure when none of the branches is satisfied.
+
+**Evidence.** A real Forbidden City verification failed with ten statements, only four of which were real missing deliverables: `verify/selftest.json`, `verify/report.txt`, `Three.js`, `/Applications/Google Chrome.app`, `verify/probe.png`, `verify/dump.html`, `dump.html`, `verify/front-1920.png`, `verify/report.txt` and `verify/selftest.json`. `extractFileExpectations` reproduced all of them. The plan named `probe.png` and `dump.html` as temporary command outputs, `Three.js` as a library, `Chrome.app` as an executable bundle, and made the report and screenshots alternatives to the successful browser path.
+
+**Alternatives rejected.** (a) Stop verifying prose-named files. That removes the only automatic proof that a claimed deliverable exists. (b) Require every plan to use a new structured artifact list. Existing plans and model behaviour would break before the new schema is reliable. (c) Keep treating every path in instructions and briefs as mandatory. That punishes honest failure reports and misreads command examples as deliverables. (d) Add special cases only for this task. The same shapes recur in any browser or asset task.
+
+**Cost and guardrails.** The extractor keeps its existing path, negation, member-access, extension-list and project-instruction exclusions. New filters are limited to clear non-deliverable shapes: executable bundles and system roots, command code spans, probe/temp stems, versioned library names, and conditional brief sentences. Acceptance-criteria alternatives are evaluated per branch, and a branch only passes when every file in it passes. `test/verification.test.ts` pins the real plan shape, both successful fallback cases and the no-branch failure.
+
+**Reversal condition.** Revisit if a legitimate deliverable is skipped because its name looks like a probe or a system path, or if a conditional criterion needs richer logic than any-of branches. If plans gain a structured artifact list, prefer that explicit list over prose extraction while keeping the branch semantics.
+
+## 2026-12-21 — Owner-facing autonomy has two modes: Auto and full allow
+
+**Decision.** New owner-facing domain choices are only `act_auto` (Auto / 自动执行) and `allow_all` (完全允许). `observe`, `prepare` and `act_with_approval` remain readable and engine-valid for legacy configs and the corrupt-file fail-closed path, but they are no longer offered in the domain selectors or the new-policy form.
+
+**Evidence.** The desktop's permission panel currently offers three new choices (批准、自动执行、全部放行), while the owner asked for only Auto and 完全允许 and the current AI already declares scopes reliably. The policy engine still needs a fail-closed `observe` value for corrupt policy files and must not invalidate existing installations. `src/authority/standing-policy-store.ts` already documented that the UI should stop offering legacy levels; `act_with_approval` was the remaining third choice.
+
+**Alternatives rejected.** (a) Delete the legacy levels from the engine. That would turn a corrupt policy file into a permissive default and break existing configs. (b) Keep the approval mode as a hidden third option. The owner explicitly wants a two-mode product surface; a hidden fallback makes the UI less predictable. (c) Remove the per-domain controls entirely. The owner still needs to choose between scoped automatic execution and full allow.
+
+**Cost and guardrails.** No authority is silently widened: `allow_all` remains the existing default and protected locations, `.git`/`.rsi` guards and unenforced domains still stop. Old values display only when already present, so they can be migrated with a visible choice. Engine tests for legacy modes remain to protect fail-closed and migration paths; UI contract tests pin exactly two selectable modes.
+
+**Reversal condition.** Restore `act_with_approval` in the UI if real owner sessions need per-step confirmation often enough that Auto and full allow are not sufficient, or if a regulated workflow requires explicit per-action approval.
+
 ## 2026-12-21 — One icon registry and a full-history command palette
 
 **Decision.** Make the desktop app's `icon()` delegate to the shared `CloneUI.icon` registry so the command palette, slash menu and activity cards use the same semantic glyphs; keep the palette's eight-session shortcut list only for an empty query, search every session and session id once the owner types; make `?` open the unfiltered palette, `⌘,`/`Ctrl+,` open settings, and sync `<meta name="theme-color">` from the resolved canvas token.

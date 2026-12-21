@@ -1135,7 +1135,7 @@ test("every function the UI calls is defined", async () => {
     "if", "for", "while", "switch", "catch", "return", "typeof", "function", "await", "new",
     "async", "parseInt", "parseFloat", "isNaN", "encodeURIComponent", "decodeURIComponent",
     "setTimeout", "clearTimeout", "setInterval", "clearInterval", "fetch", "alert", "confirm",
-    "prompt", "requestAnimationFrame", "structuredClone", "queueMicrotask", "import", "require",
+    "prompt", "requestAnimationFrame", "cancelAnimationFrame", "structuredClone", "queueMicrotask", "import", "require",
     "resolve", "reject", "onChoose", "run", "first", "not", "u0000BLOCK", "u0000TABLE", "characters",
   ]);
   const missing = [...called].filter((name) => !defined.has(name) && !ignored.has(name));

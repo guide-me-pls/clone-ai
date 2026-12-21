@@ -15,6 +15,30 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — Eval measurements fail closed on types, samples and ambiguity
+
+- **Claim.** Coding outcomes reject non-JSON runtime types, owner reads only match workspace-contained paths, comparisons require the declared per-task sample count and pair by task id, rubric verdicts reject trailing prose, and recovered provider errors no longer exclude graded failures from pass@1.
+- **Evidence.** Focused eval suite passed **80/80**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. The live fake-endpoint baseline test also reproduces the fixed `repeat` precheck (10 planned samples).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--eval-results-fail-closed-on-runtime-types-samples-and-ambiguity) · [Execution](optimizations.md#2026-12-21--eval-results-fail-closed-on-types-samples-and-ambiguity)
+
+## 2026-12-21 — Streaming updates coalesce and approvals bind to their step
+
+- **Claim.** Reply deltas coalesce into one animation-frame write, live tool rows patch in place, the pending clock is hidden from the live region, approval requests carry the rendered step id, and settings/schedule/command-palette dialogs trap and restore focus without focusing hidden or disabled controls.
+- **Evidence.** Focused UI suite passed **69/69**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. VM tests verify `{ stepId: "step-1" }` in the approve body and Tab wrapping across two visible enabled controls.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step) · [Execution](optimizations.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step)
+
+## 2026-12-21 — File verification stops reading prose artifacts as deliverables
+
+- **Claim.** The verifier ignores browser probes, dump files, library names and `.app` bundles, and evaluates conditional acceptance criteria as any-of branches with explicit byte thresholds, while still failing missing real deliverables.
+- **Evidence.** Focused verifier suite passed **36/36**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. On the recorded 16-path Forbidden City plan, extraction drops to 11 real paths and the failure summary shrinks from ten statements to two conditional alternatives.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-file-verifier-ignores-prose-context-and-honours-alternatives) · [Execution](optimizations.md#2026-12-21--file-verification-ignores-prose-artifacts-and-honors-alternatives)
+
+## 2026-12-21 — Owner authority exposes two modes
+
+- **Claim.** New owner-facing autonomy selects offer only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `act_with_approval`/`observe`/`prepare` values remain readable and migratable but are not offered for new choices.
+- **Evidence.** UI contract, structure, locale and authority tests passed **73/73** after the change; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--owner-facing-autonomy-has-two-modes-auto-and-full-allow) · [Execution](optimizations.md#2026-12-21--owner-authority-offers-two-modes-auto-and-full-allow)
+
 ## 2026-12-21 — The launcher uses the shared icons and finds the whole history
 
 - **Claim.** The command palette, slash menu and activity cards now use the shared semantic icon registry; the palette keeps eight recent sessions on an empty query but searches every session by title, preview and id once the owner types; `?` and `⌘,` land on real surfaces and `theme-color` follows the resolved canvas token.

@@ -151,6 +151,123 @@ test("theme changes sync the resolved preference and theme-color meta", () => {
   assert.equal(stored["clone-ai:theme"], "system");
 });
 
+test("owner-facing authority offers only Auto and full allow", () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("const AUTHORITY_LEVELS");
+  const end = app.indexOf("function renderAuthority", start);
+  assert.ok(start >= 0 && end > start, "authority levels must exist");
+  const helpers = runInNewContext(
+    `${app.slice(start, end)};
+     ({ AUTHORITY_LEVELS, AUTHORITY_LEGACY_LEVELS, authorityLevelOptions })`,
+    {},
+  ) as {
+    AUTHORITY_LEVELS: Array<[string, string]>;
+    AUTHORITY_LEGACY_LEVELS: Array<[string, string]>;
+    authorityLevelOptions: (selected: string) => string;
+  };
+  const levels = Array.from(helpers.AUTHORITY_LEVELS).map(([value, label]) => `${value}:${label}`);
+  assert.deepEqual(levels, ["act_auto:Auto", "allow_all:完全允许"]);
+  const legacy = Array.from(helpers.AUTHORITY_LEGACY_LEVELS).map(([value]) => value);
+  assert.ok(legacy.includes("act_with_approval"), "existing approval configs stay migratable");
+  const regular = helpers.authorityLevelOptions("act_auto");
+  assert.match(regular, /value="act_auto" selected/);
+  assert.match(regular, /value="allow_all"/);
+  assert.doesNotMatch(regular, /value="act_with_approval"/);
+  const legacySelected = helpers.authorityLevelOptions("act_with_approval");
+  assert.match(legacySelected, /value="act_with_approval" selected/);
+  assert.equal((legacySelected.match(/<option /g) ?? []).length, 3);
+  const html = readFileSync(join(ui, "index.html"), "utf8");
+  assert.match(html, /Auto（模型声明 Scope 后自动执行）与完全允许/);
+  assert.doesNotMatch(html, /默认都是「全部放行」/);
+});
+
+test("approval buttons bind the step id and keep the click body correlated", async () => {
+  const app = readFileSyncForTest();
+  assert.equal((app.match(/data-step-id=/g) ?? []).length >= 2, true, "both approval cards carry the step id");
+  const start = app.indexOf("async function approve(");
+  const end = app.indexOf("async function reject(", start);
+  assert.ok(start >= 0 && end > start, "approve must exist");
+  const calls: Array<{ path: string; options: { body?: string } }> = [];
+  const buttons = [{ dataset: { stepId: "step-1" }, disabled: false }];
+  const approve = runInNewContext(
+    `${app.slice(start, end)}; approve`,
+    {
+      document: { querySelectorAll: () => buttons },
+      CSS: { escape: (value: string) => value },
+      encodeURIComponent,
+      api: async (path: string, options: { body?: string }) => {
+        calls.push({ path, options });
+        return { status: "completed" };
+      },
+      refresh: async () => undefined,
+      announce: () => undefined,
+    },
+  ) as (id: string) => Promise<void>;
+  await approve("run-1");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.path, "/api/runs/run-1/approve");
+  assert.deepEqual(JSON.parse(calls[0]?.options.body ?? "{}"), { stepId: "step-1" });
+  assert.equal(buttons[0]?.disabled, true);
+});
+
+test("streaming updates coalesce into animation frames and patch the tool timeline in place", async () => {
+  const app = await read("app.js");
+  assert.match(app, /replyFrame = requestAnimationFrame\(flushReplyFrame\)/);
+  assert.match(app, /cancelReplyFrame\(\);/);
+  assert.match(app, /pendingElapsed\?\.setAttribute\("aria-hidden", "true"\)/);
+  assert.match(app, /const timelineNodes = new Map\(\)/);
+  assert.match(app, /node = document\.createElement\("div"\)/);
+  assert.doesNotMatch(app, /timeline\.innerHTML = \[\.\.\.timelineRows\.values\(\)\]/);
+});
+
+test("modal focus stays inside visible enabled controls and restores the opener", async () => {
+  const app = await read("app.js");
+  const html = readFileSync(join(ui, "index.html"), "utf8");
+  assert.match(app, /state\.settingsReturnFocus = previous/);
+  assert.match(app, /state\.schedulesReturnFocus = previous/);
+  assert.match(app, /previous\.closest\("\[inert\]"\) === null/);
+  assert.match(app, /if \(event\.defaultPrevented \|\| event\.key !== "Tab"\) return/);
+  assert.match(html, /id="menu-open"[^>]*aria-controls="session-list" aria-expanded="false"/);
+  const start = app.indexOf("function focusableElements");
+  const end = app.indexOf('document.addEventListener("keydown", (event) => {', start);
+  assert.ok(start >= 0 && end > start, "focus helpers must exist");
+  const behavior = runInNewContext(
+    `class HTMLElement {
+       constructor(options = {}) {
+         this.hidden = options.hidden === true;
+         this.disabled = options.disabled === true;
+         this.blocked = options.blocked === true;
+         this.focused = false;
+         this.attrs = {};
+       }
+       getAttribute(name) { return this.attrs[name] ?? null; }
+       closest(selector) { return this.blocked && selector.includes("[hidden]") ? this : null; }
+       contains(node) { return this.nodes?.includes(node) ?? false; }
+       focus() { this.focused = true; document.activeElement = this; }
+     }
+     ${app.slice(start, end)}
+     const first = new HTMLElement();
+     const disabled = new HTMLElement({ disabled: true });
+     const hidden = new HTMLElement({ blocked: true });
+     const last = new HTMLElement();
+     const root = new HTMLElement();
+     root.nodes = [first, disabled, hidden, last];
+     root.querySelectorAll = () => [first, disabled, hidden, last];
+     const visible = focusableElements(root);
+     document.activeElement = last;
+     let prevented = false;
+     const trapped = trapTabKey({ key: "Tab", shiftKey: false, preventDefault: () => { prevented = true; } }, root);
+     ({ count: visible.length, firstIsFirst: visible[0] === first, lastIsLast: visible[1] === last, trapped, prevented, activeIsFirst: document.activeElement === first })`,
+    { document: { activeElement: null } },
+  ) as { count: number; firstIsFirst: boolean; lastIsLast: boolean; trapped: boolean; prevented: boolean; activeIsFirst: boolean };
+  assert.equal(behavior.count, 2);
+  assert.equal(behavior.firstIsFirst, true);
+  assert.equal(behavior.lastIsLast, true);
+  assert.equal(behavior.trapped, true);
+  assert.equal(behavior.prevented, true);
+  assert.equal(behavior.activeIsFirst, true);
+});
+
 test("slash commands parse only a leading command token", () => {
   const app = readFileSyncForTest();
   const start = app.indexOf("function slashQuery");

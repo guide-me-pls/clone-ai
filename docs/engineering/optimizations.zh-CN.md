@@ -26,6 +26,54 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— Eval 结果对运行时类型、样本数与歧义 fail closed
+
+- **目标 / 假设：** 让基准分数与判定在每次重跑中测的是同一件事：不被 JSON 强制转换骗过，不匹配工作区之外的读取，不按记录顺序配对，不让缺样本产生自信结论，也不把含糊的裁判散文当决定性判定。
+- **取舍：** [Eval 结果对运行时类型、样本数与歧义 fail closed](../architecture/trade-offs.zh-CN.md#2026-12-21--eval-结果对运行时类型样本数与歧义-fail-closed)。
+- **变更：** `benchmark/coding/invoke.mjs` 导出 `normalizeOutcome`，拒绝非 JSON 安全候选值并记录嵌套 `undefined` 路径（`benchmark/coding/invoke.d.mts` 提供类型）；`benchmark/owner/checks.ts` 只规范匹配工作区内绝对路径；`benchmark/run-record.ts` 校验正整数 repeat 与逐任务样本数；`benchmark/stats.ts` 按任务 id 配对；`benchmark/main-agent.ts` 向基线预检提交每任务 `repeat` 个计划样本；`src/eval/grader-rubric.ts` 要求整段文本只有一个判定词；`benchmark/coding/run.ts` 在已恢复 Provider 错误后仍把评分失败留在 pass@1。测试扩展在 `test/benchmark-coding.test.ts`、`test/benchmark-owner-checks.test.ts`、`test/benchmark-run-record.test.ts`、`test/benchmark-compare.test.ts`、`test/benchmark-stats.test.ts` 与 `test/grader-calibration.test.ts`。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts test/benchmark-owner-checks.test.ts test/benchmark-run-record.test.ts test/benchmark-compare.test.ts test/benchmark-stats.test.ts test/grader-calibration.test.ts` 通过 **80/80**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。修复前，`Date` 返回值可能匹配 ISO 字符串，`/elsewhere/notes/...` 会匹配工作区文件，1 个样本的截断记录可与 `repeat: 10` 比较，`PASS but I am not sure` 被解析为 `pass`，已恢复的 `HTTP 500` 会把失败成绩排除出分母。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的验证器、评分器与统计 eval。新的样本数规则还暴露并修复了 `benchmark/main-agent.ts` 的预检记录，由实时假端点基线测试覆盖。
+- **执行链路：** 三个并行只读审计 Agent 分别检查 UI、eval 与功能缺口。eval 审计给出五条带文件与行号证据的缺陷；主 Agent 写取舍、实现五项修复、补回归测试，随后运行聚焦 eval 与完整套件。未产生 Provider 成本。
+- **优点：** Eval 失败现在 fail closed；合法 JSON 结果与旧记录仍能通过；基线预检在调用模型前拦住畸形基线；`decide` 对记录顺序不敏感。
+- **缺点 / 下次：** 编码器拒绝非 JSON 值而非编码它们；若未来任务确实返回 `Date` 或 `Map`，需要 manifest 显式契约。样本数校验只在 `repeat` 存在且有效时执行，以兼容旧记录。
+- **推翻条件：** 若合法 coding 任务需要 manifest 中的类型编码器、某个所有者任务按设计读取工作区外，或后续协议不再承诺每任务 `repeat` 个样本，则重新评估。
+
+### 2026-12-21 —— 流式更新合并，审批绑定到步骤
+
+- **目标 / 假设：** 让长回复流保持顺滑、停止 live region 噪音、保留所有者滚动位置、阻止过期审批卡片批准另一步，并让键盘焦点留在弹窗内。
+- **取舍：** [流式更新合并，审批绑定到步骤](../architecture/trade-offs.zh-CN.md#2026-12-21--流式更新合并审批绑定到步骤)。
+- **变更：** `apps/desktop/ui/app.js` 把 SSE 增量合并为每 `requestAnimationFrame` 一次文本写入，只在接近底部时自动跟随，按 `toolCallId` 原地更新实时工具行而不是重建时间线，把每秒变化的计时器移出 live region，在审批卡片上渲染 `data-step-id` 并向 `/api/runs/:id/approve` 发送 `{ stepId }`，为设置/定时/命令面板拦截 Tab，过滤禁用/隐藏/inert 控件，恢复弹窗打开者焦点，并报告移动端侧栏展开状态。`apps/desktop/ui/index.html` 为菜单按钮加入 `aria-controls`/`aria-expanded`；`test/ui-interaction-contract.test.ts` 与 `test/ui-structure.test.ts` 钉住这些行为。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/ui-syntax.test.ts` 通过 **69/69**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。审批 VM 测试证明请求 body 带有 `{ stepId: "step-1" }`；焦点 helper VM 测试排除禁用/隐藏控件并把 Tab 环绕到第一个控件。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与 Node VM eval。
+- **执行链路：** UI 审计报告指出逐 token 布局成本、时间线重建、live region 时钟、审批缺少步骤关联与焦点隔离不完整。主 Agent 写取舍、实现改动，修正测试假 DOM 缺口与既有 UI 调用检查器的 `cancelAnimationFrame` 全局白名单，然后运行聚焦与完整套件。未产生 Provider 成本。
+- **优点：** 流式工作按绘制而非按 token 计；向上翻阅的所有者不会被拉回底部；审批请求执行服务端的步骤校验；弹窗保持焦点并在关闭后恢复；移动端侧栏状态可访问。
+- **缺点 / 下次：** RAF 行为由源码契约而非真实 DOM 性能轨迹固定；浏览器级帧预算与长对话 E2E 仍待补。工具时间线更新时仍重写单个变化行的内部 HTML。
+- **推翻条件：** 若目标浏览器无法使用动画帧、原地行与落定渲染发生漂移，或恢复打开者比聚焦输入框体验更差，则重新评估。
+
+### 2026-12-21 —— 文件验证忽略说明性产物并接受替代分支
+
+- **目标 / 假设：** 让失败验证只点名真实缺失的交付物，而不是探针、库、应用包或条件验收标准中未走的分支。
+- **取舍：** [文件验证器忽略说明性上下文并接受条件分支](../architecture/trade-offs.zh-CN.md#2026-12-21--文件验证器忽略说明性上下文并接受条件分支)。
+- **变更：** `src/core/verification.ts` 新增 `FileRequirement` 任一分支语义、系统/应用包、命令代码段、临时 probe/dump、带版本库名与简报条件句过滤；支持中文顿号枚举；解析显式「大于 N 字节」阈值；让 `EvidenceVerifier` 按分支验收。`test/verification.test.ts` 新增浏览器计划夹具，覆盖真实故宫形态与全部回退结果。
+- **Eval：** `node --experimental-strip-types --test test/verification.test.ts test/regression/verifier-real-plan.test.ts test/regression/fa36a720-directory-and-spaced-path.test.ts test/regression/verification-failure-messages.test.ts` 通过 **36/36**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。对真实记录的故宫计划，抽取从 16 条噪音路径降到 11 条真实路径，验证现在只报告两条条件替代分支，不再是十条误报/误导失败。
+- **Benchmark run：** 未运行 Provider benchmark；这是针对真实记录计划的确定性验证器 eval。
+- **执行链路：** 所有者提供了失败文本；读取 Journal 序列 3518，`extractFileExpectations` 复现十条误报，同时三个并行审计后台继续。主 Agent 实现分组与过滤，第一轮发现缺少顿号支持与裸文件名前瞻截断后修正，最后运行定向与完整套件。未产生 Provider 成本。
+- **优点：** 诚实失败报告可通过；大于阈值的三张截图会被检查；库名与可执行包不再阻塞浏览器任务；真实交付物缺失仍以清晰分支信息失败。
+- **缺点 / 下次：** 过滤是启发式，命名异常的合法交付物可能被跳过；超出任一分支的嵌套条件仍靠散文表达。
+- **推翻条件：** 若合法交付物被过滤、条件标准需要更丰富的逻辑，或计划获得结构化产物列表，则重新评估。
+
+### 2026-12-21 —— 所有者权限提供两档：Auto 与完全允许
+
+- **目标 / 假设：** 按所有者要求把面向所有者的权限模型收敛为两档，同时保留旧配置迁移与损坏文件 fail-closed。
+- **取舍：** [所有者权限只保留 Auto 与完全允许两档](../architecture/trade-offs.zh-CN.md#2026-12-21--所有者权限只保留-auto-与完全允许两档)。
+- **变更：** `apps/desktop/ui/app.js` 在域与策略选择器中只提供 `act_auto`（Auto）与 `allow_all`（完全允许）；`act_with_approval` 与 `observe`/`prepare` 一起成为只在已配置时显示的旧值。`apps/desktop/ui/index.html` 与 `src/desktop/ui-locale.ts` 更新中英文文案；`src/authority/standing-policy-store.ts` 记录两档新模式并保留引擎对旧值/fail-closed 的支持。`test/ui-interaction-contract.test.ts` 钉住两个可见选项与旧值迁移选择。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/authority.test.ts` 在权限改动后通过 **73/73**；合并后的完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 与策略引擎 eval。
+- **执行链路：** 所有者只要求 Auto 与完全允许；主 Agent 检查 UI 档位阶梯，为 fail-closed 兼容保留旧引擎路径，把审批档移到旧值列表，更新文案并新增选择器迁移测试。未产生 Provider 成本。
+- **优点：** 新界面更简单且符合所有者用语；既有 `observe`/`prepare`/`act_with_approval` 配置仍可读取与迁移；损坏的 `policies.json` 仍 fail closed。
+- **缺点 / 下次：** 引擎仍保留旧档位及测试；待没有配置使用后可迁移删除。UI 显示中文「完全允许」而代码仍保留 `allow_all` 兼容值。
+- **推翻条件：** 若真实会话经常需要逐步骤确认，导致 Auto 与完全允许不够用，或受监管流程要求显式逐动作批准，则在 UI 恢复 `act_with_approval`。
+
 ### 2026-12-21 —— 单一图标注册表与完整历史命令面板
 
 - **目标 / 假设：** 让命令面板、斜杠菜单与活动卡片共用一套语义图标源；空查询时保持面板紧凑，但输入后能搜到更早的会话；让对外展示的快捷键与主题元数据符合现实。

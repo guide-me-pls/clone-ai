@@ -824,7 +824,10 @@ const BASELINE = await (async (): Promise<RunRecord | undefined> => {
       taskSetVersion: TASK_SET_VERSION,
       repeat: REPEAT,
       tasks: selectedTasks,
-      records: selectedTasks.map((task) => ({ runtime: "native", taskId: task.id, expectation: task.expectation, prompt: task.prompt, passed: true, durationMs: 0, totalTokens: 0, modelCalls: 0, toolCalls: [], runs: 0, replyLength: 0, journalEvents: 0 })),
+      records: selectedTasks.flatMap((task) => Array.from({ length: REPEAT }, () => ({
+        runtime: "native", taskId: task.id, expectation: task.expectation, prompt: task.prompt, passed: true,
+        durationMs: 0, totalTokens: 0, modelCalls: 0, toolCalls: [], runs: 0, replyLength: 0, journalEvents: 0,
+      }))),
       summary: { repeat: REPEAT, native: { passed: 0, samples: 0 } },
     }, BASELINE_PATH);
   } catch (error: unknown) {

@@ -122,7 +122,7 @@ export function summarize(trials: Trial[]) {
   };
 }
 
-async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, attempt: number): Promise<Trial> {
+export async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, attempt: number): Promise<Trial> {
   const started = Date.now();
   const trial: Trial = { taskId: task.id, attempt, status: "infrastructure-error", modelRequests: 0, modelResponses: 0, providerErrors: [], tokens: 0, durationMs: 0 };
   try {
@@ -153,7 +153,11 @@ async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, at
         trial.grade = await grader.grade(task, trial.patch);
         if (trial.grade.passed) trial.status = "resolved";
         else {
-          trial.status = providerErrors.length > 0 ? "infrastructure-error" : "unresolved";
+          // A recovered relay error is diagnostic, not an infrastructure exclusion:
+          // once a patch exists and is graded, its failure stays in the denominator.
+          // 已恢复的中继错误是诊断信息，不是基础设施排除项：一旦补丁存在并被评分，
+          // 它的失败仍留在分母中。
+          trial.status = "unresolved";
           trial.reason = outcome.sample.error ?? "one or more independent checks failed";
         }
       }

@@ -33,7 +33,7 @@
       <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整会话栏宽度" aria-valuemin="220" aria-valuemax="520" aria-valuenow="278" tabindex="0" data-i18n="resize-sidebar" data-i18n-attr="aria-label"></div>
       <main class="workspace">
         <header class="topbar">
-          <button class="menu-button" id="menu-open" type="button" aria-label="打开会话列表" data-i18n="open-sessions" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+          <button class="menu-button" id="menu-open" type="button" aria-label="打开会话列表" aria-controls="session-list" aria-expanded="false" data-i18n="open-sessions" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
           <div class="topbar-title"><span class="topbar-kicker" id="session-kind">新请求</span><h1 id="session-title">新的对话</h1><p id="session-subtitle">从一个清晰的意图开始</p></div>
           <div class="top-actions"><span class="status-pill" id="session-status">准备就绪</span><span class="private-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="local-only">本地运行</span></span></div>
         </header>
@@ -212,11 +212,11 @@
               <div class="memory-list" id="context-conversations"></div>
             </section>
             <section class="settings-panel" id="settings-panel-safety" role="tabpanel" aria-labelledby="settings-tab-safety" data-settings-panel="safety" hidden>
-              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；三个域默认全部放行，受保护位置仍拒绝。</p>
+              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；文件、Shell 与网络默认「完全允许」，受保护位置仍拒绝。</p>
               <div class="agent-section-label" data-i18n="authority-levels">自主档位</div>
-              <p class="agent-runtime-note" data-i18n="authority-defaults-note">默认都是「全部放行」：模型不再需要逐目标声明 Scope，外部动作与不可逆步骤也不再确认。受保护位置默认拒绝，AI 裁判或你可逐步骤放行；裁判不确定时再通知你（左侧对话显示红点）。修改会写入 Journal，Main Agent 与 Worker 没有任何工具能放宽权限。</p>
+              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域只有两档：Auto（模型声明 Scope 后自动执行）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认「完全允许」；受保护位置默认拒绝。修改会写入 Journal，Main Agent 与 Worker 没有任何工具能放宽权限。</p>
               <div id="authority-root"><p class="memory-empty">正在读取权限配置…</p></div>
-              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">自动执行档位下，已标记的外部动作等待确认；全部放行档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
+              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">Auto 档位下，已标记的外部动作等待确认；完全允许档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
               <div class="settings-card"><h4 data-i18n="safety-child-title">子 Agent 边界</h4><p data-i18n="safety-child-body">原生 Worker 在进程内运行，每次工具调用都由 Kernel 按步骤 Scope 校验；它按步骤风险自动执行，只有确实需要你决定时才停下，并会在电脑上通知你。</p><span class="settings-value" data-i18n="safety-child-value">自动执行</span></div>
             </section>
             <section class="settings-panel" id="settings-panel-situation" role="tabpanel" aria-labelledby="settings-tab-situation" data-settings-panel="situation" hidden>

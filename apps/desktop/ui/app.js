@@ -112,6 +112,8 @@ const state = {
   commandPaletteIndex: 0,
   commandPaletteItems: [],
   commandPaletteReturnFocus: null,
+  settingsReturnFocus: null,
+  schedulesReturnFocus: null,
   slashItems: [],
   slashIndex: 0,
   theme: "system",
@@ -877,7 +879,11 @@ function setModalInert(active) {
 function focusableElements(root) {
   if (!(root instanceof HTMLElement)) return [];
   return [...root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
-    .filter((element) => element instanceof HTMLElement && !element.hidden && element.getAttribute("aria-hidden") !== "true");
+    .filter((element) => element instanceof HTMLElement
+      && !element.hidden
+      && !(("disabled" in element) && element.disabled === true)
+      && element.getAttribute("aria-hidden") !== "true"
+      && element.closest("[hidden], [inert]") === null);
 }
 
 function trapTabKey(event, root) {
@@ -886,6 +892,12 @@ function trapTabKey(event, root) {
   if (focusable.length === 0) return false;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !(root instanceof HTMLElement) || !root.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+    return true;
+  }
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
     last.focus();
@@ -898,6 +910,22 @@ function trapTabKey(event, root) {
   }
   return false;
 }
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.key !== "Tab") return;
+  if ($("confirm-modal")?.getAttribute("aria-hidden") === "false") return;
+  if (state.commandPaletteOpen) {
+    trapTabKey(event, document.querySelector(".command-palette__dialog"));
+    return;
+  }
+  if ($("settings-modal")?.getAttribute("aria-hidden") === "false") {
+    trapTabKey(event, document.querySelector(".settings-dialog"));
+    return;
+  }
+  if ($("schedule-modal")?.getAttribute("aria-hidden") === "false") {
+    trapTabKey(event, document.querySelector(".schedule-dialog"));
+  }
+}, true);
 
 function isEditableTarget(target) {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -2367,9 +2395,8 @@ const AUTHORITY_DOMAINS = [
   ["network", "网络", "访问主机名或 *"],
 ];
 const AUTHORITY_LEVELS = [
-  ["act_with_approval", "批准"],
-  ["act_auto", "自动执行"],
-  ["allow_all", "全部放行"],
+  ["act_auto", "Auto"],
+  ["allow_all", "完全允许"],
 ];
 // Old configs and the corrupt-file fail-closed value may still hold these; the
 // owner sees them only when one is selected, and can replace it with a visible level.
@@ -2378,15 +2405,20 @@ const AUTHORITY_LEVELS = [
 const AUTHORITY_LEGACY_LEVELS = [
   ["observe", "旧配置：只读"],
   ["prepare", "旧配置：可准备"],
+  ["act_with_approval", "旧配置：逐次批准"],
 ];
 const AUTHORITY_LEVEL_HINTS = {
   observe: "旧配置：写入与执行被拒绝；读取不受限。",
   prepare: "旧配置：写入与执行需要你确认。",
-  act_with_approval: "带 Scope 的写入与执行需要你确认；读取不受限。",
-  act_auto: "模型点名 Scope 后直接执行；受保护位置拒绝，外部/不可逆仍会停下。",
-  allow_all: "不再要求 Scope，外部/不可逆不再确认；受保护位置仍拒绝。",
+  act_with_approval: "旧配置：带 Scope 的写入与执行需要你确认；读取不受限。",
+  act_auto: "模型声明 Scope 后自动执行；外部/不可逆仍会停在确认前，受保护位置始终拒绝。",
+  allow_all: "不再要求 Scope，外部/不可逆也不再确认；受保护位置仍拒绝。",
 };
 const AUTHORITY_ACCESS = [["read", "读取"], ["write", "写入"], ["exec", "执行"]];
+
+function authorityLevelLabel(level) {
+  return [...AUTHORITY_LEVELS, ...AUTHORITY_LEGACY_LEVELS].find(([value]) => value === level)?.[1] || level;
+}
 
 function authorityLevelOptions(selected) {
   const legacy = AUTHORITY_LEGACY_LEVELS.find(([value]) => value === selected);
@@ -2401,11 +2433,11 @@ function renderAuthority() {
   const policies = (state.authority.policies || []).filter((policy) => policy.revokedAt === undefined);
   const domainRows = AUTHORITY_DOMAINS.map(([domain, title, detail]) => {
     const level = domains[domain] || AUTHORITY_DEFAULT_LEVEL;
-    const label = AUTHORITY_LEVELS.find(([value]) => value === level)?.[1] || level;
+    const label = authorityLevelLabel(level);
     return `<article class="agent-setting"><div><h3>${title}</h3><p>${detail}</p><small>当前：${escape(label)} · ${escape(AUTHORITY_LEVEL_HINTS[level] || "")}</small></div><select data-authority-domain="${domain}" aria-label="${title}的自主档位">${authorityLevelOptions(level)}</select></article>`;
   }).join("");
   const policyRows = policies.length
-    ? policies.map((policy) => `<article class="memory-card"><div class="memory-meta"><span>${escape(policy.label)}</span><span>最高 ${escape(AUTHORITY_LEVELS.find(([value]) => value === policy.maxAutonomy)?.[1] || policy.maxAutonomy)}</span></div><p class="context-summary">${policy.scopes.map((scope) => `${escape(scope.domain)}:${escape(scope.access)}:${escape(scope.resource)}`).join(" · ")}</p><small>${policy.validUntil ? `有效至 ${escape(policy.validUntil)}` : "长期有效"} · ${escape(policy.id)}</small><div class="memory-tool-row"><button class="secondary" type="button" data-authority-revoke="${escape(policy.id)}">撤销</button></div></article>`).join("")
+    ? policies.map((policy) => `<article class="memory-card"><div class="memory-meta"><span>${escape(policy.label)}</span><span>最高 ${escape(authorityLevelLabel(policy.maxAutonomy))}</span></div><p class="context-summary">${policy.scopes.map((scope) => `${escape(scope.domain)}:${escape(scope.access)}:${escape(scope.resource)}`).join(" · ")}</p><small>${policy.validUntil ? `有效至 ${escape(policy.validUntil)}` : "长期有效"} · ${escape(policy.id)}</small><div class="memory-tool-row"><button class="secondary" type="button" data-authority-revoke="${escape(policy.id)}">撤销</button></div></article>`).join("")
     : `<div class="memory-empty">没有常设策略。自动执行不需要策略；常设策略只用于进一步收紧某个 Scope。</div>`;
   const decisions = (state.authorityDecisions || []).slice(0, 20)
     .map((event) => `<li><time>${escape(String(event.occurredAt || "").slice(0, 16).replace("T", " "))}</time><span>${escape(event.type)}</span></li>`).join("");
@@ -2422,7 +2454,7 @@ function renderAuthority() {
           <input id="authority-policy-resource" type="text" placeholder="资源：绝对路径 / 命令前缀 / 主机名" aria-label="资源"/>
         </div>
         <div class="memory-tool-row">
-          <select id="authority-policy-max" aria-label="最高档位">${authorityLevelOptions("act_with_approval")}</select>
+          <select id="authority-policy-max" aria-label="最高档位">${authorityLevelOptions("act_auto")}</select>
           <input id="authority-policy-until" type="date" aria-label="有效期至（可选）"/>
           <button class="primary" type="submit">添加策略</button>
         </div>
@@ -2461,7 +2493,7 @@ async function setAuthorityDomain(domain, level) {
 }
 
 async function revokeAuthorityPolicy(id) {
-  if (!(await confirmDialog("撤销这条常设策略？撤销后，它覆盖的动作回到当前域档位（默认自动执行）。", "撤销"))) return;
+if (!(await confirmDialog("撤销这条常设策略？撤销后，它覆盖的动作回到当前域档位。", "撤销"))) return;
   try {
     await api(`/api/authority/policies/${encodeURIComponent(id)}`, { method: "DELETE" });
     announce("策略已撤销。");
@@ -3476,7 +3508,8 @@ function approvalMarkup(session) {
     const reason = typeof approval.reason === "string" && approval.reason.length > 0
       ? `<p class="approval-reason">${escape(approval.reason)}</p>`
       : "";
-    return `<div class="approval-item"><b>${escape(session?.title)}</b>${step}<p>${escape(approval.description || "下一步需要你的确认后才能继续。")}</p>${reason}${scopes.length > 0 ? `<ul class="approval-scopes">${scopes}</ul>` : ""}<div class="approval-actions"><button class="approve" type="button" data-approve="${escape(approval.runId)}">确认并继续</button><button class="secondary" type="button" data-reject="${escape(approval.runId)}">拒绝</button></div></div>`;
+    const stepId = typeof approval.stepId === "string" ? ` data-step-id="${escape(approval.stepId)}"` : "";
+    return `<div class="approval-item"><b>${escape(session?.title)}</b>${step}<p>${escape(approval.description || "下一步需要你的确认后才能继续。")}</p>${reason}${scopes.length > 0 ? `<ul class="approval-scopes">${scopes}</ul>` : ""}<div class="approval-actions"><button class="approve" type="button" data-approve="${escape(approval.runId)}"${stepId}>确认并继续</button><button class="secondary" type="button" data-reject="${escape(approval.runId)}"${stepId}>拒绝</button></div></div>`;
   }).join("")}</section>`;
 }
 function reviewMarkup(session) {
@@ -3548,7 +3581,8 @@ function globalApprovalMarkup(session) {
     const reason = typeof approval.reason === "string" && approval.reason.length > 0
       ? `<p class="approval-reason">${escape(approval.reason)}</p>`
       : "";
-    return `<div class="approval-item"><b>${escape(approval.title)}</b><p>这个任务在等你确认后才能继续。</p>${reason}${scopes.length > 0 ? `<ul class="approval-scopes">${scopes}</ul>` : ""}<div class="approval-actions"><button class="approve" type="button" data-approve="${escape(approval.runId)}">确认并继续</button><button class="secondary" type="button" data-reject="${escape(approval.runId)}">拒绝</button></div></div>`;
+    const stepId = typeof approval.stepId === "string" ? ` data-step-id="${escape(approval.stepId)}"` : "";
+    return `<div class="approval-item"><b>${escape(approval.title)}</b><p>这个任务在等你确认后才能继续。</p>${reason}${scopes.length > 0 ? `<ul class="approval-scopes">${scopes}</ul>` : ""}<div class="approval-actions"><button class="approve" type="button" data-approve="${escape(approval.runId)}"${stepId}>确认并继续</button><button class="secondary" type="button" data-reject="${escape(approval.runId)}"${stepId}>拒绝</button></div></div>`;
   }).join("")}</section>`;
 }
 
@@ -4282,6 +4316,7 @@ async function createSession(query) { const button = $("submit"); button.disable
   const pendingTitle = card.querySelector("[data-pending-title]");
   const pendingDetail = card.querySelector("[data-pending-detail]");
   const pendingElapsed = card.querySelector("[data-pending-elapsed]");
+  pendingElapsed?.setAttribute("aria-hidden", "true");
   const pendingStartedAt = performance.now();
   const pendingStages = [
     { at: 0, title: "pending-connect-title", detail: "pending-connect-detail" },
@@ -4307,14 +4342,24 @@ async function createSession(query) { const button = $("submit"); button.disable
   // 实时工具时间线：回答仍在流式输出时，所有者就能看到跑了哪个工具、是否被拒绝、耗时多少。
   const timeline = card.querySelector("[data-tool-timeline]");
   const timelineRows = new Map();
+  const timelineNodes = new Map();
   const renderTimeline = () => {
     if (!timeline || timelineRows.size === 0) return;
     timeline.hidden = false;
-    timeline.innerHTML = [...timelineRows.values()].map((row) => {
+    for (const [key, row] of timelineRows) {
+      let node = timelineNodes.get(key);
+      if (node === undefined) {
+        node = document.createElement("div");
+        node.dataset.toolCallId = key;
+        timeline.appendChild(node);
+        timelineNodes.set(key, node);
+      }
       const state = row.denied ? "denied" : row.isError ? "error" : row.phase === "completed" ? "done" : "running";
       const detail = row.durationMs === undefined ? "" : `${(row.durationMs / 1000).toFixed(1)}s`;
-      return `<div class="tool-row" data-state="${state}"><span class="tool-dot" aria-hidden="true"></span><b>${escape(row.tool)}</b><span class="tool-state">${escape(t(`tool-state-${state}`))}</span><span class="tool-time">${escape(detail)}</span></div>`;
-    }).join("");
+      node.className = "tool-row";
+      node.dataset.state = state;
+      node.innerHTML = `<span class="tool-dot" aria-hidden="true"></span><b>${escape(row.tool)}</b><span class="tool-state">${escape(t(`tool-state-${state}`))}</span><span class="tool-time">${escape(detail)}</span>`;
+    }
   };
   const noteTool = (payload) => {
     // A turn may call the same tool twice concurrently. The call id is the
@@ -4351,6 +4396,20 @@ async function createSession(query) { const button = $("submit"); button.disable
   const turnId = globalThis.crypto?.randomUUID?.() || `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const turnStartedAt = new Date().toISOString();
   let reply = ""; let result = null; let failed = false; let failure = ""; let failureSummary = ""; let failureGuidance = ""; let stillOurs = false;
+  let replyFrame = null;
+  const viewport = $("conversation");
+  const cancelReplyFrame = () => {
+    if (replyFrame === null) return;
+    cancelAnimationFrame(replyFrame);
+    replyFrame = null;
+  };
+  const flushReplyFrame = () => {
+    replyFrame = null;
+    const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= SCROLL_BOTTOM_THRESHOLD;
+    target.textContent = reply;
+    if (follow) viewport.scrollTop = viewport.scrollHeight;
+    else updateScrollBottom();
+  };
   const controller = new AbortController();
   // A user stop is not a timeout: the message says who ended the turn.
   // 用户停止不是超时：提示会说明是谁结束了回合。
@@ -4448,7 +4507,7 @@ async function createSession(query) { const button = $("submit"); button.disable
         const event = /^event: (.+)$/m.exec(frame)?.[1]; const data = /^data: (.+)$/m.exec(frame)?.[1];
         if (!event || !data) continue;
         const payload = JSON.parse(data);
-        if (event === "delta") { revealResponse(); reply += payload.delta; target.textContent = reply; $("conversation").scrollTop = $("conversation").scrollHeight; }
+        if (event === "delta") { revealResponse(); reply += payload.delta; if (replyFrame === null) replyFrame = requestAnimationFrame(flushReplyFrame); }
         else if (event === "tool") { noteTool(payload); }
         else if (event === "queued") {
           // The server is waiting for a capacity slot; this is progress, not a
@@ -4472,6 +4531,7 @@ async function createSession(query) { const button = $("submit"); button.disable
       }
     }
     if (!result) throw new Error("连接在回复完成前中断。");
+    cancelReplyFrame();
     state.drafts.delete(state.selectedId);
     // Re-render the finished reply so links and code blocks are formatted; the
     // streaming view stays plain text because partial markdown renders wrong.
@@ -4506,6 +4566,7 @@ async function createSession(query) { const button = $("submit"); button.disable
     if (firstRun) state.scrollPositions.set(firstRun.id, { top: 0, anchor: "bottom" });
     announce(firstRun ? "Main Agent 已提交计划，正在推进。" : "Main Agent 已回复（未创建任务）。");
   } catch (error) {
+    cancelReplyFrame();
     failed = true;
     failure = error instanceof Error && error.name === "AbortError"
       ? stoppedByOwner ? t("turn-stopped") : "Main Agent 在 3 分钟内没有返回任何内容，已停止等待。"
@@ -4554,6 +4615,7 @@ async function createSession(query) { const button = $("submit"); button.disable
     }
     announce(failureSummary || failure, true);
   } finally {
+    cancelReplyFrame();
     state.streams.delete(conversationId);
     syncComposer();
     if (stallTimer !== null) clearTimeout(stallTimer);
@@ -4601,12 +4663,36 @@ async function answerOwnerQuestion(id, answer) {
     announce(error.message, true);
   }
 }
-async function approve(id) { const button = document.querySelector(`[data-approve="${CSS.escape(id)}"]`); if (button) button.disabled = true; try { const result = await api(`/api/runs/${encodeURIComponent(id)}/approve`, { method: "POST" }); await refresh({ preserveScroll: true, scrollToBottom: true }); announce(result.status === "completed" ? "已完成并验证结果。" : "已记录确认，继续处理中。" ); } catch (error) { if (button) button.disabled = false; announce(error.message, true); } }
+async function approve(id, explicitStepId) {
+  const buttons = [...document.querySelectorAll(`[data-approve="${CSS.escape(id)}"]`)];
+  const stepId = explicitStepId || buttons.find((item) => item.dataset.stepId)?.dataset.stepId;
+  for (const button of buttons) button.disabled = true;
+  try {
+    const result = await api(`/api/runs/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(stepId ? { stepId } : {}),
+    });
+    await refresh({ preserveScroll: true, scrollToBottom: true });
+    announce(result.status === "completed" ? "已完成并验证结果。" : "已记录确认，继续处理中。" );
+  } catch (error) {
+    for (const button of buttons) button.disabled = false;
+    announce(error.message, true);
+  }
+}
 async function reject(id) { const button = document.querySelector(`[data-reject="${CSS.escape(id)}"]`); if (button) button.disabled = true; try { await api(`/api/runs/${encodeURIComponent(id)}/reject`, { method: "POST" }); await refresh({ preserveScroll: true, scrollToBottom: true }); announce("已拒绝这次外部动作。"); } catch (error) { if (button) button.disabled = false; announce(error.message, true); } }
 async function reviewResult(id, decision) { const message = decision === "accept" ? t("review-accept-confirm") : t("review-reject-confirm"); if (!(await confirmDialog(message, t("confirm")))) return; try { const result = await api(`/api/runs/${encodeURIComponent(id)}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision }) }); await refresh({ preserveScroll: true, scrollToBottom: true }); announce(result.status === "waiting_review" ? t("status-review") : t("review-saved")); } catch (error) { announce(error.message, true); } }
 function resizeComposer() { const input = $("query"); input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 132)}px`; }
 function renderScheduleOptions() { const kind = $("schedule-kind").value; const options = $("schedule-options"); $("schedule-time").hidden = kind === "interval"; $("schedule-time").required = kind !== "interval"; if (kind === "interval") { options.innerHTML = `<label>每隔</label><input id="schedule-interval-value" type="number" min="1" max="10080" value="30" aria-label="间隔时长"/><select id="schedule-interval-unit" aria-label="间隔单位"><option value="1">分钟</option><option value="60">小时</option></select><span class="schedule-cron-help">按固定间隔触发，例如每隔 5 分钟；首次触发要等一个间隔，客户端关闭期间错过的不会补跑。</span>`; return; } if (kind === "weekly") { options.innerHTML = `<label>在这些日子执行：</label>${["日", "一", "二", "三", "四", "五", "六"].map((day, index) => `<label><input type="checkbox" name="schedule-weekday" value="${index}" ${index === 1 ? "checked" : ""}/>周${day}</label>`).join("")}`; return; } if (kind === "monthly") { options.innerHTML = `<label>每月 <input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } if (kind === "yearly") { options.innerHTML = `<label>每年 <select id="schedule-month">${Array.from({ length: 12 }, (_, index) => `<option value="${index + 1}">${index + 1} 月</option>`).join("")}</select><input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } options.innerHTML = `<span class="schedule-cron-help">每天在所选时间触发；如果客户端稍后启动，当天会补触发一次。</span>`; }
-function openSchedules() { notifyDesktopNavigation("schedules"); $("schedule-modal").setAttribute("aria-hidden", "false"); setModalInert(true); renderScheduleOptions(); $("schedule-query").focus(); }
+function openSchedules() {
+  const previous = document.activeElement;
+  if (previous instanceof HTMLElement) state.schedulesReturnFocus = previous;
+  notifyDesktopNavigation("schedules");
+  $("schedule-modal").setAttribute("aria-hidden", "false");
+  setModalInert(true);
+  renderScheduleOptions();
+  $("schedule-query").focus();
+}
 function focusComposerIfVisible() {
   setTimeout(() => {
     const settingsOpen = $("settings-modal").getAttribute("aria-hidden") === "false";
@@ -4614,7 +4700,16 @@ function focusComposerIfVisible() {
     if (!settingsOpen && !schedulesOpen && !state.commandPaletteOpen && !document.body.classList.contains("sidebar-open")) $("query").focus();
   }, 40);
 }
-function closeSchedules() { $("schedule-modal").setAttribute("aria-hidden", "true"); setModalInert(false); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
+function closeSchedules() {
+  if ($("schedule-modal").getAttribute("aria-hidden") === "true") return;
+  $("schedule-modal").setAttribute("aria-hidden", "true");
+  const previous = state.schedulesReturnFocus;
+  state.schedulesReturnFocus = null;
+  setModalInert(false);
+  notifyDesktopNavigation("conversation");
+  if (previous instanceof HTMLElement && document.contains(previous) && previous.closest("[inert]") === null) previous.focus();
+  else focusComposerIfVisible();
+}
 function selectSettingsSection(section, forceReset = false, options = {}) {
   const content = document.querySelector(".settings-content");
   const previous = state.settingsSection;
@@ -4664,8 +4759,28 @@ function moveSettingsFocus(direction) {
   target.focus();
 }
 
-function openSettings() { selectSettingsSection(state.settingsSection); $("settings-modal").setAttribute("aria-hidden", "false"); setModalInert(true); }
-function closeSettings() { $("settings-modal").setAttribute("aria-hidden", "true"); setModalInert(false); notifyDesktopNavigation("conversation"); focusComposerIfVisible(); }
+function openSettings() {
+  const previous = document.activeElement;
+  if (previous instanceof HTMLElement) state.settingsReturnFocus = previous;
+  selectSettingsSection(state.settingsSection);
+  $("settings-modal").setAttribute("aria-hidden", "false");
+  setModalInert(true);
+  const dialog = document.querySelector(".settings-dialog");
+  const activeTab = [...document.querySelectorAll("[data-settings-section]")]
+    .find((button) => button.dataset.settingsSection === state.settingsSection);
+  const target = activeTab instanceof HTMLElement ? activeTab : focusableElements(dialog)[0];
+  target?.focus();
+}
+function closeSettings() {
+  if ($("settings-modal").getAttribute("aria-hidden") === "true") return;
+  $("settings-modal").setAttribute("aria-hidden", "true");
+  const previous = state.settingsReturnFocus;
+  state.settingsReturnFocus = null;
+  setModalInert(false);
+  notifyDesktopNavigation("conversation");
+  if (previous instanceof HTMLElement && document.contains(previous) && previous.closest("[inert]") === null) previous.focus();
+  else focusComposerIfVisible();
+}
 async function createSchedule(query) { const button = $("schedule-create"); const kind = $("schedule-kind").value; const body = { query, kind, time: $("schedule-time").value }; if (kind === "weekly") body.weekdays = [...document.querySelectorAll('input[name="schedule-weekday"]:checked')].map((input) => Number(input.value)); if (kind === "monthly" || kind === "yearly") body.dayOfMonth = Number($("schedule-day").value); if (kind === "yearly") body.month = Number($("schedule-month").value); if (kind === "interval") body.intervalMinutes = Math.max(1, Math.floor(Number($("schedule-interval-value").value) || 0)) * Number($("schedule-interval-unit").value); button.disabled = true; try { await api("/api/schedules", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); $("schedule-query").value = ""; await refresh(); announce("定时任务已保存到本地运行时。"); } catch (error) { announce(error.message, true); } finally { button.disabled = false; } }
 async function setScheduleEnabled(id, enabled) { try { await api(`/api/schedules/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) }); await refresh(); announce(enabled ? "定时任务已启用。" : "定时任务已暂停。"); } catch (error) { announce(error.message, true); } }
 async function resolveScheduleOccurrence(id, resolution) { const message = resolution === "retry" ? t("schedule-retry-confirm") : t("schedule-dismiss-confirm"); if (!(await confirmDialog(message, t("confirm")))) return; try { await api(`/api/schedules/occurrences/${encodeURIComponent(id)}/resolve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resolution }) }); await refresh(); announce(t("schedule-resolved")); } catch (error) { announce(error.message, true); } }
@@ -4856,7 +4971,19 @@ $("connector-list").addEventListener("change", (event) => { const toggle = event
 $("schedule-open").addEventListener("click", openSchedules);
 $("mobile-open").addEventListener("click", openMobileBinding);
 $("schedule-close").addEventListener("click", closeSchedules);
-function setSidebarOpen(open) { document.body.classList.toggle("sidebar-open", open); }
+function setSidebarOpen(open) {
+  const wasOpen = document.body.classList.contains("sidebar-open");
+  document.body.classList.toggle("sidebar-open", open);
+  const menu = $("menu-open");
+  menu?.setAttribute("aria-expanded", String(open));
+  const sidebar = document.querySelector(".sidebar");
+  if (open) {
+    const target = sidebar?.querySelector('.session[aria-current="true"], #new-session');
+    if (target instanceof HTMLElement) target.focus();
+  } else if (wasOpen && document.activeElement instanceof HTMLElement && sidebar?.contains(document.activeElement)) {
+    menu?.focus();
+  }
+}
 $("menu-open").addEventListener("click", () => setSidebarOpen(true));
 $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
 $("settings-close").addEventListener("click", closeSettings);

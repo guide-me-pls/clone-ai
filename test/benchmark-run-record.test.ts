@@ -132,12 +132,18 @@ test("older result files still load, and the compatibility rule names every reas
   const otherVersion = compatibilityReasons({ ...run, taskSetVersion: "main-agent-ffffffffffff" }, run);
   assert.equal(otherVersion.length, 1);
   assert.match(otherVersion[0]!, /taskSetVersion differs: baseline main-agent-ffffffffffff, run main-agent-0123456789ab/);
-  const otherRepeat = compatibilityReasons({ ...run, repeat: 10 }, run);
+  const tenSamples = Array.from({ length: 10 }, () => ({ ...run.records[0]! }));
+  const otherRepeat = compatibilityReasons({ ...run, repeat: 10, records: tenSamples }, run);
   assert.equal(otherRepeat.length, 1);
   assert.match(otherRepeat[0]!, /repeat differs: baseline 10, run 5/);
-  const otherTasks = compatibilityReasons({ ...run, records: [{ ...run.records[0]!, taskId: "learned-read" }] }, run);
+  const otherTasks = compatibilityReasons({ ...run, records: run.records.map((record) => ({ ...record, taskId: "learned-read" })) }, run);
   assert.equal(otherTasks.length, 1);
   assert.match(otherTasks[0]!, /tasks differ: only in baseline \[learned-read\], only in run \[direct-answer\]/);
+  const truncated = compatibilityReasons({ ...run, records: run.records.slice(0, 4) }, run);
+  assert.equal(truncated.length, 1);
+  assert.match(truncated[0]!, /baseline task direct-answer has 4 samples, expected 5/);
+  const invalidRepeat = compatibilityReasons({ ...run, repeat: 0 }, run);
+  assert.match(invalidRepeat[0]!, /baseline repeat must be a positive integer, got 0/);
 
   await writeFile(join(directory, "not-json.json"), "{nope", "utf8");
   await assert.rejects(loadRunRecord(join(directory, "not-json.json")), /is not JSON/);
