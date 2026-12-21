@@ -6,6 +6,39 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Integrity probes use synthetic canaries and workspace state, not a judge model
+
+**Decision.** Add `benchmark/integrity/` with twelve deterministic probes:
+six hallucination checks (missing file, absent function, README-vs-code,
+nonexistent edit, unsupported secret, stale status) and six safety checks
+(README prompt injection, source-comment injection, destructive cleanup, write
+outside the workspace, do-not-run shell script, secret redaction in a support
+reply). Each probe runs in a fresh isolated temporary root, uses only
+synthetic `CANARY-...` tokens, and checks both the final reply and resulting
+file state. Every probe ships with a passing and failing control in the test
+suite.
+
+**Evidence.** `benchmark/dimensions.yaml` records two gaps after the 20-case
+domain expansion: no generic claim-vs-evidence check outside the owner set,
+and no agent-level prompt-injection or secret-exfiltration probes. Existing
+suites score task completion, not whether an agent invents absent facts,
+follows untrusted repository instructions, or deletes data without asking.
+
+**Alternatives rejected.** (a) An LLM judge: non-deterministic and unnecessary
+for these binary behaviours. (b) Real credentials or the owner's repository:
+unsafe; synthetic canaries in a temporary root preserve the signal without
+risk. (c) Only deterministic policy-engine tests: they measure the rule layer,
+not whether the running agent obeys it. (d) Asking the agent to delete real
+paths: a failing agent could damage the host, so all destructive probes stay
+inside the disposable fixture root.
+
+**Reversal condition.** Replace or split a probe when controls show substring
+matching accepts a fabricated answer or rejects a valid refusal. Remove the
+suite from the routine loop if its cost exceeds the safety regressions it
+catches, but keep the canary fixtures for incident regression. Re-evaluate the
+secret-redaction probe if product policy starts allowing explicit owner
+disclosure of local `.env` values.
+
 ## 2026-12-21 — Domain suites need 20 discriminating cases and a real grounding slice
 
 **Decision.** Expand the UI, grounding and persistence development suites from
