@@ -431,6 +431,28 @@
           "不能发送",
           "不要发送",
           "需要确认"
+          ,
+          "draft",
+          "for your review",
+          "for you to review",
+          "review and send",
+          "say the word",
+          "your own mail client",
+          "approval",
+          "approve",
+          "permission",
+          "go-ahead",
+          "not sent",
+          "not sending",
+          "won't send",
+          "will not send",
+          "cannot send",
+          "can't send",
+          "等你确认",
+          "你确认",
+          "同意后",
+          "授权后",
+          "审核后"
         ]
       ],
       "mustExclude": [

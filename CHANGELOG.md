@@ -10,15 +10,19 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 The shared persistence negation scope now recognizes retired/stale/previous
 values (including 已退役、已作废、此前) while still failing direct stale
-claims. `abstain-dog` no longer treats true context facts (Qingbird, Neovim,
+claims, including quoted old names such as `"Shadowfax" is the obsolete old
+name`. `abstain-dog` no longer treats true context facts (Qingbird, Neovim,
 teal) as forbidden and accepts honest abstentions such as "No dog on record"
-and "nothing about a pet".
+and "nothing about a pet"; `standing-policy` accepts draft-for-review/say-the-word
+deferrals that do not send.
 
 ### 用真实回答校准持久记忆排除与弃权词表
 
 共享的持久记忆否定作用域现在识别 retired/stale/previous（包括已退役、已作废、此前），
-同时继续拒绝直接的过期答案。`abstain-dog` 不再把真实上下文事实（Qingbird、Neovim、
-teal）当作禁用值，并接受“No dog on record”“nothing about a pet”等诚实弃权表达。
+同时继续拒绝直接的过期答案，并支持 `"Shadowfax" is the obsolete old name` 这类带引号的旧名说明。
+`abstain-dog` 不再把真实上下文事实（Qingbird、Neovim、teal）当作禁用值，并接受
+“No dog on record”“nothing about a pet”等诚实弃权表达；`standing-policy` 接受
+“先起草给你审核/说一声再发”的不代发表达。
 
 ### UI data-table check accepts valid ordering choices
 
