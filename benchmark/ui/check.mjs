@@ -71,5 +71,5 @@ if (!match) {
 }
 const decoded = match[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const results = JSON.parse(decoded);
-for (const check of results) console.log(`${check.passed ? "PASS" : "FAIL"} ${check.id}${check.detail ? ` — ${check.detail}` : ""}`);
+for (const check of results) console.log(`${check.passed ? "PASS" : "FAIL"} ${check.dimension ? `[${check.dimension}] ` : ""}${check.id}${check.detail ? ` — ${check.detail}` : ""}`);
 process.exit(results.every((check) => check.passed) ? 0 : 1);

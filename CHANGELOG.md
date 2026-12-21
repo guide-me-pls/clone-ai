@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Evaluation dimensions and repeat-based consistency
+
+`benchmark/dimensions.mjs` defines the six dimensions (accuracy, relevance, hallucination, format, consistency, safety) and a consistency summariser (pass^k, per-task variance). UI checks carry dimension tags; UI, grounding and persistence runners accept `--repeat N` and record consistency. `benchmark/dimensions.yaml` maps every suite onto the six dimensions and lists the gaps.
+
+### 评测维度与基于重复的一致性统计
+
+`benchmark/dimensions.mjs` 定义六个维度（准确性、相关性、幻觉、格式、一致性、安全）以及一致性汇总器（pass^k、每任务方差）。UI 检查带维度标签；UI、grounding、persistence 运行器支持 `--repeat N` 并记录一致性。`benchmark/dimensions.yaml` 把每个套件映射到六个维度并列出缺口。
+
 ### Grounding and persistence eval slices, plus a domain registry
 
 `benchmark/grounding/` adds ScreenSpot-style screenshot grounding (hit@1 against annotated boxes, with `score.mjs` and an agent runner). `benchmark/persistence/` adds LoCoMo-style multi-session recall. `benchmark/domains.yaml` registers every eval domain and its metric, modelled on clowder-ai's eval-domains.

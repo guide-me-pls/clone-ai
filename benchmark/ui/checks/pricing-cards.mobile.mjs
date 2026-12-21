@@ -8,6 +8,7 @@
     ...(rects.length === 3 && rects[1].top >= rects[0].bottom - 1 && rects[2].top >= rects[1].bottom - 1 ? {} : { detail: JSON.stringify(rects.map((r) => ({ x: Math.round(r.left), y: Math.round(r.top) }))) }),
   });
   const pre = document.createElement("pre");
+  for (const row of results) row.dimension = "accuracy";
   pre.id = "__ui_results";
   pre.textContent = JSON.stringify(results);
   document.body.appendChild(pre);

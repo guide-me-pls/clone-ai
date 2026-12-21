@@ -25,6 +25,8 @@
     const button = card.querySelector("button");
     return button !== null && (button.textContent ?? "").trim().length > 0;
   }) || "a plan card has no named button");
+  const DIM = { "three-plans": "accuracy", "plan-names": "format", "monthly-prices": "accuracy", "featured-is-pro": "format", "toggle-annual": "accuracy", "accessible-buttons": "relevance" };
+  for (const row of results) row.dimension = DIM[row.id] ?? "accuracy";
   const pre = document.createElement("pre");
   pre.id = "__ui_results";
   pre.textContent = JSON.stringify(results);

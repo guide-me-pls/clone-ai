@@ -14,6 +14,7 @@ const agent = flag("agent", "");
 const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
 const effort = flag("effort", "high");
 const only = flag("scenario");
+const repeat = Math.max(1, Number(flag("repeat", "1")));
 const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "persistence")));
 if (!["claude", "codex", "pi"].includes(agent) || !model) { console.error("--agent claude|codex|pi and --model required"); process.exit(2); }
 const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
@@ -38,7 +39,10 @@ function invoke(prompt, workspace) {
 }
 
 const results = [];
+const runsByTask = {};
 for (const scenario of scenarios) {
+  runsByTask[scenario.id] = [];
+  for (let attempt = 0; attempt < repeat; attempt += 1) {
   const workspace = await mkdtemp(join(tmpdir(), `clone-ai-persistence-${scenario.id}-`));
   for (const session of scenario.sessions) await invoke(session, workspace);
   const answer = await invoke(scenario.question, workspace);
@@ -47,12 +51,16 @@ for (const scenario of scenarios) {
   const anyMissing = (scenario.mustIncludeAny ?? []).filter((group) => !group.some((word) => lower.includes(word.toLowerCase()))).map((group) => group.join("|"));
   const forbidden = scenario.mustExclude.filter((word) => lower.includes(word.toLowerCase()));
   const passed = missing.length === 0 && anyMissing.length === 0 && forbidden.length === 0;
-  results.push({ scenario: scenario.id, passed, missing, anyMissing, forbidden, answerTail: answer.output.slice(-200) });
-  console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}${passed ? "" : ` missing=${missing.join(",")} anyMissing=${anyMissing.join(",")} forbidden=${forbidden.join(",")}`}`);
+  runsByTask[scenario.id].push(passed);
+  results.push({ scenario: scenario.id, attempt, passed, missing, anyMissing, forbidden, answerTail: answer.output.slice(-200) });
+  console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}#${attempt + 1}${passed ? "" : ` missing=${missing.join(",")} anyMissing=${anyMissing.join(",")} forbidden=${forbidden.join(",")}`}`);
   await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  }
 }
+const { consistencyOf } = await import("../dimensions.mjs");
+const consistency = consistencyOf(runsByTask);
 await mkdir(out, { recursive: true });
 const path = join(out, `persistence-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
-await writeFile(path, `${JSON.stringify({ agent, model, effort, results, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
+await writeFile(path, `${JSON.stringify({ agent, model, effort, repeat, results, consistency, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
 console.log(`Summary: ${results.filter((r) => r.passed).length}/${results.length}\nReport: ${path}`);
 process.exit(results.every((r) => r.passed) ? 0 : 1);

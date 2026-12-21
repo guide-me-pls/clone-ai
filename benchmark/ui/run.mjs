@@ -16,6 +16,7 @@ const agent = flag("agent", "");
 const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
 const effort = flag("effort", "high");
 const only = flag("task");
+const repeat = Math.max(1, Number(flag("repeat", "1")));
 const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "ui")));
 const keep = has("--keep");
 if (!["claude", "codex", "pi"].includes(agent) || !model) { console.error("--agent claude|codex|pi and --model are required"); process.exit(2); }
@@ -46,7 +47,10 @@ function invocation(task, workspace) {
 }
 
 const results = [];
+const runsByTask = {};
 for (const task of tasks) {
+  runsByTask[task.id] = [];
+  for (let attempt = 0; attempt < repeat; attempt += 1) {
   const workspace = await mkdtemp(join(tmpdir(), `clone-ai-ui-${task.id}-`));
   await cp(join(here, task.fixture), workspace, { recursive: true });
   const call = invocation(task, workspace);
@@ -54,13 +58,17 @@ for (const task of tasks) {
   const grade = await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checks)], { cwd: workspace });
   const mobile = task.checksMobile === undefined ? undefined : await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checksMobile), "--width", "375", "--height", "800"], { cwd: workspace });
   const passed = grade.code === 0 && (mobile === undefined || mobile.code === 0);
-  results.push({ taskId: task.id, passed, agentMs: agentRun.durationMs, checks: grade.output.trim().split("\n"), mobileChecks: mobile?.output.trim().split("\n") });
-  console.log(`${passed ? "PASS" : "FAIL"} ${task.id} (${(agentRun.durationMs / 1000).toFixed(1)}s)`);
+  runsByTask[task.id].push(passed);
+  results.push({ taskId: task.id, attempt, passed, agentMs: agentRun.durationMs, checks: grade.output.trim().split("\n"), mobileChecks: mobile?.output.trim().split("\n") });
+  console.log(`${passed ? "PASS" : "FAIL"} ${task.id}#${attempt + 1} (${(agentRun.durationMs / 1000).toFixed(1)}s)`);
   for (const line of [...grade.output.trim().split("\n"), ...(mobile?.output.trim().split("\n") ?? [])]) console.log(`  ${line}`);
   if (!keep) await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  }
 }
+const { consistencyOf } = await import("../dimensions.mjs");
+const consistency = consistencyOf(runsByTask);
 await mkdir(out, { recursive: true });
 const path = join(out, `ui-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
-await writeFile(path, `${JSON.stringify({ agent, model, effort, results, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
+await writeFile(path, `${JSON.stringify({ agent, model, effort, repeat, results, consistency, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
 console.log(`Summary: ${results.filter((r) => r.passed).length}/${results.length} passed\nReport: ${path}`);
 process.exit(results.every((r) => r.passed) ? 0 : 1);

@@ -34,6 +34,8 @@
     const stored = JSON.parse(localStorage.getItem("todos") ?? "null");
     return Array.isArray(stored) && stored.length === 1 || `stored ${localStorage.getItem("todos")}`;
   });
+  const DIM = { "add-two": "accuracy", "count-unchecked": "format", "toggle-updates-count": "accuracy", "filter-active": "accuracy", "filter-done": "accuracy", "delete-item": "accuracy", "persisted-localstorage": "format" };
+  for (const row of results) row.dimension = DIM[row.id] ?? "accuracy";
   const pre = document.createElement("pre");
   pre.id = "__ui_results";
   pre.textContent = JSON.stringify(results);
