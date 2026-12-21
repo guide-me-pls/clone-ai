@@ -112,6 +112,8 @@ const state = {
   commandPaletteIndex: 0,
   commandPaletteItems: [],
   commandPaletteReturnFocus: null,
+  slashItems: [],
+  slashIndex: 0,
   theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
@@ -834,7 +836,11 @@ function applyChrome(locale, strings) {
 function applyTheme(theme, { persist = true } = {}) {
   const next = ["system", "light", "dark"].includes(theme) ? theme : "system";
   state.theme = next;
-  document.documentElement.dataset.theme = next;
+  const resolved = next === "system"
+    ? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    : next;
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.dataset.themePreference = next;
   if (persist) localStorage.setItem("clone-ai:theme", next);
   const select = $("config-theme");
   if (select && select.value !== next) select.value = next;
@@ -4015,6 +4021,118 @@ function handleCommandPaletteKeydown(event) {
   }
 }
 
+function slashCommands() {
+  return [
+    { command: "/new", label: "新请求", detail: "清空当前输入并开始一个新的 Main Agent 输入", icon: "plus", run: () => $("new-session").click() },
+    { command: "/stop", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", run: () => stopActiveTurn() },
+    { command: "/dark", label: "外观：暗色", detail: "切换到低光工作台", icon: "spark", run: () => applyTheme("dark") },
+    { command: "/light", label: "外观：亮色", detail: "切换到暖纸底亮色", icon: "spark", run: () => applyTheme("light") },
+    { command: "/system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
+    { command: "/settings", label: "打开设置", detail: "模型、工具、记忆与权限", icon: "settings", run: () => openSettings() },
+    { command: "/audit", label: "打开审计", detail: "查看回合与运行记录", icon: "terminal", run: () => { openSettings(); selectSettingsSection("audit"); } },
+    { command: "/memory", label: "打开记忆", detail: "查看记忆库与导出", icon: "book", run: () => { openSettings(); selectSettingsSection("memory"); } },
+    { command: "/help", label: "打开命令面板", detail: "搜索会话与全部动作", icon: "search", run: () => openCommandPalette() },
+  ];
+}
+
+function slashQuery(value) {
+  const text = String(value ?? "");
+  if (!text.startsWith("/") || text.includes("\n")) return undefined;
+  const body = text.slice(1);
+  if (body.includes(" ") || body.includes("\t")) return undefined;
+  return body.toLowerCase();
+}
+
+function renderSlashMenu() {
+  const input = $("query");
+  const menu = $("slash-menu");
+  if (!(input instanceof HTMLTextAreaElement) || !(menu instanceof HTMLElement)) return;
+  const query = slashQuery(input.value);
+  if (query === undefined) {
+    closeSlashMenu();
+    return;
+  }
+  const items = slashCommands().filter((item) =>
+    item.command.slice(1).startsWith(query) || item.label.toLowerCase().includes(query));
+  if (items.length === 0) {
+    closeSlashMenu();
+    return;
+  }
+  state.slashItems = items;
+  state.slashIndex = Math.min(state.slashIndex, items.length - 1);
+  menu.hidden = false;
+  menu.innerHTML = `<div class="slash-menu__hint" aria-hidden="true">快捷命令 · ↑↓ 选择 · Enter 执行 · Esc 关闭</div>${items.map((item, index) =>
+    `<button class="slash-menu__item" type="button" tabindex="-1" role="option" id="slash-item-${index}" aria-selected="${index === state.slashIndex}" data-slash-command="${escape(item.command)}">${icon(item.icon)}<span><strong>${escape(item.label)}</strong><small>${escape(item.detail)}</small></span><code>${escape(item.command)}</code></button>`).join("")}`;
+  menu.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  input.setAttribute("aria-expanded", "true");
+  input.setAttribute("aria-activedescendant", `slash-item-${state.slashIndex}`);
+}
+
+function closeSlashMenu() {
+  state.slashItems = [];
+  state.slashIndex = 0;
+  const menu = $("slash-menu");
+  if (menu instanceof HTMLElement) {
+    menu.hidden = true;
+    menu.innerHTML = "";
+  }
+  const input = $("query");
+  if (input instanceof HTMLTextAreaElement) {
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+}
+
+function executeSlashCommand(item) {
+  if (item === undefined) return;
+  const input = $("query");
+  if (input instanceof HTMLTextAreaElement) input.value = "";
+  resizeComposer();
+  closeSlashMenu();
+  item.run();
+}
+
+function handleSlashKeydown(event) {
+  if (state.slashItems.length === 0) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeSlashMenu();
+    return true;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const count = state.slashItems.length;
+    state.slashIndex = (state.slashIndex + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+    renderSlashMenu();
+    return true;
+  }
+  if (event.key === "Tab") {
+    event.preventDefault();
+    executeSlashCommand(state.slashItems[state.slashIndex]);
+    return true;
+  }
+  if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    event.preventDefault();
+    executeSlashCommand(state.slashItems[state.slashIndex]);
+    return true;
+  }
+  return false;
+}
+
+$("query")?.addEventListener("input", () => {
+  state.slashIndex = 0;
+  renderSlashMenu();
+});
+$("slash-menu")?.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-slash-command]");
+  if (item) executeSlashCommand(state.slashItems.find((candidate) => candidate.command === item.dataset.slashCommand));
+});
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element) || !event.target.closest("#slash-menu, #query")) closeSlashMenu();
+});
+
 $("command-palette-input")?.addEventListener("input", (event) => {
   state.commandPaletteIndex = 0;
   renderCommandPalette(event.target instanceof HTMLInputElement ? event.target.value : "");
@@ -4758,7 +4876,7 @@ $("library-create").addEventListener("click", () => void createLibraryMemory());
 $("opportunity-strip").addEventListener("click", (event) => { const toggle = event.target.closest("[data-toggle-opportunities]"); if (toggle) { toggleOpportunities(); return; } const settings = event.target.closest("[data-open-failure-settings]"); if (settings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const accept = event.target.closest("[data-accept-opportunity]"); if (accept) { void decideOpportunity(accept.dataset.acceptOpportunity, "accept"); return; } const dismiss = event.target.closest("[data-dismiss-opportunity]"); if (dismiss) void decideOpportunity(dismiss.dataset.dismissOpportunity, "dismiss"); });
 $("context-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("context-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来搜索历史。", true); return; } void searchContextHistory(query); });
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
-$("new-session").addEventListener("click", () => { state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
+$("new-session").addEventListener("click", () => { closeSlashMenu(); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
 $("stop-turn").addEventListener("click", () => stopActiveTurn());
 document.addEventListener("click", async (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-cancel-run]") : null;
@@ -4922,6 +5040,7 @@ let lastCompositionEndAt = -Infinity;
 $("query").addEventListener("compositionstart", () => { isComposing = true; });
 $("query").addEventListener("compositionend", () => { isComposing = false; lastCompositionEndAt = Date.now(); });
 $("query").addEventListener("keydown", (event) => {
+  if (handleSlashKeydown(event)) return;
   if (event.key !== "Enter") return;
   if (isComposing || Date.now() - lastCompositionEndAt < IME_ENTER_GRACE_MS || event.isComposing || event.keyCode === 229) {
     event.preventDefault();

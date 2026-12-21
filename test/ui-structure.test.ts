@@ -261,6 +261,7 @@ test("composer Enter respects IME composition and the 100 ms grace period", asyn
   let submits = 0;
   runInNewContext(app.slice(start, end), {
     Date: { now: () => now },
+    handleSlashKeydown: () => false,
     $: (id: string) => id === "query"
       ? { addEventListener: (name: string, handler: typeof handlers[string]) => { handlers[name] = handler; } }
       : { requestSubmit: () => { submits += 1; } },

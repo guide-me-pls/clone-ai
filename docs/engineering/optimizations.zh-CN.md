@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 真实暗色表面、对比度与输入框斜杠命令
+
+- **目标 / 假设：** 让静默工作台的主题真正覆盖所有桌面表面，让语义文字角色保持正文对比度，并在输入框光标处暴露既有所有者动作，而不制造第二套命令权威。
+- **取舍：** [暗色表面与斜杠命令补全静默工作台](../architecture/trade-offs.zh-CN.md#2026-12-21--暗色表面与斜杠命令补全静默工作台)。
+- **变更：** `apps/desktop/ui/app.js` 把 `system` 解析为具体的 `data-theme`、在 `data-theme-preference` 保留偏好，并加入输入框斜杠命令菜单（`/new`、`/stop`、`/dark`、`/light`、`/system`、`/settings`、`/audit`、`/memory`、`/help`），处理过滤、选择、Enter、Shift+Enter、Escape 与点击外部关闭。`apps/desktop/ui/dark-theme.css` 把旧字面色值表面映射到 `--qw-*` 角色；`apps/desktop/ui/slash-menu.css` 把菜单锚定到 `.composer-wrap` 并在有界高度内滚动；`apps/desktop/ui/tokens.css` 提高亮色次级文字、成功与警告的对比度；`apps/desktop/ui/index.html` 加载新样式与 listbox 标记。新增 `test/theme-contrast.test.ts`，扩展 `test/ui-interaction-contract.test.ts`。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/theme-contrast.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` 通过 **71/71**。`test/theme-contrast.test.ts` 验证 11 组亮/暗前景背景达到 4.5:1。完整套件通过 **1773/1773**；`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与 `test/bilingual-documentation.test.ts` **2/2** 通过。1280×720 视口的真实浏览器检查确认菜单位于 `y=156..594` 且内部可滚动，`/dark` + Enter 将 body/composer 切换为 `rgb(21, 24, 20)` / `rgb(36, 41, 35)`，方向键与 Escape 行为正常。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的契约、对比度与真实浏览器交互 eval。
+- **执行链路：** 前序 UI 审计指出 token 已存在但旧字面表面在暗色下仍胜出。主 Agent 检查级联与主题设置，发现解析后的主题仍为 `system`，于是加入暗色覆盖与对比度断言，随后加入斜杠菜单。首次浏览器检查暴露了旧脚本缓存与菜单跑出屏幕两个问题；更换新的预览端口并锚定到 `.composer-wrap` 后修复。未产生模型或 Provider 成本。
+- **优点：** 暗色现在有真实表面处理，而不是被级联覆盖的 token；对比度有确定性回归门禁；斜杠命令复用同一套所有者动作；菜单保持在视口内并支持键盘选择。
+- **缺点 / 下次：** 暗色覆盖仍是对旧选择器的过渡映射，浏览器检查为手动而非入库 E2E。斜杠命令尚未支持参数、文件 mention 或模糊匹配。axe、截图回归与长对话渲染预算仍待补。
+- **推翻条件：** 当旧表面直接使用 token 角色后删除覆盖；若斜杠命令变得有状态或遮挡输入框，只保留命令面板；通过调整角色与对比度测试解决，而不是降低 4.5:1 阈值。
+
 ### 2026-12-19 —— 静默工作台：单源 token、命令面板、焦点与 diff
 
 - **目标 / 假设：** 桌面端应像成熟的 Agent 工作台，而不是聊天皮肤：一套语义视觉系统、可发现的键盘动作、可预测的焦点、真实的工具时间线，以及可审查的 diff。

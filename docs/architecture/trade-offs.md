@@ -6,6 +6,18 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Dark surfaces and slash commands complete the quiet workbench
+
+**Decision.** Resolve the `system` theme preference to a concrete `light` or `dark` value on the root element and keep the original preference separately; map legacy literal-color desktop surfaces onto the existing `--qw-*` roles instead of rewriting the whole stylesheet at once; raise the light-theme tertiary, success and warning tokens to normal-text contrast; and add a composer-local slash command menu that calls the same owner actions as the command palette.
+
+**Evidence.** With the preference set to `system` on a dark OS, the resolved root attribute stayed `system`, so legacy `background: #fff` rules left the workspace, composer and settings light. The light-theme tertiary token `#8a9088` on `--qw-surface` measured below 4.5:1 (4.0:1), and the success and warning tokens were also below the normal-text threshold. The composer had no local discovery path: a user had to know `⌘K` or leave the text field. In the first browser pass, the slash menu was anchored to `.workspace` and rendered at `y=-467` on a 720 px viewport; after anchoring it to `.composer-wrap`, it rendered at `y=156..594`, scrolled inside `max-height`, filtered `/dark`, executed on Enter, switched the theme, and closed on Escape.
+
+**Alternatives rejected.** (a) Rewrite every legacy component color to tokens in one change. That touches hundreds of selectors with little test coverage and obscures the accessible surface fixes. (b) Add a server-side slash parser or a model round-trip. That creates a second command authority and latency without adding capability. (c) Keep only the `⌘K` palette. It helps global navigation but does not make commands discoverable at the caret. (d) Hard-code dark colors in individual legacy rules. That duplicates the token source and makes a later theme change drift.
+
+**Cost and guardrails.** `dark-theme.css` only maps legacy surfaces and text to the existing semantic roles; new components must use tokens directly. Slash commands parse only a leading command token, reuse existing owner functions, perform no network request of their own, and leave ordinary text containing a slash untouched. `test/theme-contrast.test.ts` pins eleven foreground/background pairs at 4.5:1, and `test/ui-interaction-contract.test.ts` pins positioning, scrolling and Enter/Shift+Enter behavior.
+
+**Reversal condition.** If `dark-theme.css` starts owning new layout or theme definitions instead of mapping legacy surfaces, migrate those surfaces into token roles and delete the override. If slash commands grow stateful arguments or hide the composer, keep the command palette as the only command surface. If the contrast adjustments flatten the visual hierarchy, change the roles and retune the contrast test rather than weakening the threshold.
+
 ## 2026-12-19 — The desktop uses a quiet workbench, not a chat skin
 
 **Decision.** The desktop UI gets one semantic design-token source, a light/dark/system theme, a command palette, consistent keyboard shortcuts, and focus-managed modal dialogs. The visual language is the owner's own “quiet workbench”: warm paper surfaces, moss accent, thin rules, a left thread rail, and a main reading column. It borrows interaction contracts from Codex and Claude Code Desktop (explicit composer state, command discovery, focus containment, semantic status, bounded rendering) but does not copy their proprietary assets, copy, or component implementations.

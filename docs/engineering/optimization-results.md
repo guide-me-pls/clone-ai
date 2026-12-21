@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — The quiet workbench reaches real dark surfaces and the composer
+
+- **Claim.** The desktop's dark theme now covers legacy surfaces with readable contrast, and composer slash commands make the existing owner actions discoverable at the caret without a second authority.
+- **Evidence.** The focused UI/native suite passed **71/71**; `test/theme-contrast.test.ts` verifies 11 light/dark foreground/background pairs at 4.5:1; the full suite passed **1773/1773** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real 1280×720 browser check confirmed the menu at `y=156..594`, `/dark` switching to `rgb(21, 24, 20)` body and `rgb(36, 41, 35)` composer, and ArrowDown/Escape behavior.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--dark-surfaces-and-slash-commands-complete-the-quiet-workbench) · [Execution](optimizations.md#2026-12-21--real-dark-surfaces-contrast-and-composer-slash-commands)
+
 ## 2026-12-19 — Quiet Workbench gives the desktop a real interaction contract
 
 - **Claim.** The desktop now has one semantic token layer, light/dark/system appearance, a keyboard-first command palette, modal focus containment, a stable tool-call timeline, and a reviewable fenced diff surface. UI behavior is pinned by a deterministic contract test rather than only source-string assertions.
