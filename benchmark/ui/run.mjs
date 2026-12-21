@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Run an external agent CLI on a UI task and grade it with check.mjs.
+//   node benchmark/ui/run.mjs --agent claude --model <id> [--task pricing-cards] [--effort high] [--out DIR]
+import { spawn } from "node:child_process";
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
+const has = (name) => args.includes(`--${name}`);
+if (has("--help")) { console.log("usage: node benchmark/ui/run.mjs --agent <claude|codex|pi> --model <id> [--task id] [--effort high] [--out DIR] [--keep]"); process.exit(0); }
+const agent = flag("agent", "");
+const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
+const effort = flag("effort", "high");
+const only = flag("task");
+const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "ui")));
+const keep = has("--keep");
+if (!["claude", "codex", "pi"].includes(agent) || !model) { console.error("--agent claude|codex|pi and --model are required"); process.exit(2); }
+
+const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
+const tasks = manifest.tasks.filter((task) => only === undefined || task.id === only);
+if (tasks.length === 0) { console.error("no task selected"); process.exit(2); }
+
+function run(command, commandArgs, options) {
+  return new Promise((resolveRun) => {
+    const started = Date.now();
+    const child = spawn(command, commandArgs, options);
+    let output = "";
+    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
+    child.stdout?.on("data", collect);
+    child.stderr?.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 240_000);
+    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: `${output}\n${error.message}`, durationMs: Date.now() - started }); });
+    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output, durationMs: Date.now() - started }); });
+  });
+}
+
+function invocation(task, workspace) {
+  const prompt = task.prompt.replaceAll("{workspace}", workspace);
+  if (agent === "claude") return { command: "claude", args: ["-p", prompt, "--model", model, "--effort", effort, "--output-format", "text", "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } };
+  if (agent === "codex") return { command: "codex", args: ["exec", "--skip-git-repo-check", "-C", workspace, "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, prompt], env: {} };
+  return { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, prompt], env: {} };
+}
+
+const results = [];
+for (const task of tasks) {
+  const workspace = await mkdtemp(join(tmpdir(), `clone-ai-ui-${task.id}-`));
+  await cp(join(here, task.fixture), workspace, { recursive: true });
+  const call = invocation(task, workspace);
+  const agentRun = await run(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env } });
+  const grade = await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checks)], { cwd: workspace });
+  const mobile = task.checksMobile === undefined ? undefined : await run(process.execPath, [join(here, "check.mjs"), "--workspace", workspace, "--checks", join(here, task.checksMobile), "--width", "375", "--height", "800"], { cwd: workspace });
+  const passed = grade.code === 0 && (mobile === undefined || mobile.code === 0);
+  results.push({ taskId: task.id, passed, agentMs: agentRun.durationMs, checks: grade.output.trim().split("\n"), mobileChecks: mobile?.output.trim().split("\n") });
+  console.log(`${passed ? "PASS" : "FAIL"} ${task.id} (${(agentRun.durationMs / 1000).toFixed(1)}s)`);
+  for (const line of [...grade.output.trim().split("\n"), ...(mobile?.output.trim().split("\n") ?? [])]) console.log(`  ${line}`);
+  if (!keep) await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+}
+await mkdir(out, { recursive: true });
+const path = join(out, `ui-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
+await writeFile(path, `${JSON.stringify({ agent, model, effort, results, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
+console.log(`Summary: ${results.filter((r) => r.passed).length}/${results.length} passed\nReport: ${path}`);
+process.exit(results.every((r) => r.passed) ? 0 : 1);

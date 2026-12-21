@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — A zero-dependency UI suite: browser checks over the same agent comparison
+
+**Decision.** `benchmark/ui/` measures UI/design tasks: a task prompt plus a starter workspace, graded by `check.mjs`, which serves the workspace, injects the task's check script, runs headless Chrome with `--dump-dom` and reads the JSON results. No npm dependency; Chrome is the only external tool. `run.mjs` runs an external agent CLI on a task and grades it.
+
+**Evidence.** The coding-only comparisons (6 hard, 4 extreme, 3 brutal, 2 multi) saturated for all four agents; design/UI had only single-run capability demos (forbidden-city, shadowport) with no scored tasks or cross-agent baselines. Inventory of the eval set (`docs/engineering/optimization-results.md`) showed no scored UI/design tasks at all.
+
+**Alternatives rejected.** Adding playwright-core as a dependency (not in the tracked manifest; Chrome is already required by the capability benchmarks); screenshot-only grading (needs a judge; DOM/computed-style/interaction assertions are deterministic and cheap).
+
+**Reversal condition.** Replace with Playwright or a vision judge when screenshot-level aesthetics become the measured claim.
+
 ## 2026-12-19 — A real-task replay budget follows the model's call latency, and the Agent can verify what the Worker changed
 
 **Decision.** Three changes target the 22-case MiniMax-M4 real-task replay (14/22 resolved, pass@1 0.636 before).

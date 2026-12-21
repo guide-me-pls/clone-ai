@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### A zero-dependency UI eval suite
+
+`benchmark/ui/` adds scored UI tasks (pricing cards with responsive stacking and an annual toggle; a todo list with filters, count and localStorage) checked by `check.mjs` via headless Chrome `--dump-dom` with no npm dependency, plus `run.mjs` to run an external agent CLI and grade it.
+
+### 零依赖 UI 评测套件
+
+`benchmark/ui/` 新增可评分的 UI 任务（带响应式堆叠与年付切换的定价卡；带过滤、计数与 localStorage 的待办列表），由 `check.mjs` 用无头 Chrome `--dump-dom` 评分且无 npm 依赖；`run.mjs` 可运行外部 agent CLI 并评分。
+
 ### Real-task replay: 14/22 to 21/22 with a calibrated budget and verified edits
 
 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` overrides the 30-minute WorkOrder ceiling, `run_tests` runs pytest for Python workspaces, and a `dispatch_task` result returns the Main Agent's read budget so it can verify the Worker's change. The 22-case MiniMax-M4 real-task replay went from 14/22 resolved (63.6%) to 21/22 (95.5%): 7 of the 8 previously unresolved cases resolved at 3,600 s / 160 calls, one regressed.

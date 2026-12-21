@@ -1,0 +1,4 @@
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.plan-card { border: 1px solid #ccc; padding: 16px; }
+.plan-card.featured { border-color: #111; border-width: 2px; }
+@media (max-width: 600px) { .plans { grid-template-columns: 1fr; } }

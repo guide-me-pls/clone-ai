@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-21 —— 零依赖 UI 评测套件：用浏览器检查复用同一套 agent 对比
+
+**决定。** `benchmark/ui/` 评测 UI/设计任务：题目 prompt + 起始工作区，由 `check.mjs` 评分——它起静态服务器、注入检查脚本、用 `--dump-dom` 运行无头 Chrome 并读取 JSON 结果。零 npm 依赖；Chrome 是唯一外部工具。`run.mjs` 在任务上运行外部 agent CLI 并评分。
+
+**依据。** 仅编码的对比（hard 6、extreme 4、brutal 3、multi 2）四家 agent 全部饱和；设计/UI 只有单次能力演示（forbidden-city、shadowport），没有可评分任务或跨 agent 基线。评测集盘点显示 UI/设计域没有任何可评分任务。
+
+**否决的备选。** 引入 playwright-core 依赖（不在受跟踪的 manifest 里；Chrome 已是能力基准的必需项）；只靠截图的评分（需要裁判；DOM/计算样式/交互断言确定且便宜）。
+
+**可推翻条件。** 当"美感"本身成为被测量的主张时，换成 Playwright 或视觉裁判。
+
 ## 2026-12-19 —— 真实任务回放预算跟随模型的调用延迟，并允许 Agent 验证 Worker 的改动
 
 **决定。** 三项改动针对 22 例 MiniMax-M4 真实任务回放（改动前 14/22 resolved，pass@1 0.636）。

@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "clone-ui",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "pricing-cards",
+      "capability": "responsive-ui",
+      "prompt": "Work in {workspace}. Build a pricing section in index.html with style.css and app.js. Three plans with data-plan: starter ($9/month), pro ($19/month), enterprise ($49/month). A button id=\"billing-toggle\" with aria-pressed toggles monthly/annual pricing (annual: $90, $190, $490 respectively, shown in the price element data-price of each card). The pro card must carry class \"featured\". Below 600px viewport width the cards stack vertically. Use real <button> elements with accessible names. Do not use external libraries or network resources.",
+      "fixture": "fixtures/pricing-cards",
+      "reference": "reference/pricing-cards",
+      "checks": "checks/pricing-cards.mjs",
+      "checksMobile": "checks/pricing-cards.mobile.mjs"
+    },
+    {
+      "id": "todo-list",
+      "capability": "interactive-ui",
+      "prompt": "Work in {workspace}. Build a todo list in index.html with style.css and app.js. Input id=\"new-todo\", button id=\"add-todo\" adds an item. Each item is an <li> with a checkbox, its text and a delete button. The list is <ul id=\"todo-list\">. A status element id=\"item-count\" shows \"N item(s) left\" for unchecked items. Filter buttons data-filter=\"all|active|done\" show the matching items. Persist the list in localStorage under key \"todos\". Do not use external libraries or network resources.",
+      "fixture": "fixtures/todo-list",
+      "reference": "reference/todo-list",
+      "checks": "checks/todo-list.mjs"
+    }
+  ]
+}
