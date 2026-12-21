@@ -6,6 +6,18 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — One icon registry and a full-history command palette
+
+**Decision.** Make the desktop app's `icon()` delegate to the shared `CloneUI.icon` registry so the command palette, slash menu and activity cards use the same semantic glyphs; keep the palette's eight-session shortcut list only for an empty query, search every session and session id once the owner types; make `?` open the unfiltered palette, `⌘,`/`Ctrl+,` open settings, and sync `<meta name="theme-color">` from the resolved canvas token.
+
+**Evidence.** `app.js` had a local two-branch `icon()` that returned a spark or a checkmark, while `components.js` already defined distinct icons for plus, close, settings, terminal, book, search, layers, users, shield and chat; every non-spark palette or slash command therefore rendered as the same checkmark. `commandPaletteCommands()` sliced sessions to eight before filtering, so a session older than the visible list could not be found by title, preview or id. The `?` handler opened the palette with the literal query `?`, which matched nothing, and the static `<meta name="theme-color" content="#ffffff">` stayed white in dark mode.
+
+**Alternatives rejected.** (a) Keep the local icon function and add more special cases. That duplicates the component registry and drifts again. (b) Render every session on an empty palette. That turns the default launcher into an unbounded list. (c) Hard-code a second dark theme-color literal in JavaScript. The resolved canvas token is already the single source of truth. (d) Add a separate shortcuts dialog. The palette already carries action keys, and an extra modal is more surface than the interaction needs.
+
+**Cost and guardrails.** The shared icon call keeps a fallback for test harnesses without `CloneUI`; the empty-query recent limit remains eight; non-empty search includes all sessions and ids; `?` and `⌘,` only invoke existing UI actions; `theme-color` reads the computed `--qw-canvas` value. `test/ui-interaction-contract.test.ts` pins the registry delegation, icon coverage, session search widening, shortcut wiring and theme-color sync.
+
+**Reversal condition.** Restore the local icon function if `CloneUI` cannot be guaranteed before `app.js`; restore the eight-session cap for queries if a large history makes the palette slow; remove `?` or `⌘,` if they collide with platform shortcuts; revert the meta sync if a native shell supplies its own titlebar color.
+
 ## 2026-12-21 — Dark surfaces and slash commands complete the quiet workbench
 
 **Decision.** Resolve the `system` theme preference to a concrete `light` or `dark` value on the root element and keep the original preference separately; map legacy literal-color desktop surfaces onto the existing `--qw-*` roles instead of rewriting the whole stylesheet at once; raise the light-theme tertiary, success and warning tokens to normal-text contrast; and add a composer-local slash command menu that calls the same owner actions as the command palette.

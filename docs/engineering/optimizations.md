@@ -31,6 +31,18 @@ file keeps every attempt, including the ones that did not work.
 - **Reversal condition:** copied from the trade-off entry.
 ```
 
+### 2026-12-21 — One icon registry and full-history command palette
+
+- **Goal / hypothesis:** Give the command palette, slash menu and activity cards one semantic icon source, keep the empty palette compact while making older sessions findable once the owner types, and make the advertised keyboard shortcuts and theme metadata match reality.
+- **Trade-off:** [One icon registry and a full-history command palette](../architecture/trade-offs.md#2026-12-21--one-icon-registry-and-a-full-history-command-palette).
+- **Change:** `apps/desktop/ui/app.js` delegates `icon()` to `CloneUI.icon`, keeps eight recent sessions on an empty palette query but searches all sessions by title, preview and id once typing, adds `filterCommandPaletteItems()`, wires `⌘,`/`Ctrl+,` to settings, makes `?` open the unfiltered palette, adds the settings shortcut label, and syncs `<meta name="theme-color">` from the computed `--qw-canvas` token. Expanded `test/ui-interaction-contract.test.ts` with registry coverage, palette search, shortcut and theme-color tests.
+- **Eval:** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/theme-contrast.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` passed **74/74**. The full suite passed **1776/1776**; `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean) and `test/bilingual-documentation.test.ts` **2/2** passed. A real browser pass confirmed `?` opens the palette with an empty query and **8 distinct icons**, the slash menu shows **7 distinct icons**, `⌘,` opens settings, and dark mode updates `theme-color` to `#151814` matching `--qw-canvas`.
+- **Benchmark run:** No provider benchmark was run; this is a deterministic contract and real-browser interaction eval.
+- **Execution chain:** The UI audit found the local two-branch `icon()` fallback and the pre-filter eight-session slice. The main agent wrote the trade-off first, switched to the shared registry, widened query search while preserving the empty-query limit, fixed shortcut destinations, added the theme-color sync and tests. The first typecheck run exposed a test-only type mismatch, corrected without changing runtime behavior; the browser pass used a fresh preview port to avoid stale script cache. No provider cost was incurred.
+- **Pros:** Command and slash surfaces now show their intended glyphs instead of one repeated checkmark; a 12-session fixture proves recent sessions stay capped while a hidden eleventh session is searchable by id and title; keyboard aliases land on real surfaces; the theme metadata follows the token source.
+- **Cons / next time:** Search is substring matching rather than fuzzy ranking, and the browser check uses the static preview without the daemon dashboard. Real-browser E2E fixtures for a populated session list and axe/screenshot regression remain open.
+- **Reversal condition:** Restore the local icon function if `CloneUI` cannot be guaranteed before `app.js`; restore the eight-session cap for non-empty queries if a large history makes the palette slow; remove `?` or `⌘,` if they collide with platform shortcuts; revert the meta sync if a native shell supplies its own titlebar color.
+
 ### 2026-12-21 — Real dark surfaces, contrast and composer slash commands
 
 - **Goal / hypothesis:** Make the quiet-workbench theme real on every desktop surface, keep semantic roles above normal-text contrast, and expose the existing owner actions at the composer caret without creating a second command authority.

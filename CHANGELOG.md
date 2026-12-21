@@ -8,11 +8,11 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ### Quiet Workbench: one token layer, command palette, focus and diff
 
-The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a composer slash command menu over existing owner actions, a `⌘K`/`Ctrl+K` command palette, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, menu positioning and tool-call identity behavior. The full suite passes 1773/1773 with typecheck, gate, test lint, and bilingual documentation.
+The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a shared icon registry, a composer slash command menu over existing owner actions, a `⌘K`/`Ctrl+K` command palette that searches the full session history, `?` and `⌘,` shortcuts, synced `theme-color`, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, icon coverage, menu positioning and tool-call identity behavior. The full suite passes 1776/1776 with typecheck, gate, test lint, and bilingual documentation.
 
 ### 静默工作台：单源 token、命令面板、焦点与 diff
 
-桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统；输入框内新增复用既有所有者动作的斜杠命令菜单，并保留 `⌘K`/`Ctrl+K` 命令面板；加入 `⌘N`/`Ctrl+N` 新请求、带焦点隔离的模态框、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、菜单定位与工具调用身份行为。完整套件通过 1773/1773，类型检查、门禁、测试 lint 与双语文档均通过。
+桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增复用既有所有者动作的斜杠命令菜单，命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带焦点隔离的模态框、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位与工具调用身份行为。完整套件通过 1776/1776，类型检查、门禁、测试 lint 与双语文档均通过。
 
 ### Workers can run the workspace's tests
 

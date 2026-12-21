@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — The launcher uses the shared icons and finds the whole history
+
+- **Claim.** The command palette, slash menu and activity cards now use the shared semantic icon registry; the palette keeps eight recent sessions on an empty query but searches every session by title, preview and id once the owner types; `?` and `⌘,` land on real surfaces and `theme-color` follows the resolved canvas token.
+- **Evidence.** The focused UI/native suite passed **74/74**; the full suite passed **1776/1776** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real browser pass confirmed 8 distinct palette icons, 7 distinct slash-menu icons, `?` opening the unfiltered palette, `⌘,` opening settings, and dark `theme-color` `#151814`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--one-icon-registry-and-a-full-history-command-palette) · [Execution](optimizations.md#2026-12-21--one-icon-registry-and-full-history-command-palette)
+
 ## 2026-12-21 — The quiet workbench reaches real dark surfaces and the composer
 
 - **Claim.** The desktop's dark theme now covers legacy surfaces with readable contrast, and composer slash commands make the existing owner actions discoverable at the caret without a second authority.

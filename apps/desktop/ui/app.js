@@ -759,8 +759,8 @@ function insertComposerText(text) {
   }
   resizeComposer();
 }
-const icon = (name) => name === "spark"
-  ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 1.8 7.2L21 11l-7.2 1.8L12 20l-1.8-7.2L3 11l7.2-1.8L12 2Z"/></svg>`
+const icon = (name) => typeof ui?.icon === "function"
+  ? ui.icon(name)
   : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>`;
 const escape = (value) => String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 function plainPreview(value) {
@@ -841,6 +841,13 @@ function applyTheme(theme, { persist = true } = {}) {
     : next;
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.themePreference = next;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) {
+    const canvas = typeof window.getComputedStyle === "function"
+      ? window.getComputedStyle(document.documentElement).getPropertyValue("--qw-canvas").trim()
+      : "";
+    if (canvas) themeColor.setAttribute("content", canvas);
+  }
   if (persist) localStorage.setItem("clone-ai:theme", next);
   const select = $("config-theme");
   if (select && select.value !== next) select.value = next;
@@ -3923,35 +3930,42 @@ function currentStream() {
 }
 function stopActiveTurn() { currentStream()?.stop(); }
 
-function commandPaletteCommands() {
-  const sessions = (state.dashboard?.sessions || []).filter((session) => session.id !== state.selectedId).slice(0, 8);
+function commandPaletteCommands(query = "") {
+  const normalized = String(query ?? "").trim().toLowerCase();
+  const sessions = (state.dashboard?.sessions || []).filter((session) => session.id !== state.selectedId);
+  const visibleSessions = normalized.length === 0 ? sessions.slice(0, 8) : sessions;
   return [
     { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
     { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
     { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
-    { id: "settings-agents", label: "设置：Agent", detail: "模型、网关与 Worker 目录", icon: "users", run: () => { openSettings(); selectSettingsSection("agents"); } },
+    { id: "settings-agents", label: "设置：Agent", detail: "模型、网关与 Worker 目录", icon: "users", keys: "⌘,", run: () => { openSettings(); selectSettingsSection("agents"); } },
     { id: "settings-tools", label: "设置：工具与技能", detail: "MCP、技能与市场", icon: "layers", run: () => { openSettings(); selectSettingsSection("tools"); } },
     { id: "settings-memory", label: "设置：记忆与数据", detail: "记忆库、导出与候选", icon: "book", run: () => { openSettings(); selectSettingsSection("memory"); } },
     { id: "settings-audit", label: "设置：审计与轨迹", detail: "回合、运行记录与工具调用", icon: "terminal", run: () => { openSettings(); selectSettingsSection("audit"); } },
     { id: "settings-safety", label: "设置：权限与安全", detail: "自主档位与外部动作确认", icon: "shield", run: () => { openSettings(); selectSettingsSection("safety"); } },
-    ...sessions.map((session) => ({
+    ...visibleSessions.map((session) => ({
       id: `session-${session.id}`,
       label: session.title || session.preview || session.id,
       detail: session.kind === "conversation" ? "打开对话" : "打开任务记录",
       icon: "chat",
+      search: `${session.id} ${session.title || ""} ${session.preview || ""}`,
       run: () => { void selectSession(session.id, { scrollToBottom: true }); },
     })),
   ];
 }
 
+function filterCommandPaletteItems(items, query = "") {
+  const normalized = String(query ?? "").trim().toLowerCase();
+  if (normalized.length === 0) return items;
+  return items.filter((item) => `${item.label} ${item.detail} ${item.search ?? ""}`.toLowerCase().includes(normalized));
+}
+
 function renderCommandPalette(query = "") {
   const normalized = query.trim().toLowerCase();
-  const all = commandPaletteCommands();
-  const items = normalized.length === 0
-    ? all
-    : all.filter((item) => `${item.label} ${item.detail}`.toLowerCase().includes(normalized));
+  const all = commandPaletteCommands(normalized);
+  const items = filterCommandPaletteItems(all, normalized);
   state.commandPaletteItems = items;
   state.commandPaletteIndex = Math.min(state.commandPaletteIndex, Math.max(0, items.length - 1));
   const list = $("command-palette-list");
@@ -5061,9 +5075,14 @@ document.addEventListener("keydown", (event) => {
     $("new-session").click();
     return;
   }
+  if ((event.metaKey || event.ctrlKey) && key === ",") {
+    event.preventDefault();
+    openSettings();
+    return;
+  }
   if (event.key === "?" && !isEditableTarget(event.target)) {
     event.preventDefault();
-    openCommandPalette("?");
+    openCommandPalette();
     return;
   }
   if (event.key === "Escape") {

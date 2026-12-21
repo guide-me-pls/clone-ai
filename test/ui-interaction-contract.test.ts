@@ -55,8 +55,100 @@ test("the shell exposes keyboard-first navigation and focus-contained dialogs", 
   assert.match(app, /function trapTabKey/);
   assert.match(app, /key === "k"/);
   assert.match(app, /key === "n"/);
+  assert.match(app, /key === ","/);
+  assert.doesNotMatch(app, /openCommandPalette\("\?"\)/);
   assert.match(app, /function setModalInert/);
   assert.match(app, /document\.addEventListener\("keydown", onKeydown, true\)/);
+});
+
+test("the shell uses one icon registry for palette, slash and activity icons", () => {
+  const app = readFileSyncForTest();
+  const components = readFileSync(join(ui, "components.js"), "utf8");
+  const start = app.indexOf("const icon =");
+  const end = app.indexOf("const escape", start);
+  assert.ok(start >= 0 && end > start, "icon must exist");
+  const source = `${app.slice(start, end)}; icon`;
+  const sharedIcon = runInNewContext(source, { ui: { icon: (name: string) => `shared:${name}` } }) as (name: string) => string;
+  assert.equal(sharedIcon("plus"), "shared:plus");
+  const fallback = runInNewContext(source, { ui: undefined }) as (name: string) => string;
+  assert.match(fallback("plus"), /^<svg/);
+  const names = new Set<string>();
+  for (const match of app.matchAll(/(?:icon:\s*"|icon\(")([a-z0-9-]+)/g)) names.add(match[1]!);
+  assert.ok(names.size >= 9, "expected distinct semantic icon names");
+  for (const name of names) {
+    assert.match(components, new RegExp(`\\b${name}:\\s*'`), `${name} must exist in CloneUI.icon`);
+  }
+});
+
+test("the command palette keeps eight recent sessions but searches all sessions by id and title", () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("function commandPaletteCommands");
+  const end = app.indexOf("function renderCommandPalette", start);
+  assert.ok(start >= 0 && end > start, "command palette search helpers must exist");
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    id: `conversation-${index}`,
+    title: `对话 ${index}`,
+    preview: "",
+    kind: "conversation",
+  }));
+  const helpers = runInNewContext(
+    `const state = { selectedId: "main-agent-conversation", dashboard: { sessions } };
+     ${app.slice(start, end)};
+     ({ commandPaletteCommands, filterCommandPaletteItems })`,
+    { sessions },
+  ) as {
+    commandPaletteCommands: (query?: string) => Array<{ id: string; label: string; detail: string; search?: string }>;
+    filterCommandPaletteItems: (items: Array<{ id: string; label: string; detail: string; search?: string }>, query?: string) => Array<{ id: string }>;
+  };
+  const recentSessions = helpers.commandPaletteCommands("").filter((item) => item.id.startsWith("session-"));
+  assert.equal(recentSessions.length, 8);
+  const allForQuery = helpers.commandPaletteCommands("conversation-11");
+  assert.ok(allForQuery.some((item) => item.id === "session-conversation-11"));
+  const byId = helpers.filterCommandPaletteItems(allForQuery, "conversation-11");
+  assert.equal(byId.length, 1);
+  assert.equal(byId[0]?.id, "session-conversation-11");
+  const byTitle = helpers.filterCommandPaletteItems(helpers.commandPaletteCommands("对话 11"), "对话 11");
+  assert.equal(byTitle.length, 1);
+  assert.equal(byTitle[0]?.id, "session-conversation-11");
+});
+
+test("theme changes sync the resolved preference and theme-color meta", () => {
+  const app = readFileSyncForTest();
+  const start = app.indexOf("function applyTheme");
+  const end = app.indexOf("function initTheme", start);
+  assert.ok(start >= 0 && end > start, "applyTheme must exist");
+  const dataset: Record<string, string> = {};
+  const stored: Record<string, string> = {};
+  const meta = {
+    content: "",
+    setAttribute(name: string, value: string) {
+      if (name === "content") this.content = value;
+    },
+  };
+  const select = { value: "system" };
+  const state: Record<string, string> = {};
+  const applyTheme = runInNewContext(
+    `${app.slice(start, end)}; applyTheme`,
+    {
+      state,
+      $: (id: string) => id === "config-theme" ? select : null,
+      document: {
+        documentElement: { dataset },
+        querySelector: (selector: string) => selector.includes("theme-color") ? meta : null,
+      },
+      window: {
+        matchMedia: () => ({ matches: true }),
+        getComputedStyle: () => ({ getPropertyValue: () => " #151814 " }),
+      },
+      localStorage: { setItem: (key: string, value: string) => { stored[key] = value; } },
+    },
+  ) as (theme: string, options?: { persist?: boolean }) => void;
+  applyTheme("system");
+  assert.equal(dataset.theme, "dark");
+  assert.equal(dataset.themePreference, "system");
+  assert.equal(state.theme, "system");
+  assert.equal(meta.content, "#151814");
+  assert.equal(stored["clone-ai:theme"], "system");
 });
 
 test("slash commands parse only a leading command token", () => {
