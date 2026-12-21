@@ -59,7 +59,7 @@ if (isMain && process.argv[2] === "invoke") {
     try {
       outcome = normalizeOutcome(result);
     } catch (error) {
-      outcome = { error: `result is not JSON-safe: ${error instanceof Error ? error.message : String(error)}` };
+      outcome = { mismatch: `result is not JSON-safe: ${error instanceof Error ? error.message : String(error)}` };
     }
   } catch (error) {
     outcome = { throws: typeof error?.message === "string" ? error.message : String(error) };

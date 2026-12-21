@@ -33,11 +33,11 @@
 
 **决定。** Coding grader 只转发 JSON 安全的结果图并记录嵌套 `undefined` 路径；所有者检查器只接受工作区内绝对路径与带工作区目录名的相对写法；每个任务必须具备声明 `repeat` 数量的样本，判定按任务 id 配对，基线预检携带完整计划样本数，带尾随散文或换行的评分标准判定视为不可用，已恢复 Provider 错误后的评分失败仍留在 pass@1 分母。
 
-**依据。** 独立 eval 审计发现五条具体的误判路径：`JSON.stringify` 把 `Date` 变成字符串、把 `Map`/`Set` 变成 `{}`；`pathMatches` 按后缀接受了 `/elsewhere/notes/...`；`compatibilityReasons` 从不检查逐任务样本数，`decide` 按首次出现顺序配对；`parseRubricVerdict("PASS but I am not sure")` 返回 `pass`；已恢复的 `HTTP 500` 会把 `unresolved` 成绩改成被排除的 `infrastructure-error`。第一次样本数检查还暴露 Main Agent 基线预检只填入每个任务一个计划样本而非 `repeat` 个，现有实时运行测试已覆盖该修复。
+**依据。** 独立 eval 审计发现五条具体的误判路径：`JSON.stringify` 把 `Date` 变成字符串、把 `Map`/`Set` 变成 `{}`；`pathMatches` 按后缀接受了 `/elsewhere/notes/...`；`compatibilityReasons` 从不检查逐任务样本数，`decide` 按首次出现顺序配对；`parseRubricVerdict("PASS but I am not sure")` 返回 `pass`；已恢复的 `HTTP 500` 会把 `unresolved` 成绩改成被排除的 `infrastructure-error`。第一次样本数检查还暴露 Main Agent 基线预检只填入每个任务一个计划样本而非 `repeat` 个，现有实时运行测试已覆盖该修复。随后 CI 发现 `qualify` 把 `export-column-projection` 标为 INVALID，因为返回函数或 `undefined` 的候选被写成 `{ error }`，而不是行为不匹配。
 
 **否决的备选。** (a) 把特殊运行时类型强制转成普通 JSON。那会重现误通过。(b) 接受后缀相同的绝对路径。读取工作区之外不能证明复制任务被完成。(c) 信任声明的 repeat 字段并比较缺样本的运行。截断文件可能给出自信的改进或回退结论。(d) 只取裁判回答的第一个词。矛盾或含糊的回答属于不可用，不是决定性判定。
 
-**代价与护栏。** 期望 coding 结果仍是 JSON 数据；含顶层或嵌套 `undefined` 属性的合法结果保留显式 `undefinedKeys` 元数据。公开比较 API 仍以具名原因拒绝不兼容记录。旧运行记录与所有者任务样本测试继续保留；评分标准解析仍会去掉显式的 `**PASS**` / `"FAIL".` 装饰与句末标点。
+**代价与护栏。** 期望 coding 结果仍是 JSON 数据；含顶层或嵌套 `undefined` 属性的合法结果保留显式 `undefinedKeys` 元数据。非 JSON 候选结果会写成 `{ mismatch: "result is not JSON-safe: ..." }`，在 `qualify` 中计为行为不匹配而非基础设施错误。公开比较 API 仍以具名原因拒绝不兼容记录。旧运行记录与所有者任务样本测试继续保留；评分标准解析仍会去掉显式的 `**PASS**` / `"FAIL".` 装饰与句末标点。
 
 **推翻条件。** 若合法任务确需非 JSON 返回类型并在 manifest 中获得显式编码器，若所有者任务本就要求读取工作区外，或未来基准协议不再承诺每任务 `repeat` 个样本，则重新评估。
 

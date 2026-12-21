@@ -113,6 +113,28 @@ test("coding outcomes reject non-JSON types and record nested undefined paths", 
   assert.throws(() => normalizeOutcome(undefined), TypeError);
 });
 
+test("a non-JSON candidate result counts as a behavioral mismatch during qualification", async () => {
+  const { tasks: [task] } = await loadDataset(manifest);
+  const grader: Grader = {
+    identity: graderIdentity,
+    grade: async (value, patch) => {
+      const empty = Object.keys(patch).length === 0;
+      return {
+        passed: !empty,
+        checks: value.cases.map(({ id, group }) => ({
+          id,
+          group,
+          passed: group === "pass-to-pass" || !empty,
+          ...(empty && group === "fail-to-pass" ? { detail: "result is not JSON-safe: unsupported function value" } : {}),
+        })),
+      };
+    },
+  };
+  const result = await qualify(grader, { ...task!, negative: undefined });
+  assert.equal(result.ready, true, result.error);
+  assert.match(evaluateOutcome({ returns: 1 }, { mismatch: "result is not JSON-safe: unsupported function value" }).detail ?? "", /not JSON-safe/);
+});
+
 test("a recovered provider error does not exclude a graded failure from pass@1", async () => {
   const { tasks: [task] } = await loadDataset(manifest);
   const before = snapshot(task!.fixture);

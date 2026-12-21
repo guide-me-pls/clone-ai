@@ -14,19 +14,19 @@
 ## 2026-12-21 —— 斜杠命令接受带校验的类型化参数
 
 - **主张。** `/theme`、`/model`、`/effort` 与 `/search` 可在输入框中带候选过滤与内联校验使用；无效参数保留草稿且绝不发给模型，绝对路径仍为普通文本。
-- **证据。** 聚焦 UI 套件通过 **71/71**；Companion API 套件通过 **35/35**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实浏览器检查确认 `/theme dar` → `/theme dark` + Enter、`/dark extra` 被拒绝且保留草稿、`/Users/qihoo/file` 保持散文。
+- **证据。** 聚焦 UI 套件通过 **71/71**；Companion API 套件通过 **35/35**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实浏览器检查确认 `/theme dar` → `/theme dark` + Enter、`/dark extra` 被拒绝且保留草稿、`/Users/qihoo/file` 保持散文。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验) · [执行链路](optimizations.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验)
 
 ## 2026-12-21 —— 文件提及在输入框中发现工作区路径
 
 - **主张。** token 边界的 `@` 通过只读 API 列出有界的工作区/已学习根路径，并在 Enter/Tab 时插入可解析路径 token，忽略邮箱与 URL。
-- **证据。** Companion API 套件通过 **35/35**；聚焦 UI 套件通过 **71/71**；完整套件通过 **1787/1787**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Companion 预览确认 `@Mention` 列出 `src/features/MentionPicker.ts` 并插入 `@src/features/MentionPicker.ts `。
+- **证据。** Companion API 套件通过 **35/35**；聚焦 UI 套件通过 **71/71**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Companion 预览确认 `@Mention` 列出 `src/features/MentionPicker.ts` 并插入 `@src/features/MentionPicker.ts `。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径) · [执行链路](optimizations.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径)
 
 ## 2026-12-21 —— Eval 测量对类型、样本数与歧义 fail closed
 
-- **主张。** Coding 结果拒绝非 JSON 运行时类型，所有者读取只匹配工作区内路径，比较要求声明的逐任务样本数并按任务 id 配对，评分标准判定拒绝尾随散文，已恢复 Provider 错误不再把评分失败排除出 pass@1。
-- **证据。** 聚焦 eval 套件通过 **80/80**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。实时假端点基线测试也复现了修复后的 `repeat` 预检（10 个计划样本）。
+- **主张。** Coding 结果拒绝非 JSON 运行时类型，非 JSON 候选结果在资格校验中记为行为不匹配而非基础设施错误，所有者读取只匹配工作区内路径，比较要求声明的逐任务样本数并按任务 id 配对，评分标准判定拒绝尾随散文，已恢复 Provider 错误不再把评分失败排除出 pass@1。
+- **证据。** 聚焦 eval 套件通过 **81/81**；`npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json` 报告 **50/50 READY**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。实时假端点基线测试也复现了修复后的 `repeat` 预检（10 个计划样本）。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--eval-结果对运行时类型样本数与歧义-fail-closed) · [执行链路](optimizations.zh-CN.md#2026-12-21--eval-结果对运行时类型样本数与歧义-fail-closed)
 
 ## 2026-12-21 —— 流式更新合并，审批绑定到步骤

@@ -8,27 +8,27 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ### Verification reads deliverable branches, not prose artifacts
 
-The file verifier no longer treats browser probes, dump files, library names such as `Three.js` or `.app` bundles as promised files, handles Chinese list punctuation, enforces explicit `> N bytes` screenshot thresholds, and verifies conditional acceptance criteria as any-of branches. The owner-facing authority selector now offers only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `observe`/`prepare`/`act_with_approval` values stay readable and migratable. The full suite passes 1787/1787.
+The file verifier no longer treats browser probes, dump files, library names such as `Three.js` or `.app` bundles as promised files, handles Chinese list punctuation, enforces explicit `> N bytes` screenshot thresholds, and verifies conditional acceptance criteria as any-of branches. The owner-facing authority selector now offers only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `observe`/`prepare`/`act_with_approval` values stay readable and migratable. The full suite passes 1788/1788.
 
 ### 验证器读取交付分支，而不是说明性产物
 
-文件验证器不再把浏览器探针、dump 文件、`Three.js` 等库名或 `.app` 包当作承诺文件，支持中文枚举顿号，执行显式的「大于 N 字节」截图阈值，并把条件验收标准按任一分支验证。所有者权限选择器现在只提供 Auto（`act_auto`）与完全允许（`allow_all`）；旧的 `observe`/`prepare`/`act_with_approval` 值仍可读取与迁移。完整套件通过 1787/1787。
+文件验证器不再把浏览器探针、dump 文件、`Three.js` 等库名或 `.app` 包当作承诺文件，支持中文枚举顿号，执行显式的「大于 N 字节」截图阈值，并把条件验收标准按任一分支验证。所有者权限选择器现在只提供 Auto（`act_auto`）与完全允许（`allow_all`）；旧的 `observe`/`prepare`/`act_with_approval` 值仍可读取与迁移。完整套件通过 1788/1788。
 
 ### Agent eval fails closed on runtime types, samples and ambiguity
 
-Coding outcomes reject non-JSON runtime types and record nested `undefined` paths; owner checks only match paths inside the workspace; comparisons require the declared per-task sample count and pair by task id, and the Main Agent baseline precheck supplies the full planned sample count; rubric verdicts reject trailing prose or a second verdict; recovered provider errors no longer exclude a graded failure from pass@1.
+Coding outcomes reject non-JSON runtime types and record nested `undefined` paths; a non-JSON candidate result counts as a behavioral mismatch during task qualification instead of an infrastructure error; owner checks only match paths inside the workspace; comparisons require the declared per-task sample count and pair by task id, and the Main Agent baseline precheck supplies the full planned sample count; rubric verdicts reject trailing prose or a second verdict; recovered provider errors no longer exclude a graded failure from pass@1.
 
 ### Agent eval 对运行时类型、样本数与歧义 fail closed
 
-Coding 结果拒绝非 JSON 运行时类型并记录嵌套 `undefined` 路径；所有者检查只匹配工作区内路径；比较要求声明的逐任务样本数并按任务 id 配对，Main Agent 基线预检提交完整计划样本数；评分标准判定拒绝尾随散文或第二个判定；已恢复 Provider 错误不再把评分失败排除出 pass@1。
+Coding 结果拒绝非 JSON 运行时类型并记录嵌套 `undefined` 路径；非 JSON 候选结果在任务资格校验中记为行为不匹配，而不是基础设施错误；所有者检查只匹配工作区内路径；比较要求声明的逐任务样本数并按任务 id 配对，Main Agent 基线预检提交完整计划样本数；评分标准判定拒绝尾随散文或第二个判定；已恢复 Provider 错误不再把评分失败排除出 pass@1。
 
 ### Quiet Workbench: one token layer, command palette, focus and diff
 
-The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a shared icon registry, a composer slash command menu with typed arguments (`/theme`, `/model`, `/effort`, `/search`) and bounded `@` file mentions over existing owner actions, a `⌘K`/`Ctrl+K` command palette that searches the full session history, `?` and `⌘,` shortcuts, synced `theme-color`, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs with Tab traps and opener restoration, step-bound approval requests, animation-frame-coalesced streaming, in-place tool timeline updates, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, icon coverage, menu positioning, argument validation, mention boundaries, approval correlation and tool-call identity behavior. The full suite passes 1787/1787 with typecheck, gate, test lint, and bilingual documentation.
+The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a shared icon registry, a composer slash command menu with typed arguments (`/theme`, `/model`, `/effort`, `/search`) and bounded `@` file mentions over existing owner actions, a `⌘K`/`Ctrl+K` command palette that searches the full session history, `?` and `⌘,` shortcuts, synced `theme-color`, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs with Tab traps and opener restoration, step-bound approval requests, animation-frame-coalesced streaming, in-place tool timeline updates, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, icon coverage, menu positioning, argument validation, mention boundaries, approval correlation and tool-call identity behavior. The full suite passes 1788/1788 with typecheck, gate, test lint, and bilingual documentation.
 
 ### 静默工作台：单源 token、命令面板、焦点与 diff
 
-桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增带类型化参数（`/theme`、`/model`、`/effort`、`/search`）的斜杠命令菜单与有界 `@` 文件提及，均复用既有所有者动作；命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带 Tab 陷阱与打开者恢复的模态框、绑定步骤的审批请求、按动画帧合并的流式更新、原地工具时间线更新、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位、参数校验、提及边界、审批关联与工具调用身份行为。完整套件通过 1787/1787，类型检查、门禁、测试 lint 与双语文档均通过。
+桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增带类型化参数（`/theme`、`/model`、`/effort`、`/search`）的斜杠命令菜单与有界 `@` 文件提及，均复用既有所有者动作；命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带 Tab 陷阱与打开者恢复的模态框、绑定步骤的审批请求、按动画帧合并的流式更新、原地工具时间线更新、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位、参数校验、提及边界、审批关联与工具调用身份行为。完整套件通过 1788/1788，类型检查、门禁、测试 lint 与双语文档均通过。
 
 ### Workers can run the workspace's tests
 
