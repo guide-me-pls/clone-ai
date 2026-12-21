@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### UI todo-list filter check counts visible rows
+
+The `todo-list` check now counts visible `<li>` elements instead of every DOM
+row, so a correct filter implementation that uses `[hidden]` or CSS
+`display: none` is not marked failed. The starter still fails and the reference
+passes.
+
+### UI todo-list 过滤检查只统计可见行
+
+`todo-list` 检查现在统计可见的 `<li>`，而不是全部 DOM 行，因此使用 `[hidden]` 或 CSS
+`display: none` 的正确过滤实现不会被判失败。起始 fixture 仍失败，参考实现仍通过。
+
 ### Negation-aware persistence exclusions
 
 Persistence `mustExclude` checks now split replies into sentences and ignore a
