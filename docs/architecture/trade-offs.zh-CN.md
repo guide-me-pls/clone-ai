@@ -31,13 +31,13 @@
 
 ## 2026-12-21 —— 提及的文本文件附带受边界约束的内容快照
 
-**决定。** 所有者选择 `@` 提及后，继续插入路径 token，同时通过只读 `GET /api/mentions/snapshot` 端点把该文件的冻结、有界快照作为普通文档附件附加。只读取当前 `readSearchRoots` 集合内的普通文本文件；二进制、超过 1 MB 的文件、受保护位置、路径穿越与符号链接逃逸都不附加内容，只保留路径 token。
+**决定。** 所有者选择 `@` 提及后，继续插入路径 token，同时通过只读 `GET /api/mentions/snapshot` 端点把该文件的冻结、有界快照作为普通文档附件附加。只读取当前 `readSearchRoots` 集合内的普通文本文件与 PDF/.docx/.doc 文档；其他二进制、超过 1 MB 的文本（PDF/Office 超过 10 MB）、受保护位置、路径穿越与符号链接逃逸都不附加内容，只保留路径 token。
 
-**依据。** 提及条目刻意没有读取正文，因此模型必须多花一次 `read_file` 调用，而且读到的是之后的内容，不是所有者提及时看到的内容。附件已负责文本校验、单文档 50,000 字符与合计 100,000 字符上限、二进制检测与可移除 chip。上一条提及取舍的推翻条件已经点名这一步：若 Agent 需要冻结快照，就改成受治理的内容附件。真实 Chrome 159 无头检查经 Companion 预览确认：`@Mention` 列出 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts ` 并出现一个 35 B 快照 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。
+**依据。** 提及条目刻意没有读取正文，因此模型必须多花一次 `read_file` 调用，而且读到的是之后的内容，不是所有者提及时看到的内容。附件已负责文本校验、单文档 50,000 字符与合计 100,000 字符上限、二进制检测与可移除 chip。上一条提及取舍的推翻条件已经点名这一步：若 Agent 需要冻结快照，就改成受治理的内容附件。PDF/.docx/.doc 提及复用 `extractBinaryDocuments`，返回 `<name>.txt` 附件以便既有文本校验器接受提取后的快照；docx 夹具快照可提取出 `Hello from a PDF fixture`。真实 Chrome 159 无头检查经 Companion 预览确认：`@Mention` 列出 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts ` 并出现一个 35 B 快照 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。
 
 **否决的备选。** (a) 渲染器自动调用 `read_file`。渲染器不能读取本地路径，也不应获得文件系统访问权。 (b) 服务端直接把正文注入提示。那会绕过附件校验与上限。 (c) 把 PDF 或 Office 字节作为快照附加。二进制提取属于既有附件管线；路径仍可供 `read_file` 使用。 (d) 新建搜索索引。每次选择都从同一组根读取。
 
-**代价与护栏。** 端点每次请求都重新推导 `readSearchRoots`，规范化根与目标路径，拒绝绝对路径、`..`、符号链接逃逸、受保护根与非普通文件，读取上限 1 MB，超过 `MAX_DOCUMENT_CHARACTERS` 时截断并标记 `truncated`，并通过 `parseAttachments` 校验文本。输入框保留既有 20 个附件与 100,000 字符预算；重复提及不会重复附加；快照被拒时只播报为什么没有附带内容。
+**代价与护栏。** 端点每次请求都重新推导 `readSearchRoots`，规范化根与目标路径，拒绝绝对路径、`..`、符号链接逃逸、受保护根与非普通文件，文本读取上限 1 MB、PDF/Office 读取上限 10 MB，超过 `MAX_DOCUMENT_CHARACTERS` 时截断并标记 `truncated`，通过既有文档提取器提取 PDF/.docx/.doc，并通过 `parseAttachments` 校验文本。输入框保留既有 20 个附件与 100,000 字符预算；重复提及不会重复附加；快照被拒时只播报为什么没有附带内容。
 
 **推翻条件。** 若所有者认为提及 token 意外消耗上下文，则移除自动快照；或在提及菜单旁改为显式的附加动作。
 

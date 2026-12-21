@@ -103,6 +103,8 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   await writeFile(join(workspacePath, "notes.bin"), "\u0000\u0001binary");
   await writeFile(join(workspacePath, "huge.txt"), "a".repeat(1_000_001));
   await writeFile(join(workspacePath, "long.md"), "b".repeat(50_010));
+  const docxFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.docx.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "sample.docx"), Buffer.from(docxFixture, "base64"));
   const outside = await mkdtemp(join(tmpdir(), "clone-ai-control-outside-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
   await writeFile(join(outside, "secret.txt"), "outside secret\n");
@@ -124,6 +126,15 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   const truncatedBody = await truncated.json() as { text: string; truncated: boolean };
   assert.equal(truncatedBody.truncated, true);
   assert.equal(truncatedBody.text.length, 50_000);
+
+  const docx = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=sample.docx`);
+  assert.equal(docx.status, 200);
+  const docxBody = await docx.json() as { name: string; displayName: string; mimeType: string; text: string; extracted: boolean };
+  assert.equal(docxBody.name, "sample.docx.txt");
+  assert.equal(docxBody.displayName, "sample.docx");
+  assert.equal(docxBody.mimeType, "text/plain");
+  assert.equal(docxBody.extracted, true);
+  assert.match(docxBody.text, /Hello from a PDF fixture/);
 
   const traversal = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=..%2Fsecret.txt`);
   assert.equal(traversal.status, 400);

@@ -54,12 +54,12 @@
 
 - **目标 / 假设：** 让 Codex/Claude 风格的 `@file` 提及把文件当前正文作为普通文档附件携带，模型既不需要多一次 `read_file` 往返，也不会稍后读到不同版本。
 - **取舍：** [提及的文本文件附带受边界约束的内容快照](../architecture/trade-offs.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的内容快照)。
-- **变更：** `src/companion-server.ts` 新增鉴权 `GET /api/mentions/snapshot?root=&path=`，重新推导 `readSearchRoots`，规范化根与目标，拒绝绝对路径、`..`、符号链接逃逸、受保护位置、非普通文件与超过 1 MB 的文件，文本上限为 `MAX_DOCUMENT_CHARACTERS` 并通过 `parseAttachments` 校验；`apps/desktop/ui/app.js` 新增 `attachMentionSnapshot`、待处理路径去重与附件/文档预算检查，并由 `selectMention` 调用；`src/desktop/ui-locale.ts` 新增双语提示；`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 覆盖 API 与输入框行为。
-- **Eval：** Companion API 套件通过 **36/36**；聚焦 UI 套件通过 **72/72**；完整套件通过 **1790/1790**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览确认：`@Mention` 列出 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。
+- **变更：** `src/companion-server.ts` 新增鉴权 `GET /api/mentions/snapshot?root=&path=`，重新推导 `readSearchRoots`，规范化根与目标，拒绝绝对路径、`..`、符号链接逃逸、受保护位置、非普通文件与超限文件（文本 1 MB、PDF/Office 10 MB），文本上限为 `MAX_DOCUMENT_CHARACTERS`，并通过 `extractBinaryDocuments` 将 PDF/.docx/.doc 提取为 `<name>.txt`，再经 `parseAttachments` 校验；`apps/desktop/ui/app.js` 新增 `attachMentionSnapshot`、待处理路径去重与附件/文档预算检查，并由 `selectMention` 调用；`src/desktop/ui-locale.ts` 新增双语提示；`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 覆盖 API 与输入框行为。
+- **Eval：** Companion API 套件在首个提交通过 **36/36**；聚焦 UI 套件通过 **72/72**；完整套件在该提交通过 **1790/1790**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览确认：`@Mention` 列出 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。二进制快照扩展增加 docx 夹具断言（`sample.docx.txt` 提取出 `Hello from a PDF fixture`）；在工作台与扩展之后 Companion 套件通过 **39/39**、完整套件通过 **1797/1797**。
 - **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API/UI 契约 eval 加真实浏览器交互检查。
 - **执行链路：** 剩余差距清单把提及内容快照列为路径插入后的下一步。主 Agent 写取舍，加入快照路由与输入框接线，补 API 与 VM 测试，更新测试 lint 允许清单行号，运行聚焦与完整套件，再用 Chrome DevTools Protocol 验证实时预览。未产生 Provider 成本。
-- **优点：** `@file` 现在表现为冻结附件；所有者发送前能看到并移除 chip；既有根目录、保护、校验与预算规则仍是唯一权威；快照被拒时仍留下可用路径 token。
-- **缺点 / 下次：** 二进制文档与 PDF 仍只附加路径；快照会先把 1 MB 内文件整份读入内存再截断；除既有 chip 大小外没有单独 token 成本提示。
+- **优点：** `@file` 对文本与 PDF/.docx/.doc 现在都表现为冻结附件；所有者发送前能看到并移除 chip；既有根目录、保护、校验与预算规则仍是唯一权威；快照被拒时仍留下可用路径 token。
+- **缺点 / 下次：** 图片型 PDF 与 `.doc` 提取仍需要桌面文档助手；其他二进制文件仍只附加路径；快照会先把大小上限内文件整份读入内存再截断；除既有 chip 大小外没有单独 token 成本提示。
 - **推翻条件：** 若所有者认为提及 token 意外消耗上下文，则移除自动快照；或在提及菜单旁改为显式的附加动作。
 
 ### 2026-12-21 —— 斜杠命令接受类型化参数并内联校验

@@ -25,8 +25,8 @@
 
 ## 2026-12-21 —— 提及的文本文件附带受边界约束的快照
 
-- **主张。** 选择 `@` 提及会插入路径 token，并附加冻结、仅文本的快照；快照复用提及根目录、受保护路径拒绝、1 MB 读取上限、50,000 字符单文档上限以及既有 20 个附件 / 100,000 字符预算；快照被拒时仍保留可用路径 token。
-- **证据。** Companion API 套件通过 **36/36**；聚焦 UI 套件通过 **72/72**；完整套件通过 **1790/1790**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览展示 `@Mention` 菜单，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` 附件 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。
+- **主张。** 选择 `@` 提及会插入路径 token，并附加冻结快照（文本至 1 MB，PDF/.docx/.doc 提取至 10 MB）；快照复用提及根目录、受保护路径拒绝、50,000 字符单文档上限以及既有 20 个附件 / 100,000 字符预算；快照被拒时仍保留可用路径 token。
+- **证据。** Companion API 套件在首个提交通过 **36/36**，在二进制快照与工作台测试之后通过 **39/39**；聚焦 UI 套件在首个提交通过 **72/72**；完整套件在首个提交通过 **1790/1790**，最终状态通过 **1797/1797**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览展示 `@Mention` 菜单，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` 附件 chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`；docx 夹具快照提取为 `sample.docx.txt` 并包含 `Hello from a PDF fixture`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的内容快照) · [执行链路](optimizations.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的快照)
 
 ## 2026-12-21 —— 斜杠命令接受带校验的类型化参数

@@ -1341,15 +1341,50 @@ async function handleRequest(
         refuse(400, "Only regular files can be attached.");
         return;
       }
-      if (info.size > 1_000_000) {
-        refuse(413, "The file is larger than 1 MB; only its path was inserted.");
+      const name = basename(target);
+      const extension = name.toLowerCase().split(".").pop() ?? "";
+      const binaryDocument = extension === "pdf" || extension === "docx" || extension === "doc";
+      const sizeLimit = binaryDocument ? 10_000_000 : 1_000_000;
+      if (info.size > sizeLimit) {
+        refuse(413, binaryDocument
+          ? "The file is larger than 10 MB; only its path was inserted."
+          : "The file is larger than 1 MB; only its path was inserted.");
+        return;
+      }
+      if (binaryDocument) {
+        const bytes = await readFile(target);
+        const parsed = parseAttachments([{ kind: "document", name, data: bytes.toString("base64") }]);
+        if (!parsed.ok) {
+          refuse(415, parsed.error);
+          return;
+        }
+        const extraction = await extractBinaryDocuments(parsed.binaryDocuments, { remainingCharacters: MAX_DOCUMENT_CHARACTERS });
+        if (!extraction.ok) {
+          refuse(415, extraction.error);
+          return;
+        }
+        const document = extraction.documents[0];
+        if (document === undefined) {
+          refuse(415, "The file has no extractable text; only its path was inserted.");
+          return;
+        }
+        sendJson(response, 200, {
+          path: relativePath,
+          name: `${document.name}.txt`,
+          displayName: document.name,
+          mimeType: "text/plain",
+          text: document.text,
+          bytes: Buffer.byteLength(document.text, "utf8"),
+          truncated: document.truncated === true,
+          extracted: true,
+        });
         return;
       }
       const text = await readFile(target, "utf8");
       const truncated = text.length > MAX_DOCUMENT_CHARACTERS;
       const parsed = parseAttachments([{
         kind: "document",
-        name: basename(target),
+        name,
         text: truncated ? text.slice(0, MAX_DOCUMENT_CHARACTERS) : text,
       }]);
       if (!parsed.ok) {
@@ -1368,6 +1403,7 @@ async function handleRequest(
         text: document.text,
         bytes: Buffer.byteLength(document.text, "utf8"),
         truncated,
+        extracted: false,
       });
     } catch (error: unknown) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;

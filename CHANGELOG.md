@@ -24,11 +24,11 @@ A `工作台` toggle in the top bar opens a read-only right-side panel with thre
 
 ### Mentions attach a bounded content snapshot
 
-Selecting an `@` file mention now also attaches a frozen, bounded text snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment text validation. Binary files, files over 1 MB, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply. The full suite passes 1790/1790.
+Selecting an `@` file mention now also attaches a frozen, bounded snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment validation. Text files are read up to 1 MB and PDF/.docx/.doc files up to 10 MB with text extracted through the existing document extractor; other binaries, oversized files, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply.
 
 ### 提及会附带受边界约束的内容快照
 
-选择 `@` 文件提及后，现在还会通过新的鉴权 `GET /api/mentions/snapshot` 端点把冻结、有界的文本快照作为普通文档附件附加；该端点复用提及根目录与附件文本校验。二进制文件、超过 1 MB 的文件、受保护位置以及路径或符号链接逃逸都不附加内容，只保留路径 token；20 个附件与 100,000 字符预算继续生效。完整套件通过 1790/1790。
+选择 `@` 文件提及后，现在还会通过新的鉴权 `GET /api/mentions/snapshot` 端点把冻结、有界的快照作为普通文档附件附加；该端点复用提及根目录与附件校验。文本文件读取上限 1 MB，PDF/.docx/.doc 上限 10 MB 并通过既有文档提取器提取文本；其他二进制、超限文件、受保护位置以及路径或符号链接逃逸都不附加内容，只保留路径 token；20 个附件与 100,000 字符预算继续生效。
 
 ### Verification reads deliverable branches, not prose artifacts
 
