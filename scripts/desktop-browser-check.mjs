@@ -437,12 +437,31 @@ async function run() {
         noticeRole: document.querySelector("#notice")?.getAttribute("role") ?? "",
         conversationLive: document.querySelector("#conversation")?.hasAttribute("aria-live") === true,
         skipTarget: document.querySelector(".skip-link")?.getAttribute("href") ?? "",
+        brokenRefs: (() => {
+          const attributes = ["aria-controls", "aria-labelledby", "aria-describedby", "aria-owns", "aria-activedescendant"];
+          const broken = [];
+          for (const element of document.querySelectorAll(attributes.map((name) => "[" + name + "]").join(","))) {
+            for (const name of attributes) {
+              const value = element.getAttribute(name);
+              if (!value) continue;
+              for (const id of value.split(/\\s+/).filter(Boolean)) {
+                if (document.getElementById(id) === null) broken.push(name + "=" + id);
+              }
+            }
+          }
+          return broken;
+        })(),
+        positiveTabindex: [...document.querySelectorAll("[tabindex]")].filter((element) => Number(element.getAttribute("tabindex")) > 0).length,
+        imagesWithoutAlt: [...document.querySelectorAll("img")].filter((image) => !image.hasAttribute("alt")).length,
       })`);
       assert.equal(result.mains, 1);
       assert.equal(result.noticeRole, "status");
       assert.equal(result.conversationLive, false);
       assert.equal(result.skipTarget, "#conversation");
-      return "one main landmark, status notice, no conversation-level live region";
+      assert.deepEqual(result.brokenRefs, [], `broken ARIA references: ${result.brokenRefs.join(", ")}`);
+      assert.equal(result.positiveTabindex, 0);
+      assert.equal(result.imagesWithoutAlt, 0);
+      return "one main landmark, status notice, no conversation-level live region, ARIA references resolve";
     });
 
     await runCheck("slash-theme-dark", "typed /theme dar filters to dark and applies it", async () => {
@@ -621,8 +640,17 @@ async function run() {
       await waitFor(connection, 'document.body.classList.contains("sidebar-open") === true && document.querySelector("#menu-open").getAttribute("aria-expanded") === "true"', 3000);
       await connection.evaluate('document.querySelector("#sidebar-backdrop").click()');
       await waitFor(connection, 'document.body.classList.contains("sidebar-open") === false && document.querySelector("#menu-open").getAttribute("aria-expanded") === "false"', 3000);
+      await connection.evaluate('document.querySelector("#workbench-toggle").click()');
+      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-backdrop")?.hidden === false', 3000);
+      const drawer = await connection.evaluate(`(() => {
+        const rect = document.querySelector("#workbench").getBoundingClientRect();
+        return { width: Math.round(rect.width), viewport: window.innerWidth };
+      })()`);
+      assert.ok(drawer.width <= drawer.viewport && drawer.width >= 360, `workbench drawer width ${drawer.width} in viewport ${drawer.viewport}`);
+      await connection.evaluate('document.querySelector("#workbench-backdrop").click()');
+      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
       const bytes = await captureScreenshot(connection, outputDirectory, screenshots, "mobile-light.png");
-      return `no overflow; sidebar toggled open and closed; mobile-light.png (${bytes} bytes)`;
+      return `no overflow; sidebar and workbench drawers toggled open and closed; mobile-light.png (${bytes} bytes)`;
     });
 
     await runCheck("no-console-errors", "no uncaught exceptions or console errors were emitted", async () => {
