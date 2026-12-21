@@ -562,6 +562,37 @@ async function run() {
       return "24 Tab presses stayed inside; Escape restored focus to the composer";
     });
 
+    await runCheck("workbench", "the right-side workbench lists files, changes and traces", async () => {
+      await focusComposer(connection);
+      await connection.evaluate('document.querySelector("#workbench-toggle").click()');
+      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
+      await waitFor(connection, 'document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
+      const names = await connection.evaluate(`[...document.querySelectorAll("#workbench-file-list .workbench-item span")].map((node) => node.textContent.trim())`);
+      assert.ok(names.some((name) => name.includes("src/features/MentionPicker.ts")), `workbench files: ${JSON.stringify(names)}`);
+      const overflow = await connection.evaluate("document.documentElement.scrollWidth - window.innerWidth");
+      assert.ok(overflow <= 1, `workbench added horizontal overflow: ${overflow}px`);
+      const accessible = await connection.evaluate(accessibleNamesExpression());
+      assert.equal(accessible.count, 0, `unnamed workbench controls: ${accessible.unnamed.join(", ")}`);
+      await connection.evaluate(`(() => {
+        const button = [...document.querySelectorAll("#workbench-file-list .workbench-item")].find((node) => node.textContent.includes("src/features/MentionPicker.ts"));
+        button?.click();
+      })()`);
+      await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && (document.querySelector("#workbench-file-content")?.textContent ?? "").includes("export const mentionPicker = true;")', 5000);
+      const workbenchShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench.png");
+      await connection.evaluate('document.querySelector("#workbench-file-back").click()');
+      await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
+      await connection.evaluate(`document.querySelector('[data-workbench-tab="changes"]').click()`);
+      await waitFor(connection, 'document.querySelector("#workbench-panel-changes")?.hidden === false && (document.querySelector("#workbench-changes")?.textContent ?? "").trim().length > 0 && !(document.querySelector("#workbench-changes")?.textContent ?? "").includes("正在读取")', 5000);
+      const changesText = await connection.evaluate('document.querySelector("#workbench-changes").textContent.trim()');
+      assert.match(changesText, /not a git repository|不是 Git 仓库|工作区干净/);
+      await connection.evaluate(`document.querySelector('[data-workbench-tab="trace"]').click()`);
+      await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && (document.querySelector("#workbench-trace-list")?.textContent ?? "").includes("运行") && !(document.querySelector("#workbench-trace-list")?.textContent ?? "").includes("正在读取")', 5000);
+      await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
+      await waitFor(connection, 'document.activeElement?.id === "workbench-toggle"', 3000);
+      return `${names.length} files listed, snapshot viewer (${workbenchShot} bytes), changes and trace tabs, Escape restored focus`;
+    });
+
     await runCheck("mobile-layout", "the mobile viewport has no overflow and a working sidebar toggle", async () => {
       await connection.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await sleep(300);

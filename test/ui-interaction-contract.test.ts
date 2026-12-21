@@ -424,6 +424,72 @@ test("@ mention selection attaches a bounded snapshot and respects attachment bu
   assert.equal(state.mentionSnapshots.size, 0);
 });
 
+test("the workbench switches tabs, hides panels and renders changes", () => {
+  const app = readFileSyncForTest();
+  const html = readFileSync(join(ui, "index.html"), "utf8");
+  assert.match(html, /id="workbench"/);
+  assert.match(html, /id="workbench-toggle"[^>]*aria-controls="workbench"[^>]*aria-expanded="false"/);
+  assert.match(html, /data-workbench-tab="files"/);
+  assert.match(html, /data-workbench-tab="changes"/);
+  assert.match(html, /data-workbench-tab="trace"/);
+  const start = app.indexOf("function selectWorkbenchTab");
+  const end = app.indexOf("async function loadWorkbenchFiles", start);
+  assert.ok(start >= 0 && end > start, "selectWorkbenchTab must exist");
+  const loaded: string[] = [];
+  const state: { workbenchTab?: string; workbenchFilesLoaded?: boolean } = { workbenchFilesLoaded: true };
+  const buttons = ["files", "changes", "trace"].map((name) => ({
+    dataset: { workbenchTab: name },
+    attributes: {} as Record<string, string>,
+    setAttribute(key: string, value: string) { this.attributes[key] = value; },
+  }));
+  const panels = ["files", "changes", "trace"].map((name) => ({ dataset: { workbenchPanel: name }, hidden: name !== "files" }));
+  const selectTab = runInNewContext(
+    `const state = stateRef;
+     const document = {
+       querySelectorAll(selector) { return selector === "[data-workbench-tab]" ? buttons : panels; },
+     };
+     const loadWorkbenchFiles = async () => { loaded.push("files"); };
+     const loadWorkbenchChanges = async () => { loaded.push("changes"); };
+     const loadWorkbenchTrace = async () => { loaded.push("trace"); };
+     ${app.slice(start, end)};
+     selectWorkbenchTab`,
+    { stateRef: state, buttons, panels, loaded },
+  ) as (tab: string) => void;
+  selectTab("changes");
+  assert.equal(state.workbenchTab, "changes");
+  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "true", "false"]);
+  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "0", "-1"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true]);
+  assert.deepEqual(loaded, ["changes"]);
+  selectTab("unknown");
+  assert.equal(state.workbenchTab, "files");
+  assert.deepEqual(loaded, ["changes"]);
+
+  const renderStart = app.indexOf("function renderWorkbenchChanges");
+  const renderEnd = app.indexOf("async function loadWorkbenchTrace", renderStart);
+  assert.ok(renderStart >= 0 && renderEnd > renderStart, "renderWorkbenchChanges must exist");
+  const rendered = runInNewContext(
+    `class HTMLElement {}
+     const host = new HTMLElement();
+     host.innerHTML = "";
+     const meta = new HTMLElement();
+     meta.textContent = "";
+     const escape = (value) => String(value ?? "").replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[character]));
+     const diffMarkup = (code) => "<diff>" + code + "</diff>";
+     const $ = (id) => id === "workbench-changes" ? host : meta;
+     ${app.slice(renderStart, renderEnd)};
+     ({ render: renderWorkbenchChanges, host, meta })`,
+    {},
+  ) as { render: (result: Record<string, unknown>) => void; host: { innerHTML: string }; meta: { textContent: string } };
+  rendered.render({ available: true, status: " M tracked.txt", diff: "@@ -1 +1 @@\\n-a\\n+b", stagedDiff: "", log: "abc first", truncated: false });
+  assert.match(rendered.host.innerHTML, /<diff>/);
+  assert.match(rendered.host.innerHTML, /状态/);
+  assert.match(rendered.host.innerHTML, /最近提交/);
+  assert.match(rendered.meta.textContent, /工作区状态与差异/);
+  rendered.render({ available: false, reason: "not a git repository" });
+  assert.match(rendered.host.innerHTML, /not a git repository/);
+});
+
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {
   const app = readFileSyncForTest();
   const start = app.indexOf("function handleSlashKeydown");

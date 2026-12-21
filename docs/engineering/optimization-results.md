@@ -15,10 +15,16 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
+
+- **Claim.** The `工作台` toggle opens a read-only three-tab panel — bounded files with snapshots, git status/diffs/log, and recent run traces — as a third column on wide screens and an overlay drawer on narrow screens, with arrow-key tabs, Escape/focus restoration and a command-palette entry.
+- **Evidence.** Companion API suite passed **39/39**; focused UI suite passed **73/73**; `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks in 2.5s with four screenshots and 0 console errors, including the workbench file viewer, changes and trace tabs and Escape focus restoration; the full suite passed **1797/1797** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread) · [Execution](optimizations.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread)
+
 ## 2026-12-21 — Desktop browser checks run against the served shell
 
-- **Claim.** `npm run browser:e2e` drives the page Companion actually serves in headless Chrome, passes 16 real-browser checks and writes inspectable screenshots plus JSON/text reports; it caught and now guards missing stylesheet routes, an auth allow-list gap, and a squeezed mobile composer.
-- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **16/16** checks with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and three screenshots (`desktop-light.png`, `desktop-dark.png`, `mobile-light.png`); Companion API suite passed **37/37**; helper tests passed **3/3**; the full suite passed **1794/1794** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Claim.** `npm run browser:e2e` drives the page Companion actually serves in headless Chrome, passes 17 real-browser checks and writes inspectable screenshots plus JSON/text reports; it caught and now guards missing stylesheet routes, an auth allow-list gap, and a squeezed mobile composer.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and four screenshots (`desktop-light.png`, `desktop-dark.png`, `desktop-workbench.png`, `mobile-light.png`); Companion API suite passed **37/37** at that commit; helper tests passed **3/3**; the full suite passed **1794/1794** at that commit with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell) · [Execution](optimizations.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell)
 
 ## 2026-12-21 — Mentioned text files arrive as a bounded snapshot

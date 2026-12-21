@@ -462,7 +462,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   // 缺少源码已经在调用的函数，第一次点击就以 "Can't find variable" 失败。每次请求重读只花
   // 几次文件读取，却能让窗口显示磁盘上真正的源码。
   const reloadClientAssets = process.env.CLONE_AI_DEV_MODE === "1";
-  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss] = await Promise.all([
+  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss] = await Promise.all([
     readFile(clientPath, "utf8"),
     readFile(join(clientDirectory, "style.css"), "utf8"),
     readFile(join(clientDirectory, "components.css"), "utf8"),
@@ -477,8 +477,9 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     readFile(join(clientDirectory, "dark-theme.css"), "utf8"),
     readFile(join(clientDirectory, "command-palette.css"), "utf8"),
     readFile(join(clientDirectory, "slash-menu.css"), "utf8"),
+    readFile(join(clientDirectory, "workbench.css"), "utf8"),
   ]);
-  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss };
+  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss };
   const clientPathFor = {
     client: clientPath,
     clientCss: join(clientDirectory, "style.css"),
@@ -494,6 +495,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     darkThemeCss: join(clientDirectory, "dark-theme.css"),
     commandPaletteCss: join(clientDirectory, "command-palette.css"),
     slashMenuCss: join(clientDirectory, "slash-menu.css"),
+    workbenchCss: join(clientDirectory, "workbench.css"),
   } as const;
   const serveAsset = async (key: keyof typeof clientAssets): Promise<string> => (
     reloadClientAssets ? await readFile(clientPathFor[key], "utf8").catch(() => clientAssets[key]) : clientAssets[key]
@@ -824,6 +826,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
             ...(request.url === "/dark-theme.css" ? { darkThemeCss: await serveAsset("darkThemeCss") } : {}),
             ...(request.url === "/command-palette.css" ? { commandPaletteCss: await serveAsset("commandPaletteCss") } : {}),
             ...(request.url === "/slash-menu.css" ? { slashMenuCss: await serveAsset("slashMenuCss") } : {}),
+            ...(request.url === "/workbench.css" ? { workbenchCss: await serveAsset("workbenchCss") } : {}),
           }
         : {};
       await handleRequest(request, response, {
@@ -851,6 +854,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         darkThemeCss,
         commandPaletteCss,
         slashMenuCss,
+        workbenchCss,
         ...fresh,
         schedules,
         sessions,
@@ -1004,6 +1008,7 @@ async function handleRequest(
     darkThemeCss: string;
     commandPaletteCss: string;
     slashMenuCss: string;
+    workbenchCss: string;
     schedules: ScheduleStore;
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
@@ -1109,6 +1114,11 @@ async function handleRequest(
   if (request.method === "GET" && url.pathname === "/slash-menu.css") {
     response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
     response.end(context.slashMenuCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/workbench.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.workbenchCss);
     return;
   }
   if (request.method === "GET" && url.pathname === "/app.js") {
@@ -1366,6 +1376,74 @@ async function handleRequest(
         return;
       }
       refuse(500, error instanceof Error ? error.message : "The file snapshot read failed.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/changes") {
+    // Read-only repository context for the side panel: the same git tools the
+    // Agent uses, clipped so a large diff cannot flood the workbench.
+    // 工作台的只读仓库上下文：复用 Agent 使用的 git 工具，并截断以免大 diff 淹没工作台。
+    const limit = 60_000;
+    const clip = (text: string): { text: string; truncated: boolean } => (
+      text.length > limit ? { text: `${text.slice(0, limit)}\n…`, truncated: true } : { text, truncated: false }
+    );
+    try {
+      const [status, working, staged, log] = await Promise.all([
+        runTool("git_status", {}, { cwd: context.workspacePath }),
+        runTool("git_diff", {}, { cwd: context.workspacePath }),
+        runTool("git_diff", { staged: true }, { cwd: context.workspacePath }),
+        runTool("git_log", { limit: 12 }, { cwd: context.workspacePath }),
+      ]);
+      if (status.isError) {
+        sendJson(response, 200, {
+          available: false,
+          reason: status.text,
+          status: "",
+          diff: "",
+          stagedDiff: "",
+          log: "",
+          truncated: false,
+        });
+        return;
+      }
+      const workingClip = clip(working.text);
+      const stagedClip = clip(staged.text);
+      const logClip = clip(log.text);
+      sendJson(response, 200, {
+        available: true,
+        reason: "",
+        status: status.text,
+        diff: workingClip.text,
+        stagedDiff: stagedClip.text,
+        log: logClip.text,
+        truncated: workingClip.truncated || stagedClip.truncated || logClip.truncated,
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench changes could not be read." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/traces") {
+    try {
+      const view = await loadRuntimeView(context.dataDirectory);
+      const deletedRunIds = await context.sessions.deletedRunIds();
+      const deletedConversationIds = new Set((await context.sessions.deletedConversations()).map((entry) => entry.id));
+      const derived = mainAgentRunConversations(view.events);
+      const runs = view.runs
+        .filter((run) => !deletedRunIds.has(run.id) && !deletedConversationIds.has(derived.get(run.id) ?? ""))
+        .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+        .slice(0, 20)
+        .map((run) => ({
+          runId: run.id,
+          title: view.tasks[run.taskId]?.title ?? "未命名任务",
+          status: run.status,
+          updatedAt: run.updatedAt,
+        }));
+      sendJson(response, 200, { runs });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench traces could not be read." });
     }
     return;
   }

@@ -26,12 +26,24 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
+
+- **目标 / 假设：** 给所有者提供 Codex/Claude 风格的工作区上下文：受边界约束的文件与快照、只读 git 变更与最近运行轨迹，且不离开对话、不新增写权限。
+- **取舍：** [右侧工作台把文件、变更与轨迹放在对话旁边](../architecture/trade-offs.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边)。
+- **变更：** `apps/desktop/ui/index.html` 增加顶栏 `工作台` 开关、三标签面板与遮罩；`apps/desktop/ui/workbench.css` 在 1080px 以上为第四列网格、以下为覆盖抽屉；`apps/desktop/ui/app.js` 新增 `setWorkbenchOpen`、`selectWorkbenchTab`、`loadWorkbenchFiles`、`openWorkbenchFile`、`loadWorkbenchChanges`、`renderWorkbenchChanges`、`loadWorkbenchTrace`、`openWorkbenchTrace`、标签方向键、Escape/焦点恢复与命令面板入口；`src/companion-server.ts` 新增 `GET /api/workbench/changes` 与 `GET /api/workbench/traces` 并提供 `workbench.css`；`src/companion-auth.ts` 放行新样式表；`test/companion-control-plane.test.ts`、`test/ui-interaction-contract.test.ts` 与 `scripts/desktop-browser-check.mjs` 覆盖 API、标签契约与真实浏览器流程。
+- **Eval：** Companion API 套件通过 **39/39**；聚焦 UI 套件通过 **73/73**；`npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，四张截图与 0 控制台错误（列出 2 个文件、渲染 `MentionPicker.ts` 快照、变更标签显示非 git 工作区提示、轨迹标签可加载、Escape 恢复焦点）；完整套件通过 **1797/1797**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API、UI 契约与真实浏览器 eval。
+- **执行链路：** 差距复盘确认文件/diff/轨迹的读取能力都已存在于 Companion API。主 Agent 写取舍，加入两个读取端点与资源接线，构建面板标记、样式与状态/渲染函数，补 API 与 VM 测试，在 Chrome CDP 检查里加入工作台走查与截图，修正一个会匹配加载占位文本的等待条件，最后运行完整套件。未产生 Provider 成本。
+- **优点：** 不离开对话即可查看文件、git 变更与运行轨迹；文件沿用提及根目录、受保护路径拒绝与快照限制；git 保持只读且截断；宽屏列与移动端抽屉都通过真实浏览器检查；Escape 与标签方向键与外壳其余部分一致。
+- **缺点 / 下次：** 面板只读——没有编辑器、终端或实时 diff 流；文件列表受提及 API 的 30 条上限限制；变更标签显示整仓输出而非单次运行 diff。
+- **推翻条件：** 若所有者需要编辑、终端或多文件搜索，则用独立工作区窗口替换该工作台；若某个标签与设置审计页重复且无人使用，则移除它。
+
 ### 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
 
 - **目标 / 假设：** 让浏览器验证可重复，并指向 Companion 真正提供的页面，使缺失资源、无名控件、对比度失败、焦点泄漏与移动端布局回归由命令失败暴露，而不是停留在报告里。
 - **取舍：** [桌面浏览器检查针对真实服务页面运行](../architecture/trade-offs.zh-CN.md#2026-12-21--桌面浏览器检查针对真实服务页面运行)。
-- **变更：** `scripts/desktop-browser-check.mjs`（附 `.d.mts`）启动临时 Companion 服务，以 `--remote-debugging-port=0` 启动无头 Chrome，经 DevTools Protocol 驱动页面，执行 16 项检查并写出 `report.json`、`report.txt` 与三张 PNG 截图。`src/companion-server.ts` 与 `src/companion-auth.ts` 现在提供并放行 `tokens.css`、`dark-theme.css`、`command-palette.css` 与 `slash-menu.css`；`apps/desktop/ui/components.css` 让移动端 composer 选项标签保持单行并把通知移到输入框上方；`package.json` 新增 `browser:e2e`；`.github/workflows/ci.yml` 以 `CLONE_AI_CHROME_NO_SANDBOX=1` 运行它；`test/companion-control-plane.test.ts` 与 `test/desktop-browser-check.test.ts` 钉住资源服务与辅助函数。
-- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 3.0 秒内通过 **16/16** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与三张截图；Companion API 套件通过 **37/37**；浏览器脚本辅助套件通过 **3/3**；完整套件通过 **1794/1794**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。资源修复前，四项对比度检查因 token 为空失败，移动端截图显示 `模型`/`强度` 标签换行。
+- **变更：** `scripts/desktop-browser-check.mjs`（附 `.d.mts`）启动临时 Companion 服务，以 `--remote-debugging-port=0` 启动无头 Chrome，经 DevTools Protocol 驱动页面，执行 17 项检查并写出 `report.json`、`report.txt` 与四张 PNG 截图。`src/companion-server.ts` 与 `src/companion-auth.ts` 现在提供并放行 `tokens.css`、`dark-theme.css`、`command-palette.css` 与 `slash-menu.css`；`apps/desktop/ui/components.css` 让移动端 composer 选项标签保持单行并把通知移到输入框上方；`package.json` 新增 `browser:e2e`；`.github/workflows/ci.yml` 以 `CLONE_AI_CHROME_NO_SANDBOX=1` 运行它；`test/companion-control-plane.test.ts` 与 `test/desktop-browser-check.test.ts` 钉住资源服务与辅助函数。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与四张截图；Companion API 套件在该提交通过 **37/37**；浏览器脚本辅助套件通过 **3/3**；完整套件在该提交通过 **1794/1794**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。资源修复前，四项对比度检查因 token 为空失败，移动端截图显示 `模型`/`强度` 标签换行。
 - **Benchmark run：** 未运行 Provider benchmark；这是确定性的真实浏览器 eval 加 Node 测试。
 - **执行链路：** 在真实 Companion 预览上验证提及快照时发现页面没有样式；主 Agent 写 CDP 探针，找到硬编码资源表与鉴权白名单遗漏，修复两处，构建完整的 16 项检查脚本，修复它暴露的移动端 composer 与通知样式，补单测与 CI 步骤，最后运行完整套件。本地使用 Chrome 159；未产生 Provider 成本。
 - **优点：** 验证现在针对真实服务的页面；新资源只在 HTML 接线却漏在服务端或鉴权清单的回归由免 token 资源请求测试钉住；三张截图提供可检查的记录；无浏览器环境以跳过报告诚实退出。

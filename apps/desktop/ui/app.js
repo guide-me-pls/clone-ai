@@ -121,6 +121,12 @@ const state = {
   mentionIndex: 0,
   mentionQuery: null,
   mentionSnapshots: new Set(),
+  workbenchOpen: false,
+  workbenchTab: "files",
+  workbenchFiles: [],
+  workbenchFileQuery: "",
+  workbenchFilesLoaded: false,
+  workbenchTraces: [],
   theme: "system",
 };
 // Matches the server parser and the Claude apps' per-message cap.
@@ -3976,6 +3982,7 @@ function commandPaletteCommands(query = "") {
   return [
     { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
+    { id: "workbench", label: "打开工作台", detail: "文件、变更与运行轨迹", icon: "layers", run: () => setWorkbenchOpen(true) },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
     { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
     { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
@@ -5095,6 +5102,192 @@ function moveSettingsFocus(direction) {
   target.focus();
 }
 
+let workbenchFileTimer = null;
+
+function workbenchTabButton(tab) {
+  return document.querySelector(`[data-workbench-tab="${tab}"]`);
+}
+
+function setWorkbenchOpen(open) {
+  if (state.workbenchOpen === open) return;
+  state.workbenchOpen = open;
+  document.body.classList.toggle("workbench-open", open);
+  const panel = $("workbench");
+  if (panel instanceof HTMLElement) panel.hidden = !open;
+  const backdrop = $("workbench-backdrop");
+  if (backdrop instanceof HTMLElement) backdrop.hidden = !open;
+  const toggle = $("workbench-toggle");
+  if (toggle instanceof HTMLElement) {
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "关闭工作台" : "打开工作台");
+  }
+  if (open) {
+    selectWorkbenchTab(state.workbenchTab);
+    const tab = workbenchTabButton(state.workbenchTab);
+    if (tab instanceof HTMLElement) tab.focus();
+  } else if (toggle instanceof HTMLElement) {
+    toggle.focus();
+  }
+}
+
+function selectWorkbenchTab(tab) {
+  const next = ["files", "changes", "trace"].includes(tab) ? tab : "files";
+  state.workbenchTab = next;
+  for (const button of document.querySelectorAll("[data-workbench-tab]")) {
+    const selected = button.dataset.workbenchTab === next;
+    button.setAttribute("aria-selected", String(selected));
+    button.setAttribute("tabindex", selected ? "0" : "-1");
+  }
+  for (const panel of document.querySelectorAll("[data-workbench-panel]")) {
+    panel.hidden = panel.dataset.workbenchPanel !== next;
+  }
+  if (next === "files" && !state.workbenchFilesLoaded) void loadWorkbenchFiles();
+  if (next === "changes") void loadWorkbenchChanges();
+  if (next === "trace") void loadWorkbenchTrace();
+}
+
+async function loadWorkbenchFiles(query = state.workbenchFileQuery) {
+  const list = $("workbench-file-list");
+  if (list instanceof HTMLElement && !state.workbenchFilesLoaded) list.innerHTML = `<p class="workbench-empty">正在读取工作区文件…</p>`;
+  try {
+    const suffix = typeof query === "string" && query.trim().length > 0 ? `?q=${encodeURIComponent(query.trim())}` : "";
+    const result = await api(`/api/mentions${suffix}`);
+    state.workbenchFiles = Array.isArray(result?.mentions) ? result.mentions : [];
+    state.workbenchFilesLoaded = true;
+    renderWorkbenchFiles();
+  } catch (error) {
+    if (list instanceof HTMLElement) list.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取工作区文件失败。")}</p>`;
+  }
+}
+
+function renderWorkbenchFiles() {
+  const list = $("workbench-file-list");
+  if (!(list instanceof HTMLElement)) return;
+  if (state.workbenchFiles.length === 0) {
+    list.innerHTML = `<p class="workbench-empty">没有匹配的工作区文件。</p>`;
+    return;
+  }
+  list.innerHTML = state.workbenchFiles.map((item, index) => `<button class="workbench-item" type="button" data-workbench-file="${index}"><span>${escape(item.path)}</span><small>${escape(item.rootNote || "")}</small></button>`).join("");
+}
+
+async function openWorkbenchFile(index) {
+  const item = state.workbenchFiles[index];
+  const list = $("workbench-file-list");
+  const viewer = $("workbench-file-viewer");
+  const content = $("workbench-file-content");
+  if (item === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
+  list.hidden = true;
+  viewer.hidden = false;
+  content.textContent = "正在读取文件…";
+  const name = $("workbench-file-name");
+  const meta = $("workbench-file-meta");
+  if (name instanceof HTMLElement) name.textContent = item.value ?? item.path;
+  if (meta instanceof HTMLElement) meta.textContent = "";
+  try {
+    const snapshot = await api(`/api/mentions/snapshot?root=${encodeURIComponent(item.root)}&path=${encodeURIComponent(item.path)}`);
+    content.textContent = snapshot.text;
+    if (meta instanceof HTMLElement) meta.textContent = `${formatBytes(snapshot.bytes)}${snapshot.truncated === true ? " · 已截断" : ""}`;
+  } catch (error) {
+    content.textContent = error instanceof Error ? error.message : "读取文件失败。";
+  }
+}
+
+function closeWorkbenchFile() {
+  const list = $("workbench-file-list");
+  const viewer = $("workbench-file-viewer");
+  if (viewer instanceof HTMLElement) viewer.hidden = true;
+  if (list instanceof HTMLElement) list.hidden = false;
+}
+
+async function loadWorkbenchChanges() {
+  const host = $("workbench-changes");
+  if (!(host instanceof HTMLElement)) return;
+  host.innerHTML = `<p class="workbench-empty">正在读取工作区变更…</p>`;
+  try {
+    renderWorkbenchChanges(await api("/api/workbench/changes"));
+  } catch (error) {
+    host.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取工作区变更失败。")}</p>`;
+  }
+}
+
+function renderWorkbenchChanges(result) {
+  const host = $("workbench-changes");
+  const meta = $("workbench-changes-meta");
+  if (!(host instanceof HTMLElement)) return;
+  if (result?.available !== true) {
+    if (meta instanceof HTMLElement) meta.textContent = "Git 工作区";
+    host.innerHTML = `<p class="workbench-empty">${escape(result?.reason || "当前工作区不是 Git 仓库，或 Git 不可用。")}</p>`;
+    return;
+  }
+  const status = String(result.status ?? "").trim();
+  if (meta instanceof HTMLElement) meta.textContent = status.length > 0 ? "工作区状态与差异" : "没有未提交的改动";
+  const sections = [];
+  if (status.length > 0) sections.push(`<section class="workbench-section"><h3>状态</h3><pre>${escape(status)}</pre></section>`);
+  const diff = String(result.diff ?? "");
+  if (diff.length > 0) sections.push(`<section class="workbench-section"><h3>工作区改动</h3><div class="workbench-diff">${diffMarkup(diff)}</div></section>`);
+  const staged = String(result.stagedDiff ?? "");
+  if (staged.length > 0) sections.push(`<section class="workbench-section"><h3>已暂存</h3><div class="workbench-diff">${diffMarkup(staged)}</div></section>`);
+  const log = String(result.log ?? "").trim();
+  if (log.length > 0) sections.push(`<section class="workbench-section"><h3>最近提交</h3><pre>${escape(log)}</pre></section>`);
+  host.innerHTML = sections.length === 0
+    ? `<p class="workbench-empty">工作区干净，没有未提交的改动。</p>`
+    : `${sections.join("")}${result.truncated === true ? `<p class="workbench-empty">部分输出过长已截断。</p>` : ""}`;
+}
+
+async function loadWorkbenchTrace() {
+  const host = $("workbench-trace-list");
+  if (!(host instanceof HTMLElement)) return;
+  host.innerHTML = `<p class="workbench-empty">正在读取最近运行…</p>`;
+  try {
+    const result = await api("/api/workbench/traces");
+    state.workbenchTraces = Array.isArray(result?.runs) ? result.runs : [];
+    renderWorkbenchTraceList();
+  } catch (error) {
+    host.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取运行记录失败。")}</p>`;
+  }
+}
+
+function renderWorkbenchTraceList() {
+  const host = $("workbench-trace-list");
+  if (!(host instanceof HTMLElement)) return;
+  if (state.workbenchTraces.length === 0) {
+    host.innerHTML = `<p class="workbench-empty">还没有运行记录。</p>`;
+    return;
+  }
+  host.innerHTML = state.workbenchTraces.map((run, index) => `<button class="workbench-item" type="button" data-workbench-trace="${index}"><span>${escape(run.title || "未命名任务")}</span><small>${escape(run.status || "")} · ${escape(run.updatedAt || "")}</small></button>`).join("");
+}
+
+async function openWorkbenchTrace(index) {
+  const run = state.workbenchTraces[index];
+  const list = $("workbench-trace-list");
+  const viewer = $("workbench-trace-viewer");
+  const items = $("workbench-trace-items");
+  if (run === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(items instanceof HTMLElement)) return;
+  list.hidden = true;
+  viewer.hidden = false;
+  items.innerHTML = `<li class="workbench-trace-item"><span>正在读取轨迹…</span></li>`;
+  const title = $("workbench-trace-title");
+  const meta = $("workbench-trace-meta");
+  if (title instanceof HTMLElement) title.textContent = run.title || run.runId;
+  if (meta instanceof HTMLElement) meta.textContent = run.status || "";
+  try {
+    const result = await api(`/api/runs/${encodeURIComponent(run.runId)}/trace`);
+    const trace = Array.isArray(result?.items) ? result.items : [];
+    items.innerHTML = trace.length === 0
+      ? `<li class="workbench-trace-item"><span>没有轨迹事件。</span></li>`
+      : trace.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label || item.type || "事件")}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at || "")}</time></li>`).join("");
+  } catch (error) {
+    items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : "读取轨迹失败。")}</span></li>`;
+  }
+}
+
+function closeWorkbenchTrace() {
+  const list = $("workbench-trace-list");
+  const viewer = $("workbench-trace-viewer");
+  if (viewer instanceof HTMLElement) viewer.hidden = true;
+  if (list instanceof HTMLElement) list.hidden = false;
+}
+
 function openSettings() {
   const previous = document.activeElement;
   if (previous instanceof HTMLElement) state.settingsReturnFocus = previous;
@@ -5323,6 +5516,54 @@ function setSidebarOpen(open) {
 $("menu-open").addEventListener("click", () => setSidebarOpen(true));
 $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
 $("settings-close").addEventListener("click", closeSettings);
+$("workbench-toggle")?.addEventListener("click", () => setWorkbenchOpen(!state.workbenchOpen));
+$("workbench-close")?.addEventListener("click", () => setWorkbenchOpen(false));
+$("workbench-backdrop")?.addEventListener("click", () => setWorkbenchOpen(false));
+document.querySelector(".workbench-tabs")?.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target.closest("[data-workbench-tab]") : null;
+  if (target instanceof HTMLElement && target.dataset.workbenchTab !== undefined) selectWorkbenchTab(target.dataset.workbenchTab);
+});
+document.querySelector(".workbench-tabs")?.addEventListener("keydown", (event) => {
+  if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
+  const tabs = [...document.querySelectorAll("[data-workbench-tab]")];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  let next = index;
+  if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+  else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = tabs.length - 1;
+  else return;
+  event.preventDefault();
+  const tab = tabs[next]?.dataset.workbenchTab;
+  if (tab !== undefined) {
+    selectWorkbenchTab(tab);
+    const button = workbenchTabButton(tab);
+    if (button instanceof HTMLElement) button.focus();
+  }
+});
+$("workbench-file-query")?.addEventListener("input", (event) => {
+  state.workbenchFileQuery = event.target instanceof HTMLInputElement ? event.target.value : "";
+  state.workbenchFilesLoaded = false;
+  if (workbenchFileTimer !== null) clearTimeout(workbenchFileTimer);
+  workbenchFileTimer = window.setTimeout(() => {
+    workbenchFileTimer = null;
+    void loadWorkbenchFiles(state.workbenchFileQuery);
+  }, 160);
+});
+$("workbench-files-refresh")?.addEventListener("click", () => { state.workbenchFilesLoaded = false; void loadWorkbenchFiles(); });
+$("workbench-changes-refresh")?.addEventListener("click", () => { void loadWorkbenchChanges(); });
+$("workbench-trace-refresh")?.addEventListener("click", () => { void loadWorkbenchTrace(); });
+$("workbench-file-list")?.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-workbench-file]") : null;
+  if (button instanceof HTMLElement) void openWorkbenchFile(Number(button.dataset.workbenchFile));
+});
+$("workbench-file-back")?.addEventListener("click", closeWorkbenchFile);
+$("workbench-trace-list")?.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-workbench-trace]") : null;
+  if (button instanceof HTMLElement) void openWorkbenchTrace(Number(button.dataset.workbenchTrace));
+});
+$("workbench-trace-back")?.addEventListener("click", closeWorkbenchTrace);
 $("settings-modal").addEventListener("click", (event) => { const button = event.target.closest("[data-settings-section]"); if (button) selectSettingsSection(button.dataset.settingsSection); });
 $("whatsapp-binding-form").addEventListener("submit", (event) => { event.preventDefault(); void saveWhatsAppBinding(); });
 $("whatsapp-binding-form").addEventListener("input", () => { state.whatsappDirty = true; });
@@ -5554,10 +5795,12 @@ document.addEventListener("keydown", (event) => {
       closeCommandPalette();
       return;
     }
+    const modalOpen = $("settings-modal")?.getAttribute("aria-hidden") === "false" || $("schedule-modal")?.getAttribute("aria-hidden") === "false";
     setSidebarOpen(false);
     closeSchedules();
     closeSettings();
     setConversationOutline(false);
+    if (!modalOpen && state.workbenchOpen) setWorkbenchOpen(false);
   }
 });
 function updateScrollBottom() { const viewport = $("conversation"); const far = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 160; $("scroll-bottom").classList.toggle("visible", far); }

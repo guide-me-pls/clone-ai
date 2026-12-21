@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -61,7 +62,7 @@ test("every stylesheet and script the served page links to is served without a t
   const { url } = await companion(t);
   const html = await (await fetch(`${url}/`)).text();
   const assets = [...html.matchAll(/(?:href|src)="\.\/([^"]+\.(?:css|js))"/g)].map((match) => match[1] ?? "");
-  for (const required of ["tokens.css", "dark-theme.css", "command-palette.css", "slash-menu.css", "app.js"]) {
+  for (const required of ["tokens.css", "dark-theme.css", "command-palette.css", "slash-menu.css", "workbench.css", "app.js"]) {
     assert.ok(assets.includes(required), `${required} must be linked from the page`);
   }
   for (const asset of assets) {
@@ -140,6 +141,46 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   assert.equal(missing.status, 404);
   const anonymous = await fetch(`${url}/api/mentions/snapshot?root=${root}&path=src%2Fapp.ts`);
   assert.equal(anonymous.status, 401);
+});
+
+test("workbench endpoints expose read-only git changes and recent runs", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "tracked.txt"), "one\n");
+  execFileSync("git", ["add", "tracked.txt"], { cwd: workspacePath });
+  execFileSync("git", [
+    "-c", "user.email=test@example.com",
+    "-c", "user.name=Test",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "first",
+  ], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "tracked.txt"), "one\ntwo\n");
+
+  const changes = await companionFetch(url, token, "/api/workbench/changes");
+  assert.equal(changes.status, 200);
+  const body = await changes.json() as { available: boolean; status: string; diff: string; log: string; truncated: boolean };
+  assert.equal(body.available, true);
+  assert.match(body.status, /tracked\.txt/);
+  assert.match(body.diff, /\+two/);
+  assert.match(body.log, /first/);
+  assert.equal(body.truncated, false);
+
+  const traces = await companionFetch(url, token, "/api/workbench/traces");
+  assert.equal(traces.status, 200);
+  const traceBody = await traces.json() as { runs: unknown[] };
+  assert.ok(Array.isArray(traceBody.runs));
+  const anonymous = await fetch(`${url}/api/workbench/changes`);
+  assert.equal(anonymous.status, 401);
+});
+
+test("workbench changes report a non-git workspace without failing", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  await writeFile(join(workspacePath, "note.txt"), "hello\n");
+  const response = await companionFetch(url, token, "/api/workbench/changes");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { available: boolean; reason: string };
+  assert.equal(body.available, false);
+  assert.ok(body.reason.length > 0);
 });
 
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {

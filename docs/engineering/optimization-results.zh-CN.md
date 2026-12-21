@@ -11,10 +11,16 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
+
+- **主张。** 顶栏 `工作台` 开关打开只读三标签面板——受边界约束的文件与快照、git 状态/diff/日志、最近运行轨迹——宽屏为第三列、窄屏为覆盖抽屉，支持标签方向键、Escape/焦点恢复与命令面板入口。
+- **证据。** Companion API 套件通过 **39/39**；聚焦 UI 套件通过 **73/73**；`npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，四张截图与 0 控制台错误，包括工作台文件查看器、变更与轨迹标签及 Escape 焦点恢复；完整套件通过 **1797/1797**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边) · [执行链路](optimizations.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边)
+
 ## 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
 
-- **主张。** `npm run browser:e2e` 在无头 Chrome 中驱动 Companion 真正提供的页面，通过 16 项真实浏览器检查，并写出可检查的截图与 JSON/文本报告；它发现并继续守护缺失样式表路由、鉴权白名单遗漏与移动端 composer 挤压。
-- **证据。** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **16/16** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与三张截图（`desktop-light.png`、`desktop-dark.png`、`mobile-light.png`）；Companion API 套件通过 **37/37**；辅助测试通过 **3/3**；完整套件通过 **1794/1794**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。
+- **主张。** `npm run browser:e2e` 在无头 Chrome 中驱动 Companion 真正提供的页面，通过 17 项真实浏览器检查，并写出可检查的截图与 JSON/文本报告；它发现并继续守护缺失样式表路由、鉴权白名单遗漏与移动端 composer 挤压。
+- **证据。** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **17/17** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与四张截图（`desktop-light.png`、`desktop-dark.png`、`desktop-workbench.png`、`mobile-light.png`）；Companion API 套件在该提交通过 **37/37**；辅助测试通过 **3/3**；完整套件在该提交通过 **1794/1794**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-21--桌面浏览器检查针对真实服务页面运行) · [执行链路](optimizations.zh-CN.md#2026-12-21--桌面浏览器检查针对真实服务页面运行)
 
 ## 2026-12-21 —— 提及的文本文件附带受边界约束的快照
