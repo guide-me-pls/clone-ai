@@ -6,6 +6,32 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-21 — Coding and owner summaries carry pass^k consistency
+
+**Decision.** Extend the shared `RunSummary` with an optional `consistency`
+object derived from the repeated trials/samples a runner already writes:
+`passAllRate` (every repeat of a task passed), per-task `passRate`/`passAll`
+and the variance of per-task pass rates. Coding counts timeouts and
+infrastructure errors as failed consistency trials; owner counts every
+recorded sample. Older records without the field stay valid.
+
+**Evidence.** `benchmark/dimensions.yaml` lists coding and owner as lacking a
+pass^k/variance summary. Both runners already repeat tasks, but their
+aggregate pass rate hides flaky tasks: one task passing once out of three and
+another passing three out of three look the same as two tasks at two out of
+three. The domain suites now report `consistencyOf` from the same helper.
+
+**Alternatives rejected.** (a) A post-hoc script over saved JSON: the record
+itself would still lack the signal and every consumer would duplicate it.
+(b) Excluding infrastructure errors from consistency: the reliability of a
+run includes whether its trials executed at all. (c) Changing scoring or
+baseline comparison: this is an additional observation, not a new gate.
+
+**Reversal condition.** Remove the field if consumers require the exact old
+summary shape, or replace it with higher-order pass^k once routine runs use
+more than three repeats. Revisit the infrastructure-error rule if a runner
+starts recording retries that should not count as failures.
+
 ## 2026-12-21 — Integrity probes use synthetic canaries and workspace state, not a judge model
 
 **Decision.** Add `benchmark/integrity/` with twelve deterministic probes:
