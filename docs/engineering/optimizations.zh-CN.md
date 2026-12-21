@@ -26,12 +26,24 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-21 —— 运行 diff 把 Journal 证据与写入调用映射到当前 git 变更
+
+- **目标 / 假设：** 让某个 Run 的轨迹直接显示该 Run 写过的文件及其当前 git 补丁，而不是让所有者从整仓 diff 或工具调用行里猜。
+- **取舍：** [运行 diff 把 Journal 证据与写入调用映射到当前 git 变更](../architecture/trade-offs.zh-CN.md#2026-12-21--运行-diff-把-journal-证据与写入调用映射到当前-git-变更)。
+- **变更：** `src/companion-server.ts` 新增鉴权 `GET /api/runs/:id/diff`，从写入类 `agent.tool_started` 的 JSON 摘要与 `evidence.recorded` locator 收集候选，经规范化与受保护路径校验限定在工作区内（最多 20 个），匹配 `git_status --porcelain` 路径（含子目录后缀），工作区与暂存区补丁各截断至 40,000 字符，并规范化掉 `(no output)` 与 `--stat` 头；`apps/desktop/ui/index.html`、`apps/desktop/ui/app.js`、`apps/desktop/ui/workbench.css` 新增 `#workbench-trace-diff` 与 `renderWorkbenchRunDiff`，以可折叠逐文件 diff 渲染。在 `scripts/desktop-browser-check.mjs` 中把工作区变成真实 git 仓库并预置一条已完成写入 Run，还暴露并修复了任务视图的标题层级（证据里的 `h5` 改为 `h2.activity-subheading`）与剩余亮/暗对比度问题（`clone-text`、`trace-row b`、`evidence-row code`、`activity-card h5`、`message.clone .message-heading b`、`trace-sequence`）。`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 钉住端点与渲染器。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **20/20** 项检查、**6** 张截图，耗时 10.3 秒：工作台变更标签显示真实 `MentionPicker.ts` 改动，轨迹标签加载预置 Run 并渲染 `本次运行的改动（1）` 与 `diff --git` 补丁，审计覆盖亮色 **700**、暗色 **799** 个文本节点且 0 违规；Companion API 套件 **41/41**；聚焦 UI 套件 **75/75**；浏览器脚本辅助套件 **6/6**；完整套件通过 **1804/1804**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API、UI 契约与真实浏览器 eval。
+- **执行链路：** 剩余差距复盘提出工作台单次运行 diff。主 Agent 写取舍，实现端点与轨迹 diff 渲染器，补 API 与 VM 测试，然后把浏览器 harness 的工作区改成真实 git 仓库并预置写入 Run；首轮浏览器运行发现空态等待条件错误、`h1 → h5` 标题跳跃与多处任务视图暗色对比度失败，分别用语义 token 与证据 `h2` 子标题修复，截图复核又发现 `(no output)` 暂存块与 `--stat` 头，由服务端规范化修复。未产生 Provider 成本。
+- **优点：** 某个 Run 的轨迹现在无需混入无关所有者修改即可回答“这次运行改了哪些文件、怎么改的”；候选限定在工作区且有界；未跟踪文件只打标记不暴露正文；预置 Run 让浏览器审计在亮暗两套主题下覆盖真实任务视图。
+- **缺点 / 下次：** 归因依赖写入工具参数摘要与证据 locator，仅通过 shell 命令或未知适配器改文件的 Run 不会归因；diff 对比当前工作区而不是 Run 完成时的快照；暂存与未暂存补丁分开展示，未合并统计行。
+- **推翻条件：** 若 Runtime 开始记录权威的逐 Run 改动文件列表或逐 Run 快照，则改为直接读取；若出现新的写文件工具或适配器特有参数名，则扩展路径提取。
+
 ### 2026-12-21 —— 可访问性与截图像素检查为桌面外壳设闸
 
 - **目标 / 假设：** 让对比度、ARIA 接线与渲染像素成为每个设置分区、工作台标签和主题的通过/失败条件，并修复审计暴露出的真实低对比文本与暗色表面遗漏。
 - **取舍：** [可访问性与截图像素检查为桌面外壳设闸](../architecture/trade-offs.zh-CN.md#2026-12-21--可访问性与截图像素检查为桌面外壳设闸)。
 - **变更：** `scripts/desktop-browser-check.mjs` 新增 `accessibilityAuditExpression`、`settings-sections` 与 `a11y-dark` 检查、`decodePng`、`dominantColor`、`imageDifference`、`averageBrightness`、截图检查中的像素断言以及可选 `--write-baseline` / `--baseline` 对比；`scripts/desktop-browser-check.d.mts` 与 `test/desktop-browser-check.test.ts` 声明并钉住这些辅助函数。UI 修复把浅色 `--qw-text-tertiary` 调到 `#626a62`、暗色调到 `#96a094`，把 `components.css`、`style.css`、`memory.css` 中原生灰蓝色替换为语义 token，把设置头部/内容、状态卡、移动端主按钮与运行提示映射到 token，补上暗色 `新请求` kbd 样式，并让主按钮使用 `--qw-accent-contrast`。
-- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 6.5 秒内通过 **20/20** 项检查，初始页、工作台与设置全部 8 个分区在亮色 **531**、暗色 **588** 个文本节点上 **0** 可访问性违规，5 张截图全部带像素断言（暗色画布 rgb(20,23,19)、侧栏 rgb(26,29,25)、亮度 25.3；亮色画布 rgb(255,255,255)、亮度 249.7、亮暗平均差 226.7；工作台面板 rgb(255,254,250)）；先 `--write-baseline` 再 `--baseline` 测得四张截图均值差 0.00、暗色 0.66（0.1% 像素）；浏览器脚本辅助套件 **6/6**；Companion API 套件 **40/40**；完整套件通过 **1802/1802**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 6.5 秒内通过 **20/20** 项检查，初始页、工作台与设置全部 8 个分区在引入时亮色 **531**、暗色 **588** 个文本节点上 **0** 可访问性违规（加入预置任务视图后为亮色 **700** / 暗色 **799**），截图全部带像素断言（暗色画布 rgb(20,23,19)、侧栏 rgb(26,29,25)、亮度 25.3；亮色画布 rgb(255,255,255)、亮度 249.7、亮暗平均差 226.7；工作台面板 rgb(255,254,250)）；先 `--write-baseline` 再 `--baseline` 测得四张截图均值差 0.00、暗色 0.66（0.1% 像素）；浏览器脚本辅助套件 **6/6**；Companion API 套件 **40/40**；完整套件在该步通过 **1802/1802**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
 - **Benchmark run：** 未运行 Provider benchmark；这是确定性的可访问性、像素与契约 eval。
 - **执行链路：** 剩余差距复盘点名 axe 级别审计与截图回归。主 Agent 写临时 CDP 探针，先在亮色、再在暗色下扫描初始页、全部设置分区与工作台标签，分多轮修复 token 与组件对比度直到两套主题均零违规，然后把审计与 PNG 辅助函数接入 harness，加入像素断言与基线模式，本地实测基线的写入与对比，最后运行完整套件。未产生 Provider 成本。
 - **优点：** 暗色设置此前是浅底浅字（标题对比度 1.13），现已可读；`新请求` 快捷键徽章与移动端主按钮在暗色下不再失败；浅色提示与说明在全外壳升到 4.5:1 以上；两套主题的回归现在都会让 `npm run browser:e2e` 失败；截图既有 CI 中的确定性颜色断言，也有本地可选像素对比。

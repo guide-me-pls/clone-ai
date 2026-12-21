@@ -216,6 +216,61 @@ test("a long conversation keeps the newest 60 turns and reports how many were om
   assert.equal(body.turns.at(-1)?.id, "long-turn-220");
 });
 
+test("a run diff shows working-tree changes for files the run wrote", async (t) => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-run-diff-"));
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-run-diff-ws-"));
+  let server: RunningCompanionServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(workspacePath, { recursive: true, force: true });
+  });
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "app.ts"), "one\n");
+  execFileSync("git", ["add", "app.ts"], { cwd: workspacePath });
+  execFileSync("git", [
+    "-c", "user.email=test@example.com",
+    "-c", "user.name=Test",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "first",
+  ], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "app.ts"), "one\ntwo\n");
+  const journal = new SqliteJournalStore(join(dataDirectory, "journal.sqlite3"));
+  const now = new Date().toISOString();
+  try {
+    await journal.append({
+      type: "run.created",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { id: "run-diff", taskId: "task-diff", status: "completed", createdAt: now, updatedAt: now },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { stepId: "step-1", toolCallId: "call-1", tool: "write_file", inputSummary: JSON.stringify({ path: "app.ts", content: "one\ntwo\n" }) },
+    });
+    await journal.append({
+      type: "evidence.recorded",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { id: "ev-1", runId: "run-diff", stepId: "step-1", kind: "artifact", summary: "wrote app.ts", locator: "app.ts", createdAt: now },
+    });
+  } finally {
+    journal.close();
+  }
+  server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
+  const response = await companionFetch(server.url, server.token, "/api/runs/run-diff/diff");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { available: boolean; files: Array<{ path: string; diff: string; untracked: boolean }> };
+  assert.equal(body.available, true);
+  assert.deepEqual(body.files.map((file) => file.path), ["app.ts"]);
+  assert.match(body.files[0]?.diff ?? "", /\+two/);
+  assert.equal(body.files[0]?.untracked, false);
+  const missing = await companionFetch(server.url, server.token, "/api/runs/run-missing/diff");
+  assert.equal(missing.status, 404);
+});
+
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {
   const { url, token, dataDirectory } = await companion(t);
   const handle = await beginInvocation({

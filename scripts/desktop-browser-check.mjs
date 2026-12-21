@@ -22,6 +22,7 @@
  * 目录；任一检查失败则以非零码退出。没有安装 Chrome/Chromium 时写入跳过报告并以 0 退出。
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -31,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 
 import { startCompanionServer } from "../src/companion-server.ts";
+import { SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 
@@ -466,7 +468,7 @@ function accessibilityAuditExpression() {
     const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(isVisible).map((heading) => Number(heading.tagName.slice(1)));
     for (let index = 1; index < headings.length; index += 1) {
       if (headings[index] - headings[index - 1] > 1) {
-        add("heading-order", "h" + headings[index - 1] + " -> h" + headings[index]);
+        add("heading-order", "h" + headings[index - 1] + " -> h" + headings[index] + " in " + headings.map((level) => "h" + level).join(">"));
         break;
       }
     }
@@ -539,7 +541,7 @@ function accessibilityAuditExpression() {
       const minimum = large ? 3 : 4.5;
       if (ratio + 0.01 < minimum) {
         const label = String(element.id || element.className || element.tagName).slice(0, 32);
-        contrastViolations.push(label + "=" + ratio.toFixed(2) + "/" + minimum);
+        contrastViolations.push(label + "=" + ratio.toFixed(2) + "/" + minimum + "(" + style.color + ")");
       }
     }
     if (contrastViolations.length > 0) {
@@ -655,8 +657,54 @@ async function run() {
   const workspacePath = await mkdtemp(join(tmpdir(), "clone-browser-ws-"));
   const profileDirectory = await mkdtemp(join(tmpdir(), "clone-browser-profile-"));
   await mkdir(join(workspacePath, "src", "features"), { recursive: true });
-  await writeFile(join(workspacePath, "src", "features", "MentionPicker.ts"), "export const mentionPicker = true;\n");
+  await writeFile(join(workspacePath, "src", "features", "MentionPicker.ts"), "export const mentionPicker = false;\n");
   await writeFile(join(workspacePath, "README.md"), "# Browser check workspace\n");
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath });
+  execFileSync("git", ["add", "src/features/MentionPicker.ts", "README.md"], { cwd: workspacePath });
+  execFileSync("git", [
+    "-c", "user.email=check@example.com",
+    "-c", "user.name=BrowserCheck",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "initial fixture",
+  ], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "src", "features", "MentionPicker.ts"), "export const mentionPicker = true;\n");
+  const seededAt = "2026-12-20T09:00:00.000Z";
+  const seededJournal = new SqliteJournalStore(join(dataDirectory, "journal.sqlite3"));
+  try {
+    await seededJournal.append({
+      type: "run.created",
+      taskId: "task-browser",
+      runId: "run-browser",
+      payload: { id: "run-browser", taskId: "task-browser", status: "completed", createdAt: seededAt, updatedAt: seededAt },
+    });
+    await seededJournal.append({
+      type: "agent.tool_started",
+      taskId: "task-browser",
+      runId: "run-browser",
+      payload: {
+        stepId: "step-1",
+        toolCallId: "call-1",
+        tool: "write_file",
+        inputSummary: JSON.stringify({ path: "src/features/MentionPicker.ts", content: "export const mentionPicker = true;\n" }),
+      },
+    });
+    await seededJournal.append({
+      type: "evidence.recorded",
+      taskId: "task-browser",
+      runId: "run-browser",
+      payload: {
+        id: "ev-browser",
+        runId: "run-browser",
+        stepId: "step-1",
+        kind: "artifact",
+        summary: "wrote src/features/MentionPicker.ts",
+        locator: "src/features/MentionPicker.ts",
+        createdAt: seededAt,
+      },
+    });
+  } finally {
+    seededJournal.close();
+  }
 
   const checks = [];
   const screenshots = [];
@@ -970,13 +1018,22 @@ async function run() {
         await connection.evaluate(`document.querySelector('[data-workbench-tab="changes"]').click()`);
         await waitFor(connection, 'document.querySelector("#workbench-panel-changes")?.hidden === false && (document.querySelector("#workbench-changes")?.textContent ?? "").trim().length > 0 && !(document.querySelector("#workbench-changes")?.textContent ?? "").includes("正在读取")', 5000);
         const changesText = await connection.evaluate('document.querySelector("#workbench-changes").textContent.trim()');
-        assert.match(changesText, /not a git repository|不是 Git 仓库|工作区干净/);
+        assert.match(changesText, /MentionPicker\.ts/);
         await connection.evaluate(`document.querySelector('[data-workbench-tab="trace"]').click()`);
-        await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && (document.querySelector("#workbench-trace-list")?.textContent ?? "").includes("运行") && !(document.querySelector("#workbench-trace-list")?.textContent ?? "").includes("正在读取")', 5000);
+        await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 5000);
+        await waitFor(connection, 'document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 3000);
+        await connection.evaluate('document.querySelector("#workbench-trace-list .workbench-item").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-trace-viewer")?.hidden === false && (document.querySelector("#workbench-trace-diff")?.textContent ?? "").includes("本次运行的改动") && (document.querySelector("#workbench-trace-diff")?.textContent ?? "").includes("MentionPicker.ts")', 5000);
+        const traceDiffText = await connection.evaluate('document.querySelector("#workbench-trace-diff").textContent.replace(/\\s+/g, " ").trim()');
+        const traceItems = await connection.evaluate('document.querySelectorAll("#workbench-trace-items .workbench-trace-item").length');
+        assert.ok(traceItems > 0, "the selected run has no trace items");
+        const diffShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-diff.png", baseline);
+        await connection.evaluate('document.querySelector("#workbench-trace-back").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-trace-list")?.hidden === false', 3000);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
         await waitFor(connection, 'document.activeElement?.id === "workbench-toggle"', 3000);
-        return `${names.length} files listed, snapshot viewer (${workbenchShot.bytes} bytes, panel ${workbenchPanel}), changes and trace tabs, Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
+        return `${names.length} files listed, snapshot viewer (${workbenchShot.bytes} bytes, panel ${workbenchPanel}), git changes, run trace with diff (${traceDiffText.slice(0, 80)}), Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#workbench")?.hidden === false').catch(() => false);
         if (stillOpen) {

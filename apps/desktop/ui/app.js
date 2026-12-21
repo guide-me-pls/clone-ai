@@ -3701,8 +3701,8 @@ function evidenceMarkup(session) {
   const list = (items, limit) => items.slice(0, limit).map(row).join("") + (items.length > limit ? `<li class="evidence-more">另有 ${items.length - limit} 条</li>` : "");
   return `<details class="activity-card" data-disclosure="evidence" open>
     <summary class="activity-summary">${icon("check")}<b>证据与产物</b><span>${artifacts.length} 个产物 · ${rest.length} 条观察</span></summary>
-    ${artifacts.length ? `<h5>产物</h5><ul class="evidence-list">${list(artifacts, 60)}</ul>` : ""}
-    ${rest.length ? `<h5>证据</h5><ul class="evidence-list">${list(rest, 60)}</ul>` : ""}
+    ${artifacts.length ? `<h2 class="activity-subheading">产物</h2><ul class="evidence-list">${list(artifacts, 60)}</ul>` : ""}
+    ${rest.length ? `<h2 class="activity-subheading">证据</h2><ul class="evidence-list">${list(rest, 60)}</ul>` : ""}
     <p class="au-note">共 ${count} 条，来自 Journal 的 evidence.recorded。</p>
   </details>`;
 }
@@ -5283,24 +5283,57 @@ async function openWorkbenchTrace(index) {
   list.hidden = true;
   viewer.hidden = false;
   items.innerHTML = `<li class="workbench-trace-item"><span>正在读取轨迹…</span></li>`;
+  const diffHost = $("workbench-trace-diff");
+  if (diffHost instanceof HTMLElement) diffHost.innerHTML = `<p class="workbench-empty">正在读取本次运行的改动…</p>`;
   const title = $("workbench-trace-title");
   const meta = $("workbench-trace-meta");
   if (title instanceof HTMLElement) title.textContent = run.title || run.runId;
   if (meta instanceof HTMLElement) meta.textContent = run.status || "";
   try {
-    const result = await api(`/api/runs/${encodeURIComponent(run.runId)}/trace`);
+    const [result, diffResult] = await Promise.all([
+      api(`/api/runs/${encodeURIComponent(run.runId)}/trace`),
+      api(`/api/runs/${encodeURIComponent(run.runId)}/diff`).catch(() => undefined),
+    ]);
     const trace = Array.isArray(result?.items) ? result.items : [];
     items.innerHTML = trace.length === 0
       ? `<li class="workbench-trace-item"><span>没有轨迹事件。</span></li>`
       : trace.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label || item.type || "事件")}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at || "")}</time></li>`).join("");
+    renderWorkbenchRunDiff(diffResult);
   } catch (error) {
     items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : "读取轨迹失败。")}</span></li>`;
+    renderWorkbenchRunDiff(undefined);
   }
+}
+
+function renderWorkbenchRunDiff(result) {
+  const host = $("workbench-trace-diff");
+  if (!(host instanceof HTMLElement)) return;
+  if (result === undefined) {
+    host.innerHTML = "";
+    return;
+  }
+  if (result?.available !== true) {
+    host.innerHTML = `<p class="workbench-empty">${escape(result?.reason || "当前工作区无法读取 git 差异。")}</p>`;
+    return;
+  }
+  const files = Array.isArray(result.files) ? result.files : [];
+  if (files.length === 0) {
+    host.innerHTML = `<p class="workbench-empty">本次运行没有记录到仍在工作区中的文件改动。</p>`;
+    return;
+  }
+  host.innerHTML = `<h3 class="workbench-diff-title">本次运行的改动（${files.length}）</h3>` + files.map((file) => {
+    const body = file.untracked
+      ? `<p class="workbench-empty">新文件，尚未被 git 跟踪；可在“文件”标签查看内容。</p>`
+      : `${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}${file.stagedDiff ? `<div class="workbench-diff">${diffMarkup(file.stagedDiff)}</div>` : ""}${!file.diff && !file.stagedDiff ? `<p class="workbench-empty">当前没有文本差异。</p>` : ""}`;
+    return `<details class="workbench-diff-file" open><summary><code>${escape(file.path)}</code><span>${escape(file.status || "")}</span></summary>${body}</details>`;
+  }).join("");
 }
 
 function closeWorkbenchTrace() {
   const list = $("workbench-trace-list");
   const viewer = $("workbench-trace-viewer");
+  const diffHost = $("workbench-trace-diff");
+  if (diffHost instanceof HTMLElement) diffHost.innerHTML = "";
   if (viewer instanceof HTMLElement) viewer.hidden = true;
   if (list instanceof HTMLElement) list.hidden = false;
 }

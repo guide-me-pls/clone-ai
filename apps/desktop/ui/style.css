@@ -374,7 +374,7 @@ body { background: var(--canvas); color: var(--text); font-family: -apple-system
   .schedule-create { min-height: 38px; }
   .schedule-row b { white-space: normal; overflow-wrap: anywhere; }
 }
-.trace-sequence { display: inline-block; min-width: 28px; color: #8492ab; font-variant-numeric: tabular-nums; }
+.trace-sequence { display: inline-block; min-width: 28px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .session-item { position: relative; }
 .session-item .session { width: 100%; padding-right: 37px; }
 .session-delete { position: absolute; top: 50%; right: 5px; display: grid; width: 25px; height: 25px; place-items: center; border: 0; border-radius: 7px; color: #98a2b1; background: transparent; cursor: pointer; opacity: 0; transform: translateY(-50%); }
@@ -662,7 +662,8 @@ body.sidebar-resizing { cursor: col-resize; user-select: none; }
 .evidence-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 8px; padding: 6px 0; border-top: 1px solid #eef1f5; font-size: 12px; }
 .evidence-row:first-child { border-top: 0; }
 .evidence-kind { padding: 0 6px; border-radius: 99px; background: #eef2f9; color: #4a5668; font-size: 10px; line-height: 17px; }
-.evidence-row code { overflow-wrap: anywhere; color: #2f3846; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
+.evidence-row code { overflow-wrap: anywhere; color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
 .evidence-row span:last-child { grid-column: 2; color: var(--muted); font-size: 11px; }
 .evidence-more { padding: 6px 0; color: var(--muted); font-size: 11px; }
-.activity-card h5 { margin: 4px 14px 2px; color: #5c6675; font-size: 11px; font-weight: 600; }
+.activity-card h5,
+.activity-card .activity-subheading { margin: 4px 14px 2px; color: var(--subtle); font-size: 11px; font-weight: 600; letter-spacing: normal; line-height: 1.4; }

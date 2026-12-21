@@ -15,10 +15,16 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
+
+- **Claim.** Opening a run in the workbench now shows the files that run wrote as collapsible current git patches, bounded to workspace-contained candidates (max 20) and 40,000 characters per patch, with untracked files flagged; the seeded browser run also fixed an `h1 → h5` heading jump and several task-view dark/light contrast failures.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks with **6** screenshots in 10.3s; the workbench trace showed `本次运行的改动（1）` with a `MentionPicker.ts` `diff --git` patch; light audit covered **700** and dark **799** text nodes with 0 violations; Companion API suite passed **41/41**; focused UI suite passed **75/75**; helper tests passed **6/6**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes) · [Execution](optimizations.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes)
+
 ## 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
 
 - **Claim.** Light and dark themes now pass the shared accessibility audit with zero violations over 531 light and 588 dark text nodes across the initial page, workbench and all eight settings sections; real screenshots are guarded by dominant-colour and brightness assertions plus optional baseline pixel diffing; fixed dark-mode settings surfaces (heading contrast 1.13 → dark tokens), the `新请求` shortcut badge and mobile primary buttons, and dozens of light-theme low-contrast labels.
-- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks in 6.5s with 0 accessibility violations and five pixel-asserted screenshots; a `--write-baseline` then `--baseline` run measured mean diff 0.00 on four screenshots and 0.66 (0.1% pixels) on dark; helper tests passed **6/6**; Companion API suite passed **40/40**; the full suite passed **1802/1802** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks in 6.5s with 0 accessibility violations and pixel-asserted screenshots (531 light / 588 dark text nodes at introduction; 700 light / 799 dark with the seeded task view); a `--write-baseline` then `--baseline` run measured mean diff 0.00 on four screenshots and 0.66 (0.1% pixels) on dark; helper tests passed **6/6**; Companion API suite passed **40/40**; the full suite passed **1802/1802** at that step with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell)
 
 ## 2026-12-21 — Long conversations have a server and browser performance budget

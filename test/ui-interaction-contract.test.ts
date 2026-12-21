@@ -496,6 +496,38 @@ test("a background gateway refresh restores focus after re-rendering the agent p
   assert.match(app, /if \(next instanceof HTMLElement && \(document\.activeElement === document\.body \|\| document\.activeElement === null\)\) next\.focus\(\)/);
 });
 
+test("a run trace renders its per-file diff", () => {
+  const app = readFileSyncForTest();
+  const html = readFileSync(join(ui, "index.html"), "utf8");
+  assert.match(html, /id="workbench-trace-diff"/);
+  const start = app.indexOf("function renderWorkbenchRunDiff");
+  const end = app.indexOf("function closeWorkbenchTrace", start);
+  assert.ok(start >= 0 && end > start, "renderWorkbenchRunDiff must exist");
+  const rendered = runInNewContext(
+    `class HTMLElement {}
+     const host = new HTMLElement();
+     host.innerHTML = "";
+     const escape = (value) => String(value ?? "").replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[character]));
+     const diffMarkup = (code) => "<diff>" + code + "</diff>";
+     const $ = (id) => id === "workbench-trace-diff" ? host : null;
+     ${app.slice(start, end)};
+     ({ render: renderWorkbenchRunDiff, host })`,
+    {},
+  ) as { render: (result: Record<string, unknown> | undefined) => void; host: { innerHTML: string } };
+  rendered.render({ available: true, files: [{ path: "app.ts", status: "M", diff: "@@ -1 +1 @@\\n-a\\n+b", stagedDiff: "", untracked: false }] });
+  assert.match(rendered.host.innerHTML, /本次运行的改动（1）/);
+  assert.match(rendered.host.innerHTML, /<diff>/);
+  assert.match(rendered.host.innerHTML, /app\.ts/);
+  rendered.render({ available: true, files: [{ path: "new.ts", status: "??", diff: "", stagedDiff: "", untracked: true }] });
+  assert.match(rendered.host.innerHTML, /尚未被 git 跟踪/);
+  rendered.render({ available: true, files: [] });
+  assert.match(rendered.host.innerHTML, /没有记录到/);
+  rendered.render({ available: false, reason: "not a git repository" });
+  assert.match(rendered.host.innerHTML, /not a git repository/);
+  rendered.render(undefined);
+  assert.equal(rendered.host.innerHTML, "");
+});
+
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {
   const app = readFileSyncForTest();
   const start = app.indexOf("function handleSlashKeydown");

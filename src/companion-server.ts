@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { JournalEvent, MemoryCandidate, MemorySensitivity, MemoryType, OwnerDecisionNotifier, Run, Task, VerificationResult } from "./core/contracts.ts";
@@ -1480,6 +1480,116 @@ async function handleRequest(
       sendJson(response, 200, { runs });
     } catch (error: unknown) {
       sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench traces could not be read." });
+    }
+    return;
+  }
+
+  const runDiffMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/diff$/);
+  if (request.method === "GET" && runDiffMatch?.[1] !== undefined) {
+    // Files this run wrote, compared with the current git working tree.
+    // 该 Run 写入过的文件，与当前 git 工作区比较。
+    const runId = decodeURIComponent(runDiffMatch[1]);
+    try {
+      const events = await context.journal.list();
+      const run = events.find((event) => event.type === "run.created" && event.runId === runId);
+      if (run === undefined) {
+        sendJson(response, 404, { error: "Unknown run." });
+        return;
+      }
+      const home = homedir();
+      const workspaceRoot = canonicalPath(context.workspacePath, home);
+      const candidates: string[] = [];
+      const addCandidate = (value: unknown): void => {
+        if (typeof value !== "string") return;
+        const raw = value.trim();
+        if (raw.length === 0 || raw.length > 500 || raw.includes("\n") || raw.includes("://")) return;
+        if (!candidates.includes(raw)) candidates.push(raw);
+      };
+      for (const event of events) {
+        if (event.runId !== runId) continue;
+        const payload = asRecord(event.payload);
+        if (event.type === "agent.tool_started") {
+          const tool = typeof payload.tool === "string" ? payload.tool : "";
+          if (!/write|edit|patch|create|delete|move|rename/i.test(tool)) continue;
+          const summary = typeof payload.inputSummary === "string" ? payload.inputSummary.trim() : "";
+          if (summary.length === 0) continue;
+          try {
+            const parsed = asRecord(JSON.parse(summary));
+            addCandidate(parsed.path ?? parsed.file ?? parsed.target ?? parsed.filename);
+          } catch {
+            // A non-JSON summary cannot be trusted to name a path. 非 JSON 摘要无法可信地点名路径。
+          }
+        } else if (event.type === "evidence.recorded") {
+          addCandidate(payload.locator);
+        }
+      }
+      const relativePaths: string[] = [];
+      for (const candidate of candidates) {
+        const absolute = candidate.startsWith("/") || candidate.startsWith("~")
+          ? canonicalPath(candidate, home)
+          : canonicalPath(join(workspaceRoot, candidate), home);
+        if (absolute !== workspaceRoot && !absolute.startsWith(`${workspaceRoot}${sep}`)) continue;
+        if (isForbiddenPath(absolute, home)) continue;
+        const relativePath = relative(workspaceRoot, absolute);
+        if (relativePath.length === 0 || relativePath.startsWith("..") || relativePaths.includes(relativePath)) continue;
+        relativePaths.push(relativePath);
+        if (relativePaths.length >= 20) break;
+      }
+      const statusResult = await runTool("git_status", {}, { cwd: context.workspacePath });
+      if (statusResult.isError) {
+        sendJson(response, 200, { runId, available: false, reason: statusResult.text, files: [], truncated: false });
+        return;
+      }
+      const statusByPath = new Map<string, string>();
+      for (const line of statusResult.text.split("\n")) {
+        if (line.length < 4 || line.startsWith("## ")) continue;
+        const code = line.slice(0, 2).trim();
+        let statusPath = line.slice(3).trim();
+        const arrow = statusPath.indexOf(" -> ");
+        if (arrow >= 0) statusPath = statusPath.slice(arrow + 4);
+        if (statusPath.startsWith("\"") && statusPath.endsWith("\"")) {
+          try {
+            statusPath = JSON.parse(statusPath) as string;
+          } catch {
+            // Keep the raw path when it is not a JSON string. 不是 JSON 字符串时保留原路径。
+          }
+        }
+        if (statusPath.length > 0) statusByPath.set(statusPath, code);
+      }
+      const limit = 40_000;
+      const clip = (text: string): { text: string; truncated: boolean } => (
+        text.length > limit ? { text: `${text.slice(0, limit)}\n…`, truncated: true } : { text, truncated: false }
+      );
+      const patchOnly = (text: string): string => {
+        const trimmed = text.trim();
+        if (trimmed.length === 0 || trimmed === "(no output)") return "";
+        const patchStart = trimmed.indexOf("diff --git ");
+        return patchStart >= 0 ? trimmed.slice(patchStart) : trimmed;
+      };
+      const files: Array<{ path: string; status: string; diff: string; stagedDiff: string; untracked: boolean; truncated: boolean }> = [];
+      let anyTruncated = false;
+      for (const relativePath of relativePaths) {
+        const statusPath = statusByPath.has(relativePath)
+          ? relativePath
+          : [...statusByPath.keys()].find((key) => key.endsWith(`/${relativePath}`));
+        if (statusPath === undefined) continue;
+        const status = statusByPath.get(statusPath) ?? "";
+        const untracked = status === "??";
+        const [working, staged] = untracked
+          ? [{ text: "", isError: false }, { text: "", isError: false }]
+          : await Promise.all([
+            runTool("git_diff", { file: statusPath }, { cwd: context.workspacePath }),
+            runTool("git_diff", { staged: true, file: statusPath }, { cwd: context.workspacePath }),
+          ]);
+        const workingClip = clip(patchOnly(working.text));
+        const stagedClip = clip(patchOnly(staged.text));
+        const truncated = workingClip.truncated || stagedClip.truncated;
+        anyTruncated = anyTruncated || truncated;
+        files.push({ path: relativePath, status, diff: workingClip.text, stagedDiff: stagedClip.text, untracked, truncated });
+      }
+      sendJson(response, 200, { runId, available: true, reason: "", files, truncated: anyTruncated });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The run diff could not be read." });
     }
     return;
   }
