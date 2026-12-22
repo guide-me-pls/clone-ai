@@ -475,7 +475,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         })),
       ],
     };
-  const imageGuidance = attachmentTool === undefined ? undefined : imageAttachmentGuidance(images);
+  const imageGuidance = attachmentTool === undefined ? undefined : imageAttachmentGuidance(images, options.text);
   const systemPrompt = [
     compiled.systemPrompt,
     ...(listing.length === 0 ? [] : [listing]),

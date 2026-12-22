@@ -159,10 +159,22 @@ test("view_image inspects only attachments, validates crops and returns a coordi
 });
 
 test("imageAttachmentGuidance lists dimensions and asks for focused crops", () => {
-  const guidance = imageAttachmentGuidance([{ mimeType: "image/png", data: makePng(64, 32, 3, () => [0, 0, 0]) }]);
+  const image = { mimeType: "image/png", data: makePng(64, 32, 3, () => [0, 0, 0]) };
+  const guidance = imageAttachmentGuidance([image], "Click the gear icon.");
   assert.match(guidance, /1\) 64x32 PNG/);
   assert.match(guidance, /at most three in this turn/);
   assert.match(guidance, /original image/i);
+  assert.doesNotMatch(guidance, /insertion gap/);
+  assert.doesNotMatch(guidance, /requested destination/);
+  const slider = imageAttachmentGuidance([image], "Drag the saturation slider to the far right.");
+  assert.match(slider, /requested destination/);
+  const cursor = imageAttachmentGuidance([image], "Place the cursor immediately after the number 1.");
+  assert.match(cursor, /insertion gap/);
+  const table = imageAttachmentGuidance([image], "Click the lower-right corner of cell I27.");
+  assert.match(table, /row and column headers/);
+  assert.match(imageAttachmentGuidance([image], "把滑块拖到最右端"), /requested destination/);
+  assert.match(imageAttachmentGuidance([image], "把光标放在数字 1 后面"), /insertion gap/);
+  assert.match(imageAttachmentGuidance([image], "点击单元格 I27 的右下角"), /row and column headers/);
 });
 
 test("native main agent offers view_image, forwards crop images, keeps the newest crop and removes the tool after three calls", async (t) => {
