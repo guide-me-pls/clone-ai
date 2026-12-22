@@ -5,6 +5,57 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-22 —— Worker 加载有界的工作区指令与根目录文档
+
+**决定。** 原生 Worker 启动前，Kernel 按 8 KiB 预算加载工作区的项目指令
+（`AGENTS.md`、`CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`、
+`.claude/rules/*.md`），并读取根目录 `README.md` 的前 4 KiB 摘录（没有 Markdown 时回退到
+`README.txt` / `README`）。项目指令沿用既有来源头放入 Worker 系统上下文；README 摘录标注为
+可能过期的背景项目文档，要求对照代码核实。两者均有界、检查符号链接、缺省时跳过，不可读时
+绝不使 Worker 失败。被否决的备选：(a) 依赖主 Agent 把仓库规则复制进每个 `workerBrief`
+（容易遗漏且占用简报预算）；(b) 只提示 Worker 自行搜索文档（失败轨迹从未打开 README，额外搜索
+还消耗轮次）；(c) 注入整份根 README 或全部嵌套文档（无界 token 成本与噪声上下文）。
+
+**依据。** 广度运行 `b889693` 的 `form-required-fields` 用 `values[field]` 失败，而 fixture 根目录
+`README.md` 明确写出表单值只包含自有属性、原型属性不属于表单 schema；记录的 Worker 工具轨迹
+从未读取该 README。`loadProjectInstructions` 之前只在主 Agent Prompt 与 source-delivery 简报中
+有生产调用方，`NativeAgentWorker` 没有调用，因此普通 Worker 看不到 Codex 与 Claude Code 子 Agent
+会继承的仓库规则。这是契约接线缺口，不是“注入摘录就能修好所有语义失败”的声明。
+
+**代价与护栏。** 该上下文在格式化前最多增加 12 KiB（最坏约 3k tokens），普通情况下 README 增量
+更小；每次执行只读取一次，不随模型轮次重复。`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。
+README 文本明确是背景上下文，不覆盖简报或 Kernel 闸门。路径经 `realTarget` 解析，必须留在工作区
+内且为普通文件。
+
+**推翻条件。** 若同协议配对评测没有质量收益，却让 Worker token 或延迟超过约定预算；若大型仓库
+指令挤掉任务约束；或若不可信的工作区文档频繁覆盖所有者简报，则撤销或进一步收紧。若仓库级
+文档索引取代根目录摘录，则移除 README 读取器，只保留指令层。
+
+## 2026-12-22 —— 任何写入文件的 Worker 都有一次通用写后复核回合
+
+**决定。** 原生 Worker 只要成功改过至少一个文件，在结束前都获得一次有界复核回合，前提是
+没有已配置的检查完成结构化验证；不论该步骤是否 source-review 步骤。复核要求模型把简报与工作区指令中的每条明确要求
+映射到一个具体输入路径，包括缺失与存在但为假的值、包含/排除边界、排序、重复项、畸形输入和
+相关时需保留的行为，并在范围内修正发现的不一致。它取代此前只在 `sourceWorkspace` 且设置了
+`reviewSourceChange` 时才运行写后复核的条件。被否决的备选：(a) 只对 source-review
+步骤保留复核（普通 Worker 第一次编辑后就结束且无检查）；(b) 每次编辑都启动第二个验证模型
+（小任务成本与延迟上升）；(c) 针对特定任务形状硬编码检查（无法泛化并泄漏基准细节）。
+
+**依据。** `b889693` 广度运行有两题在语义边界上失败（`form-required-fields` 的继承属性处理与
+`threshold-buckets` 的边界归属）；失败的 `form-required-fields` Worker 在 read/search/edit/read
+后直接返回，没有复核回合记录。在 `NativeAgentWorker.execute` 中，`beforeFinish` 只在存在
+`sourceRoot` 且设置了 `reviewSourceChange` 或 `sourceChecks` 时挂载；普通派发的 Worker 两者
+都没有。该题 2/3 的重复结果也说明第一版实现受采样波动影响，并非稳定正确。
+
+**代价与护栏。** 复核每个写入 Worker 最多增加一轮模型调用，不新增工具、权限或文件写入。它只在
+成功写入产生 `artifact` 观察后触发，每次执行只运行一次；若循环已进入预留的最后回答轮则不触发。
+若已配置检查失败，既有检查纠正提示优先；已配置检查通过时，结构化证据更强，跳过文本复核。
+复核只是建议性文本，不能替代 Kernel 验证或确定性测试。
+
+**推翻条件。** 若配对评测没有真实 pass@1 收益，却明显增加 token 或延迟；若额外回合让此前可完成
+的任务撞上预算上限；或若同一类任务已有确定性可执行检查，则移除或改为显式开启。只有当复核在
+多个能力类别上有效，并通过留出集或重命名任务集验证时才保留。
+
 ## 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
 
 **决定。** 当 `GET /api/mentions/snapshot` 因桌面文档助手（用于扫描版 PDF OCR 与旧式 `.doc`）不可用而提取二进制文档失败时，返回 HTTP 415，响应体为 `{ error: <既有清晰消息>, code: "document-helper-unavailable" }`，而不是没有 `code` 的 415。`extractBinaryDocuments` 现在携带可选的结构化失败代码（`DOCUMENT_HELPER_UNAVAILABLE_CODE`）：`resolveDocumentTool()` 找不到助手，或启动已配置助手时出现 `ENOENT`，都会抛出带代码的类型化错误。桌面 API 客户端在抛出的错误上保留响应体的 `code` 与 HTTP `status`，`attachMentionSnapshot` 显示专门的双语提示（新增 `mention-document-helper-unavailable` 中英文文案），同时保持输入框里已插入的 `@path` 路径不变，也不添加附件 chip。其他提取失败保持既有 415 行为且不带 `code`。否决的备选：只返回通用 415、回退原始字节、在服务端 OCR 或新增依赖、返回 200 加空文本。

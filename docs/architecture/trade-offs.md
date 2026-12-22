@@ -6,6 +6,93 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — Workers load bounded workspace instructions and root documentation
+
+**Decision.** Before a native Worker starts, the Kernel loads the workspace's
+project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`,
+`CLAUDE.local.md`, `.claude/rules/*.md`) with an 8 KiB budget and reads a
+4 KiB excerpt of the root `README.md` (or `README.txt` / `README` when no
+Markdown file exists). The instructions are placed in the Worker's system
+context with their existing provenance header; the README excerpt is labelled
+as background project documentation that may be stale and must be verified
+against code. Both are bounded, symlink-checked, skipped when absent, and
+never fail a Worker when unreadable. Rejected alternatives: (a) rely on the
+Main Agent to copy repository rules into every `workerBrief` (it misses rules
+and consumes brief budget); (b) tell Workers to search for docs unprompted
+(the failing trace never opened the README, and extra searches cost rounds);
+(c) inject the entire root README or every nested document (unbounded token
+cost and noisy context).
+
+**Evidence.** The breadth run `b889693` failed
+`form-required-fields` with `values[field]` even though the fixture's root
+`README.md` states that form values are own properties and prototype
+properties are outside the schema; the recorded Worker tool trace never read
+that README. `loadProjectInstructions` had production callers only in the
+Main Agent prompt and the source-delivery brief, not in `NativeAgentWorker`,
+so ordinary Workers never receive the repository rules that Codex and Claude
+Code subagents inherit. This is a contract-wiring gap, not a claim that the
+excerpt alone fixes every semantics failure.
+
+**Trade-off and guardrails.** The context adds at most 12 KiB before
+formatting (roughly 3k tokens in the worst case) to a Worker's first prompt,
+with smaller normal-case README additions. It is read once per execution,
+not once per model round. `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables
+the instruction layer. README text is explicitly background context and does
+not override the brief or the Kernel gate. Paths are resolved with
+`realTarget`, must remain inside the workspace, and must be regular files.
+
+**Reversal condition.** Reverse or further bound this if a paired,
+same-protocol evaluation shows no quality gain while increasing Worker tokens
+or latency beyond the agreed budget, if large repository instructions crowd
+out task constraints, or if untrusted workspace documentation routinely
+overrides the owner's brief. If a repository-level documentation index
+replaces root excerpts, remove the README reader and keep only the
+instruction layer.
+
+## 2026-12-22 — Any Worker that writes gets one generic post-write review pass
+
+**Decision.** A native Worker that successfully changed at least one file is
+given one bounded review round before it can finish when no configured check
+has already verified the final edit, regardless of whether the step is a
+source-review step. The review asks the model to map every explicit requirement in the brief and
+workspace instructions to a concrete input trace, including absence versus
+present-but-falsy values, inclusive/exclusive boundaries, ordering,
+duplicates, malformed input and preserved behaviour where relevant, and to
+correct any mismatch in scope. It replaces the previous condition that ran
+post-write review only for `sourceWorkspace` steps with
+`reviewSourceChange`. Rejected alternatives: (a) keep
+review opt-in only for source-review steps (ordinary Workers finish after
+their first edit with no check); (b) spawn a second verifier model for every
+edit (increases cost and latency for small tasks); (c) hard-code checks for
+specific task shapes (does not generalise and leaks benchmark details).
+
+**Evidence.** The `b889693` breadth run failed two tasks on semantic
+edge cases (`form-required-fields` inherited-property handling and
+`threshold-buckets` boundary assignment), and the failed
+`form-required-fields` Worker returned after a read/search/edit/read sequence
+with no review round recorded. In `NativeAgentWorker.execute`, the
+`beforeFinish` callback was attached only when `sourceRoot` was present and
+either `reviewSourceChange` or `sourceChecks` was set; ordinary dispatched
+Workers have neither. The 2/3 repeat on that task also shows the first
+implementation is sampling-sensitive rather than uniformly correct.
+
+**Trade-off and guardrails.** The review adds at most one model round per
+writing Worker and no new tool, permission or file write. It only runs after
+a successful write with an `artifact` observation, only once per execution,
+and never when the loop is already in its last reserved answer round. If a
+configured check fails, the existing check correction prompt takes priority;
+when a passing check is configured, it is stronger structured evidence and
+the prose review is skipped.
+The review is advisory prose, not a substitute for Kernel verification or
+deterministic tests.
+
+**Reversal condition.** Remove or make opt-in if paired evaluation shows a
+real pass@1 gain is absent while tokens or latency rise materially, if the
+extra round causes budget exhaustion on tasks that previously completed, or
+if a deterministic executable check becomes available for the same class of
+tasks. Keep the review only if it helps across more than one capability
+family and survives a holdout or renamed task set.
+
 ## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
 
 **Decision.** When `GET /api/mentions/snapshot` fails binary extraction because the desktop document helper used for scanned-PDF OCR or legacy `.doc` is unavailable, return HTTP 415 with `{ error: <existing clear message>, code: "document-helper-unavailable" }` instead of a code-less 415. `extractBinaryDocuments` now carries an optional structured failure code (`DOCUMENT_HELPER_UNAVAILABLE_CODE`), raised as a typed error when `resolveDocumentTool()` finds no helper or when spawning the configured helper fails with `ENOENT`. The desktop API client preserves the response body's `code` and HTTP `status` on the thrown error, and `attachMentionSnapshot` shows a dedicated bilingual notice (new `mention-document-helper-unavailable` ZH/EN string) while leaving the inserted `@path` token in the composer and adding no attachment chip. Other extraction failures keep their existing 415 behavior without a code. Rejected alternatives: (a) raw generic 415 with only the helper message; (b) reading or attaching raw PDF/.doc bytes as a fallback; (c) attempting a server-side OCR fallback or adding a native dependency; (d) returning 200 with empty text.

@@ -93,6 +93,85 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
   assert.equal(completed?.summary, "Compatibility checked.");
 });
 
+test("a worker receives workspace rules and root documentation in its system prompt", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await writeFile(join(directory, "AGENTS.md"), "KEEP_PUBLIC_API\n");
+  await writeFile(join(directory, "README.md"), "OWN_PROPERTIES_ONLY\n");
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    createClient: () => fakeClient([{ content: "Done.", toolCalls: [] }], requests),
+  });
+  for await (const _event of worker.execute(assignment(directory))) {
+    // Consume the execution stream.
+    // 消费执行事件流。
+  }
+  const system = String(requests[0]?.messages.find((message) => message.role === "system")?.content ?? "");
+  const user = String(requests[0]?.messages.find((message) => message.role === "user")?.content ?? "");
+  assert.match(system, /KEEP_PUBLIC_API/);
+  assert.match(system, /OWN_PROPERTIES_ONLY/);
+  assert.doesNotMatch(user, /OWN_PROPERTIES_ONLY/, "workspace docs stay in the system context owned by the Worker");
+});
+
+test("an ordinary writing worker gets one generic review round and can correct a boundary bug", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  const target = join(directory, "logic.js");
+  await writeFile(target, "export const isMissing = (value) => value === undefined;\n");
+  const edit = (id: string, oldText: string, newText: string) => ({
+    id,
+    name: "edit_file",
+    arguments: JSON.stringify({ path: "logic.js", old_text: oldText, new_text: newText }),
+  });
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    maxRounds: 6,
+    createClient: () => fakeClient([
+      { content: null, toolCalls: [edit("first", "value === undefined", "!value")] },
+      { content: "Updated logic.js.", toolCalls: [] },
+      (request) => {
+        const review = request.messages.map((message) => String(message.content)).join("\n");
+        assert.match(review, /Review the actual edits before delivering the result/);
+        assert.match(review, /Changed files: logic\.js/);
+        return { content: null, toolCalls: [edit("second", "!value", "value === undefined || value === null")] };
+      },
+      { content: "Updated and reviewed logic.js.", toolCalls: [] },
+    ], requests),
+  });
+  const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
+  const events: ExecutionEvent[] = [];
+  for await (const event of worker.execute({ ...base, step: {
+    ...base.step,
+    risk: "reversible_write",
+    workerBrief: "Treat absent, null and undefined as missing; keep zero and false valid.",
+  } })) events.push(event);
+  assert.equal(requests.length, 4);
+  assert.equal(await readFile(target, "utf8"), "export const isMissing = (value) => value === undefined || value === null;\n");
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
+test("a read-only worker does not receive a post-write review round", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await writeFile(join(directory, "note.md"), "plain note\n");
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    createClient: () => fakeClient([{ content: "Read the note.", toolCalls: [] }], requests),
+  });
+  for await (const _event of worker.execute(assignment(directory))) {
+    // Consume the execution stream.
+    // 消费执行事件流。
+  }
+  assert.equal(requests.length, 1);
+  assert.doesNotMatch(String(requests[0]?.messages.at(-1)?.content), /Review the actual edits/);
+});
+
 test("an order-level write scope narrows the Worker below the step scopes", async (t) => {
   const directory = realpathSync(await workspace(t));
   const a = join(directory, "a.txt");
@@ -194,7 +273,7 @@ test("a named-check source worker leaves room to write and correct an invalid ch
   assert.equal(events.at(-1)?.type, "completed");
 });
 
-test("a round-limited worker without named checks gets a wrap-up notice", async (t) => {
+test("a round-limited worker without named checks gets a wrap-up notice and a review round", async (t) => {
   const directory = realpathSync(await workspace(t));
   const target = join(directory, "state.js");
   await writeFile(target, "export const ready = false;\n");
@@ -213,6 +292,10 @@ test("a round-limited worker without named checks gets a wrap-up notice", async 
         return { content: null, toolCalls: [call("edit", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] };
       },
       { content: "Changed state.js and reported the unverified check.", toolCalls: [] },
+      (request) => {
+        assert.match(request.messages.map((message) => String(message.content)).join("\n"), /Review the actual edits before delivering the result/);
+        return { content: "Reviewed state.js.", toolCalls: [] };
+      },
     ], requests),
   });
   const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
@@ -223,7 +306,7 @@ test("a round-limited worker without named checks gets a wrap-up notice", async 
     sourceWorkspace: directory,
     workerBrief: "Change the ready flag and report the result.",
   } })) events.push(event);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
   assert.equal(events.at(-1)?.type, "completed");
 });
@@ -252,6 +335,10 @@ test("a source write worker that explores past halfway is reminded to edit befor
         return { content: null, toolCalls: [call("write", "edit_file", { path: "state.js", old_text: "false", new_text: "true" })] };
       },
       { content: "Changed state.js.", toolCalls: [] },
+      (request) => {
+        assert.match(request.messages.map((message) => String(message.content)).join("\n"), /Review the actual edits before delivering the result/);
+        return { content: "Reviewed state.js.", toolCalls: [] };
+      },
     ], requests),
   });
   const base = assignment(directory, [{ domain: "files", resource: target, access: "write" }]);
@@ -259,7 +346,7 @@ test("a source write worker that explores past halfway is reminded to edit befor
   for await (const event of worker.execute({ ...base, step: {
     ...base.step, risk: "reversible_write", sourceWorkspace: directory, workerBrief: "Change the ready flag and report the result.",
   } })) events.push(event);
-  assert.equal(requests.length, 10);
+  assert.equal(requests.length, 11);
   assert.equal(await readFile(target, "utf8"), "export const ready = true;\n");
   assert.equal(events.at(-1)?.type, "completed");
 });
