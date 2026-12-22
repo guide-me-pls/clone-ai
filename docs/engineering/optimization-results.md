@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — `view_image` raises OSWorld-G grounding from 11/20 to 20/20
+
+- **Claim.** Clone AI's read-only, per-turn `view_image` crop/zoom harness raises visual grounding on the 20-case OSWorld-G slice from **11/20 hit@1 (55%)** to **20/20 (100%)**, and from **20/40 attempts (50%)** to **39/40 (97.5%)** at repeat 2, without relaxing the hit box or granting filesystem access. The raw single-turn mode stays available with `--no-image-tools`.
+- **Evidence.** Command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`; result `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`: hit@1 **20/20**, 95% Wilson CI 0.839–1.000; attempts **39/40 (97.5%, CI 0.871–0.996)**; format **40/40**; pass-all **95%**; median **6.4 s**, mean **10.0 s**; `view_image` used in **38/40** attempts, average **1.35** calls, **0** tool errors. Before at the same slice/repeat (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`): hit@1 **11/20 (55%, CI 0.342–0.742)**, attempts **20/40 (50%)**, pass-all **45%**. Deterministic checks: `npm test` **1799/1799**, `npm run typecheck`, `npm run lint:tests` (220 files), `npm run gate` **PASS** (baseline unchanged).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2
 
 - **Claim.** Isolating benchmark workspaces, naming the task workspace in the Main Agent prompt, honoring declared local dispatch responsibility, giving a write Worker one artifact continuation, and replacing wording/DOM-implementation checks with behaviour checks raised the measured harness scores: UI **18/20 → 20/20**, persistence **20/20** after isolation and calibration, integrity **24/24**, and the multi-file coding tier **1/2 → 2/2**, with the 22-case real-task replay still at **21/22 (95.5%)**. A final single-run grounding run scored **12/20** versus **11/20** before, but that difference is not claimed as a gain.

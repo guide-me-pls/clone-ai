@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— `view_image` 把 OSWorld-G grounding 从 11/20 提升到 20/20
+
+- **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。
+- **证据。** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`：hit@1 **20/20**，95% Wilson 区间 0.839–1.000；尝试级 **39/40（97.5%，CI 0.871–0.996）**；格式 **40/40**；全过率 **95%**；中位 **6.4 秒**、平均 **10.0 秒**；38/40 次尝试使用过 `view_image`，平均 **1.35** 次调用，**0** 次工具错误。同切片同重复次数的之前结果（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`）：hit@1 **11/20（55%，CI 0.342–0.742）**，尝试级 **20/40（50%）**，全过率 **45%**。确定性检查：`npm test` **1799/1799**、`npm run typecheck`、`npm run lint:tests`（220 文件）、`npm run gate` **PASS**（基线未变）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
 
 - **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。

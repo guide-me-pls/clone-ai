@@ -6,6 +6,22 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Grounding adds a read-only view_image crop tool and stays at 20/20 on OSWorld-G
+
+The native Main Agent now offers `view_image` when a turn carries images: it
+crops an in-memory PNG attachment, returns a bounded magnified view with exact
+original-pixel mapping, keeps only the newest crop on the provider wire, and
+stops offering the tool after three crops. The grounding benchmark adds
+`--image-tools` (20/20 hit@1 and 39/40 attempts at repeat 2, up from 11/20 and
+20/40) while its default single-turn mode remains tool-free.
+
+### Grounding 新增只读 view_image 裁剪工具，OSWorld-G 达到 20/20
+
+原生主 Agent 在回合带有图片时提供 `view_image`：它裁剪内存中的 PNG 附件，返回带原图
+像素精确映射的有界放大图，在 Provider 链路上只保留最新裁剪图，并在三次裁剪后不再提供
+该工具。Grounding 基准增加 `--image-tools`（repeat 2 首次命中 20/20、尝试 39/40，之前
+为 11/20、20/40），默认单轮模式仍保持无工具。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green
