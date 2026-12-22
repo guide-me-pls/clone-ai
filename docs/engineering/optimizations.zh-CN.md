@@ -55,7 +55,7 @@
       --max-completion-tokens 4096 \
       --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
     ```
-    父提交原始报告 `/private/tmp/clone-ai-parity-base-62afb87/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-30-42-368Z.json` SHA-256 `c02578ada039d88405b655c207206b085306223efa037e57513830b00a4dc1bf`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-34-26-673Z.json` SHA-256 `d4730cfe11c825519b920a379fa083a0ab4317e7428d7fbf5a43666f7ef2cdeb`；提交摘要 [`coding-context-repeat-2026-12-22.json`](../../benchmark/results/coding/coding-context-repeat-2026-12-22.json)。父提交中位 `25,149` ms、p90 `87,273` ms、`290,990` tokens、`77` 次请求；候选中位 `30,168` ms、p90 `66,335` ms、`283,510` tokens、`80` 次请求。
+    父提交原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-30-42-368Z.json` SHA-256 `c02578ada039d88405b655c207206b085306223efa037e57513830b00a4dc1bf`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-34-26-673Z.json` SHA-256 `d4730cfe11c825519b920a379fa083a0ab4317e7428d7fbf5a43666f7ef2cdeb`；提交摘要 [`coding-context-repeat-2026-12-22.json`](../../benchmark/results/coding/coding-context-repeat-2026-12-22.json)。父提交中位 `25,149` ms、p90 `87,273` ms、`290,990` tokens、`77` 次请求；候选中位 `30,168` ms、p90 `66,335` ms、`283,510` tokens、`80` 次请求。
   - **十二题探索对照（repeat 2，并发 4）：** 见下方负结果条目与 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)；仅上下文组在脏消融 worktree 中运行，不作为正式门禁。
 - **执行链路：** 三个只读子 Agent 分别审计 harness、eval 方法和 Node 探针工具安全性（在没有 OS 隔离时不安全）。主 Agent 在动手前写双语取舍，实现上下文加载与确定性测试，运行完整套件，再做配对消融、完整 50 题运行与三任务 ×3 重复。第一笔提交 `98d1ce2` 还包含无条件复核回合；消融显示其成本后，`a4f5fd5` 移除它并只保留上下文加载。各运行耗时约 8 分钟（50 题）、每个重复组约 3–4 分钟，实验合计约 260 万 Provider tokens；没有使用付费外部服务。
 - **优点：** 低成本、有边界的上下文传播，不新增依赖或写入权限；确定性契约清晰；三任务重复显示两个携带 README 的能力类别改善，而无根文档对照保持不变。拆分提交使被否决的复核机制仍可从历史恢复。
@@ -79,7 +79,7 @@
     --max-completion-tokens 4096 \
     --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
   ```
-  基线原始报告 `/private/tmp/clone-ai-parity-base-62afb87/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-02-29-796Z.json` SHA-256 `5a3d910cbeb3cbae8e1ab172c52c23d1c95b1e90bb2a5f661433bb1f76e693a1`；复核组原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-06-54-340Z.json` SHA-256 `1a59b6cdd21ac1bd405557a5b655ba2bc176c74075433e10652f1c11e2e34495`；仅上下文原始报告 `/private/tmp/clone-ai-context-only/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-13-28-721Z.json` SHA-256 `7316698b3c60aafb04927f880d6b6c78328bca9829fbd57049c4e4e899130446`；提交摘要 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)。
+  基线原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-02-29-796Z.json` SHA-256 `5a3d910cbeb3cbae8e1ab172c52c23d1c95b1e90bb2a5f661433bb1f76e693a1`；复核组原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-06-54-340Z.json` SHA-256 `1a59b6cdd21ac1bd405557a5b655ba2bc176c74075433e10652f1c11e2e34495`；仅上下文原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-13-28-721Z.json` SHA-256 `7316698b3c60aafb04927f880d6b6c78328bca9829fbd57049c4e4e899130446`；提交摘要 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)。
 - **执行链路：** 在上下文加载之后实现复核并运行完整套件，再做三组配对消融，比较中位数、token 和逐任务结果，最后撤销复核并保留仅上下文机制。被否决组额外约 10.3 万 tokens，24 次试验臂墙钟比父提交多约 1.5 分钟；无 Provider 错误或重试。
 - **优点：** 消融阻止了一个看似合理但昂贵的纯提示机制进入主干；被否决的设计与数字仍可复现。
 - **缺点 / 下次：** 复核只是纯文本，不能提供确定性证据；只有两次重复，单个 `evidence-paths` 样本差异不足以定论。未来复核机制应由命名检查或结构化探针把关，并在能力类别留出集上评估。
