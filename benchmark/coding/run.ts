@@ -7,6 +7,7 @@ import { compareRecords, formatComparison } from "../compare.ts";
 import { consistencyOf } from "../dimensions.mjs";
 import { gitRunner, promptHash, readGitState, resultFileName, samplingRecord, type RunRecord, type RunSample } from "../run-record.ts";
 import { median, percent, percentile, wilson } from "../stats.ts";
+import { evaluateReleaseGate, type HoldoutProof } from "../../src/eval/release-gate.ts";
 import { agentEnvironment, isolatedAgent, SCRIPTED_MODEL, type AgentOptions, type CodingAgent } from "./agent-container.ts";
 import { capturePatch, digest, InvalidPatchError, loadDataset, validatePatch, type CodingDataset, type CodingTask, type Patch } from "./dataset.ts";
 import { dockerGrader, qualify, type Grade, type Grader, type GraderIdentity, type Qualification } from "./grader.ts";
@@ -22,6 +23,7 @@ const HELP = `Usage: npm run bench:coding -- <command> [options]
   run        Run Clone AI in a fresh container for each trial and grade its code in a second container.
   grade      Regrade a saved patch JSON. Requires one --only id and --patch <file>.
   compare    Compare two complete runs with matching protocols. Requires --baseline <file> and --run <file>.
+  release    Require a clean, repeated, independently managed holdout run with no per-task regression.
 
   --dataset <file>       Task manifest (default benchmark/coding/manifest.json).
   --only <ids>           Comma-separated task ids (default all).
@@ -74,6 +76,7 @@ interface DatasetRecord {
   split: CodingDataset["split"];
   version: string;
   tasks: Array<Pick<CodingTask, "id" | "source" | "capability"> & { promptHash: string }>;
+  holdout?: HoldoutProof;
 }
 
 export interface CodingRun {
@@ -91,7 +94,11 @@ export interface CodingRun {
 }
 
 function datasetRecord(dataset: CodingDataset, tasks: CodingTask[]): DatasetRecord {
-  return { name: dataset.name, split: dataset.split, version: dataset.version, tasks: tasks.map(({ id, source, capability, prompt }) => ({ id, source, capability, promptHash: promptHash(prompt) })) };
+  return {
+    name: dataset.name, split: dataset.split, version: dataset.version,
+    tasks: tasks.map(({ id, source, capability, prompt }) => ({ id, source, capability, promptHash: promptHash(prompt) })),
+    ...(dataset.holdout === undefined ? {} : { holdout: dataset.holdout }),
+  };
 }
 
 export function summarize(trials: Trial[]) {
@@ -324,7 +331,23 @@ async function main(): Promise<number> {
     console.log(HELP);
     return 0;
   }
-  if (positionals.length !== 1 || !["list", "qualify", "smoke", "run", "grade", "compare"].includes(command)) throw new Error("choose one command from --help");
+  if (positionals.length !== 1 || !["list", "qualify", "smoke", "run", "grade", "compare", "release"].includes(command)) throw new Error("choose one command from --help");
+  if (command === "release") {
+    if (!values.baseline || !values.run) throw new Error("release requires --baseline and --run");
+    const read = async (path: string) => JSON.parse(await readFile(path, "utf8")) as CodingRun;
+    const [baseline, run] = await Promise.all([read(values.baseline), read(values.run)]);
+    const gate = evaluateReleaseGate(run, { baseline });
+    console.log(`${gate.ready ? "READY" : "BLOCKED"} ${run.dataset.name} ${run.dataset.split} (${gate.metrics.tasks} tasks, ${gate.metrics.repeat} repeats)`);
+    console.log(`pass@1 ${gate.metrics.resolved}/${gate.metrics.evaluated} (${gate.metrics.passAt1 === null ? "-" : percent(gate.metrics.passAt1)}), infrastructure errors ${gate.metrics.infrastructureErrors}`);
+    for (const blocker of gate.blockers) console.log(`- ${blocker}`);
+    if (values.report !== undefined) {
+      const output = resolve(values.report);
+      if (output === resolve(values.baseline) || output === resolve(values.run)) throw new Error("write the release gate to a new path");
+      await store(output, gate);
+      console.log(`Report: ${output}`);
+    }
+    return gate.ready ? 0 : 1;
+  }
   if (command === "compare") {
     if (!values.baseline || !values.run) throw new Error("compare requires --baseline and --run");
     const read = async (path: string) => JSON.parse(await readFile(path, "utf8")) as CodingRun;
@@ -355,7 +378,7 @@ async function main(): Promise<number> {
     if (values["require-quality"]) return comparison.qualityPassed ? 0 : 1;
     return comparison.decision === "REGRESSION" ? 1 : 0;
   }
-  if (values.report !== undefined || values["require-efficiency"] || values["require-quality"]) throw new Error("--report, --require-efficiency and --require-quality require compare");
+  if (values.report !== undefined || values["require-efficiency"] || values["require-quality"]) throw new Error("--report, --require-efficiency and --require-quality require compare or release");
 
   const scripted = command === "smoke";
   if (scripted && (values.dataset || values.only || values.repeat || values.concurrency || values.model || values.endpoint)) throw new Error("smoke uses a fixed local task and provider");
