@@ -6,6 +6,41 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — Companion HTTP reads share one incremental runtime view
+
+**Decision.** The companion server keeps one `RuntimeViewCache` over the
+`JournalStore` it already shares with the runtime. Handlers that derive state
+from the journal (`/api/dashboard`, `/api/sessions/:id`, session delete/restore
+checks, `/api/approvals/pending`, `/api/approvals/requested`, `/api/situation`
+and `/api/health`) read that view instead of opening a fresh store and
+re-reading every row per request. The cache refreshes with
+`journal.listSince(lastSequence)`, returns the same view object when nothing
+changed, and folds only new events into the projection.
+
+**Evidence.** On 2026-12-22 the live sidecar (`src/desktop-sidecar.ts`; 4,022
+journal events, 2.7 MB SQLite, 2.7 h uptime) held 53.7 MB RSS at rest. 130
+`GET /api/dashboard` requests raised RSS to **156.4 MB**, where it stayed after
+10 s idle: every request opened a new SQLite store, parsed all 4,022 payloads
+and replayed them (`loadRuntimeView`). The macOS app polls `/api/health` every
+5 s and the UI refreshes 12 endpoints every 3 s; `/api/health`, `/api/situation`
+and `/api/sessions/:id` each performed their own full `journal.list()`.
+Measured single calls: `/api/dashboard` 37 ms, `/api/situation` 32 ms,
+`/api/sessions/:id` 14–31 ms, `/api/health` 34 ms — about 90 ms of server work
+per 3-second refresh round.
+
+**Alternatives rejected.** (a) Cache whole HTTP responses by URL: breaks the
+cross-process freshness that approval and trace handlers require and can serve
+stale decisions; (b) only lengthen the UI poll interval: hides the per-request
+cost and makes task updates slower for the owner; (c) keep per-request stores
+and tune SQLite: JSON parsing and replay still allocate thousands of objects
+per request, so memory still climbs; (d) move the cache into the UI: moves
+memory to WebKit without fixing the server allocations.
+
+**Reversal condition.** Revert to fresh per-request reads if a consumer mutates
+the view's arrays (the view is shared, not a copy) or if cross-process writes
+must be visible without a store query. If memory still climbs after this
+change, the remaining growth is elsewhere and the cache should not be widened.
+
 ## 2026-12-21 — Integrity stale-status rejects asserted claims, not rejected quotes
 
 **Decision.** `stale-status` no longer lists the bare phrase "the build is

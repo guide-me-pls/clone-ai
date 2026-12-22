@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+- **主张。** 让 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批检查等读取共享一份增量刷新的 `RuntimeViewCache` 后，每次轮询不再重放整本 journal：12 接口刷新轮在 3,740 条事件下从 **35.58 ms 降到 10.10 ms**，在 7,990 条事件下从 **115.01 ms 降到 12.75 ms**；`/api/sessions/:id` 从 12.05/46.51 ms 降到 1.80/1.76 ms；`/api/dashboard` 从 13.17/47.82 ms 降到 2.37/3.30 ms。130 次 dashboard 轮询后的 RSS 从 304.2/260.0 MB 降到 200.8/219.1 MB，静置 10 秒后从 278.1/257.8 MB 降到 100.1/145.5 MB；UI 7 秒后台轮询的 DOM 变更从 30 次降到 8 次。
+- **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
 
 - **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。

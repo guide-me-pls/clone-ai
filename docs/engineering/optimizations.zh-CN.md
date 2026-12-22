@@ -9,6 +9,32 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+- **目标 / 假设：** Companion server 不应在每次轮询都新开 journal Store、逐行读取并重放整本 journal。UI 每 3 秒刷新约十几个接口，macOS App 每 5 秒探活 `/api/health`；journal 增长后，每次轮询都会分配数千个解析后的 payload，进程堆随之上涨。一份共享增量视图应让轮询变便宜，并让 RSS 不再随 journal 增长。
+- **取舍：** [Companion HTTP 读取共享一份增量运行时视图](../architecture/trade-offs.zh-CN.md#2026-12-22--companion-http-读取共享一份增量运行时视图)。
+- **变更：** 新增 `src/core/runtime-view-cache.ts`，保留最近的事件列表与投影，用 `journal.listSince(sequence)` 增量刷新、合并并发读取、只通过 `reduceEvent` 并入新事件；无变化时返回同一对象且不重放。`src/companion-server.ts` 从共享 assembly journal 创建一份 `RuntimeViewCache`，并让 `/api/dashboard`、`/api/sessions/:id`（GET 与删除检查）、`/api/approvals/pending|requested`、`/api/situation`、`/api/health`、`/api/authority/decisions`、记忆详情、提示词快照以及启动时的坏案例种子改走该视图；`/api/runs/:id/trace` 保留原始读取，使残缺合成事件仍可显示；`/api/health` 在报 503 前回退一次全新 `journal.list()`。`src/main-agent/situation-briefing.ts` 接受预加载事件（`BriefingInput.events`）并把 `renderRecentWork` 放宽为只读数组。`apps/desktop/ui/app.js` 在 `renderWhatsApp`、`renderMemoryCandidates`、`renderComputerUseHud` 与侧栏计数未变化时跳过 DOM 重写。
+- **Eval：** `node --experimental-strip-types --test test/runtime-view-cache.test.ts` → **5/5**（无变化复用不重放、增量并入、并发合并、JSONL 回退、跨连接新鲜度）；companion + situation 套件 → **126/126**；UI 结构/壳层/本地化/HUD 测试 → **61/61**；`npm run typecheck`；完整 `npm test` → **1797/1797**；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。
+- **Benchmark run：** 无 Provider、无模型。在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 **3,740** 与 **7,990** 条事件，macOS arm64 M5 Pro，Node 26.8.1。方法与原始输出：`.clone-ai/benchmark/perf-20261222/`：10 轮预热；25 次串行单接口调用取中位；12 次调用的刷新轮（UI 的 11 个接口 + 选中会话并行）取 20 次中位；用 `ps -o rss` 在预热后、130 次 `GET /api/dashboard` 后与静置 10 秒后读 RSS；UI DOM 变更用无头 Chrome 的 `MutationObserver` 统计 7 秒（两次刷新）。
+
+  | 指标 | 3,740 条事件 前 → 后 | 7,990 条事件 前 → 后 |
+  | --- | --- | --- |
+  | `/api/dashboard` 中位 | 13.17 → 2.37 ms | 47.82 → 3.30 ms |
+  | `/api/situation` 中位 | 7.80 → 3.54 ms | 15.71 → 5.45 ms |
+  | `/api/health` 中位 | 5.98 → 1.56 ms | 11.35 → 1.58 ms |
+  | `/api/sessions/:id` 中位 | 12.05 → 1.80 ms | 46.51 → 1.76 ms |
+  | 12 接口刷新轮 | 35.58 → 10.10 ms | 115.01 → 12.75 ms |
+  | 预热后 RSS | 240.7 → 197.0 MB | 357.2 → 213.2 MB |
+  | 130 次 dashboard 后 RSS | 304.2 → 200.8 MB | 260.0 → 219.1 MB |
+  | 静置 10 秒后 RSS | 278.1 → 100.1 MB | 257.8 → 145.5 MB |
+  | UI DOM 变更 / 7 秒 | 30 → 8（0 异常） | — |
+
+  改动前实测的本机 live sidecar：静止 53.7 MB RSS → 130 次 `GET /api/dashboard` 后 **156.4 MB**，静置 10 秒不降。
+- **执行链路：** 用 `ps`/`top` 与带本机 companion 令牌的 curl 剖析运行中的 sidecar；把增长定位到 `loadRuntimeView`、`/api/health`、`/api/situation`（`compileBriefing`）与 `/api/sessions/:id` 的每请求 `createJournalStore`/`journal.list()`；写取舍；实现 `RuntimeViewCache` 与单测；接入 companion 处理函数；第一版也把 `/api/runs/:id/trace` 接入缓存，因合成 trace 事件无法归约导致 `companion-coverage` 失败——把 trace 恢复为原始读取并给 health 加回退；用无头 Chrome 统计 DOM 变更（30 → 8）后加 UI 渲染守卫；生成 3,740 与 7,990 条事件的 journal 对照测量两个运行时；跑聚焦与完整测试。
+- **优点：** 轮询成本不再随 journal 长度增长：约 8,000 条事件时刷新轮快约 9×，`/api/sessions/:id` 快约 26×；RSS 不再随每次轮询上涨，静置占用下降约 64%（3,740 条事件）；因为 `listSince` 仍查库，事件新鲜度与响应结构不变。
+- **不足 / 下次：** 缓存常驻事件列表（3,740 条事件比空库多约 40 MB；静置 RSS 仍约 100–145 MB，主要是 Node 运行时）。`/api/situation` 每次仍遍历全部事件（3.5–5.5 ms），可复用增量个人状态投影。UI 仍每 3 秒轮询 12 个接口；为不使任务更新显得滞后，未改批量或自适应间隔。测量是单机合成数据，没有 CI 性能门禁。
+- **可推翻条件：** 见取舍条目：如果消费方会原地修改共享数组，或需要不经 Store 查询的新鲜度，则回退。
+
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 
 - **目标 / 假设：** 通过消除由 harness 而非任务造成的失败来提升真实开发工作的测量能力：基准状态泄漏、缺少工作区上下文、关键词路由覆盖已声明的本地职责、Worker 未产出产物就停下，以及测量措辞或 DOM 实现而非行为的检查。

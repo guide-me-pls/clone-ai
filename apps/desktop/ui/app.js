@@ -932,7 +932,6 @@ function renderSessions(rawSessions) {
   // 计数是所有者能看到的东西：对话加上等待他决定的任务。不需要所有者做任何事的派发 Run
   // 不是一行。
   const total = ordered.length + (mainConversation === undefined ? 0 : 1) + waitingTasks.length;
-  $("session-count").textContent = String(total);
   const signature = JSON.stringify([
     state.selectedId,
     rawSessions.map((session) => [
@@ -942,6 +941,7 @@ function renderSessions(rawSessions) {
   ]);
   if (state.signatures.sessions === signature) return;
   state.signatures.sessions = signature;
+  $("session-count").textContent = String(total);
   if (!total) { $("session-list").innerHTML = `<div class="empty-sessions">${t("empty-sessions").replace("\n", "<br/>")}</div>`; return; }
   const waitingBlock = waitingTasks.length
     ? `<div class="session-group session-group-needs">${escape(t("needs-you"))} · ${waitingTasks.length}</div>${waitingTasks.map((task) => sessionMarkup(task, { context: parentLabel(task) })).join("")}`
@@ -2014,6 +2014,14 @@ function renderSituation(situation, config) {
 function renderWhatsApp(status) {
   if (!status) return;
   state.whatsapp = status;
+  // The three-second refresh returns the same status almost every time.
+  // Rewriting these innerHTML panels under a click invalidates layout and
+  // loses any hover or focus inside them for no change.
+  // 3 秒刷新几乎每次都返回同一份状态。无变化时重写这些 innerHTML 面板会在点击之下
+  // 触发布局失效，并丢掉悬停/焦点，因此状态未变时直接返回。
+  const signature = JSON.stringify(status);
+  if (state.signatures.whatsapp === signature) return;
+  state.signatures.whatsapp = signature;
   const configured = status.configured === true;
   const bridgeRunning = status.bridge?.running === true;
   const tunnelRunning = status.tunnel?.running === true;
@@ -2706,6 +2714,9 @@ function renderAudit(sessions) {
   const signature = JSON.stringify(records.map((session) => [session.id, session.title, session.status, session.updatedAt])); if (state.signatures.audit === signature) return; state.signatures.audit = signature; $("audit-session-list").innerHTML = records.length ? records.map((session) => `<article class="audit-session"><div><b>${escape(session.title)}</b><span>${escape(statusMeta(session.status).label)} · ${time(session.updatedAt)}</span></div><button class="audit-open" type="button" data-open-audit-run="${escape(session.id)}">查看记录</button></article>`).join("") : `<div class="memory-empty">还没有可查看的执行记录。</div>`;
 }
 function renderMemoryCandidates(candidates) {
+  const signature = JSON.stringify(candidates || []);
+  if (state.signatures.memoryCandidates === signature) return;
+  state.signatures.memoryCandidates = signature;
   if (!candidates || !candidates.length) { $("memory-candidates").innerHTML = ""; return; }
   $("memory-candidates").innerHTML = `<h4>待确认的记忆候选（${candidates.length}）</h4><p class="candidates-hint">配置的记忆提炼器从任务证据或对话中提出了这些候选；提升后会写入本地记忆库，拒绝则丢弃。</p>${candidates.map((candidate) => `<article class="memory-card candidate-card"><textarea readonly aria-label="候选记忆内容">${escape(candidate.summary)}</textarea><div class="memory-meta"><span>${escape(candidate.type || "fact")} · ${escape(candidate.confidence)} 置信度</span>${candidate.sensitivity ? `<span>${escape(candidate.sensitivity)}</span>` : ""}<span>引用 ${(candidate.sourceEvidenceIds || []).length} 条证据</span></div><div class="candidate-actions"><button class="approve" type="button" data-promote-candidate="${escape(candidate.id)}">提升为记忆</button><button class="secondary" type="button" data-reject-candidate="${escape(candidate.id)}">拒绝</button></div></article>`).join("")}`;
 }
@@ -3783,7 +3794,16 @@ function renderComputerUseHud() {
     .filter((run) => String(run.currentTool || "").startsWith("computer-use."))
     .sort((left, right) => String(right.currentToolAt || right.updatedAt).localeCompare(String(left.currentToolAt || left.updatedAt)));
   const entry = active[0];
-  if (!entry) { hud.hidden = true; hud.innerHTML = ""; return; }
+  if (!entry) {
+    if (hud.hidden && hud.innerHTML === "") return;
+    hud.hidden = true;
+    hud.innerHTML = "";
+    state.signatures.computerUseHud = "";
+    return;
+  }
+  const signature = `${entry.id}|${entry.currentTool}|${entry.title}|${entry.currentToolAt || entry.updatedAt}`;
+  if (state.signatures.computerUseHud === signature) return;
+  state.signatures.computerUseHud = signature;
   const detail = t("skydive-active").replace("{action}", computerUseLabel(entry.currentTool));
   hud.innerHTML = `<span class="skydive-pulse" aria-hidden="true"></span><div class="skydive-copy"><span class="skydive-kicker">${escape(t("skydive-title"))}</span><strong>${escape(entry.title)}</strong><small>${escape(detail)} · ${escape(t("skydive-takeover"))}</small></div><button class="secondary skydive-stop" type="button" data-cancel-run="${escape(entry.runId)}">${escape(t("skydive-stop"))}</button>`;
   hud.hidden = false;

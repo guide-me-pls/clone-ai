@@ -5,6 +5,33 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+**决定。** Companion server 对与运行时共用的 `JournalStore` 维护一份
+`RuntimeViewCache`。从 journal 派生状态的处理函数（`/api/dashboard`、
+`/api/sessions/:id`、会话删除/恢复检查、`/api/approvals/pending`、
+`/api/approvals/requested`、`/api/situation`、`/api/health`）改为读取该视图，不再每个
+请求新开 Store 并重读全部行。缓存用 `journal.listSince(lastSequence)` 增量刷新；没有新
+事件时返回同一个视图对象，有新事件时只把增量并入投影。
+
+**依据。** 2026-12-22 正在运行的 sidecar（`src/desktop-sidecar.ts`；4,022 条 journal
+事件、2.7 MB SQLite、运行 2.7 小时）静止时 RSS 为 53.7 MB。连续 130 次
+`GET /api/dashboard` 后 RSS 升到 **156.4 MB**，静置 10 秒仍不下降：每个请求都新开
+SQLite Store、解析全部 4,022 条 payload 并重放（`loadRuntimeView`）。macOS App 每 5 秒
+轮询 `/api/health`，UI 每 3 秒刷新 12 个接口；`/api/health`、`/api/situation` 与
+`/api/sessions/:id` 各自还要全量 `journal.list()`。实测单次调用：`/api/dashboard`
+37 ms、`/api/situation` 32 ms、`/api/sessions/:id` 14–31 ms、`/api/health` 34 ms——
+每轮 3 秒刷新约 90 ms 的服务端开销。
+
+**否决的备选。** (a) 按 URL 缓存整个 HTTP 响应：破坏审批与轨迹处理函数需要的跨进程
+新鲜度，可能返回过期决定；(b) 只拉长 UI 轮询间隔：掩盖每请求成本，同时让所有者的任务
+更新变慢；(c) 保留每请求新建 Store 而只调 SQLite：每次仍要解析并重放数千对象，内存
+照样上涨；(d) 把缓存放进 UI：只是把内存挪到 WebKit，不解决服务端分配。
+
+**可推翻条件。** 如果某个消费方会原地修改视图数组（视图是共享引用而非副本），或跨进程
+写入必须在没有 Store 查询的情况下立即可见，则恢复每请求读取。如果改完内存仍上涨，说明
+增长点在别处，不应继续扩大缓存。
+
 ## 2026-12-21 —— Integrity stale-status 拒绝当前主张，而非被否定的引用
 
 **决定。** `stale-status` 不再把裸短语“the build is green”放进 `mustExclude`；仍排除

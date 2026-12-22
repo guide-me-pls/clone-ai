@@ -2,6 +2,7 @@ import { compileSituation, projectPersonalState } from "../state/state-projector
 import type { Situation } from "../state/personal-state.ts";
 import { renderObservationsAsFacts, type ConnectorReadResult } from "../connectors/connector.ts";
 import { sweepConnectors } from "../connectors/connector-registry.ts";
+import type { JournalEvent } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
 import { knownOwnerFolders, renderKnownFolders, type KnownFolder } from "./known-folders.ts";
 
@@ -29,6 +30,14 @@ import { knownOwnerFolders, renderKnownFolders, type KnownFolder } from "./known
 
 export interface BriefingInput {
   journal: JournalStore;
+  /**
+   * Journal events already loaded by the caller (the companion server's shared
+   * incremental view). When present the briefing does not read the whole store
+   * again; the caller is responsible for the snapshot being current.
+   * 调用方已经加载好的 journal 事件（companion server 的共享增量视图）。提供时简报不再
+   * 重读整个 Store；快照的新鲜度由调用方保证。
+   */
+  events?: readonly JournalEvent[];
   dataDirectory: string;
   workspacePath: string;
   now?: string;
@@ -81,7 +90,7 @@ export interface Briefing {
 
 export async function compileBriefing(input: BriefingInput): Promise<Briefing> {
   const now = input.now ?? new Date().toISOString();
-  const events = await input.journal.list();
+  const events = input.events ?? await input.journal.list();
   const state = projectPersonalState(events);
   const situation = compileSituation(state, {
     now,
@@ -192,7 +201,7 @@ export function renderBriefing(situation: Situation, observations: readonly Conn
  * "继续"必须在他们输入它的那个对话里解析。
  */
 function renderRecentWork(
-  events: Array<{ type: string; taskId?: string; runId?: string; occurredAt: string; payload: unknown }>,
+  events: readonly { type: string; taskId?: string; runId?: string; occurredAt: string; payload: unknown }[],
   now: string,
   conversationId?: string,
 ): string {
