@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Compaction preserves a deterministic working state
+
+When deterministic compaction drops history that contains file writes or check results, the summary now carries a bounded working-state block with the latest user goal, recently changed files and latest failed checks. It survives repeated compactions, is cleared by a newer write or passing check, and takes its reserved share of `summaryChars` before excerpts are filled; text-only histories keep their previous summary shape and no model call is added. New regression cases in `test/context-window.test.ts` cover first and second compaction, failure clearing and tight budgets; the full suite passes 1818/1818 and `npm run bench:long` passes all five long-context checks with reply `BLUE-FALCON`.
+
+### 压缩保留确定性工作状态
+
+当确定性压缩丢弃包含文件写入或检查结果的历史时，摘要现在会带有一个有界工作状态块，包含最新用户目标、最近修改文件和最近失败检查。该块能穿过多次压缩，后续写入或通过检查会清除过期失败，并在摘录之前占用 `summaryChars` 的预留份额；纯文本历史保持原有摘要形态，不新增模型调用。`test/context-window.test.ts` 的新回归覆盖首次与第二次压缩、失败清除和紧张预算；完整套件通过 1818/1818，`npm run bench:long` 五项长上下文检查全部通过，回复 `BLUE-FALCON`。
+
 ### Workers receive bounded workspace instructions and root documentation
 
 Ordinary dispatched Workers now receive the workspace's existing project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, capped at 8 KiB) and a symlink-checked 4 KiB excerpt of the root `README.md` / `README.txt` / `README`, labelled as background documentation. This closes the gap where only the Main Agent and source-delivery briefs loaded repository rules; it adds no model round, dependency or permission, and `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables the instruction layer. Development evidence: a paired three-task ×3 repeat moved from 5/9 to 9/9 (two README-carrying tasks improved; the no-root-doc control stayed 3/3), while a single 50-task run moved 48/50 to 49/50 with one stochastic control failure that kept the strict paired quality gate failed. A separate forced post-write review round was tested and reverted by ablation because it added 22.4% tokens without a cross-family gain. Full suite passes 1814/1814.

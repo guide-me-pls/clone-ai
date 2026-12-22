@@ -26,6 +26,18 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-22 —— 压缩保留确定性工作状态
+
+- **目标 / 假设：** 不增加模型调用，在多次压缩后仍保留模型需要的执行事实。此前的压缩保留首条 system、被丢片段里的最新用户目标和有界摘录，但上一份压缩摘要本身可能在后续压缩中被再次摘录或丢弃，从而丢失修改过的文件与失败检查。
+- **取舍：** [确定性工作状态跨多次压缩保留](../architecture/trade-offs.zh-CN.md#2026-12-22--确定性工作状态跨多次压缩保留)。
+- **变更：** `src/main-agent/context-window.ts` 从 assistant 的 `write_file`/`edit_file`/`apply_patch` 调用与测试类工具结果（`run_tests`、`run_check`、`run_command` 等）确定性提取有界 `Working state` 块：最新目标、修改文件与最新失败检查。该块可从上一份压缩摘要继承；后续写入会让更早的失败失效；纯文本历史不输出该块；先在 `workingStateChars` 内裁剪状态，再把剩余 `summaryChars` 留给摘录。`test/context-window.test.ts` 新增四个回归用例。无模型调用、工具权限或新增依赖。
+- **Eval：** 四个新用例在实现前失败（摘要没有 `Working state` 行，第二次压缩嵌套旧的 preamble），实现后通过：`test/context-window.test.ts` **15/15**；相邻回归/覆盖文件 **38/38**；完整套件 **1818/1818**；`npm run typecheck`、`npm run gate`、`npm run lint:tests`（221 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 在 macOS arm64 Node `v26.8.1` 上运行 `CLONE_AI_BENCH_MAIN_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 npm run bench:long`，`seededTurns=24`、`historyChars=4000`，无采样参数，1 次模型调用，`11,680` tokens，墙钟约 2.6 秒。五项检查全部通过（`summaryPresent`、`summaryHasNeedle`、`newestTurnVerbatim`、`replyHasNeedle`、`noError`），回复 `"BLUE-FALCON"`。结果文件 [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)。这是回归冒烟：该夹具没有工具调用，工作状态提取不产生块；真正的实现前后区分由四个确定性回归用例提供。
+- **执行链路：** 先写双语取舍与四个失败用例，确认失败原因符合预期，再实现确定性提取与预算适配，运行聚焦与完整套件，最后跑一次真实长上下文基准。一次通过，无 Provider 错误或重试，成本为一次 11,680 tokens 请求。
+- **优点：** 工作状态可确定性穿过第二次压缩，后续写入或通过检查会清掉过期失败，JSON 字段有界可解析，普通纯文本压缩输出保持不变。
+- **缺点 / 下次：** 提取器依赖本地写入/检查工具名与保守输出模式，自定义工具或特殊措辞可能漏掉；真实基准尚未覆盖携带工具调用的压缩场景，下次应增加带失败检查与重试的合成或真实长上下文用例。
+- **推翻条件：** 若配对的长上下文评测显示回答质量下降、块在现实窗口下挤掉重要近期摘录，或模型忽略这些结构化行，则移除或缩减该块。若 Provider 原生结构化压缩摘要可用，则把状态交给原生摘要并只保留确定性回退。
+
 ### 2026-12-22 —— Worker 接收有界的工作区指令与根目录文档
 
 - **目标 / 假设：** 让普通派发的 Worker 获得主 Agent 与 source-delivery 简报已有的有界仓库上下文。看不到 `AGENTS.md` 或根 `README.md` 的 Worker 可能满足本地简报却漏掉工作区契约，`form-required-fields` 就是这样失败的。假设是有界上下文注入能改善携带规格的任务，同时不增加模型回合或新权限。

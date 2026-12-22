@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— 压缩在多次处理后保留确定性工作状态
+
+- **主张。** 当压缩丢弃包含文件写入或失败检查的历史时，摘要现在带有一个有界确定性 `Working state` 块（最新目标、修改文件、每个工具/目标最近一次失败检查）。该块能穿过第二次压缩，后续写入或通过检查会清除过期失败，纯文本历史不输出该块，总长度不超过 `summaryChars`；不新增模型调用或依赖。
+- **证据。** `test/context-window.test.ts` 的四个新用例改动前失败（没有工作状态行；第二次压缩嵌套旧 preamble），改动后通过（该文件 **15/15**，加相邻回归/覆盖测试 **38/38**，完整套件 **1818/1818**；类型检查、门禁、测试 lint 与双语文档通过）。真实 `npm run bench:long` 五项长上下文检查也全部通过（回复 `"BLUE-FALCON"`，1 次调用，11,680 tokens，报告 [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)）；该夹具没有工具调用，因此这是无回退冒烟。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--确定性工作状态跨多次压缩保留) · [执行链路](optimizations.zh-CN.md#2026-12-22--压缩保留确定性工作状态)
+
 ## 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
 
 - **主张。** 仅图片 PDF 与旧式 `.doc` 提及快照在桌面文档助手不可用时返回 HTTP 415 与 `code: "document-helper-unavailable"`，桌面 UI 显示专门的双语提示并保留输入框中已插入的 `@path` token、不添加附件 chip；普通文本与 `.docx` 快照仍正常成功。

@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Compaction preserves deterministic working state across repeated passes
+
+- **Claim.** When compaction drops history containing file writes or failed checks, its summary now carries a bounded deterministic `Working state` block (latest goal, changed files, latest failed checks per tool/target). The block survives a second compaction, is cleared by a later write or passing check, is omitted for text-only history, and stays within `summaryChars`; no model call or new dependency is added.
+- **Evidence.** Four new cases in `test/context-window.test.ts` failed before the change (no working-state line; nested old preamble on the second compaction) and pass after it (**15/15** in that file, **38/38** with adjacent regression/coverage tests, full suite **1818/1818**; typecheck, gate, test lint and bilingual documentation pass). A real `npm run bench:long` run also passed all five long-context checks (`"BLUE-FALCON"`, 1 call, 11,680 tokens, report [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)); it is a non-regression smoke because that fixture has no tool calls.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--deterministic-working-state-survives-repeated-compaction) · [Execution](optimizations.md#2026-12-22--compaction-carries-deterministic-working-state)
+
 ## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
 
 - **Claim.** Image-only PDF and legacy `.doc` mention snapshots now return HTTP 415 with `code: "document-helper-unavailable"` when the desktop document helper is unavailable, and the desktop UI shows a dedicated bilingual notice while keeping the inserted `@path` token in the composer and adding no attachment chip; normal text and `.docx` snapshots still succeed.
