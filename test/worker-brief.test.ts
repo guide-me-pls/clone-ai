@@ -62,6 +62,7 @@ test("the Main Agent's brief becomes the worker's task prompt", () => {
   assert.match(prompt, /Reads may reach any readable location/);
   assert.match(prompt, /Available tools: read_file, write_file\./);
   assert.match(prompt, /stop calling tools/);
+  assert.match(prompt, /Preserve the call contract of functions you edit/);
   // A brief that names a project must not be replaced by the workspace's files.
   // 点名项目的简报不得用工作区里的文件顶替。
   assert.match(prompt, /do not review this workspace in its place/);
@@ -132,6 +133,7 @@ test("a work order without a brief keeps the previous template", () => {
   assert.match(text, /Write out\/report\.md\./);
   assert.match(text, /do not review this workspace in its place/);
   assert.match(prompt, /You are a worker inside Clone AI/);
+  assert.match(prompt, /Preserve the call contract of functions you edit/);
 });
 
 test("the dispatch validator trims, omits and bounds the brief", () => {

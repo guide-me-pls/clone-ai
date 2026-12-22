@@ -6,6 +6,34 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — A Worker keeps the call contract of functions it edits
+
+**Decision.** The Worker execution contract asks the model to preserve the
+parameters and concrete return type of an existing function it edits (for
+example, a function returning a tuple keeps returning a tuple) unless every
+caller in the workspace is updated, and not to replace the returned value with
+a custom wrapper type that merely mimics the old shape.
+
+**Evidence.** In the 2026-12-19 160-call MiniMax-M4 real-task run,
+`kb-slices-pit-pagination` regressed from 10/12 (80 calls) to 5/12: it changed
+`_search_slices` from `tuple[list[dict], int]` to a `_SlicesPage` dataclass
+with `__iter__`/`__getitem__`. The hidden tests unwrap only tuples
+(`result[0] if isinstance(result, tuple) else result`), so seven checks failed
+on list indexing while the PIT/search_after logic itself passed five; the
+workspace has no existing test that calls `_search_slices`, so `run_tests`
+could not catch it. The earlier 80-call run kept the tuple return.
+
+**Alternatives rejected.** (a) Loosen the hidden test to accept any iterable:
+that weakens the API-compatibility contract the task explicitly preserves and
+would hide the same breakage in real callers. (b) Add a task-specific hint
+about `_SlicesPage`: that is a point fix, not a rule. (c) Add a forced
+post-write review round for every Worker: the worker-context ablation already
+showed that cost without a pass@1 gain.
+
+**Reversal condition.** Drop the rule if real tasks that must change a return
+type are blocked by it, or replace it with a deterministic signature/type
+compatibility check that runs after a write.
+
 ## 2026-12-22 — Browser assertion checks were measured and not adopted
 
 **Decision.** A built-in `browser_check` Worker tool (headless Chrome, a

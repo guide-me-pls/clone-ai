@@ -6,6 +6,17 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Workers keep the call contract of functions they edit
+
+The Worker execution contract now asks the model to preserve an edited
+function's parameter list and concrete return type unless every caller in the
+workspace is updated, instead of returning a custom wrapper type.
+
+### Worker 修改函数时保持调用契约
+
+Worker 执行契约现在要求修改已有函数时保留参数表与具体返回类型（除非更新工作区内
+所有调用方），不要返回仅模仿旧形态的自定义包装类型。
+
 ### A holdout UI split and prose-preserving audit redaction
 
 `benchmark/ui/holdout/` adds fourteen fresh browser tasks in a separate
