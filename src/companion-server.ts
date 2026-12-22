@@ -67,6 +67,7 @@ import { readTurnChoice, readTurnChoices, writeTurnChoice } from "./main-agent/t
 import type { JournalStore } from "./core/journal.ts";
 import type { CloneRuntime } from "./core/runtime.ts";
 import { logJson } from "./observability/json-log.ts";
+import { governStorage, inspectStorage, resolveStorageSweepInterval } from "./storage/storage-governance.ts";
 import { emptyRunMetrics, summarizeRuns } from "./observability/run-metrics.ts";
 import {
   defaultLegacyDirectory,
@@ -607,6 +608,32 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     reportTimer.unref();
   }
 
+  // Derived storage (checkpoints, snapshots, failed traces, the companion log)
+  // is swept by the daemon that writes it. The first pass runs shortly after
+  // start so an old clone home shrinks without waiting for a full interval;
+  // neither timer keeps a short-lived process alive.
+  // 派生存储（检查点、快照、失败轨迹、companion 日志）由写入它的守护进程清扫。首轮在启动后
+  // 不久运行，使陈旧的 clone home 无需等待整个间隔就能缩小；两个定时器都不会阻止短命进程退出。
+  const storageSweepInterval = resolveStorageSweepInterval();
+  let storageSweepInFlight: Promise<void> | undefined;
+  const runStorageSweep = (): void => {
+    if (storageSweepInFlight !== undefined) return;
+    storageSweepInFlight = governStorage(dataDirectory, { pruneWorkspaceHistory: true }).then((result) => {
+      if (result.reclaimedBytes > 0) {
+        logJson("info", "Storage sweep reclaimed disk space", {
+          reclaimedBytes: result.reclaimedBytes,
+          removed: result.removed.length,
+        });
+      }
+    }).catch((error: unknown) => {
+      logJson("error", "Storage sweep failed", { error: error instanceof Error ? error.message : String(error) });
+    }).finally(() => { storageSweepInFlight = undefined; });
+  };
+  const storageSweepTimer = setInterval(runStorageSweep, storageSweepInterval);
+  storageSweepTimer.unref();
+  const storageSweepBootstrap = setTimeout(runStorageSweep, 30_000);
+  storageSweepBootstrap.unref();
+
   /**
    * The background loop that keeps the twin's own state moving.
    *
@@ -903,6 +930,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
       try {
       clearInterval(maintenance);
       if (reportTimer !== undefined) clearInterval(reportTimer);
+      clearInterval(storageSweepTimer);
+      clearTimeout(storageSweepBootstrap);
       // A pass waiting for the extraction lock must not hold shutdown: abort
       // the wait first, then let the pass unwind before the stores close.
       // 等待提炼锁的维护轮不得拖住关停：先中止等待，让维护轮在存储关闭前解除。
@@ -920,7 +949,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
       // 永远阻塞关停。队列停止后销毁空闲与活动连接。
       await scheduler.stop();
       await runQueue.stop();
-      await Promise.allSettled([maintenanceInFlight, reportInFlight, ledgerCaptureInFlight, workspaceWatcher.close()]);
+      await Promise.allSettled([maintenanceInFlight, reportInFlight, storageSweepInFlight, ledgerCaptureInFlight, workspaceWatcher.close()]);
       server.closeAllConnections?.();
       await serverClosed;
       await clearCompanionEndpointIfOwned(dataDirectory, endpointStartedAt);
@@ -1050,6 +1079,19 @@ async function handleRequest(
       queue: { inFlight: context.runQueue.inFlight().length },
       runs,
     });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/storage") {
+    sendJson(response, 200, await inspectStorage(context.dataDirectory));
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/storage/sweep") {
+    const body = await readJsonBody(request);
+    sendJson(response, 200, await governStorage(context.dataDirectory, {
+      dryRun: body.dryRun === true,
+      pruneWorkspaceHistory: true,
+    }));
     return;
   }
 

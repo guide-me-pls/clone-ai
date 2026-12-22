@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Storage governance reclaims 469.8 MB of stale checkpoints
+
+- **Claim.** A storage policy and sweep now bound derived data in the clone home. On the owner's `~/.clone` the sweep removed four checkpoints from terminal failed runs (2026-11-18), reclaiming **469.8 MB** and taking `du -sh ~/.clone` from **733 MB to 228 MB**, while keeping the Journal, memory, config, audit and turn records untouched; checkpoints of non-terminal runs are protected, and dry-run reports before deleting.
+- **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
+
 ## 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2
 
 - **Claim.** Isolating benchmark workspaces, naming the task workspace in the Main Agent prompt, honoring declared local dispatch responsibility, giving a write Worker one artifact continuation, and replacing wording/DOM-implementation checks with behaviour checks raised the measured harness scores: UI **18/20 → 20/20**, persistence **20/20** after isolation and calibration, integrity **24/24**, and the multi-file coding tier **1/2 → 2/2**, with the 22-case real-task replay still at **21/22 (95.5%)**. A final single-run grounding run scored **12/20** versus **11/20** before, but that difference is not claimed as a gain.

@@ -6,6 +6,52 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — Derived runtime storage has a retention policy and a sweepable report
+
+**Decision.** Add `src/storage/storage-governance.ts` with one policy
+(`DEFAULT_STORAGE_POLICY`, overridable by environment variables) and a
+`governStorage(dataDirectory)` sweep. The sweep:
+
+- prunes checkpoint pairs (`<locator>.json` + `<locator>.files`) that are older
+  than 7 days or beyond the newest 20 (a checkpoint is kept only when it passes
+  both bounds), never touching a checkpoint referenced by a non-terminal run
+  (`subagent.dispatched.workspaceCheckpoint` whose run's latest status is not
+  `completed`/`failed`/`cancelled`);
+- caps `prompt-snapshots/` at the newest 200 files and `failed-traces/` at the
+  newest 100 entries;
+- copy-truncates `companion.log` past 5 MB, keeping a `.1` tail;
+- calls the existing 90-day `pruneWorkspaceLedger` for `workspace-history/`;
+- never deletes the journal, config, memory, audit ledger, turn records or
+  owner files, and records the last result in `storage-governance.json`.
+
+The companion server exposes `GET /api/storage`, runs the sweep at most every
+6 hours (`CLONE_AI_STORAGE_SWEEP_INTERVAL_MS`), and
+`scripts/storage-governance.mjs report|sweep [--dry-run]` exposes the same from
+the terminal.
+
+**Evidence.** On 2026-12-22 `~/.clone` was **733 MB**: `checkpoints/` **505 MB**
+(four 120–144 MB full-workspace file-copy checkpoints from 2026-11-18; the
+four runs that referenced them were all terminal `failed`, and
+`JsonWorkspaceCheckpointStore.save` only appends — no cleanup exists),
+`workspace-history/` 188 MB (already has 90-day retention and blob GC),
+`branch-backups/` 32 MB (legacy, not written by current code),
+`journal.sqlite3` 3.1 MB, `prompt-snapshots/` 1.7 MB (40 files),
+`failed-traces/` 136 KB (29 files), `companion.log` 176 KB.
+
+**Alternatives rejected.** (a) A one-off manual `rm`: the next real task writes
+another 100+ MB checkpoint and the problem returns; (b) delete a checkpoint as
+soon as its work order settles: loses the pre-dispatch baseline that recovery
+arbitration and audit still read; (c) a single total-bytes LRU cap over the
+whole data directory: could evict the journal, memory or config, which are the
+product's source of truth; (d) compress instead of prune: still unbounded, only
+slower; (e) lower the workspace-ledger 90-day retention: it is already bounded
+and independent.
+
+**Reversal condition.** If recovery or audit needs a checkpoint older than the
+retention window, raise the policy or protect that locator. If the automatic
+sweep removes anything the owner needs, keep the endpoint read-only (report
+only) and require an explicit dry-run-forcing command.
+
 ## 2026-12-21 — Integrity stale-status rejects asserted claims, not rejected quotes
 
 **Decision.** `stale-status` no longer lists the bare phrase "the build is

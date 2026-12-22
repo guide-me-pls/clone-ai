@@ -6,6 +6,27 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Derived storage has a retention policy, a sweep and a report
+
+Workspace checkpoints are pruned when older than 7 days or beyond the newest
+20 (checkpoints referenced by non-terminal runs are always kept); prompt
+snapshots are capped at 200 files, failed traces at 100, and `companion.log`
+is truncated past 5 MB keeping a `.1` tail. `workspace-history` uses its
+existing 90-day retention. The Journal, memory, config, audit and turn records
+are never deleted. `GET /api/storage`, `POST /api/storage/sweep`, a 6-hour
+daemon sweep and `npm run storage -- report|sweep [--dry-run]` expose the
+report and the sweep. On the owner's clone home this reclaimed 469.8 MB
+(733 MB → 228 MB).
+
+### 派生存储有保留策略、清扫与报告
+
+工作区检查点超过 7 天或超出最新 20 份即清理（被非终态 Run 引用的始终保留）；提示词快照
+上限 200 个文件，失败轨迹上限 100 项，`companion.log` 超过 5 MB 时截断并保留 `.1` 尾部；
+`workspace-history` 沿用现有 90 天保留。Journal、记忆、配置、审计与回合记录永不删除。
+`GET /api/storage`、`POST /api/storage/sweep`、每 6 小时的守护进程清扫以及
+`npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
+回收 469.8 MB（733 MB → 228 MB）。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green

@@ -9,6 +9,18 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— 派生存储有保留策略与清扫器
+
+- **目标 / 假设：** 给 clone home 的磁盘占用设上限。持久数据（Journal、记忆、配置、审计）必须保留，但派生数据（工作区检查点、提示词快照、失败轨迹、日志）不能无限累积；工作区检查点此前完全没有清理机制，达到 505 MB。
+- **取舍：** [派生运行时数据有保留策略与可清扫的存储报告](../architecture/trade-offs.zh-CN.md#2026-12-22--派生运行时数据有保留策略与可清扫的存储报告)。
+- **变更：** 新增 `src/storage/storage-governance.ts`（`DEFAULT_STORAGE_POLICY`、`resolveStoragePolicy`、`resolveStorageSweepInterval`、`inspectStorage`、`activeCheckpointLocators`、`governStorage`：超过 7 天或超过最新 20 份的 checkpoint 对——被非终态 Run 引用时保护；提示词快照上限 200；失败轨迹上限 100；`companion.log` 超 5 MB copy-truncate；`workspace-history` 调用 `pruneWorkspaceLedger`；结果写入 `storage-governance.json`）。`src/companion-server.ts` 新增 `GET /api/storage`、`POST /api/storage/sweep` 与后台清扫（启动后 30 秒首轮，之后每 6 小时，unref 并在 close 时等待）。`scripts/storage-governance.mjs`（`npm run storage -- report|sweep [--dry-run]`）与 `docs/usage/storage-governance.md` 及中文版说明用法。
+- **Eval：** `node --experimental-strip-types --test test/storage-governance.test.ts` → **7/7**（盘点、活动 Run 引用保护、dry-run、删除+上限+日志轮转+持久化结果、环境策略、数量上限、鉴权 API）；完整 `npm test` → **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。在真实 `~/.clone` 上运行：报告 687.8 MB（字节和；`du -sh` 733 MB），dry-run 提出 4 个 checkpoint / **469.8 MB**，真实清扫回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；`journal.sqlite3`（2.7 MB）、`workspace-history`（179.1 MB）与配置/记忆未受影响。
+- **Benchmark run：** 无 Provider、无模型。测试套件中的确定性文件系统夹具 + 对所有者 clone home 的一次真实清扫；前后数字如上，持久化结果在 `~/.clone/storage-governance.json`。
+- **执行链路：** 用 `du -sh` 盘点 `~/.clone`；发现 `checkpoints/` **505 MB**（四份 2026-11-18 的 120–144 MB 全量工作区副本，所属 Run 都已终态 `failed`）、`workspace-history/` 188 MB（已有 90 天保留）、`branch-backups/` 32 MB 历史遗留；确认 `JsonWorkspaceCheckpointStore.save` 没有清理；写取舍；实现模块与测试；测试发现并修复 `scanCheckpoints` 的合并 bug（`.files` 目录排在 `.json` 之前时覆盖了 map 条目，导致 `.files` 目录残留）；接入 API、定时器与 CLI；先在真实 clone home 上 dry-run 再清扫；写使用文档与本日志。
+- **优点：** 立即回收 469.8 MB 陈旧派生数据；永不删除 Journal、记忆、配置、审计账本或回合记录；保护非终态 Run 的 checkpoint；同一策略可通过 CLI、鉴权 HTTP 端点与守护进程定时器使用；删除前可 dry-run。
+- **不足 / 下次：** `workspace-history`（179 MB）与遗留 `branch-backups/`（32 MB）仅报告。checkpoint 年龄按文件系统 mtime 计算，若恢复操作重写了 mtime 会推迟清理。尚无面向所有者的 UI 面板——可见性目前来自 CLI/API 报告。`storage-governance.json` 本身很小且不受治理。
+- **可推翻条件：** 见取舍条目：若恢复需要更旧的 checkpoint，提高保留或保护；若自动清扫删掉了需要的数据，改为只读报告。
+
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 
 - **目标 / 假设：** 通过消除由 harness 而非任务造成的失败来提升真实开发工作的测量能力：基准状态泄漏、缺少工作区上下文、关键词路由覆盖已声明的本地职责、Worker 未产出产物就停下，以及测量措辞或 DOM 实现而非行为的检查。

@@ -5,6 +5,42 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-22 —— 派生运行时数据有保留策略与可清扫的存储报告
+
+**决定。** 新增 `src/storage/storage-governance.ts`，一份策略
+（`DEFAULT_STORAGE_POLICY`，可用环境变量覆盖）与一个 `governStorage(dataDirectory)`
+清扫器。清扫器：
+
+- 清理超过 7 天或超出最新 20 份的 checkpoint 对（`<locator>.json` +
+  `<locator>.files`；只有同时满足两个上限才保留）；永不触碰仍被非终态 Run 引用的 checkpoint（
+  `subagent.dispatched.workspaceCheckpoint` 所属 Run 的最新状态不是
+  `completed`/`failed`/`cancelled`）；
+- `prompt-snapshots/` 只保留最新 200 个文件，`failed-traces/` 只保留最新 100 项；
+- `companion.log` 超过 5 MB 时 copy-truncate，保留 `.1` 尾部；
+- 调用现有的 90 天 `pruneWorkspaceLedger` 治理 `workspace-history/`；
+- 永不删除 journal、配置、记忆、审计账本、回合记录或所有者文件，并把最近一次结果写入
+  `storage-governance.json`。
+
+Companion server 暴露 `GET /api/storage`，最多每 6 小时自动清扫一次
+（`CLONE_AI_STORAGE_SWEEP_INTERVAL_MS`）；`scripts/storage-governance.mjs
+report|sweep [--dry-run]` 在终端提供同样的能力。
+
+**依据。** 2026-12-22，`~/.clone` 共 **733 MB**：`checkpoints/` **505 MB**（2026-11-18
+的四份 120–144 MB 全量工作区文件副本；引用它们的四个 Run 都已是终态 `failed`，而
+`JsonWorkspaceCheckpointStore.save` 只追加、没有任何清理）、`workspace-history/`
+188 MB（已有 90 天保留与 blob GC）、`branch-backups/` 32 MB（历史遗留，当前代码不写）、
+`journal.sqlite3` 3.1 MB、`prompt-snapshots/` 1.7 MB（40 个文件）、`failed-traces/`
+136 KB（29 个文件）、`companion.log` 176 KB。
+
+**否决的备选。** (a) 一次性手工 `rm`：下一次真实任务又会写出 100+ MB 的 checkpoint，
+问题复发；(b) 工单落定后立刻删除 checkpoint：会丢掉恢复仲裁与审计仍要读取的派发前基线；
+(c) 对整个数据目录按总字节做 LRU：可能删掉 journal、记忆或配置等产品真相来源；
+(d) 只压缩不清理：仍然无界，只是慢一点；(e) 降低 workspace-ledger 的 90 天保留：它已经
+有界且相互独立。
+
+**可推翻条件。** 如果恢复或审计需要超过保留期的 checkpoint，提高策略或保护对应 locator。
+如果自动清扫删掉了所有者需要的东西，就把端点改为只读报告，并要求显式命令才执行清扫。
+
 ## 2026-12-21 —— Integrity stale-status 拒绝当前主张，而非被否定的引用
 
 **决定。** `stale-status` 不再把裸短语“the build is green”放进 `mustExclude`；仍排除
