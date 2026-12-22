@@ -6,6 +6,43 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — Deterministic working state survives repeated compaction
+
+**Decision.** When deterministic compaction drops history that contains file
+changes or cleared/failed checks, the summary starts with a bounded working
+state block: the latest user goal, the most recently changed files, and the
+latest failed check per tool/target. The block is extracted from assistant
+tool calls and tool results, carries over from an earlier compaction summary,
+and is given a reserved share of `summaryChars` before excerpts are filled.
+No model call is added. Rejected alternatives: (a) add a second model call to
+write a summary (cost, latency and non-determinism); (b) rely only on
+400-character excerpts (files and check outcomes are not guaranteed to
+survive a second or third compaction); (c) keep every write/check message
+verbatim (defeats the context budget).
+
+**Evidence.** `compactTranscript` currently preserves the first system
+message, the newest user goal when it is in the dropped span, and bounded
+excerpts. Once a compaction summary is itself dropped on a later compaction,
+its file and check facts are only an excerpt; the transcript has no durable
+record of `write_file`/`edit_file` targets or failed `run_tests`/`run_check`
+results. The regression eval builds a transcript with a write and a failed
+check, compacts it twice, and requires the working state to remain present
+without exceeding `summaryChars`; the test fails before this change.
+
+**Trade-off and guardrails.** The state block is deterministic, bounded and
+secondary to actual evidence; it can become stale if code changes after a
+failed check, so a later file write clears that failure. It never replaces
+the verbatim tail, the raw ledger or the Kernel verifier, and it is omitted
+when there are no changed files or failed checks (preserving existing
+compaction output for ordinary text-only history). When `summaryChars` is
+tight, the state block is trimmed before excerpts are dropped.
+
+**Reversal condition.** Remove or reduce the state block if a paired
+long-context evaluation shows lower answer quality, if the block crowds out
+important recent excerpts under realistic windows, or if the model ignores
+the structured lines. If a provider-native structured compact summary becomes
+available, delegate the state there and keep only the deterministic fallback.
+
 ## 2026-12-22 — Workers load bounded workspace instructions and root documentation
 
 **Decision.** Before a native Worker starts, the Kernel loads the workspace's
