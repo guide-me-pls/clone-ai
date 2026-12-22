@@ -55,6 +55,18 @@ test("the audit renders tool inputs as readable fields with raw JSON behind a to
   assert.match(css, /\.au-tool-fields\s*\{/);
 });
 
+test("the run list scans as compact records instead of wrapped prose", async () => {
+  const audit = await read("audit.js");
+  const css = await read("audit.css");
+  assert.match(audit, /class="au-run-item/);
+  assert.match(audit, /class="au-run-title"/);
+  assert.match(audit, /class="au-run-reason"/);
+  assert.match(audit, /class="au-run-foot"/);
+  assert.match(css, /\.au-run-title\s*\{[^}]*-webkit-line-clamp:\s*2/s);
+  assert.match(css, /\.au-run-reason\s*\{[^}]*-webkit-line-clamp:\s*2/s);
+  assert.match(css, /\.au-run-foot\s*\{[^}]*flex-wrap:\s*wrap/s);
+});
+
 test("the UI uses the macOS system typeface with a four-step weight scale", async () => {
   const css = (await read("style.css")) + (await read("components.css")) + (await read("audit.css")) + (await read("memory.css"));
   // Avenir's geometric Latin next to PingFang was the odd texture; the system
@@ -114,6 +126,13 @@ test("the shell is internally consistent: ids, assets, and strings", async () =>
   assert.deepEqual(untranslated, [], `markup points at missing strings: ${untranslated.join(", ")}`);
 });
 
+test("the sidebar brand is the CLONE AI wordmark without a logo", async () => {
+  const html = await read("index.html");
+  const brand = html.slice(html.indexOf('<div class="brand-row">'), html.indexOf('<button class="new-session"'));
+  assert.match(brand, /<div class="brand">CLONE AI<\/div>/);
+  assert.doesNotMatch(brand, /class="mark"|brand-caption|personal agent/i);
+});
+
 test("the settings tools section lists MCP servers with load controls and skill roots", async () => {
   const html = await read("index.html");
   const app = await read("app.js");
@@ -127,6 +146,30 @@ test("the settings tools section lists MCP servers with load controls and skill 
   assert.match(app, /renderToolsCatalog/);
   assert.match(app, /refreshToolsCatalog/);
   assert.match(app, /tools-next-run/);
+});
+
+test("the workbench exposes deliverables, starters and health as one surface", async () => {
+  const html = await read("index.html");
+  const app = await read("app.js");
+  assert.match(html, /id="workbench-modal"/);
+  assert.match(html, /data-workbench-tab="deliverables"/);
+  assert.match(html, /data-workbench-tab="starters"/);
+  assert.match(html, /data-workbench-tab="health"/);
+  assert.match(html, /id="workbench-deliverable-list"/);
+  assert.match(html, /id="workbench-starter-grid"/);
+  assert.match(html, /id="workbench-health-attention"/);
+  assert.match(app, /\/api\/workbench/);
+  assert.match(app, /function renderWorkbench/);
+  assert.match(app, /function openWorkbench/);
+  assert.match(app, /function previewDeliverable/);
+  assert.match(app, /data-starter-id/);
+  assert.match(app, /data-workbench-action="reveal"/);
+  assert.match(app, /workbenchReturnFocus/);
+});
+
+test("settings navigation does not label the app as a workspace", async () => {
+  const css = (await read("components.css")) + (await read("style.css"));
+  assert.doesNotMatch(css, /content:\s*["']WORKSPACE["']/);
 });
 
 test("renderToolsCatalog shows MCP servers and skills as two jump lists", async () => {
