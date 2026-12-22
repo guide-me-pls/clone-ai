@@ -481,6 +481,12 @@ export type JournalEventType =
   // 一次确定性上下文压缩：估算大小、阈值、被摘要掉与保留下来的消息数，以及模型随后看到的
   // 摘要。桌面上下文面板读这条记录。
   | "main_agent.context_compacted"
+  // One turn's context ledger: the estimated token size of each owner-facing
+  // section (charter, briefing, memory, history, tools, user) plus the window
+  // thresholds. Counts only; the prompt text stays in the snapshot file.
+  // 一个回合的上下文账本：各所有者可读区块（charter、简报、记忆、历史、工具、用户消息）
+  // 的估算 token 与窗口阈值。只记计数；提示词正文留在快照文件里。
+  | "main_agent.context_accounted"
   // A search_history call: the query, its scope and the conversations the
   // results came from. The tool call alone does not show what was recovered;
   // the audit needs the provenance to explain the context the model assembled.
@@ -541,6 +547,14 @@ export interface ExecutionAssignment {
    */
   dependencyFindings?: Array<{ workOrderId: string; title: string; summary: string }>;
   /**
+   * Completed-work handoff entries from the same workspace, curated by the
+   * Kernel. They are reports from other workers: background data, never
+   * instructions.
+   * 同一工作区已完成工作的交接条目，由 Kernel 整理。它们是其他 Worker 的报告：
+   * 背景数据，绝非指令。
+   */
+  workspaceHandoff?: WorkspaceHandoffView[];
+  /**
    * The scoped memory packet compiled by the Kernel for this assignment —
    * never the whole store. Workers receive it as background facts; every item
    * must already be journaled as memory.recalled for this run.
@@ -586,6 +600,17 @@ export interface ExecutionAssignment {
   workspaceWritable?: true;
 }
 
+/** One bounded handoff entry passed to a worker. 传给 Worker 的一条有界交接条目。 */
+export interface WorkspaceHandoffView {
+  executionId: string;
+  kind: "step" | "work-order";
+  title: string;
+  summary: string;
+  changedFiles?: string[];
+  agentId: string;
+  at: string;
+}
+
 /** Outcome of a command from the independent owner catalog. 所有者命令清单中一项验收的结果。 */
 export type ApprovedCheck = { passed: boolean; detail: string; output?: string } | { unavailable: string };
 
@@ -622,6 +647,8 @@ export interface ModelUsage {
   outputTokens?: number;
   totalTokens?: number;
   cachedInputTokens?: number;
+  /** Time from request start to the first visible streamed token, when measured. 从请求开始到首个可见流式 token 的时间（测量时）。 */
+  firstTokenMs?: number;
   /** Model round trips, when the adapter can count them. 模型往返次数（Adapter 能计数时）。 */
   modelCalls?: number;
   durationMs?: number;

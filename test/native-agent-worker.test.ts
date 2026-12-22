@@ -395,7 +395,7 @@ test("exact usage from the model client reaches the completed event", async (t) 
     workCapabilities: ["drafting", "external_action"],
     tools: [],
     createClient: () => fakeClient([
-      { content: "done", toolCalls: [], usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } },
+      { content: "done", toolCalls: [], firstTokenMs: 87, usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } },
     ]),
   });
   const events: ExecutionEvent[] = [];
@@ -408,6 +408,7 @@ test("exact usage from the model client reaches the completed event", async (t) 
   assert.equal(usage.outputTokens, 5);
   assert.equal(usage.totalTokens, 15);
   assert.equal(usage.modelCalls, 1);
+  assert.equal(usage.firstTokenMs, 87);
   assert.equal(typeof usage.durationMs, "number");
 
   const capabilities = await worker.capabilities();

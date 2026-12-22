@@ -135,6 +135,8 @@ export interface CompiledMainAgentPrompt {
   charterVersion: number;
   briefing?: string;
   briefingError?: string;
+  /** Reviewed memory context pushed for this turn, when any. 本回合推送的已审核记忆上下文（若有）。 */
+  memoryContext?: string;
   /** The workspace's own instruction files, when any were readable. 工作区自己的指令文件，可读时存在。 */
   instructions?: ProjectInstructions;
   instructionsError?: string;
@@ -177,6 +179,7 @@ export async function compileMainAgentPrompt(options: {
   let systemPrompt = `${MAIN_AGENT_CHARTER}\n\n${machine}\n\n${conversation}`;
   let briefing: string | undefined;
   let briefingError: string | undefined;
+  let memoryContext: string | undefined;
   // Project instructions are independent of the journal and the briefing: a
   // broken connector must not also cost the agent the repository's rules, and an
   // unreadable rules file must not silence the briefing.
@@ -222,6 +225,7 @@ export async function compileMainAgentPrompt(options: {
         journal,
         synthesize: memorySynthesisEnabled(options.environment),
       });
+    memoryContext = pushed?.text;
     systemPrompt = [
       MAIN_AGENT_CHARTER,
       machine,
@@ -254,6 +258,7 @@ export async function compileMainAgentPrompt(options: {
     charterVersion: MAIN_AGENT_CHARTER_VERSION,
     ...(briefing === undefined ? {} : { briefing }),
     ...(briefingError === undefined ? {} : { briefingError }),
+    ...(memoryContext === undefined ? {} : { memoryContext }),
     ...(instructions === undefined ? {} : { instructions }),
     ...(instructionsError === undefined ? {} : { instructionsError }),
     systemPrompt,
