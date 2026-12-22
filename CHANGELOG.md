@@ -6,6 +6,21 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Query-aware image guidance raises hard grounding to 18/20
+
+Image turns now receive general spatial-language rules only when the request
+mentions drag/slider/control-bar, cursor/before-after, row/line selection or
+table cells. Hard grounding rises from **15/20 to 18/20 hit@1** and **32/40 to
+34/40 attempts**; unrelated icon prompts are unchanged. The development sample
+was 19/20, and a controlled X85 A/B was 4/5 on both base and guidance builds.
+
+### 查询感知图片指引把 hard grounding 提升到 18/20
+
+图片回合只在请求提到拖动/滑块/control bar、光标/前后位置、行/选区或表格单元格时
+注入通用空间语言规则。Hard grounding 从 **15/20 提升到 18/20 hit@1**，尝试从
+**32/40 提升到 34/40**；无关图标题的 prompt 不变。开发集该次采样为 19/20，受控
+X85 A/B 中基线与指引版都是 4/5。
+
 ### Tight 64 px view_image crops raise hard grounding to 15/20
 
 `view_image` now preserves explicit crops down to 64 px per side and guides a

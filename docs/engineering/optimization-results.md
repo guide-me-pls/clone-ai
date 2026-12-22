@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
+
+- **Claim.** Query-aware spatial-language guidance raises the hard grounding tier from **15/20 hit@1 (75%)** and **32/40 attempts (80%)** to **18/20 (90%)** and **34/40 (85%)**, while leaving prompts for unrelated icon tasks unchanged. The development sample was **19/20 hit@1**; a controlled 5-run X85 A/B passed **4/5 on both** the base and guidance builds, so that sample difference is variance, not a causal regression.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 95% CI 0.699–0.972; attempts 34/40, CI 0.709–0.929; format 39/40; mean 13.9 s, median 8.4 s. Hard before: `grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — 15/20, 32/40, format 40/40. Development after: `grounding-clone-ai-2026-12-22T06-14-10-909Z.json` — 19/20, attempts 39/40, format 40/40, mean 10.3 s. X85 A/B: base `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` and guidance `grounding-clone-ai-2026-12-22T06-40-51-095Z.json`, both 4/5. Deterministic checks: `npm test` **1800/1800**, typecheck, lint:tests 220 files, gate PASS.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-22 — 64 px tight crops raise hard grounding from 13/20 to 15/20 without development hit@1 regression
 
 - **Claim.** Allowing explicit `view_image` crops down to 64 px and asking for a second tight verification crop on sub-20 px targets raised the 20-case hard grounding tier from **13/20 hit@1 (65%)** and **25/40 attempts (62.5%)** to **15/20 (75%)** and **32/40 (80%)** at repeat 2, with tool errors dropping to 0 and average hard latency falling from 16.8 s to 14.9 s. Development hit@1 stayed **20/20**.

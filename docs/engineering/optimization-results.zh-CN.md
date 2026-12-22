@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
+
+- **主张。** 查询感知的空间语言指引把 hard grounding tier 从 **15/20 hit@1（75%）**、**32/40 尝试（80%）**提升到 **18/20（90%）**、**34/40（85%）**，同时不改变无关图标题的 prompt。该次开发集采样为 **19/20 hit@1**；受控 5 次 X85 A/B 中基线与指引版都是 **4/5**，因此该差异是波动，不是因果回退。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20，95% CI 0.699–0.972；尝试 34/40，CI 0.709–0.929；格式 39/40；平均 13.9s、中位 8.4s。Hard 之前：`grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——15/20、32/40、格式 40/40。开发集之后：`grounding-clone-ai-2026-12-22T06-14-10-909Z.json`——19/20、尝试 39/40、格式 40/40、平均 10.3s。X85 A/B：基线 `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` 与指引版 `grounding-clone-ai-2026-12-22T06-40-51-095Z.json` 都是 4/5。确定性检查：`npm test` **1800/1800**、typecheck、lint:tests 220 文件、gate PASS。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20，开发集 hit@1 不回退
 
 - **主张。** 允许显式 `view_image` 裁剪小到 64 px，并要求对小于 20 px 的目标做第二次紧裁剪核验后，20 题 hard grounding tier 在 repeat 2 下从 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**提升到 **15/20（75%）**、**32/40（80%）**；工具错误降到 0，hard 平均耗时从 16.8s 降到 14.9s。开发集 hit@1 保持 **20/20**。
