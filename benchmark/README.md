@@ -42,8 +42,9 @@ and repeat-based pass^k consistency:
   model; `run.mjs` supports `clone-ai`, `claude`, `codex` and `pi`.
 - `benchmark/grounding/` — 20 real desktop screenshots from OSWorld-G
   (Apache-2.0), scored by point-in-box hit@1. `clone-ai` sends the image
-  through the real attachment path; the original 5-case SVG pilot remains in
-  `manifest.pilot.json`.
+  through the real attachment path; `--image-tools` opts into Clone AI's
+  `view_image` crop/enlarge loop while the default remains tool-free. The
+  original 5-case SVG pilot remains in `manifest.pilot.json`.
 - `benchmark/persistence/` — 20 multi-session recall/update/temporal/abstention
   scenarios with keyword and order checks, plus an on-demand LoCoMo
   conversion script (the CC BY-NC source is not vendored).
@@ -55,6 +56,7 @@ and repeat-based pass^k consistency:
 node benchmark/ui/verify.mjs
 node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```

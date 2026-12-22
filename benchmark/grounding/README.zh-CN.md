@@ -14,6 +14,7 @@
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
@@ -22,8 +23,15 @@ node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.j
 `claude`、`codex` 与 `pi` 在中性临时目录工作，截图复制为 `screenshot.png`（不暴露仓库
 manifest）。外部 Codex 使用只含 Magpie provider 的最小临时 `CODEX_HOME`，并剥离嵌套的
 `CODEX_*` 会话/沙箱变量。Grounding 是单轮视觉判断：prompt 禁止 shell/文件系统工具，
-Pi 显式禁用工具。报告记录 manifest 版本与来源、
-首次命中 hit@1、尝试级通过率、Wilson 区间、格式解析率、分维度检查与 pass^k 一致性。
+Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image-tools` 运行，确保
+原始单轮基线不会获得 `view_image`。
+
+`--image-tools` 是可选的 Clone AI harness 模式。模型可以对本回合内存附件调用只读
+`view_image`：工具会裁剪并扩展过小或过窄的区域，把 PNG 长边最多放大到 1024 px，返回
+显示坐标到原图坐标的精确映射，并在三次裁剪后不再向模型提供该工具。Provider 链路上只有
+最新一张裁剪图保留为图片片段，旧裁剪只保留映射文字。报告记录 `imageTools`、hit@1、
+尝试级通过率、Wilson 区间、格式解析率、`toolCallRate`、`averageToolCalls`、
+`toolErrors`、`averageDurationMs`、`p50DurationMs`、分维度检查与 pass^k 一致性。
 
 ## 上游来源
 

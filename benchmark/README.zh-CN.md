@@ -34,7 +34,8 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
   图表、计时器与安全 Markdown）。`verify.mjs` 无需模型校准 fixture 与参考实现；
   `run.mjs` 支持 `clone-ai`、`claude`、`codex` 与 `pi`。
 - `benchmark/grounding/`——来自 OSWorld-G（Apache-2.0）的 20 张真实桌面截图，以点落入
-  标注框的 hit@1 评分。`clone-ai` 通过真实附件链发送图片；原 5 题 SVG 试点保留在
+  标注框的 hit@1 评分。`clone-ai` 通过真实附件链发送图片；`--image-tools` 可启用
+  Clone AI 的 `view_image` 裁剪放大循环，默认保持无工具模式。原 5 题 SVG 试点保留在
   `manifest.pilot.json`。
 - `benchmark/persistence/`——20 个跨会话回忆/更新/时间/弃权场景，采用关键词与顺序检查，
   并提供按需转换 LoCoMo 的脚本（不提交 CC BY-NC 源数据）。
@@ -45,6 +46,7 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
 node benchmark/ui/verify.mjs
 node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```
