@@ -9,6 +9,66 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— 子 Agent 通过每工作区交接账本共享已完成工作
+
+- **目标 / 假设：** 以符合个人 Agent 的方式补齐子 Agent 通信：Worker 完成并通过验证后，同一工作区里的其他 Worker 应当知道改了什么，而不需要嘈杂的消息总线。一个有界的每工作区账本（clone home 下的共享文件，作为不可信背景数据注入）提供跨同级步骤与未来 Run 的异步交接，同时保持 Kernel 是唯一写入者。
+- **取舍：** [子 Agent 共享每个工作区的交接账本，而不是消息总线](../architecture/trade-offs.zh-CN.md#2026-12-22--子-agent-共享每个工作区的交接账本而不是消息总线)。
+- **变更：** 新增 `src/core/workspace-handoff.ts`（`appendWorkspaceHandoff`、`readWorkspaceHandoff`、`renderWorkspaceHandoff`、按规范工作区哈希文件、摘要/证据/变更文件有界、容忍截断行、串行追加）。`src/core/runtime.ts` 增加 `handoffDirectory`，把最新 8 条读入 `ExecutionAssignment.workspaceHandoff`（排除自身与显式 `dependsOn` 条目），并在单 Agent 步骤或工作单验证通过后追加完成记录；`src/core/runtime-factory.ts` 把 `handoffDirectory` 指向 `<dataDirectory>/handoffs`；`src/workers/native-agent-worker.ts` 在简报与旧模板两条路径渲染账本，限制为 8,000 字符；`src/core/contracts.ts` 新增 `WorkspaceHandoffView`。
+- **评估：** `node --experimental-strip-types --test test/workspace-handoff.test.ts test/worker-brief.test.ts test/work-order.test.ts test/parallel-verification.test.ts test/worker-evidence-contract.test.ts test/query-workflow.test.ts test/project-workspace-tools.test.ts test/runtime.test.ts test/unimported-modules.test.ts test/bilingual-documentation.test.ts` → **81/81**；完整 `npm test`（回环测试在沙箱外）→ **1853/1853**；`npm run typecheck`、`npm run lint:tests`（229 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——确定性 Adapter 与单元测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读现有 `dependencyEvidence` / `dependencyFindings` 流程、`ExecutionAssignment`、Runtime 子 Agent 波次、验证/修复派发、Worker 提示词构造及工作区清洁约束。选择 clone-home 中按规范工作区索引的文件，而不是项目树内文件，因为测试与用户仓库需要干净 git 树，且 Kernel 写入必须留在授权 Scope 内。实现账本、Runtime 注入/追加、提示词渲染及测试。第一次测试发现两处问题：有界渲染没有为省略说明预留空间；符号链接临时工作区下的绝对产物路径没有相对化。通过预留 80 字符并规范化绝对 locator 修复。最终聚焦 81/81，完整 1853/1853。
+- **优点：** 后续子 Agent（包括并行验证/修复波次与同一工作区的未来 Run）无需成对 `dependsOn` 或模型自写笔记，就能看到谁做了什么、改了哪些文件、有哪些证据。账本每工作区一个所有者拥有的文件，有界、脱敏，且不会弄脏项目。`dependsOn` 发现保持不重复。
+- **缺点 / 下次：** 注入发生在 Worker 启动时，没有运行中途实时协调（已运行的 Worker 要到下一步/下一个 Run 才看到同级稍后的条目）；跨 Run 条目可能变旧。账本还没有面向所有者的查看或清理命令，也还没有实跑多 Run 收益测量。下一步：在工作台/审计暴露它，增加所有者清理，并用配对任务集评估跨 Run 注入是帮助还是损害成功率。
+- **推翻条件：** 如果某次 Run 需要实时协调，增加经 Kernel 中转的消息事件而不是轮询文件；如果跨 Run 条目降低成功率，把读取限定在当前 Run；如果账本超出提示词预算，压缩更旧条目而不是提高上限。
+
+### 2026-12-22 —— 按所有者顺序的模型 Profile 与 Worker 路由补齐单端点差距
+
+- **目标 / 假设：** 以符合本地优先个人 Agent 的方式补上 Provider 广度与成本路由差距：所有者按本地/便宜到最强列出 OpenAI 兼容 Profile，Main Agent 与原生 Worker 按该顺序尝试；任何可见输出之前的可重试失败升级到下一个 Profile，并记录每次尝试。Worker 可以选择 Profile 与 effort，不引入第二套 Provider SDK，也不引入隐藏价格表。
+- **取舍：** [按所有者顺序排列的模型 Profile，让个人 Agent 本地优先升级](../architecture/trade-offs.zh-CN.md#2026-12-22--按所有者顺序排列的模型-profile让个人-agent-本地优先升级)。
+- **变更：** `src/config/clone-config.ts` 新增 `ModelProfile`、`normalizeModelProfiles` 与 `validateModelProfiles`（有序列表、最多 24 个、本地 0600 配置）；`src/workers/model-routing.ts` 新增 `resolveMainAgentEndpoints`、`resolveWorkerEndpoints`、`FallbackAgentModel` 与 `isRouteRetryableError`；Main Agent 在任何流式输出之前按顺序尝试端点，显式输入框模型或环境端点会钉住路由，并在 `usage.recorded` 记录 `modelId`、`modelProfileId` 与 `routeAttempts`。`src/workers/native-worker-factory.ts` 使用共享回退模型并接受 `modelProfileId` / `effort`；`src/config/worker-settings.ts`、`src/workers/provider-catalog.ts`、`src/workers/configured-worker-registry.ts` 与 `PATCH /api/settings/agents/:id` 传递这些覆盖。`PATCH /api/config` 接受 `modelProfiles`；`publicConfig` 剥掉每个 Profile 的 `apiKey` 并暴露 `hasApiKey`。`src/main-agent/conversation-router.ts` 使用第一个 main Profile。
+- **评估：** `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**；完整 `npm test`（回环测试在沙箱外）→ **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——使用桩 `fetch` 的确定性测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读单端点配置、原生运行时、Worker 工厂、Provider Registry、设置 API 与对话路由。加入配置类型/校验、路由模块、Main Agent 选择与尝试记录、Worker 回退与覆盖、API 脱敏及路由测试。第一次 typecheck 因可选 URL 未被收窄而失败；第一次测试发现 Main Agent 的 `chat()` 错误缺少 HTTP 状态（补上 `status`），另有一条期望写错了 Worker Profile 的所有者顺序。后续测试发现没有 UI 增量接收方时，流式部分输出后仍会被重试；现在包装器始终观察增量、把失败标为 `partialOutput`，并由循环的重试判定拒绝。最终聚焦运行 239/239，完整套件 1850/1850。
+- **优点：** 所有者可以把本地网关排第一、更强或付费端点排第二；升级是确定性且可见的，不是厂商启发式。按 Worker 选择 Profile/effort 提供有界的成本选择，而无需第二套协议。凭据保持只写；每次尝试（包括失败）都进入 usage 与审计。
+- **缺点 / 下次：** 只支持 OpenAI 兼容 Profile；还没有价格表或自动任务分类器，也没有实测多 Profile 的成本/质量。桌面设置页还没有 Profile 编辑器（编辑 `config.json` 或经过校验的 PATCH API）。未知 `modelProfileId` 在运行时回退，而不是在设置时拒绝。辅助调用方仍读取单端点（第一个 main Profile）。下一步：实跑一次本地→远程升级，记录每次尝试的首字/成本，并决定 Profile 优先级是否需要按对话覆盖。
+- **推翻条件：** 如果所有者能提供经过核验的价格与能力表并希望自动优化成本，在 Profile 之上增加确定性策略层。如果 fallback 带来静默质量回退或重复输出，就把路由钉在单一 Profile。如果需要非 OpenAI 协议，在 `ProviderRegistry` 后增加协议 Adapter，而不是扩张 `modelProfiles`。
+
+### 2026-12-22 —— 上下文账本暴露个人 Agent 的提示词预算去向
+
+- **目标 / 假设：** 在不改变压缩阈值的前提下补齐 `/context` 可见性：记录每个回合上下文的组成（charter、项目指令、情境简报、记忆、技能、其他系统提示、历史、工具、用户消息），标注引导估算还是标定估算，并记录压缩后 token 与节省 token。所有者可以看到提示词预算里有多少是个人连续性，多少是历史与工具 Schema。
+- **取舍：** [上下文账本对所有者可见，而不是隐藏的截断预算](../architecture/trade-offs.zh-CN.md#2026-12-22--上下文账本对所有者可见而不是隐藏的截断预算)。
+- **变更：** 新增 `src/main-agent/context-accounting.ts`（`accountContext`、区块、引导比例、图片成本）；`src/main-agent/turn-audit.ts` 增加 `recordContextAccounting` 以及压缩上的 `estimatedTokensAfter` / `savedTokens`；`src/core/contracts.ts` 新增 `main_agent.context_accounted`；`src/audit/turn-audit.ts` 投影 `context`；`src/main-agent/prompt.ts` 把推送的记忆正文暴露为 `memoryContext`；`src/main-agent/native-runtime.ts` 记录账本与压缩节省。`src/companion-server.ts` 新增 `GET /api/context/ledger`（原有 `/api/context` 对话上下文视图保持不变）；`apps/desktop/ui/audit.js` 渲染账本、升级链与压缩前后 token 数字，`apps/desktop/ui/audit.css` 补样式。`test/context-accounting.test.ts` 与 `test/companion-config-api.test.ts` 覆盖纯记账、回合落盘、压缩节省与端点。
+- **评估：** `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**；完整 `npm test`（回环测试在沙箱外）→ **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——使用桩 `fetch` 的确定性测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读提示词编译器、token 估算器、回合审计投影、桌面审计块与已有 `/api/context` 路由。加入记账与事件后写集成测试。第一次完整套件暴露 `/api/context` 已经是对话上下文视图：新路由改名为 `/api/context/ledger`，既有路由契约保持不变。第一次压缩集成测试在压缩前就被 17k 阻断：20 回合加工具 Schema 超过阈值；夹具提升到 100 回合并使用 92k 窗口，使其越过 `compactAt` 并压缩到阈值之下。后续模型路由补充了无 UI 接收方时流式部分输出不重试的测试，聚焦套件达到 239/239、完整套件 1850/1850。
+- **优点：** 所有者能看到提示词里个人状态/记忆的占比、历史与工具 Schema 成本，以及压缩是否真的节省了 token。只有计数进入 Journal；提示词正文留在快照文件。没有第二套指标库，也没有改阈值。
+- **缺点 / 下次：** 账本是回合初始估算（第一次 Provider 响应前为引导值），不是逐轮轨迹，也尚未在实跑中与 `usage.prompt_tokens` 对账。压缩仍没有 on/off A/B 测量。桌面视图列出数字与百分比，还没有图表。下一步：用 Provider 用量对账估算，并做压缩 on/off 配对评估。
+- **推翻条件：** 如果计算账本带来可测延迟，或与 Provider 报告的 prompt token 明显不符，就对账或删掉拆分。如果另一个消费者需要稳定 Schema，给事件载荷升版本，而不是重新解释字段。
+
+### 2026-12-22 —— 发布门禁校验 Clowder 式 holdout 证明
+
+- **目标 / 假设：** 让发布 holdout 证明自己的独立性，而不是只信 `split: "holdout"` 标签：拒绝缺少证明、复用 evaluation cohort、暴露给 candidate/rubric selection、在 selection cutoff 之后才封存，以及 time-fresh 窗口开始过早。
+- **取舍：** [发布 holdout 必须携带 Clowder 式的独立性证明](../architecture/trade-offs.zh-CN.md#2026-12-22--发布-holdout-必须携带-clowder-式的独立性证明)。
+- **变更：** `src/eval/release-gate.ts` 新增 `HoldoutProof`、`parseHoldoutProof` 与证明阻断项（dataset 哈希等于 run 的 dataset 版本、evaluation cohort 不同、optimizer exposure 为 `not_exposed`、`sealedAtMs < selectionCutoffMs`、time-fresh `window.startMs > selectionCutoffMs`）。`benchmark/coding/dataset.ts` 解析可选的 manifest `holdout`，拒绝开发集携带证明，并要求哈希等于计算出的 dataset 版本；`benchmark/coding/run.ts` 将其写入 run 记录。新增 `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`（20 道 JS/TS 题、20 个不同仓库、冻结 SHA-256 与 sealed 证明）及中英文 README、`test/holdout-manifest.test.ts`，扩展 `test/release-gate.test.ts`，并更新 release-gate/coding 文档。
+- **评估：** `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**；完整 `npm test` → **1833/1833**（回环测试在沙箱外运行）；`npm run typecheck`、`npm run lint:tests`（226 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——确定性门禁与 manifest 测试；没有 Provider 或模型调用。
+- **执行链路：** 读取 Clowder AI F267 的 `measurement-decision-proof.ts` 条件，加入证明解析与阻断项，更新 dataset 加载与 run 记录，从 `SWE-bench-Live/MultiLang` 修订 `53ffb1204a2772b1715ebd04c73b1eb90fdcf070` 选出 holdout 切片（10 TS + 10 JS，最新且互不重复仓库，F2P 1–20、P2P ≤4,000），计算规范 dataset SHA-256 与 evaluation-cohort SHA-256，并补测试。
+- **优点：** 改名的开发集、复用或暴露的题集不能仅凭声明通过发布门禁；证明字段与 Clowder F267 语义一致；holdout 切片小、MIT 许可、哈希固定。
+- **缺点 / 下次：** 证明字段是自报的，门禁无法独立核验时间戳或来源声明；20 道 SWE-bench-Live 题是仓库级镜像（x86_64），Clone AI 本地 coding runner 还需要 SWE-bench/Harbor 适配层才能产出 `CodingRun`；该切片尚未实跑。
+- **推翻条件：** 如果独立 harness 提供不可伪造的 holdout attestation，就把字段换成对该 attestation 的引用；删掉无人能核验的字段，而不是保留安全表演。
+
+### 2026-12-22 —— 工作台让成果、任务起点与运行状态成为一等产品面
+
+- **目标 / 假设：** 运行时已经能规划、执行与验证工作，但面向所有者的产品面停在任务记录里：产物埋在一次 Run 中，欢迎页空白，实测健康没有界面。一个建立在 Journal 证据、精选起点与投影健康之上的工作台，应当让执行之后的回路可用，同时不新增第二套事实来源或 OS 沙箱。
+- **取舍：** [工作台让成果、任务起点与运行状态成为一等产品面](../architecture/trade-offs.zh-CN.md#2026-12-22--工作台让成果任务起点与运行状态成为一等产品面)。
+- **变更：** 新增 `src/product/deliverables.ts`（artifact 派生、写 Scope 授权、拒绝根/家目录、符号链接/硬链接安全的有界预览、列表投影移除绝对路径）、`src/product/starter-scenarios.ts`（六个双语、带安全边界的起点，只填充输入框）与 `src/product/health-view.ts`（实测健康投影）。`src/companion-server.ts` 增加认证的 `GET /api/workbench` 与 `GET /api/workbench/deliverables/:id/preview`，复用同一份健康载荷，从数据目录与检出目录两处读取就绪记录，并且只返回投影后的健康视图。桌面壳增加工作台侧栏入口、三页签弹窗、欢迎页起点、键盘/焦点处理，并链接到已有的审批/复核/问题/定时/手机通道界面。
+- **评估：** `node --experimental-strip-types --test test/product-deliverables.test.ts test/product-starter-scenarios.test.ts test/product-health-view.test.ts` → **13/13**；`node --experimental-strip-types --test test/product-workbench-api.test.ts`（回环）→ **3/3**；`node --experimental-strip-types --test test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-only-ui.test.ts` → **57/57**；`node --experimental-strip-types --test test/unimported-modules.test.ts` → **1/1**；`node --check apps/desktop/ui/app.js` 与 `npm run typecheck` 通过。
+- **Benchmark run：** 无——确定性产品面与安全测试；没有 Provider 或模型调用。
+- **执行链路：** 三个只读子 Agent 并行审计安全、产品面与测试/文档合规。主 Agent 实现共享模块与界面，然后落实安全评审：拒绝 `/` 与家目录工作区，要求产出步骤的 `files` 写 Scope（`sourceWorkspace` 只收窄项目范围），预览使用 `realpath` 加 `O_NOFOLLOW`、inode 身份与 `nlink === 1`，拒绝受保护根下的 inode，列表/健康投影移除绝对路径，拒绝畸形 ID，并且不返回原始健康/就绪载荷。最终验收还让发布门禁证明 qualifications、trials 与 summary 描述的是同一次运行。第一版 UI 有重复的 `formatBytes` 与过期的 `renderWelcomeStarters` 测试桩；最终聚焦运行前都已修复。
+- **优点：** 所有者现在能在一个地方找到产物、检查来源、在 Finder 中显示或复制路径、从安全场景开始，并看到实测健康事实。工作台仍是 Journal 证据之上的投影；它不创建第二套成果存储，也不新增执行能力。
+- **缺点 / 下次：** 列表仍是第一页投影（默认 50，API 支持 `limit`/`offset`，但 UI 尚未分页）；Office 文档只有元数据/显示，没有内联预览；原生壳没有打开文件动作；多用户与远程工作台仍不在范围内。公开的 `/api/health` 与 `/` token 暴露是既有 Companion 认证边界，本次未改。
+- **推翻条件：** 见取舍条目。如果 Journal 证据无法可靠识别产物，引入带迁移的专用成果索引；如果产品需要多用户或远程工作台，增加认证的服务端隔离；如果起点提示导致意外外部动作，移除自动填充或要求显式预览。
+
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 
 - **目标 / 假设：** 通过消除由 harness 而非任务造成的失败来提升真实开发工作的测量能力：基准状态泄漏、缺少工作区上下文、关键词路由覆盖已声明的本地职责、Worker 未产出产物就停下，以及测量措辞或 DOM 实现而非行为的检查。

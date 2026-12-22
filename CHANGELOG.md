@@ -6,6 +6,126 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Subagents share a per-workspace handoff ledger
+
+After a verified single-agent step or work order completes, the Kernel appends
+a bounded record (summary, artifact paths, evidence, agent/time) to a
+per-workspace ledger under `<dataDirectory>/handoffs/`. Later workers in the
+same workspace receive the newest entries as untrusted background data in
+their runtime facts, excluding their own execution and explicit `dependsOn`
+findings. The ledger stays out of the project tree; no message bus or
+model-written handoff file is required.
+
+### 子 Agent 共享每个工作区的交接账本
+
+单 Agent 步骤或工作单验证通过后，Kernel 把一条有界记录（摘要、产物路径、证据、
+Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本。同一工作区的后续
+Worker 会在运行时事实中收到最新条目，作为不可信背景数据，并排除自身执行与显式
+`dependsOn` 发现。账本不进入项目树；不需要消息总线或模型自写交接文件。
+
+### Owner-ordered model profiles and per-worker routing
+
+`config.json` now accepts an ordered `modelProfiles` list (OpenAI-compatible
+`baseUrl`, `model`, optional `apiKey`, `uses`, `enabled`). The Main Agent and
+native workers try enabled profiles in owner order and escalate only on a
+retryable failure before visible output; explicit composer models and
+environment endpoints still pin one route. `usage.recorded` and the audit now
+carry `modelProfileId` and `routeAttempts`, and worker settings accept
+`modelProfileId` / `effort`. API responses strip every profile key and expose
+`hasApiKey`. `PATCH /api/config` validates and stores profiles.
+
+### 按所有者顺序的模型 Profile 与 Worker 路由
+
+`config.json` 现在接受有序的 `modelProfiles` 列表（OpenAI 兼容 `baseUrl`、
+`model`、可选 `apiKey`、`uses`、`enabled`）。Main Agent 与原生 Worker 按所有者顺序
+尝试已启用 Profile，只在可见输出之前的可重试失败时升级；输入框显式模型与环境端点仍钉住
+单一路由。`usage.recorded` 与审计现在携带 `modelProfileId` 与 `routeAttempts`，
+Worker 设置接受 `modelProfileId` / `effort`。API 响应剥离每个 Profile 的密钥并暴露
+`hasApiKey`。`PATCH /api/config` 校验并保存 Profile。
+
+### Context ledger and compaction savings
+
+Every Main Agent turn records `main_agent.context_accounted`, splitting the
+prompt into charter, instructions, briefing, memory, skills, other system,
+history, tools and user, with bootstrap/calibrated source and context-window
+thresholds. Compactions also record `estimatedTokensAfter` and `savedTokens`.
+The desktop audit shows the ledger, escalation chain and compaction
+before→after numbers; `GET /api/context/ledger` serves the latest turn's
+ledger for a conversation (the older `/api/context` view is unchanged).
+
+### 上下文账本与压缩节省
+
+每个 Main Agent 回合记录 `main_agent.context_accounted`，把提示词拆成 charter、项目
+指令、情境简报、记忆、技能、其他系统提示、历史、工具与用户消息，并带上引导/标定来源与
+上下文窗口阈值。压缩额外记录 `estimatedTokensAfter` 与 `savedTokens`。桌面审计展示
+账本、升级链与压缩前后数字；`GET /api/context/ledger` 提供某对话最近一回合的账本
+（旧的 `/api/context` 视图保持不变）。
+
+### Release gate verifies a Clowder-style holdout proof
+
+The coding release gate now requires a `holdout` proof on the dataset record:
+`kind` (`sealed` or `time_fresh`), source, owner, `datasetSha256` matching the
+measured dataset version, a different `evaluationCohortSha256`,
+`selectionCutoffMs`, a strictly earlier `sealedAtMs` or strictly later
+`window.startMs`, and both optimizer-exposure flags `not_exposed`. A frozen
+20-task JS/TS slice from `SWE-bench-Live/MultiLang` (MIT, 20 distinct
+repositories) ships at `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`;
+its SWE-bench images still need a Harbor/SWE adapter before the local fixture
+runner can execute them.
+
+### 发布门禁校验 Clowder 式 holdout 证明
+
+coding 发布门禁现在要求 dataset 记录携带 `holdout` 证明：`kind`（`sealed` 或
+`time_fresh`）、source、owner、与实测 dataset 版本一致的 `datasetSha256`、不同的
+`evaluationCohortSha256`、`selectionCutoffMs`、严格更早的 `sealedAtMs` 或严格更晚的
+`window.startMs`，以及两个 optimizer-exposure 标志均为 `not_exposed`。来自
+`SWE-bench-Live/MultiLang` 的冻结 20 题 JS/TS 切片（MIT，20 个不同仓库）位于
+`benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；其 SWE-bench 镜像
+仍需 Harbor/SWE 适配层，本地 fixture runner 才能执行。
+
+### Audit runs scan cleanly, and starter paths come from the prompt
+
+The audit run list is now a compact record view: a two-line title, status,
+two-line failure reason, and one metadata row, with a wider reading pane. The
+settings navigation no longer carries a `WORKSPACE` label. Workbench starters
+no longer require a configured workspace; when a task needs a directory, the
+owner names its path in the prompt.
+
+### 审计运行列表更易扫读，任务路径由 prompt 指定
+
+审计运行列表改为紧凑记录：标题最多两行、状态独立、失败原因最多两行，底部一行显示
+来源、耗时、费用与时间，同时给右侧详情更多空间。设置导航移除了 `WORKSPACE` 标签。
+工作台起点不再要求预先配置工作区；需要目录时，由所有者在 prompt 中指定路径。
+
+### The sidebar brand is a single CLONE AI wordmark
+
+The sidebar no longer shows the logo tile or the `personal agent` caption. It
+shows one `CLONE AI` wordmark and keeps the local-running indicator unchanged.
+
+### 侧栏品牌只保留 CLONE AI 字标
+
+侧栏不再显示方形 Logo 与 `personal agent` 副标题，只保留单行 `CLONE AI` 字标；
+本地运行状态点保持不变。
+
+### Workbench product surface: deliverables, task starters and runtime health
+
+The desktop app now has a Workbench with three tabs. **Deliverables** derives
+artifact rows from Journal evidence, requires the producing step's `files`
+write scope, rejects root/home workspaces and
+symlink/hardlink escapes, and previews text or images with bounded reads.
+**Starters** offers six bilingual, safety-aware scenarios that only prefill
+the composer. **Health** projects TTFT, tokens, cost, queue, recovery,
+terminal runs, product readiness and the decisions waiting for the owner. The
+workbench is local-only, authenticated, and does not add an OS sandbox.
+
+### 工作台产品面：成果、任务起点与运行状态
+
+桌面应用新增三页签工作台。**成果**从 Journal 证据派生 artifact，要求产出步骤的
+`files` 写 Scope，拒绝根/家目录工作区与符号链接/硬链接逃逸，
+并用有界读取预览文本或图片。**起点**提供六个双语、带安全边界的场景，只填充输入框。
+**运行状态**投影首字延迟、tokens、成本、队列、恢复、终态 Run、产品就绪度，以及等待
+所有者处理的决定。工作台仅本地运行、需要认证，不新增 OS 沙箱。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green
@@ -61,6 +181,55 @@ current stale claims.
 目标是路径形态，因此合法 UI 写入不再被当作受保护位置拒绝。UI 可见性辅助函数读取计算后的
 `display`/`visibility`，不再仅凭 `hidden` 属性短路；注册任务明确三项字段必填且确认字段
 非空。持久记忆排除项接受所有格或“记录为已退役”的提及，同时继续拒绝当前过期主张。
+
+### Product health exposes TTFT, recovery and cost; capability boundaries remain the execution contract
+
+`GET /api/health` now reports measured first-token latency, token/cost totals,
+queue depth and recovery outcomes from the Journal. The native Main Agent and
+worker preserve `firstTokenMs`; recovery summaries distinguish rerun,
+reconciled, blocked and orphan outcomes. Test execution keeps the project's
+normal process environment: path gates, write scopes, risk classes, approvals
+and evidence verification remain the boundary, with no OS sandbox; `agent-exec`
+commands also run unsandboxed by default unless the owner explicitly configures
+a `sandboxProfile`.
+`npm run product:check` runs typecheck, the deterministic gate, test lint and
+the full suite and writes an auditable readiness record.
+
+### Coding release gate requires an independent holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` now blocks a
+release claim unless the run is a clean, committed, real-provider holdout with
+at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure
+errors, pass@1 at least 95%, and no per-task regression against the baseline.
+
+### 产品健康面暴露 TTFT、恢复与成本；能力边界仍是执行契约
+
+`GET /api/health` 现在从 Journal 报告实测首 token 延迟、token/成本总量、队列深度与恢复
+结局。原生主 Agent 与 Worker 保留 `firstTokenMs`；恢复摘要区分 rerun、reconciled、
+blocked 与孤儿结局。测试执行保留项目正常的进程环境：路径闸门、写 Scope、风险等级、审批与
+证据验证仍是边界，不使用 OS 沙箱；`agent-exec` 命令默认也无沙箱运行，除非所有者显式配置
+`sandboxProfile`。`npm run product:check` 会运行类型检查、确定性 gate、测试 lint 与完整
+套件，并写出可审计的就绪记录。
+
+### Coding 发布门禁要求独立 holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` 现在会阻断不满足以下
+条件的发布主张：干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、
+全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
+
+### Conversation mining is wired by default and corrections outrank stale scores
+
+A durable owner statement in an ordinary Main Agent turn now records an atomic
+conversation-mining request and evidence batch, so the existing background
+drain can propose governed memory candidates. Correction/retirement wording is
+recognized by supersession and merge checks, and context deduplication prefers
+the newer correction over a higher-scoring stale memory.
+
+### 对话提炼默认接通，更正优先于过期高分
+
+普通主 Agent 回合中的持久陈述现在会原子写入对话提炼请求与证据批次，既有后台排空流程
+因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
+更正，而不是分数更高的过期记忆。
 
 ### Integrity stale-status check allows quoted older status notes
 

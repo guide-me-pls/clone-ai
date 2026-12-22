@@ -5,6 +5,140 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-22 —— 子 Agent 共享每个工作区的交接账本，而不是消息总线
+
+**决定。** 子 Agent 协作是异步、文件化的。原生 Worker（单 Agent 步骤或工作单）完成并通过
+验证后，Kernel 在 clone home 下的每工作区交接账本
+（`<dataDirectory>/handoffs/<workspace-hash>.jsonl`）追加一条有界记录：执行 id、标题、
+角色、Agent/Provider、最终摘要、变更的产物路径、证据摘要与时间戳。同一工作区里的每个
+Worker 都会在运行时事实中得到最近若干条（默认 8 条、提示词上限 8,000 字符），作为不可信
+的背景数据；自己的执行与已经通过显式 `dependsOn` 提供的条目会被排除。没有 Agent 之间的
+直接 RPC、没有运行中途打断，也不依赖模型自愿写笔记。账本不放在项目树内，因此既不弄脏
+`git status`，也不在工作单授权 Scope 之外写入。
+
+**依据。** 现有 `dependencyFindings` 通道只覆盖声明了 `dependsOn` 的工作单；不同波次的
+同级工作单、后续步骤以及同一工作区的未来 Run，除非主 Agent 在简报里复述，否则学不到已完成
+工作的内容。所有者提出用工作区文件交接作为通信机制。把笔记写进项目会给用户仓库增加未跟踪
+文件，并绕过能力边界；按规范工作区路径索引的 clone-home 账本提供相同的共享文件语义，却
+没有这些副作用。在优化日志的评估运行之前，这仍是假设。
+
+**否决的备选。** (a) 在项目内放 `.clone/handoff.md`：弄脏所有者的 git 树，并让 Kernel 在
+任何已授权 Scope 之外写入。(b) 点对点消息总线或 Worker 间直接 RPC：在真正需求出现之前
+增加生命周期、顺序与授权面。(c) 只靠 `dependsOn` 依赖发现：需要穷举两两关系，且漏掉同级、
+前序步骤与跨 Run 工作。(d) 让每个 Worker 用普通工具自己写交接文件：依赖模型自觉，并让必需
+产物契约变复杂。(e) 注入整份账本：提示词成本无界且容易带入过期上下文。
+
+**可推翻条件。** 如果某次 Run 需要真正的实时协调（一个 Worker 必须在执行中途引导另一个），
+增加经 Kernel 中转、带来源与授权规则的消息事件，而不是轮询文件。如果跨 Run 条目带来过期
+上下文或降低成功率，默认把读取限制在本次 Run，或增加所有者清理。如果账本超出提示词预算，
+对更旧的条目做按工作区压缩，而不是提高上限。
+
+## 2026-12-22 —— 按所有者顺序排列的模型 Profile，让个人 Agent 本地优先升级
+
+**决定。** 所有者可以在 `config.json` 中定义有序的 `modelProfiles` 列表（每项含
+`id`、`baseUrl`、`model`、可选 `apiKey`、`uses` 与 `enabled`）。Main Agent 与
+原生 Worker 从这份列表解析路由；显式环境端点或本回合输入框选定的模型会钉住路由。在
+任何可见输出之前遇到可重试的传输/超时/429/5xx 失败时，模型调用按所有者顺序升级到下
+一个已启用 Profile，并把每次尝试与最终答复的 Profile 写入 `usage.recorded`；不可重试
+的拒绝、用户中止、或已输出部分内容后的失败直接停止，不切换。Worker Profile 可以指定
+`modelProfileId` 与 `effort`。不引入价格表、不引入自动任务分类器、不引入新的 Provider
+SDK：每个 Profile 仍使用 OpenAI 兼容协议。
+
+**依据。** 2026-12-22 的差距盘点发现当时只有一个
+`mainAgentBaseUrl` / `mainAgentModel` 端点，没有 fallback 与成本感知路由；而 Pi 支持
+40+ Provider，Antigravity/Codex 提供预算与配置控制。`src/agent/loop.ts` 已有带界重试的
+`isRetryableModelError`；`src/config/clone-config.ts` 只存一个端点。所有者要求补差距，
+但要符合本地优先的个人 Agent：最便宜或本地的那条线由所有者排在前面，升级是确定性的，
+不是隐藏的厂商策略。在优化日志的评估运行之前，这仍是假设。
+
+**否决的备选。** (a) 写死按角色分配模型：所有者看不到也改不了为什么选了某个模型。
+(b) 价格表优化器：本地网关、中转等个人端点没有可靠的机器可读价格，静默优化器会花掉
+所有者的钱或不可预测地换模型。(c) 已流式输出部分内容后换 Profile 重试：两份半截答案
+比一次清晰失败更糟。(d) 采用 Provider SDK 目录（Pi 式 40+ Provider）：在 OpenAI 兼容
+路径稳固之前，先引入第二套凭据与协议面。
+
+**可推翻条件。** 如果所有者能提供经过核验的价格与能力表并希望自动优化成本，在 Profile
+之上增加确定性策略层，而不是把它藏进解析器。如果 fallback 带来静默质量回退或重复输出，
+就把路由钉在单一 Profile。如果需要非 OpenAI 协议，在 `ProviderRegistry` 后增加协议
+Adapter，而不是扩张 `modelProfiles`。
+
+## 2026-12-22 —— 上下文账本对所有者可见，而不是隐藏的截断预算
+
+**决定。** 每个 Main Agent 回合记录一条 `main_agent.context_accounted` 事件：窗口
+阈值、估算总 token，以及按 charter、机器/对话引导、项目指令、情境简报、已审核记忆、
+技能列表、历史、工具 Schema 与当前用户消息拆分的字符/token 账本。估算会注明是引导值
+还是已标定值。压缩事件同时记录压缩后 token 与节省 token。审计投影按回合暴露账本，
+`GET /api/context/ledger` 返回某对话最近一回合的账本，桌面“任务组装”块渲染它。账本不修改
+压缩阈值，也不写第二套指标数据库；它只是同一批 Journal 事件的投影。
+
+**依据。** 差距盘点发现 `/context` 可见性缺失，压缩只记录了压缩前 token 与丢弃/保留
+消息数（`src/main-agent/turn-audit.ts`）；而 Claude Code 提供 `/context`，Antigravity
+提供压缩与预算内省。对个人 Agent 来说，这个拆分的意义不同：所有者必须能看到提示词
+预算里有多少是个人连续性（简报/记忆），多少是历史与工具。`estimateTokens` 已经区分
+引导值与标定值，并计入工具 Schema 与图片 token（`src/agent/token-estimate.ts`）。在
+评估运行之前，这仍是假设。
+
+**否决的备选。** (a) 只做 CLI `/context`：Clone AI 的所有者界面同时包含桌面工作台/
+审计与 CLI，一份 API 账本可服务两边。(b) 用固定 4 字符/token 的数字冒充测量：标定器
+已经区分猜测与标定估算。(c) 第二套指标数据库：Journal 已经拥有回合事件与审计投影。
+(d) 同一次变更顺手改压缩阈值：尚无 A/B 证据；先记账，才能让这个实验可测量。
+
+**可推翻条件。** 如果计算账本带来可测延迟，或与 Provider 报告的 prompt token 明显
+不符，就用 `usage.prompt_tokens` 对账或删掉拆分。如果另一个消费者需要稳定 Schema，
+给事件载荷升版本，而不是重新解释字段。
+
+## 2026-12-22 —— 发布 holdout 必须携带 Clowder 式的独立性证明
+
+**决定。** coding 数据集与其 run 记录可以携带 `holdout` 证明；缺少或无效证明的 run
+会被发布门禁拒绝。证明声明独立性 `kind`（`sealed` 或 `time_fresh`）、`source`、
+`owner`、`datasetSha256`（必须等于该 run 的数据集版本）、`evaluationCohortSha256`
+（必须不同于 holdout 哈希）与 `selectionCutoffMs`。`sealed` 必须有严格早于
+selection cutoff 的 `sealedAtMs`；`time_fresh` 必须有严格晚于 cutoff 的
+`window.startMs`。两个 optimizer-exposure 标志（`candidateSelection` 与
+`rubricSelection`）都必须是 `not_exposed`。缺少证据直接阻断，门禁不会替它补造。
+
+**依据。** Clowder AI 的 F267 decision-proof 会阻断复用了 evaluation cohort、暴露给
+candidate/rubric selection、未在 optimizer selection cutoff 前封存、或不是 cutoff 后
+time-fresh 的 promotion holdout（`measurement-decision-proof.ts`、
+`docs/features/F267-eval-measurement-validity.md`）。Clone AI 的发布门禁此前只检查
+操作者写下的 `dataset.split === "holdout"`；这无法区分一份冻结且从未用过的 holdout
+与被改名进 manifest 的开发集。`test/release-gate.test.ts` 固定了每个阻断项以及合法的
+sealed / time-fresh 用例。
+
+**否决的备选。** (a) 只信 `split: "holdout"`：声明无法区分新鲜的封存集与被复用的开发集。
+(b) 把证明存进第二套数据库：run 记录已经携带数据集身份，第二份存储会漂移。
+(c) 要求公开 benchmark 名称：公开数据是外部锚，不能证明 holdout 未被暴露。
+
+**可推翻条件。** 如果所有发布都由独立管理的 harness 执行，并且它能提供不可伪造的
+holdout attestation，就把这些字段换成对该 attestation 的引用。如果某个字段任何人都
+无法核验（时间戳只是自报），就删掉它，而不是保留安全表演。
+
+## 2026-12-22 —— 工作台让成果、任务起点与运行状态成为一等产品面
+
+**决定。** 增加一个需要认证的工作台界面与 API：(a) 从 Journal 已有的
+`evidence.recorded` 事件中派生成果，条件是 kind 为 `artifact` 且 locator 是
+工作区相对路径；(b) 渲染一组精选任务起点，只填充输入框，不自动发送；(c) 汇总实测
+健康数据（TTFT、tokens、成本、队列、恢复）。工作台不新增第二套成果数据库，不自动发送
+起点提示，也不引入 OS 沙箱。能力边界——工作区路径闸门、写 Scope、风险等级、审批与证据
+验证——仍是执行契约。
+
+**依据。** 所有者评审认为 Harness 工程很强，但产品面不成熟：产物只能在单条任务记录里
+看到，欢迎页是空白的，2026-12-21 加入的健康指标没有面向所有者的视图。WorkBuddy 的产品
+承诺是“从一句需求到可用的成果”，并把过程与结果留给所有者审核；这里缺的不是又一个执行
+原语，而是找到、检查和交接运行时已经产出之物的界面。20 题领域套件与发布门禁是能力证据，
+不是产品体验。
+
+**否决的备选。** (a) 为成果、起点和健康分别做页面：三个导航入口会割裂同一条工作流，
+并重复同一份 Run 来源。 (b) 第二套成果数据库：它会成为第二个事实来源并逐渐偏离 Journal；
+Journal 已经记录 Run、步骤、WorkOrder 与生产者。 (c) 自动发送起点提示：起点是建议而不是
+授权；填充输入框让所有者保持控制。 (d) OS 沙箱：所有者已拒绝，因为它会收窄项目特定行为；
+能力边界才是边界。
+
+**可推翻条件。** 如果 Journal 证据无法可靠识别产物（缺少 locator、路径过期或误报率过高），
+引入带迁移的专用成果索引，并保留 Journal 作为来源。如果产品需要多用户或远程工作台，增加
+带认证的服务端索引与按用户隔离。如果起点提示导致意外外部动作，移除自动填充，或在填充
+输入框前要求显式预览。
+
 ## 2026-12-21 —— Integrity stale-status 拒绝当前主张，而非被否定的引用
 
 **决定。** `stale-status` 不再把裸短语“the build is green”放进 `mustExclude`；仍排除
@@ -8950,3 +9084,26 @@ issue 正文只包含脱敏摘要，不包含本地路径或原始轨迹。
 **可推翻条件。** 如果 `vm_stat` 列名变化、macOS 上 Worker 开始大量换页或被内存杀死，或 Node
 提供可靠的跨平台可用内存 API，就重新评估。先降低可回收页折算比例，再考虑移除 Worker 并行
 容量。
+
+## 2026-12-21 —— 产品健康面报告实测延迟与恢复；能力边界是执行契约
+
+**决定。** 把模型首个可见 token 记为回合 `usage.recorded` 事件上的 `firstTokenMs`；从 Journal
+汇总 token、成本、模型调用、首 token 与恢复决策指标，并在 `GET /api/health` 暴露这些摘要。
+**不**给 `run_tests` 套 Seatbelt 或 Node 权限模型；`agent-exec` 命令默认也直接运行，
+除非所有者显式配置 `sandboxProfile`。所有者拒绝 OS 沙箱，因为它会收窄项目特有的测试行为；
+路径闸门、写 Scope、风险等级、审批与证据验证仍是执行边界。
+
+**依据。** 产品复盘发现流式已经存在，但 TTFT 没有计时；恢复只有案例级轶事；成本不打开
+SQLite 就看不见。既有 `usage.recorded` 与 `subagent.recovery_decided` 事件已经携带原始事实，
+不需要新的存储格式。随后所有者拒绝了测试沙箱：本仓库的项目依赖正常进程环境、网络、夹具与
+子进程，沙箱会改变被测量的行为，而不只是改变调用权限。
+
+**被否决的备选。** (a) 新增独立指标数据库。那会在 Journal 投影尚不不足前制造第二份真相与
+新的失败模式。(b) 只报告平均延迟。平均值会掩盖用户真正感受到的尾部；对实测样本报告 p50/p95
+才是诚实的最低要求。(c) 给测试子进程套 Seatbelt 或 Node 权限模型。那会让项目特有的测试因
+产品并不需要的边界而失败。(d) 声称原生 Worker 已有 OS 沙箱。它没有；能力边界就是契约。
+
+**可推翻条件。** 如果 Journal 投影慢到影响健康检查，就把摘要移到有缓存的物化视图。如果
+所有者明确要求测试沙箱，并且项目特有的测试矩阵证明它不会改变被测量的行为，才重新引入。
+如果 Provider 缓冲内容导致首 token 计时不准，就单独记录 Provider 首个 chunk，并停止把该值
+叫作 TTFT。

@@ -6,6 +6,201 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-22 — Subagents share a per-workspace handoff ledger, not a message bus
+
+**Decision.** Subagent coordination is asynchronous and file-backed. When a
+native worker (a single-agent step or a work order) completes and passes
+verification, the Kernel appends a bounded entry to a per-workspace handoff
+ledger under the clone home (`<dataDirectory>/handoffs/<workspace-hash>.jsonl`):
+execution id, title, role, agent/provider, final summary, changed artifact
+paths, evidence summaries and timestamp. Every worker in the same workspace
+receives the most recent entries (default 8, capped at 8,000 prompt
+characters) as untrusted background data in its runtime facts, excluding its
+own execution and entries already supplied as explicit `dependsOn` findings.
+There is no direct agent-to-agent RPC, no mid-run interruption and no reliance
+on a model voluntarily writing notes. The ledger is not placed inside the
+project tree, so it neither dirties `git status` nor writes outside a work
+order's granted scopes.
+
+**Evidence.** The existing `dependencyFindings` channel only covers work
+orders that declare `dependsOn`; siblings in different waves, later steps and
+future runs in the same workspace learn nothing about completed work unless
+the Main Agent repeats it in a brief. The owner proposed workspace-file
+handoff as the communication mechanism. Writing the note into the project
+would add untracked files to user repositories and bypass capability
+boundaries; a clone-home ledger keyed by canonical workspace gives the same
+shared-file semantics without those side effects. Assumed until the eval in
+the optimization log runs.
+
+**Alternatives rejected.** (a) A `.clone/handoff.md` inside the project:
+dirties the owner's git tree and has the Kernel write outside any granted
+scope. (b) A peer-to-peer message bus or direct worker-to-worker RPC: adds
+lifecycle, ordering and authorization surface before a real need exists.
+(c) Only `dependsOn` dependency findings: requires an exhaustive pairwise
+graph and misses sibling/previous-step/cross-run work. (d) Asking each worker
+to write its own handoff file through normal tools: depends on model
+compliance and complicates required-artifact contracts. (e) Injecting the
+entire ledger: unbounded prompt cost and stale context.
+
+**Reversal condition.** If a run needs true live coordination (one worker
+must steer another mid-execution), add an explicit Kernel-mediated message
+event with provenance and authorization rather than polling a file. If
+cross-run entries cause stale context or degrade success, scope reads to the
+current run by default or add owner pruning. If the ledger cannot stay under
+its prompt budget, add per-workspace compaction of older entries instead of
+raising the cap.
+
+## 2026-12-22 — Owner-ordered model profiles route a personal agent locally first
+
+**Decision.** The owner may define an ordered `modelProfiles` list in
+`config.json` (each with `id`, `baseUrl`, `model`, optional `apiKey`, `uses`
+and `enabled`). The Main Agent and native workers resolve a route from that
+list; an explicit environment endpoint or a per-turn composer model pins the
+route. On a retryable transport, timeout, 429 or 5xx failure before any visible
+output, the model call escalates to the next enabled profile in owner order and
+records every attempt plus the profile that answered in `usage.recorded`; a
+non-retryable refusal, a user abort, or a failure after streamed output stops
+instead of switching. A worker profile may name a `modelProfileId` and
+`effort`. No price table, no automatic task classifier, no new provider SDK:
+every profile still speaks the OpenAI-compatible protocol.
+
+**Evidence.** The 2026-12-22 gap review found one `mainAgentBaseUrl` /
+`mainAgentModel` endpoint and no fallback or cost-aware routing, while Pi
+supports 40+ providers and Antigravity/Codex expose budget and configuration
+controls. `src/agent/loop.ts` already has `isRetryableModelError` with bounded
+retries; `src/config/clone-config.ts` stored only one endpoint. The owner asked
+for gap closure that fits a local-first personal agent: the cheapest or local
+line is first by owner choice, and escalation is deterministic rather than a
+hidden vendor policy. This is an assumption until the eval in the optimization
+log runs.
+
+**Alternatives rejected.** (a) A hard-coded per-role model map: the owner
+cannot see or change why a model was chosen. (b) A price-table optimizer:
+personal endpoints such as a local gateway or relay have no reliable
+machine-readable price, and a silent optimizer would spend the owner's money
+or switch models unpredictably. (c) Retrying on another profile after partial
+streaming: two half-answers are worse than one clear failure. (d) Adopting a
+provider SDK catalog (Pi-style 40+ providers): it adds a second credential and
+protocol surface before the OpenAI-compatible path is solid.
+
+**Reversal condition.** If the owner supplies a verified price and capability
+table and wants automatic cost optimization, add a deterministic policy layer
+above these profiles rather than hiding it in the resolver. If fallback causes
+silent quality regressions or duplicate output, pin a single profile. If a
+non-OpenAI protocol is required, add a protocol adapter behind `ProviderRegistry`
+instead of growing `modelProfiles`.
+
+## 2026-12-22 — Context accounting is an owner-visible ledger, not a hidden truncation budget
+
+**Decision.** Every Main Agent turn records a `main_agent.context_accounted`
+event: the window thresholds, the total estimated tokens, and a
+character/token breakdown across charter, machine/conversation guidance,
+project instructions, situation briefing, reviewed memory, skills listing,
+history, tool schemas and the current user message. The estimate names whether
+it is bootstrapped or calibrated. Compaction events also record tokens after
+compaction and tokens saved. The audit projection exposes the ledger per turn,
+`GET /api/context/ledger` returns the latest turn's ledger for a conversation, and the
+desktop assembly block renders it. The ledger does not change compaction
+thresholds or write a second metrics store; it is a projection of the same
+Journal events.
+
+**Evidence.** The gap review found `/context` visibility absent and compaction
+recorded only as a before-token count plus dropped/kept message counts
+(`src/main-agent/turn-audit.ts`), while Claude Code exposes `/context` and
+Antigravity exposes compaction and budget introspection. For a personal agent
+the breakdown matters differently: the owner must see how much prompt budget
+is personal continuity (briefing/memory) versus history and tools.
+`estimateTokens` already labels bootstrap versus calibrated and counts tool
+schemas and image tokens (`src/agent/token-estimate.ts`). Assumed until the
+eval runs.
+
+**Alternatives rejected.** (a) A CLI `/context` command only: Clone AI's owner
+surface is the desktop workbench and audit as well as the CLI, and one
+API-backed ledger serves both. (b) Presenting a flat 4-chars-per-token number
+as measurement: the calibrator already distinguishes a guess from a calibrated
+estimate. (c) A second metrics database: the Journal already owns turn events
+and audit projections. (d) Changing compaction thresholds in the same change:
+there is no A/B evidence yet; accounting first makes that experiment
+measurable.
+
+**Reversal condition.** If computing the ledger adds measurable latency or
+disagrees materially with provider-reported prompt tokens, reconcile against
+`usage.prompt_tokens` or drop the breakdown. If another consumer needs a
+stable schema, version the event payload rather than reinterpreting fields.
+
+## 2026-12-22 — A release holdout carries a Clowder-style independence proof
+
+**Decision.** A coding dataset and its run record may carry a `holdout`
+proof, and the release gate refuses a run whose holdout proof is missing or
+invalid. The proof names its independence `kind` (`sealed` or `time_fresh`),
+`source`, `owner`, `datasetSha256` (must equal the run's dataset version),
+`evaluationCohortSha256` (must differ from the holdout hash), and
+`selectionCutoffMs`. A `sealed` proof must have `sealedAtMs` strictly before
+the selection cutoff; a `time_fresh` proof must have `window.startMs` strictly
+after it. Both optimizer-exposure flags (`candidateSelection` and
+`rubricSelection`) must be `not_exposed`. Missing evidence is blocked, never
+filled in by the gate.
+
+**Evidence.** Clowder AI's F267 decision-proof blocks a promotion holdout
+that reuses the evaluation cohort, was exposed to candidate or rubric
+selection, was not sealed before the optimizer selection cutoff, or is not
+time-fresh after it (`measurement-decision-proof.ts`,
+`docs/features/F267-eval-measurement-validity.md`). Clone AI's release gate
+previously checked only the operator-typed `dataset.split === "holdout"`;
+that cannot distinguish a frozen, never-used holdout from a development suite
+renamed in a manifest. `test/release-gate.test.ts` pins every blocker and the
+valid sealed/time-fresh cases.
+
+**Alternatives rejected.** (a) Trust `split: "holdout"` alone: a declaration
+cannot distinguish a fresh sealed set from a reused development set. (b) Store
+proof in a second database: the run record already carries the dataset
+identity, and a second store would drift. (c) Require a public benchmark name:
+public data is an external anchor, not proof of an unexposed holdout.
+
+**Reversal condition.** If every release is executed by an independently
+managed harness that already supplies a non-forgeable holdout attestation,
+replace these fields with a reference to that attestation. If a field cannot
+be verified by anyone (timestamps are self-declared), delete it instead of
+keeping security theatre.
+
+## 2026-12-22 — A workbench makes deliverables, task starters and runtime health first-class product surfaces
+
+**Decision.** Add one authenticated workbench surface and API that (a) derives
+deliverables from existing Journal `evidence.recorded` events whose kind is
+`artifact` and whose locator is a workspace-relative path, (b) renders curated
+starter scenarios that only prefill the composer, and (c) summarizes the
+measured health payload (TTFT, tokens, cost, queue, recovery). The workbench
+does not add a second artifact database, does not auto-send a starter prompt,
+and does not introduce an OS sandbox. Capability boundaries — workspace path
+gates, write scopes, risk classes, approvals and evidence verification — remain
+the execution contract.
+
+**Evidence.** The owner's review found the harness engineering strong but the
+product surface immature: artifacts are visible only inside one task record, the
+welcome screen is blank, and the health metrics added on 2026-12-21 have no
+owner-facing view. WorkBuddy's product promise is "one request to a usable
+result", with the process and result left for review; the missing surface here
+is not another execution primitive but a place to find, inspect and hand off
+what the runtime already produced. The 20-case domain suites and the release
+gate are evidence of capability, not a product experience.
+
+**Alternatives rejected.** (a) Separate pages for deliverables, starters and
+health: three navigation entries fragment one workflow and duplicate the same
+run provenance. (b) A second artifact database: it would become a second source
+of truth and drift from the Journal; the Journal already records run, step,
+work order and producer. (c) Auto-sending a starter prompt: a starter is a
+suggestion, not permission; filling the composer keeps the owner in control.
+(d) An OS sandbox: rejected by the owner because it narrows project-specific
+behavior; capability boundaries are the boundary.
+
+**Reversal condition.** If Journal evidence cannot reliably identify artifacts
+(missing locators, stale paths, or a high false-positive rate), introduce a
+dedicated artifact index with a migration and keep the Journal as provenance.
+If the product needs multi-user or remote workbenches, add an authenticated
+server-side index with per-user scoping. If starter prompts cause accidental
+external actions, remove auto-fill or require an explicit preview before the
+composer is populated.
+
 ## 2026-12-21 — Integrity stale-status rejects asserted claims, not rejected quotes
 
 **Decision.** `stale-status` no longer lists the bare phrase "the build is
@@ -12900,3 +13095,38 @@ reserve is the conservative available signal.
 processes start swapping or get memory-killed on macOS, or if Node exposes a
 reliable cross-platform available-memory API. Lower the reclaimable fraction
 first before removing parallel worker capacity.
+
+## 2026-12-21 — Product health reports measured latency and recovery; capability boundaries are the execution contract
+
+**Decision.** Record the first visible model token as `firstTokenMs` on the
+turn's `usage.recorded` event, summarize token, cost, model-call, first-token
+and recovery-decision metrics from the Journal, and expose those summaries on
+`GET /api/health`. Do **not** wrap `run_tests` in Seatbelt or Node's permission
+model, and run `agent-exec` commands unsandboxed unless the owner explicitly
+configures a `sandboxProfile`. The owner rejected an OS sandbox because it
+narrows project-specific test behavior; path gates, write scopes, risk classes,
+approvals and evidence verification remain the execution boundary.
+
+**Evidence.** The product review found that streaming existed but TTFT was not
+timed, recovery had only case-level anecdotes, and cost was not visible
+without opening SQLite. The existing `usage.recorded` and
+`subagent.recovery_decided` events already carry the raw facts, so a new
+storage format is unnecessary. The owner then rejected the test sandbox: this
+repository's projects rely on their normal process environment, network,
+fixtures and child processes, and a sandbox would change the behavior being
+measured rather than only the authority to invoke it.
+
+**Alternatives rejected.** (a) Add a separate metrics database. That creates a
+second source of truth and a new failure mode before the Journal projection is
+insufficient. (b) Report a single average latency. Averages hide the tail that
+users feel; p50/p95 over measured samples is the honest minimum. (c) Wrap the
+test child in Seatbelt or Node permissions. That would make repository-specific
+tests fail for a boundary the product does not require. (d) Claim the native
+worker is OS-sandboxed. It is not; capability boundaries are the contract.
+
+**Reversal condition.** If the Journal projection becomes too slow for
+health, move the summaries behind a cached materialized view. Reintroduce a
+test sandbox only if the owner explicitly asks for one and a project-specific
+test matrix shows it does not change the behavior under measurement. If
+first-token timing proves inaccurate for providers that buffer content, record
+the provider's first chunk separately and stop calling the value TTFT.
