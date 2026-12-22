@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
+
+- **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json` — 19/20, 95% CI 0.764–0.991; attempts 37/40, CI 0.801–0.974; format 40/40; mean 12.1 s, median 9.4 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 34/40. Development after: `grounding-clone-ai-2026-12-22T09-29-28-790Z.json` — 20/20, 40/40, format 40/40, 0 tool errors.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
 
 - **Claim.** Query-aware spatial-language guidance raises the hard grounding tier from **15/20 hit@1 (75%)** and **32/40 attempts (80%)** to **18/20 (90%)** and **34/40 (85%)**, while leaving prompts for unrelated icon tasks unchanged. The development sample was **19/20 hit@1**; a controlled 5-run X85 A/B passed **4/5 on both** the base and guidance builds, so that sample difference is variance, not a causal regression.
