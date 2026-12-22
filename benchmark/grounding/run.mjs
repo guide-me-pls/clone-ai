@@ -143,7 +143,7 @@ const path = join(out, `grounding-${agent}-${new Date().toISOString().replaceAll
 await writeFile(path, `${JSON.stringify(redactLocalPaths({
   agent, model, effort, repeat,
   imageTools,
-  manifest: { name: manifest.name, version: manifest.version ?? null, source: manifest.source ?? null, cases: cases.length },
+  manifest: { name: manifest.name, version: manifest.version ?? null, split: manifest.split ?? null, source: manifest.source ?? null, cases: cases.length },
   results,
   hitAt1: firstAttemptHitAt1,
   hitAt1Interval: hitAt1,

@@ -12962,3 +12962,37 @@ removal if the model still needs more visual evidence without looping. For the
 benchmark mode, keep `--image-tools` separate from the raw single-turn
 baseline; change that only if the project decides tool use is part of the
 default grounding definition.
+
+## 2026-12-22 — Grounding hard tier adds tiny-target tasks in a separate manifest
+
+**Decision.** Add a separate 20-case `manifest.hard.json` over 20 unused
+OSWorld-G screenshots instead of modifying or reweighting the development
+slice. Select one bbox per distinct image with a 6–16 px minimum side and
+roughly 80–305 px² target area, spanning sliders, text/cursor placement,
+table-cell corners, tiny close buttons, checkboxes and dense toolbars. Keep
+the original 20-case `manifest.json` unchanged so its 20/20 result stays
+comparable.
+
+**Evidence.** The 20-case development slice saturates under `--image-tools`
+(20/20 hit@1, 39/40 attempts at repeat 2), with a median target area of
+836.35 px² and median minimum side of 24.15 px. Screenshot grounding failures
+before the tool were concentrated on small icons, and the tool's smallest
+tests still used 13–20 px sides. The hard tier's median target area is
+146.06 px² (5.7× smaller) and median minimum side is 10.4 px (2.3× smaller);
+the smallest side is 7.1 px, while 1–3 px text-insertion slivers were excluded
+as likely below realistic visual-click precision. Each hard case uses a
+previously unused image so the two slices are disjoint.
+
+**Alternatives rejected.** (a) Add the harder examples to `manifest.json`.
+That would destroy comparability with the 20/20 development baseline. (b)
+Include the smallest 1–3 px cursor slivers. A one-pixel rounding error would
+decide pass/fail, measuring annotation noise more than model capability. (c)
+Relax the hit box or score only near misses. That hides the very precision gap
+the tier is meant to expose. (d) Add volume rather than difficulty. More tasks
+of the same size would narrow confidence intervals but not increase signal at
+the capability frontier.
+
+**Reversal condition.** Revisit the selection if hard-tier failures are mostly
+ambiguous annotations or otherwise not visually solvable; widen a box only
+with upstream evidence. If the hard tier later saturates, add another harder
+tier or a different interaction modality rather than relaxing this slice.

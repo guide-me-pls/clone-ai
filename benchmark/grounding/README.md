@@ -15,10 +15,18 @@ and icon-only targets. Boxes are converted from the upstream
 The five original hand-drawn SVG cases remain in `manifest.pilot.json` for
 fast schema smoke tests and are not part of the 20-case score.
 
+`manifest.hard.json` is a disjoint 20-case hard tier from the same pinned
+commit: one target per previously unused screenshot, with 6–16 px minimum
+sides and roughly 80–305 px² boxes (median area 146.06 px² versus 836.35 px²
+for the development slice). It covers text-cursor placement, slider ends,
+table-cell corners, tiny close buttons, checkboxes and dense toolbars. Use
+`--manifest benchmark/grounding/manifest.hard.json` to run it.
+
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.hard.json
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
