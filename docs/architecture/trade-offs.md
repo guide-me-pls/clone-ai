@@ -49,49 +49,41 @@ overrides the owner's brief. If a repository-level documentation index
 replaces root excerpts, remove the README reader and keep only the
 instruction layer.
 
-## 2026-12-22 — Any Worker that writes gets one generic post-write review pass
+## 2026-12-22 — No unconditional post-write review round for every Worker
 
-**Decision.** A native Worker that successfully changed at least one file is
-given one bounded review round before it can finish when no configured check
-has already verified the final edit, regardless of whether the step is a
-source-review step. The review asks the model to map every explicit requirement in the brief and
-workspace instructions to a concrete input trace, including absence versus
-present-but-falsy values, inclusive/exclusive boundaries, ordering,
-duplicates, malformed input and preserved behaviour where relevant, and to
-correct any mismatch in scope. It replaces the previous condition that ran
-post-write review only for `sourceWorkspace` steps with
-`reviewSourceChange`. Rejected alternatives: (a) keep
-review opt-in only for source-review steps (ordinary Workers finish after
-their first edit with no check); (b) spawn a second verifier model for every
-edit (increases cost and latency for small tasks); (c) hard-code checks for
-specific task shapes (does not generalise and leaks benchmark details).
+**Decision.** Do not add an unconditional extra model review round to every
+Worker that writes a file. Keep the existing post-write review only for
+source-review steps (`reviewSourceChange`) and configured named checks, and
+use the bounded workspace context from the entry above as the general
+context fix instead. The rejected implementation asked every writing Worker
+to map each requirement to a boundary trace before answering.
 
-**Evidence.** The `b889693` breadth run failed two tasks on semantic
-edge cases (`form-required-fields` inherited-property handling and
-`threshold-buckets` boundary assignment), and the failed
-`form-required-fields` Worker returned after a read/search/edit/read sequence
-with no review round recorded. In `NativeAgentWorker.execute`, the
-`beforeFinish` callback was attached only when `sourceRoot` was present and
-either `reviewSourceChange` or `sourceChecks` was set; ordinary dispatched
-Workers have neither. The 2/3 repeat on that task also shows the first
-implementation is sampling-sensitive rather than uniformly correct.
+**Evidence.** We evaluated three arms on the same twelve breadth tasks,
+two repeats each, with the same model, seed, temperature, image and limits:
+parent `62afb87` resolved **22/24** (`497,510` tokens, `158` requests);
+workspace-context-only resolved **23/24** (`505,531` tokens, `157`
+requests); context plus the unconditional review resolved **24/24**
+(`608,814` tokens, `166` requests). The extra review added **22.4% tokens**
+and roughly **40% median latency** while its only additional resolved task
+was one `evidence-paths` sample whose sibling failed under context-only and
+passed under the combined arm; the `form-required-fields` gain was already
+present with context alone. The sample is too small to claim a cross-family
+quality effect, and the cost was consistently higher. The full candidate
+suite (`1816` tests) passed before the ablation decision, so the revert is
+about measured value, not a test failure.
 
-**Trade-off and guardrails.** The review adds at most one model round per
-writing Worker and no new tool, permission or file write. It only runs after
-a successful write with an `artifact` observation, only once per execution,
-and never when the loop is already in its last reserved answer round. If a
-configured check fails, the existing check correction prompt takes priority;
-when a passing check is configured, it is stronger structured evidence and
-the prose review is skipped.
-The review is advisory prose, not a substitute for Kernel verification or
-deterministic tests.
+**Cost and guardrails.** This decision keeps the existing `beforeFinish`
+logic unchanged, preserving source-review and named-check behavior and
+avoiding one extra model call on ordinary Workers. It is intentionally
+conservative: a future review mechanism must be gated by structured evidence
+or a deterministic check instead of running on every write.
 
-**Reversal condition.** Remove or make opt-in if paired evaluation shows a
-real pass@1 gain is absent while tokens or latency rise materially, if the
-extra round causes budget exhaustion on tasks that previously completed, or
-if a deterministic executable check becomes available for the same class of
-tasks. Keep the review only if it helps across more than one capability
-family and survives a holdout or renamed task set.
+**Reversal condition.** Reintroduce a post-write review only when a paired,
+repeatable evaluation shows a gain in at least two capability families (or
+on a sealed holdout) that exceeds its token and latency cost, or when a
+deterministic executable check is available. The prior experiment remains
+recorded here as a negative result; do not add a prose-only review without
+new evidence.
 
 ## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
 

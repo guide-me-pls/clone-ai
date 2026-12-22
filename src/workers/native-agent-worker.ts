@@ -420,14 +420,11 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
-        let writeReviewRequested = false;
         let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
         const wrapUpRounds = roundLimit === undefined
           ? 4
           : Math.min(8, Math.max(4, Math.ceil(roundLimit / 5)));
-        const sourceReviewEnabled = sourceRoot !== undefined && (input.step.reviewSourceChange === true || checks !== undefined);
-        const hasWriteTools = offered.some((tool) => tool.risk === "write");
         const tracksSourceWriteProgress = sourceRoot !== undefined
           && roundLimit !== undefined
           && roundLimit >= 10
@@ -471,35 +468,33 @@ export class NativeAgentWorker implements RuntimeAdapter {
               return undefined;
             },
           } : {}),
-          ...(sourceReviewEnabled || hasWriteTools ? {
+          ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
             beforeFinish: ({ truncated }) => {
-              if (sourceReviewEnabled) {
-                if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
-                  sourceContinuationRequested = true;
-                  return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
-                }
-                const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
-                if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
-                  sourceCheckCorrectionRequested = true;
-                  return [
-                    sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
-                    ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
-                  ].join("\n");
-                }
-                if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
-                sourceReviewRequested = true;
-                const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
-                return postWriteReviewPrompt(changed, editExcerpts, checks?.names ?? []);
+              if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
+                sourceContinuationRequested = true;
+                return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
               }
-              if (!writeReviewRequested) {
-                const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => item.locator);
-                if (changed.length === 0) return undefined;
-                writeReviewRequested = true;
-                return postWriteReviewPrompt(changed, [], []);
+              const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
+              if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
+                sourceCheckCorrectionRequested = true;
+                return [
+                  sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
+                  ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
+                ].join("\n");
               }
-              return undefined;
+              if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
+              sourceReviewRequested = true;
+              const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
+              return [
+                "Review the actual edits before delivering the result.",
+                `Changed files: ${changed.join(", ")}.`,
+                "Compare the final edits with the original request and the old excerpts in your tool calls. Trace a changed input and a preserved boundary case. Pay attention to processing order, which records supply the fields, and whether a required predecessor can be missing. If there is a mismatch, correct it within the same scope.",
+                ...(checks === undefined ? [] : [`Consider the named check output where available. After a correction, rerun: ${checks.names.join(", ")}.`]),
+                "Then report what was changed and checked.",
+                ...(editExcerpts.length === 0 ? [] : ["Recent edit excerpts in chronological order:", ...editExcerpts]),
+              ].join("\n");
             },
-          } : {}),
+          }),
           authorize: (request) => {
             const tool = offered.find((item) => item.name === request.call.name);
             if (tool === undefined) {
@@ -663,30 +658,6 @@ function sourceToolMatchesWorkspace(tool: NativeToolSpec, root: string): boolean
   if (tool.pathOf === undefined) return false;
   if (tool.integrationCwd === undefined) return !tool.name.includes(".");
   return (tool.name === "agent-tools.search_text" || tool.name === "agent-tools.find_files") && realTarget(tool.integrationCwd) === root;
-}
-
-/**
- * One generic verification pass after a Worker changes files.
- *
- * The checklist names only universal boundaries, not a benchmark or a file
- * type, so it applies to code, documents and state machines alike.
- * 文件变更后运行一次通用验证回合。
- *
- * 清单只列出通用边界，不针对基准或文件类型，因此同样适用于代码、文档与状态机。
- */
-function postWriteReviewPrompt(
-  changedFiles: readonly string[],
-  editExcerpts: readonly string[],
-  checkNames: readonly string[],
-): string {
-  return [
-    "Review the actual edits before delivering the result.",
-    ...(changedFiles.length === 0 ? [] : [`Changed files: ${changedFiles.join(", ")}.`]),
-    "Map every explicit requirement in the brief and workspace instructions to a concrete input and trace the changed code path. Check the relevant boundaries: missing versus present-but-falsy values, inclusive or exclusive limits, ordering, duplicates, malformed input, and preserved behaviour. Compare the result with the original wording and the before/after excerpts.",
-    ...(checkNames.length === 0 ? [] : [`After any correction, rerun the named checks: ${checkNames.join(", ")}.`]),
-    "If you find a mismatch, correct it within the same scope. Otherwise report what you checked and any remaining unverified gap.",
-    ...(editExcerpts.length === 0 ? [] : ["Recent edit excerpts in chronological order:", ...editExcerpts]),
-  ].join("\n");
 }
 
 function scopedSourcePath(root: string, path: string, caseSensitive: boolean): string | undefined {
