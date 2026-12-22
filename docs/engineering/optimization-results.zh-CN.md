@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20，开发集 hit@1 不回退
+
+- **主张。** 允许显式 `view_image` 裁剪小到 64 px，并要求对小于 20 px 的目标做第二次紧裁剪核验后，20 题 hard grounding tier 在 repeat 2 下从 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**提升到 **15/20（75%）**、**32/40（80%）**；工具错误降到 0，hard 平均耗时从 16.8s 降到 14.9s。开发集 hit@1 保持 **20/20**。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——hit@1 **15/20**，95% Wilson 区间 0.531–0.888；尝试 **32/40（80.0%，CI 0.652–0.895）**；全过率 75%；格式 40/40；中位 8.5s、平均 14.9s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T03-30-46-292Z.json`——13/20、25/40、全过率 55%、工具错误 1。开发集之后：`grounding-clone-ai-2026-12-22T04-12-28-068Z.json`——hit@1 **20/20（CI 0.839–1.000）**，尝试 38/40（95%），平均 8.8s，中位 6.0s，工具错误 0；之前：20/20 hit@1、39/40 尝试、平均 10.0s、中位 6.4s。确定性检查：`npm test` **1800/1800**、typecheck、`lint:tests` 220 文件、`gate` PASS。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— `view_image` 把 OSWorld-G grounding 从 11/20 提升到 20/20
 
 - **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。

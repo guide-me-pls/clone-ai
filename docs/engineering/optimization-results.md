@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — 64 px tight crops raise hard grounding from 13/20 to 15/20 without development hit@1 regression
+
+- **Claim.** Allowing explicit `view_image` crops down to 64 px and asking for a second tight verification crop on sub-20 px targets raised the 20-case hard grounding tier from **13/20 hit@1 (65%)** and **25/40 attempts (62.5%)** to **15/20 (75%)** and **32/40 (80%)** at repeat 2, with tool errors dropping to 0 and average hard latency falling from 16.8 s to 14.9 s. Development hit@1 stayed **20/20**.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — hit@1 **15/20**, 95% Wilson CI 0.531–0.888; attempts **32/40 (80.0%, CI 0.652–0.895)**; pass-all 75%; format 40/40; median 8.5 s, mean 14.9 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T03-30-46-292Z.json` — 13/20, 25/40, pass-all 55%, 1 tool error. Development after: `grounding-clone-ai-2026-12-22T04-12-28-068Z.json` — hit@1 **20/20 (CI 0.839–1.000)**, attempts 38/40 (95%), mean 8.8 s, median 6.0 s, 0 tool errors; before: 20/20 hit@1, 39/40 attempts, mean 10.0 s, median 6.4 s. Deterministic checks: `npm test` **1800/1800**, typecheck, `lint:tests` 220 files, `gate` PASS.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-22 — `view_image` raises OSWorld-G grounding from 11/20 to 20/20
 
 - **Claim.** Clone AI's read-only, per-turn `view_image` crop/zoom harness raises visual grounding on the 20-case OSWorld-G slice from **11/20 hit@1 (55%)** to **20/20 (100%)**, and from **20/40 attempts (50%)** to **39/40 (97.5%)** at repeat 2, without relaxing the hit box or granting filesystem access. The raw single-turn mode stays available with `--no-image-tools`.
