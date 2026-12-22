@@ -166,6 +166,10 @@ test("imageAttachmentGuidance lists dimensions and asks for focused crops", () =
   assert.match(guidance, /original image/i);
   assert.doesNotMatch(guidance, /insertion gap/);
   assert.doesNotMatch(guidance, /requested destination/);
+  assert.doesNotMatch(guidance, /directional chevron/);
+  assert.doesNotMatch(guidance, /scrollbar track/);
+  assert.doesNotMatch(guidance, /header handle/);
+  assert.doesNotMatch(guidance, /title cell/);
   const slider = imageAttachmentGuidance([image], "Drag the saturation slider to the far right.");
   assert.match(slider, /requested destination/);
   const cursor = imageAttachmentGuidance([image], "Place the cursor immediately after the number 1.");
@@ -175,6 +179,18 @@ test("imageAttachmentGuidance lists dimensions and asks for focused crops", () =
   assert.match(imageAttachmentGuidance([image], "把滑块拖到最右端"), /requested destination/);
   assert.match(imageAttachmentGuidance([image], "把光标放在数字 1 后面"), /insertion gap/);
   assert.match(imageAttachmentGuidance([image], "点击单元格 I27 的右下角"), /row and column headers/);
+  const panel = imageAttachmentGuidance([image], "Collapse the Properties panel by clicking on the right arrow.");
+  assert.match(panel, /directional chevron/);
+  assert.match(imageAttachmentGuidance([image], "收起右侧属性面板"), /directional chevron/);
+  const scroll = imageAttachmentGuidance([image], "Scroll up the screen in terminal.");
+  assert.match(scroll, /scrollbar track above\/below the thumb/);
+  assert.match(imageAttachmentGuidance([image], "向下滚动终端"), /scrollbar track above\/below the thumb/);
+  const row = imageAttachmentGuidance([image], "Select the entire row 16.");
+  assert.match(row, /header handle/);
+  assert.match(imageAttachmentGuidance([image], "选中整行"), /header handle/);
+  const column = imageAttachmentGuidance([image], "Click the Apr Column header.");
+  assert.match(column, /title cell/);
+  assert.match(imageAttachmentGuidance([image], "点击 Apr 列头"), /title cell/);
 });
 
 test("native main agent offers view_image, forwards crop images, keeps the newest crop and removes the tool after three calls", async (t) => {

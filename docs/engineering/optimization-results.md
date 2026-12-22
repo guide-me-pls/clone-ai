@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Edge-aware guidance raises brutal grounding to 16/20
+
+- **Claim.** Conditional image guidance for panel edges, directional scrolling, row/column header selection and named column headers raises the brutal grounding tier from **14/20 hit@1 (70%)** and **29/40 attempts (72.5%)** to **16/20 (80%)** and **30/40 (75%)**, without lowering the **20/20** development tier.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json` — 16/20, 95% CI 0.584–0.919; attempts 30/40, CI 0.598–0.858; format 39/40; pass-all 70%; variance 0.1625. Brutal before: `grounding-clone-ai-2026-12-22T09-59-30-247Z.json` — 14/20, 29/40, pass-all 65%. Development: `grounding-clone-ai-2026-12-22T10-38-48-170Z.json` — **20/20**. A full hard sample scored 17/20, but a controlled 5-run A/B on exactly the two changed prompts was **9/10 for both** the frozen baseline and this build. Full tests **1805/1805**, typecheck, lint and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--image-guidance-disambiguates-edge-controls-and-table-headers) · [Execution and Benchmark runs](optimizations.md#2026-12-22--edge-aware-guidance-raises-brutal-grounding-from-1420-to-1620).
+
 ## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
 
 - **Claim.** `table_cell_point` no longer depends on the development shell's PATH: with only `/usr/bin:/bin`, the resolver finds `/opt/homebrew/bin/tesseract`; an explicit `CLONE_AI_TESSERACT_BIN` is authoritative and fails clearly when it is not executable.

@@ -1,0 +1,154 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 5,
+  "imageTools": true,
+  "manifest": {
+    "name": "clone-grounding-hard",
+    "version": "2026-12-22.osworld-g.hard.20",
+    "split": "hard",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 1
+  },
+  "results": [
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        481,
+        658
+      ],
+      "durationMs": 14551,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[481, 658]"
+    },
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        481,
+        658
+      ],
+      "durationMs": 8063,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[481, 658]"
+    },
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 2,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        481,
+        658
+      ],
+      "durationMs": 4871,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[481, 658]"
+    },
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 3,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        480,
+        658
+      ],
+      "durationMs": 7300,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[480, 658]"
+    },
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 4,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        481,
+        658
+      ],
+      "durationMs": 11015,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[481, 658]"
+    }
+  ],
+  "hitAt1": 1,
+  "hitAt1Interval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 1,
+  "attemptInterval": {
+    "passed": 5,
+    "total": 5,
+    "rate": 1,
+    "low": 0.5655175352168251,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 1,
+  "toolCallRate": 1,
+  "averageToolCalls": 1.6,
+  "toolErrors": 0,
+  "averageDurationMs": 9160,
+  "p50DurationMs": 8063,
+  "dimensions": {
+    "accuracy": {
+      "passed": 5,
+      "total": 5,
+      "rate": 1
+    },
+    "format": {
+      "passed": 5,
+      "total": 5,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "yqO1Wx47wE-0",
+        "runs": 5,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  }
+}

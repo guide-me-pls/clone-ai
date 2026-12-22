@@ -161,6 +161,18 @@ export function imageAttachmentGuidance(
   if (/\b(?:cell|row|column|sheet|spreadsheet|table|grid)\b|单元格|行|列|工作表|表格|网格/i.test(query)) {
     semanticRules.push("- For a table cell, use the row and column headers to locate the requested cell, then target the requested corner.");
   }
+  if (/(?:\b(?:collapse|expand|hide|show|open|close)\b[\s\S]{0,48}\b(?:panel|sidebar|tool menu|properties|inspector)\b)|(?:(?:收合|折叠|展开|收起|隐藏|显示|打开|关闭)[\s\S]{0,20}(?:面板|侧栏|工具栏|属性|检查器))/i.test(query)) {
+    semanticRules.push("- For a collapse/expand/hide/show request on a panel, sidebar or tool menu, target its directional chevron or arrow on the panel boundary or section header; do not choose an X, minimize, maximize or other window-level control.");
+  }
+  if (/(?:\bscroll\s+(?:up|down)\b|\bauto[- ]?scroll\b|\bscroll trigger\b|向上滚动|向下滚动|上滚|下滚|自动滚动|滚动触发)/i.test(query)) {
+    semanticRules.push("- For scroll up/down, target the scrollbar track above/below the thumb and the direction that moves the content the requested way. For a menu or list auto-scroll request, target the narrow edge strip that scrolls the list, not menu items or content.");
+  }
+  if (/(?:\b(?:select|choose|highlight)\b[\s\S]{0,40}\b(?:entire\s+)?(?:row|column)\b|(?:选择|选中)[\s\S]{0,20}(?:整行|整列|行|列))/i.test(query)) {
+    semanticRules.push("- When selecting an entire spreadsheet row or column, target its row-number or column-letter header handle at the table edge, not a data cell that happens to contain the requested value.");
+  }
+  if (/(?:\b[A-Za-z]{2,12}\s+column\b|\bcolumn\s+header\b|\bheader\s+of\s+(?:the\s+)?column\b|列标题|列头)/i.test(query)) {
+    semanticRules.push("- For a named column header, target the title cell in the header row above the data body, even when the same label appears again in a data row.");
+  }
   const lines = [
     "Image attachments in this turn:",
     ...entries,
