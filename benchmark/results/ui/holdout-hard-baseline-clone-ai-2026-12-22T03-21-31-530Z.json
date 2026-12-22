@@ -1,0 +1,383 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui-holdout",
+    "version": "2026-12-22.holdout.14.hard6",
+    "tasks": 6
+  },
+  "results": [
+    {
+      "taskId": "tree-checkboxes",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 64924,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-unchecked",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "one-child-indeterminate",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "group-checked-when-all-children-on",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "group-click-toggles-children",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "group-click-selects-children",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "all-click-selects-everything",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "all-click-clears-everything",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "child-updates-parents",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "undo-redo",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 26003,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-state",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "first-commit",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "second-commit",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "undo-restores-previous-text",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "undo-to-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "redo-replays-state",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "new-commit-clears-redo",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "unchanged-commit-notices",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "undo-after-no-change",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "search-highlight",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 37633,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-all-visible",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "multiple-occurrences",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "literal-dot",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "literal-plus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "case-insensitive",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "clear-restores-all",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "no-match-hides-all",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "invoice-rows",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 22826,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-zero",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "first-row-math",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "second-row-sum-and-tax",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-quantity-counts-zero",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "remove-row-recalculates",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "small-amount-rounding",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "cleared-price-zeroes-totals",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "keyboard-tabs",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 23519,
+      "checks": [
+        {
+          "id": "structure",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-selection",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-selects",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-right-moves-and-focuses",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-right-wraps",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-left-wraps",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "home-and-end",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "confirm-delete",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 54575,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-state",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "opens-with-task-name",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "cancel-keeps-task",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-keeps-task",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "confirm-deletes-and-toasts",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "second-delete-uses-new-task",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-state-after-last",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 44,
+      "total": 44,
+      "rate": 1
+    },
+    "format": {
+      "passed": 6,
+      "total": 6,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "tree-checkboxes",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "undo-redo",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "search-highlight",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "invoice-rows",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "keyboard-tabs",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "confirm-delete",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 6,
+  "total": 6,
+  "interval": {
+    "passed": 6,
+    "total": 6,
+    "rate": 1,
+    "low": 0.6096657120978346,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 6,
+    "total": 6,
+    "rate": 1,
+    "low": 0.6096657120978346,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}

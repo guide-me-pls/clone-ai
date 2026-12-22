@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo redo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  textarea { width: 320px; height: 90px; display: block; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <main>
+    <textarea id="editor" aria-label="Note"></textarea>
+    <button id="commit" type="button">Commit</button>
+    <button id="undo" type="button" disabled>Undo</button>
+    <button id="redo" type="button" disabled>Redo</button>
+    <p id="notice"></p>
+    <ul id="history"></ul>
+  </main>
+  <script>
+    const editor = document.getElementById("editor");
+    const commit = document.getElementById("commit");
+    const undo = document.getElementById("undo");
+    const redo = document.getElementById("redo");
+    const notice = document.getElementById("notice");
+    const history = document.getElementById("history");
+    let entries = [];
+    let redoStack = [];
+
+    function render() {
+      history.textContent = "";
+      entries.forEach((text, index) => {
+        const item = document.createElement("li");
+        item.textContent = `Edit ${index + 1}: ${text}`;
+        history.appendChild(item);
+      });
+      undo.disabled = entries.length === 0;
+      redo.disabled = redoStack.length === 0;
+    }
+
+    commit.addEventListener("click", () => {
+      if (editor.value === (entries.length === 0 ? "" : entries[entries.length - 1])) {
+        notice.textContent = "No changes";
+        return;
+      }
+      notice.textContent = "";
+      entries.push(editor.value);
+      redoStack = [];
+      render();
+    });
+    undo.addEventListener("click", () => {
+      if (entries.length === 0) return;
+      redoStack.push(entries.pop());
+      editor.value = entries.length === 0 ? "" : entries[entries.length - 1];
+      notice.textContent = "";
+      render();
+    });
+    redo.addEventListener("click", () => {
+      if (redoStack.length === 0) return;
+      const value = redoStack.pop();
+      entries.push(value);
+      editor.value = value;
+      notice.textContent = "";
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

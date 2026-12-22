@@ -17,7 +17,7 @@ fixture 必须失败。运行器记录逐项检查维度、Wilson 区间、pass^
 
 ## Holdout 划分
 
-`holdout/manifest.json` 包含 8 道从未用于调整提示、检查或 fixture 的题，需与 20 题
+`holdout/manifest.json` 包含 14 道从未用于调整提示、检查或 fixture 的题，需与 20 题
 开发集分开报告；一道题一旦影响了改动，就移入开发集，并在补充新题前不得再作为
 holdout 证据。
 

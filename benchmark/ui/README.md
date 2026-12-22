@@ -21,7 +21,7 @@ the task-level pass rate.
 
 ## Holdout split
 
-`holdout/manifest.json` contains eight tasks that were never used to tune a
+`holdout/manifest.json` contains fourteen tasks that were never used to tune a
 prompt, check or fixture. Report them separately from the 20-task development
 suite; a task that informs a change moves to the development split and is
 replaced before it can be cited as holdout evidence again.

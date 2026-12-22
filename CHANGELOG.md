@@ -8,10 +8,10 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ### A holdout UI split and prose-preserving audit redaction
 
-`benchmark/ui/holdout/` adds eight fresh browser tasks in a separate
+`benchmark/ui/holdout/` adds fourteen fresh browser tasks in a separate
 `split: holdout` manifest with fixtures, references and checks;
 `node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
-qualifies 8/8 READY and the pre-change runtime passes all eight. Audit
+qualifies 14/14 READY and the pre-change runtime passes all fourteen. Audit
 redaction now keeps plain lowercase prose after a credential label (for example
 `password: required`) instead of replacing it with `[REDACTED]`, while quoted
 values, opaque values and structured JSON credentials stay hidden. A
@@ -21,9 +21,9 @@ execution chain remain in the docs.
 
 ### 新增 holdout UI 划分，并修复审计脱敏误伤正文
 
-`benchmark/ui/holdout/` 在独立的 `split: holdout` 清单中加入 8 道全新浏览器题，含夹具、
+`benchmark/ui/holdout/` 在独立的 `split: holdout` 清单中加入 14 道全新浏览器题，含夹具、
 参考实现与检查；`node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
-得到 8/8 READY，改动前的运行时通过全部 8 题。审计脱敏现在保留凭据标签后的普通小写正文
+得到 14/14 READY，改动前的运行时通过全部 14 题。审计脱敏现在保留凭据标签后的普通小写正文
 （如 `password: required`），不再替换为 `[REDACTED]`；带引号、不透明值与结构化 JSON 凭据
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。

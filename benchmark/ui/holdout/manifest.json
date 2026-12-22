@@ -1,7 +1,7 @@
 {
   "format": 2,
   "name": "clone-ui-holdout",
-  "version": "2026-12-22.holdout.8",
+  "version": "2026-12-22.holdout.14",
   "split": "holdout",
   "tasks": [
     {
@@ -67,6 +67,54 @@
       "fixture": "holdout/fixtures/cart-discount",
       "reference": "holdout/reference/cart-discount",
       "checks": "holdout/checks/cart-discount.mjs"
+    },
+    {
+      "id": "tree-checkboxes",
+      "capability": "tri-state-selection",
+      "prompt": "Work in {workspace}. Build a checkbox tree in index.html. Include a top-level checkbox id=\"all-items\" labelled \"All items\". Add three groups, each with a checkbox class \"group-checkbox\" and data-group (fruit, veg, dairy) and labels Fruits, Vegetables, Dairy. Each group contains item checkboxes with class \"item-checkbox\" and data-item: fruit has apple, banana, cherry (Apple, Banana, Cherry); veg has carrot, pea (Carrot, Pea); dairy has milk, cheese (Milk, Cheese). A group checkbox is checked when all its items are checked, unchecked when none are, and its indeterminate property is true otherwise. Clicking a group checkbox sets all its items to the group's new checked state. #all-items is checked when all 7 items are checked, unchecked when none are, and indeterminate otherwise; clicking #all-items sets every checkbox (all items and groups) to its new checked state and clears indeterminate. Show \"<n> selected\" in id=\"checked-count\" for the number of checked item checkboxes. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/tree-checkboxes",
+      "reference": "holdout/reference/tree-checkboxes",
+      "checks": "holdout/checks/tree-checkboxes.mjs"
+    },
+    {
+      "id": "undo-redo",
+      "capability": "history-stack",
+      "prompt": "Work in {workspace}. Build a note editor with undo and redo in index.html. Include a textarea id=\"editor\", buttons id=\"commit\" (Commit), id=\"undo\" (Undo) and id=\"redo\" (Redo), a message element id=\"notice\", and a list <ul id=\"history\">. Clicking Commit appends the current editor text to #history as an <li> with the exact text \"Edit N: <text>\" using 1-based commit numbers. If the editor text equals the latest committed text (or is empty when there are no commits), show \"No changes\" in #notice and do not add an entry. Undo discards the latest commit, restores the editor to the previous committed text (empty when none), and keeps the state available for Redo. Redo reapplies the most recently undone commit. Committing a new change clears the redo stack. Undo is disabled when there is nothing to undo; Redo is disabled when there is nothing to redo. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/undo-redo",
+      "reference": "holdout/reference/undo-redo",
+      "checks": "holdout/checks/undo-redo.mjs"
+    },
+    {
+      "id": "search-highlight",
+      "capability": "literal-highlighting",
+      "prompt": "Work in {workspace}. Build a search list with match highlighting in index.html. Render these five items in <ul id=\"results\">: \"Alpha beta alpha\", \"Beta gamma\", \"Gamma (a.b) delta\", \"a+b literal\", \"Alphabet\". Include an input id=\"query\" and an element id=\"match-count\" showing \"<n> matches\". On every input event, filter the list to items containing the query as a case-insensitive literal substring (do not interpret regex characters) and highlight every non-overlapping occurrence inside each visible item with <mark> elements preserving the original text and case. Hide items with no match when the query is non-empty. For an empty query show all five items with no marks and \"0 matches\"; count all highlighted occurrences across visible items in #match-count. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/search-highlight",
+      "reference": "holdout/reference/search-highlight",
+      "checks": "holdout/checks/search-highlight.mjs"
+    },
+    {
+      "id": "invoice-rows",
+      "capability": "dynamic-rows-and-money",
+      "prompt": "Work in {workspace}. Build an invoice line-item editor in index.html. Start with one row inside <tbody id=\"lines\">. Each row has a text input class \"desc\", a number input class \"qty\" (min 1, step 1, default value 1), a number input class \"price\" (min 0, step 0.01, default value 0) and a button class \"remove-row\" with text Remove. A button id=\"add-row\" with text Add row appends a new row. Each Remove button is disabled while there is only one row. On every input event, recompute and show exactly two decimals: id=\"subtotal\" as \"$X.XX\" (sum of qty * price over all rows), id=\"tax\" as \"$X.XX\" (8.25% of the subtotal rounded to the nearest cent), and id=\"total\" as \"$X.XX\" (subtotal + tax). Empty or non-numeric qty or price count as 0. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/invoice-rows",
+      "reference": "holdout/reference/invoice-rows",
+      "checks": "holdout/checks/invoice-rows.mjs"
+    },
+    {
+      "id": "keyboard-tabs",
+      "capability": "roving-tabindex",
+      "prompt": "Work in {workspace}. Build an accessible keyboard tab widget in index.html. Include an element with role=\"tablist\" containing three buttons with role=\"tab\": id=\"tab-a\" (Alpha), id=\"tab-b\" (Beta), id=\"tab-c\" (Gamma). Each tab has aria-controls pointing to its panel id and each panel has role=\"tabpanel\", aria-labelledby pointing to its tab, and ids panel-a, panel-b, panel-c with texts \"Alpha content\", \"Beta content\", \"Gamma content\". Initially tab-a is selected: aria-selected=\"true\" and tabindex=\"0\"; the other tabs have aria-selected=\"false\" and tabindex=\"-1\"; only panel-a is visible. Clicking a tab selects it. When focus is on a tab, ArrowRight selects and focuses the next tab (wrapping), ArrowLeft selects and focuses the previous tab (wrapping), Home selects and focuses the first tab, and End selects and focuses the last tab. The selected tab gets aria-selected=\"true\" and tabindex=\"0\"; the others get aria-selected=\"false\" and tabindex=\"-1\"; only the selected panel is visible. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/keyboard-tabs",
+      "reference": "holdout/reference/keyboard-tabs",
+      "checks": "holdout/checks/keyboard-tabs.mjs"
+    },
+    {
+      "id": "confirm-delete",
+      "capability": "confirmation-flow",
+      "prompt": "Work in {workspace}. Build a task list with delete confirmation in index.html. Render initial tasks \"Pay rent\", \"Buy milk\" and \"Call mom\" as <li> elements inside <ul id=\"task-list\">; each li shows the task text and a button class \"delete-task\" with text Delete. Clicking Delete opens a hidden-by-default dialog element id=\"confirm-dialog\" with message id=\"confirm-message\" of the exact form \"Delete \\\"<task>\\\"?\", button id=\"confirm-cancel\" (Cancel) and button id=\"confirm-delete\" (Delete). Cancel hides the dialog without deleting. Confirm deletes the pending task, hides the dialog, and shows a toast id=\"toast\" with the exact text \"Deleted <task>\". Pressing Escape while the dialog is open closes it without deleting. When no tasks remain, show id=\"empty-state\" with the text \"No tasks left\"; #toast and #empty-state are hidden initially and the toast is hidden when a new confirmation opens. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/confirm-delete",
+      "reference": "holdout/reference/confirm-delete",
+      "checks": "holdout/checks/confirm-delete.mjs"
     }
   ]
 }
