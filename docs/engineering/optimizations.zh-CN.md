@@ -26,6 +26,65 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-22 —— Worker 接收有界的工作区指令与根目录文档
+
+- **目标 / 假设：** 让普通派发的 Worker 获得主 Agent 与 source-delivery 简报已有的有界仓库上下文。看不到 `AGENTS.md` 或根 `README.md` 的 Worker 可能满足本地简报却漏掉工作区契约，`form-required-fields` 就是这样失败的。假设是有界上下文注入能改善携带规格的任务，同时不增加模型回合或新权限。
+- **取舍：** [Worker 加载有界的工作区指令与根目录文档](../architecture/trade-offs.zh-CN.md#2026-12-22--worker-加载有界的工作区指令与根目录文档)。
+- **变更：** 新增 `src/workers/workspace-context.ts`，通过既有 `loadProjectInstructions` 路径按 8 KiB 预算加载项目指令，并读取工作区内普通文件 `README.md` / `README.txt` / `README` 的 4 KiB 摘录（经 `realTarget` 解析）。`NativeAgentWorker` 每次执行把带标签的上下文追加到系统提示词一次；`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。新增 `test/worker-workspace-context.test.ts` 与 `test/native-agent-worker.test.ts` 中的集成断言。此前强制复核回合的实验另行记录并已撤销。
+- **Eval：** 聚焦 `test/worker-workspace-context.test.ts` + `test/native-agent-worker.test.ts` + `test/worker-brief.test.ts`：**51/51** 通过；移除复核后的完整套件通过 **1814/1814**。确定性契约覆盖规则与 README 注入、字节截断、README 回退、指向工作区外的符号链接拒绝、指令开关、空或缺失工作区。开发集运行：十二题 ×2 中父提交 `62afb87` 为 **22/24**（`497,510` tokens、`158` 次请求），仅上下文组为 **23/24**（`505,531` tokens、`157` 次请求；因消融在最终提交前运行，是脏 worktree 探索数据）；完整 50 题单次广度中干净父提交为 **48/50**（`1,141,414` tokens、`359` 次请求），`a4f5fd5` 为 **49/50**（`1,071,960` tokens、`340` 次请求），配对差 **+2.0 pp**（95% 区间 **-4.0 至 +10.0**，`NO_CHANGE`），有 1 个通过率回退（`worker-control-report`，其 fixture 没有根目录文档），严格质量门禁 **失败**、效率门禁 **失败**。三任务配对重复（`form-required-fields`、`evidence-paths`、`worker-control-report`，各 3 次）中，干净父提交 **5/9** 对 `a4f5fd5` **9/9**：`form-required-fields` 0/3 → 3/3，`evidence-paths` 2/3 → 3/3，无根文档对照 `worker-control-report` 保持 3/3；配对差 **+44.4 pp**（95% 区间 **0.0 至 +100.0**），质量 **PASS**，效率 **FAIL**。这是开发集证据，不是密封留出集结果；因此刻意未写入 `optimization-results.md`。
+- **Benchmark run：** 所有运行均使用 macOS arm64（M5 Pro，18 核，24 GB 内存，Node `v26.8.1`），本地 Docker 镜像 `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d`，本地 Magpie 端点 `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，Main/Worker 强度 `high`，temperature `0`，种子 `20261214`，数据集 `clone-coding-breadth` 版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，限制 `180000` ms / `24` 次调用 / `4096` 输出 token。
+  - **完整广度（50 题，repeat 1，并发 4）：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+      --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+      --repeat 1 --concurrency 4 --timeout-ms 180000 --max-calls 24 \
+      --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+    父提交原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab4628962460f12d7393ffdb593a23fbcfea915a3a796195fce2b5e18777b`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-20-11-282Z.json` SHA-256 `c666c280154a38771f5a10e96b62a97302ea647592e305d9274c621e1aff9d36`；提交摘要 [`coding-breadth-context-2026-12-22.json`](../../benchmark/results/coding/coding-breadth-context-2026-12-22.json)。候选 pass@1 **0.98**，0 超时/基础设施错误，中位 `21,801` ms，p90 `39,273` ms。
+  - **三任务配对重复（repeat 3，并发 3）：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+      --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+      --only form-required-fields,evidence-paths,worker-control-report \
+      --repeat 3 --concurrency 3 --timeout-ms 180000 --max-calls 24 \
+      --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+    父提交原始报告 `/private/tmp/clone-ai-parity-base-62afb87/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-30-42-368Z.json` SHA-256 `c02578ada039d88405b655c207206b085306223efa037e57513830b00a4dc1bf`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-34-26-673Z.json` SHA-256 `d4730cfe11c825519b920a379fa083a0ab4317e7428d7fbf5a43666f7ef2cdeb`；提交摘要 [`coding-context-repeat-2026-12-22.json`](../../benchmark/results/coding/coding-context-repeat-2026-12-22.json)。父提交中位 `25,149` ms、p90 `87,273` ms、`290,990` tokens、`77` 次请求；候选中位 `30,168` ms、p90 `66,335` ms、`283,510` tokens、`80` 次请求。
+  - **十二题探索对照（repeat 2，并发 4）：** 见下方负结果条目与 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)；仅上下文组在脏消融 worktree 中运行，不作为正式门禁。
+- **执行链路：** 三个只读子 Agent 分别审计 harness、eval 方法和 Node 探针工具安全性（在没有 OS 隔离时不安全）。主 Agent 在动手前写双语取舍，实现上下文加载与确定性测试，运行完整套件，再做配对消融、完整 50 题运行与三任务 ×3 重复。第一笔提交 `98d1ce2` 还包含无条件复核回合；消融显示其成本后，`a4f5fd5` 移除它并只保留上下文加载。各运行耗时约 8 分钟（50 题）、每个重复组约 3–4 分钟，实验合计约 260 万 Provider tokens；没有使用付费外部服务。
+- **优点：** 低成本、有边界的上下文传播，不新增依赖或写入权限；确定性契约清晰；三任务重复显示两个携带 README 的能力类别改善，而无根文档对照保持不变。拆分提交使被否决的复核机制仍可从历史恢复。
+- **缺点 / 下次：** 完整 50 题单次运行的配对质量门禁因一个随机对照失败未通过，三任务重复样本量太小，置信区间很宽。仅根目录文档无法自动覆盖 `docs/` 下的规格，除非 Worker 主动读取。下次应先在更大的配对重复或密封留出集上验证，再将该改动提升到成果文件；只有当具体失败证明需要时才扩展文档发现。
+- **推翻条件：** 若同协议配对评测没有质量收益，却让 Worker token 或延迟超过约定预算；若大型仓库指令挤掉任务约束；或若不可信的工作区文档频繁覆盖所有者简报，则撤销或进一步收紧。若仓库级文档索引取代根目录摘录，则移除 README 读取器，只保留指令层。
+
+### 2026-12-22 —— 强制写后复核回合经消融否决
+
+- **目标 / 假设：** 每次成功写入文件后增加一个通用复核回合，可能让 Worker 发现单次完成漏掉的边界与语义错误，尤其是在没有批准检查时。
+- **取舍：** [不给每个 Worker 强加通用写后复核回合](../architecture/trade-offs.zh-CN.md#2026-12-22--不给每个-worker-强加通用写后复核回合)。
+- **变更：** 在 `98d1ce2` 的 `src/workers/native-agent-worker.ts` 中实现一次性 `beforeFinish` 提示，覆盖缺失/存在但为假、包含/排除边界、排序、重复项、畸形输入和保留行为等边界检查；同一提交加入普通写入 Worker 与只读对照的测试。消融显示成本不划算，因此 `a4f5fd5` 移除复核回调及相应测试；取舍条目作为负结果保留，`optimization-results.md` 不新增条目。
+- **Eval：** 十二题 ×2 比较三组：父提交 `62afb87` **22/24**（`497,510` tokens、`158` 次请求）；仅上下文 **23/24**（`505,531` tokens、`157` 次请求；探索性脏树）；上下文加复核 `98d1ce2` **24/24**（`608,814` tokens、`166` 次请求）。复核组相对父提交增加 **22.4% tokens**，相对仅上下文增加 **20.4%**；它只改变了一个 `evidence-paths` 样本，而仅上下文组在该题相关对照有波动，未建立跨类别收益。包含复核时完整套件通过 **1816/1816**；移除后聚焦套件通过 **51/51**，移除后的完整套件通过 **1814/1814**。
+- **Benchmark run：** 机器、端点、模型、强度、temperature、种子、镜像、数据集版本与限制同上一条。
+  ```sh
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+  CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+  npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+    --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+    --only form-required-fields,threshold-buckets,evidence-paths,plan-dependency-waves,test-shard-plan,filter-calendars,bundle-discount,draft-revision-merge,settle-resource-reservations,resolve-template-variables,import-record-locations,json-record-import \
+    --repeat 2 --concurrency 4 --timeout-ms 180000 --max-calls 24 \
+    --max-completion-tokens 4096 \
+    --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+  ```
+  基线原始报告 `/private/tmp/clone-ai-parity-base-62afb87/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-02-29-796Z.json` SHA-256 `5a3d910cbeb3cbae8e1ab172c52c23d1c95b1e90bb2a5f661433bb1f76e693a1`；复核组原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-06-54-340Z.json` SHA-256 `1a59b6cdd21ac1bd405557a5b655ba2bc176c74075433e10652f1c11e2e34495`；仅上下文原始报告 `/private/tmp/clone-ai-context-only/.clone-ai/benchmark/coding/coding-run-2026-12-22T02-13-28-721Z.json` SHA-256 `7316698b3c60aafb04927f880d6b6c78328bca9829fbd57049c4e4e899130446`；提交摘要 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)。
+- **执行链路：** 在上下文加载之后实现复核并运行完整套件，再做三组配对消融，比较中位数、token 和逐任务结果，最后撤销复核并保留仅上下文机制。被否决组额外约 10.3 万 tokens，24 次试验臂墙钟比父提交多约 1.5 分钟；无 Provider 错误或重试。
+- **优点：** 消融阻止了一个看似合理但昂贵的纯提示机制进入主干；被否决的设计与数字仍可复现。
+- **缺点 / 下次：** 复核只是纯文本，不能提供确定性证据；只有两次重复，单个 `evidence-paths` 样本差异不足以定论。未来复核机制应由命名检查或结构化探针把关，并在能力类别留出集上评估。
+- **推翻条件：** 只有当配对且可重复的评测至少在两个能力类别（或密封留出集）上显示收益明显高于 token 与延迟成本，或出现确定性可执行检查时，才重新引入写后复核。此前的实验作为负结果保留在这里；不要在没有新证据的情况下重新加入纯文本复核。
+
 ### 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
 
 - **目标 / 假设：** 用诚实、显式的结构化回退收尾"仅图片 PDF 与 `.doc` 提及提取依赖桌面文档助手"的缺口，而不是原始通用 415。结构化 `code` 与专用 UI 提示应告知所有者：路径已插入，但扫描版 PDF/`.doc` 文本提取需要桌面助手，同时不附加原始字节或空快照。

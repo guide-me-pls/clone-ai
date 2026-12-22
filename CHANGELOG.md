@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Workers receive bounded workspace instructions and root documentation
+
+Ordinary dispatched Workers now receive the workspace's existing project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, capped at 8 KiB) and a symlink-checked 4 KiB excerpt of the root `README.md` / `README.txt` / `README`, labelled as background documentation. This closes the gap where only the Main Agent and source-delivery briefs loaded repository rules; it adds no model round, dependency or permission, and `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables the instruction layer. Development evidence: a paired three-task ×3 repeat moved from 5/9 to 9/9 (two README-carrying tasks improved; the no-root-doc control stayed 3/3), while a single 50-task run moved 48/50 to 49/50 with one stochastic control failure that kept the strict paired quality gate failed. A separate forced post-write review round was tested and reverted by ablation because it added 22.4% tokens without a cross-family gain. Full suite passes 1814/1814.
+
+### Worker 接收有界的工作区指令与根目录文档
+
+普通派发的 Worker 现在会收到工作区已有的项目指令（`AGENTS.md`、`CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`、`.claude/rules/*.md`，上限 8 KiB）和经符号链接检查的根目录 `README.md` / `README.txt` / `README` 4 KiB 摘录，并标注为背景文档。这补上了此前只有主 Agent 与 source-delivery 简报加载仓库规则的缺口；不增加模型回合、依赖或权限，`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。开发集证据：三任务 ×3 配对重复从 5/9 提升到 9/9（两个携带 README 的任务改善，无根文档对照保持 3/3）；单次 50 题运行从 48/50 到 49/50，但一个随机对照失败使严格配对质量门禁仍未通过。另行测试的强制写后复核回合经消融撤销，因为它增加 22.4% token 而没有跨类别收益。完整套件通过 1814/1814。
+
 ### Workbench adds a read-only `命令` tab and allowlist API
 
 The workbench now has a fourth tab, `命令`, backed by authenticated `GET /api/workbench/commands`. It shows the owner's `agent-exec.json` command allowlist (bounded to 50 entries and truncated strings, with copy-only buttons) plus recent journal command/test activity (`run_command`, `run_tests`, `exec_command`, newest 20 workspace run events), and reports explicit unavailable and empty states. The endpoint only reads the parsed allowlist when its `workspace` matches the companion workspace and never executes commands; all values are HTML-escaped and the tab uses existing `--qw-*` tokens for light and dark themes. The real-browser navigation check opens the tab via arrow keys and audits it with zero violations. The full suite passes 1808/1808.

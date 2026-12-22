@@ -30,8 +30,15 @@ properties are outside the schema; the recorded Worker tool trace never read
 that README. `loadProjectInstructions` had production callers only in the
 Main Agent prompt and the source-delivery brief, not in `NativeAgentWorker`,
 so ordinary Workers never receive the repository rules that Codex and Claude
-Code subagents inherit. This is a contract-wiring gap, not a claim that the
-excerpt alone fixes every semantics failure.
+Code subagents inherit. On 2026-12-22, three paired repeated tasks (three
+trials each) moved from **5/9** on parent `62afb87` to **9/9** on `a4f5fd5`:
+`form-required-fields` 0/3 to 3/3, `evidence-paths` 2/3 to 3/3, and the
+root-document-free control `worker-control-report` stayed 3/3. The paired
+twelve-task run also moved 22/24 to 23/24 with roughly 1.6% more tokens,
+while a single fifty-task run moved 48/50 to 49/50 with one unrelated
+stochastic control failure and therefore failed the strict paired quality
+gate. Treat this as development-set evidence for a bounded context contract,
+not as a sealed-holdout claim that every semantics failure is fixed.
 
 **Trade-off and guardrails.** The context adds at most 12 KiB before
 formatting (roughly 3k tokens in the worst case) to a Worker's first prompt,

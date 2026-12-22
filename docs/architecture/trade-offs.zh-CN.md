@@ -20,7 +20,12 @@
 `README.md` 明确写出表单值只包含自有属性、原型属性不属于表单 schema；记录的 Worker 工具轨迹
 从未读取该 README。`loadProjectInstructions` 之前只在主 Agent Prompt 与 source-delivery 简报中
 有生产调用方，`NativeAgentWorker` 没有调用，因此普通 Worker 看不到 Codex 与 Claude Code 子 Agent
-会继承的仓库规则。这是契约接线缺口，不是“注入摘录就能修好所有语义失败”的声明。
+会继承的仓库规则。2026-12-22 的三任务 ×3 次配对重复从父提交 `62afb87` 的 **5/9** 提升到
+`a4f5fd5` 的 **9/9**：`form-required-fields` 0/3 → 3/3，`evidence-paths` 2/3 → 3/3，
+没有根文档的对照 `worker-control-report` 保持 3/3。十二任务配对运行也从 22/24 到 23/24，
+token 约增加 1.6%；单次五十题运行从 48/50 到 49/50，但有一个与上下文无关的随机对照失败，
+因此严格配对质量门禁未通过。应把这里视为有界上下文契约的开发集证据，而不是“注入摘录就能
+修复所有语义失败”或密封留出集结论。
 
 **代价与护栏。** 该上下文在格式化前最多增加 12 KiB（最坏约 3k tokens），普通情况下 README 增量
 更小；每次执行只读取一次，不随模型轮次重复。`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。
