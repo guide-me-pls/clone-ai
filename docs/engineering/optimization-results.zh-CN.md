@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— Finder 类似最小 PATH 下也能解析本地 OCR Tesseract
+
+- **主张。** `table_cell_point` 不再依赖开发 shell 的 PATH：只有 `/usr/bin:/bin` 时，解析器可找到 `/opt/homebrew/bin/tesseract`；显式 `CLONE_AI_TESSERACT_BIN` 具有权威性，不可执行时会明确失败。
+- **证据。** 聚焦图片/OCR 测试 **11/11**；完整 `npm test` **1804/1804**；`npm run typecheck`；`npm run lint:tests` **221 文件 clean**；`npm run gate` **PASS** 且基线未变。最小 PATH 下直接调用解析器返回 `/opt/homebrew/bin/tesseract`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--本地-ocr-不依赖-gui-path-查找-tesseract) · [执行链路](optimizations.zh-CN.md#2026-12-22--finder-safe-tesseract-解析保持本地-ocr-可用)。
+
 ## 2026-12-22 —— OCR-backed 表格单元格把 hard grounding 提升到 19/20
 
 - **主张。** 确定性的本地 OCR 表格单元格解析把 hard grounding tier 从 **18/20 hit@1（90%）**、**34/40 尝试（85%）**提升到 **19/20（95%）**、**37/40（92.5%）**；UWWK 两次都以 `[814,769]` 命中，开发集达到 **20/20 hit@1、40/40 尝试**。

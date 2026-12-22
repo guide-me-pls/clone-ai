@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
+
+- **Claim.** `table_cell_point` no longer depends on the development shell's PATH: with only `/usr/bin:/bin`, the resolver finds `/opt/homebrew/bin/tesseract`; an explicit `CLONE_AI_TESSERACT_BIN` is authoritative and fails clearly when it is not executable.
+- **Evidence.** Focused image/OCR tests **11/11**; full `npm test` **1804/1804**; `npm run typecheck`; `npm run lint:tests` **221 files clean**; `npm run gate` **PASS** with the baseline unchanged. A direct resolver call under the minimal PATH returned `/opt/homebrew/bin/tesseract`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path) · [Execution](optimizations.md#2026-12-22--finder-safe-tesseract-resolution-keeps-local-ocr-available).
+
 ## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
 
 - **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.

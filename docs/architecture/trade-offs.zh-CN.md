@@ -9085,3 +9085,25 @@ y≈291。线性拟合恢复缺失的 `I` 列，得到右下角约 `[814, 769]`�
 **可推翻条件。** 如果真实 OCR 在代表性表格集上比视觉回退产生更多错误、表格列头不连续或
 缺少行号，或可选二进制成为运维负担，就删除该工具。若出现新的表格几何布局，再重新评估
 解析器模型。
+
+## 2026-12-22 —— 本地 OCR 不依赖 GUI PATH 查找 Tesseract
+
+**决定。** 在启动 `table_cell_point` 的 Tesseract 前显式解析可执行文件。设置
+`CLONE_AI_TESSERACT_BIN` 时以它为准；macOS 上先检查 Homebrew、MacPorts 与系统位置的
+可执行性，再回退到 PATH 查找。解析器不调用 shell；失败仍是明确的工具错误，让模型回退到
+`view_image`。
+
+**依据。** 当前工具调用 `spawn("tesseract", ...)`，在包含 `/opt/homebrew/bin` 的开发
+shell 中可用，但 Finder 启动的应用可能只继承不含 Homebrew 的路径而失败。这是明确的桌面
+运行时假设，将由一个在最小 PATH 下解析二进制的测试固定。解析到同一个可执行文件时，OCR
+benchmark 不受影响。
+
+**否决的备选。** (a) 要求用户从 shell 启动应用。这会破坏正常 macOS 产品面。(b) 写死
+`/opt/homebrew/bin/tesseract`。Apple Silicon Homebrew、Intel Homebrew、MacPorts 与
+仅 PATH 安装都可能存在。(c) 打包 Tesseract 与语言数据。在测到需求前就引入大型原生负载及
+更新/安全责任。(d) 通过 shell 执行 `which tesseract`。这增加 shell 解析与注入面，却不比
+可执行文件候选检查更好。
+
+**可推翻条件。** 如果打包应用启动后能可靠携带完整 PATH、所有支持的安装都能提供
+`CLONE_AI_TESSERACT_BIN`，或探测造成可测的启动延迟，就删除 macOS 候选路径。只要 OCR 仍
+是可选的，就保留显式覆盖项，不因平台改变。

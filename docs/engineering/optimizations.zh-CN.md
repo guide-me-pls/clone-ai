@@ -9,6 +9,18 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— Finder-safe Tesseract 解析保持本地 OCR 可用
+
+- **目标 / 假设：** Finder 启动的 macOS 应用可能继承不到 Homebrew PATH。在 `spawn` 前把 Tesseract 解析为可执行绝对路径，并支持显式覆盖，应能不加 shell、不引入隐式回退地保持开发 shell 之外的 `table_cell_point` 可用。
+- **取舍：** [本地 OCR 不依赖 GUI PATH 查找 Tesseract](../architecture/trade-offs.zh-CN.md#2026-12-22--本地-ocr-不依赖-gui-path-查找-tesseract)。
+- **变更：** 新增 `resolveTesseractBinary`：以 `CLONE_AI_TESSERACT_BIN` 为权威覆盖，依次检查 `/opt/homebrew/bin`、`/usr/local/bin`、`/opt/local/bin`、`/usr/bin` 的可执行文件，再在 macOS 回退到 PATH；解析结果直接交给 `spawn`，不调用 shell。更新 grounding 双语 README 与双语 CHANGELOG。
+- **Eval：** `node --experimental-strip-types --test test/table-cell-point.test.ts test/view-image.test.ts` → **11/11**；完整 `npm test` → **1804/1804**；`npm run typecheck` 通过；`npm run lint:tests` → **221 files clean**；`npm run gate` → **PASS**（基线未变）。在 `PATH=/usr/bin:/bin` 下实际调用解析器得到 `/opt/homebrew/bin/tesseract`。
+- **Benchmark run：** 不适用。变更只影响可执行文件发现；本机仍解析到 shell 启动 benchmark 原本使用的 `/opt/homebrew/bin/tesseract`，没有改变模型打分路径。修复前失败由最小 PATH 单测复现，不是能力 benchmark。
+- **执行链路：** 检查裸 `spawn("tesseract")`，设计可注入、无 shell 的解析器，先写双语取舍，再补最小 PATH 与无效覆盖测试，最后跑聚焦/完整/静态/gate 检查。未使用 subagent 或模型调用。
+- **优点：** Finder 类似的最小 PATH 现在能找到已安装二进制；无效显式配置会明确失败；正常 shell benchmark 仍使用同一可执行文件且结果不变。
+- **缺点 / 下次：** 绝对候选列表只针对 macOS，显式覆盖跨平台可用。打包版本仍需在发布检查中确认目标 Tesseract 与语言数据存在。只有每次 stat 探测出现可测延迟时才需要缓存解析。
+- **推翻条件：** 如果打包应用启动后能可靠携带完整 PATH、所有支持的安装都能提供覆盖项，或探测造成可测启动延迟，就删除 macOS 候选路径。
+
 ### 2026-12-22 —— OCR-backed table cells 把 hard grounding 提升到 19/20
 
 - **目标 / 假设：** 密集表格不该让视觉模型数行列。截图本身已有行号与列头；使用本地 OCR 读这些标签，可以确定性算出单元格角点，改善 UWWK 并减少长推理。

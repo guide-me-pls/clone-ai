@@ -43,7 +43,9 @@ Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image
 对于显式表格单元格请求（`I27` 或“第 9 列、第 27 行”），Clone AI 还可使用
 `table_cell_point`：把 PNG 字节通过 stdin 交给本机 Tesseract，从 TSV 读取行号与列头
 词框，对缺失列头做拟合并返回单元格右下角。OCR 是可选的：二进制或标签不可用时工具返回明确
-错误，模型回退到 `view_image`。不会创建临时图片、路径或网络请求。
+错误，模型回退到 `view_image`。不会创建临时图片、路径或网络请求。Finder 启动的应用
+可能不继承 Homebrew 的 PATH，因此工具会检查常见 macOS 安装位置，并接受权威覆盖项
+`CLONE_AI_TESSERACT_BIN=/absolute/path/to/tesseract`。
 
 ## 上游来源
 

@@ -59,7 +59,9 @@ installed Tesseract through stdin, reads row-number and column-header boxes from
 TSV, fits missing headers and returns the cell's lower-right corner. OCR is
 optional: if the binary or labels are unavailable, the tool returns a clear
 error and the model falls back to `view_image`. No temporary image, path or
-network request is created.
+network request is created. A Finder-launched app may not inherit Homebrew's
+PATH, so the tool checks common macOS install locations and accepts an
+authoritative `CLONE_AI_TESSERACT_BIN=/absolute/path/to/tesseract` override.
 
 ## Upstream sources
 

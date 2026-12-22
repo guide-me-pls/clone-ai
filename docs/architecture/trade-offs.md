@@ -13102,3 +13102,32 @@ table points than the visual fallback, if a representative table set has
 non-contiguous headers or missing row labels, or if the optional binary becomes
 an operational burden. Revisit the parser if another table layout needs a
 different header/row geometry model.
+
+## 2026-12-22 — Local OCR finds Tesseract without relying on a GUI PATH
+
+**Decision.** Resolve `table_cell_point`'s Tesseract executable explicitly
+before spawning it. `CLONE_AI_TESSERACT_BIN` is authoritative when set; on
+macOS, an executable check probes Homebrew, MacPorts and system locations
+before a bare PATH lookup. The resolver never invokes a shell, and failure
+remains a clear tool error that lets the model fall back to `view_image`.
+
+**Evidence.** The shipped tool calls `spawn("tesseract", ...)`, so it works in
+the development shell where `/opt/homebrew/bin` is present but can fail from a
+Finder-launched app whose inherited path omits Homebrew. This is an explicit
+desktop-runtime assumption, to be pinned by a test that resolves the binary
+with a minimal PATH. The OCR benchmark itself is unchanged when resolution
+finds the same executable.
+
+**Alternatives rejected.** (a) Require users to start the app from a shell.
+That breaks the normal macOS product surface. (b) Hard-code
+`/opt/homebrew/bin/tesseract`. Apple-silicon Homebrew, Intel Homebrew,
+MacPorts and PATH-only installations all exist. (c) Bundle Tesseract and its
+language data. That adds a large native payload and update/security ownership
+before measured demand. (d) Run `which tesseract` through a shell. That adds
+shell parsing and injection surface for no benefit over executable candidate
+checks.
+
+**Reversal condition.** Remove the macOS probes if packaged application
+launches reliably carry a complete PATH, if every supported installation can
+provide `CLONE_AI_TESSERACT_BIN`, or if probing adds a measured startup delay.
+Keep the explicit override regardless of platform while OCR remains optional.
