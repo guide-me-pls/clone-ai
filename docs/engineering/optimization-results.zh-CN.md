@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— Worker 调用契约规则解决最后一道真实任务回放题
+
+- **主张。** 在 Worker 执行契约中加入通用调用契约规则（`7b47196`）后，Worker 保持了 `_search_slices` 的 `(hits, total)` 元组而未改用自定义包装；把本地 PIT oracle 中未声明的 `keep_alive == "1m"` 放宽为任意合法 Elasticsearch 时长后，`kb-slices-pit-pagination` **12/12 resolved**（85 次模型调用、2,209,607 ms、1,379,941 tokens）。22 例 MiniMax-M4 真实任务回放跨运行时累计 **22/22**（2026-12-17 延续 14 题、2026-12-19 重跑 7 题、本次 `7b47196` 1 题）。
+- **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
 
 - **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。

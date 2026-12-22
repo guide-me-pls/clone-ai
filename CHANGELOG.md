@@ -11,11 +11,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 The Worker execution contract now asks the model to preserve an edited
 function's parameter list and concrete return type unless every caller in the
 workspace is updated, instead of returning a custom wrapper type.
+In the MiniMax-M4 real-task replay this kept `_search_slices`'s tuple return;
+after the local PIT oracle stopped asserting the unstated `keep_alive == "1m"`
+(now any valid Elasticsearch duration), `kb-slices-pit-pagination` resolved
+12/12 (85 calls, 2,209,607 ms) and the aggregate 22-case replay is 22/22
+across three runtimes.
 
 ### Worker 修改函数时保持调用契约
 
 Worker 执行契约现在要求修改已有函数时保留参数表与具体返回类型（除非更新工作区内
 所有调用方），不要返回仅模仿旧形态的自定义包装类型。
+在 MiniMax-M4 真实任务回放中，这让 `_search_slices` 保持了元组返回；本地 PIT oracle
+不再断言题面未声明的 `keep_alive == "1m"`（改为任意合法 Elasticsearch 时长）后，
+`kb-slices-pit-pagination` 12/12 resolved（85 次调用、2,209,607 ms），22 例回放跨三个
+运行时累计 22/22。
 
 ### A holdout UI split and prose-preserving audit redaction
 

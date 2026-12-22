@@ -22,6 +22,12 @@ with `__iter__`/`__getitem__`. The hidden tests unwrap only tuples
 on list indexing while the PIT/search_after logic itself passed five; the
 workspace has no existing test that calls `_search_slices`, so `run_tests`
 could not catch it. The earlier 80-call run kept the tuple return.
+**Outcome (2026-12-22).** Re-ran the case on runtime `7b47196` at the same
+protocol: 85 model calls in 2,209,607 ms, and the Worker kept
+`_search_slices(...) -> tuple[list[dict], int]`. Its remaining failures were
+the hidden test's unstated `assert keep_alive == "1m"` (the Worker used
+`"2m"`); after that over-specification was corrected (next entry) the same
+candidate graded **12/12 resolved**.
 
 **Alternatives rejected.** (a) Loosen the hidden test to accept any iterable:
 that weakens the API-compatibility contract the task explicitly preserves and
@@ -33,6 +39,33 @@ showed that cost without a pass@1 gain.
 **Reversal condition.** Drop the rule if real tasks that must change a return
 type are blocked by it, or replace it with a deterministic signature/type
 compatibility check that runs after a write.
+
+## 2026-12-22 — The PIT test accepts any valid keep-alive
+
+**Decision.** In the local `kb-slices-pit-pagination` oracle, the mock
+`open_point_in_time` asserts that `keep_alive` is a valid Elasticsearch
+duration (`[1-9]\d*[smhd]`) instead of the exact literal `"1m"`. The frozen
+manifest is regenerated (`4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084`)
+and the before/known controls are re-verified.
+
+**Evidence.** Neither the task prompt nor any file in the `before` workspace
+mentions `1m`, `keep_alive` or a PIT lifetime. In the 2026-12-22 MiniMax-M4
+retry the Worker implemented PIT correctly but chose `"2m"`; the mock failed
+all 12 tests on `assert '2m' == '1m'`. Changing only that constant in a scratch
+copy of the candidate passed 12/12, so the value has no behavioural
+significance. Under the corrected oracle: `before` control 0/12 unresolved,
+`known` control 12/12 resolved, the retry candidate 12/12 resolved.
+
+**Alternatives rejected.** (a) Add "keep_alive must be 1m" to the prompt:
+that would encode an implementation constant from the historical solution
+into the requirement and invalidate the prompt used by the earlier runs.
+(b) Accept any value including empty/garbage: the regex still requires a
+positive ES duration so the mock exercises a real keep-alive argument.
+(c) Leave the assertion and mark the case unresolved: that reports a correct
+implementation as a failure and hides the real capability signal.
+
+**Reversal condition.** If a real caller depends on a specific keep-alive
+value, restore an exact assertion and state that value in the task prompt.
 
 ## 2026-12-22 — Browser assertion checks were measured and not adopted
 
