@@ -6,6 +6,21 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Grounding adds a disjoint 20-case tiny-target hard tier
+
+Added `benchmark/grounding/manifest.hard.json` with 20 previously unused
+OSWorld-G screenshots targeting 6–16 px controls, text cursors, slider ends
+and table-cell corners. Clone AI `--image-tools` scores **13/20 hit@1 (65%)**
+and **25/40 attempts (62.5%)** at repeat 2, versus 20/20 on the development
+slice.
+
+### Grounding 新增互不重叠的 20 题极小目标 hard tier
+
+新增 `benchmark/grounding/manifest.hard.json`，使用 20 张未使用的 OSWorld-G
+截图，覆盖 6–16 px 控件、文本光标、滑块端点和表格单元格角点。Clone AI 在
+`--image-tools` repeat 2 下得分 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**，
+而开发集为 20/20。
+
 ### Grounding adds a read-only view_image crop tool and stays at 20/20 on OSWorld-G
 
 The native Main Agent now offers `view_image` when a turn carries images: it
