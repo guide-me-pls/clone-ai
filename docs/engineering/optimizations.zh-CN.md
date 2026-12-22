@@ -9,6 +9,22 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— 审计 dev 集收益、建立 holdout UI 划分、浏览器断言实测中性并回退
+
+- **目标 / 假设：** 回答 2026-12-21 的分数提升来自通用能力还是开发集调优，并在从未参与调优的题上验证一个通用机制（浏览器断言自检）。
+- **取舍：** [独立 holdout 划分](../architecture/trade-offs.zh-CN.md#2026-12-22--独立-holdout-ui-划分区分通用能力与开发集调优)、[浏览器断言实测后不采用](../architecture/trade-offs.zh-CN.md#2026-12-22--浏览器断言自检经过实测最终不采用)、[保留正文的脱敏](../architecture/trade-offs.zh-CN.md#2026-12-22--脱敏保留正文标签但仍隐藏凭据形态的值)。
+- **变更（保留）：** `benchmark/ui/holdout/` 在独立清单中加入 8 道全新浏览器题（`clone-ui-holdout`、`2026-12-22.holdout.8`、`split: holdout`），含 fixture、参考实现与检查；`src/core/runtime.ts` 导出 `redactAuditText` 与 `secretLooksLikeValue`，凭据标签后的普通小写正文不再被替换成 `[REDACTED]`，带引号/不透明/结构化值仍脱敏；`test/audit-redaction.test.ts` 双向覆盖。
+- **变更（实测后回退）：** 实现了内置 Worker 工具 `browser_check`（无头 Chrome、模型编写断言、PASS/FAIL 与页面错误）、浏览器 UI 提示与一次性 `beforeFinish` 提醒，22 个聚焦测试通过；holdout 实测分数不变而单题耗时多约 30 秒，故回退。grounding 截图的坐标网格叠加也做了试验，9 个样本仅 1 命中（同题原运行 7/9），停止且不保留代码。
+- **审计结论：** 2026-12-21 的开发集跃升大多是“修尺子”，不是 Agent 变强：`form-validation` 旧提示没写字段必填（`8f1e51a` 改了 manifest 提示）；`data-table` 失败是检查没有派发 `keyup`、没等异步过滤、还统计了隐藏行（`18a9b5a`、`6fc0142`）；`responsive-nav` 在无相关改动下复跑通过（方差）；持久记忆 16/20 是 `~/MEMORY.md` 泄漏导致无效（`5e36113` 隔离），18→20 是 `forbidden.mjs` 的排除措辞（`d209d0e`、`8f1e51a`）；integrity 9→12 是一次真实运行时修复（`51e50ed`）加评分器的改写/引用处理（`6d0807b`）；多文件编码 1→2 来自写产物续做、修正参考实现与期望输出（`7d27371`）以及声明职责路由修复。该轮真正的通用机制：基准工作区隔离、声明职责路由、路径形态写 Scope、写产物续做、失败确认不得视为同意。
+- **Eval：** `node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json` → **8/8 READY**；`node --experimental-strip-types --test test/audit-redaction.test.ts test/parallel-verification.test.ts` → **15/15**；`npm run typecheck` 通过。
+- **Benchmark run —— holdout 基线：** 命令 `node benchmark/ui/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --manifest benchmark/ui/holdout/manifest.json --out /private/tmp/holdout-baseline`（6 题）以及同命令加 `--task modal-focus` / `--task cart-discount`；运行时提交 `e6a2c67`（运行时与 `5d73f20` 相同），无头 Chrome 检查，repeat 1，macOS arm64 M5 Pro，Magpie `http://127.0.0.1:3425`，provider 默认采样。结果 **8/8**；文件 `benchmark/results/ui/holdout-baseline-clone-ai-2026-12-22T02-10-08-687Z.json`、`...T02-20-18-232Z.json`、`...T02-21-09-404Z.json`。单题耗时 46.5、54.7、43.9、240.0、27.8、27.7、35.9、50.2 秒；240 秒那次仍通过，稍后同题复跑 42 秒（provider 抖动，非循环）。
+- **Benchmark run —— browser_check 组：** 同命令/清单加 `browser_check` 运行时；6 题批次 `benchmark/results/ui/holdout-browser-check-clone-ai-2026-12-22T02-18-08-667Z.json` 得 **5/6**（multi-step-wizard 仅 `initial-state` 失败），随后 `--task multi-step-wizard` 复跑通过（`...T02-32-46-177Z.json`）；modal-focus（`...T02-30-13-567Z.json`）与 cart-discount（`...T02-31-37-130Z.json`）通过。复跑后合计 **8/8**。中位单题耗时从约 41 秒（扣除 240 秒抖动）升到约 71 秒。
+- **Benchmark run —— grounding 网格探针（负）：** 20 张叠加网格的截图走 Clone AI 附件路径，同模型/强度；9 个样本后停止，仅 1 命中（同题原运行 7/9）。不采用。
+- **执行链路：** 审计约 25 个提交与结果文件；带日志复跑一条 UI 题与一条 grounding 题（发现脱敏缺陷与零测试 `run_tests` 轨迹）；实现 `browser_check` 与 22 个测试；构建并校验 8 题 holdout；跑基线组与实验组（含复跑约 40 分钟模型时间）；回退 `browser_check`；修复并测试脱敏；写取舍、本日志与 changelog。
+- **优点：** holdout 证明当前运行时确实能通过 8 道未见 UI 题；审计把改尺子与改运行时分开；脱敏修复以确定性测试阻止证词被误伤。
+- **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
+- **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
+
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 
 - **目标 / 假设：** 通过消除由 harness 而非任务造成的失败来提升真实开发工作的测量能力：基准状态泄漏、缺少工作区上下文、关键词路由覆盖已声明的本地职责、Worker 未产出产物就停下，以及测量措辞或 DOM 实现而非行为的检查。

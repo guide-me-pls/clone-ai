@@ -1,0 +1,72 @@
+{
+  "format": 2,
+  "name": "clone-ui-holdout",
+  "version": "2026-12-22.holdout.8",
+  "split": "holdout",
+  "tasks": [
+    {
+      "id": "command-palette",
+      "capability": "keyboard-interaction",
+      "prompt": "Work in {workspace}. Build a command palette in index.html. Include a button id=\"open-palette\" with aria-expanded that opens the palette. The palette is an element id=\"palette\" that is hidden while closed, containing an input id=\"palette-input\" and a list <ul id=\"palette-list\">. It must offer exactly four commands in order: New file, Open file, Toggle theme, Sign out. Typing in the input filters the visible commands case-insensitively by substring. The first visible match has class \"active\" and aria-selected=\"true\". ArrowDown and ArrowUp move the active match, wrapping at the ends. Pressing Enter runs the active command: set the text of id=\"last-command\" to the command label and close the palette. Clicking a command also runs it and closes the palette. Pressing Escape or clicking the backdrop element id=\"palette\" outside the panel closes the palette without running a command. Opening the palette focuses the input and resets the filter. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/command-palette",
+      "reference": "holdout/reference/command-palette",
+      "checks": "holdout/checks/command-palette.mjs"
+    },
+    {
+      "id": "multi-step-wizard",
+      "capability": "stateful-flow",
+      "prompt": "Work in {workspace}. Build a three-step signup wizard in index.html. Steps are elements with class \"step\" and data-step=\"1\", \"2\" and \"3\"; only the current step is visible. Show the current step in id=\"step-indicator\" as \"Step 1 of 3\". Step 1 has input id=\"full-name\" and button id=\"next-1\" with text Next. Step 2 has input id=\"email\" and buttons id=\"back-2\" (Back) and id=\"next-2\" (Next). Step 3 has buttons id=\"back-3\" (Back) and id=\"submit\" (Finish). Show validation errors in id=\"step-error\". Clicking Next validates the current step: full-name must be non-empty, email must contain @. If invalid, show an error in id=\"step-error\", stay on the current step and do not advance; if valid, clear the error and advance. Back moves to the previous step without validation and preserves typed values. Clicking Finish hides all steps and shows id=\"summary\" with the text \"Name: <full-name>; Email: <email>\" and id=\"done-message\" with the text \"All set\". Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/multi-step-wizard",
+      "reference": "holdout/reference/multi-step-wizard",
+      "checks": "holdout/checks/multi-step-wizard.mjs"
+    },
+    {
+      "id": "pagination-search",
+      "capability": "list-pagination",
+      "prompt": "Work in {workspace}. Build a searchable, paginated list in index.html with style.css and app.js. The items are the 12 names \"Item 01\" through \"Item 12\" in order. Render at most 4 matching items per page as <li> elements inside <ul id=\"item-list\">. Include an input id=\"search\", buttons id=\"prev-page\" (Previous) and id=\"next-page\" (Next), and elements id=\"page-info\", id=\"item-count\" and id=\"empty-state\" containing the text \"No results\". id=\"page-info\" shows \"Page X of Y\" and id=\"item-count\" shows \"<count> results\". Filtering is a case-insensitive substring match on the item name and resets to page 1. Previous and Next move one page and are disabled at the first and last page. Empty-state is visible only when no items match. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/pagination-search",
+      "reference": "holdout/reference/pagination-search",
+      "checks": "holdout/checks/pagination-search.mjs"
+    },
+    {
+      "id": "password-strength",
+      "capability": "live-validation",
+      "prompt": "Work in {workspace}. Build a password checker in index.html. Include input id=\"password\" of type password and button id=\"submit-password\" with text Continue that is disabled until every rule is met. Show the four rules as elements with class \"rule\" and data-rule=\"length\", \"upper\", \"digit\" and \"symbol\", with the texts \"At least 8 characters\", \"One uppercase letter\", \"One number\" and \"One symbol\" in that order. Each rule element has data-met=\"true\" or data-met=\"false\" and updates on every input event. The rules are: at least 8 characters; at least one uppercase ASCII letter; at least one digit; at least one character that is not a letter or digit. Show an overall label in id=\"strength-label\": \"Weak\" when 0 or 1 rules are met, \"Fair\" when 2 or 3 are met, \"Strong\" when all 4 are met. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/password-strength",
+      "reference": "holdout/reference/password-strength",
+      "checks": "holdout/checks/password-strength.mjs"
+    },
+    {
+      "id": "temperature-converter",
+      "capability": "bidirectional-input",
+      "prompt": "Work in {workspace}. Build a temperature converter in index.html with label \"Celsius\" for input id=\"celsius\" and label \"Fahrenheit\" for input id=\"fahrenheit\" (both type number, step any). Typing a number in Celsius updates Fahrenheit to C * 9 / 5 + 32 rounded to one decimal place. Typing a number in Fahrenheit updates Celsius to (F - 32) * 5 / 9 rounded to one decimal place. Updating one input must not overwrite the field the user is typing in. If the field being typed in is empty or not a number, clear the other field and show \"Enter a number\" in id=\"converter-status\"; otherwise show \"Converted\". Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/temperature-converter",
+      "reference": "holdout/reference/temperature-converter",
+      "checks": "holdout/checks/temperature-converter.mjs"
+    },
+    {
+      "id": "seat-picker",
+      "capability": "selection-limits",
+      "prompt": "Work in {workspace}. Build a seat picker in index.html. Render 12 seats as <button class=\"seat\"> elements with data-seat values A1..A4, B1..B4, C1..C4 in that order. Seats B2 and C4 are sold: give them class \"sold\" and disabled. Clicking an available seat toggles its selected state using class \"selected\" and aria-pressed. At most 3 seats may be selected: clicking a fourth available seat must not select it and must show \"Maximum 3 seats\" in id=\"seat-message\". Show the selected count in id=\"seat-count\" as \"<n> selected\" and the total in id=\"seat-total\" as \"$<n*12>\". Sold seats can never be selected. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/seat-picker",
+      "reference": "holdout/reference/seat-picker",
+      "checks": "holdout/checks/seat-picker.mjs"
+    },
+    {
+      "id": "modal-focus",
+      "capability": "focus-management",
+      "prompt": "Work in {workspace}. Build a modal dialog in index.html. Include a button id=\"open-dialog\" with aria-haspopup=\"dialog\" and aria-expanded. The dialog is an element id=\"dialog\" that is hidden while closed and acts as the full-screen backdrop; inside it is an element with class \"dialog-panel\" and role=\"dialog\" and aria-modal=\"true\". Inside the panel are a heading id=\"dialog-title\" with text \"Quick actions\", an input id=\"dialog-input\", and buttons id=\"step-a\" (text Step A), id=\"step-b\" (text Step B) and id=\"close-dialog\" (text Close). Opening the dialog from #open-dialog sets aria-expanded=\"true\" on the opener, shows #dialog and moves focus to #dialog-input. Clicking #close-dialog closes #dialog, sets aria-expanded=\"false\" and returns focus to #open-dialog. Pressing Escape while the dialog is open does the same. Clicking #dialog itself (the backdrop, outside the panel) closes it; clicking inside the panel does not. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/modal-focus",
+      "reference": "holdout/reference/modal-focus",
+      "checks": "holdout/checks/modal-focus.mjs"
+    },
+    {
+      "id": "cart-discount",
+      "capability": "pricing-rules",
+      "prompt": "Work in {workspace}. Build a shopping cart in index.html. Offer three products as buttons with class \"add-item\", data-name and a price in cents in data-price: Widget 1250, Gadget 725, Gizmo 3000. Clicking one adds it to <ul id=\"cart-list\">; each entry is an <li> showing the product name and a remove button with class \"remove-item\". Show the item count in id=\"cart-count\" as \"<n> items\" (always the word items, even for 1), the subtotal in id=\"subtotal\" as \"$X.XX\", and the total in id=\"total\" as \"$X.XX\". Include an input id=\"discount-code\" and button id=\"apply-discount\". Code \"SAVE10\" takes 10% off the subtotal; code \"FLAT5\" takes $5.00 off only when the subtotal is at least $20.00, otherwise it shows \"Minimum $20 for FLAT5\" and applies no discount; any other non-empty code shows \"Invalid code\" in id=\"discount-status\"; an empty code clears id=\"discount-status\". A valid discount shows \"Discount applied: $Y.YY\" in id=\"discount-status\". The discount recalculates whenever items change and stays applied while the code remains valid; the total is the subtotal minus the discount and never below $0.00. Do not use external libraries or network resources.",
+      "fixture": "holdout/fixtures/cart-discount",
+      "reference": "holdout/reference/cart-discount",
+      "checks": "holdout/checks/cart-discount.mjs"
+    }
+  ]
+}

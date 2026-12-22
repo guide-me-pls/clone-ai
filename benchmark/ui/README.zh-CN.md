@@ -15,5 +15,16 @@ node benchmark/ui/run.mjs --agent claude --model <id> --task tabs-panel --out .c
 `verify.mjs` 不需要模型即可校准套件：每个参考实现必须通过桌面与移动检查，每个起始
 fixture 必须失败。运行器记录逐项检查维度、Wilson 区间、pass^k 一致性与任务级通过率。
 
+## Holdout 划分
+
+`holdout/manifest.json` 包含 8 道从未用于调整提示、检查或 fixture 的题，需与 20 题
+开发集分开报告；一道题一旦影响了改动，就移入开发集，并在补充新题前不得再作为
+holdout 证据。
+
+```bash
+node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json
+node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high --manifest benchmark/ui/holdout/manifest.json --out /tmp/ui-holdout
+```
+
 依赖：Node 26 与 `/Applications/Google Chrome.app` 下的 Chrome（或 `CHROME_PATH`）。
 题目禁止外部库与网络资源。
