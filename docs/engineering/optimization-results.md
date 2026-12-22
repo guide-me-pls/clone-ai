@@ -15,6 +15,18 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding to 17/20
+
+- **Claim.** OCR-backed whole-row/column selection, value-row lookup and named column headers raise brutal grounding from **16/20 hit@1 (80%)** and **30/40 attempts (75%)** to **17/20 (85%)** and **33/40 (82.5%)**, with **40/40 format**, **0 timeouts** and p50 falling from **9.4 s to 7.4 s**.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json` — 17/20, 95% CI 0.640–0.948; attempts 33/40, CI 0.681–0.913; pass-all 80%; variance 0.131875. Real OCR returns `[90,478]` for the value-row case and `[458,256]` for `Apr Column`, both inside their boxes; targeted `Apr Column` is 5/5. Static audit finds zero automatic label preflights in hard or development. Focused tests 18/18; full suite/typecheck/lint/gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--spreadsheet-row-and-column-labels-use-deterministic-ocr) · [Execution and Benchmark runs](optimizations.md#2026-12-22--deterministic-spreadsheet-labels-raise-brutal-grounding-from-1620-to-1720).
+
+## 2026-12-22 — Hard timeout settlement removes fifteen-minute benchmark hangs
+
+- **Claim.** A timed-out benchmark child now settles at its configured limit even if no `close` event arrives, and the attempt is recorded as `timedOut` instead of silently stretching a 190 s limit into **920,620 ms**.
+- **Evidence.** `test/benchmark-child-process.test.ts` **2/2** proves normal output-tail settlement and timeout-before-close, exactly one result, SIGKILL and `unref`. The motivating grounding attempt recorded 920,620 ms with no tools or point before the fix.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--benchmark-hard-timeouts-settle-without-waiting-for-close) · [Execution](optimizations.md#2026-12-22--hard-timeout-settlement-removes-fifteen-minute-benchmark-hangs).
+
 ## 2026-12-22 — Edge-aware guidance raises brutal grounding to 16/20
 
 - **Claim.** Conditional image guidance for panel edges, directional scrolling, row/column header selection and named column headers raises the brutal grounding tier from **14/20 hit@1 (70%)** and **29/40 attempts (72.5%)** to **16/20 (80%)** and **30/40 (75%)**, without lowering the **20/20** development tier.

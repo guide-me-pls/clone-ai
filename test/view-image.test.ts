@@ -164,6 +164,7 @@ test("imageAttachmentGuidance lists dimensions and asks for focused crops", () =
   assert.match(guidance, /1\) 64x32 PNG/);
   assert.match(guidance, /at most three in this turn/);
   assert.match(guidance, /original image/i);
+  assert.match(guidance, /table_label_point/);
   assert.doesNotMatch(guidance, /insertion gap/);
   assert.doesNotMatch(guidance, /requested destination/);
   assert.doesNotMatch(guidance, /directional chevron/);
@@ -242,6 +243,7 @@ test("native main agent offers view_image, forwards crop images, keeps the newes
   assert.equal(result.reply, "[320, 240]");
   assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === "view_image"));
   assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === "table_cell_point"));
+  assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === "table_label_point"));
   assert.match(String(bodies[0]?.messages[0]?.content), /Image attachments in this turn:/);
   assert.match(String(bodies[0]?.messages[0]?.content), /640x480 PNG/);
 

@@ -13201,3 +13201,68 @@ become more verbose or less grounded, or if the named brutal failures do not
 improve together. Revisit a deterministic geometry tool only after these rules
 still leave a stable failure above 17/20. Do not reverse based on one noisy
 case whose prompt does not trigger the rule.
+
+## 2026-12-22 — Spreadsheet row and column labels use deterministic OCR
+
+**Decision.** Add an opt-in, read-only `table_label_point` tool for explicit
+spreadsheet label requests. It reuses the stdin-only Tesseract path and TSV
+tokens to resolve an entire row/column to its header handle, resolve a value
+lookup under a named column to the row-number handle on that line, and resolve
+a named column header to the topmost matching title cell. It returns original
+pixel coordinates and OCR evidence; unavailable labels fall back to
+`view_image`. A successful deterministic point is final for the rest of the
+image turn: later `view_image`, `table_cell_point` or `table_label_point` calls
+are denied so the model cannot replace OCR evidence with a visual guess. When
+the request explicitly asks for a coordinate reply, the turn's final numeric
+answer is rendered from that point rather than from free-form model text.
+
+**Evidence.** With the edge-aware guidance build, brutal grounding is 16/20.
+`npfPa5jbae-0` still clicks the data cell containing `42` rather than the left
+row-number handle, and the `Apr Column` request still clicks a repeated `Apr`
+value one data row below the title cell. The screenshots contain deterministic
+OCR labels and grid geometry. The model should not be asked to solve printed
+row/column labels by attention, just as dense cell I27 was moved to deterministic
+OCR in the hard tier.
+
+**Alternatives rejected.** (a) Add more prompt wording. The latest general
+rules already mention header handles and title cells, yet both cases remain
+stable failures. (b) Extend `table_cell_point` to guess labels from arbitrary
+instructions. Its explicit-cell contract is narrow and predictable; widening
+it makes accidental tool calls more likely. (c) Cloud OCR or image upload. That
+adds a network and data-egress surface. (d) Detect table geometry with visual
+CV. OCR already exposes row/column labels and avoids inventing pixel
+thresholds.
+
+**Reversal condition.** Remove the tool if representative spreadsheets lack
+printed labels, if OCR returns a wrong label more often than the visual
+baseline, or if model tool selection causes regressions on ordinary image
+prompts. Revisit the geometry rules if merged cells or non-linear layouts make
+header interpolation unreliable. Remove the final-point guard if a legitimate
+request needs two deterministic points from one attached image; that needs an
+explicit multi-target contract instead of silently reopening the point.
+
+## 2026-12-22 — Benchmark hard timeouts settle without waiting for close
+
+**Decision.** Domain benchmark runners share a child supervisor that kills a
+timed-out process, unrefs it, and resolves the attempt immediately even if the
+child never emits `close`. Timeout attempts carry `timedOut`, `timeoutCount` and
+`timeoutRate`; normal close/error paths remain single-resolution.
+
+**Evidence.** A brutal grounding attempt with no tools recorded **920,620 ms**
+despite the runner's 190 s timer. The timer called `SIGKILL` but the Promise
+resolved only on `close`, so a missing close event let one attempt hang for more
+than fifteen minutes. The fixed helper has a fake-child test proving timeout
+settlement before `close`, exactly one result, SIGKILL and `unref`.
+
+**Alternatives rejected.** (a) Trust SIGKILL and wait for close. That is the
+observed failure. (b) Reject only after a second long watchdog. It prolongs the
+cost and still has no guaranteed close. (c) Drop the child timeout and rely on
+provider request timeouts. A provider client or adapter can ignore abort, so
+the benchmark needs its own final boundary. (d) Treat infrastructure hangs as
+task failures without metadata. That turns machine noise into capability
+evidence.
+
+**Reversal condition.** Remove the settlement path if every supported child
+reliably closes immediately after SIGKILL and provider abort, and the extra
+`unref` path no longer protects a real process. Revisit the per-runner limits if
+normal long tasks are consistently killed.

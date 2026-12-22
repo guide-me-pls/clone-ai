@@ -1,0 +1,940 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "imageTools": true,
+  "manifest": {
+    "name": "clone-grounding-brutal",
+    "version": "2026-12-22.osworld-g.brutal.20",
+    "split": "brutal",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "kSmmkdLgeD-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        588,
+        456
+      ],
+      "durationMs": 9275,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[588, 456]"
+    },
+    {
+      "task": "kSmmkdLgeD-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        588,
+        455
+      ],
+      "durationMs": 19862,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[588, 455]"
+    },
+    {
+      "task": "rpngAhRMhE-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        691,
+        434
+      ],
+      "durationMs": 6862,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[691, 434]"
+    },
+    {
+      "task": "rpngAhRMhE-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        690,
+        434
+      ],
+      "durationMs": 9599,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[690, 434]"
+    },
+    {
+      "task": "Dd5jH9nufm-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        237,
+        668
+      ],
+      "durationMs": 6398,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[237, 668]"
+    },
+    {
+      "task": "Dd5jH9nufm-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        235,
+        664
+      ],
+      "durationMs": 10092,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[235, 664]"
+    },
+    {
+      "task": "9bQOfLzvdu-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1913,
+        300
+      ],
+      "durationMs": 8342,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1913, 300]"
+    },
+    {
+      "task": "9bQOfLzvdu-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1912,
+        250
+      ],
+      "durationMs": 8104,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1912, 250]"
+    },
+    {
+      "task": "ZYlLS6Wqmr-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1858,
+        181
+      ],
+      "durationMs": 22739,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1858, 181]"
+    },
+    {
+      "task": "ZYlLS6Wqmr-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1859,
+        181
+      ],
+      "durationMs": 29749,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[1859, 181]"
+    },
+    {
+      "task": "B6XOOLSCJF-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1859,
+        180
+      ],
+      "durationMs": 9593,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1859, 180]"
+    },
+    {
+      "task": "B6XOOLSCJF-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1859,
+        182
+      ],
+      "durationMs": 35732,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[1859, 182]"
+    },
+    {
+      "task": "zU0WHpKAjl-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        239,
+        192
+      ],
+      "durationMs": 7403,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[239, 192]"
+    },
+    {
+      "task": "zU0WHpKAjl-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        238,
+        192
+      ],
+      "durationMs": 5014,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[238, 192]"
+    },
+    {
+      "task": "5EELuOrP6i-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        254,
+        185
+      ],
+      "durationMs": 3847,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[254, 185]"
+    },
+    {
+      "task": "5EELuOrP6i-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        252,
+        185
+      ],
+      "durationMs": 7153,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[252, 185]"
+    },
+    {
+      "task": "UJEEK2XCW7-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        91,
+        665
+      ],
+      "durationMs": 6322,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[91, 665]"
+    },
+    {
+      "task": "UJEEK2XCW7-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        90,
+        664
+      ],
+      "durationMs": 5705,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[90, 664]"
+    },
+    {
+      "task": "v60hjsfr9l-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1231,
+        106
+      ],
+      "durationMs": 3142,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1231, 106]"
+    },
+    {
+      "task": "v60hjsfr9l-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1231,
+        105
+      ],
+      "durationMs": 3143,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1231, 105]"
+    },
+    {
+      "task": "nIgFpJQcyc-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        91,
+        589
+      ],
+      "durationMs": 3736,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[91, 589]"
+    },
+    {
+      "task": "nIgFpJQcyc-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        91,
+        589
+      ],
+      "durationMs": 3037,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[91, 589]"
+    },
+    {
+      "task": "NpfPa5jbae-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        90,
+        478
+      ],
+      "durationMs": 3859,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[90, 478]"
+    },
+    {
+      "task": "NpfPa5jbae-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        90,
+        478
+      ],
+      "durationMs": 4659,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[90, 478]"
+    },
+    {
+      "task": "YGnsHWemJN-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        458,
+        256
+      ],
+      "durationMs": 5179,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[458, 256]"
+    },
+    {
+      "task": "YGnsHWemJN-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        458,
+        256
+      ],
+      "durationMs": 3339,
+      "toolsUsed": [
+        "table_label_point"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 1,
+      "tail": "[458, 256]"
+    },
+    {
+      "task": "3665T6DMTQ-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        845,
+        671
+      ],
+      "durationMs": 18920,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[845, 671]"
+    },
+    {
+      "task": "3665T6DMTQ-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        853,
+        670
+      ],
+      "durationMs": 30521,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[853, 670]"
+    },
+    {
+      "task": "qkByHYi0jR-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        438,
+        350
+      ],
+      "durationMs": 6202,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[438, 350]"
+    },
+    {
+      "task": "qkByHYi0jR-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        439,
+        351
+      ],
+      "durationMs": 5427,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[439, 351]"
+    },
+    {
+      "task": "iVkNplCzlj-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        680,
+        539
+      ],
+      "durationMs": 15929,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[680, 539]"
+    },
+    {
+      "task": "iVkNplCzlj-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        677,
+        540
+      ],
+      "durationMs": 11664,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[677, 540]"
+    },
+    {
+      "task": "uFNby7qVe6-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        622,
+        269
+      ],
+      "durationMs": 11211,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[622, 269]"
+    },
+    {
+      "task": "uFNby7qVe6-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        622,
+        269
+      ],
+      "durationMs": 16015,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[622, 269]"
+    },
+    {
+      "task": "tR5gErKrt6-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1318,
+        339
+      ],
+      "durationMs": 10541,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1318, 339]"
+    },
+    {
+      "task": "tR5gErKrt6-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1318,
+        338
+      ],
+      "durationMs": 11524,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1318, 338]"
+    },
+    {
+      "task": "BHXSNCTIKJ-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        602,
+        720
+      ],
+      "durationMs": 15347,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[602, 720]"
+    },
+    {
+      "task": "BHXSNCTIKJ-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        602,
+        720
+      ],
+      "durationMs": 8269,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[602, 720]"
+    },
+    {
+      "task": "0lp8IshCDB-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        613,
+        246
+      ],
+      "durationMs": 6118,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[613, 246]"
+    },
+    {
+      "task": "0lp8IshCDB-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        614,
+        243
+      ],
+      "durationMs": 6141,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[614, 243]"
+    }
+  ],
+  "hitAt1": 0.85,
+  "hitAt1Interval": {
+    "passed": 17,
+    "total": 20,
+    "rate": 0.85,
+    "low": 0.6395811352592431,
+    "high": 0.9476312541037835,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.825,
+  "attemptInterval": {
+    "passed": 33,
+    "total": 40,
+    "rate": 0.825,
+    "low": 0.6805000966821229,
+    "high": 0.9125458625396408,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 1,
+  "toolCallRate": 1,
+  "averageToolCalls": 1.8,
+  "toolErrors": 6,
+  "timeoutCount": 0,
+  "timeoutRate": 0,
+  "averageDurationMs": 10393,
+  "p50DurationMs": 7403,
+  "dimensions": {
+    "accuracy": {
+      "passed": 33,
+      "total": 40,
+      "rate": 0.825
+    },
+    "format": {
+      "passed": 40,
+      "total": 40,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "kSmmkdLgeD-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "rpngAhRMhE-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "Dd5jH9nufm-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "9bQOfLzvdu-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZYlLS6Wqmr-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "B6XOOLSCJF-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "zU0WHpKAjl-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "5EELuOrP6i-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "UJEEK2XCW7-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "v60hjsfr9l-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "nIgFpJQcyc-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "NpfPa5jbae-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "YGnsHWemJN-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "3665T6DMTQ-1",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "qkByHYi0jR-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "iVkNplCzlj-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "uFNby7qVe6-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "tR5gErKrt6-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "BHXSNCTIKJ-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "0lp8IshCDB-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 0.8,
+    "variance": 0.13187500000000008
+  }
+}

@@ -55,6 +55,12 @@ Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image
 可能不继承 Homebrew 的 PATH，因此工具会检查常见 macOS 安装位置，并接受权威覆盖项
 `CLONE_AI_TESSERACT_BIN=/absolute/path/to/tesseract`。
 
+对于整行/整列选择、“某列中值为 X”的行定位或具名列标题，`table_label_point` 合并
+Tesseract 布局与稀疏两种识别结果，把标签映射到已印出的行列手柄并返回坐标。显式非单元格
+标签请求会在模型前执行 OCR 预检。任一确定性工具成功后，后续点工具会被拒绝；纯坐标请求
+直接由该坐标生成答案。报告还暴露 `timeoutCount` 与 `timeoutRate`；即使子进程不发出
+`close`，硬超时也会结算。
+
 ## 上游来源
 
 - OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片、

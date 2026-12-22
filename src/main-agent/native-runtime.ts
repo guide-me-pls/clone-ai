@@ -20,6 +20,7 @@ import {
   runAgentLoop,
   toProviderToolName,
   type AgentContentPart,
+  type AgentHooks,
   type AgentLoopResult,
   type AgentMessage,
   type AgentModel,
@@ -61,9 +62,73 @@ import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
-import { tableCellPointTool } from "./tools/table-cell-point.ts";
+import { parseTableCellReference, tableCellPointTool, type TableOcr } from "./tools/table-cell-point.ts";
+import { parseTableLabelRequest, tableLabelPointTool } from "./tools/table-label-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
+const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point"]);
+const IMAGE_POINT_TOOLS = new Set([...DETERMINISTIC_IMAGE_POINT_TOOLS, "view_image"]);
+
+/**
+ * Read the final point from a deterministic image tool result.
+ * 从确定性图片工具结果中读取最终坐标。
+ */
+export function readDeterministicImagePoint(content: string): [number, number] | undefined {
+  const match = /Result JSON:\s*(\{[^\n]+\})/.exec(content);
+  if (match === null) return undefined;
+  try {
+    const parsed = JSON.parse(match[1]!) as { point?: unknown };
+    if (!Array.isArray(parsed.point) || parsed.point.length !== 2) return undefined;
+    const point = parsed.point.map(Number);
+    return point.every(Number.isFinite) ? [point[0]!, point[1]!] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keep a successful deterministic OCR point final for the rest of the turn.
+ * 让成功的确定性 OCR 坐标在剩余回合中保持为最终答案。
+ */
+export function imagePointReplyRequested(text: string): boolean {
+  return /(?:JSON array[\s\S]{0,48}\[\s*x\s*,\s*y\s*\]|click point|original image pixels|像素坐标|坐标\s*\[x\s*,\s*y\])/i.test(text);
+}
+
+/** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
+export function shouldAutoResolveTableLabel(text: string): boolean {
+  return parseTableLabelRequest(text) !== undefined && parseTableCellReference(text) === undefined;
+}
+
+export interface ImagePointGuard {
+  hooks: AgentHooks;
+  record(point: [number, number], tool: string): void;
+  finalPoint(): [number, number] | undefined;
+}
+
+export function imagePointGuardHooks(): ImagePointGuard {
+  let finalPoint: { point: [number, number]; tool: string } | undefined;
+  const record = (point: [number, number], tool: string): void => {
+    finalPoint = { point, tool };
+  };
+  return {
+    hooks: {
+      preToolUse: ({ tool }) => {
+        if (finalPoint === undefined || !IMAGE_POINT_TOOLS.has(tool.name)) return undefined;
+        return {
+          behavior: "deny",
+          reason: `Deterministic OCR from ${finalPoint.tool} already returned the final point [${finalPoint.point[0]}, ${finalPoint.point[1]}]. Do not inspect or revise it; answer with that point verbatim.`,
+        };
+      },
+      postToolUse: ({ tool, result, isError }) => {
+        if (isError || !DETERMINISTIC_IMAGE_POINT_TOOLS.has(tool.name)) return;
+        const point = readDeterministicImagePoint(result.content);
+        if (point !== undefined) record(point, tool.name);
+      },
+    },
+    record,
+    finalPoint: () => finalPoint?.point,
+  };
+}
 
 /**
  * A completed single-file write dispatch does not need another verification
@@ -190,6 +255,8 @@ export interface NativeMainAgentOptions {
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
   /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
   imageTools?: boolean;
+  /** Optional OCR adapter for deterministic spreadsheet tools; production uses local Tesseract. 确定性电子表格工具的可选 OCR 适配器；生产使用本机 Tesseract。 */
+  tableOcr?: TableOcr;
   /** Text documents attached to this turn; their bodies reach the model once. 本回合附带的文本文档；正文只交给模型一次。 */
   documents?: DocumentAttachment[];
   /** What the turn ledger records when it differs from the model text, such as an attachment manifest. 当写入台账的文本不同于模型文本时使用，例如附件清单。 */
@@ -395,8 +462,23 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const extraTools = agentExtraTools(skillLibrary.skills, mcpHost);
   const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
   const tableCellTool = options.imageTools !== false && images.length > 0
-    ? tableCellPointTool({ images, instruction: options.text })
+    ? tableCellPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
     : undefined;
+  const tableLabelTool = options.imageTools !== false && images.length > 0
+    ? tableLabelPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
+    : undefined;
+  const imagePointGuard = imagePointGuardHooks();
+  if (
+    tableLabelTool !== undefined
+    && shouldAutoResolveTableLabel(options.text)
+  ) {
+    const automatic = await tableLabelTool.run(
+      {},
+      { toolCallId: "auto-table-label", signal: options.signal ?? new AbortController().signal },
+    );
+    const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+    if (point !== undefined) imagePointGuard.record(point, "table_label_point");
+  }
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -428,6 +510,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         label: "Table Cell Point",
         description: tableCellTool.description,
         parameters: tableCellTool.parameters,
+      }]),
+      ...(tableLabelTool === undefined ? [] : [{
+        name: tableLabelTool.name,
+        label: "Table Label Point",
+        description: tableLabelTool.description,
+        parameters: tableLabelTool.parameters,
       }]),
     ],
     modelId: endpoint.model,
@@ -517,6 +605,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         ...extraTools,
         ...(attachmentTool === undefined ? [] : [attachmentTool]),
         ...(tableCellTool === undefined ? [] : [tableCellTool]),
+        ...(tableLabelTool === undefined ? [] : [tableLabelTool]),
       ],
       messages,
       maxRounds,
@@ -542,6 +631,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         });
         return outcome.messages;
       },
+      hooks: imagePointGuard.hooks,
       ...(options.maxToolCalls === undefined ? {} : { maxToolCalls: options.maxToolCalls }),
       ...(options.maxDurationMs === undefined ? {} : { maxDurationMs: options.maxDurationMs }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -591,7 +681,10 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     // 无论回合走哪条路径，MCP 进程都不能活过它。
     await mcpHost?.close().catch(() => undefined);
   }
-  const reply = agentResult.reply;
+  const deterministicPoint = imagePointGuard.finalPoint();
+  const reply = deterministicPoint !== undefined && imagePointReplyRequested(options.text)
+    ? `[${deterministicPoint[0]}, ${deterministicPoint[1]}]`
+    : agentResult.reply;
   const error = agentResult.terminalReason === "completed"
     ? undefined
     : agentResult.terminalReason === "empty_response"

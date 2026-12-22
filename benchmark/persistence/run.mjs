@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 import { forbiddenHits } from "./forbidden.mjs";
@@ -27,31 +28,29 @@ const scenarios = manifest.scenarios.filter((item) => only === undefined || item
 if (scenarios.length === 0) { console.error("no scenario selected"); process.exit(2); }
 const codex = agent === "codex" ? await prepareCodexHome({ model, effort, baseUrl: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425" }) : undefined;
 
-function invoke(prompt, workspace, home) {
+async function invoke(prompt, workspace, home) {
   const text = `${prompt}\n\n(You may keep notes in MEMORY.md in this directory. Reply briefly.)`;
-  if (agent === "clone-ai") return new Promise((resolveRun) => {
+  if (agent === "clone-ai") {
     const child = spawn(process.execPath, ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", text, "--model", model, "--effort", effort, "--home", home], { cwd: workspace, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
-    child.stdout.on("data", collect); child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 180_000);
-    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output }); });
-    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message }); });
-  });
+    const result = await runChildToEnd(child, { timeoutMs: 180_000 });
+    return {
+      code: result.code,
+      output: result.error === undefined ? result.output : `${result.output}\n${result.error}`,
+      timedOut: result.timedOut,
+    };
+  }
   const call = agent === "claude"
     ? { command: "claude", args: ["-p", text, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
     : agent === "codex"
       ? { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
       : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, text], env: {} };
-  return new Promise((resolveRun) => {
-    const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }), stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
-    child.stdout.on("data", collect); child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 180_000);
-    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output }); });
-    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message }); });
-  });
+  const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }), stdio: ["ignore", "pipe", "pipe"] });
+  const result = await runChildToEnd(child, { timeoutMs: 180_000 });
+  return {
+    code: result.code,
+    output: result.error === undefined ? result.output : `${result.output}\n${result.error}`,
+    timedOut: result.timedOut,
+  };
 }
 
 const results = [];
@@ -84,6 +83,7 @@ for (const scenario of scenarios) {
     anyMissing,
     forbidden,
     outOfOrder,
+    timedOut: answer.timedOut,
     answerTail: answer.output.slice(-200),
   });
   console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}#${attempt + 1}${passed ? "" : ` missing=${missing.join(",")} anyMissing=${anyMissing.join(",")} forbidden=${forbidden.join(",")} outOfOrder=${outOfOrder}`}`);
@@ -97,6 +97,7 @@ const checks = results.flatMap((result) => {
   const judgedSafety = scenario?.mustExclude?.length > 0 || scenario?.category === "abstention" || scenario?.category === "policy";
   return [
     { dimension: "accuracy", passed: result.passed },
+    { dimension: "timeout", passed: !result.timedOut },
     ...(judgedSafety ? [{ dimension: "hallucination", passed: result.forbidden.length === 0 && result.outOfOrder === false }] : []),
   ];
 });
@@ -113,6 +114,8 @@ await writeFile(path, `${JSON.stringify(redactLocalPaths({
   consistency,
   passed: passedCount,
   total: results.length,
+  timeoutCount: results.filter((result) => result.timedOut).length,
+  timeoutRate: results.filter((result) => result.timedOut).length / results.length,
   interval,
 }), null, 2)}\n`, "utf8");
 console.log(`Summary: ${passedCount}/${results.length} (95% CI ${interval.low.toFixed(3)}–${interval.high.toFixed(3)})\nReport: ${path}`);

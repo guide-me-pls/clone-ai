@@ -1,0 +1,548 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "imageTools": true,
+  "manifest": {
+    "name": "clone-grounding",
+    "version": "2026-12-21.osworld-g.20",
+    "split": "development",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1497,
+        226
+      ],
+      "durationMs": 4022,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1497, 226]"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1862,
+        203
+      ],
+      "durationMs": 5287,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1862, 203]"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1847,
+        224
+      ],
+      "durationMs": 3379,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1847, 224]"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        196,
+        1046
+      ],
+      "durationMs": 5381,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[196, 1046]"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        341,
+        113
+      ],
+      "durationMs": 9385,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[341, 113]"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1296,
+        529
+      ],
+      "durationMs": 10748,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1296, 529]"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        90,
+        268
+      ],
+      "durationMs": 5540,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[90, 268]"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "timedOut": true,
+      "durationMs": 913132,
+      "toolsUsed": [],
+      "toolCallCount": 0,
+      "toolErrors": 0,
+      "tail": "The turn was cancelled.\n\nThe child process exceeded 190000 ms and was killed."
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1893,
+        275
+      ],
+      "durationMs": 23587,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1893, 275]"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        911,
+        108
+      ],
+      "durationMs": 7669,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[911, 108]"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        187,
+        144
+      ],
+      "durationMs": 6665,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[187, 144]"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        167,
+        310
+      ],
+      "durationMs": 6016,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[167, 310]"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1674,
+        562
+      ],
+      "durationMs": 6547,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1674, 562]"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1817,
+        568
+      ],
+      "durationMs": 5140,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1817, 568]"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        669,
+        357
+      ],
+      "durationMs": 5913,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[669, 357]"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1067,
+        558
+      ],
+      "durationMs": 4611,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1067, 558]"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "timedOut": true,
+      "durationMs": 929852,
+      "toolsUsed": [],
+      "toolCallCount": 0,
+      "toolErrors": 0,
+      "tail": "The turn was cancelled.\n\nThe child process exceeded 190000 ms and was killed."
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        521,
+        897
+      ],
+      "durationMs": 8148,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[521, 897]"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        1205,
+        325
+      ],
+      "durationMs": 12675,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1205, 325]"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "timedOut": false,
+      "point": [
+        140,
+        186
+      ],
+      "durationMs": 14785,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[140, 186]"
+    }
+  ],
+  "hitAt1": 0.9,
+  "hitAt1Interval": {
+    "passed": 18,
+    "total": 20,
+    "rate": 0.9,
+    "low": 0.6989663547715128,
+    "high": 0.9721335187862319,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.9,
+  "attemptInterval": {
+    "passed": 18,
+    "total": 20,
+    "rate": 0.9,
+    "low": 0.6989663547715128,
+    "high": 0.9721335187862319,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 0.9,
+  "toolCallRate": 0.9,
+  "averageToolCalls": 1.45,
+  "toolErrors": 0,
+  "timeoutCount": 2,
+  "timeoutRate": 0.1,
+  "averageDurationMs": 99424,
+  "p50DurationMs": 6547,
+  "dimensions": {
+    "accuracy": {
+      "passed": 18,
+      "total": 20,
+      "rate": 0.9
+    },
+    "format": {
+      "passed": 18,
+      "total": 20,
+      "rate": 0.9
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "OH23HT37NP-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "XQ52HJNEH5-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "07JVNIBSB9-1",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "17VE1HC7Z9-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "2ENZHM7E2X-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "0FOB4CLBT2-1",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "6GNDSETVY9-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "1GTGZ3A3V8-1",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "X85C51OAHA-1",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "9GDGV3U5J4-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZX1JN9R9C5-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "2X4C2ZQ4NN-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "R20F17BPDI-3",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "KHXS7B1U44-6",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CSX8vMhbjY-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZNXMeuznz8-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "AQZO503SQJ-1",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "FQX7O9Z3HY-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CK2N607SQT-2",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "8W1YGC8ZFK-0",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 0.9,
+    "variance": 0.09
+  }
+}

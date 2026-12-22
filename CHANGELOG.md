@@ -6,6 +6,35 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Deterministic spreadsheet labels raise brutal grounding to 17/20
+
+Added an opt-in `table_label_point` tool for whole-row/column selection,
+value-based row lookup and named column headers. Two Tesseract layouts are
+merged for stable row numbers and headers; explicit non-cell requests run the
+OCR preflight before the model, and a successful point is final for the image
+turn. Brutal grounding rises from **16/20 to 17/20 hit@1** and **30/40 to 33/40
+attempts**, with **40/40 format** and **0 timeouts**.
+
+### 确定性电子表格标签把 brutal grounding 提升到 17/20
+
+新增可选的 `table_label_point`，支持整行/整列选择、“某列中值为 X”的行定位与具名
+列标题。工具合并两种 Tesseract 布局以稳定读取行号与表头；显式非单元格请求在模型前执行
+OCR 预检，成功坐标在整个图片回合中为最终答案。Brutal grounding 从 **16/20 提升到
+17/20 hit@1**，尝试从 **30/40 提升到 33/40**，格式 **40/40**、超时 **0**。
+
+### Benchmark hard timeouts settle even without a child close event
+
+Grounding, persistence, integrity and UI runners now share a child supervisor
+that kills and unrefs a timed-out process, resolves immediately, and records
+`timedOut`, `timeoutCount` and `timeoutRate`. This prevents a provider/client
+hang from stretching one 180–240 s attempt into many minutes.
+
+### Benchmark 硬超时即使没有 close 事件也会结算
+
+Grounding、persistence、integrity 与 UI runner 现在共用子进程监督器：超时后杀死并
+`unref` 进程、立即结算，并记录 `timedOut`、`timeoutCount` 与 `timeoutRate`。这样
+Provider/客户端挂起不会把一次 180–240 秒尝试拖成数分钟。
+
 ### Edge-aware image guidance raises brutal grounding to 16/20
 
 Image turns now distinguish panel-edge collapse arrows from window controls,
