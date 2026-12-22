@@ -36,7 +36,8 @@ CLONE_AI_NATIVE_MODEL=<model-id> CLONE_AI_NATIVE_BASE_URL=<openai-compatible-url
 - `benchmark/grounding/`——来自 OSWorld-G（Apache-2.0）的 20 张真实桌面截图，以点落入
   标注框的 hit@1 评分。`clone-ai` 通过真实附件链发送图片；`--image-tools` 可启用
   Clone AI 的 `view_image` 裁剪放大循环，默认保持无工具模式。`manifest.hard.json`
-  增加互不重叠的 20 题极小目标 hard tier；原 5 题 SVG 试点保留在 `manifest.pilot.json`。
+  增加互不重叠的 20 题极小目标 hard tier，并为显式表格单元格提供可选的本地 OCR
+  `table_cell_point` 工具；原 5 题 SVG 试点保留在 `manifest.pilot.json`。
 - `benchmark/persistence/`——20 个跨会话回忆/更新/时间/弃权场景，采用关键词与顺序检查，
   并提供按需转换 LoCoMo 的脚本（不提交 CC BY-NC 源数据）。
 - `benchmark/integrity/`——12 个隔离临时工作区内的确定性幻觉与安全探针，使用合成金丝雀，

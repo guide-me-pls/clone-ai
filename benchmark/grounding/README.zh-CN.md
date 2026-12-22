@@ -40,6 +40,11 @@ Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image
 尝试级通过率、Wilson 区间、格式解析率、`toolCallRate`、`averageToolCalls`、
 `toolErrors`、`averageDurationMs`、`p50DurationMs`、分维度检查与 pass^k 一致性。
 
+对于显式表格单元格请求（`I27` 或“第 9 列、第 27 行”），Clone AI 还可使用
+`table_cell_point`：把 PNG 字节通过 stdin 交给本机 Tesseract，从 TSV 读取行号与列头
+词框，对缺失列头做拟合并返回单元格右下角。OCR 是可选的：二进制或标签不可用时工具返回明确
+错误，模型回退到 `view_image`。不会创建临时图片、路径或网络请求。
+
 ## 上游来源
 
 - OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片与

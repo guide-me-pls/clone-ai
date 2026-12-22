@@ -61,6 +61,7 @@ import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
+import { tableCellPointTool } from "./tools/table-cell-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
 
@@ -393,6 +394,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   if (mcpHost !== undefined) await mcpHost.connectAll();
   const extraTools = agentExtraTools(skillLibrary.skills, mcpHost);
   const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
+  const tableCellTool = options.imageTools !== false && images.length > 0
+    ? tableCellPointTool({ images, instruction: options.text })
+    : undefined;
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -418,6 +422,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         label: "View Image",
         description: attachmentTool.description,
         parameters: attachmentTool.parameters,
+      }]),
+      ...(tableCellTool === undefined ? [] : [{
+        name: tableCellTool.name,
+        label: "Table Cell Point",
+        description: tableCellTool.description,
+        parameters: tableCellTool.parameters,
       }]),
     ],
     modelId: endpoint.model,
@@ -506,6 +516,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         ...nativeAgentTools(tools),
         ...extraTools,
         ...(attachmentTool === undefined ? [] : [attachmentTool]),
+        ...(tableCellTool === undefined ? [] : [tableCellTool]),
       ],
       messages,
       maxRounds,

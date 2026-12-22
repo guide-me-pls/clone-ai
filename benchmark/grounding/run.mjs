@@ -63,8 +63,8 @@ async function ask(caseItem) {
   if (agent === "clone-ai") {
     const prompt = imageTools
       ? `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
-        + `Find: ${caseItem.instruction}. You may call view_image to inspect an enlarged crop when a small icon or exact coordinate is unclear. `
-        + "Do not run shell commands, read files, or use any tool other than view_image. Reply with ONLY a JSON array [x, y] of the click point in image pixels."
+        + `Find: ${caseItem.instruction}. You may call view_image to inspect an enlarged crop. For a spreadsheet cell with explicit row/column labels, call table_cell_point and copy its returned point verbatim. `
+        + "Do not run shell commands, read files, or use any other tool. Reply with ONLY a JSON array [x, y] of the click point in image pixels."
       : `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
         + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels. `
         + "Do not use tools, shell commands, or filesystem reads; answer directly from the attached image.";

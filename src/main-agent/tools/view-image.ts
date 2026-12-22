@@ -166,6 +166,7 @@ export function imageAttachmentGuidance(
     ...entries,
     "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn; for targets smaller than about 20 px, verify with a second tight crop centered on your first estimate before answering, and answer as soon as the target is clear.",
     "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
+    "- For a spreadsheet cell with explicit row and column labels, call table_cell_point and use its returned coordinates verbatim; it is deterministic OCR evidence. Do not replace either coordinate with a visual estimate. If OCR is unavailable or the table is not label-structured, use view_image instead.",
     ...semanticRules,
     ...(semanticRules.length === 0 ? [] : ["- Aim at the requested gap, end or corner itself; use the centre only when the instruction names a whole control."]),
     "- Do not call view_image for ordinary high-level questions that are already clear from the attached image.",

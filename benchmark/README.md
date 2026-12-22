@@ -45,7 +45,9 @@ and repeat-based pass^k consistency:
   through the real attachment path; `--image-tools` opts into Clone AI's
   `view_image` crop/enlarge loop while the default remains tool-free.
   `manifest.hard.json` adds a disjoint 20-case tiny-target hard tier; the
-  original 5-case SVG pilot remains in `manifest.pilot.json`.
+  hard tier also exposes the optional local-OCR `table_cell_point` tool for
+  explicit spreadsheet cells. The original 5-case SVG pilot remains in
+  `manifest.pilot.json`.
 - `benchmark/persistence/` — 20 multi-session recall/update/temporal/abstention
   scenarios with keyword and order checks, plus an on-demand LoCoMo
   conversion script (the CC BY-NC source is not vendored).
