@@ -3557,29 +3557,39 @@ function parentTitleOf(session) {
   return parent ? shortName(plainPreview(parent.title), 32) : "";
 }
 function setTopbar(session) {
+  let kind, title, subtitle, statusText, statusClass;
   if (!session) {
-    $("session-kind").textContent = t("session-kind-new");
-    $("session-title").textContent = t("new-conversation");
-    $("session-subtitle").textContent = t("start-intent");
-    $("session-status").textContent = t("ready");
-    $("session-status").className = "status-pill";
-    return;
-  }
-  const status = statusMeta(session.status);
-  let kind;
-  if (session.kind === "conversation") {
-    kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+    kind = t("session-kind-new");
+    title = t("new-conversation");
+    subtitle = t("start-intent");
+    statusText = t("ready");
+    statusClass = "status-pill";
   } else {
-    // A task record is one level below its conversation. The breadcrumb names
-    // that level; a run with no conversation names the 定时/自动 group.
-    // 任务记录比它的对话低一层。面包屑点出这一层；没有对话的 Run 点出"定时/自动"。
-    kind = `${parentTitleOf(session) || t("session-group-auto")} → ${t("session-kind-task")}`;
+    const status = statusMeta(session.status);
+    if (session.kind === "conversation") {
+      kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+    } else {
+      // A task record is one level below its conversation. The breadcrumb names
+      // that level; a run with no conversation names the 定时/自动 group.
+      // 任务记录比它的对话低一层。面包屑点出这一层；没有对话的 Run 点出"定时/自动"。
+      kind = `${parentTitleOf(session) || t("session-group-auto")} → ${t("session-kind-task")}`;
+    }
+    title = plainPreview(session.title);
+    subtitle = `${plainPreview(session.preview)} · ${time(session.updatedAt)}`;
+    statusText = session.kind === "conversation" && session.status === "completed" ? "已保存" : status.label;
+    statusClass = `status-pill ${status.className}`;
   }
+  // renderSession runs after every 3-second session fetch; writing identical
+  // text into these header nodes each time is a needless DOM mutation.
+  // renderSession 在每次 3 秒会话拉取后运行；每次把这些相同文本写进头部节点是多余的 DOM 变更。
+  const signature = JSON.stringify([kind, title, subtitle, statusText, statusClass]);
+  if (state.signatures.topbar === signature) return;
+  state.signatures.topbar = signature;
   $("session-kind").textContent = kind;
-  $("session-title").textContent = plainPreview(session.title);
-  $("session-subtitle").textContent = `${plainPreview(session.preview)} · ${time(session.updatedAt)}`;
-  $("session-status").textContent = session.kind === "conversation" && session.status === "completed" ? "已保存" : status.label;
-  $("session-status").className = `status-pill ${status.className}`;
+  $("session-title").textContent = title;
+  $("session-subtitle").textContent = subtitle;
+  $("session-status").textContent = statusText;
+  $("session-status").className = statusClass;
 }
 function traceMarkup(session) {
   const trace = session.trace || session.activity || [];

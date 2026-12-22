@@ -16,8 +16,8 @@ On 3,740/7,990-event journals the 12-call UI refresh round fell from
 35.6/115.0 ms to 10.1/12.8 ms, `/api/sessions/:id` from 12.1/46.5 ms to
 1.8/1.8 ms, and RSS after 130 dashboard polls from 304/260 MB to 201/219 MB
 (idle: 278/258 MB to 100/146 MB). The UI skips DOM rewrites for unchanged
-WhatsApp status, memory candidates, the computer-use HUD and the sidebar count
-(30 → 8 DOM mutations in 7 s of background polling).
+WhatsApp status, memory candidates, the computer-use HUD, the sidebar count and the session topbar
+(30 → 0 DOM mutations in 7 s of background polling).
 
 ### Companion 轮询共享一份增量 journal 视图；空闲 UI 跳过无变化的 DOM 重写
 
@@ -27,7 +27,7 @@ Companion server 现在从一份增量刷新的 `RuntimeViewCache`（新事件�
 journal 上，12 接口刷新轮从 35.6/115.0 ms 降到 10.1/12.8 ms，`/api/sessions/:id` 从
 12.1/46.5 ms 降到 1.8/1.8 ms，130 次 dashboard 轮询后的 RSS 从 304/260 MB 降到
 201/219 MB（静置：278/258 MB → 100/146 MB）。UI 在 WhatsApp 状态、记忆候选、电脑操作
-HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 8 次）。
+HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 0 次）。
 
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
