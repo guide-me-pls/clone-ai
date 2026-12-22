@@ -9,6 +9,18 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— Brutal grounding tier 在 19/20 之下恢复提升空间
+
+- **目标 / 假设：** 现有开发集为 20/20、hard 为 19/20，而 hard 唯一剩余失败来自歧义标注。第三个 tier 应在未使用的官方截图上暴露可重复的语义失败，同时不改标注框或容差。
+- **取舍：** [Brutal grounding 使用人工审核的官方截图 tier](../architecture/trade-offs.zh-CN.md#2026-12-22--brutal-grounding-使用人工审核的官方截图-tier)。
+- **变更：** 新增 `manifest.brutal.json`（20 题）、`images/osworld-g-brutal/` 下 20 张截图、`brutal-selection.json`、确定性 `build-brutal.mjs`、双语 README/NOTICE/CHANGELOG，以及契约测试：验证 case/图片互不重叠、审核指令顺序、PNG 尺寸、语义尺寸极值与排除 1–3 px 标注噪声。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-domains.test.ts` → **13/13**；完整 `npm test` → **1805/1805**；`npm run typecheck` 通过；`npm run lint:tests` → **221 files clean**；`npm run gate` → **PASS**（基线未变）；`node benchmark/grounding/build-brutal.mjs --source /private/tmp/osworld-g.json --images /private/tmp/osworld-candidates --check` → **20 cases**。
+- **Benchmark run：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`；数据集 `clone-grounding-brutal` 版本 `2026-12-22.osworld-g.brutal.20`，split `brutal`，20 题，repeat 2，闭区间落框 hit@1；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-59-30-247Z.json`。**hit@1 14/20（70%，95% CI 0.481–0.855）**，尝试 **29/40（72.5%，CI 0.572–0.839）**，格式 **39/40**，全过率 **65%**，方差 **0.161875**，平均工具调用 **2**，工具错误 **0**，平均耗时 **17,460 ms**，p50 **9,164 ms**。
+- **执行链路：** 下载固定官方标注快照，排除已有 40 张图，排序并审核 60 张候选，把 1–3 px 光标标注判为噪声，再人工短名单 32 题。最终选 20 题，覆盖文本插入、滚动、面板控件、表格、滑块与应用外壳。只跑一次完整 repeat=2 基线；看到结果后没有修改 prompt 或标注框。
+- **优点：** 从 hard 19/20 天花板降到 14/20，置信区间 48–85%；尝试级 29/40，并暴露稳定语义错误，而不是合成变换。
+- **缺点 / 下次：** 一题 180s 超时，部分失败仍可能是指令歧义。该 tier 本身不是优化，没有改 harness 行为。后续只优化重复出现的通用链路，并保持 manifest 固定。
+- **推翻条件：** 如果 repeat=2 基线达到 17/20，或失败主要来自歧义标注而不是可重复的 Agent 行为，就替换或退役该 tier。
+
 ### 2026-12-22 —— Finder-safe Tesseract 解析保持本地 OCR 可用
 
 - **目标 / 假设：** Finder 启动的 macOS 应用可能继承不到 Homebrew PATH。在 `spawn` 前把 Tesseract 解析为可执行绝对路径，并支持显式覆盖，应能不加 shell、不引入隐式回退地保持开发 shell 之外的 `table_cell_point` 可用。

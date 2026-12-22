@@ -12,6 +12,18 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-22 — Brutal grounding tier restores headroom below 19/20
+
+- **Goal / hypothesis:** The existing development tier is at 20/20 and hard is at 19/20, with the remaining hard miss caused by an ambiguous annotation. A third tier should expose repeatable semantic failures on unused official screenshots without changing boxes or tolerances.
+- **Trade-off:** [Brutal grounding uses a hand-reviewed official-image tier](../architecture/trade-offs.md#2026-12-22--brutal-grounding-uses-a-hand-reviewed-official-image-tier).
+- **Change:** Added `manifest.brutal.json` (20 cases), 20 screenshots under `images/osworld-g-brutal/`, `brutal-selection.json`, deterministic `build-brutal.mjs`, bilingual README/NOTICE/changelog, and a contract test proving image/case disjointness, exact reviewed instruction order, valid PNG dimensions, semantic size extremes and absence of 1–3 px label noise.
+- **Eval:** `node --experimental-strip-types --test test/benchmark-domains.test.ts` → **13/13**; full `npm test` → **1805/1805**; `npm run typecheck` passes; `npm run lint:tests` → **221 files clean**; `npm run gate` → **PASS** (baseline unchanged); `node benchmark/grounding/build-brutal.mjs --source /private/tmp/osworld-g.json --images /private/tmp/osworld-candidates --check` → **20 cases**.
+- **Benchmark run:** command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`; dataset `clone-grounding-brutal` version `2026-12-22.osworld-g.brutal.20`, split `brutal`, 20 cases, repeat 2, inclusive-box hit@1; result `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-59-30-247Z.json`. **hit@1 14/20 (70%, 95% CI 0.481–0.855)**, attempts **29/40 (72.5%, CI 0.572–0.839)**, format **39/40**, pass-all **65%**, variance **0.161875**, average tool calls **2**, tool errors **0**, average duration **17,460 ms**, p50 **9,164 ms**.
+- **Execution chain:** Downloaded the pinned official annotation snapshot, excluded the existing 40 images, ranked and reviewed 60 candidates, rejected 1–3 px caret labels as annotation noise, and visually shortlisted 32 cases. Selected 20 across text insertion, scrolling, panel controls, tables, sliders and app chrome. Ran the full repeat-2 baseline once; no prompt or box was changed after seeing results.
+- **Pros:** The tier drops from the 19/20 hard ceiling to 14/20 with a 48–85% confidence interval, has 29/40 attempt accuracy, and exposes stable semantic misses rather than synthetic transformations.
+- **Cons / next time:** One case timed out at 180 s, and some failures may still be instruction ambiguity. The tier is not itself an optimization; no harness behavior changed. Optimize only generic recurring chains and keep the manifest fixed.
+- **Reversal condition:** Replace or retire the tier if a repeat-2 baseline reaches 17/20 or failures are dominated by ambiguous boxes rather than repeatable agent behavior.
+
 ### 2026-12-22 — Finder-safe Tesseract resolution keeps local OCR available
 
 - **Goal / hypothesis:** A Finder-launched macOS app can inherit a path without Homebrew. Resolving Tesseract to an executable absolute path before `spawn`, while accepting an explicit override, should preserve `table_cell_point` outside the development shell without adding a shell or hidden fallback.

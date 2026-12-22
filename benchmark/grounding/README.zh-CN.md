@@ -16,11 +16,19 @@
 覆盖文本光标位置、滑块端点、表格单元格角点、极小关闭按钮、复选框与密集工具栏。使用
 `--manifest benchmark/grounding/manifest.hard.json` 运行。
 
+`manifest.brutal.json` 是第三个互不重叠的 20 题 tier，从 60 张人工审核过、此前未使用的
+截图中选出。它保留上游指令和标注框，拒绝 1–3 px 标注噪声，目标集中在语义边界：精确文本
+插入、滚动触发条、面板收合箭头、滑块与拖拽手柄、密集表格行列标题、嵌套菜单与外观相似的
+控件。`brutal-selection.json` 记录审核过的指令集合，`build-brutal.mjs` 可从固定上游标注
+文件确定性重建 manifest。Clone AI 初始 repeat=2 基线为 **14/20 hit@1（70%）**、
+**29/40 尝试（72.5%）**，说明该 tier 有真实提升空间。
+
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.hard.json
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.brutal.json
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
@@ -49,7 +57,7 @@ Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image
 
 ## 上游来源
 
-- OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片与
-  20 题 hard tier，署名与许可见 [NOTICE.md](NOTICE.md)。
+- OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片、
+  hard 与 brutal tier，署名与许可见 [NOTICE.md](NOTICE.md)。
 - ScreenSpot / ScreenSpot-Pro、OSWorld-G 与 OSWorld——schema 继续兼容它们的标注，
   可供后续切片使用。

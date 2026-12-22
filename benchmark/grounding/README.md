@@ -22,11 +22,22 @@ for the development slice). It covers text-cursor placement, slider ends,
 table-cell corners, tiny close buttons, checkboxes and dense toolbars. Use
 `--manifest benchmark/grounding/manifest.hard.json` to run it.
 
+`manifest.brutal.json` is a third disjoint 20-case tier selected from 60
+visually reviewed, previously unused screenshots. It keeps upstream
+instructions and boxes, rejects 1–3 px label noise, and targets semantic edges:
+exact text insertion, scroll-trigger strips, panel-collapse arrows, sliders and
+grips, dense table row/column headers, nested menus and duplicate-looking
+controls. `brutal-selection.json` records the reviewed instruction set and
+`build-brutal.mjs` deterministically rebuilds the manifest from the pinned
+upstream annotation file. The initial Clone AI repeat-2 baseline is **14/20
+hit@1 (70%)** and **29/40 attempts (72.5%)**, so the tier has real headroom.
+
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.hard.json
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.brutal.json
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
@@ -66,7 +77,7 @@ authoritative `CLONE_AI_TESSERACT_BIN=/absolute/path/to/tesseract` override.
 ## Upstream sources
 
 - OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for
-  the 20-case development slice and 20-case hard tier with attribution in
+  the 20-case development, hard and brutal slices with attribution in
   [NOTICE.md](NOTICE.md).
 - ScreenSpot / ScreenSpot-Pro, OSWorld-G and OSWorld — the schema remains
   compatible with their annotations for future slices.

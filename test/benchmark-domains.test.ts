@@ -91,6 +91,63 @@ test("grounding hard tier has 20 disjoint tiny-target cases that are materially 
   }
 });
 
+test("grounding brutal tier adds 20 disjoint semantic-edge cases from reviewed upstream images", async () => {
+  const root = join(process.cwd(), "benchmark", "grounding");
+  const development = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as GroundingManifest;
+  const hard = JSON.parse(await readFile(join(root, "manifest.hard.json"), "utf8")) as GroundingManifest;
+  const brutal = JSON.parse(await readFile(join(root, "manifest.brutal.json"), "utf8")) as GroundingManifest & {
+    selection: { excludedManifests: string[]; rule: string; reviewedCandidates: number };
+  };
+  const selection = JSON.parse(await readFile(join(root, "brutal-selection.json"), "utf8")) as {
+    instructions: string[];
+    excludedManifests: string[];
+  };
+  assert.equal(brutal.cases.length, 20);
+  assert.equal(new Set(brutal.cases.map((item) => item.id)).size, 20);
+  assert.equal(new Set(brutal.cases.map((item) => item.image)).size, 20);
+  assert.deepEqual(brutal.cases.map((item) => item.instruction), selection.instructions);
+  assert.deepEqual(brutal.selection.excludedManifests, selection.excludedManifests);
+  assert.match(brutal.selection.rule, /short side is below 4 px/);
+  assert.ok(brutal.selection.reviewedCandidates >= brutal.cases.length);
+
+  const occupied = new Set([
+    ...development.cases.map((item) => item.image.split("/").pop()),
+    ...hard.cases.map((item) => item.image.split("/").pop()),
+  ]);
+  assert.ok(brutal.cases.every((item) => {
+    const image = item.image.split("/").pop();
+    return image !== undefined && !occupied.has(image);
+  }));
+
+  const dimensions = brutal.cases.map((item) => {
+    const [x1, y1, x2, y2] = item.bbox;
+    const width = x2 - x1;
+    const height = y2 - y1;
+    return {
+      area: width * height,
+      minimumSide: Math.min(width, height),
+      aspect: Math.max(width / height, height / width),
+    };
+  });
+  assert.ok(dimensions.every((item) => item.minimumSide >= 4));
+  assert.ok(Math.min(...dimensions.map((item) => item.minimumSide)) < 6);
+  assert.ok(Math.max(...dimensions.map((item) => item.minimumSide)) >= 16);
+  assert.ok(Math.max(...dimensions.map((item) => item.aspect)) >= 5);
+
+  for (const item of brutal.cases) {
+    assert.ok(item.instruction.length >= 10, `${item.id} instruction too short`);
+    assert.ok(existsSync(join(root, item.image)), `${item.id} image is missing`);
+    const [x1, y1, x2, y2] = item.bbox;
+    const [width, height] = item.size;
+    assert.ok(x1 >= 0 && y1 >= 0 && x2 > x1 && y2 > y1, `${item.id} has an invalid box`);
+    assert.ok(x2 <= width && y2 <= height, `${item.id} box exceeds the image`);
+    const image = await readFile(join(root, item.image));
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${item.id} is not a PNG`);
+    assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [width, height], `${item.id} size differs from PNG`);
+    assert.ok(image.length > 10_000, `${item.id} image is unexpectedly small`);
+  }
+});
+
 test("persistence has 20 diverse scenarios and order-aware scoring", async () => {
   const manifest = JSON.parse(await readFile(join(process.cwd(), "benchmark", "persistence", "manifest.json"), "utf8")) as PersistenceManifest;
   assert.equal(manifest.scenarios.length, 20);
