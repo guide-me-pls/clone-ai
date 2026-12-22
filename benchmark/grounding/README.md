@@ -43,10 +43,11 @@ baseline does not receive `view_image`.
 
 `--image-tools` is an opt-in Clone AI harness mode. The model may call its
 read-only `view_image` tool on the current in-memory attachment; the tool clamps
-and expands small or narrow crops, enlarges PNG output to at most 1024 px on
-the long side, returns the exact display-to-original coordinate mapping, and
-stops offering the tool after three crops. Only the newest crop stays as an
-image part on the provider wire; earlier crops keep their mapping text. The
+and expands tiny or narrow crops, preserves explicit crops down to 64 px per
+side, enlarges PNG output to at most 1024 px on the long side, returns the
+exact display-to-original coordinate mapping, and stops offering the tool after
+three crops. Only the newest crop stays as an image part on the provider wire;
+earlier crops keep their mapping text. The
 report records `imageTools`, `hit@1`, the attempt-level pass rate, Wilson
 intervals, parse-format rate, `toolCallRate`, `averageToolCalls`, `toolErrors`,
 `averageDurationMs`, `p50DurationMs`, per-dimension checks and pass^k
@@ -55,6 +56,7 @@ consistency.
 ## Upstream sources
 
 - OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for
-  the 20-case slice with attribution in [NOTICE.md](NOTICE.md).
+  the 20-case development slice and 20-case hard tier with attribution in
+  [NOTICE.md](NOTICE.md).
 - ScreenSpot / ScreenSpot-Pro, OSWorld-G and OSWorld — the schema remains
   compatible with their annotations for future slices.

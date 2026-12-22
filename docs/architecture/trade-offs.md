@@ -12996,3 +12996,34 @@ the capability frontier.
 ambiguous annotations or otherwise not visually solvable; widen a box only
 with upstream evidence. If the hard tier later saturates, add another harder
 tier or a different interaction modality rather than relaxing this slice.
+
+## 2026-12-22 — view_image honors tight crops down to 64 px for tiny targets
+
+**Decision.** Lower the explicit `view_image` crop floor from 320 px to 64 px
+per side, keep the 2:1 maximum aspect ratio, the 1024 px long-side output and
+the three-crop/latest-image-only limits, and tell the model that sub-20 px
+targets (slider ends, cursors, cell corners, tiny buttons) can use a second
+tight verification crop around its first estimate before answering.
+
+**Evidence.** The 20-case hard tier scores 13/20 hit@1 and 25/40 attempts at
+repeat 2 while development is 20/20, with failures concentrated in 0.4–17 px
+coordinate misses. In the baseline, `KBF8QQ7CCW-1` requested a 300×60 slider
+band that was expanded to 320×320, diluting vertical precision; cursor and
+counter tasks (`yovSxyKnIa-0`, `DDWOR3T8WC-0`, `5NVELD6PT4-0`) similarly
+missed by a few pixels. A 64 px crop enlarged to 1024 px gives 16×
+magnification instead of 3.2×, while still leaving room for three crops and a
+2:1 context ratio.
+
+**Alternatives rejected.** (a) Relax hard-tier boxes or scoring. That would
+hide the precision gap the tier exists to measure. (b) Raise crop output back
+to 2048 px. Earlier multi-image experiments showed worse model coordinate
+tracking and slower calls at 2048 px; 1024 px fixed 7/8 old failures versus
+4/8 at 2048 px. (c) Allow extreme aspect ratios. The earlier skinny-crop probe
+misestimated coordinates; keeping 2:1 preserves stable mapping. (d) Add
+slider/cursor wording only to the grounding prompt. That would be benchmark
+overfitting rather than a general image-tool improvement.
+
+**Reversal condition.** Revert the 64 px floor if the development slice drops
+below 20/20 hit@1, if hard-tier repeat-2 accuracy does not improve over 13/20
+and 25/40, or if tiny crops cause loop/latency regressions without accuracy
+gain. Revisit the 2:1 aspect cap if tight crops still lose target context.
