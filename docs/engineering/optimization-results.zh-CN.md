@@ -13,8 +13,8 @@
 
 ## 2026-12-23 —— 滚动条轨道几何定位解决菜单自动滚动触发题
 
-- **主张。** `scrollbar_track_point` 解决了提示词规则 4 次尝试全部失败的菜单自动滚动触发题，返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，且在其余 563 条上游 OSWorld-G 指令上零误预检。
-- **证据。** 在 `benchmark/grounding/images/osworld-g-brutal/Dd5jH9nufm.png` 上的确定性工具输出；`test/scrollbar-track-point.test.ts` 在合成 PNG 和真实截图上均通过且不依赖 Tesseract。`parseTrackTriggerDirection` 在全部 564 条上游指令中只匹配 `Dd5jH9nufm-0` 与 `Dd5jH9nufm-1`。
+- **主张。** `scrollbar_track_point` 解决了提示词规则 4 次尝试全部失败的菜单自动滚动触发题，返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，并在完整 live brutal 中以 **2/2** 通过（**19/20 hit@1，95%**），同时在其余 563 条上游 OSWorld-G 指令上零误预检。
+- **证据。** 在最新 `main` + 本分支上的完整 repeat=2：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json`——hit@1 **19/20（95%，CI 0.764–0.991）**，尝试 36/40（90%），p50 6.0 秒；`Dd5jH9nufm` 两次均为 `[395,649]`。`test/scrollbar-track-point.test.ts` 在合成 PNG 和真实截图上均通过且不依赖 Tesseract。`parseTrackTriggerDirection` 在全部 564 条上游指令中只匹配 `Dd5jH9nufm-0` 与 `Dd5jH9nufm-1`。完整 `npm test`：**2048/2048**。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--菜单自动滚动触发区使用滚动条轨道几何) · [执行链路](optimizations.zh-CN.md#2026-12-23--滚动条轨道几何定位菜单自动滚动触发区)。
 
 ## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
