@@ -231,6 +231,12 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Run command `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`; original checkout clean, 0 out-of-scope edits. Old-oracle grade **0/12** (all on `assert keep_alive == "1m"`, Worker used `"2m"`); scratch copy with only `2m`→`1m` **12/12**; corrected oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` controls: `before` **0/12**, `known` **12/12**, candidate **12/12 resolved**. Records: `.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/` (`report.json`, `grades/`, `controls/`, `manifest.20261222-pit-keepalive.json`, `benchmark-run.md`). Deterministic checks: `test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**; full `npm test` **1795/1795**, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (call contract, PIT keep-alive) · [Execution and Benchmark run](optimizations.md).
 
+## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
+
+- **Claim.** `table_cell_point` no longer depends on the development shell's PATH: with only `/usr/bin:/bin`, the resolver finds `/opt/homebrew/bin/tesseract`; an explicit `CLONE_AI_TESSERACT_BIN` is authoritative and fails clearly when it is not executable.
+- **Evidence.** Focused image/OCR tests **11/11**; full `npm test` **1804/1804**; `npm run typecheck`; `npm run lint:tests` **221 files clean**; `npm run gate` **PASS** with the baseline unchanged. A direct resolver call under the minimal PATH returned `/opt/homebrew/bin/tesseract`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path) · [Execution](optimizations.md#2026-12-22--finder-safe-tesseract-resolution-keeps-local-ocr-available).
+
 ## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
 
 - **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.

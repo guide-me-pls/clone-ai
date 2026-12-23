@@ -14,6 +14,7 @@
  * 路径；失败时回退到视觉工具。
  */
 import { spawn } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
 
 import type { AgentToolSpec } from "../../agent/loop.ts";
 import { imageDimensions } from "../image-crop.ts";
@@ -57,6 +58,50 @@ export interface TableCellPointToolOptions {
   images: ReadonlyArray<TableOcrImage>;
   instruction: string;
   ocr?: TableOcr;
+}
+
+export interface TesseractBinaryOptions {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  isExecutable?: (path: string) => boolean;
+}
+
+function executableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve Tesseract without relying on the PATH inherited by a GUI app.
+ * 不依赖 GUI 应用继承的 PATH 来解析 Tesseract。
+ */
+export function resolveTesseractBinary(options: TesseractBinaryOptions = {}): string {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const isExecutable = options.isExecutable ?? executableFile;
+  const configured = env.CLONE_AI_TESSERACT_BIN?.trim();
+  if (configured !== undefined && configured.length > 0) {
+    if (configured.includes("\0") || !isExecutable(configured)) {
+      throw new Error("CLONE_AI_TESSERACT_BIN must name an executable file.");
+    }
+    return configured;
+  }
+  if (platform === "darwin") {
+    for (const candidate of [
+      "/opt/homebrew/bin/tesseract",
+      "/usr/local/bin/tesseract",
+      "/opt/local/bin/tesseract",
+      "/usr/bin/tesseract",
+    ]) {
+      if (isExecutable(candidate)) return candidate;
+    }
+  }
+  return platform === "win32" ? "tesseract.exe" : "tesseract";
 }
 
 function finite(value: string): number | undefined {
@@ -201,7 +246,14 @@ export function resolveTableCellPoint(
 
 function runTesseract(image: TableOcrImage, signal: AbortSignal): Promise<string> {
   return new Promise((resolveRun, reject) => {
-    const child = spawn("tesseract", ["stdin", "stdout", "tsv", "-l", "eng", "--psm", "6"], {
+    let binary: string;
+    try {
+      binary = resolveTesseractBinary();
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
+    const child = spawn(binary, ["stdin", "stdout", "tsv", "-l", "eng", "--psm", "6"], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";

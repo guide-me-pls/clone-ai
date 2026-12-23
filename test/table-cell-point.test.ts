@@ -5,6 +5,7 @@ import {
   parseTableCellReference,
   parseTableOcrTokens,
   resolveTableCellPoint,
+  resolveTesseractBinary,
   tableCellPointTool,
 } from "../src/main-agent/tools/table-cell-point.ts";
 
@@ -71,4 +72,36 @@ test("table_cell_point returns the resolved OCR point and falls back with an OCR
   const missingResult = await missing.run({}, { toolCallId: "table-2", signal: new AbortController().signal });
   assert.equal(missingResult.isError, true);
   assert.match(missingResult.content, /use view_image/i);
+});
+
+test("Tesseract resolves from absolute macOS candidates with a minimal GUI PATH", () => {
+  const checked: string[] = [];
+  const binary = resolveTesseractBinary({
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "darwin",
+    isExecutable: (path) => {
+      checked.push(path);
+      return path === "/opt/homebrew/bin/tesseract";
+    },
+  });
+  assert.equal(binary, "/opt/homebrew/bin/tesseract");
+  assert.deepEqual(checked, ["/opt/homebrew/bin/tesseract"]);
+});
+
+test("the explicit Tesseract override is authoritative and invalid paths fail clearly", () => {
+  const overridden = resolveTesseractBinary({
+    env: { PATH: "", CLONE_AI_TESSERACT_BIN: "/custom/bin/tesseract" },
+    platform: "darwin",
+    isExecutable: (path) => path === "/custom/bin/tesseract",
+  });
+  assert.equal(overridden, "/custom/bin/tesseract");
+
+  assert.throws(
+    () => resolveTesseractBinary({
+      env: { PATH: "/usr/bin:/bin", CLONE_AI_TESSERACT_BIN: "/missing/tesseract" },
+      platform: "darwin",
+      isExecutable: () => false,
+    }),
+    /CLONE_AI_TESSERACT_BIN must name an executable file/,
+  );
 });

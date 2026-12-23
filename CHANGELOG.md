@@ -459,6 +459,19 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Local OCR works from Finder-launched apps
+
+`table_cell_point` now resolves Tesseract through an explicit
+`CLONE_AI_TESSERACT_BIN` override, then common executable locations on macOS,
+without invoking a shell. This keeps OCR available when a desktop launch does
+not inherit Homebrew's PATH; invalid overrides return a clear fallback error.
+
+### Finder 启动的应用也能使用本地 OCR
+
+`table_cell_point` 现在先使用显式 `CLONE_AI_TESSERACT_BIN`，再检查 macOS 常见可执行
+位置，且不调用 shell。桌面启动不继承 Homebrew PATH 时 OCR 仍可用；无效覆盖项会返回
+明确的回退错误。
+
 ### Local OCR resolves dense spreadsheet cells and hard grounding reaches 19/20
 
 Added `table_cell_point`, an opt-in local-OCR tool for explicit cell references.

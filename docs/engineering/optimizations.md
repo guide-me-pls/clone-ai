@@ -595,6 +595,18 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** The holdout has only eight tasks (8/8 gives a 95% Wilson interval of 0.61–1.00) and one model; no score gain was available on short UI tasks, so the browser-check value is unproven until harder tasks are added; grounding remains model-limited and needed a full run before judging.
 - **Reversal condition:** See each trade-off entry: revisit browser verification when harder holdout tasks fail in ways self-written assertions catch, or make it opt-in/cheap.
 
+### 2026-12-22 — Finder-safe Tesseract resolution keeps local OCR available
+
+- **Goal / hypothesis:** A Finder-launched macOS app can inherit a path without Homebrew. Resolving Tesseract to an executable absolute path before `spawn`, while accepting an explicit override, should preserve `table_cell_point` outside the development shell without adding a shell or hidden fallback.
+- **Trade-off:** [Local OCR finds Tesseract without relying on a GUI PATH](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path).
+- **Change:** Added `resolveTesseractBinary`: an authoritative `CLONE_AI_TESSERACT_BIN`, executable-file checks for `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` and `/usr/bin`, then a bare PATH lookup on macOS. The resolved string goes directly to `spawn`; no shell is invoked. Updated grounding README pairs and the bilingual changelog.
+- **Eval:** `node --experimental-strip-types --test test/table-cell-point.test.ts test/view-image.test.ts` → **11/11**; full `npm test` → **1804/1804**; `npm run typecheck` passes; `npm run lint:tests` → **221 files clean**; `npm run gate` → **PASS** (baseline unchanged). A real resolver call with `PATH=/usr/bin:/bin` returned `/opt/homebrew/bin/tesseract`.
+- **Benchmark run:** not applicable. The change only alters executable discovery; on this machine it resolves the same `/opt/homebrew/bin/tesseract` already used by shell-launched benchmark runs, so no model-scored path changed. The pre-fix failure is the minimal-PATH unit case, not a capability benchmark.
+- **Execution chain:** Inspected the bare `spawn("tesseract")`, designed a no-shell resolver with test seams, wrote the bilingual trade-off, added focused tests for minimal PATH and invalid overrides, then ran focused/full/static/gate checks. No subagent or model call was used.
+- **Pros:** Finder-like PATH now finds the installed binary; explicit invalid configuration fails clearly; the normal shell benchmark still uses the same executable and remains unchanged.
+- **Cons / next time:** The absolute candidate list is macOS-specific, though the override works everywhere. A packaged build still needs a release check that the intended Tesseract and language data are present. Cache resolution only if per-call stat probes ever show measurable latency.
+- **Reversal condition:** Remove the macOS probes if packaged application launches reliably carry a complete PATH, if every supported installation can provide the override, or if probing adds measured startup delay.
+
 ### 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
 
 - **Goal / hypothesis:** Dense spreadsheet cells should not be solved by asking the vision model to count rows and columns. The screenshot already contains row numbers and column headers; using local OCR on those labels should produce a deterministic cell corner, improve UWWK and reduce long reasoning.
