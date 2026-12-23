@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run one prompt through Clone AI's own runtime in a workspace; used by the
 // UI and persistence runners as `--agent clone-ai`.
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
@@ -22,9 +22,11 @@ const model = flag("model");
 const effort = flag("effort", "high") ?? "high";
 const timeoutMs = Number(flag("timeout-ms", "240000"));
 const givenHome = flag("home");
+const tracePath = flag("trace");
+const imageToolsEnabled = !args.includes("--no-image-tools");
 const imagePaths = flagAll("image");
 if (workspace === undefined || prompt === undefined || model === undefined) {
-  console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]...");
+  console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]... [--no-image-tools] [--trace FILE]");
   process.exit(2);
 }
 // A benchmark task owns one temporary workspace. Restricting the process keeps
@@ -58,12 +60,24 @@ const images = await Promise.all(imagePaths.map(async (path) => ({
 })));
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
+const completedTools: Array<{ tool: string; isError?: boolean; denied?: boolean; durationMs?: number }> = [];
 try {
   const result = await runMainAgentQuery(home, prompt, {
     source: "companion",
     workspacePath: workspace,
     auditHome: home,
     signal: controller.signal,
+    onToolEvent: (event) => {
+      if (event.phase === "completed") {
+        completedTools.push({
+          tool: event.tool,
+          ...(event.isError === undefined ? {} : { isError: event.isError }),
+          ...(event.denied === undefined ? {} : { denied: event.denied }),
+          ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
+        });
+      }
+    },
+    ...(imageToolsEnabled ? {} : { imageTools: false }),
     ...(images.length > 0 ? { images } : {}),
   });
   if (result.reply) process.stdout.write(result.reply);
@@ -73,6 +87,9 @@ try {
   process.exitCode = 1;
 } finally {
   clearTimeout(timer);
+  if (tracePath !== undefined) {
+    await writeFile(tracePath, `${JSON.stringify({ tools: completedTools }, null, 2)}\n`, "utf8").catch(() => undefined);
+  }
   built.close();
   if (givenHome === undefined) await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
 }

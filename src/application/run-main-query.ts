@@ -21,6 +21,10 @@ import { beginMainAgentTurn, finishMainAgentTurn } from "../main-agent/turn-audi
 import { skillRootsFor } from "../skills/skill-loader.ts";
 import type { OwnerQuestionBroker } from "../main-agent/owner-questions.ts";
 import { beginInvocation, type InvocationCaller, type InvocationSurface } from "../audit/invocation-ledger.ts";
+import { createJournalStore } from "../core/sqlite-journal.ts";
+import { recordConversationTurn } from "../memory/conversation-memory-pipeline.ts";
+import { miningModeFromEnvironment, shouldMine } from "../memory/mining-policy.ts";
+import { logJson } from "../observability/json-log.ts";
 
 export interface MainAgentQueryResult {
   reply: string;
@@ -41,6 +45,8 @@ export interface MainAgentQueryOptions {
   auditHome?: string;
   /** Images the owner attached to this turn. 所有者在本回合附带的图片。 */
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
+  /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
+  imageTools?: boolean;
   /**
    * Text documents the owner attached to this turn. Their bodies reach the
    * model in this turn only; the ledger keeps a manifest, not the contents.
@@ -172,6 +178,7 @@ export async function runMainAgentQuery(
           ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
           ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
           ...(options.images === undefined ? {} : { images: options.images }),
+          ...(options.imageTools === undefined ? {} : { imageTools: options.imageTools }),
           ...(options.documents === undefined ? {} : { documents: options.documents }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),
@@ -189,6 +196,23 @@ export async function runMainAgentQuery(
       },
     ), conversationId);
     if (result.error === undefined) {
+      if (shouldMine(text, miningModeFromEnvironment())) {
+        const journal = createJournalStore(dataDirectory);
+        try {
+          await recordConversationTurn(journal, {
+            session: conversationId,
+            objective: text,
+            turns: [{ at: new Date().toISOString(), speaker: "user", text }],
+          });
+        } catch (error: unknown) {
+          logJson("warn", "conversation memory request failed", {
+            error: error instanceof Error ? error.message : String(error),
+            conversationId,
+          });
+        } finally {
+          (journal as { close?: () => void }).close?.();
+        }
+      }
       await audit.complete(result);
     } else {
       await audit.fail(new Error(result.error));

@@ -43,6 +43,10 @@ test("the desktop HTML marks chrome so config.locale can replace it", async () =
   assert.match(js, /api\/mobile\/whatsapp/);
   assert.match(js, /function saveWhatsAppBinding/);
   assert.match(js, /function plainPreview/);
+  assert.match(html, /id="workbench-modal"/);
+  assert.match(html, /data-workbench-tab="deliverables"/);
+  assert.match(js, /api\/workbench/);
+  assert.match(js, /function openWorkbench/);
   assert.doesNotMatch(js, /agent-auto-mode|data-agent-auto-mode/);
 });
 

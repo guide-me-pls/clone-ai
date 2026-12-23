@@ -1,0 +1,678 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-17T08:10:03.924Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4",
+    "tasks": [
+      {
+        "id": "batch-import-conflicts",
+        "source": "challenge",
+        "capability": "cross-module-feature",
+        "promptHash": "34ad56bf0518696f3b23f967183e12fd106cf046b32a9578df2d75a7a7492df5"
+      },
+      {
+        "id": "invoice-schema-migration",
+        "source": "routine",
+        "capability": "schema-migration",
+        "promptHash": "970f155d7b521cc945c48a7dafdbe8d4a9df6cae1210e439996ae8068fce8ea0"
+      },
+      {
+        "id": "async-provider-fallback",
+        "source": "challenge",
+        "capability": "asynchronous-recovery",
+        "promptHash": "44b941a948990b4f6e7e78e9dfd96a529c64de055e071748c930adff084d548d"
+      },
+      {
+        "id": "dependency-order-cycles",
+        "source": "challenge",
+        "capability": "dependency-graph",
+        "promptHash": "d4b49b7a9bd11695acb3cf6c277c3143ce4d80eeaad366ebe8b0f4c54328968b"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "bb7700e9ad4999ccbb83591198defd6b464dff42",
+    "dirty": true
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/minimax/MiniMax-M4",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 600000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "max",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "max",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "7c180fcf0c3e8c21bcb258103b2ae73c4f0cc4d5b0f916c3bad8bfbd1db450c5",
+    "evaluatorVersion": "fd309c4f9208950f94c3c888ab7f2300c95ffa978a7f0d248bb27fba5cdb965a",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "max"
+    },
+    "repeat": 1,
+    "concurrency": 2
+  },
+  "qualifications": [
+    {
+      "taskId": "batch-import-conflicts",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "invoice-schema-migration",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "async-provider-fallback",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "dependency-order-cycles",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "batch-import-conflicts",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "providerErrors": [],
+      "tokens": 35425,
+      "durationMs": 85764,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "list_directory",
+          "find_files",
+          "read_file",
+          "read_file",
+          "read_file",
+          "search_text",
+          "list_directory",
+          "search_text",
+          "search_text",
+          "edit_file",
+          "edit_file",
+          "read_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "fe13c177-6806-403c-86dc-4bbc04b6a911",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（fe13c177-6806-403c-86dc-4bbc04b6a911）。"
+      },
+      "patch": {
+        "src/import.mjs": "import { normalizeRow } from \"./row.mjs\";\n\nexport function importRows(rows) {\n  const accepted = [];\n  const rejected = [];\n  const amounts = new Map();\n  for (const [index, row] of rows.entries()) {\n    const result = normalizeRow(row);\n    if (result === undefined) {\n      rejected.push({ index, reason: \"invalid\" });\n      continue;\n    }\n    if (!amounts.has(result.key)) {\n      amounts.set(result.key, result.amount);\n      accepted.push(result);\n    } else if (amounts.get(result.key) !== result.amount) {\n      rejected.push({ index, reason: \"conflict\" });\n    }\n  }\n  return { accepted, rejected };\n}\n",
+        "src/row.mjs": "const AMOUNT_PATTERN = /^[0-9]+$/;\n\nexport function normalizeRow(row) {\n  if (typeof row?.key !== \"string\" || typeof row.amount !== \"string\") return undefined;\n  const key = row.key.trim().toLowerCase();\n  const text = row.amount.trim();\n  if (key === \"\" || !AMOUNT_PATTERN.test(text)) return undefined;\n  const amount = Number(text);\n  if (!Number.isSafeInteger(amount)) return undefined;\n  return { key, amount };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "invoice-schema-migration",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 18215,
+      "durationMs": 40228,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "20e3b9f5-2b44-4f23-adba-7a77c0dd0da3",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（20e3b9f5-2b44-4f23-adba-7a77c0dd0da3）。"
+      },
+      "patch": {
+        "src/invoice.mjs": "export function readInvoice(record) {\n  const cents = record.amountCents !== undefined ? record.amountCents : record.cents;\n  if (cents === undefined) throw new Error(\"missing amount\");\n  return { id: record.id, cents, currency: record.currency ?? \"USD\" };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "async-provider-fallback",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 11,
+      "modelResponses": 11,
+      "providerErrors": [],
+      "tokens": 78330,
+      "durationMs": 47938,
+      "trace": {
+        "tools": [
+          "read_file",
+          "find_files",
+          "read_file",
+          "get_authority",
+          "find_project",
+          "dispatch_task",
+          "read_file"
+        ],
+        "workerTools": [
+          "read_file",
+          "list_directory",
+          "edit_file",
+          "read_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "62ec202a-88d5-441e-9468-ea184fce3a2d",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已完成，只改了 `src/fetch.mjs`（`src/scenario.mjs` 未动）。 ```js export async function loadRecords(readPrimary, readBackup) { try { return await readPrimary(); } catch (error) { if (error && error.code === 'E_TEMPORARY') { return readBackup(); } throw"
+      },
+      "patch": {
+        "src/fetch.mjs": "export async function loadRecords(readPrimary, readBackup) {\n  try {\n    return await readPrimary();\n  } catch (error) {\n    if (error && error.code === 'E_TEMPORARY') {\n      return readBackup();\n    }\n    throw error;\n  }\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "dependency-order-cycles",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 19135,
+      "durationMs": 53312,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "list_directory",
+          "search_text",
+          "list_directory",
+          "read_file",
+          "find_files",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "316999a1-cefb-443b-a899-dfbdceacd952",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（316999a1-cefb-443b-a899-dfbdceacd952）。"
+      },
+      "patch": {
+        "src/graph.mjs": "export function buildOrder(manifest, targets) {\n  const order = [];\n  const done = new Set();\n  const visiting = new Set();\n\n  const visit = (name) => {\n    if (done.has(name)) return;\n    if (visiting.has(name)) throw new Error(`cycle: ${name}`);\n    if (!Object.prototype.hasOwnProperty.call(manifest, name)) {\n      throw new Error(`unknown task: ${name}`);\n    }\n\n    visiting.add(name);\n    const dependencies = manifest[name];\n    for (const dependency of Array.isArray(dependencies) ? dependencies : []) {\n      visit(dependency);\n    }\n    visiting.delete(name);\n\n    done.add(name);\n    order.push(name);\n  };\n\n  for (const target of targets) {\n    visit(target);\n  }\n\n  return order;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 4,
+    "evaluated": 4,
+    "resolved": 4,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 4,
+      "n": 4,
+      "rate": 1,
+      "low": 0.5101091635454027,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 50625,
+    "p90Ms": 85764,
+    "modelRequests": 32,
+    "tokens": 151105,
+    "byTask": {
+      "batch-import-conflicts": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "invoice-schema-migration": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "async-provider-fallback": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "dependency-order-cycles": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T08:12:26.190Z"
+}

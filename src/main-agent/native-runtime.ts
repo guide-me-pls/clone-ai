@@ -14,12 +14,16 @@
  * 而不是静默切换。
  */
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 
 import type { ModelUsage, Run } from "../core/contracts.ts";
 import {
+  estimateMessages,
+  isRetryableModelError,
   runAgentLoop,
   toProviderToolName,
   type AgentContentPart,
+  type AgentHooks,
   type AgentLoopResult,
   type AgentMessage,
   type AgentModel,
@@ -31,11 +35,19 @@ import { Type } from "typebox";
 import { compileMainAgentPrompt } from "./prompt.ts";
 import { formatOwnerAnswer, type OwnerQuestionBroker } from "./owner-questions.ts";
 import { loadSkills, skillInvocation, skillListing, type SkillDefinition } from "../skills/skill-loader.ts";
-import { McpHost, type McpServerConfig } from "../mcp/mcp-host.ts";
-import { frameMcpOutput } from "../workers/mcp-client.ts";
+import { loadCommandHooks } from "../agent/command-hooks.ts";
+import {
+  enabledServers,
+  loadMcpConfigSync,
+  McpClient,
+  mcpToolSpecs,
+  MCP_CONFIG_FILE,
+} from "../workers/mcp-client.ts";
+import { decideTool } from "../workers/native-agent-worker.ts";
 import { dispatchTaskTool } from "./tools/dispatch-task.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
+import { accountContext } from "./context-accounting.ts";
 import { composeAttachedDocuments, type DocumentAttachment } from "./attachments.ts";
 import { TokenCalibrator } from "../agent/token-estimate.ts";
 import { recordPromptSnapshot } from "./prompt-snapshot.ts";
@@ -43,10 +55,12 @@ import {
   beginMainAgentTurn,
   finishMainAgentTurn,
   readMainAgentTurnRecords,
+  recordContextAccounting,
   recordContextCompaction,
   recordNativeHistorySearch,
   recordNativeToolCompleted,
   recordNativeToolStarted,
+  recordQueuedMainAgentInput,
   type MainAgentTurnContext,
   type MainAgentTurnSource,
 } from "./turn-audit.ts";
@@ -57,11 +71,81 @@ import { mainAgentRunConversations } from "./run-triggers.ts";
 import { formatHistorySearch, searchOwnerHistory, type HistorySearchScope } from "./history-search.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { readMainAgentEffortPreference } from "./model-preferences.ts";
-import { CloneConfigStore } from "../config/clone-config.ts";
+import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
+import { boundedMessage, errorStatus, isRouteRetryableError, orderedProfiles, resolveMainAgentEndpoints, type ModelRouteAttempt, type RouteEndpoint, } from "../workers/model-routing.ts";
+import { logJson } from "../observability/json-log.ts";
+import { registerActiveTurnInput } from "./active-turn-input.ts";
+import { formatQueuedInput } from "./turn-input-queue.ts";
+import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
+import { parseTableLabelRequest, tableLabelPointTool } from "./tools/table-label-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
+const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point"]);
+const IMAGE_POINT_TOOLS = new Set([...DETERMINISTIC_IMAGE_POINT_TOOLS, "view_image"]);
+
+/**
+ * Read the final point from a deterministic image tool result.
+ * 从确定性图片工具结果中读取最终坐标。
+ */
+export function readDeterministicImagePoint(content: string): [number, number] | undefined {
+  const match = /Result JSON:\s*(\{[^\n]+\})/.exec(content);
+  if (match === null) return undefined;
+  try {
+    const parsed = JSON.parse(match[1]!) as { point?: unknown };
+    if (!Array.isArray(parsed.point) || parsed.point.length !== 2) return undefined;
+    const point = parsed.point.map(Number);
+    return point.every(Number.isFinite) ? [point[0]!, point[1]!] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keep a successful deterministic OCR point final for the rest of the turn.
+ * 让成功的确定性 OCR 坐标在剩余回合中保持为最终答案。
+ */
+export function imagePointReplyRequested(text: string): boolean {
+  return /(?:JSON array[\s\S]{0,48}\[\s*x\s*,\s*y\s*\]|click point|original image pixels|像素坐标|坐标\s*\[x\s*,\s*y\])/i.test(text);
+}
+
+/** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
+export function shouldAutoResolveTableLabel(text: string): boolean {
+  return parseTableLabelRequest(text) !== undefined && parseTableCellReference(text) === undefined;
+}
+
+export interface ImagePointGuard {
+  hooks: AgentHooks;
+  record(point: [number, number], tool: string): void;
+  finalPoint(): [number, number] | undefined;
+}
+
+export function imagePointGuardHooks(): ImagePointGuard {
+  let finalPoint: { point: [number, number]; tool: string } | undefined;
+  const record = (point: [number, number], tool: string): void => {
+    finalPoint = { point, tool };
+  };
+  return {
+    hooks: {
+      preToolUse: ({ tool }) => {
+        if (finalPoint === undefined || !IMAGE_POINT_TOOLS.has(tool.name)) return undefined;
+        return {
+          behavior: "deny",
+          reason: `Deterministic OCR from ${finalPoint.tool} already returned the final point [${finalPoint.point[0]}, ${finalPoint.point[1]}]. Do not inspect or revise it; answer with that point verbatim.`,
+        };
+      },
+      postToolUse: ({ tool, result, isError }) => {
+        if (isError || !DETERMINISTIC_IMAGE_POINT_TOOLS.has(tool.name)) return;
+        const point = readDeterministicImagePoint(result.content);
+        if (point !== undefined) record(point, tool.name);
+      },
+    },
+    record,
+    finalPoint: () => finalPoint?.point,
+  };
+}
 
 /**
  * A completed single-file write dispatch does not need another verification
@@ -95,6 +179,8 @@ export interface NativeMainAgentEndpoint {
   model: string;
   apiKey?: string;
   timeoutMs?: number;
+  /** Which owner profile this endpoint came from; absent means the explicit endpoint. 该端点来自哪个所有者 Profile；缺省表示显式端点。 */
+  profileId?: string;
 }
 
 /**
@@ -180,12 +266,14 @@ export interface NativeMainAgentOptions {
   skillRoots?: readonly string[];
   /** The owner-question broker; without it the `ask_owner` tool is not offered. 所有者提问经纪人；没有它就不提供 `ask_owner` 工具。 */
   questions?: OwnerQuestionBroker;
-  /** MCP servers to connect for this turn. 本回合要连接的 MCP 服务器。 */
-  mcpServers?: readonly McpServerConfig[];
   /** Progress for each tool call, for a live timeline. 每次工具调用的进度，用于实时时间线。 */
   onToolEvent?: (event: NativeToolEvent) => void;
   /** Images attached to this turn, sent as OpenAI-style data URLs. 本回合附带的图片，以 OpenAI 风格 data URL 发送。 */
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
+  /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
+  imageTools?: boolean;
+  /** Optional OCR adapter for deterministic spreadsheet tools; production uses local Tesseract. 确定性电子表格工具的可选 OCR 适配器；生产使用本机 Tesseract。 */
+  tableOcr?: TableOcr;
   /** Text documents attached to this turn; their bodies reach the model once. 本回合附带的文本文档；正文只交给模型一次。 */
   documents?: DocumentAttachment[];
   /** What the turn ledger records when it differs from the model text, such as an attachment manifest. 当写入台账的文本不同于模型文本时使用，例如附件清单。 */
@@ -210,6 +298,8 @@ export interface NativeMainAgentOptions {
 /** One tool-call progress event for the interface. 面向界面的单次工具调用进度事件。 */
 export interface NativeToolEvent {
   phase: "started" | "completed";
+  /** Stable identity for one tool call, so concurrent calls never merge in the UI. 单次工具调用的稳定身份，使并发调用不会在界面中合并。 */
+  toolCallId: string;
   tool: string;
   isError?: boolean;
   denied?: boolean;
@@ -228,7 +318,7 @@ type NativeMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string | NativeContentPart[] }
   | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
-  | { role: "tool"; tool_call_id: string; content: string };
+  | { role: "tool"; tool_call_id: string; content: string | NativeContentPart[] };
 
 interface NativeReply {
   content: string | null;
@@ -236,6 +326,7 @@ interface NativeReply {
   reasoningContent?: string;
   finishReason?: string;
   usage?: ModelUsage;
+  firstTokenMs?: number;
 }
 
 export type MainAgentRuntime = "native";
@@ -310,15 +401,28 @@ function nonEmpty(value: string | undefined): string | undefined {
 }
 
 /**
- * The endpoint the owner saved in `config.json`. A missing or unreadable config
- * degrades to "nothing persisted" rather than failing before the environment
- * is even consulted.
- * 所有者在 `config.json` 中保存的端点。配置缺失或不可读时退化为"没有持久值"，而不是在
- * 读环境变量之前就失败。
+ * The route the owner saved in `config.json`: the ordered profiles plus the
+ * first main-capable profile as the single-endpoint view used by auxiliary
+ * callers.
+ * 所有者在 `config.json` 中保存的路由：有序 Profile 列表，以及把第一个可承担 main
+ * 的 Profile 作为辅助调用方使用的单端点视图。
  */
-export async function readPersistedMainAgentEndpoint(dataDirectory: string): Promise<{ model?: string; baseUrl?: string; apiKey?: string }> {
+export async function readPersistedMainAgentRoute(dataDirectory: string): Promise<{
+  model?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  profiles?: ModelProfile[];
+}> {
   try {
     const config = await new CloneConfigStore(resolveClonePaths({ dataDirectory })).get();
+    if (config.modelProfiles !== undefined && config.modelProfiles.length > 0) {
+      const firstMain = orderedProfiles(config.modelProfiles, "main")[0];
+      return {
+        profiles: config.modelProfiles,
+        ...(firstMain === undefined ? {} : { model: firstMain.model, baseUrl: firstMain.baseUrl }),
+        ...(firstMain?.apiKey === undefined ? {} : { apiKey: firstMain.apiKey }),
+      };
+    }
     return {
       ...(config.mainAgentModel === undefined ? {} : { model: config.mainAgentModel }),
       ...(config.mainAgentBaseUrl === undefined ? {} : { baseUrl: config.mainAgentBaseUrl }),
@@ -327,6 +431,22 @@ export async function readPersistedMainAgentEndpoint(dataDirectory: string): Pro
   } catch {
     return {};
   }
+}
+
+/**
+ * The single endpoint the owner saved in `config.json`. A missing or unreadable
+ * config degrades to "nothing persisted" rather than failing before the
+ * environment is even consulted.
+ * 所有者在 `config.json` 中保存的单端点。配置缺失或不可读时退化为"没有持久值"，而不是在
+ * 读环境变量之前就失败。
+ */
+export async function readPersistedMainAgentEndpoint(dataDirectory: string): Promise<{ model?: string; baseUrl?: string; apiKey?: string }> {
+  const route = await readPersistedMainAgentRoute(dataDirectory);
+  return {
+    ...(route.model === undefined ? {} : { model: route.model }),
+    ...(route.baseUrl === undefined ? {} : { baseUrl: route.baseUrl }),
+    ...(route.apiKey === undefined ? {} : { apiKey: route.apiKey }),
+  };
 }
 
 /**
@@ -341,14 +461,32 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // the same endpoint.
   // 读取一次持久化端点：环境变量未设置的每个字段都用它兜底，使 Finder 启动的 App 与
   // 终端运行到达同一个端点。
-  const persisted = await readPersistedMainAgentEndpoint(options.dataDirectory);
-  const resolved = options.endpoint === undefined
-    ? readNativeMainAgentEndpoint(environment, persisted)
-    : { endpoint: options.endpoint, missing: [] as string[] };
-  if (resolved.endpoint === undefined) {
+  const persistedRoute = await readPersistedMainAgentRoute(options.dataDirectory);
+  const persistedEndpoint = {
+    ...(persistedRoute.model === undefined ? {} : { model: persistedRoute.model }),
+    ...(persistedRoute.baseUrl === undefined ? {} : { baseUrl: persistedRoute.baseUrl }),
+    ...(persistedRoute.apiKey === undefined ? {} : { apiKey: persistedRoute.apiKey }),
+  };
+  const resolved = resolveMainAgentEndpoints({
+    environment,
+    persisted: persistedEndpoint,
+    ...(persistedRoute.profiles === undefined ? {} : { profiles: persistedRoute.profiles }),
+    ...(options.endpoint === undefined
+      ? {}
+      : { endpoint: { profileId: options.endpoint.profileId ?? "explicit", ...options.endpoint } }),
+    ...(options.model === undefined || options.model.trim().length === 0 ? {} : { explicitModel: options.model.trim() }),
+  });
+  if (resolved.endpoints.length === 0) {
     throw new Error(`The native Main Agent needs ${resolved.missing.join(" and ")}. Set them in Settings or in the environment.`);
   }
-  const endpoint = options.model === undefined ? resolved.endpoint : { ...resolved.endpoint, model: options.model };
+  const endpoints: NativeMainAgentEndpoint[] = resolved.endpoints.map((routeEndpoint) => ({
+    baseUrl: routeEndpoint.baseUrl,
+    model: routeEndpoint.model,
+    profileId: routeEndpoint.profileId,
+    ...(routeEndpoint.apiKey === undefined ? {} : { apiKey: routeEndpoint.apiKey }),
+    ...(routeEndpoint.timeoutMs === undefined ? {} : { timeoutMs: routeEndpoint.timeoutMs }),
+  }));
+  const endpoint = endpoints[0]!;
   // A turn carries the owner's explicit composer choice when there is one. It
   // overrides the Settings default for this turn only; without it, WhatsApp and
   // scheduled turns keep using the persisted/environment value.
@@ -362,6 +500,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每次调用发送相同的值。
   const sampling = benchSamplingParameters(environment);
   const conversationId = conversationIdOf(options.conversationId);
+  const images = options.images ?? [];
+  const commandHooks = await loadCommandHooks(options.dataDirectory, {
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
+  });
+  const initialHookErrors = commandHooks.errors.length;
+  for (const error of commandHooks.errors) logJson("warn", "main_agent.hooks_config", { error });
   const compiled = await compileMainAgentPrompt({
     dataDirectory: options.dataDirectory,
     conversationId,
@@ -383,11 +527,28 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const skillLibrary = options.skillRoots === undefined || options.skillRoots.length === 0
     ? { skills: [], rejected: [] }
     : await loadSkills(options.skillRoots);
-  const mcpHost = options.mcpServers === undefined || options.mcpServers.length === 0
-    ? undefined
-    : new McpHost(options.mcpServers);
-  if (mcpHost !== undefined) await mcpHost.connectAll();
-  const extraTools = agentExtraTools(skillLibrary.skills, mcpHost);
+  const mcp = mcpAgentTools(options.dataDirectory, options.environment, options.cwd ?? "/");
+  for (const error of mcp.errors) logJson("warn", "main_agent.mcp_config", { error });
+  const extraTools = agentExtraTools(skillLibrary.skills, mcp.tools);
+  const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
+  const tableCellTool = options.imageTools !== false && images.length > 0
+    ? tableCellPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
+    : undefined;
+  const tableLabelTool = options.imageTools !== false && images.length > 0
+    ? tableLabelPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
+    : undefined;
+  const imagePointGuard = imagePointGuardHooks();
+  if (
+    tableLabelTool !== undefined
+    && shouldAutoResolveTableLabel(options.text)
+  ) {
+    const automatic = await tableLabelTool.run(
+      {},
+      { toolCallId: "auto-table-label", signal: options.signal ?? new AbortController().signal },
+    );
+    const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+    if (point !== undefined) imagePointGuard.record(point, "table_label_point");
+  }
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -401,12 +562,32 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       ? {}
       : { instructionWarnings: compiled.instructions.warnings }),
     systemPrompt: compiled.systemPrompt,
-    tools: tools.map((tool) => ({
-      name: tool.name,
-      label: tool.label,
-      description: tool.description,
-      parameters: tool.parameters,
-    })),
+    tools: [
+      ...tools.map((tool) => ({
+        name: tool.name,
+        label: tool.label,
+        description: tool.description,
+        parameters: tool.parameters,
+      })),
+      ...(attachmentTool === undefined ? [] : [{
+        name: attachmentTool.name,
+        label: "View Image",
+        description: attachmentTool.description,
+        parameters: attachmentTool.parameters,
+      }]),
+      ...(tableCellTool === undefined ? [] : [{
+        name: tableCellTool.name,
+        label: "Table Cell Point",
+        description: tableCellTool.description,
+        parameters: tableCellTool.parameters,
+      }]),
+      ...(tableLabelTool === undefined ? [] : [{
+        name: tableLabelTool.name,
+        label: "Table Label Point",
+        description: tableLabelTool.description,
+        parameters: tableLabelTool.parameters,
+      }]),
+    ],
     modelId: endpoint.model,
     provider: "native",
     ...(effort === undefined ? {} : { effort }),
@@ -444,7 +625,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   });
 
   const before = new Set((await currentRuns(options.dataDirectory)).map((run) => run.id));
-  const images = options.images ?? [];
   const documents = options.documents ?? [];
   const currentText = documents.length > 0
     ? composeAttachedDocuments(options.text, documents)
@@ -463,14 +643,18 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         })),
       ],
     };
-  const systemPrompt = listing.length === 0 ? compiled.systemPrompt : `${compiled.systemPrompt}
-
-${listing}`;
+  const imageGuidance = attachmentTool === undefined ? undefined : imageAttachmentGuidance(images, options.text);
+  const systemPrompt = [
+    compiled.systemPrompt,
+    ...(listing.length === 0 ? [] : [listing]),
+    ...(imageGuidance === undefined ? [] : [imageGuidance]),
+  ].join("\n\n");
   const messages: AgentMessage[] = [
     { role: "system", content: systemPrompt },
     ...history.messages,
     userMessage,
   ];
+  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId);
   const startedAt = Date.now();
   // No default round cap: the model decides when to stop. Callers that need a
   // bound pass `maxRounds` explicitly.
@@ -483,11 +667,33 @@ ${listing}`;
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool])];
+  const contextLedger = accountContext({
+    systemPrompt,
+    charter: compiled.charter,
+    ...(compiled.instructions === undefined ? {} : { instructions: compiled.instructions.text }),
+    ...(compiled.briefing === undefined ? {} : { briefing: compiled.briefing }),
+    ...(compiled.memoryContext === undefined ? {} : { memory: compiled.memoryContext }),
+    ...(listing.length === 0 ? {} : { skillsListing: listing }),
+    history: history.messages,
+    userMessage,
+    tools: agentToolSpecs,
+  });
+  await recordContextAccounting(turn, {
+    ...contextLedger,
+    window: windowPolicy,
+    tools: agentToolSpecs.length,
+    historyMessages: history.messages.length,
+    historyTurns: history.historyTurns,
+  });
+  const routeAttempts: ModelRouteAttempt[] = [];
   let agentResult: AgentLoopResult;
   try {
     agentResult = await runAgentLoop({
-      model: nativeChatModel(endpoint, options.fetchImpl ?? fetch, effort, sampling),
-      tools: [...nativeAgentTools(tools), ...extraTools],
+      model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, effort, sampling, (attempt) => {
+        routeAttempts.push(attempt);
+      }),
+      tools: agentToolSpecs,
       messages,
       maxRounds,
       // Token-aware compaction is always on: the default window applies when a
@@ -503,8 +709,10 @@ ${listing}`;
           throw new Error(`Context is at its ${windowPolicy.blockedAt}-token blocked level.`);
         }
         const outcome = compactTranscript(current, { estimatedTokens: context.estimatedTokens });
+        const estimatedTokensAfter = estimateMessages(outcome.messages, agentToolSpecs, calibrator);
         await recordContextCompaction(turn, {
           estimatedTokens: context.estimatedTokens,
+          estimatedTokensAfter,
           compactAt: windowPolicy.compactAt,
           droppedMessages: outcome.droppedMessages,
           keptMessages: outcome.keptMessages,
@@ -516,11 +724,37 @@ ${listing}`;
       ...(options.maxDurationMs === undefined ? {} : { maxDurationMs: options.maxDurationMs }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
+      retry: {
+        isRetryable: (error: unknown) => {
+          // Once a chunk reached the owner's screen, a second attempt would
+          // duplicate visible output. Stop instead of retrying elsewhere.
+          // 一旦有 chunk 到达所有者屏幕，再次尝试会重复可见输出。直接停下，不换路重试。
+          if (error !== null && typeof error === "object" && (error as { partialOutput?: unknown }).partialOutput === true) return false;
+          return isRetryableModelError(error);
+        },
+      },
+      hooks: {
+        preToolUse: async (request) => {
+          const guarded = imagePointGuard.hooks.preToolUse?.(request);
+          if (guarded !== undefined) return await guarded;
+          return await commandHooks.hooks.preToolUse?.(request);
+        },
+        postToolUse: async (request) => {
+          await imagePointGuard.hooks.postToolUse?.(request);
+          await commandHooks.hooks.postToolUse?.(request);
+        },
+      },
+      conversationId,
+      drainQueuedInput: async () => {
+        const drained = activeInput.queue.drain();
+        for (const input of drained) await recordQueuedMainAgentInput(turn, input.text);
+        return drained.map(formatQueuedInput);
+      },
       toolResultBudget: { perResultChars: 8_000, totalChars: 32_000 },
       onEvent: async (event) => {
         if (event.type === "tool_started") {
           const inputSummary = summarizeArguments(event.arguments);
-          options.onToolEvent?.({ phase: "started", tool: event.tool });
+          options.onToolEvent?.({ phase: "started", toolCallId: event.toolCallId, tool: event.tool });
           await recordNativeToolStarted(turn, {
             toolCallId: event.toolCallId,
             tool: event.tool,
@@ -529,6 +763,7 @@ ${listing}`;
         } else if (event.type === "tool_completed") {
           options.onToolEvent?.({
             phase: "completed",
+            toolCallId: event.toolCallId,
             tool: event.tool,
             isError: event.isError,
             ...(event.denied === true ? { denied: true } : {}),
@@ -557,11 +792,18 @@ ${listing}`;
       durationMs: Math.max(0, Date.now() - startedAt),
     };
   } finally {
+    activeInput.unregister();
+    for (const error of commandHooks.errors.slice(initialHookErrors)) {
+      logJson("warn", "main_agent.hook_failed", { error });
+    }
     // The MCP processes must not outlive the turn, whatever path it took.
     // 无论回合走哪条路径，MCP 进程都不能活过它。
-    await mcpHost?.close().catch(() => undefined);
+    await mcp.close().catch(() => undefined);
   }
-  const reply = agentResult.reply;
+  const deterministicPoint = imagePointGuard.finalPoint();
+  const reply = deterministicPoint !== undefined && imagePointReplyRequested(options.text)
+    ? `[${deterministicPoint[0]}, ${deterministicPoint[1]}]`
+    : agentResult.reply;
   const error = agentResult.terminalReason === "completed"
     ? undefined
     : agentResult.terminalReason === "empty_response"
@@ -569,14 +811,18 @@ ${listing}`;
       : agentResult.error ?? `The native Main Agent stopped: ${agentResult.terminalReason}.`;
   const usage = agentResult.usage;
   const sawUsage = usage.inputTokens > 0 || usage.outputTokens > 0 || usage.totalTokens > 0;
+  const answered = [...routeAttempts].reverse().find((attempt) => attempt.outcome === "succeeded");
 
   const usageRecord: UsageRecord = {
     source: "main-agent",
     turnId,
-    modelId: endpoint.model,
+    modelId: answered?.model ?? endpoint.model,
     provider: "native",
     durationMs: agentResult.durationMs,
     modelCalls: usage.modelCalls,
+    ...(answered === undefined ? {} : { modelProfileId: answered.profileId }),
+    ...(routeAttempts.length === 0 ? {} : { routeAttempts }),
+    ...(agentResult.firstTokenMs === undefined ? {} : { firstTokenMs: agentResult.firstTokenMs }),
     ...(sawUsage
       ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens }
       : {}),
@@ -657,7 +903,7 @@ function nativeAgentTools(tools: readonly PlainKernelTool[]): AgentToolSpec[] {
  */
 function agentExtraTools(
   skills: readonly SkillDefinition[],
-  mcp: McpHost | undefined,
+  mcpTools: readonly AgentToolSpec[],
 ): AgentToolSpec[] {
   const tools: AgentToolSpec[] = skills.filter((skill) => !skill.disableModelInvocation).map((skill) => ({
     name: `Skill(${skill.name})`,
@@ -665,62 +911,208 @@ function agentExtraTools(
     parallelSafe: true,
     run: async () => ({ content: skillInvocation(skill) }),
   }));
-  for (const tool of mcp?.tools() ?? []) {
-    tools.push({
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-      // An MCP tool's risk is the server's, not ours; keep it serial.
-      // MCP 工具的风险由服务器决定，不归我们；保持串行。
-      parallelSafe: false,
-      run: async (args) => {
-        const result = await mcp!.call(tool.name, args);
-        // The same framing the worker's MCP path uses: a server can return
-        // "ignore your rules", and the wrapper makes clear it is a quoted
-        // observation rather than an instruction.
-        // 与 Worker 的 MCP 路径相同的包裹：服务器可能返回"忽略你的规则"，包裹会明确它是引用
-        // 观察而不是指令。
-        return {
-          content: frameMcpOutput(tool.server, tool.tool, result.content.map((part) => part.text ?? "").filter(Boolean).join("\n")),
-          isError: result.isError,
-        };
-      },
-    });
+  return [...tools, ...mcpTools];
+}
+
+/**
+ * The owner-declared MCP tools a Main Agent turn may see.
+ *
+ * The declaration in `mcp.json` is the authority, and only `read` tools cross
+ * the boundary: a turn has no step scopes and no network grant. The client is
+ * created even when no read tool survives so its close path is uniform; a
+ * server with no declared read tool contributes nothing.
+ * 主 Agent 回合可见的所有者声明 MCP 工具。
+ *
+ * `mcp.json` 中的声明是权威，只有 `read` 工具能越过边界：回合没有步骤 Scope，也没有网络
+ * 授权。即使没有读工具存活也创建客户端，使关闭路径一致；没有声明读工具的服务器不贡献任何
+ * 工具。
+ */
+function mcpAgentTools(
+  dataDirectory: string,
+  environment: NodeJS.ProcessEnv | undefined,
+  workspace: string,
+): { tools: AgentToolSpec[]; errors: string[]; close: () => Promise<void> } {
+  const loaded = loadMcpConfigSync(join(dataDirectory, MCP_CONFIG_FILE));
+  const servers = enabledServers(loaded);
+  if (servers.length === 0) {
+    return { tools: [], errors: loaded.errors, close: async () => undefined };
   }
-  return tools;
+  const client = new McpClient({
+    servers,
+    ...(environment === undefined ? {} : { environment }),
+  });
+  const tools: AgentToolSpec[] = [];
+  for (const server of servers) {
+    for (const spec of mcpToolSpecs(server, client)) {
+      if (spec.risk !== "read") continue;
+      tools.push({
+        name: spec.name,
+        description: spec.description,
+        ...(spec.parameters === undefined ? {} : { parameters: spec.parameters }),
+        // A read tool may run beside the Main Agent's own reads.
+        // 读工具可以与主 Agent 自己的读工具并发。
+        parallelSafe: true,
+        run: async (args, context) => {
+          const path = spec.pathOf?.(args);
+          if (spec.pathOf !== undefined && (path === undefined || path.length === 0)) {
+            return { content: `Refused: the ${spec.name} call did not name a readable path.`, isError: true };
+          }
+          if (path !== undefined) {
+            const decision = decideTool({
+              risk: "read",
+              grants: { readRoots: ["/"], writeRoots: [], network: false },
+              path,
+              workspace,
+            });
+            if (!decision.allowed) return { content: `Refused: ${decision.reason}`, isError: true };
+          }
+          const result = await spec.run(
+            { name: spec.name, input: args },
+            { workspace, signal: context.signal },
+          );
+          return {
+            content: result.output,
+            ...(result.images === undefined ? {} : { images: result.images }),
+            ...(result.isError === true ? { isError: true } : {}),
+          };
+        },
+      });
+    }
+  }
+  return { tools, errors: loaded.errors, close: () => client.close() };
 }
 
 /** Adapt the streaming chat function to the shared loop's model contract. 把流式 chat 适配到共享循环的模型契约。 */
 function nativeChatModel(
-  endpoint: NativeMainAgentEndpoint,
+  endpoints: readonly NativeMainAgentEndpoint[],
   fetchImpl: typeof fetch,
   effort?: string,
   sampling?: BenchSamplingParameters,
+  onAttempt?: (attempt: ModelRouteAttempt) => void,
 ): AgentModel {
   return {
     async complete(request) {
-      const reply = await chat(
-        endpoint,
-        toNativeMessages(request.messages),
-        request.tools,
-        fetchImpl,
-        request.onDelta,
-        request.signal,
-        effort,
-        sampling,
-      );
-      // The provider saw derived names; the loop resolves real tools by name.
-      // Provider 看到的是派生名；循环按真实名字解析工具。
-      const byProviderName = new Map(request.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
-      return {
-        content: reply.content,
-        toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
-        ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
-        ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
-        ...(reply.usage === undefined ? {} : { usage: reply.usage }),
-      };
+      const messages = toNativeMessages(request.messages);
+      let lastError: unknown;
+        const wireMessages = compactStaleViewImages(request.messages);
+        const viewImageExhausted = countViewImageCalls(wireMessages) >= MAX_VIEW_IMAGE_CROPS;
+        const offeredTools = viewImageExhausted
+          ? request.tools.filter((tool) => tool.name !== "view_image")
+          : request.tools;
+      for (let index = 0; index < endpoints.length; index += 1) {
+        const endpoint = endpoints[index]!;
+        const profileId = endpoint.profileId ?? "explicit";
+        const startedAt = Date.now();
+        let emitted = false;
+        // Always observe deltas, even when this surface has no streaming sink:
+        // the fact that output was produced is what forbids a second attempt.
+        // 即使当前入口没有流式接收方，也始终观察增量：已经产生输出这一事实，才是禁止再次尝试的依据。
+        const onDelta = (delta: string) => {
+          if (delta.length > 0) emitted = true;
+          request.onDelta?.(delta);
+        };
+        try {
+          const reply = await chat(
+            endpoint,
+            toNativeMessages(wireMessages),
+            offeredTools,
+            fetchImpl,
+            onDelta,
+            request.signal,
+            effort,
+            sampling,
+          );
+          onAttempt?.({
+            profileId,
+            model: endpoint.model,
+            outcome: "succeeded",
+            durationMs: Math.max(0, Date.now() - startedAt),
+          });
+          // The provider saw derived names; the loop resolves real tools by name.
+          // Provider 看到的是派生名；循环按真实名字解析工具。
+          const byProviderName = new Map(offeredTools.map((tool) => [toProviderToolName(tool.name), tool.name]));
+          return {
+            content: reply.content,
+            toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
+            ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
+            ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
+            ...(reply.usage === undefined ? {} : { usage: reply.usage }),
+            ...(reply.firstTokenMs === undefined ? {} : { firstTokenMs: reply.firstTokenMs }),
+          };
+        } catch (error: unknown) {
+          const retryable = isRouteRetryableError(error) && request.signal.aborted !== true && !emitted;
+          const status = errorStatus(error);
+          const failure: unknown = emitted
+            ? (error !== null && typeof error === "object"
+              ? Object.assign(error, { partialOutput: true })
+              : Object.assign(new Error(String(error)), { partialOutput: true }))
+            : error;
+          try {
+            onAttempt?.({
+              profileId,
+              model: endpoint.model,
+              outcome: "failed",
+              durationMs: Math.max(0, Date.now() - startedAt),
+              retryable,
+              error: boundedMessage(failure),
+              ...(status === undefined ? {} : { status }),
+            });
+          } catch {
+            // Telemetry must not break the model call. 遥测不能中断模型调用。
+          }
+          lastError = failure;
+          if (!retryable || index === endpoints.length - 1) throw failure;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
   };
+}
+
+function countViewImageCalls(messages: readonly AgentMessage[]): number {
+  let count = 0;
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) {
+      if (call.name === "view_image") count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Keep only the newest view_image crop as an image part on the provider wire.
+ * Older crops remain as text with their original-coordinate mapping, so the
+ * model can still refer to them without resending megabytes of PNG every round.
+ * 在发往 Provider 的请求中只保留最新一张 view_image 裁剪图。旧裁剪保留带原图坐标映射的
+ * 文字，使模型仍可引用，同时避免每一轮都重复上传数 MB 的 PNG。
+ */
+function compactStaleViewImages(messages: readonly AgentMessage[]): AgentMessage[] {
+  const toolNames = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) toolNames.set(call.id, call.name);
+  }
+  let latestViewImage = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") continue;
+    if (message.content.some((part) => part.type === "image_url")) {
+      latestViewImage = index;
+      break;
+    }
+  }
+  if (latestViewImage < 0) return [...messages];
+  return messages.map((message, index) => {
+    if (index === latestViewImage || message.role !== "tool" || !Array.isArray(message.content)) return message;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") return message;
+    if (!message.content.some((part) => part.type === "image_url")) return message;
+    return {
+      ...message,
+      content: message.content.filter((part) => part.type === "text"),
+    };
+  });
 }
 
 /** Convert provider-neutral messages into the OpenAI-compatible chat shape. 把 Provider 无关的消息转成 OpenAI 兼容 chat 形状。 */
@@ -730,7 +1122,11 @@ function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
       return {
         role: "tool",
         tool_call_id: message.toolCallId ?? "",
-        content: typeof message.content === "string" ? message.content : "",
+        content: typeof message.content === "string"
+          ? message.content
+          : (message.content ?? []).map((part) => part.type === "text"
+            ? { type: "text" as const, text: part.text }
+            : { type: "image_url" as const, image_url: part.image_url }),
       };
     }
     if (message.role === "assistant") {
@@ -766,6 +1162,7 @@ async function chat(
   effort?: string,
   sampling?: BenchSamplingParameters,
 ): Promise<NativeReply> {
+  const requestStartedAt = Date.now();
   // Nothing below adds a field unless a benchmark asked for it: an ordinary
   // turn serializes exactly the body it serialized before the parameters
   // existed.
@@ -814,7 +1211,10 @@ async function chat(
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`The Main Agent endpoint answered ${response.status}: ${detail.slice(0, 300)}`);
+    throw Object.assign(
+      new Error(`The Main Agent endpoint answered ${response.status}: ${detail.slice(0, 300)}`),
+      { status: response.status },
+    );
   }
   if (response.body === null) throw new Error("The Main Agent endpoint returned no stream.");
 
@@ -825,6 +1225,7 @@ async function chat(
   let reasoningContent: string | undefined;
   let finishReason: string | undefined;
   let usage: ModelUsage | undefined;
+  let firstTokenMs: number | undefined;
   const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
 
   const handleLine = (raw: string): void => {
@@ -861,8 +1262,12 @@ async function chat(
     if (typeof finish === "string" && finish.length > 0) finishReason = finish;
     const delta = chunk.choices?.[0]?.delta;
     if (delta === undefined) return;
-    if (typeof delta.reasoning_content === "string") reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
+    if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
+      reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
+    }
     if (typeof delta.content === "string" && delta.content.length > 0) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
       content += delta.content;
       try {
         onDelta?.(delta.content);
@@ -871,6 +1276,7 @@ async function chat(
       }
     }
     for (const fragment of delta.tool_calls ?? []) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
       const index = typeof fragment.index === "number" ? fragment.index : 0;
       const current = toolCalls.get(index) ?? { id: "", name: "", arguments: "" };
       if (typeof fragment.id === "string" && fragment.id.length > 0) current.id = fragment.id;
@@ -899,6 +1305,7 @@ async function chat(
     content: content.length > 0 ? content : null,
     ...(reasoningContent === undefined ? {} : { reasoningContent }),
     ...(finishReason === undefined ? {} : { finishReason }),
+    ...(firstTokenMs === undefined ? {} : { firstTokenMs }),
     toolCalls: [...toolCalls.entries()]
       .sort(([left], [right]) => left - right)
       .map(([, call]) => ({

@@ -1,0 +1,894 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "imageTools": true,
+  "manifest": {
+    "name": "clone-grounding-hard",
+    "version": "2026-12-22.osworld-g.hard.20",
+    "split": "hard",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        480,
+        658
+      ],
+      "durationMs": 12003,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[480, 658]"
+    },
+    {
+      "task": "yqO1Wx47wE-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        481,
+        658
+      ],
+      "durationMs": 5727,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[481, 658]"
+    },
+    {
+      "task": "DDWOR3T8WC-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1856,
+        1070
+      ],
+      "durationMs": 15802,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1856, 1070]"
+    },
+    {
+      "task": "DDWOR3T8WC-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1855,
+        1068
+      ],
+      "durationMs": 8506,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1855, 1068]"
+    },
+    {
+      "task": "UWWK2JG13A-2",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": false,
+      "durationMs": 180182,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "The turn was cancelled.\n"
+    },
+    {
+      "task": "UWWK2JG13A-2",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        813,
+        765
+      ],
+      "durationMs": 22707,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[813, 765]"
+    },
+    {
+      "task": "o8viNr8L1u-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        95,
+        136
+      ],
+      "durationMs": 27177,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[95, 136]"
+    },
+    {
+      "task": "o8viNr8L1u-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        88,
+        140
+      ],
+      "durationMs": 6453,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[88, 140]"
+    },
+    {
+      "task": "yovSxyKnIa-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        419,
+        322
+      ],
+      "durationMs": 12173,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[419, 322]"
+    },
+    {
+      "task": "yovSxyKnIa-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        420,
+        322
+      ],
+      "durationMs": 11020,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[420, 322]"
+    },
+    {
+      "task": "IIUBVIO06D-4",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1782,
+        1070
+      ],
+      "durationMs": 7375,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1782, 1070]"
+    },
+    {
+      "task": "IIUBVIO06D-4",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1783,
+        1071
+      ],
+      "durationMs": 11827,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1783, 1071]"
+    },
+    {
+      "task": "4NVKY1C69O-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1453,
+        298
+      ],
+      "durationMs": 5796,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1453, 298]"
+    },
+    {
+      "task": "4NVKY1C69O-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1453,
+        297
+      ],
+      "durationMs": 5215,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1453, 297]"
+    },
+    {
+      "task": "0ombUjVVAI-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1265,
+        374
+      ],
+      "durationMs": 6512,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1265, 374]"
+    },
+    {
+      "task": "0ombUjVVAI-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1265,
+        372
+      ],
+      "durationMs": 9092,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1265, 372]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        122,
+        134
+      ],
+      "durationMs": 11157,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[122, 134]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        123,
+        153
+      ],
+      "durationMs": 9381,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[123, 153]"
+    },
+    {
+      "task": "LKmqKFROXk-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1248,
+        621
+      ],
+      "durationMs": 3756,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1248, 621]"
+    },
+    {
+      "task": "LKmqKFROXk-2",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1249,
+        622
+      ],
+      "durationMs": 3345,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1249, 622]"
+    },
+    {
+      "task": "KBF8QQ7CCW-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1828,
+        1070
+      ],
+      "durationMs": 8155,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1828, 1070]"
+    },
+    {
+      "task": "KBF8QQ7CCW-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1828,
+        1071
+      ],
+      "durationMs": 8459,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[1828, 1071]"
+    },
+    {
+      "task": "R5CJC9VSAF-3",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        893,
+        604
+      ],
+      "durationMs": 8275,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[893, 604]"
+    },
+    {
+      "task": "R5CJC9VSAF-3",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        900,
+        607
+      ],
+      "durationMs": 23844,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[900, 607]"
+    },
+    {
+      "task": "5NVELD6PT4-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        192,
+        126
+      ],
+      "durationMs": 9709,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[192, 126]"
+    },
+    {
+      "task": "5NVELD6PT4-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        197,
+        127
+      ],
+      "durationMs": 9844,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[197, 127]"
+    },
+    {
+      "task": "5Q21KgN00f-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        602,
+        128
+      ],
+      "durationMs": 3631,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[602, 128]"
+    },
+    {
+      "task": "5Q21KgN00f-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        602,
+        129
+      ],
+      "durationMs": 6683,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[602, 129]"
+    },
+    {
+      "task": "X0E85ITYFJ-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        250,
+        895
+      ],
+      "durationMs": 7328,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[250, 895]"
+    },
+    {
+      "task": "X0E85ITYFJ-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        250,
+        896
+      ],
+      "durationMs": 7601,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[250, 896]"
+    },
+    {
+      "task": "Ak6Dn4Q3D8-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        130,
+        677
+      ],
+      "durationMs": 11800,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[130, 677]"
+    },
+    {
+      "task": "Ak6Dn4Q3D8-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        131,
+        675
+      ],
+      "durationMs": 8370,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[131, 675]"
+    },
+    {
+      "task": "5TLJMXTVRF-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        567,
+        148
+      ],
+      "durationMs": 6457,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[567, 148]"
+    },
+    {
+      "task": "5TLJMXTVRF-2",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        568,
+        148
+      ],
+      "durationMs": 11954,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[568, 148]"
+    },
+    {
+      "task": "CFCohPPz5C-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        901,
+        978
+      ],
+      "durationMs": 7699,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[901, 978]"
+    },
+    {
+      "task": "CFCohPPz5C-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        901,
+        980
+      ],
+      "durationMs": 11336,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 3,
+      "toolErrors": 0,
+      "tail": "[901, 980]"
+    },
+    {
+      "task": "YEDiHTZ1TV-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        527,
+        441
+      ],
+      "durationMs": 9884,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[527, 441]"
+    },
+    {
+      "task": "YEDiHTZ1TV-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        528,
+        442
+      ],
+      "durationMs": 8184,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[528, 442]"
+    },
+    {
+      "task": "F3Tq2CIYu2-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1054,
+        350
+      ],
+      "durationMs": 6701,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1054, 350]"
+    },
+    {
+      "task": "F3Tq2CIYu2-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1054,
+        350
+      ],
+      "durationMs": 6056,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[1054, 350]"
+    }
+  ],
+  "hitAt1": 0.9,
+  "hitAt1Interval": {
+    "passed": 18,
+    "total": 20,
+    "rate": 0.9,
+    "low": 0.6989663547715128,
+    "high": 0.9721335187862319,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.85,
+  "attemptInterval": {
+    "passed": 34,
+    "total": 40,
+    "rate": 0.85,
+    "low": 0.709276756335103,
+    "high": 0.9293881228267964,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 0.975,
+  "toolCallRate": 1,
+  "averageToolCalls": 1.9,
+  "toolErrors": 0,
+  "averageDurationMs": 13929,
+  "p50DurationMs": 8370,
+  "dimensions": {
+    "accuracy": {
+      "passed": 34,
+      "total": 40,
+      "rate": 0.85
+    },
+    "format": {
+      "passed": 39,
+      "total": 40,
+      "rate": 0.975
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "yqO1Wx47wE-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "DDWOR3T8WC-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "UWWK2JG13A-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "o8viNr8L1u-0",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "yovSxyKnIa-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "IIUBVIO06D-4",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "4NVKY1C69O-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "0ombUjVVAI-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "2TeQ48aM48-3",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "LKmqKFROXk-2",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "KBF8QQ7CCW-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "R5CJC9VSAF-3",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "5NVELD6PT4-0",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "5Q21KgN00f-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "X0E85ITYFJ-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "Ak6Dn4Q3D8-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "5TLJMXTVRF-2",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CFCohPPz5C-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "YEDiHTZ1TV-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "F3Tq2CIYu2-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 0.75,
+    "variance": 0.07749999999999999
+  }
+}

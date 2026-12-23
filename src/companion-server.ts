@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { JournalEvent, MemoryCandidate, MemorySensitivity, MemoryType, OwnerDecisionNotifier, Run, Task, VerificationResult } from "./core/contracts.ts";
@@ -11,6 +12,7 @@ import { describeFailureForOwner } from "./core/failure-display.ts";
 import { appendWorkUpdate, describeWorkUpdate, readWorkUpdates } from "./main-agent/work-updates.ts";
 import { createJournalStore } from "./core/sqlite-journal.ts";
 import { replay } from "./core/run-state.ts";
+import { RuntimeViewCache, type RuntimeView } from "./core/runtime-view-cache.ts";
 import { approveQueryRun, cancelQueryRun, rejectQueryRun, reviewQueryRun, runQuery } from "./application/run-query.ts";
 import { LocalScheduler } from "./scheduling/local-scheduler.ts";
 import { describeSchedule, ScheduleStore, type LocalSchedule, type ScheduleKind } from "./scheduling/schedule-store.ts";
@@ -28,6 +30,8 @@ import { MAIN_AGENT_HISTORY_TURNS } from "./main-agent/native-runtime.ts";
 import { MainAgentBusyError } from "./main-agent/prompt-lock.ts";
 import { MainAgentCapacityError } from "./main-agent/main-agent-slots.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./main-agent/conversation.ts";
+import { enqueueActiveTurnInput } from "./main-agent/active-turn-input.ts";
+import { forkConversation } from "./main-agent/conversation-fork.ts";
 import { routeConversation, type RouteContext } from "./main-agent/conversation-router.ts";
 import { mainAgentRunConversations } from "./main-agent/run-triggers.ts";
 import {
@@ -42,14 +46,14 @@ import {
 import { acquireCompanionInstanceLock } from "./companion-instance.ts";
 import { MemoryGovernance } from "./memory/memory-governance.ts";
 import { ImprovementService } from "./improvement/improvement-service.ts";
-import { MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
+import { MAX_DOCUMENT_CHARACTERS, MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
 import { extractBinaryDocuments, type AttachmentReport } from "./main-agent/document-extract.ts";
 import { buildAttention } from "./opportunity/attention.ts";
 import { PersonalStateStore } from "./state/personal-state-store.ts";
 import { sweepConnectors } from "./connectors/connector-registry.ts";
 import { scanMemoryPii } from "./memory/memory-hygiene.ts";
 import { describeAuthority, StandingPolicyStore } from "./authority/standing-policy-store.ts";
-import { expandHome } from "./authority/scope.ts";
+import { canonicalPath, expandHome, isForbiddenPath } from "./authority/scope.ts";
 import { describeExport, EXPORT_EXCLUDES, exportOwnerData } from "./config/export.ts";
 import { OpportunityService } from "./opportunity/opportunity-service.ts";
 import { RunQueueConsumer } from "./application/run-queue.ts";
@@ -61,6 +65,10 @@ import { BadCaseLog } from "./reporting/bad-case-log.ts";
 import { readJsonFile } from "./config/json-file.ts";
 import { MdMemoryStore, GovernedMemorySource } from "./memory/md-memory-store.ts";
 import { knownOwnerFolders } from "./main-agent/known-folders.ts";
+import { readSearchRoots } from "./main-agent/tools/read-file.ts";
+import { runTool } from "./mcp/agent-tools-server.ts";
+import { loadAgentExecConfig } from "./mcp/agent-exec-server.ts";
+import { agentExecConfigPath } from "./integrations/agent-exec-mcp.ts";
 import { captureWorkspaceLedger } from "./main-agent/workspace-ledger.ts";
 import { WorkspaceWatcher } from "./main-agent/workspace-watch.ts";
 import { readTurnChoice, readTurnChoices, writeTurnChoice } from "./main-agent/turn-choice-store.ts";
@@ -68,7 +76,12 @@ import type { JournalStore } from "./core/journal.ts";
 import type { CloneRuntime } from "./core/runtime.ts";
 import { logJson } from "./observability/json-log.ts";
 import { governStorage, inspectStorage, resolveStorageSweepInterval } from "./storage/storage-governance.ts";
-import { emptyRunMetrics, summarizeRuns } from "./observability/run-metrics.ts";
+import { emptyRunMetrics, summarizeRecovery, summarizeRuns, summarizeUsage } from "./observability/run-metrics.ts";
+import { buildDeliverablePage, collectDeliverableEvidence, readDeliverablePreview, type DeliverableKind } from "./product/deliverables.ts";
+import { buildHealthView, type HealthPayload, type HealthView } from "./product/health-view.ts";
+import { listStarterScenarios, type StarterScenario } from "./product/starter-scenarios.ts";
+import type { ProductReadiness } from "./product/readiness.ts";
+import type { CapacityGate } from "./core/capacity.ts";
 import {
   defaultLegacyDirectory,
   migrateLegacyCloneHome,
@@ -76,7 +89,7 @@ import {
   resolveClonePaths,
   type ClonePaths,
 } from "./config/clone-home.ts";
-import { CloneConfigStore } from "./config/clone-config.ts";
+import { CloneConfigStore, normalizeModelProfiles, validateModelProfiles } from "./config/clone-config.ts";
 import { uiStrings } from "./desktop/ui-locale.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
 import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
@@ -460,7 +473,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   // 缺少源码已经在调用的函数，第一次点击就以 "Can't find variable" 失败。每次请求重读只花
   // 几次文件读取，却能让窗口显示磁盘上真正的源码。
   const reloadClientAssets = process.env.CLONE_AI_DEV_MODE === "1";
-  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs] = await Promise.all([
+  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss] = await Promise.all([
     readFile(clientPath, "utf8"),
     readFile(join(clientDirectory, "style.css"), "utf8"),
     readFile(join(clientDirectory, "components.css"), "utf8"),
@@ -471,8 +484,13 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     readFile(join(clientDirectory, "memory.css"), "utf8"),
     readFile(join(clientDirectory, "memory.js"), "utf8"),
     readFile(join(clientDirectory, "tool-format.js"), "utf8"),
+    readFile(join(clientDirectory, "tokens.css"), "utf8"),
+    readFile(join(clientDirectory, "dark-theme.css"), "utf8"),
+    readFile(join(clientDirectory, "command-palette.css"), "utf8"),
+    readFile(join(clientDirectory, "slash-menu.css"), "utf8"),
+    readFile(join(clientDirectory, "workbench.css"), "utf8"),
   ]);
-  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs };
+  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss };
   const clientPathFor = {
     client: clientPath,
     clientCss: join(clientDirectory, "style.css"),
@@ -484,6 +502,11 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     memoryCss: join(clientDirectory, "memory.css"),
     memoryJs: join(clientDirectory, "memory.js"),
     toolFormatJs: join(clientDirectory, "tool-format.js"),
+    tokensCss: join(clientDirectory, "tokens.css"),
+    darkThemeCss: join(clientDirectory, "dark-theme.css"),
+    commandPaletteCss: join(clientDirectory, "command-palette.css"),
+    slashMenuCss: join(clientDirectory, "slash-menu.css"),
+    workbenchCss: join(clientDirectory, "workbench.css"),
   } as const;
   const serveAsset = async (key: keyof typeof clientAssets): Promise<string> => (
     reloadClientAssets ? await readFile(clientPathFor[key], "utf8").catch(() => clientAssets[key]) : clientAssets[key]
@@ -514,6 +537,12 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   const ownerQuestions = new OwnerQuestionBroker();
   const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath, ownerDecisionNotifier });
   const journal = assembly.journal;
+  // One incrementally refreshed view shared by every HTTP reader. Polling used
+  // to open a store and replay the whole journal per request, which grew the
+  // process heap into the hundreds of megabytes as the journal accumulated.
+  // 所有 HTTP 读取共享一份增量刷新的视图。轮询过去每个请求都新开 Store 并重放整本
+  // journal，随着 journal 增长把进程堆推到数百 MB。
+  const runtimeView = new RuntimeViewCache(journal);
   /**
    * Close aborts background waits that have no acquisition deadline: the
    * maintenance pass's extraction lock, the governance lock its sweeps take,
@@ -836,6 +865,11 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
             ...(request.url === "/components.css" ? { componentCss: await serveAsset("componentCss") } : {}),
             ...(request.url === "/audit.css" ? { auditCss: await serveAsset("auditCss") } : {}),
             ...(request.url === "/memory.css" ? { memoryCss: await serveAsset("memoryCss") } : {}),
+            ...(request.url === "/tokens.css" ? { tokensCss: await serveAsset("tokensCss") } : {}),
+            ...(request.url === "/dark-theme.css" ? { darkThemeCss: await serveAsset("darkThemeCss") } : {}),
+            ...(request.url === "/command-palette.css" ? { commandPaletteCss: await serveAsset("commandPaletteCss") } : {}),
+            ...(request.url === "/slash-menu.css" ? { slashMenuCss: await serveAsset("slashMenuCss") } : {}),
+            ...(request.url === "/workbench.css" ? { workbenchCss: await serveAsset("workbenchCss") } : {}),
           }
         : {};
       await handleRequest(request, response, {
@@ -859,6 +893,11 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         memoryCss,
         memoryJs,
         toolFormatJs,
+        tokensCss,
+        darkThemeCss,
+        commandPaletteCss,
+        slashMenuCss,
+        workbenchCss,
         ...fresh,
         schedules,
         sessions,
@@ -873,8 +912,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         whatsappSetup,
         badCaseLog,
         journal,
+        runtimeView,
         runtime: queueRuntime,
         runQueue,
+        capacityGate: assembly.capacityGate,
         authority: assembly.authority,
         ownerDecisionNotifier,
         ownerQuestions,
@@ -982,8 +1023,198 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
  * 因此没有哪条路由会因为忘记而泄漏密钥。
  */
 function publicConfig(config: Awaited<ReturnType<CloneConfigStore["get"]>>): Record<string, unknown> {
-  const { mainAgentApiKey, ...rest } = config;
-  return { ...rest, ...(mainAgentApiKey === undefined ? {} : { hasMainAgentApiKey: true }) };
+  const { mainAgentApiKey, modelProfiles, ...rest } = config;
+  return {
+    ...rest,
+    ...(mainAgentApiKey === undefined ? {} : { hasMainAgentApiKey: true }),
+    ...(modelProfiles === undefined ? {} : {
+      modelProfiles: modelProfiles.map(({ apiKey, ...profile }) => ({
+        ...profile,
+        ...(apiKey === undefined ? {} : { hasApiKey: true }),
+      })),
+    }),
+  };
+}
+
+interface WorkbenchPayload {
+  generatedAt: string;
+  deliverables: Awaited<ReturnType<typeof buildDeliverablePage>>;
+  starters: StarterScenario[];
+  health: {
+    view: HealthView;
+  };
+}
+
+/**
+ * The health payload is shared by `/api/health` and the workbench so the two
+ * surfaces cannot disagree about what was measured.
+ *
+ * 健康载荷由 `/api/health` 与工作台共用，使两个界面不会对“测到了什么”产生分歧。
+ */
+async function buildHealthPayload(context: {
+  journal: JournalStore;
+  runtime: CloneRuntime;
+  runtimeView?: { get(): Promise<unknown> };
+  runQueue: RunQueueConsumer;
+  capacityGate: CapacityGate;
+  startedAt: number;
+}): Promise<HealthPayload> {
+  let journal: "ok" | "error" = "ok";
+  try {
+    if (context.runtimeView !== undefined) {
+      await context.runtimeView.get();
+    } else {
+      await context.journal.list();
+    }
+  } catch {
+    // The shared view can fail on an event that does not replay; health
+    // reports the journal as unhealthy only when a fresh read also fails.
+    // 共享视图可能因无法重放的事件失败；只有全新读取也失败时，健康检查才把 journal 报为异常。
+    try {
+      await context.journal.list();
+    } catch {
+      journal = "error";
+    }
+  }
+  let runs = emptyRunMetrics();
+  let usage = summarizeUsage([]);
+  let recovery = summarizeRecovery([]);
+  try {
+    await context.runtime.refresh();
+    runs = summarizeRuns(context.runtime.listRuns());
+    const events = await context.journal.list();
+    usage = summarizeUsage(events);
+    recovery = summarizeRecovery(events);
+  } catch {
+    // Health still answers; missing run counts are better than a 500.
+    // Health 仍然应答；缺 Run 计数好过 500。
+  }
+  return {
+    ok: journal === "ok",
+    pid: process.pid,
+    uptimeMs: Date.now() - context.startedAt,
+    journal,
+    queue: {
+      inFlight: context.runQueue.inFlight().length,
+      waiting: context.capacityGate.waiting,
+      limit: context.capacityGate.snapshot().limit,
+    },
+    runs,
+    usage,
+    recovery,
+  };
+}
+
+/**
+ * One product read: deliverables, starter scenarios and measured health.
+ * Deliverables are derived from the Journal; starters only prefill the
+ * composer; health is the same payload `/api/health` reports.
+ *
+ * 一次产品读取：成果、任务起点与实测健康。成果从 Journal 派生；起点只填充输入框；健康
+ * 与 `/api/health` 报告的是同一份载荷。
+ */
+async function buildWorkbenchPayload(
+  context: {
+    dataDirectory: string;
+    workspacePath: string;
+    journal: JournalStore;
+    runtime: CloneRuntime;
+    runQueue: RunQueueConsumer;
+    capacityGate: CapacityGate;
+    startedAt: number;
+    config: CloneConfigStore;
+    whatsappSetup: WhatsAppSetupService;
+  },
+  query: { query?: string; kind?: DeliverableKind | "all"; limit?: number; offset?: number } = {},
+): Promise<WorkbenchPayload> {
+  const events = await context.journal.list();
+  const state = replay(events);
+  const runTitles = new Map(Object.values(state.runs).map((run) => [run.id, state.tasks[run.taskId]?.title ?? run.id]));
+  const conversationByRun = mainAgentRunConversations(events);
+  const deliverables = await buildDeliverablePage(events, {
+    workspaceRoot: context.workspacePath,
+    runTitles,
+    conversationByRun,
+    ...(query.query === undefined ? {} : { query: query.query }),
+    ...(query.kind === undefined ? {} : { kind: query.kind }),
+    ...(query.limit === undefined ? {} : { limit: query.limit }),
+    ...(query.offset === undefined ? {} : { offset: query.offset }),
+  });
+  const config = await context.config.get();
+  const modelAvailable = Boolean(
+    config.mainAgentModel
+    || process.env.CLONE_AI_NATIVE_MODEL
+    || process.env.CLONE_AI_MAIN_MODEL,
+  );
+  const catalog = await readToolCatalog(context.dataDirectory, context.workspacePath).catch(() => undefined);
+  const networkAvailable = catalog?.servers.some((server) => server.enabled && server.tools.some((tool) => tool.risk === "network")) ?? false;
+  const whatsapp = await context.whatsappSetup.status().catch(() => undefined);
+  const starters = listStarterScenarios(config.locale, {
+    model: modelAvailable,
+    network: networkAvailable,
+    schedule: true,
+    mobile: whatsapp?.configured === true && whatsapp.bindingEnabled !== false,
+  });
+  const raw = await buildHealthPayload(context);
+  const readiness = await readLatestProductReadiness(context.dataDirectory);
+  return {
+    generatedAt: new Date().toISOString(),
+    deliverables,
+    starters,
+    health: {
+      view: buildHealthView(raw, { locale: config.locale, ...(readiness === undefined ? {} : { readiness }) }),
+    },
+  };
+}
+
+/**
+ * Read the newest `npm run product:check` record, if one exists. A malformed
+ * record is ignored rather than crashing the workbench.
+ *
+ * 读取最新的 `npm run product:check` 记录；损坏的记录会被忽略，而不是让工作台崩溃。
+ */
+async function readLatestProductReadiness(dataDirectory: string): Promise<ProductReadiness | undefined> {
+  // `product:check` writes under the checkout's `.clone-ai/product`; a daemon
+  // launched elsewhere may keep its data under `dataDirectory`. Read both so
+  // the health view does not report "Not run" for a record that exists.
+  // `product:check` 写在检出目录的 `.clone-ai/product`；从别处启动的守护进程可能把数据放在
+  // `dataDirectory`。两处都读，避免健康视图对已存在的记录报告"未运行"。
+  const directories = [join(dataDirectory, "product"), join(process.cwd(), ".clone-ai", "product")];
+  const files: string[] = [];
+  for (const directory of directories) {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    files.push(...entries
+      .filter((entry) => entry.isFile() && /^readiness-.*\.json$/.test(entry.name))
+      .map((entry) => join(directory, entry.name)));
+  }
+  const latest = files.sort().at(-1);
+  if (latest === undefined) return undefined;
+  try {
+    const parsed = JSON.parse(await readFile(latest, "utf8")) as Partial<ProductReadiness>;
+    if (typeof parsed.ready !== "boolean" || typeof parsed.checkedAt !== "string" || !Array.isArray(parsed.blockers) || !Array.isArray(parsed.checks)) {
+      return undefined;
+    }
+    return parsed as ProductReadiness;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseDeliverableKind(value: string | null): DeliverableKind | "all" {
+  const allowed = new Set<DeliverableKind | "all">(["all", "document", "image", "code", "data", "archive", "other"]);
+  return value !== null && allowed.has(value as DeliverableKind | "all") ? value as DeliverableKind | "all" : "all";
+}
+
+function parsePositiveInteger(value: string | null): number | undefined {
+  if (value === null || value.trim().length === 0) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function parseNonNegativeInteger(value: string | null): number | undefined {
+  if (value === null || value.trim().length === 0) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 async function handleRequest(
@@ -1010,6 +1241,11 @@ async function handleRequest(
     memoryCss: string;
     memoryJs: string;
     toolFormatJs: string;
+    tokensCss: string;
+    darkThemeCss: string;
+    commandPaletteCss: string;
+    slashMenuCss: string;
+    workbenchCss: string;
     schedules: ScheduleStore;
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
@@ -1021,8 +1257,10 @@ async function handleRequest(
     whatsappSetup: WhatsAppSetupService;
     badCaseLog: BadCaseLog;
     journal: JournalStore;
+    runtimeView: RuntimeViewCache;
     runtime: CloneRuntime;
     runQueue: RunQueueConsumer;
+    capacityGate: CapacityGate;
     authority: StandingPolicyStore;
     /** Owner notification for approvals/reviews; macOS-only and optional. 审批/复核的所有者通知；仅 macOS，可选。 */
     ownerDecisionNotifier?: OwnerDecisionNotifier;
@@ -1057,36 +1295,78 @@ async function handleRequest(
   }
 
   if (method === "GET" && url.pathname === "/api/health") {
-    let journal: "ok" | "error" = "ok";
-    try {
-      await context.journal.list();
-    } catch {
-      journal = "error";
+    const health = await buildHealthPayload({ ...context, runtimeView: context.runtimeView });
+    sendJson(response, health.ok ? 200 : 503, health);
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/api/context/ledger") {
+    // Owner-facing context ledger: the latest turn's ledger (or the latest turn
+    // of one conversation), its compactions and the route attempts behind it.
+    // 面向所有者的上下文账本：最近一回合的账本（或某对话最近一回合）、压缩记录及背后的路由尝试。
+    const requestedConversation = url.searchParams.get("conversationId")?.trim();
+    const turns = projectTurnAudits(await context.journal.list())
+      .filter((turn) => requestedConversation === undefined || requestedConversation.length === 0 || turn.conversationId === requestedConversation)
+      .filter((turn) => turn.context !== undefined || turn.compactions.length > 0)
+      .sort((left, right) => (Date.parse(right.startedAt) || 0) - (Date.parse(left.startedAt) || 0));
+    const latest = turns[0];
+    if (latest === undefined) {
+      sendJson(response, 404, { error: "No context accounting has been recorded yet." });
+      return;
     }
-    let runs = emptyRunMetrics();
-    try {
-      await context.runtime.refresh();
-      runs = summarizeRuns(context.runtime.listRuns());
-    } catch {
-      // Health still answers; missing run counts are better than a 500.
-      // Health 仍然应答；缺 Run 计数好过 500。
-    }
-    sendJson(response, journal === "ok" ? 200 : 503, {
-      ok: journal === "ok",
-      pid: process.pid,
-      uptimeMs: Date.now() - context.startedAt,
-      journal,
-      queue: { inFlight: context.runQueue.inFlight().length },
-      runs,
+    sendJson(response, 200, {
+      turnId: latest.turnId,
+      conversationId: latest.conversationId,
+      startedAt: latest.startedAt,
+      modelId: latest.usage?.modelId ?? latest.modelId ?? null,
+      modelProfileId: latest.usage?.modelProfileId ?? null,
+      context: latest.context ?? null,
+      compactions: latest.compactions,
+      routeAttempts: latest.usage?.routeAttempts ?? [],
     });
     return;
   }
 
-  if (request.method === "GET" && url.pathname === "/api/storage") {
+  if (method === "GET" && url.pathname === "/api/workbench") {
+    const payload = await buildWorkbenchPayload(context, {
+      query: url.searchParams.get("q") ?? undefined,
+      kind: parseDeliverableKind(url.searchParams.get("kind")),
+      limit: parsePositiveInteger(url.searchParams.get("limit")),
+      offset: parseNonNegativeInteger(url.searchParams.get("offset")),
+    });
+    sendJson(response, 200, payload);
+    return;
+  }
+
+  const deliverablePreviewMatch = url.pathname.match(/^\/api\/workbench\/deliverables\/([^/]+)\/preview$/);
+  if (method === "GET" && deliverablePreviewMatch?.[1] !== undefined) {
+    let deliverableId: string;
+    try {
+      deliverableId = decodeURIComponent(deliverablePreviewMatch[1]);
+    } catch {
+      sendJson(response, 400, { error: "The deliverable id is malformed." });
+      return;
+    }
+    const events = await context.journal.list();
+    const evidence = collectDeliverableEvidence(events, { workspaceRoot: context.workspacePath })
+      .find((item) => item.id === deliverableId);
+    if (evidence === undefined) {
+      sendJson(response, 404, { error: "This deliverable is not recorded in the Journal." });
+      return;
+    }
+    const preview = await readDeliverablePreview(context.workspacePath, evidence);
+    if (preview === undefined) {
+      sendJson(response, 404, { error: "This deliverable is no longer on disk." });
+      return;
+    }
+    sendJson(response, 200, preview);
+  }
+
+  if (method === "GET" && url.pathname === "/api/storage") {
     sendJson(response, 200, await inspectStorage(context.dataDirectory));
     return;
   }
-  if (request.method === "POST" && url.pathname === "/api/storage/sweep") {
+  if (method === "POST" && url.pathname === "/api/storage/sweep") {
     const body = await readJsonBody(request);
     sendJson(response, 200, await governStorage(context.dataDirectory, {
       dryRun: body.dryRun === true,
@@ -1108,6 +1388,31 @@ async function handleRequest(
   if (request.method === "GET" && url.pathname === "/components.css") {
     response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
     response.end(context.componentCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/tokens.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.tokensCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/dark-theme.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.darkThemeCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/command-palette.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.commandPaletteCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/slash-menu.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.slashMenuCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/workbench.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.workbenchCss);
     return;
   }
   if (request.method === "GET" && url.pathname === "/app.js") {
@@ -1146,7 +1451,7 @@ async function handleRequest(
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/dashboard") {
-    sendJson(response, 200, await buildDashboard(context.dataDirectory, context.sessions, context.ownerQuestions.list()));
+    sendJson(response, 200, await buildDashboard(context.dataDirectory, context.sessions, context.ownerQuestions.list(), () => context.runtimeView.get()));
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/config") {
@@ -1249,6 +1554,359 @@ async function handleRequest(
     return;
   }
 
+  if (request.method === "GET" && url.pathname === "/api/mentions") {
+    const rawQuery = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
+    const query = rawQuery.toLowerCase();
+    try {
+      const roots = await readSearchRoots({
+        dataDirectory: context.dataDirectory,
+        workspacePath: context.workspacePath,
+        ...(rawQuery.length === 0 ? {} : { query: rawQuery }),
+      }, homedir());
+      const mentions: Array<{ path: string; value: string; root: string; rootNote: string }> = [];
+      for (const root of roots.slice(0, 4)) {
+        const found = await runTool("find_files", { pattern: "**/*", path: root.path, maxResults: 1_000 }, { cwd: root.path });
+        if (found.isError) continue;
+        for (const line of found.text.split("\n")) {
+          const relativePath = line.trim();
+          if (relativePath.length === 0 || relativePath.startsWith("(")) continue;
+          if (query.length > 0 && !relativePath.toLowerCase().includes(query)) continue;
+          mentions.push({
+            path: relativePath,
+            value: root.note === "workspace" ? relativePath : join(root.path, relativePath),
+            root: root.path,
+            rootNote: root.note,
+          });
+          if (mentions.length >= 30) break;
+        }
+        if (mentions.length >= 30) break;
+      }
+      sendJson(response, 200, {
+        roots: roots.map((root) => ({ path: root.path, note: root.note })),
+        mentions,
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The file mention search failed." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/mentions/snapshot") {
+    // The snapshot reuses the mention roots and the attachment text rules, so a
+    // mention cannot read outside the folders the mention list can see.
+    // 快照复用提及根目录与附件文本规则，因此提及不能读取提及列表之外的位置。
+    const requestedRoot = (url.searchParams.get("root") ?? "").trim();
+    const relativePath = (url.searchParams.get("path") ?? "").trim();
+    const home = homedir();
+    const refuse = (status: number, error: string, code?: string): void => {
+      sendJson(response, status, code === undefined ? { error } : { error, code });
+    };
+    if (requestedRoot.length === 0 || relativePath.length === 0 || requestedRoot.length > 4_096 || relativePath.length > 512) {
+      refuse(400, "A root and a relative path are required.");
+      return;
+    }
+    if (isAbsolute(relativePath) || relativePath.includes("\u0000") || relativePath.split(/[\\/]/).includes("..")) {
+      refuse(400, "The path must stay inside the selected root.");
+      return;
+    }
+    try {
+      const roots = await readSearchRoots({
+        dataDirectory: context.dataDirectory,
+        workspacePath: context.workspacePath,
+      }, home);
+      const canonicalRoot = canonicalPath(requestedRoot, home);
+      const root = roots.find((candidate) => canonicalPath(candidate.path, home) === canonicalRoot);
+      if (root === undefined) {
+        refuse(403, "That folder is not a workspace or learned read folder.");
+        return;
+      }
+      const resolvedRoot = canonicalPath(root.path, home);
+      const target = canonicalPath(join(resolvedRoot, relativePath), home);
+      if (target !== resolvedRoot && !target.startsWith(`${resolvedRoot}${sep}`)) {
+        refuse(403, "The file is outside the selected root.");
+        return;
+      }
+      if (isForbiddenPath(target, home)) {
+        refuse(403, "The file is in a protected location.");
+        return;
+      }
+      const info = await stat(target);
+      if (!info.isFile()) {
+        refuse(400, "Only regular files can be attached.");
+        return;
+      }
+      const name = basename(target);
+      const extension = name.toLowerCase().split(".").pop() ?? "";
+      const binaryDocument = extension === "pdf" || extension === "docx" || extension === "doc";
+      const sizeLimit = binaryDocument ? 10_000_000 : 1_000_000;
+      if (info.size > sizeLimit) {
+        refuse(413, binaryDocument
+          ? "The file is larger than 10 MB; only its path was inserted."
+          : "The file is larger than 1 MB; only its path was inserted.");
+        return;
+      }
+      if (binaryDocument) {
+        const bytes = await readFile(target);
+        const parsed = parseAttachments([{ kind: "document", name, data: bytes.toString("base64") }]);
+        if (!parsed.ok) {
+          refuse(415, parsed.error);
+          return;
+        }
+        const extraction = await extractBinaryDocuments(parsed.binaryDocuments, { remainingCharacters: MAX_DOCUMENT_CHARACTERS });
+        if (!extraction.ok) {
+          refuse(415, extraction.error, extraction.code);
+          return;
+        }
+        const document = extraction.documents[0];
+        if (document === undefined) {
+          refuse(415, "The file has no extractable text; only its path was inserted.");
+          return;
+        }
+        sendJson(response, 200, {
+          path: relativePath,
+          name: `${document.name}.txt`,
+          displayName: document.name,
+          mimeType: "text/plain",
+          text: document.text,
+          bytes: Buffer.byteLength(document.text, "utf8"),
+          truncated: document.truncated === true,
+          extracted: true,
+        });
+        return;
+      }
+      const text = await readFile(target, "utf8");
+      const truncated = text.length > MAX_DOCUMENT_CHARACTERS;
+      const parsed = parseAttachments([{
+        kind: "document",
+        name,
+        text: truncated ? text.slice(0, MAX_DOCUMENT_CHARACTERS) : text,
+      }]);
+      if (!parsed.ok) {
+        refuse(415, parsed.error);
+        return;
+      }
+      const document = parsed.documents[0];
+      if (document === undefined) {
+        refuse(415, "The file is not a supported text document.");
+        return;
+      }
+      sendJson(response, 200, {
+        path: relativePath,
+        name: document.name,
+        mimeType: document.mimeType,
+        text: document.text,
+        bytes: Buffer.byteLength(document.text, "utf8"),
+        truncated,
+        extracted: false,
+      });
+    } catch (error: unknown) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        refuse(404, "The file no longer exists.");
+        return;
+      }
+      refuse(500, error instanceof Error ? error.message : "The file snapshot read failed.");
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/changes") {
+    // Read-only repository context for the side panel: the same git tools the
+    // Agent uses, clipped so a large diff cannot flood the workbench.
+    // 工作台的只读仓库上下文：复用 Agent 使用的 git 工具，并截断以免大 diff 淹没工作台。
+    const limit = 60_000;
+    const clip = (text: string): { text: string; truncated: boolean } => (
+      text.length > limit ? { text: `${text.slice(0, limit)}\n…`, truncated: true } : { text, truncated: false }
+    );
+    try {
+      const [status, working, staged, log] = await Promise.all([
+        runTool("git_status", {}, { cwd: context.workspacePath }),
+        runTool("git_diff", {}, { cwd: context.workspacePath }),
+        runTool("git_diff", { staged: true }, { cwd: context.workspacePath }),
+        runTool("git_log", { limit: 12 }, { cwd: context.workspacePath }),
+      ]);
+      if (status.isError) {
+        sendJson(response, 200, {
+          available: false,
+          reason: status.text,
+          status: "",
+          diff: "",
+          stagedDiff: "",
+          log: "",
+          truncated: false,
+        });
+        return;
+      }
+      const workingClip = clip(working.text);
+      const stagedClip = clip(staged.text);
+      const logClip = clip(log.text);
+      sendJson(response, 200, {
+        available: true,
+        reason: "",
+        status: status.text,
+        diff: workingClip.text,
+        stagedDiff: stagedClip.text,
+        log: logClip.text,
+        truncated: workingClip.truncated || stagedClip.truncated || logClip.truncated,
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench changes could not be read." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/traces") {
+    try {
+      const view = await loadRuntimeView(context.dataDirectory);
+      const deletedRunIds = await context.sessions.deletedRunIds();
+      const deletedConversationIds = new Set((await context.sessions.deletedConversations()).map((entry) => entry.id));
+      const derived = mainAgentRunConversations(view.events);
+      const runs = view.runs
+        .filter((run) => !deletedRunIds.has(run.id) && !deletedConversationIds.has(derived.get(run.id) ?? ""))
+        .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+        .slice(0, 20)
+        .map((run) => ({
+          runId: run.id,
+          title: view.tasks[run.taskId]?.title ?? "未命名任务",
+          status: run.status,
+          updatedAt: run.updatedAt,
+        }));
+      sendJson(response, 200, { runs });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench traces could not be read." });
+    }
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/workbench/commands") {
+    // Read-only command surface: the owner allowlist and recent command
+    // activity, never an execution path. No worker or MCP tool is invoked.
+    // 只读命令面板：只展示所有者白名单与最近命令活动，不提供执行路径，也不调用 Worker 或 MCP 工具。
+    try {
+      const allowlist = readWorkbenchCommandAllowlist(context.dataDirectory, context.workspacePath);
+      const events = await context.journal.list();
+      sendJson(response, 200, {
+        available: allowlist.available,
+        reason: allowlist.reason,
+        commands: allowlist.commands,
+        recent: summarizeWorkbenchCommands(events),
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The workbench commands could not be read." });
+    }
+    return;
+  }
+
+  const runDiffMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/diff$/);
+  if (request.method === "GET" && runDiffMatch?.[1] !== undefined) {
+    // Files this run wrote, compared with the current git working tree.
+    // 该 Run 写入过的文件，与当前 git 工作区比较。
+    const runId = decodeURIComponent(runDiffMatch[1]);
+    try {
+      const events = await context.journal.list();
+      const run = events.find((event) => event.type === "run.created" && event.runId === runId);
+      if (run === undefined) {
+        sendJson(response, 404, { error: "Unknown run." });
+        return;
+      }
+      const home = homedir();
+      const workspaceRoot = canonicalPath(context.workspacePath, home);
+      const candidates: string[] = [];
+      const addCandidate = (value: unknown): void => {
+        if (typeof value !== "string") return;
+        const raw = value.trim();
+        if (raw.length === 0 || raw.length > 500 || raw.includes("\n") || raw.includes("://")) return;
+        if (!candidates.includes(raw)) candidates.push(raw);
+      };
+      for (const event of events) {
+        if (event.runId !== runId) continue;
+        const payload = asRecord(event.payload);
+        if (event.type === "agent.tool_started") {
+          const tool = typeof payload.tool === "string" ? payload.tool : "";
+          if (!/write|edit|patch|create|delete|move|rename/i.test(tool)) continue;
+          const summary = typeof payload.inputSummary === "string" ? payload.inputSummary.trim() : "";
+          if (summary.length === 0) continue;
+          try {
+            const parsed = asRecord(JSON.parse(summary));
+            addCandidate(parsed.path ?? parsed.file ?? parsed.target ?? parsed.filename);
+          } catch {
+            // A non-JSON summary cannot be trusted to name a path. 非 JSON 摘要无法可信地点名路径。
+          }
+        } else if (event.type === "evidence.recorded") {
+          addCandidate(payload.locator);
+        }
+      }
+      const relativePaths: string[] = [];
+      for (const candidate of candidates) {
+        const absolute = candidate.startsWith("/") || candidate.startsWith("~")
+          ? canonicalPath(candidate, home)
+          : canonicalPath(join(workspaceRoot, candidate), home);
+        if (absolute !== workspaceRoot && !absolute.startsWith(`${workspaceRoot}${sep}`)) continue;
+        if (isForbiddenPath(absolute, home)) continue;
+        const relativePath = relative(workspaceRoot, absolute);
+        if (relativePath.length === 0 || relativePath.startsWith("..") || relativePaths.includes(relativePath)) continue;
+        relativePaths.push(relativePath);
+        if (relativePaths.length >= 20) break;
+      }
+      const statusResult = await runTool("git_status", {}, { cwd: context.workspacePath });
+      if (statusResult.isError) {
+        sendJson(response, 200, { runId, available: false, reason: statusResult.text, files: [], truncated: false });
+        return;
+      }
+      const statusByPath = new Map<string, string>();
+      for (const line of statusResult.text.split("\n")) {
+        if (line.length < 4 || line.startsWith("## ")) continue;
+        const code = line.slice(0, 2).trim();
+        let statusPath = line.slice(3).trim();
+        const arrow = statusPath.indexOf(" -> ");
+        if (arrow >= 0) statusPath = statusPath.slice(arrow + 4);
+        if (statusPath.startsWith("\"") && statusPath.endsWith("\"")) {
+          try {
+            statusPath = JSON.parse(statusPath) as string;
+          } catch {
+            // Keep the raw path when it is not a JSON string. 不是 JSON 字符串时保留原路径。
+          }
+        }
+        if (statusPath.length > 0) statusByPath.set(statusPath, code);
+      }
+      const limit = 40_000;
+      const clip = (text: string): { text: string; truncated: boolean } => (
+        text.length > limit ? { text: `${text.slice(0, limit)}\n…`, truncated: true } : { text, truncated: false }
+      );
+      const patchOnly = (text: string): string => {
+        const trimmed = text.trim();
+        if (trimmed.length === 0 || trimmed === "(no output)") return "";
+        const patchStart = trimmed.indexOf("diff --git ");
+        return patchStart >= 0 ? trimmed.slice(patchStart) : trimmed;
+      };
+      const files: Array<{ path: string; status: string; diff: string; stagedDiff: string; untracked: boolean; truncated: boolean }> = [];
+      let anyTruncated = false;
+      for (const relativePath of relativePaths) {
+        const statusPath = statusByPath.has(relativePath)
+          ? relativePath
+          : [...statusByPath.keys()].find((key) => key.endsWith(`/${relativePath}`));
+        if (statusPath === undefined) continue;
+        const status = statusByPath.get(statusPath) ?? "";
+        const untracked = status === "??";
+        const [working, staged] = untracked
+          ? [{ text: "", isError: false }, { text: "", isError: false }]
+          : await Promise.all([
+            runTool("git_diff", { file: statusPath }, { cwd: context.workspacePath }),
+            runTool("git_diff", { staged: true, file: statusPath }, { cwd: context.workspacePath }),
+          ]);
+        const workingClip = clip(patchOnly(working.text));
+        const stagedClip = clip(patchOnly(staged.text));
+        const truncated = workingClip.truncated || stagedClip.truncated;
+        anyTruncated = anyTruncated || truncated;
+        files.push({ path: relativePath, status, diff: workingClip.text, stagedDiff: stagedClip.text, untracked, truncated });
+      }
+      sendJson(response, 200, { runId, available: true, reason: "", files, truncated: anyTruncated });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "The run diff could not be read." });
+    }
+    return;
+  }
+
   if (request.method === "PATCH" && url.pathname === "/api/config") {
     const body = await readJsonBody(request);
     // The setting is gone, not hidden. An old client that still sends it gets
@@ -1258,7 +1916,16 @@ async function handleRequest(
       sendJson(response, 400, { error: "The working-directory setting was removed; a step names its own write targets." });
       return;
     }
-    const update: { locale?: "zh-CN" | "en"; mainAgentModel?: string; mainAgentEffort?: string | undefined; mainAgentBaseUrl?: string; mainAgentApiKey?: string; maxConcurrentWorkers?: number; maxConcurrentMainAgents?: number } = {};
+    const update: {
+      locale?: "zh-CN" | "en";
+      mainAgentModel?: string;
+      mainAgentEffort?: string | undefined;
+      mainAgentBaseUrl?: string;
+      mainAgentApiKey?: string;
+      maxConcurrentWorkers?: number;
+      maxConcurrentMainAgents?: number;
+      modelProfiles?: import("./config/clone-config.ts").ModelProfile[];
+    } = {};
     if (body.locale === "zh-CN" || body.locale === "en") update.locale = body.locale;
     if ("mainAgentModel" in body) {
       if (typeof body.mainAgentModel !== "string") {
@@ -1318,8 +1985,18 @@ async function handleRequest(
         return;
       }
     }
+    if ("modelProfiles" in body) {
+      const invalid = validateModelProfiles(body.modelProfiles);
+      if (invalid !== undefined) {
+        sendJson(response, 400, { error: invalid });
+        return;
+      }
+      update.modelProfiles = body.modelProfiles === null
+        ? []
+        : normalizeModelProfiles(body.modelProfiles) ?? [];
+    }
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, or maxConcurrentMainAgents to change." });
+      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, or modelProfiles to change." });
       return;
     }
     const config = await context.config.update(update);
@@ -1704,7 +2381,7 @@ async function handleRequest(
         return;
       }
       if (method === "GET" && url.pathname === "/api/authority/decisions") {
-        const events = (await context.journal.list())
+        const events = (await context.runtimeView.get()).events
           .filter((event) => event.type === "policy.decided" || event.type === "authority.changed")
           .slice(-100)
           .reverse();
@@ -2002,6 +2679,7 @@ async function handleRequest(
     // 观察是后台循环的职责，因此刷新面板不会重复追加观察事件。
     const briefing = await compileBriefing({
       journal: context.journal,
+      events: (await context.runtimeView.get()).events,
       dataDirectory: context.dataDirectory,
       workspacePath: context.workspacePath,
       includeObservations: false,
@@ -2240,7 +2918,7 @@ async function handleRequest(
         sendJson(response, 404, { error: "This memory does not exist." });
         return;
       }
-      const events = await context.journal.list();
+      const events = (await context.runtimeView.get()).events;
       const wanted = new Set(memory.sourceEvidenceIds);
       const evidence = wanted.size === 0 ? [] : events
         .filter((event) => event.type === "evidence.recorded" && wanted.has((event.payload as { id?: string }).id ?? ""))
@@ -2570,6 +3248,40 @@ async function handleRequest(
     return;
   }
 
+  if (request.method === "POST" && url.pathname === "/api/main-agent/queue") {
+    const body = await readJsonBody(request);
+    const conversation = parseConversationId(body.conversationId);
+    if (!conversation.ok) {
+      sendJson(response, 400, { error: conversation.error });
+      return;
+    }
+    const text = normalizeMainAgentRequestText(body.text);
+    if (text.length === 0) {
+      sendJson(response, 400, { error: "A queued follow-up needs non-empty text." });
+      return;
+    }
+    if (await context.sessions.isConversationDeleted(conversation.id)) {
+      sendJson(response, 409, { error: "This conversation was hidden. Restore it before sending." });
+      return;
+    }
+    const queued = enqueueActiveTurnInput(context.dataDirectory, conversation.id, text);
+    if (!queued.ok) {
+      sendJson(response, queued.reason === "queue-full" ? 429 : 409, {
+        error: queued.reason === "queue-full"
+          ? "The running turn's follow-up queue is full."
+          : "No turn is running for this conversation.",
+      });
+      return;
+    }
+    sendJson(response, 200, {
+      queued: true,
+      id: queued.input.id,
+      at: queued.input.at,
+      conversationId: conversation.id,
+    });
+    return;
+  }
+
   if (request.method === "POST" && (url.pathname === "/api/main-agent/stream" || url.pathname === "/api/main-agent/query")) {
     const streaming = url.pathname === "/api/main-agent/stream";
     const body = await readJsonBody(request);
@@ -2660,6 +3372,43 @@ async function handleRequest(
       }
       if (existingTurn?.status === "started") {
         sendJson(response, 409, { error: "This turn is already running.", deduplicated: true });
+        return;
+      }
+    }
+    // A follow-up for a running turn is queued into it instead of being
+    // refused. Attachments need the next turn's attachment resolver, so they
+    // keep the existing busy response rather than being silently dropped.
+    // 运行中回合的跟进会排入该回合，而不是被拒绝。附件需要下一回合的附件解析器，因此仍
+    // 保留既有忙碌响应，而不是静默丢弃。
+    if (text.length > 0
+      && attachments.images.length === 0
+      && attachments.documents.length === 0
+      && attachments.binaryDocuments.length === 0) {
+      const queued = enqueueActiveTurnInput(context.dataDirectory, conversation.id, text);
+      if (queued.ok) {
+        const payload = {
+          queued: true,
+          id: queued.input.id,
+          at: queued.input.at,
+          conversationId: conversation.id,
+        };
+        if (streaming) {
+          response.writeHead(200, {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache",
+            connection: "keep-alive",
+            "x-accel-buffering": "no",
+          });
+          response.write(`event: queued-input\ndata: ${JSON.stringify(payload)}\n\n`);
+          response.write(`event: done\ndata: ${JSON.stringify(payload)}\n\n`);
+          response.end();
+        } else {
+          sendJson(response, 200, payload);
+        }
+        return;
+      }
+      if (queued.reason === "queue-full") {
+        sendJson(response, 429, { error: "The running turn's follow-up queue is full." });
         return;
       }
     }
@@ -2761,7 +3510,7 @@ async function handleRequest(
     // 只带哈希、模型与强度，不打开文件就能看出变化。
     const requested = Number.parseInt(url.searchParams.get("limit") ?? "20", 10);
     const take = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 100) : 20;
-    const events = await context.journal.list();
+    const events = (await context.runtimeView.get()).events;
     const snapshots = events
       .filter((event) => event.type === "main_agent.prompt_snapshot")
       .slice(-take)
@@ -2819,6 +3568,39 @@ async function handleRequest(
     return;
   }
 
+  const forkMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/fork$/);
+  if (request.method === "POST" && forkMatch?.[1] !== undefined) {
+    const conversation = parseConversationId(decodeURIComponent(forkMatch[1]));
+    if (!conversation.ok) {
+      sendJson(response, 400, { error: conversation.error });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const turnId = typeof body.turnId === "string" ? body.turnId.trim() : "";
+    if (turnId.length === 0) {
+      sendJson(response, 400, { error: "A fork needs the completed turnId to fork at." });
+      return;
+    }
+    const requestedId = typeof body.newConversationId === "string" ? body.newConversationId.trim() : "";
+    const newConversationId = requestedId.length === 0 ? `conversation-${randomUUID()}` : requestedId;
+    const outcome = await forkConversation(context.dataDirectory, {
+      conversationId: conversation.id,
+      turnId,
+      newConversationId,
+    });
+    if (!outcome.ok) {
+      const status = /not part of conversation|has no turns/.test(outcome.error)
+        ? 404
+        : /cannot be forked/.test(outcome.error)
+          ? 409
+          : 400;
+      sendJson(response, status, { error: outcome.error });
+      return;
+    }
+    sendJson(response, 201, outcome.result);
+    return;
+  }
+
   const sessionMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)$/);
   if (request.method === "GET" && sessionMatch?.[1] !== undefined) {
     const runId = decodeURIComponent(sessionMatch[1]);
@@ -2830,21 +3612,21 @@ async function handleRequest(
       sendJson(response, 200, await buildMainAgentConversation(context.dataDirectory, runId, {
         runIds: await context.sessions.deletedRunIds(),
         conversationIds: new Set((await context.sessions.deletedConversations()).map((entry) => entry.id)),
-      }));
+      }, () => context.runtimeView.get()));
       return;
     }
     if (await context.sessions.isDeleted(runId)) {
       sendJson(response, 404, { error: "This session was removed from the local conversation list." });
       return;
     }
-    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get()));
+    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get(), () => context.runtimeView.get()));
     return;
   }
   if (request.method === "DELETE" && sessionMatch?.[1] !== undefined) {
     const runId = decodeURIComponent(sessionMatch[1]);
     if (await isKnownConversation(context.dataDirectory, runId)) {
       // Hiding a conversation hides the tasks it spawned, in one step. 隐藏对话时一并隐藏它派生出的任务。
-      const view = await loadRuntimeView(context.dataDirectory);
+      const view = await context.runtimeView.get();
       const children = [...mainAgentRunConversations(view.events)]
         .filter(([id, conversationId]) => conversationId === runId && view.runs.some((run) => run.id === id))
         .map(([id]) => id);
@@ -2852,7 +3634,7 @@ async function handleRequest(
       sendJson(response, 204, undefined);
       return;
     }
-    const { runs } = await loadRuntimeView(context.dataDirectory);
+    const { runs } = await context.runtimeView.get();
     if (!runs.some((run) => run.id === runId)) {
       sendJson(response, 404, { error: "The requested local session does not exist." });
       return;
@@ -2874,11 +3656,13 @@ async function handleRequest(
   const agentSettingMatch = url.pathname.match(/^\/api\/settings\/agents\/([^/]+)$/);
   if (request.method === "PATCH" && agentSettingMatch?.[1] !== undefined) {
     const body = await readJsonBody(request);
-    const update: { enabled?: boolean; providerId?: string } = {};
+    const update: { enabled?: boolean; providerId?: string; modelProfileId?: string; effort?: string | null } = {};
     if (typeof body.enabled === "boolean") update.enabled = body.enabled;
     if (typeof body.providerId === "string" && body.providerId.trim().length > 0) update.providerId = body.providerId;
+    if (typeof body.modelProfileId === "string") update.modelProfileId = body.modelProfileId;
+    if (typeof body.effort === "string" || body.effort === null) update.effort = body.effort;
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "An agent setting update needs an enabled boolean or providerId." });
+      sendJson(response, 400, { error: "An agent setting update needs enabled, providerId, modelProfileId, or effort." });
       return;
     }
     try {
@@ -2926,6 +3710,9 @@ async function handleRequest(
     // 所有者或评估据此回答"究竟发生了什么、按什么顺序"。
     const runId = decodeURIComponent(traceMatch[1]);
     try {
+      // The trace reads raw events rather than the shared projection: a partial
+      // or synthetic event that cannot be reduced still has a readable line.
+      // 轨迹读取原始事件而不是共享投影：无法归约的残缺或合成事件仍然有可读的一行。
       const events = await context.journal.list();
       const run = events.find((event) => event.type === "run.created" && event.runId === runId);
       if (run === undefined) {
@@ -2963,7 +3750,7 @@ async function handleRequest(
     // What the phone bridge needs to ask about: runs paused on a decision, with
     // enough context to be answerable from a notification.
     // 手机桥需要询问的对象：停在决定上的 Run，附带足以在通知里作答的上下文。
-    const view = await loadRuntimeView(context.dataDirectory);
+    const view = await context.runtimeView.get();
     const pending = view.runs
       .filter((run) => run.status === "waiting_approval" && run.activeStepId !== undefined)
       .map((run) => ({
@@ -3011,7 +3798,7 @@ async function handleRequest(
       // Read the journal rather than the daemon's in-memory projection: the run
       // may have been created by another process a moment ago.
       // 读 Journal 而不是守护进程的内存投影：这个 Run 可能刚刚由另一个进程创建。
-      const view = await loadRuntimeView(context.dataDirectory);
+      const view = await context.runtimeView.get();
       const run = view.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
         sendJson(response, 404, { error: "Unknown run." });
@@ -3108,8 +3895,13 @@ async function handleRequest(
   sendJson(response, 404, { error: "The local companion endpoint was not found." });
 }
 
-async function buildDashboard(dataDirectory: string, sessions: SessionStore, questions: readonly PendingOwnerQuestion[] = []): Promise<DashboardView> {
-  const { events, state, tasks, runs } = await loadRuntimeView(dataDirectory);
+async function buildDashboard(
+  dataDirectory: string,
+  sessions: SessionStore,
+  questions: readonly PendingOwnerQuestion[] = [],
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
+): Promise<DashboardView> {
+  const { events, state, tasks, runs } = await loadView();
   const turns = await readMainAgentTurnRecords(dataDirectory);
   const deletedRunIds = await sessions.deletedRunIds();
   // A run belongs to the conversation its trigger named. When that conversation
@@ -3601,11 +4393,12 @@ async function buildMainAgentConversation(
   dataDirectory: string,
   conversationId: string = MAIN_AGENT_SESSION_ID,
   hidden: { runIds?: ReadonlySet<string>; conversationIds?: ReadonlySet<string> } = {},
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
 ): Promise<SessionView> {
   const [ownerHistory, turnRecords, runtimeView] = await Promise.all([
     readConversation(dataDirectory, 500, conversationId),
     readMainAgentTurnRecords(dataDirectory),
-    loadRuntimeView(dataDirectory),
+    loadView(),
   ]);
   // History is already scoped to this conversation; legacy Pi files appear only
   // for the main conversation inside readConversation.
@@ -4036,8 +4829,13 @@ function legacyHistoryLog(messages: ReadonlyArray<{ session: string; at: string;
   return entries;
 }
 
-async function buildSession(dataDirectory: string, runId: string, settings: { agents: Array<{ id: string; providerId: string }> }): Promise<SessionView> {
-  const { events, state, tasks, runs } = await loadRuntimeView(dataDirectory);
+async function buildSession(
+  dataDirectory: string,
+  runId: string,
+  settings: { agents: Array<{ id: string; providerId: string }> },
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
+): Promise<SessionView> {
+  const { events, state, tasks, runs } = await loadView();
   const run = runs.find((candidate) => candidate.id === runId);
   if (run === undefined) {
     throw new Error("The requested local session does not exist.");
@@ -4159,6 +4957,126 @@ async function buildSession(dataDirectory: string, runId: string, settings: { ag
     activity: runEvents.slice(-16).reverse().map(toTimelineItem),
     trace: runEvents.map(toTraceItem),
   };
+}
+
+const WORKBENCH_COMMAND_LIMIT = 50;
+const WORKBENCH_RECENT_COMMAND_LIMIT = 20;
+const WORKBENCH_NAME_LIMIT = 80;
+const WORKBENCH_COMMAND_TEXT_LIMIT = 300;
+const WORKBENCH_SUMMARY_LIMIT = 240;
+const WORKBENCH_COMMAND_TOOLS = new Set(["run_command", "run_tests", "exec_command"]);
+
+interface WorkbenchCommandEntry {
+  name: string;
+  command: string;
+  cwd?: string;
+}
+
+interface WorkbenchRecentCommand {
+  runId: string;
+  tool: string;
+  summary: string;
+  status: string;
+  at: string;
+  durationMs?: number;
+}
+
+function clipWorkbenchText(value: string, limit: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= limit) return trimmed;
+  return `${trimmed.slice(0, Math.max(1, limit - 1))}…`;
+}
+
+function isWorkbenchCommandTool(tool: string): boolean {
+  const base = tool.trim().split(/__|\./).filter((part) => part.length > 0).pop() ?? "";
+  return WORKBENCH_COMMAND_TOOLS.has(base);
+}
+
+function readWorkbenchCommandAllowlist(
+  dataDirectory: string,
+  workspacePath: string,
+): { available: boolean; reason: string; commands: WorkbenchCommandEntry[] } {
+  const load = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
+  if (load.config === undefined) {
+    const missing = load.errors.some((error) => error.includes("ENOENT"));
+    return {
+      available: false,
+      reason: missing
+        ? "No agent-exec command allowlist is configured for this workspace."
+        : "The agent-exec command allowlist could not be read.",
+      commands: [],
+    };
+  }
+  const config = load.config;
+  if (canonicalPath(config.workspace, homedir()) !== canonicalPath(workspacePath, homedir())) {
+    return {
+      available: false,
+      reason: "The agent-exec command allowlist belongs to another workspace.",
+      commands: [],
+    };
+  }
+  const commands = config.commands.slice(0, WORKBENCH_COMMAND_LIMIT).map((entry): WorkbenchCommandEntry => ({
+    name: clipWorkbenchText(entry.name, WORKBENCH_NAME_LIMIT),
+    command: clipWorkbenchText(entry.argv.join(" "), WORKBENCH_COMMAND_TEXT_LIMIT),
+    cwd: clipWorkbenchText(config.workspace, WORKBENCH_COMMAND_TEXT_LIMIT),
+  }));
+  return { available: true, reason: "", commands };
+}
+
+function summarizeWorkbenchCommands(events: readonly JournalEvent[]): WorkbenchRecentCommand[] {
+  const workspaceRunIds = new Set<string>();
+  for (const event of events) {
+    if (event.type === "run.created" && typeof event.runId === "string" && event.runId.length > 0) {
+      workspaceRunIds.add(event.runId);
+    }
+  }
+  const entries = new Map<string, { command: WorkbenchRecentCommand; order: number }>();
+  for (const event of events) {
+    if (event.type !== "agent.tool_started" && event.type !== "agent.tool_completed") continue;
+    if (event.runId === undefined || !workspaceRunIds.has(event.runId)) continue;
+    const payload = asRecord(event.payload);
+    const tool = typeof payload.tool === "string" ? payload.tool.trim() : "";
+    if (tool.length === 0 || !isWorkbenchCommandTool(tool)) continue;
+    const toolCallId = typeof payload.toolCallId === "string" && payload.toolCallId.length > 0
+      ? payload.toolCallId
+      : `${tool}-${entries.size}`;
+    const key = `${event.runId}::${toolCallId}`;
+    const existing = entries.get(key);
+    if (event.type === "agent.tool_started") {
+      const summary = typeof payload.inputSummary === "string"
+        ? clipWorkbenchText(payload.inputSummary, WORKBENCH_SUMMARY_LIMIT)
+        : existing?.command.summary ?? "";
+      entries.set(key, {
+        command: {
+          runId: event.runId,
+          tool,
+          summary,
+          status: existing?.command.status ?? "running",
+          at: existing?.command.at ?? event.occurredAt,
+        },
+        order: event.sequence,
+      });
+      continue;
+    }
+    const durationMs = typeof payload.durationMs === "number" && Number.isFinite(payload.durationMs) && payload.durationMs >= 0
+      ? Math.trunc(payload.durationMs)
+      : existing?.command.durationMs;
+    entries.set(key, {
+      command: {
+        runId: event.runId,
+        tool,
+        summary: existing?.command.summary ?? (typeof payload.inputSummary === "string" ? clipWorkbenchText(payload.inputSummary, WORKBENCH_SUMMARY_LIMIT) : ""),
+        status: payload.isError === true ? "failed" : "completed",
+        at: existing?.command.at ?? event.occurredAt,
+        ...(durationMs === undefined ? {} : { durationMs }),
+      },
+      order: event.sequence,
+    });
+  }
+  return [...entries.values()]
+    .sort((left, right) => right.order - left.order)
+    .slice(0, WORKBENCH_RECENT_COMMAND_LIMIT)
+    .map((entry) => entry.command);
 }
 
 async function loadRuntimeView(dataDirectory: string) {

@@ -11,7 +11,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     private var webView: WKWebView!
     private var navigationControl: NSSegmentedControl!
     private let navigationItemIdentifier = NSToolbarItem.Identifier("CloneAINavigation")
-    private let navigationTitles = ["对话", "定时任务", "Agent", "记忆", "设置"]
+    private let navigationTitles = ["对话", "定时任务", "工作台", "Agent", "记忆", "设置"]
     private var startupView: NSView!
     private var startupTitle: NSTextField!
     private var startupDetail: NSTextField!
@@ -417,7 +417,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
             pendingNavigationIndex = 0
             return
         }
-        webView.evaluateJavaScript("window.closeSchedules?.(); window.closeSettings?.(); document.getElementById('new-session')?.click();")
+        webView.evaluateJavaScript("window.closeWorkbench?.(); window.closeSchedules?.(); window.closeSettings?.(); document.getElementById('new-session')?.click();")
     }
 
     @objc private func openSchedulesFromMenu(_ sender: NSMenuItem) {
@@ -425,7 +425,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 
     @objc private func showSettingsFromMenu(_ sender: NSMenuItem) {
-        navigate(to: 4)
+        navigate(to: 5)
     }
 
     private func navigate(to index: Int) {
@@ -443,15 +443,17 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         let script: String
         switch index {
         case 1:
-            script = "window.closeSettings?.(); window.openSchedules?.();"
+            script = "window.closeWorkbench?.(); window.closeSettings?.(); window.openSchedules?.();"
         case 2:
-            script = "window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('agents');"
+            script = "window.closeSchedules?.(); window.closeSettings?.(); window.openWorkbench?.('deliverables', { notify: false });"
         case 3:
-            script = "window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('memory');"
+            script = "window.closeWorkbench?.(); window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('agents');"
         case 4:
-            script = "window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('situation');"
+            script = "window.closeWorkbench?.(); window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('memory');"
+        case 5:
+            script = "window.closeWorkbench?.(); window.closeSchedules?.(); window.openSettings?.(); window.selectSettingsSection?.('situation');"
         default:
-            script = "window.closeSchedules?.(); window.closeSettings?.(); window.setSidebarOpen?.(false); setTimeout(() => document.getElementById('query')?.focus(), 40);"
+            script = "window.closeWorkbench?.(); window.closeSchedules?.(); window.closeSettings?.(); window.setSidebarOpen?.(false); setTimeout(() => document.getElementById('query')?.focus(), 40);"
         }
         webView.evaluateJavaScript(script)
     }
@@ -473,7 +475,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
             let previewPrefix = "--preview-section="
             if let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(previewPrefix) }) {
                 let previewSection = String(argument.dropFirst(previewPrefix.count))
-                let index = ["schedules", "agents", "memory", "settings"].firstIndex(of: previewSection).map { $0 + 1 } ?? 0
+                let index = ["schedules", "workbench", "agents", "memory", "settings"].firstIndex(of: previewSection).map { $0 + 1 } ?? 0
                 selectedNavigationIndex = index
                 navigationControl?.selectedSegment = index
                 targetIndex = index
@@ -501,9 +503,10 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         let index: Int
         switch section {
         case "schedules": index = 1
-        case "agents": index = 2
-        case "memory": index = 3
-        case "settings": index = 4
+        case "workbench": index = 2
+        case "agents": index = 3
+        case "memory": index = 4
+        case "settings": index = 5
         default: index = 0
         }
         selectedNavigationIndex = index
