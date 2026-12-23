@@ -62,6 +62,7 @@ import { CLONE_DIRECTORY_NAME } from "../config/clone-home.ts";
 import { canonicalPath, isForbiddenPath, parseScope, pathWithin, type Scope } from "../authority/scope.ts";
 import { ensureWriteScopes } from "../authority/write-scopes.ts";
 import { WORKER_BRIEF_MAX_CHARS } from "../planning/worker-brief.ts";
+import { appendWorkspaceHandoff, readWorkspaceHandoff } from "./workspace-handoff.ts";
 
 const ORPHANED_PLANNING_THRESHOLD_MS = 15 * 60 * 1000;
 
@@ -130,6 +131,14 @@ export interface CloneRuntimeOptions {
    * 外部/不可逆步骤获得隔离树的位置。默认用临时目录，避免漏传选项时沙箱落在所有者项目里。
    */
   isolatedWorkspaceRoot?: string;
+  /**
+   * Directory that holds per-workspace handoff ledgers. Omitted disables
+   * ledger reads and writes, which keeps direct Runtime unit tests free of
+   * side effects on the filesystem.
+   * 存放每工作区交接账本的目录。省略时禁用账本读写，使直接构造 Runtime 的单元测试
+   * 不产生文件系统副作用。
+   */
+  handoffDirectory?: string;
   /**
    * The executor ids the Kernel will accept in a plan, resolved at proposal
    * time.
@@ -240,6 +249,7 @@ export class CloneRuntime {
   readonly #capacityGate: CapacityGate;
   readonly #workspaceCheckpoints?: WorkspaceCheckpointStore;
   readonly #isolatedWorkspaceRoot: string;
+  readonly #handoffDirectory?: string;
   readonly #knownAgentIds?: () => Set<string>;
   readonly #artifactJudge?: (input: ArtifactJudgeInput) => Promise<ArtifactJudgeResult>;
   readonly #ownerDecisionNotifier?: OwnerDecisionNotifier;
@@ -276,6 +286,7 @@ export class CloneRuntime {
             ?? join(this.#workspacePath, CLONE_DIRECTORY_NAME, "workspace-checkpoints"),
         );
     this.#isolatedWorkspaceRoot = resolve(options.isolatedWorkspaceRoot ?? join(tmpdir(), "clone-ai-isolated"));
+    this.#handoffDirectory = options.handoffDirectory === undefined ? undefined : resolve(options.handoffDirectory);
   }
 
   async hydrate(): Promise<void> {
@@ -1021,7 +1032,9 @@ export class CloneRuntime {
       );
     }
     const memoryContext = await this.compileMemoryContext({ run: input.run, task: input.task, step: input.step });
+    const handoffWorkspace = input.step.sourceWorkspace ?? this.#workspacePath;
     await this.withExecutionWorkspace(input.step, input.step.risk, `${input.run.id}-${input.step.id}`, async (workspace) => {
+      const workspaceHandoff = await this.workspaceHandoffFor(handoffWorkspace, new Set());
       const assignment: ExecutionAssignment = {
         run: input.run,
         task: input.task,
@@ -1029,6 +1042,7 @@ export class CloneRuntime {
         executor: { agentId: adapter.id, providerId: adapter.providerId },
         ...this.sourceAssignment(input),
         ...(memoryContext === undefined ? {} : { memoryContext }),
+        ...(workspaceHandoff === undefined ? {} : { workspaceHandoff }),
         failureCatalog: this.#failureCatalog,
         ...(input.policyDecision.unrestrictedDomains === undefined || input.policyDecision.unrestrictedDomains.length === 0
           ? {}
@@ -1082,6 +1096,20 @@ export class CloneRuntime {
         task: input.task,
         step: input.step,
       });
+      // A handoff write failure must not turn a verified completion into a failure.
+      // 交接写入失败不得把一次已验证的完成变成失败。
+      await this.recordWorkspaceHandoff({
+        workspacePath: handoffWorkspace,
+        run: input.run,
+        task: input.task,
+        executionId: input.step.id,
+        kind: "step",
+        title: input.step.title,
+        agentId: adapter.id,
+        providerId: adapter.providerId,
+        summary: completion,
+        stepId: input.step.id,
+      }).catch(() => undefined);
     });
   }
 
@@ -1253,6 +1281,11 @@ export class CloneRuntime {
 
     return this.withExecutionWorkspace(input.step, input.workOrder.risk, `${input.run.id}-${input.workOrder.id}`, async (workspace) => {
       Object.assign(assignment, this.assignmentWorkspaceFields(workspace));
+      const workspaceHandoff = await this.workspaceHandoffFor(input.step.sourceWorkspace ?? this.#workspacePath, new Set([
+        input.workOrder.id,
+        ...(input.workOrder.dependsOn ?? []),
+      ]));
+      if (workspaceHandoff !== undefined) assignment.workspaceHandoff = workspaceHandoff;
       while (attempt <= input.workOrder.budget.maxAttempts) {
       if (existing === undefined && attempt === 1) {
         const startedAt = new Date().toISOString();
@@ -1323,6 +1356,22 @@ export class CloneRuntime {
           step: input.step,
           workOrder: input.workOrder,
         });
+        // A handoff write failure must not turn a verified completion into a retry.
+        // 交接写入失败不得把一次已验证的完成变成重试。
+        await this.recordWorkspaceHandoff({
+          workspacePath: input.step.sourceWorkspace ?? this.#workspacePath,
+          run: input.run,
+          task: input.task,
+          executionId: input.workOrder.id,
+          kind: "work-order",
+          title: input.workOrder.title,
+          role: input.workOrder.role,
+          agentId: adapter.id,
+          providerId: adapter.providerId,
+          summary: completion,
+          stepId: input.step.id,
+          workOrderId: input.workOrder.id,
+        }).catch(() => undefined);
         return;
       } catch (error: unknown) {
         lastError = error;
@@ -1826,6 +1875,66 @@ export class CloneRuntime {
     ));
   }
 
+  private async workspaceHandoffFor(
+    workspacePath: string | undefined,
+    excludeIds: ReadonlySet<string>,
+  ): Promise<ExecutionAssignment["workspaceHandoff"]> {
+    if (this.#handoffDirectory === undefined || workspacePath === undefined) return undefined;
+    let entries;
+    try {
+      entries = await readWorkspaceHandoff(this.#handoffDirectory, workspacePath, { limit: 8 });
+    } catch {
+      return undefined;
+    }
+    const kept = entries.filter((entry) => !excludeIds.has(entry.executionId));
+    if (kept.length === 0) return undefined;
+    return kept.map((entry) => ({
+      executionId: entry.executionId,
+      kind: entry.kind,
+      title: entry.title,
+      summary: entry.summary,
+      ...(entry.changedFiles.length === 0 ? {} : { changedFiles: entry.changedFiles }),
+      agentId: entry.agentId,
+      at: entry.at,
+    }));
+  }
+
+  private async recordWorkspaceHandoff(input: {
+    workspacePath: string | undefined;
+    run: Run;
+    task: Task;
+    executionId: string;
+    kind: "step" | "work-order";
+    title: string;
+    role?: string;
+    agentId: string;
+    providerId: string;
+    summary: string;
+    stepId: string;
+    workOrderId?: string;
+  }): Promise<void> {
+    if (this.#handoffDirectory === undefined || input.workspacePath === undefined) return;
+    const evidence = (this.#state.evidenceByRun[input.run.id] ?? []).filter((item) => (
+      input.workOrderId === undefined
+        ? item.stepId === input.stepId && item.workOrderId === undefined
+        : item.workOrderId === input.workOrderId
+    ));
+    await appendWorkspaceHandoff({
+      handoffDirectory: this.#handoffDirectory,
+      workspacePath: input.workspacePath,
+      runId: input.run.id,
+      taskId: input.task.id,
+      executionId: input.executionId,
+      kind: input.kind,
+      title: input.title,
+      ...(input.role === undefined ? {} : { role: input.role }),
+      agentId: input.agentId,
+      providerId: input.providerId,
+      summary: input.summary,
+      evidence,
+    });
+  }
+
   private async ensureWorkOrderVerified(
     input: { run: Run; task: Task; step: PlanStep; workOrder: SubagentWorkOrder },
     producedBy: string,
@@ -2033,6 +2142,7 @@ export class CloneRuntime {
         ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
         ...(usage.totalTokens === undefined ? {} : { totalTokens: usage.totalTokens }),
         ...(usage.cachedInputTokens === undefined ? {} : { cachedInputTokens: usage.cachedInputTokens }),
+        ...(usage.firstTokenMs === undefined ? {} : { firstTokenMs: usage.firstTokenMs }),
       },
     });
   }
@@ -2667,7 +2777,25 @@ function redactSecretText(value: string): string {
     // stop at JSON punctuation instead of consuming closing quotes or braces.
     // 保留 JSON 结构：带引号键值保持引号，无引号值在 JSON 标点处停止，避免吞掉结束引号或括号。
     .replace(/"(api[_-]?key|token|secret|password|authorization|credential)"\s*:\s*"(?:\\.|[^"\\])*"/gi, '"$1":"[REDACTED]"')
-    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi, "$1=[REDACTED]");
+    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi, (match, key: string, assigned: string) =>
+      secretLooksLikeValue(assigned) ? `${key}=[REDACTED]` : match);
+}
+
+function secretLooksLikeValue(raw: string): boolean {
+  // A quoted value is an explicit assignment (`password: "..."`), so keep
+  // redacting it. An unquoted plain lowercase word is usually prose that
+  // happens to follow the label ("password: required", "token: missing") —
+  // redacting it corrupted Worker summaries and evidence read back by the
+  // Main Agent. Digits, symbols, and long opaque strings are still redacted.
+  // 带引号的值是显式赋值（`password: "..."`），继续脱敏。无引号的小写纯字母单词
+  // 通常只是跟在标签后的正文（如“password: required”“token: missing”）——脱敏
+  // 它会破坏 Worker 摘要与 Main Agent 读回的证词。含数字、符号或足够长的
+  // 不透明字符串仍然脱敏。
+  if (/^["']/u.test(raw)) return true;
+  const trimmed = raw.replace(/[.,;:)\]}]+$/u, "");
+  if (trimmed.length === 0) return false;
+  if (/^[a-z][a-z-]*$/u.test(trimmed) && trimmed.length < 16) return false;
+  return true;
 }
 
 function matchingJsonBrace(text: string, start: number): number {
@@ -2741,7 +2869,8 @@ function redactJsonFragments(text: string): string {
   return output;
 }
 
-function redactAuditText(value: string): string {
+/** Redact secrets in audit text and structured verdicts. 在审计文本与结构化结论中脱敏。 */
+export function redactAuditText(value: string): string {
   return redactSecretText(redactJsonFragments(value));
 }
 

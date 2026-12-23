@@ -1,5 +1,6 @@
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { logJson } from "./json-log.ts";
+import type { ModelRouteAttempt } from "../workers/model-routing.ts";
 
 /**
  * What the Kernel can honestly say about one model turn.
@@ -20,8 +21,14 @@ export interface UsageRecord {
   /** Model round trips, when the adapter can count them. 模型往返次数（Adapter 能计数时）。 */
   modelCalls?: number;
   durationMs: number;
+  /** Time from request start to the first visible streamed token. 从请求开始到首个可见流式 token 的时间。 */
+  firstTokenMs?: number;
   modelId?: string;
   provider?: string;
+  /** Owner profile that answered this caller's route, when profiles are used. Profile 路由中答复本次调用的所有者 Profile（使用 Profile 时存在）。 */
+  modelProfileId?: string;
+  /** Every profile attempt in order, including failures that escalated. 按顺序记录每次 Profile 尝试，包括触发升级的失败。 */
+  routeAttempts?: ModelRouteAttempt[];
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;

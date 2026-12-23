@@ -246,6 +246,17 @@ export interface PassRecords {
   records: ReadonlyArray<{ taskId: string; passed: boolean }>;
 }
 
+function ratesByTaskId(records: ReadonlyArray<{ taskId: string; passed: boolean }>): Map<string, number> {
+  const counts = new Map<string, { passed: number; samples: number }>();
+  for (const record of records) {
+    const entry = counts.get(record.taskId) ?? { passed: 0, samples: 0 };
+    entry.samples += 1;
+    if (record.passed) entry.passed += 1;
+    counts.set(record.taskId, entry);
+  }
+  return new Map([...counts].map(([taskId, entry]) => [taskId, entry.passed / entry.samples]));
+}
+
 /**
  * Compare a run with its baseline. REGRESSION when the paired interval lies
  * entirely below zero, IMPROVEMENT when entirely above, NO_CHANGE when it
@@ -259,7 +270,22 @@ export function decide(run: PassRecords, baseline: PassRecords | undefined, opti
     const tasks = groupPassFlags(run.records);
     return { decision: "NO_BASELINE", interval: bootstrapSetRate(tasks, options) };
   }
-  const paired = pairedBootstrap(perTaskRates(run.records), perTaskRates(baseline.records), options);
+  // Pair by task id, not by file order: two runs listing the same tasks in a
+  // different order must still compare the same task with itself.
+  // 按任务 id 配对，而不是按文件顺序：两份运行以不同顺序列出相同任务时，仍必须让同一任务与自身比较。
+  const runRates = ratesByTaskId(run.records);
+  const baselineRates = ratesByTaskId(baseline.records);
+  const onlyRun = [...runRates.keys()].filter((taskId) => !baselineRates.has(taskId)).sort();
+  const onlyBaseline = [...baselineRates.keys()].filter((taskId) => !runRates.has(taskId)).sort();
+  if (onlyRun.length > 0 || onlyBaseline.length > 0) {
+    throw new Error(`decide needs the same task ids on both sides; only in run [${onlyRun.join(", ")}], only in baseline [${onlyBaseline.join(", ")}].`);
+  }
+  const taskIds = [...runRates.keys()].sort();
+  const paired = pairedBootstrap(
+    taskIds.map((taskId) => runRates.get(taskId)!),
+    taskIds.map((taskId) => baselineRates.get(taskId)!),
+    options,
+  );
   return {
     decision: paired.high < 0 ? "REGRESSION" : paired.low > 0 ? "IMPROVEMENT" : "NO_CHANGE",
     paired,

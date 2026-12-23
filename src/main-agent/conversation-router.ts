@@ -35,6 +35,7 @@ import type { JournalStore } from "../core/journal.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { logJson } from "../observability/json-log.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import { orderedProfiles } from "../workers/model-routing.ts";
 import { mainAgentRunConversations } from "./run-triggers.ts";
 import { readMainAgentTurnRecords, type MainAgentTurnRecord } from "./turn-audit.ts";
 
@@ -248,11 +249,18 @@ async function resolveRouterEndpoint(
   let persisted: { baseUrl?: string; model?: string; apiKey?: string } = {};
   try {
     const config = await new CloneConfigStore(resolveClonePaths({ dataDirectory })).get();
-    persisted = {
-      ...(config.mainAgentBaseUrl === undefined ? {} : { baseUrl: config.mainAgentBaseUrl }),
-      ...(config.mainAgentModel === undefined ? {} : { model: config.mainAgentModel }),
-      ...(config.mainAgentApiKey === undefined ? {} : { apiKey: config.mainAgentApiKey }),
-    };
+    const firstMain = orderedProfiles(config.modelProfiles, "main")[0];
+    persisted = firstMain === undefined
+      ? {
+        ...(config.mainAgentBaseUrl === undefined ? {} : { baseUrl: config.mainAgentBaseUrl }),
+        ...(config.mainAgentModel === undefined ? {} : { model: config.mainAgentModel }),
+        ...(config.mainAgentApiKey === undefined ? {} : { apiKey: config.mainAgentApiKey }),
+      }
+      : {
+        baseUrl: firstMain.baseUrl,
+        model: firstMain.model,
+        ...(firstMain.apiKey === undefined ? {} : { apiKey: firstMain.apiKey }),
+      };
   } catch {
     // An unreadable config is "nothing persisted", not a routing failure.
     // 读不了配置等于"没有持久值"，不是路由失败。

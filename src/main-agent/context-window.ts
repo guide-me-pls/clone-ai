@@ -85,6 +85,8 @@ export interface CompactionOptions {
   keepTailTokens?: number;
   /** Maximum characters in the generated summary; defaults to 4,000. 生成的摘要最大字符数；默认 4,000。 */
   summaryChars?: number;
+  /** Maximum characters reserved for the deterministic working-state block; defaults to 800. 确定性工作状态块预留的最大字符数；默认 800。 */
+  workingStateChars?: number;
   /** Per-message excerpt length in the summary; defaults to 400. 摘要中每条消息的摘录长度；默认 400。 */
   excerptChars?: number;
   /** Trailing messages that must stay verbatim regardless of the budget. 无论预算如何都必须逐字保留的尾部消息数。 */
@@ -92,6 +94,246 @@ export interface CompactionOptions {
 }
 
 export const COMPACTION_PREAMBLE = "Earlier conversation (compacted deterministically; background only, full text is in the turn ledger and search_history):";
+export const WORKING_STATE_HEADER = "Working state (deterministic; verify against evidence):";
+
+interface WorkingStateCheck {
+  label: string;
+  detail: string;
+}
+
+interface WorkingState {
+  goal?: string;
+  changedFiles: string[];
+  failedChecks: WorkingStateCheck[];
+}
+
+interface CheckUpdate extends WorkingStateCheck {
+  outcome: "passed" | "failed";
+}
+
+function normalizedLine(text: string, limit: number): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  return trim(compact, Math.max(20, limit));
+}
+
+function parseToolArguments(raw: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isWriteTool(name: string): boolean {
+  return /(?:^|[._-])(?:write_file|edit_file|apply_patch)$/i.test(name);
+}
+
+function isCheckTool(name: string): boolean {
+  return /(?:test|check|verify|exec|command)/i.test(name);
+}
+
+function toolTarget(name: string, args: Record<string, unknown> | undefined): string | undefined {
+  if (args === undefined) return undefined;
+  if (Array.isArray(args.paths) && args.paths.length > 0) {
+    return normalizedLine(args.paths.map((item) => String(item)).join(", "), 100);
+  }
+  for (const key of ["path", "file_path", "filePath", "name"]) {
+    const value = args[key];
+    if (typeof value === "string" && value.trim().length > 0) return normalizedLine(value, 100);
+  }
+  return undefined;
+}
+
+function checkLabel(name: string, args: Record<string, unknown> | undefined): string | undefined {
+  if (!isCheckTool(name)) return undefined;
+  const target = toolTarget(name, args);
+  return normalizedLine(target === undefined ? name : `${name}(${target})`, 140);
+}
+
+function classifyCheckOutput(text: string): { outcome: "passed" | "failed"; detail: string } | undefined {
+  const source = text.trim();
+  if (source.length === 0) return undefined;
+  const detail = normalizedLine(source, 160);
+  const failed = /(?:^|\n)\s*(?:[-*]\s*)?(?:exit\s+[1-9]\d*|exit code[:=]?\s*[1-9]\d*|error:)/i.test(source)
+    || /\bexit(?:ed)?\s+[1-9]\d*\b/i.test(source)
+    || /\b[1-9]\d*\s+(?:tests?\s+)?(?:failed|fail(?:ing)?|failures?)\b/i.test(source)
+    || /\b(?:FAIL(?:ED)?|not ok)\b/.test(source);
+  if (failed) return { outcome: "failed", detail };
+  const passed = /(?:^|\n)\s*(?:[-*]\s*)?exit\s+0\b/i.test(source)
+    || /\bexit(?:ed)?\s+0\b/i.test(source)
+    || /\bexit code[:=]?\s*0\b/i.test(source)
+    || /\b0\s+(?:failed|failures?)\b/i.test(source)
+    || /\b(?:all\s+)?tests?\s+passed\b/i.test(source)
+    || /\bpassed\b/i.test(source);
+  return passed ? { outcome: "passed", detail } : undefined;
+}
+
+function parsePriorWorkingState(text: string): Partial<WorkingState> | undefined {
+  if (!text.includes(COMPACTION_PREAMBLE)) return undefined;
+  const goalLine = /^-\s+Goal:\s*(.+)$/m.exec(text);
+  const filesLine = /^-\s+Changed files:\s*(\[.*\])\s*$/m.exec(text);
+  const checksLine = /^-\s+Failed checks:\s*(\[.*\])\s*$/m.exec(text);
+  if (goalLine === null && filesLine === null && checksLine === null) return undefined;
+  const changedFiles: string[] = [];
+  if (filesLine?.[1] !== undefined) {
+    try {
+      const value = JSON.parse(filesLine[1]) as unknown;
+      if (Array.isArray(value)) {
+        for (const item of value.slice(0, 8)) {
+          if (typeof item === "string" && item.trim().length > 0) changedFiles.push(item);
+        }
+      }
+    } catch {
+      // A malformed prior summary is ignored; new tool evidence can rebuild it. 忽略损坏的旧摘要；新工具证据可以重建它。
+    }
+  }
+  const failedChecks: WorkingStateCheck[] = [];
+  if (checksLine?.[1] !== undefined) {
+    try {
+      const value = JSON.parse(checksLine[1]) as unknown;
+      if (Array.isArray(value)) {
+        for (const item of value.slice(-3)) {
+          if (typeof item !== "object" || item === null) continue;
+          const record = item as { label?: unknown; detail?: unknown };
+          if (typeof record.label === "string" && typeof record.detail === "string") {
+            failedChecks.push({ label: record.label, detail: record.detail });
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed prior checks rather than fabricating state. 忽略损坏的旧检查而不是编造状态。
+    }
+  }
+  return {
+    ...(goalLine?.[1] === undefined ? {} : { goal: normalizedLine(goalLine[1], 240) }),
+    changedFiles,
+    failedChecks,
+  };
+}
+
+/**
+ * Extract the latest goal, changed files and check outcomes deterministically
+ * from the transcript and any earlier compaction state. No model call is used.
+ * 从转录与更早的压缩状态确定性提取最新目标、修改过的文件和检查结论。不使用模型调用。
+ */
+function extractWorkingState(messages: readonly AgentMessage[]): WorkingState | undefined {
+  let goal: string | undefined;
+  const changedFiles: string[] = [];
+  const calls = new Map<string, { name: string; args?: Record<string, unknown> }>();
+  const checkUpdates = new Map<string, CheckUpdate>();
+  let sawWriteOrCheck = false;
+  for (const message of messages) {
+    if (message.role === "system") {
+      const carried = parsePriorWorkingState(messageText(message));
+      if (carried === undefined) continue;
+      if (carried.goal !== undefined) goal = carried.goal;
+      for (const path of carried.changedFiles ?? []) {
+        const at = changedFiles.indexOf(path);
+        if (at >= 0) changedFiles.splice(at, 1);
+        changedFiles.push(path);
+      }
+      for (const check of carried.failedChecks ?? []) {
+        checkUpdates.delete(check.label);
+        checkUpdates.set(check.label, { ...check, outcome: "failed" });
+      }
+      sawWriteOrCheck = sawWriteOrCheck || (carried.changedFiles?.length ?? 0) > 0 || (carried.failedChecks?.length ?? 0) > 0;
+      continue;
+    }
+    if (message.role === "user") {
+      const text = normalizedLine(messageText(message), 240);
+      if (text.length > 0) goal = text;
+      continue;
+    }
+    if (message.role === "assistant") {
+      for (const call of message.toolCalls ?? []) {
+        const args = parseToolArguments(call.arguments);
+        calls.set(call.id, { name: call.name, ...(args === undefined ? {} : { args }) });
+        if (isWriteTool(call.name)) {
+          sawWriteOrCheck = true;
+          const path = toolTarget(call.name, args);
+          if (path !== undefined) {
+            const at = changedFiles.indexOf(path);
+            if (at >= 0) changedFiles.splice(at, 1);
+            changedFiles.push(path);
+          }
+          for (const [label, update] of checkUpdates) {
+            if (update.outcome === "failed") checkUpdates.delete(label);
+          }
+        }
+      }
+      continue;
+    }
+    if (message.role === "tool") {
+      const call = message.toolCallId === undefined ? undefined : calls.get(message.toolCallId);
+      if (call === undefined) continue;
+      const label = checkLabel(call.name, call.args);
+      if (label === undefined) continue;
+      const result = classifyCheckOutput(messageText(message));
+      if (result === undefined) continue;
+      sawWriteOrCheck = true;
+      checkUpdates.delete(label);
+      checkUpdates.set(label, { label, ...result });
+    }
+  }
+  if (!sawWriteOrCheck || (changedFiles.length === 0 && ![...checkUpdates.values()].some((check) => check.outcome === "failed"))) {
+    return undefined;
+  }
+  return {
+    ...(goal === undefined ? {} : { goal }),
+    changedFiles: changedFiles.slice(-8),
+    failedChecks: [...checkUpdates.values()].filter((check) => check.outcome === "failed").slice(-3).map(({ label, detail }) => ({ label, detail })),
+  };
+}
+
+function renderWorkingState(state: WorkingState): string {
+  const lines = [WORKING_STATE_HEADER];
+  if (state.goal !== undefined) lines.push(`- Goal: ${state.goal}`);
+  if (state.changedFiles.length > 0) lines.push(`- Changed files: ${JSON.stringify(state.changedFiles)}`);
+  if (state.failedChecks.length > 0) lines.push(`- Failed checks: ${JSON.stringify(state.failedChecks)}`);
+  return lines.join("\n");
+}
+
+function fitWorkingState(state: WorkingState, limit: number): string {
+  if (limit <= 0) return "";
+  let goal = state.goal;
+  let files = [...state.changedFiles];
+  let checks = state.failedChecks.map((check) => ({ ...check }));
+  let block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  if (block.length <= limit) return block;
+  checks = checks.map((check) => ({ ...check, detail: normalizedLine(check.detail, 80) }));
+  block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  if (block.length <= limit) return block;
+  while (checks.length > 1 && block.length > limit) {
+    checks.shift();
+    block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  }
+  while (files.length > 1 && block.length > limit) {
+    files.shift();
+    block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  }
+  if (block.length > limit && goal !== undefined) {
+    const base = renderWorkingState({ changedFiles: files, failedChecks: checks });
+    goal = normalizedLine(goal, Math.max(20, limit - base.length - 9));
+    block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  }
+  if (block.length > limit && checks.length > 0) {
+    checks = [];
+    block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  }
+  if (block.length > limit && files.length > 0) {
+    files = [];
+    block = renderWorkingState({ ...(goal === undefined ? {} : { goal }), changedFiles: files, failedChecks: checks });
+  }
+  if (block.length > limit && goal !== undefined) {
+    const base = renderWorkingState({ changedFiles: [], failedChecks: [] });
+    goal = normalizedLine(goal, Math.max(0, limit - base.length - 9));
+    block = goal.length === 0 ? "" : renderWorkingState({ goal, changedFiles: [], failedChecks: [] });
+  }
+  return block.length <= limit ? block : "";
+}
 
 /**
  * Compact a transcript deterministically.
@@ -196,6 +438,13 @@ export function compactTranscript(
   const dropped = body.slice(0, Math.min(start, body.length - keep.length));
   const excerptLimit = Math.max(40, options.excerptChars ?? 400);
   const summaryLimit = Math.max(200, options.summaryChars ?? 4_000);
+  const requestedStateLimit = options.workingStateChars === undefined || !Number.isFinite(options.workingStateChars)
+    ? 800
+    : Math.max(0, Math.trunc(options.workingStateChars));
+  const stateLimit = Math.min(requestedStateLimit, Math.max(0, summaryLimit - 80));
+  const extractedState = extractWorkingState(messages);
+  const workingState = extractedState === undefined ? "" : fitWorkingState(extractedState, stateLimit);
+  const excerptBudget = Math.max(0, summaryLimit - (workingState.length === 0 ? 0 : workingState.length + 1));
   const droppedLines = dropped.map((message) => `- ${trim(messageText(message), excerptLimit)}`);
   // The newest dropped user turn is the current goal; a compacted transcript
   // that lost it cannot continue the work the user asked for.
@@ -209,7 +458,9 @@ export function compactTranscript(
   })();
   const droppedChars = droppedLines.reduce((total, line) => total + line.length + 1, 0);
   let excerptBody: string;
-  if (droppedChars <= summaryLimit) {
+  if (excerptBudget === 0) {
+    excerptBody = "";
+  } else if (droppedChars <= excerptBudget) {
     excerptBody = droppedLines.join("\n");
   } else {
     // The summary used to be taken from the front of the dropped messages, so a
@@ -222,7 +473,7 @@ export function compactTranscript(
     let used = 0;
     for (let at = droppedLines.length - 1; at >= 0; at -= 1) {
       const line = droppedLines[at]!;
-      if (used + line.length + 1 > summaryLimit) continue;
+      if (used + line.length + 1 > excerptBudget) continue;
       picked.push({ at, line });
       used += line.length + 1;
     }
@@ -230,15 +481,21 @@ export function compactTranscript(
       const goalLine = droppedLines[currentGoalAt]!;
       // `picked` is newest-first, so the oldest kept line is at the end.
       // `picked` 按最新在前排列，因此已保留的最旧一行在末尾。
-      while (used + goalLine.length + 1 > summaryLimit && picked.length > 0) {
+      while (used + goalLine.length + 1 > excerptBudget && picked.length > 0) {
         const evicted = picked.pop()!;
         used -= evicted.line.length + 1;
       }
-      picked.push({ at: currentGoalAt, line: trim(goalLine, Math.max(20, summaryLimit - used - 1)) });
+      picked.push({ at: currentGoalAt, line: trim(goalLine, Math.max(20, excerptBudget - used - 1)) });
     }
     excerptBody = picked.sort((left, right) => left.at - right.at).map((entry) => entry.line).join("\n");
   }
-  const summary = excerptBody.length === 0 ? "" : `${COMPACTION_PREAMBLE}\n${excerptBody}`;
+  const summary = workingState.length === 0 && excerptBody.length === 0
+    ? ""
+    : [
+      COMPACTION_PREAMBLE,
+      ...(workingState.length === 0 ? [] : [workingState]),
+      ...(excerptBody.length === 0 ? [] : [excerptBody]),
+    ].join("\n");
   const next: AgentMessage[] = [];
   if (system !== undefined) next.push(system);
   if (summary.length > 0) next.push({ role: "system", content: summary });
