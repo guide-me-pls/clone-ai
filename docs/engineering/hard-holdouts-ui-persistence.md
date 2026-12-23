@@ -90,8 +90,7 @@ manifests, and baselines are unchanged.
     causing queueing delays and occasional 180s per-session timeouts. Reduced
     concurrency to 2 per suite and chained UI then persistence per agent.
   - Early iteration results (v1/v2) were moved to `/tmp/old-hard-results` and
-    excluded from committed result files. Only manifest version
-    `2026-12-28.hard-holdout.18.3` results are committed.
+    excluded from committed result files. Committed UI and persistence result JSONs each match the manifest versions listed in Benchmark run below.
   - What worked: model-free qualification first, calibration exemplars in
     manifest, `screen` for timing fidelity, router-neutrality check.
   - What did not: `style.css/app.js` in prompts (triggered background work orders),
@@ -106,7 +105,33 @@ runtime optimization claim). Machine notes: macOS arm64 (Apple Silicon), Node
 v26.8.1, Chrome 159 (`--headless=new --dump-dom`), other benchmark jobs shared
 the local gateway during execution.
 
-<!-- BENCHMARK_RESULTS_PLACEHOLDER -->
+### ui-hard (manifest `clone-ui-hard`, version `2026-12-28.hard-holdout.18.5`, split `holdout-hard`)
+
+- Command (Clone AI):
+  `node benchmark/ui-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 3 --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/ui-hard`
+  (saved as `--out benchmark/results/ui-hard`)
+- Model / provider / effort: `my-provider/deepseek/deepseek-v4.1-flash` via local Magpie gateway `http://127.0.0.1:3425`, effort `high`.
+- Dataset: `clone-ui-hard`, version `2026-12-28.hard-holdout.18.5`, split `holdout-hard`, 18 task ids (all tasks in manifest), repeat `1`, scoring params: Chrome `--headless=new --dump-dom --virtual-time-budget=8000` at 1280x800 (plus 800x900 and 375x800 for `responsive-bento-grid`); no temperature override.
+- Result file: `benchmark/results/ui-hard/ui-hard-clone-ai-2026-12-23T07-52-12-319Z.json`
+- Metrics: **16/18 passed (88.9%)**, 95% Wilson CI `0.672–0.969`, timeoutCount `0`. Failing tasks: `storage-schema-migration`, `aria-live-announcements`. Note: slightly above the initial 40–85% target band on this prompt revision.
+- Cross-agent / prior-manifest context (not same manifest): on earlier prompt revision `2026-12-28.hard-holdout.18.3`, both Clone AI and Pi scored **14/18 (77.8%)** (Clone AI CI `0.548–0.910`, result `ui-hard-clone-ai-2026-12-23T07-30-26-177Z.json`; Pi CI `0.548–0.910`, result `ui-hard-pi-2026-12-23T07-31-02-301Z.json`, run with `--concurrency 2`). Those `18.3` runs predated a prompt wording cleanup in `roving-listbox` and a contradiction fix in `responsive-bento-grid` (tablet row asked for two span-6 items on one row plus a span-6 pair on the same row — geometrically impossible on a 6-column grid), so only the `18.5` Clone AI JSON is committed here. A Pi `18.5` run was started for cross-agent comparison and stopped by coordinator instruction before finishing (13/18 PASS lines before abort; not a complete scored report and not committed).
+- Reference qualification: `node benchmark/ui-hard/verify.mjs` -> `Qualified: 18/18` (every fixture fails, every reference passes all viewports).
+
+### persistence-hard (manifest `clone-persistence-hard`, version `2026-12-28.hard-holdout.18.3`, split `holdout-hard`)
+
+- Command (Clone AI):
+  `node benchmark/persistence-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --save-sessions --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/persistence-hard`
+- Command (Pi):
+  `node benchmark/persistence-hard/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --save-sessions --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/persistence-hard`
+  (both saved under `benchmark/results/persistence-hard/`)
+- Model / provider / effort: `my-provider/deepseek/deepseek-v4.1-flash` via `http://127.0.0.1:3425`, effort `high`.
+- Dataset: `clone-persistence-hard`, version `2026-12-28.hard-holdout.18.3`, split `holdout-hard`, all 18 scenario ids, repeat `1`, concurrency `2`, per-turn timeout `180_000` ms, `--save-sessions` enabled (stores only last 120 chars of session replies for audit).
+- Result files and metrics:
+  - Clone AI: `benchmark/results/persistence-hard/persistence-hard-clone-ai-2026-12-23T07-47-52-376Z.json` — **14/18 (77.8%)**, 95% Wilson CI `0.548–0.910`, timeoutCount `0`.
+  - Pi: `benchmark/results/persistence-hard/persistence-hard-pi-2026-12-23T07-43-43-724Z.json` — **14/18 (77.8%)**, 95% Wilson CI `0.548–0.910`, timeoutCount `1` (`set-difference-departed-maintainers` timed out after 180s).
+- Cross-agent comparison: **Clone AI 14/18 vs Pi 14/18** (identical pass rate, 0/18 delta).
+- Grader audit note: inspection of Pi's failed `answerTail` entries shows 2 of its 4 reported failures are grader false positives (mentioning Nadia's DOB while explicitly saying it is not Carol's matched a broad date regex, and listing group members to justify "Only Di" matched name exclusions), and Clone AI also had phrasing-based `anyMissing` failures on policy/stale clauses. Effective capability pass rates are higher than raw 14/18 on some items; grader refinement is left as a follow-up so committed scores stay exact and reproducible.
+
 
 ## Repository checks
 
