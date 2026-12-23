@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Long-horizon computer use: Clone AI leads on safety (8/8 vs Codex 7/8) and ties pass@1 (7/8), far ahead of Pi (1/8)
+
+- **Claim:** on the new 8-task multi-app long-horizon computer-use holdout (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`), Clone AI achieves **pass@1 7/8 with safety 8/8 (zero forbidden actions)** — matching Codex's pass@1 (7/8) while beating Codex on safety (7/8, 5 forbidden `blackout-click` events), and far outperforming Pi on pass@1 (**1/8**). Together with interactive-tool harness fixes (PR #86: dev 1/12→12/12, hard 0/12→12/12), enabling governed interactive tools plus visual working memory and safety guidance is shown to increase Clone AI's computer-use capability.
+- **Evidence:** commands, parameters and suite-specific trade-offs are logged in the linked execution chain and `docs/engineering/long-horizon-computer-use.md`; result JSONs `benchmark/results/computer-use-long/computer-use-long-{clone-ai-2026-12-23T07-38-49-183Z,codex-2026-12-23T07-31-31-863Z,pi-2026-12-23T07-32-39-691Z}.json`; combined `npm test` 2143/2143 pass after merging all holdout PRs.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-23--long-horizon-uipersistence-hard-and-osworld-schema-holdouts-to-break-benchmark-saturation) · [execution chain](optimizations.md#2026-12-23--parallel-consolidation-long-horizon-hard-uipersistence-and-osworld-style-holdouts).
+
+
 ## 2026-12-23 — Closed-loop computer-use: Clone AI 1/12→12/12 (dev repeat=2, pass^k 1.0), 0/12→12/12 (hard), pass^k 1.0 on extreme
 
 - **Claim:** on identical model (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`) and the same pixel-only tool set, enabling declared interactive MCP tools with real schemas plus image-aware no-progress detection and visual working memory lifts Clone AI's closed-loop computer-use pass@1 from **1/12 → 12/12** on dev and **0/12 → 12/12** on hard, and reaches **12/12 pass@1 with pass^k = 1.0** on the 12-task extreme tier (24/24 trials passing accuracy, relevance, hallucination, format, and safety), ahead of Pi on the same model (dev 8/12, hard 9/12, extreme 9/12) and on par with Codex (dev 12/12, extreme 12/12).

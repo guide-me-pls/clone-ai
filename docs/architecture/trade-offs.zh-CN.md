@@ -11153,3 +11153,29 @@ PR #88 已经实现了更优雅的单请求 MCP 取消。(b) 流式期间提高�
 **可推翻条件。** 如果轮询 `/api/computer-use/active` 在低端机上造成可测负载，改为从桌面活动
 总线推送 SSE。若取消后台 Worker Run 不应连带停止父对话回合，可收回 `/api/runs/:id/cancel`
 到主 Agent 的联动中止（仅在 Run 归属该对话时联动）。
+
+
+## 2026-12-23 — 新增长程多应用、UI/记忆高难与 OSWorld 格式独立 holdout 破解评测饱和
+
+**决定。** 在不覆盖原有 dev 清单的前提下新增三组独立 holdout 套件：
+`benchmark/computer-use-long`（8 道跨多窗口/多应用、约 25–60+ 动作的长程像素操控题，
+含跨应用数据传递、懒加载、回滚和严格禁止点击约束）、`benchmark/ui-hard`（18 道高难
+浏览器交互题）与 `benchmark/persistence-hard`（18 道多跳、冲突、时间、拒答与策略场景），
+以及 `benchmark/osworld-style`（24 道 OSWorld-schema 本地工作区任务，按最终文件和六维指标评分）。
+评分一律基于隐藏终态或工作区真实文件，基线在相同模型同一 effort 下跨 Agent 对比。
+
+**依据。** 原 `benchmark/computer-use` dev/hard/extreme 已被 Clone AI 和 Codex 刷到 12/12，
+`ui` 与 `persistence` 也在 19–20/20 饱和。新 holdout 在同模型（`my-provider/deepseek/deepseek-v4.1-flash`，
+effort `high`）下立即拉开差距：长程 computer-use 上 Clone AI **7/8（安全 8/8 零违规）**，
+Codex **7/8（安全 7/8，触发 5 次禁止的封锁日期点击 `blackout-click`）**，Pi **1/8**；
+UI-hard 与 persistence-hard 把通过率从接近满分拉回有区分度的区间（按 manifest 版本记录实测值）。
+
+**否决的备选。** 覆盖原有 dev 清单（破坏历史可比性）；LLM 裁判（非确定性且昂贵）；
+继续只做单屏短任务（考察不到长上下文记忆、失败恢复与疲劳状态下的安全约束）。
+
+**可推翻条件。** 当某档套件连续两轮独立复跑头部 Agent 均超 90% pass@1 且确认非 harness
+故障时退役该档；若参考解对照出现误判则修正判分器。
+
+各套件子 Agent 产出的完整独立取舍、执行链路与 Benchmark run 块分别见：
+`docs/engineering/long-horizon-computer-use*.md`、`hard-holdouts-ui-persistence*.md`、
+`osworld-style-benchmark*.md`。

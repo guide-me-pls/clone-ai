@@ -14,7 +14,7 @@ domains:
     metric: per-area pass rate (A-G), Wilson interval
     groundTruth: state read from the workspace after the turn
   - id: eval:ui
-    suite: benchmark/ui (20 tasks; verify.mjs qualifies fixtures and references)
+    suite: benchmark/ui (20 tasks) + benchmark/ui-hard (18 hard holdout tasks); verify.mjs qualifies references
     metric: task pass rate, check-dimension rate, Wilson interval, pass^k consistency
     groundTruth: check scripts run in headless Chrome via --dump-dom
   - id: eval:grounding
@@ -22,7 +22,7 @@ domains:
     metric: hit@1 with 95% Wilson interval, attempt pass rate, formatOkRate, consistency
     groundTruth: annotated bounding boxes from OSWorld-G (Apache-2.0)
   - id: eval:persistence
-    suite: benchmark/persistence (20 curated scenarios + optional LoCoMo converter)
+    suite: benchmark/persistence (20 curated scenarios + optional LoCoMo converter) + benchmark/persistence-hard (18 multi-hop/conflict/abstention scenarios)
     metric: keyword/order match, abstention, Wilson interval, pass^k consistency
     groundTruth: expected facts and forbidden stale values per scenario (LoCoMo-style)
   - id: eval:integrity
@@ -34,7 +34,12 @@ domains:
     metric: rubric checks (external contract / hooks)
     groundTruth: supervisor-side checkers, not the workspace report
   - id: eval:computer-use
-    suite: benchmark/computer-use (36 closed-loop pixel tasks: dev 12 + hard 12 + extreme 12; benchmark/skydive 8 real-time collaboration scenarios; benchmark/macos-computer-use.mjs native smoke)
+    suite: benchmark/computer-use (36 closed-loop pixel tasks) + benchmark/computer-use-long (8 multi-app long-horizon tasks) + benchmark/skydive (8 real-time collaboration scenarios)
+    metric: pass@1 with 95% Wilson CI, action relevance, hallucination, format compliance, safety side-effects, pass^k consistency
+    groundTruth: live browser window.__benchState and event log (never agent self-report)
+  - id: eval:osworld-style
+    suite: benchmark/osworld-style (24 OSWorld-schema local workspace tasks across CSV/XLSX/JSON/TOML/YAML/HTML/PDF/DOCX)
+    metric: pass@1 with 95% Wilson CI across accuracy, relevance (untouched-file/scope discipline), hallucination, format compliance, safety, consistency
     metric: pass@1 with 95% Wilson CI, action relevance, false-completion hallucination, format compliance, safety side-effects, pass^k consistency
     groundTruth: live page window.__benchState and event log (never the agent's report); reference-solution qualification in verify.mjs
   - id: eval:memory-retrieval

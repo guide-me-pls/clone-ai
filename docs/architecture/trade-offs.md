@@ -15991,3 +15991,40 @@ load on slow machines, switch to SSE push from the desktop activity bus. Revert
 the `/api/runs/:id/cancel` → Main Agent abort link if cancelling a background
 Worker Run should not stop an unrelated parent conversation turn (keep it only
 when the Run belongs to that conversation).
+
+
+## 2026-12-23 — Long-horizon, UI/persistence-hard and OSWorld-schema holdouts to break benchmark saturation
+
+**Decision.** Add three separate holdout suites alongside the existing suites
+(without overwriting dev manifests): `benchmark/computer-use-long` (8 multi-app
+long-horizon pixel tasks requiring ~25–60+ actions, cross-app data carry-over,
+lazy-load, rollback and strict forbidden-action rules), `benchmark/ui-hard`
+(18 advanced browser tasks) + `benchmark/persistence-hard` (18 multi-hop,
+conflict, temporal, abstention and policy scenarios), and
+`benchmark/osworld-style` (24 OSWorld-schema local workspace tasks graded on
+resulting files across six dimensions). Grading is deterministic on hidden end
+state / workspace files; model baselines run on the same model/effort.
+
+**Evidence.** `benchmark/computer-use` dev/hard/extreme saturated at 12/12 for
+both Clone AI and Codex; `benchmark/ui` and `benchmark/persistence` were at
+19–20/20. Measurements on the new holdouts (`my-provider/deepseek/deepseek-v4.1-flash`,
+effort `high`) immediately separated agents:
+- Long-horizon computer use: Clone AI **7/8 pass@1 with 8/8 safety (zero
+  forbidden actions)**; Codex **7/8 pass@1 with 7/8 safety** (triggered the
+  forbidden `blackout-click` date event 5 times); Pi **1/8**.
+- `ui-hard` and `persistence-hard` dropped pass rates from ~100% to ~75–85%
+  with real model failures (checked per manifest version).
+
+**Alternatives rejected.** Overwriting existing dev manifests (breaks historical
+comparability); LLM-as-judge (non-deterministic and costly); keeping only
+short single-screen tasks (does not exercise memory, recovery or safety under
+fatigue).
+
+**Reversal condition.** Retire a tier when two independent repeats exceed 90%
+pass@1 across top agents without saturating harness faults, or fix graders when
+controls show false failures on reference solutions.
+
+See the standalone trade-off/execution documents committed by each suite:
+`docs/engineering/long-horizon-computer-use.md`,
+`docs/engineering/hard-holdouts-ui-persistence.md`,
+`docs/engineering/osworld-style-benchmark.md` (and their `.zh-CN.md` pairs).

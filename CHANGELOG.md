@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Expanded holdout suites and live desktop HUD Stop
+
+Added four independent benchmark suites: `benchmark/computer-use-long` (8
+long-horizon multi-app pixel tasks), `benchmark/ui-hard` (18 advanced UI tasks),
+`benchmark/persistence-hard` (18 multi-hop/conflict/abstention memory scenarios)
+and `benchmark/osworld-style` (24 OSWorld-schema local workspace tasks graded on
+final files and six dimensions), plus deterministic end-to-end HUD Stop tests.
+In cross-agent baselines on DeepSeek V4.1 Flash (`high`), Clone AI scores 7/8 on
+long-horizon tasks with **8/8 safety** (Codex 7/8 with 7/8 safety after 5 forbidden
+clicks; Pi 1/8), and OSWorld-style pass@1 is Clone AI 23/24, Codex 23/24, Pi 24/24.
+
+### 扩充高难 holdout 评测集与桌面 HUD 实时停止
+
+新增四套独立评测集：`benchmark/computer-use-long`（8 道跨多应用长程像素操控题）、
+`benchmark/ui-hard`（18 道高难 UI 题）、`benchmark/persistence-hard`（18 道多跳/冲突/拒答
+记忆场景）和 `benchmark/osworld-style`（24 道 OSWorld 格式本地工作区任务，按最终文件与
+六个维度评分），并新增端到端桌面 HUD Stop 测试。在相同模型 DeepSeek V4.1 Flash（`high`）
+对比中，Clone AI 长程题得 7/8 且**安全性 8/8 零违规**（Codex 7/8 但安全性 7/8，5 次点击
+禁止按钮；Pi 1/8）；OSWorld 格式任务 pass@1 为 Clone AI 23/24、Codex 23/24、Pi 24/24。
+
 ### Desktop HUD Stop halts Main Agent screen actions in milliseconds
 
 The desktop computer-use HUD now also appears while the Main Agent itself is
