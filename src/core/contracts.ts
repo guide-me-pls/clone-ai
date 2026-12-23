@@ -337,6 +337,22 @@ export interface MemoryCandidate {
    * 仅在所有者批准提升候选时才执行。
    */
   supersedesMemoryId?: string;
+  /**
+   * Whether the matter itself is still undecided by the owner; orthogonal to
+   * review `status` ("proposed" means awaiting owner review).
+   * 事情本身是否尚未由所有者决定；与候选审核状态 `status`（"proposed" 表示待所有者审核）正交。
+   */
+  unresolved?: boolean;
+  /**
+   * A verbatim substring of one cited evidence summary supporting this candidate.
+   * 所引用证据 summary 中支持该候选的一段逐字原文片段。
+   */
+  quote?: string;
+  /**
+   * Explicit effective time of an arrangement as an ISO or YYYY-MM-DD string.
+   * 安排生效时间的显式 ISO 或 YYYY-MM-DD 字符串，仅在原话明确给出时填写。
+   */
+  validFrom?: string;
 }
 
 export type JournalEventType =
