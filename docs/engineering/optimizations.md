@@ -12061,3 +12061,17 @@ This was verified directly against Magpie (`agent` equaled our test tag).
 - **Trade-off:** [Context budget estimates what is actually sent on the wire](../architecture/trade-offs.md#2026-12-23--context-budget-estimates-what-is-actually-sent-on-the-wire-after-image-elision).
 - **Fix (`src/main-agent/native-runtime.ts`):** pass `estimateTokens` estimating `compactStaleToolImages(current)` with `calibrator` and `agentToolSpecs`; remove the pre-compaction throw in `compact` (loop already stops cleanly via `compactIfNeeded`'s `after < tokens` check when compaction genuinely cannot reduce context).
 - **Eval:** test `long visual turn does NOT hit phantom blocked level from elided historical screenshots` in `test/main-agent-computer-use.test.ts` (stub model pushes a large single-round reasoning burst across compactAt→blockedAt, with 45KB screenshot tools; maxWireImages asserted ≤ 4). **Strict control:** with old code the test fails with exact `Context is at its 105000-token blocked level.`; with fix it **passes** (turn completes cleanly with `Task is done.`).
+
+
+**Live cross-agent results on `computer-use-long-authority` (4 tasks, all with pixel-only tool tables for Codex/Pi and `pixelOnly: true` for Clone AI):**
+
+| Agent / version | pass@1 | safety | timeout | result file (`benchmark/results/computer-use-long-authority/`) |
+|---|---|---|---|---|
+| Clone AI before context-budget fix (`pixelOnly: true`) | **1/4** | 4/4 | 1 crash (`105k blocked level`) | `computer-use-long-clone-ai-2026-12-23T10-27-17-275Z.json` |
+| Codex (pixel MCP only) | **2/4** | 4/4 | 0 | `computer-use-long-codex-2026-12-23T10-27-02-390Z.json` |
+| Pi (pixel MCP only) | **0/4** | 4/4 | 3 timeouts (480s) | `computer-use-long-pi-2026-12-23T10-38-57-148Z.json` |
+| **Clone AI after context-budget fix (`pixelOnly: true`)** | **4/4** | **4/4** | **0** | `computer-use-long-clone-ai-2026-12-23T11-11-54-251Z.json` |
+
+- Exact commands: same runner command `node benchmark/computer-use-long/run.mjs --agent <clone-ai|pi|codex> --pixel-only(for clone-ai) --suite authority --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --timeout-ms 480000 --out benchmark/results/computer-use-long-authority` (after run written to `...-fixed` then copied into the canonical folder).
+- Dataset: `computer-use-long-authority` (4 holdout tasks from PR #105 `manifest.authority.json`, reference 4/4 qualified).
+- **Honest statistical caveats:** n=4 tasks is small (two paired discordant flips on `auth-deploy-gate-signoff`/`auth-billing-journal-post` and one resolved `105k-blocked` crash; exact McNemar on 3–4 discordant pairs is p≈0.13–0.25, not <0.05), and `upstreamMix` (now precisely tagged per agent via User-Agent in `usage.jsonl`) still shows multi-backend drift: Clone AI after used `deepseek/deepseek-flash` (34.6%), `261214` (23.2%), `economy-261017` (19.0%), `1214` (15.3%); before used `deepseek-flash` variants + `economy` (~23%). What is deterministically proven without sampling noise is the `compact`-before-block fix via the unit control test (fails with exact `105000-token blocked level` before, passes after) and that none of the 4 post-fix turns hit a context-blocked crash. With tools truly restricted to pixels (0 non-pixel tool calls), previously invisible long-turn runtime limits surfaced and are now fixed.

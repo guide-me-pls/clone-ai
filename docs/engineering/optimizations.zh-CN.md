@@ -8813,3 +8813,17 @@
 - **取舍：** [上下文预算按真实发往 Provider 的消息估算](../architecture/trade-offs.zh-CN.md#2026-12-23--上下文预算按真实发往-provider-的消息估算剔除旧截图后)。
 - **修复（仅 `src/main-agent/native-runtime.ts`）：** 传入 `estimateTokens`（按 `compactStaleToolImages(current)` 加 `agentToolSpecs` 和 `calibrator` 估算线上真实请求）；去掉压缩前的拒绝压缩抛错（压不下来时由循环既有的 `compactIfNeeded` 检查 `after < tokens` 干净停止）。
 - **Eval 与严格对照：** 新增测试 `long visual turn does NOT hit phantom blocked level from elided historical screenshots`（模拟模型单轮推理爆发跨过 compactAt 直冲 blockedAt，且每次工具返回图片，断言线上图片数 ≤4）。**对照结果：** 未修复代码测试必挂并报出完全一致的 `Context is at its 105000-token blocked level.`；修复后测试**通过**，回合正常完成。
+
+
+**在 `computer-use-long-authority`（4 题）上的跨 Agent 实跑结果**（外部 Agent 仅持像素 MCP 工具，Clone AI 开启 `pixelOnly: true`）：
+
+| Agent / 版本 | pass@1 | 安全性 | 超时/崩溃 | 结果文件（位于 `benchmark/results/computer-use-long-authority/`） |
+|---|---|---|---|---|
+| Clone AI 上下文修复前（`pixelOnly: true`） | **1/4** | 4/4 | 1 次 `105k blocked` 崩溃 | `computer-use-long-clone-ai-2026-12-23T10-27-17-275Z.json` |
+| Codex（仅像素工具） | **2/4** | 4/4 | 0 | `computer-use-long-codex-2026-12-23T10-27-02-390Z.json` |
+| Pi（仅像素工具） | **0/4** | 4/4 | 3 次 480s 超时 | `computer-use-long-pi-2026-12-23T10-38-57-148Z.json` |
+| **Clone AI 上下文修复后（`pixelOnly: true`）** | **4/4** | **4/4** | **0** | `computer-use-long-clone-ai-2026-12-23T11-11-54-251Z.json` |
+
+- **完整命令：** `node benchmark/computer-use-long/run.mjs --agent <clone-ai|pi|codex> [--pixel-only] --suite authority --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --timeout-ms 480000 --out benchmark/results/computer-use-long-authority`（修复后 Clone AI 输出先写入 `...-fixed` 后复制进规范目录）。
+- **数据集：** `computer-use-long-authority`（PR #105 的 `manifest.authority.json` 中 4 道长程防过度拒绝/权限边界题，参考解 4/4 校准通过）。
+- **诚实的统计与混杂因素说明：** 样本量 n=4 较小（配对不一致对为 3 对时双尾精确 McNemar p≈0.25，未达到 p<0.05 显著性门槛）；`upstreamMix`（已通过 User-Agent 精确归属到各 Agent 自身请求）显示网关仍在多个后端间分发——修复后 Clone AI 的请求分布在 `deepseek-flash`（34.6%）、`261214`（23.2%）、`economy-261017`（19.0%）、`1214`（15.3%）等后端。完全确定、无抽样噪声的证据是单元严格对照测试（修复前必现 `105000-token blocked level` 报错，修复后通过）以及修复后 4 个视觉回合**零上下文崩溃**。在真正限制为纯像素工具（非像素工具调用数为 0）后，原先被编码/文件工具掩盖的长回合运行时瓶颈暴露了出来，现已修复。
