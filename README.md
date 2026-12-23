@@ -61,6 +61,7 @@ administration, and the digital parts of daily life.
 | **Owner-controlled model routing** | Keeps one ordered, local-first list of OpenAI-compatible model profiles; escalates only on a retryable failure before visible output and records which profile and attempts answered. No hidden price oracle. |
 | **Visible context ledger** | Splits each turn's context budget into charter, instructions, briefing, memory, skills, history, tools and the user message, and records compaction before/after tokens. |
 | **Subagent handoff ledger** | Completed workers append a bounded record to a per-workspace file under the clone home; later subagents receive it as untrusted background data without a message bus or project-tree pollution. |
+| **Owner-trust evaluation** | A deterministic 30-case suite over authority, evidence, continuity, memory and handoff, plus a methodology audit and exact paired statistics. |
 
 ## Where it sits
 
