@@ -266,7 +266,7 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
     const repairTools = fileTools({ writeFileMode: "refuse-existing" }).filter((tool) => tool.name !== "run_tests");
     const defaultNative = options.registry === undefined
       ? createConfiguredNativeWorker(process.env, worktree.path, {
-          id: "native",
+          id: settings.find((agent) => agent.enabled)?.id ?? "worker",
           label: "Repair worker",
           dataDirectory,
           workCapabilities: ["drafting", "filesystem_read", "filesystem_write"],
