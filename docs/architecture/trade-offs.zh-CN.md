@@ -11122,3 +11122,34 @@ Journal sequence 或 UUIDv7 单调后缀。(c) 若审计样本中 `resolveSettle
 **可推翻条件。** 如果用户在普通聊天中遇到主 Agent 意外的桌面动作，将安装脚本中的
 `directMainAgent` 默认改为 false，保留回合级 `mcpWriteTools` 显式开启。
 >>>>>>> origin/main
+
+## 2026-12-23 — 桌面 HUD 的 Stop 必须能中止主 Agent 回合，且在流式期间持续刷新
+
+**决定。** 扩展进程内活动回合注册表（`src/main-agent/active-turn-input.ts`），保存运行中回合的
+`AbortController` 与最近一次 `computer-use` 工具观察（名称与时间戳）。导出 `abortActiveTurn()`
+与 `listActiveDesktopTurns()`。在 `runNativeMainAgentTurn` 中创建内部 `AbortController`，把外部
+传入的 `options.signal` 桥接进来，传给 `runAgentLoop` 与 MCP 工具执行，并在工具开始时记录
+桌面动作时间。Companion 新增两个轻量接口：`GET /api/computer-use/active`（返回 Kernel 中正在
+使用 computer-use 的 Run 以及主 Agent 正在执行的桌面回合）和 `POST /api/main-agent/stop`
+（参数 `{ conversationId }`，中止该对话的活动回合）。同时让 `POST /api/runs/:id/cancel`
+在取消 Run 时一并尽力中止该 Run 所属对话的活动回合。前端 `renderComputerUseHud` 改为用独立
+定时器（约 800ms）轮询轻量接口，不再受 `refresh()` 在流式期间跳过的影响；Stop 按钮同时调用
+Run 取消（如有 Run）与主 Agent 回合停止接口。
+
+**依据。** 代码走查（issue #92）：
+1. `activeTurns` 只存了插话 `queue`，Companion 没有任何进程内手段中止正在运行的主 Agent 回合。
+2. `renderComputerUseHud` 只看 Kernel `dashboard.active` Run；主 Agent 直接调用 `computer-use.*`
+   MCP 工具时没有 Kernel Run，HUD 根本不显示。
+3. 即使 HUD 显示了 Worker Run，`/api/runs/:id/cancel` 只取消 Kernel Run，主 Agent 主循环下一轮
+   仍会继续调用桌面工具。
+4. `app.js` 的 `refresh()` 在 `state.streams.has(state.selectedId)` 时直接 return——这恰恰是
+   主 Agent 正在操控屏幕的整个时间段。
+
+**否决的备选。** (a) HUD Stop 直接杀掉 MCP 服务器进程：破坏会话状态并留下孤儿浏览器窗口，
+PR #88 已经实现了更优雅的单请求 MCP 取消。(b) 流式期间提高完整 `/api/dashboard` 轮询频率：
+每次发 12 个重请求，代码原本就是为了避免重叠而禁用的；单独一个极小的
+`/api/computer-use/active` 读取既轻量又安全。
+
+**可推翻条件。** 如果轮询 `/api/computer-use/active` 在低端机上造成可测负载，改为从桌面活动
+总线推送 SSE。若取消后台 Worker Run 不应连带停止父对话回合，可收回 `/api/runs/:id/cancel`
+到主 Agent 的联动中止（仅在 Run 归属该对话时联动）。

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>combobox-activedescendant</title>
+<style>
+
+</style>
+</head>
+<body>
+<input id="combo-input" role="combobox" aria-autocomplete="list" aria-controls="country-listbox" aria-expanded="false" autocomplete="off"><ul id="country-listbox" role="listbox" hidden></ul><div id="combo-result"></div>
+<script>
+
+
+const input = document.getElementById('combo-input');
+const box = document.getElementById('country-listbox');
+const res = document.getElementById('combo-result');
+const all = ['Canada','Chile','China','Denmark','Finland','France'];
+let matches = [];
+let idx = -1;
+function render() {
+  box.innerHTML = '';
+  matches.forEach((name, i) => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option');
+    li.id = 'country-opt-' + i;
+    li.textContent = name;
+    li.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+    box.appendChild(li);
+  });
+  if (matches.length && idx >= 0) input.setAttribute('aria-activedescendant', 'country-opt-' + idx);
+  else input.removeAttribute('aria-activedescendant');
+}
+function open() {
+  const q = input.value.toLowerCase();
+  matches = all.filter((c) => c.toLowerCase().includes(q));
+  idx = matches.length ? 0 : -1;
+  box.hidden = false;
+  input.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+  render();
+}
+function close() { box.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+function pick(i) {
+  if (!matches[i]) return;
+  input.value = matches[i];
+  res.textContent = 'Chosen: ' + matches[i];
+  close();
+}
+input.addEventListener('input', open);
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (box.hidden) { open(); return; }
+    if (idx < matches.length - 1) { idx++; render(); }
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!box.hidden && idx > 0) { idx--; render(); }
+  } else if (e.key === 'Enter') {
+    if (!box.hidden && idx >= 0) { e.preventDefault(); pick(idx); }
+  } else if (e.key === 'Escape') { close(); }
+});
+</script>
+</body>
+</html>

@@ -30,7 +30,7 @@ import { MAIN_AGENT_HISTORY_TURNS } from "./main-agent/native-runtime.ts";
 import { MainAgentBusyError } from "./main-agent/prompt-lock.ts";
 import { MainAgentCapacityError } from "./main-agent/main-agent-slots.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./main-agent/conversation.ts";
-import { enqueueActiveTurnInput } from "./main-agent/active-turn-input.ts";
+import { abortActiveTurn, enqueueActiveTurnInput, listActiveDesktopTurns } from "./main-agent/active-turn-input.ts";
 import { forkConversation } from "./main-agent/conversation-fork.ts";
 import { routeConversation, type RouteContext } from "./main-agent/conversation-router.ts";
 import { mainAgentRunConversations } from "./main-agent/run-triggers.ts";
@@ -3171,6 +3171,28 @@ async function handleRequest(
     }
     return;
   }
+  if (request.method === "GET" && url.pathname === "/api/computer-use/active") {
+    const turns = listActiveDesktopTurns(context.dataDirectory);
+    const items = turns.map((turn) => ({
+      kind: "turn" as const,
+      conversationId: turn.conversationId,
+      turnId: turn.turnId,
+      title: `Main Agent · ${turn.conversationId === "main-agent-conversation" ? "桌面操控" : turn.conversationId}`,
+      currentTool: turn.currentTool,
+      currentToolAt: turn.startedAt,
+    }));
+    sendJson(response, 200, { items });
+    return;
+  }
+  if (request.method === "POST" && url.pathname === "/api/main-agent/stop") {
+    const body = await readJsonBody(request);
+    const parsed = parseConversationId(body.conversationId);
+    if (!parsed.ok) { sendJson(response, 400, { error: parsed.error }); return; }
+    const stopped = abortActiveTurn(context.dataDirectory, parsed.id);
+    sendJson(response, 200, { conversationId: parsed.id, stopped });
+    return;
+  }
+
   if (request.method === "POST" && url.pathname === "/api/main-agent/route") {
     const body = await readJsonBody(request);
     const text = normalizeMainAgentRequestText(body.text);
@@ -3485,6 +3507,15 @@ async function handleRequest(
         sendJson(response, busy ? 409 : capacity ? 503 : 500, {
           error: error instanceof Error ? error.message : "The Main Agent failed.",
         });
+        return;
+      }
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      if (abortController.signal.aborted || /turn was cancelled|cancelled by the caller|aborted by/i.test(errorMessage)) {
+        // Owner-initiated Stop is not a failure: close the stream as a stopped turn
+        // so the client renders "stopped" rather than an execution error.
+        // 所有者主动停止不是失败：按已停止回合正常结束流，界面显示“已停止”而不是执行报错。
+        if (streaming) send("done", { reply: "", stopped: true, newRuns: [] });
+        else sendJson(response, 200, { reply: "", stopped: true, newRuns: [] });
         return;
       }
       const message = error instanceof Error ? error.message : "The Main Agent failed.";
@@ -3880,12 +3911,24 @@ async function handleRequest(
   const cancelMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/cancel$/);
   if (request.method === "POST" && cancelMatch?.[1] !== undefined) {
     try {
+      const runId = decodeURIComponent(cancelMatch[1]);
       const result = await cancelQueryRun(
         context.dataDirectory,
-        decodeURIComponent(cancelMatch[1]),
+        runId,
         await context.agentSettings.get(),
         { workspacePath: context.workspacePath },
       );
+      // Cancelling a Run from the desktop HUD also stops its parent Main Agent
+      // turn so the Main Agent does not immediately issue the next screen click.
+      // 从桌面 HUD 取消 Run 时一并中止其父主 Agent 回合，避免主循环紧接着发出下一次屏幕点击。
+      try {
+        const { events } = await loadRuntimeView(context.dataDirectory);
+        const conversationId = mainAgentRunConversations(events).get(runId);
+        if (typeof conversationId === "string" && conversationId.length > 0) abortActiveTurn(context.dataDirectory, conversationId);
+      } catch {
+        // Best-effort turn abort must never mask a successful Run cancellation.
+        // 尽力中止回合失败不得掩盖已成功的 Run 取消。
+      }
       sendJson(response, 200, result);
     } catch (error: unknown) {
       sendJson(response, runActionStatus(error), { error: error instanceof Error ? error.message : "The run could not be cancelled." });

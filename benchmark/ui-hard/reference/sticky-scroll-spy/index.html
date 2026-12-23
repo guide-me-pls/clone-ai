@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sticky-scroll-spy</title>
+<style>
+#scroller { height: 300px; overflow-y: auto; position: relative; } #top-bar { position: sticky; top: 0; height: 40px; background: #fff; z-index: 5; } .spy-link { margin-right: 12px; } #sec-intro, #sec-api, #sec-faq { height: 500px; }
+</style>
+</head>
+<body>
+
+<div id="scroller">
+  <header id="top-bar">Docs</header>
+  <nav id="spy-nav"><a class="spy-link" href="#sec-intro">Intro</a><a class="spy-link" href="#sec-api">API</a><a class="spy-link" href="#sec-faq">FAQ</a></nav>
+  <section id="sec-intro">Intro</section>
+  <section id="sec-api">API</section>
+  <section id="sec-faq">FAQ</section>
+</div>
+<script>
+
+
+const scroller = document.getElementById('scroller');
+const links = [...document.querySelectorAll('.spy-link')];
+const secs = [document.getElementById('sec-intro'), document.getElementById('sec-api'), document.getElementById('sec-faq')];
+const headerH = document.getElementById('top-bar').offsetHeight || 40;
+function activate(id) {
+  links.forEach((l) => {
+    const on = l.getAttribute('href') === '#' + id;
+    l.classList.toggle('active', on);
+    if (on) l.setAttribute('aria-current', 'true'); else l.removeAttribute('aria-current');
+  });
+}
+function spy() {
+  const pos = scroller.scrollTop + headerH + 10;
+  let current = 'sec-intro';
+  for (const s of secs) if (s.offsetTop <= pos) current = s.id;
+  activate(current);
+}
+scroller.addEventListener('scroll', spy);
+links.forEach((l, i) => l.addEventListener('click', (e) => {
+  e.preventDefault();
+  scroller.scrollTop = secs[i].offsetTop - headerH;
+  activate(secs[i].id);
+}));
+activate('sec-intro');
+</script>
+</body>
+</html>

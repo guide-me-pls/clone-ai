@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>virtualized-list</title>
+<style>
+#viewport { height: 400px; overflow-y: auto; position: relative; } #spacer { position: relative; width: 100%; } .row { position: absolute; left: 0; right: 0; height: 24px; line-height: 24px; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="spacer"></div></div><input id="jump-index" type="number"><button id="jump-btn">Jump</button>
+<script>
+
+
+const vp = document.getElementById('viewport');
+const spacer = document.getElementById('spacer');
+spacer.style.height = '240000px';
+function render() {
+  const start = Math.max(0, Math.floor(vp.scrollTop / 24) - 3);
+  const end = Math.min(10000, Math.ceil((vp.scrollTop + 400) / 24) + 3);
+  spacer.querySelectorAll('.row').forEach((r) => r.remove());
+  for (let i = start; i < end; i++) {
+    const div = document.createElement('div');
+    div.className = 'row';
+    div.dataset.index = String(i);
+    div.textContent = 'Item ' + i;
+    div.style.top = (i * 24) + 'px';
+    spacer.appendChild(div);
+  }
+}
+vp.addEventListener('scroll', render);
+document.getElementById('jump-btn').addEventListener('click', () => {
+  vp.scrollTop = Number(document.getElementById('jump-index').value) * 24;
+  render();
+});
+render();
+</script>
+</body>
+</html>

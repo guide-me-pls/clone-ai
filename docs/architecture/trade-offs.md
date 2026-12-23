@@ -15946,3 +15946,48 @@ without an explicit flag in `mcp.json` (breaks the config-is-authority rule).
 users report unexpected Main Agent desktop actions from ordinary chat prompts;
 keep the turn-level `mcpWriteTools` override for explicit sessions.
 >>>>>>> origin/main
+
+## 2026-12-23 — Desktop HUD Stop must abort the Main Agent turn and stay live during streaming
+
+**Decision.** Extend the in-process active-turn registry
+(`src/main-agent/active-turn-input.ts`) to hold the running turn's
+`AbortController`, optional external signal bridging, and the latest
+`computer-use` tool observation (name + timestamp). Export `abortActiveTurn()`
+and `listActiveDesktopTurns()`. In `runNativeMainAgentTurn`, create an internal
+`AbortController`, bridge any caller-supplied `options.signal` into it, pass its
+`signal` to `runAgentLoop` and to MCP tool runs, and record `noteActiveDesktopTool()`
+on tool start. Expose two lightweight companion endpoints:
+`GET /api/computer-use/active` (returns active Kernel computer-use runs and active
+Main Agent desktop turns with `conversationId`/`runId`) and
+`POST /api/main-agent/stop` (`{ conversationId }`, aborts the active turn).
+Also have `POST /api/runs/:id/cancel` best-effort abort the active turn of the
+run's conversation. Update `renderComputerUseHud` in `app.js` to poll
+`/api/computer-use/active` on its own timer (~800 ms) independent of `refresh()`
+(which skips polling during active streams) and have its Stop button call both
+`/api/runs/:id/cancel` (when a Kernel runId is involved) and
+`/api/main-agent/stop`.
+
+**Evidence.** Code inspection (issue #92):
+1. `activeTurns` only stored `queue`; there was no process-local way to abort a
+   running Main Agent turn from a companion API endpoint.
+2. `renderComputerUseHud` only inspected Kernel `dashboard.active` runs; Main
+   Agent direct MCP `computer-use.*` calls have no Kernel Run, so the HUD never
+   rendered.
+3. Even when HUD showed a Worker run, `/api/runs/:id/cancel` only cancelled the
+   Kernel Run, leaving the parent Main Agent loop able to keep issuing desktop
+   calls.
+4. `refresh()` returns early when `state.streams.has(state.selectedId)` — which
+   is true for the entire time the Main Agent is actively driving the screen.
+
+**Alternatives rejected.** (a) Kill the MCP server process on HUD Stop: destroys
+session state and leaves orphan browser windows; we already implemented
+graceful per-request MCP cancellation in PR #88. (b) Poll full `/api/dashboard`
+faster during streams: fires 12 heavy requests per tick and was explicitly
+disabled to avoid overlap; a single tiny `/api/computer-use/active` read is
+cheaper and safe.
+
+**Reversal condition.** If polling `/api/computer-use/active` adds measurable
+load on slow machines, switch to SSE push from the desktop activity bus. Revert
+the `/api/runs/:id/cancel` → Main Agent abort link if cancelling a background
+Worker Run should not stop an unrelated parent conversation turn (keep it only
+when the Run belongs to that conversation).

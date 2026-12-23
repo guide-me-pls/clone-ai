@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tri-state-checkbox-tree</title>
+<style>
+
+</style>
+</head>
+<body>
+<div><input type="checkbox" id="parent-a">Group A<input type="checkbox" class="child-a" value="a1"><input type="checkbox" class="child-a" value="a2"></div><div><input type="checkbox" id="parent-b">Group B<input type="checkbox" class="child-b" value="b1"><input type="checkbox" class="child-b" value="b2"></div><div id="tree-count">0</div>
+<script>
+
+
+const countEl = document.getElementById('tree-count');
+function updateParent(group) {
+  const kids = [...document.querySelectorAll('.child-' + group)];
+  const p = document.getElementById('parent-' + group);
+  const n = kids.filter((k) => k.checked).length;
+  p.checked = n === kids.length;
+  p.indeterminate = n > 0 && n < kids.length;
+  p.setAttribute('aria-checked', p.indeterminate ? 'mixed' : (p.checked ? 'true' : 'false'));
+}
+function updateAll() {
+  updateParent('a'); updateParent('b');
+  countEl.textContent = String(document.querySelectorAll('input[class^="child-"]:checked').length);
+}
+for (const g of ['a', 'b']) {
+  document.getElementById('parent-' + g).addEventListener('change', (e) => {
+    document.querySelectorAll('.child-' + g).forEach((k) => { k.checked = e.target.checked; });
+    updateAll();
+  });
+  document.querySelectorAll('.child-' + g).forEach((k) => k.addEventListener('change', updateAll));
+}
+updateAll();
+</script>
+</body>
+</html>

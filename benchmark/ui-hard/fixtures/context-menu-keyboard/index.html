@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>context-menu-keyboard</title>
+<style>
+
+</style>
+</head>
+<body>
+<div id="ctx-target" tabindex="0">Right click me</div><div id="ctx-action"></div><ul id="ctx-menu" role="menu" hidden><li role="menuitem" tabindex="-1">Cut</li><li role="menuitem" tabindex="-1">Copy</li><li role="menuitem" tabindex="-1">Paste</li><li role="menuitem" tabindex="-1">Delete</li></ul>
+<script>
+
+document.getElementById('ctx-target').addEventListener('contextmenu', (e) => { e.preventDefault(); document.getElementById('ctx-menu').hidden = false; });
+</script>
+</body>
+</html>

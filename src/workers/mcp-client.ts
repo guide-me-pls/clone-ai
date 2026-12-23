@@ -446,6 +446,14 @@ export class McpClient implements McpClientLike {
 
   /** Closes every child process; the worker calls this when the step ends. 关闭所有子进程；Worker 在步骤结束时调用。 */
   async close(): Promise<void> {
+    // Drain pending stdio cancellation notices for a brief window before killing
+    // child processes so servers can stop side effects cleanly.
+    // 结束子进程前给取消通知留出极短排空窗口，让服务器先停止副作用。
+    const lastCancelAt = Math.max(0, ...[...this.#stdio.values()].map((connection) => connection.lastCancellationSentAt));
+    if (lastCancelAt > 0) {
+      const remaining = 40 - (Date.now() - lastCancelAt);
+      if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+    }
     const closing = [...this.#stdio.values()].map((connection) => connection.close());
     this.#stdio.clear();
     await Promise.all(closing);
@@ -589,6 +597,7 @@ class StdioConnection {
   readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   #buffer = "";
   #closed = false;
+  lastCancellationSentAt = 0;
 
   constructor(options: { command: string; args: string[]; cwd?: string; env: NodeJS.ProcessEnv; timeoutMs: number }) {
     this.#timeoutMs = options.timeoutMs;
@@ -643,6 +652,7 @@ class StdioConnection {
         // 标准 MCP 取消通知让服务端停手，同时保留服务器进程与共享连接存活。
         if (method !== "notifications/cancelled" && id !== undefined) {
           this.#write({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "cancelled" } });
+          this.lastCancellationSentAt = Date.now();
         }
         reject(abortError());
       };

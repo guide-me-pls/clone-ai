@@ -119,14 +119,32 @@ test("Swift computer-use safety self-tests pass (user-priority and batch cancel)
   t.after(() => { try { child.kill("SIGKILL"); } catch {} });
   child.stderr.resume();
   const lines: string[] = [];
+  let buffer = "";
   child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk: string) => { for (const line of chunk.split("\n")) if (line.trim()) lines.push(line); });
+  // Buffer partial chunks so split lines are never treated as complete frames.
+  // 对跨 chunk 的半行做缓冲拼接，避免把半行当成完整响应帧。
+  child.stdout.on("data", (chunk: string) => {
+    buffer += chunk;
+    let index = buffer.indexOf("\n");
+    while (index !== -1) {
+      const line = buffer.slice(0, index).trim();
+      if (line) lines.push(line);
+      buffer = buffer.slice(index + 1);
+      index = buffer.indexOf("\n");
+    }
+  });
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.ok(lines.some((line) => line.includes('"id":1') && line.includes('"protocolVersion"')));
-  assert.ok(lines.some((line) => line.includes('"id":2') && line.includes('"snapshot"') && line.includes('"act"')));
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && !lines.some((line) => line.includes('"id":2'))) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.ok(lines.some((line) => line.includes('"id":1') && line.includes('"protocolVersion"')), `initialize response missing: ${JSON.stringify(lines)}`);
+  assert.ok(lines.some((line) => line.includes('"id":2') && line.includes('"snapshot"') && line.includes('"act"')), `tools/list response missing: ${JSON.stringify(lines)}`);
   child.stdin.end();
-  const code = await new Promise<number | null>((resolve) => child.once("close", resolve));
+  const code = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(-999); }, 5_000);
+    child.once("close", (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+  });
   assert.equal(code, 0, "stdin EOF should close the helper cleanly with exit code 0");
 });

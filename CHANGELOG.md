@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Desktop HUD Stop halts Main Agent screen actions in milliseconds
+
+The desktop computer-use HUD now also appears while the Main Agent itself is
+driving the screen directly through `computer-use` MCP tools (not only for Kernel
+Worker runs), and keeps updating during streaming via an independent 800 ms poll
+of `GET /api/computer-use/active`. Pressing Stop calls `POST /api/main-agent/stop`
+(and `/api/runs/:id/cancel` when a Kernel Run is involved), which aborts the
+running turn's `AbortController`, immediately cancels in-flight MCP desktop calls
+and ends the reply stream as stopped rather than failed. Cancelling a desktop Run
+also stops its parent Main Agent turn so it cannot issue further clicks.
+
+### 桌面 HUD Stop 在毫秒级中止主 Agent 的屏幕操作
+
+当主 Agent 自己直接通过 `computer-use` MCP 工具操控屏幕时（不再仅限于 Kernel Worker
+任务），桌面 computer-use HUD 也会显示；在流式回复期间，HUD 通过独立的 800ms 轻量轮询
+（`GET /api/computer-use/active`）保持实时更新，不再被全量刷新的流式暂停所冻结。点击
+Stop 会调用 `POST /api/main-agent/stop`（涉及 Kernel Run 时同时调用 `/api/runs/:id/cancel`），
+触发运行中回合的 `AbortController`，立即取消在途 MCP 桌面动作，并让回复流以“已停止”而非
+“执行失败”结束。取消桌面 Run 也会一并停止其父主 Agent 回合，防止继续发出点击。
+
 ### Skydive user-priority and interruptible MCP tool calls
 
 MCP tool calls now propagate `AbortSignal` all the way to `McpClient`, sending a

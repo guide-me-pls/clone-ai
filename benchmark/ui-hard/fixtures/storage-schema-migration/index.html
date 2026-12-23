@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>storage-schema-migration</title>
+<style>
+
+</style>
+</head>
+<body>
+<select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option></select><input id="font-size" type="number"><input id="notif-toggle" type="checkbox"><select id="lang-select"><option value="en">EN</option><option value="zh">ZH</option><option value="fr">FR</option></select><div id="settings-version"></div><div id="save-status"></div>
+<script>
+
+localStorage.setItem('app_settings_v2', '{"theme":"blue"}'); document.getElementById('settings-version').textContent = 'v1';
+</script>
+</body>
+</html>
