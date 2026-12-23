@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkbox tree</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  fieldset { margin: 0.5rem 0 0.5rem 1.5rem; border: 1px solid #ccc; }
+  label { display: block; }
+</style>
+</head>
+<body>
+  <main>
+    <label><input type="checkbox" id="all-items" /> All items</label>
+    <span id="checked-count">0 selected</span>
+    <fieldset>
+      <legend><label><input type="checkbox" class="group-checkbox" data-group="fruit" /> Fruits</label></legend>
+      <label><input type="checkbox" class="item-checkbox" data-item="apple" /> Apple</label>
+      <label><input type="checkbox" class="item-checkbox" data-item="banana" /> Banana</label>
+      <label><input type="checkbox" class="item-checkbox" data-item="cherry" /> Cherry</label>
+    </fieldset>
+    <fieldset>
+      <legend><label><input type="checkbox" class="group-checkbox" data-group="veg" /> Vegetables</label></legend>
+      <label><input type="checkbox" class="item-checkbox" data-item="carrot" /> Carrot</label>
+      <label><input type="checkbox" class="item-checkbox" data-item="pea" /> Pea</label>
+    </fieldset>
+    <fieldset>
+      <legend><label><input type="checkbox" class="group-checkbox" data-group="dairy" /> Dairy</label></legend>
+      <label><input type="checkbox" class="item-checkbox" data-item="milk" /> Milk</label>
+      <label><input type="checkbox" class="item-checkbox" data-item="cheese" /> Cheese</label>
+    </fieldset>
+  </main>
+  <script>
+    const GROUPS = { fruit: ["apple", "banana", "cherry"], veg: ["carrot", "pea"], dairy: ["milk", "cheese"] };
+    const all = document.getElementById("all-items");
+    const count = document.getElementById("checked-count");
+    const groupEl = (name) => document.querySelector(`.group-checkbox[data-group="${name}"]`);
+    const itemEl = (name) => document.querySelector(`.item-checkbox[data-item="${name}"]`);
+    const itemsOf = (name) => GROUPS[name].map(itemEl);
+
+    function refresh() {
+      let checked = 0;
+      let total = 0;
+      for (const name of Object.keys(GROUPS)) {
+        const items = itemsOf(name);
+        const on = items.filter((item) => item.checked).length;
+        const group = groupEl(name);
+        group.checked = on === items.length;
+        group.indeterminate = on > 0 && on < items.length;
+        checked += on;
+        total += items.length;
+      }
+      all.checked = checked === total;
+      all.indeterminate = checked > 0 && checked < total;
+      count.textContent = `${checked} selected`;
+    }
+
+    for (const name of Object.keys(GROUPS)) {
+      groupEl(name).addEventListener("change", () => {
+        for (const item of itemsOf(name)) item.checked = groupEl(name).checked;
+        refresh();
+      });
+      for (const item of itemsOf(name)) item.addEventListener("change", refresh);
+    }
+    all.addEventListener("change", () => {
+      for (const name of Object.keys(GROUPS)) {
+        for (const item of itemsOf(name)) item.checked = all.checked;
+      }
+      refresh();
+      all.indeterminate = false;
+    });
+    refresh();
+  </script>
+</body>
+</html>

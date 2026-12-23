@@ -4,7 +4,7 @@
 
 原生 Worker 能读写、检索和编辑项目，却跑不了项目自己的测试。修 Bug 因此只能盲改：Worker
 改完代码就停下，修复通道事后再跑套件。本页安装 **`agent-exec`**：一个随 clone-ai 发布的
-MCP 服务器，只运行所有者在 `agent-exec.json` 里列出的命令，并把它们放进 macOS Seatbelt 沙箱。
+MCP 服务器，只运行所有者在 `agent-exec.json` 里列出的命令，边界是所有者白名单与工作区。
 它就是 Worker 的“复现 → 修复 → 验证”回路。
 
 ## Worker 能拿到什么
@@ -24,14 +24,13 @@ node --experimental-strip-types scripts/install-agent-exec.mjs \
   --workspace /path/to/project
 ```
 
-这会在 clone home（默认 `~/.clone`）写入四样东西：
+这会在 clone home（默认 `~/.clone`）写入三样东西：
 
 - `mcp-servers/agent-exec-server.ts` —— 服务器副本；
-- `agent-exec.sandbox` —— 该工作区的 Seatbelt profile；
 - `agent-exec.json` —— 所有者撰写的命令白名单；
 - `mcp.json` —— 已启用的 `agent-exec` 条目，保留其他服务器。
 
-`--print` 不写文件，只打印配置、profile 与 `mcp.json` 条目。`--clone-home` 指向另一个
+`--print` 不写文件，只打印配置与 `mcp.json` 条目。`--clone-home` 指向另一个
 clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令按名字追加。`--replace` 才会
 用检测结果替换命令表。
 
@@ -45,7 +44,7 @@ clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令�
 - `pom.xml` 变成 `mvn test`；
 - `gradlew` 变成 `./gradlew test`，否则 `build.gradle` 变成 `gradle test`。
 
-复核检测结果。测试命令仍是项目代码；边界是沙箱，不是名字。
+复核检测结果。测试命令仍是项目代码；边界是白名单与工作区，不是名字。
 
 ## 白名单
 
@@ -54,7 +53,6 @@ clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令�
 ```json
 {
   "workspace": "/Users/owner/project",
-  "sandboxProfile": "/Users/owner/.clone/agent-exec.sandbox",
   "commands": [
     { "name": "test", "argv": ["npm", "run", "test"], "description": "运行测试套件。" },
     { "name": "typecheck", "argv": ["npm", "run", "typecheck"], "description": "运行 TypeScript 检查。" },
@@ -89,20 +87,16 @@ clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令�
   宿主机的有意动作。
 - **最小环境。** 命令只收到 `PATH`、`HOME`、`LANG`、`TMPDIR` 与 `CI`；没有模型密钥、云 token、
   数据库密码或其他环境凭据。
-- **macOS Seatbelt。** 命令由 `/usr/bin/sandbox-exec` 包裹，profile 来自
-  `src/authority/seatbelt.ts`：写入只落在工作区、临时目录与包缓存（`~/.npm`、`~/.cache`）；
-  网络关闭；内核的受保护根（密钥、浏览器档案、Journal 与策略）被拒绝；工作区的 `.git`
-  禁止写入，因此测试不能提交、重置或改写检出。
+- **能力边界，不是 OS 沙箱。** 命令在项目正常的进程环境中运行。白名单决定能运行什么，
+  工作区决定在哪里运行，MCP 客户端把输出当作不可信观察。需要网络、子进程或自有夹具的项目
+  不会被沙箱收窄。
 - **超时与清理。** 每条命令默认 240 秒（最多 600 秒）；MCP 请求超时为 660 秒。超时会杀死
   命令的进程组；步骤结束时服务器会把自己的 SIGTERM 转发给仍在运行的命令。挂起的测试不能
   活过步骤。
 - **输出上限。** 每个流保留最后 50KB，并标明被截断。巨大的通过日志会被缩短；结尾的失败摘要
   会保留。
-- **没有沙箱就不运行。** 在没有沙箱的平台（或 `/usr/bin/sandbox-exec` 消失时），除非配置显式
-  写 `allowUnsandboxed: true`，服务器拒绝执行。Apple 已弃用 `sandbox-exec`；如果未来的
-  macOS 移除它，命令会拒绝运行，直到接上替代沙箱。
 - **源码仍可能被改。** 测试脚本是项目代码，可以在工作区内覆盖源文件。这与 Worker 的
-  `write_file` 是同一个写面；`.git` 与工作区之外是额外的边界。
+  `write_file` 是同一个写面；白名单与工作区是边界。
 
 ## 命令会话
 
@@ -111,18 +105,17 @@ clone home。`agent-exec.json` 里已有的命令会保留；检测到的命令�
 `stop_command` 请求停止。程序正常退出但测试失败时，状态为 `exited`，根据非零 `exitCode` 识别失败。
 看到 `running` 或 `stopping` 时继续等待终态，再报告是否通过。句柄只在创建它的步骤中有效，MCP 连接关闭时会清理进程。
 
-在 macOS 的可逆写入步骤中，可把 `Approved check: test` 写为一整条验收标准。将 `test` 换成所有者清单中的命令名。
-Kernel 会按已安装沙箱实跑命令，将退出码写入验收结果。失败的检查会阻止完成。清单缺失、工作区不符或标准格式无效时，
+在可逆写入步骤中，可把 `Approved check: test` 写为一整条验收标准。将 `test` 换成所有者清单中的命令名。
+Kernel 会按已安装白名单实跑命令，将退出码写入验收结果。失败的检查会阻止完成。清单缺失、工作区不符或标准格式无效时，
 检查留给所有者复核。
 
 ## 卸载
 
 在 `mcp.json` 中把 `agent-exec` 的 `"enabled"` 设为 `false`，或删除条目。然后删除
-`mcp-servers/agent-exec-server.ts`、`agent-exec.sandbox` 与 `agent-exec.json`。重启运行时。
+`mcp-servers/agent-exec-server.ts` 与 `agent-exec.json`。重启运行时。
 
 ## 状态
 
-声明、配置解析、命令检测、合并行为、真实允许命令、无沙箱拒绝、工作区外与 `.git` 内写入被拒、
-超时与输出上限由 `test/agent-exec-mcp.test.ts` 覆盖（17 个用例）。真实探测仅限 macOS，没有
-沙箱时跳过。命令与执行链路见
+声明、配置解析、命令检测、合并行为、真实允许命令、正常项目环境、超时与输出上限由
+`test/agent-exec-mcp.test.ts` 覆盖。命令与执行链路见
 [`docs/engineering/optimizations.md`](../engineering/optimizations.md) 的 2026-11-23 条目。
