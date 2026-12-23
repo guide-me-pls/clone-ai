@@ -13294,3 +13294,32 @@ evidence.
 reliably closes immediately after SIGKILL and provider abort, and the extra
 `unref` path no longer protects a real process. Revisit the per-runner limits if
 normal long tasks are consistently killed.
+
+## 2026-12-23 — Spreadsheet label preflight requires explicit spreadsheet syntax
+
+**Decision.** Restrict `table_label_point` parsing and auto-preflight to
+unambiguous spreadsheet label requests: explicit row/column header selection
+without trailing `of the ...` qualification, value lookup inside a named column,
+or a bare `<label> Column` phrase with no surrounding clause. Explicit cell
+coordinates (`I27`, `row 2, column 3`) never preflight the label solver.
+
+**Evidence.** Auditing `shouldAutoResolveTableLabel` against all 564 upstream
+OSWorld-G instructions matches 13 non-table requests: color palettes (“blue
+column”), specific cells (“column of the 31st row”), layout phrases (“middle of
+row 2”) and menu actions (“Insert Column Break”). The deterministic-point guard
+turns a false preflight into a guaranteed wrong answer. Restricting to explicit
+label syntax keeps genuine spreadsheet-label requests (`Select the entire row
+16`, `Select the row where the value in column A is 42`, `Apr Column`) while
+eliminating all 13 false positives.
+
+**Alternatives rejected.** (a) Keep broad regexes and rely on the model to ignore
+wrong tool output. The guard deliberately forbids overriding OCR points, so a
+false positive cannot be recovered. (b) Disable auto-preflight entirely. Without
+preflight the model called `table_label_point` inconsistently and overrode it
+with `view_image`. (c) Solve color palettes and non-spreadsheet grids in the
+same tool. They have no row-number gutter or letter headers.
+
+**Reversal condition.** Re-expand accepted syntax when a labeled benchmark
+suite demonstrates a new explicit spreadsheet-label phrasing that the narrow
+rules miss, and only when every new trigger is verified against a holdout
+corpus for false preflights.

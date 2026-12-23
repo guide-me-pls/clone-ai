@@ -22,6 +22,20 @@ attempts**, with both panel handle cases passing **2/2**.
 回合内为最终答案。Brutal grounding 从 **17/20 提升到 18/20 hit@1**，尝试从 **33/40
 提升到 35/40**，两个面板手柄题均 **2/2** 通过。
 
+### Spreadsheet label preflight avoids non-table requests
+
+`shouldAutoResolveTableLabel` now uses strict spreadsheet-label syntax and
+extracts the target instruction before parsing. Auditing all 564 upstream
+OSWorld-G instructions drops false preflights from **13 to 0**, leaving only 3
+genuine row/column-label tasks. Cell references now require uppercase column
+letters so phrases such as `column A is 42` no longer parse as `IS42`.
+
+### 电子表格标签预检不再误触非表格请求
+
+`shouldAutoResolveTableLabel` 改用严格的表格标签语法并先提取目标指令。对全部 564 条
+上游 OSWorld-G 指令审计后，误预检从 **13 降为 0**，只保留 3 道真实行列标签题。单元格
+引用现在要求大写列字母，`column A is 42` 不再被误读成 `IS42`。
+
 ### Deterministic spreadsheet labels raise brutal grounding to 17/20
 
 Added an opt-in `table_label_point` tool for whole-row/column selection,

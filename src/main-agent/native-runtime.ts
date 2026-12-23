@@ -63,7 +63,7 @@ import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import { parseTableCellReference, tableCellPointTool, type TableOcr } from "./tools/table-cell-point.ts";
-import { parseTableLabelRequest, tableLabelPointTool } from "./tools/table-label-point.ts";
+import { parseExplicitTableLabelInstruction, tableLabelPointTool } from "./tools/table-label-point.ts";
 import { shouldAutoResolveVerticalHandle, verticalHandlePointTool } from "./tools/vertical-handle-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
@@ -96,11 +96,6 @@ export function imagePointReplyRequested(text: string): boolean {
 }
 
 /** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
-export function shouldAutoResolveTableLabel(text: string): boolean {
-  const target = requestedVisualTarget(text);
-  return parseTableLabelRequest(target) !== undefined && parseTableCellReference(target) === undefined;
-}
-
 /**
  * Extract the target instruction from a harness wrapper that appends tool hints.
  * 从追加了工具提示的测试包装语中提取真正的目标指令。
@@ -108,6 +103,14 @@ export function shouldAutoResolveTableLabel(text: string): boolean {
 export function requestedVisualTarget(text: string): string {
   const marked = /\bFind:\s*([\s\S]*?)(?:\.\s+You may call\b|\.\s+For an entire\b|\.\s+Reply with\b|$)/.exec(text);
   return marked === null ? text : marked[1]!.trim();
+}
+
+export function shouldAutoResolveTableLabel(text: string): boolean {
+  const target = requestedVisualTarget(text);
+  const candidates = target === text ? [text] : [target, text];
+  return candidates.some((candidate) =>
+    parseExplicitTableLabelInstruction(candidate) !== undefined
+    && parseTableCellReference(candidate) === undefined);
 }
 
 export interface ImagePointGuard {

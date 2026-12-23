@@ -22,6 +22,18 @@
 - **缺点 / 下次：** 只识别具有成对灰段结构的手柄。该次运行还暴露了一处 `IS42` 预检误判（在 #59 单独修复）和两处非手柄视觉失败（菜单滚动轨道与步进器按钮）。
 - **推翻条件：** 如果无唯一手柄的边缘手柄请求因此增加错误，或在面板指令留出集上出现假手柄检测，就删除预检，仅保留 `view_image` 回退下可用的可选工具。
 
+### 2026-12-23 —— 严格表格预检消除 13 个上游误触发
+
+- **目标 / 假设：** 自动预检受确定性坐标闸门保护，任何误触发的非表格 prompt 都会拿到不可恢复的错误坐标。把预检收窄到显式标签语法，应消除非表格假阳性并保留真正的表格标签题。
+- **取舍：** [电子表格标签预检要求显式表格语法](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法)。
+- **变更：** 新增 `parseExplicitTableLabelInstruction` 专供自动预检，先提取 `Find:` 目标短语再匹配，并排除显式单元格引用。把 `parseTableCellReference` 收窄为列字母必须大写，修复 `column A is 42` 被解析为 `IS42`（IS 列 42 行）的真实 bug。模型显式调用 `table_label_point` 的参数解析保持不变。
+- **Eval：** `node --experimental-strip-types --test test/table-label-point.test.ts test/table-cell-point.test.ts test/view-image.test.ts` 通过；完整 `npm test` → **1813/1813**；`npm run typecheck`、`lint:tests`（223 文件）、`gate` 全部通过。
+- **Benchmark run：** 对全部 **564** 条上游 OSWorld-G 指令做确定性审计：修复前 **13** 条非表格匹配（`blue column`、`column of the 31st row`、`middle of row 2`、`Insert Column Break` 等）；修复后 **3** 条，全部是真实表格标签题。真实 Tesseract 在 brutal 目标题上返回未改标注框内的点。本次是守卫范围收紧，不需要模型打分运行。
+- **执行链路：** 在 564 条上游指令上审计预检正则，追踪 `column A is 42` 到 `parseTableCellReference` 匹配了 `IS 42`，先写回归断言，再加显式语法解析与负例 prompt 测试，最后跑完整质量门。
+- **优点：** 消除色板/图表/菜单/版式 prompt 上必然出错的预检，同时修复了自然语言 “is 42” 的单元格解析 bug。
+- **缺点 / 下次：** 严格预检覆盖常见中英文标签形式；不常见措辞仍靠模型主动调用工具（工具一旦成功仍有后置坐标守卫）。
+- **推翻条件：** 只有标注 benchmark 展示漏掉的显式表格标签措辞，且候选模式在留出指令语料上无误预检时，才扩宽语法。
+
 ### 2026-12-22 —— 确定性电子表格标签把 brutal grounding 从 16/20 提升到 17/20
 
 - **目标 / 假设：** 整行/整列选择与具名列标题应由电子表格已印出的标签决定，而不是模型注意力。显式非单元格标签请求可以在模型前运行本地 OCR；其坐标应在图片回合剩余时间内保持最终答案。

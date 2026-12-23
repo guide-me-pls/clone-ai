@@ -9216,3 +9216,24 @@ watchdog。既延长成本，仍无 close 保证。(c) 去掉子进程超时，�
 **可推翻条件。** 如果所有支持的子进程都能在 SIGKILL 与 Provider abort 后立即 close，
 额外的 `unref` 路径不再保护真实进程，就删除立即结算路径。如果正常长任务持续被杀，再
 重新评估各 runner 的超时上限。
+
+## 2026-12-23 —— 电子表格标签预检要求显式表格语法
+
+**决定。** 把 `table_label_point` 解析与自动预检限制在无歧义的表格标签请求：不带
+`of the ...` 限定的显式行列标题选择、指定列内的值查找，或不带周围从句的裸 `<标签> Column`
+短语。显式单元格坐标（`I27`、`row 2, column 3`）永远不预检标签求解器。
+
+**依据。** 用全部 564 条上游 OSWorld-G 指令审计 `shouldAutoResolveTableLabel`，它匹配了
+13 条非表格请求：色板（“blue column”）、特定单元格（“column of the 31st row”）、版式
+短语（“middle of row 2”）和菜单动作（“Insert Column Break”）。确定性坐标闸门会让误
+预检变成必然错误答案。收窄到显式标签语法保留真实表格标签请求（`Select the entire row
+16`、`Select the row where the value in column A is 42`、`Apr Column`），同时消除这
+13 个假阳性。
+
+**否决的备选。** (a) 保留宽正则并指望模型忽略错误工具输出。闸门刻意禁止覆盖 OCR 坐标，
+所以假阳性无法恢复。(b) 完全关闭自动预检。不开预检时模型不稳定调用 `table_label_point`，
+并常用 `view_image` 覆盖。(c) 在同一个工具里同时解色板与非表格网格。它们没有行号栏与
+列字母表头。
+
+**可推翻条件。** 当有标注 benchmark 套件展示窄规则漏掉的新显式表格标签措辞时，可以重新
+扩宽语法，但前提是新触发词在留出语料上验证过零误预检。
