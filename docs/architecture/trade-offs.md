@@ -109,8 +109,12 @@ what the earlier actions already did. A batch is capped at 12 actions, and
 `2 + 3` flow takes 11 tool calls (5 presses, 6 snapshots) and 199 ms of tool
 time, and it reaches the right display. The tool time is not the cost; each
 tool call is one model round trip. On the same day, MiniMax-M4 at `max` effort
-spent 100–300 s on individual calls during real `doc_translate` replays, so
-eleven round trips is the difference between a finished task and a deadline.
+spent 100–300 s on individual calls during real `doc_translate` replays on
+large prompts (79 of 551 calls over 30 s, 19 in the 100–300 s band, slowest
+279 s), so eleven round trips is the difference between a finished task and a
+deadline. A later calibration on five small `bench:coding` tasks measured
+4.4–9.5 s per request, so the tail follows the context size rather than being
+a fixed model latency.
 The helper already clears its references after every write, which forces the
 snapshot that makes the next action a separate round trip.
 
