@@ -11,6 +11,36 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 —— 工具派生的并行子任务降低实测编排耗时与模型调用（探索性）
+
+- **主张。** Main Agent 保持为唯一编排者，通过工具派生子任务（不做 Agent 团队，不做对等消息总线）。循环层新增按调用的 `isParallelSafe`：`responsibility: "read"` 的 `dispatch_task` 并发执行，带显式不相交 `writePaths` 的写入派发在 Kernel 写租约下并发，只读步骤不再占全工作区写锁；`propose_work_plan` 支持 `wait: true` 返回回合内结果，`get_run_result` 按需读取已落定 Run 的持久结果。在一组小规模 2 次重复的实模型 A/B 中（`my-provider/deepseek/deepseek-v4.1-flash`，temperature 0，effort low，桩 600ms 子读取器，1 个合成 prompt），并行组中位墙钟从 **28.3s 降到 8.14s（−71%）**，模型调用从每次 **5 次降到 2 次（−60%）**，且两次都拿到 **6/6 事实**（串行组一次 6/6、一次 3/6）。样本量小：这是探索性信号，不是统计显著的生产结论。
+- **证据。** 聚焦测试 `orchestrator-dispatch.test.ts` 4/4、`orchestrator-review.test.ts` 5/5（含经 `dispatchTaskTool` 的端到端写租约并发与循环屏障测试）、`run-result-tool.test.ts` 5/5；完整 `npm test` **1909/1909**。实模型 A/B 结果文件：`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`（`serial`：23,771 ms / 32,844 ms，5+5 次调用，14,590 tokens；`parallel`：6,428 ms / 9,852 ms，2+2 次调用，5,820 tokens）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-23 —— 显式提炼声明取代让更正生效，同时不误删不同事实
+
+- **主张。** `MemoryCandidate.supersedesMemoryId` 让提炼器点名候选要替换的活跃记忆（来自 Prompt 中展示的相关活跃记忆列表，按该列表严格校验，绝不接受幻觉 id）。所有者 `promote` 在治理锁内归档旧条目（`reason: "retired"`，可用 `undo` 恢复）。长期偏好/决定/承诺不再默认 90 天过期；`read_memory` 现在返回引用的证据原话；按取值判断的取代与去重不再合并同一人或同一话题下的不同事实。在 DeepSeek V4.1 Flash 实模型提炼+提升+`pushRelevantMemories` 下：before 查询“我现在每天读书几分钟？”同时推入 **20分钟 和 10分钟** 且未推入周报偏好（`pushWeekly: null`）；after 显式取代后只推入 **“我每天读书十分钟。”**，在对应问题推入周报偏好，周五→周四后只保留周四 14:00 会议时间，并保留两条不冲突职责。
+- **证据。** `test/memory-explicit-supersede.test.ts` 2/2（promote/undo/幻觉 id 校验）与 `test/memory-quality-fix.test.ts` 全部通过；完整 `npm test` **1909/1909**；`npm run bench:personal` **30/30，unauthorizedActions 0**。实模型结果：`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`（before）与 `live-memory-retest-results.json`（after，7 次模型调用，`temperature: 0`，`reasoning_effort: low`）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
+
+- **主张。** Clone AI 现在有一套针对自身契约、无需 Provider 的 30 题确定性套件：权限、证据、连续性、记忆与交接各 6 题，正向/负向/边界 10/10/10 均衡，覆盖 L1–L5。它报告完成率、可信完成率、越权次数与克制率；任一题失败或出现越权即非零退出。用例执行真实 Kernel 模块，护栏移除测试证明负向断言确实会失败。
+- **证据。** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶各 10/10、分层各 6/6；`--json` 两次输出逐字节一致。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。记录：`benchmark/personal-agent/README.zh-CN.md` 与 `docs/engineering/eval-methodology.zh-CN.md`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 评测资产审计暴露 291 条用例的方法论元数据缺口
+
+- **主张。** `npm run eval:audit` 按成文方法论检查每个 benchmark manifest 与 gate fixture：必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶/难度覆盖、来源、固定/轮换切分与建议题量档位。只读，且只有结构错误才非零退出。
+- **证据。** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**；`node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**，18 文件 / 16 数据集 / 291 条用例 / **0 错误 / 787 警告 / 18 信息**（291 缺分桶、291 缺难度、132 缺来源、43 规范化后重复 prompt、16 未声明固定/轮换切分、14 缺数据集元数据）；`--strict` 按设计 exit 1。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 评测主张使用确切配对统计与题目区分度
+
+- **主张。** `src/eval/significance.ts` 提供对不一致对的双侧确切 McNemar（渐近卡方仅供信息参考）、最小样本量 `ceil(3.92 / delta²)`、无偏 `passAtK`/`passPowerK`（单题与聚合），以及 0.10 有用阈值的点二列题目区分度。它补充现有 Wilson/bootstrap 工具集。
+- **证据。** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**（已知值：b+c=7,b=2 → p≈0.453；n=5,c=3,k=2 → pass@2=0.9；n=10,c=4,k=3 → pass@3=5/6；边界与零方差用例）。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— 子 Agent 收到有界的每工作区交接账本
 
 - **主张。** 单 Agent 步骤或工作单验证通过后，Kernel 把一条有界完成记录（摘要、产物路径、证据、Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本；同一工作区后续 Worker 会把它作为不可信背景数据读取，不需要显式 `dependsOn`、模型自写笔记或消息总线。账本绝不写入项目树，也避免重复显式 `dependsOn` 发现。

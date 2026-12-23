@@ -27,6 +27,7 @@ import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts"
 import type { MemoryWorker, PendingMemoryJob } from "./memory-pipeline.ts";
 import { evidenceRecordsFailure, hasDurableMemoryText } from "./memory-hygiene.ts";
 import { completeWithNativeEndpoint } from "./synthesized-recall.ts";
+import { GovernedMemorySource } from "./md-memory-store.ts";
 
 export interface AgentMemoryWorkerOptions {
   /** Injected completion; defaults to the configured native endpoint. 注入的补全；默认使用已配置的原生端点。 */
@@ -35,6 +36,8 @@ export interface AgentMemoryWorkerOptions {
   dataDirectory?: string;
   /** Hard cap on candidates per task. 每个任务候选条数上限。 */
   maxCandidates?: number;
+  /** Related active memories a candidate may supersede, keyed by job when supplied per call. 候选可取代的相关活跃记忆。 */
+  relatedActiveMemories?: Array<{ id: string; summary: string; type?: MemoryType }>;
 }
 
 const MEMORY_TYPES = new Set<MemoryType>(["fact", "preference", "procedure", "decision", "commitment"]);
@@ -43,8 +46,14 @@ const SENSITIVITIES = new Set<MemorySensitivity>(["public", "private", "secret"]
 export class AgentMemoryWorker implements MemoryWorker {
   readonly #complete: (prompt: string) => Promise<string>;
   readonly #maxCandidates: number;
+  readonly #dataDirectory: string | undefined;
+  readonly #fallbackRelated: Array<{ id: string; summary: string; type?: MemoryType }>;
+  /** Last job's related active memories, so `extract` validates against the exact list shown to the model. 上次任务展示的活跃记忆列表，使 `extract` 按模型实际看到的列表校验。 */
+  #lastRelated = new WeakMap<PendingMemoryJob, Array<{ id: string; summary: string; type?: MemoryType }>>();
 
   constructor(options: AgentMemoryWorkerOptions = {}) {
+    this.#dataDirectory = options.dataDirectory;
+    this.#fallbackRelated = options.relatedActiveMemories ?? [];
     const dataDirectory = options.dataDirectory;
     this.#complete = options.complete ?? (async (prompt) => completeWithNativeEndpoint(prompt, {
       fallback: dataDirectory === undefined ? {} : await readPersistedMainAgentEndpoint(dataDirectory),
@@ -54,19 +63,81 @@ export class AgentMemoryWorker implements MemoryWorker {
 
   /** The model's raw output, before validation; used by workers that need their own prompt. 校验前的模型原始输出；供需要自己 Prompt 的 Worker 使用。 */
   async extractRaw(job: PendingMemoryJob): Promise<string | undefined> {
-    const prompt = job.promptOverride ?? miningPrompt(job);
+    const related = job.relatedActiveMemories ?? await this.relatedActive(job);
+    this.#lastRelated.set(job, related);
+    const enriched = { ...job, relatedActiveMemories: related };
+    const prompt = job.promptOverride !== undefined
+      ? `${job.promptOverride}\n\n${miningSupersessionBlock(enriched, related)}`
+      : miningPrompt(enriched);
     const raw = await this.#complete(prompt).catch((error: unknown) => {
       throw new Error(`Memory mining failed: ${error instanceof Error ? error.message : String(error)}`);
     });
     return raw.trim().length === 0 ? undefined : raw;
   }
 
+  /** Active memories related to this job's evidence text, for supersession links. 与本任务证据文本相关的活跃记忆，供取代链接使用。 */
+  private async relatedActive(job: PendingMemoryJob): Promise<Array<{ id: string; summary: string; type?: MemoryType }>> {
+    if (this.#fallbackRelated.length > 0) return this.#fallbackRelated.slice(0, 8);
+    if (this.#dataDirectory === undefined) return [];
+    try {
+      const query = job.evidence.map((item) => item.summary).join(" ").slice(0, 400);
+      const source = new GovernedMemorySource(this.#dataDirectory, 8);
+      const recalled = await source.recall(query, job.run.id);
+      // A correction often rewords a recent item ("读书改成每天十分钟了，之前的不算")
+      // whose query overlap is diluted by filler words. Include the newest few
+      // active memories alongside lexical matches so the old plan is on the list.
+      // 更正常改写刚说过的事（如"读书改成每天十分钟了，之前的不算"），填充词会稀释词匹配分。
+      // 把最近的几条活跃记忆与词法召回合并，保证被修改的旧计划一定在候选列表里。
+      const { MdMemoryStore } = await import("./md-memory-store.ts");
+      const store = new MdMemoryStore({ dataDirectory: this.#dataDirectory });
+      let recent: Array<{ id: string; summary: string; type?: MemoryType }> = [];
+      try {
+        const active = (await store.list({ status: "active" })).filter((entry) => entry.sensitivity !== "secret");
+        recent = active.slice(0, 6).map((entry) => ({ id: entry.id, summary: entry.summary, type: entry.type }));
+      } finally {
+        await store.close();
+      }
+      const merged = new Map<string, { id: string; summary: string; type?: MemoryType }>();
+      for (const item of [...recalled.map((entry) => ({ id: entry.memory.id, summary: entry.memory.summary, type: entry.memory.type })), ...recent]) {
+        if (!merged.has(item.id)) merged.set(item.id, item);
+        if (merged.size >= 8) break;
+      }
+      return [...merged.values()];
+    } catch {
+      return [];
+    }
+  }
+
   async extract(job: PendingMemoryJob): Promise<MemoryCandidate[]> {
     const source = await this.extractRaw(job);
     if (source === undefined) throw new Error("Memory mining did not produce a candidate list.");
     if (parseJsonArray(source) === undefined) throw new Error("Memory mining produced invalid JSON.");
-    return validateCandidates(source, job, this.#maxCandidates);
+    return this.validateExtracted(source, job, this.#maxCandidates);
   }
+
+  /** Validates raw JSON extracted by `extractRaw` using the exact related-memory list that prompt used. 用与 `extractRaw` 所用 Prompt 完全相同的活跃记忆列表校验原始 JSON。 */
+  validateExtracted(source: string, job: PendingMemoryJob, maxCandidates: number): MemoryCandidate[] {
+    if (parseJsonArray(source) === undefined) throw new Error("Memory mining produced invalid JSON.");
+    const relatedActiveMemories = this.#lastRelated.get(job) ?? job.relatedActiveMemories ?? [];
+    return validateCandidates(source, { ...job, relatedActiveMemories }, maxCandidates);
+  }
+}
+
+/**
+ * Supersession rules appended to a caller-supplied prompt (e.g. conversation
+ * prompt) so every miner path shares the exact same JSON contract for
+ * `supersedesMemoryId` and single-candidate-per-fact discipline.
+ * 追加到自定义 Prompt（如对话 Prompt）后的取代规则，使所有提炼路径共用同一套
+ * `supersedesMemoryId` JSON 契约与"每个事实一条候选"的约束。
+ */
+export function miningSupersessionBlock(job: PendingMemoryJob, related = job.relatedActiveMemories ?? []): string {
+  return [
+    `Extra fields and rules for this call: add optional "supersedesMemoryId" (id from the Related active memories list below) when the owner changes, corrects or replaces an existing listed memory.`,
+    `Emit AT MOST ONE candidate per distinct fact or plan; never output both a commitment and a preference for one plan.`,
+    `Write the new fact cleanly without repeating the old value (write "每天读书十分钟", not "改为十分钟，不再二十分钟").`,
+    `Related active memories (for supersedesMemoryId only; never cite as sourceEvidenceIds):`,
+    ...(related.length === 0 ? ["- (none)"] : related.map((item) => `- ${item.id} [${item.type ?? "fact"}]: ${item.summary.slice(0, 300)}`)),
+  ].join("\n");
 }
 
 /**
@@ -80,15 +151,19 @@ export function miningPrompt(job: PendingMemoryJob): string {
     const locator = item.locator === undefined ? "" : ` (${item.locator})`;
     return `- ${item.id}: [${item.kind}]${failure} ${item.summary}${locator}`;
   }).join("\n");
+  const related = job.relatedActiveMemories ?? [];
   return [
     "You are the memory miner for Clone AI. Extract durable memory candidates from the task evidence below.",
     "Answer with JSON only (an array of at most 3 objects, no prose, no code fence) to out/candidates.json: the worker writes that file from your answer.",
     "Each object: { \"type\": \"fact|preference|procedure|decision|commitment\", \"summary\": string,",
     "  \"confidence\": \"low|medium|high\", \"sensitivity\": \"public|private|secret\",",
-    "  \"sourceEvidenceIds\": [ids you actually cite], \"expiresAt\": optional ISO-8601 date }",
+    "  \"sourceEvidenceIds\": [ids you actually cite], \"expiresAt\": optional ISO-8601 date,",
+    "  \"supersedesMemoryId\": optional id from the Related active memories list below }",
     "",
     "Rules:",
     "- Summaries are one sentence, 5-60 words, in the user's language.",
+    "- Emit AT MOST ONE candidate for the same fact or plan. Never output two paraphrases of the same statement (for example both a commitment and a preference about one reading plan).",
+    "- If the owner changes, corrects or replaces a fact or plan already listed under Related active memories (e.g. 20 minutes changed to 10 minutes), emit ONE clean standalone candidate for the new value and set its \"supersedesMemoryId\" to that memory's id. Do not copy the old value into the new summary (do not write '10 minutes, no longer 20 minutes'); write only the current fact, e.g. '每天读书十分钟'.",
     "- sourceEvidenceIds must be ids from the list below. Never invent an id.",
     "- Only durable knowledge: preferences, standing procedures, decisions, project facts.",
     "- Skip one-off details, credentials, and anything already implied by the task itself.",
@@ -111,6 +186,11 @@ export function miningPrompt(job: PendingMemoryJob): string {
     `Parent task: ${job.task.objective}`,
     "Evidence:",
     evidenceLines || "- (none)",
+    "",
+    "Related active memories (for supersession only; cite none of these as evidence ids):",
+    ...(related.length === 0
+      ? ["- (none)"]
+      : related.map((item) => `- ${item.id} [${item.type ?? "fact"}]: ${item.summary.slice(0, 300)}`)),
   ].join("\n");
 }
 
@@ -156,6 +236,10 @@ export function validateCandidates(source: string, job: PendingMemoryJob, maxCan
       type,
       ...(isSensitivity(record.sensitivity) ? { sensitivity: record.sensitivity } : {}),
       ...(futureIsoDate(record.expiresAt) === undefined ? {} : { expiresAt: futureIsoDate(record.expiresAt)! }),
+      ...(typeof record.supersedesMemoryId === "string"
+        && (job.relatedActiveMemories ?? []).some((item) => item.id === record.supersedesMemoryId)
+        ? { supersedesMemoryId: record.supersedesMemoryId }
+        : {}),
     });
   }
   return candidates;

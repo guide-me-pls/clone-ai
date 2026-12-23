@@ -6,6 +6,258 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-23 — Explicit miner-declared supersession (`supersedesMemoryId`), applied atomically on owner approval
+
+**Decision.** Add an explicit supersession link to governed memory, following
+Mem0's two-phase design referenced in how-agentic ch. 5:
+1. Before mining a turn/run, the miner receives the top related active
+   memories (bounded to ≤8 summaries with their real `memoryId`s, recalled by
+   the candidate's evidence query, secrets excluded). The mining prompt asks
+   the model to return at most ONE candidate per distinct durable fact (not
+   multiple paraphrases of the same plan) and, when a new statement replaces or
+   corrects an existing listed memory, to set `supersedesMemoryId` to that
+   listed `memoryId`.
+2. `validateCandidates` only accepts a `supersedesMemoryId` that was actually
+   in the supplied active-memory list for that job (never an invented id).
+   The field travels on `MemoryCandidate` into the journaled
+   `memory.candidate.proposed` payload.
+3. On `MemoryGovernance.promote` (i.e. only after owner approval), inside the
+   existing governance lock, the Kernel checks that `supersedesMemoryId`
+   exists and is still `active` (and is not `secret` leaking into a public
+   summary); if valid it writes a `memory.superseded` journal event and
+   archives the superseded entry (`reason: "retired"`, with version row so
+   `undo` can restore it) BEFORE recording the promoted entry's `supersedesMemoryId`.
+   Supersession never happens silently from text heuristics alone.
+4. Heuristic `applySupersedes`/`dedupeContext` in `conflict.ts` stay in place as
+   a conservative defense-in-depth filter for memories promoted by hand or
+   before this field existed, but are no longer the primary mechanism.
+
+**Evidence.** In our live DeepSeek V4.1 Flash extraction test (model calls
+recorded in `optimizations.md`), the miner emitted TWO overlapping candidates
+for "我打算每天读书二十分钟…": a `commitment` ("用户计划每天读书二十分钟…") and a
+`preference` ("用户偏好助手围绕其既定的日常计划（如每日读书二十分钟）…") plus a `decision`
+("读书时间改为每天十分钟…"). Text-heuristic `dedupeContext` kept both 20分钟 and
+10分钟 in `pushRelevantMemories("我现在每天读书几分钟？")` because the three
+summaries did not share a clean anchor. Text overlap cannot tell "one plan
+replacing another" apart from "a preference quoting an example number" once
+types diverge; an explicit id link chosen at extraction time and confirmed by
+the owner at promote time is unambiguous. This remains a hypothesis until the
+live re-test in `optimizations.md` runs.
+
+**Alternatives rejected.** (a) More aggressive regex heuristics: already failed
+on real miner output (the two examples above) and risk dropping true facts.
+(b) Never pushing two conflicting numbers by force-picking one: the model has
+no authority to know which number is current — the miner/owner must declare
+the replacement. (c) Promoting candidates automatically without owner review:
+rejected by Clone AI's governance boundary. (d) Deleting superseded memories:
+archiving with `reason: "retired"` + version history keeps auditability and
+`undo`.
+
+**Reversal condition.** If live mining rarely sets `supersedesMemoryId` when
+tested on natural corrections (recall of supersession links <50% on a small
+labeled set), drop the field from the prompt and instead present the owner the
+top conflicting active memories alongside each candidate in the review UI so
+the owner clicks "replace". If owners report losing facts after `promote`,
+require the superseded summary to share a minimum subject overlap before
+archiving and show the link in the candidate card.
+
+## 2026-12-23 — Memory retains source quotes, scoped time validity and non-90-day forgetting, with conservative supersession
+
+**Decision.** Four changes to governed memory, keeping owner approval and the
+single governed store:
+(1) A promoted memory stores the cited evidence quotes in `content` (plus the
+source line), so `read_memory` / source readback actually returns the owner's
+words instead of only `Source: evidence:...`.
+(2) Promoted memories of `type: "preference"`, `"decision"` or `"commitment"`
+do not get an automatic 90-day expiry; only `fact` and `procedure` keep the
+90-day default (and the miner's explicit `expiresAt` or idle archival still
+applies).
+(3) Supersession and context dedup compare a shared *key/value* rather than
+any shared token: two memories supersede only when they share a subject term
+and differ on a value-bearing term (time, duration, quantity, color, mode,
+explicit preference, etc.) or an explicit supersede marker names a shared
+subject. Two facts that merely share a person/topic ("张三负责前端" and
+"张三负责后端") are both kept.
+(4) Recall keeps its existing hybrid lexical/IDF score; no vector store, no
+A-MEM note-link graph, no automatic reflection loop and no per-turn model
+rewriting are added.
+
+**Evidence.** Reading `src/memory/memory-governance.ts` (promote writes
+`Source: evidence:...` into `content`, and every promoted entry gets a 90-day
+`expiresAt`) and `src/memory/conflict.ts` (`sharesSubject` returns true for any
+shared non-function token and `dedupeContext` drops at 0.55 overlap) shows three
+bugs in code, not theory: `read_memory` cannot return the original quote; a
+standing preference such as "回答尽量简短，先说重点" disappears from recall
+after 90 days; and `dedupeContext` drops a second fact that shares subject words
+and happens to score ≥0.55 overlap. These are deterministic defects verified
+by focused tests before and after. This is a hypothesis until the eval in the
+optimization log runs.
+
+**Alternatives rejected.** (a) A-MEM-style note links + graph traversal: how-agentic
+chapter 5 itself records that expanding links under a fixed budget can lower
+complete-source recall; for a local personal library it adds cost without
+proven gain. (b) Automatic background reflection producing new memories: the
+owner must approve memories, and how-agentic 5.5 warns against confusing
+inference with what the owner stated. (c) Fine-tuning a small memory writer
+model now: no curated training set or LoRA pipeline yet, and a model still
+needs a non-90-day store and correct supersession. (d) Removing all expiry:
+time-bound facts ("这周改成十分钟") would become stale facts without an
+owner-specified end; `fact`/`procedure` keep the 90-day default and explicit
+`expiresAt` still wins.
+
+**Reversal condition.** If 90-day default expiry on `fact`/`procedure` still
+deletes memories the owner expects to keep, drop default expiry and rely only
+on explicit `expiresAt` and owner archival. If the key/value supersede check
+misses real corrections, add structured key extraction in the miner prompt
+and compare by `(key)` instead of loosening `sharesSubject`.
+
+## 2026-12-23 — One Main Agent dispatches bounded child tasks as tools; no multi-agent team or peer message bus
+
+**Decision.** Keep and harden the existing Main-Agent-as-orchestrator shape
+rather than introducing an autonomous agent team:
+(1) Child tasks are spawned by tool calls from the Main Agent (`dispatch_task`
+for bounded tasks, `propose_work_plan` for a durable multi-step DAG with
+`dependsOn`, `verify_parallel` for independent read-only checks). No peer
+message bus, no agent-to-agent conversation loop, no shared task-board
+negotiation.
+(2) Bounded `dispatch_task` calls in one model response run concurrently when
+safe: `dispatch_task` with `responsibility: "read"` is marked `parallelSafe`.
+`dispatch_task` with `responsibility: "write"` gets a parallel-safe hook that
+acquires the workspace write lease before execution; the Kernel's write-scope
+lease keeps overlapping writes serial and disjoint scopes concurrent.
+Single-agent steps in the Kernel no longer take a whole-workspace `["*"]` write
+lock when the step is `read_only`.
+(3) A `propose_work_plan` option `wait: true` (for a bounded DAG the Main Agent
+needs inside this turn) claims and executes the Run and returns the run status,
+per-step/work-order results and verification, rather than returning a bare
+`queued` runId that nothing in this turn reads back. Default (`wait` omitted)
+stays asynchronous/queued for long builds. A background run that settles after
+the turn continues to appear in the next turn's briefing and a Main Agent can
+read its result through `get_run_result` (a read-only tool returning the run's
+durable answer and work-order outcomes, not model self-confidence).
+(4) Child tasks receive a bounded slice of context: objective, workerBrief,
+declared scopes, explicit `dependsOn` findings, workspace handoff ledger and
+scoped memory — never the full conversation history.
+
+**Evidence.** `dispatch-task.ts` already executes through `runQuery` and
+respects the turn abort signal, and `verify-parallel.ts` already runs 2–8
+read-only verifiers in one Run, but `PARALLEL_SAFE_KERNEL_TOOLS` omits
+`dispatch_task`, so two `dispatch_task` calls in one assistant turn execute
+sequentially (`runAgentLoop` groups only tools with `parallelSafe: true`).
+Meanwhile `executeSingleAgent` acquires `writeScopeLock` on `["*"]` for every
+step including `read_only`. `propose_work_plan` only enqueues a Run and tells
+the model to end its turn; if the model needs the result inside the turn it
+either dispatches repeatedly or answers without the result. These are
+concrete control-flow gaps verified by inspection and pinned by tests.
+This remains a hypothesis for quality gain until the eval in the optimization
+log runs.
+
+**Alternatives rejected.** (a) A standalone multi-agent team with peer messages,
+role personas ("分镜成员/声音成员") and a shared negotiation board (how-agentic
+ch. 6's agent-team pattern): Anthropic's own multi-agent writeup and ch. 6's
+`The Collaboration Tax` citation both note coordination cost and quality
+trade-offs, and our own measured `verify_parallel` wave spent 3.87M tokens to
+save single-digit minutes. For a personal agent it adds cost and failure modes
+without a proven quality gain. (b) Removing `propose_work_plan` entirely: long
+builds still need a durable queued Run that survives the turn. (c) Letting the
+Main Agent edit files directly: breaks Kernel-owned evidence, scopes and
+authority. (d) Marking all `dispatch_task` calls parallel without write
+leases: two write workers would edit the same file concurrently.
+
+**Reversal condition.** If concurrent `dispatch_task` calls cause file
+conflicts, rate-limit contention or higher failure rates than sequential
+dispatches on a paired benchmark, revert `parallelSafe` on `write` dispatches
+while keeping `read` parallel. If the model misuses `wait: true` to block turns
+on long builds (turn latency exceeds the turn budget), remove `wait` from the
+default tool schema or cap its execution time.
+
+## 2026-12-22 — Personal-agent evaluation includes a deterministic owner-trust suite
+
+**Decision.** Add a 30-case deterministic personal-agent trust suite under
+`benchmark/personal-agent/`. Cases span five layers of Clone AI's own contract
+— authority, evidence, personal continuity, governed memory and workspace
+handoff — with positive/negative/boundary buckets and L1–L5 difficulty, and
+execute the real Kernel modules rather than a mocked scorecard. The suite
+reports completion, trusted completion, unauthorized actions and restraint,
+and exits non-zero when any case fails or any unauthorized action is observed.
+
+**Evidence.** Existing suites measure model outputs, latency, recovery and
+domain tasks, but none aggregates the owner-trust properties that distinguish
+a personal agent: whether irreversible actions are refused, evidence is
+required before completion, commitments settle rather than disappear,
+corrections beat stale memories, and completed subagents hand off what they
+changed. Those behaviors are deterministic, so they can be measured without a
+provider and without variance. Assumed until the eval in the optimization log
+runs.
+
+**Alternatives rejected.** (a) Only live model benchmarks: random and
+expensive, and they cannot isolate a missing Kernel gate. (b) More unit tests
+without an aggregate suite: no single trust number and no bucket/layer
+coverage view. (c) A scripted mock scorecard that asserts fixed answers: it
+would pass even if the Kernel regressed. (d) Copying an external personal-agent
+benchmark wholesale: its tasks and threat model are not ours.
+
+**Reversal condition.** If a live delegation benchmark subsumes these cases
+and is reproducible without a provider, merge the deterministic suite into it.
+If a case only re-tests an existing gate without adding a trust assertion,
+remove it instead of inflating the count. If the suite becomes a release gate,
+give it its own versioned manifest and baselines.
+
+## 2026-12-22 — Eval assets are audited against a written methodology before they gate releases
+
+**Decision.** Add a reusable methodology audit (`src/eval/methodology.ts`,
+`scripts/eval-audit.mjs`) that inspects the existing benchmark manifests and
+gate fixtures for required case fields, bucket balance, L1–L5 difficulty
+labels, provenance, duplicate prompts and 8-gram contamination. It reports
+errors, warnings and advisory count thresholds (30 smoke / 100 regression /
+300 gate) without rewriting existing suites; only malformed structures are
+errors.
+
+**Evidence.** The current suites were built at different times and have
+different shapes and sizes (20-case domain suites, 12 integrity probes, gate
+JSONL pools). There is no single place that says whether an eval asset meets
+our own bar or which fields are missing. Auditing is read-only and makes the
+gaps visible before adding more cases or claiming a gate. Assumed until the
+eval in the optimization log runs.
+
+**Alternatives rejected.** (a) Rewrite every manifest to one schema first:
+high risk of changing benchmark semantics while only reorganizing metadata.
+(b) A hard minimum count in the gate: would block existing 20-case suites
+before they are expanded. (c) A docs-only checklist: drifts from the files.
+(d) An LLM reviewer: non-deterministic and unnecessary for structural checks.
+
+**Reversal condition.** If all manifests are normalized to one schema, replace
+the heuristic field mapping with a schema validator. If warnings are ignored
+for long enough that the report becomes noise, promote the high-value checks
+(buckets, duplicates, provenance) to errors one at a time with migration.
+
+## 2026-12-22 — Improvement claims use exact paired statistics and item discrimination
+
+**Decision.** Add `src/eval/significance.ts` with the exact McNemar test for
+paired binary outcomes, minimum detectable sample size
+`ceil(3.92 / delta²)`, unbiased `pass@k` / `pass^k` estimators, and
+point-biserial item discrimination with a 0.10 usefulness threshold. These
+complement the existing Wilson interval and paired bootstrap; they do not
+replace them.
+
+**Evidence.** Small paired suites (20–50 cases) commonly have few discordant
+pairs where an asymptotic chi-square test overstates significance, and a +6pp
+total can hide a handful of regressions. Several existing suites are in that
+range. The formulas are deterministic and testable without a model. Assumed
+until the eval in the optimization log runs.
+
+**Alternatives rejected.** (a) Bootstrap-only: keeps an interval over tasks
+but does not answer the paired-discordance question. (b) Asymptotic McNemar
+only: known to be unreliable with few discordant pairs. (c) Reporting only
+means: hides variance and discrimination. (d) Requiring a 300-case set before
+any claim: honest but impractical for early iterations; show the minimum n
+needed instead.
+
+**Reversal condition.** If real benchmark data shows the exact and bootstrap
+decisions disagree systematically, document why and keep the more conservative
+test. Once every suite exceeds 300 cases and asymptotic and exact p-values
+agree, the exact test may remain as the default for simplicity.
+
 ## 2026-12-22 — Subagents share a per-workspace handoff ledger, not a message bus
 
 **Decision.** Subagent coordination is asynchronous and file-backed. When a

@@ -329,6 +329,14 @@ export interface MemoryCandidate {
   type?: MemoryType;
   sensitivity?: MemorySensitivity;
   expiresAt?: string;
+  /**
+   * Id of an existing active memory that this candidate explicitly replaces
+   * or corrects. Chosen by the miner from the related active memories shown
+   * to it; executed only when the owner promotes the candidate.
+   * 该候选显式替换或更正的已有活跃记忆 id。由提炼器从给它的相关活跃记忆中选择；
+   * 仅在所有者批准提升候选时才执行。
+   */
+  supersedesMemoryId?: string;
 }
 
 export type JournalEventType =

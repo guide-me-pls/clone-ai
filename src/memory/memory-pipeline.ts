@@ -16,6 +16,8 @@ export interface PendingMemoryJob {
   outcome?: "completed" | "failed";
   /** Replaces the built-in mining prompt, for workers with their own extraction rules. 替换内建提炼 Prompt，供有自己提炼规则的 Worker 使用。 */
   promptOverride?: string;
+  /** Active memories related to this job's evidence, offered for `supersedesMemoryId`. 与本任务证据相关、可被选为 `supersedesMemoryId` 的活跃记忆。 */
+  relatedActiveMemories?: Array<{ id: string; summary: string; type?: import("../core/contracts.ts").MemoryType }>;
 }
 
 export interface MemoryWorker {

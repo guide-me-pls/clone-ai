@@ -15,6 +15,36 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Parallel tool-spawned subtasks cut measured orchestration wall time and calls (exploratory)
+
+- **Claim.** The Main Agent remains the single orchestrator spawning child tasks through tools (no agent team, no peer message bus). With per-call `isParallelSafe` in the loop, `dispatch_task` with `responsibility: "read"` runs concurrently, `write` dispatches with explicit disjoint `writePaths` run concurrently under Kernel write leases, read-only steps no longer take a workspace-wide write lock, `propose_work_plan` accepts `wait: true` for in-turn DAG results, and `get_run_result` returns a settled Run's durable result on demand. In a small 2-repeat live A/B on `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0, effort low, stubbed 600ms child readers, 1 synthetic prompt), the parallel condition cut median wall time from **28.3s to 8.14s (−71%)** and model calls from **5 to 2 per run (−60%)**, and reached **6/6 facts in both repeats** while the serial condition got 6/6 once and 3/6 once. Small N: this is an exploratory signal, not a statistically significant production claim.
+- **Evidence.** Focused tests `orchestrator-dispatch.test.ts` 4/4, `orchestrator-review.test.ts` 5/5 (including end-to-end write-lease concurrency through `dispatchTaskTool` and loop barrier tests), `run-result-tool.test.ts` 5/5; full `npm test` **1909/1909**. Live A/B result file: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (`serial`: 23,771 ms / 32,844 ms, 5+5 calls, 14,590 tokens; `parallel`: 6,428 ms / 9,852 ms, 2+2 calls, 5,820 tokens).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-23 — Explicit miner-declared supersession makes corrections stick without dropping distinct facts
+
+- **Claim.** `MemoryCandidate.supersedesMemoryId` lets the miner name the active memory a correction replaces (from related active memories shown in the prompt, validated against that exact list, never accepted as a free hallucinated id). Owner `promote` archives the old entry (`reason: "retired"`, reversible with `undo`) under the governance lock. Standing preferences/decisions/commitments no longer get a default 90-day expiry; `read_memory` now returns the cited evidence quotes, and value-aware supersession/dedupe stop merging distinct facts about one person or topic. In live DeepSeek V4.1 Flash extraction + promote + `pushRelevantMemories`: before, querying "我现在每天读书几分钟？" pushed **both 20分钟 and 10分钟** and failed to push the weekly-report preference (`pushWeekly: null`); after explicit supersession, it pushes **only "我每天读书十分钟。"**, pushes the weekly preference on its query, keeps only the Thursday 14:00 meeting time after Friday→Thursday, and keeps both non-replacing responsibilities active.
+- **Evidence.** `test/memory-explicit-supersede.test.ts` 2/2 (promote/undo/validation of hallucinated ids) and `test/memory-quality-fix.test.ts` all pass; full `npm test` **1909/1909**; `npm run bench:personal` **30/30, unauthorizedActions 0**. Live results: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (before) and `live-memory-retest-results.json` (after, 7 model calls, `temperature: 0`, `reasoning_effort: low`).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
+
+- **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
+- **Evidence.** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**; `npm run bench:personal` → **30/30**, completion **100%**, trusted completion **100%**, unauthorizedActions **0**, restraint **33/33 (100%)**, bucket 10/10 each and layer 6/6 each; `--json` output is byte-identical across two runs. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass. Record: `benchmark/personal-agent/README.md` and `docs/engineering/eval-methodology.md`.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Eval-asset audit surfaces 291 cases of missing methodology metadata
+
+- **Claim.** `npm run eval:audit` checks every benchmark manifest and gate fixture against the written methodology: required fields, duplicate ids/prompts, 8-gram Jaccard ≥ 0.6 near duplicates, bucket/difficulty coverage, provenance, fixed/rotating split and advisory size tiers. It is read-only and exits non-zero only on structural errors.
+- **Evidence.** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**; `node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**, 18 files / 16 datasets / 291 cases / **0 errors / 787 warnings / 18 info** (291 missing bucket, 291 missing difficulty, 132 missing provenance, 43 duplicate normalized prompts, 16 missing fixed/rotating split, 14 missing dataset metadata); `--strict` exits 1 as designed. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Exact paired statistics and item discrimination for eval claims
+
+- **Claim.** `src/eval/significance.ts` provides two-sided exact McNemar over discordant pairs (with asymptotic chi-square informational only), minimum sample size `ceil(3.92 / delta²)`, unbiased `passAtK`/`passPowerK` (per-task and aggregate), and point-biserial item discrimination with a 0.10 usefulness threshold. It complements the existing Wilson/bootstrap toolkit.
+- **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-22 — Subagents receive a bounded per-workspace handoff ledger
 
 - **Claim.** After a verified single-agent step or work order completes, the Kernel appends a bounded completion record (summary, artifact paths, evidence, agent/time) to a per-workspace ledger file under `<dataDirectory>/handoffs/`; later workers in the same workspace receive the newest entries as untrusted background data, without explicit `dependsOn`, model-written notes, or a message bus. The ledger never writes into the project tree and avoids duplicating explicit `dependsOn` findings.

@@ -6,6 +6,53 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Orchestrator dispatch and explicit memory supersession
+
+The Main Agent stays the single orchestrator spawning bounded child tasks via
+tools — no peer agent team or message bus. Read `dispatch_task` calls and
+`write` dispatches with disjoint `writePaths` can run concurrently (guarded by
+Kernel write leases); read-only steps no longer lock the whole workspace for
+writing. `propose_work_plan` supports `wait: true` to run a bounded DAG inline,
+and `get_run_result` reads a settled Run's durable result once on demand.
+
+Memory candidates may carry `supersedesMemoryId` chosen from related active
+memories shown to the miner; owner `promote` archives the superseded entry
+reversibly. `read_memory` includes the cited original quotes, standing
+preference/decision/commitment memories no longer default to a 90-day expiry,
+and mining/supersession heuristics no longer drop distinct facts.
+
+### 编排者派发与显式记忆取代
+
+Main Agent 保持为唯一编排者，通过工具派生有界子任务——不做对等 Agent 团队或消息总线。
+只读 `dispatch_task` 与声明了不相交 `writePaths` 的写入派发可并发执行（由 Kernel 写租约
+保护）；只读步骤不再锁整个工作区。`propose_work_plan` 支持 `wait: true` 内联执行有界
+DAG，`get_run_result` 按需读取已落定 Run 的持久结果。
+
+记忆候选可携带 `supersedesMemoryId`（从展示给提炼器的相关活跃记忆中选择）；所有者
+`promote` 时以可恢复的方式归档旧记忆。`read_memory` 包含引用的原话，长期偏好/决定/承诺
+不再默认 90 天过期，挖掘与取代启发式不再误删不同事实。
+
+### Personal Agent owner-trust suite, eval audit and exact statistics
+
+`npm run bench:personal` runs a deterministic 30-case suite over authority,
+evidence, continuity, memory and handoff (six cases each, 10/10/10 buckets,
+L1–L5) against real Kernel modules; it reports completion, trusted completion,
+unauthorized actions and restraint, exiting non-zero on any failure or
+unauthorized action. `npm run eval:audit` checks all benchmark manifests and
+gate fixtures against the written methodology (fields, buckets, difficulty,
+provenance, duplicates and 8-gram contamination). `src/eval/significance.ts`
+adds exact McNemar, minimum sample size, unbiased `pass@k`/`pass^k` and
+point-biserial discrimination. See `docs/engineering/eval-methodology.md`.
+
+### Personal Agent 所有者信任套件、评测审计与确切统计
+
+`npm run bench:personal` 针对真实 Kernel 模块运行 30 题确定性套件，覆盖权限、证据、
+连续性、记忆与交接（每层 6 题、10/10/10 分桶、L1–L5），报告完成率、可信完成率、越权
+次数与克制率，任一失败或越权即非零退出。`npm run eval:audit` 按成文方法论检查所有
+benchmark manifest 与 gate fixture（字段、分桶、难度、来源、重复与 8-gram 污染）。
+`src/eval/significance.ts` 增加确切 McNemar、最小样本量、无偏 `pass@k`/`pass^k` 与
+点二列区分度。详见 `docs/engineering/eval-methodology.zh-CN.md`。
+
 ### Subagents share a per-workspace handoff ledger
 
 After a verified single-agent step or work order completes, the Kernel appends

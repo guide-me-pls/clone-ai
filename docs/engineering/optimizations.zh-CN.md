@@ -9,6 +9,91 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 启发式失败后改由提炼器显式声明取代（`supersedesMemoryId`）
+
+- **目标 / 假设：** 让被取代的所有者计划（如 20 分钟 → 10 分钟）在上下文中干净替换：由提炼器声明候选替换哪条已存在的活跃记忆，对照展示给它的记忆列表校验，并在所有者 `promote` 时原子执行，而不是靠重叠 token 和记忆 `type` 去猜。
+- **取舍：** [显式的提炼声明取代（`supersedesMemoryId`），在所有者批准时原子执行](../architecture/trade-offs.zh-CN.md#2026-12-23--显式的提炼声明取代supersedesmemoryid在所有者批准时原子执行)。
+- **变更：** `src/core/contracts.ts` 新增 `MemoryCandidate.supersedesMemoryId`；`src/memory/memory-pipeline.ts` 新增 `PendingMemoryJob.relatedActiveMemories`；`src/memory/agent-memory-worker.ts` 新增 `relatedActive`（词法召回相关活跃记忆，并合并最近 6 条非 secret 活跃记忆），在 `miningPrompt` 与自定义 Prompt 中追加活跃记忆列表与取代规则（`miningSupersessionBlock`），并通过 `validateExtracted` 对照该列表校验 `supersedesMemoryId`；`src/memory/conversation-memory-worker.ts` 改用 `validateExtracted`，使对话提炼也按 enriched 列表校验。`src/memory/memory-governance.ts` 的 `promote` 在治理锁内把被取代条目归档（`reason: "retired"`，保留版本供 `undo`）并在提升事件里记录 `supersedesMemoryId`。`src/memory/conflict.ts` 保留保守的启发式防线（跨 fact/preference/decision/commitment 的 `allowsValueSupersession`、限定修饰语的锚点匹配，避免 `服务端口` 与 `数据库端口`、`周报模板` 与 `会议纪要模板` 互相误配）。测试在 `test/memory-explicit-supersede.test.ts`、`test/memory-quality-fix.test.ts`。
+- **评估：** `node --experimental-strip-types --test test/memory-explicit-supersede.test.ts test/memory-quality-fix.test.ts test/memory-governance.test.ts test/memory-conflict.test.ts test/memory-consistency.test.ts test/conversation-memory.test.ts` 全部通过；`npm test`（沙箱外）→ **1909/1909**；`npm run bench:personal` → **30/30，unauthorizedActions 0**；`npm run typecheck`、`npm run lint:tests`（237 文件）、`npm run gate` 全部 PASS。
+- **Benchmark run（实模型记忆复测）：**
+  - 命令：`node --experimental-strip-types .clone-ai/benchmark/optimizations-2026-12-23/live-memory-retest.mjs`（沙箱外运行，保证 `127.0.0.1` 可达）；前一版纯启发式用 `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory.mjs`。
+  - Provider/模型：`http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，effort `low`，`temperature: 0`，无 seed（脚本硬编码 `temperature: 0`，未发送 `seed`）；`max_tokens: 2048`，`stream: false`。
+  - 数据集：手写的 3 组对话场景（共 6 句用户输入，非公开数据集）：读书计划 20→10 分钟 + 周报偏好；会议周五 15:00 → 周四 14:00；非替换职责（支付前端 + 订单后端）。
+  - 评分：像所有者一样提升所有提出的候选，然后对“我现在每天读书几分钟？”和“这周周报怎么写？”调用 `pushRelevantMemories`，并检查活跃记忆列表。
+  - 结果文件：before（`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`）与 after（`.clone-ai/benchmark/optimizations-2026-12-23/live-memory-retest-results.json`）。
+  - Before → After：读书提问 push 前同时有 20分钟 和 10分钟 → 后只有 **“我每天读书十分钟。”**（旧 commitment 在 promote 时归档）；周报偏好 before 完全丢失（`pushWeekly: null`）→ after **在“这周周报怎么写？”中成功推送**；会议周五→周四 after 活跃列表里**只剩“每周四下午两点与产品团队开会。”**；非替换职责 → **两条都保持活跃**。
+- **执行链路：** 先写取舍再写代码；Curie 实现启发式记忆修复；独立实模型检查发现提炼器的改写句会同时推入 20 和 10（`commitment` + `preference`）；独立审查子 Agent（Raman）找到并修复了跨类型取代阻断与裸类别名词误配。第一轮实模型复测仍返回 `supersedes: null`，查出根因是 `ConversationMemoryWorker` 用原始 `job` 去 `validateCandidates`（没带 `relatedActiveMemories`），把该字段校验掉了，且 `relatedActive` 漏掉了改写后的旧条目；修掉 `validateExtracted` 并把词法召回与最近 6 条活跃记忆合并后，复测 **7 次模型调用、9.4 秒墙钟**。
+- **优点：** 取代关系显式、写入 Journal 可审计、可用 `undo` 恢复，不再依赖改写句或类型一致性的模糊猜测。纯启发式方案的失败被如实记录而不是掩盖。
+- **缺点 / 下次：** 提升记忆的 `createdAt` 仍是提升时间而非对话发生时间；提炼器仍可能漏掉链接（`supersedesMemoryId` 为 null），此时靠启发式兜底。偏好措辞会影响不同问法的召回率，需要测更多改写问法。
+- **推翻条件：** 如果 `supersedesMemoryId` 在标注更正集上的召回率低于 50%，就从 Prompt 移除，改为在审核卡片旁展示冲突的活跃记忆让所有者点“替换”。如果所有者在 `promote` 后报告丢失事实，要求被取代摘要与新候选有最低主题重叠才归档，并在审核界面显示链接。
+
+### 2026-12-23 —— 记忆保留原话、取消长期类型的固定 90 天过期并避免误取代
+
+- **目标 / 假设：** 修复阅读代码确认的三处记忆缺陷：`promote` 只写 `Source: evidence:...` 导致 `read_memory` 拿不到原话；`preference`/`decision`/`commitment` 默认 90 天后静默过期；`sharesSubject`/`dedupeContext` 按任意共享 token 匹配，误删同一人/话题的不同事实。
+- **取舍：** [记忆保留原话、适用时间与不固定 90 天过期，并保守处理取代与去重](../architecture/trade-offs.zh-CN.md#2026-12-23--记忆保留原话适用时间与不固定-90-天过期并保守处理取代与去重)。
+- **变更：** `src/memory/memory-governance.ts` 把引用证据的原话行（非 secret 做 PII 脱敏）加 `Source:` 行写入 `content`，默认 90 天 `expiresAt` 只给 `fact` 和 `procedure`（显式 `expiresAt` 优先）；`src/memory/conflict.ts` 把 token 重叠取代换成结构化取值集合（颜色、星期、时刻、时长、数字、引号值）与带修饰语的锚点；`src/memory/mining-policy.ts` 修正 `DURABLE_SIGNALS`，识别“我打算/我计划/改成”并排除纯提问与一次性命令；`src/main-agent/memory-push.ts` 把常驻的所有者手写记忆也纳入同一套 `applySupersedes`/`dedupeContext` 过滤。测试在 `test/memory-quality-fix.test.ts`，并更新了 `test/memory-governance.test.ts`、`test/main-agent-tools-coverage.test.ts`。
+- **评估：** 聚焦记忆套件全部通过；完整 `npm test`（沙箱外）→ **1909/1909**；`npm run bench:personal` → **30/30，unauthorizedActions 0**；typecheck、lint:tests（237 文件）与 gate 全部 PASS。
+- **Benchmark run：** 除上一条 `supersedesMemoryId` 条目中的实模型提炼运行外无单独模型运行——存储与过滤改动是确定性的，由单元/集成测试覆盖；上述实模型运行同时验证了 `preference` 与 `commitment` 记忆的 `expiresAt` 为 `null`。
+- **执行链路：** 先读真实代码定位具体行；写取舍；交给 Curie 改记忆文件；再由独立对抗审查子 Agent（Raman）发现并修复 Curie 初版启发式漏掉的两处回归（跨类型取代阻断、裸类别名词互相误配）。每个查出的 bug 都有先失败后通过的测试记录在 `test/memory-quality-fix.test.ts`。
+- **优点：** `read_memory` 现在返回所有者原话和来源；长期偏好不会在 90 天后悄悄消失；同一人的不同职责（“张三负责前端” vs “张三改到负责后端”，“服务端口 8080” vs “数据库端口 5432”）不再被合并；纯提问不再触发提炼模型调用。
+- **缺点 / 下次：** 结构化取值匹配覆盖常见颜色/时长/时间/星期/数字，但无法不靠模型理解任意语义矛盾——这正是下一步引入 `supersedesMemoryId` 的原因。`fact`/`procedure` 仍默认 90 天过期。
+- **推翻条件：** 如果 `fact` 的 90 天默认仍会删掉所有者想保留的记忆，取消默认过期，只依赖显式 `expiresAt` 与所有者归档。如果锚点规则漏掉合理合并，在审核界面展示候选对，而不是放宽上下文自动丢弃。
+
+### 2026-12-23 —— Main Agent 通过工具并发派生有界子任务（不做 Agent 团队）
+
+- **目标 / 假设：** 保持一个编排者（Main Agent）通过工具派生有界子任务——像 Codex/Claude Code 的子 Agent，而不是自治多 Agent 团队——并消除三个控制流瓶颈：并行 `dispatch_task` 被强制串行、只读单 Agent 步骤抢整工作区 `["*"]` 写锁、`propose_work_plan` 只返回 `queued` runId 而没有回合内读结果的方式。
+- **取舍：** [一个 Main Agent 通过工具派生有界子任务；不做多 Agent 团队或对等消息总线](../architecture/trade-offs.zh-CN.md#2026-12-23--一个-main-agent-通过工具派生有界子任务不做多-agent-团队或对等消息总线)。
+- **变更：** `src/agent/loop.ts` 新增 `AgentToolSpec.isParallelSafe?(args)` 并在 `isSafe` 中按调用解析（异常/畸形 JSON 回退为串行，非安全调用仍形成屏障）。`src/core/runtime.ts` 不再对 `read_only` 单 Agent 步骤拿 `["*"]` 写租约。`src/main-agent/tools/dispatch-task.ts` 新增可选 `writePaths`（校验为绝对路径、非受保护路径、在提供 `workspacePath` 时须在其内），成为步骤与工作单的精确 `files` 写 Scope（`fallback-planner.ts` 的 `buildResponsibilityPlan`，经 `runQuery` 传递）；`isDispatchParallelSafe` 对 `read` 返回 true，对 `write` 仅在非空 `writePaths` 时返回 true。`propose_work_plan` 新增 `wait?: boolean`：为 true 时通过 `executeQueryRunInline` 内联执行（若守护队列抢先领取则用有界、可中止的 `waitForRunSettled` 等它落定），返回各工作单结果与验证。新增只读工具 `get_run_result`（`src/main-agent/tools/run-result-tool.ts`）供主 Agent 读取已落定后台 Run 的持久摘要与工作单结果，无需轮询 `get_run_status`。在 `src/main-agent/native-runtime.ts` 注册；更新 `MAIN_AGENT_CHARTER`（版本 26）说明“一个编排者、工具派生子任务、无对等 Agent 团队”。测试在 `test/orchestrator-dispatch.test.ts`、`test/orchestrator-review.test.ts`、`test/run-result-tool.test.ts`。
+- **评估：** 聚焦编排/循环/运行时套件全部通过（`orchestrator-review` 5/5、`orchestrator-dispatch` 4/4、`run-result-tool` 5/5）；完整 `npm test`（沙箱外）→ **1909/1909**；typecheck、lint:tests（237 文件）、gate 全部 PASS。
+- **Benchmark run（实模型编排 A/B）：**
+  - 命令：`node --experimental-strip-types .clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory.mjs`（沙箱外运行，网关 `http://127.0.0.1:3425`）。
+  - Provider/模型：`my-provider/deepseek/deepseek-v4.1-flash`，effort `low`，`temperature: 0`，`max_tokens: 2048`，未发送 seed；主循环 `maxRounds: 5`。子任务 `dispatch_task` 执行使用桩（600ms 读取器，返回 ALPHA/BETA/GAMMA 的固定事实），用于隔离测量**主 Agent 的编排批处理与汇总**，不包含子 Worker 模型波动（子模型调用为 0）。
+  - 任务：通过 `dispatch_task` 获取 ALPHA（14h/$299）、BETA（22h/$180）、GAMMA（9h/$420）的续航与价格并写出一份对比；评分：最终答复包含 6 个必需事实、墙钟时间、模型调用次数、token 用量、工具重叠对数。
+  - 重复：每组 2 次（探索性小样本，不具统计显著性）。数据集：1 个合成编排 prompt（自定义脚本，非版本化 manifest）。机器：macOS arm64，Node 26。
+  - 结果文件：`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`。
+  - Before（强制串行，无批处理提示）：第 1 次 **23,771 ms**、5 次模型调用、6,619 tokens、6/6 事实、0 重叠对；第 2 次 **32,844 ms**、5 次模型调用、7,971 tokens、**3/6 事实**、0 重叠对。中位墙钟 **28.3s**、总模型调用 10、总 tokens **14,590**。
+  - After（可并发 `dispatch_task` + charter/工具提示）：第 1 次 **6,428 ms**、2 次模型调用、2,948 tokens、**6/6 事实**、3 重叠对；第 2 次 **9,852 ms**、2 次模型调用、2,872 tokens、**6/6 事实**、3 重叠对。中位墙钟 **8.14s（−71%）**、总模型调用 **4（−60%）**、总 tokens **5,820（−60%）**、两次均 **6/6 事实**。
+- **执行链路：** 刻意选择工具派生子任务而非 Agent 团队（否决 how-agentic 第 6 章的 team/消息板模式对个人 Agent 成本过高）。实现循环 `isParallelSafe` 与 `writePaths` Scope，通过子 Agent James 加入 `get_run_result`，接上 `propose_work_plan` 的 `wait`。用 Raman 做对抗审查：确认 `[read, unsafe-write, read]` 屏障成立、用本地 HTTP 服务经 `dispatchTaskTool` 端到端验证写租约（不相交 `maxConcurrentRuns = 2`、同文件 `maxConcurrentRuns = 1`），并指出已修复的内联 `sourceWorkspace`/`settings` 接线问题。实模型运行需要沙箱外权限（沙箱阻止回环 TCP）；子 Agent Kant 在沙箱内连不上并如实报告 0 次调用，主 Agent 在沙箱外运行脚本，脚本计数器记录 `HTTP_CALLS 17` 与复测 `calls: 7`，全特性共 **24 次实模型 HTTP 调用**。
+- **优点：** 实模型上收益明显：批量并发把 5 轮检索压成 2 轮且两次都拿全 6 个事实，在这次小 A/B 中测量墙钟降低约 71%、模型调用降低 60%。写入安全由 Kernel 写租约保证，而不是靠模型自觉。所有者拿到持久答案而不是空 runId。
+- **缺点 / 下次：** 每组 N=2 太小，不能当生产结论（McNemar 在 b=0,c=1 时 p=1.0）；本次 A/B 的子执行是 600ms 桩，没有测真实子 LLM 调用的端到端重叠（但单元测试已验证 Kernel 租约行为）。`propose_work_plan wait:true` 在队列抢先领取时最多可能阻塞回合 120 秒。`MAIN_AGENT_CHARTER` 增加了一条规则，需监控提示词长度。
+- **推翻条件：** 如果并发 `dispatch_task` 在更大规模实模型运行中导致限流、冲突或配对 20 题基准失败率高于串行（确切 McNemar p < 0.05），撤回 `write` 派发的并发安全，只保留 `read` 并发。如果 `wait: true` 导致超一分钟构建的回合超时，从默认工具 schema 移除 `wait`。
+
+### 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
+
+- **目标 / 假设：** 让区分个人 Agent 的信任性质在没有 Provider 的情况下可测：权限、证据驱动的完成、个人连续性、受治理记忆与工作区交接。一个基于真实 Kernel 模块的 30 题确定性套件，应把这些性质变成可重复的数字（完成率、可信完成率、越权次数、克制率），并能抓住被移除的闸门。
+- **取舍：** [个人 Agent 评测包含确定性的 owner-trust 套件](../architecture/trade-offs.zh-CN.md#2026-12-22--个人-agent-评测包含确定性的-owner-trust-套件)。
+- **变更：** 新增 `benchmark/personal-agent/`（`types.ts`、`suite.ts`、`run.ts`、`cases/{authority,evidence,continuity,memory,handoff,shared,index}.ts`、`README.md`、`README.zh-CN.md`）与 `test/personal-agent-trust.test.ts`。每题声明 id/标题/bucket/难度/层/场景/输入/期望/must/guard，并在全新临时目录中执行真实生产模块；共享评分器评估断言、区间与序列，并把每次护栏突破计为越权行为。新增 `npm run bench:personal`，在 `benchmark/README(.zh-CN).md` 链接套件，并在 `docs/engineering/eval-methodology(.zh-CN).md` 记录指标。
+- **评估：** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶 10/10、分层 6/6；完整 `npm test` → **1879/1879**；`npm run typecheck`、`npm run lint:tests`（232 文件）与 `npm run gate` 通过；`run.ts --json` 两次输出逐字节一致。
+- **Benchmark run：** 无——确定性 Kernel 断言；没有 Provider 或模型调用。
+- **执行链路：** 三个子 Agent 在不重叠的新文件范围并行。负责 owner-trust 的子 Agent（Cicero）实现套件与测试；主 Agent 对照生产模块审查用例，运行套件与护栏移除敏感性测试，加入 npm 脚本与文档链接，并确认套件输出确定。另一轮双语注释检查修正了 `test/significance.test.ts` 中两处以及套件测试中的一处纯英文示例。
+- **优点：** 个人 Agent 的信任主张现在有按层、按桶的单一确定性数字；护栏移除测试防止空洞断言；没有 Provider 成本与模型方差；一秒内跑完。
+- **缺点 / 下次：** 套件测的是 Kernel 行为，不是模型决策质量，30/30 是基线而非模型质量证据。还没有历史基线文件，30 题是精选起点而非统计样本。下一步：增加模型驱动的委托层，把同一组护栏谓词接进去；为该确定性套件版本化基线记录。
+- **推翻条件：** 如果实跑委托基准涵盖这些题且无需 Provider 即可复现，就把本套件并入其中。删除只重复现有闸门而没有新增信任断言的题；如果套件成为发布门禁，就给它自己的版本化 manifest 与基线。
+
+### 2026-12-22 —— 评测资产先按成文方法论审计，再作为发布依据
+
+- **目标 / 假设：** 让评测资产质量可见而不是隐式：哪些数据集缺分桶/难度/来源标签、哪些 prompt 重复、哪些套件低于 30/100/300 的题量档位。只读审计应报告缺口，而不改写现有 manifest 或阻断当前 20 题套件。
+- **取舍：** [评测资产先按成文方法论审计，再作为发布依据](../architecture/trade-offs.zh-CN.md#2026-12-22--评测资产先按成文方法论审计再作为发布依据)。
+- **变更：** 新增 `src/eval/methodology.ts`、`scripts/eval-audit.mjs`、`test/eval-methodology.test.ts` 与 `npm run eval:audit`。审计读取所有 `benchmark/**/manifest*.json` 与 `benchmark/gate/*.json` 形态，检查必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶均衡、L1–L5 覆盖、来源与固定/轮换切分声明，并给每个数据集标建议题量档位。只有结构错误才失败；警告报告缺口。规则记录在 `docs/engineering/eval-methodology(.zh-CN).md`。
+- **评估：** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**；`node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**，**18 文件 / 16 数据集 / 291 条用例 / 0 错误 / 787 警告 / 18 信息**（警告：291 缺分桶、291 缺难度、132 缺来源、43 规范化后重复 prompt、16 未声明固定/轮换切分、14 缺数据集元数据）；`--strict` 按设计 exit 1；完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。
+- **Benchmark run：** 无——确定性文件审计；没有 Provider 或模型调用。
+- **执行链路：** 原审计子 Agent 遇到 Provider 连接重置后，由 Tesla 在同样的新文件范围内替换完成。主 Agent 审查规则、在真实仓库上运行 CLI、确认 `--json` 输出、记录当前警告并加入 npm 脚本。审计是只读的：没有改写任何 manifest 或 fixture。
+- **优点：** 把成文方法论变成可执行检查；让 291 条缺分桶/难度标签与 43 条重复 prompt 可见；不破坏现有套件；无依赖。
+- **缺点 / 下次：** 787 条警告仍较嘈杂，也还不是门禁失败；跨异构 manifest 的字段映射是启发式的；只有带标签时才计算分桶均衡。下一步：逐套件迁移（先处理 30/100/300 档位与信任套件），再逐项把高价值规则提升为错误并配套迁移。
+- **推翻条件：** 如果所有 manifest 已采用同一 schema，就用 schema 校验器替换启发式映射。如果出现警告疲劳，就逐项把分桶、重复与来源提升为错误并配套迁移，而不是保留永久嘈杂的报告。
+
+### 2026-12-22 —— 改进主张使用确切配对统计与题目区分度
+
+- **目标 / 假设：** 小套件（20–50 题）无法靠渐近卡方或均值支撑主张。加入对不一致对的确切 McNemar、最小可检测样本量、无偏 pass@k / pass^k 与点二列题目区分度，使分数在被引用前先判断是否可分辨。
+- **取舍：** [改进主张使用确切配对统计与题目区分度](../architecture/trade-offs.zh-CN.md#2026-12-22--改进主张使用确切配对统计与题目区分度)。
+- **变更：** 新增 `src/eval/significance.ts`（`exactMcNemar`/`mcnemarExact`、`minSampleSize`、`passAtK`、`passPowerK`、`meanPassAtK`、`meanPassPowerK`、`pointBiserial`、`pointBiserialCorrelation`、`classifyPointBiserial`）与 `test/significance.test.ts`。判定使用确切双侧二项 p 值；连续性修正卡方仅供信息参考。在 `docs/engineering/eval-methodology(.zh-CN).md` 记录工具集。
+- **评估：** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**；完整 `npm test` → **1879/1879**；`npm run typecheck`、`npm run lint:tests`（232 文件）与 `npm run gate` 通过。
+- **Benchmark run：** 无——纯确定性函数；没有 Provider 或模型调用。
+- **执行链路：** 统计子 Agent（Peirce）在不重叠的新文件范围实现模块与测试；主 Agent 对照手算值审查公式（b+c=7, b=2 → p≈0.45；n=5, c=3, k=2 → pass@2=0.9），修正双语注释格式，并接入文档。
+- **优点：** 50 题上的 +6pp 主张现在可以对照确切不一致性（p≈0.45）检查，并显示所需样本量；区分 pass@k 与 pass^k；题目区分度能识别无效题；无依赖。
+- **缺点 / 下次：** 模块尚未接入现有 `bench:compare`/release-gate 路径；改那条路径会影响已引用的报告，需要单独取舍。它返回 p 值，但没有对多指标做多重比较校正。
+- **推翻条件：** 如果真实基准数据上确切检验与配对 bootstrap 的结论系统性不一致，记录原因并保留更保守的检验。等所有套件都超过 300 题、渐近与确切 p 值一致后，保留确切检验作为更简单的默认。
+
 ### 2026-12-22 —— 子 Agent 通过每工作区交接账本共享已完成工作
 
 - **目标 / 假设：** 以符合个人 Agent 的方式补齐子 Agent 通信：Worker 完成并通过验证后，同一工作区里的其他 Worker 应当知道改了什么，而不需要嘈杂的消息总线。一个有界的每工作区账本（clone home 下的共享文件，作为不可信背景数据注入）提供跨同级步骤与未来 Run 的异步交接，同时保持 Kernel 是唯一写入者。

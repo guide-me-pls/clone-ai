@@ -91,6 +91,7 @@ export async function buildMemoryContext(
       status: match.entry.status,
       sensitivity: match.entry.sensitivity,
       type: match.entry.type,
+      createdAt: match.entry.createdAt,
     })),
     options,
   );
