@@ -5,6 +5,26 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 —— Browser e2e 定位抽屉关闭按钮并使用主题颜色变量
+
+**决定。** 把 `scripts/desktop-browser-check.mjs` 中关闭工作台**抽屉**的选择器改为
+`#workbench-drawer-close`（绑定 `setWorkbenchOpen(false)`），并把 `.au-run-item`、
+`.au-run-title`、`.au-run-foot` 的硬编码浅色换成主题变量（`--surface`、`--surface-hover`、
+`--text`、`--subtle`、`--au-bad`）。
+
+**依据。** 合并工作台 modal 与抽屉后出现了两个关闭按钮：抽屉的 `#workbench-drawer-close`
+和 modal 的 `#workbench-close`。检查脚本点了 `#workbench-close`，导致 `a11y-dark` 中
+`#workbench.hidden` 永不为 true，`mobile-layout` 随后超时。另外 `audit.css` 硬编码了浅色
+行样式（`#fff`、`#fafaf7`、`#292b28`、`#94948f` 对比度 2.91:1）；暗色下选中行仍是浅底
+`#fafaf7`、文字对比度只有 1.79:1。`main` CI 因此全部失败（`51231383548`）。本地
+`browser:e2e` 从 18/21 提升到 **21/21**，所有断言保持原严格度。
+
+**否决的备选。** (a) 放宽或删除失败的断言。那掩盖了真实的选择器错误与暗色对比度问题。
+(b) 改 `index.html` 的 `#workbench-close` id。Modal 的 JS 绑在这个 id 上，改名会破坏 modal。
+(c) 只为暗色写覆盖样式。统一用主题变量可保证两种主题一致。
+
+**可推翻条件。** 只有当抽屉关闭按钮 id 与它的 `setWorkbenchOpen(false)` 绑定一起改变时，
+才再次更新选择器。
 ## 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
 
 **决定。** `bench:coding` 仍把超时计入通过率的分母——移出分母会让一次慢跑因为分母变小而

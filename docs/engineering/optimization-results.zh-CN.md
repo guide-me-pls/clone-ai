@@ -2196,3 +2196,9 @@
   `GET /api/main-agent/prompt-snapshots` 列出最近的回合。
 - **记录位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-11-05--提示词溯源--内容寻址文件--一条-journal-事件)、
   [执行链路](optimizations.zh-CN.md#2026-11-05--提示词溯源与离线回归门禁)。
+
+## 2026-12-23 —— 抽屉选择器与主题变量修复后 browser e2e 通过 21/21
+
+- **主张。** 把三处抽屉关闭选择器改为 `#workbench-drawer-close` 并把审计行硬编码浅色换为主题变量后，`browser:e2e` 从 **18/21 提升到 21/21**，未放宽任何断言。
+- **证据。** 命令 `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` 本地输出 **OK (21/21 checks)**；此前 `main` CI 为 18/21（`51231383548`）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--browser-e2e-定位抽屉关闭按钮并使用主题颜色变量) · [执行链路](optimizations.zh-CN.md#2026-12-23--修复抽屉选择器与审计颜色后-browser-e2e-通过-2121)。

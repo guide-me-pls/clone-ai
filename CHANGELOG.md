@@ -3186,3 +3186,17 @@ Shipped on `origin/main` before this slice:
 - Companion loopback bearer 与 Host/Origin 校验；HTTP 与 CLI 的 cancel/reject；Main Agent 单飞锁；模型/工具次数上限为声明而非假执行；ToolAuthority 未接入黑盒 CLI；SMTP From/To、TLS 校验、日报小时；`GET /api/health`；SIGTERM；esbuild；Planner 对 429/5xx 重试。
 - JSON stderr 日志；健康检查中的 Run 计数；`config.json` 的 `mainAgentModel`；Main Agent 的 `usage.recorded`；GitHub Actions 跑 `npm test` 与 typecheck；测试命令与 diff 的 Verifier 插件；可逆工作的可还原检查点。
 - 外部/不可逆步骤进入 git worktree 或目录副本；Journal 记录 `workspaceIsolation`；Planner 记 `usage.recorded`；`config.locale` 驱动桌面文案；`.env.example` 只写变量名。
+
+### Browser e2e closes the workbench drawer and uses theme tokens
+
+`scripts/desktop-browser-check.mjs` now closes the workbench drawer via
+`#workbench-drawer-close` instead of clicking the separate workbench modal's
+close button, and audit run rows use theme color tokens instead of hardcoded
+light colors. `npm run browser:e2e` passes **21/21** locally and fixes the
+`browser:e2e` failures on `main`.
+
+### Browser e2e 关闭工作台抽屉并使用主题颜色变量
+
+`scripts/desktop-browser-check.mjs` 现在通过 `#workbench-drawer-close` 关闭工作台抽屉，
+不再误点独立工作台 modal 的关闭按钮；审计运行行改用主题颜色变量，不再硬编码浅色。
+`npm run browser:e2e` 本地通过 **21/21**，修复了 `main` 上的 `browser:e2e` 失败。

@@ -8369,3 +8369,15 @@
 - **缺点 / 下次：** 评审修不了代码或提示词缺陷，只能调模型与强度。原执行链路当时没有被记录
   ——这正是本日志要补上的缺口。
 - **推翻条件：** 见取舍条目。
+
+### 2026-12-23 —— 修复抽屉选择器与审计颜色后 browser e2e 通过 21/21
+
+- **目标 / 假设：** 浏览器检查点击真正的抽屉关闭按钮，审计运行行使用主题变量，使浅色和暗色无障碍审计都能通过。
+- **取舍：** [Browser e2e 定位抽屉关闭按钮并使用主题颜色变量](../architecture/trade-offs.zh-CN.md#2026-12-23--browser-e2e-定位抽屉关闭按钮并使用主题颜色变量)。
+- **变更：** `scripts/desktop-browser-check.mjs` 三处关闭抽屉的位置改点 `#workbench-drawer-close`；`apps/desktop/ui/audit.css` 把 `.au-run-*` 上的硬编码 `#fff`/`#fafaf7`/`#292b28`/`#94948f` 换成 `--surface`、`--surface-hover`、`--line`、`--line-strong`、`--text`、`--subtle` 与 `--au-bad`。
+- **Eval：** `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` 本地 **21/21**（Chrome 159）。之前 GitHub `main` 为 **18/21**（`51231383548`）。
+- **Benchmark run：** 不适用；这是确定性的桌面浏览器检查，命令与结果如上。
+- **执行链路：** 本地复现失败（抽屉关闭误点了 modal 关闭，暗色审计行是硬编码浅底），先改选择器，发现剩余 `.au-mute` 暗色对比度失败，追踪到 `audit.css` 硬编码浅底行，改用主题变量后重跑到 21/21。
+- **优点：** 不放宽任何断言就恢复 CI `browser:e2e` 绿色，同时改善真实用户的暗色审计可读性。
+- **缺点 / 下次：** Modal 和抽屉共用 `workbench-*` 前缀，未来测试必须用精确 id（区分 `workbench-drawer-close` 与 `workbench-close`），重命名 id 时要同步测试选择器。
+- **推翻条件：** 保留主题变量和抽屉专用关闭选择器。

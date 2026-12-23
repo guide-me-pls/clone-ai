@@ -2622,3 +2622,9 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   not thrown); `GET /api/main-agent/prompt-snapshots` lists recent turns.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--prompt-provenance-is-a-content-addressed-file-plus-a-journal-event),
   [execution chain](optimizations.md#2026-11-05--prompt-provenance-and-offline-regression-gate).
+
+## 2026-12-23 — Browser e2e passes 21/21 after drawer selector and theme-token fix
+
+- **Claim.** Updating the three drawer-close selectors to `#workbench-drawer-close` and replacing hardcoded light audit-row colors with theme tokens fixes `browser:e2e` from **18/21 to 21/21** with no assertion relaxed.
+- **Evidence.** Command `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **OK (21/21 checks)** locally; prior `main` CI failed with 18/21 (`51231383548`).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens) · [Execution](optimizations.md#2026-12-23--browser-e2e-passes-2121-after-fixing-drawer-selector-and-audit-colors).
