@@ -175,7 +175,16 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
   const now = options.now ?? new Date();
   const dataDirectory = resolve(options.dataDirectory);
   const reportDirectory = resolve(options.reportDirectory ?? join(dataDirectory, "rsi"));
-  const command = options.run ?? runCommand;
+  const baseCommand = options.run ?? runCommand;
+  // Gate child processes run the repository's own tests, which legitimately overwrite fixtures.
+  // 闸门子进程运行仓库自身的测试，测试中会合法覆盖夹具文件。
+  const command: CommandRunner = (binary, args, cwd) => {
+    const saved = process.env.CLONE_AI_NATIVE_WRITE_FILE;
+    delete process.env.CLONE_AI_NATIVE_WRITE_FILE;
+    return baseCommand(binary, args, cwd).finally(() => {
+      if (saved !== undefined) process.env.CLONE_AI_NATIVE_WRITE_FILE = saved;
+    });
+  };
   await mkdir(reportDirectory, { recursive: true });
 
   const state = await loadState(reportDirectory);
@@ -202,6 +211,9 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
   let worktree: RepairWorktree | undefined;
   let assembly: RuntimeAssembly | undefined;
   let fixed = false;
+  const hostWriteMode = process.env.CLONE_AI_NATIVE_WRITE_FILE;
+  const hostMaxRounds = process.env.CLONE_AI_NATIVE_MAX_ROUNDS;
+  if (hostMaxRounds === undefined) process.env.CLONE_AI_NATIVE_MAX_ROUNDS = "16";
   try {
     worktree = await createRepairWorktree({
       repo: options.repo,
@@ -316,6 +328,10 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
     await writeReport(failed);
     return failed;
   } finally {
+    if (hostWriteMode === undefined) delete process.env.CLONE_AI_NATIVE_WRITE_FILE;
+    else process.env.CLONE_AI_NATIVE_WRITE_FILE = hostWriteMode;
+    if (hostMaxRounds === undefined) delete process.env.CLONE_AI_NATIVE_MAX_ROUNDS;
+    else process.env.CLONE_AI_NATIVE_MAX_ROUNDS = hostMaxRounds;
     assembly?.close();
     // A successful repair's worktree is disposable; one that stopped at a gate is
     // not, because the material the owner needs — the red case, the rejected
