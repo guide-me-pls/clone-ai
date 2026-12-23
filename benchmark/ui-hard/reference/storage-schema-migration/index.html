@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>storage-schema-migration</title>
+<style>
+
+</style>
+</head>
+<body>
+<select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option></select><input id="font-size" type="number"><input id="notif-toggle" type="checkbox"><select id="lang-select"><option value="en">EN</option><option value="zh">ZH</option><option value="fr">FR</option></select><div id="settings-version"></div><div id="save-status"></div>
+<script>
+
+
+const KEY = 'app_settings_v2';
+const defaults = { version: 2, theme: 'light', fontSize: 14, notifications: true, language: 'en' };
+function load() {
+  try {
+    const cur = localStorage.getItem(KEY);
+    if (cur) { const p = JSON.parse(cur); if (p && typeof p === 'object' && p.version === 2) return { ...defaults, ...p }; }
+  } catch (e) {}
+  try {
+    const v1 = localStorage.getItem('app_settings_v1');
+    if (v1) {
+      const p = JSON.parse(v1);
+      if (p && typeof p === 'object') {
+        const m = { version: 2, theme: p.mode === 'dark' ? 'dark' : 'light', fontSize: Number(p.font_size) || 14, notifications: Boolean(p.alerts), language: p.lang || 'en' };
+        localStorage.setItem(KEY, JSON.stringify(m)); localStorage.removeItem('app_settings_v1'); return m;
+      }
+    }
+  } catch (e) { localStorage.removeItem('app_settings_v1'); }
+  const t = localStorage.getItem('settings_theme');
+  if (t === 'dark' || t === 'light') {
+    const m = { version: 2, theme: t, fontSize: 14, notifications: true, language: 'en' };
+    localStorage.setItem(KEY, JSON.stringify(m)); localStorage.removeItem('settings_theme'); return m;
+  }
+  return { ...defaults };
+}
+let state = load();
+const theme = document.getElementById('theme-select');
+const font = document.getElementById('font-size');
+const notif = document.getElementById('notif-toggle');
+const lang = document.getElementById('lang-select');
+function paint() { theme.value = state.theme; font.value = String(state.fontSize); notif.checked = state.notifications; lang.value = state.language; document.getElementById('settings-version').textContent = 'v' + state.version; }
+function save() {
+  state = { version: 2, theme: theme.value, fontSize: Number(font.value), notifications: notif.checked, language: lang.value };
+  localStorage.setItem(KEY, JSON.stringify(state));
+  document.getElementById('save-status').textContent = 'Saved';
+}
+[theme, font, notif, lang].forEach((el) => el.addEventListener('change', save));
+paint();
+</script>
+</body>
+</html>

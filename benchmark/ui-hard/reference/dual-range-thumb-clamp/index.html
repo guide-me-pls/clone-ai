@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dual-range-thumb-clamp</title>
+<style>
+
+</style>
+</head>
+<body>
+<input type="range" id="min-thumb" min="0" max="100" value="20"><input type="range" id="max-thumb" min="0" max="100" value="80"><div id="range-label">20 - 80</div><div id="range-fill"></div>
+<script>
+
+
+const minT = document.getElementById('min-thumb');
+const maxT = document.getElementById('max-thumb');
+const label = document.getElementById('range-label');
+const fill = document.getElementById('range-fill');
+function sync(changed) {
+  let lo = Number(minT.value), hi = Number(maxT.value);
+  if (lo > hi) {
+    if (changed === 'min') { lo = hi; minT.value = String(lo); }
+    else { hi = lo; maxT.value = String(hi); }
+  }
+  label.textContent = lo + ' - ' + hi;
+  fill.style.left = lo + '%';
+  fill.style.width = (hi - lo) + '%';
+}
+minT.addEventListener('input', () => sync('min'));
+maxT.addEventListener('input', () => sync('max'));
+minT.addEventListener('change', () => sync('min'));
+maxT.addEventListener('change', () => sync('max'));
+sync();
+</script>
+</body>
+</html>

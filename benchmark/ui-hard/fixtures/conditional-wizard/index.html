@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>conditional-wizard</title>
+<style>
+
+</style>
+</head>
+<body>
+
+<div id="step-indicator">Step 1 of 3</div>
+<div class="step-pane" data-step="1">
+  <input type="radio" name="account-type" value="personal"><input type="radio" name="account-type" value="business">
+  <button id="next-1">Next</button>
+</div>
+<div class="step-pane" data-step="2" hidden>
+  <div id="personal-fields"><input id="full-name"></div>
+  <div id="business-fields" hidden><input id="company-name"><input id="tax-id"></div>
+  <input id="country">
+  <button id="back-2">Back</button><button id="next-2">Next</button>
+</div>
+<div class="step-pane" data-step="3" hidden><div id="summary-text"></div><button id="finish">Finish</button></div>
+<div id="step-error"></div><div id="wizard-done"></div>
+<script>
+
+
+</script>
+</body>
+</html>

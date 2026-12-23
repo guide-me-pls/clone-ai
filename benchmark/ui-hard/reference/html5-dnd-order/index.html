@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>html5-dnd-order</title>
+<style>
+
+</style>
+</head>
+<body>
+<ul id="todo-list"><li draggable="true" data-id="t1">Write spec</li><li draggable="true" data-id="t2">Review PR</li><li draggable="true" data-id="t3">Ship release</li></ul><ul id="done-list"><li draggable="true" data-id="t4">Setup repo</li></ul><div id="board-status"></div>
+<script>
+
+
+const todo = document.getElementById('todo-list');
+const done = document.getElementById('done-list');
+const status = document.getElementById('board-status');
+document.querySelectorAll('li[draggable]').forEach((li) => {
+  li.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('text/plain', li.dataset.id);
+    e.dataTransfer.effectAllowed = 'move';
+  });
+});
+for (const [list, name] of [[todo, 'todo'], [done, 'done']]) {
+  list.addEventListener('dragover', (e) => { e.preventDefault(); });
+  list.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain');
+    const li = document.querySelector('li[data-id="' + CSS.escape(id) + '"]');
+    if (li) { list.appendChild(li); status.textContent = 'Moved ' + id + ' to ' + name; }
+  });
+}
+</script>
+</body>
+</html>

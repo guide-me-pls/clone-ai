@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>async-search-race</title>
+<style>
+
+</style>
+</head>
+<body>
+<input id="search-input" type="text"><div id="search-status">Idle</div><ul id="results-list"></ul>
+<script>
+window.__mockFetchSearch = window.__mockFetchSearch || (async () => []);
+
+const input = document.getElementById('search-input');
+const status = document.getElementById('search-status');
+const list = document.getElementById('results-list');
+let timer = null;
+let seq = 0;
+input.addEventListener('input', () => {
+  const q = input.value.trim();
+  clearTimeout(timer);
+  const mySeq = ++seq;
+  if (!q) { list.innerHTML = ''; status.textContent = 'Idle'; return; }
+  status.textContent = 'Searching...';
+  timer = setTimeout(async () => {
+    try {
+      const rows = await window.__mockFetchSearch(q);
+      if (mySeq !== seq || input.value.trim() !== q) return;
+      list.innerHTML = '';
+      for (const r of rows) {
+        const li = document.createElement('li');
+        li.dataset.id = r.id;
+        li.textContent = r.label;
+        list.appendChild(li);
+      }
+      status.textContent = 'Results for: ' + q;
+    } catch (e) {
+      if (mySeq === seq) status.textContent = 'Error';
+    }
+  }, 150);
+});
+</script>
+</body>
+</html>

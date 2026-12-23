@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>responsive-bento-grid</title>
+<style>
+
+#dash-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+.card { padding: 16px; border-radius: 10px; background: #eee; }
+.card[data-area="summary"] { grid-column: span 3; }
+.card[data-area="chart"] { grid-column: span 6; }
+.card[data-area="orders"] { grid-column: span 3; }
+.card[data-area="notes"] { grid-column: span 12; }
+@media (max-width: 999px) {
+  #dash-grid { grid-template-columns: repeat(6, 1fr); }
+  .card[data-area="summary"], .card[data-area="chart"] { grid-column: span 3; }
+  .card[data-area="orders"], .card[data-area="notes"] { grid-column: span 3; }
+}
+@media (max-width: 599px) {
+  #dash-grid { grid-template-columns: 1fr; }
+  .card { grid-column: 1 / -1 !important; }
+}
+</style>
+</head>
+<body>
+<div id="dash-grid"><div class="card" data-area="summary">Summary</div><div class="card" data-area="chart">Chart</div><div class="card" data-area="orders">Orders</div><div class="card" data-area="notes">Notes</div></div>
+<script>
+
+
+</script>
+</body>
+</html>

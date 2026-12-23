@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>optimistic-rollback</title>
+<style>
+
+</style>
+</head>
+<body>
+<button class="like-btn" data-id="p1" aria-pressed="false">Like 0</button><button class="like-btn" data-id="p2" aria-pressed="false">Like 0</button><div id="sync-status"></div>
+<script>
+window.__mockSaveLike = window.__mockSaveLike || (async () => ({ ok: true }));
+
+</script>
+</body>
+</html>
