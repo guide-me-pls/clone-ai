@@ -9,6 +9,18 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 封闭 OCR 单元测试修复无 Tesseract 的 CI
+
+- **目标 / 假设：** 单元测试不能依赖可选的宿主二进制。通过已有的 `ocr` 选项注入 TSV，使 `table-label-point.test.ts` 在 macOS 和 GitHub Ubuntu 上表现一致。
+- **取舍：** [单元测试注入 OCR fixture，不依赖系统 Tesseract](../architecture/trade-offs.zh-CN.md#2026-12-23--单元测试注入-ocr-fixture不依赖系统-tesseract)。
+- **变更：** 在预检审计测试的 `tableLabelPointTool` 调用中传入 `ocr: async () => fixtureTsv()`。
+- **Eval：** `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract node --experimental-strip-types --test test/table-label-point.test.ts` → **6/6**；GitHub Actions CI 在 PR #63 与 PR #65 上验证。
+- **Benchmark run：** 不适用。三个目标题的真实 Tesseract 证据记录在上一条标签预检日志中。
+- **执行链路：** 读取 GitHub Actions 失败日志（run `51224965246` 与 `51226364538`），看到未注入适配器的调用返回 `result.isError === true`，注入 `fixtureTsv()`，并用无效 `CLONE_AI_TESSERACT_BIN` 验证。
+- **优点：** 恢复 CI，不改变生产 OCR 行为，也不在 CI 安装额外包。
+- **缺点 / 下次：** 后续新增 OCR 测试必须传入 `ocr` 适配器，或在显式请求 `live-ocr` 时才走真实二进制。
+- **推翻条件：** 单元测试保持封闭；真实 OCR 检查放到独立的标记 CI 任务。
+
 ### 2026-12-23 —— 严格表格预检消除 13 个上游误触发
 
 - **目标 / 假设：** 自动预检受确定性坐标闸门保护，任何误触发的非表格 prompt 都会拿到不可恢复的错误坐标。把预检收窄到显式标签语法，应消除非表格假阳性并保留真正的表格标签题。

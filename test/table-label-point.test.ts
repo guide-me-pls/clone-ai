@@ -138,7 +138,13 @@ test("automatic label preflight audit stays on genuine spreadsheet labels across
   ]);
   for (const item of targets) {
     const data = (await readFile(join(root, item.image))).toString("base64");
-    const tool = tableLabelPointTool({ images: [{ mimeType: "image/png", data }], instruction: item.instruction });
+    const tool = tableLabelPointTool({
+      images: [{ mimeType: "image/png", data }],
+      instruction: item.instruction,
+      // CI runners do not install Tesseract; unit tests inject deterministic TSV.
+      // CI 运行器不安装 Tesseract；单元测试注入确定性的 TSV。
+      ocr: async () => fixtureTsv(),
+    });
     const result = await tool.run({}, { toolCallId: item.id, signal: new AbortController().signal });
     assert.equal(result.isError, undefined, item.id);
     const match = /Result JSON: (\{[^\n]+\})/.exec(result.content);
