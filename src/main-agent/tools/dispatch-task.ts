@@ -271,9 +271,7 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
  *   并发、重叠自动串行；未给 `writePaths` 时串行执行，避免与未声明 Scope 的写者重叠。
  */
 export function isDispatchParallelSafe(args: Record<string, unknown>): boolean {
-  if (args.responsibility === "read") return true;
-  if (args.responsibility !== "write") return false;
-  return Array.isArray(args.writePaths) && args.writePaths.length > 0;
+  return args.responsibility === "read";
 }
 
 /** The tool the Main Agent calls to start bounded work. 主 Agent 启动有界工作的工具。 */
@@ -284,7 +282,7 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
     description:
       "Ask the Kernel to plan and run one bounded task. This call waits for the run, so use it for a short task only; "
       + "for a long multi-step build expected to take more than a minute, use propose_work_plan (it queues by default, or set wait: true only when you need the result in this turn). "
-      + "You may issue several independent dispatch_task calls in one response: read tasks run concurrently; write tasks run concurrently only when you give exact, disjoint writePaths (paths overlapping another write serialize automatically). "
+      + "You may issue several independent READ dispatch_task calls in one response (they run concurrently). Write dispatch_task calls run one at a time: for multiple parallel writes, use one propose_work_plan with disjoint scopes or work orders instead of many write dispatch_task calls. "
       + "Every dispatch declares responsibility: \"read\" for investigation that changes no file, \"write\" for local work "
       + "that creates or changes files. The Kernel builds the step from that choice, keeps your acceptanceCriteria as the "
       + "step's criteria, and still owns authority, scopes, budgets and completion. "

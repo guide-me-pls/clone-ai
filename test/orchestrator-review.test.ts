@@ -331,7 +331,7 @@ async function runParallelDispatches(
   };
 }
 
-test("dispatchTaskTool end-to-end: disjoint writePaths run concurrently and same file serializes", async (t) => {
+test("dispatchTaskTool end-to-end: write dispatches stay serial after live A/B showed no gain", async (t) => {
   const root = await tempDir(t, "review-files-");
   const fileA = join(root, "a.md");
   const fileB = join(root, "b.md");
@@ -353,7 +353,9 @@ test("dispatchTaskTool end-to-end: disjoint writePaths run concurrently and same
     },
   ]);
   assert.deepEqual(disjoint.results.map((item) => item.status), ["completed", "completed"], JSON.stringify(disjoint.results));
-  assert.equal(disjoint.maxConcurrentRuns, 2, "disjoint writePaths must execute concurrently through dispatchTaskTool");
+  // Write dispatch_task calls stay serial (live write dispatches gave no speedup and duplicated work).
+  // 写 dispatch_task 调用保持串行（实模型写派发并发无提速且重复工作）。
+  assert.equal(disjoint.maxConcurrentRuns, 1, "write dispatch_task calls stay serial even with writePaths");
   assert.match(await readFile(fileA, "utf8"), /payload for/);
   assert.match(await readFile(fileB, "utf8"), /payload for/);
 

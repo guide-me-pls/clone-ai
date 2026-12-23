@@ -480,28 +480,26 @@ test("the desktop API client keeps the structured error code and status", async 
 test("the workbench switches tabs, hides panels and renders changes", () => {
   const app = readFileSyncForTest();
   const html = readFileSync(join(ui, "index.html"), "utf8");
-  assert.match(html, /id="workbench"/);
-  assert.match(html, /id="workbench-toggle"[^>]*aria-controls="workbench"[^>]*aria-expanded="false"/);
-  assert.match(html, /data-workbench-tab="files"/);
-  assert.match(html, /data-workbench-tab="changes"/);
-  assert.match(html, /data-workbench-tab="trace"/);
-  assert.match(html, /data-workbench-tab="commands"/);
+  assert.match(html, /id="workbench-dev"/);
+  assert.match(html, /id="workbench-dev-toggle"[^>]*aria-controls="workbench-dev"[^>]*aria-expanded="false"/);
+  assert.match(html, /data-workbench-dev-tab="files"/);
+  assert.match(html, /data-workbench-dev-tab="changes"/);
+  assert.match(html, /data-workbench-dev-tab="trace"/);
+  assert.match(html, /data-workbench-dev-tab="commands"/);
   const start = app.indexOf("function selectWorkbenchTab");
   const end = app.indexOf("async function loadWorkbenchFiles", start);
   assert.ok(start >= 0 && end > start, "selectWorkbenchTab must exist");
   const loaded: string[] = [];
   const state: { workbenchTab?: string; workbenchFilesLoaded?: boolean } = { workbenchFilesLoaded: true };
   const buttons = ["files", "changes", "trace", "commands"].map((name) => ({
-    dataset: { workbenchTab: name },
+    dataset: { workbenchDevTab: name },
     attributes: {} as Record<string, string>,
     setAttribute(key: string, value: string) { this.attributes[key] = value; },
   }));
-  const panels = ["files", "changes", "trace", "commands"].map((name) => ({ dataset: { workbenchPanel: name }, hidden: name !== "files" }));
+  const panels = ["files", "changes", "trace", "commands"].map((name) => ({ dataset: { workbenchDevPanel: name }, hidden: name !== "files" }));
   const selectTab = runInNewContext(
     `const state = stateRef;
-     const document = {
-       querySelectorAll(selector) { return selector === "[data-workbench-tab]" ? buttons : panels; },
-     };
+     const $ = () => ({ querySelectorAll(selector) { return selector === "[data-workbench-dev-tab]" ? buttons : panels; } });
      const loadWorkbenchFiles = async () => { loaded.push("files"); };
      const loadWorkbenchChanges = async () => { loaded.push("changes"); };
      const loadWorkbenchTrace = async () => { loaded.push("trace"); };
@@ -554,7 +552,7 @@ test("the workbench switches tabs, hides panels and renders changes", () => {
 test("the workbench commands tab renders the allowlist read-only and escapes values", () => {
   const app = readFileSyncForTest();
   const html = readFileSync(join(ui, "index.html"), "utf8");
-  assert.match(html, /id="workbench-tab-commands"[^>]*data-workbench-tab="commands"[^>]*aria-controls="workbench-panel-commands"/);
+  assert.match(html, /id="workbench-tab-commands"[^>]*data-workbench-dev-tab="commands"[^>]*aria-controls="workbench-panel-commands"/);
   assert.match(html, /id="workbench-panel-commands"[^>]*role="tabpanel"[^>]*aria-labelledby="workbench-tab-commands"/);
   assert.match(html, /id="workbench-commands-refresh"/);
   assert.match(app, /async function loadWorkbenchCommands/);

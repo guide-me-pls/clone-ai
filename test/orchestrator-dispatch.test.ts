@@ -118,7 +118,7 @@ test("dispatch_task parallel-safety policy separates read, scoped write and unsc
   assert.equal(isDispatchParallelSafe({ responsibility: "read" }), true);
   assert.equal(isDispatchParallelSafe({ responsibility: "write" }), false);
   assert.equal(isDispatchParallelSafe({ responsibility: "write", writePaths: [] }), false);
-  assert.equal(isDispatchParallelSafe({ responsibility: "write", writePaths: ["/tmp/a.md"] }), true);
+  assert.equal(isDispatchParallelSafe({ responsibility: "write", writePaths: ["/tmp/a.md"] }), false);
 
   const badPath = validateDispatchTask({
     objective: "edit",

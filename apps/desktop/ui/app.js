@@ -4452,7 +4452,7 @@ function commandPaletteCommands(query = "") {
   return [
     { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
-    { id: "workbench", label: "打开工作台", detail: "文件、变更、轨迹与命令", icon: "layers", run: () => setWorkbenchOpen(true) },
+    { id: "workbench-dev", label: "打开文件与轨迹工作台", detail: "文件、变更、轨迹与命令", icon: "layers", run: () => setWorkbenchOpen(true) },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
     { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
     { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
@@ -5632,18 +5632,18 @@ function moveSettingsFocus(direction) {
 let workbenchFileTimer = null;
 
 function workbenchTabButton(tab) {
-  return document.querySelector(`[data-workbench-tab="${tab}"]`);
+  return $("workbench-dev")?.querySelector(`[data-workbench-dev-tab="${tab}"]`) ?? null;
 }
 
 function setWorkbenchOpen(open) {
   if (state.workbenchOpen === open) return;
   state.workbenchOpen = open;
-  document.body.classList.toggle("workbench-open", open);
-  const panel = $("workbench");
+  document.body.classList.toggle("workbench-dev-open", open);
+  const panel = $("workbench-dev");
   if (panel instanceof HTMLElement) panel.hidden = !open;
-  const backdrop = $("workbench-backdrop");
+  const backdrop = $("workbench-dev-backdrop");
   if (backdrop instanceof HTMLElement) backdrop.hidden = !open;
-  const toggle = $("workbench-toggle");
+  const toggle = $("workbench-dev-toggle");
   if (toggle instanceof HTMLElement) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.setAttribute("aria-label", open ? "关闭工作台" : "打开工作台");
@@ -5660,13 +5660,13 @@ function setWorkbenchOpen(open) {
 function selectWorkbenchTab(tab) {
   const next = ["files", "changes", "trace", "commands"].includes(tab) ? tab : "files";
   state.workbenchTab = next;
-  for (const button of document.querySelectorAll("[data-workbench-tab]")) {
-    const selected = button.dataset.workbenchTab === next;
+  for (const button of $("workbench-dev")?.querySelectorAll("[data-workbench-dev-tab]") ?? []) {
+    const selected = button.dataset.workbenchDevTab === next;
     button.setAttribute("aria-selected", String(selected));
     button.setAttribute("tabindex", selected ? "0" : "-1");
   }
-  for (const panel of document.querySelectorAll("[data-workbench-panel]")) {
-    panel.hidden = panel.dataset.workbenchPanel !== next;
+  for (const panel of $("workbench-dev")?.querySelectorAll("[data-workbench-dev-panel]") ?? []) {
+    panel.hidden = panel.dataset.workbenchDevPanel !== next;
   }
   if (next === "files" && !state.workbenchFilesLoaded) void loadWorkbenchFiles();
   if (next === "changes") void loadWorkbenchChanges();
@@ -6143,16 +6143,16 @@ function setSidebarOpen(open) {
 $("menu-open").addEventListener("click", () => setSidebarOpen(true));
 $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
 $("settings-close").addEventListener("click", closeSettings);
-$("workbench-toggle")?.addEventListener("click", () => setWorkbenchOpen(!state.workbenchOpen));
-$("workbench-close")?.addEventListener("click", () => setWorkbenchOpen(false));
-$("workbench-backdrop")?.addEventListener("click", () => setWorkbenchOpen(false));
-document.querySelector(".workbench-tabs")?.addEventListener("click", (event) => {
+$("workbench-dev-toggle")?.addEventListener("click", () => setWorkbenchOpen(!state.workbenchOpen));
+$("workbench-dev-close")?.addEventListener("click", () => setWorkbenchOpen(false));
+$("workbench-dev-backdrop")?.addEventListener("click", () => setWorkbenchOpen(false));
+$("workbench-dev")?.querySelector(".workbench-dev-tabs")?.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target.closest("[data-workbench-tab]") : null;
   if (target instanceof HTMLElement && target.dataset.workbenchTab !== undefined) selectWorkbenchTab(target.dataset.workbenchTab);
 });
-document.querySelector(".workbench-tabs")?.addEventListener("keydown", (event) => {
+$("workbench-dev")?.querySelector(".workbench-dev-tabs")?.addEventListener("keydown", (event) => {
   if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
-  const tabs = [...document.querySelectorAll("[data-workbench-tab]")];
+  const tabs = [...$("workbench-dev").querySelectorAll("[data-workbench-dev-tab]")];
   const index = tabs.indexOf(event.target);
   if (index < 0) return;
   let next = index;
@@ -6162,7 +6162,7 @@ document.querySelector(".workbench-tabs")?.addEventListener("keydown", (event) =
   else if (event.key === "End") next = tabs.length - 1;
   else return;
   event.preventDefault();
-  const tab = tabs[next]?.dataset.workbenchTab;
+  const tab = tabs[next]?.dataset.workbenchDevTab;
   if (tab !== undefined) {
     selectWorkbenchTab(tab);
     const button = workbenchTabButton(tab);
