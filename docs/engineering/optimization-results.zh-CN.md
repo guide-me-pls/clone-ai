@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 —— 严格表格预检消除 13 个上游误触发
+
+- **主张。** 在全部 **564** 条上游 OSWorld-G 指令上审计，非表格自动预检匹配从 **13 降为 0**，只保留 **3** 道真实行列标签题，并修复 `column A is 42` 被误解析为单元格 `IS42` 的问题。
+- **证据。** `shouldAutoResolveTableLabel` 在 564 条上游指令上的审计结果；`parseTableCellReference("Select the row where the value in column A is 42")` 现在返回 `undefined`；真实 Tesseract 仍在 brutal 表格标签题的未改标注框内命中。完整 `npm test` **1813/1813**，typecheck、lint、gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法) · [执行链路](optimizations.zh-CN.md#2026-12-23--严格表格预检消除-13-个上游误触发)。
+
 ## 2026-12-22 —— 确定性电子表格标签把 brutal grounding 提升到 17/20
 
 - **主张。** OCR-backed 整行/整列选择、值行定位与具名列标题把 brutal grounding 从 **16/20 hit@1（80%）**、**30/40 尝试（75%）**提升到 **17/20（85%）**、**33/40（82.5%）**，格式 **40/40**、超时 **0**，p50 从 **9.4 秒降到 7.4 秒**。

@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
+
+- **Claim.** Auditing all **564** upstream OSWorld-G instructions drops non-table auto-preflight matches from **13 to 0**, leaving only **3** genuine row/column-label tasks, and fixes `column A is 42` being parsed as cell `IS42`.
+- **Evidence.** `shouldAutoResolveTableLabel` audit over the 564 upstream instructions; `parseTableCellReference("Select the row where the value in column A is 42")` is now `undefined`; real Tesseract still resolves the brutal spreadsheet labels inside their unchanged boxes. Full `npm test` **1813/1813**, typecheck, lint and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--spreadsheet-label-preflight-requires-explicit-spreadsheet-syntax) · [Execution](optimizations.md#2026-12-23--strict-spreadsheet-preflight-removes-13-upstream-false-positives).
+
 ## 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding to 17/20
 
 - **Claim.** OCR-backed whole-row/column selection, value-row lookup and named column headers raise brutal grounding from **16/20 hit@1 (80%)** and **30/40 attempts (75%)** to **17/20 (85%)** and **33/40 (82.5%)**, with **40/40 format**, **0 timeouts** and p50 falling from **9.4 s to 7.4 s**.

@@ -133,7 +133,7 @@ function columnLetterToIndex(letter: string): number {
 
 /** Parse a cell reference from ordinary spreadsheet instructions. 从普通表格指令中解析单元格引用。 */
 export function parseTableCellReference(instruction: string): TableCellReference | undefined {
-  const explicit = /\b([A-Za-z]{1,2})\s*(\d{1,3})\b/.exec(instruction);
+  const explicit = /\b([A-Z]{1,2})\s*(\d{1,3})\b/.exec(instruction);
   if (explicit !== null) {
     const column = explicit[1]!.toUpperCase();
     const row = Number(explicit[2]);

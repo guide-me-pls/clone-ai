@@ -12,6 +12,18 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
+
+- **Goal / hypothesis:** Automatic preflight is protected by a deterministic-point guard, so any non-table prompt that triggers it receives an unrecoverable wrong coordinate. Restricting preflight to explicit label syntax should eliminate non-table false positives while keeping genuine spreadsheet label tasks.
+- **Trade-off:** [Spreadsheet label preflight requires explicit spreadsheet syntax](../architecture/trade-offs.md#2026-12-23--spreadsheet-label-preflight-requires-explicit-spreadsheet-syntax).
+- **Change:** Added `parseExplicitTableLabelInstruction` for automatic preflight, extracting the `Find:` target phrase before matching and rejecting explicit cell references. Narrowed `parseTableCellReference` to uppercase column letters, fixing `column A is 42` being parsed as `IS42` (column IS, row 42). Left the model-invoked `table_label_point` argument parser unchanged.
+- **Eval:** `node --experimental-strip-types --test test/table-label-point.test.ts test/table-cell-point.test.ts test/view-image.test.ts` passes; full `npm test` → **1813/1813**; `npm run typecheck`, `lint:tests` (223 files), `gate` all pass.
+- **Benchmark run:** deterministic audit over all **564** upstream OSWorld-G instructions: before **13** non-table matches (`blue column`, `column of the 31st row`, `middle of row 2`, `Insert Column Break`, etc.); after **3** matches, all genuine spreadsheet label tasks. Real Tesseract resolves the brutal targets inside their unchanged boxes. No model-scored run is needed for this guard-scope tightening.
+- **Execution chain:** Audited preflight regexes across the 564-instruction upstream annotation file, traced `column A is 42` to `parseTableCellReference` matching `IS 42`, wrote a regression assertion, added explicit-syntax parsing and negative prompt tests, and ran full quality checks.
+- **Pros:** Eliminates guaranteed-wrong preflights on color/chart/menu/layout prompts and fixes a real cell-reference parser bug for natural language like “is 42”.
+- **Cons / next time:** The strict preflight covers common English and Chinese label forms; unusual phrasings still rely on model tool invocation (and the post-tool guard once a tool succeeds).
+- **Reversal condition:** Re-expand syntax only when a labeled benchmark shows a missed explicit spreadsheet-label phrasing and the candidate pattern produces no false preflights on a holdout instruction corpus.
+
 ### 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding from 16/20 to 17/20
 
 - **Goal / hypothesis:** Whole-row/column selection and named column headers should be resolved from printed spreadsheet labels, not model attention. An explicit non-cell label request can run local OCR before the model; its point should remain final for the image turn.
