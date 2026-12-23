@@ -8729,3 +8729,23 @@
 - **执行链路：** 走读 Swift、MCP 客户端与 HUD 取消接口 → 建 issue #87 → 写双语 trade-off → 用失败测试复现取消缺失 → 实现 Node/Swift 修复并实测取消延迟 → 用模拟场景实跑模型并纠正模拟器时序 → 全量 2099 测试与 gate 通过。
 - **优缺点：** 修复适用于所有 stdio MCP 服务器而不只是 computer-use，且保留长连接。局限是第三方 MCP 服务器若自身不实现 `notifications/cancelled` 处理，客户端侧虽已停止等待且不再重试，但服务端内部残留动作需靠服务端自身超时结束。
 - **可推翻条件：** 见上方取舍条目。
+
+### 2026-12-23 — 主 Agent 桌面操控的实时 HUD 与端到端 Stop 链路
+
+- **目标 / 假设：** 点击桌面 HUD 上的 Stop（或取消桌面 Run）必须立即停止主 Agent 正在执行的屏幕动作；当主 Agent 自己直接操控电脑时（而不是只在派 Worker 时），HUD 也必须显示，且在流式回复期间持续实时刷新。
+- **引用取舍：** [桌面 HUD 的 Stop 必须能中止主 Agent 回合，且在流式期间持续刷新](../architecture/trade-offs.zh-CN.md#2026-12-23--桌面-hud-的-stop-必须能中止主-agent-回合且在流式期间持续刷新)。
+- **变更内容：**
+  - `src/main-agent/active-turn-input.ts`：活动回合注册表新增每回合 `AbortController`（桥接外部 `options.signal`）、`conversationId` 和最近一次桌面工具记录；导出 `abortActiveTurn`、`noteActiveDesktopTool`、`listActiveDesktopTurns`。
+  - `src/main-agent/native-runtime.ts`：把 `activeInput.controller.signal` 传给 `runAgentLoop`（使 Stop 同时中止模型流和在途 MCP 调用，后者通过 PR #88 的 MCP 取消机制送达服务器）；工具开始调用 `computer-use` 时写入注册表。
+  - `src/companion-server.ts`：新增轻量接口 `GET /api/computer-use/active` 和 `POST /api/main-agent/stop`；`/api/runs/:id/cancel` 同时中止该 Run 所属对话的活动回合（通过 `mainAgentRunConversations` 映射）；`/api/main-agent/stream` 对主动中止返回 `done`（`stopped: true`）而非 `failed`。
+  - `apps/desktop/ui/app.js`：HUD 改为独立 800ms 定时器轮询轻量接口（不再被 `refresh()` 在流式期间跳过而冻结）；同时显示主 Agent 桌面回合与 Kernel `computer-use.*` Run；Stop 按钮同时调用 Run 取消（如有）和 `/api/main-agent/stop`；流结束识别 `stopped` 不再报错。
+  - 测试：`test/desktop-hud-stop.test.ts`（真实 Companion 服务 + 真实主 Agent 循环 + 真实 MCP 子进程 + 本地模拟模型）。
+- **Eval 命令与前后结果：**
+  - 命令：`node --experimental-strip-types --test test/desktop-hud-stop.test.ts`（计时版本：`HUD_BENCH=1 node --experimental-strip-types --test test/desktop-hud-stop.test.ts`）。
+  - 修复前：HUD active 接口根本看不到主 Agent 直接桌面回合；`POST /api/main-agent/stop` 返回 404；按 Stop 后工具仍继续执行，或停止后界面收到 `event: failed`（提示“Worker 执行失败”）。
+  - 修复后：HUD active 接口约 100ms 内返回正在执行的主 Agent 桌面回合；Stop 接口返回 `{ stopped: true }`；**从发出 Stop 到整个回合流结束实测仅 6ms**（`hudStopToEndMs: 6`）；MCP 服务器收到取消通知，20 步批次未跑完且取消后零后续动作；SSE 返回 `done`（`stopped: true`）而不是 `failed`；结束后 HUD 活动列表为空。
+  - 全仓 `npm test`、`typecheck`、`lint:tests`、`gate` 通过。
+- **Benchmark run：** 确定性集成测试（无外部模型，本地 stub 模型发起 `computer-use.act` 工具调用，真实 MCP 子进程执行 20 步 × 150ms 的慢速批次，活动可见后立即调用 Stop）。模型：无外部 Provider（本地 stub）；数据集：`test/desktop-hud-stop.test.ts` 单一场景；评分：取消后零动作、批次未完成、端到端时延 <2500ms（实测 6ms）；结果与命令如上。
+- **执行链路：** 走读 HUD 渲染、Run 取消与回合注册表发现 4 处独立断点（issue #92）→ 写双语 trade-off → 实现控制器注册、轻量端点与独立轮询 → 测试中用 `toProviderToolName` 修正假模型工具名并确认默认只读保护按预期拦截了未加 `directMainAgent` 的 fixture → 修复主动停止被误报为失败的问题。
+- **优缺点：** Stop 时延降到毫秒级；对主 Agent 直接调用和 Worker 调用一致生效；不杀连接。局限：注册表是进程内的（守护进程重启时活动回合本就随之结束）。
+- **可推翻条件：** 见取舍条目。

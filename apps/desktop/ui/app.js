@@ -4419,27 +4419,62 @@ function computerUseLabel(tool) {
   const action = String(tool).replace(/^computer-use\./, "");
   return t(`skydive-${action.replaceAll("_", "-")}`) || t("skydive-activity");
 }
-function renderComputerUseHud() {
+function renderComputerUseHudItems(items) {
   const hud = $("computer-use-hud");
   if (!hud) return;
-  const active = (state.dashboard?.active || [])
-    .filter((run) => String(run.currentTool || "").startsWith("computer-use."))
-    .sort((left, right) => String(right.currentToolAt || right.updatedAt).localeCompare(String(left.currentToolAt || left.updatedAt)));
+  const active = items.slice().sort((left, right) => String(right.currentToolAt || "").localeCompare(String(left.currentToolAt || "")));
   const entry = active[0];
   if (!entry) {
     if (hud.hidden && hud.innerHTML === "") return;
     hud.hidden = true;
     hud.innerHTML = "";
     state.signatures.computerUseHud = "";
+    state.hudActiveItem = null;
     return;
   }
-  const signature = `${entry.id}|${entry.currentTool}|${entry.title}|${entry.currentToolAt || entry.updatedAt}`;
+  state.hudActiveItem = entry;
+  const signature = `${entry.kind}|${entry.conversationId || entry.runId}|${entry.currentTool}|${entry.currentToolAt || ""}`;
   if (state.signatures.computerUseHud === signature) return;
   state.signatures.computerUseHud = signature;
   const detail = t("skydive-active").replace("{action}", computerUseLabel(entry.currentTool));
-  hud.innerHTML = `<span class="skydive-pulse" aria-hidden="true"></span><div class="skydive-copy"><span class="skydive-kicker">${escape(t("skydive-title"))}</span><strong>${escape(entry.title)}</strong><small>${escape(detail)} · ${escape(t("skydive-takeover"))}</small></div><button class="secondary skydive-stop" type="button" data-cancel-run="${escape(entry.runId)}">${escape(t("skydive-stop"))}</button>`;
+  hud.innerHTML = `<span class="skydive-pulse" aria-hidden="true"></span><div class="skydive-copy"><span class="skydive-kicker">${escape(t("skydive-title"))}</span><strong>${escape(entry.title)}</strong><small>${escape(detail)} · ${escape(t("skydive-takeover"))}</small></div><button class="secondary skydive-stop" type="button" data-hud-stop="1" data-cancel-run="${entry.runId ? escape(entry.runId) : ""}">${escape(t("skydive-stop"))}</button>`;
   hud.hidden = false;
 }
+function renderComputerUseHud() {
+  const runs = (state.dashboard?.active || [])
+    .filter((run) => String(run.currentTool || "").startsWith("computer-use."))
+    .map((run) => ({ ...run, kind: "run", runId: run.runId || run.id, title: run.title || "Worker desktop step" }));
+  renderComputerUseHudItems(runs);
+}
+// Poll the lightweight desktop-activity endpoint on its own timer so the HUD stays
+// live while the Main Agent is streaming — the full dashboard refresh pauses then.
+// 用独立定时器轮询轻量桌面活动接口，保证主 Agent 流式回复（暂停全量刷新）期间 HUD 依然实时更新。
+let computerUseHudTimer = null;
+function startComputerUseHudPolling() {
+  if (computerUseHudTimer !== null) return;
+  const tick = async () => {
+    try {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const payload = await api("/api/computer-use/active");
+      const turnItems = (payload.items || []).map((item) => ({
+        ...item,
+        runId: item.runId || null,
+        kind: item.kind || "turn",
+      }));
+      // Merge kernel runs from the last dashboard snapshot when fresh so both show.
+      const kernelItems = (state.dashboard?.active || [])
+        .filter((run) => String(run.currentTool || "").startsWith("computer-use."))
+        .map((run) => ({ ...run, kind: "run", runId: run.runId || run.id, title: run.title || "Worker desktop step" }));
+      const combined = [...turnItems, ...kernelItems];
+      renderComputerUseHudItems(combined);
+    } catch {
+      // Polling is best-effort; never break the desktop UI over a missed tick.
+    }
+  };
+  computerUseHudTimer = window.setInterval(tick, 800);
+  setTimeout(tick, 600);
+}
+
 async function refresh({ preserveScroll = true, scrollToBottom = false } = {}) {
   if (state.routing) return;
   // A selection is being read; its chips and the next paint matter more than a
@@ -5418,6 +5453,7 @@ async function createSession(query) { const button = $("submit"); button.disable
         }
         else if (event === "done") {
           result = payload;
+          if (payload.stopped === true) stoppedByOwner = true;
           for (const report of payload.attachmentReports ?? []) {
             if (report.truncated) announce(t("attachment-truncated").replace("{name}", report.name).replace("{characters}", String(report.characters)));
           }
@@ -5430,7 +5466,8 @@ async function createSession(query) { const button = $("submit"); button.disable
         }
       }
     }
-    if (!result) throw new Error("连接在回复完成前中断。");
+    if (!result && !stoppedByOwner) throw new Error("连接在回复完成前中断。");
+    if (!result && stoppedByOwner) throw Object.assign(new Error("stopped"), { name: "AbortError" });
     cancelReplyFrame();
     state.drafts.delete(state.selectedId);
     // Re-render the finished reply so links and code blocks are formatted; the
@@ -6260,14 +6297,19 @@ $("context-search-form").addEventListener("submit", (event) => { event.preventDe
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
 $("new-session").addEventListener("click", () => { closeSlashMenu(); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
 $("stop-turn").addEventListener("click", () => stopActiveTurn());
+startComputerUseHudPolling();
 document.addEventListener("click", async (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-cancel-run]") : null;
   if (!button) return;
   const runId = button.getAttribute("data-cancel-run");
-  if (!runId) return;
+  const item = state.hudActiveItem || {};
+  if (!runId && !item.conversationId) return;
   button.disabled = true;
   try {
-    await api(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+    const activeItem = state.hudActiveItem || {};
+    if (runId) await api(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+    const targetConversation = activeItem.conversationId || (activeItem.conversationId === "" ? MAIN_CONVERSATION_ID : null) || state.selectedId || MAIN_CONVERSATION_ID;
+    await api("/api/main-agent/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: targetConversation }) });
     announce(t("skydive-stopped"));
     await refresh({ preserveScroll: true });
   } catch (error) {

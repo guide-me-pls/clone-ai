@@ -78,7 +78,7 @@ import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversa
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import { boundedMessage, errorStatus, isRouteRetryableError, orderedProfiles, resolveMainAgentEndpoints, type ModelRouteAttempt, type RouteEndpoint, } from "../workers/model-routing.ts";
 import { logJson } from "../observability/json-log.ts";
-import { registerActiveTurnInput } from "./active-turn-input.ts";
+import { noteActiveDesktopTool, registerActiveTurnInput } from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
 import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
 import { parseTableLabelRequest, tableLabelPointTool, parseExplicitTableLabelInstruction } from "./tools/table-label-point.ts";
@@ -733,7 +733,8 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     ...history.messages,
     userMessage,
   ];
-  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId);
+  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId, undefined, options.signal);
+  const turnSignal = activeInput.controller.signal;
   const startedAt = Date.now();
   // No default round cap: the model decides when to stop. Callers that need a
   // bound pass `maxRounds` explicitly.
@@ -801,7 +802,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       },
       ...(options.maxToolCalls === undefined ? {} : { maxToolCalls: options.maxToolCalls }),
       ...(options.maxDurationMs === undefined ? {} : { maxDurationMs: options.maxDurationMs }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      signal: turnSignal,
       ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
       retry: {
         isRetryable: (error: unknown) => {
@@ -832,6 +833,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       toolResultBudget: { perResultChars: 8_000, totalChars: 32_000 },
       onEvent: async (event) => {
         if (event.type === "tool_started") {
+          if (/computer[-_.]use/i.test(event.tool)) noteActiveDesktopTool(options.dataDirectory, conversationId, event.tool);
           const inputSummary = summarizeArguments(event.arguments);
           options.onToolEvent?.({ phase: "started", toolCallId: event.toolCallId, tool: event.tool });
           await recordNativeToolStarted(turn, {
