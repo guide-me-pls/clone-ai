@@ -23,10 +23,11 @@ test("the computer-use installer lists the visual and takeover tools for multipl
   const server = JSON.parse(output) as { args: string[]; tools: Array<{ name: string; risk: string }> };
   assert.deepEqual(server.args, ["com.apple.Calculator,com.apple.TextEdit"]);
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
-    "click", "highlight", "press", "press_key", "screenshot", "scroll", "set_text", "snapshot",
+    "act", "click", "highlight", "press", "press_key", "screenshot", "scroll", "set_text", "snapshot",
   ]);
   assert.equal(server.tools.find((tool) => tool.name === "screenshot")?.risk, "read");
   assert.equal(server.tools.find((tool) => tool.name === "click")?.risk, "write");
+  assert.equal(server.tools.find((tool) => tool.name === "act")?.risk, "write");
 });
 
 test("computer-use guidance names screenshots, coordinates, keys and takeover priority", async (t) => {
@@ -39,6 +40,7 @@ test("computer-use guidance names screenshots, coordinates, keys and takeover pr
         { name: "press", risk: "write" }, { name: "set_text", risk: "write" },
         { name: "click", risk: "write" }, { name: "scroll", risk: "write" },
         { name: "press_key", risk: "write" }, { name: "highlight", risk: "read" },
+        { name: "act", risk: "write" },
       ],
     }],
   }));
@@ -47,7 +49,20 @@ test("computer-use guidance names screenshots, coordinates, keys and takeover pr
   assert.match(text, /computer-use\.click/);
   assert.match(text, /computer-use\.press_key/);
   assert.match(text, /computer-use\.highlight/);
+  assert.match(text, /computer-use\.act call instead of one call per action/);
   assert.match(text, /takes priority/);
+});
+
+test("the batch tool is declared with its cap and stop-at-first-failure rule", async (t) => {
+  const directory = await temporary(t, "clone-ai-computer-batch-");
+  await writeFile(join(directory, MCP_CONFIG_FILE), JSON.stringify({
+    servers: [{
+      id: "computer-use", enabled: true, transport: "stdio", command: "/bin/true", args: ["com.apple.Calculator"],
+      tools: [{ name: "snapshot", risk: "read" }, { name: "act", risk: "write" }],
+    }],
+  }));
+  const text = (await acceptanceGuidance(directory, directory)).join("\n");
+  assert.match(text, /one model round covers the whole sequence/);
 });
 
 test("a global Playwright server exposes read-only visual observation guidance", async (t) => {
