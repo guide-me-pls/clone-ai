@@ -32,6 +32,12 @@ letters so phrases such as `column A is 42` no longer parse as `IS42`.
 
 ### 电子表格标签预检不再误触非表格请求
 
+Unit tests for `table_label_point` now inject OCR TSV fixtures instead of
+calling a system `tesseract` binary, fixing CI on runners without Tesseract.
+
+`table_label_point` 的单元测试改为注入 OCR TSV fixture，不再调用系统 `tesseract`
+二进制，修复未安装 Tesseract 的 CI 环境。
+
 `shouldAutoResolveTableLabel` 改用严格的表格标签语法并先提取目标指令。对全部 564 条
 上游 OSWorld-G 指令审计后，误预检从 **13 降为 0**，只保留 3 道真实行列标签题。单元格
 引用现在要求大写列字母，`column A is 42` 不再被误读成 `IS42`。

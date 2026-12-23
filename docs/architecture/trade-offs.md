@@ -13352,3 +13352,25 @@ dependency when the model can already see the enlarged crop.
 brutal/development A/B shows lower hit@1 than free-form coordinate replies, if
 models confuse `displayPoint` with original-image pixels often enough to lower
 accuracy, or if the commit semantics block legitimate second-target requests.
+
+## 2026-12-23 — Unit tests inject OCR fixtures instead of requiring system Tesseract
+
+**Decision.** Keep every `table_label_point` unit test on the injected `ocr`
+adapter with deterministic TSV fixtures; real Tesseract validation belongs in
+live benchmark runs and the optimization log, not in `npm test`.
+
+**Evidence.** PR #63 and PR #65 CI both failed on
+`test/table-label-point.test.ts` (`isError: true`) because GitHub's Ubuntu
+runner has no `tesseract` binary, while local macOS development passed. Running
+the tests with `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract` now passes 6/6,
+proving no test shells out to a system OCR binary.
+
+**Alternatives rejected.** (a) Install Tesseract in GitHub Actions. That adds
+CI time and package drift for unit tests that already have an explicit adapter
+seam. (b) Skip the test when Tesseract is absent. That hides contract coverage.
+(c) Mock `child_process.spawn` globally. That is fragile across parallel tests;
+the `ocr` option already isolates the boundary cleanly.
+
+**Reversal condition.** Reconsider only if the project adds a dedicated
+Linux-CI integration job that installs Tesseract and runs a separately labeled
+`live-ocr` suite; unit tests stay hermetic.
