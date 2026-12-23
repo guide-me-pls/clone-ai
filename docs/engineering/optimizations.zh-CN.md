@@ -592,6 +592,20 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— 边缘感知指引把 brutal grounding 从 14/20 提升到 16/20
+
+- **目标 / 假设：** brutal tier 的失败共享四条“语言到几何”链路：面板收合箭头与应用窗口控件、方向滚动与任意滚动区域、行列选择与数据单元格、列标题与重复的数据标签。为这些链路增加条件式指引，应在不改变无关图标题的前提下改善新 tier。
+- **取舍：** [图片指引区分边缘控件与表头](../architecture/trade-offs.zh-CN.md#2026-12-22--图片指引区分边缘控件与表头)。
+- **变更：** `imageAttachmentGuidance` 新增四组条件规则：面板/侧栏/工具菜单收合；滚动方向与菜单自动滚动；整行/整列选择；具名列标题。测试断言中英文触发词都存在，并断言简单齿轮图标请求不会收到任何新规则。
+- **Eval：** `node --experimental-strip-types --test test/view-image.test.ts test/table-cell-point.test.ts` → **11/11**；完整 `npm test` → **1805/1805**；`npm run typecheck` 通过；`npm run lint:tests` → **221 files clean**；`npm run gate` → **PASS**（基线未变）。
+- **Benchmark run —— brutal 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json`。hit@1 **16/20（80%，95% CI 0.584–0.919）**，尝试 **30/40（75%，CI 0.598–0.858）**，格式 **39/40**，全过率 **70%**，方差 **0.1625**，工具错误 **1**，平均 **18,313 ms**，p50 **9,375 ms**。
+- **Benchmark run —— brutal 之前：** 固定基线 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-59-30-247Z.json`：hit@1 **14/20（70%）**，尝试 **29/40（72.5%）**，全过率 **65%**，平均 **17,460 ms**，p50 **9,164 ms**。最明显的固定链路是向上滚动：`y0QOfLzvdu-0` 从 0/2 提升到 2/2。
+- **回归矩阵：** 开发集在 `grounding-clone-ai-2026-12-22T10-38-48-170Z.json` 保持 **20/20 hit@1**。一次完整 hard 采样为 17/20（`grounding-clone-ai-2026-12-22T10-32-02-179Z.json`），但受影响的两条 prompt 不包含任何新规则。对这两题做受控 5 次 A/B：冻结基线 **9/10**（`...10-40-59-297Z.json`、`...10-41-56-234Z.json`），本版本 **9/10**（`...10-42-53-983Z.json`、`...10-43-39-831Z.json`）。hard 差异是采样波动，不是因果回退。
+- **执行链路：** 把 7 张失败图的目标框与实际落点叠图检查，归并为语义链路；先写取舍，再加条件规则与中英文/非触发测试；先跑 14 次定向复测，再跑完整 40 次 brutal。第一次 hard 全量出现两条变化 prompt 后，用冻结提交做受控 A/B 隔离，再决定保留。
+- **优点：** brutal hit@1 14/20 → 16/20，尝试 29/40 → 30/40；开发集保持满分；规则按条件启用，无关齿轮查询不受影响。向上滚动、一次整行选择和一次滚动触发题已通过。
+- **缺点 / 下次：** 面板手柄与列标题语义仍不稳定；提示词无法可靠识别 7×73 px 的灰色边缘手柄，也难以区分表头与下一数据行。下一步应做确定性的 affordance/文本标签工具，而不是继续加压 prompt。一次 180s 超时仍拉高延迟。
+- **推翻条件：** 如果受控运行在触发规则的 prompt 上出现可重复回退，或点名的失败没有一起改善，就删除或收窄相应规则。剩余面板与表格标签题转向确定性几何或 OCR 工具。
+
 ### 2026-12-22 —— Brutal grounding tier 在 19/20 之下恢复提升空间
 
 - **目标 / 假设：** 现有开发集为 20/20、hard 为 19/20，而 hard 唯一剩余失败来自歧义标注。第三个 tier 应在未使用的官方截图上暴露可重复的语义失败，同时不改标注框或容差。

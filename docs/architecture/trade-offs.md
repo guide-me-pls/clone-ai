@@ -14262,3 +14262,37 @@ repeatable agent behavior, or if the selected cases do not cover materially
 different failure modes from the hard tier. Revisit a case only with upstream
 annotation evidence or a separately documented correction; never widen a box
 to make the score improve.
+
+## 2026-12-22 — Image guidance disambiguates edge controls and table headers
+
+**Decision.** Extend query-aware image guidance with four conditional,
+general rule families: panel collapse/expand arrows belong to the panel edge
+rather than app-window controls; scroll-up/down and menu auto-scroll target a
+track above/below the thumb or the narrow edge trigger; selecting a whole row
+or column means its header handle; and a named column header means the title
+cell above the data body even when the label repeats below.
+
+**Evidence.** The 20-case brutal baseline scores 14/20 hit@1 and 29/40
+attempts. Two collapse requests both click a top-right close control instead of
+the right-edge chevrons at the panel boundary. The terminal scroll-up request
+clicks the lower track, while the menu auto-scroll request clicks menu content
+instead of the narrow right-edge strip. "Select the entire row" clicks the data
+cell containing `42` rather than the left row header, and the `Apr` column
+request lands one data row below the header. These are shared interpretation
+chains across different applications, not benchmark-specific wording.
+
+**Alternatives rejected.** (a) Add pixel/CV heuristics for panel and scrollbar
+geometry now. They would invent thresholds before measuring whether the
+semantic cue is sufficient and add another image-processing surface. (b) Tune
+the benchmark prompt or boxes. That hides the error. (c) Make all image prompts
+longer. The rules are conditional so ordinary icon questions remain unchanged.
+(d) Add a new tool per failure family. The baseline must first show that
+`view_image` plus general interpretation still fails before adding deterministic
+solver machinery.
+
+**Reversal condition.** Remove or narrow a rule if a matched run shows a
+repeatable regression on prompts that trigger it, if unrelated image prompts
+become more verbose or less grounded, or if the named brutal failures do not
+improve together. Revisit a deterministic geometry tool only after these rules
+still leave a stable failure above 17/20. Do not reverse based on one noisy
+case whose prompt does not trigger the rule.

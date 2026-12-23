@@ -227,6 +227,12 @@
 - **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— 边缘感知指引把 brutal grounding 提升到 16/20
+
+- **主张。** 针对面板边缘、方向滚动、行列标题选择与具名列标题的条件式图片指引，把 brutal grounding tier 从 **14/20 hit@1（70%）**、**29/40 尝试（72.5%）**提升到 **16/20（80%）**、**30/40（75%）**，同时开发集保持 **20/20**。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json`——16/20，95% CI 0.584–0.919；尝试 30/40，CI 0.598–0.858；格式 39/40；全过率 70%；方差 0.1625。Brutal 之前：`grounding-clone-ai-2026-12-22T09-59-30-247Z.json`——14/20、29/40、全过率 65%。开发集：`grounding-clone-ai-2026-12-22T10-38-48-170Z.json`——**20/20**。一次完整 hard 采样为 17/20，但对两条变化 prompt 的受控 5 次 A/B 中，冻结基线与本版本都是 **9/10**。完整测试 **1805/1805**，typecheck、lint、gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--图片指引区分边缘控件与表头) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--边缘感知指引把-brutal-grounding-从-1420-提升到-1620)。
+
 ## 2026-12-22 —— Finder 类似最小 PATH 下也能解析本地 OCR Tesseract
 
 - **主张。** `table_cell_point` 不再依赖开发 shell 的 PATH：只有 `/usr/bin:/bin` 时，解析器可找到 `/opt/homebrew/bin/tesseract`；显式 `CLONE_AI_TESSERACT_BIN` 具有权威性，不可执行时会明确失败。

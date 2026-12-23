@@ -459,6 +459,20 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Edge-aware image guidance raises brutal grounding to 16/20
+
+Image turns now distinguish panel-edge collapse arrows from window controls,
+direction-aware scrollbar tracks and menu auto-scroll strips, spreadsheet row
+and column header handles, and named column headers that repeat in data rows.
+Brutal grounding rises from **14/20 to 16/20 hit@1** and **29/40 to 30/40
+attempts**; development stays **20/20**.
+
+### 边缘感知图片指引把 brutal grounding 提升到 16/20
+
+图片回合现在区分面板边缘收合箭头与窗口控件、带方向的滚动轨道与菜单自动滚动条、电子表格
+行列标题手柄，以及会在数据行重复出现的列标题。Brutal grounding 从 **14/20 提升到
+16/20 hit@1**，尝试从 **29/40 提升到 30/40**；开发集保持 **20/20**。
+
 ### Grounding adds a disjoint 20-case brutal tier
 
 Added `manifest.brutal.json`, selected from 60 visually reviewed, previously
