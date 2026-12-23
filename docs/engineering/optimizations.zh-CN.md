@@ -29,6 +29,9 @@
   - 自修复负结果（保留失败记录，未合入）：
     - `prose` 只读文字回答证据（分支 `rsi/auto-fix-20261223T0805`）：让非 `direct_response` 的 `read_only` 步骤也在纯文字回答时产出 `observation`，破坏了既有测试 `test/regression/direct-response-evidence.test.ts`（明确要求 `research` 能力且无文件证据时必须 `failed`，防放宽证据门禁）。按规则保留失败记录并停止，未手工改写。
     - 自然语言内容标准误判（`src/core/verification.ts:236`，保护文件）：``settings.ts 包含 "timeout = 30"`` 或 `settings.ts 中 timeout 的值为 30 秒` 这类没有 `文件`/`更新` 等 `FILE_INTENT` 词的裸文件名标准，解析出的 `mustContain` 期望为 `[]`，默认核验器仍会放过写成 `20` 的错误内容。本轮未改动该保护文件，列为明确遗留风险。
+- 自举脚手架对 `src/repair/repair-lane.ts` 的改动仅留在隔离修复环境（`/private/tmp/clone-repair-repo`）中，交付的产品代码里已恢复原状，不混入未经验证的通道改动。
+- 第 4 个自修复成功项：`rsi/auto-fix-20261223T0841`（提交 `1e5cd84`），修改 `src/planning/source-edit-request.ts`，使 `sourceRequestChecks` 在已安装 `test` 且未要求跳过测试时默认返回 `["test"]`；保留 `SKIP_TESTS` 与未安装测试时返回 `[]`。通过 `test/run-main-query.test.ts` 与 `test/project-workspace-tools.test.ts`（27/27）。
+
 - **Benchmark run —— 真实历史公司缺陷（`doc_translate`，第一轮，不含 `rsi/auto-fix-20261223T0841`）：**
   - 命令：在 `/private/tmp/clone-company-runner`（干净 `2cef1ca` 导出）与 `/private/tmp/clone-company-runner-after`（默认检查补丁合入前）执行 `CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_NATIVE_REASONING_EFFORT=low CLONE_AI_NATIVE_TIMEOUT_MS=180000 CLONE_AI_NATIVE_MAX_TOKENS=16384 EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=low CASE_TIMEOUT_MS=480000 node --experimental-strip-types eval-company.mjs`。每题把 `/Users/qihoo/work/doc_translate` 克隆到 `/private/tmp` 一次性检出（修复提交的父提交），通过 HTTP `POST /api/main-agent/query` 发给 `startCompanionServer`（默认 `allow_all` 权限 + `agent-exec` `test` 检查）；评分在独立的裁判临时目录里放入修复提交自带的测试文件（这些测试从不出现在 Agent 工作区）运行 pytest。
   - Provider / 模型 / 强度：本机 Magpie 网关（`http://127.0.0.1:3425`），`my-provider/deepseek/deepseek-v4.1-flash`，`effort: low`。机器：macOS arm64，Node 26.8.1（主机上另有并发的无关 PG pytest 负载）。

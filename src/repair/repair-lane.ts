@@ -50,8 +50,6 @@ import { createRuntimeAssembly, type RuntimeAssembly } from "../core/runtime-fac
 import { WorkerSettingsStore } from "../config/worker-settings.ts";
 import { tracesDirectory, type FailedTrace } from "../audit/failed-traces.ts";
 import { createConfiguredAgentRegistry } from "../workers/configured-worker-registry.ts";
-import { createConfiguredNativeWorker, fileTools } from "../workers/native-worker-factory.ts";
-import { StaticAgentRegistry } from "../workers/static-worker-registry.ts";
 import {
   commitRepair,
   compareHashes,
@@ -177,16 +175,7 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
   const now = options.now ?? new Date();
   const dataDirectory = resolve(options.dataDirectory);
   const reportDirectory = resolve(options.reportDirectory ?? join(dataDirectory, "rsi"));
-  const baseCommand = options.run ?? runCommand;
-  // Gate child processes run the repository's own tests, which legitimately overwrite fixtures.
-  // 闸门子进程运行仓库自身的测试，测试中会合法覆盖夹具文件。
-  const command: CommandRunner = (binary, args, cwd) => {
-    const saved = process.env.CLONE_AI_NATIVE_WRITE_FILE;
-    delete process.env.CLONE_AI_NATIVE_WRITE_FILE;
-    return baseCommand(binary, args, cwd).finally(() => {
-      if (saved !== undefined) process.env.CLONE_AI_NATIVE_WRITE_FILE = saved;
-    });
-  };
+  const command = options.run ?? runCommand;
   await mkdir(reportDirectory, { recursive: true });
 
   const state = await loadState(reportDirectory);
@@ -213,9 +202,6 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
   let worktree: RepairWorktree | undefined;
   let assembly: RuntimeAssembly | undefined;
   let fixed = false;
-  const hostWriteMode = process.env.CLONE_AI_NATIVE_WRITE_FILE;
-  const hostMaxRounds = process.env.CLONE_AI_NATIVE_MAX_ROUNDS;
-  if (hostMaxRounds === undefined) process.env.CLONE_AI_NATIVE_MAX_ROUNDS = "16";
   try {
     worktree = await createRepairWorktree({
       repo: options.repo,
@@ -260,26 +246,11 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
     if (options.agentId !== undefined && !settings.some((agent) => agent.id === options.agentId && agent.enabled)) {
       throw new Error(`No enabled worker "${options.agentId}" can run the repair; configure one in ${join(dataDirectory, "settings.json")}.`);
     }
-    // Repair workers edit source while the lane's gates run the tests. Giving them run_tests
-    // causes unscoped test runs after every edit (and loops on unrelated failures).
-    // 修复 Worker 专注改代码，测试统一交给通道闸门执行，避免每次写入都触发全仓测试循环。
-    const repairTools = fileTools({ writeFileMode: "refuse-existing" }).filter((tool) => tool.name !== "run_tests");
-    const defaultNative = options.registry === undefined
-      ? createConfiguredNativeWorker(process.env, worktree.path, {
-          id: settings.find((agent) => agent.enabled)?.id ?? "worker",
-          label: "Repair worker",
-          dataDirectory,
-          workCapabilities: ["drafting", "filesystem_read", "filesystem_write"],
-          tools: repairTools,
-        })
-      : undefined;
-    const registry = options.registry ?? (defaultNative !== undefined
-      ? new StaticAgentRegistry([defaultNative])
-      : await createConfiguredAgentRegistry(settings, {
-          dataDirectory,
-          workspacePath: worktree.path,
-          failureCatalog: assembly.failureCatalog,
-        }));
+    const registry = options.registry ?? await createConfiguredAgentRegistry(settings, {
+      dataDirectory,
+      workspacePath: worktree.path,
+      failureCatalog: assembly.failureCatalog,
+    });
     const agentId = options.agentId ?? await defaultRepairAgent(dataDirectory, registry);
     // The worker must exist before a trigger is accepted: an accepted run that
     // can never dispatch is worse than an immediate, explainable refusal.
@@ -345,10 +316,6 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
     await writeReport(failed);
     return failed;
   } finally {
-    if (hostWriteMode === undefined) delete process.env.CLONE_AI_NATIVE_WRITE_FILE;
-    else process.env.CLONE_AI_NATIVE_WRITE_FILE = hostWriteMode;
-    if (hostMaxRounds === undefined) delete process.env.CLONE_AI_NATIVE_MAX_ROUNDS;
-    else process.env.CLONE_AI_NATIVE_MAX_ROUNDS = hostMaxRounds;
     assembly?.close();
     // A successful repair's worktree is disposable; one that stopped at a gate is
     // not, because the material the owner needs — the red case, the rejected

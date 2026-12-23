@@ -14,6 +14,7 @@ Three defects fixed through Clone AI's own gated repair lane are merged:
 - `run_tests` now runs pytest with the project's `.venv` interpreter when present (branch `rsi/auto-fix-20261223T0803`), instead of global `python3` that lacks project dependencies.
 - Editing `.md` documentation no longer triggers an unscoped workspace test run after every write (branch `rsi/auto-fix-20261223T0804`).
 - When a step carries an `Approved check`, the Worker is refused permission to edit test files so it cannot write its own weaker passing tests (branch `rsi/auto-fix-20261223T0812`).
+- `proposeSourceDelivery` defaults to the installed `Approved check: test` when one is configured (branch `rsi/auto-fix-20261223T0841`), instead of the prose placeholder `"Deliver the requested source edit."`.
 
 ### 按运行记录文件变更、安全撤销/重做与经核验的源码交付
 
@@ -22,6 +23,7 @@ Three defects fixed through Clone AI's own gated repair lane are merged:
 三个缺陷由 Clone AI 自己的带闸门修复通道产出并合入：
 - `run_tests` 在项目存在 `.venv` 时使用其解释器运行 pytest（分支 `rsi/auto-fix-20261223T0803`），不再使用缺少项目依赖的全局 `python3`。
 - 编辑 `.md` 文档不再在每次写入后触发全仓测试（分支 `rsi/auto-fix-20261223T0804`）。
+- `proposeSourceDelivery` 在已安装 `test` 检查时默认挂载 `Approved check: test`（分支 `rsi/auto-fix-20261223T0841`），不再使用 `"Deliver the requested source edit."` 纯文字占位标准。
 - 步骤带有 `Approved check` 时，Worker 修改测试文件会被直接拒绝，防止自己写一份更弱的测试让自己通过（分支 `rsi/auto-fix-20261223T0812`）。
 
 ### Closed-loop computer-use benchmark and opt-in interactive MCP tools for the Main Agent
