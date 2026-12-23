@@ -459,6 +459,19 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Tight 64 px view_image crops raise hard grounding to 15/20
+
+`view_image` now preserves explicit crops down to 64 px per side and guides a
+second tight verification crop for sub-20 px targets. On the 20-case hard
+grounding tier repeat 2 rises from **13/20 to 15/20 hit@1** and **25/40 to
+32/40 attempts**; development hit@1 stays **20/20**.
+
+### 64 px 紧裁剪把 hard grounding 提升到 15/20
+
+`view_image` 现在保留最小 64 px 的显式裁剪，并引导对小于 20 px 的目标做第二次紧
+裁剪核验。20 题 hard grounding tier 的 repeat=2 从 **13/20 提升到 15/20 hit@1**，
+尝试从 **25/40 提升到 32/40**；开发集 hit@1 保持 **20/20**。
+
 ### Grounding adds a disjoint 20-case tiny-target hard tier
 
 Added `benchmark/grounding/manifest.hard.json` with 20 previously unused

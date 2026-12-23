@@ -592,6 +592,20 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20
+
+- **目标 / 假设：** hard grounding tier 的剩余失败大多是 0.4–17 px 误差，且 `view_image` 的 320 px 最小裁剪会吞掉模型主动请求的紧区域（例如 300×60 滑块带被扩成 320×320）。保留最小 64 px 的显式裁剪，并要求对小于 20 px 的目标在首次估计后做第二次紧裁剪核验，应在不降低开发集 hit@1 的前提下提高 hard tier 准确率。
+- **取舍：** [view_image 对小目标允许收紧到 64 px 的裁剪](../architecture/trade-offs.zh-CN.md#2026-12-22--view_image-对小目标允许收紧到-64-px-的裁剪)。
+- **变更：** `src/main-agent/image-crop.ts` 把 `MIN_CROP_SIDE` 从 320 降到 64（边界裁剪、2:1 长宽比、1024 px 输出和二进制裁剪逻辑不变）。`src/main-agent/tools/view-image.ts` 说明支持 64 px 紧裁剪，并提示模型对小于约 20 px 的目标做第二次紧裁剪核验；三次裁剪上限与仅保留最新裁剪图的链路不变。更新 `test/view-image.test.ts` 期望与 grounding 双语 README。
+- **Eval：** `node --experimental-strip-types --test test/view-image.test.ts` → **7/7**；完整 `npm test` → **1800/1800**；`npm run typecheck` 通过；`npm run lint:tests` → **220 files clean**；`npm run gate` → **PASS**（基线未变）。
+- **Benchmark run —— hard 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.hard.json --out benchmark/results/grounding`；模型 `my-provider/deepseek/deepseek-v4.1-flash`，强度 `high`，Provider 默认采样；`clone-grounding-hard` 版本 `2026-12-22.osworld-g.hard.20`，split `hard`，20 题，repeat 2，闭区间落框 hit@1；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`。**hit@1 15/20（75%，95% CI 0.531–0.888）**，尝试 **32/40（80.0%，CI 0.652–0.895）**，格式 **40/40**，全过率 **75%**，方差 **0.135**，平均工具调用 **2.05**，工具错误 **0**，平均耗时 **14,916 ms**，p50 **8,518 ms**。剩余失败：`yqO1Wx47wE-0` 0/2、`UWWK2JG13A-2` 1/2、`o8viNr8L1u-0` 0/2、`yovSxyKnIa-0` 0/2、`Ak6Dn4Q3D8-0` 1/2。
+- **Benchmark run —— hard 之前：** 同 20 题、repeat 2、320 px 下限，结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T03-30-46-292Z.json`：hit@1 **13/20（65%，CI 0.433–0.819）**，尝试 **25/40（62.5%，CI 0.470–0.758）**，全过率 **55%**，方差 **0.197**，平均工具调用 **1.675**，工具错误 **1**，平均耗时 **16,781 ms**，p50 **8,238 ms**。
+- **Benchmark run —— 开发集之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；`clone-grounding` 版本 `2026-12-21.osworld-g.20`，split development，20 题，repeat 2；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-12-28-068Z.json`。hit@1 **20/20（100%，CI 0.839–1.000）**，尝试 **38/40（95.0%，CI 0.835–0.986）**，格式 **40/40**，全过率 **90%**，方差 **0.0225**，平均工具调用 **1.6**，工具错误 **0**，平均耗时 **8,813 ms**，p50 **5,981 ms**。下限变更前（`grounding-clone-ai-2026-12-22T02-44-52-544Z.json`）：hit@1 20/20，尝试 39/40（97.5%），平均耗时 9,990 ms，p50 6,376 ms。开发集 hit@1 未回退；尝试级少 1/40 属于重复噪声。
+- **执行链路：** 检查 hard tier 结果点与裁剪参数，确认紧请求被扩到 320 px。把下限降到 64 px 并加入二次裁剪指引，在 9 道 hard 失败题上对比强验证提示 A 与克制提示 B：A 通过 7/9，B 通过 4/9，因此保留 A。repeat=1 检查得到 hard 18/20、开发集 20/20；repeat=2 得到上面的正式结果。hard repeat=2 约 13 分钟，开发集约 7 分钟；运行器不记录精确 token/成本（逐次耗时在 JSON 中）。没有修改评分规则或 manifest 标注框。
+- **优点：** hard hit@1 13/20 → 15/20，尝试 25/40 → 32/40；全过率 55% → 75%，方差下降，工具错误 1 → 0；hard 平均延迟 16.8s → 14.9s，开发集 hit@1 保持 20/20 且平均更快。
+- **缺点 / 下次：** 剩余失败变为语义问题（`yqO1Wx47wE-0` 当前滑块手柄 vs 要求的远端；`Ak6Dn4Q3D8-0` 重播控件）或 5px 内光标/单元格精度（`yovSxyKnIa-0`、`o8viNr8L1u-0`）。继续加压提示有过拟合风险；下一步应查看剩余轨迹或加入通用坐标核验线索，而不是按题写措辞。
+- **推翻条件：** 见取舍条目；如果开发集 hit@1 低于 20/20，或 hard repeat=2 没有提升，就回退 64 px 下限。
+
 ### 2026-12-22 —— Grounding hard tier 用 20 道极小目标题打破饱和
 
 - **目标 / 假设：** 20 题开发集在 `--image-tools` 下达到 20/20 后继续调优已缺乏信号。建立一个互不重叠的 hard tier，覆盖 6–16 px 目标、光标/滑块/角点语义和密集工具栏，应能暴露开发集不再能捕获的精度与控件选择失败。

@@ -92,11 +92,11 @@ test("PNG dimensions read PNG and JPEG headers", () => {
 test("resolveCropRect clamps, expands tiny regions and limits extreme aspect ratios", () => {
   assert.deepEqual(
     resolveCropRect(1920, 1080, { x: 1855, y: 160, width: 80, height: 360 }),
-    { x: 1600, y: 160, width: 320, height: 360 },
+    { x: 1740, y: 160, width: 180, height: 360 },
   );
   assert.deepEqual(
     resolveCropRect(1920, 1080, { x: 400, y: 300, width: 60, height: 80 }),
-    { x: 270, y: 180, width: 320, height: 320 },
+    { x: 398, y: 300, width: 64, height: 80 },
   );
   assert.throws(
     () => resolveCropRect(640, 480, { x: 1000, y: 900, width: 50, height: 50 }),
@@ -111,7 +111,7 @@ test("resolveCropRect clamps, expands tiny regions and limits extreme aspect rat
 test("cropAndEnlargePng returns a larger RGB or RGBA PNG with exact mapping inputs", () => {
   const rgb = makePng(640, 480, 3, (x, y) => (x >= 300 && x < 340 && y >= 200 && y < 240 ? [255, 0, 0] : [255, 255, 255]));
   const cropped = cropAndEnlargePng(rgb, { x: 260, y: 160, width: 120, height: 120 });
-  assert.deepEqual(cropped.crop, { x: 160, y: 60, width: 320, height: 320 });
+  assert.deepEqual(cropped.crop, { x: 260, y: 160, width: 120, height: 120 });
   assert.deepEqual(cropped.output, { width: 1024, height: 1024 });
   assert.deepEqual(pngDimensions(cropped.data), { width: 1024, height: 1024 });
   const decodedOutput = Buffer.from(cropped.data, "base64");
@@ -136,8 +136,8 @@ test("view_image inspects only attachments, validates crops and returns a coordi
   const cropped = await tool.run({ attachment: 1, x: 200, y: 160, width: 64, height: 64 }, context);
   assert.equal(cropped.isError, undefined);
   assert.equal(cropped.images?.length, 1);
-  assert.match(cropped.content, /original_x = 72 \+ display_x \* 0\.312500/);
-  assert.match(cropped.content, /original_y = 32 \+ display_y \* 0\.312500/);
+  assert.match(cropped.content, /original_x = 200 \+ display_x \* 0\.062500/);
+  assert.match(cropped.content, /original_y = 160 \+ display_y \* 0\.062500/);
 
   const missing = await tool.run({ attachment: 2, x: 0, y: 0, width: 20, height: 20 }, context);
   assert.equal(missing.isError, true);

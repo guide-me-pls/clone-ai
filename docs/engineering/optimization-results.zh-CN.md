@@ -227,6 +227,12 @@
 - **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20，开发集 hit@1 不回退
+
+- **主张。** 允许显式 `view_image` 裁剪小到 64 px，并要求对小于 20 px 的目标做第二次紧裁剪核验后，20 题 hard grounding tier 在 repeat 2 下从 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**提升到 **15/20（75%）**、**32/40（80%）**；工具错误降到 0，hard 平均耗时从 16.8s 降到 14.9s。开发集 hit@1 保持 **20/20**。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——hit@1 **15/20**，95% Wilson 区间 0.531–0.888；尝试 **32/40（80.0%，CI 0.652–0.895）**；全过率 75%；格式 40/40；中位 8.5s、平均 14.9s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T03-30-46-292Z.json`——13/20、25/40、全过率 55%、工具错误 1。开发集之后：`grounding-clone-ai-2026-12-22T04-12-28-068Z.json`——hit@1 **20/20（CI 0.839–1.000）**，尝试 38/40（95%），平均 8.8s，中位 6.0s，工具错误 0；之前：20/20 hit@1、39/40 尝试、平均 10.0s、中位 6.4s。确定性检查：`npm test` **1800/1800**、typecheck、`lint:tests` 220 文件、`gate` PASS。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— `view_image` 把 OSWorld-G grounding 从 11/20 提升到 20/20
 
 - **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。

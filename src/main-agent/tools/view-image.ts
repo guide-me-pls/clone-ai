@@ -67,7 +67,7 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
     name: "view_image",
     description:
       "Inspect an image attached to this turn, optionally cropping and enlarging a region in original pixel coordinates. "
-      + "Use this for tiny icons, fine text, or exact point coordinates. Prefer one crop around your best estimate; call it again only if the target is genuinely absent or ambiguous, and answer as soon as it is clear. "
+      + "Use this for tiny icons, fine text, or exact point coordinates. Start with a region around your best estimate; for targets under about 20 px (slider ends, cursors, cell corners), inspect a second tight crop around your first estimate to verify the exact coordinate before answering. Tight crops down to 64 px are supported, with at most three crops per turn. "
       + "The tool is read-only and can only see attachments from this turn.",
     parameters: {
       type: "object",
@@ -150,7 +150,7 @@ export function imageAttachmentGuidance(
   return [
     "Image attachments in this turn:",
     ...entries,
-    "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn, and answer as soon as the target is clear.",
+    "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn; for targets smaller than about 20 px, verify with a second tight crop centered on your first estimate before answering, and answer as soon as the target is clear.",
     "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
     "- Do not call view_image for ordinary high-level questions that are already clear from the attached image.",
   ].join("\n");

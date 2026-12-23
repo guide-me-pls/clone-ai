@@ -33,15 +33,16 @@ Pi 显式禁用工具。不传 `--image-tools` 时，Clone AI 会带 `--no-image
 原始单轮基线不会获得 `view_image`。
 
 `--image-tools` 是可选的 Clone AI harness 模式。模型可以对本回合内存附件调用只读
-`view_image`：工具会裁剪并扩展过小或过窄的区域，把 PNG 长边最多放大到 1024 px，返回
-显示坐标到原图坐标的精确映射，并在三次裁剪后不再向模型提供该工具。Provider 链路上只有
-最新一张裁剪图保留为图片片段，旧裁剪只保留映射文字。报告记录 `imageTools`、hit@1、
+`view_image`：工具会裁剪并扩展极小或过窄的区域，保留每边最小 64 px 的显式裁剪，把 PNG
+长边最多放大到 1024 px，返回显示坐标到原图坐标的精确映射，并在三次裁剪后不再向模型提供
+该工具。Provider 链路上只有最新一张裁剪图保留为图片片段，旧裁剪只保留映射文字。报告记录
+`imageTools`、hit@1、
 尝试级通过率、Wilson 区间、格式解析率、`toolCallRate`、`averageToolCalls`、
 `toolErrors`、`averageDurationMs`、`p50DurationMs`、分维度检查与 pass^k 一致性。
 
 ## 上游来源
 
-- OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题切片，
-  署名与许可见 [NOTICE.md](NOTICE.md)。
+- OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片与
+  20 题 hard tier，署名与许可见 [NOTICE.md](NOTICE.md)。
 - ScreenSpot / ScreenSpot-Pro、OSWorld-G 与 OSWorld——schema 继续兼容它们的标注，
   可供后续切片使用。
