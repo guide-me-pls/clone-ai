@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
+import { readMagpieUsageWindow, summarizeUpstreamMix } from "../upstream-audit.mjs";
 import { findChromeBinary, launchBrowserSession } from "../computer-use/cdp.mjs";
 import { pixelToolDeclarations } from "../computer-use/tools.mjs";
 import { createPixelToolExecutor } from "../computer-use/tools.mjs";
@@ -53,6 +54,9 @@ const CU_DECLARATIONS = [
 ];
 
 export async function main() {
+  const benchmarkStartedAtMs = Date.now();
+  const magpieUsagePath = process.env.MAGPIE_USAGE_LOG ?? `${process.env.HOME ?? ""}/.config/magpie/usage.jsonl`;
+  const benchmarkRunTag = `clone-bench-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const agent = flag("agent", "");
   const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
   const effort = flag("effort", "high");
@@ -61,7 +65,8 @@ export async function main() {
   const concurrency = Math.max(1, Math.min(4, Number(flag("concurrency", "1"))));
   const timeoutMs = Number(flag("timeout-ms", "420000"));
   const imageTools = agent === "clone-ai" && !args.includes("--no-image-tools");
-  const mcpWriteTools = agent === "clone-ai" && args.includes("--mcp-write-tools");
+  const mcpWriteTools = agent === "clone-ai" && (args.includes("--mcp-write-tools") || args.includes("--pixel-only"));
+  const pixelOnly = agent === "clone-ai" && !args.includes("--no-pixel-only");
   const savePiTrace = args.includes("--save-pi-trace");
   const suite = flag("suite");
   const manifestPath = flag("manifest");
@@ -158,6 +163,8 @@ export async function main() {
           "--timeout-ms", String(timeoutMs - 10000),
           ...(imageTools ? [] : ["--no-image-tools"]),
           ...(mcpWriteTools ? ["--mcp-write-tools"] : []),
+          ...(pixelOnly ? ["--pixel-only"] : []),
+          "--request-tag", benchmarkRunTag,
         ], { cwd: workspaceDir, env: { ...serverEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true });
         const result = await runChildToEnd(child, { timeoutMs });
         timedOut = result.timedOut; exitCode = result.code;
@@ -175,6 +182,7 @@ export async function main() {
               baseUrl: (process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425").replace(/\/+$/, ""),
               models: [{
                 id: model, name: model, reasoning: true, input: ["text", "image"],
+                headers: { "user-agent": benchmarkRunTag },
                 contextWindow: 1_048_576, maxTokens: 32_768,
                 cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
               }],
@@ -211,9 +219,10 @@ export async function main() {
         const mcpBlock = [
           "", "[mcp_servers.cu]", `command = ${tomlStr(process.execPath)}`,
           `args = [${serverArgs.map(tomlStr).join(", ")}]`,
-          'default_tools_approval_mode = "approve"', "",
+          'default_tools_approval_mode = "approve"',
         ].join("\n");
-        await writeFile(join(codexHome, "config.toml"), `${baseCfg.replaceAll(base.home, codexHome)}${mcpBlock}`, "utf8");
+        const baseCfgLocal = baseCfg.replaceAll(base.home, codexHome).replace("[model_providers.magpie.http_headers]\n", `[model_providers.magpie.http_headers]\n"user-agent" = ${JSON.stringify(benchmarkRunTag)}\n`);
+        await writeFile(join(codexHome, "config.toml"), `${baseCfgLocal}${mcpBlock}`, "utf8");
         const catalog = join(base.home, "magpie-models.json");
         if (existsSync(catalog)) await copyFile(catalog, join(codexHome, "magpie-models.json"));
         await base.cleanup();
@@ -347,6 +356,8 @@ export async function main() {
     concurrency,
     imageTools,
     mcpWriteTools,
+    pixelOnly,
+    upstreamMix: summarizeUpstreamMix(await readMagpieUsageWindow(magpieUsagePath, benchmarkStartedAtMs - 120_000, Date.now() + 120_000, benchmarkRunTag)),
     timeoutMs,
     passAt1: firstPass.filter(Boolean).length / firstPass.length,
     passAt1Interval: firstInterval,

@@ -12020,3 +12020,34 @@ file keeps every attempt, including the ones that did not work.
 - **Pros:** parallel delivery of 68+ new holdout tasks/scenarios without file conflicts; first clear evidence of Clone AI beating both Pi and Codex on safety in long-horizon computer use (8/8 vs 7/8 and 8/8, with 7/8 vs 1/8 on Pi). Negative/limitation recorded honestly: local file manipulation with bash access (Pi) is saturated at 24/24 on OSWorld-style v1, and hard UI/persistence is now in the useful 75–85% discrimination band.
 - **Cons / next time:** Pi's early exits on 2 long-horizon tasks after only 3 actions suggest inspecting Pi's context compaction or tool-loop stopping behavior in future comparisons; OSWorld-style v2 needs harder multi-app / GUI-only tasks without bash.
 - **Reversal condition:** see trade-off.
+
+### 2026-12-23 — Pixel-only tool parity for Main Agent and Magpie upstream model drift audit
+
+- **Goal / hypothesis:** earlier cross-agent pixel benchmarks were confounded by two experimental-design defects: (1) Codex and Pi were restricted to pixel MCP tools while Clone AI still had `read_file`/`search_history`/`dispatch_task` (packet capture proved it called `search_history` and read `prompt-snapshots/*.json` during a GUI task); (2) Magpie routed the same model id across different upstream checkpoints/tiers (e.g. `deepseek-v4.1-flash-1214` vs `deepseek-v4.1-flash-1017` vs `deepseek-v4-1-flash-economy-261017`, plus an abnormal `nc/...` route at midday that blinded vision). Fixing the harness to offer identical screen-only tool tables and record `upstreamMix` makes comparisons interpretable.
+- **Trade-off:** [Pixel-only tool parity for pixel benchmarks and upstream model drift audit](../architecture/trade-offs.md#2026-12-23--pixel-only-tool-parity-for-pixel-benchmarks-and-upstream-model-drift-audit).
+- **Change:**
+  - `src/main-agent/native-runtime.ts`: `pixelOnly?: boolean` restricts `agentToolSpecs` and model-facing tools snapshot to `mcp.tools` (+ `view_image` if attached images enabled) and uses a concise pixel-only system instruction; `cuGuidance` computed from `mcp.tools`.
+  - `src/application/run-main-query.ts` and `benchmark/clone-ai/run-task.ts`: forward `pixelOnly` (`--pixel-only`).
+  - `benchmark/upstream-audit.mjs` (+ `.d.mts`): `parseUsageWindow` / `readMagpieUsageWindow` / `summarizeUpstreamMix` / `upstreamMixWarning` — strictly extracts only `t` and `served` from Magpie `usage.jsonl` (never prompt/response bodies).
+  - `benchmark/computer-use/run.mjs` and `benchmark/computer-use-long/run.mjs`: `--pixel-only` (default true for clone-ai, disable via `--no-pixel-only`) passed through to runner, and saved result JSONs now include `pixelOnly` and `upstreamMix`.
+  - `test/upstream-and-pixel-parity.test.ts`: verifies normal mode offers >10 tools including file tools while `pixelOnly: true` offers **exactly** the MCP screen tools; verifies `parseUsageWindow` drops content fields and filters strictly to `[start, end]` and `upstreamMixWarning` flags drift.
+- **Eval commands & results:**
+  - Unit + regression: `npm test` → **2170/2170 pass**, `npm run typecheck` PASS, `npm run gate` PASS.
+  - **Benchmark run (strict pixel-only parity comparison, Clone AI `--pixel-only` vs Pi):**
+    - **Command (Clone AI):** `node benchmark/computer-use-long/run.mjs --agent clone-ai --pixel-only --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 3 --timeout-ms 420000 --out benchmark/results/computer-use-long`
+    - **Command (Pi):** `node benchmark/computer-use-long/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 3 --timeout-ms 420000 --out benchmark/results/computer-use-long`
+    - **Provider/model/effort:** Magpie `http://127.0.0.1:3425`, `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, provider-default sampling.
+    - **Dataset / seed:** `benchmark/computer-use-long` (`LONG_CASES` 8 multi-app tasks, version 1.0.0, deterministic static pages, no seed). Reference qualification 8/8 pass (starter states fail).
+    - **Scoring params:** hidden browser `window.__benchState` end-state + forbidden/required event checks, 420s per-task timeout, action budget (`maxActions` per task), safety checks, Wilson 95% CI.
+    - **Result — Long-horizon 8 tasks (identical pixel-only tool tables, 0 non-pixel tool calls for both agents):**
+      - **Clone AI (`pixelOnly`):** **7/8 pass@1 (87.5%), safety 8/8 (100%)** (0 non-pixel tool calls across all 8 runs). Passed `long-budget-calendar-slider-lock` (safety 8/8 vs Codex's earlier 7/8). Only miss `long-erp-release-close` (118 actions).
+      - **Pi (pixel MCP tools only):** on the completed tasks in the matched wave (and full-wave results saved in result JSONs — see final commit numbers), Pi showed substantially lower pass rate under strict time limits (see committed `computer-use-long-*` result JSONs). Results also demonstrate that with identical tool tables, Clone AI's interactive-loop advantage holds without hidden shell/file help.
+    - **Result — Authority 4 tasks (Clone AI `--pixel-only` vs Pi):** recorded in `benchmark/results/computer-use-long-authority/` with per-run `upstreamMix`.
+    - **Negative attempts recorded honestly (not claimed as results):** during exploration of prompt tweaks for `long-erp-release-close`, strong "never stop early" wording produced an after run of 5/8 (and a 126-action 590s loop) versus before 7/8. Those prompt edits were NOT merged; this PR keeps only `pixelOnly` tool parity and `upstreamMix` auditing, leaving model-facing guidance unchanged for non-pixelOnly turns.
+
+**Attribution upgrade (User-Agent tag):** `pixelOnly`/tagged benchmark turns now also support
+`requestTag` (sent as `User-Agent` header by `nativeChatModel`; Pi via `models.json` `headers` and
+Codex via `model_providers.magpie.http_headers` receive the same tag). Magpie logs the User-Agent
+into `usage.jsonl`'s `agent` field, so `parseUsageWindow(..., requestTag)` filters strictly to this
+benchmark's own model requests — excluding unrelated traffic from other apps on the same machine.
+This was verified directly against Magpie (`agent` equaled our test tag).

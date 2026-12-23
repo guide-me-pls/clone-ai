@@ -251,6 +251,15 @@ function benchSamplingNumber(raw: string | undefined, name: string, integer: boo
 export const MAIN_AGENT_HISTORY_TURNS = 24;
 
 export interface NativeMainAgentOptions {
+  /**
+   * Restrict this turn's model tool table to interactive MCP tools (plus view_image
+   * for attached images) — used by pure pixel computer-use benchmarks so Clone AI,
+   * Codex and Pi hold identical screen-only tool tables. Default false.
+   * 仅向模型提供交互式 MCP 屏幕工具（外加附件的 view_image），用于纯像素基准对齐工具表。
+   */
+  pixelOnly?: boolean;
+  /** Optional User-Agent tag for benchmark attribution in gateway usage logs. 基准归因用的可选 User-Agent 标签（写入网关用量日志，不影响采样）。 */
+  requestTag?: string;
   dataDirectory: string;
   text: string;
   source: MainAgentTurnSource;
@@ -628,12 +637,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       : { instructionWarnings: compiled.instructions.warnings }),
     systemPrompt: compiled.systemPrompt,
     tools: [
-      ...tools.map((tool) => ({
+      ...(options.pixelOnly === true ? [] : tools.map((tool) => ({
         name: tool.name,
         label: tool.label,
         description: tool.description,
         parameters: tool.parameters,
-      })),
+      }))),
       ...(attachmentTool === undefined ? [] : [{
         name: attachmentTool.name,
         label: "View Image",
@@ -721,10 +730,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       ],
     };
   const imageGuidance = attachmentTool === undefined || images.length === 0 ? undefined : imageAttachmentGuidance(images, options.text);
-  const cuGuidance = computerUseGuidance(extraTools);
+  const cuGuidance = computerUseGuidance(mcp.tools);
   const systemPrompt = [
-    compiled.systemPrompt,
-    ...(listing.length === 0 ? [] : [listing]),
+    ...(options.pixelOnly === true
+      ? ["You are a pixel-level computer-use agent. Use only the provided screen tools to observe the desktop and complete the user's task directly; do not ask to dispatch coding workers."]
+      : [compiled.systemPrompt]),
+    ...(options.pixelOnly === true || listing.length === 0 ? [] : [listing]),
     ...(imageGuidance === undefined ? [] : [imageGuidance]),
     ...(cuGuidance === undefined ? [] : [cuGuidance]),
   ].join("\n\n");
@@ -747,7 +758,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool]), ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]), ...(scrollbarTrackTool === undefined ? [] : [scrollbarTrackTool])];
+  const agentToolSpecs = options.pixelOnly === true
+    ? [...mcp.tools, ...(attachmentTool === undefined ? [] : [attachmentTool])]
+    : [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool]), ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]), ...(scrollbarTrackTool === undefined ? [] : [scrollbarTrackTool])];
   const contextLedger = accountContext({
     systemPrompt,
     charter: compiled.charter,
@@ -772,7 +785,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     agentResult = await runAgentLoop({
       model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, effort, sampling, (attempt) => {
         routeAttempts.push(attempt);
-      }),
+      }, options.requestTag),
       tools: agentToolSpecs,
       messages,
       maxRounds,
@@ -1148,6 +1161,7 @@ function nativeChatModel(
   effort?: string,
   sampling?: BenchSamplingParameters,
   onAttempt?: (attempt: ModelRouteAttempt) => void,
+  requestTag?: string,
 ): AgentModel {
   return {
     async complete(request) {
@@ -1180,6 +1194,7 @@ function nativeChatModel(
             request.signal,
             effort,
             sampling,
+            requestTag,
           );
           onAttempt?.({
             profileId,
@@ -1331,6 +1346,7 @@ async function chat(
   signal?: AbortSignal,
   effort?: string,
   sampling?: BenchSamplingParameters,
+  requestTag?: string,
 ): Promise<NativeReply> {
   const requestStartedAt = Date.now();
   // Nothing below adds a field unless a benchmark asked for it: an ordinary
@@ -1344,6 +1360,7 @@ async function chat(
     headers: {
       "content-type": "application/json",
       ...(endpoint.apiKey === undefined ? {} : { authorization: `Bearer ${endpoint.apiKey}` }),
+      ...(requestTag === undefined ? {} : { "user-agent": requestTag }),
     },
     body: JSON.stringify({
       model: endpoint.model,

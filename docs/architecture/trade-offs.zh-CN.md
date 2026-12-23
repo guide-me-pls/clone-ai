@@ -11179,3 +11179,34 @@ UI-hard 与 persistence-hard 把通过率从接近满分拉回有区分度的区
 各套件子 Agent 产出的完整独立取舍、执行链路与 Benchmark run 块分别见：
 `docs/engineering/long-horizon-computer-use*.md`、`hard-holdouts-ui-persistence*.md`、
 `osworld-style-benchmark*.md`。
+
+## 2026-12-23 — 像素基准的工具面对齐（pixelOnly）与上游模型渠道漂移审计
+
+**决定。** 在 `MainAgentQueryOptions` 与 `NativeMainAgentOptions` 新增可选 `pixelOnly?: boolean`
+（基准运行器参数 `--pixel-only`，像素基准中 `clone-ai` 默认开启，除非传 `--no-pixel-only`）。
+开启后 `runNativeMainAgentTurn` 提供给模型的工具表只包含屏幕 MCP 工具（有附件且 `imageTools`
+开启时含 `view_image`），在 `tools` 与 `agentToolSpecs` 中剔除 Kernel 提案/派发/文件/历史/
+验证工具和技能。新增 `benchmark/upstream-audit.mjs`（纯函数 `parseUsageWindow(lines, startMs, endMs)`
+和 `summarizeUpstreamMix(rows)`），只读取 Magpie `usage.jsonl` 的时间戳（`t`）与上游标签
+（`served`）字段——绝不读取或落盘请求/回复内容。`computer-use` 与 `computer-use-long` 运行器
+在结果 JSON 中记录 `upstreamMix` 与 `pixelOnly`，供对比时识别渠道漂移。
+
+**依据。**
+1. 在 `long-erp-release-close` 运行中本地透明抓包（issue #107）发现：在 Codex 和 Pi 被限制只能
+   使用像素 MCP 工具的同时，Clone AI 手里保留了 `find_files`、`read_file`、`search_history`
+   等工具，并在任务中途真的去调了 `search_history`（查询“release close ERP batch”）和
+   `read_file` 读取自己的 `clone-home/prompt-snapshots/*.json`。三家工具表根本不一致。
+2. Magpie `usage.jsonl` 显示 2026-12-23 当天，模型 `my-provider/deepseek/deepseek-v4.1-flash`
+   在同一小时内由至少 8 个不同上游后端提供服务（`deepseek-v4.1-flash-1214`、`-1017`、
+   `-261214`、`economy-261017` 经济版、`deepseek/deepseek-flash`、`volcengine/...`）。当天上午
+   异常上游 `nc/deepseek/deepseek-v4.1-flash` 甚至让 Pi 把正常截图看成空白（PR #105 已证实）。
+   不审计后端分布的 A/B 对比无法把结果差异归因于 Agent。
+
+**否决的备选。** (a) 在生产环境全局砍掉主 Agent 编码工具：否决，真实用户需要主 Agent 读文件
+或派代码 Worker。(b) 只在 Prompt 里写“禁止读文件”：约束力弱于工具表，且白占上下文加载
+约 20 个不可用工具的 Schema。(c) 读取 `usage.jsonl` 完整请求体来算分布：毫无必要的隐私风险，
+`t` 与 `served` 已足够。
+
+**可推翻条件。** 如果某次跨 Agent 对比的目标本来就是测量“Clone AI 全套工具增强能力”
+（此时外部 Agent 也必须同时开放等价文件/shell 工具，并在报告中写明 `pixelOnly: false`），
+可在像素运行器中关闭 `--pixel-only`。
