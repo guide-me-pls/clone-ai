@@ -42,6 +42,9 @@ function synthetic(taskId: string, passed: number, failed: number, repeat: numbe
     dirty: false,
     model: "m",
     endpoint: "http://127.0.0.1:1",
+    effort: "provider-default",
+    temperature: "provider-default",
+    seed: "not-sent",
     taskSetVersion: "main-agent-0123456789ab",
     repeat,
     tasks: [],
@@ -102,6 +105,46 @@ test("compareRecords refuses files that do not measure the same thing", () => {
     return true;
   });
   assert.throws(() => compareRecords(synthetic("a", 9, 1, 10), synthetic("b", 5, 5, 10)), /tasks differ: only in baseline \[a\], only in run \[b\]/);
+});
+
+test("compareRecords refuses another model or another sampling, and --allow-different-model names the one intended use", () => {
+  const baseline = synthetic("a", 9, 1, 10);
+
+  // Two models are two systems: a paired difference over them measures the
+  // models, not a change in this one.
+  // 两个模型是两套系统：在它们之上算出的配对差测的是模型，而不是本系统的变化。
+  assert.throws(() => compareRecords({ ...baseline, model: "other" }, baseline), (error: unknown) => {
+    assert.ok(error instanceof IncompatibleRunError);
+    assert.deepEqual(error.reasons, ["model differs: baseline other, run m. Pass --allow-different-model to compare two models."]);
+    return true;
+  });
+  // `max` and `low` on one model are different systems too.
+  // 同一模型上的 `max` 与 `low` 强度也是两套系统。
+  assert.throws(() => compareRecords({ ...baseline, effort: "max" }, baseline), /effort differs: baseline max, run provider-default\. Pass --allow-different-model to compare two models\./);
+  assert.throws(() => compareRecords({ ...baseline, temperature: 0.5 }, baseline), /temperature differs: baseline 0\.5, run provider-default\./);
+  assert.throws(() => compareRecords({ ...baseline, seed: 42 }, baseline), /seed differs: baseline 42, run not-sent\./);
+
+  // A record that predates a sampling field cannot gate a change: it has no
+  // value to compare, and treating "absent" as "equal" would compare an
+  // unknown with a known one.
+  // 缺少某个采样字段的旧记录不能作为变更门禁：它没有可比较的值，而把"缺失"当作"相等"等于
+  // 拿未知与已知比较。
+  const { effort: _effort, temperature: _temperature, seed: _seed, ...legacy } = baseline;
+  assert.throws(() => compareRecords(legacy, baseline), (error: unknown) => {
+    assert.ok(error instanceof IncompatibleRunError);
+    assert.equal(error.reasons.length, 3, error.reasons.join("\n"));
+    assert.match(error.reasons[0]!, /baseline predates the run record and has no effort; it cannot gate a change\./);
+    assert.match(error.reasons[1]!, /baseline predates the run record and has no temperature; it cannot gate a change\./);
+    assert.match(error.reasons[2]!, /baseline predates the run record and has no seed; it cannot gate a change\./);
+    return true;
+  });
+
+  // The flag compares the two models and reports the difference, which is
+  // the measurement a model change is for.
+  // 开关比较两个模型并报告差异，这正是换模型时想要的测量。
+  const cross = compareRecords({ ...baseline, model: "other", effort: "max" }, baseline, {}, "baseline", { allowDifferentModel: true });
+  assert.equal(cross.decision, "NO_CHANGE");
+  assert.deepEqual(cross.tasks, [{ taskId: "a", baseline: 0.9, run: 0.9, delta: 0 }]);
 });
 
 test("the compare CLI: identical runs give delta 0 and exit 0; 9 of 10 against 5 of 10 is REGRESSION with exit 1", async (t) => {
@@ -168,6 +211,22 @@ test("the compare CLI refuses (exit 2) files whose taskSetVersion or repeat diff
   assert.equal(legacyRefused.code, 2);
   assert.match(legacyRefused.stderr, /legacy\.json predates the run record and has no taskSetVersion\.\n  - .*legacy\.json predates the run record and has no repeat count\./);
 
+  const otherModel = join(directory, "other-model.json");
+  await writeFile(otherModel, JSON.stringify({ ...record, model: "my-provider/minimax/MiniMax-M4", effort: "max" }), "utf8");
+  const modelRefused = await compareCli(["--baseline", otherModel, "--run", runPath]);
+  assert.equal(modelRefused.code, 2, modelRefused.stdout);
+  assert.equal(modelRefused.stdout, "", "a refusal prints no table");
+  assert.match(modelRefused.stderr, /model differs: baseline my-provider\/minimax\/MiniMax-M4, run m\. Pass --allow-different-model to compare two models\./);
+  assert.match(modelRefused.stderr, /effort differs: baseline max, run provider-default\./);
+
+  // The flag is the one way through, and the report says what it is before
+  // the table, so a cross-model difference cannot be read as a regression.
+  // 开关是唯一的通路，而报告在表格之前就写明它是什么，使跨模型的差不会被读成回退。
+  const crossModel = await compareCli(["--baseline", otherModel, "--run", runPath, "--allow-different-model"]);
+  assert.equal(crossModel.code, 0, crossModel.stderr);
+  assert.match(crossModel.stdout, /^Cross-model comparison: baseline model my-provider\/minimax\/MiniMax-M4 \(effort max, temperature provider-default, seed not-sent\) against run model m \(effort provider-default, temperature provider-default, seed not-sent\)\. The decision below is not a regression gate\.$/m);
+  assert.match(crossModel.stdout, /Decision: NO_CHANGE/);
+
   const missing = await compareCli(["--run", runPath]);
   assert.equal(missing.code, 2);
   assert.match(missing.stderr, /compare needs --baseline <file> and --run <file>/);
@@ -177,4 +236,5 @@ test("the compare CLI refuses (exit 2) files whose taskSetVersion or repeat diff
   const help = await compareCli(["--help"]);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /--baseline <file>   the earlier run record \(the reference\)/);
+  assert.match(help.stdout, /--allow-different-model/);
 });

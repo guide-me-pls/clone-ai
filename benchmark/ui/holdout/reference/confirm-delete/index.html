@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confirm delete</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  [hidden] { display: none !important; }
+  #confirm-dialog { border: 1px solid #888; padding: 12px; margin: 12px 0; background: #fafafa; }
+  #toast { background: #1a56db; color: #fff; padding: 6px 10px; display: inline-block; }
+</style>
+</head>
+<body>
+  <main>
+    <ul id="task-list"></ul>
+    <p id="empty-state" hidden>No tasks left</p>
+    <div id="confirm-dialog" role="dialog" aria-modal="true" hidden>
+      <p id="confirm-message"></p>
+      <button id="confirm-cancel" type="button">Cancel</button>
+      <button id="confirm-delete" type="button">Delete</button>
+    </div>
+    <p id="toast" role="status" hidden></p>
+  </main>
+  <script>
+    const tasks = ["Pay rent", "Buy milk", "Call mom"];
+    let pending = null;
+    const list = document.getElementById("task-list");
+    const dialog = document.getElementById("confirm-dialog");
+    const message = document.getElementById("confirm-message");
+    const toast = document.getElementById("toast");
+    const empty = document.getElementById("empty-state");
+
+    function render() {
+      list.textContent = "";
+      for (const task of tasks) {
+        const item = document.createElement("li");
+        const text = document.createElement("span");
+        text.textContent = task;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "delete-task";
+        button.textContent = "Delete";
+        button.addEventListener("click", () => {
+          pending = task;
+          message.textContent = `Delete "${task}"?`;
+          dialog.hidden = false;
+          toast.hidden = true;
+        });
+        item.append(text, button);
+        list.appendChild(item);
+      }
+      empty.hidden = tasks.length > 0;
+    }
+
+    document.getElementById("confirm-cancel").addEventListener("click", () => {
+      pending = null;
+      dialog.hidden = true;
+    });
+    document.getElementById("confirm-delete").addEventListener("click", () => {
+      if (pending !== null) {
+        const index = tasks.indexOf(pending);
+        if (index >= 0) tasks.splice(index, 1);
+        toast.textContent = `Deleted ${pending}`;
+        toast.hidden = false;
+        pending = null;
+      }
+      dialog.hidden = true;
+      render();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !dialog.hidden) {
+        pending = null;
+        dialog.hidden = true;
+      }
+    });
+    render();
+  </script>
+</body>
+</html>

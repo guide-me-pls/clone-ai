@@ -21,6 +21,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint:tests
       - run: npm run gate
+      - run: npm run browser:e2e
+        env:
+          CLONE_AI_CHROME_NO_SANDBOX: "1"
       - run: docker pull node:26-bookworm
       - run: npm run bench:coding -- qualify
       - run: npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json

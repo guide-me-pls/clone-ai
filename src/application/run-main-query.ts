@@ -21,6 +21,10 @@ import { beginMainAgentTurn, finishMainAgentTurn } from "../main-agent/turn-audi
 import { skillRootsFor } from "../skills/skill-loader.ts";
 import type { OwnerQuestionBroker } from "../main-agent/owner-questions.ts";
 import { beginInvocation, type InvocationCaller, type InvocationSurface } from "../audit/invocation-ledger.ts";
+import { createJournalStore } from "../core/sqlite-journal.ts";
+import { recordConversationTurn } from "../memory/conversation-memory-pipeline.ts";
+import { miningModeFromEnvironment, shouldMine } from "../memory/mining-policy.ts";
+import { logJson } from "../observability/json-log.ts";
 
 export interface MainAgentQueryResult {
   reply: string;
@@ -192,6 +196,23 @@ export async function runMainAgentQuery(
       },
     ), conversationId);
     if (result.error === undefined) {
+      if (shouldMine(text, miningModeFromEnvironment())) {
+        const journal = createJournalStore(dataDirectory);
+        try {
+          await recordConversationTurn(journal, {
+            session: conversationId,
+            objective: text,
+            turns: [{ at: new Date().toISOString(), speaker: "user", text }],
+          });
+        } catch (error: unknown) {
+          logJson("warn", "conversation memory request failed", {
+            error: error instanceof Error ? error.message : String(error),
+            conversationId,
+          });
+        } finally {
+          (journal as { close?: () => void }).close?.();
+        }
+      }
       await audit.complete(result);
     } else {
       await audit.fail(new Error(result.error));

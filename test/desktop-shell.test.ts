@@ -89,7 +89,7 @@ test("the native desktop app is the only product entry", async () => {
   assert.match(macShell, /publishClipboardFilePaths/);
   assert.match(macShell, /clipboardFilePayloads/);
   assert.match(macShell, /NSMenu\(title: "视图"\)/);
-  assert.match(macShell, /navigationTitles = \["对话", "定时任务", "Agent", "记忆", "设置"\]/);
+  assert.match(macShell, /navigationTitles = \["对话", "定时任务", "工作台", "Agent", "记忆", "设置"\]/);
   assert.match(macShell, /WKUIDelegate/);
   assert.match(macShell, /webView\.uiDelegate = self/);
   assert.match(macShell, /runOpenPanelWith parameters: WKOpenPanelParameters/);

@@ -6,9 +6,9 @@ import test, { type TestContext } from "node:test";
 
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
 import { logJson } from "../src/observability/json-log.ts";
-import { summarizeRuns } from "../src/observability/run-metrics.ts";
+import { summarizeRecovery, summarizeRuns, summarizeUsage } from "../src/observability/run-metrics.ts";
 import { collectSessionUsage, recordUsage } from "../src/observability/usage.ts";
-import type { Run } from "../src/core/contracts.ts";
+import type { JournalEvent, Run } from "../src/core/contracts.ts";
 
 async function tempDir(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-obs-"));
@@ -75,4 +75,101 @@ test("usage records duration and optional token delta", async (t) => {
   const events = await journal.list();
   assert.equal(events.at(-1)?.type, "usage.recorded");
   assert.equal((events.at(-1)?.payload as { modelId?: string }).modelId, "test-model");
+});
+
+test("health usage metrics report measured TTFT, tokens and cost without inventing samples", () => {
+  const events: JournalEvent[] = [
+    {
+      id: "u1",
+      sequence: 1,
+      type: "usage.recorded",
+      occurredAt: "2026-12-21T00:00:00.000Z",
+      payload: { durationMs: 1_000, firstTokenMs: 120, totalTokens: 100, costUsd: 0.01, modelCalls: 1 },
+    },
+    {
+      id: "u2",
+      sequence: 2,
+      type: "usage.recorded",
+      occurredAt: "2026-12-21T00:00:01.000Z",
+      payload: { durationMs: 2_000, firstTokenMs: 480, totalTokens: 300, costUsd: 0.02, modelCalls: 2 },
+    },
+    {
+      id: "u3",
+      sequence: 3,
+      type: "usage.recorded",
+      occurredAt: "2026-12-21T00:00:02.000Z",
+      payload: { durationMs: 3_000, totalTokens: 50, modelCalls: 1 },
+    },
+  ];
+  const metrics = summarizeUsage(events);
+  assert.equal(metrics.records, 3);
+  assert.equal(metrics.totalTokens, 450);
+  assert.equal(metrics.totalCostUsd, 0.03);
+  assert.equal(metrics.modelCalls, 4);
+  assert.deepEqual(metrics.firstTokenMs, { samples: 2, p50: 120, p95: 480 });
+  assert.deepEqual(metrics.durationMs, { samples: 3, p50: 2_000, p95: 3_000 });
+
+  const empty = summarizeUsage([]);
+  assert.deepEqual(empty.firstTokenMs, { samples: 0, p50: null, p95: null });
+  assert.deepEqual(empty.durationMs, { samples: 0, p50: null, p95: null });
+});
+
+test("health recovery metrics count decisions and orphan outcomes", () => {
+  const events: JournalEvent[] = [
+    {
+      id: "r1",
+      sequence: 1,
+      type: "subagent.recovery_decided",
+      occurredAt: "2026-12-21T00:00:00.000Z",
+      payload: { decision: "rerun" },
+    },
+    {
+      id: "r2",
+      sequence: 2,
+      type: "subagent.recovery_decided",
+      occurredAt: "2026-12-21T00:00:01.000Z",
+      payload: { decision: "reconciled" },
+    },
+    {
+      id: "r3",
+      sequence: 3,
+      type: "subagent.recovery_decided",
+      occurredAt: "2026-12-21T00:00:02.000Z",
+      payload: { decision: "blocked" },
+    },
+    {
+      id: "r4",
+      sequence: 4,
+      type: "run.status_changed",
+      runId: "run-recovered",
+      occurredAt: "2026-12-21T00:00:03.000Z",
+      payload: { status: "queued", reason: "executor died; lease expired, work returned to the queue" },
+    },
+    {
+      id: "r5",
+      sequence: 5,
+      type: "run.status_changed",
+      runId: "run-recovered",
+      occurredAt: "2026-12-21T00:00:04.000Z",
+      payload: { status: "completed" },
+    },
+    {
+      id: "r6",
+      sequence: 6,
+      type: "run.status_changed",
+      occurredAt: "2026-12-21T00:00:04.000Z",
+      payload: { status: "failed", reason: "orphaned planning: no plan or live claim after the planning grace period" },
+    },
+  ];
+  assert.deepEqual(summarizeRecovery(events), {
+    decisions: 3,
+    rerun: 1,
+    reconciled: 1,
+    blocked: 1,
+    orphanRequeued: 1,
+    orphanFailed: 1,
+    requeuedRuns: 1,
+    completedAfterRequeue: 1,
+    successRate: 1,
+  });
 });

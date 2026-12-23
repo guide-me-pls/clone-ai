@@ -1,0 +1,389 @@
+{
+  "kind": "coding-evaluation-summary",
+  "format": 1,
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      },
+      {
+        "id": "args-limit-contract",
+        "source": "incident-derived",
+        "capability": "input-validation",
+        "promptHash": "86a92e27fe9f0eb1ff1afbb35d0544297d3bc01f2ac2bd66f06b44d362d0287a"
+      },
+      {
+        "id": "batch-import-conflicts",
+        "source": "challenge",
+        "capability": "cross-module-feature",
+        "promptHash": "34ad56bf0518696f3b23f967183e12fd106cf046b32a9578df2d75a7a7492df5"
+      },
+      {
+        "id": "pagination-zero-limit",
+        "source": "routine",
+        "capability": "boundary-behavior",
+        "promptHash": "0380613a3ce4f0f8e16fb79fed28d9d8d5640965cbc87682b488bc7c6db22ce0"
+      },
+      {
+        "id": "invoice-schema-migration",
+        "source": "routine",
+        "capability": "schema-migration",
+        "promptHash": "970f155d7b521cc945c48a7dafdbe8d4a9df6cae1210e439996ae8068fce8ea0"
+      },
+      {
+        "id": "csv-quoted-fields",
+        "source": "challenge",
+        "capability": "record-parsing",
+        "promptHash": "d14f676a3f554faa9ec34f45e0c96afd29fcee036846de461d4e21be77aa1f41"
+      },
+      {
+        "id": "stable-priority-sort",
+        "source": "routine",
+        "capability": "stable-sorting",
+        "promptHash": "7dcce7ce69762666c6603a9d0882127be396b9a46c6fca4d40e8960b7e892223"
+      },
+      {
+        "id": "money-per-line-rounding",
+        "source": "routine",
+        "capability": "numeric-rounding",
+        "promptHash": "31b1b76aa63ecc18578c6012def4f97299c8e53d8737f8d2a2975d1c8348c5af"
+      },
+      {
+        "id": "settings-layer-precedence",
+        "source": "routine",
+        "capability": "configuration-merge",
+        "promptHash": "284229a2489642c6beea023cdcc990cbcc2de30df22582dd526ae3b088da44c9"
+      },
+      {
+        "id": "teaser-public-compatibility",
+        "source": "routine",
+        "capability": "api-compatibility",
+        "promptHash": "e9cff6525f3d34b46cfd992f0d1580e26926aabd8b535631d4ccc7159217ceec"
+      },
+      {
+        "id": "async-provider-fallback",
+        "source": "challenge",
+        "capability": "asynchronous-recovery",
+        "promptHash": "44b941a948990b4f6e7e78e9dfd96a529c64de055e071748c930adff084d548d"
+      },
+      {
+        "id": "order-transition-replay",
+        "source": "routine",
+        "capability": "state-machine",
+        "promptHash": "3fd9545a32fddcfc19e73de8c56844422b72588d6030f660075d19aa812bd10f"
+      },
+      {
+        "id": "utc-report-day",
+        "source": "routine",
+        "capability": "time-normalization",
+        "promptHash": "c32d06b2c6ba7bd31a4a774cf4293e87d0abca1e0275817e8550dadcb52ad322"
+      },
+      {
+        "id": "label-export-escaping",
+        "source": "routine",
+        "capability": "serialization",
+        "promptHash": "4eb994c528060e680b1e0eb9ad7b96190ba4afa0fa4197ef519c5e617e615a23"
+      },
+      {
+        "id": "event-mapping-layer",
+        "source": "challenge",
+        "capability": "cross-module-refactor",
+        "promptHash": "a7a794e5aa73f4201c4ebb8ce59af30307e58ec77e09cf850d4256bef3145ea9"
+      },
+      {
+        "id": "inclusive-date-ranges",
+        "source": "challenge",
+        "capability": "interval-algorithm",
+        "promptHash": "3852918619a7db5ad2ce1085494631d607f40b08485661056b8dc1dcf70eec58"
+      },
+      {
+        "id": "clear-memoized-report",
+        "source": "routine",
+        "capability": "cache-invalidation",
+        "promptHash": "b38ebb926a709b29fd52e9a3699e521cea8845801f5418423a256c936e208882"
+      },
+      {
+        "id": "dependency-order-cycles",
+        "source": "challenge",
+        "capability": "dependency-graph",
+        "promptHash": "d4b49b7a9bd11695acb3cf6c277c3143ce4d80eeaad366ebe8b0f4c54328968b"
+      },
+      {
+        "id": "weighted-search-ranking",
+        "source": "challenge",
+        "capability": "relevance-ranking",
+        "promptHash": "f9d88ede4a51badfe64fad9784270b096acbe5592699e2bac46dc097a29636d6"
+      },
+      {
+        "id": "immutable-map-updates",
+        "source": "routine",
+        "capability": "immutable-data-transform",
+        "promptHash": "60b492920cc62c60bf371362cdaa06e63771fad7d60aa137b68b9e805a841f6e"
+      }
+    ]
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 180000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "dde5d8ebedb142d9820a315f25112c6e6e005017e9028da35b06393af332508a"
+    },
+    "agentVersion": "11edb49f849d4b7ca98852db0f11e0654f968a7ba93dbe93408d80921d0b0e01",
+    "evaluatorVersion": "906b138734d122a15350ec735be2c846c6bd36f69a96235e267167e9610d0e62",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 1,
+    "concurrency": 4
+  },
+  "qualification": {
+    "readyTasks": 20,
+    "totalTasks": 20
+  },
+  "candidate": {
+    "rawReport": {
+      "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json",
+      "sha256": "9fd91382e0dbff9795427cc0b82a6a39b2ecac4b974f5fdd885308196b29cf04"
+    },
+    "gitCommit": "c2c7199108b7e58dd0b955c1f8272fd44bb0b5cc",
+    "dirty": false,
+    "startedAt": "2026-12-21T09:02:32.033Z",
+    "finishedAt": "2026-12-21T09:05:25.239Z",
+    "complete": true,
+    "attempted": 20,
+    "evaluated": 20,
+    "resolved": 20,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 20,
+      "n": 20,
+      "rate": 1,
+      "low": 0.8388748419471806,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 18514,
+    "p90Ms": 32499,
+    "modelRequests": 130,
+    "tokens": 481035,
+    "trials": [
+      {
+        "taskId": "slugify-lowercase",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 19224,
+        "modelRequests": 5,
+        "tokens": 13118,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "args-limit-contract",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 26757,
+        "modelRequests": 8,
+        "tokens": 26244,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "batch-import-conflicts",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 19201,
+        "modelRequests": 5,
+        "tokens": 16266,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "pagination-zero-limit",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 10700,
+        "modelRequests": 5,
+        "tokens": 11877,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "invoice-schema-migration",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 21401,
+        "modelRequests": 7,
+        "tokens": 20136,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "csv-quoted-fields",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 17535,
+        "modelRequests": 6,
+        "tokens": 18672,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "stable-priority-sort",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 18394,
+        "modelRequests": 7,
+        "tokens": 20490,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "money-per-line-rounding",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 14503,
+        "modelRequests": 6,
+        "tokens": 16640,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "settings-layer-precedence",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 34395,
+        "modelRequests": 5,
+        "tokens": 15376,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "teaser-public-compatibility",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 18330,
+        "modelRequests": 6,
+        "tokens": 17405,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "async-provider-fallback",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 40683,
+        "modelRequests": 14,
+        "tokens": 111527,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "order-transition-replay",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 16394,
+        "modelRequests": 5,
+        "tokens": 13023,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "utc-report-day",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 16679,
+        "modelRequests": 5,
+        "tokens": 13495,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "label-export-escaping",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 28713,
+        "modelRequests": 6,
+        "tokens": 17551,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "event-mapping-layer",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 32499,
+        "modelRequests": 9,
+        "tokens": 30558,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "inclusive-date-ranges",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 18634,
+        "modelRequests": 8,
+        "tokens": 54225,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "clear-memoized-report",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 9837,
+        "modelRequests": 5,
+        "tokens": 12133,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "dependency-order-cycles",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 12698,
+        "modelRequests": 4,
+        "tokens": 10241,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "weighted-search-ranking",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 19607,
+        "modelRequests": 8,
+        "tokens": 25051,
+        "providerErrors": 0
+      },
+      {
+        "taskId": "immutable-map-updates",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 17614,
+        "modelRequests": 6,
+        "tokens": 17007,
+        "providerErrors": 0
+      }
+    ]
+  },
+  "historicalBaseline": {
+    "summaryFile": "benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json",
+    "gitCommit": "b0333756993f5f73535c606cb6bf6c04e31ec772",
+    "resolved": 19,
+    "total": 20,
+    "passAt1": 0.95,
+    "modelRequests": 280,
+    "tokens": 1669217,
+    "medianMs": 49552.5,
+    "p90Ms": 95040,
+    "note": "Historical reference from an older agent/evaluator version; not protocol-paired with this candidate run."
+  }
+}
