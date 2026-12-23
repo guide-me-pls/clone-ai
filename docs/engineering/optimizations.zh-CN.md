@@ -9,6 +9,40 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+
+### 2026-12-23 —— 按运行恢复文件变更，并通过修复通道治理假成功
+
+- **目标 / 假设：** 在保留所有者无沙箱进程模型的前提下，让每次文件写入可观察、可撤销。让每个 Run 的差异只反映该 Run 自己的写入，而不是实时 Git 工作区状态；让用户可以按文件或按整次运行撤销/重做且不丢自己的后续修改。对可修的 Bug 走 Clone AI 自己的修复通道，并用真实历史缺陷量化误通过。
+- **取舍：** [按文件记录写入版本与面向结果的源码验收](../architecture/trade-offs.zh-CN.md#2026-12-23--按文件记录写入版本与面向结果的源码验收)。
+- **变更：** 新增 `src/core/file-history.ts`、`src/core/file-delta.ts`、`src/product/run-changes.ts`；修改 `src/workers/native-agent-worker.ts`、`src/workers/native-worker-factory.ts`（写入快照接入 + 修复通道补丁）；`src/companion-server.ts`（`/api/runs/:id/undo`、`/redo`、`/recover`、`/reject-changes`、固定 Diff 与对话卡片 `fileChanges` 字段）；`apps/desktop/ui/app.js`、`apps/desktop/ui/workbench.css`（文件改动卡片、固定 Diff 与撤销/重做/驳回按钮）。合入修复通道产出的提交 `6c13692`（分支 `rsi/auto-fix-20261223T0803`，pytest 优先用 `.venv`）、`rsi/auto-fix-20261223T0804`（`.md` 不触发自动测试）、`rsi/auto-fix-20261223T0812`（`Approved check` 下禁止改测试文件）。全部工作在隔离 worktree `/private/tmp/clone-ai-owner`（分支 `codex/owner-file-recovery`）完成，避开 `main` 上并行进行的记忆模块改动。
+- **Eval：**
+  - 文件变更 API 与边界测试：`node --experimental-strip-types --test test/run-changes-api.test.ts test/file-history-edge.test.ts` —— **改动前 3/3 失败**（无撤销接口、实时 Diff 混入用户改动）；**改动后 8/8 通过**，加上修复通道回归测试与 `native-agent-worker.test.ts` 共 **41/41 通过**。
+  - 全量门禁（提交 `ba5ef91`）：`npm test` **2131/2131 通过**；`npm run typecheck` 退出码 0；`npm run gate` PASS（基线不变）；`npm run lint:tests` 267 个文件无违规；`CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` **21/21 通过**。
+  - 真实 Chrome 交互实测（`/private/tmp/browser-recovery-e2e.mjs`，无头 Chrome + DevTools 协议）：点击「查看差异」渲染固定 Diff；点击「撤销本次」将 `timeout = 30` 还原为 `timeout = 10`，同时保留用户后续手改的 `theme = "red"` 与 `font = 16`；重做恢复 `timeout = 30`；「驳回并撤销」还原写入并持久化 `audit.labeled` `{verdict: "fail"}`。
+  - 确定性 Diff/恢复基准（两次串行 Run 改 `shared.py` 加用户前后手改）：改动前 `runAContainsBEdit=true`、`runAContainsOwnerWip=true`、`runADriftsAfterLaterEdit=true`、无撤销接口；改动后前 3 项污染/漂移检查全为 `false`。当后一个 Run B 的写入仍覆盖 Run A 的行块时，先撤旧 Run A 返回 **409 冲突**且不改动任何文件（安全拒绝），先撤新的 Run B 再撤 Run A 可还原基线并保留用户追加行。
+- **修复通道执行链路（AGENTS.md 第 4 条）：**
+  - 业务 Bug 修复均来自修复通道模型，工作 Agent 未手写业务补丁。在隔离仓库 `/private/tmp/clone-repair-repo`（`src/repair/repair-lane.ts`，提交 `c41bd8e`..`e3f029c`）做了最小自举修复使通道可用：通道原先把自己的 `CLONE_AI_NATIVE_WRITE_FILE=refuse-existing` 留在进程环境中并泄漏给 `npm test` 子进程，导致 `test/orchestrator-review.test.ts` 无法覆盖夹具文件而误杀所有正确补丁。自举前的多次失败报告保留在 `/private/tmp/clone-repair-auto-*/report-*.json`。
+  - 自修复成功项（均经历 红→哈希锁定→绿→全量 2121/2121→typecheck→保护路径 闸门）：
+    - `.venv` 解释器：轨迹 `6c15fa40…`，分支 `rsi/auto-fix-20261223T0803`，提交 `6c13692`。前一次 `07:48` 运行失败在 `suite`，原因是外层包装脚本把 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS=600000` 传进测试子进程（`llm-planner.test.ts` 期望默认 `1800000`），去掉外层该变量后干净通过。
+    - `.md` 不触发自动测试：分支 `rsi/auto-fix-20261223T0804`，改 `src/workers/native-agent-worker.ts` 并新增 `test/regression/markdown-write-skips-auto-tests.test.ts`。
+    - 防篡改测试闸门：分支 `rsi/auto-fix-20261223T0812`。第一次（`rsi/auto-fix-20261223T0808`）生产补丁正确（回归测试红转绿），但其测试文件因英文注释无中文（违反 `bilingual-documentation.test.ts`）和 `ExecutionEvent` 联合类型 `.isError` 类型错误在 `typecheck` 失败；补充测试质量约束后一次通过。
+  - 自修复负结果（保留失败记录，未合入）：
+    - `prose` 只读文字回答证据（分支 `rsi/auto-fix-20261223T0805`）：让非 `direct_response` 的 `read_only` 步骤也在纯文字回答时产出 `observation`，破坏了既有测试 `test/regression/direct-response-evidence.test.ts`（明确要求 `research` 能力且无文件证据时必须 `failed`，防放宽证据门禁）。按规则保留失败记录并停止，未手工改写。
+    - 自然语言内容标准误判（`src/core/verification.ts:236`，保护文件）：``settings.ts 包含 "timeout = 30"`` 或 `settings.ts 中 timeout 的值为 30 秒` 这类没有 `文件`/`更新` 等 `FILE_INTENT` 词的裸文件名标准，解析出的 `mustContain` 期望为 `[]`，默认核验器仍会放过写成 `20` 的错误内容。本轮未改动该保护文件，列为明确遗留风险。
+- **Benchmark run —— 真实历史公司缺陷（`doc_translate`，第一轮，不含 `rsi/auto-fix-20261223T0841`）：**
+  - 命令：在 `/private/tmp/clone-company-runner`（干净 `2cef1ca` 导出）与 `/private/tmp/clone-company-runner-after`（默认检查补丁合入前）执行 `CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_NATIVE_REASONING_EFFORT=low CLONE_AI_NATIVE_TIMEOUT_MS=180000 CLONE_AI_NATIVE_MAX_TOKENS=16384 EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=low CASE_TIMEOUT_MS=480000 node --experimental-strip-types eval-company.mjs`。每题把 `/Users/qihoo/work/doc_translate` 克隆到 `/private/tmp` 一次性检出（修复提交的父提交），通过 HTTP `POST /api/main-agent/query` 发给 `startCompanionServer`（默认 `allow_all` 权限 + `agent-exec` `test` 检查）；评分在独立的裁判临时目录里放入修复提交自带的测试文件（这些测试从不出现在 Agent 工作区）运行 pytest。
+  - Provider / 模型 / 强度：本机 Magpie 网关（`http://127.0.0.1:3425`），`my-provider/deepseek/deepseek-v4.1-flash`，`effort: low`。机器：macOS arm64，Node 26.8.1（主机上另有并发的无关 PG pytest 负载）。
+  - 任务 id（父提交 -> 修复提交）：`tdms-readonly`（`395ddc43`->`f71f4f4e`，#1114561）、`amm-index`（`71a18cfe`->`f24c79cd`，#1072064）、`aipc-prompt`（`ed105759`->`9e83a3c8`，#1110428）、`airbus-title`（`112c8d1d`->`85628727`）、`nrc-status`（`edc5c1cd`->`89d2d932`）。中文本地缺陷描述，单轮顺序执行，无随机抽样。
+  - 评分参数：隐藏 pytest 运行修复提交的测试文件（分别 7、14、44、31、56 条测试，其中 `nrc-status` 有 46 条 PG 测试跳过）；pytest 退出码 0 记业务修复成功。系统自报状态取 Kernel 的 `run.status`。
+  - 结果文件与指标（含私有路径，只存本地）：`.automation/product-recovery-eval/company-bugs-round1.json` 及 `/private/tmp/clone-company-runs/*/summary.json`。
+    - **改动前（基线 `2cef1ca`）**：业务修复 3/5（`amm-index` 83s、`airbus-title` 119s、`nrc-status` 181s）；假成功 **2/5**（`tdms-readonly` 351s 隐藏测试差 1 条、`aipc-prompt` 654s 隐藏测试差 2 条）——**系统自报 5/5 `completed`，真实通过率 60%，误通过率 40%，耗时中位数 181s**。系统未装 `Approved check` 时使用的验收标准是 `"Deliver the requested source edit."` 纯文字。
+    - **改动后第一轮（撤销/重做 + `.venv` + `.md` 跳过 + 防篡改测试闸门，尚未合入默认测试检查）：** 业务修复仍 3/5（耗时中位数 242s），系统 `completed` 3/5，假成功降至 **1/5**（`aipc-prompt` 仍以纯文字标准被标为 `completed`；`tdms-readonly` 在 323s 回合中断后未标完成）。**如实结论：防篡改闸门与 `.venv` 减少了一例假成功，但没有提升业务修复率（3/5 → 3/5），因此不写业务修复率的成果条目。** 固定 Diff 与文件恢复能力由确定性基准验证有效。
+
+- **执行链优劣与下次改进：**
+  - 做得好：每次写入前后快照准确且开销低；按行反向补丁合并保留了用户的独立手改；通道保护路径闸门成功拦住了会放宽证据规则的补丁；排查并解决了环境变量自举死锁。
+  - 做得不好：阶段 1 模型写的测试文件在哈希锁定后才发现类型或注释违规，无法修正只能整轮重跑；弱模型（`deepseek-v4.1-flash`、`low`）在带 `run_tests` 工具时反复自测耗预算；缺少 `Approved check` 的自然语言验收仍然偏弱。
+  - 下次不同做法：阶段 1 测试文件先过 typecheck/测试 lint 再锁定哈希；源码修复任务默认挂载不可被 Worker 改写的独立验收测试；在自然语言验收解析层面引入结构化检查契约。
+- **推翻条件：** 与取舍条目一致；此外，如果带 `Approved check` 的合法需求确实需要修改测试文件且误拒率超过 5%，移除或放宽防篡改测试拦截。
 ### 2026-12-23 —— 去停用词 IDF 检索打分提升 LongMemEval 与 LoCoMo 召回
 
 - **目标 / 假设：** 原召回用原始命中词占比作为分母，把英文 `what`/`did`/`the` 等停用词和中文虚词 bigram 也算进分母，稀释了主题实词相关性，余弦文档范数还按每次查询重复计算。把分母改为去停用词实词、按 IDF 加权实词覆盖、批量预计算文档范数做余弦、并支持英文复数词形匹配，应当在不增加召回期模型调用的前提下提升精确证据召回——尤其是被埋没的偏好与多跳证据。
