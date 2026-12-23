@@ -6,6 +6,42 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Closed-loop computer-use benchmark and opt-in interactive MCP tools for the Main Agent
+
+Added `benchmark/computer-use`, a closed-loop pixel computer-use benchmark
+(24 dev/hard tasks plus a 12-task `extreme` tier) driven through real Chrome
+screenshots and pixel-only tools (`screenshot`, `click`, `type`, `key`,
+`scroll`, `drag`, `wait`), graded on hidden page end state across accuracy,
+relevance, hallucination (false completion claims), format compliance, safety
+(forbidden side effects) and pass^k consistency. `verify.mjs` qualifies every
+task without a model by failing the initial state and passing a pixel-only
+reference solution.
+
+The native Main Agent can now use declared non-`external` MCP `write`/`network`
+tools (such as `click`/`type`/`key`) when a turn explicitly passes
+`mcpWriteTools: true` (`--mcp-write-tools` on the benchmark runner); default
+`mcp.json` turns remain read-only. MCP tool parameters now carry real input
+schemas (declaration `inputSchema` or server `tools/list`), stale tool images
+are elided from provider requests while keeping the newest screenshot visible,
+`view_image` can crop screenshots returned by tools during the turn, and
+pixel-screen guidance (including cross-view note-taking and prompt-injection
+refusal rules) is injected only when screen-action tools are present.
+
+### 闭环 computer-use 评测集与主 Agent 显式开启的交互式 MCP 工具
+
+新增 `benchmark/computer-use` 闭环像素级 computer-use 评测集（24 道 dev/hard 题加
+12 道 `extreme` 题）：在真实 Chrome 截图上用纯像素工具（`screenshot`、`click`、
+`type`、`key`、`scroll`、`drag`、`wait`）执行多步操作，按页面隐藏终态评分，并统计
+准确率、相关性、幻觉（未完成却自称完成）、格式遵循、安全性（禁止副作用）与 `pass^k`
+一致性。`verify.mjs` 无模型校准每道题：初始状态必须失败，纯像素参考解必须通过。
+
+原生 Main Agent 在回合显式传入 `mcpWriteTools: true`（基准脚本加 `--mcp-write-tools`）
+时可调用已声明的非 `external` MCP `write`/`network` 工具（如点击、输入、按键）；
+默认 `mcp.json` 回合仍保持只读。MCP 工具参数现在携带真实输入 Schema（声明的
+`inputSchema` 或服务端 `tools/list`）；发往 Provider 的请求只保留最新一张工具截图，
+旧截图自动剔除；`view_image` 也能裁剪本回合工具刚返回的截图；当屏幕动作工具存在时，
+自动注入像素闭环操控指引（含跨视图先记事实、拒绝界面提示词注入等规则）。
+
 ### Menu scroll-trigger geometry resolves the last brutal grounding failure
 
 Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a

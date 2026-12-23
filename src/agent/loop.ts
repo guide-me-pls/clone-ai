@@ -329,12 +329,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let terminalReason: AgentTerminalReason | undefined;
   let terminalError: string | undefined;
   let budgetNoticeSent = false;
-  // Each executed call's identity and how many times this turn has produced it.
+  // Non-visual calls: each call's identity and how many times this turn produced it.
+  // 非视觉调用：每次调用的身份及其本回合出现次数。
   // A model that alternates two identical polls, or hides one beside a changing
   // read, is still making no progress; adjacent-batch equality saw neither.
   // 本回合每个已执行调用的身份及其出现次数。模型在两个相同轮询之间交替、或把轮询藏在会变化的
   // 读取旁边，仍然没有进展；相邻批次相等看不见这两种形状。
   const callRepeats = new Map<string, number>();
+  let lastImageFingerprint = "";
+  let lastImageStreak = 0;
 
   await emit(options, { type: "turn_started", ...(maxRounds === undefined ? {} : { maxRounds }) });
 
@@ -528,12 +531,29 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       // 结果变化即是进展。停止前先警告，让模型有机会改变做法。
       let repeated = 0;
       let repeatedTool = "";
+      // Text-only results keep cumulative per-fingerprint counts so A/B polling
+      // loops are caught. Image-bearing observations use a consecutive streak so
+      // switching between views (returning to an unchanged screen) is not mistaken
+      // for being stuck; only 5 consecutive unchanged images stop the turn.
+      // 纯文本结果沿用按指纹累计次数（保住交替轮询保护）；带图像的观察使用“连续未变化”计数，
+      // 切换视图后画面重现不算卡死，只有连续 5 次画面都没变化才中止。
       for (const [index, call] of response.toolCalls.entries()) {
         const isFailure = batch.failures[index];
         if (isFailure === undefined) continue;
-        const fingerprint = callFingerprint(call, batch.messages[index], isFailure);
-        const count = (callRepeats.get(fingerprint) ?? 0) + 1;
-        callRepeats.set(fingerprint, count);
+        const resultMsg = batch.messages[index];
+        const hasImage = resultMsg !== undefined && Array.isArray(resultMsg.content) && resultMsg.content.some((part) => part.type === "image_url");
+        const fingerprint = callFingerprint(call, resultMsg, isFailure);
+        let count: number;
+        if (hasImage && !isFailure) {
+          count = fingerprint === lastImageFingerprint ? lastImageStreak + 1 : 1;
+          lastImageFingerprint = fingerprint;
+          lastImageStreak = count;
+        } else {
+          count = (callRepeats.get(fingerprint) ?? 0) + 1;
+          callRepeats.set(fingerprint, count);
+          lastImageFingerprint = "";
+          lastImageStreak = 0;
+        }
         if (count > repeated) {
           repeated = count;
           repeatedTool = call.name;
@@ -829,9 +849,28 @@ function callFingerprint(call: AgentToolCall, result: AgentMessage | undefined, 
   const failureText = result !== undefined && Array.isArray(result.content)
     ? result.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
     : text;
+  // Screenshots are observations too: two clicks on different tabs return the
+  // same text ("Clicked.") with different images. Hash image payloads so new
+  // visual states count as progress while truly unchanged screens do not.
+  // 截图同样是观察结果：点击不同标签页可能返回同样的文字却不同的截图。对图片负载做哈希，
+  // 让新画面算作进展，而画面真正未变时才判为重复。
+  const imageFingerprints: string[] = result !== undefined && Array.isArray(result.content)
+    ? result.content.filter((part) => part.type === "image_url").map((part) => imageDigest(part.image_url.url))
+    : [];
   return isFailure
     ? JSON.stringify(["failure", call.name, failureText])
-    : JSON.stringify(["success", call.name, canonicalArguments(call.arguments), text]);
+    : JSON.stringify(["success", call.name, canonicalArguments(call.arguments), text, imageFingerprints]);
+}
+
+/** Deterministic FNV-1a digest over a data URL; bounded cost, zero allocation. 对 data URL 计算确定性的 FNV-1a 摘要，开销小且不分配额外内存。 */
+function imageDigest(url: string): string {
+  const start = url.indexOf(",") + 1;
+  let hash = 0x811c9dc5;
+  for (let index = start; index < url.length; index += 1) {
+    hash ^= url.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${url.length}:${(hash >>> 0).toString(16)}`;
 }
 
 function isFailureText(text: string): boolean {

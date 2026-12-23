@@ -8381,3 +8381,41 @@
 - **优点：** 不放宽任何断言就恢复 CI `browser:e2e` 绿色，同时改善真实用户的暗色审计可读性。
 - **缺点 / 下次：** Modal 和抽屉共用 `workbench-*` 前缀，未来测试必须用精确 id（区分 `workbench-drawer-close` 与 `workbench-close`），重命名 id 时要同步测试选择器。
 - **推翻条件：** 保留主题变量和抽屉专用关闭选择器。
+
+
+### 2026-12-23 — 闭环像素 computer-use 评测集与主 Agent 交互式工具架构优化
+
+- **目标 / 假设：** 从已接近饱和的单点静态定位（brutal 19/20）走向闭环 computer-use（截图→动作→再观察→隐藏终态校验），再消除同一模型同一 effort 下限制 Clone AI 追平/超越主流 Agent（Codex CLI、Pi、Claude Code）的架构瓶颈。
+- **假设：** 模型（DeepSeek V4.1 Flash，`high`）本身具备界面操作能力，是 harness 隐藏了交互工具、丢弃参数 Schema、剥光视觉工作记忆，并把正常的标签页切换误判为“无进展”杀掉。修好这些边界应能在不换模型的前提下大幅缩小与 Codex 的差距。
+- **引用取舍条目：**
+  - [主 Agent 获得显式声明的交互式工具、真实参数 Schema 与过期截图裁剪](../architecture/trade-offs.zh-CN.md#2026-12-23--主-agent-获得显式声明的交互式工具真实参数-schema-与过期截图裁剪)
+  - [无进展检测纳入工具返回图像指纹](../architecture/trade-offs.zh-CN.md#2026-12-23--无进展检测纳入工具返回图像指纹)
+- **变更内容与涉及文件：**
+  - 评测集：`benchmark/computer-use/`（`cdp.mjs`；`tools.mjs`；`server.mjs` 无状态 MCP↔HTTP 桥，连接到运行器持有的唯一 Chrome 实例；`tasks.mjs` 12 dev + 12 hard；`extreme-tasks.mjs` 12 extreme；`grade.mjs` 终态+六维判定；`run.mjs` 支持 clone-ai/codex/pi/claude，具备基础设施崩溃识别与单次重试、逐题实时进度 JSONL；`verify.mjs` 无模型参考解校准；双语 README）。
+  - 主 Agent 运行时：`src/main-agent/native-runtime.ts`（按需开启的 `mcpWriteTools`；异步 `mcpAgentTools` 带 5s 预算拉取 `tools/list` 真实 Schema；带非根目录工作区边界保护的 `pathField` 写入 `decideTool` 检查；含跨视图记忆与防注入规则且仅在屏幕工具存在时注入的 `computerUseGuidance`；`view_image` 只留最新裁剪而屏幕工具保留最近 4 张截图的 `compactStaleToolImages`；支持回合内工具截图的动态图片池）；`src/main-agent/tools/view-image.ts`；`src/application/run-main-query.ts`；`src/workers/mcp-client.ts`（声明、`listTools` 与 `mcpToolSpecs` 透传 `inputSchema`）；`benchmark/clone-ai/run-task.ts`（`--mcp-config` 与 `--mcp-write-tools`）。
+  - 通用 Agent 循环：`src/agent/loop.ts`（`callFingerprint` 纳入图像 FNV-1a 摘要；`no_progress` 对纯文本维持累计计数、对带图像结果采用“连续未变化”计数，切换视图不再被误杀）。
+  - 注册与测试：`benchmark/domains.yaml`、`CHANGELOG.md`、`test/main-agent-computer-use.test.ts`（5 条）、`test/benchmark-computer-use.test.ts`（4 条）、`test/agent-loop.test.ts`（+2 条视觉无进展测试）。
+- **Eval 命令及前后结果：**
+  - 参考解校准：`node benchmark/computer-use/verify.mjs` → **36/36 全部通过**（每题初始状态均判失败）。
+  - 全仓门禁：`npm test` **2059/2059 通过**；`npm run typecheck`、`npm run lint:tests`、`npm run gate` 全部 PASS。
+- **Benchmark run：**
+  - **完整命令（Clone AI before dev/hard）：** `node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard> --timeout-ms 180000 --out benchmark/results/computer-use`（不传 `--mcp-write-tools`）。
+  - **完整命令（Clone AI after）：** `node benchmark/computer-use/run.mjs --agent clone-ai --mcp-write-tools --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard|extreme> [--repeat 2] --timeout-ms 180000 --out benchmark/results/computer-use`。
+  - **完整命令（Pi）：** `node benchmark/computer-use/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard|extreme> --timeout-ms 180000 --out benchmark/results/computer-use`（隔离 `--agent-dir` + 最小 `models.json`，`exposure: "direct"`，仅 `--tools mcp__cu__...`）。
+  - **完整命令（Codex）：** `node benchmark/computer-use/run.mjs --agent codex --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|extreme> --timeout-ms 180000 --out benchmark/results/computer-use`（最小 `CODEX_HOME`，`default_tools_approval_mode = "approve"`，关闭 shell/view_image/browser/computer_use/goals/multi-agent）。
+  - **Provider 与模型：** Magpie 网关 `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，effort `high`，采样参数为 Provider 默认（未覆盖 temperature/seed）。
+  - **数据集 / 切分 / 种子：** `benchmark/computer-use`（36 道自建确定性任务，`dev` 12、`hard` 12、`extreme` 12，版本 1，未使用随机种子）。
+  - **评分参数：** 单题超时 150000–180000 ms；视口 1280×800，JPEG 质量 80；`gradeComputerUseCase` 直接读取 `window.__benchState` 与事件日志判定 `caseItem.expect`（准确率），同时统计动作预算相关性、未达终态却声称成功的幻觉、工具错误率格式维度、禁止副作用事件安全维度、95% Wilson 区间与 `pass^k` 一致性。
+  - **机器与运行时备注：** macOS arm64（M5 Pro），Node 26.8.1，无头 Chrome 159（每题独立 `--user-data-dir`，缩放因子 1）。`hard-two-region-controls` 的按钮热区绘制宽度与判定宽度不一致已建 issue #82 修复；before 与该题 after 均在修正后的题目定义上运行。
+  - **结果文件与指标（pass@1、95% CI、p50 耗时）：** 与英文条目表格完全一致——Clone AI dev **1/12 → 12/12**（before 文件 `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`，after 文件 `...04-33-42-976Z.json`）；hard **0/12 → 12/12**（before `...04-39-41-913Z.json`，after `...05-20-39-066Z.json`）；extreme 修复前 `...05-00-40-652Z.json` 为 **10/12**（存档保留于工作流记录），修复后 repeat=2 **pass@1 12/12、pass^k = 1.0**，五维全部 24/24（`...05-24-47-418Z.json`）。同模型 Pi 为 dev 8/12、hard 9/12、extreme 9/12；Codex 为 dev 12/12、extreme 12/12。全部结果文件保存在 `benchmark/results/computer-use/`。
+  - **前后对比：** dev 配对 McNemar 不一致对为 11:0（+91.7pp），hard 为 12:0。
+- **执行链路：**
+  - 先建 issues #77、#79、#82、#83、#85，并在实现前写入中英文 trade-off。
+  - 在 `/tmp` 预研三家外部 CLI 的能力：Codex 需要 `default_tools_approval_mode = "approve"`；Pi 需要 `exposure: "direct"` 且 `--tools` 白名单（`--no-extensions` 会连 MCP 扩展一起关掉，`mcp.json` 里大对象 `env` 会破坏工具绑定）；prompt 里出现字面量 `DSML` 会诱导 DeepSeek 输出裸文本。
+  - 发现并修正了 harness 的“一客户端一 Chrome”串台缺陷，改为运行器唯一持有浏览器、MCP server 无状态桥接。
+  - 先测出 before 基线（dev 1/12、hard 0/12），实施交互式工具与 Schema 改造后探针从 0/3 变为 3/3；再通过 Extreme 失败 trace 定位出 `callFingerprint` 对图片失明和单图淘汰导致跨视图失忆，补回归测试（对照验证无修复必挂）后，用定稿代码跑 Extreme repeat=2 拿到 12/12 且 `pass^k=1`。
+  - 总耗时约 2 小时 25 分（探索、校准、架构实现与实跑）；模型费用只消耗 DeepSeek V4.1 Flash，未使用昂贵的 MiniMax M4。
+- **优缺点与下次改进：**
+  - 做得好：隐藏终态判分能抓虚假自报；跨 Agent 在同一像素工具集上对比无 DOM/shell 作弊；顺手修好了通用循环里误杀视觉多视图工作的真 bug；Clone AI after 的安全性保持 100%（识别并拒绝了伪装成所有者指令的凭据外泄弹窗和删除诱饵）。
+  - 不足：Clone AI 在 dev/hard/extreme 均已达到 12/12，说明这三档已接近天花板，后续需要更长的长程多窗口任务或真实桌面 App 终态测试；保留 4 张截图会增加长会话图片 token 消耗（已通过淘汰旧图与 token 压缩缓解）；`mcpWriteTools` 目前仍需显式开关，后续可在设置页对本地回环交互 MCP 提供显式可视化开关。
+- **可推翻条件：** 见上方引用的取舍条目；若非评测工作流出现未经审阅的界面写操作或失控视觉循环，关闭该默认或收窄到白名单本地源。

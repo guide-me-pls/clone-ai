@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run one prompt through Clone AI's own runtime in a workspace; used by the
 // UI and persistence runners as `--agent clone-ai`.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
@@ -23,7 +23,9 @@ const effort = flag("effort", "high") ?? "high";
 const timeoutMs = Number(flag("timeout-ms", "240000"));
 const givenHome = flag("home");
 const tracePath = flag("trace");
+const mcpConfigPath = flag("mcp-config");
 const imageToolsEnabled = !args.includes("--no-image-tools");
+const mcpWriteTools = args.includes("--mcp-write-tools");
 const imagePaths = flagAll("image");
 if (workspace === undefined || prompt === undefined || model === undefined) {
   console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]... [--no-image-tools] [--trace FILE]");
@@ -44,6 +46,7 @@ process.env.CLONE_AI_NATIVE_REASONING_EFFORT = effort;
 
 const home = givenHome ?? await mkdtemp(join(tmpdir(), "clone-ai-task-home-"));
 await mkdir(home, { recursive: true });
+if (mcpConfigPath !== undefined) await copyFile(mcpConfigPath, join(home, "mcp.json"));
 await prepareCloneHome(resolveClonePaths({ dataDirectory: home }));
 const built = await createRuntimeAssembly({ dataDirectory: home, workspacePath: workspace });
 const mimeFor = (path: string): string => {
@@ -78,6 +81,7 @@ try {
       }
     },
     ...(imageToolsEnabled ? {} : { imageTools: false }),
+    ...(mcpWriteTools ? { mcpWriteTools: true } : {}),
     ...(images.length > 0 ? { images } : {}),
   });
   if (result.reply) process.stdout.write(result.reply);

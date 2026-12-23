@@ -14662,3 +14662,88 @@ needed instead.
 decisions disagree systematically, document why and keep the more conservative
 test. Once every suite exceeds 300 cases and asymptotic and exact p-values
 agree, the exact test may remain as the default for simplicity.
+
+## 2026-12-23 — Main Agent gains declared interactive tools with real schemas and stale-screenshot elision
+
+**Decision.** Let the native Main Agent use non-external MCP tools (`read`,
+`write`, `network`) that are explicitly declared in `mcp.json` and enabled for
+direct Main Agent calls via `mcpWriteTools: true` on the turn (or when a tool is
+declared in the explicit `mcpServers` option of the turn, defaulting to read-only
+for existing `mcp.json` callers so owner machines never silently gain write
+authority). Preserve `external` refusal, per-call `decideTool` checks for
+`pathField` arguments against workspace write roots, and `parallelSafe: false`
+on stateful tools. Preserve real input JSON schemas (`inputSchema` from
+declarations and `tools/list`), elide stale non-newest tool images on the
+provider wire (keeping tool_call pairing and text), and add conditional pixel
+computer-use guidance when screen-action tools are available.
+
+**Evidence.** Measured on the closed-loop pixel computer-use benchmark
+(issue #77, DeepSeek V4.1 Flash, effort `high`): on probe tasks `form-onboard`,
+`lookalike-rows` and `keyboard-command-palette`, Clone AI scores **0/3** while
+Codex CLI and Claude Code pass `form-onboard` on the identical pixel tool set.
+Trace inspection shows:
+1. `mcpAgentTools` skips every `spec.risk !== "read"` tool, so `cu.click`,
+   `cu.type`, `cu.key`, `cu.scroll`, `cu.drag` never reach the model — the model
+   explicitly reported "I only have screenshot and wait".
+2. `mcpToolSpecs` replaces every input schema with
+   `{ type: "object", additionalProperties: true }`, hiding argument types.
+3. `compactStaleViewImages` only strips old `view_image` crops, so MCP
+   screenshot images accumulate on every turn and inflate context.
+
+**Alternatives rejected.**
+(a) Route every UI click through `propose_work_plan` to a Kernel worker:
+rejected as the primary loop because each action becomes a separate Kernel Run
+with cold context and approval overhead, whereas closed-loop computer use
+needs tight observe→act→observe inside one reasoning context (workers remain
+available for heavy coding steps).
+(b) Offer all MCP write/network tools unconditionally to every Main Agent turn:
+rejected because existing owners enable MCP servers for read-only context and
+would not expect the Main Agent to gain write side effects silently.
+(c) Keep `{ additionalProperties: true }` schemas: rejected because the model
+cannot know required field names or enums, producing tool-argument errors.
+
+**Reversal condition.** If benchmarks show Main Agent direct UI writes cause
+unreviewed destructive side effects on non-benchmark workspaces, or if pass@1
+on `benchmark/computer-use` dev/hard does not improve over the recorded before
+baseline, revert to worker-mediated UI control or narrow the opt-in to
+allowlisted local preview origins only.
+
+## 2026-12-23 — No-progress detection includes tool image fingerprints
+
+**Decision.** In `src/agent/loop.ts` `callFingerprint`, include a deterministic
+hash and byte length of every image in the tool result alongside its text, so
+two tool results are only treated as the same repeated outcome when both text
+and images match.
+
+**Evidence.** On `extreme-cross-view-code-lookup` (issue #83/#85), Clone AI
+computed `4738 × 3 − 115 = 14099` correctly in reasoning after reading Tab A and
+Tab B, then alternated clicks on Tab B (`x≈205`) and Tab A (`x≈78`). Because
+`messageText` rendered both screenshots as the same 120-char `"[image ...]"` JPEG
+prefix, the loop counted alternating views as 5 identical results and aborted
+the turn (`no_progress`). Pi on the same model/effort solved the same task in 5
+actions.
+
+**Alternatives rejected.** (a) Raise `REPEAT_STOP_AT` from 5 to 20: hides the
+false positive but wastes 15 rounds when the model is genuinely stuck.
+(b) Disable `no_progress` for all click tools: removes protection against
+repeatedly clicking a dead button that never changes pixels.
+
+**Reversal condition.** If repeated-image fingerprints measurably slow down
+genuine infinite loops or collide on animated backgrounds (e.g. blinking
+cursor), combine with argument equality and only exempt tool families that
+explicitly declare visual observations.
+
+### Addendum (2026-12-23): dual-track rule — cumulative for text, consecutive for images
+
+Decision refinement: **text-only results** keep the original cumulative
+per-fingerprint count (so `get_run_status` polling, including alternating A/B
+polls, still stops at 5). **Image-bearing observations** use a consecutive
+streak of identical `(arguments + image digest)` outcomes, resetting whenever
+the image changes — switching back to a previously viewed tab shows an
+unchanged screenshot, which is navigation, not a dead loop. The regression
+test `alternating two visual tabs ...` and the existing three `no_progress`
+poll tests both pass.
+
+**Reversal condition.** If visual loops bounce forever between two static
+screens without progress (an A↔B cycle of 50 rounds), add an outer cycle-period
+detector rather than reverting to cumulative counts.

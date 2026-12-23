@@ -19,7 +19,8 @@ import {
 } from "../image-crop.ts";
 
 export interface ViewImageToolOptions {
-  images: ReadonlyArray<{ mimeType: string; data: string }>;
+  /** Initial images or a live supplier (initial attachments plus screenshots returned by tools). 初始附件或动态图片源（初始附件加工具返回的截图）。 */
+  images: ReadonlyArray<{ mimeType: string; data: string }> | (() => ReadonlyArray<{ mimeType: string; data: string }>);
 }
 
 export const MAX_VIEW_IMAGE_CROPS = 3;
@@ -74,7 +75,7 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
       properties: {
         attachment: {
           type: "integer",
-          description: "1-based attachment index; defaults to 1.",
+          description: "1-based image index (initial attachments first, then screenshots returned by tools in order); defaults to the newest image.",
         },
         x: { type: "number", description: "Original image left pixel of the region to inspect." },
         y: { type: "number", description: "Original image top pixel of the region to inspect." },
@@ -85,15 +86,16 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
     },
     parallelSafe: false,
     run: async (args) => {
+      const pool = typeof options.images === "function" ? options.images() : options.images;
       const requestedIndex = finiteNumber(args.attachment);
-      const attachmentIndex = requestedIndex === undefined ? 1 : Math.trunc(requestedIndex);
-      if (attachmentIndex < 1 || attachmentIndex > options.images.length) {
+      const attachmentIndex = requestedIndex === undefined ? pool.length : Math.trunc(requestedIndex);
+      if (pool.length === 0 || attachmentIndex < 1 || attachmentIndex > pool.length) {
         return {
-          content: `Attachment ${attachmentIndex} does not exist; this turn has ${options.images.length} attached image(s).`,
+          content: `Attachment ${attachmentIndex} does not exist; this turn currently has ${pool.length} image(s).`,
           isError: true,
         };
       }
-      const image = options.images[attachmentIndex - 1]!;
+      const image = pool[attachmentIndex - 1]!;
       try {
         const crop = parseCropArgs(args);
         if (crop === undefined) {

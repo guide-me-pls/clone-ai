@@ -47,6 +47,8 @@ export interface MainAgentQueryOptions {
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
   /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
   imageTools?: boolean;
+  /** Opt-in for Main Agent to call declared non-external MCP write/network tools. 主 Agent 调用已声明非 external MCP 写/网络工具的显式开关。 */
+  mcpWriteTools?: boolean;
   /**
    * Text documents the owner attached to this turn. Their bodies reach the
    * model in this turn only; the ledger keeps a manifest, not the contents.
@@ -179,6 +181,7 @@ export async function runMainAgentQuery(
           ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
           ...(options.images === undefined ? {} : { images: options.images }),
           ...(options.imageTools === undefined ? {} : { imageTools: options.imageTools }),
+          ...(options.mcpWriteTools === undefined ? {} : { mcpWriteTools: options.mcpWriteTools }),
           ...(options.documents === undefined ? {} : { documents: options.documents }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),

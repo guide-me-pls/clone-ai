@@ -10242,3 +10242,65 @@ gate JSONL 池）。没有一个地方能回答某个评测资产是否达到我
 **可推翻条件。** 如果真实基准数据显示确切检验与 bootstrap 的结论系统性不一致，记录原因
 并保留更保守的检验。等每个套件都超过 300 题、渐近与确切 p 值一致后，可保留确切检验作为
 更简单的默认。
+
+## 2026-12-23 — 主 Agent 获得显式声明的交互式工具、真实参数 Schema 与过期截图裁剪
+
+**决定。** 让原生 Main Agent 能够使用 `mcp.json` 中显式声明的非 `external` MCP 工具
+（`read`、`write`、`network`）：仅当本回合显式传入 `mcpWriteTools: true`（或在回合级
+`mcpServers` 中显式声明）时才开放写/网络交互工具；对原有 `mcp.json` 默认路径保持只读，
+确保已有所有者不会在不知情中让主 Agent 获得写权限。保留 `external` 拒绝、对带
+`pathField` 的参数按工作区写入根逐次调用 `decideTool` 检查，以及有状态工具的
+`parallelSafe: false`。保留真实输入 JSON Schema（声明中的 `inputSchema` 与服务端
+`tools/list`），在发往 Provider 的请求里剔除除最新一张外的历史工具截图（保留 tool_call
+配对与文字），并在屏幕动作工具可用时注入按需的像素级闭环操控指引。
+
+**依据。** 在新建的闭环像素级 computer-use 基准（issue #77，DeepSeek V4.1 Flash，effort
+`high`）上实测：在 `form-onboard`、`lookalike-rows`、`keyboard-command-palette` 探针上
+Clone AI 得 **0/3**，而 Codex CLI 与 Claude Code 在**完全相同的像素工具集**上通过了
+`form-onboard`。链路排查证实：
+1. `mcpAgentTools` 跳过了所有 `spec.risk !== "read"` 的工具，导致 `cu.click`、`cu.type`、
+   `cu.key`、`cu.scroll`、`cu.drag` 根本到不了模型——模型在回复里明确说“我手里只有
+   screenshot 和 wait”。
+2. `mcpToolSpecs` 把每个参数 Schema 都替换成 `{ type: "object", additionalProperties: true }`，
+   模型看不到参数类型与必填项。
+3. `compactStaleViewImages` 只清理 `view_image` 裁剪图，MCP 返回的屏幕截图在回合里不断累积，
+   撑大上下文并稀释视觉注意力。
+
+**否决的备选。**
+(a) 每次界面点击都通过 `propose_work_plan` 交给 Kernel Worker：作为闭环操控主链路被否决，
+因为每次点击都会变成一次全新的 Kernel Run，上下文冷启动且开销大，而闭环 computer-use
+需要在同一个推理上下文里紧密地“观察→动作→再观察”（重代码修改仍走 Worker）。
+(b) 无条件向所有 Main Agent 回合开放所有 MCP 写/网络工具：被否决，因为现有所有者开启 MCP
+服务器往往只为只读上下文，不应静默获得写副作用。
+(c) 保留 `{ additionalProperties: true }` Schema：被否决，模型不知道字段名和枚举就会频繁传错参数。
+
+**可推翻条件。** 如果基准显示主 Agent 直接界面写入在非评测工作区造成了未经审阅的破坏性副作用，
+或者 `benchmark/computer-use` dev/hard 的 pass@1 相比记录的 before 基线没有提升，则回退到
+Worker 中介的界面控制，或把直开放范围收窄到仅限白名单本地预览源。
+
+## 2026-12-23 — 无进展检测纳入工具返回图像指纹
+
+**决定。** 在 `src/agent/loop.ts` 的 `callFingerprint` 中，除了文本之外同时纳入工具结果里
+每张图片的确定性哈希与字节长度；只有文本和图像都相同时，才判定为同一次重复结果。
+
+**依据。** 在 `extreme-cross-view-code-lookup`（issue #83）上，Clone AI 读完 Tab A 的密码
+和 Tab B 的规则后在推理里正确算出了 `4738 × 3 − 115 = 14099`，随后交替点击 Tab B（`x≈205`）
+与 Tab A（`x≈78`）。由于 `messageText` 把两张不同的截图都渲染成前 120 个字符完全相同的
+`"[image ...]"` JPEG 前缀，循环把交替视图误判为“5 次完全相同的结果”并直接中止回合
+（`no_progress`）。同一模型同一强度下，Pi 5 个动作就解出了同一道题。
+
+**否决的备选。** (a) 把 `REPEAT_STOP_AT` 从 5 调到 20：只能掩盖假阳性，模型真卡住时反而
+浪费 15 轮。(b) 对点击类工具完全关闭 `no_progress`：模型反复点击无响应死按钮时失去保护。
+
+**可推翻条件。** 如果纳入图像指纹明显拖慢了真正的死循环检测，或与动态背景（如闪烁光标）
+冲突导致判重失效，则结合参数相等性判断，或仅对显式声明视觉观察的工具族豁免。
+
+### 补充（2026-12-23）：双轨判据——文本累计、图像看连续
+
+精确修正规则：**纯文本结果**保留原有按指纹累计 5 次的判据（`get_run_status` 轮询以及
+A/B 交替轮询依然在第 5 次停止）。**带图像的观察结果**改用“连续相同（参数+图像摘要）”的
+连续计数，画面一旦变化即重置——切回之前看过的 Tab 时截图当然一样，这属于正常导航而不是
+卡死。新增交替切换测试与原有三个轮询 `no_progress` 测试同时通过。
+
+**可推翻条件。** 如果视觉 Agent 在两个静态画面之间无限来回切换几十轮而不推进，应另加
+“周期循环检测”，而不是退回按累计次数一刀切。
