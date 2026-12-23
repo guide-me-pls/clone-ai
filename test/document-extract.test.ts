@@ -84,6 +84,32 @@ test("a missing native tool is reported with the file name", async () => {
   if (!result.ok) assert.match(result.error, /sample\.doc: Legacy \.doc needs/);
 });
 
+test("a missing desktop document helper carries the structured fallback code", async () => {
+  const unavailable = (message: string) => Object.assign(new Error(message), { code: "document-helper-unavailable" });
+  const scanned = await extractBinaryDocuments([binary("scanned.pdf", "application/pdf", await fixture("scanned.pdf.b64"))], {
+    remainingCharacters: 1_000,
+    runDocumentTool: async () => {
+      throw unavailable("OCR needs the desktop app's document tool; open Clone AI and retry.");
+    },
+  });
+  assert.equal(scanned.ok, false);
+  if (!scanned.ok) {
+    assert.equal(scanned.code, "document-helper-unavailable");
+    assert.match(scanned.error, /scanned\.pdf: OCR needs the desktop app's document tool/);
+  }
+  const legacyDoc = await extractBinaryDocuments([binary("sample.doc", DOC_MIME_TYPE, await fixture("sample.doc.b64"))], {
+    remainingCharacters: 1_000,
+    runDocumentTool: async () => {
+      throw unavailable("Legacy .doc needs the desktop app's document tool; open Clone AI and retry.");
+    },
+  });
+  assert.equal(legacyDoc.ok, false);
+  if (!legacyDoc.ok) {
+    assert.equal(legacyDoc.code, "document-helper-unavailable");
+    assert.match(legacyDoc.error, /sample\.doc: Legacy \.doc needs/);
+  }
+});
+
 test("a document longer than the budget is truncated with a marker and a report", async () => {
   const result = await extractBinaryDocuments([binary("sample.pdf", "application/pdf", await fixture("sample.pdf.b64"))], {
     remainingCharacters: 20,

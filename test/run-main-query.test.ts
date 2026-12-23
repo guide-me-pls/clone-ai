@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { runMainAgentQuery } from "../src/application/run-main-query.ts";
 import { readInvocations } from "../src/audit/invocation-ledger.ts";
 import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
+import { createJournalStore } from "../src/core/sqlite-journal.ts";
 import { PROJECT_INSTRUCTIONS_END, type WorkPlan } from "../src/core/contracts.ts";
 import { extractFileExpectations } from "../src/core/verification.ts";
 import { CloneConfigStore } from "../src/config/clone-config.ts";
@@ -169,6 +170,24 @@ test("a turn carries its text, images and documents to the model and closes its 
   // 桌面回合的 id 把这条台账行与所有者在对话里看到的那个回合对应起来。
   assert.equal(records[0]?.turnId, "turn-42");
   assert.equal(records[0]?.reply, "收到");
+});
+
+test("a durable owner statement becomes an atomic conversation mining request", async (t) => {
+  const { dataDirectory } = await turnHarness(t, ["reply"]);
+  const result = await runMainAgentQuery(dataDirectory, "我以后周五不加班", {
+    surface: "desktop",
+    workspacePath: dataDirectory,
+  });
+  assert.equal(result.error, undefined);
+
+  const journal = createJournalStore(dataDirectory);
+  t.after(() => (journal as { close?: () => void }).close?.());
+  const events = await journal.list();
+  const request = events.find((event) => event.type === "memory.conversation.requested");
+  assert.ok(request !== undefined);
+  const evidence = events.filter((event) => event.type === "evidence.recorded" && event.runId === request.runId);
+  assert.equal(evidence.length, 1);
+  assert.match((evidence[0]!.payload as { summary?: string }).summary ?? "", /周五不加班/);
 });
 
 test("an explicit source edit keeps the full request, a scoped write and the owner approval boundary", async (t) => {

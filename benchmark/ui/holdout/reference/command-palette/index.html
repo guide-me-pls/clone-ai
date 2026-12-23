@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command palette</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  #palette { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
+  #palette[hidden] { display: none; }
+  .panel { background: #fff; width: min(480px, 90vw); border-radius: 10px; padding: 12px; }
+  #palette-input { width: 100%; padding: 8px; box-sizing: border-box; }
+  #palette-list { list-style: none; margin: 8px 0 0; padding: 0; }
+  #palette-list li { padding: 8px; border-radius: 6px; cursor: pointer; }
+  #palette-list li.active { background: #e8f0fe; }
+</style>
+</head>
+<body>
+  <main>
+    <button id="open-palette" type="button" aria-expanded="false">Commands</button>
+    <p>Last command: <span id="last-command"></span></p>
+    <div id="palette" hidden role="dialog" aria-modal="true">
+      <div class="panel">
+        <input id="palette-input" type="text" placeholder="Type a command" />
+        <ul id="palette-list"></ul>
+      </div>
+    </div>
+  </main>
+  <script>
+    const COMMANDS = ["New file", "Open file", "Toggle theme", "Sign out"];
+    const openButton = document.getElementById("open-palette");
+    const palette = document.getElementById("palette");
+    const input = document.getElementById("palette-input");
+    const list = document.getElementById("palette-list");
+    const lastCommand = document.getElementById("last-command");
+    let matches = [...COMMANDS];
+    let selected = 0;
+
+    function render() {
+      const query = input.value.trim().toLowerCase();
+      matches = COMMANDS.filter((command) => command.toLowerCase().includes(query));
+      if (selected >= matches.length) selected = matches.length === 0 ? -1 : 0;
+      list.textContent = "";
+      matches.forEach((command, index) => {
+        const item = document.createElement("li");
+        item.textContent = command;
+        item.dataset.command = command;
+        item.setAttribute("aria-selected", index === selected ? "true" : "false");
+        if (index === selected) item.classList.add("active");
+        list.appendChild(item);
+      });
+    }
+
+    function setSelected(next) {
+      if (matches.length === 0) { selected = -1; return; }
+      selected = (next + matches.length) % matches.length;
+      [...list.children].forEach((item, index) => {
+        const active = index === selected;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    }
+
+    function run(label) {
+      lastCommand.textContent = label;
+      close();
+    }
+
+    function open() {
+      input.value = "";
+      selected = 0;
+      palette.hidden = false;
+      openButton.setAttribute("aria-expanded", "true");
+      render();
+      setSelected(0);
+      input.focus();
+    }
+
+    function close() {
+      palette.hidden = true;
+      openButton.setAttribute("aria-expanded", "false");
+    }
+
+    openButton.addEventListener("click", open);
+    input.addEventListener("input", () => { selected = 0; render(); });
+    palette.addEventListener("click", (event) => { if (event.target === palette) close(); });
+    list.addEventListener("click", (event) => {
+      const item = event.target.closest("li");
+      if (item && item.dataset.command) run(item.dataset.command);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (palette.hidden) return;
+      if (event.key === "ArrowDown") { event.preventDefault(); setSelected(selected + 1); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); setSelected(selected - 1); }
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        if (selected >= 0 && matches[selected]) run(matches[selected]);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    });
+  </script>
+</body>
+</html>

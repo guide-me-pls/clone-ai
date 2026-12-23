@@ -1,0 +1,103 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui-holdout",
+    "version": "2026-12-22.holdout.8",
+    "tasks": 1
+  },
+  "results": [
+    {
+      "taskId": "multi-step-wizard",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 68374,
+      "checks": [
+        {
+          "id": "initial-state",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "empty-name-blocked",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "valid-name-advances",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "back-preserves-name",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "invalid-email-blocked",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "valid-email-advances",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "back-preserves-email",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "finish-shows-summary",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "format": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "multi-step-wizard",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 1,
+  "total": 1,
+  "interval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}

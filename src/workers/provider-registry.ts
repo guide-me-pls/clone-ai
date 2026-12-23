@@ -19,6 +19,10 @@ export interface ProviderAdapterInput {
    * 从 Finder 启动的 App 仍可运行。
    */
   endpoint?: { model?: string; baseUrl?: string; apiKey?: string };
+  /** Owner-selected model profile for this worker; omitted follows the owner's profile order. 此 Worker 选中的模型 Profile；缺省按所有者 Profile 顺序。 */
+  modelProfileId?: string;
+  /** Per-worker effort override from settings. 来自设置的按 Worker 推理强度覆盖。 */
+  effort?: string;
 }
 
 export interface ProviderDefinition {

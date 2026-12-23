@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password strength</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  .rule[data-met="true"] { color: #146c2e; }
+  .rule[data-met="false"] { color: #8a1c1c; }
+</style>
+</head>
+<body>
+  <main>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="new-password" />
+    <p>Strength: <span id="strength-label">Weak</span></p>
+    <ul>
+      <li class="rule" data-rule="length" data-met="false">At least 8 characters</li>
+      <li class="rule" data-rule="upper" data-met="false">One uppercase letter</li>
+      <li class="rule" data-rule="digit" data-met="false">One number</li>
+      <li class="rule" data-rule="symbol" data-met="false">One symbol</li>
+    </ul>
+    <button id="submit-password" type="button" disabled>Continue</button>
+  </main>
+  <script>
+    const input = document.getElementById("password");
+    const label = document.getElementById("strength-label");
+    const submit = document.getElementById("submit-password");
+    const rules = document.querySelectorAll(".rule");
+    const test = {
+      length: (value) => value.length >= 8,
+      upper: (value) => /[A-Z]/.test(value),
+      digit: (value) => /[0-9]/.test(value),
+      symbol: (value) => /[^A-Za-z0-9]/.test(value),
+    };
+
+    function update() {
+      let met = 0;
+      for (const rule of rules) {
+        const ok = test[rule.dataset.rule](input.value);
+        rule.dataset.met = ok ? "true" : "false";
+        if (ok) met += 1;
+      }
+      label.textContent = met === 4 ? "Strong" : met >= 2 ? "Fair" : "Weak";
+      submit.disabled = met !== 4;
+    }
+
+    input.addEventListener("input", update);
+    update();
+  </script>
+</body>
+</html>
