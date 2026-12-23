@@ -1158,7 +1158,7 @@ async function run() {
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#workbench")?.hidden === false').catch(() => false);
         if (stillOpen) {
-          await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
+          await connection.evaluate('document.querySelector("#workbench-drawer-close")?.click()').catch(() => undefined);
           await sleep(100);
         }
       }
@@ -1212,7 +1212,7 @@ async function run() {
         await waitFor(connection, 'document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
         const workbenchAudit = await auditAccessibility(connection);
         assert.deepEqual(workbenchAudit.violations, [], `dark workbench accessibility: ${workbenchAudit.violations.join(" | ")}`);
-        await connection.evaluate('document.querySelector("#workbench-close").click()');
+        await connection.evaluate('document.querySelector("#workbench-drawer-close").click()');
         await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true', 3000);
         await focusComposer(connection);
         await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
@@ -1379,7 +1379,7 @@ async function run() {
         })`).catch(() => ({}));
         if (openState.palette === true) await connection.evaluate("window.closeCommandPalette?.()").catch(() => undefined);
         if (openState.settings === true) await connection.evaluate("window.closeSettings?.()").catch(() => undefined);
-        if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
+        if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-drawer-close")?.click()').catch(() => undefined);
         if (openState.dark === true) await connection.evaluate('window.applyTheme?.("light")').catch(() => undefined);
         await sleep(100);
       }
