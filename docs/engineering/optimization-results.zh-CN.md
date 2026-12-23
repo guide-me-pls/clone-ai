@@ -239,6 +239,12 @@
 - **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
 
+## 2026-12-23 —— 竖向手柄检测把 brutal grounding 提升到 18/20
+
+- **主张。** 通过亮色箭头间隙配对共线中灰段的只读像素检测器，把 brutal grounding 从 **17/20 hit@1（85%）**、**33/40 尝试（82.5%）**提升到 **18/20（90%）**、**35/40（87.5%）**，两个面板手柄题从 **0/2 提升到 2/2**，且 hard/development 的手柄预检触发为 0。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json`——18/20，95% CI 0.699–0.972；尝试 35/40，CI 0.739–0.945；格式 40/40；全过率 85%；方差 0.096875；超时 0；p50 6,532 ms。手柄坐标 `[1514,593]` 与 `[1514,612]` 都在未改标注框内。聚焦测试 20/20。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--窄竖向手柄使用确定性像素几何) · [执行链路与 Benchmark run](optimizations.zh-CN.md#2026-12-23--成对中灰竖向手柄检测把-brutal-grounding-提升到-1820)。
+
 ## 2026-12-23 —— 严格表格预检消除 13 个上游误触发
 
 - **主张。** 在全部 **564** 条上游 OSWorld-G 指令上审计，非表格自动预检匹配从 **13 降为 0**，只保留 **3** 道真实行列标签题，并修复 `column A is 42` 被误解析为单元格 `IS42` 的问题。

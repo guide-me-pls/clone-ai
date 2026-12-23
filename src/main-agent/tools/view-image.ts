@@ -180,6 +180,7 @@ export function imageAttachmentGuidance(
     "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
     "- For a spreadsheet cell with explicit row and column labels, call table_cell_point and use its returned coordinates verbatim; it is deterministic OCR evidence. Do not replace either coordinate with a visual estimate. If OCR is unavailable or the table is not label-structured, use view_image instead.",
     "- For an entire spreadsheet row/column, a row selected by a value in a named column, or a named column header, call table_label_point and use its returned coordinates verbatim. If OCR cannot recover the label grid, use view_image instead.",
+    "- For an explicit panel or tool-menu edge collapse arrow (such as 'right arrow' or a tool menu on the right edge), call vertical_handle_point and copy its returned point verbatim if it finds a unique handle; if it returns an error, use view_image.",
     ...semanticRules,
     ...(semanticRules.length === 0 ? [] : ["- Aim at the requested gap, end or corner itself; use the centre only when the instruction names a whole control."]),
     "- Do not call view_image for ordinary high-level questions that are already clear from the attached image.",

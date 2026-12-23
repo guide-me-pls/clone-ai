@@ -630,6 +630,19 @@
 - **不足 / 下次：** `workspace-history`（179 MB）与遗留 `branch-backups/`（32 MB）仅报告。checkpoint 年龄按文件系统 mtime 计算，若恢复操作重写了 mtime 会推迟清理。尚无面向所有者的 UI 面板——可见性目前来自 CLI/API 报告。`storage-governance.json` 本身很小且不受治理。
 - **可推翻条件：** 见取舍条目：若恢复需要更旧的 checkpoint，提高保留或保护；若自动清扫删掉了需要的数据，改为只读报告。
 
+### 2026-12-23 —— 成对中灰竖向手柄检测把 brutal grounding 提升到 18/20
+
+- **目标 / 假设：** 面板与工具菜单收合手柄是中间带箭头间隙的几何灰条。在代码里配对两段灰色段，应该能解决 `view_image` 总选成窗口关闭按钮的稳定手柄失败。
+- **取舍：** [窄竖向手柄使用确定性像素几何](../architecture/trade-offs.zh-CN.md#2026-12-22--窄竖向手柄使用确定性像素几何)。
+- **变更：** 导出 `decodePng` 供只读 RGBA 分析。新增 `src/main-agent/tools/vertical-handle-point.ts`：寻找两侧为亮像素的中灰段，把被亮箭头间隙（5–16 px）分开的共线段配对，并选择屏幕左侧或右侧的唯一手柄。自动预检只在显式面板/工具菜单边缘箭头指令触发（标题栏折叠和拖动边框不触发）。成功的手柄坐标进入现有最终坐标守卫。新增 `requestedVisualTarget`，避免包装 prompt 中的工具提示污染预检解析。
+- **Eval：** 聚焦手柄/图片/表格测试 **20/20**（合成几何、歧义回退、真实 brutal 标注框、原生回合守卫端到端）。静态审计确认 `manifest.hard.json` 与 `manifest.json` 的手柄预检触发数为 **0**。
+- **Benchmark run —— brutal 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json`。hit@1 **18/20（90%，95% CI 0.699–0.972）**，尝试 **35/40（87.5%，CI 0.739–0.945）**，格式 **40/40**，全过率 **85%**，方差 **0.096875**，超时 **0**，平均 **10,315 ms**，p50 **6,532 ms**。
+- **Benchmark run —— brutal 之前：** `grounding-clone-ai-2026-12-22T16-41-30-287Z.json`（hit@1 17/20、尝试 33/40、全过率 80%、p50 7,403 ms）。两个手柄题（`ZYlLS6Wqmr-0` 在 `[1514,593]`、`B6XOOLSCJF-0` 在 `[1514,612]`）通过 `vertical_handle_point` 从 **0/2 提升到 2/2**。
+- **执行链路：** 先试普通连通域，发现灰条与边框合并或被箭头断开；检查原始 RGB 矩阵，找到稳定几何（约 156 灰度中灰条夹约 7 px 亮箭头间隙）。在 271 条上游标注上验证配对条件（`gap >= 5` 加显式侧箭头措辞）以排除假几何。最后用 detached 跑完整 brutal repeat 2。
+- **优点：** 两个稳定的硬失败变为确定性通过，hard/development 手柄预检触发为 0；p50 延迟降到 6.5 秒。纯 Node 实现，不调用 OCR 或额外模型。
+- **缺点 / 下次：** 只识别具有成对灰段结构的手柄。该次运行还暴露了一处 `IS42` 预检误判（在 #59 单独修复）和两处非手柄视觉失败（菜单滚动轨道与步进器按钮）。
+- **推翻条件：** 如果无唯一手柄的边缘手柄请求因此增加错误，或在面板指令留出集上出现假手柄检测，就删除预检，仅保留 `view_image` 回退下可用的可选工具。
+
 ### 2026-12-23 —— 封闭 OCR 单元测试修复无 Tesseract 的 CI
 
 - **目标 / 假设：** 单元测试不能依赖可选的宿主二进制。通过已有的 `ocr` 选项注入 TSV，使 `table-label-point.test.ts` 在 macOS 和 GitHub Ubuntu 上表现一致。

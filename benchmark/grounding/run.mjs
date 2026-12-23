@@ -64,6 +64,7 @@ async function ask(caseItem) {
       ? `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
         + `Find: ${caseItem.instruction}. You may call view_image to inspect an enlarged crop. For a spreadsheet cell with explicit row/column labels, call table_cell_point and copy its returned point verbatim. `
         + "For an entire spreadsheet row/column, a row selected by a value in a named column, or a named column header, call table_label_point and copy its returned point verbatim. "
+        + "For an explicit panel or tool-menu edge collapse arrow, you may call vertical_handle_point and copy its returned point verbatim. "
         + "Do not run shell commands, read files, or use any other tool. Reply with ONLY a JSON array [x, y] of the click point in image pixels."
       : `The attached image is a ${caseItem.size[0]}x${caseItem.size[1]} screenshot. `
         + `Find: ${caseItem.instruction}. Reply with ONLY a JSON array [x, y] of the click point in image pixels. `

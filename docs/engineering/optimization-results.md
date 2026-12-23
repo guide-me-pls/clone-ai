@@ -243,6 +243,12 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
 
+## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
+
+- **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json` — 18/20, 95% CI 0.699–0.972; attempts 35/40, CI 0.739–0.945; format 40/40; pass-all 85%; variance 0.096875; timeouts 0; p50 6,532 ms. Handle points `[1514,593]` and `[1514,612]` lie inside the unchanged boxes. Focused tests 20/20.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--narrow-vertical-handles-use-deterministic-pixel-geometry) · [Execution and Benchmark run](optimizations.md#2026-12-23--paired-gray-vertical-handle-detector-lifts-brutal-grounding-to-1820).
+
 ## 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
 
 - **Claim.** Auditing all **564** upstream OSWorld-G instructions drops non-table auto-preflight matches from **13 to 0**, leaving only **3** genuine row/column-label tasks, and fixes `column A is 42` being parsed as cell `IS42`.

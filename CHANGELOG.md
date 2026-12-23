@@ -503,6 +503,22 @@ report and the sweep. On the owner's clone home this reclaimed 469.8 MB
 `npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
 回收 469.8 MB（733 MB → 228 MB）。
 
+### Edge-mounted vertical handles lift brutal grounding to 18/20
+
+Added `vertical_handle_point`, a read-only pixel detector that pairs collinear
+mid-gray bar segments across their bright arrow gap and returns the handle on
+the requested screen side. Explicit panel/tool-menu edge-arrow instructions
+preflight it before the model, and its point is final for the image turn.
+Brutal grounding rises from **17/20 to 18/20 hit@1** and **33/40 to 35/40
+attempts**, with both panel handle cases passing **2/2**.
+
+### 边缘竖向手柄检测把 brutal grounding 提升到 18/20
+
+新增只读 `vertical_handle_point`：通过配对共线中灰段及其亮色箭头间隙检测边缘手柄，
+并按屏幕左右侧返回中心。显式面板/工具菜单边缘箭头指令在模型前预检它，坐标在整个图片
+回合内为最终答案。Brutal grounding 从 **17/20 提升到 18/20 hit@1**，尝试从 **33/40
+提升到 35/40**，两个面板手柄题均 **2/2** 通过。
+
 ### Spreadsheet label preflight avoids non-table requests
 
 `shouldAutoResolveTableLabel` now uses strict spreadsheet-label syntax and

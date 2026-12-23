@@ -61,6 +61,10 @@ Tesseract 布局与稀疏两种识别结果，把标签映射到已印出的行�
 直接由该坐标生成答案。报告还暴露 `timeoutCount` 与 `timeoutRate`；即使子进程不发出
 `close`，硬超时也会结算。
 
+对于显式指定左/右侧面板或工具菜单边缘收合箭头的指令，`vertical_handle_point` 用纯
+Node 检测亮箭头间隙两侧的成对中灰段，并在模型前预检该侧唯一手柄。标题栏折叠、拖动边框
+和歧义手柄都会回退到 `view_image`。
+
 ## 上游来源
 
 - OSWorld-G（<https://github.com/xlang-ai/OSWorld-G>），Apache-2.0——20 题开发切片、
