@@ -279,6 +279,19 @@ export class WhatsAppInboxStore {
     ).run(availableAt, new Date().toISOString(), messageId);
   }
 
+  /**
+   * Earliest `available_at` of a still-pending message in epoch ms, or undefined.
+   * `undefined` 表示没有待处理消息；用于定时器提前醒来后重新挂到期的重试。
+   */
+  nextPendingAtMs(): number | undefined {
+    const row = this.#db.prepare(
+      "SELECT MIN(available_at) AS next_at FROM whatsapp_inbox WHERE status = 'pending'",
+    ).get() as { next_at: string | null } | undefined;
+    if (row === undefined || row.next_at === null) return undefined;
+    const ms = Date.parse(row.next_at);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+
   markRetryNoticeSent(messageId: string): void {
     this.#db.prepare(
       "UPDATE whatsapp_inbox SET retry_notice_sent = 1, updated_at = ? WHERE message_id = ?",
@@ -573,7 +586,14 @@ export class WhatsAppBridge {
   async #drain(): Promise<void> {
     for (;;) {
       const message = this.#store.claimNext();
-      if (message === undefined) return;
+      if (message === undefined) {
+        // A timer scheduled from a stale or rounded timestamp can wake before
+        // `available_at`. Re-arm for the earliest pending row so no retry is lost.
+        // 定时器可能因时间戳舍入而提前醒来。此时重新为最早一条待处理消息挂定时器，避免重试丢失。
+        const nextAt = this.#store.nextPendingAtMs();
+        if (nextAt !== undefined) this.#scheduleKickAt(nextAt);
+        return;
+      }
       try {
         const reply = await this.#mainAgent.ask(
           message.unreliable ? wrapUntrustedWhatsApp(message.text) : message.text,
@@ -592,7 +612,12 @@ export class WhatsAppBridge {
         const detail = error instanceof Error ? error.message : String(error);
         if (error instanceof MainAgentRetryableError) {
           const delayMs = Math.min(60_000, 1_000 * 2 ** Math.min(message.attempts - 1, 6));
-          this.#store.requeue(message.id, new Date(Date.now() + delayMs).toISOString());
+          // One shared deadline for both the stored `available_at` and the timer:
+          // computing them after an `await sendText` skewed the timer late.
+          // 数据库的 `available_at` 与定时器共用一个截止时间：
+          // 若在 `await sendText` 之后各算一次 `Date.now()`，定时器会比入库时间晚一截。
+          const retryAtMs = Date.now() + delayMs;
+          this.#store.requeue(message.id, new Date(retryAtMs).toISOString());
           if (!message.retryNoticeSent) {
             try {
               await this.#sender.sendText(
@@ -605,7 +630,7 @@ export class WhatsAppBridge {
               // 消息仍在队列中；通知可以在后续重试时再发送。
             }
           }
-          this.#scheduleKick(delayMs);
+          this.#scheduleKickAt(retryAtMs);
           this.#log({
             event: "whatsapp.message.retry_scheduled",
             messageId: message.id,
@@ -630,8 +655,7 @@ export class WhatsAppBridge {
     }
   }
 
-  #scheduleKick(delayMs: number): void {
-    const target = Date.now() + delayMs;
+  #scheduleKickAt(target: number): void {
     if (this.#retryTimer !== undefined && this.#scheduledRetryAt !== undefined && this.#scheduledRetryAt <= target) {
       return;
     }
