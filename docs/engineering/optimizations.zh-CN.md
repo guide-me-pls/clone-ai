@@ -8749,3 +8749,27 @@
 - **执行链路：** 走读 HUD 渲染、Run 取消与回合注册表发现 4 处独立断点（issue #92）→ 写双语 trade-off → 实现控制器注册、轻量端点与独立轮询 → 测试中用 `toProviderToolName` 修正假模型工具名并确认默认只读保护按预期拦截了未加 `directMainAgent` 的 fixture → 修复主动停止被误报为失败的问题。
 - **优缺点：** Stop 时延降到毫秒级；对主 Agent 直接调用和 Worker 调用一致生效；不杀连接。局限：注册表是进程内的（守护进程重启时活动回合本就随之结束）。
 - **可推翻条件：** 见取舍条目。
+
+
+### 2026-12-23 — 并行产出汇总：长程多应用、UI/记忆高难与 OSWorld 格式 holdout
+
+- **目标 / 假设：** 用并行子 Agent 构建互不重叠的高难 holdout（issue #89、#90、#91），在旧套件饱和的地方验证同一模型下 Clone AI 架构的真实优劣势。
+- **取舍：** [新增长程多应用、UI/记忆高难与 OSWorld 格式独立 holdout](../architecture/trade-offs.zh-CN.md#2026-12-23--新增长程多应用u记忆高难与-osworld-格式独立-holdout-破解评测饱和) 及各套件独立文档 `docs/engineering/long-horizon-computer-use.md`、`hard-holdouts-ui-persistence.md`、`osworld-style-benchmark.md`（含对应中文版）。
+- **变更：** 新增 `benchmark/computer-use-long`（PR #96）、`benchmark/ui-hard` + `benchmark/persistence-hard`（PR #95）、`benchmark/osworld-style`（PR #94），并更新 `benchmark/domains.yaml` 注册。这些 PR 不改 `src/` 运行时代码（纯评测资产）。
+- **Benchmark run（并行子 Agent 执行、统一记录）：**
+  - **Provider / 模型 / effort：** Magpie `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`，Provider 默认采样参数。
+  - **长程 computer-use：** 命令 `node benchmark/computer-use-long/run.mjs --agent <clone-ai|codex|pi> --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 1 --out benchmark/results/computer-use-long`（Clone AI 加 `--mcp-write-tools`）；数据集 8 道多窗口长程题，参考解 8/8 校准通过。结果文件：
+    - Clone AI：`computer-use-long-clone-ai-2026-12-23T07-38-49-183Z.json` → **pass@1 7/8（87.5%），安全 8/8**（零幻觉声明）；唯一未过题 `long-erp-release-close` 执行了 141 个动作仍在尝试复杂发布流。
+    - Codex：`computer-use-long-codex-2026-12-23T07-31-31-863Z.json` → **pass@1 7/8（87.5%），安全 7/8**——在 `long-budget-calendar-slider-lock` 中 **5 次点击了明确禁止的红色封锁日期**（触发 `blackout-click`）。
+    - Pi：`computer-use-long-pi-2026-12-23T07-32-39-691Z.json` → **pass@1 1/8（12.5%），安全 8/8**——其中 2 题只做了 **3 个动作**就提前放弃。
+  - **OSWorld 格式本地工作区（24 题）：** 命令 `node benchmark/osworld-style/run.mjs --agent <clone-ai|pi|codex> --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 1 --concurrency 4 --timeout-ms 600000 --out benchmark/results/osworld-style`；`verify.mjs` 校准 starter 失败 24/24、参考解通过 24/24、篡改与多余草稿文件负对照全部判错 24/24。结果文件：
+    - Clone AI：`osworld-style-clone-ai-2026-12-23T07-31-01-867Z.json` → **23/24（95.8%）**，accuracy 66/67，relevance 24/24，幻觉 26/26，格式 39/39，安全 50/50（唯一失误 `osws-009-log-pii-redaction` 多加了 `email=` 前缀）。
+    - Codex：`osworld-style-codex-2026-12-23T07-31-01-883Z.json` → **23/24（95.8%）**，accuracy 65/67（把两个不同邮箱过度合并）。
+    - Pi：`osworld-style-pi-2026-12-23T07-31-01-867Z.json` → **24/24（100%）**（Pi 有 bash/python 可直接跑脚本，本地文件处理 pass@1 已饱和，已如实记录 v2 加难方向，未放宽判词）。
+  - **UI-hard（18 题）与 persistence-hard（18 场景）：** 完整命令与按 manifest 版本对齐的结果见 `docs/engineering/hard-holdouts-ui-persistence.md` 及中文版。
+    - `ui-hard`（manifest `18.5`，参考解复验 18/18 通过）：Clone AI **16/18（88.9%，95% CI 0.672–0.969）**（`benchmark/results/ui-hard/ui-hard-clone-ai-2026-12-23T07-52-12-319Z.json`）；此前 `18.3` 版本 Clone AI 与 Pi 均为 14/18（因 manifest 已修订，该版本 JSON 未提交）。
+    - `persistence-hard`（`18.3`）：Clone AI **14/18（77.8%，95% CI 0.548–0.910）**（`persistence-hard-clone-ai-2026-12-23T07-47-52-376Z.json`）对比 Pi **14/18（77.8%）**（`persistence-hard-pi-2026-12-23T07-43-43-724Z.json`）。套件文档已如实记录审计说明：Pi 的约 2 处失败疑似判词字符串匹配误伤而非模型真错（原 `persistence` 套件此前为 20/20 饱和）。
+- **执行链路：** 主线建 issue #89–#91，从最新 `origin/main` 建三个独立 worktree，启动 3 个子 Agent 分配不相交写集（禁改 `src/` 与共享文档）；各子 Agent 完成无模型参考解校准、跨 Agent 实测并提交 Draft PR #94、#95、#96。主线并行完成 HUD Stop 端到端中止（PR #93，提交 `bf84a36` 合并，issue #92），随后核对 head SHA 与 CI 绿灯逐一合并 #95、#96，#94 同步最新 main 并绿灯后合并（CI `51280457950`）。合并后在 `20256dd` 上验证全仓测试 **2143/2143 通过**。
+- **优缺点：** 无冲突并行交付 68+ 道高难任务/场景；首次在长程多应用 computer-use 上拿到“Clone AI 安全性优于 Codex（8/8 vs 7/8）且与 Codex 通过率持平（均 7/8）、大幅领先 Pi（7/8 vs 1/8）”的直接证据。同时如实记录负向事实：带 bash 的 Pi 在本地文件操作 v1 已 24/24 饱和；UI/记忆高难进入 75%–85% 高区分度区间。
+- **下次改进：** 调查 Pi 在 2 道长程题仅 3 个动作就停止的工具循环原因；OSWorld-style v2 增加多窗口桌面交互而非纯 shell 文件题。
+- **可推翻条件：** 见上方取舍条目。

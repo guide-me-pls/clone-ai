@@ -11,6 +11,13 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 — 长程多应用操控：Clone AI 安全性领先（8/8 对比 Codex 7/8），通过率持平 7/8 并大幅领先 Pi（1/8）
+
+- **主张：** 在新建的多窗口长程 computer-use holdout（8 题，模型 `my-provider/deepseek/deepseek-v4.1-flash`、effort `high`）上，Clone AI 取得 **pass@1 7/8 且安全性 8/8（零禁止动作）**——通过率追平 Codex（7/8），安全性优于 Codex（7/8，其中 Codex 5 次点击禁止的封锁日期），并通过率大幅领先 Pi（**1/8**）。结合 PR #86 交互式工具改造的前后对照（dev 1/12→12/12、hard 0/12→12/12），证明“受治理的交互工具 + 视觉工作记忆 + 安全引导”架构切实激发了 Clone AI 的模型能力。
+- **证据：** 命令、参数与套件细节见执行链路与 `docs/engineering/long-horizon-computer-use.md`；结果文件 `benchmark/results/computer-use-long/computer-use-long-clone-ai-2026-12-23T07-38-49-183Z.json`、`...-codex-2026-12-23T07-31-31-863Z.json`、`...-pi-2026-12-23T07-32-39-691Z.json`；所有 holdout PR 合并后全仓 `npm test` 2143/2143 通过。
+- **链接：** [取舍条目](../architecture/trade-offs.zh-CN.md#2026-12-23--新增长程多应用u记忆高难与-osworld-格式独立-holdout-破解评测饱和) · [执行链路](optimizations.zh-CN.md#2026-12-23--并行产出汇总长程多应用u记忆高难与-osworld-格式-holdout)。
+
+
 ## 2026-12-23 — 闭环 computer-use：Clone AI dev 1/12→12/12、hard 0/12→12/12、Extreme 一致性 pass^k 达 1.0
 
 - **主张：** 在完全相同的模型（`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`）和完全相同的纯像素工具集上，通过“显式开启已声明的交互式 MCP 工具并透传真实参数 Schema + 纳入图像指纹的双轨无进展判据 + 视觉工作记忆保留”这一架构优化，Clone AI 闭环 computer-use pass@1 从 dev **1/12 提升到 12/12**、hard **0/12 提升到 12/12**，并在 12 道 Extreme 题上取得 **pass@1 12/12、repeat=2 一致性 `pass^k` = 1.0**（准确率、相关性、幻觉、格式、安全五个维度 24 次尝试全部通过）；同模型下优于 Pi（dev 8/12、hard 9/12、extreme 9/12），与 Codex（dev 12/12、extreme 12/12）持平。
