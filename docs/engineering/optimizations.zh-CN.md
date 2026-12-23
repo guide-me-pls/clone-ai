@@ -134,6 +134,16 @@
 - **缺点 / 下次：** 台账会因复制行而增长；来源之后的更正不会到达分叉。
 - **推翻条件：** 若分叉携带来源的 Run、记忆或锁，复制行在审计中无法区分，或分叉被用来绕过对话锁，则移除分叉。
 
+### 2026-12-18 —— 极端层：四家仍全部 4/4
+
+- **目标 / 假设：** 用四道更长、有状态的题突破已饱和的六题 hard 层。
+- **取舍：** [极端难度层：解析、版本范围、缓存与补丁语义](../architecture/trade-offs.zh-CN.md#2026-12-18--极端难度层解析版本范围缓存与补丁语义)。
+- **变更：** `benchmark/coding/extreme/manifest.json` 及 `expr-eval`、`semver-range`、`lru-ttl`、`json-patch` 的夹具、参考实现、negative 对照与 8–25 条隐藏检查（数据集版本 `60a0e77597cf…`）。
+- **Eval：** `npm run bench:coding -- qualify --dataset benchmark/coding/extreme/manifest.json` —— 4/4 READY，无模型调用。
+- **Benchmark run：** 2026-12-18，DeepSeek V4.1 Flash high，时限 240 秒，repeat 1。Clone AI 4/4，195,968 tokens，各题 26.3 / 68.8 / 24.3 / 65.4 秒（`benchmark/results/coding/coding-run-2026-12-18T01-18-16-138Z.json`）；Claude Code 4/4，17.4 / 152.9 / 19.3 / 174.9 秒；Codex 4/4，42.9 / 128.3 / 43.2 / 208.8 秒；Pi 4/4，32.8 / 139.6 / 32.8 / 43.9 秒（`benchmark/results/agents/agent-{claude,codex,pi}-2026-12-18T*.json`）。
+- **结论：** 正确率仍然饱和在 4/4，只有耗时分开（Clone AI 最长 68.8 秒、Pi 139.6 秒、Claude 174.9 秒、Codex 208.8 秒，逼近 240 秒上限）。下一档难度应来自多文件范围或隐藏行为要求，而不是更多单函数边界。
+- **推翻条件：** 当重生成旧基线足够便宜时并入 hard manifest。
+
 ### 2026-12-17 —— 难题集评估：四个 agent 仍然全部饱和
 
 - **目标 / 假设：** 加入比广度更难的题，让同一模型分出 harness 差异。

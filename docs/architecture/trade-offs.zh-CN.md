@@ -264,6 +264,16 @@ Hook 不能放行循环授权已拒绝的调用，也不能把输入扩大到模
 **推翻条件。** 若分叉曾携带来源的 Run、记忆或锁，或复制的行在审计中无法与来源区分，或
 分叉被用来绕过对话锁，则移除分叉。
 
+## 2026-12-18 —— 极端难度层：解析、版本范围、缓存与补丁语义
+
+**决定。** 四道题放在 `benchmark/coding/extreme/manifest.json`（`clone-coding-extreme`）：`expr-eval`、`semver-range`、`lru-ttl`、`json-patch`。每道含必败 fixture、reference、negative 对照与 8–25 条隐藏检查；四题无模型调用即 qualify READY。
+
+**依据。** 六题 hard 层被四家 agent 在 DeepSeek V4.1 Flash high 下全部 6/6，只区分耗时、不区分正确率。这四题进一步压向解析优先级、版本范围语义、有状态淘汰与原子补丁。
+
+**否决的备选。** (a) 追加到 `clone-coding-hard`——会让其已记录的版本失效。(b) 加更多单函数边界——上一层已经证明会饱和。(c) 外部基准——模型与裁判不同。
+
+**可推翻条件。** 当重生成旧基线足够便宜时，把 extreme 层并入 hard manifest。
+
 ## 2026-12-17 —— 难题集单独成数据集，不追加到广度题
 
 **决定。** 六道 challenge 题放在 `benchmark/coding/hard/manifest.json`（`clone-coding-hard`），不追加到广度清单。
