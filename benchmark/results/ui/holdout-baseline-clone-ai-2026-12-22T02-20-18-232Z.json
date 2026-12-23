@@ -1,0 +1,103 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui-holdout",
+    "version": "2026-12-22.holdout.8",
+    "tasks": 1
+  },
+  "results": [
+    {
+      "taskId": "modal-focus",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 35937,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initially-closed",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "open-moves-focus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "panel-click-stays-open",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-closes-and-returns-focus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "close-button-returns-focus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "backdrop-click-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "reopens-cleanly",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "format": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "modal-focus",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 1,
+  "total": 1,
+  "interval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}

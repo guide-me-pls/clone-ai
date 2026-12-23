@@ -175,6 +175,31 @@ test("decide: the four outcomes and the rule that an endpoint at zero is not a c
   assert.ok(Math.abs(signal.paired!.low - -0.3) < 1e-12);
 });
 
+test("decide pairs tasks by id rather than by record order and refuses different task sets", () => {
+  const aPass = Array.from({ length: 10 }, () => ({ taskId: "a", passed: true }));
+  const aFail = Array.from({ length: 10 }, () => ({ taskId: "a", passed: false }));
+  const bPass = Array.from({ length: 10 }, () => ({ taskId: "b", passed: true }));
+  const bFail = Array.from({ length: 10 }, () => ({ taskId: "b", passed: false }));
+  const reordered = decide(
+    { records: [...bPass, ...aFail] },
+    { records: [...aPass, ...bFail] },
+    { samples: 200, seed: 1 },
+  );
+  const ordered = decide(
+    { records: [...aFail, ...bPass] },
+    { records: [...aPass, ...bFail] },
+    { samples: 200, seed: 1 },
+  );
+  assert.deepEqual(reordered, ordered);
+  assert.equal(reordered.decision, "NO_CHANGE");
+  assert.equal(reordered.paired?.difference, 0);
+  assert.ok((reordered.paired?.low ?? 0) < 0 && (reordered.paired?.high ?? 0) > 0, "a real conflict widens the interval");
+  assert.throws(
+    () => decide({ records: [{ taskId: "a", passed: true }] }, { records: [{ taskId: "b", passed: true }] }),
+    /same task ids on both sides/,
+  );
+});
+
 test("per-task grouping keeps first-seen order across interleaved records", () => {
   const records = [
     { taskId: "b", passed: true },

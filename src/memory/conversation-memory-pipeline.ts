@@ -40,32 +40,7 @@ export class ConversationMemoryPipeline {
    * 的回复是提炼器通过任务目标读到的上下文，永不作为引用。
    */
   async record(input: { session: string; turns: readonly ConversationTurn[]; objective: string }): Promise<void> {
-    const userTurns = input.turns.filter((turn) => turn.speaker === "user" && turn.text.trim().length > 0);
-    if (userTurns.length === 0) return;
-    // The journal's list() is a cached view; refresh so a batch drained by the
-    // background loop and this new turn never disagree about what is open.
-    // Journal 的 list() 是缓存视图；先刷新，使后台循环已处理的批次与本回合不会各执一词。
-    await this.#journal.reload?.();
-    const requested = await this.#journal.append({
-      type: "memory.conversation.requested",
-      runId: `conversation:${input.session}:${randomUUID().slice(0, 8)}`,
-      payload: { session: input.session, taskObjective: input.objective },
-    });
-    const evidence: Evidence[] = userTurns.map((turn, index) => ({
-      id: `conv:${input.session}:${requested.sequence}:${index}`,
-      // The evidence belongs to the request that quoted it, so the miner can
-      // rebuild one job per request from the journal alone.
-      // 证据属于引用它的那次请求，因此提炼器仅凭 Journal 就能按请求重建任务。
-      runId: requested.runId!,
-      stepId: "conversation",
-      producedBy: "owner",
-      kind: "observation",
-      summary: turn.text.trim().slice(0, 600),
-      locator: `${input.session}#${index}`,
-      createdAt: turn.at,
-    }));
-    const eventsToAppend: NewJournalEvent[] = evidence.map((item) => ({ type: "evidence.recorded", runId: item.runId, payload: item }));
-    await this.#journal.appendBatch?.(eventsToAppend);
+    await recordConversationTurn(this.#journal, input);
   }
 
   /** Drains every un-mined conversation batch, oldest first. 按从旧到新的顺序排空每个尚未提炼的对话批次。 */
@@ -85,4 +60,44 @@ export class ConversationMemoryPipeline {
     }
     return drained;
   }
+}
+
+/**
+ * Append the request and its evidence in one batch. A crash between the two
+ * appends would leave a request with no evidence, and the job builder would
+ * skip it forever; one durable batch makes the pair atomic.
+ * 在一个批次里追加请求与证据。两次追加之间崩溃会留下没有证据的请求，任务构建器会永远跳过它；
+ * 一个持久批次使两者原子化。
+ */
+export async function recordConversationTurn(
+  journal: JournalStore,
+  input: { session: string; turns: readonly ConversationTurn[]; objective: string },
+): Promise<void> {
+  const userTurns = input.turns.filter((turn) => turn.speaker === "user" && turn.text.trim().length > 0);
+  if (userTurns.length === 0) return;
+  await journal.reload?.();
+  const runId = `conversation:${input.session}:${randomUUID().slice(0, 8)}`;
+  const request: NewJournalEvent = {
+    type: "memory.conversation.requested",
+    runId,
+    payload: { session: input.session, taskObjective: input.objective },
+  };
+  const evidence: Evidence[] = userTurns.map((turn, index) => ({
+    id: `conv:${input.session}:${runId.split(":").at(-1)}:${index}`,
+    runId,
+    stepId: "conversation",
+    producedBy: "owner",
+    kind: "observation",
+    summary: turn.text.trim().slice(0, 600),
+    locator: `${input.session}#${index}`,
+    createdAt: turn.at,
+  }));
+  const events: NewJournalEvent[] = [
+    request,
+    ...evidence.map((item) => ({ type: "evidence.recorded" as const, runId, payload: item })),
+  ];
+  if (journal.appendBatch === undefined) {
+    throw new Error("The journal cannot atomically record conversation evidence.");
+  }
+  await journal.appendBatch(events);
 }

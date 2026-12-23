@@ -1,0 +1,373 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui-holdout",
+    "version": "2026-12-22.holdout.6",
+    "tasks": 6
+  },
+  "results": [
+    {
+      "taskId": "command-palette",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 46487,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initially-closed",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "open-focuses-input",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "filters-case-insensitively",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-navigation-wraps",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "enter-runs-and-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-runs-and-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-closes-without-running",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "reopen-resets-filter",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "multi-step-wizard",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 54711,
+      "checks": [
+        {
+          "id": "initial-state",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "empty-name-blocked",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "valid-name-advances",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "back-preserves-name",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "invalid-email-blocked",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "valid-email-advances",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "back-preserves-email",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "finish-shows-summary",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "pagination-search",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 43861,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-page",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "next-page",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "last-page-disables-next",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "previous-page",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "search-resets-page",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "clear-search-restores-pages",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-state",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "password-strength",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 240014,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "short-lowercase",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "three-rules-fair",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "all-rules-strong",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "missing-uppercase-is-fair",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "clearing-resets",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "temperature-converter",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 27782,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "freezing-point",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "body-temperature",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "boiling-point",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "fahrenheit-to-celsius",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "fractional-fahrenheit",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-clears-other",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "non-numeric-clears-other",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "recovers-after-invalid",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "seat-picker",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 27678,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "sold-seats-disabled",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "initial-state",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "select-and-deselect",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "maximum-three-seats",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "sold-seat-ignored",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "deselect-then-select-another",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 42,
+      "total": 42,
+      "rate": 1
+    },
+    "format": {
+      "passed": 6,
+      "total": 6,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "command-palette",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "multi-step-wizard",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "pagination-search",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "password-strength",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "temperature-converter",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "seat-picker",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 6,
+  "total": 6,
+  "interval": {
+    "passed": 6,
+    "total": 6,
+    "rate": 1,
+    "low": 0.6096657120978346,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 6,
+    "total": 6,
+    "rate": 1,
+    "low": 0.6096657120978346,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}
