@@ -2777,7 +2777,25 @@ function redactSecretText(value: string): string {
     // stop at JSON punctuation instead of consuming closing quotes or braces.
     // 保留 JSON 结构：带引号键值保持引号，无引号值在 JSON 标点处停止，避免吞掉结束引号或括号。
     .replace(/"(api[_-]?key|token|secret|password|authorization|credential)"\s*:\s*"(?:\\.|[^"\\])*"/gi, '"$1":"[REDACTED]"')
-    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi, "$1=[REDACTED]");
+    .replace(/\b(api[_-]?key|token|secret|password|authorization|credential)\b\s*[:=]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s"',}\]]+)/gi, (match, key: string, assigned: string) =>
+      secretLooksLikeValue(assigned) ? `${key}=[REDACTED]` : match);
+}
+
+function secretLooksLikeValue(raw: string): boolean {
+  // A quoted value is an explicit assignment (`password: "..."`), so keep
+  // redacting it. An unquoted plain lowercase word is usually prose that
+  // happens to follow the label ("password: required", "token: missing") —
+  // redacting it corrupted Worker summaries and evidence read back by the
+  // Main Agent. Digits, symbols, and long opaque strings are still redacted.
+  // 带引号的值是显式赋值（`password: "..."`），继续脱敏。无引号的小写纯字母单词
+  // 通常只是跟在标签后的正文（如“password: required”“token: missing”）——脱敏
+  // 它会破坏 Worker 摘要与 Main Agent 读回的证词。含数字、符号或足够长的
+  // 不透明字符串仍然脱敏。
+  if (/^["']/u.test(raw)) return true;
+  const trimmed = raw.replace(/[.,;:)\]}]+$/u, "");
+  if (trimmed.length === 0) return false;
+  if (/^[a-z][a-z-]*$/u.test(trimmed) && trimmed.length < 16) return false;
+  return true;
 }
 
 function matchingJsonBrace(text: string, start: number): number {
@@ -2851,7 +2869,8 @@ function redactJsonFragments(text: string): string {
   return output;
 }
 
-function redactAuditText(value: string): string {
+/** Redact secrets in audit text and structured verdicts. 在审计文本与结构化结论中脱敏。 */
+export function redactAuditText(value: string): string {
   return redactSecretText(redactJsonFragments(value));
 }
 

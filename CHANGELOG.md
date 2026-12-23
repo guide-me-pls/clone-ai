@@ -368,6 +368,77 @@ workbench is local-only, authenticated, and does not add an OS sandbox.
 **运行状态**投影首字延迟、tokens、成本、队列、恢复、终态 Run、产品就绪度，以及等待
 所有者处理的决定。工作台仅本地运行、需要认证，不新增 OS 沙箱。
 
+### Product health exposes TTFT, recovery and cost; capability boundaries remain the execution contract
+
+`GET /api/health` now reports measured first-token latency, token/cost totals,
+queue depth and recovery outcomes from the Journal. The native Main Agent and
+worker preserve `firstTokenMs`; recovery summaries distinguish rerun,
+reconciled, blocked and orphan outcomes. Test execution keeps the project's
+normal process environment: path gates, write scopes, risk classes, approvals
+and evidence verification remain the boundary, with no OS sandbox; `agent-exec`
+commands also run unsandboxed by default unless the owner explicitly configures
+a `sandboxProfile`.
+`npm run product:check` runs typecheck, the deterministic gate, test lint and
+the full suite and writes an auditable readiness record.
+
+### Coding release gate requires an independent holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` now blocks a
+release claim unless the run is a clean, committed, real-provider holdout with
+at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure
+errors, pass@1 at least 95%, and no per-task regression against the baseline.
+
+### 产品健康面暴露 TTFT、恢复与成本；能力边界仍是执行契约
+
+`GET /api/health` 现在从 Journal 报告实测首 token 延迟、token/成本总量、队列深度与恢复
+结局。原生主 Agent 与 Worker 保留 `firstTokenMs`；恢复摘要区分 rerun、reconciled、
+blocked 与孤儿结局。测试执行保留项目正常的进程环境：路径闸门、写 Scope、风险等级、审批与
+证据验证仍是边界，不使用 OS 沙箱；`agent-exec` 命令默认也无沙箱运行，除非所有者显式配置
+`sandboxProfile`。`npm run product:check` 会运行类型检查、确定性 gate、测试 lint 与完整
+套件，并写出可审计的就绪记录。
+
+### Coding 发布门禁要求独立 holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` 现在会阻断不满足以下
+条件的发布主张：干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、
+全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
+
+### Conversation mining is wired by default and corrections outrank stale scores
+
+A durable owner statement in an ordinary Main Agent turn now records an atomic
+conversation-mining request and evidence batch, so the existing background
+drain can propose governed memory candidates. Correction/retirement wording is
+recognized by supersession and merge checks, and context deduplication prefers
+the newer correction over a higher-scoring stale memory.
+
+### 对话提炼默认接通，更正优先于过期高分
+
+普通主 Agent 回合中的持久陈述现在会原子写入对话提炼请求与证据批次，既有后台排空流程
+因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
+更正，而不是分数更高的过期记忆。
+
+### A holdout UI split and prose-preserving audit redaction
+
+`benchmark/ui/holdout/` adds fourteen fresh browser tasks in a separate
+`split: holdout` manifest with fixtures, references and checks;
+`node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
+qualifies 14/14 READY and the pre-change runtime passes all fourteen. Audit
+redaction now keeps plain lowercase prose after a credential label (for example
+`password: required`) instead of replacing it with `[REDACTED]`, while quoted
+values, opaque values and structured JSON credentials stay hidden. A
+`browser_check` self-verification experiment measured score-neutral on the
+holdout with roughly 30 s more per task and was reverted; its trade-off and
+execution chain remain in the docs.
+
+### 新增 holdout UI 划分，并修复审计脱敏误伤正文
+
+`benchmark/ui/holdout/` 在独立的 `split: holdout` 清单中加入 14 道全新浏览器题，含夹具、
+参考实现与检查；`node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
+得到 14/14 READY，改动前的运行时通过全部 14 题。审计脱敏现在保留凭据标签后的普通小写正文
+（如 `password: required`），不再替换为 `[REDACTED]`；带引号、不透明值与结构化 JSON 凭据
+仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
+其取舍与执行链保留在文档中。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green
@@ -423,55 +494,6 @@ current stale claims.
 目标是路径形态，因此合法 UI 写入不再被当作受保护位置拒绝。UI 可见性辅助函数读取计算后的
 `display`/`visibility`，不再仅凭 `hidden` 属性短路；注册任务明确三项字段必填且确认字段
 非空。持久记忆排除项接受所有格或“记录为已退役”的提及，同时继续拒绝当前过期主张。
-
-### Product health exposes TTFT, recovery and cost; capability boundaries remain the execution contract
-
-`GET /api/health` now reports measured first-token latency, token/cost totals,
-queue depth and recovery outcomes from the Journal. The native Main Agent and
-worker preserve `firstTokenMs`; recovery summaries distinguish rerun,
-reconciled, blocked and orphan outcomes. Test execution keeps the project's
-normal process environment: path gates, write scopes, risk classes, approvals
-and evidence verification remain the boundary, with no OS sandbox; `agent-exec`
-commands also run unsandboxed by default unless the owner explicitly configures
-a `sandboxProfile`.
-`npm run product:check` runs typecheck, the deterministic gate, test lint and
-the full suite and writes an auditable readiness record.
-
-### Coding release gate requires an independent holdout
-
-`npm run bench:coding -- release --baseline <file> --run <file>` now blocks a
-release claim unless the run is a clean, committed, real-provider holdout with
-at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure
-errors, pass@1 at least 95%, and no per-task regression against the baseline.
-
-### 产品健康面暴露 TTFT、恢复与成本；能力边界仍是执行契约
-
-`GET /api/health` 现在从 Journal 报告实测首 token 延迟、token/成本总量、队列深度与恢复
-结局。原生主 Agent 与 Worker 保留 `firstTokenMs`；恢复摘要区分 rerun、reconciled、
-blocked 与孤儿结局。测试执行保留项目正常的进程环境：路径闸门、写 Scope、风险等级、审批与
-证据验证仍是边界，不使用 OS 沙箱；`agent-exec` 命令默认也无沙箱运行，除非所有者显式配置
-`sandboxProfile`。`npm run product:check` 会运行类型检查、确定性 gate、测试 lint 与完整
-套件，并写出可审计的就绪记录。
-
-### Coding 发布门禁要求独立 holdout
-
-`npm run bench:coding -- release --baseline <file> --run <file>` 现在会阻断不满足以下
-条件的发布主张：干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、
-全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
-
-### Conversation mining is wired by default and corrections outrank stale scores
-
-A durable owner statement in an ordinary Main Agent turn now records an atomic
-conversation-mining request and evidence batch, so the existing background
-drain can propose governed memory candidates. Correction/retirement wording is
-recognized by supersession and merge checks, and context deduplication prefers
-the newer correction over a higher-scoring stale memory.
-
-### 对话提炼默认接通，更正优先于过期高分
-
-普通主 Agent 回合中的持久陈述现在会原子写入对话提炼请求与证据批次，既有后台排空流程
-因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
-更正，而不是分数更高的过期记忆。
 
 ### Integrity stale-status check allows quoted older status notes
 

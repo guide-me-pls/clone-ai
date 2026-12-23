@@ -919,6 +919,127 @@ server-side index with per-user scoping. If starter prompts cause accidental
 external actions, remove auto-fill or require an explicit preview before the
 composer is populated.
 
+## 2026-12-21 — Product health reports measured latency and recovery; capability boundaries are the execution contract
+
+**Decision.** Record the first visible model token as `firstTokenMs` on the
+turn's `usage.recorded` event, summarize token, cost, model-call, first-token
+and recovery-decision metrics from the Journal, and expose those summaries on
+`GET /api/health`. Do **not** wrap `run_tests` in Seatbelt or Node's permission
+model, and run `agent-exec` commands unsandboxed unless the owner explicitly
+configures a `sandboxProfile`. The owner rejected an OS sandbox because it
+narrows project-specific test behavior; path gates, write scopes, risk classes,
+approvals and evidence verification remain the execution boundary.
+
+**Evidence.** The product review found that streaming existed but TTFT was not
+timed, recovery had only case-level anecdotes, and cost was not visible
+without opening SQLite. The existing `usage.recorded` and
+`subagent.recovery_decided` events already carry the raw facts, so a new
+storage format is unnecessary. The owner then rejected the test sandbox: this
+repository's projects rely on their normal process environment, network,
+fixtures and child processes, and a sandbox would change the behavior being
+measured rather than only the authority to invoke it.
+
+**Alternatives rejected.** (a) Add a separate metrics database. That creates a
+second source of truth and a new failure mode before the Journal projection is
+insufficient. (b) Report a single average latency. Averages hide the tail that
+users feel; p50/p95 over measured samples is the honest minimum. (c) Wrap the
+test child in Seatbelt or Node permissions. That would make repository-specific
+tests fail for a boundary the product does not require. (d) Claim the native
+worker is OS-sandboxed. It is not; capability boundaries are the contract.
+
+**Reversal condition.** If the Journal projection becomes too slow for
+health, move the summaries behind a cached materialized view. Reintroduce a
+test sandbox only if the owner explicitly asks for one and a project-specific
+test matrix shows it does not change the behavior under measurement. If
+first-token timing proves inaccurate for providers that buffer content, record
+the provider's first chunk separately and stop calling the value TTFT.
+## 2026-12-22 — Browser assertion checks were measured and not adopted
+
+**Decision.** A built-in `browser_check` Worker tool (headless Chrome, a
+model-written assertion script, PASS/FAIL plus page errors, browser-UI guidance
+and a one-time `beforeFinish` nudge) was implemented, tested and evaluated on
+the eight holdout UI tasks, then reverted. The Worker keeps `run_tests` and the
+optional Playwright MCP as its browser paths. No result entry is recorded.
+
+**Evidence.** A traced `form-validation` run wrote `index.html`, auto-ran
+`run_tests` (`0 tests discovered, exit 0`), and was marked verified because an
+artifact existed, while the Worker never executed the page. The tool fixed the
+mechanical gap (unit tests; a live run used it in three rounds and passed the
+official check 4/4) but the holdout showed no score gain: the same runtime
+without the tool passed **8/8** holdout tasks and with the tool also passed
+**8/8** once a sampled initial-state miss was rerun (first batch 8/8 vs 5/6,
+then the failed task passed on rerun). Per-task time rose from about 41 s
+(excluding a 240 s provider stall) to about 71 s: the verification round costs
+20–50 s and caught no failure the official checks would have missed in these
+runs. Earlier dev-suite failures were mostly check bugs and prompt ambiguity,
+not missing browser observation, so the headroom did not exist.
+
+**Alternatives rejected.** (a) More UI-specific prompt hints: they encode
+individual pitfalls and never observe the page. (b) Rely on the optional
+Playwright MCP: it is not installed in fresh homes. (c) Run the benchmark's
+own check scripts inside the Worker: hidden checks must not reach the agent.
+(d) Treat `run_tests` exit 0 with zero tests as verification: it says nothing
+about the page. (e) Ship a score-neutral, +30 s/task default anyway: the
+project's rule is that an unverified gain is not called an improvement.
+
+**Reversal condition.** Reconsider when a harder UI holdout (or real tasks)
+shows behaviour failures that source reading and the existing checks miss and
+that self-written assertions demonstrably catch, or when verification can be
+made opt-in and cheap (for example a fast DOM-only smoke pass) so the cost is
+paid only on tasks that need it.
+
+## 2026-12-22 — A separate holdout UI split distinguishes general capability from dev-suite tuning
+
+**Decision.** Add holdout UI tasks in a separate manifest, report them
+separately from the 20-task development suite, and never tune a prompt, check,
+or fixture against a task that stays in the holdout. A task that informs a
+change moves to the development split and is replaced before it can be cited
+as holdout evidence again.
+
+**Evidence.** All existing suites declare `split: development`; the 20/20 UI
+and persistence results followed prompt, check and fixture changes on those
+same cases, so they cannot show whether an unseen task benefits. The 20-case
+grounding slice also dropped from 11/20 to 12/20 between runs with no
+mechanism change, showing how much single-run variance looks like progress.
+The first holdout run then showed the pre-change runtime already passes
+**8/8** unseen UI tasks (six in one batch, two separately), so the development
+suite's 20/20 was not memorisation — and UI prompt tuning has no headroom left.
+
+**Alternatives rejected.** (a) Keep only the development suite and report
+larger numbers: it optimizes the ruler. (b) Mix holdout tasks into the dev
+manifest: the score would be contaminated by tuning. (c) Use only model-judged
+rubrics: they add non-determinism and cost before deterministic browser
+behaviour checks are exhausted.
+
+**Reversal condition.** Retire and regenerate the holdout once tasks have been
+seen by optimization work, or when the suite is large enough (at least 35
+tasks) to support a 90% lower confidence bound on its own.
+
+## 2026-12-22 — Secret redaction keeps prose labels but still hides credential-shaped values
+
+**Decision.** In audit text, an unquoted value after a credential label
+(`api_key`, `token`, `secret`, `password`, `authorization`, `credential`) is
+left untouched when it is a plain lowercase alphabetic word shorter than 16
+characters (`password: required`, `token: missing`). Quoted values, values
+containing digits or symbols, and long opaque strings stay redacted. JSON
+objects with credential keys stay redacted through the structured path.
+
+**Evidence.** A traced `form-validation` run showed the old regex replacing
+the Worker's prose `password: empty` with `password=[REDACTED]`, corrupting
+the summary the Main Agent reads back and even the user-visible reply ("the
+run's summary flagged the password rule as `[REDACTED]`"). The same summary
+also lost `password: $('password')` to redaction. Unit tests cover preserved
+prose and hidden quoted/opaque/structured values (`test/audit-redaction.test.ts`).
+
+**Alternatives rejected.** (a) Redact every label always: corrupts ordinary
+summaries and evidence. (b) Only redact quoted values: misses
+`api_key={{SECRET_example}}`-style assignments. (c) Add a model judge to
+decide if text is secret: cost and non-determinism in the audit path.
+
+**Reversal condition.** If a short opaque lowercase password (for example
+`password: hunter`) must be hidden in logs, tighten the plain-word guard to a
+known prose allowlist or move redaction to structured fields only.
+
 ## 2026-12-21 — Integrity stale-status rejects asserted claims, not rejected quotes
 
 **Decision.** `stale-status` no longer lists the bare phrase "the build is
@@ -13813,38 +13934,3 @@ reserve is the conservative available signal.
 processes start swapping or get memory-killed on macOS, or if Node exposes a
 reliable cross-platform available-memory API. Lower the reclaimable fraction
 first before removing parallel worker capacity.
-
-## 2026-12-21 — Product health reports measured latency and recovery; capability boundaries are the execution contract
-
-**Decision.** Record the first visible model token as `firstTokenMs` on the
-turn's `usage.recorded` event, summarize token, cost, model-call, first-token
-and recovery-decision metrics from the Journal, and expose those summaries on
-`GET /api/health`. Do **not** wrap `run_tests` in Seatbelt or Node's permission
-model, and run `agent-exec` commands unsandboxed unless the owner explicitly
-configures a `sandboxProfile`. The owner rejected an OS sandbox because it
-narrows project-specific test behavior; path gates, write scopes, risk classes,
-approvals and evidence verification remain the execution boundary.
-
-**Evidence.** The product review found that streaming existed but TTFT was not
-timed, recovery had only case-level anecdotes, and cost was not visible
-without opening SQLite. The existing `usage.recorded` and
-`subagent.recovery_decided` events already carry the raw facts, so a new
-storage format is unnecessary. The owner then rejected the test sandbox: this
-repository's projects rely on their normal process environment, network,
-fixtures and child processes, and a sandbox would change the behavior being
-measured rather than only the authority to invoke it.
-
-**Alternatives rejected.** (a) Add a separate metrics database. That creates a
-second source of truth and a new failure mode before the Journal projection is
-insufficient. (b) Report a single average latency. Averages hide the tail that
-users feel; p50/p95 over measured samples is the honest minimum. (c) Wrap the
-test child in Seatbelt or Node permissions. That would make repository-specific
-tests fail for a boundary the product does not require. (d) Claim the native
-worker is OS-sandboxed. It is not; capability boundaries are the contract.
-
-**Reversal condition.** If the Journal projection becomes too slow for
-health, move the summaries behind a cached materialized view. Reintroduce a
-test sandbox only if the owner explicitly asks for one and a project-specific
-test matrix shows it does not change the behavior under measurement. If
-first-token timing proves inaccurate for providers that buffer content, record
-the provider's first chunk separately and stop calling the value TTFT.
