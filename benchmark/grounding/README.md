@@ -18,6 +18,7 @@ fast schema smoke tests and are not part of the 20-case score.
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
@@ -28,9 +29,20 @@ neutral temporary directory where the screenshot is copied as `screenshot.png`
 (never exposing the repository manifest). External Codex runs use a minimal
 temporary `CODEX_HOME` with only the Magpie provider and strip nested
 `CODEX_*` session/sandbox variables. Grounding is single-turn: the prompt
-forbids shell/filesystem tools and Pi runs with tools disabled. The report records manifest
-version/source, first-attempt hit@1, the attempt-level pass rate, Wilson
-intervals, parse-format rate, per-dimension checks and pass^k consistency.
+forbids shell/filesystem tools and Pi runs with tools disabled. Without
+`--image-tools`, Clone AI runs with `--no-image-tools` so its raw single-turn
+baseline does not receive `view_image`.
+
+`--image-tools` is an opt-in Clone AI harness mode. The model may call its
+read-only `view_image` tool on the current in-memory attachment; the tool clamps
+and expands small or narrow crops, enlarges PNG output to at most 1024 px on
+the long side, returns the exact display-to-original coordinate mapping, and
+stops offering the tool after three crops. Only the newest crop stays as an
+image part on the provider wire; earlier crops keep their mapping text. The
+report records `imageTools`, `hit@1`, the attempt-level pass rate, Wilson
+intervals, parse-format rate, `toolCallRate`, `averageToolCalls`, `toolErrors`,
+`averageDurationMs`, `p50DurationMs`, per-dimension checks and pass^k
+consistency.
 
 ## Upstream sources
 

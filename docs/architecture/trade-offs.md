@@ -13995,3 +13995,65 @@ reserve is the conservative available signal.
 processes start swapping or get memory-killed on macOS, or if Node exposes a
 reliable cross-platform available-memory API. Lower the reclaimable fraction
 first before removing parallel worker capacity.
+
+## 2026-12-22 — Visual grounding uses an in-memory crop tool instead of automatic multi-image expansion
+
+**Decision.** When a Main Agent turn carries image attachments, offer a
+read-only `view_image` tool that crops one attachment by original pixel
+coordinates, expands tiny or narrow crops to a stable minimum (320 px side,
+at most 2:1 aspect), enlarges the PNG to at most 1024 px on the long side, and
+returns the exact mapping from displayed coordinates back to original pixels.
+The native Main Agent forwards tool-result image parts, lists attachment
+dimensions in its system context, sends only the newest crop image on the
+provider wire, and removes `view_image` from the offered tools after three
+crops. A caller can set `imageTools: false`; the grounding benchmark keeps its
+existing tool-free single-turn mode as the raw baseline and adds an explicit
+`--image-tools` mode for tool-assisted runs.
+
+**Evidence.** On the 20-case OSWorld-G slice, Clone AI scored 11/20 at repeat 2
+and 12/20 in the latest repeat-1 run (55–60%; Pi 11/20 and Codex 10/20 on the
+same model and effort). Most failures were 16–32 px icons or coordinate misses.
+A 1920×1080 PNG sent unchanged to the gateway reported roughly 1,030 prompt
+tokens with the short prompt, leaving tiny targets smaller than one visual
+cell. Oracle 3× crops changed two hard failures into hits:
+`X85C51OAHA-1` predicted `[1893,275]` inside `[1876.6,259.7,1908.3,293.1]`
+and `9GDGV3U5J4-0` predicted `[911,102]` inside `[895,88.7,927.5,124.6]`.
+In a live two-turn probe, the model called `view_image` with a narrow crop of
+the right sidebar and, after receiving an expanded 400×400 crop enlarged to
+2048×2048, answered `[1887,275]`, a hit. Sending an overview plus four enlarged
+tiles instead took 88 seconds on one case and still missed by 7.7 px. A first
+end-to-end run then called `view_image` nine times; because every crop stayed
+as a full image part in the transcript, input grew to 5.8 MB of images and
+123 seconds. The wire request therefore retains only the most recent
+`view_image` crop image while keeping earlier crops' text coordinate mappings,
+and the tool is removed after three crops. A 2048 px output also drifted on
+multi-image inputs: on the original eight failing cases it fixed 4/8, while
+1024 px output fixed 7/8 of the same cases with shorter calls. In the final
+repeat-2 run, Clone AI `--image-tools` scored **20/20 first-attempt hit@1**
+(95% CI 0.839–1.000) and **39/40 attempts (97.5%, CI 0.871–0.996)**, versus
+**11/20 first-attempt (55%)** and **20/40 attempts (50%)** before; pass-all rose
+45% → 95%, format stayed 100%, `view_image` was used in 95% of attempts, tool
+errors were 0, average tool calls 1.35, median 6.4 s and mean 10.0 s.
+
+**Alternatives rejected.** (a) Automatically attach enlarged tiles to every
+image turn. It multiplies image tokens, made the tested model overly verbose,
+and took far longer without correcting the coordinate bias. (b) Relax the
+hit-box or scoring rule. That hides model and harness errors and invalidates
+before/after comparison. (c) Let the agent inspect the screenshot through the
+filesystem. That breaks the benchmark's neutral-path isolation and turns a
+visual task into file discovery. (d) Improve only the grounding prompt. The
+prompt helped near misses, but the two hardest cases still selected the wrong
+icon or missed by hundreds of pixels. (e) Always return a 2048 px crop. The
+tested model handled the same crop worse when it arrived beside the original
+image, and that setting repaired only 4/8 failing cases versus 7/8 at 1024 px.
+
+**Reversal condition.** Revisit if the model stops calling `view_image` on
+open visual tasks, if a tool-assisted run materially raises p50 latency or cost
+without a pass-rate gain, if the provider exposes a higher-resolution native
+input mode that removes the need for cropping, or if tool-result images stop
+being accepted by the gateway. Also revisit the 1024 px limit if a future suite
+contains details that need more than 1024 px after cropping, or the three-crop
+removal if the model still needs more visual evidence without looping. For the
+benchmark mode, keep `--image-tools` separate from the raw single-turn
+baseline; change that only if the project decides tool use is part of the
+default grounding definition.

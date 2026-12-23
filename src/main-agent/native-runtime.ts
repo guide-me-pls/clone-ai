@@ -73,6 +73,7 @@ import { readMainAgentEffortPreference } from "./model-preferences.ts";
 import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import {
   boundedMessage,
   errorStatus,
@@ -211,6 +212,8 @@ export interface NativeMainAgentOptions {
   onToolEvent?: (event: NativeToolEvent) => void;
   /** Images attached to this turn, sent as OpenAI-style data URLs. 本回合附带的图片，以 OpenAI 风格 data URL 发送。 */
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
+  /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
+  imageTools?: boolean;
   /** Text documents attached to this turn; their bodies reach the model once. 本回合附带的文本文档；正文只交给模型一次。 */
   documents?: DocumentAttachment[];
   /** What the turn ledger records when it differs from the model text, such as an attachment manifest. 当写入台账的文本不同于模型文本时使用，例如附件清单。 */
@@ -255,7 +258,7 @@ type NativeMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string | NativeContentPart[] }
   | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
-  | { role: "tool"; tool_call_id: string; content: string };
+  | { role: "tool"; tool_call_id: string; content: string | NativeContentPart[] };
 
 interface NativeReply {
   content: string | null;
@@ -437,6 +440,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每次调用发送相同的值。
   const sampling = benchSamplingParameters(environment);
   const conversationId = conversationIdOf(options.conversationId);
+  const images = options.images ?? [];
   const commandHooks = await loadCommandHooks(options.dataDirectory, {
     ...(options.environment === undefined ? {} : { environment: options.environment }),
   });
@@ -466,6 +470,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const mcp = mcpAgentTools(options.dataDirectory, options.environment, options.cwd ?? "/");
   for (const error of mcp.errors) logJson("warn", "main_agent.mcp_config", { error });
   const extraTools = agentExtraTools(skillLibrary.skills, mcp.tools);
+  const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -479,12 +484,20 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       ? {}
       : { instructionWarnings: compiled.instructions.warnings }),
     systemPrompt: compiled.systemPrompt,
-    tools: tools.map((tool) => ({
-      name: tool.name,
-      label: tool.label,
-      description: tool.description,
-      parameters: tool.parameters,
-    })),
+    tools: [
+      ...tools.map((tool) => ({
+        name: tool.name,
+        label: tool.label,
+        description: tool.description,
+        parameters: tool.parameters,
+      })),
+      ...(attachmentTool === undefined ? [] : [{
+        name: attachmentTool.name,
+        label: "View Image",
+        description: attachmentTool.description,
+        parameters: attachmentTool.parameters,
+      }]),
+    ],
     modelId: endpoint.model,
     provider: "native",
     ...(effort === undefined ? {} : { effort }),
@@ -522,7 +535,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   });
 
   const before = new Set((await currentRuns(options.dataDirectory)).map((run) => run.id));
-  const images = options.images ?? [];
   const documents = options.documents ?? [];
   const currentText = documents.length > 0
     ? composeAttachedDocuments(options.text, documents)
@@ -541,9 +553,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         })),
       ],
     };
-  const systemPrompt = listing.length === 0 ? compiled.systemPrompt : `${compiled.systemPrompt}
-
-${listing}`;
+  const imageGuidance = attachmentTool === undefined ? undefined : imageAttachmentGuidance(images);
+  const systemPrompt = [
+    compiled.systemPrompt,
+    ...(listing.length === 0 ? [] : [listing]),
+    ...(imageGuidance === undefined ? [] : [imageGuidance]),
+  ].join("\n\n");
   const messages: AgentMessage[] = [
     { role: "system", content: systemPrompt },
     ...history.messages,
@@ -562,7 +577,7 @@ ${listing}`;
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools];
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool])];
   const contextLedger = accountContext({
     systemPrompt,
     charter: compiled.charter,
@@ -876,6 +891,11 @@ function nativeChatModel(
     async complete(request) {
       const messages = toNativeMessages(request.messages);
       let lastError: unknown;
+        const wireMessages = compactStaleViewImages(request.messages);
+        const viewImageExhausted = countViewImageCalls(wireMessages) >= MAX_VIEW_IMAGE_CROPS;
+        const offeredTools = viewImageExhausted
+          ? request.tools.filter((tool) => tool.name !== "view_image")
+          : request.tools;
       for (let index = 0; index < endpoints.length; index += 1) {
         const endpoint = endpoints[index]!;
         const profileId = endpoint.profileId ?? "explicit";
@@ -891,8 +911,8 @@ function nativeChatModel(
         try {
           const reply = await chat(
             endpoint,
-            messages,
-            request.tools,
+            toNativeMessages(wireMessages),
+            offeredTools,
             fetchImpl,
             onDelta,
             request.signal,
@@ -907,7 +927,7 @@ function nativeChatModel(
           });
           // The provider saw derived names; the loop resolves real tools by name.
           // Provider 看到的是派生名；循环按真实名字解析工具。
-          const byProviderName = new Map(request.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
+          const byProviderName = new Map(offeredTools.map((tool) => [toProviderToolName(tool.name), tool.name]));
           return {
             content: reply.content,
             toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
@@ -946,6 +966,52 @@ function nativeChatModel(
   };
 }
 
+function countViewImageCalls(messages: readonly AgentMessage[]): number {
+  let count = 0;
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) {
+      if (call.name === "view_image") count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Keep only the newest view_image crop as an image part on the provider wire.
+ * Older crops remain as text with their original-coordinate mapping, so the
+ * model can still refer to them without resending megabytes of PNG every round.
+ * 在发往 Provider 的请求中只保留最新一张 view_image 裁剪图。旧裁剪保留带原图坐标映射的
+ * 文字，使模型仍可引用，同时避免每一轮都重复上传数 MB 的 PNG。
+ */
+function compactStaleViewImages(messages: readonly AgentMessage[]): AgentMessage[] {
+  const toolNames = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) toolNames.set(call.id, call.name);
+  }
+  let latestViewImage = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") continue;
+    if (message.content.some((part) => part.type === "image_url")) {
+      latestViewImage = index;
+      break;
+    }
+  }
+  if (latestViewImage < 0) return [...messages];
+  return messages.map((message, index) => {
+    if (index === latestViewImage || message.role !== "tool" || !Array.isArray(message.content)) return message;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") return message;
+    if (!message.content.some((part) => part.type === "image_url")) return message;
+    return {
+      ...message,
+      content: message.content.filter((part) => part.type === "text"),
+    };
+  });
+}
+
 /** Convert provider-neutral messages into the OpenAI-compatible chat shape. 把 Provider 无关的消息转成 OpenAI 兼容 chat 形状。 */
 function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
   return messages.map((message) => {
@@ -953,7 +1019,11 @@ function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
       return {
         role: "tool",
         tool_call_id: message.toolCallId ?? "",
-        content: typeof message.content === "string" ? message.content : "",
+        content: typeof message.content === "string"
+          ? message.content
+          : (message.content ?? []).map((part) => part.type === "text"
+            ? { type: "text" as const, text: part.text }
+            : { type: "image_url" as const, image_url: part.image_url }),
       };
     }
     if (message.role === "assistant") {

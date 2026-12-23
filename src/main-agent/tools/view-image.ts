@@ -1,0 +1,157 @@
+/**
+ * Read-only visual inspection of images attached to the current turn.
+ *
+ * The tool never accepts a path: it can only inspect the validated in-memory
+ * attachments already present on this turn. That keeps grounded cropping
+ * available without opening any filesystem or network surface.
+ *
+ * 只读检查当前回合附带图片的工具。
+ *
+ * 该工具不接受路径，只能检查本回合已经校验过的内存附件。这样既能提供视觉裁剪，
+ * 又不会打开任何文件系统或网络访问面。
+ */
+import type { AgentToolSpec } from "../../agent/loop.ts";
+import {
+  cropAndEnlargePng,
+  imageDimensions,
+  type CropRect,
+  type PngCropResult,
+} from "../image-crop.ts";
+
+export interface ViewImageToolOptions {
+  images: ReadonlyArray<{ mimeType: string; data: string }>;
+}
+
+export const MAX_VIEW_IMAGE_CROPS = 3;
+
+function finiteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+function parseCropArgs(args: Record<string, unknown>): CropRect | undefined {
+  const keys = ["x", "y", "width", "height"] as const;
+  const values = keys.map((key) => finiteNumber(args[key]));
+  const provided = values.filter((value) => value !== undefined).length;
+  if (provided === 0) return undefined;
+  if (provided !== keys.length) {
+    throw new Error("Provide x, y, width and height together, or omit all four to view the full image.");
+  }
+  return {
+    x: values[0]!,
+    y: values[1]!,
+    width: values[2]!,
+    height: values[3]!,
+  };
+}
+
+function formatMapping(crop: PngCropResult): string {
+  const sourceX = crop.crop.width / crop.output.width;
+  const sourceY = crop.crop.height / crop.output.height;
+  return [
+    `Viewed attachment crop of original pixels x=${crop.crop.x}..${crop.crop.x + crop.crop.width}, y=${crop.crop.y}..${crop.crop.y + crop.crop.height} (${crop.crop.width}x${crop.crop.height}).`,
+    `The returned image is enlarged to ${crop.output.width}x${crop.output.height}.`,
+    `Map display coordinates back to the original ${crop.sourceWidth}x${crop.sourceHeight} image with: original_x = ${crop.crop.x} + display_x * ${sourceX.toFixed(6)}; original_y = ${crop.crop.y} + display_y * ${sourceY.toFixed(6)}.`,
+    `Use this crop only to inspect visual detail; report coordinates in the original image when asked.`,
+  ].join("\n");
+}
+
+/** Build the per-turn view_image tool over already validated attachments. 基于已校验附件构建本回合的 view_image 工具。 */
+export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
+  let cropCount = 0;
+  return {
+    name: "view_image",
+    description:
+      "Inspect an image attached to this turn, optionally cropping and enlarging a region in original pixel coordinates. "
+      + "Use this for tiny icons, fine text, or exact point coordinates. Prefer one crop around your best estimate; call it again only if the target is genuinely absent or ambiguous, and answer as soon as it is clear. "
+      + "The tool is read-only and can only see attachments from this turn.",
+    parameters: {
+      type: "object",
+      properties: {
+        attachment: {
+          type: "integer",
+          description: "1-based attachment index; defaults to 1.",
+        },
+        x: { type: "number", description: "Original image left pixel of the region to inspect." },
+        y: { type: "number", description: "Original image top pixel of the region to inspect." },
+        width: { type: "number", description: "Region width in original image pixels." },
+        height: { type: "number", description: "Region height in original image pixels." },
+      },
+      additionalProperties: false,
+    },
+    parallelSafe: false,
+    run: async (args) => {
+      const requestedIndex = finiteNumber(args.attachment);
+      const attachmentIndex = requestedIndex === undefined ? 1 : Math.trunc(requestedIndex);
+      if (attachmentIndex < 1 || attachmentIndex > options.images.length) {
+        return {
+          content: `Attachment ${attachmentIndex} does not exist; this turn has ${options.images.length} attached image(s).`,
+          isError: true,
+        };
+      }
+      const image = options.images[attachmentIndex - 1]!;
+      try {
+        const crop = parseCropArgs(args);
+        if (crop === undefined) {
+          const dimensions = imageDimensions(image.data, image.mimeType);
+          return {
+            content: [
+              `Viewed attachment ${attachmentIndex} (${image.mimeType}${dimensions === undefined ? "" : `, ${dimensions.width}x${dimensions.height}`}).`,
+              "The full original image is returned unchanged. Use x, y, width and height to request a magnified crop when small details matter.",
+            ].join("\n"),
+            images: [{ mimeType: image.mimeType, data: image.data }],
+          };
+        }
+        if (image.mimeType !== "image/png") {
+          return {
+            content: `view_image cropping currently supports PNG attachments; attachment ${attachmentIndex} is ${image.mimeType}. The full image remains visible to you.`,
+            isError: true,
+          };
+        }
+        if (cropCount >= MAX_VIEW_IMAGE_CROPS) {
+          return {
+            content:
+              `view_image already returned ${MAX_VIEW_IMAGE_CROPS} crops in this turn. Answer now from the most recent crop and its coordinate mapping; do not call view_image again.`,
+            isError: true,
+          };
+        }
+        const result = cropAndEnlargePng(image.data, crop);
+        cropCount += 1;
+        const finalCropNote = cropCount >= MAX_VIEW_IMAGE_CROPS
+          ? `\nThis is crop ${cropCount} of ${MAX_VIEW_IMAGE_CROPS} and the final crop for this turn; answer now from this crop and its mapping.`
+          : "";
+        return {
+          content: `Attachment ${attachmentIndex} source image: ${result.sourceWidth}x${result.sourceHeight}.\n${formatMapping(result)}${finalCropNote}`,
+          images: [{ mimeType: "image/png", data: result.data }],
+        };
+      } catch (error: unknown) {
+        return {
+          content: `view_image could not inspect attachment ${attachmentIndex}: ${error instanceof Error ? error.message : String(error)}`,
+          isError: true,
+        };
+      }
+    },
+  };
+}
+
+/** Describe attached image dimensions and how to use view_image. 说明附件尺寸以及如何使用 view_image。 */
+export function imageAttachmentGuidance(
+  images: ReadonlyArray<{ mimeType: string; data: string }>,
+): string {
+  const entries = images.map((image, index) => {
+    const dimensions = imageDimensions(image.data, image.mimeType);
+    const kind = image.mimeType.replace(/^image\//, "").toUpperCase();
+    return `${index + 1}) ${dimensions === undefined ? "unknown dimensions" : `${dimensions.width}x${dimensions.height}`} ${kind}`;
+  });
+  return [
+    "Image attachments in this turn:",
+    ...entries,
+    "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn, and answer as soon as the target is clear.",
+    "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
+    "- Do not call view_image for ordinary high-level questions that are already clear from the attached image.",
+  ].join("\n");
+}

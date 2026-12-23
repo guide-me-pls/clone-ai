@@ -45,6 +45,8 @@ export interface MainAgentQueryOptions {
   auditHome?: string;
   /** Images the owner attached to this turn. 所有者在本回合附带的图片。 */
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
+  /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
+  imageTools?: boolean;
   /**
    * Text documents the owner attached to this turn. Their bodies reach the
    * model in this turn only; the ledger keeps a manifest, not the contents.
@@ -176,6 +178,7 @@ export async function runMainAgentQuery(
           ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
           ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
           ...(options.images === undefined ? {} : { images: options.images }),
+          ...(options.imageTools === undefined ? {} : { imageTools: options.imageTools }),
           ...(options.documents === undefined ? {} : { documents: options.documents }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),
