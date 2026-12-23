@@ -59,13 +59,13 @@ test("a later write from a second run is never clobbered by undoing the first ru
   await writeTrackedFile({ workspace, history: { dataDirectory: home, runId: "r2", stepId: "s", toolCallId: "t2" } }, target, "run1\n", "run2\n");
 
   const r1View = await recordedRunDiff(home, "r1", events());
-  // r1 wrote base -> run1, which is no longer on disk; undoing base -> run1 from run2 is ambiguous unless
-  // `run1` occurs verbatim. It is not present, so planInverse must report a conflict and touch nothing.
+  // r1 wrote base -> run1, which is no longer on disk; undoing base -> run1 from run2 is ambiguous unless // 见上方函数说明，保持行为一致
+  // `run1` occurs verbatim. It is not present, so planInverse must report a conflict and touch nothing. // 见上方函数说明，保持行为一致
   assert.equal(r1View?.files[0]?.state, "applied");
   await assert.rejects(applyRunChange(home, "r1", events(), "undo", r1View!.revision));
   assert.equal(await readFile(target, "utf8"), "run2\n");
 
-  // Undoing the newer run r2 first restores r1's content cleanly.
+  // Undoing the newer run r2 first restores r1's content cleanly. // 见上方函数说明，保持行为一致
   const r2View = await recordedRunDiff(home, "r2", events());
   await applyRunChange(home, "r2", events("completed", "r2"), "undo", r2View!.revision);
   assert.equal(await readFile(target, "utf8"), "run1\n");

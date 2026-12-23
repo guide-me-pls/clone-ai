@@ -3948,7 +3948,6 @@ function fileChangeCards(session) {
     const actions = mutable && !run.pending
       ? (run.undone < run.total ? button("undo", run.undone ? "撤销剩余改动" : "撤销本次") : "")
         + (run.undone ? button("redo", "重做") : "")
-        + button("reject-changes", "驳回并撤销")
       : "";
     return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}">
       <div class="run-change-head"><b>文件改动 · ${Number(run.total)}</b><span>${escape(status)}</span></div>
@@ -5964,7 +5963,7 @@ function recordedChangeMarkup(run, files) {
   if (run.mutable && !pending) {
     if (applied.length && !applied.some(file => file.conflict)) all.push(button("undo", undone.length ? "撤销剩余改动" : "撤销本次"));
     if (undone.length && !undone.some(file => file.conflict)) all.push(button("redo", "重做已撤销项"));
-    all.push(button("reject-changes", "不满意，驳回并撤销"));
+    all.push(button("reject-changes", "驳回并撤销"));
   }
   const rows = files.map(file => {
     const state = file.state === "pending" ? "待核对" : file.state === "undone" ? "已撤销" : file.status === "A" ? "新增" : "修改";

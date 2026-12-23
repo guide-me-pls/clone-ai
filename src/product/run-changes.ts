@@ -12,7 +12,7 @@ interface FileGroup {
   first: FileRecord;
   last: FileRecord;
   writes: number;
-  /** Hash of the last content produced by an Agent write while applied, before any user edit after undo. */
+  /** Last content produced by an Agent write; 最近一次由 Agent 写入产生的版本哈希。 */
   targetHash: string | null;
   undone: boolean;
   untrackedReason?: string;
@@ -218,7 +218,7 @@ export async function applyRunChange(
       const targets = files.filter(file => stateOf(file) === (action === "undo" ? "applied" : "undone"));
       if (!targets.length) throw new ChangeConflict("文件状态已经更新，请刷新后重试。");
 
-      // Preflight every target before touching disk so a batch never half-applies.
+      // Preflight every target before touching disk so a batch never half-applies. // 见上方函数说明，保持行为一致
       const plans: Array<{ source: FileRecord; before: FileVersion; next: FileContents }> = [];
       for (const file of targets) {
         if (file.untrackedReason) throw new ChangeConflict(file.first.displayPath + "：" + file.untrackedReason);
@@ -226,7 +226,7 @@ export async function applyRunChange(
         const next = applySpan(history, file.first.beforeHash, file.targetHash, action, disk.contents, file.first.displayPath);
         plans.push({ source: file.last, before: disk, next });
       }
-      // Undo runs in reverse order of last touch; redo in forward order.
+      // Undo runs in reverse order of last touch; redo in forward order. // 见上方函数说明，保持行为一致
       plans.sort((left, right) => action === "undo" ? right.source.id - left.source.id : left.source.id - right.source.id);
       for (const plan of plans) await history.apply(plan.source, action, plan.before, plan.next);
     } finally {
