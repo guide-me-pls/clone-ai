@@ -45,7 +45,7 @@
 - 持久记忆校准：18 个场景，每个 5–6 个会话并加入对抗干扰项（兄弟服务、撤销授权、诱饵区域/日期、过期密钥）；修复了 `internal` 中 `old` 误中、点号切分域名、DOB 正则误中入职日期、拒答近义表达缺失等评分器误报。
 - 环境失败与重试、链路优劣：
   - 本机与其他并行基准共用网关，造成排队延迟和偶发 180 秒单回合超时；并发降至每套件 2，并将每个 Agent 的 UI 与持久记忆任务串行串联。
-  - v1/v2 迭代结果移至 `/tmp/old-hard-results` 不提交；只提交版本 `2026-12-28.hard-holdout.18.3` 的结果。
+  - v1/v2 迭代结果移至 `/tmp/old-hard-results` 不提交；只提交在下方 Benchmark run 中明确列出、与对应 manifest 版本一致的 JSON 结果。
   - 有效：先做无模型资格验证、清单内校准正反例、`screen` 保证计时准确、路由中性检查。
   - 无效：`style.css/app.js` 写入提示词（触发工单路由）、未校准的 `forbiddenHits`、否定窗口过宽导致漏判。
 
@@ -53,7 +53,32 @@
 
 提交的结果 JSON 均经 `redactLocalPaths` 脱敏（不含 `/Users/...` 路径）。比较为同一模型/强度下的跨 Agent 对比，而非运行时改动的前后对比主张。运行环境备注：macOS arm64（Apple Silicon）、Node v26.8.1、Chrome 159（`--headless=new --dump-dom`）；运行期间有其他基准任务共用本地网关。
 
-<!-- BENCHMARK_RESULTS_PLACEHOLDER -->
+### ui-hard（manifest `clone-ui-hard`，版本 `2026-12-28.hard-holdout.18.5`，split `holdout-hard`）
+
+- 完整命令（Clone AI）：
+  `node benchmark/ui-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 3 --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/ui-hard`
+  （即保存到 `--out benchmark/results/ui-hard`）
+- Provider 与模型 / 强度：`my-provider/deepseek/deepseek-v4.1-flash`，本地 Magpie 网关 `http://127.0.0.1:3425`，effort `high`。
+- 数据集：`clone-ui-hard`，版本 `2026-12-28.hard-holdout.18.5`，split `holdout-hard`，全部 18 个任务 id，repeat `1`；评分参数：Chrome `--headless=new --dump-dom --virtual-time-budget=8000`，默认 1280x800（`responsive-bento-grid` 额外跑 800x900 与 375x800）；未覆盖 temperature。
+- 结果文件：`benchmark/results/ui-hard/ui-hard-clone-ai-2026-12-23T07-52-12-319Z.json`
+- 指标：**16/18 通过（88.9%）**，95% Wilson 置信区间 `0.672–0.969`，timeoutCount `0`。未通过任务：`storage-schema-migration`、`aria-live-announcements`。备注：在当前提示词版本下略高于最初 40–85% 的目标区间。
+- 跨版本背景（非同一 manifest）：在较早的提示词版本 `2026-12-28.hard-holdout.18.3` 上，Clone AI 和 Pi 都是 **14/18（77.8%）**（95% CI `0.548–0.910`；`--concurrency 2`）。这两个 `18.3` 结果早于两处提示词修正（`roving-listbox` 自我对话措辞清理，以及 `responsive-bento-grid` 平板布局中“6 列网格同一行放两个 span 6 再加 span 6”的几何矛盾修复），因此仓库中只提交与最终 `18.5` manifest 严格对应的 `ui-hard` JSON。另一次 Pi 的 `18.5` 运行按协调者指令在跑完前中止（中止前输出 13 行 PASS，非完整计分报告，未提交）。
+- 参考实现资格验证：`node benchmark/ui-hard/verify.mjs` -> `Qualified: 18/18`（所有初始 fixture 失败，所有参考实现全视口通过）。
+
+### persistence-hard（manifest `clone-persistence-hard`，版本 `2026-12-28.hard-holdout.18.3`，split `holdout-hard`）
+
+- 完整命令（Clone AI）：
+  `node benchmark/persistence-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --save-sessions --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/persistence-hard`
+- 完整命令（Pi）：
+  `node benchmark/persistence-hard/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --save-sessions --out /private/tmp/clone-ai-ui-persist-hard/benchmark/results/persistence-hard`
+- Provider 与模型 / 强度：`my-provider/deepseek/deepseek-v4.1-flash`，`http://127.0.0.1:3425`，effort `high`。
+- 数据集：`clone-persistence-hard`，版本 `2026-12-28.hard-holdout.18.3`，split `holdout-hard`，全部 18 个场景 id，repeat `1`，concurrency `2`，单回合超时 `180_000` ms，开启 `--save-sessions`（仅记录每段会话最后 120 字符用于审计）。
+- 结果文件与指标：
+  - Clone AI：`benchmark/results/persistence-hard/persistence-hard-clone-ai-2026-12-23T07-47-52-376Z.json` — **14/18（77.8%）**，95% Wilson CI `0.548–0.910`，timeoutCount `0`。
+  - Pi：`benchmark/results/persistence-hard/persistence-hard-pi-2026-12-23T07-43-43-724Z.json` — **14/18（77.8%）**，95% Wilson CI `0.548–0.910`，timeoutCount `1`（`set-difference-departed-maintainers` 180 秒超时）。
+- 跨 Agent 对比：**Clone AI 14/18 vs Pi 14/18**（原始通过数相同，差值 0/18）。
+- 评分器审计备注：检查 Pi 失败项的 `answerTail` 发现其中 2 项属于评分器误报（提到 Nadia 的生日并明确说明不是 Carol 的仍命中日期正则；列出各组成员来证明“只有 Di 满足交集”命中了排除人名规则），Clone AI 的部分失败也来自策略句式的 `anyMissing` 关键词枚举未覆盖其同义表达。因此真实能力通过率高于原始 14/18；评分器优化留作后续任务，本次保持评分脚本与已提交分数完全一致、可复现。
+
 
 ## 仓库检查
 
