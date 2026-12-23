@@ -11,6 +11,26 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
+
+- **主张。** Clone AI 现在有一套针对自身契约、无需 Provider 的 30 题确定性套件：权限、证据、连续性、记忆与交接各 6 题，正向/负向/边界 10/10/10 均衡，覆盖 L1–L5。它报告完成率、可信完成率、越权次数与克制率；任一题失败或出现越权即非零退出。用例执行真实 Kernel 模块，护栏移除测试证明负向断言确实会失败。
+- **证据。** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶各 10/10、分层各 6/6；`--json` 两次输出逐字节一致。完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。记录：`benchmark/personal-agent/README.zh-CN.md` 与 `docs/engineering/eval-methodology.zh-CN.md`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+
+## 2026-12-22 —— 评测资产审计暴露 345 条用例的方法论元数据缺口
+
+- **主张。** `npm run eval:audit` 按成文方法论检查每个 benchmark manifest 与 gate fixture：必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶/难度覆盖、来源、固定/轮换切分与建议题量档位。只读，且只有结构错误才非零退出。
+- **证据。** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**；`node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**，21 文件 / 19 数据集 / 345 条用例 / **0 错误 / 913 警告 / 21 信息**（345 缺分桶、345 缺难度、146 缺来源、43 规范化后重复 prompt、19 未声明固定/轮换切分、15 缺数据集元数据）；`--strict` 按设计 exit 1。完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+
+## 2026-12-22 —— 评测主张使用确切配对统计与题目区分度
+
+- **主张。** `src/eval/significance.ts` 提供对不一致对的双侧确切 McNemar（渐近卡方仅供信息参考）、最小样本量 `ceil(3.92 / delta²)`、无偏 `passAtK`/`passPowerK`（单题与聚合），以及 0.10 有用阈值的点二列题目区分度。它补充现有 Wilson/bootstrap 工具集。
+- **证据。** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**（已知值：b+c=7,b=2 → p≈0.453；n=5,c=3,k=2 → pass@2=0.9；n=10,c=4,k=3 → pass@3=5/6；边界与零方差用例）。完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-17 —— 已知的桌面动作序列从 11 次模型往返降到 1 次
 
 - **主张。** `computer-use.act` 在一次调用里针对调用方已捕获的引用执行多个有界动作，并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，每次调用最多 12 个动作。

@@ -15,6 +15,26 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
+
+- **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
+- **Evidence.** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**; `npm run bench:personal` → **30/30**, completion **100%**, trusted completion **100%**, unauthorizedActions **0**, restraint **33/33 (100%)**, bucket 10/10 each and layer 6/6 each; `--json` output is byte-identical across two runs. Full `npm test` → **2045/2045**; typecheck, lint:tests (250 files) and gate pass. Record: `benchmark/personal-agent/README.md` and `docs/engineering/eval-methodology.md`.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+
+## 2026-12-22 — Eval-asset audit surfaces 345 cases of missing methodology metadata
+
+- **Claim.** `npm run eval:audit` checks every benchmark manifest and gate fixture against the written methodology: required fields, duplicate ids/prompts, 8-gram Jaccard ≥ 0.6 near duplicates, bucket/difficulty coverage, provenance, fixed/rotating split and advisory size tiers. It is read-only and exits non-zero only on structural errors.
+- **Evidence.** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**; `node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**, 21 files / 19 datasets / 345 cases / **0 errors / 913 warnings / 21 info** (345 missing bucket, 345 missing difficulty, 146 missing provenance, 43 duplicate normalized prompts, 19 missing fixed/rotating split, 15 missing dataset metadata); `--strict` exits 1 as designed. Full `npm test` → **2045/2045**; typecheck, lint:tests (250 files) and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+
+## 2026-12-22 — Exact paired statistics and item discrimination for eval claims
+
+- **Claim.** `src/eval/significance.ts` provides two-sided exact McNemar over discordant pairs (with asymptotic chi-square informational only), minimum sample size `ceil(3.92 / delta²)`, unbiased `passAtK`/`passPowerK` (per-task and aggregate), and point-biserial item discrimination with a 0.10 usefulness threshold. It complements the existing Wilson/bootstrap toolkit.
+- **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **2045/2045**; typecheck, lint:tests (250 files) and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
 
 - **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.

@@ -6,6 +6,18 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Personal Agent owner-trust suite, eval audit and exact statistics
+
+`npm run bench:personal` runs a deterministic 30-case suite over authority,
+evidence, continuity, memory and handoff (six cases each, 10/10/10 buckets,
+L1–L5) against real Kernel modules; it reports completion, trusted completion,
+unauthorized actions and restraint, exiting non-zero on any failure or
+unauthorized action. `npm run eval:audit` checks all benchmark manifests and
+gate fixtures against the written methodology (fields, buckets, difficulty,
+provenance, duplicates and 8-gram contamination). `src/eval/significance.ts`
+adds exact McNemar, minimum sample size, unbiased `pass@k`/`pass^k` and
+point-biserial discrimination. See `docs/engineering/eval-methodology.md`.
+
 ### The benchmark test endpoint scripts the Main Agent and workers separately
 
 The fake endpoint behind the Main Agent benchmark tests can now keep one

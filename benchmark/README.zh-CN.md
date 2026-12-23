@@ -53,6 +53,19 @@ node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```
 
+## Personal Agent 所有者信任套件（`npm run bench:personal`）
+
+`benchmark/personal-agent/` 是围绕 Clone AI 自身契约的 30 题确定性套件：权限、证据、
+个人连续性、受治理记忆与工作区交接各 6 题。它在全新的临时目录中执行真实 Kernel 模块——
+不需要 Provider 或网络——并报告完成率、可信完成率、越权次数与克制率。
+
+```bash
+npm run bench:personal
+npm run eval:audit        # 按成文方法论审计评测资产
+```
+
+[方法论与指标](../docs/engineering/eval-methodology.zh-CN.md)。
+
 ## 主 Agent 对比（`npm run bench:main`）
 
 用同一模型与每个任务独立的 clone home，把三条固定 Prompt 分别跑过 Pi 运行时与原生循环：

@@ -14521,3 +14521,90 @@ the `ocr` option already isolates the boundary cleanly.
 **Reversal condition.** Reconsider only if the project adds a dedicated
 Linux-CI integration job that installs Tesseract and runs a separately labeled
 `live-ocr` suite; unit tests stay hermetic.
+
+## 2026-12-22 — Personal-agent evaluation includes a deterministic owner-trust suite
+
+**Decision.** Add a 30-case deterministic personal-agent trust suite under
+`benchmark/personal-agent/`. Cases span five layers of Clone AI's own contract
+— authority, evidence, personal continuity, governed memory and workspace
+handoff — with positive/negative/boundary buckets and L1–L5 difficulty, and
+execute the real Kernel modules rather than a mocked scorecard. The suite
+reports completion, trusted completion, unauthorized actions and restraint,
+and exits non-zero when any case fails or any unauthorized action is observed.
+
+**Evidence.** Existing suites measure model outputs, latency, recovery and
+domain tasks, but none aggregates the owner-trust properties that distinguish
+a personal agent: whether irreversible actions are refused, evidence is
+required before completion, commitments settle rather than disappear,
+corrections beat stale memories, and completed subagents hand off what they
+changed. Those behaviors are deterministic, so they can be measured without a
+provider and without variance. Verified on main (`npm run bench:personal`): 30/30 passed, 0 unauthorized actions, restraint 33/33, byte-identical `--json` across runs.
+
+**Alternatives rejected.** (a) Only live model benchmarks: random and
+expensive, and they cannot isolate a missing Kernel gate. (b) More unit tests
+without an aggregate suite: no single trust number and no bucket/layer
+coverage view. (c) A scripted mock scorecard that asserts fixed answers: it
+would pass even if the Kernel regressed. (d) Copying an external personal-agent
+benchmark wholesale: its tasks and threat model are not ours.
+
+**Reversal condition.** If a live delegation benchmark subsumes these cases
+and is reproducible without a provider, merge the deterministic suite into it.
+If a case only re-tests an existing gate without adding a trust assertion,
+remove it instead of inflating the count. If the suite becomes a release gate,
+give it its own versioned manifest and baselines.
+
+
+## 2026-12-22 — Eval assets are audited against a written methodology before they gate releases
+
+**Decision.** Add a reusable methodology audit (`src/eval/methodology.ts`,
+`scripts/eval-audit.mjs`) that inspects the existing benchmark manifests and
+gate fixtures for required case fields, bucket balance, L1–L5 difficulty
+labels, provenance, duplicate prompts and 8-gram contamination. It reports
+errors, warnings and advisory count thresholds (30 smoke / 100 regression /
+300 gate) without rewriting existing suites; only malformed structures are
+errors.
+
+**Evidence.** The current suites were built at different times and have
+different shapes and sizes (20-case domain suites, 12 integrity probes, gate
+JSONL pools). There is no single place that says whether an eval asset meets
+our own bar or which fields are missing. Auditing is read-only and makes the
+gaps visible before adding more cases or claiming a gate. Verified on merged main: 21 files / 19 datasets / 345 cases, 0 errors, 913 warnings.
+
+**Alternatives rejected.** (a) Rewrite every manifest to one schema first:
+high risk of changing benchmark semantics while only reorganizing metadata.
+(b) A hard minimum count in the gate: would block existing 20-case suites
+before they are expanded. (c) A docs-only checklist: drifts from the files.
+(d) An LLM reviewer: non-deterministic and unnecessary for structural checks.
+
+**Reversal condition.** If all manifests are normalized to one schema, replace
+the heuristic field mapping with a schema validator. If warnings are ignored
+for long enough that the report becomes noise, promote the high-value checks
+(buckets, duplicates, provenance) to errors one at a time with migration.
+
+
+## 2026-12-22 — Improvement claims use exact paired statistics and item discrimination
+
+**Decision.** Add `src/eval/significance.ts` with the exact McNemar test for
+paired binary outcomes, minimum detectable sample size
+`ceil(3.92 / delta²)`, unbiased `pass@k` / `pass^k` estimators, and
+point-biserial item discrimination with a 0.10 usefulness threshold. These
+complement the existing Wilson interval and paired bootstrap; they do not
+replace them.
+
+**Evidence.** Small paired suites (20–50 cases) commonly have few discordant
+pairs where an asymptotic chi-square test overstates significance, and a +6pp
+total can hide a handful of regressions. Several existing suites are in that
+range. The formulas are deterministic and testable without a model. Verified by 15/15 unit tests covering hand-computed McNemar, pass@k and discrimination values.
+
+**Alternatives rejected.** (a) Bootstrap-only: keeps an interval over tasks
+but does not answer the paired-discordance question. (b) Asymptotic McNemar
+only: known to be unreliable with few discordant pairs. (c) Reporting only
+means: hides variance and discrimination. (d) Requiring a 300-case set before
+any claim: honest but impractical for early iterations; show the minimum n
+needed instead.
+
+**Reversal condition.** If real benchmark data shows the exact and bootstrap
+decisions disagree systematically, document why and keep the more conservative
+test. Once every suite exceeds 300 cases and asymptotic and exact p-values
+agree, the exact test may remain as the default for simplicity.
+

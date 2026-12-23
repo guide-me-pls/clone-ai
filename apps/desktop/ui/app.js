@@ -6174,7 +6174,7 @@ $("menu-open").addEventListener("click", () => setSidebarOpen(true));
 $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
 $("settings-close").addEventListener("click", closeSettings);
 $("workbench-toggle")?.addEventListener("click", () => setWorkbenchOpen(!state.workbenchOpen));
-$("workbench-close")?.addEventListener("click", () => setWorkbenchOpen(false));
+$("workbench-drawer-close")?.addEventListener("click", () => setWorkbenchOpen(false));
 $("workbench-backdrop")?.addEventListener("click", () => setWorkbenchOpen(false));
 document.querySelector(".workbench-tabs")?.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target.closest("[data-workbench-tab]") : null;

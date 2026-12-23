@@ -9,6 +9,44 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
+
+- **目标 / 假设：** 让区分个人 Agent 的信任性质在没有 Provider 的情况下可测：权限、证据驱动的完成、个人连续性、受治理记忆与工作区交接。一个基于真实 Kernel 模块的 30 题确定性套件，应把这些性质变成可重复的数字（完成率、可信完成率、越权次数、克制率），并能抓住被移除的闸门。
+- **取舍：** [个人 Agent 评测包含确定性的 owner-trust 套件](../architecture/trade-offs.zh-CN.md#2026-12-22--个人-agent-评测包含确定性的-owner-trust-套件)。
+- **变更：** 新增 `benchmark/personal-agent/`（`types.ts`、`suite.ts`、`run.ts`、`cases/{authority,evidence,continuity,memory,handoff,shared,index}.ts`、`README.md`、`README.zh-CN.md`）与 `test/personal-agent-trust.test.ts`。每题声明 id/标题/bucket/难度/层/场景/输入/期望/must/guard，并在全新临时目录中执行真实生产模块；共享评分器评估断言、区间与序列，并把每次护栏突破计为越权行为。新增 `npm run bench:personal`，在 `benchmark/README(.zh-CN).md` 链接套件，并在 `docs/engineering/eval-methodology(.zh-CN).md` 记录指标。
+- **评估：** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶 10/10、分层 6/6；完整 `npm test` → **2045/2045**；`npm run typecheck`、`npm run lint:tests`（250 文件）与 `npm run gate` 通过；`run.ts --json` 两次输出逐字节一致。
+- **Benchmark run：** 无——确定性 Kernel 断言；没有 Provider 或模型调用。
+- **执行链路：** 三个子 Agent 在不重叠的新文件范围并行。负责 owner-trust 的子 Agent（Cicero）实现套件与测试；主 Agent 对照生产模块审查用例，运行套件与护栏移除敏感性测试，加入 npm 脚本与文档链接，并确认套件输出确定。另一轮双语注释检查修正了 `test/significance.test.ts` 中两处以及套件测试中的一处纯英文示例。
+- **优点：** 个人 Agent 的信任主张现在有按层、按桶的单一确定性数字；护栏移除测试防止空洞断言；没有 Provider 成本与模型方差；一秒内跑完。
+- **缺点 / 下次：** 套件测的是 Kernel 行为，不是模型决策质量，30/30 是基线而非模型质量证据。还没有历史基线文件，30 题是精选起点而非统计样本。下一步：增加模型驱动的委托层，把同一组护栏谓词接进去；为该确定性套件版本化基线记录。
+- **推翻条件：** 如果实跑委托基准涵盖这些题且无需 Provider 即可复现，就把本套件并入其中。删除只重复现有闸门而没有新增信任断言的题；如果套件成为发布门禁，就给它自己的版本化 manifest 与基线。
+
+
+### 2026-12-22 —— 评测资产先按成文方法论审计，再作为发布依据
+
+- **目标 / 假设：** 让评测资产质量可见而不是隐式：哪些数据集缺分桶/难度/来源标签、哪些 prompt 重复、哪些套件低于 30/100/300 的题量档位。只读审计应报告缺口，而不改写现有 manifest 或阻断当前 20 题套件。
+- **取舍：** [评测资产先按成文方法论审计，再作为发布依据](../architecture/trade-offs.zh-CN.md#2026-12-22--评测资产先按成文方法论审计再作为发布依据)。
+- **变更：** 新增 `src/eval/methodology.ts`、`scripts/eval-audit.mjs`、`test/eval-methodology.test.ts` 与 `npm run eval:audit`。审计读取所有 `benchmark/**/manifest*.json` 与 `benchmark/gate/*.json` 形态，检查必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶均衡、L1–L5 覆盖、来源与固定/轮换切分声明，并给每个数据集标建议题量档位。只有结构错误才失败；警告报告缺口。规则记录在 `docs/engineering/eval-methodology(.zh-CN).md`。
+- **评估：** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**；`node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**，**21 文件 / 19 数据集 / 345 条用例 / 0 错误 / 913 警告 / 21 信息**（警告：345 缺分桶、345 缺难度、146 缺来源、43 规范化后重复 prompt、19 未声明固定/轮换切分、15 缺数据集元数据）；`--strict` 按设计 exit 1；完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。
+- **Benchmark run：** 无——确定性文件审计；没有 Provider 或模型调用。
+- **执行链路：** 原审计子 Agent 遇到 Provider 连接重置后，由 Tesla 在同样的新文件范围内替换完成。主 Agent 审查规则、在真实仓库上运行 CLI、确认 `--json` 输出、记录当前警告并加入 npm 脚本。审计是只读的：没有改写任何 manifest 或 fixture。
+- **优点：** 把成文方法论变成可执行检查；让 345 条缺分桶/难度标签与 43 条重复 prompt 可见；不破坏现有套件；无依赖。
+- **缺点 / 下次：** 913 条警告仍较嘈杂，也还不是门禁失败；跨异构 manifest 的字段映射是启发式的；只有带标签时才计算分桶均衡。下一步：逐套件迁移（先处理 30/100/300 档位与信任套件），再逐项把高价值规则提升为错误并配套迁移。
+- **推翻条件：** 如果所有 manifest 已采用同一 schema，就用 schema 校验器替换启发式映射。如果出现警告疲劳，就逐项把分桶、重复与来源提升为错误并配套迁移，而不是保留永久嘈杂的报告。
+
+
+### 2026-12-22 —— 改进主张使用确切配对统计与题目区分度
+
+- **目标 / 假设：** 小套件（20–50 题）无法靠渐近卡方或均值支撑主张。加入对不一致对的确切 McNemar、最小可检测样本量、无偏 pass@k / pass^k 与点二列题目区分度，使分数在被引用前先判断是否可分辨。
+- **取舍：** [改进主张使用确切配对统计与题目区分度](../architecture/trade-offs.zh-CN.md#2026-12-22--改进主张使用确切配对统计与题目区分度)。
+- **变更：** 新增 `src/eval/significance.ts`（`exactMcNemar`/`mcnemarExact`、`minSampleSize`、`passAtK`、`passPowerK`、`meanPassAtK`、`meanPassPowerK`、`pointBiserial`、`pointBiserialCorrelation`、`classifyPointBiserial`）与 `test/significance.test.ts`。判定使用确切双侧二项 p 值；连续性修正卡方仅供信息参考。在 `docs/engineering/eval-methodology(.zh-CN).md` 记录工具集。
+- **评估：** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**；完整 `npm test` → **2045/2045**；`npm run typecheck`、`npm run lint:tests`（250 文件）与 `npm run gate` 通过。
+- **Benchmark run：** 无——纯确定性函数；没有 Provider 或模型调用。
+- **执行链路：** 统计子 Agent（Peirce）在不重叠的新文件范围实现模块与测试；主 Agent 对照手算值审查公式（b+c=7, b=2 → p≈0.45；n=5, c=3, k=2 → pass@2=0.9），修正双语注释格式，并接入文档。
+- **优点：** 50 题上的 +6pp 主张现在可以对照确切不一致性（p≈0.45）检查，并显示所需样本量；区分 pass@k 与 pass^k；题目区分度能识别无效题；无依赖。
+- **缺点 / 下次：** 模块尚未接入现有 `bench:compare`/release-gate 路径；改那条路径会影响已引用的报告，需要单独取舍。它返回 p 值，但没有对多指标做多重比较校正。
+- **推翻条件：** 如果真实基准数据上确切检验与配对 bootstrap 的结论系统性不一致，记录原因并保留更保守的检验。等所有套件都超过 300 题、渐近与确切 p 值一致后，保留确切检验作为更简单的默认。
+
 ### 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
 
 - **目标 / 假设：** 超时不能被读成错误的答案。`pass@1` 把超时的 trial 与未解决的 trial 算成同一种失败，于是慢模型看起来像差模型，受上限约束的运行回答不了"这个模型是不是更好"——只能回答"它是不是比上限慢"。
