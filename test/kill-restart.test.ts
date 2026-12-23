@@ -91,7 +91,11 @@ test("a killed executor's run is exclusive while it lives and completes exactly 
   // The child writes this marker once its adapter starts running, i.e. after
   // it has claimed the run. This is "mid-execution".
   // 子进程的适配器开始运行（也就是领取之后）会写这个标记。这就是“执行中途”。
-  await waitFor(() => existsSync(join(workspacePath, "child-started.md")), 20_000, "the child to start executing");
+  // Cold-starting Node with --experimental-strip-types under parallel CI load
+  // can exceed 20 s; the test's own budget is 60 s, so give startup 45 s.
+  // 并行 CI 负载下 `node --experimental-strip-types` 冷启动可能超过 20 秒；
+  // 测试自身预算为 60 秒，给子进程启动留出 45 秒。
+  await waitFor(() => existsSync(join(workspacePath, "child-started.md")), 45_000, "the child to start executing");
 
   const store = new SqliteJournalStore(join(dataDirectory, "journal.sqlite3"));
   closers.push(() => store.close());

@@ -346,6 +346,48 @@ test("a queued message resumes after the local runtime comes back", async (t) =>
   assert.equal(sent.filter((text) => text.includes("保存在本机队列")).length, 1);
 });
 
+test("an early retry wake still schedules the pending message for its due time", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-whatsapp-early-wake-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const store = new WhatsAppInboxStore(join(directory, "inbox.sqlite3"));
+  t.after(() => store.close());
+  const sent: string[] = [];
+  let calls = 0;
+  const bridge = new WhatsAppBridge({
+    config: config(),
+    store,
+    sender: { async sendText(_to, text) { sent.push(text); } },
+    mainAgent: {
+      async ask() {
+        calls += 1;
+        if (calls === 1) throw new MainAgentRetryableError("Clone AI Desktop 当前离线");
+        return "延迟重试完成";
+      },
+    },
+  });
+  t.after(() => bridge.stop());
+  const body = textPayload({ id: "wamid.early" });
+  assert.equal(bridge.receiveWebhook(body, signature(body)).status, 200);
+  await bridge.waitForIdle();
+  assert.equal(store.counts().pending, 1);
+  // The first retry timer is armed for ~1000 ms. Move the stored available_at
+  // later than that armed timer (~1600 ms): when the timer fires at ~1000 ms it
+  // finds nothing due, and a correct bridge must re-arm for the pending row.
+  // 第一个重试定时器约在 1000 ms 后触发。把入库的 available_at 推迟到它之后（约 1600 ms）：
+  // 定时器在约 1000 ms 醒来时查不到到期消息，正确的实现必须为这条待处理消息重新挂定时器。
+  store.requeue("wamid.early", new Date(Date.now() + 1_600).toISOString());
+  await new Promise((resolve) => setTimeout(resolve, 1_150));
+  await bridge.waitForIdle();
+  assert.equal(store.counts().completed, 0, "the early timer must not complete the message before it is due");
+  const deadline = Date.now() + 3_000;
+  while (store.counts().completed === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await bridge.waitForIdle();
+  }
+  assert.equal(store.counts().completed, 1, "the pending retry must still fire after an early wake found nothing due");
+  assert.equal(sent.filter((text) => text === "延迟重试完成").length, 1);
+});
+
 test("the bridge calls the loopback companion with the WhatsApp turn id", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-whatsapp-companion-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));

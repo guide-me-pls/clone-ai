@@ -14895,3 +14895,14 @@ test sandbox only if the owner explicitly asks for one and a project-specific
 test matrix shows it does not change the behavior under measurement. If
 first-token timing proves inaccurate for providers that buffer content, record
 the provider's first chunk separately and stop calling the value TTFT.
+
+## 2026-12-23 — Retry timers and workspace-watch events cannot drop or reorder work under CI load
+
+**Decision.** (a) `WhatsAppBridge` computes one `retryAtMs` shared by both `store.requeue` and the retry timer, and when a timer wakes before any row is due it re-arms for the earliest pending `available_at`. (b) `WorkspaceWatcher` serializes `#handle` through a per-watcher promise queue so events are recorded in arrival order. (c) `kill-restart` allows 45 s for the cold-starting child (test budget stays 60 s). (d) CI `push` runs on `main` only and cancels superseded runs per ref/PR via `concurrency`.
+
+**Evidence.** Pure-documentation PR #78 failed CI twice with unrelated flakes: `whatsapp-bridge.test.ts` "a queued message resumes" timed out at 5037 ms with `completed=0` (a timer waking before the stored `available_at` exited `#drain` with no further timer armed, stranding the retry forever; `requeue` and `#scheduleKick` also computed `Date.now()` separately across an `await sendText`), and `kill-restart.test.ts` timed out at 20,033 ms waiting for child startup. Earlier main/PR runs recorded `workspace-watch` kind `modified` instead of `created` because concurrent `rename`/`change` handlers raced on `lstat` and gitignore lookups before writing. A branch head also ran two parallel CI jobs (`push` and `pull_request`) where one passed and one failed. The new regression test fails on the old bridge (4.17 s timeout) and passes on the fixed bridge (1.63 s).
+
+**Alternatives rejected.** (a) Just raising test timeouts or adding CI retries. Retrying the timer test masks a real lost-retry bug that also affects production messages when Node timers fire 1 ms early. (b) Treating `eventType === "change"` on a brand-new path as `created` via birthtime heuristics. Reordering concurrent handlers is the actual race; serializing them preserves platform event semantics without guessing. (c) Keeping both `push` and `pull_request` on all branches with `cancel-in-progress`. They have different group refs (`refs/heads/x` vs `refs/pull/N/merge`), so duplicate runs on one SHA would still race to opposite conclusions.
+
+**Reversal condition.** Revisit the CI `push` scope if maintainers rely on push-only CI on branches without PRs. Revisit the single timer queue if profiling shows `await lstat` serialization drops events on a very busy directory with more than 500 events/s.
+
