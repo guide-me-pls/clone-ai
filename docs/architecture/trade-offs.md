@@ -6,6 +6,7 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 
 ## 2026-12-23 — Retry timers and workspace-watch events cannot drop or reorder work under CI load
 
 **Decision.** (a) `WhatsAppBridge` computes one `retryAtMs` shared by both `store.requeue` and the retry timer, and when a timer wakes before any row is due it re-arms for the earliest pending `available_at`. (b) `WorkspaceWatcher` serializes `#handle` through a per-watcher promise queue so events are recorded in arrival order. (c) `kill-restart` allows 45 s for the cold-starting child (test budget stays 60 s). (d) CI `push` runs on `main` only and cancels superseded runs per ref/PR via `concurrency`.

@@ -3936,11 +3936,31 @@ function agentFixHint(agent) {
     if (summary.includes("interrupted") || summary.includes("replay-safety")) return "这次执行被中断，且没有安全重放保证。先检查工作区是否已有部分写入，再决定是否重试。";
     return "Worker 没有完成这一步。查看下面的证据或在任务记录里看失败原因，补上缺失的输入或缩小范围后重试。";
   }
-  if (agent.status === "cancelled") return "这一步被取消，没有产生结果；需要时重新发起。";
+  if (agent.status === "cancelled") return "已取消。重试前请先核对已写入的文件和命令记录。";
   return "";
 }
+function fileChangeCards(session) {
+  return (session.fileChanges || []).map(run => {
+    const mutable = ["completed", "failed", "cancelled"].includes(run.status);
+    const status = run.pending ? "中断待核对" : run.undone === run.total ? "已全部撤销"
+      : run.undone ? `已撤销 ${run.undone} 个` : statusMeta(run.status).label;
+    const button = (action, label) => `<button type="button" data-change-action="${action}">${label}</button>`;
+    const actions = mutable && !run.pending
+      ? (run.undone < run.total ? button("undo", run.undone ? "撤销剩余改动" : "撤销本次") : "")
+        + (run.undone ? button("redo", "重做") : "")
+        + button("reject-changes", "驳回并撤销")
+      : "";
+    return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}">
+      <div class="run-change-head"><b>文件改动 · ${Number(run.total)}</b><span>${escape(status)}</span></div>
+      <p>${escape(run.title)}</p>
+      <div class="run-change-paths">${run.paths.map(path => `<code title="${escape(path)}">${escape(path)}</code>`).join("")}${run.total > run.paths.length ? `<small>另有 ${run.total - run.paths.length} 个文件</small>` : ""}</div>
+      <div class="run-change-actions">${button("view", "查看差异")}${actions}</div>
+    </section>`;
+  }).join("");
+}
 function agentsMarkup(session) {
-  if (!session.subagents.length) return "";
+  const changes = fileChangeCards(session);
+  if (!session.subagents.length) return changes;
   const completed = session.subagents.filter((agent) => agent.status === "completed" && !agent.review).length;
   const review = session.subagents.filter((agent) => agent.review).length;
   const failed = session.subagents.filter((agent) => agent.status === "failed" && !agent.review).length;
@@ -3966,7 +3986,7 @@ function agentsMarkup(session) {
       <p>${escape(agent.review.summary)}</p>
       ${(agent.review.unverifiedCriteria || []).length ? `<ul class="agent-review-criteria">${agent.review.unverifiedCriteria.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>` : ""}
       <p class="agent-review-note">接受会保留 Worker 的回答并结束这次运行；拒绝会判为失败。</p>
-      <div class="approval-actions"><button class="approve" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="accept">继续（接受观察证据）</button><button class="secondary" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="reject">判为失败</button></div>
+      <div class="approval-actions"><button class="approve" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="accept">继续（接受观察证据）</button><button class="secondary" type="button" data-review="${escape(agent.review.runId)}" data-review-decision="reject">拒绝结果（写入可在下方撤销）</button></div>
     </div>` : "";
     const openable = typeof agent.runId === "string" && agent.runId.length > 0 && agent.runId !== session.id;
     const panel = `<div class="agent-detail">
@@ -3978,7 +3998,7 @@ function agentsMarkup(session) {
     </div>`;
     return `<details class="agent-row-details" data-agent-id="${escape(agent.id)}"${focused}${agent.id === focusId ? " open" : ""}><summary class="agent-row">${body}</summary>${panel}</details>`;
   }).join("");
-  return `<details class="activity-card" data-disclosure="agents"${open}><summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span>${completed}/${session.subagents.length} 已完成${review === 0 ? "" : ` · ${review} 需要复核`}${failed === 0 ? "" : ` · ${failed} 需要处理`}</span></summary><div class="agent-list">${rows}</div></details>`;
+  return changes + `<details class="activity-card" data-disclosure="agents"${open}><summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span>${completed}/${session.subagents.length} 已完成${review === 0 ? "" : ` · ${review} 需要复核`}${failed === 0 ? "" : ` · ${failed} 需要处理`}</span></summary><div class="agent-list">${rows}</div></details>`;
 }
 function approvalMarkup(session) {
   const approvals = session?.approvals || [];
@@ -5866,12 +5886,16 @@ function renderWorkbenchTraceList() {
   host.innerHTML = state.workbenchTraces.map((run, index) => `<button class="workbench-item" type="button" data-workbench-trace="${index}"><span>${escape(run.title || "未命名任务")}</span><small>${escape(run.status || "")} · ${escape(run.updatedAt || "")}</small></button>`).join("");
 }
 
+let activeWorkbenchTrace;
+let applyingChange = false;
 async function openWorkbenchTrace(index) {
-  const run = state.workbenchTraces[index];
+  const run = typeof index === "number" ? state.workbenchTraces[index] : index;
   const list = $("workbench-trace-list");
   const viewer = $("workbench-trace-viewer");
   const items = $("workbench-trace-items");
   if (run === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(items instanceof HTMLElement)) return;
+  const selection = { ...run };
+  activeWorkbenchTrace = selection;
   list.hidden = true;
   viewer.hidden = false;
   items.innerHTML = `<li class="workbench-trace-item"><span>正在读取轨迹…</span></li>`;
@@ -5884,14 +5908,17 @@ async function openWorkbenchTrace(index) {
   try {
     const [result, diffResult] = await Promise.all([
       api(`/api/runs/${encodeURIComponent(run.runId)}/trace`),
-      api(`/api/runs/${encodeURIComponent(run.runId)}/diff`).catch(() => undefined),
+      api(`/api/runs/${encodeURIComponent(run.runId)}/diff`).catch(error => ({ available: false, reason: error.message })),
     ]);
+    if (activeWorkbenchTrace !== selection) return;
+    if (diffResult.status && meta instanceof HTMLElement) meta.textContent = statusMeta(diffResult.status).label;
     const trace = Array.isArray(result?.items) ? result.items : [];
     items.innerHTML = trace.length === 0
       ? `<li class="workbench-trace-item"><span>没有轨迹事件。</span></li>`
       : trace.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label || item.type || "事件")}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at || "")}</time></li>`).join("");
     renderWorkbenchRunDiff(diffResult);
   } catch (error) {
+    if (activeWorkbenchTrace !== selection) return;
     items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : "读取轨迹失败。")}</span></li>`;
     renderWorkbenchRunDiff(undefined);
   }
@@ -5909,11 +5936,17 @@ function renderWorkbenchRunDiff(result) {
     return;
   }
   const files = Array.isArray(result.files) ? result.files : [];
+  if (result.source === "recorded") {
+    host.innerHTML = recordedChangeMarkup(result, files);
+    return;
+  }
   if (files.length === 0) {
     host.innerHTML = `<p class="workbench-empty">本次运行没有记录到仍在工作区中的文件改动。</p>`;
     return;
   }
-  host.innerHTML = `<h3 class="workbench-diff-title">本次运行的改动（${files.length}）</h3>` + files.map((file) => {
+  const heading = result.source === "workspace" ? "当前 Git 差异" : "本次运行的改动";
+  const note = result.source === "workspace" ? '<p class="workbench-empty">旧记录仅提供关联文件的当前状态，本次运行的改动需结合轨迹核对。</p>' : "";
+  host.innerHTML = `<h3 class="workbench-diff-title">${heading}（${files.length}）</h3>` + note + files.map((file) => {
     const body = file.untracked
       ? `<p class="workbench-empty">新文件，尚未被 git 跟踪；可在“文件”标签查看内容。</p>`
       : `${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}${file.stagedDiff ? `<div class="workbench-diff">${diffMarkup(file.stagedDiff)}</div>` : ""}${!file.diff && !file.stagedDiff ? `<p class="workbench-empty">当前没有文本差异。</p>` : ""}`;
@@ -5921,7 +5954,107 @@ function renderWorkbenchRunDiff(result) {
   }).join("");
 }
 
+function recordedChangeMarkup(run, files) {
+  if (!files.length) return '<p class="workbench-empty">本次写入的内容与开始时一致。</p>';
+  const button = (action, text, file) => `<button type="button" data-change-action="${action}"${file ? ` data-change-file="${Number(file.id)}"` : ""}>${text}</button>`;
+  const pending = files.some(file => file.state === "pending");
+  const applied = files.filter(file => file.state === "applied");
+  const undone = files.filter(file => file.state === "undone");
+  const all = [];
+  if (run.mutable && !pending) {
+    if (applied.length && !applied.some(file => file.conflict)) all.push(button("undo", undone.length ? "撤销剩余改动" : "撤销本次"));
+    if (undone.length && !undone.some(file => file.conflict)) all.push(button("redo", "重做已撤销项"));
+    all.push(button("reject-changes", "不满意，驳回并撤销"));
+  }
+  const rows = files.map(file => {
+    const state = file.state === "pending" ? "待核对" : file.state === "undone" ? "已撤销" : file.status === "A" ? "新增" : "修改";
+    const action = file.state === "pending" ? "recover" : file.state === "undone" ? "redo" : "undo";
+    const counts = file.truncated || file.additions === undefined ? "" : `<span class="change-added">+${Number(file.additions)}</span> <span class="change-removed">−${Number(file.deletions)}</span>`;
+    const controls = file.conflict ? `<p class="run-change-conflict">${escape(file.conflict)}</p>`
+      : run.mutable ? `<div class="run-change-actions">${button(action, { undo: "撤销此文件", redo: "重做此文件", recover: "核对中断写入" }[action], file)}</div>` : "";
+    return `<details class="workbench-diff-file" open><summary><code title="${escape(file.path)}">${escape(file.path)}</code>${counts}<span>${state}</span></summary>
+      ${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}
+      ${file.truncated ? '<p class="workbench-empty">差异预览受大小或文件格式限制。操作会使用完整版本。</p>' : ""}${controls}</details>`;
+  }).join("");
+  const hint = pending ? "请先核对中断时的文件版本。" : run.status === "waiting_review" ? "请先在对话里复核结果。驳回后可在这里撤销写入。"
+    : run.status === "failed" || run.status === "cancelled" ? "任务已停止，请核对下列写入。" : "";
+  const commands = run.commands?.length ? `<p class="workbench-empty">单独核对命令和外部操作 · ${escape(run.commands.join("、"))}</p>` : "";
+  return `<div data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}">
+    <h3 class="workbench-diff-title">本次运行的改动（${files.length}）</h3>
+    ${hint ? `<p class="workbench-empty">${hint}</p>` : ""}${commands}
+    ${all.length ? `<div class="run-change-actions">${all.join("")}</div>` : ""}${rows}</div>`;
+}
+
+async function handleChangeClick(event) {
+  const button = event.target.closest("[data-change-action]");
+  const panel = button?.closest("[data-change-run]");
+  if (!panel || applyingChange) return;
+  const runId = panel.dataset.changeRun;
+  const action = button.dataset.changeAction;
+  const show = () => {
+    if (state.workbenchOpen) selectWorkbenchTab("trace");
+    else {
+      state.workbenchTab = "trace";
+      setWorkbenchOpen(true);
+    }
+    return openWorkbenchTrace({ runId, title: panel.querySelector("p")?.textContent || "文件改动" });
+  };
+  if (action === "view") return show();
+  if (action === "reject-changes") {
+    const panelRun = activeWorkbenchTrace?.runId === runId ? activeWorkbenchTrace.runId : runId;
+    if (!(await confirmDialog("驳回这次交付（记为业务失败），并尽量撤销它的文件改动？你的后续手工修改会被保留，有冲突的文件会单独列出。", "驳回并撤销"))) return;
+    applyingChange = true;
+    try {
+      const result = await api(`/api/runs/${encodeURIComponent(runId)}/reject-changes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
+      if (result.diff && activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result.diff);
+      await refresh();
+      const undone = (result.undoneFiles || []).length;
+      const conflicts = result.conflicts || [];
+      announce(`已驳回并撤销 ${undone} 个文件${conflicts.length ? `；${conflicts.length} 个文件需手动核对` : ""}。`, conflicts.length > 0);
+      if (!result.diff && state.workbenchOpen) await openWorkbenchTrace({ runId: panelRun, title: "文件改动" });
+    } catch (error) {
+      announce(error.message, true);
+    } finally {
+      applyingChange = false;
+    }
+    return;
+  }
+  const revision = Number(panel.dataset.changeRevision);
+  const fileId = button.dataset.changeFile ? Number(button.dataset.changeFile) : undefined;
+  const endpoint = `/api/runs/${encodeURIComponent(runId)}`;
+  applyingChange = true;
+  button.disabled = true;
+  try {
+    const current = await api(endpoint + "/diff");
+    if (current.revision !== revision) throw new Error("版本已更新，请核对后重试。");
+    const stateNeeded = { undo: "applied", redo: "undone", recover: "pending" }[action];
+    const selected = current.files.filter(file => (fileId === undefined || fileId === file.id) && file.state === stateNeeded);
+    const conflict = selected.find(file => file.conflict);
+    if (!selected.length || conflict) throw new Error(conflict?.conflict || "请刷新改动列表。");
+    const label = { undo: "撤销", redo: "重做", recover: "核对" }[action];
+    const deleted = action === "undo" ? selected.filter(file => file.status === "A").length : 0;
+    const target = selected.length === 1 ? selected[0].path : `${selected.length} 个文件`;
+    const message = action === "recover" ? `核对 ${target} 的磁盘内容并更新写入记录？`
+      : `${label} ${target} 的文件改动？${deleted ? `将移除 ${deleted} 个本次新建的文件。` : ""}命令和外部操作需单独处理。`;
+    if (!(await confirmDialog(message, label))) return;
+    const result = await api(`${endpoint}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, fileId }) });
+    if (activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result);
+    state.workbenchFilesLoaded = false;
+    await refresh();
+    announce(`已${label} ${selected.length} 个文件。`);
+  } catch (error) {
+    announce(error.message, true);
+    if (activeWorkbenchTrace?.runId === runId) await openWorkbenchTrace(activeWorkbenchTrace);
+    else await show();
+    await refresh();
+  } finally {
+    button.disabled = false;
+    applyingChange = false;
+  }
+}
+
 function closeWorkbenchTrace() {
+  activeWorkbenchTrace = undefined;
   const list = $("workbench-trace-list");
   const viewer = $("workbench-trace-viewer");
   const diffHost = $("workbench-trace-diff");
@@ -6210,7 +6343,12 @@ $("workbench-file-query")?.addEventListener("input", (event) => {
 });
 $("workbench-files-refresh")?.addEventListener("click", () => { state.workbenchFilesLoaded = false; void loadWorkbenchFiles(); });
 $("workbench-changes-refresh")?.addEventListener("click", () => { void loadWorkbenchChanges(); });
-$("workbench-trace-refresh")?.addEventListener("click", () => { void loadWorkbenchTrace(); });
+$("workbench-trace-refresh")?.addEventListener("click", () => {
+  if (activeWorkbenchTrace) void openWorkbenchTrace(activeWorkbenchTrace);
+  else void loadWorkbenchTrace();
+});
+$("conversation-inner").addEventListener("click", handleChangeClick);
+$("workbench-trace-diff")?.addEventListener("click", handleChangeClick);
 $("workbench-commands-refresh")?.addEventListener("click", () => { void loadWorkbenchCommands(); });
 $("workbench-commands")?.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-copy-command]") : null;

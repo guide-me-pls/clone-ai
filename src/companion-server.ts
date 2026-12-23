@@ -81,6 +81,8 @@ import { buildDeliverablePage, collectDeliverableEvidence, readDeliverablePrevie
 import { buildHealthView, type HealthPayload, type HealthView } from "./product/health-view.ts";
 import { listStarterScenarios, type StarterScenario } from "./product/starter-scenarios.ts";
 import type { ProductReadiness } from "./product/readiness.ts";
+import { ChangeConflict } from "./core/file-history.ts";
+import { applyRunChange, changeCards, recordedRunDiff, rejectRunAndUndo } from "./product/run-changes.ts";
 import type { CapacityGate } from "./core/capacity.ts";
 import {
   defaultLegacyDirectory,
@@ -1797,6 +1799,55 @@ async function handleRequest(
     return;
   }
 
+  const changeMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/(undo|redo|recover)$/);
+  const rejectChangesMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/reject-changes$/);
+  if (method === "POST" && rejectChangesMatch) {
+    const runId = decodeURIComponent(rejectChangesMatch[1]);
+    const body = await readJsonBody(request);
+    if (Object.keys(body).some(key => key !== "note") || (body.note !== undefined && typeof body.note !== "string")) {
+      sendJson(response, 400, { error: "note 必须是字符串。" });
+      return;
+    }
+    try {
+      const currentEvents = await context.journal.list();
+      const currentStatus = currentEvents.filter(event => event.runId === runId && event.type === "run.status_changed").at(-1)?.payload as { status?: string } | undefined;
+      if (currentStatus?.status === "waiting_review") {
+        await reviewQueryRun(context.dataDirectory, runId, "reject", { workspacePath: context.workspacePath });
+      }
+      const result = await rejectRunAndUndo(context.journal, context.dataDirectory, runId, body.note);
+      const events = await context.journal.list();
+      sendJson(response, 200, { ...result, diff: await recordedRunDiff(context.dataDirectory, runId, events) });
+    } catch (error) {
+      sendJson(response, error instanceof Error && error.message === "Unknown run." ? 404 : 409, { error: error instanceof Error ? error.message : "操作失败。" });
+    }
+    return;
+  }
+  if (method === "POST" && changeMatch) {
+    const runId = decodeURIComponent(changeMatch[1]);
+    const action = changeMatch[2];
+    const body = await readJsonBody(request);
+    if ((action !== "undo" && action !== "redo" && action !== "recover")
+      || Object.keys(body).some(key => key !== "revision" && key !== "fileId")
+      || typeof body.revision !== "number" || !Number.isSafeInteger(body.revision) || body.revision < 1
+      || (body.fileId !== undefined && (typeof body.fileId !== "number" || !Number.isSafeInteger(body.fileId) || body.fileId < 1))) {
+      sendJson(response, 400, { error: "需要有效的改动版本和可选文件编号。" });
+      return;
+    }
+    const events = await (context.journal.listForRun?.(runId) ?? context.journal.list());
+    if (!events.some(event => event.type === "run.created" && event.runId === runId)) {
+      sendJson(response, 404, { error: "Unknown run." });
+      return;
+    }
+    try {
+      await applyRunChange(context.dataDirectory, runId, events, action, body.revision, body.fileId);
+      sendJson(response, 200, await recordedRunDiff(context.dataDirectory, runId, events));
+    } catch (error) {
+      const conflict = error instanceof ChangeConflict || (error instanceof Error && error.name === "TimeoutError");
+      sendJson(response, conflict ? 409 : 500, { error: error instanceof ChangeConflict ? error.message : "文件忙或操作中断，请刷新并核对每个文件的状态。" });
+    }
+    return;
+  }
+
   const runDiffMatch = url.pathname.match(/^\/api\/runs\/([^/]+)\/diff$/);
   if (request.method === "GET" && runDiffMatch?.[1] !== undefined) {
     // Files this run wrote, compared with the current git working tree.
@@ -1807,6 +1858,11 @@ async function handleRequest(
       const run = events.find((event) => event.type === "run.created" && event.runId === runId);
       if (run === undefined) {
         sendJson(response, 404, { error: "Unknown run." });
+        return;
+      }
+      const recorded = await recordedRunDiff(context.dataDirectory, runId, events);
+      if (recorded) {
+        sendJson(response, 200, recorded);
         return;
       }
       const home = homedir();
@@ -1900,7 +1956,7 @@ async function handleRequest(
         anyTruncated = anyTruncated || truncated;
         files.push({ path: relativePath, status, diff: workingClip.text, stagedDiff: stagedClip.text, untracked, truncated });
       }
-      sendJson(response, 200, { runId, available: true, reason: "", files, truncated: anyTruncated });
+      sendJson(response, 200, { runId, source: "workspace", available: true, reason: "", files, truncated: anyTruncated });
     } catch (error: unknown) {
       sendJson(response, 500, { error: error instanceof Error ? error.message : "The run diff could not be read." });
     }
@@ -4775,6 +4831,7 @@ async function buildMainAgentConversation(
       };
   return {
     ...finalSummary,
+    fileChanges: changeCards(dataDirectory, conversationRuns, run => titleFor(run, tasks)),
     query: latestUser?.text ?? turns.at(-1)?.text ?? "",
     evidenceCount: 0,
     evidence: [],
@@ -4931,6 +4988,7 @@ async function buildSession(
   }));
   return {
     ...toSessionSummary(run, tasks, describeRunFailure(run, runEvents).reason),
+    fileChanges: changeCards(dataDirectory, [run], item => titleFor(item, tasks)),
     ...(conversationId === undefined ? {} : { conversationId, parentId: conversationId }),
     ...(dispatchedBy === undefined ? {} : { dispatchedBy }),
     query,
@@ -5809,6 +5867,7 @@ interface ConversationMessage {
 
 interface SessionView extends SessionSummary {
   query: string;
+  fileChanges?: ReturnType<typeof changeCards>;
   evidenceCount: number;  /**
    * What the run actually produced, not just how many items: the task record
    * lists these so the owner can see the files and reads behind a verdict.

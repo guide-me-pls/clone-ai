@@ -216,7 +216,7 @@ body.workbench-dev-open .app-shell {
 }
 .workbench-diff .md-diff { margin: 0; }
 .workbench-diff-list {
-  max-height: 46%;
+  max-height: 64%;
   overflow: auto;
   padding: 4px 14px 10px;
   border-bottom: 1px solid var(--qw-border);
@@ -248,6 +248,45 @@ body.workbench-dev-open .app-shell {
 }
 .workbench-diff-file summary span { flex: none; color: var(--qw-text-tertiary); }
 .workbench-diff-file .workbench-diff { padding: 0 6px 6px; overflow: auto; }
+.workbench-diff-file summary .change-added { color: var(--qw-diff-added); }
+.workbench-diff-file summary .change-removed { color: var(--qw-danger); }
+.workbench-diff-file summary code { flex: 1; }
+.run-change-card {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--qw-border);
+  border-radius: 12px;
+  background: var(--qw-surface);
+  color: var(--qw-text);
+  font-size: 13px;
+}
+.run-change-head,
+.run-change-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.run-change-head { justify-content: space-between; }
+.run-change-head span,
+.run-change-paths { color: var(--qw-text-secondary); font-size: 12px; }
+.run-change-card p { margin: 6px 0; overflow-wrap: anywhere; }
+.run-change-paths { display: grid; gap: 3px; }
+.run-change-paths code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-change-actions { margin: 8px 0; }
+.run-change-card .run-change-actions { margin: 12px 0 0; }
+.workbench-diff-file .run-change-actions { margin: 6px 9px 9px; justify-content: flex-end; }
+.run-change-actions button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--qw-border-strong);
+  border-radius: 7px;
+  background: var(--qw-surface-raised);
+  color: var(--qw-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.run-change-actions button[data-change-action="view"] { background: var(--qw-accent); color: var(--qw-accent-contrast); border-color: var(--qw-accent); }
+.run-change-actions button:hover { border-color: var(--qw-accent); }
+.run-change-actions button:focus-visible { outline: 2px solid var(--qw-accent); outline-offset: 2px; }
+.run-change-actions button:disabled { opacity: .6; cursor: wait; }
+.run-change-conflict { margin: 6px 9px 9px; font-size: 12px; color: var(--qw-warning); overflow-wrap: anywhere; }
 
 .workbench-trace-items {
   display: flex;

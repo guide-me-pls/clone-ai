@@ -30,6 +30,7 @@ import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, R
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
+import type { FileWriteContext } from "../core/file-history.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
@@ -70,7 +71,7 @@ export interface NativeToolSpec {
   integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
   pathOf?: (input: Record<string, unknown>) => string | undefined;
-  run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number }) => Promise<{
+  run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number; history?: FileWriteContext }) => Promise<{
     output: string;
     /** Whether a file write actually changed content, if reported by the tool. 工具报告文件内容是否实际变化。 */
     changed?: boolean;
@@ -331,6 +332,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // 工作单还可以进一步收窄：可写准备步骤里的只读工单不得继承步骤的写工具，否则工单的风险
     // 等级就只是一个没有执行力的标签。
     const effectiveRisk = input.workOrder?.risk ?? input.step.risk;
+    const history = this.#config.dataDirectory && effectiveRisk === "reversible_write" && !input.workspaceWritable && !input.workspaceIsolation
+      ? { dataDirectory: this.#config.dataDirectory, runId: input.run.id, stepId: input.step.id, workOrderId: input.workOrder?.id }
+      : undefined;
     const stepAllows = (risk: NativeToolRisk): boolean => {
       if (effectiveRisk === "read_only") return risk === "read";
       if (effectiveRisk === "reversible_write") return risk === "read" || risk === "write";
@@ -457,7 +461,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => {
-            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
+            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
               sourceWriteOccurred = true;
               passingChecks.clear();
               if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
@@ -774,6 +778,7 @@ function agentTool(
   produced: Map<string, { kind: "artifact" | "observation"; summary: string; locator: string }>,
   missingInputs: Set<string>,
   namedInputs: ReadonlySet<string>,
+  history: Omit<FileWriteContext, "toolCallId"> | undefined,
   sourceWrite?: (input: Record<string, unknown>, outcome: Awaited<ReturnType<NativeToolSpec["run"]>>) => void,
 ): AgentToolSpec {
   return {
@@ -781,8 +786,12 @@ function agentTool(
     description: tool.description,
     ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
     parallelSafe: tool.risk === "read",
-    run: async (input, { signal }) => {
-      const outcome = await tool.run({ name: tool.name, input }, { workspace, signal, ...(sourceWrite === undefined ? {} : { maxTextChars: 12_000 }) });
+    run: async (input, { signal, toolCallId }) => {
+      const outcome = await tool.run({ name: tool.name, input }, {
+        workspace, signal,
+        ...(history && tool.risk === "write" ? { history: { ...history, toolCallId } } : {}),
+        ...(sourceWrite === undefined ? {} : { maxTextChars: 12_000 }),
+      });
       if (outcome.isError !== true && tool.pathOf !== undefined) {
         const path = tool.pathOf(input);
         // A later successful read or write proves that an earlier absence no

@@ -5,6 +5,7 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 
 ## 2026-12-23 —— 重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序
 
 **决定。** (a) `WhatsAppBridge` 只计算一个 `retryAtMs`，同时作为入库 `available_at` 和重试定时器的时间；若定时器提前醒来发现没有到期消息，则按最早的待处理 `available_at` 重新挂定时器。(b) `WorkspaceWatcher` 用串行 Promise 队列按到达顺序处理 `#handle` 事件。(c) `kill-restart` 子进程冷启动等待上限提高到 45 秒（测试总预算仍为 60 秒）。(d) CI 的 `push` 只在 `main` 分支运行，并按 ref/PR 通过 `concurrency` 自动取消过时运行。
