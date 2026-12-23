@@ -13323,3 +13323,32 @@ same tool. They have no row-number gutter or letter headers.
 suite demonstrates a new explicit spreadsheet-label phrasing that the narrow
 rules miss, and only when every new trigger is verified against a holdout
 corpus for false preflights.
+
+## 2026-12-23 — view_image maps display coordinates in code instead of model arithmetic
+
+**Decision.** Add optional `displayPoint: [x, y]` to `view_image`. When a
+crop has been shown (or on the full image when no crop is active), passing the
+pixel location seen on the returned image makes the tool compute the original
+image coordinates exactly and record them as a deterministic image point for
+that crop. It is an explicit "commit this point" step: subsequent point tools
+are denied and coordinate-only requests return the computed point.
+
+**Evidence.** `view_image` currently tells the model `original_x = crop.x +
+display_x * scale` and leaves multiplication and rounding to the model. In
+brutal runs the model repeatedly miscomputes this mapping: `qj7avqnf` answers
+`x=360` (the label text) instead of the control around `x=622`, and insertion
+tasks miss by 5–20 px. Giving code the display-space click removes arithmetic
+and rounding errors while keeping visual target selection with the model.
+
+**Alternatives rejected.** (a) Return only exact `crop` origin and scale in a
+larger font in prose. The model still performs multiplication and can drop the
+origin. (b) Always treat a visual `view_image` estimate as final. Requiring an
+explicit `displayPoint` call is stronger because the model states which pixel
+of the returned image it is pointing at, and code maps it unambiguously. (c)
+Use a third-party grounding model. Adds cost, privacy egress and model
+dependency when the model can already see the enlarged crop.
+
+**Reversal condition.** Remove or de-promote `displayPoint` if a matched
+brutal/development A/B shows lower hit@1 than free-form coordinate replies, if
+models confuse `displayPoint` with original-image pixels often enough to lower
+accuracy, or if the commit semantics block legitimate second-target requests.

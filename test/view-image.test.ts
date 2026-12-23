@@ -7,7 +7,11 @@ import { deflateSync } from "node:zlib";
 
 import { cropAndEnlargePng, imageDimensions, pngDimensions, resolveCropRect } from "../src/main-agent/image-crop.ts";
 import { runNativeMainAgentTurn } from "../src/main-agent/native-runtime.ts";
-import { imageAttachmentGuidance, viewImageTool } from "../src/main-agent/tools/view-image.ts";
+import {
+  imageAttachmentGuidance,
+  mapDisplayPointToOriginal,
+  viewImageTool,
+} from "../src/main-agent/tools/view-image.ts";
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -158,12 +162,40 @@ test("view_image inspects only attachments, validates crops and returns a coordi
   assert.match(jpegCrop.content, /supports PNG/);
 });
 
+test("view_image maps displayPoint from a crop or full image without model arithmetic", async () => {
+  const image = makePng(640, 480, 3, () => [100, 120, 140]);
+  const tool = viewImageTool({ images: [{ mimeType: "image/png", data: image }] });
+  const context = { toolCallId: "map-1", signal: new AbortController().signal };
+
+  // Full image has 1:1 mapping until a crop is requested.
+  // 请求裁剪前整张图是 1:1 映射。
+  const fullMapped = await tool.run({ attachment: 1, displayPoint: [123, 234] }, context);
+  assert.equal(fullMapped.isError, undefined);
+  assert.match(fullMapped.content, /Mapped displayPoint \[123,234\] .* \[123, 234\]/);
+  assert.match(fullMapped.content, /Result JSON: \{"point":\[123,234\]/);
+
+  const cropped = await tool.run({ attachment: 1, x: 400, y: 300, width: 200, height: 160 }, context);
+  assert.equal(cropped.isError, undefined);
+  assert.match(cropped.content, /1024x\d+/);
+  const outputHeight = Math.round(160 * (1024 / 200));
+  const expected = mapDisplayPointToOriginal([512, Math.round(outputHeight / 2)], { x: 400, y: 300, width: 200, height: 160 }, { width: 1024, height: outputHeight });
+  assert.deepEqual(expected, [500, 380]);
+  const mapped = await tool.run({ attachment: 1, displayPoint: [512, Math.round(outputHeight / 2)] }, context);
+  assert.equal(mapped.isError, undefined);
+  assert.match(mapped.content, /Result JSON: \{"point":\[500,380\]/);
+
+  const outside = await tool.run({ attachment: 1, displayPoint: [5000, 10] }, context);
+  assert.equal(outside.isError, true);
+  assert.match(outside.content, /outside the displayed image/);
+});
+
 test("imageAttachmentGuidance lists dimensions and asks for focused crops", () => {
   const image = { mimeType: "image/png", data: makePng(64, 32, 3, () => [0, 0, 0]) };
   const guidance = imageAttachmentGuidance([image], "Click the gear icon.");
   assert.match(guidance, /1\) 64x32 PNG/);
   assert.match(guidance, /at most three in this turn/);
   assert.match(guidance, /original image/i);
+  assert.match(guidance, /displayPoint/);
   assert.match(guidance, /table_label_point/);
   assert.doesNotMatch(guidance, /insertion gap/);
   assert.doesNotMatch(guidance, /requested destination/);
@@ -268,6 +300,45 @@ test("native main agent offers view_image, forwards crop images, keeps the newes
       Array.isArray(message.content) ? message.content.filter((part) => part.type === "image_url").length : 0),
     [0, 0, 1],
   );
+});
+
+test("native image turn uses displayPoint conversion for the final coordinate reply", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-display-point-turn-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const image = makePng(640, 480, 3, () => [12, 34, 56]);
+  let calls = 0;
+  const fetchImpl = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return sseResponse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "d-1", type: "function", function: { name: "view_image", arguments: JSON.stringify({ attachment: 1, x: 400, y: 300, width: 200, height: 160 }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    if (calls === 2) {
+      return sseResponse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "d-2", type: "function", function: { name: "view_image", arguments: JSON.stringify({ displayPoint: [512, 410] }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "[999, 999]" } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "Find the control. Reply with ONLY a JSON array [x, y] in original image pixels.",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "test-model" },
+    fetchImpl,
+    images: [{ type: "image", data: image, mimeType: "image/png" }],
+  });
+  assert.equal(result.error, undefined);
+  // output height is 820 for a 200x160 crop scaled to 1024: 400 + 512*0.1953125 = 500, 300 + 410*0.19512 = 380
+  // 200x160 裁剪放大到 1024x820：400 + 512*0.1953125 = 500，300 + 410*0.19512 ≈ 380。
+  assert.deepEqual(result.reply.match(/\d+/g)?.map(Number), [500, 380]);
 });
 
 test("imageTools false omits view_image and attachment guidance", async (t) => {

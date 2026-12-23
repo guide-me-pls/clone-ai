@@ -121,20 +121,32 @@ export interface ImagePointGuard {
 
 export function imagePointGuardHooks(): ImagePointGuard {
   let finalPoint: { point: [number, number]; tool: string } | undefined;
+  let ocrLocked = false;
   const record = (point: [number, number], tool: string): void => {
     finalPoint = { point, tool };
+    if (tool !== "view_image") ocrLocked = true;
   };
   return {
     hooks: {
       preToolUse: ({ tool }) => {
-        if (finalPoint === undefined || !IMAGE_POINT_TOOLS.has(tool.name)) return undefined;
+        if (!ocrLocked || finalPoint === undefined || !IMAGE_POINT_TOOLS.has(tool.name)) return undefined;
         return {
           behavior: "deny",
           reason: `Deterministic OCR from ${finalPoint.tool} already returned the final point [${finalPoint.point[0]}, ${finalPoint.point[1]}]. Do not inspect or revise it; answer with that point verbatim.`,
         };
       },
       postToolUse: ({ tool, result, isError }) => {
-        if (isError || !DETERMINISTIC_IMAGE_POINT_TOOLS.has(tool.name)) return;
+        if (isError) return;
+        if (tool.name === "view_image") {
+          if (ocrLocked) return;
+          // Only an explicit displayPoint conversion carries a point; crop text does not.
+          // 只有显式 displayPoint 换算才携带坐标；裁剪说明不带坐标。
+          if (!result.content.includes("Mapped displayPoint")) return;
+          const point = readDeterministicImagePoint(result.content);
+          if (point !== undefined) finalPoint = { point, tool: tool.name };
+          return;
+        }
+        if (!DETERMINISTIC_IMAGE_POINT_TOOLS.has(tool.name)) return;
         const point = readDeterministicImagePoint(result.content);
         if (point !== undefined) record(point, tool.name);
       },
