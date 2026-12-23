@@ -44,7 +44,8 @@ import {
   MCP_CONFIG_FILE,
 } from "../workers/mcp-client.ts";
 import { decideTool } from "../workers/native-agent-worker.ts";
-import { dispatchTaskTool } from "./tools/dispatch-task.ts";
+import { dispatchTaskTool, isDispatchParallelSafe } from "./tools/dispatch-task.ts";
+import { createRunResultTool } from "./tools/run-result-tool.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
 import { accountContext } from "./context-accounting.ts";
@@ -949,26 +950,33 @@ const PARALLEL_SAFE_KERNEL_TOOLS = new Set([
   "read_file",
   "recall_memory",
   "search_history",
+  "get_run_result",
 ]);
 
 /** Adapt the Kernel tool table to the shared loop's tool contract. 把 Kernel 工具表适配到共享循环的工具契约。 */
 function nativeAgentTools(tools: readonly PlainKernelTool[]): AgentToolSpec[] {
-  return tools.map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    ...(tool.parameters === undefined ? {} : { parameters: tool.parameters as Record<string, unknown> }),
-    parallelSafe: PARALLEL_SAFE_KERNEL_TOOLS.has(tool.name),
-    run: async (args, context) => {
-      const result = await tool.execute(context.toolCallId, args);
-      const details = typeof result.details === "object" && result.details !== null && !Array.isArray(result.details)
-        ? result.details as { isError?: unknown }
-        : undefined;
-      return {
-        content: toolText(result),
-        ...(details?.isError === true ? { isError: true } : {}),
-      };
-    },
-  }));
+  return tools.map((tool) => {
+    const parallel = tool.name === "dispatch_task"
+      ? {}
+      : { parallelSafe: PARALLEL_SAFE_KERNEL_TOOLS.has(tool.name) };
+    return {
+      name: tool.name,
+      description: tool.description,
+      ...(tool.parameters === undefined ? {} : { parameters: tool.parameters as Record<string, unknown> }),
+      ...parallel,
+      ...(tool.name === "dispatch_task" ? { isParallelSafe: isDispatchParallelSafe } : {}),
+      run: async (args: Record<string, unknown>, context: { toolCallId: string; signal: AbortSignal }) => {
+        const result = await tool.execute(context.toolCallId, args);
+        const details = typeof result.details === "object" && result.details !== null && !Array.isArray(result.details)
+          ? result.details as { isError?: unknown }
+          : undefined;
+        return {
+          content: toolText(result),
+          ...(details?.isError === true ? { isError: true } : {}),
+        };
+      },
+    };
+  });
 }
 
 /**
@@ -1498,6 +1506,7 @@ function nativeTools(
       conversationId,
       ...(workspacePath === undefined ? {} : { workspacePath }),
       ...(ownerText === undefined ? {} : { query: ownerText }),
+      ...(signal === undefined ? {} : { signal }),
     }),
     dispatchTaskTool({
       dataDirectory,
@@ -1510,6 +1519,11 @@ function nativeTools(
       conversationId,
       ...(workspacePath === undefined ? {} : { workspacePath }),
       ...(signal === undefined ? {} : { signal }),
+    }),
+    createRunResultTool({
+      dataDirectory,
+      conversationId,
+      ...(workspacePath === undefined ? {} : { workspacePath }),
     }),
   ].map((tool) => tool.name === "search_history"
     ? {

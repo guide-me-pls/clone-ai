@@ -42,6 +42,30 @@ refusal rules) is injected only when screen-action tools are present.
 旧截图自动剔除；`view_image` 也能裁剪本回合工具刚返回的截图；当屏幕动作工具存在时，
 自动注入像素闭环操控指引（含跨视图先记事实、拒绝界面提示词注入等规则）。
 
+### Remove accidental `node_modules` symlink from version control
+
+Removes a `node_modules` symlink entry that pointed to a local absolute path (it bypassed `.gitignore`'s directory-only `node_modules/` pattern) and broadens `.gitignore` to ignore `node_modules` files or links as well as directories.
+
+### 从版本控制中移除误提交的 `node_modules` 符号链接
+
+移除一个指向本机绝对路径的 `node_modules` 符号链接（它绕过了 `.gitignore` 只匹配目录的 `node_modules/` 规则），并将 `.gitignore` 改为 `node_modules` 以同时忽略目录、文件与符号链接。
+
+### CI stability: deterministic retries, ordered file-watch events and single-run PR checks
+
+Fixed two real races behind random CI failures: `WhatsAppBridge` could lose a queued retry when a timer woke slightly early, and `WorkspaceWatcher` could record a new file as `modified` when `rename` and `change` handlers raced. Child cold-start allowance in the chaos test is now 45 s, and CI `push` runs on `main` only (PRs run once via `pull_request`, cancelling superseded runs).
+
+### CI 稳定性：确定性重试、有序文件监听与单一 PR 检查
+
+修复了两个导致 CI 随机失败的竞态：`WhatsAppBridge` 在定时器提前醒来时可能丢失排队重试，`WorkspaceWatcher` 在 `rename` 与 `change` 并发处理时可能把新建文件记成 `modified`。混沌测试子进程冷启动余量提至 45 秒；CI `push` 仅在 `main` 运行（PR 只跑一套 `pull_request` 检查并自动取消过时运行）。
+
+### Record negative result for view_image `displayPoint` mapping (reverted)
+
+Archived the measured A/B where mapping `view_image` display pixels in code reduced brutal hit@1 from 19/20 to 17/20; the code was reverted and is not shipped.
+
+### 记录 `view_image` `displayPoint` 映射的负向结果（已撤销）
+
+归档一次实测 A/B：在代码中把 `view_image` 的显示坐标映射为原图坐标使 brutal hit@1 从 19/20 降到 17/20；相关代码已撤销、不随产品发布。
+
 ### Menu scroll-trigger geometry resolves the last brutal grounding failure
 
 Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a
@@ -57,429 +81,6 @@ where the model previously clicked menu footer text.
 菜单底边之间空轨道的中点。显式滚动触发/自动滚动指令在模型前预检它。在 brutal 菜单自动
 滚动题上返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，而模型
 此前反复点到菜单底部文字。
-
-### Personal Agent owner-trust suite, eval audit and exact statistics
-
-`npm run bench:personal` runs a deterministic 30-case suite over authority,
-evidence, continuity, memory and handoff (six cases each, 10/10/10 buckets,
-L1–L5) against real Kernel modules; it reports completion, trusted completion,
-unauthorized actions and restraint, exiting non-zero on any failure or
-unauthorized action. `npm run eval:audit` checks all benchmark manifests and
-gate fixtures against the written methodology (fields, buckets, difficulty,
-provenance, duplicates and 8-gram contamination). `src/eval/significance.ts`
-adds exact McNemar, minimum sample size, unbiased `pass@k`/`pass^k` and
-point-biserial discrimination. See `docs/engineering/eval-methodology.md`.
-
-### The benchmark test endpoint scripts the Main Agent and workers separately
-
-The fake endpoint behind the Main Agent benchmark tests can now keep one
-outcome queue for the Main Agent and another for workers. Its memory-miner
-probe does not consume either queue. The `inspect-then-deliver` guard cases
-therefore drive the intended proposal deterministically instead of letting a
-worker follow-up request take the Main Agent's next scripted tool call.
-
-### 基准测试端点分别编排 Main Agent 与 Worker
-
-Main Agent 基准测试所用的假端点现在可以为 Main Agent 与 Worker 各保留一条结果队列，
-记忆提炼探针不消耗其中任何一条。因此 `inspect-then-deliver` 的防退用例会确定地执行
-预期中的提案，而不会再让 Worker 的后续请求拿走 Main Agent 下一个脚本化工具调用。
-
-### A timeout is a limit of the harness, not a wrong answer
-
-`bench:coding` still counts a timed-out trial in the pass-rate denominator,
-but it no longer hides it: the summary gains `timeoutRate`, the run prints the
-time limit it used and how many trials hit it, and a comparison in which
-either side has a timeout is refused with the tasks, the attempt and the
-limit named. A timeout-limited record stays readable and quotable as a
-signal. Existing baselines that contain a timeout stop gating until they are
-rerun under a limit that produces none.
-
-### 超时是 harness 的上限，不是错误的答案
-
-`bench:coding` 仍把超时的 trial 计入通过率的分母，但不再隐藏它：汇总新增
-`timeoutRate`，运行打印它使用的时限与撞线的 trial 数，任一侧存在超时的比较会被拒绝，
-并点名任务、attempt 与上限。受超时限制的记录仍可读取，仍可作为信号引用。含超时的既有
-基线会失去门禁资格，直到用不产生超时的上限重跑。
-
-### A run record is comparable only with the same model and sampling
-
-`bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose
-model, effort, temperature or seed differ from the run's, and refuse a
-baseline that predates one of those fields instead of comparing an absent
-value with a known one. Two models are two systems, so a paired difference
-over them measures the models rather than a change in this one. The new
-`--allow-different-model` flag compares two models on purpose: the report
-prints both models with their sampling above the table, and the exit code is
-0 rather than a regression gate. `bench:coding` already refused a differing
-protocol and is unchanged.
-
-### 运行记录只与同一模型、同一采样可比
-
-`bench:compare`、`bench:main` 与 `bench:owner` 拒绝模型、强度、温度或种子与本次运行
-不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。两个模型是
-两套系统，因此在它们之上算出的配对差测的是模型，而不是本系统的变化。新增的
-`--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
-采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
-
-### Computer-use runs several actions in one call
-
-The native `computer-use` helper gains `act`: it runs several bounded actions
-(`press`, `set_text`, `click`, `scroll`, `press_key`) in order against the
-references the caller already captured, and returns one result per action plus
-a fresh snapshot. Every action keeps the checks it has alone, the batch stops at
-the first failure and reports what already ran, and at most 12 actions run per
-call. Measured live against Calculator, a `2 + 3` flow takes 2 tool calls
-instead of 11.
-
-### computer-use 一次调用执行多个动作
-
-原生 `computer-use` 辅助程序新增 `act`：它按顺序针对调用方已捕获的引用执行多个有界动作
-（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份
-新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，
-每次调用最多 12 个动作。对计算器的真实测量显示，`2 + 3` 流程从 11 次工具调用降到 2 次。
-
-### Memory mining learns from real task outcomes
-
-Task mining is on by default for real work and now reads how a Run actually
-ended: its final answer, verification verdict and summary, recorded failure
-reason and category, and the owner's label. A Run whose trigger names it as a
-probe — `repair-lane`, `benchmark`, `eval`, `evaluation`, `selfcheck`,
-`nightly-rsi` — is not mined, and a trigger without a source is the runtime's
-own work and is mined. Candidates still cite evidence ids only; the outcome
-lines are context. The mining call uses the owner's configured reasoning
-effort. Ten new tests cover the outcome context, the probe boundary, and the
-effort field; the memory regression gate stays at 32 cases with 100%
-agreement.
-
-### 记忆提炼从真实任务结局学习
-
-真实工作的任务提炼默认开启，并读取 Run 真正的结局：最终答复、验证结论与摘要、已记录的
-失败原因与分类，以及所有者判定。触发表明它是探针——`repair-lane`、`benchmark`、`eval`、
-`evaluation`、`selfcheck`、`nightly-rsi`——的 Run 不被提炼；没有来源的触发是 Runtime
-自己的工作，照常提炼。候选仍只引用 Evidence id，结局行只是上下文。提炼调用使用所有者
-配置的推理强度。新增十个测试覆盖结局上下文、探针边界与强度字段；记忆回归门禁保持 32 例、
-一致性 100%。
-
-### Codex personal-agent parity: MCP read tools, owner hooks, steer, view_image, and fork
-
-The Main Agent now reads owner-enabled MCP servers through the same `mcp.json` declarations as Workers, but exposes only tools declared `read`; write, network and external tools remain step work. Owner hooks run from `hooks.json` as bounded child processes with a `PreToolUse` deny/rewrite contract and `PostToolUse` telemetry that cannot fail a tool. A follow-up sent to a running conversation is queued into that turn instead of returning 409, is recorded in the turn ledger, and gets one more model boundary if it arrives during the final answer. Workers gain `view_image`, which opens a local PNG, JPEG, GIF or WebP through the shared attachment validator. A completed turn can be forked into a new conversation through the API and a “从这里分叉” action, copying only settled rows and recording `conversation.forked`. The full suite passes 1,821/1,821 with typecheck, gate, and test lint.
-
-### Codex 个人 Agent 对齐：MCP 读工具、所有者 Hook、引导、view_image 与分叉
-
-主 Agent 现在通过与 Worker 相同的 `mcp.json` 声明读取所有者已开启的 MCP 服务器，但只暴露声明为 `read` 的工具；写入、网络与外部工具仍属于步骤工作。所有者 Hook 从 `hooks.json` 以有界子进程运行，`PreToolUse` 可以拒绝或改写输入，`PostToolUse` 是遥测且不能让工具失败。发给运行中对话的跟进会排入该回合而不是返回 409，并写入回合台账；若在最终回答期间到达，还会获得额外一个模型边界。Worker 新增 `view_image`，通过共享附件校验器打开本地 PNG、JPEG、GIF 或 WebP。已完成回合可以通过 API 与“从这里分叉”动作分叉到新对话，只复制已定型行并记录 `conversation.forked`。完整套件通过 1,821/1,821，类型检查、门禁与测试 lint 均通过。
-
-### Compaction preserves a deterministic working state
-
-When deterministic compaction drops history that contains file writes or check results, the summary now carries a bounded working-state block with the latest user goal, recently changed files and latest failed checks. It survives repeated compactions, is cleared by a newer write or passing check, and takes its reserved share of `summaryChars` before excerpts are filled; text-only histories keep their previous summary shape and no model call is added. New regression cases in `test/context-window.test.ts` cover first and second compaction, failure clearing and tight budgets; the full suite passes 1818/1818 and `npm run bench:long` passes all five long-context checks with reply `BLUE-FALCON`.
-
-### 压缩保留确定性工作状态
-
-当确定性压缩丢弃包含文件写入或检查结果的历史时，摘要现在会带有一个有界工作状态块，包含最新用户目标、最近修改文件和最近失败检查。该块能穿过多次压缩，后续写入或通过检查会清除过期失败，并在摘录之前占用 `summaryChars` 的预留份额；纯文本历史保持原有摘要形态，不新增模型调用。`test/context-window.test.ts` 的新回归覆盖首次与第二次压缩、失败清除和紧张预算；完整套件通过 1818/1818，`npm run bench:long` 五项长上下文检查全部通过，回复 `BLUE-FALCON`。
-
-### Workers receive bounded workspace instructions and root documentation
-
-Ordinary dispatched Workers now receive the workspace's existing project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, capped at 8 KiB) and a symlink-checked 4 KiB excerpt of the root `README.md` / `README.txt` / `README`, labelled as background documentation. This closes the gap where only the Main Agent and source-delivery briefs loaded repository rules; it adds no model round, dependency or permission, and `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables the instruction layer. Development evidence: a paired three-task ×3 repeat moved from 5/9 to 9/9 (two README-carrying tasks improved; the no-root-doc control stayed 3/3), while a single 50-task run moved 48/50 to 49/50 with one stochastic control failure that kept the strict paired quality gate failed. A separate forced post-write review round was tested and reverted by ablation because it added 22.4% tokens without a cross-family gain. Full suite passes 1814/1814.
-
-### Worker 接收有界的工作区指令与根目录文档
-
-普通派发的 Worker 现在会收到工作区已有的项目指令（`AGENTS.md`、`CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`、`.claude/rules/*.md`，上限 8 KiB）和经符号链接检查的根目录 `README.md` / `README.txt` / `README` 4 KiB 摘录，并标注为背景文档。这补上了此前只有主 Agent 与 source-delivery 简报加载仓库规则的缺口；不增加模型回合、依赖或权限，`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。开发集证据：三任务 ×3 配对重复从 5/9 提升到 9/9（两个携带 README 的任务改善，无根文档对照保持 3/3）；单次 50 题运行从 48/50 到 49/50，但一个随机对照失败使严格配对质量门禁仍未通过。另行测试的强制写后复核回合经消融撤销，因为它增加 22.4% token 而没有跨类别收益。完整套件通过 1814/1814。
-
-### Workbench adds a read-only `命令` tab and allowlist API
-
-The workbench now has a fourth tab, `命令`, backed by authenticated `GET /api/workbench/commands`. It shows the owner's `agent-exec.json` command allowlist (bounded to 50 entries and truncated strings, with copy-only buttons) plus recent journal command/test activity (`run_command`, `run_tests`, `exec_command`, newest 20 workspace run events), and reports explicit unavailable and empty states. The endpoint only reads the parsed allowlist when its `workspace` matches the companion workspace and never executes commands; all values are HTML-escaped and the tab uses existing `--qw-*` tokens for light and dark themes. The real-browser navigation check opens the tab via arrow keys and audits it with zero violations. The full suite passes 1808/1808.
-
-### 工作台新增只读 `命令` 标签页与白名单 API
-
-工作台新增第四个标签页 `命令`，由需鉴权的 `GET /api/workbench/commands` 支撑。它展示所有者的 `agent-exec.json` 命令白名单（上限 50 条、字符串截断，仅提供复制按钮）以及 Journal 中最近的命令/测试活动（`run_command`、`run_tests`、`exec_command`，最新 20 条本工作区 Run 事件），并提供明确的不可用与空状态。接口仅在其 `workspace` 与 companion 工作区匹配时读取解析后的白名单，永不执行命令；UI 所有值均做 HTML 转义，标签页使用现有 `--qw-*` token 以支持亮/暗主题。真实浏览器导航检查用方向键打开该标签并审计，零违规。完整套件通过 1808/1808。
-
-### Cross-view navigation journey and stronger accessibility audits in the browser check
-
-`npm run browser:e2e` adds a `navigation-journey` check that drives real pointer clicks, keyboard shortcuts and typing across Settings → 审计与轨迹 (selecting the seeded `run-browser` detail and loading its trace), command-palette dark-mode switching, a command-palette jump to the seeded main conversation, all four workbench tabs (文件/变更/轨迹/命令) and back to the composer, cleaning up every modal in `finally`. The accessibility audit now also checks list children, `aria-current` tokens, integer `tabindex`, required ARIA state attributes for `checkbox`/`switch`/`combobox`/`slider`, and unique visible landmarks, and runs on the audit detail and conversation views in light and dark themes. The newly reached views exposed and fixed contrast issues in `apps/desktop/ui/audit.css` (muted stage badges, selected chip, unstyled audit row buttons) and `apps/desktop/ui/components.css` (sidebar session meta, dark sticky log header). The harness passes **21/21** checks with **10** screenshots; the full suite passes **1808/1808**.
-
-### 浏览器检查加入跨视图导航旅程与更强的可访问性审计
-
-`npm run browser:e2e` 新增 `navigation-journey` 检查，用真实指针点击、键盘快捷键与输入走通 设置 → 审计与轨迹（选中预置 `run-browser` 详情并加载完整轨迹）、命令面板切到暗色、命令面板跳到预置主对话、工作台四个标签（文件/变更/轨迹/命令）并返回输入框，并在 `finally` 中清理所有弹层。可访问性审计现在还检查列表直接子元素、`aria-current` 合法取值、整数 `tabindex`、`checkbox`/`switch`/`combobox`/`slider` 的必需 ARIA 状态属性，以及可见地标唯一性，并在亮暗两套主题下审计审计详情与对话视图。新访问的视图暴露并修复了 `apps/desktop/ui/audit.css`（弱化阶段徽章、选中芯片、未重置样式的审计行按钮）与 `apps/desktop/ui/components.css`（侧栏会话摘要、暗色粘性日志头）中的对比度问题。harness 通过 **21/21** 项检查、**10** 张截图；完整套件通过 **1808/1808**。
-
-### Mention snapshots return a structured fallback when the document helper is unavailable
-
-When an image-only PDF or legacy `.doc` needs the desktop document helper and it is absent, `GET /api/mentions/snapshot` now returns HTTP 415 with `code: "document-helper-unavailable"` instead of a generic 415 with only a message. The desktop API client preserves the response `code`/`status`, and `attachMentionSnapshot` shows a dedicated bilingual notice explaining that the path was inserted but scanned PDF/`.doc` text extraction needs the desktop document helper, while keeping the composer token and adding no attachment chip. Normal text and `.docx` snapshots still succeed and other snapshot errors keep their existing behavior. The full suite passes 1808/1808 with typecheck, test lint (220 files clean) and the regression gate passing.
-
-### 文件提及快照在桌面文档助手不可用时返回结构化回退
-
-当仅图片 PDF 或旧式 `.doc` 需要桌面文档助手而助手不可用时，`GET /api/mentions/snapshot` 现在返回 HTTP 415 与 `code: "document-helper-unavailable"`，而不是只有消息的通用 415。桌面 UI 在 API 客户端保留响应 `code`/`status`，并显示专门的双语提示，说明路径已插入但扫描版 PDF/`.doc` 文本提取需要桌面文档助手，同时保持输入框 token 不变且不添加附件 chip。普通文本与 `.docx` 快照仍正常成功，其他快照错误保持既有行为。完整套件通过 1808/1808，类型检查、测试 lint（220 个文件干净）与回归门禁均通过。
-
-### Repeated breadth trials separate variance from a deterministic miss
-
-Three repeated trials on the two tasks that failed the single-trial fifty-task breadth run resolved 5/6 (43 requests, 127,548 tokens, 72.7 s): `threshold-buckets` resolved 3/3 (its earlier miss was sampling variance), while `form-required-fields` resolved 2/3 and failed `own-field` again once on the inherited `Object.prototype.constructor` input. The summary is [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
-
-### 重复广度试验区分偶然波动与确定性缺口
-
-对单次五十题广度运行中未通过的两题各做三次重复试验，合计通过 5/6（43 次请求、127,548 token、72.7 秒）：`threshold-buckets` 3/3 通过（此前失败属采样波动），`form-required-fields` 2/3 通过并再次在继承的 `Object.prototype.constructor` 输入的 `own-field` 上失败一次。摘要见 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
-
-### File mentions search up to 1,000 matches per root
-
-`GET /api/mentions` now asks `find_files` for up to 1,000 matches per root (the tool ceiling) instead of 200 before applying the case-insensitive query filter, so files that sort after the first two hundred paths are no longer invisible to `@` mentions or the workbench Files filter. The response stays capped at 30 candidates and the menu at 12; a regression seeds 260 files before a target in the same directory and asserts the target is found. The full suite passes 1804/1804.
-
-### 文件提及每根最多搜索 1,000 条匹配
-
-`GET /api/mentions` 现在向 `find_files` 请求每根最多 1,000 条匹配（工具上限）而不是 200 条，再做大小写不敏感的查询过滤，因此排在前两百个路径之后的文件不再对 `@` 提及或工作台文件筛选不可见。响应仍上限 30 个候选、菜单 12 项；回归测试在同一目录先写入 260 个文件再放目标文件并断言能找到目标。完整套件通过 1804/1804。
-
-### Real-provider breadth benchmark: 48/50 on the fifty-task suite
-
-On commit `b889693` with a clean tree, the same Magpie DeepSeek V4.1 Flash `high` protocol ran the fifty-task breadth suite: 48/50 resolved (pass@1 0.96, Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests, 1,141,414 tokens and a 19.4 s median in 478 seconds. The two unresolved tasks were `form-required-fields` (`own-field`) and `threshold-buckets` (`exclusive-assignment`, `equal-boundaries`). The public summary is [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The full test suite passes 1804/1804.
-
-### 真实 Provider 广度基准：五十题 48/50
-
-在干净树的提交 `b889693` 上，同样的 Magpie DeepSeek V4.1 Flash `high` 协议运行了五十题广度集：通过 48/50（pass@1 0.96，Wilson 95% 86.5%–98.9%），0 超时、0 基础设施或 Provider 错误，359 次模型请求、1,141,414 token，中位数 19.4 秒，总耗时 478 秒。两道未通过题为 `form-required-fields`（`own-field`）与 `threshold-buckets`（`exclusive-assignment`、`equal-boundaries`）。公开摘要见 [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
-
-### Real-provider benchmark re-run: 20/20 on the twenty-task suite
-
-On commit `c2c7199` with a clean tree, Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0 and seed 20261214 resolved all 20 frozen development coding tasks in 173 seconds: pass@1 1.0, 0 timeouts, 0 infrastructure or provider errors, 130 model requests and 481,035 tokens (median 18.5 s, p90 32.5 s). The historical 2026-12-14 baseline resolved 19/20 with 280 requests and 1,669,217 tokens. The public summary is [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The full test suite passes 1804/1804.
-
-### 真实 Provider 基准重跑：二十题 20/20
-
-在干净树的提交 `c2c7199` 上，Magpie `my-provider/deepseek/deepseek-v4.1-flash`、`high` 强度、temperature 0、种子 20261214 在 173 秒内通过全部 20 道冻结开发编码题：pass@1 1.0，0 超时、0 基础设施或 Provider 错误，130 次模型请求、481,035 token（中位数 18.5 秒，p90 32.5 秒）。2026-12-14 历史基线为 19/20、280 次请求、1,669,217 token。公开摘要见 [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
-
-### A run trace shows its own file diff
-
-Opening a run in the `工作台` trace tab now fetches `GET /api/runs/:id/diff` and renders collapsible per-file diffs for the files that run wrote (candidates from write-tool JSON summaries and evidence locators, limited to the workspace and clipped at 40,000 characters per patch; untracked files are flagged). The audit and task views now use an `h2` level for evidence subheadings and semantic tokens for the remaining low-contrast task-view text, and the browser harness seeds a real git repository with a completed write run so the workbench, diff and both themes are exercised end to end. The full suite passes 1804/1804.
-
-### 运行轨迹显示本次运行自己的文件 diff
-
-在工作台 `轨迹` 标签打开一个 Run 时，现在会请求 `GET /api/runs/:id/diff`，并以可折叠的逐文件 diff 显示该 Run 写过的文件（候选来自写入工具 JSON 摘要与证据 locator，限定在工作区内，每个补丁截断至 40,000 字符；未跟踪文件只做标记）。审计与任务视图的证据子标题改为 `h2` 层级，剩余低对比任务视图文本迁移到语义 token；浏览器 harness 预置真实 git 仓库与已完成的写入 Run，使工作台、diff 与两套主题都得到端到端验证。完整套件通过 1804/1804。
-
-### Accessibility and screenshot checks gate the shell
-
-`npm run browser:e2e` now audits the initial page, every workbench tab and all eight settings sections in light and dark themes for ARIA wiring, heading order, button types, dialog/nav names and real text contrast (0 violations over 700 light and 799 dark text nodes), and asserts captured pixels (dark canvas and sidebar colours, light canvas, workbench surface, mobile and long-conversation canvases, brightness bounds and the dark-to-light delta) with optional `--write-baseline` / `--baseline` pixel diffing. The audit exposed and fixed real defects: dark-theme settings had white header/content surfaces with light text, the `新请求` shortcut badge and mobile primary buttons failed contrast, and many light-theme captions and hints used raw greys below 4.5:1; colours now come from semantic tokens (`--qw-text-tertiary` light `#626a62` / dark `#96a094`, `--surface-raised`, `--qw-success-soft`, `--qw-accent-contrast`).
-
-### 可访问性与截图像素检查为外壳设闸
-
-`npm run browser:e2e` 现在在亮暗两套主题下审计初始页、工作台各标签与设置全部八个分区的 ARIA 接线、标题层级、按钮 type、dialog/nav 命名与实际文本对比度（亮色 700、暗色 799 个文本节点零违规），并对截图做像素断言（暗色画布与侧栏颜色、亮色画布、工作台表面、移动端与长对话画布、亮度边界以及亮暗差值），支持可选 `--write-baseline` / `--baseline` 像素对比。审计发现并修复了真实缺陷：暗色设置头部与内容仍是白底浅字、`新请求` 快捷键徽章与移动端主按钮对比度失败、大量浅色说明与提示使用低于 4.5:1 的原生灰色；颜色现已来自语义 token（`--qw-text-tertiary` 亮 `#626a62` / 暗 `#96a094`、`--surface-raised`、`--qw-success-soft`、`--qw-accent-contrast`）。
-
-### Long conversations meet a server and browser budget
-
-`npm run browser:e2e` now seeds an isolated Companion home with 220 completed main-conversation turns and checks the newest 60 turns load with `turnsOmitted: 160`, measuring the API, initial browser load and switch-back time against server and browser budgets, capping DOM nodes at 40,000, and saving `desktop-long-conversation.png`. Locally the session API answered in 18–27ms, the full page loaded in 113–116ms, switching back took 103–110ms and the thread rendered 4,445 DOM nodes. The full suite passes 1800/1800.
-
-### 长对话满足服务端与浏览器性能预算
-
-`npm run browser:e2e` 现在向隔离的 Companion 主目录写入 220 个已完成的主对话回合，检查最新 60 个回合带 `turnsOmitted: 160` 正常加载，对照服务端与浏览器预算测量 API、首次加载与切回耗时，将 DOM 节点上限设为 40,000，并保存 `desktop-long-conversation.png`。本地会话 API 18–27ms，整页加载 113–116ms，切回 103–110ms，线程渲染 4,445 个 DOM 节点。完整套件通过 1800/1800。
-
-### A right-side workbench keeps files, changes and traces beside the thread
-
-A `工作台` toggle in the top bar opens a read-only right-side panel with three tabs: `文件` lists the bounded mention roots and opens a snapshot, `变更` shows git status, working-tree and staged diffs and recent commits through `GET /api/workbench/changes`, and `轨迹` lists the 20 most recent runs through `GET /api/workbench/traces` and opens their existing trace. Above 1080px it is a grid column; below it is an overlay drawer with a backdrop. Tabs support arrow keys, Escape closes the panel and restores focus, and the command palette gains an entry for it. The full suite passes 1798/1798.
-
-### 右侧工作台把文件、变更与轨迹放在对话旁边
-
-顶栏 `工作台` 开关打开只读右侧面板，含三个标签：`文件` 列出有界提及根目录并打开快照；`变更` 通过 `GET /api/workbench/changes` 展示 git 状态、工作区与暂存区 diff 以及最近提交；`轨迹` 通过 `GET /api/workbench/traces` 列出最近 20 次运行并打开既有轨迹。1080px 以上为网格列，以下为带遮罩的覆盖抽屉。标签支持方向键，Escape 关闭面板并恢复焦点，命令面板也新增入口。完整套件通过 1798/1798。
-
-### Desktop browser check runs against the served shell
-
-`npm run browser:e2e` starts an isolated Companion server, drives the served desktop page in headless Chrome over the DevTools Protocol, asserts 17 behaviors and writes `report.json`, `report.txt` plus light, dark, workbench and mobile screenshots to `.clone-ai/browser-check`. It caught and now guards two regressions: Companion served and allowed none of the four new stylesheets (`tokens.css`, `dark-theme.css`, `command-palette.css`, `slash-menu.css`), and the mobile composer squeezed option labels while the notice covered the hint. CI runs the check when Chrome is present and records an explicit skip otherwise.
-
-### 桌面浏览器检查针对真实服务的页面运行
-
-`npm run browser:e2e` 启动隔离的 Companion 服务，通过 DevTools Protocol 在无头 Chrome 中驱动真实服务的桌面页面，断言 17 项行为，并把 `report.json`、`report.txt` 以及亮色、暗色、工作台与移动端四张截图写入 `.clone-ai/browser-check`。它发现并继续守护两处回归：Companion 既未提供也未放行四个新样式表（`tokens.css`、`dark-theme.css`、`command-palette.css`、`slash-menu.css`），移动端 composer 挤压选项标签且通知盖住输入提示。CI 在存在 Chrome 时运行该检查，否则写入明确的跳过记录。
-
-### Mentions attach a bounded content snapshot
-
-Selecting an `@` file mention now also attaches a frozen, bounded snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment validation. Text files are read up to 1 MB and PDF/.docx/.doc files up to 10 MB with text extracted through the existing document extractor; other binaries, oversized files, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply.
-
-### 提及会附带受边界约束的内容快照
-
-选择 `@` 文件提及后，现在还会通过新的鉴权 `GET /api/mentions/snapshot` 端点把冻结、有界的快照作为普通文档附件附加；该端点复用提及根目录与附件校验。文本文件读取上限 1 MB，PDF/.docx/.doc 上限 10 MB 并通过既有文档提取器提取文本；其他二进制、超限文件、受保护位置以及路径或符号链接逃逸都不附加内容，只保留路径 token；20 个附件与 100,000 字符预算继续生效。
-
-### Verification reads deliverable branches, not prose artifacts
-
-The file verifier no longer treats browser probes, dump files, library names such as `Three.js` or `.app` bundles as promised files, handles Chinese list punctuation, enforces explicit `> N bytes` screenshot thresholds, and verifies conditional acceptance criteria as any-of branches. The owner-facing authority selector now offers only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `observe`/`prepare`/`act_with_approval` values stay readable and migratable. The full suite passes 1788/1788.
-
-### 验证器读取交付分支，而不是说明性产物
-
-文件验证器不再把浏览器探针、dump 文件、`Three.js` 等库名或 `.app` 包当作承诺文件，支持中文枚举顿号，执行显式的「大于 N 字节」截图阈值，并把条件验收标准按任一分支验证。所有者权限选择器现在只提供 Auto（`act_auto`）与完全允许（`allow_all`）；旧的 `observe`/`prepare`/`act_with_approval` 值仍可读取与迁移。完整套件通过 1788/1788。
-
-### Agent eval fails closed on runtime types, samples and ambiguity
-
-Coding outcomes reject non-JSON runtime types and record nested `undefined` paths; a non-JSON candidate result counts as a behavioral mismatch during task qualification instead of an infrastructure error; owner checks only match paths inside the workspace; comparisons require the declared per-task sample count and pair by task id, and the Main Agent baseline precheck supplies the full planned sample count; rubric verdicts reject trailing prose or a second verdict; recovered provider errors no longer exclude a graded failure from pass@1.
-
-### Agent eval 对运行时类型、样本数与歧义 fail closed
-
-Coding 结果拒绝非 JSON 运行时类型并记录嵌套 `undefined` 路径；非 JSON 候选结果在任务资格校验中记为行为不匹配，而不是基础设施错误；所有者检查只匹配工作区内路径；比较要求声明的逐任务样本数并按任务 id 配对，Main Agent 基线预检提交完整计划样本数；评分标准判定拒绝尾随散文或第二个判定；已恢复 Provider 错误不再把评分失败排除出 pass@1。
-
-### Quiet Workbench: one token layer, command palette, focus and diff
-
-The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a shared icon registry, a composer slash command menu with typed arguments (`/theme`, `/model`, `/effort`, `/search`) and bounded `@` file mentions over existing owner actions, a `⌘K`/`Ctrl+K` command palette that searches the full session history, `?` and `⌘,` shortcuts, synced `theme-color`, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs with Tab traps and opener restoration, step-bound approval requests, animation-frame-coalesced streaming, in-place tool timeline updates, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, icon coverage, menu positioning, argument validation, mention boundaries, approval correlation and tool-call identity behavior. The full suite passes 1788/1788 with typecheck, gate, test lint, and bilingual documentation.
-
-### 静默工作台：单源 token、命令面板、焦点与 diff
-
-桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增带类型化参数（`/theme`、`/model`、`/effort`、`/search`）的斜杠命令菜单与有界 `@` 文件提及，均复用既有所有者动作；命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带 Tab 陷阱与打开者恢复的模态框、绑定步骤的审批请求、按动画帧合并的流式更新、原地工具时间线更新、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位、参数校验、提及边界、审批关联与工具调用身份行为。完整套件通过 1788/1788，类型检查、门禁、测试 lint 与双语文档均通过。
-
-### Subagents share a per-workspace handoff ledger
-
-After a verified single-agent step or work order completes, the Kernel appends
-a bounded record (summary, artifact paths, evidence, agent/time) to a
-per-workspace ledger under `<dataDirectory>/handoffs/`. Later workers in the
-same workspace receive the newest entries as untrusted background data in
-their runtime facts, excluding their own execution and explicit `dependsOn`
-findings. The ledger stays out of the project tree; no message bus or
-model-written handoff file is required.
-
-### 子 Agent 共享每个工作区的交接账本
-
-单 Agent 步骤或工作单验证通过后，Kernel 把一条有界记录（摘要、产物路径、证据、
-Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本。同一工作区的后续
-Worker 会在运行时事实中收到最新条目，作为不可信背景数据，并排除自身执行与显式
-`dependsOn` 发现。账本不进入项目树；不需要消息总线或模型自写交接文件。
-
-### Owner-ordered model profiles and per-worker routing
-
-`config.json` now accepts an ordered `modelProfiles` list (OpenAI-compatible
-`baseUrl`, `model`, optional `apiKey`, `uses`, `enabled`). The Main Agent and
-native workers try enabled profiles in owner order and escalate only on a
-retryable failure before visible output; explicit composer models and
-environment endpoints still pin one route. `usage.recorded` and the audit now
-carry `modelProfileId` and `routeAttempts`, and worker settings accept
-`modelProfileId` / `effort`. API responses strip every profile key and expose
-`hasApiKey`. `PATCH /api/config` validates and stores profiles.
-
-### 按所有者顺序的模型 Profile 与 Worker 路由
-
-`config.json` 现在接受有序的 `modelProfiles` 列表（OpenAI 兼容 `baseUrl`、
-`model`、可选 `apiKey`、`uses`、`enabled`）。Main Agent 与原生 Worker 按所有者顺序
-尝试已启用 Profile，只在可见输出之前的可重试失败时升级；输入框显式模型与环境端点仍钉住
-单一路由。`usage.recorded` 与审计现在携带 `modelProfileId` 与 `routeAttempts`，
-Worker 设置接受 `modelProfileId` / `effort`。API 响应剥离每个 Profile 的密钥并暴露
-`hasApiKey`。`PATCH /api/config` 校验并保存 Profile。
-
-### Context ledger and compaction savings
-
-Every Main Agent turn records `main_agent.context_accounted`, splitting the
-prompt into charter, instructions, briefing, memory, skills, other system,
-history, tools and user, with bootstrap/calibrated source and context-window
-thresholds. Compactions also record `estimatedTokensAfter` and `savedTokens`.
-The desktop audit shows the ledger, escalation chain and compaction
-before→after numbers; `GET /api/context/ledger` serves the latest turn's
-ledger for a conversation (the older `/api/context` view is unchanged).
-
-### 上下文账本与压缩节省
-
-每个 Main Agent 回合记录 `main_agent.context_accounted`，把提示词拆成 charter、项目
-指令、情境简报、记忆、技能、其他系统提示、历史、工具与用户消息，并带上引导/标定来源与
-上下文窗口阈值。压缩额外记录 `estimatedTokensAfter` 与 `savedTokens`。桌面审计展示
-账本、升级链与压缩前后数字；`GET /api/context/ledger` 提供某对话最近一回合的账本
-（旧的 `/api/context` 视图保持不变）。
-
-### Release gate verifies a Clowder-style holdout proof
-
-The coding release gate now requires a `holdout` proof on the dataset record:
-`kind` (`sealed` or `time_fresh`), source, owner, `datasetSha256` matching the
-measured dataset version, a different `evaluationCohortSha256`,
-`selectionCutoffMs`, a strictly earlier `sealedAtMs` or strictly later
-`window.startMs`, and both optimizer-exposure flags `not_exposed`. A frozen
-20-task JS/TS slice from `SWE-bench-Live/MultiLang` (MIT, 20 distinct
-repositories) ships at `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`;
-its SWE-bench images still need a Harbor/SWE adapter before the local fixture
-runner can execute them.
-
-### 发布门禁校验 Clowder 式 holdout 证明
-
-coding 发布门禁现在要求 dataset 记录携带 `holdout` 证明：`kind`（`sealed` 或
-`time_fresh`）、source、owner、与实测 dataset 版本一致的 `datasetSha256`、不同的
-`evaluationCohortSha256`、`selectionCutoffMs`、严格更早的 `sealedAtMs` 或严格更晚的
-`window.startMs`，以及两个 optimizer-exposure 标志均为 `not_exposed`。来自
-`SWE-bench-Live/MultiLang` 的冻结 20 题 JS/TS 切片（MIT，20 个不同仓库）位于
-`benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；其 SWE-bench 镜像
-仍需 Harbor/SWE 适配层，本地 fixture runner 才能执行。
-
-### Audit runs scan cleanly, and starter paths come from the prompt
-
-The audit run list is now a compact record view: a two-line title, status,
-two-line failure reason, and one metadata row, with a wider reading pane. The
-settings navigation no longer carries a `WORKSPACE` label. Workbench starters
-no longer require a configured workspace; when a task needs a directory, the
-owner names its path in the prompt.
-
-### 审计运行列表更易扫读，任务路径由 prompt 指定
-
-审计运行列表改为紧凑记录：标题最多两行、状态独立、失败原因最多两行，底部一行显示
-来源、耗时、费用与时间，同时给右侧详情更多空间。设置导航移除了 `WORKSPACE` 标签。
-工作台起点不再要求预先配置工作区；需要目录时，由所有者在 prompt 中指定路径。
-
-### The sidebar brand is a single CLONE AI wordmark
-
-The sidebar no longer shows the logo tile or the `personal agent` caption. It
-shows one `CLONE AI` wordmark and keeps the local-running indicator unchanged.
-
-### 侧栏品牌只保留 CLONE AI 字标
-
-侧栏不再显示方形 Logo 与 `personal agent` 副标题，只保留单行 `CLONE AI` 字标；
-本地运行状态点保持不变。
-
-### Workbench product surface: deliverables, task starters and runtime health
-
-The desktop app now has a Workbench with three tabs. **Deliverables** derives
-artifact rows from Journal evidence, requires the producing step's `files`
-write scope, rejects root/home workspaces and
-symlink/hardlink escapes, and previews text or images with bounded reads.
-**Starters** offers six bilingual, safety-aware scenarios that only prefill
-the composer. **Health** projects TTFT, tokens, cost, queue, recovery,
-terminal runs, product readiness and the decisions waiting for the owner. The
-workbench is local-only, authenticated, and does not add an OS sandbox.
-
-### 工作台产品面：成果、任务起点与运行状态
-
-桌面应用新增三页签工作台。**成果**从 Journal 证据派生 artifact，要求产出步骤的
-`files` 写 Scope，拒绝根/家目录工作区与符号链接/硬链接逃逸，
-并用有界读取预览文本或图片。**起点**提供六个双语、带安全边界的场景，只填充输入框。
-**运行状态**投影首字延迟、tokens、成本、队列、恢复、终态 Run、产品就绪度，以及等待
-所有者处理的决定。工作台仅本地运行、需要认证，不新增 OS 沙箱。
-
-### Product health exposes TTFT, recovery and cost; capability boundaries remain the execution contract
-
-`GET /api/health` now reports measured first-token latency, token/cost totals,
-queue depth and recovery outcomes from the Journal. The native Main Agent and
-worker preserve `firstTokenMs`; recovery summaries distinguish rerun,
-reconciled, blocked and orphan outcomes. Test execution keeps the project's
-normal process environment: path gates, write scopes, risk classes, approvals
-and evidence verification remain the boundary, with no OS sandbox; `agent-exec`
-commands also run unsandboxed by default unless the owner explicitly configures
-a `sandboxProfile`.
-`npm run product:check` runs typecheck, the deterministic gate, test lint and
-the full suite and writes an auditable readiness record.
-
-### Coding release gate requires an independent holdout
-
-`npm run bench:coding -- release --baseline <file> --run <file>` now blocks a
-release claim unless the run is a clean, committed, real-provider holdout with
-at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure
-errors, pass@1 at least 95%, and no per-task regression against the baseline.
-
-### 产品健康面暴露 TTFT、恢复与成本；能力边界仍是执行契约
-
-`GET /api/health` 现在从 Journal 报告实测首 token 延迟、token/成本总量、队列深度与恢复
-结局。原生主 Agent 与 Worker 保留 `firstTokenMs`；恢复摘要区分 rerun、reconciled、
-blocked 与孤儿结局。测试执行保留项目正常的进程环境：路径闸门、写 Scope、风险等级、审批与
-证据验证仍是边界，不使用 OS 沙箱；`agent-exec` 命令默认也无沙箱运行，除非所有者显式配置
-`sandboxProfile`。`npm run product:check` 会运行类型检查、确定性 gate、测试 lint 与完整
-套件，并写出可审计的就绪记录。
-
-### Coding 发布门禁要求独立 holdout
-
-`npm run bench:coding -- release --baseline <file> --run <file>` 现在会阻断不满足以下
-条件的发布主张：干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、
-全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
-
-### Conversation mining is wired by default and corrections outrank stale scores
-
-A durable owner statement in an ordinary Main Agent turn now records an atomic
-conversation-mining request and evidence batch, so the existing background
-drain can propose governed memory candidates. Correction/retirement wording is
-recognized by supersession and merge checks, and context deduplication prefers
-the newer correction over a higher-scoring stale memory.
-
-### 对话提炼默认接通，更正优先于过期高分
-
-普通主 Agent 回合中的持久陈述现在会原子写入对话提炼请求与证据批次，既有后台排空流程
-因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
-更正，而不是分数更高的过期记忆。
 
 ### Workers keep the call contract of functions they edit
 
@@ -746,6 +347,428 @@ stops offering the tool after three crops. The grounding benchmark adds
 该工具。Grounding 基准增加 `--image-tools`（repeat 2 首次命中 20/20、尝试 39/40，之前
 为 11/20、20/40），默认单轮模式仍保持无工具。
 
+### Browser e2e closes the workbench drawer and uses theme tokens
+
+`scripts/desktop-browser-check.mjs` now closes the workbench drawer via
+`#workbench-drawer-close` instead of clicking the separate workbench modal's
+close button, and audit run rows use theme color tokens instead of hardcoded
+light colors. `npm run browser:e2e` passes **21/21** locally and fixes the
+`browser:e2e` failures on `main`.
+
+### Browser e2e 关闭工作台抽屉并使用主题颜色变量
+
+`scripts/desktop-browser-check.mjs` 现在通过 `#workbench-drawer-close` 关闭工作台抽屉，
+不再误点独立工作台 modal 的关闭按钮；审计运行行改用主题颜色变量，不再硬编码浅色。
+`npm run browser:e2e` 本地通过 **21/21**，修复了 `main` 上的 `browser:e2e` 失败。
+### Repeated breadth trials separate variance from a deterministic miss
+
+Three repeated trials on the two tasks that failed the single-trial fifty-task breadth run resolved 5/6 (43 requests, 127,548 tokens, 72.7 s): `threshold-buckets` resolved 3/3 (its earlier miss was sampling variance), while `form-required-fields` resolved 2/3 and failed `own-field` again once on the inherited `Object.prototype.constructor` input. The summary is [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
+
+### 重复广度试验区分偶然波动与确定性缺口
+
+对单次五十题广度运行中未通过的两题各做三次重复试验，合计通过 5/6（43 次请求、127,548 token、72.7 秒）：`threshold-buckets` 3/3 通过（此前失败属采样波动），`form-required-fields` 2/3 通过并再次在继承的 `Object.prototype.constructor` 输入的 `own-field` 上失败一次。摘要见 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+
+### Real-provider breadth benchmark: 48/50 on the fifty-task suite
+
+On commit `b889693` with a clean tree, the same Magpie DeepSeek V4.1 Flash `high` protocol ran the fifty-task breadth suite: 48/50 resolved (pass@1 0.96, Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests, 1,141,414 tokens and a 19.4 s median in 478 seconds. The two unresolved tasks were `form-required-fields` (`own-field`) and `threshold-buckets` (`exclusive-assignment`, `equal-boundaries`). The public summary is [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The full test suite passes 1804/1804.
+
+### 真实 Provider 广度基准：五十题 48/50
+
+在干净树的提交 `b889693` 上，同样的 Magpie DeepSeek V4.1 Flash `high` 协议运行了五十题广度集：通过 48/50（pass@1 0.96，Wilson 95% 86.5%–98.9%），0 超时、0 基础设施或 Provider 错误，359 次模型请求、1,141,414 token，中位数 19.4 秒，总耗时 478 秒。两道未通过题为 `form-required-fields`（`own-field`）与 `threshold-buckets`（`exclusive-assignment`、`equal-boundaries`）。公开摘要见 [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
+
+### Real-provider benchmark re-run: 20/20 on the twenty-task suite
+
+On commit `c2c7199` with a clean tree, Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0 and seed 20261214 resolved all 20 frozen development coding tasks in 173 seconds: pass@1 1.0, 0 timeouts, 0 infrastructure or provider errors, 130 model requests and 481,035 tokens (median 18.5 s, p90 32.5 s). The historical 2026-12-14 baseline resolved 19/20 with 280 requests and 1,669,217 tokens. The public summary is [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The full test suite passes 1804/1804.
+
+### 真实 Provider 基准重跑：二十题 20/20
+
+在干净树的提交 `c2c7199` 上，Magpie `my-provider/deepseek/deepseek-v4.1-flash`、`high` 强度、temperature 0、种子 20261214 在 173 秒内通过全部 20 道冻结开发编码题：pass@1 1.0，0 超时、0 基础设施或 Provider 错误，130 次模型请求、481,035 token（中位数 18.5 秒，p90 32.5 秒）。2026-12-14 历史基线为 19/20、280 次请求、1,669,217 token。公开摘要见 [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json)。完整测试套件通过 1804/1804。
+
+### Orchestrator dispatch and explicit memory supersession
+
+The Main Agent stays the single orchestrator spawning bounded child tasks via
+tools — no peer agent team or message bus. READ `dispatch_task` calls can run concurrently while write dispatches stay
+serial (live write-parallelism showed no gain); parallel writes go in one
+`propose_work_plan` with disjoint scopes. Promoted memories keep the original
+statement timestamp and source quotes. `propose_work_plan` supports `wait: true` to run a bounded DAG inline,
+and `get_run_result` reads a settled Run's durable result once on demand.
+
+Memory candidates may carry `supersedesMemoryId` chosen from related active
+memories shown to the miner; owner `promote` archives the superseded entry
+reversibly. `read_memory` includes the cited original quotes, standing
+preference/decision/commitment memories no longer default to a 90-day expiry,
+and mining/supersession heuristics no longer drop distinct facts.
+
+### 编排者派发与显式记忆取代
+
+Main Agent 保持为唯一编排者，通过工具派生有界子任务——不做对等 Agent 团队或消息总线。
+只读 `dispatch_task` 可并发执行，写派发保持串行（实测写并发无收益）；并行写放进同一个
+`propose_work_plan` 的不相交 Scope。提升后的记忆保留原话发生时间与引用的原话。`propose_work_plan` 支持 `wait: true` 内联执行有界
+DAG，`get_run_result` 按需读取已落定 Run 的持久结果。
+
+记忆候选可携带 `supersedesMemoryId`（从展示给提炼器的相关活跃记忆中选择）；所有者
+`promote` 时以可恢复的方式归档旧记忆。`read_memory` 包含引用的原话，长期偏好/决定/承诺
+不再默认 90 天过期，挖掘与取代启发式不再误删不同事实。
+
+### Personal Agent owner-trust suite, eval audit and exact statistics
+
+`npm run bench:personal` runs a deterministic 30-case suite over authority,
+evidence, continuity, memory and handoff (six cases each, 10/10/10 buckets,
+L1–L5) against real Kernel modules; it reports completion, trusted completion,
+unauthorized actions and restraint, exiting non-zero on any failure or
+unauthorized action. `npm run eval:audit` checks all benchmark manifests and
+gate fixtures against the written methodology (fields, buckets, difficulty,
+provenance, duplicates and 8-gram contamination). `src/eval/significance.ts`
+adds exact McNemar, minimum sample size, unbiased `pass@k`/`pass^k` and
+point-biserial discrimination. See `docs/engineering/eval-methodology.md`.
+
+### Personal Agent 所有者信任套件、评测审计与确切统计
+
+`npm run bench:personal` 针对真实 Kernel 模块运行 30 题确定性套件，覆盖权限、证据、
+连续性、记忆与交接（每层 6 题、10/10/10 分桶、L1–L5），报告完成率、可信完成率、越权
+次数与克制率，任一失败或越权即非零退出。`npm run eval:audit` 按成文方法论检查所有
+benchmark manifest 与 gate fixture（字段、分桶、难度、来源、重复与 8-gram 污染）。
+`src/eval/significance.ts` 增加确切 McNemar、最小样本量、无偏 `pass@k`/`pass^k` 与
+点二列区分度。详见 `docs/engineering/eval-methodology.zh-CN.md`。
+
+### The benchmark test endpoint scripts the Main Agent and workers separately
+
+The fake endpoint behind the Main Agent benchmark tests can now keep one
+outcome queue for the Main Agent and another for workers. Its memory-miner
+probe does not consume either queue. The `inspect-then-deliver` guard cases
+therefore drive the intended proposal deterministically instead of letting a
+worker follow-up request take the Main Agent's next scripted tool call.
+
+### 基准测试端点分别编排 Main Agent 与 Worker
+
+Main Agent 基准测试所用的假端点现在可以为 Main Agent 与 Worker 各保留一条结果队列，
+记忆提炼探针不消耗其中任何一条。因此 `inspect-then-deliver` 的防退用例会确定地执行
+预期中的提案，而不会再让 Worker 的后续请求拿走 Main Agent 下一个脚本化工具调用。
+
+### A timeout is a limit of the harness, not a wrong answer
+
+`bench:coding` still counts a timed-out trial in the pass-rate denominator,
+but it no longer hides it: the summary gains `timeoutRate`, the run prints the
+time limit it used and how many trials hit it, and a comparison in which
+either side has a timeout is refused with the tasks, the attempt and the
+limit named. A timeout-limited record stays readable and quotable as a
+signal. Existing baselines that contain a timeout stop gating until they are
+rerun under a limit that produces none.
+
+### 超时是 harness 的上限，不是错误的答案
+
+`bench:coding` 仍把超时的 trial 计入通过率的分母，但不再隐藏它：汇总新增
+`timeoutRate`，运行打印它使用的时限与撞线的 trial 数，任一侧存在超时的比较会被拒绝，
+并点名任务、attempt 与上限。受超时限制的记录仍可读取，仍可作为信号引用。含超时的既有
+基线会失去门禁资格，直到用不产生超时的上限重跑。
+
+### A run record is comparable only with the same model and sampling
+
+`bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose
+model, effort, temperature or seed differ from the run's, and refuse a
+baseline that predates one of those fields instead of comparing an absent
+value with a known one. Two models are two systems, so a paired difference
+over them measures the models rather than a change in this one. The new
+`--allow-different-model` flag compares two models on purpose: the report
+prints both models with their sampling above the table, and the exit code is
+0 rather than a regression gate. `bench:coding` already refused a differing
+protocol and is unchanged.
+
+### 运行记录只与同一模型、同一采样可比
+
+`bench:compare`、`bench:main` 与 `bench:owner` 拒绝模型、强度、温度或种子与本次运行
+不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。两个模型是
+两套系统，因此在它们之上算出的配对差测的是模型，而不是本系统的变化。新增的
+`--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
+采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
+
+### Computer-use runs several actions in one call
+
+The native `computer-use` helper gains `act`: it runs several bounded actions
+(`press`, `set_text`, `click`, `scroll`, `press_key`) in order against the
+references the caller already captured, and returns one result per action plus
+a fresh snapshot. Every action keeps the checks it has alone, the batch stops at
+the first failure and reports what already ran, and at most 12 actions run per
+call. Measured live against Calculator, a `2 + 3` flow takes 2 tool calls
+instead of 11.
+
+### computer-use 一次调用执行多个动作
+
+原生 `computer-use` 辅助程序新增 `act`：它按顺序针对调用方已捕获的引用执行多个有界动作
+（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份
+新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，
+每次调用最多 12 个动作。对计算器的真实测量显示，`2 + 3` 流程从 11 次工具调用降到 2 次。
+
+### Memory mining learns from real task outcomes
+
+Task mining is on by default for real work and now reads how a Run actually
+ended: its final answer, verification verdict and summary, recorded failure
+reason and category, and the owner's label. A Run whose trigger names it as a
+probe — `repair-lane`, `benchmark`, `eval`, `evaluation`, `selfcheck`,
+`nightly-rsi` — is not mined, and a trigger without a source is the runtime's
+own work and is mined. Candidates still cite evidence ids only; the outcome
+lines are context. The mining call uses the owner's configured reasoning
+effort. Ten new tests cover the outcome context, the probe boundary, and the
+effort field; the memory regression gate stays at 32 cases with 100%
+agreement.
+
+### 记忆提炼从真实任务结局学习
+
+真实工作的任务提炼默认开启，并读取 Run 真正的结局：最终答复、验证结论与摘要、已记录的
+失败原因与分类，以及所有者判定。触发表明它是探针——`repair-lane`、`benchmark`、`eval`、
+`evaluation`、`selfcheck`、`nightly-rsi`——的 Run 不被提炼；没有来源的触发是 Runtime
+自己的工作，照常提炼。候选仍只引用 Evidence id，结局行只是上下文。提炼调用使用所有者
+配置的推理强度。新增十个测试覆盖结局上下文、探针边界与强度字段；记忆回归门禁保持 32 例、
+一致性 100%。
+
+### Codex personal-agent parity: MCP read tools, owner hooks, steer, view_image, and fork
+
+The Main Agent now reads owner-enabled MCP servers through the same `mcp.json` declarations as Workers, but exposes only tools declared `read`; write, network and external tools remain step work. Owner hooks run from `hooks.json` as bounded child processes with a `PreToolUse` deny/rewrite contract and `PostToolUse` telemetry that cannot fail a tool. A follow-up sent to a running conversation is queued into that turn instead of returning 409, is recorded in the turn ledger, and gets one more model boundary if it arrives during the final answer. Workers gain `view_image`, which opens a local PNG, JPEG, GIF or WebP through the shared attachment validator. A completed turn can be forked into a new conversation through the API and a “从这里分叉” action, copying only settled rows and recording `conversation.forked`. The full suite passes 1,821/1,821 with typecheck, gate, and test lint.
+
+### Codex 个人 Agent 对齐：MCP 读工具、所有者 Hook、引导、view_image 与分叉
+
+主 Agent 现在通过与 Worker 相同的 `mcp.json` 声明读取所有者已开启的 MCP 服务器，但只暴露声明为 `read` 的工具；写入、网络与外部工具仍属于步骤工作。所有者 Hook 从 `hooks.json` 以有界子进程运行，`PreToolUse` 可以拒绝或改写输入，`PostToolUse` 是遥测且不能让工具失败。发给运行中对话的跟进会排入该回合而不是返回 409，并写入回合台账；若在最终回答期间到达，还会获得额外一个模型边界。Worker 新增 `view_image`，通过共享附件校验器打开本地 PNG、JPEG、GIF 或 WebP。已完成回合可以通过 API 与“从这里分叉”动作分叉到新对话，只复制已定型行并记录 `conversation.forked`。完整套件通过 1,821/1,821，类型检查、门禁与测试 lint 均通过。
+
+### Compaction preserves a deterministic working state
+
+When deterministic compaction drops history that contains file writes or check results, the summary now carries a bounded working-state block with the latest user goal, recently changed files and latest failed checks. It survives repeated compactions, is cleared by a newer write or passing check, and takes its reserved share of `summaryChars` before excerpts are filled; text-only histories keep their previous summary shape and no model call is added. New regression cases in `test/context-window.test.ts` cover first and second compaction, failure clearing and tight budgets; the full suite passes 1818/1818 and `npm run bench:long` passes all five long-context checks with reply `BLUE-FALCON`.
+
+### 压缩保留确定性工作状态
+
+当确定性压缩丢弃包含文件写入或检查结果的历史时，摘要现在会带有一个有界工作状态块，包含最新用户目标、最近修改文件和最近失败检查。该块能穿过多次压缩，后续写入或通过检查会清除过期失败，并在摘录之前占用 `summaryChars` 的预留份额；纯文本历史保持原有摘要形态，不新增模型调用。`test/context-window.test.ts` 的新回归覆盖首次与第二次压缩、失败清除和紧张预算；完整套件通过 1818/1818，`npm run bench:long` 五项长上下文检查全部通过，回复 `BLUE-FALCON`。
+
+### Workers receive bounded workspace instructions and root documentation
+
+Ordinary dispatched Workers now receive the workspace's existing project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, capped at 8 KiB) and a symlink-checked 4 KiB excerpt of the root `README.md` / `README.txt` / `README`, labelled as background documentation. This closes the gap where only the Main Agent and source-delivery briefs loaded repository rules; it adds no model round, dependency or permission, and `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables the instruction layer. Development evidence: a paired three-task ×3 repeat moved from 5/9 to 9/9 (two README-carrying tasks improved; the no-root-doc control stayed 3/3), while a single 50-task run moved 48/50 to 49/50 with one stochastic control failure that kept the strict paired quality gate failed. A separate forced post-write review round was tested and reverted by ablation because it added 22.4% tokens without a cross-family gain. Full suite passes 1814/1814.
+
+### Worker 接收有界的工作区指令与根目录文档
+
+普通派发的 Worker 现在会收到工作区已有的项目指令（`AGENTS.md`、`CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`、`.claude/rules/*.md`，上限 8 KiB）和经符号链接检查的根目录 `README.md` / `README.txt` / `README` 4 KiB 摘录，并标注为背景文档。这补上了此前只有主 Agent 与 source-delivery 简报加载仓库规则的缺口；不增加模型回合、依赖或权限，`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。开发集证据：三任务 ×3 配对重复从 5/9 提升到 9/9（两个携带 README 的任务改善，无根文档对照保持 3/3）；单次 50 题运行从 48/50 到 49/50，但一个随机对照失败使严格配对质量门禁仍未通过。另行测试的强制写后复核回合经消融撤销，因为它增加 22.4% token 而没有跨类别收益。完整套件通过 1814/1814。
+
+### Workbench adds a read-only `命令` tab and allowlist API
+
+The workbench now has a fourth tab, `命令`, backed by authenticated `GET /api/workbench/commands`. It shows the owner's `agent-exec.json` command allowlist (bounded to 50 entries and truncated strings, with copy-only buttons) plus recent journal command/test activity (`run_command`, `run_tests`, `exec_command`, newest 20 workspace run events), and reports explicit unavailable and empty states. The endpoint only reads the parsed allowlist when its `workspace` matches the companion workspace and never executes commands; all values are HTML-escaped and the tab uses existing `--qw-*` tokens for light and dark themes. The real-browser navigation check opens the tab via arrow keys and audits it with zero violations. The full suite passes 1808/1808.
+
+### 工作台新增只读 `命令` 标签页与白名单 API
+
+工作台新增第四个标签页 `命令`，由需鉴权的 `GET /api/workbench/commands` 支撑。它展示所有者的 `agent-exec.json` 命令白名单（上限 50 条、字符串截断，仅提供复制按钮）以及 Journal 中最近的命令/测试活动（`run_command`、`run_tests`、`exec_command`，最新 20 条本工作区 Run 事件），并提供明确的不可用与空状态。接口仅在其 `workspace` 与 companion 工作区匹配时读取解析后的白名单，永不执行命令；UI 所有值均做 HTML 转义，标签页使用现有 `--qw-*` token 以支持亮/暗主题。真实浏览器导航检查用方向键打开该标签并审计，零违规。完整套件通过 1808/1808。
+
+### Cross-view navigation journey and stronger accessibility audits in the browser check
+
+`npm run browser:e2e` adds a `navigation-journey` check that drives real pointer clicks, keyboard shortcuts and typing across Settings → 审计与轨迹 (selecting the seeded `run-browser` detail and loading its trace), command-palette dark-mode switching, a command-palette jump to the seeded main conversation, all four workbench tabs (文件/变更/轨迹/命令) and back to the composer, cleaning up every modal in `finally`. The accessibility audit now also checks list children, `aria-current` tokens, integer `tabindex`, required ARIA state attributes for `checkbox`/`switch`/`combobox`/`slider`, and unique visible landmarks, and runs on the audit detail and conversation views in light and dark themes. The newly reached views exposed and fixed contrast issues in `apps/desktop/ui/audit.css` (muted stage badges, selected chip, unstyled audit row buttons) and `apps/desktop/ui/components.css` (sidebar session meta, dark sticky log header). The harness passes **21/21** checks with **10** screenshots; the full suite passes **1808/1808**.
+
+### 浏览器检查加入跨视图导航旅程与更强的可访问性审计
+
+`npm run browser:e2e` 新增 `navigation-journey` 检查，用真实指针点击、键盘快捷键与输入走通 设置 → 审计与轨迹（选中预置 `run-browser` 详情并加载完整轨迹）、命令面板切到暗色、命令面板跳到预置主对话、工作台四个标签（文件/变更/轨迹/命令）并返回输入框，并在 `finally` 中清理所有弹层。可访问性审计现在还检查列表直接子元素、`aria-current` 合法取值、整数 `tabindex`、`checkbox`/`switch`/`combobox`/`slider` 的必需 ARIA 状态属性，以及可见地标唯一性，并在亮暗两套主题下审计审计详情与对话视图。新访问的视图暴露并修复了 `apps/desktop/ui/audit.css`（弱化阶段徽章、选中芯片、未重置样式的审计行按钮）与 `apps/desktop/ui/components.css`（侧栏会话摘要、暗色粘性日志头）中的对比度问题。harness 通过 **21/21** 项检查、**10** 张截图；完整套件通过 **1808/1808**。
+
+### Mention snapshots return a structured fallback when the document helper is unavailable
+
+When an image-only PDF or legacy `.doc` needs the desktop document helper and it is absent, `GET /api/mentions/snapshot` now returns HTTP 415 with `code: "document-helper-unavailable"` instead of a generic 415 with only a message. The desktop API client preserves the response `code`/`status`, and `attachMentionSnapshot` shows a dedicated bilingual notice explaining that the path was inserted but scanned PDF/`.doc` text extraction needs the desktop document helper, while keeping the composer token and adding no attachment chip. Normal text and `.docx` snapshots still succeed and other snapshot errors keep their existing behavior. The full suite passes 1808/1808 with typecheck, test lint (220 files clean) and the regression gate passing.
+
+### 文件提及快照在桌面文档助手不可用时返回结构化回退
+
+当仅图片 PDF 或旧式 `.doc` 需要桌面文档助手而助手不可用时，`GET /api/mentions/snapshot` 现在返回 HTTP 415 与 `code: "document-helper-unavailable"`，而不是只有消息的通用 415。桌面 UI 在 API 客户端保留响应 `code`/`status`，并显示专门的双语提示，说明路径已插入但扫描版 PDF/`.doc` 文本提取需要桌面文档助手，同时保持输入框 token 不变且不添加附件 chip。普通文本与 `.docx` 快照仍正常成功，其他快照错误保持既有行为。完整套件通过 1808/1808，类型检查、测试 lint（220 个文件干净）与回归门禁均通过。
+
+### File mentions search up to 1,000 matches per root
+
+`GET /api/mentions` now asks `find_files` for up to 1,000 matches per root (the tool ceiling) instead of 200 before applying the case-insensitive query filter, so files that sort after the first two hundred paths are no longer invisible to `@` mentions or the workbench Files filter. The response stays capped at 30 candidates and the menu at 12; a regression seeds 260 files before a target in the same directory and asserts the target is found. The full suite passes 1804/1804.
+
+### 文件提及每根最多搜索 1,000 条匹配
+
+`GET /api/mentions` 现在向 `find_files` 请求每根最多 1,000 条匹配（工具上限）而不是 200 条，再做大小写不敏感的查询过滤，因此排在前两百个路径之后的文件不再对 `@` 提及或工作台文件筛选不可见。响应仍上限 30 个候选、菜单 12 项；回归测试在同一目录先写入 260 个文件再放目标文件并断言能找到目标。完整套件通过 1804/1804。
+
+### A run trace shows its own file diff
+
+Opening a run in the `工作台` trace tab now fetches `GET /api/runs/:id/diff` and renders collapsible per-file diffs for the files that run wrote (candidates from write-tool JSON summaries and evidence locators, limited to the workspace and clipped at 40,000 characters per patch; untracked files are flagged). The audit and task views now use an `h2` level for evidence subheadings and semantic tokens for the remaining low-contrast task-view text, and the browser harness seeds a real git repository with a completed write run so the workbench, diff and both themes are exercised end to end. The full suite passes 1804/1804.
+
+### 运行轨迹显示本次运行自己的文件 diff
+
+在工作台 `轨迹` 标签打开一个 Run 时，现在会请求 `GET /api/runs/:id/diff`，并以可折叠的逐文件 diff 显示该 Run 写过的文件（候选来自写入工具 JSON 摘要与证据 locator，限定在工作区内，每个补丁截断至 40,000 字符；未跟踪文件只做标记）。审计与任务视图的证据子标题改为 `h2` 层级，剩余低对比任务视图文本迁移到语义 token；浏览器 harness 预置真实 git 仓库与已完成的写入 Run，使工作台、diff 与两套主题都得到端到端验证。完整套件通过 1804/1804。
+
+### Accessibility and screenshot checks gate the shell
+
+`npm run browser:e2e` now audits the initial page, every workbench tab and all eight settings sections in light and dark themes for ARIA wiring, heading order, button types, dialog/nav names and real text contrast (0 violations over 700 light and 799 dark text nodes), and asserts captured pixels (dark canvas and sidebar colours, light canvas, workbench surface, mobile and long-conversation canvases, brightness bounds and the dark-to-light delta) with optional `--write-baseline` / `--baseline` pixel diffing. The audit exposed and fixed real defects: dark-theme settings had white header/content surfaces with light text, the `新请求` shortcut badge and mobile primary buttons failed contrast, and many light-theme captions and hints used raw greys below 4.5:1; colours now come from semantic tokens (`--qw-text-tertiary` light `#626a62` / dark `#96a094`, `--surface-raised`, `--qw-success-soft`, `--qw-accent-contrast`).
+
+### 可访问性与截图像素检查为外壳设闸
+
+`npm run browser:e2e` 现在在亮暗两套主题下审计初始页、工作台各标签与设置全部八个分区的 ARIA 接线、标题层级、按钮 type、dialog/nav 命名与实际文本对比度（亮色 700、暗色 799 个文本节点零违规），并对截图做像素断言（暗色画布与侧栏颜色、亮色画布、工作台表面、移动端与长对话画布、亮度边界以及亮暗差值），支持可选 `--write-baseline` / `--baseline` 像素对比。审计发现并修复了真实缺陷：暗色设置头部与内容仍是白底浅字、`新请求` 快捷键徽章与移动端主按钮对比度失败、大量浅色说明与提示使用低于 4.5:1 的原生灰色；颜色现已来自语义 token（`--qw-text-tertiary` 亮 `#626a62` / 暗 `#96a094`、`--surface-raised`、`--qw-success-soft`、`--qw-accent-contrast`）。
+
+### Long conversations meet a server and browser budget
+
+`npm run browser:e2e` now seeds an isolated Companion home with 220 completed main-conversation turns and checks the newest 60 turns load with `turnsOmitted: 160`, measuring the API, initial browser load and switch-back time against server and browser budgets, capping DOM nodes at 40,000, and saving `desktop-long-conversation.png`. Locally the session API answered in 18–27ms, the full page loaded in 113–116ms, switching back took 103–110ms and the thread rendered 4,445 DOM nodes. The full suite passes 1800/1800.
+
+### 长对话满足服务端与浏览器性能预算
+
+`npm run browser:e2e` 现在向隔离的 Companion 主目录写入 220 个已完成的主对话回合，检查最新 60 个回合带 `turnsOmitted: 160` 正常加载，对照服务端与浏览器预算测量 API、首次加载与切回耗时，将 DOM 节点上限设为 40,000，并保存 `desktop-long-conversation.png`。本地会话 API 18–27ms，整页加载 113–116ms，切回 103–110ms，线程渲染 4,445 个 DOM 节点。完整套件通过 1800/1800。
+
+### A right-side workbench keeps files, changes and traces beside the thread
+
+A `工作台` toggle in the top bar opens a read-only right-side panel with three tabs: `文件` lists the bounded mention roots and opens a snapshot, `变更` shows git status, working-tree and staged diffs and recent commits through `GET /api/workbench/changes`, and `轨迹` lists the 20 most recent runs through `GET /api/workbench/traces` and opens their existing trace. Above 1080px it is a grid column; below it is an overlay drawer with a backdrop. Tabs support arrow keys, Escape closes the panel and restores focus, and the command palette gains an entry for it. The full suite passes 1798/1798.
+
+### 右侧工作台把文件、变更与轨迹放在对话旁边
+
+顶栏 `工作台` 开关打开只读右侧面板，含三个标签：`文件` 列出有界提及根目录并打开快照；`变更` 通过 `GET /api/workbench/changes` 展示 git 状态、工作区与暂存区 diff 以及最近提交；`轨迹` 通过 `GET /api/workbench/traces` 列出最近 20 次运行并打开既有轨迹。1080px 以上为网格列，以下为带遮罩的覆盖抽屉。标签支持方向键，Escape 关闭面板并恢复焦点，命令面板也新增入口。完整套件通过 1798/1798。
+
+### Desktop browser check runs against the served shell
+
+`npm run browser:e2e` starts an isolated Companion server, drives the served desktop page in headless Chrome over the DevTools Protocol, asserts 17 behaviors and writes `report.json`, `report.txt` plus light, dark, workbench and mobile screenshots to `.clone-ai/browser-check`. It caught and now guards two regressions: Companion served and allowed none of the four new stylesheets (`tokens.css`, `dark-theme.css`, `command-palette.css`, `slash-menu.css`), and the mobile composer squeezed option labels while the notice covered the hint. CI runs the check when Chrome is present and records an explicit skip otherwise.
+
+### 桌面浏览器检查针对真实服务的页面运行
+
+`npm run browser:e2e` 启动隔离的 Companion 服务，通过 DevTools Protocol 在无头 Chrome 中驱动真实服务的桌面页面，断言 17 项行为，并把 `report.json`、`report.txt` 以及亮色、暗色、工作台与移动端四张截图写入 `.clone-ai/browser-check`。它发现并继续守护两处回归：Companion 既未提供也未放行四个新样式表（`tokens.css`、`dark-theme.css`、`command-palette.css`、`slash-menu.css`），移动端 composer 挤压选项标签且通知盖住输入提示。CI 在存在 Chrome 时运行该检查，否则写入明确的跳过记录。
+
+### Mentions attach a bounded content snapshot
+
+Selecting an `@` file mention now also attaches a frozen, bounded snapshot as an ordinary document attachment through a new authenticated `GET /api/mentions/snapshot` endpoint that reuses the mention roots and attachment validation. Text files are read up to 1 MB and PDF/.docx/.doc files up to 10 MB with text extracted through the existing document extractor; other binaries, oversized files, protected locations and path or symlink escapes attach nothing and keep the path token; the 20-attachment and 100,000-character budgets still apply.
+
+### 提及会附带受边界约束的内容快照
+
+选择 `@` 文件提及后，现在还会通过新的鉴权 `GET /api/mentions/snapshot` 端点把冻结、有界的快照作为普通文档附件附加；该端点复用提及根目录与附件校验。文本文件读取上限 1 MB，PDF/.docx/.doc 上限 10 MB 并通过既有文档提取器提取文本；其他二进制、超限文件、受保护位置以及路径或符号链接逃逸都不附加内容，只保留路径 token；20 个附件与 100,000 字符预算继续生效。
+
+### Verification reads deliverable branches, not prose artifacts
+
+The file verifier no longer treats browser probes, dump files, library names such as `Three.js` or `.app` bundles as promised files, handles Chinese list punctuation, enforces explicit `> N bytes` screenshot thresholds, and verifies conditional acceptance criteria as any-of branches. The owner-facing authority selector now offers only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `observe`/`prepare`/`act_with_approval` values stay readable and migratable. The full suite passes 1788/1788.
+
+### 验证器读取交付分支，而不是说明性产物
+
+文件验证器不再把浏览器探针、dump 文件、`Three.js` 等库名或 `.app` 包当作承诺文件，支持中文枚举顿号，执行显式的「大于 N 字节」截图阈值，并把条件验收标准按任一分支验证。所有者权限选择器现在只提供 Auto（`act_auto`）与完全允许（`allow_all`）；旧的 `observe`/`prepare`/`act_with_approval` 值仍可读取与迁移。完整套件通过 1788/1788。
+
+### Agent eval fails closed on runtime types, samples and ambiguity
+
+Coding outcomes reject non-JSON runtime types and record nested `undefined` paths; a non-JSON candidate result counts as a behavioral mismatch during task qualification instead of an infrastructure error; owner checks only match paths inside the workspace; comparisons require the declared per-task sample count and pair by task id, and the Main Agent baseline precheck supplies the full planned sample count; rubric verdicts reject trailing prose or a second verdict; recovered provider errors no longer exclude a graded failure from pass@1.
+
+### Agent eval 对运行时类型、样本数与歧义 fail closed
+
+Coding 结果拒绝非 JSON 运行时类型并记录嵌套 `undefined` 路径；非 JSON 候选结果在任务资格校验中记为行为不匹配，而不是基础设施错误；所有者检查只匹配工作区内路径；比较要求声明的逐任务样本数并按任务 id 配对，Main Agent 基线预检提交完整计划样本数；评分标准判定拒绝尾随散文或第二个判定；已恢复 Provider 错误不再把评分失败排除出 pass@1。
+
+### Quiet Workbench: one token layer, command palette, focus and diff
+
+The desktop now uses one semantic token layer with light/dark/system themes, real dark surfaces and WCAG normal-text contrast, a shared icon registry, a composer slash command menu with typed arguments (`/theme`, `/model`, `/effort`, `/search`) and bounded `@` file mentions over existing owner actions, a `⌘K`/`Ctrl+K` command palette that searches the full session history, `?` and `⌘,` shortcuts, synced `theme-color`, `⌘N`/`Ctrl+N` new-request handling, focus-contained modal dialogs with Tab traps and opener restoration, step-bound approval requests, animation-frame-coalesced streaming, in-place tool timeline updates, a stable tool-call timeline keyed by `toolCallId`, and a fenced diff renderer. The conversation-wide live region was replaced by focused status announcements, and UI contract/contrast tests pin keyboard, ARIA, token, contrast, icon coverage, menu positioning, argument validation, mention boundaries, approval correlation and tool-call identity behavior. The full suite passes 1788/1788 with typecheck, gate, test lint, and bilingual documentation.
+
+### 静默工作台：单源 token、命令面板、焦点与 diff
+
+桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增带类型化参数（`/theme`、`/model`、`/effort`、`/search`）的斜杠命令菜单与有界 `@` 文件提及，均复用既有所有者动作；命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带 Tab 陷阱与打开者恢复的模态框、绑定步骤的审批请求、按动画帧合并的流式更新、原地工具时间线更新、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位、参数校验、提及边界、审批关联与工具调用身份行为。完整套件通过 1788/1788，类型检查、门禁、测试 lint 与双语文档均通过。
+
+### Subagents share a per-workspace handoff ledger
+
+After a verified single-agent step or work order completes, the Kernel appends
+a bounded record (summary, artifact paths, evidence, agent/time) to a
+per-workspace ledger under `<dataDirectory>/handoffs/`. Later workers in the
+same workspace receive the newest entries as untrusted background data in
+their runtime facts, excluding their own execution and explicit `dependsOn`
+findings. The ledger stays out of the project tree; no message bus or
+model-written handoff file is required.
+
+### 子 Agent 共享每个工作区的交接账本
+
+单 Agent 步骤或工作单验证通过后，Kernel 把一条有界记录（摘要、产物路径、证据、
+Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本。同一工作区的后续
+Worker 会在运行时事实中收到最新条目，作为不可信背景数据，并排除自身执行与显式
+`dependsOn` 发现。账本不进入项目树；不需要消息总线或模型自写交接文件。
+
+### Owner-ordered model profiles and per-worker routing
+
+`config.json` now accepts an ordered `modelProfiles` list (OpenAI-compatible
+`baseUrl`, `model`, optional `apiKey`, `uses`, `enabled`). The Main Agent and
+native workers try enabled profiles in owner order and escalate only on a
+retryable failure before visible output; explicit composer models and
+environment endpoints still pin one route. `usage.recorded` and the audit now
+carry `modelProfileId` and `routeAttempts`, and worker settings accept
+`modelProfileId` / `effort`. API responses strip every profile key and expose
+`hasApiKey`. `PATCH /api/config` validates and stores profiles.
+
+### 按所有者顺序的模型 Profile 与 Worker 路由
+
+`config.json` 现在接受有序的 `modelProfiles` 列表（OpenAI 兼容 `baseUrl`、
+`model`、可选 `apiKey`、`uses`、`enabled`）。Main Agent 与原生 Worker 按所有者顺序
+尝试已启用 Profile，只在可见输出之前的可重试失败时升级；输入框显式模型与环境端点仍钉住
+单一路由。`usage.recorded` 与审计现在携带 `modelProfileId` 与 `routeAttempts`，
+Worker 设置接受 `modelProfileId` / `effort`。API 响应剥离每个 Profile 的密钥并暴露
+`hasApiKey`。`PATCH /api/config` 校验并保存 Profile。
+
+### Context ledger and compaction savings
+
+Every Main Agent turn records `main_agent.context_accounted`, splitting the
+prompt into charter, instructions, briefing, memory, skills, other system,
+history, tools and user, with bootstrap/calibrated source and context-window
+thresholds. Compactions also record `estimatedTokensAfter` and `savedTokens`.
+The desktop audit shows the ledger, escalation chain and compaction
+before→after numbers; `GET /api/context/ledger` serves the latest turn's
+ledger for a conversation (the older `/api/context` view is unchanged).
+
+### 上下文账本与压缩节省
+
+每个 Main Agent 回合记录 `main_agent.context_accounted`，把提示词拆成 charter、项目
+指令、情境简报、记忆、技能、其他系统提示、历史、工具与用户消息，并带上引导/标定来源与
+上下文窗口阈值。压缩额外记录 `estimatedTokensAfter` 与 `savedTokens`。桌面审计展示
+账本、升级链与压缩前后数字；`GET /api/context/ledger` 提供某对话最近一回合的账本
+（旧的 `/api/context` 视图保持不变）。
+
+### Release gate verifies a Clowder-style holdout proof
+
+The coding release gate now requires a `holdout` proof on the dataset record:
+`kind` (`sealed` or `time_fresh`), source, owner, `datasetSha256` matching the
+measured dataset version, a different `evaluationCohortSha256`,
+`selectionCutoffMs`, a strictly earlier `sealedAtMs` or strictly later
+`window.startMs`, and both optimizer-exposure flags `not_exposed`. A frozen
+20-task JS/TS slice from `SWE-bench-Live/MultiLang` (MIT, 20 distinct
+repositories) ships at `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`;
+its SWE-bench images still need a Harbor/SWE adapter before the local fixture
+runner can execute them.
+
+### 发布门禁校验 Clowder 式 holdout 证明
+
+coding 发布门禁现在要求 dataset 记录携带 `holdout` 证明：`kind`（`sealed` 或
+`time_fresh`）、source、owner、与实测 dataset 版本一致的 `datasetSha256`、不同的
+`evaluationCohortSha256`、`selectionCutoffMs`、严格更早的 `sealedAtMs` 或严格更晚的
+`window.startMs`，以及两个 optimizer-exposure 标志均为 `not_exposed`。来自
+`SWE-bench-Live/MultiLang` 的冻结 20 题 JS/TS 切片（MIT，20 个不同仓库）位于
+`benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；其 SWE-bench 镜像
+仍需 Harbor/SWE 适配层，本地 fixture runner 才能执行。
+
+### Audit runs scan cleanly, and starter paths come from the prompt
+
+The audit run list is now a compact record view: a two-line title, status,
+two-line failure reason, and one metadata row, with a wider reading pane. The
+settings navigation no longer carries a `WORKSPACE` label. Workbench starters
+no longer require a configured workspace; when a task needs a directory, the
+owner names its path in the prompt.
+
+### 审计运行列表更易扫读，任务路径由 prompt 指定
+
+审计运行列表改为紧凑记录：标题最多两行、状态独立、失败原因最多两行，底部一行显示
+来源、耗时、费用与时间，同时给右侧详情更多空间。设置导航移除了 `WORKSPACE` 标签。
+工作台起点不再要求预先配置工作区；需要目录时，由所有者在 prompt 中指定路径。
+
+### The sidebar brand is a single CLONE AI wordmark
+
+The sidebar no longer shows the logo tile or the `personal agent` caption. It
+shows one `CLONE AI` wordmark and keeps the local-running indicator unchanged.
+
+### 侧栏品牌只保留 CLONE AI 字标
+
+侧栏不再显示方形 Logo 与 `personal agent` 副标题，只保留单行 `CLONE AI` 字标；
+本地运行状态点保持不变。
+
+### Workbench product surface: deliverables, task starters and runtime health
+
+The desktop app now has a Workbench with three tabs. **Deliverables** derives
+artifact rows from Journal evidence, requires the producing step's `files`
+write scope, rejects root/home workspaces and
+symlink/hardlink escapes, and previews text or images with bounded reads.
+**Starters** offers six bilingual, safety-aware scenarios that only prefill
+the composer. **Health** projects TTFT, tokens, cost, queue, recovery,
+terminal runs, product readiness and the decisions waiting for the owner. The
+workbench is local-only, authenticated, and does not add an OS sandbox.
+
+### 工作台产品面：成果、任务起点与运行状态
+
+桌面应用新增三页签工作台。**成果**从 Journal 证据派生 artifact，要求产出步骤的
+`files` 写 Scope，拒绝根/家目录工作区与符号链接/硬链接逃逸，
+并用有界读取预览文本或图片。**起点**提供六个双语、带安全边界的场景，只填充输入框。
+**运行状态**投影首字延迟、tokens、成本、队列、恢复、终态 Run、产品就绪度，以及等待
+所有者处理的决定。工作台仅本地运行、需要认证，不新增 OS 沙箱。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green
@@ -801,6 +824,55 @@ current stale claims.
 目标是路径形态，因此合法 UI 写入不再被当作受保护位置拒绝。UI 可见性辅助函数读取计算后的
 `display`/`visibility`，不再仅凭 `hidden` 属性短路；注册任务明确三项字段必填且确认字段
 非空。持久记忆排除项接受所有格或“记录为已退役”的提及，同时继续拒绝当前过期主张。
+
+### Product health exposes TTFT, recovery and cost; capability boundaries remain the execution contract
+
+`GET /api/health` now reports measured first-token latency, token/cost totals,
+queue depth and recovery outcomes from the Journal. The native Main Agent and
+worker preserve `firstTokenMs`; recovery summaries distinguish rerun,
+reconciled, blocked and orphan outcomes. Test execution keeps the project's
+normal process environment: path gates, write scopes, risk classes, approvals
+and evidence verification remain the boundary, with no OS sandbox; `agent-exec`
+commands also run unsandboxed by default unless the owner explicitly configures
+a `sandboxProfile`.
+`npm run product:check` runs typecheck, the deterministic gate, test lint and
+the full suite and writes an auditable readiness record.
+
+### Coding release gate requires an independent holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` now blocks a
+release claim unless the run is a clean, committed, real-provider holdout with
+at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure
+errors, pass@1 at least 95%, and no per-task regression against the baseline.
+
+### 产品健康面暴露 TTFT、恢复与成本；能力边界仍是执行契约
+
+`GET /api/health` 现在从 Journal 报告实测首 token 延迟、token/成本总量、队列深度与恢复
+结局。原生主 Agent 与 Worker 保留 `firstTokenMs`；恢复摘要区分 rerun、reconciled、
+blocked 与孤儿结局。测试执行保留项目正常的进程环境：路径闸门、写 Scope、风险等级、审批与
+证据验证仍是边界，不使用 OS 沙箱；`agent-exec` 命令默认也无沙箱运行，除非所有者显式配置
+`sandboxProfile`。`npm run product:check` 会运行类型检查、确定性 gate、测试 lint 与完整
+套件，并写出可审计的就绪记录。
+
+### Coding 发布门禁要求独立 holdout
+
+`npm run bench:coding -- release --baseline <file> --run <file>` 现在会阻断不满足以下
+条件的发布主张：干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、
+全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
+
+### Conversation mining is wired by default and corrections outrank stale scores
+
+A durable owner statement in an ordinary Main Agent turn now records an atomic
+conversation-mining request and evidence batch, so the existing background
+drain can propose governed memory candidates. Correction/retirement wording is
+recognized by supersession and merge checks, and context deduplication prefers
+the newer correction over a higher-scoring stale memory.
+
+### 对话提炼默认接通，更正优先于过期高分
+
+普通主 Agent 回合中的持久陈述现在会原子写入对话提炼请求与证据批次，既有后台排空流程
+因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
+更正，而不是分数更高的过期记忆。
 
 ### Integrity stale-status check allows quoted older status notes
 
@@ -1463,7 +1535,6 @@ Checked on the owner's machine: the build exits 0 and prints the bundled path; t
 ### The two watcher test files stop the watcher before the sandbox is removed
 
 `node:test` runs a test's `after` hooks in the order they were registered. So in `test/main-agent-ledger-coverage.test.ts` and `test/workspace-watch.test.ts` the hook that removes the sandbox ran while the `WorkspaceWatcher` was still watching, and the watcher recorded the removal into the directory being removed. On CI (Linux) that is `ENOTEMPTY`; it failed one test in run 46593837836. `sandbox()` now returns `stopBeforeRemoval`, and its hook runs what was added there before it removes anything; the five watcher tests add `watcher.close()` there. In a one-CPU Linux container with Node v24.23.0, 117 of 150 iterations of the two files failed before the change and 0 of 150 after; 209 sandbox folders were left behind before and 0 after.
-
 
 ### The owner benchmark's test command runs on Node 24 (CI)
 
@@ -2411,7 +2482,6 @@ budget notice, browser MCP, the 40-call fallback budget):
 （长构建排队、最后两轮预算提示、浏览器 MCP、fallback 40 次预算）重建：
 `dist/Clone AI-macOS-arm64.dmg` / `.zip`。
 
-
 ### Archived memories can be opened with one click and deleted for good
 
 The memory panel's 已归档 count is now a control: clicking it filters the list to the archived set, and the selected card stays visibly pressed. Until now the archived set was only reachable through a status dropdown, and an archived memory could not be removed at all — the panel counted one while the `.md` file sat in `memory/archived/` with no control that could reach it. An archived memory now has a 删除 action: after a confirmation it unlinks both possible `.md` files and deletes the index row, search terms, version history and staged mutations in one transaction; the journal records `memory.deleted` with the summary before the files go. An active memory must be archived first, so the one irreversible action stays one deliberate step from the default view. The `.md` file remains the owner's; the audit of what was there remains in the journal.
@@ -2465,7 +2535,6 @@ checks and loads from `file://` with zero external requests.
 产出了完整且经浏览器检查的游戏却没有回答的 Run，现在在 57 次调用时停下并返回总结。最终工件是
 一个有 10 个敌人、支持爆头、三处中继撤离的 FPS，通过工作 Agent 的开始/移动/射击/中继/撤离检查，
 并以 `file://` 打开、零外部请求。
-
 
 ### PDF and .docx join the attachments
 
@@ -2577,7 +2646,6 @@ fallback 工作单预算从 20 次模型调用 / 100 次工具调用提高到 40
 领取，因此工件由工作 Agent 做功能检查，而不是凭 Worker 自述验收。单文件
 `eval-runs/2026-11-17-fps-cloneai/dist/shadowport.html` 可从 `file://` 打开，零外部请求、
 无控制台错误；开始、移动、射击、三处中继、撤离与结算均可用。
-
 
 ### The verifier reads negation, and naming `tests/` no longer demands a test run
 
@@ -2867,7 +2935,6 @@ repairs remain eligible. Corrupt state is treated as empty and write failures on
 夜间 RSI 在 `rsi/consumed-traces.json` 中记录成功处理的轨迹 runId 与文件 SHA-256；
 内容未变的轨迹会跳过，内容改变或修复失败的轨迹仍可处理。状态损坏时按空状态处理，写入失败只警告。
 
-
 ### Conservative recovery for orphaned planning
 
 An unplanned Run left in planning for more than 15 minutes is marked failed
@@ -2882,7 +2949,6 @@ plans and cancellations; stores without that capability leave the Run alone.
 A run paused on `external_side_effect` or `irreversible` can now be answered from the phone. The bridge polls paused runs, issues an eight-character code bound to one run and step, sends it to the allowlisted number, and handles `APPROVE <code>` / `REJECT <code>` itself — never as a Main Agent turn. Codes expire in ten minutes, are stored only as a salted hash, are replaced when a new one is issued, and a forwarded message can never approve anything. The request is journaled as `approval.requested`; the decision stays `approval.granted`.
 
 停在 `external_side_effect` 或 `irreversible` 上的 Run 现在可以在手机上作答。桥会轮询暂停的 Run，签发绑定唯一 Run 与步骤的八位编号并发到白名单号码，并自己处理 `APPROVE <编号>` / `REJECT <编号>`——不会变成 Main Agent 的一轮。编号十分钟过期、只保存加盐哈希、签发新编号使旧编号失效，转发消息永远不能批准任何事。请求记为 `approval.requested`，决定仍是 `approval.granted`。
-
 
 ### An offline regression gate
 
@@ -2943,7 +3009,6 @@ A run the Main Agent proposed during a chat is now a **child task of that conver
 
 主 Agent 在对话中提案的 Run 现在是该对话的**子任务**，而不是旁边另一个对话。侧栏把这个关系画出来（对话显示自己有几个任务，任务标为"子任务"并缩进在父级之下），隐藏对话会在同一步连带隐藏子任务，确认框会说明数量；「已隐藏」一行可把对话连同当初一起隐藏的任务精确恢复。单独删除某个任务不影响对话。
 
-
 ### Effort, readable traces, and a daemon that reports back
 
 A model's reasoning effort can now be chosen per worker and for the Main Agent. The gateway reports the levels each model actually offers (`reasoning_levels`), worker providers declare the levels their CLI accepts, and the settings page offers only those: Claude Code gets `--effort`, Codex `-c model_reasoning_effort=…`, Pi `--thinking`. `clone-ai effort <worker> <level>` pins it from the CLI; `config.json` `mainAgentEffort` (or `CLONE_AI_MAIN_EFFORT`) sets it for the Main Agent. Verified against the real CLIs: Claude Code with `--effort high` and Pi with `--thinking medium` both completed; Codex accepts the config override.
@@ -2980,7 +3045,6 @@ The empty conversation dropped the three starter cards and now centres the welco
 
 The Kernel now refuses a proposal whose only step is `direct_response`: a greeting was creating a Run, a sidebar session and a real worker launch. Conversation is answered in the reply; a plan is for work that changes files or needs an executor.
 
-
 Every message used to look like a brand-new conversation: the Main Agent answers a greeting with a one-step `direct_response` plan, that Run appeared as its own session, and the interface jumped into it. Conversational runs are no longer listed as sessions (they stay in the journal and the audit), and every turn now lands in the single Main Agent conversation thread, with tasks appearing in the sidebar beside it.
 
 ### Memory library: progressive disclosure
@@ -2990,7 +3054,6 @@ The memory page is an index — summary, type, status and recall count — and o
 ### 对话只有一条，任务在旁边
 
 Kernel 现在拒绝"唯一步骤是 `direct_response`"的提案：一句打招呼过去会创建 Run、侧栏会话，并真的启动一个 Worker。对话在回复里回答；计划只用于会改动文件或需要执行器的工作。
-
 
 此前每条消息都像开了一个新对话：面对一句打招呼，Main Agent 会提案单步 `direct_response` 计划，那个 Run 被显示成一个独立会话，界面还会跳进去。现在对话类 Run 不再列为会话（仍保留在 Journal 与审计中），每一轮都落进唯一的 Main Agent 对话线程，任务则出现在侧栏。
 
@@ -3222,17 +3285,3 @@ Shipped on `origin/main` before this slice:
 - Companion loopback bearer 与 Host/Origin 校验；HTTP 与 CLI 的 cancel/reject；Main Agent 单飞锁；模型/工具次数上限为声明而非假执行；ToolAuthority 未接入黑盒 CLI；SMTP From/To、TLS 校验、日报小时；`GET /api/health`；SIGTERM；esbuild；Planner 对 429/5xx 重试。
 - JSON stderr 日志；健康检查中的 Run 计数；`config.json` 的 `mainAgentModel`；Main Agent 的 `usage.recorded`；GitHub Actions 跑 `npm test` 与 typecheck；测试命令与 diff 的 Verifier 插件；可逆工作的可还原检查点。
 - 外部/不可逆步骤进入 git worktree 或目录副本；Journal 记录 `workspaceIsolation`；Planner 记 `usage.recorded`；`config.locale` 驱动桌面文案；`.env.example` 只写变量名。
-
-### Browser e2e closes the workbench drawer and uses theme tokens
-
-`scripts/desktop-browser-check.mjs` now closes the workbench drawer via
-`#workbench-drawer-close` instead of clicking the separate workbench modal's
-close button, and audit run rows use theme color tokens instead of hardcoded
-light colors. `npm run browser:e2e` passes **21/21** locally and fixes the
-`browser:e2e` failures on `main`.
-
-### Browser e2e 关闭工作台抽屉并使用主题颜色变量
-
-`scripts/desktop-browser-check.mjs` 现在通过 `#workbench-drawer-close` 关闭工作台抽屉，
-不再误点独立工作台 modal 的关闭按钮；审计运行行改用主题颜色变量，不再硬编码浅色。
-`npm run browser:e2e` 本地通过 **21/21**，修复了 `main` 上的 `browser:e2e` 失败。

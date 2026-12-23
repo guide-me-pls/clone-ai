@@ -466,8 +466,16 @@ test("reading a memory shows when it expires", async (t) => {
 
     assert.equal(memory.id, promoted.id);
     assert.equal(memory.summary, "所有者喜欢先写取舍");
-    assert.equal(typeof memory.expiresAt, "string");
-    assert.ok(Date.parse(String(memory.expiresAt)) > Date.now(), "the expiry is in the future");
+    // A standing preference does not expire on a fixed 90-day clock; an explicit or time-bound fact expiry is still shown when present.
+    // 长期偏好不按固定 90 天过期；显式或时效性事实的过期时间仍在存在时展示。
+    assert.equal(memory.expiresAt, undefined);
+
+    const factCandidate = { ...candidate, id: "c-2", summary: "这周发布分支冻结到周五", type: "fact" as const };
+    await journal.append({ type: "memory.candidate.proposed", runId: "run-1", payload: factCandidate });
+    const factPromoted = await governance.promote(factCandidate);
+    const factMemory = JSON.parse(await readMemory(dataDirectory, factPromoted.id)) as Record<string, unknown>;
+    assert.equal(typeof factMemory.expiresAt, "string");
+    assert.ok(Date.parse(String(factMemory.expiresAt)) > Date.now(), "the expiry is in the future");
   } finally {
     await governance.close();
     (journal as { close?: () => void }).close?.();

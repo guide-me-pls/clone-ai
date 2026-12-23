@@ -28,12 +28,19 @@ export type MiningMode = "off" | "filtered" | "all";
  * 表示所有者这一轮陈述了持久内容的信号。中英文都匹配，因为所有者两种都会写。
  */
 const DURABLE_SIGNALS: readonly RegExp[] = [
-  /我(更|比较)?(喜欢|偏好|习惯|讨厌|不喜欢|希望|要求|需要|想要)/,
-  /(以后|今后|从今|之后|每次|每逢|每周|每月|每年|默认|总是|一律)/,
-  /我(住|在|叫|是|用|有|养|负责|不)/,
+  /我(打算|计划|准备|决定)/,
+  /(改成|改为|以后|今后|从今|默认|每次|每逢|每周|每月|每年|每天|别再|以后不|之后|总是|一律)/,
+  /(偏好|喜欢|讨厌|不喜欢|希望|要求|习惯|称呼我|叫我|我叫|需要|想要)/,
+  /我(住|叫|养|负责)/,
   /(记住|记得|别忘|注意|务必|一定)/,
-  /\b(i (prefer|like|hate|always|usually|never|live in|work at|use)|remember|from now on|every (week|month|year|friday)|my (name|address|team|manager))\b/i,
+  /\b(i (prefer|like|hate|always|usually|never|live in|work at|use|plan to|intend to)|remember|from now on|every (week|month|year|day|friday)|my (name|address|team|manager))\b/i,
+  /let's stick to|i will from now|my plan is/i,
 ];
+
+/** Pure questions and request-for-search prefixes never state a standing fact on their own. 纯提问及查询请求前缀本身不代表持久陈述。 */
+const QUESTION_START = /^(?:为什么|怎么|什么|请问|帮我查|帮我找)/;
+/** One-off task commands ("帮我修一下这个报错", "写个脚本") are about this turn, not a standing rule. 一次性任务指令针对当前这一轮，不是常设规则。 */
+const ONE_OFF_COMMAND = /^(?:请)?(?:帮我|帮忙)?(?:修一下|修复一下|改一下这个|写个|写一个|做个|做一个|跑一下|运行一下)/;
 
 export function miningModeFromEnvironment(environment: NodeJS.ProcessEnv = process.env): MiningMode {
   const raw = environment.CLONE_AI_MEMORY_MINING?.trim().toLowerCase();
@@ -54,5 +61,7 @@ export function shouldMine(text: string, mode: MiningMode = miningModeFromEnviro
   // 一词的回答不可能承载持久陈述，关于系统本身的纯提问也不可能。
   if (trimmed.length < 4) return false;
   if (mode === "all") return true;
+  if (trimmed.endsWith("？") || trimmed.endsWith("?") || QUESTION_START.test(trimmed)) return false;
+  if (ONE_OFF_COMMAND.test(trimmed) && !/我(打算|计划|准备|决定)|以后|今后|每天|每周|默认/.test(trimmed)) return false;
   return DURABLE_SIGNALS.some((signal) => signal.test(trimmed));
 }

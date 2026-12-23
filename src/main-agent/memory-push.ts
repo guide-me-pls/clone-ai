@@ -24,6 +24,7 @@
  */
 import type { JournalStore } from "../core/journal.ts";
 import { GovernedMemorySource } from "../memory/md-memory-store.ts";
+import { applySupersedes, dedupeContext } from "../memory/conflict.ts";
 import { completeWithNativeEndpoint, synthesizeRecall, synthesisCandidates } from "../memory/synthesized-recall.ts";
 import { buildMemoryContextFromCandidates } from "./memory-context-builder.ts";
 
@@ -64,7 +65,37 @@ export async function pushRelevantMemories(input: {
   // 恰好共享某个词。机密条目不进入这份列表。
   const ownerMemories = await source.ownerAuthored(5);
   const recalledIds = new Set(recalled.map((item) => item.memory.id));
-  const standing = ownerMemories.filter((entry) => !recalledIds.has(entry.id));
+  // Standing owner notes and recalled hits go through the same supersession and
+  // near-duplicate filters together, so an owner-authored memory and its newer
+  // correction never arrive side by side.
+  // 常驻所有者便签与召回命中一起经过同一套取代与近似去重过滤，因此所有者手写的记忆
+  // 不会与它较新的修正同时出现在上下文里。
+  const standingCandidates = ownerMemories.map((entry) => ({
+    id: entry.id,
+    summary: entry.summary,
+    score: 1,
+    type: entry.type,
+    status: entry.status,
+    createdAt: entry.createdAt,
+    sensitivity: entry.sensitivity,
+    standing: true as const,
+  }));
+  const recalledCandidates = recalled.map((item) => ({
+    id: item.memory.id,
+    summary: item.memory.summary,
+    score: item.score,
+    type: item.memory.type,
+    status: item.memory.status,
+    createdAt: item.memory.createdAt,
+    sensitivity: item.memory.sensitivity,
+    standing: false as const,
+  }));
+  const filtered = dedupeContext(applySupersedes([...standingCandidates, ...recalledCandidates]));
+  const standing = filtered
+    .filter((item) => item.standing)
+    .map((item) => ownerMemories.find((entry) => entry.id === item.id)!)
+    .filter((entry) => entry !== undefined);
+  const keptRecalled = filtered.filter((item) => !item.standing);
   const standingText = standing.length === 0
     ? undefined
     : [
@@ -72,22 +103,17 @@ export async function pushRelevantMemories(input: {
       ...standing.map((entry) => `- ${entry.summary.slice(0, 300)}`),
     ].join("\n");
   const context = buildMemoryContextFromCandidates(
-    // Carry the metadata the builder uses: without `type` every memory fell
-    // into the same class, so a preference and a task outcome competed for one
-    // share; without `createdAt` the supersedes ordering could not tell which
-    // statement came later.
-    // 带上构建器会用到的元数据：没有 `type` 时所有记忆落入同一类别，偏好与任务结果争抢同一份
-    // 额度；没有 `createdAt` 时"后者取代前者"的排序无法判断哪句更晚。
-    recalled.map((item) => ({
-      id: item.memory.id,
-      summary: item.memory.summary,
+    keptRecalled.map((item) => ({
+      id: item.id,
+      summary: item.summary,
       score: item.score,
-      type: item.memory.type,
-      status: item.memory.status,
-      createdAt: item.memory.createdAt,
-      sensitivity: item.memory.sensitivity,
+      type: item.type,
+      status: item.status,
+      createdAt: item.createdAt,
+      sensitivity: item.sensitivity,
     })),
   );
+  const contextIds = new Set(context?.sourceMemoryIds ?? []);
   // Synthesis is attempted before the early return: the case it exists for is
   // several weak matches, and that is exactly when the budgeted list compiles
   // to nothing. It never replaces the list — a caller that asked for it gets
@@ -125,7 +151,7 @@ export async function pushRelevantMemories(input: {
       standing: true,
     })),
     ...recalled
-      .filter((item) => memoryIds.includes(item.memory.id) && !standing.some((entry) => entry.id === item.memory.id))
+      .filter((item) => contextIds.has(item.memory.id))
       // The audit record carries the same classification the model saw, so a
       // later review can tell why a memory was injected.
       // 审计记录携带模型看到的同一分类，使事后审查能说明某条记忆为何被注入。

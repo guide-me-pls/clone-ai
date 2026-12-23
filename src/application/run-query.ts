@@ -10,7 +10,7 @@ import type { CloneRuntime, DispatchResult } from "../core/runtime.ts";
 import type { JournalStore } from "../core/journal.ts";
 import { GovernedMemorySource } from "../memory/md-memory-store.ts";
 import { buildFallbackPlan, buildResponsibilityPlan, isReadOnlyRequest, type DispatchResponsibility } from "../planning/fallback-planner.ts";
-import { readRunResult, type RunResultSummary } from "../core/run-result.ts";
+import { readRunResult, readWorkOrderResults, type RunResultSummary, type WorkOrderResultSummary } from "../core/run-result.ts";
 import { attachMainAgentBrief, normalizeWorkerBrief } from "../planning/worker-brief.ts";
 import { reconcileCommitments } from "../state/commitment-reconciler.ts";
 import { createEnvironmentWorkPlanner, type PlanningAgent, type WorkPlanner } from "../planning/llm-planner.ts";
@@ -37,6 +37,8 @@ export interface QueryRunResult {
   blocked?: { code: DispatchBlockedCode; reason: string; requestedAgentId?: string };
   /** Which worker the router chose, and why. 路由器选择了哪个 Worker，以及原因。 */
   routing?: { selectedAgentId: string; source: string; usedMemoryIds: readonly string[] };
+  /** Work-order results for subagent waves, present when read back after execution. 子 Agent 工作单的最终结果（执行后读取时存在）。 */
+  workOrderResults?: readonly WorkOrderResultSummary[];
   /**
    * The effective executor of each step or work order. The task-level routing
    * field names a default; this is what actually ran.
@@ -50,6 +52,8 @@ export interface QueryRunResult {
 }
 
 export interface QueryWorkflowOptions {
+  /** Upper bound in ms for `executeQueryRunInline` to wait if the daemon's queue already claimed the Run. 若守护进程队列已抢先领取，`executeQueryRunInline` 等待其上界（毫秒）。 */
+  inlineWaitMaxMs?: number;
   workspacePath?: string;
   /**
    * A registered isolated worktree that confines every reversible-write step.
@@ -111,6 +115,107 @@ export interface QueryWorkflowOptions {
    * 会让关停一直阻塞到 SIGKILL。
    */
   memorySignal?: AbortSignal;
+}
+
+/**
+ * Execute an already-proposed (queued) Run inline and wait for it, then read
+ * back its durable answer, work-order results and verification. This is what
+ * `propose_work_plan` with `wait: true` uses so a bounded multi-step DAG can
+ * return its result inside the Main Agent's turn.
+ * 领取一个已提案（已入队）的 Run 并同步执行到完成，然后读回它的持久答复、工作单结果与验证结论。
+ * `propose_work_plan` 在 `wait: true` 时走这里，使有界多步 DAG 能在主 Agent 本回合内交回结果。
+ */
+export async function executeQueryRunInline(
+  dataDirectory: string,
+  runId: string,
+  settings?: CloneSettings,
+  options: QueryWorkflowOptions = {},
+): Promise<QueryRunResult> {
+  const assembly = await createRuntimeAssembly({
+    dataDirectory,
+    ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+    ...(options.ownerDecisionNotifier === undefined ? {} : { ownerDecisionNotifier: options.ownerDecisionNotifier }),
+    ...(options.policyJudge === undefined ? {} : { policyJudge: options.policyJudge }),
+    ...(declaredExecutors(settings) ?? {}),
+  });
+  try {
+    const { runtime, memory, failureCatalog, paths } = assembly;
+    const workspacePath = paths.workspacePath;
+    const run = runtime.getRun(runId);
+    if (run.status !== "queued" && run.status !== "waiting_approval" && run.status !== "running") {
+      const runResult = await readRunResult(assembly.journal, runId).catch(() => undefined);
+      const workOrderResults = await readWorkOrderResults(assembly.journal, runId).catch(() => []);
+      return {
+        runId: run.id,
+        status: run.status,
+        ...(run.failureReason === undefined ? {} : { failureReason: run.failureReason }),
+        subagentsCompleted: runtime.getSubagentsForRun(runId).filter((item) => item.status === "completed").length,
+        memoryCandidatesProposed: 0,
+        ...(runResult === undefined ? {} : { result: runResult }),
+        ...(workOrderResults.length === 0 ? {} : { workOrderResults }),
+      };
+    }
+    const registry = options.agents ?? await createConfiguredAgentRegistry((settings?.agents ?? defaultWorkerProfiles()).filter((agent) => agent.enabled), {
+      dataDirectory,
+      workspacePath,
+      failureCatalog,
+    });
+    const result = await executeClaimingRun(assembly.journal, runtime, run.id, registry, options.signal);
+    const finalResult = result.status === "running" || result.status === "queued"
+      ? await waitForRunSettled(runtime, run.id, options.inlineWaitMaxMs ?? 120_000, options.signal)
+      : result;
+    const candidates = finalResult.status === "completed" ? await processMemorySafely(memory, finalResult.run.id, options.memorySignal) : [];
+    await reconcileCommitments(assembly.journal).catch(() => undefined);
+    const runResult = await readRunResult(assembly.journal, finalResult.run.id).catch(() => undefined);
+    const workOrderResults = await readWorkOrderResults(assembly.journal, finalResult.run.id).catch(() => []);
+    return {
+      ...toQueryResult(runtime, finalResult, candidates.length),
+      ...(runResult === undefined ? {} : { result: runResult }),
+      ...(workOrderResults.length === 0 ? {} : { workOrderResults }),
+    };
+  } finally {
+    assembly.close();
+  }
+}
+
+/**
+ * When the daemon's queue claims the Run a moment before our inline call, its
+ * lease makes `executeClaimingRun` return `running` immediately. Wait (bounded,
+ * abort-aware, refreshing the projection) for that execution to settle rather
+ * than returning an empty `running` answer to the Main Agent.
+ * 若守护进程队列抢先一步领取了该 Run，它的租约会让 `executeClaimingRun` 立即返回 `running`。
+ * 此时有界地（可中止、刷新投影）等它落定，而不是把空的 `running` 结果交给主 Agent。
+ */
+async function waitForRunSettled(
+  runtime: CloneRuntime,
+  runId: string,
+  maxMs: number,
+  signal?: AbortSignal,
+): Promise<DispatchResult> {
+  const deadline = Date.now() + Math.max(0, maxMs);
+  for (;;) {
+    if (signal?.aborted === true) return { run: runtime.getRun(runId), status: "cancelled" };
+    await runtime.refresh().catch(() => undefined);
+    const run = runtime.getRun(runId);
+    const settled = run.status === "completed" || run.status === "failed" || run.status === "cancelled" || run.status === "waiting_review";
+    const status: DispatchResult["status"] = settled
+      ? run.status
+      : run.status === "queued" || run.status === "planning" || run.status === "running" || run.status === "verifying" || run.status === "created"
+        ? "queued"
+        : run.status;
+    if (settled || status === "waiting_approval" || Date.now() >= deadline) {
+      return { run, status };
+    }
+    await new Promise<void>((resolveWait) => {
+      const timer = setTimeout(done, 250);
+      const onAbort = (): void => { clearTimeout(timer); done(); };
+      function done(): void {
+        signal?.removeEventListener("abort", onAbort);
+        resolveWait();
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
 }
 
 /**
@@ -312,11 +417,17 @@ async function runQueryWithin(
       && options.forcePlanner !== true
       && shouldUseDeterministicPlanner(query, workerBrief);
     if (responsibility !== undefined) {
+      const writePaths = (trigger.payload?.writePaths ?? undefined) === undefined
+        ? undefined
+        : Array.isArray(trigger.payload?.writePaths)
+          ? (trigger.payload?.writePaths as unknown[]).filter((item): item is string => typeof item === "string")
+          : undefined;
       plan = buildResponsibilityPlan({
         query,
         responsibility,
         executorId: selectedId,
         ...(dispatchCriteria === undefined ? {} : { acceptanceCriteria: dispatchCriteria }),
+        ...(writePaths === undefined ? {} : { writePaths }),
       });
     } else if (planner === undefined || deterministicPlanner) {
       plan = buildFallbackPlan(query, new Set(routableAgents.map((agent) => agent.id)), recalledMemories);

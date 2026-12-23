@@ -63,6 +63,7 @@ export class WorkspaceWatcher {
   #refreshInFlight: Promise<void> | undefined;
   #closed = false;
   #writes: Promise<void> = Promise.resolve();
+  #eventQueue: Promise<void> = Promise.resolve();
 
   constructor(options: WorkspaceWatcherOptions) {
     this.#options = options;
@@ -134,7 +135,12 @@ export class WorkspaceWatcher {
   #watchFolder(folder: string): void {
     try {
       const watcher = watch(folder, { recursive: true, persistent: false }, (eventType, filename) => {
-        const task = this.#handle(folder, eventType, filename);
+        // Process events in arrival order: concurrent `lstat`/git lookups could let a
+        // trailing `change` beat its `rename` and record a new file as `modified`.
+        // 按到达顺序串行处理事件：并发 `lstat`/git 查询会让后到的 `change` 抢先于
+        // `rename` 落盘，把新建文件记成 `modified`。
+        const task = this.#eventQueue.then(() => this.#handle(folder, eventType, filename));
+        this.#eventQueue = task.catch(() => undefined);
         this.#inFlight.add(task);
         void task.finally(() => { this.#inFlight.delete(task); });
       });

@@ -97,6 +97,8 @@ export class MemoryGovernance {
       if (proposed === undefined) throw new Error("This memory candidate is not pending or was already decided.");
       candidate = proposed;
       await this.assertEvidenceExists(candidate.sourceEvidenceIds, candidate.runId);
+      const evidenceQuotes = await this.evidenceSummaries(candidate.sourceEvidenceIds, candidate.runId);
+      const occurredAt = await this.latestEvidenceTimestamp(candidate.sourceEvidenceIds, candidate.runId);
       const fingerprint = memoryFingerprint(candidate.summary);
       const duplicate = (await this.#store.list({ status: "active" }))
         .find((entry) => memoryFingerprint(entry.summary) === fingerprint);
@@ -105,30 +107,67 @@ export class MemoryGovernance {
       }
       const redactedSummary = redactMemoryPii(candidate.summary);
       const sourceLine = `Source: ${candidate.sourceEvidenceIds.map((id) => `evidence:${id}`).join(", ")}`;
-      // The summary is the file's first body line; content carries only what
-      // the summary does not, namely provenance. Repeating the summary here
-      // made every mined .md read the same sentence twice.
-      // 摘要是文件正文首行；正文只携带摘要没有的内容，即来源。此前在这里重复摘要，使每条
-      // 提炼出的 .md 都把同一句话读两遍。
-      const redactedContent = redactMemoryPii(sourceLine);
       let sensitivity = overrides.sensitivity ?? candidate.sensitivity ?? "private";
       // Public recall would serve the raw candidate to workers; PII stays secret.
       // 公开召回会把原始候选交给 Worker；含 PII 的记忆保持 secret。
       if (redactedSummary.kinds.length > 0 && sensitivity !== "secret") {
         sensitivity = "secret";
       }
+      // Content carries the cited evidence quotes (the owner's words) followed
+      // by the provenance line, skipping quotes that only repeat the summary.
+      // Raw quotes are stored only when the memory is secret; non-secret content
+      // is redacted with the same PII rules so read_memory never leaks PII.
+      // 正文先放被引用证据的原话（即所有者的表述），再放来源行，跳过只是重复摘要的引文。
+      // 原始引文只在记忆为 secret 时写入正文；非 secret 正文用同一套 PII 规则脱敏，
+      // 保证 read_memory 不会泄露 PII。
+      const quoteLines = candidate.sourceEvidenceIds
+        .map((id) => evidenceQuotes.get(id))
+        .filter((summary): summary is string => typeof summary === "string" && summary.trim().length > 0)
+        .map((summary) => summary.trim())
+        .filter((summary, index, all) => summary !== redactedSummary.text.trim() && all.indexOf(summary) === index)
+        .map((summary) => (sensitivity === "secret" ? summary : redactMemoryPii(summary).text));
+      const bodyContent = [...quoteLines, sourceLine].join("\n");
+      const contentText = sensitivity === "secret" ? bodyContent : redactMemoryPii(bodyContent).text;
+      const type = overrides.type ?? candidate.type ?? "fact";
+      // Only facts and procedures fade on a fixed 90-day clock by default;
+      // preferences, decisions and commitments last until explicitly expired
+      // or archived for idleness. An explicit expiry always wins.
+      // 默认只有 fact 与 procedure 按固定 90 天淡出；偏好、决定与承诺一直保留到显式过期
+      // 或因闲置被归档。显式给出的 expiresAt 始终优先。
+      const defaultExpiresAt = type === "fact" || type === "procedure"
+        ? new Date(Date.now() + MEMORY_LIFETIME_DAYS * DAY_MS).toISOString()
+        : undefined;
+      const expiresAt = candidate.expiresAt ?? defaultExpiresAt;
       const entry = this.#store.prepareCommit({
         summary: redactedSummary.text,
-        content: redactedContent.text,
-        type: overrides.type ?? candidate.type ?? "fact",
+        content: contentText,
+        type,
         confidence: candidate.confidence,
         sensitivity,
         sourceRunId: candidate.runId,
         sourceEvidenceIds: candidate.sourceEvidenceIds,
-        // A mined memory fades unless something keeps it alive; the miner's own
-        // expiry wins when it gave one. 提炼记忆除非有人维持否则淡出；提炼器给了过期时间则以它为准。
-        expiresAt: candidate.expiresAt ?? new Date(Date.now() + MEMORY_LIFETIME_DAYS * DAY_MS).toISOString(),
+        // `createdAt` is when the owner made the statement (the cited evidence's
+        // timestamp), not when they clicked promote; `updatedAt` keeps commit time.
+        // `createdAt` 是所有者说出这句话的时间（被引用证据的时间戳），不是点击批准的时间；
+        // `updatedAt` 仍保留提交时间。
+        ...(occurredAt === undefined ? {} : { occurredAt }),
+        ...(expiresAt === undefined ? {} : { expiresAt }),
       });
+      // An explicit supersession declared by the miner is executed only here,
+      // after owner approval, under the governance lock: archive the old entry
+      // (status archived, reason retired, version kept for undo) after writing
+      // the promoted entry so a crash between the two leaves both present —
+      // never both missing — and replay applies each journaled mutation.
+      // 提炼器声明的显式取代只在所有者批准后的这里、在治理锁内执行：写入新记忆之后
+      // 再归档旧条目（status archived、reason retired，保留版本供 undo）。两次写之间
+      // 崩溃只会留下"两条都在"，绝不会"两条都不见"，重放会按 Journal 补齐状态。
+      let supersededEntry: MemoryEntry | undefined;
+      if (candidate.supersedesMemoryId !== undefined && candidate.supersedesMemoryId.length > 0) {
+        const old = await this.#store.get(candidate.supersedesMemoryId);
+        if (old !== undefined && old.status === "active") {
+          supersededEntry = await this.#store.prepareUpdate(old.id, { status: "archived" });
+        }
+      }
       await this.applyRecorded(entry, {
         type: "memory.candidate.promoted",
         runId: candidate.runId,
@@ -138,11 +177,23 @@ export class MemoryGovernance {
           summary: entry.summary,
           type: entry.type,
           sensitivity: entry.sensitivity,
+          ...(supersededEntry === undefined ? {} : { supersedesMemoryId: supersededEntry.id }),
           fingerprint,
           ...(redactedSummary.kinds.length === 0 ? {} : { piiRedacted: redactedSummary.kinds }),
           decidedAt: new Date().toISOString(),
         },
       });
+      if (supersededEntry !== undefined) {
+        await this.applyRecorded(supersededEntry, {
+          type: "memory.archived",
+          payload: {
+            memoryId: supersededEntry.id,
+            reason: "retired",
+            supersededBy: entry.id,
+            archivedAt: new Date().toISOString(),
+          },
+        }, { recordVersionAs: "memory.archived:retired" });
+      }
       return entry;
     });
   }
@@ -645,6 +696,42 @@ export class MemoryGovernance {
     if (missing.length > 0) {
       throw new Error(`A memory candidate cites evidence that does not exist in its run: ${missing.join(", ")}.`);
     }
+  }
+
+  /** Reads the summaries of the cited evidence items for this run. 读取本 Run 内被引用证据条目的摘要。 */
+  private async evidenceSummaries(evidenceIds: readonly string[], runId: string): Promise<Map<string, string>> {
+    const wanted = new Set(evidenceIds);
+    const summaries = new Map<string, string>();
+    if (wanted.size === 0) return summaries;
+    // Reuse the run index when the journal has one, just like the existence check.
+    // 像存在性校验一样，优先使用 Journal 的 Run 索引，避免扫描整本历史。
+    const events = await readForRun(this.#journal, runId);
+    for (const event of events) {
+      if (event.type !== "evidence.recorded" || event.runId !== runId) continue;
+      const evidence = event.payload as Evidence;
+      if (evidence.runId === runId && wanted.has(evidence.id) && typeof evidence.summary === "string") {
+        summaries.set(evidence.id, evidence.summary);
+      }
+    }
+    return summaries;
+  }
+
+  /** Latest timestamp among the cited evidence items, for `occurredAt`. 被引用证据中最晚的时间戳，用作 `occurredAt`。 */
+  private async latestEvidenceTimestamp(evidenceIds: readonly string[], runId: string): Promise<string | undefined> {
+    const wanted = new Set(evidenceIds);
+    if (wanted.size === 0) return undefined;
+    const events = await readForRun(this.#journal, runId);
+    let latest: string | undefined;
+    for (const event of events) {
+      if (event.type !== "evidence.recorded" || event.runId !== runId) continue;
+      const evidence = event.payload as Evidence;
+      if (evidence.runId !== runId || !wanted.has(evidence.id)) continue;
+      const stamp = evidence.createdAt;
+      if (typeof stamp === "string" && Number.isFinite(Date.parse(stamp)) && (latest === undefined || stamp > latest)) {
+        latest = stamp;
+      }
+    }
+    return latest;
   }
 }
 

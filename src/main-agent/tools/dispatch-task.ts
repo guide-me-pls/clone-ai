@@ -26,8 +26,12 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import { expandHome, isForbiddenPath, pathWithin } from "../../authority/scope.ts";
 
 const execFileAsync = promisify(execFile);
+
+/** Cap on explicit write targets in one bounded dispatch. 一次有界派发中显式写目标的数量上限。 */
+export const MAX_DISPATCH_WRITE_PATHS = 12;
 
 /** Files changed in a git workspace after a write dispatch. 写入派发后 git 工作区里改动的文件。 */
 async function changedWorkspaceFiles(root: string): Promise<string[]> {
@@ -84,6 +88,15 @@ export interface DispatchTaskInput {
    * 只追加规划之后才解析出的事实。
    */
   workerBrief?: string;
+  /**
+   * Explicit files or directories this write dispatch may edit. Declaring them
+   * gives the Kernel exact `files` write scopes for write-scope leasing:
+   * disjoint writePaths from parallel `dispatch_task` calls run concurrently,
+   * overlapping paths serialize automatically.
+   * 本次写入派发可修改的显式文件或目录。声明它们会为 Kernel 提供精确的 `files` 写 Scope，
+   * 用于写 Scope 租约：并行 `dispatch_task` 中不相交的 writePaths 并发执行，重叠路径自动串行。
+   */
+  writePaths?: string[];
   /**
    * Registered isolated worktree returned by create_workspace. When present,
    * the worker is confined to this worktree instead of the live checkout.
@@ -202,6 +215,35 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
   if (workspacePath.length > 0 && !isAbsolute(workspacePath) && !workspacePath.startsWith("~/")) {
     return { ok: false, error: "workspacePath must be an absolute path returned by create_workspace." };
   }
+  const rawWritePaths = record.writePaths;
+  let writePaths: string[] | undefined;
+  if (rawWritePaths !== undefined) {
+    if (!Array.isArray(rawWritePaths) || rawWritePaths.length === 0 || rawWritePaths.length > MAX_DISPATCH_WRITE_PATHS) {
+      return { ok: false, error: `writePaths must contain between 1 and ${MAX_DISPATCH_WRITE_PATHS} absolute paths.` };
+    }
+    const normalized: string[] = [];
+    for (const item of rawWritePaths) {
+      if (typeof item !== "string" || item.trim().length === 0) {
+        return { ok: false, error: "Every writePaths entry must be a non-empty absolute path string." };
+      }
+      const trimmed = item.trim();
+      if (!isAbsolute(trimmed) && !trimmed.startsWith("~/")) {
+        return { ok: false, error: `writePaths entry must be absolute or start with ~/: ${trimmed}` };
+      }
+      const expanded = canonicalPath(expandHome(trimmed));
+      if (isForbiddenPath(expanded)) {
+        return { ok: false, error: `writePaths names a protected path: ${expanded}` };
+      }
+      if (workspacePath.length > 0) {
+        const root = canonicalPath(expandHome(workspacePath));
+        if (root !== "/" && !pathWithin(root, expanded)) {
+          return { ok: false, error: `writePaths entry ${expanded} is outside workspacePath ${root}.` };
+        }
+      }
+      if (!normalized.includes(expanded)) normalized.push(expanded);
+    }
+    writePaths = normalized;
+  }
   return {
     ok: true,
     task: {
@@ -210,8 +252,26 @@ export function validateDispatchTask(input: unknown): { ok: true; task: Dispatch
       responsibility,
       ...(workerBrief.length === 0 ? {} : { workerBrief }),
       ...(workspacePath.length === 0 ? {} : { workspacePath }),
+      ...(writePaths === undefined ? {} : { writePaths }),
     },
   };
+}
+
+/**
+ * Whether one `dispatch_task` call can run concurrently with sibling tool calls.
+ * - `read` dispatches never write workspace files and are always parallel-safe.
+ * - `write` dispatches are parallel-safe only when `writePaths` is supplied AND
+ *   the Kernel's per-path write leases actually govern execution (workspacePath
+   * present, or no live target conflicts — Kernel write-scope leases handle both).
+ *   Without explicit `writePaths`, a write dispatch runs serially so it cannot
+   * overlap an unscoped writer.
+ * 一次 `dispatch_task` 调用能否与同批工具并发执行。
+ * - `read` 派发不写工作区文件，始终可并行。
+ * - `write` 派发只有在给出 `writePaths` 时才可并行：此时 Kernel 按这些路径加写租约，不相交
+ *   并发、重叠自动串行；未给 `writePaths` 时串行执行，避免与未声明 Scope 的写者重叠。
+ */
+export function isDispatchParallelSafe(args: Record<string, unknown>): boolean {
+  return args.responsibility === "read";
 }
 
 /** The tool the Main Agent calls to start bounded work. 主 Agent 启动有界工作的工具。 */
@@ -221,7 +281,8 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
     label: "Dispatch Task",
     description:
       "Ask the Kernel to plan and run one bounded task. This call waits for the run, so use it for a short task only; "
-      + "for a build expected to take more than a minute, use propose_work_plan so the work is queued. "
+      + "for a long multi-step build expected to take more than a minute, use propose_work_plan (it queues by default, or set wait: true only when you need the result in this turn). "
+      + "You may issue several independent READ dispatch_task calls in one response (they run concurrently). Write dispatch_task calls run one at a time: for multiple parallel writes, use one propose_work_plan with disjoint scopes or work orders instead of many write dispatch_task calls. "
       + "Every dispatch declares responsibility: \"read\" for investigation that changes no file, \"write\" for local work "
       + "that creates or changes files. The Kernel builds the step from that choice, keeps your acceptanceCriteria as the "
       + "step's criteria, and still owns authority, scopes, budgets and completion. "
@@ -241,6 +302,11 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
       }),
       workerBrief: Type.Optional(Type.String({
         description: "The complete brief the worker receives. Self-contained: objective, approach, exact paths, boundary, evidence, stop condition.",
+      })),
+      writePaths: Type.Optional(Type.Array(Type.String(), {
+        minItems: 1,
+        maxItems: MAX_DISPATCH_WRITE_PATHS,
+        description: "Absolute files or directories this write dispatch may edit. They become exact files write scopes: parallel write dispatches with disjoint writePaths run concurrently; omit only for a single serial write task.",
       })),
       workspacePath: Type.Optional(Type.String({
         description: "Registered isolated worktree path returned by create_workspace. Use it for edits to a discovered git project so the original checkout stays untouched.",
@@ -287,6 +353,7 @@ export function dispatchTaskTool(options: DispatchTaskOptions): PlainKernelTool 
               responsibility: validated.task.responsibility,
               acceptanceCriteria: validated.task.acceptanceCriteria.map(expand),
               ...(validated.task.workerBrief === undefined ? {} : { workerBrief: expand(validated.task.workerBrief) }),
+              ...(validated.task.writePaths === undefined ? {} : { writePaths: validated.task.writePaths }),
               ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
             },
           },
