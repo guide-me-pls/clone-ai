@@ -74,6 +74,15 @@ network request is created. A Finder-launched app may not inherit Homebrew's
 PATH, so the tool checks common macOS install locations and accepts an
 authoritative `CLONE_AI_TESSERACT_BIN=/absolute/path/to/tesseract` override.
 
+For whole-row/column selection, a row selected by a value in a named column, or
+a named column header, `table_label_point` merges Tesseract layout and sparse
+passes, maps the label to the printed row/column handle, and returns the point.
+Explicit non-cell label requests run this OCR preflight before the model. Once
+either deterministic tool succeeds, later point tools are denied and a
+coordinate-only request is rendered from that point. Reports also expose
+`timeoutCount` and `timeoutRate`; a hard timeout settles even if the child never
+emits `close`.
+
 ## Upstream sources
 
 - OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for

@@ -592,6 +592,32 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— 确定性电子表格标签把 brutal grounding 从 16/20 提升到 17/20
+
+- **目标 / 假设：** 整行/整列选择与具名列标题应由电子表格已印出的标签决定，而不是模型注意力。显式非单元格标签请求可以在模型前运行本地 OCR；其坐标应在图片回合剩余时间内保持最终答案。
+- **取舍：** [电子表格行列标签使用确定性 OCR](../architecture/trade-offs.zh-CN.md#2026-12-22--电子表格行列标签使用确定性-ocr)。
+- **变更：** 新增 `table_label_point`，解析整行/整列、“某列中值为 X”的行定位与列标题。工具合并 Tesseract PSM 6 + 11 词框，把 `Apr Column` 映射到最近的列字母，为值查询返回行手柄，修正 Tesseract 参数顺序，并输出结构化 `Result JSON`。原生图片回合对显式非单元格标签请求做预检，确定性 OCR 后拒绝后续点工具，并用 OCR 坐标生成最终答案。
+- **Eval：** 聚焦表格/图片/超时测试 **18/18**；完整 `npm test` → **1812/1812**；`npm run typecheck` 通过；`npm run lint:tests` → **223 files clean**；`npm run gate` → **PASS**。真实 Tesseract 对值行返回 `[90,478]`、对 `Apr Column` 返回 `[458,256]`，均在框内；`Apr Column` 定向运行 **5/5**。
+- **Benchmark run —— brutal 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json`。hit@1 **17/20（85%，95% CI 0.640–0.948）**，尝试 **33/40（82.5%，CI 0.681–0.913）**，格式 **40/40**，全过率 **80%**，方差 **0.131875**，超时 **0**，平均 **10,393 ms**，p50 **7,403 ms**。
+- **Benchmark run —— brutal 之前：** 边缘感知指引结果 `grounding-clone-ai-2026-12-22T10-25-14-468Z.json`：hit@1 **16/20（80%）**，尝试 **30/40（75%）**，格式 **39/40**，p50 **9,375 ms**。`Apr Column` 现在 2/2 由 OCR 命中；值行题也是 2/2。
+- **回归矩阵：** 单轮 hard 为 15/20，其中 **3 个 timeout**（`grounding-clone-ai-2026-12-22T20-41-43-538Z.json`）；17 个非超时尝试全部完成，15 命中。开发集为 18/20，其中 **2 个 timeout**（`grounding-clone-ai-2026-12-22T21-14-52-059Z.json`）；18 个完成尝试全部命中。静态预检审计在 hard/development manifest 中命中 **0** 个自动标签请求。超时来自 Provider/运行时可用性，不是错误坐标；没有改标注容差。
+- **执行链路：** 检查两个失败题的真实 Tesseract TSV，发现 PSM 6 适合列字母、PSM 11 适合重复数据值，合并两者；补解析/守卫/预检测试，再跑定向 5/5 和 detached 完整 brutal repeat 2。第一次完整尝试暴露 benchmark session 计时失真；第二次 detached 运行得到稳定 3–35 秒尝试与上述结果。
+- **优点：** brutal hit@1 16/20 → 17/20，尝试 30/40 → 33/40，格式达到 40/40，p50 降到 7.4 秒。两个表格标签题现在确定性且可重复。
+- **缺点 / 下次：** OCR 合并两次本地识别，在预检触发时约增加 1 秒。最终坐标闸门假设每个图片回合只有一个确定性目标；未来多目标请求需要显式契约。面板边缘手柄与菜单自动滚动仍是视觉失败。
+- **推翻条件：** 如果代表性电子表格没有印出标签、OCR 比视觉 grounding 产生更多错误标签，或合法多目标回合被阻塞，就删除工具或预检。
+
+### 2026-12-22 —— 硬超时结算消除十五分钟 benchmark 挂起
+
+- **目标 / 假设：** 即使被杀死的 Agent 子进程始终不发出 `close`，benchmark 尝试也必须在配置的硬上限结束。Runner 应立即结算、`unref` 并暴露超时元数据，而不是无限等待。
+- **取舍：** [Benchmark 硬超时不再等待 close](../architecture/trade-offs.zh-CN.md#2026-12-22--benchmark-硬超时不再等待-close)。
+- **变更：** 新增 `benchmark/child-process.mjs` 与类型声明。Grounding、persistence、integrity 与 UI runner 改用 `runChildToEnd`，记录 `timedOut`，加入 timeout 维度/次数/比例并追加明确超时文本。Grounding 单独打印 TIMEOUT 尝试。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-child-process.test.ts` → **2/2**，覆盖正常 output-tail 结算与 close 前超时结算，并断言只调用一次 SIGKILL/unref；完整 `npm test` → **1812/1812**，typecheck 通过，`lint:tests` **223 files clean**，gate **PASS**。
+- **Benchmark run：** 在命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding` 中，`kSmmkdLgeD-0#2` 在 190 秒 runner 定时器下仍记录 **920,620 ms**、无坐标、无工具。发现挂起后停止了该次运行。修复后的假子进程测试确定性复现 missing-close 条件。
+- **执行链路：** 观察 920 秒尝试，检查四类 runner 超时结构，增加共享监督器，修改领域 runner，并加入在 close 之前由 timeout 结算的假子进程测试。
+- **优点：** 单个卡死尝试不再阻塞套件数分钟；JSON 与维度中现在有明确超时证据。
+- **缺点 / 下次：** SIGKILL 仍是唯一 OS 级停止；真正不可杀进程可能成为孤儿，但 benchmark 通过 `unref` 继续。Provider 级 abort 行为仍需单独测试。
+- **推翻条件：** 如果所有支持的子进程都能在 SIGKILL/abort 后可靠 close，且没有进程能活过 benchmark 尝试，就删除立即结算路径。
+
 ### 2026-12-22 —— 边缘感知指引把 brutal grounding 从 14/20 提升到 16/20
 
 - **目标 / 假设：** brutal tier 的失败共享四条“语言到几何”链路：面板收合箭头与应用窗口控件、方向滚动与任意滚动区域、行列选择与数据单元格、列标题与重复的数据标签。为这些链路增加条件式指引，应在不改变无关图标题的前提下改善新 tier。

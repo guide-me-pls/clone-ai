@@ -142,9 +142,17 @@ export function parseTableCellReference(instruction: string): TableCellReference
   }
   const columnRow = /(\d{1,2})(?:st|nd|rd|th)?\s*(?:column|col)[\s\S]{0,80}?(\d{1,3})(?:st|nd|rd|th)?\s*(?:row|line)/i.exec(instruction);
   const rowColumn = /(\d{1,3})(?:st|nd|rd|th)?\s*(?:row|line)[\s\S]{0,80}?(\d{1,2})(?:st|nd|rd|th)?\s*(?:column|col)/i.exec(instruction);
-  const pair = columnRow === null
-    ? rowColumn === null ? undefined : { columnIndex: Number(rowColumn[2]), row: Number(rowColumn[1]) }
-    : { columnIndex: Number(columnRow[1]), row: Number(columnRow[2]) };
+  const rowThenColumn = /(?:\brow|行)\s*(\d{1,3})(?:st|nd|rd|th)?[\s\S]{0,16}?(?:\bcolumn|列)\s*(\d{1,2})(?:st|nd|rd|th)?/i.exec(instruction);
+  const columnThenRow = /(?:\bcolumn|列)\s*(\d{1,2})(?:st|nd|rd|th)?[\s\S]{0,16}?(?:\brow|行)\s*(\d{1,3})(?:st|nd|rd|th)?/i.exec(instruction);
+  const pair = columnRow !== null
+    ? { columnIndex: Number(columnRow[1]), row: Number(columnRow[2]) }
+    : rowColumn !== null
+      ? { columnIndex: Number(rowColumn[2]), row: Number(rowColumn[1]) }
+      : rowThenColumn !== null
+        ? { columnIndex: Number(rowThenColumn[2]), row: Number(rowThenColumn[1]) }
+        : columnThenRow !== null
+          ? { columnIndex: Number(columnThenRow[1]), row: Number(columnThenRow[2]) }
+          : undefined;
   if (pair === undefined) return undefined;
   const column = columnNumberToLetter(pair.columnIndex);
   if (column === undefined || !Number.isInteger(pair.row) || pair.row < 1) return undefined;
@@ -244,7 +252,12 @@ export function resolveTableCellPoint(
   };
 }
 
-function runTesseract(image: TableOcrImage, signal: AbortSignal): Promise<string> {
+/** Run the local Tesseract binary over in-memory PNG bytes. 对内存 PNG 字节运行本机 Tesseract。 */
+export function runTesseract(
+  image: TableOcrImage,
+  signal: AbortSignal,
+  pageSegmentationMode = "6",
+): Promise<string> {
   return new Promise((resolveRun, reject) => {
     let binary: string;
     try {
@@ -253,7 +266,7 @@ function runTesseract(image: TableOcrImage, signal: AbortSignal): Promise<string
       reject(error instanceof Error ? error : new Error(String(error)));
       return;
     }
-    const child = spawn(binary, ["stdin", "stdout", "tsv", "-l", "eng", "--psm", "6"], {
+    const child = spawn(binary, ["stdin", "stdout", "-l", "eng", "--psm", pageSegmentationMode, "tsv"], {
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";

@@ -227,6 +227,18 @@
 - **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— 确定性电子表格标签把 brutal grounding 提升到 17/20
+
+- **主张。** OCR-backed 整行/整列选择、值行定位与具名列标题把 brutal grounding 从 **16/20 hit@1（80%）**、**30/40 尝试（75%）**提升到 **17/20（85%）**、**33/40（82.5%）**，格式 **40/40**、超时 **0**，p50 从 **9.4 秒降到 7.4 秒**。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json`——17/20，95% CI 0.640–0.948；尝试 33/40，CI 0.681–0.913；全过率 80%；方差 0.131875。真实 OCR 对值行返回 `[90,478]`、对 `Apr Column` 返回 `[458,256]`，都在框内；`Apr Column` 定向 5/5。静态审计确认 hard/development 中没有自动标签预检。聚焦测试 18/18；完整套件/typecheck/lint/gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--电子表格行列标签使用确定性-ocr) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--确定性电子表格标签把-brutal-grounding-从-1620-提升到-1720)。
+
+## 2026-12-22 —— 硬超时结算消除十五分钟 benchmark 挂起
+
+- **主张。** 超时的 benchmark 子进程现在即使没有 `close` 事件，也会在配置上限结算；该尝试记录为 `timedOut`，不会把 190 秒上限悄悄拉长到 **920,620 ms**。
+- **证据。** `test/benchmark-child-process.test.ts` **2/2** 证明正常 output-tail 结算与 close 前超时结算、只产生一个结果、调用 SIGKILL 与 `unref`。修复前的真实 grounding 尝试无工具、无坐标，记录了 920,620 ms。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--benchmark-硬超时不再等待-close) · [执行链路](optimizations.zh-CN.md#2026-12-22--硬超时结算消除十五分钟-benchmark-挂起)。
+
 ## 2026-12-22 —— 边缘感知指引把 brutal grounding 提升到 16/20
 
 - **主张。** 针对面板边缘、方向滚动、行列标题选择与具名列标题的条件式图片指引，把 brutal grounding tier 从 **14/20 hit@1（70%）**、**29/40 尝试（72.5%）**提升到 **16/20（80%）**、**30/40（75%）**，同时开发集保持 **20/20**。
