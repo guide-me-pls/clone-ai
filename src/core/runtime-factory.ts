@@ -193,15 +193,32 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
   await refreshKnownAgents();
 
   const extractionLockPath = join(paths.dataDirectory, "memory-extraction-lock");
+  // The mining call uses the owner's configured reasoning effort, read once
+  // here: a durable lesson is worth the same effort the owner gives a turn.
+  // 提炼调用使用所有者配置的推理强度，在此读取一次：一条持久教训值得与一个回合同等的强度。
+  let ownerEffort: string | undefined;
+  try {
+    ownerEffort = (await new CloneConfigStore(paths).get()).mainAgentEffort;
+  } catch {
+    // An unreadable config must not disable mining; the provider default stands.
+    // 读不了配置不应关掉提炼；沿用 Provider 默认。
+  }
   const memory = new MemoryPipeline(
     journal,
-    // Task mining needs a model to say what is durable. Without one the default
-    // worker proposes nothing: a completed task's objective is a work order, not
-    // a memory. `=all` opts into the real miner explicitly.
-    // 任务提炼需要模型说出什么值得长期记住。没有模型时默认 Worker 不提出候选：已完成任务的
-    // 目标是工作单，不是记忆。`=all` 才会显式启用真实提炼器。
-    miningMode() === "all"
-      ? new AgentMemoryWorker({ dataDirectory: paths.dataDirectory })
+    // Task mining needs a model to say what is durable. It is on by default for
+    // real task Runs: the tasks whose lessons matter most are exactly the ones
+    // that were never mined while this stayed opt-in. The pipeline itself skips
+    // a Run whose trigger does not mark it as the owner's or the Main Agent's
+    // work, so a benchmark or repair-lane probe is never mined. `off` still
+    // turns it off.
+    // 任务提炼需要模型说出什么值得长期记住。真实任务 Run 默认开启：在它还是显式开启时，
+    // 教训最重要的那些任务恰恰从未被提炼。流水线自身会跳过触发未表明是所有者或主 Agent
+    // 工作的 Run，因此 benchmark 与修复通道探针永远不会被提炼。`off` 仍可关闭。
+    miningMode() !== "off"
+      ? new AgentMemoryWorker({
+        dataDirectory: paths.dataDirectory,
+        ...(ownerEffort === undefined ? {} : { effort: ownerEffort }),
+      })
       : undefined,
     { lockPath: extractionLockPath },
   );

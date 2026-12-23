@@ -62,9 +62,28 @@ export interface AttachmentReport {
 export type DocumentToolMode = "ocr-pdf" | "doc";
 export type DocumentToolRunner = (mode: DocumentToolMode, bytes: Buffer) => Promise<string>;
 
+export const DOCUMENT_HELPER_UNAVAILABLE_CODE = "document-helper-unavailable" as const;
+export type BinaryExtractionFailureCode = typeof DOCUMENT_HELPER_UNAVAILABLE_CODE;
+
 export type BinaryExtractionResult =
   | { ok: true; documents: DocumentAttachment[]; reports: AttachmentReport[] }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: BinaryExtractionFailureCode };
+
+class DocumentHelperUnavailableError extends Error {
+  readonly code = DOCUMENT_HELPER_UNAVAILABLE_CODE;
+}
+
+function helperUnavailableMessage(mode: DocumentToolMode): string {
+  return mode === "ocr-pdf"
+    ? "OCR needs the desktop app's document tool; open Clone AI and retry."
+    : "Legacy .doc needs the desktop app's document tool; open Clone AI and retry.";
+}
+
+function isDocumentHelperUnavailable(error: unknown): boolean {
+  if (error instanceof DocumentHelperUnavailableError) return true;
+  if (typeof error !== "object" || error === null) return false;
+  return (error as { code?: unknown }).code === DOCUMENT_HELPER_UNAVAILABLE_CODE;
+}
 
 type PdfModule = typeof import("unpdf");
 let pdfModule: Promise<PdfModule> | undefined;
@@ -96,11 +115,7 @@ function resolveDocumentTool(): string | undefined {
 async function defaultRunDocumentTool(mode: DocumentToolMode, bytes: Buffer): Promise<string> {
   const tool = resolveDocumentTool();
   if (tool === undefined) {
-    throw new Error(
-      mode === "ocr-pdf"
-        ? "OCR needs the desktop app's document tool; open Clone AI and retry."
-        : "Legacy .doc needs the desktop app's document tool; open Clone AI and retry.",
-    );
+    throw new DocumentHelperUnavailableError(helperUnavailableMessage(mode));
   }
   return await new Promise<string>((resolve, reject) => {
     const child = spawn(tool, [mode], { stdio: ["pipe", "pipe", "pipe"] });
@@ -131,7 +146,10 @@ async function defaultRunDocumentTool(mode: DocumentToolMode, bytes: Buffer): Pr
     child.stderr.on("data", (chunk: Buffer) => {
       if (errors.length < 64) errors.push(chunk);
     });
-    child.on("error", (error) => finish(error));
+    child.on("error", (error) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      finish(code === "ENOENT" ? new DocumentHelperUnavailableError(helperUnavailableMessage(mode)) : error);
+    });
     child.on("close", (code) => {
       if (code !== 0) {
         const detail = Buffer.concat(errors).toString("utf8").trim();
@@ -187,7 +205,9 @@ export async function extractBinaryDocuments(
       }
     } catch (error: unknown) {
       const reason = error instanceof Error ? error.message : String(error);
-      return { ok: false, error: `${binary.name}: ${reason}` };
+      return isDocumentHelperUnavailable(error)
+        ? { ok: false, error: `${binary.name}: ${reason}`, code: DOCUMENT_HELPER_UNAVAILABLE_CODE }
+        : { ok: false, error: `${binary.name}: ${reason}` };
     }
     const normalized = binary.mimeType === XLSX_MIME_TYPE || binary.mimeType === XLSM_MIME_TYPE || binary.mimeType === PPTX_MIME_TYPE
       ? extracted.text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")

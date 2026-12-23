@@ -22,7 +22,7 @@
 .mem-private { background: rgba(0,0,0,.06); color: #5c6675; }
 .mem-public { background: rgba(35, 134, 83, .12); color: #238653; }
 .mem-secret { background: rgba(194, 63, 69, .12); color: #c23f45; }
-.mem-muted { background: rgba(0,0,0,.05); color: #8791a1; }
+.mem-muted { background: rgba(0,0,0,.05); color: var(--muted); }
 .mem-meta { color: var(--muted, #8791a1); font-size: 11.5px; white-space: nowrap; }
 .mem-body { padding: 0 14px 13px 34px; }
 .mem-content { margin: 0 0 10px; white-space: pre-wrap; line-height: 1.65; color: var(--text, #20242c); }

@@ -21,6 +21,7 @@ import { FallbackAgentModel, resolveWorkerEndpoints } from "./model-routing.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
+import { viewImageTool } from "./view-image-tool.ts";
 
 export interface NativeWorkerEnvironment {
   /** Model id as the endpoint names it. 端点使用的模型 id。 */
@@ -214,6 +215,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
   // 闸门批准的那个文件。
   const resolveInWorkspace = (workspace: string, path: string): string => resolve(workspace, path);
   return [
+    viewImageTool(),
     {
       name: "search_text",
       description:
@@ -721,6 +723,7 @@ function createWorker(
     ...(options.workCapabilities === undefined ? {} : { workCapabilities: options.workCapabilities }),
     tools: options.tools ?? fileTools({ writeFileMode: environment.CLONE_AI_NATIVE_WRITE_FILE === "refuse-existing" ? "refuse-existing" : "overwrite" }),
     ...(config.maxRounds === undefined ? {} : { maxRounds: config.maxRounds }),
+    ...(options.dataDirectory === undefined ? {} : { dataDirectory: options.dataDirectory }),
     createClient: () => new FallbackAgentModel(candidates),
   });
 }

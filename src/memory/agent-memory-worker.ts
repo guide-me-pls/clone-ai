@@ -26,6 +26,7 @@ import type { Evidence, MemoryCandidate, MemorySensitivity, MemoryType } from ".
 import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import type { MemoryWorker, PendingMemoryJob } from "./memory-pipeline.ts";
 import { evidenceRecordsFailure, hasDurableMemoryText } from "./memory-hygiene.ts";
+import { outcomePromptLines } from "./task-outcome.ts";
 import { completeWithNativeEndpoint } from "./synthesized-recall.ts";
 import { GovernedMemorySource } from "./md-memory-store.ts";
 
@@ -38,6 +39,8 @@ export interface AgentMemoryWorkerOptions {
   maxCandidates?: number;
   /** Related active memories a candidate may supersede, keyed by job when supplied per call. 候选可取代的相关活跃记忆。 */
   relatedActiveMemories?: Array<{ id: string; summary: string; type?: MemoryType }>;
+  /** The owner's configured reasoning effort for the mining call. 提炼调用使用的所有者配置推理强度。 */
+  effort?: string;
 }
 
 const MEMORY_TYPES = new Set<MemoryType>(["fact", "preference", "procedure", "decision", "commitment"]);
@@ -50,13 +53,16 @@ export class AgentMemoryWorker implements MemoryWorker {
   readonly #fallbackRelated: Array<{ id: string; summary: string; type?: MemoryType }>;
   /** Last job's related active memories, so `extract` validates against the exact list shown to the model. 上次任务展示的活跃记忆列表，使 `extract` 按模型实际看到的列表校验。 */
   #lastRelated = new WeakMap<PendingMemoryJob, Array<{ id: string; summary: string; type?: MemoryType }>>();
+  readonly #effort: string | undefined;
 
   constructor(options: AgentMemoryWorkerOptions = {}) {
     this.#dataDirectory = options.dataDirectory;
     this.#fallbackRelated = options.relatedActiveMemories ?? [];
     const dataDirectory = options.dataDirectory;
+    this.#effort = options.effort;
     this.#complete = options.complete ?? (async (prompt) => completeWithNativeEndpoint(prompt, {
       fallback: dataDirectory === undefined ? {} : await readPersistedMainAgentEndpoint(dataDirectory),
+      ...(this.#effort === undefined ? {} : { effort: this.#effort }),
     }));
     this.#maxCandidates = options.maxCandidates ?? 3;
   }
@@ -152,6 +158,7 @@ export function miningPrompt(job: PendingMemoryJob): string {
     return `- ${item.id}: [${item.kind}]${failure} ${item.summary}${locator}`;
   }).join("\n");
   const related = job.relatedActiveMemories ?? [];
+  const outcomeLines = job.outcomeContext === undefined ? [] : outcomePromptLines(job.outcomeContext);
   return [
     "You are the memory miner for Clone AI. Extract durable memory candidates from the task evidence below.",
     "Answer with JSON only (an array of at most 3 objects, no prose, no code fence) to out/candidates.json: the worker writes that file from your answer.",
@@ -184,6 +191,11 @@ export function miningPrompt(job: PendingMemoryJob): string {
     ] : []),
     "",
     `Parent task: ${job.task.objective}`,
+    ...(outcomeLines.length === 0 ? [] : [
+      "",
+      "How the run ended (context only; cite evidence ids below, never these lines):",
+      ...outcomeLines,
+    ]),
     "Evidence:",
     evidenceLines || "- (none)",
     "",

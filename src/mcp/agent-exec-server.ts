@@ -404,15 +404,15 @@ function killGroup(child: ChildProcess): void {
 }
 
 /** The environment a project command may inherit: no credentials, no model keys. 项目命令可继承的环境：没有凭据，没有模型密钥。 */
-export function minimalEnvironment(): NodeJS.ProcessEnv {
-  const pathParts = [dirname(process.execPath), process.env.PATH].filter((part): part is string => typeof part === "string" && part.length > 0);
+export function minimalEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const pathParts = [dirname(process.execPath), source.PATH].filter((part): part is string => typeof part === "string" && part.length > 0);
   return {
     PATH: pathParts.join(process.platform === "win32" ? ";" : ":"),
-    HOME: process.env.HOME ?? homedir(),
-    ...(process.env.LANG === undefined ? {} : { LANG: process.env.LANG }),
-    TMPDIR: process.env.TMPDIR ?? tmpdir(),
-    ...(process.platform === "win32" && process.env.TEMP !== undefined ? { TEMP: process.env.TEMP } : {}),
-    ...(process.platform === "win32" && process.env.SYSTEMROOT !== undefined ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+    HOME: source.HOME ?? homedir(),
+    ...(source.LANG === undefined ? {} : { LANG: source.LANG }),
+    TMPDIR: source.TMPDIR ?? tmpdir(),
+    ...(process.platform === "win32" && source.TEMP !== undefined ? { TEMP: source.TEMP } : {}),
+    ...(process.platform === "win32" && source.SYSTEMROOT !== undefined ? { SYSTEMROOT: source.SYSTEMROOT } : {}),
     CI: "1",
   };
 }

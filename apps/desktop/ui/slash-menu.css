@@ -1,0 +1,97 @@
+/* Slash commands: composer-local discovery over the same owner actions. 斜杠命令：输入框内的同一批所有者动作发现。 */
+.composer-wrap {
+  position: relative;
+}
+
+.slash-menu[hidden] {
+  display: none;
+}
+
+.slash-menu {
+  position: absolute;
+  z-index: var(--qw-z-popover);
+  bottom: calc(100% + 6px);
+  left: 50%;
+  width: min(440px, calc(100% - 36px));
+  max-height: min(440px, calc(100dvh - 200px));
+  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--qw-border-strong);
+  border-radius: var(--qw-radius-md);
+  background: var(--qw-surface-raised);
+  box-shadow: var(--qw-shadow-soft);
+  transform: translateX(-50%);
+}
+
+.slash-menu__hint {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--qw-border);
+  color: var(--qw-text-tertiary);
+  background: var(--qw-surface);
+  font-size: 10.5px;
+}
+
+.slash-menu__error {
+  padding: 12px;
+  color: var(--qw-danger);
+  background: var(--qw-danger-soft);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.slash-menu__item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 11px;
+  border: 0;
+  color: var(--qw-text);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.slash-menu__item:hover,
+.slash-menu__item[aria-selected="true"] {
+  background: var(--qw-surface-hover);
+}
+
+.slash-menu__item[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--qw-accent);
+}
+
+.slash-menu__item:focus-visible {
+  outline: 2px solid var(--qw-accent);
+  outline-offset: -2px;
+}
+
+.slash-menu__item svg {
+  width: 16px;
+  height: 16px;
+  color: var(--qw-accent);
+}
+
+.slash-menu__item strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.slash-menu__item small {
+  display: block;
+  margin-top: 1px;
+  color: var(--qw-text-tertiary);
+  font-size: 10.5px;
+}
+
+.slash-menu__item code {
+  color: var(--qw-text-tertiary);
+  font: 600 10px/1.2 var(--qw-font-mono);
+}

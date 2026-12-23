@@ -15,9 +15,9 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
-## 2026-12-23 — Parallel tool-spawned subtasks cut measured orchestration wall time and calls (exploratory)
+## 2026-12-23 — Parallel read-only subtasks cut measured orchestration wall time and calls (exploratory)
 
-- **Claim.** The Main Agent remains the single orchestrator spawning child tasks through tools (no agent team, no peer message bus). With per-call `isParallelSafe` in the loop, `dispatch_task` with `responsibility: "read"` runs concurrently, `write` dispatches with explicit disjoint `writePaths` run concurrently under Kernel write leases, read-only steps no longer take a workspace-wide write lock, `propose_work_plan` accepts `wait: true` for in-turn DAG results, and `get_run_result` returns a settled Run's durable result on demand. In a small 2-repeat live A/B on `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0, effort low, stubbed 600ms child readers, 1 synthetic prompt), the parallel condition cut median wall time from **28.3s to 8.14s (−71%)** and model calls from **5 to 2 per run (−60%)**, and reached **6/6 facts in both repeats** while the serial condition got 6/6 once and 3/6 once. Small N: this is an exploratory signal, not a statistically significant production claim.
+- **Claim.** The Main Agent remains the single orchestrator spawning child tasks through tools (no agent team, no peer message bus). With per-call `isParallelSafe` in the loop, `dispatch_task` with `responsibility: "read"` runs concurrently (write `dispatch_task` stays serial — parallel write `dispatch_task` showed no gain in a separate live end-to-end test and is not claimed as a gain). Parallel writes go in one `propose_work_plan` with disjoint scopes. `propose_work_plan` accepts `wait: true` for in-turn DAG results, and `get_run_result` returns a settled Run's durable result on demand. In a small 2-repeat live A/B on `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0, effort low, stubbed 600ms child readers, 1 synthetic prompt), the parallel-read condition cut median wall time from **28.3s to 8.14s (−71%)** and model calls from **5 to 2 per run (−60%)**, and reached **6/6 facts in both repeats** while the serial condition got 6/6 once and 3/6 once. Small N: exploratory signal.
 - **Evidence.** Focused tests `orchestrator-dispatch.test.ts` 4/4, `orchestrator-review.test.ts` 5/5 (including end-to-end write-lease concurrency through `dispatchTaskTool` and loop barrier tests), `run-result-tool.test.ts` 5/5; full `npm test` **1909/1909**. Live A/B result file: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (`serial`: 23,771 ms / 32,844 ms, 5+5 calls, 14,590 tokens; `parallel`: 6,428 ms / 9,852 ms, 2+2 calls, 5,820 tokens).
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
@@ -44,6 +44,180 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Claim.** `src/eval/significance.ts` provides two-sided exact McNemar over discordant pairs (with asymptotic chi-square informational only), minimum sample size `ceil(3.92 / delta²)`, unbiased `passAtK`/`passPowerK` (per-task and aggregate), and point-biserial item discrimination with a 0.10 usefulness threshold. It complements the existing Wilson/bootstrap toolkit.
 - **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Compaction preserves deterministic working state across repeated passes
+
+- **Claim.** When compaction drops history containing file writes or failed checks, its summary now carries a bounded deterministic `Working state` block (latest goal, changed files, latest failed checks per tool/target). The block survives a second compaction, is cleared by a later write or passing check, is omitted for text-only history, and stays within `summaryChars`; no model call or new dependency is added.
+- **Evidence.** Four new cases in `test/context-window.test.ts` failed before the change (no working-state line; nested old preamble on the second compaction) and pass after it (**15/15** in that file, **38/38** with adjacent regression/coverage tests, full suite **1818/1818**; typecheck, gate, test lint and bilingual documentation pass). A real `npm run bench:long` run also passed all five long-context checks (`"BLUE-FALCON"`, 1 call, 11,680 tokens, report [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)); it is a non-regression smoke because that fixture has no tool calls.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--deterministic-working-state-survives-repeated-compaction) · [Execution](optimizations.md#2026-12-22--compaction-carries-deterministic-working-state)
+
+## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
+
+- **Claim.** Image-only PDF and legacy `.doc` mention snapshots now return HTTP 415 with `code: "document-helper-unavailable"` when the desktop document helper is unavailable, and the desktop UI shows a dedicated bilingual notice while keeping the inserted `@path` token in the composer and adding no attachment chip; normal text and `.docx` snapshots still succeed.
+- **Evidence.** `test/companion-control-plane.test.ts` seeds `test/fixtures/scanned.pdf.b64` and `sample.doc.b64` with `CLONE_AI_DOCUMENT_TOOL` unset: before the change `code` was `undefined`, after both return 415 with the structured code and no `text` field, and `notes.bin` remains 415 without a code; Companion suite passed **42/42**; document/UI focused suites passed **88/88** on the branch; merged `npm test` passed **1808/1808** with typecheck, gate and test lint (220 files clean) passing.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code) · [Execution](optimizations.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code)
+
+## 2026-12-21 — Workbench shows allowlisted commands and recent command activity read-only
+
+- **Claim.** The workbench now has a fourth `命令` tab backed by authenticated `GET /api/workbench/commands`, showing the owner's `agent-exec.json` allowlist (bounded to 50 entries, strings truncated) and recent journal command/test activity (newest 20 workspace run events for `run_command`/`run_tests`/`exec_command`) with explicit unavailable/empty states, HTML escaping and copy-only actions; the endpoint never executes commands.
+- **Evidence.** Focused API eval passed 1/1 after failing `404 !== 200` before; full companion control-plane file **42/42**; focused UI eval passed 2/2 after failing on the missing tab before; full UI interaction contract **20/20**; merged full suite **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2; the merged real-browser `navigation-journey` check opens the `命令` tab via arrow keys and audits 45 text nodes with 0 violations.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-workbench-exposes-commands-read-only-without-execution-authority) · [Execution](optimizations.md#2026-12-21--workbench-read-only-commands-tab-and-allowlist-api)
+
+## 2026-12-21 — Cross-view navigation journey and extra axe-style rules in the browser harness
+
+- **Claim.** `npm run browser:e2e` now drives a real cross-view journey (Settings → audit tab → seeded `run-browser` detail → full trace → command-palette theme switch → command-palette jump to the main conversation → workbench 文件/变更/轨迹/命令 tabs via click and arrow keys → composer) and audits the audit detail and conversation views in both light and dark themes with additional deterministic axe-style rules; the merged run passes **21/21** checks with **10** screenshots and 0 accessibility violations, and exposed/fixed five CSS contrast defects in audit and task views.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **21/21** checks, **10** screenshots, 0 accessibility violations and 0 runtime errors on Chrome/159; the new check audited **135** text nodes (audit detail light), **134** (audit detail dark), **32** (conversation dark), **33** (conversation light) and **45** (commands tab) with 0 violations, 3 trace items and 1 log entry. Merged `npm test` passed **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-in-the-browser-harness)
+
+## 2026-12-21 — Repeated breadth trials separate variance from a deterministic miss
+
+- **Claim.** Three repeated trials on the two breadth misses show `threshold-buckets` was sampling variance (3/3 resolved) while `form-required-fields` is a real inherited-property reasoning gap (2/3 resolved; the failed attempt again failed `own-field` on `{}` with required `constructor`).
+- **Evidence.** `form-required-fields` 0/1 in the single-trial breadth run → **2/3** in repeats (failed `own-field` once); `threshold-buckets` 0/1 → **3/3**; combined 5/6 resolved, 43 model requests, 127,548 tokens, 72.7 s, median 20.7 s, p90 32.1 s, 0 errors/timeouts. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263…`; committed summary [coding-breadth-repeat-2026-12-21.json](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--repeated-breadth-trials-separate-variance-from-a-deterministic-miss)
+
+## 2026-12-21 — File mention search scans the full 1,000-match ceiling
+
+- **Claim.** `@` mentions and the workbench Files filter now inspect up to 1,000 `find_files` matches per root instead of only the first 200, so files sorted deep in a repository are discoverable while the 30-candidate/12-item menu caps stay bounded.
+- **Evidence.** `test/companion-control-plane.test.ts` seeds 260 files before `bulk/zzzz-TargetThing.ts` in the same directory and asserts `q=targetthing` finds the target (the 263rd walk match, unreachable under the old 200-match scan); Companion API suite passed **41/41**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**. The repository itself has 1,057 non-ignored files.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mention-search-scans-the-tools-full-1000-match-ceiling) · [Execution](optimizations.md#2026-12-21--file-mention-search-scans-the-full-1000-match-ceiling)
+
+## 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
+
+- **Claim.** The personal-agent branch resolves 48 of 50 frozen breadth development tasks with a real provider on a clean tree: pass@1 0.96 (Wilson 95% 86.5%–98.9%), 0 timeouts, 0 infrastructure or provider errors, 359 model requests and 1,141,414 tokens in 478 s; the two misses are named (`form-required-fields`, `threshold-buckets`).
+- **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, dataset `clone-coding-breadth` version `c63f70ac…`, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab462…`; committed summary [coding-breadth-summary-2026-12-21.json](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The historical `cfbac2b` baseline was 42/50 on dataset version `40cc6b6e…` with 701 requests and 3,897,276 tokens; dataset and versions differ, so the delta is descriptive.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-fifty-task-breadth-benchmark-on-the-personal-agent-branch)
+
+## 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
+
+- **Claim.** The personal-agent branch resolves all twenty frozen development coding tasks with a real provider on a clean tree: 20/20, pass@1 1.0 (Wilson 95% 83.9%–100%), 0 timeouts, 0 infrastructure or provider errors, 481,035 tokens and 130 model requests in 173 s.
+- **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382…`; committed summary [coding-twenty-task-summary-2026-12-21.json](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The historical `b033375` baseline was 19/20 with 280 requests, 1,669,217 tokens and a 49.6 s median; versions differ, so the delta is descriptive.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-twenty-task-benchmark-on-the-personal-agent-branch)
+
+## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
+
+- **Claim.** Opening a run in the workbench now shows the files that run wrote as collapsible current git patches, bounded to workspace-contained candidates (max 20) and 40,000 characters per patch, with untracked files flagged; the seeded browser run also fixed an `h1 → h5` heading jump and several task-view dark/light contrast failures.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks with **6** screenshots in 10.3s; the workbench trace showed `本次运行的改动（1）` with a `MentionPicker.ts` `diff --git` patch; light audit covered **700** and dark **799** text nodes with 0 violations; Companion API suite passed **41/41**; focused UI suite passed **75/75**; helper tests passed **6/6**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes) · [Execution](optimizations.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes)
+
+## 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
+
+- **Claim.** Light and dark themes now pass the shared accessibility audit with zero violations over 531 light and 588 dark text nodes across the initial page, workbench and all eight settings sections; real screenshots are guarded by dominant-colour and brightness assertions plus optional baseline pixel diffing; fixed dark-mode settings surfaces (heading contrast 1.13 → dark tokens), the `新请求` shortcut badge and mobile primary buttons, and dozens of light-theme low-contrast labels.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks in 6.5s with 0 accessibility violations and pixel-asserted screenshots (531 light / 588 dark text nodes at introduction; 700 light / 799 dark with the seeded task view); a `--write-baseline` then `--baseline` run measured mean diff 0.00 on four screenshots and 0.66 (0.1% pixels) on dark; helper tests passed **6/6**; Companion API suite passed **40/40**; the full suite passed **1802/1802** at that step with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell)
+
+## 2026-12-21 — Long conversations have a server and browser performance budget
+
+- **Claim.** A seeded 220-turn main conversation returns the newest 60 turns with `turnsOmitted: 160` in about 20ms, loads end to end in the browser in about 115ms, switches back in about 105ms, and stays at 4,445 DOM nodes with no horizontal overflow.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **18/18** checks with 5 screenshots and recorded api 18–27ms, initial 113–116ms, switch 103–110ms and 4,445 DOM nodes; Companion API suite passed **40/40**; helper tests passed **4/4**; the full suite passed **1800/1800** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget) · [Execution](optimizations.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget)
+
+## 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
+
+- **Claim.** The `工作台` toggle opens a read-only three-tab panel — bounded files with snapshots, git status/diffs/log, and recent run traces — as a third column on wide screens and an overlay drawer on narrow screens, with arrow-key tabs, Escape/focus restoration and a command-palette entry.
+- **Evidence.** Companion API suite passed **39/39**; focused UI suite passed **74/74**; `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks in 2.5s with four screenshots and 0 console errors, including the workbench file viewer, changes and trace tabs and Escape focus restoration; the full suite passed **1798/1798** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread) · [Execution](optimizations.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread)
+
+## 2026-12-21 — Desktop browser checks run against the served shell
+
+- **Claim.** `npm run browser:e2e` drives the page Companion actually serves in headless Chrome, passes 17 real-browser checks and writes inspectable screenshots plus JSON/text reports; it caught and now guards missing stylesheet routes, an auth allow-list gap, and a squeezed mobile composer.
+- **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and four screenshots (`desktop-light.png`, `desktop-dark.png`, `desktop-workbench.png`, `mobile-light.png`); Companion API suite passed **37/37** at that commit; helper tests passed **3/3**; the full suite passed **1794/1794** at that commit with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell) · [Execution](optimizations.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell)
+
+## 2026-12-21 — Mentioned text files arrive as a bounded snapshot
+
+- **Claim.** Selecting an `@` mention inserts the path token and attaches a frozen snapshot (text up to 1 MB, plus PDF/.docx/.doc extraction up to 10 MB) that reuses the mention roots, protected-path refusal, 50,000-character document cap and the existing 20-attachment / 100,000-character budgets; refused snapshots keep the usable path token.
+- **Evidence.** Companion API suite passed **36/36** at the first commit and **39/39** after the binary-snapshot and workbench tests; focused UI suite passed **72/72** at the first commit; the full suite passed **1790/1790** at the first commit and **1798/1798** at the final state with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean) and bilingual documentation **2/2**. A real Chrome 159 headless pass through the Companion preview showed the `@Mention` menu, Enter inserting `@src/features/MentionPicker.ts `, one `MentionPicker.ts 35 B` attachment chip, and the notice `已附加 src/features/MentionPicker.ts 的内容快照。`; the docx fixture snapshot extracts `sample.docx.txt` containing `Hello from a PDF fixture`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mentioned-text-files-attach-a-bounded-content-snapshot) · [Execution](optimizations.md#2026-12-21--mentioned-text-files-attach-a-bounded-snapshot)
+
+## 2026-12-21 — Slash commands take typed arguments with inline validation
+
+- **Claim.** `/theme`, `/model`, `/effort` and `/search` work from the composer with candidate filtering and inline validation; invalid arguments keep the draft and never reach the model, while absolute paths remain ordinary text.
+- **Evidence.** Focused UI suite passed **71/71**; Companion API suite passed **35/35**; full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real browser check confirmed `/theme dar` → `/theme dark` + Enter, `/dark extra` rejected with draft retained, and `/Users/qihoo/file` left as prose.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation) · [Execution](optimizations.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation)
+
+## 2026-12-21 — File mentions discover workspace paths from the composer
+
+- **Claim.** `@` at a token boundary lists bounded workspace/learned-root paths through a read-only API and inserts a resolvable path token on Enter/Tab, ignoring emails and URLs.
+- **Evidence.** Companion API suite passed **35/35**; focused UI suite passed **71/71**; full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts` and inserted `@src/features/MentionPicker.ts `.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api) · [Execution](optimizations.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api)
+
+## 2026-12-21 — Eval measurements fail closed on types, samples and ambiguity
+
+- **Claim.** Coding outcomes reject non-JSON runtime types, a non-JSON candidate result counts as a behavioral mismatch during qualification rather than an infrastructure error, owner reads only match workspace-contained paths, comparisons require the declared per-task sample count and pair by task id, rubric verdicts reject trailing prose, and recovered provider errors no longer exclude graded failures from pass@1.
+- **Evidence.** Focused eval suite passed **81/81**; `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json` reports **50/50 READY**; the full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. The live fake-endpoint baseline test also reproduces the fixed `repeat` precheck (10 planned samples).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--eval-results-fail-closed-on-runtime-types-samples-and-ambiguity) · [Execution](optimizations.md#2026-12-21--eval-results-fail-closed-on-types-samples-and-ambiguity)
+
+## 2026-12-21 — Streaming updates coalesce and approvals bind to their step
+
+- **Claim.** Reply deltas coalesce into one animation-frame write, live tool rows patch in place, the pending clock is hidden from the live region, approval requests carry the rendered step id, and settings/schedule/command-palette dialogs trap and restore focus without focusing hidden or disabled controls.
+- **Evidence.** Focused UI suite passed **69/69**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. VM tests verify `{ stepId: "step-1" }` in the approve body and Tab wrapping across two visible enabled controls.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step) · [Execution](optimizations.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step)
+
+## 2026-12-21 — File verification stops reading prose artifacts as deliverables
+
+- **Claim.** The verifier ignores browser probes, dump files, library names and `.app` bundles, and evaluates conditional acceptance criteria as any-of branches with explicit byte thresholds, while still failing missing real deliverables.
+- **Evidence.** Focused verifier suite passed **36/36**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. On the recorded 16-path Forbidden City plan, extraction drops to 11 real paths and the failure summary shrinks from ten statements to two conditional alternatives.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-file-verifier-ignores-prose-context-and-honours-alternatives) · [Execution](optimizations.md#2026-12-21--file-verification-ignores-prose-artifacts-and-honors-alternatives)
+
+## 2026-12-21 — Owner authority exposes two modes
+
+- **Claim.** New owner-facing autonomy selects offer only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `act_with_approval`/`observe`/`prepare` values remain readable and migratable but are not offered for new choices.
+- **Evidence.** UI contract, structure, locale and authority tests passed **73/73** after the change; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--owner-facing-autonomy-has-two-modes-auto-and-full-allow) · [Execution](optimizations.md#2026-12-21--owner-authority-offers-two-modes-auto-and-full-allow)
+
+## 2026-12-21 — The launcher uses the shared icons and finds the whole history
+
+- **Claim.** The command palette, slash menu and activity cards now use the shared semantic icon registry; the palette keeps eight recent sessions on an empty query but searches every session by title, preview and id once the owner types; `?` and `⌘,` land on real surfaces and `theme-color` follows the resolved canvas token.
+- **Evidence.** The focused UI/native suite passed **74/74**; the full suite passed **1776/1776** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real browser pass confirmed 8 distinct palette icons, 7 distinct slash-menu icons, `?` opening the unfiltered palette, `⌘,` opening settings, and dark `theme-color` `#151814`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--one-icon-registry-and-a-full-history-command-palette) · [Execution](optimizations.md#2026-12-21--one-icon-registry-and-full-history-command-palette)
+
+## 2026-12-21 — The quiet workbench reaches real dark surfaces and the composer
+
+- **Claim.** The desktop's dark theme now covers legacy surfaces with readable contrast, and composer slash commands make the existing owner actions discoverable at the caret without a second authority.
+- **Evidence.** The focused UI/native suite passed **71/71**; `test/theme-contrast.test.ts` verifies 11 light/dark foreground/background pairs at 4.5:1; the full suite passed **1773/1773** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real 1280×720 browser check confirmed the menu at `y=156..594`, `/dark` switching to `rgb(21, 24, 20)` body and `rgb(36, 41, 35)` composer, and ArrowDown/Escape behavior.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--dark-surfaces-and-slash-commands-complete-the-quiet-workbench) · [Execution](optimizations.md#2026-12-21--real-dark-surfaces-contrast-and-composer-slash-commands)
+
+## 2026-12-19 — Quiet Workbench gives the desktop a real interaction contract
+
+- **Claim.** The desktop now has one semantic token layer, light/dark/system appearance, a keyboard-first command palette, modal focus containment, a stable tool-call timeline, and a reviewable fenced diff surface. UI behavior is pinned by a deterministic contract test rather than only source-string assertions.
+- **Evidence.** The focused UI/native suite passed **68/68**; the full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and bilingual documentation **2/2**. The four parallel audits are preserved under `/private/tmp/*-audit.md`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin) · [Execution](optimizations.md#2026-12-19--quiet-workbench-one-token-layer-command-palette-focus-and-diff)
+
+## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
+
+- **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
+- **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
+
+## 2026-12-17 — Main Agent MCP read surface
+
+- **Claim.** A Main Agent turn can inspect the owner-enabled MCP servers through their declared `read` tools, with protected-path checks and untrusted-output framing, while write, network and external tools remain unavailable.
+- **Evidence.** `test/mcp.test.ts` passed **16/16**, including a real stdio server that offers a read tool and withholds a write-declared tool. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations) · [Execution](optimizations.md#2026-12-17--main-agent-mcp-read-surface)
+
+## 2026-12-17 — Owner command hooks
+
+- **Claim.** `hooks.json` can run owner commands around tool calls with a bounded timeout and an exit-code contract. `PreToolUse` can deny or rewrite input, never widen a Kernel denial; `PostToolUse` is telemetry and cannot fail a successful tool.
+- **Evidence.** `test/command-hooks.test.ts` passed **13/13** and `test/agent-loop.test.ts` passed **56/56**, covering deny, rewrite, timeout, malformed output, matcher selection and post-hook failure isolation. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow) · [Execution](optimizations.md#2026-12-17--owner-command-hooks)
+
+## 2026-12-17 — Steering a running turn
+
+- **Claim.** A follow-up sent to a running conversation is queued into that turn and drained before the next model call, including one more boundary when it arrives during the final answer. The queue is bounded, conversation-scoped and recorded in the turn ledger.
+- **Evidence.** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused) · [Execution](optimizations.md#2026-12-17--steer-a-running-turn-instead-of-refusing-it)
+
+## 2026-12-17 — Worker view_image
+
+- **Claim.** Workers can open a local PNG, JPEG, GIF or WebP through `view_image`; the bytes pass the same attachment validator as owner images and the path passes the worker's read gate.
+- **Evidence.** `test/view-image-tool.test.ts` passed **10/10**, `test/mcp.test.ts` passed **16/16**, and `test/worker-evidence-contract.test.ts` now expects `view_image` in the read-only table. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator) · [Execution](optimizations.md#2026-12-17--worker-view_image)
+
+## 2026-12-17 — Conversation fork from a completed turn
+
+- **Claim.** An owner can fork a conversation at a completed turn into a new conversation id. The fork copies only settled rows with visible replies, preserves timestamps and order, records `conversation.forked`, and never carries runs, memories or locks.
+- **Evidence.** `test/conversation-fork.test.ts` passed **14/14**; companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn) · [Execution](optimizations.md#2026-12-17--fork-a-conversation-from-a-completed-turn)
 
 ## 2026-12-22 — Subagents receive a bounded per-workspace handoff ledger
 
@@ -2227,7 +2401,6 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [execution chain](optimizations.md#2026-11-10--closing-the-audits-verified-defects).
 
 ## 2026-11-09 — A shared loop kernel with per-call authorization and recorded compaction
-
 
 - **Claim:** the Main Agent and the native worker run one loop contract, every
   tool call is decided before it executes, long transcripts compact on token

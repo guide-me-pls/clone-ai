@@ -304,6 +304,8 @@ test("composer Enter respects IME composition and the 100 ms grace period", asyn
   let submits = 0;
   runInNewContext(app.slice(start, end), {
     Date: { now: () => now },
+    handleSlashKeydown: () => false,
+    handleMentionKeydown: () => false,
     $: (id: string) => id === "query"
       ? { addEventListener: (name: string, handler: typeof handlers[string]) => { handlers[name] = handler; } }
       : { requestSubmit: () => { submits += 1; } },
@@ -1177,8 +1179,8 @@ test("every function the UI calls is defined", async () => {
     "if", "for", "while", "switch", "catch", "return", "typeof", "function", "await", "new",
     "async", "parseInt", "parseFloat", "isNaN", "encodeURIComponent", "decodeURIComponent",
     "setTimeout", "clearTimeout", "setInterval", "clearInterval", "fetch", "alert", "confirm",
-    "prompt", "requestAnimationFrame", "structuredClone", "queueMicrotask", "import", "require",
-    "resolve", "reject", "onChoose", "run", "first", "u0000BLOCK", "u0000TABLE", "characters",
+    "prompt", "requestAnimationFrame", "cancelAnimationFrame", "structuredClone", "queueMicrotask", "import", "require",
+    "resolve", "reject", "onChoose", "run", "first", "not", "u0000BLOCK", "u0000TABLE", "characters",
   ]);
   const missing = [...called].filter((name) => !defined.has(name) && !ignored.has(name));
   assert.deepEqual(missing, [], `app.js calls functions it never defines: ${missing.join(", ")}`);
