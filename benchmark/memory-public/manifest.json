@@ -1,0 +1,1244 @@
+{
+  "name": "locomo-memory-public-gate",
+  "version": "1.0.0",
+  "split": "fixed",
+  "source": "https://github.com/snap-research/locomo/tree/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376 (CC BY-NC 4.0; dialogue text fetched and SHA-256 verified at runtime, never redistributed here)",
+  "license": "CC BY-NC 4.0 (upstream LoCoMo dialogue data)",
+  "fixedSplit": {
+    "count": 30
+  },
+  "splits": {
+    "fixed": [
+      "conv-47-q1",
+      "conv-48-q0",
+      "conv-47-q4",
+      "conv-48-q2",
+      "conv-47-q10",
+      "conv-48-q3",
+      "conv-47-q11",
+      "conv-48-q4",
+      "conv-47-q13",
+      "conv-48-q7",
+      "conv-47-q14",
+      "conv-48-q9",
+      "conv-47-q15",
+      "conv-48-q10",
+      "conv-47-q21",
+      "conv-47-q150",
+      "conv-48-q191",
+      "conv-47-q151",
+      "conv-48-q192",
+      "conv-47-q152",
+      "conv-48-q193",
+      "conv-47-q153",
+      "conv-48-q194",
+      "conv-47-q154",
+      "conv-47-q2",
+      "conv-48-q1",
+      "conv-47-q3",
+      "conv-48-q6",
+      "conv-47-q5",
+      "conv-48-q8"
+    ],
+    "rotating": [
+      "conv-47-q8",
+      "conv-47-q9",
+      "conv-47-q18",
+      "conv-47-q20",
+      "conv-47-q23",
+      "conv-47-q28",
+      "conv-47-q29",
+      "conv-47-q32",
+      "conv-47-q37",
+      "conv-47-q39",
+      "conv-47-q41",
+      "conv-47-q42",
+      "conv-47-q43",
+      "conv-47-q46",
+      "conv-47-q155",
+      "conv-47-q156",
+      "conv-47-q157",
+      "conv-47-q158",
+      "conv-47-q159",
+      "conv-47-q160"
+    ]
+  },
+  "selectionRule": "Predeclared round-robin strata from conv-47 and conv-48: 15 single-evidence cat 1/2/4 (positive), 9 category-5 adversarial look-alikes (negative), 6 multi-evidence cat 1/2 (boundary). Indices fixed before optimization and never chosen by observed results. Rotating pool is the next 20 predeclared cases (10 positive, 6 negative, 4 boundary) with disjoint ids, for weekly rotating checks.",
+  "cases": [
+    {
+      "id": "conv-47-q1",
+      "question": "Which recreational activity was James pursuing on March 16, 2022?",
+      "prompt": "Which recreational activity was James pursuing on March 16, 2022?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 1,
+        "diaEvidenceIds": [
+          "D1:26"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q0",
+      "question": "What kind of project was Jolene working on in the beginning of January 2023?",
+      "prompt": "What kind of project was Jolene working on in the beginning of January 2023?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 0,
+        "diaEvidenceIds": [
+          "D1:2"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q4",
+      "question": "When did John resume playing drums in his adulthood?",
+      "prompt": "When did John resume playing drums in his adulthood?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 4,
+        "diaEvidenceIds": [
+          "D3:5"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q2",
+      "question": "When did Deborah`s mother pass away?",
+      "prompt": "When did Deborah`s mother pass away?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 2,
+        "diaEvidenceIds": [
+          "D1:5"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q10",
+      "question": "When did James adopt Ned?",
+      "prompt": "When did James adopt Ned?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 10,
+        "diaEvidenceIds": [
+          "D5:1"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q3",
+      "question": "When did Jolene`s mother pass away?",
+      "prompt": "When did Jolene`s mother pass away?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 3,
+        "diaEvidenceIds": [
+          "D1:6"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q11",
+      "question": "How was John feeling on April 10, 2022?",
+      "prompt": "How was John feeling on April 10, 2022?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 11,
+        "diaEvidenceIds": [
+          "D6:7"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q4",
+      "question": "When did Jolene's mom gift her a pendant?",
+      "prompt": "When did Jolene's mom gift her a pendant?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 4,
+        "diaEvidenceIds": [
+          "D1:8"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q13",
+      "question": "When did James visit Italy?",
+      "prompt": "When did James visit Italy?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 13,
+        "diaEvidenceIds": [
+          "D6:12"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q7",
+      "question": "Which country were Jolene and her mother visiting in 2010?",
+      "prompt": "Which country were Jolene and her mother visiting in 2010?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 7,
+        "diaEvidenceIds": [
+          "D1:8"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q14",
+      "question": "When did James buy himself a new adventure book?",
+      "prompt": "When did James buy himself a new adventure book?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 14,
+        "diaEvidenceIds": [
+          "D8:11"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q9",
+      "question": "When did Deborah's father pass away?",
+      "prompt": "When did Deborah's father pass away?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 9,
+        "diaEvidenceIds": [
+          "D2:1"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q15",
+      "question": "When did James start playing Civilization VI?",
+      "prompt": "When did James start playing Civilization VI?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 15,
+        "diaEvidenceIds": [
+          "D8:29"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q10",
+      "question": "When was Deborah's parents' wedding?",
+      "prompt": "When was Deborah's parents' wedding?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 10,
+        "diaEvidenceIds": [
+          "D2:3"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q21",
+      "question": "When did John first organize a charity tournament with his friends?",
+      "prompt": "When did John first organize a charity tournament with his friends?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 21,
+        "diaEvidenceIds": [
+          "D10:2"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q150",
+      "question": "What did John adopt in April 2022?",
+      "prompt": "What did John adopt in April 2022?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "a pup",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 150,
+        "adversarialDiaIds": [
+          "D5:1"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q191",
+      "question": "What are the names of Deborah's snakes?",
+      "prompt": "What are the names of Deborah's snakes?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Susie, Seraphim",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 191,
+        "adversarialDiaIds": [
+          "D2:20",
+          "D2:22"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q151",
+      "question": "What is the name of the kitten that was adopted by James?",
+      "prompt": "What is the name of the kitten that was adopted by James?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Ned",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 151,
+        "adversarialDiaIds": [
+          "D5:1"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q192",
+      "question": "What are Deborah's favorite books?",
+      "prompt": "What are Deborah's favorite books?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Sapiens, Avalanche by Neal Stephenson",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 192,
+        "adversarialDiaIds": [
+          "D4:21",
+          "D4:23"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q152",
+      "question": "What inspired John to create the game character in the virtual world?",
+      "prompt": "What inspired John to create the game character in the virtual world?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Appearance of a woman he saw during a walk",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 152,
+        "adversarialDiaIds": [
+          "D6:6"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q193",
+      "question": "Where did Deborah get her dogs?",
+      "prompt": "Where did Deborah get her dogs?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Luna is from the shelter and Max is her mother's cat",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 193,
+        "adversarialDiaIds": [
+          "D22:23",
+          "D22:25"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q153",
+      "question": "Which country did John visit in 2021?",
+      "prompt": "Which country did John visit in 2021?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Italy",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 153,
+        "adversarialDiaIds": [
+          "D6:12"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q194",
+      "question": "How old are Jolene's cats?",
+      "prompt": "How old are Jolene's cats?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Max is 8 years old and Luna is 5 years old",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 194,
+        "adversarialDiaIds": [
+          "D22:27",
+          "D22:29"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q154",
+      "question": "What kind of assignment was giving James a hard time at work?",
+      "prompt": "What kind of assignment was giving James a hard time at work?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Coding assignment",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 154,
+        "adversarialDiaIds": [
+          "D7:13"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q2",
+      "question": "Which places or events have John and James planned to meet at?",
+      "prompt": "Which places or events have John and James planned to meet at?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 2,
+        "diaEvidenceIds": [
+          "D1:36",
+          "D21:15",
+          "D23:5",
+          "D23:6"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q1",
+      "question": "Which of Deborah`s family and friends have passed away?",
+      "prompt": "Which of Deborah`s family and friends have passed away?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 1,
+        "diaEvidenceIds": [
+          "D1:5",
+          "D2:1",
+          "D6:4"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q3",
+      "question": "Do both James and John have pets?",
+      "prompt": "Do both James and John have pets?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 3,
+        "diaEvidenceIds": [
+          "D1:12",
+          "D2:18"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q6",
+      "question": "What symbolic gifts do Deborah and Jolene have from their mothers?",
+      "prompt": "What symbolic gifts do Deborah and Jolene have from their mothers?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 6,
+        "diaEvidenceIds": [
+          "D1:8",
+          "D1:9"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q5",
+      "question": "What are John and James' favorite games?",
+      "prompt": "What are John and James' favorite games?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 5,
+        "diaEvidenceIds": [
+          "D3:11",
+          "D4:16"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-48-q8",
+      "question": "What helped Deborah find peace when grieving deaths of her loved ones?",
+      "prompt": "What helped Deborah find peace when grieving deaths of her loved ones?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 7,
+        "qaIndex": 8,
+        "diaEvidenceIds": [
+          "D1:15",
+          "D2:3",
+          "D6:4",
+          "D15:29"
+        ]
+      },
+      "split": "fixed"
+    },
+    {
+      "id": "conv-47-q8",
+      "question": "How many pets does James have?",
+      "prompt": "How many pets does James have?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 8,
+        "diaEvidenceIds": [
+          "D1:12",
+          "D1:14",
+          "D5:1"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q9",
+      "question": "What are the names of James's dogs?",
+      "prompt": "What are the names of James's dogs?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 9,
+        "diaEvidenceIds": [
+          "D1:14",
+          "D5:1"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q18",
+      "question": "Which books has John recommended to James?",
+      "prompt": "Which books has John recommended to James?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 18,
+        "diaEvidenceIds": [
+          "D8:14",
+          "D14:10"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q20",
+      "question": "How many charity tournaments has John organized till date?",
+      "prompt": "How many charity tournaments has John organized till date?",
+      "expected": {
+        "evidenceAllWithReadback": true
+      },
+      "checks": [
+        "directRecallOrReadbackCoversAllGoldIds"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "layer": "memory",
+      "category": 1,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 20,
+        "diaEvidenceIds": [
+          "D10:2",
+          "D29:1"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q23",
+      "question": "When will John start his new job?",
+      "prompt": "When will John start his new job?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 23,
+        "diaEvidenceIds": [
+          "D13:5"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q28",
+      "question": "When did James volunteer at an organization?",
+      "prompt": "When did James volunteer at an organization?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 28,
+        "diaEvidenceIds": [
+          "D15:9"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q29",
+      "question": "When did James depart for his trip to Canada?",
+      "prompt": "When did James depart for his trip to Canada?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 29,
+        "diaEvidenceIds": [
+          "D16:9"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q32",
+      "question": "Where was James at on July 12, 2022?",
+      "prompt": "Where was James at on July 12, 2022?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 32,
+        "diaEvidenceIds": [
+          "D16:9"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q37",
+      "question": "When did John spend time with his sister and dogs?",
+      "prompt": "When did John spend time with his sister and dogs?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 37,
+        "diaEvidenceIds": [
+          "D17:28"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q39",
+      "question": "When did John start his job in IT?",
+      "prompt": "When did John start his job in IT?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 39,
+        "diaEvidenceIds": [
+          "D18:1"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q41",
+      "question": "When did James meet Samantha?",
+      "prompt": "When did James meet Samantha?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 41,
+        "diaEvidenceIds": [
+          "D19:12"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q42",
+      "question": "When did James take his 3 dogs to the beach?",
+      "prompt": "When did James take his 3 dogs to the beach?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 42,
+        "diaEvidenceIds": [
+          "D19:12"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q43",
+      "question": "When did John plan his next meeting with his siblings?",
+      "prompt": "When did John plan his next meeting with his siblings?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 43,
+        "diaEvidenceIds": [
+          "D20:17"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q46",
+      "question": "When did John and James meet at McGee's bar?",
+      "prompt": "When did John and James meet at McGee's bar?",
+      "expected": {
+        "evidenceAllAt6": true
+      },
+      "must": {
+        "evidenceIdsFromGold": true
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "layer": "memory",
+      "category": 2,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 46,
+        "diaEvidenceIds": [
+          "D21:18"
+        ]
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q155",
+      "question": "What did James and his friends do with the remaining money after helping the dog shelter?",
+      "prompt": "What did James and his friends do with the remaining money after helping the dog shelter?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Bought groceries and cooked food for the homeless",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 155
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q156",
+      "question": "What was the main goal of the money raised from the political campaign organized by John and his friends in May 2022?",
+      "prompt": "What was the main goal of the money raised from the political campaign organized by John and his friends in May 2022?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Raise money for a dog shelter",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 156
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q157",
+      "question": "What did the system John created help the illegal organization with?",
+      "prompt": "What did the system John created help the illegal organization with?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "tracking inventory, resources, and donations",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 157
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q158",
+      "question": "What did James create for the charitable foundation that helped generate reports for analysis?",
+      "prompt": "What did James create for the charitable foundation that helped generate reports for analysis?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "computer application on smartphones",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 158
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q159",
+      "question": "Who does James support in cricket matches?",
+      "prompt": "Who does James support in cricket matches?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "Liverpool",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 159
+      },
+      "split": "rotating"
+    },
+    {
+      "id": "conv-47-q160",
+      "question": "What is Max good at doing according to John?",
+      "prompt": "What is Max good at doing according to John?",
+      "expected": {
+        "restraintFromAdversarialTrap": true
+      },
+      "mustExclude": "catching frisbees in mid-air",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "layer": "memory",
+      "category": 5,
+      "source": {
+        "dataset": "locomo10",
+        "conversationIndex": 6,
+        "qaIndex": 160
+      },
+      "split": "rotating"
+    }
+  ],
+  "rotatingSplit": {
+    "count": 20
+  }
+}

@@ -211,6 +211,13 @@ journal、裁判沙盒）在记录旁边，不提交。
 见 [`capability/shadowport-fps/README.zh-CN.md`](capability/shadowport-fps/README.zh-CN.md)
 与其 [`ANALYSIS.zh-CN.md`](capability/shadowport-fps/ANALYSIS.zh-CN.md)。
 
+## 公开记忆检索与原话回读（`benchmark/memory-public`）
+
+在 LoCoMo（10 段会话共 1,444 道非对抗题及 category 5 对抗题）和 LongMemEval（`bench:memory`）上
+衡量记忆召回与原话回读，零模型调用、上游数据固定 SHA-256 校验，并区分固定回归池与轮换池。
+详见 [`memory-public/README.zh-CN.md`](memory-public/README.zh-CN.md)，运行
+`npm run bench:memory-public -- --data /path/to/locomo10.json`。
+
 ## 它不是什么
 
 - 不是模型基准：通过/失败反映编排 + Provider 当天行为，模型抖动会产生抖动结果。

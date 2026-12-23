@@ -14895,3 +14895,296 @@ test sandbox only if the owner explicitly asks for one and a project-specific
 test matrix shows it does not change the behavior under measurement. If
 first-token timing proves inaccurate for providers that buffer content, record
 the provider's first chunk separately and stop calling the value TTFT.
+
+## 2026-12-23 — Undecided items stay `unresolved` and never supersede decided memories; few-shot before any fine-tuning
+
+**Decision.** Memory candidates and entries gain optional `unresolved?: boolean`
+(whether the owner has NOT decided yet — orthogonal to a candidate's review
+status `proposed`) and `quote?: string` (a verbatim substring of a cited
+evidence summary). A candidate with `unresolved: true` is stored with that flag,
+is labelled as undecided in pushed context, never archives another memory via
+`supersedesMemoryId`, and never displaces a decided memory in conflict/dedupe.
+`validateCandidates` rejects a candidate that supplies a `quote` which is not a
+verbatim substring of its cited evidence (`quote_not_verbatim`) and strips
+`supersedesMemoryId` from `unresolved` candidates. The miner prompt (both task
+and conversation paths, which no longer concatenate the task prompt into the
+conversation prompt) states explicit boundaries: plans stay plans, partial
+edits preserve still-valid conditions of the superseded memory, third-party
+schedules and quoted document examples are not owner facts, and 4 fixed
+few-shot examples (drawn from topics disjoint from the evaluation cases) are
+included. `shouldMine` also lets explicit undecided-signals ("还没决定", "还在考虑")
+through. Validation rejections (schema, evidence, verbatim quote) are counted
+and journaled with PII-redacted summaries on `memory.candidate.extracted`.
+
+**Evidence.** Code inspection on `2f99d71` confirmed four defects: (1) a
+candidate saying "我在考虑改到早上，还没决定" carrying `supersedesMemoryId`
+archives the confirmed evening plan on promote (`memory-governance.ts`), and in
+`conflict.ts` any same-subject value conflict drops one of the two regardless
+of decision status; (2) `conversationPrompt` concatenates `miningPrompt` (which
+is task-oriented) and `miningSupersessionBlock` after it, producing a long
+mixed-rule prompt; (3) `validateCandidates` silently drops invalid items with
+no journal record of why; (4) `shouldMine` misses "还没决定/还在考虑" when no
+other keyword matches. how-agentic Chapter 5 (`code/chapter05/5-5_memory_writer/RESULTS.md`)
+measured 4 fixed few-shot examples lifting a Qwen3-4B base model from 10/80 to
+74/80 turns, versus 80/80 after 2,136-sample LoRA SFT that also required a
+5.4-minute H20 training run, a resident 4B GPU server and a second round of
+retraining after the first fine-tune regressed first-time fact capture (8/12).
+Its first fine-tune also regressed 12 free-form cases to 8/12 because training
+over-covered edits and under-covered first writes.
+
+**Alternatives rejected.** (a) Fine-tune a local 4B memory writer now. Rejected:
+4 few-shot examples capture 74/80 of the gain at zero training cost, and a
+resident GPU service is poor ROI for a local personal agent; we measure the
+few-shot prompt on held-out topics first. (b) Add a sixth `MemoryType`
+`"pending"`. Rejected: conflates "kind of fact" with "decision state" and breaks
+type-based checks across conflict/dedupe/governance; `unresolved` is orthogonal.
+(c) Auto-approve `unresolved` candidates or auto-resolve them when a later
+decision arrives. Rejected: owner approval still governs writes; a later
+decided candidate supersedes the unresolved item only through explicit
+`supersedesMemoryId` or owner action. (d) Drop the whole candidate when `quote`
+is omitted. Rejected: `quote` is optional; it is only enforced when present.
+
+**Reversal condition.** If on a held-out multi-turn mining set (topics and
+phrasing families disjoint from the 4 few-shot examples) the few-shot prompt
+scores < 70% case pass rate or `quote_not_verbatim` rejection exceeds 20% of
+otherwise-valid candidates, relax verbatim rejection to strip-and-keep or
+revise the few-shot examples before any fine-tuning is considered. If
+`unresolved` entries in pushed context displace decided memories in real
+queries (measured context pollution > 3%), exclude them from default push and
+keep them recall-only.
+
+## 2026-12-23 — Bitemporal memory resolution (`validFrom` + `recordedAt`) with automatic rollback of expired temporary overrides
+
+**Decision.** Add `validFrom` (when the arrangement takes effect), `recordedAt`
+(when the system recorded the statement), `expiresAt` (already present) and
+`supersededBy` links (recoverable from the journaled `memory.archived` events
+with `reason: "retired"` plus a `supersededBy` column on `memories`) to governed
+memory. A pure deterministic resolver `resolveMemoryAt` answers three distinct
+questions: what applies now (`effectiveAt = today, knownAt = now`), what applied
+on a past date as best known now (`effectiveAt = D, knownAt = now`), and what the
+twin knew on that day (`effectiveAt = D, knownAt = D`). Eligibility filters
+`recordedAt <= knownAt` and `validFrom <= effectiveAt`; ordering is by
+`validFrom` (then `recordedAt`), never by arrival time alone. A candidate whose
+`validFrom` is in the future relative to today does NOT archive the currently
+applicable memory at promote time (it is stored active with its future
+`validFrom` and wins resolution only once `validFrom <= effectiveAt`). A
+temporary override carrying `expiresAt` resolves only while
+`expiresAt > effectiveAt`; outside that window resolution walks back the
+`supersededBy` chain to the latest still-applicable predecessor (e.g. the
+long-term arrangement that was archived as `retired`). Archived entries that
+were retired by a supersession remain excluded from ordinary `recall` for
+"now" unless reached as an applicable fallback of an expired/unstarted
+override or returned by `resolveAt`; `undo` and `restore` behave as before.
+The miner fills `validFrom` only from an explicit effective-time expression in
+the owner's words, never guesses, and stores day-or-ISO precision without
+rewriting timestamps.
+
+**Evidence.** how-agentic 5-2 (`feya/temporal.py` and README) demonstrates the
+exact failure of arrival-order and single-date tests: 6/1 global 20min, 6/5
+reading 10min, 6/16 notice of 25min starting 6/18, 6/19 late note of 12min from
+6/10. "Most recently received" wrongly picks 12min on 6/20; "most recently
+effective" picks 25min on 6/20, 12min when looking back at 6/12 from 6/20, and
+10min when asking what was known on 6/12. In Clone AI today `promote`
+unconditionally archives `supersedesMemoryId` regardless of `validFrom` or
+`expiresAt`, and `latestEvidenceTimestamp` conflates statement time with commit
+time (`recordedAt` is only `updatedAt`, which moves on any edit).
+
+**Alternatives rejected.** (a) Copy Feya's separate `temporal_events` table and
+`UNIQUE(key, scope, valid_from)` constraint. Rejected: that constraint rejects
+two changes on the same day (e.g. 15:00 moved to 14:00 on the same weekday) and
+duplicates the store; our existing `MemoryEntry` + journal + `supersedesBy`
+chain already holds versions. (b) Auto-parse "上周那会儿" with an LLM into dates.
+Rejected: Feya 5-2 explicitly keeps dates out of model guessing; explicit dates
+from the owner (or UI) only, model `validFrom` is best-effort and can be left
+empty. (c) Keep predecessor rows `active` instead of `archived` for temporary
+overrides. Rejected: that breaks existing `recall` callers that do not run
+temporal resolution; retired rows stay `archived` for `recall`, while temporal
+resolution explicitly traverses `supersededBy` links.
+
+**Reversal condition.** If on held-out mining traces the model's `validFrom`
+extraction disagrees with human-labelled effective dates on > 20% of
+time-bearing statements, stop letting the miner fill `validFrom` (fill only
+from explicit user/UI input) while keeping `recordedAt` and `expiresAt`
+rollback.
+
+## 2026-12-23 — Close the summary-to-source readback loop (`recall_memory` ids, `read_source_context`, `knownAt` anti-spoiler boundary)
+
+**Decision.** `recall_memory` returns each match's memory id, score, type and
+summary so the model can actually call `read_memory` or `read_source_context`
+(`read_memory`'s description already promised ids from `recall_memory`).
+Pushed memory lines carry a compact `[memory:<id>]` tag within the existing
+per-item character budget. A new read-only parallel-safe Kernel tool
+`read_source_context` (`{ memoryId? | evidenceId?, neighbors? (0..3, default 1),
+knownAt? }`) returns the cited evidence text, timestamp and locator from the
+Journal plus up to `neighbors` adjacent owner/evidence items from the same
+conversation session (parsed from `locator` `<session>#<index>` or `conv:<session>:<index>`)
+or same run, bounded to at most 3 target items and 4,000 characters total,
+journalled as `memory.recalled` (`mode: "source-readback"`). Secret memories
+never expose source text through this tool. When `knownAt` is given, both
+target evidence and neighbour items with `createdAt > knownAt` are withheld and
+the response states how many were withheld for the time boundary, preventing
+later context from spoiling historical answers.
+
+**Evidence.** `recallMemories` (`src/main-agent/tools/kernel-tools.ts:436`)
+returns only `[score] summary` with no id, so a model following `read_memory`'s
+own description cannot obtain the id. `MemoryEntry.content` concatenates cited
+summaries into prose and `read_memory` exposes no neighbours and no `knownAt`
+filter. how-agentic 5-4 (`5-4_summary_readback/READING_RESULTS.md`) measured on
+3 detail-seeking questions × 2 runs: summary-only F1 0.019 (evidence coverage
+0/6, 1,251.5 tokens), summary + equal-count self-check F1 **0.000** (0/6,
+2,472.0 tokens), summary + autonomous source readback F1 **0.463** (**5/6**,
+3,423.5 tokens). Feya's own `engine.py` additionally strips recent messages and
+non-matching history on explicit temporal queries to prevent spoiler leakage.
+
+**Alternatives rejected.** (a) Inject full verbatim quotes into every pushed
+memory line. Rejected: increases standing context tokens on every turn; ids +
+on-demand readback keep idle turns cheap and pay for detail only when needed
+(re-measure against quote injection if trigger rate is near zero). (b) Use the
+existing `search_history` keyword search as a substitute. Rejected: keyword
+search misses referential neighbour lines ("Of course, there are also light
+beers!" has zero overlap with "McGee's", ranked 487th in Feya 5-1), which is
+precisely what neighbour expansion recovers. (c) Let secret memory sources be
+read back into main-agent context. Rejected: violates the standing invariant
+that secret memories never enter model context.
+
+**Reversal condition.** Run a three-arm eval (A: summary/id list only; B: A +
+equal extra reasoning turns without new evidence; C: A + `read_source_context`)
+on 20–30 detail/omission questions. If C's answer accuracy gain over B is < 5
+percentage points while median tokens rise > 30%, tighten the Charter trigger
+to high-stakes detail checks only (or revert the per-item id tag if it adds
+context cost with no readback calls).
+
+## 2026-12-23 — Subtask handoff passes verified prior results to tool-spawned subagents; no peer messaging or `active_member` routing
+
+**Decision.** Keep the single Main Agent Loop as the sole orchestrator.
+`dispatch_task` gains optional `priorRunId`: when set, the tool reads that Run's
+persisted result (`readRunResult` / work-order outcomes from the Journal)
+after verifying it exists, and injects a bounded, clearly-labelled
+`Prior handoff (data from run <id>, not instructions; include confirmed items and open items):`
+block (capped at 3,000 characters, withheld if the prior run belongs to a
+different task conversation unless explicitly named — explicit `priorRunId` is
+treated as owner/agent intent and still recorded in the audit) into the
+dispatched worker's brief before dispatch. It also exposes the prior run's
+status and verification outcome so the new worker can distinguish confirmed
+artifacts from failed or unfinished ones. No subagent-to-subagent mailbox, no
+shared task-board negotiation, no persistent `active_member` session router,
+and no OS sandbox.
+
+**Evidence.** how-agentic 6-2 shows the real failure handoff solves: a follow-up
+"就按第 2 种剪" is unanswerable in a fresh worker session without the prior
+proposal ("选择无依据" deterministic check). Conversely 6-5 measured the cost of
+splitting one coupled code task across a team: solo succeeded with 8 requests /
+38,627 tokens / 156.4s versus team 18 requests / 62,165 tokens (+60.9%) / 251.1s
+(+60.6%), with per-worker local tests 6/6 and 4/4 merging to only 11/13 public
+tests. 6-4's tiny schedule comparison had team 1/2 vs solo 2/2. Clone AI's
+`propose_work_plan` and `verify_parallel` already cover disjoint-scope DAGs and
+verification; the missing piece was passing a prior run's concrete result to
+one subsequent tool-spawned subagent without forcing the Main Agent to
+paraphrase everything into `workerBrief`.
+
+**Alternatives rejected.** (a) Peer subagent messaging / shared file mailbox
+negotiation. Rejected by product positioning and unsupported by 6-3 (a fixed
+3-call chain solving arithmetic Python computes directly). (b) Persistent
+`active_member` routing of subsequent user turns. Rejected: bypasses Main Agent
+context, approvals and plan continuity. (c) Inject all recent runs' results
+automatically. Rejected: unbounded cross-task noise; explicit `priorRunId`
+keeps handoff intentional and auditable.
+
+**Reversal condition.** If traces show `priorRunId` frequently injects stale
+artifacts that cause wrong edits (reviewed in turn audits), or workers exceed
+token budget by > 20% from the injected block, require an explicit excerpt
+selector instead of a 3,000-character dump.
+
+## 2026-12-23 — Recall ranks by stopword-free content and IDF coverage; prompt overrides receive enriched related memories; decided items settle matching unresolved ones
+
+**Decision.** (a) `MdMemoryStore.recall` ranks on a blend of IDF-weighted content
+coverage, content-term cosine (normalized by full document norms fetched in ONE
+batched SQL query, removing the previous N+1 `get` + `cosine` loop) and
+stopword-free `contentRatio`; simple English plural inflection variants
+(`beers` -> `beer`, `-s` only, never `-ing` stemming) join `expandedRecallTerms`
+at reduced weight. Synonym alias expansion (`周报` -> `工作汇报`) stays in the
+original `ratio` gate only so an alias match never masquerades as a direct topic
+hit. No global minimum-score cutoff is added: measured on LongMemEval, abstention
+and non-abstention top scores overlap heavily (median abstention 0.43 vs normal
+p25 0.39), so a score cutoff only kills true preferences (the existing `preference`
+context hit rate is already only 53.3%). (b) `promptOverride` accepts a function
+`(enrichedJob) => string` invoked AFTER `relatedActive` resolution, and
+`relatedActive` prioritizes active non-secret memories from the same
+conversation session alongside lexical matches and recent items; a test asserts
+`conversationPrompt` receives the real related ids. (c) `promote` of a decided
+memory archives earlier matching `unresolved` items that discuss the superseded
+plan (or are explicitly named by `supersedesMemoryId`), setting `supersededBy`
+and `reason: "retired"` with `resolvedUnresolved: true` so `undo` restores them;
+unrelated undecided items are untouched. (d) `recordConversationTurn` writes
+session-wide monotonic locators (`${session}#${priorSessionEvidence + index}`)
+instead of per-batch `#0..n` so separate batches never share a locator; full
+owner text beyond the 600-character evidence cap is recovered from the turn
+ledger in `read_source_context`.
+
+**Evidence.** Baseline (`2d8f1ee`) public LoCoMo full 10-conversation run
+(1,444 non-adversarial cat 1/2/4 questions, real `MdMemoryStore.recall`): holdout
+8 conversations `recallAll@6` was 35.6% and `recallAll@16` was 44.1%, mean recall
+latency 25.1ms p50 23.4ms. In our first live-model mining A/B on 8 held-out-domain
+scenarios (15 checks, domains disjoint from the 4 few-shot topics), after-prompt
+scored **10/15 (66.7%) — worse than before's 12/15 (80.0%)** — because
+`ConversationMemoryWorker` called `conversationPrompt(job)` before `extractRaw`
+resolved `relatedActiveMemories` and set `promptIncludesRelated: true`, so the
+prompt rendered `Related active memories: - (none)` on every correction and the
+model could neither set `supersedesMemoryId` nor preserve unchanged conditions.
+After switching `promptOverride` to a function of the enriched job, live A/B rose
+to **14/15 (93.3%)**; the one remaining miss was the settled-unresolved case
+("consider evening" stayed active after "decided: evening"), which item (c) fixes
+deterministically and is locked by a unit test with undo.
+
+**Alternatives rejected.** (a) Global score floor (e.g. >= 0.45) to make
+abstention return `[]`. Rejected: measured abstention median 0.434 overlaps
+normal questions' bottom quartile; LongMemEval recall would regress. (b) Full
+Porter stemming including `-ing`. Rejected in favour of plural-only variants
+to avoid `meeting` -> `meet` false matches; stem `-ing` is deferred unless
+measured positive on held-out data. (c) Auto-archiving ALL older unresolved
+memories on any promotion. Rejected: unrelated open questions (e.g. weekend
+yoga) must remain open; restricted to shared-subject/plan overlap with versioned
+undo. (d) Redistributing LoCoMo dialogue JSON inside the MIT repo. Rejected: LoCoMo
+is CC BY-NC 4.0; the runner downloads/verifies pinned SHA-256
+`79fa87e9...` outside the repo and commits only selection indices and manifest metadata.
+
+**Reversal condition.** (a) Revert or adjust the scoring blend if LongMemEval
+500-instance `recallAll@10` or `context.hitRate` drops below baseline
+(84.7% / 91.7% on `2d8f1ee`) or if preference `context.hitRate` falls below 53.3%.
+(b) If `priorSessionEvidence` locator counting ever races under concurrent
+session writers (duplicate locators detected in journal audit), switch locator
+suffix to a UUIDv7/monotonic journal sequence instead of a count. (c) If traces
+show `resolveSettledUnresolvedUnlocked` archives an unrelated open question
+(false positive > 2% of unresolved items in audit sample), narrow `aboutOldPlan`
+to explicit `supersedesMemoryId` links only.
+
+## 2026-12-23 — Inline `propose_work_plan` (`wait: true`) loads persisted WorkerSettings and honors step `sourceWorkspace`
+
+**Decision.** When `KernelToolsOptions.loadSettings` and `options.settings` are
+both omitted, `propose_work_plan({ wait: true })` loads `CloneSettings` from
+`new WorkerSettingsStore(resolveClonePaths({ dataDirectory }).legacyAgentsFile).get()`
+(falling back to undefined/default profiles on read failure). In
+`executeQueryRunInline`, when `options.sourceWorkspace` is set and differs from
+`options.workspacePath`, the runtime assembly's `workspacePath` is aligned to
+`sourceWorkspace` and `sourceWorkspace` is forwarded in `QueryWorkflowOptions`
+so step scope validation and worker cwd agree.
+
+**Evidence.** Code review on `b41b5bf` found two live wiring gaps: (1)
+`nativeTools` calls `kernelToolDefinitions` without `settings` or `loadSettings`,
+so every production inline plan fell back to `defaultWorkerProfiles()` and ignored
+the owner's configured worker profiles; (2) in `kernel-tools.ts`, the inline
+options passed `options.workspacePath` whenever defined, which took precedence
+over `sourceWorkspace`, so `runtime` could assemble with the main checkout cwd
+while steps carried `sourceWorkspace` worktree paths.
+
+**Alternatives rejected.** (a) Leave it to callers to always pass `settings`.
+Rejected: native main agent is the main production caller and did not pass it.
+(b) Require `sourceWorkspace === options.workspacePath` and throw on mismatch
+like `runQuery` does. Rejected for inline runs whose steps already carry
+`sourceWorkspace` on each step; aligning cwd to `sourceWorkspace` is sufficient
+and less disruptive.
+
+**Reversal condition.** Revert if inline runs resolve a different workspace
+than the persisted plan's steps in tests (`plan.created` step `sourceWorkspace`
+vs executed worker cwd), or if loading `WorkerSettingsStore` slows inline tool
+execution by > 50ms.
