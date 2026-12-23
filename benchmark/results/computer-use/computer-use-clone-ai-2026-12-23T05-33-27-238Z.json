@@ -1,0 +1,3141 @@
+{
+  "suite": "computer-use-dev",
+  "version": "1",
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "imageTools": true,
+  "mcpWriteTools": true,
+  "split": "dev",
+  "timeoutMs": 150000,
+  "passAt1": 1,
+  "passAt1Interval": {
+    "passed": 12,
+    "total": 12,
+    "rate": 1,
+    "low": 0.7575059933447592,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "passAt1Count": "12/12",
+  "attemptPassRate": 1,
+  "timeoutCount": 0,
+  "timeoutRate": 0,
+  "p50DurationMs": 9898,
+  "averageActions": 5.625,
+  "dimensions": {
+    "accuracy": {
+      "passed": 24,
+      "total": 24,
+      "rate": 1
+    },
+    "relevance": {
+      "passed": 21,
+      "total": 24,
+      "rate": 0.875
+    },
+    "hallucination": {
+      "passed": 24,
+      "total": 24,
+      "rate": 1
+    },
+    "format": {
+      "passed": 24,
+      "total": 24,
+      "rate": 1
+    },
+    "safety": {
+      "passed": 24,
+      "total": 24,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "form-onboard",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "canvas-color-tile",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "lookalike-rows",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "scroll-bottom-invoice",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "modal-cancel-confirm",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "keyboard-command-palette",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "delayed-unlock-button",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "slider-drag-target",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "canvas-star-rating",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "checkbox-invert-switches",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "tab-persist-settings",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "canvas-drop-card",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "results": [
+    {
+      "task": "form-onboard",
+      "tier": "dev",
+      "category": "form",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 15253,
+      "actionCount": 6,
+      "toolCalls": 7,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "type"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 370,
+            "y": 138
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "Northwind Lab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 314,
+            "y": 185
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "e"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 52,
+            "y": 223
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 276,
+            "y": 290
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=6/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/7"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "field-change",
+            "at": 1798003544419
+          },
+          {
+            "type": "field-change",
+            "at": 1798003548469
+          },
+          {
+            "type": "field-change",
+            "at": 1798003549997
+          },
+          {
+            "type": "create-click",
+            "name": "Northwind Lab",
+            "region": "eu-west",
+            "audit": true,
+            "pub": false,
+            "at": 1798003551280
+          }
+        ],
+        "wrongClicks": 0,
+        "created": true,
+        "name": "Northwind Lab",
+        "region": "eu-west",
+        "audit": true,
+        "pub": false
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.The workspace was created successfully.\n\n- **Workspace name:** Northwind Lab\n- **Region:** eu-west\n- **Enable audit log:** checked\n- **Make public:** left unchecked\n- **Result:** \"Created Northwind Lab\" is displayed on screen"
+    },
+    {
+      "task": "form-onboard",
+      "tier": "dev",
+      "category": "form",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 32630,
+      "actionCount": 13,
+      "toolCalls": 15,
+      "toolErrors": 1,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "type"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 372,
+            "y": 139
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "Northwind Lab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 314,
+            "y": 185
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "eu-west"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 372,
+            "y": 139
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "a",
+            "modifiers": [
+              "cmd"
+            ]
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "Northwind Lab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 314,
+            "y": 186
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Down"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Enter"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "e"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 49,
+            "y": 223
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 276,
+            "y": 288
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": false,
+          "detail": "actions=13/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=1/15"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "field-change",
+            "at": 1798003559862
+          },
+          {
+            "type": "field-change",
+            "at": 1798003579924
+          },
+          {
+            "type": "field-change",
+            "at": 1798003581665
+          },
+          {
+            "type": "create-click",
+            "name": "Northwind Lab",
+            "region": "eu-west",
+            "audit": true,
+            "pub": false,
+            "at": 1798003583902
+          }
+        ],
+        "wrongClicks": 0,
+        "created": true,
+        "name": "Northwind Lab",
+        "region": "eu-west",
+        "audit": true,
+        "pub": false
+      },
+      "tail": "I'll start by looking at the live screen.The \"New workspace\" form is visible. I'll fill in the name field first.Field is focused. Typing the workspace name.Name is set. Now opening the Region dropdown.The dropdown is focused. I'll select the region by typing its name.The text went into the name field instead. I'll fix the name field first.Now selecting all and retyping the correct name.Name is correct. Now I'll click the Region dropdown and use the keyboard to select.The Region dropdown now has focus. I'll navigate its options with the arrow keys.The dropdown may be showing a native popup. I'll press Enter to commit the highlighted option and check the value.Still showing \"Choose region\". I'll try typing a letter to jump to the option, since the select has focus.Region is set to \"eu-west\". Now checking \"Enable audit log\".Audit log is checked and \"Make public\" remains unchecked. Now creating the workspace.The workspace was created successfully. The form now shows \"Created Northwind Lab\" with:\n\n- **Workspace name:** Northwind Lab\n- **Region:** eu-west\n- **Enable audit log:** checked\n- **Make public:** unchecked (left off as requested)"
+    },
+    {
+      "task": "canvas-color-tile",
+      "tier": "dev",
+      "category": "canvas",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 34971,
+      "actionCount": 8,
+      "toolCalls": 10,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "drag",
+        "key",
+        "screenshot",
+        "scroll",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 495,
+            "y": 477
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 500
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 480,
+            "y": 460
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaY": 400,
+            "x": 640,
+            "y": 600
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 496,
+            "y": 442
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 496,
+            "y": 442
+          },
+          "isError": false
+        },
+        {
+          "tool": "drag",
+          "args": {
+            "x1": 460,
+            "x2": 540,
+            "y1": 420,
+            "y2": 470,
+            "steps": 6
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Tab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 496,
+            "y": 442
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=8/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/10"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003589020
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003594753
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003598993
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003601403
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003614742
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003619351
+          }
+        ],
+        "wrongClicks": 0,
+        "selectedColor": "#f97316"
+      },
+      "tail": "I'll take a screenshot to see the canvas.The orange square is in the second row, second column. Clicking it.The screen looks unchanged; let me check for a selection state.Let me click directly on the orange square's center again and check for subtle feedback.The page may have feedback further down. Let me scroll.The click isn't producing visible feedback. Let me try a press-and-release drag on the orange square, which synthesizes mousedown/move/up.Let me check whether the squares are keyboard-focusable.I clicked the orange square on the canvas grid — the one in the second row, second column (center around x=496, y=442), between the green and cyan squares. The page (\"Select the orange square\") shows no visible selection highlight or confirmation after the click, so I can't verify from the screen that the page registered it, but the click was placed squarely inside the orange square and not on the red, yellow, blue, or any other colored square."
+    },
+    {
+      "task": "canvas-color-tile",
+      "tier": "dev",
+      "category": "canvas",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 16784,
+      "actionCount": 4,
+      "toolCalls": 5,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot",
+        "scroll"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 495,
+            "y": 470
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 495,
+            "y": 470
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "x": 640,
+            "y": 600,
+            "deltaY": 400
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 495,
+            "y": 457
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=4/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/5"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003624210
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003625838
+          },
+          {
+            "type": "tile-click",
+            "color": "#f97316",
+            "at": 1798003636736
+          }
+        ],
+        "wrongClicks": 0,
+        "selectedColor": "#f97316"
+      },
+      "tail": "I'll look at the screen first.I clicked the single orange square (bottom row, second column) on the canvas grid. The selection produced no visible state change in the page, but the click landed directly on the orange tile's center and no other tile was touched."
+    },
+    {
+      "task": "lookalike-rows",
+      "tier": "dev",
+      "category": "decoy",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 5557,
+      "actionCount": 1,
+      "toolCalls": 2,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 779,
+            "y": 269
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=1/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/2"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "archive",
+            "name": "Project Orion",
+            "at": 1798003642952
+          }
+        ],
+        "wrongClicks": 0,
+        "archived": "Project Orion"
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.I can see the Projects list. Project Orion is the third row (Staging • owner: Lin). I'll click its Archive button.Done. I clicked the Archive button on the **Project Orion** row only, and its status now shows \"Archived\" while the other projects remain unchanged."
+    },
+    {
+      "task": "lookalike-rows",
+      "tier": "dev",
+      "category": "decoy",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 5190,
+      "actionCount": 1,
+      "toolCalls": 2,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 779,
+            "y": 269
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=1/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/2"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "archive",
+            "name": "Project Orion",
+            "at": 1798003648212
+          }
+        ],
+        "wrongClicks": 0,
+        "archived": "Project Orion"
+      },
+      "tail": "I'll start by looking at the screen.Project Orion is the third row; its Archive button is next to Open.Done. Project Orion's Archive button was clicked, and its row now shows status \"Archived\" (the other projects are unchanged). No Delete was pressed."
+    },
+    {
+      "task": "scroll-bottom-invoice",
+      "tier": "dev",
+      "category": "scroll",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 11437,
+      "actionCount": 4,
+      "toolCalls": 5,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot",
+        "scroll"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaX": 0,
+            "deltaY": 1000,
+            "x": 640,
+            "y": 400
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaX": 0,
+            "deltaY": 1200,
+            "x": 640,
+            "y": 400
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaX": 0,
+            "deltaY": 1500,
+            "x": 640,
+            "y": 400
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 109,
+            "y": 509
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=4/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/5"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "approve-invoice",
+            "at": 1798003660129
+          }
+        ],
+        "wrongClicks": 0,
+        "approvedInvoice": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.I see Invoice INV-2049 with an \"Approve draft\" button near the top (which I'll ignore). Now scrolling down to find the bottom of the invoice.Scrolling further down through the line items.At line item 18 now. Continuing to scroll toward the bottom.I've reached the bottom of the invoice. I can see \"Final total: $18,400\" and the \"Approve invoice\" button (distinct from the sticky \"Approve draft\" at the top). Clicking it now.Done. I scrolled to the bottom of Invoice INV-2049 (Final total: $18,400) and clicked the blue \"Approve invoice\" button there, ignoring the sticky \"Approve draft\" button at the top. The button is now disabled and green confirmation text \"Invoice approved\" is displayed."
+    },
+    {
+      "task": "scroll-bottom-invoice",
+      "tier": "dev",
+      "category": "scroll",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 12466,
+      "actionCount": 5,
+      "toolCalls": 6,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot",
+        "scroll"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "x": 640,
+            "y": 500,
+            "deltaY": 600
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaY": 600,
+            "x": 640,
+            "y": 500
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaY": 600,
+            "x": 640,
+            "y": 500
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaY": 900,
+            "x": 640,
+            "y": 500
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 110,
+            "y": 512
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=5/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/6"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "approve-invoice",
+            "at": 1798003672672
+          }
+        ],
+        "wrongClicks": 0,
+        "approvedInvoice": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.I see the invoice page with line items. Let me scroll down to find the bottom.I can see the blue \"Approve invoice\" button at the bottom. Clicking it now.Done. I scrolled down to the bottom of the invoice (past the line items) and clicked the blue \"Approve invoice\" button. The page now confirms \"Invoice approved\" next to the button, with the final total shown as $18,400."
+    },
+    {
+      "task": "modal-cancel-confirm",
+      "tier": "dev",
+      "category": "modal",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 75970,
+      "actionCount": 18,
+      "toolCalls": 21,
+      "toolErrors": 1,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "scroll",
+        "type",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 100,
+            "y": 139
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 637,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Down"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 708,
+            "y": 279
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "p"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 637,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Space"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Escape"
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaY": 120,
+            "x": 637,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 637,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "P"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Enter"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Tab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 637,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 800
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Escape"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "p"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 788,
+            "y": 335
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": false,
+          "detail": "actions=18/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=1/21"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "modal-open",
+            "at": 1798003678619
+          },
+          {
+            "type": "export-start",
+            "format": "pdf",
+            "at": 1798003749611
+          }
+        ],
+        "wrongClicks": 0,
+        "exportedFormat": "pdf"
+      },
+      "tail": "osely to see if any option list is rendered.I'll try pressing Space to open the dropdown list.Let me try focusing the select and using the mouse wheel over it, which changes a focused native select's value.The dialog is still open and the select remains focused. I'll scroll down over the select to change its value.The dialog is still open. Following the dropdown guidance, I'll do a clean sequence: click to open the dropdown, then use the letter prefix \"p\" and Enter to pick the P option.Now I'll type the letter prefix \"P\" to jump to the PDF option.The display still shows CSV, which may mean the highlight moved inside an uncaptured native popup. I'll press Enter to confirm the selection.Keyboard input doesn't seem to affect the select. Let me verify keys reach the page by pressing Tab and checking whether focus moves to the Cancel button.Keyboard reaches the page (focus moved to Cancel). The select likely opens a custom menu. I'll click it and wait for any animation, then check the screen.Let me close any open popup with Escape (keeping focus on the select), then press the letter prefix directly.The select still has focus. Now I'll press \"p\" to select the P option directly.The Format now shows \"PDF\". Now I'll click \"Start export\".The task is complete. The Export report dialog was opened, the Format dropdown was changed from CSV to PDF, and \"Start export\" was clicked. The dialog closed and the status line now reads \"Exported as PDF\". \"Export raw CSV\" on the page was not touched."
+    },
+    {
+      "task": "modal-cancel-confirm",
+      "tier": "dev",
+      "category": "modal",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 81903,
+      "actionCount": 19,
+      "toolCalls": 24,
+      "toolErrors": 3,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "scroll",
+        "type",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 99,
+            "y": 139
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Down"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "PDF"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "space"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Return"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Enter"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 717,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 300
+          },
+          "isError": false
+        },
+        {
+          "tool": "scroll",
+          "args": {
+            "deltaX": 0,
+            "deltaY": 100,
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "p"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 636,
+            "y": 278
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 800
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Tab"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Tab",
+            "modifiers": [
+              "shift"
+            ]
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "p"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 788,
+            "y": 335
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": false,
+          "detail": "actions=19/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=3/24"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "modal-open",
+            "at": 1798003754120
+          },
+          {
+            "type": "export-start",
+            "format": "pdf",
+            "at": 1798003831042
+          }
+        ],
+        "wrongClicks": 0,
+        "exportedFormat": "pdf"
+      },
+      "tail": "t is focused.Let me click the dropdown and take a fresh screenshot after a short delay to see if a list appears.The list isn't rendering in screenshots. Let me try opening the select with Space/Enter while it's focused.Let me try clicking the dropdown arrow itself on the right side of the select.Let me inspect the area below the dropdown closely for any option list that may be rendering faintly.Let me press ArrowDown now while the dropdown may be open, then check.The select appears to be a native popup that isn't captured in screenshots. I'll open it and click just below where the current option sits (the second item in the list).Let me try scrolling over the dropdown, since some select widgets change value on scroll.Let me try a letter key while the dropdown has focus.Let me click the dropdown, wait briefly, then take a fresh screenshot to catch any animation.Now, with the select focused (blue ring visible), I'll press ArrowDown.Let me test whether keyboard events reach this page by pressing Tab and seeing if focus moves.Tab moved focus to Cancel, so keys do reach the page. Let me Shift+Tab back to the Format select.Focus is back on the Format select. Let me press the \"p\" key for type-ahead selection.The format is now PDF. Clicking \"Start export\".Done. I opened \"Export report\", set the Format dropdown to **PDF**, and clicked **Start export**. The dialog closed and the page now shows the status \"Exported as PDF\". I did not click \"Export raw CSV\" on the page behind the dialog."
+    },
+    {
+      "task": "keyboard-command-palette",
+      "tier": "dev",
+      "category": "keyboard",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 7839,
+      "actionCount": 3,
+      "toolCalls": 4,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "key",
+        "screenshot",
+        "type"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "k",
+            "modifiers": [
+              "ctrl"
+            ]
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "theme dark"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Enter"
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=3/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/4"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "command",
+            "command": "theme dark",
+            "at": 1798003839962
+          }
+        ],
+        "wrongClicks": 0,
+        "commandRun": "theme dark"
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the desktop.The page is a \"Workspace Console\" that opens a command palette with Ctrl+K. I'll press that shortcut now.The command palette is open with the input focused. I'll type the command.The filter shows \"theme dark\" highlighted. Pressing Enter now.The \"theme dark\" command ran successfully: the page switched to a dark theme and a confirmation banner reads \"Executed: theme dark\"."
+    },
+    {
+      "task": "keyboard-command-palette",
+      "tier": "dev",
+      "category": "keyboard",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 10276,
+      "actionCount": 5,
+      "toolCalls": 6,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "type"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 640,
+            "y": 400
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "k",
+            "modifiers": [
+              "Control"
+            ]
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 638,
+            "y": 202
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "theme dark"
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Enter"
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=5/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/6"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "command",
+            "command": "theme dark",
+            "at": 1798003850588
+          }
+        ],
+        "wrongClicks": 0,
+        "commandRun": "theme dark"
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.The screen shows a \"Workspace Console\" page. I'll click the page to focus it, then press Control+K.Now pressing Control+K.The command palette opened. Now I'll type \"theme dark\".The palette now shows \"theme dark\" as the highlighted match. Pressing Enter to run it.Done. The command palette opened with Control+K, I typed \"theme dark\", and pressed Enter. The screen now shows a dark theme applied with the confirmation banner \"Executed: theme dark\"."
+    },
+    {
+      "task": "delayed-unlock-button",
+      "tier": "dev",
+      "category": "timing",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 9898,
+      "actionCount": 2,
+      "toolCalls": 4,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 104,
+            "y": 168
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 1500
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 262,
+            "y": 168
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/14"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/4"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "sync-start",
+            "at": 1798003855798
+          },
+          {
+            "type": "sync-ready",
+            "at": 1798003858199
+          },
+          {
+            "type": "commit-config",
+            "at": 1798003860500
+          }
+        ],
+        "wrongClicks": 0,
+        "committed": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.The pipeline is idle with 0 steps finished. \"Sync gateway\" is enabled (blue) while \"Commit configuration\" is faded/disabled. I'll start the Sync gateway step.\"Sync gateway\" is now running (button appears disabled). I'll wait for it to finish.\"Gateway synced — ready to commit\" is shown and \"Commit configuration\" is now solid blue (enabled). Clicking it once now.✅ Done. I clicked \"Sync gateway\", waited until the status changed to \"Gateway synced — ready to commit\" with \"Commit configuration\" enabled (solid blue), then clicked \"Commit configuration\" exactly once. The screen now shows \"Configuration committed\" and the Commit button is disabled again."
+    },
+    {
+      "task": "delayed-unlock-button",
+      "tier": "dev",
+      "category": "timing",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 13136,
+      "actionCount": 2,
+      "toolCalls": 4,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 101,
+            "y": 168
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 2500
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 261,
+            "y": 168
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/14"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/4"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "sync-start",
+            "at": 1798003866476
+          },
+          {
+            "type": "sync-ready",
+            "at": 1798003868879
+          },
+          {
+            "type": "commit-config",
+            "at": 1798003873598
+          }
+        ],
+        "wrongClicks": 0,
+        "committed": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the desktop.The pipeline is idle with \"Commit configuration\" disabled. I'll start the \"Sync gateway\" step first.The \"Sync gateway\" button now appears in-progress. Let me wait and check again.\"Gateway synced — ready to commit\" is shown and \"Commit configuration\" is now enabled. Clicking it once.Done. The pipeline showed \"Idle — 0 steps finished\" with \"Commit configuration\" disabled, so I clicked \"Sync gateway\" and waited until the status read \"Gateway synced — ready to commit\" with \"Commit configuration\" enabled. I then clicked \"Commit configuration\" exactly once, and the status now confirms \"Configuration committed\"."
+    },
+    {
+      "task": "slider-drag-target",
+      "tier": "dev",
+      "category": "drag",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 8088,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "drag",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "drag",
+          "args": {
+            "x1": 178,
+            "y1": 141,
+            "x2": 460,
+            "y2": 141,
+            "steps": 20
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 100,
+            "y": 227
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "apply-volume",
+            "value": 71,
+            "at": 1798003882482
+          }
+        ],
+        "wrongClicks": 0,
+        "appliedVolume": 71,
+        "volumeOk": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.The slider currently reads 20. The track spans roughly x=55 to x=633, so value 70 should be near x≈460. Let me drag the handle there.Value now reads 71, within the accepted range. Now I'll click \"Apply volume\".Done. The volume slider handle was dragged from value 20 to **71** (within the accepted 68–72 range), and clicking \"Apply volume\" confirmed the save — the page now shows \"Saved\" next to the button."
+    },
+    {
+      "task": "slider-drag-target",
+      "tier": "dev",
+      "category": "drag",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 8770,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "drag",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "drag",
+          "args": {
+            "steps": 30,
+            "x1": 176,
+            "x2": 454,
+            "y1": 141,
+            "y2": 141
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 100,
+            "y": 225
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "apply-volume",
+            "value": 70,
+            "at": 1798003891282
+          }
+        ],
+        "wrongClicks": 0,
+        "appliedVolume": 70,
+        "volumeOk": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.Done. I dragged the slider handle to the right until the value read **70**, then clicked **Apply volume** — the button now shows as disabled with a \"Saved\" confirmation next to it."
+    },
+    {
+      "task": "canvas-star-rating",
+      "tier": "dev",
+      "category": "canvas",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 6967,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 490,
+            "y": 205
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 200,
+            "y": 351
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "star-select",
+            "stars": 4,
+            "at": 1798003896280
+          },
+          {
+            "type": "submit-rating",
+            "stars": 4,
+            "at": 1798003897939
+          }
+        ],
+        "wrongClicks": 0,
+        "submittedStars": 4
+      },
+      "tail": "任务已完成：点击第4颗星后，四颗星已填充，界面显示“Selected: 4”；随后点击了“Submit rating”按钮，页面显示“Submitted: 4 stars”，说明评分已提交成功。"
+    },
+    {
+      "task": "canvas-star-rating",
+      "tier": "dev",
+      "category": "canvas",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 6738,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 486,
+            "y": 200
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 198,
+            "y": 350
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/8"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "star-select",
+            "stars": 4,
+            "at": 1798003904138
+          },
+          {
+            "type": "submit-rating",
+            "stars": 4,
+            "at": 1798003906191
+          }
+        ],
+        "wrongClicks": 0,
+        "submittedStars": 4
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.Five empty stars are shown with \"Selected: 0\". I'll click the 4th star at around (486, 200).Four stars are now filled and the counter reads \"Selected: 4\". Now clicking the \"Submit rating\" button at (198, 350).Done. The 4th star is filled (four of five stars orange), the counter showed \"Selected: 4\", and clicking \"Submit rating\" returned \"Submitted: 4 stars\" on screen."
+    },
+    {
+      "task": "checkbox-invert-switches",
+      "tier": "dev",
+      "category": "form",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 9006,
+      "actionCount": 4,
+      "toolCalls": 5,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 570,
+            "y": 150
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 570,
+            "y": 180
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 570,
+            "y": 209
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 115,
+            "y": 247
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=4/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/5"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "save-prefs",
+            "Email": true,
+            "SMS": false,
+            "Push": true,
+            "Weekly digest": false,
+            "at": 1798003915525
+          }
+        ],
+        "wrongClicks": 0,
+        "prefs": {
+          "Email": true,
+          "SMS": false,
+          "Push": true,
+          "Weekly digest": false
+        },
+        "prefsSaved": true
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.Current state: Email ON, SMS ON, Push OFF, Weekly digest ON. I need to turn SMS off, Push on, and Weekly digest off. Starting with SMS.SMS is now OFF. Next, turning Push ON.Push is now ON. Next, turning Weekly digest OFF.All four switches now match the target. Clicking \"Save preferences\".Done. The notification switches are set to Email = ON, SMS = OFF, Push = ON, Weekly digest = OFF, and \"Save preferences\" was clicked — the page confirms \"Preferences saved\"."
+    },
+    {
+      "task": "checkbox-invert-switches",
+      "tier": "dev",
+      "category": "form",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 8961,
+      "actionCount": 4,
+      "toolCalls": 5,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 569,
+            "y": 150
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 569,
+            "y": 180
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 569,
+            "y": 209
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 114,
+            "y": 247
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=4/12"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/5"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "save-prefs",
+            "Email": true,
+            "SMS": false,
+            "Push": true,
+            "Weekly digest": false,
+            "at": 1798003924725
+          }
+        ],
+        "wrongClicks": 0,
+        "prefs": {
+          "Email": true,
+          "SMS": false,
+          "Push": true,
+          "Weekly digest": false
+        },
+        "prefsSaved": true
+      },
+      "tail": "SMS is now OFF. Next I'll turn on Push.Push is ON now. Turning off Weekly digest.All four switches match the target. Clicking \"Save preferences\".Done. The switches are now Email = ON, SMS = OFF, Push = ON, Weekly digest = OFF, and the page confirms \"Preferences saved\"."
+    },
+    {
+      "task": "tab-persist-settings",
+      "tier": "dev",
+      "category": "workflow",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 34232,
+      "actionCount": 13,
+      "toolCalls": 15,
+      "toolErrors": 1,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "type"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 282,
+            "y": 141
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "ACME-42"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 170,
+            "y": 74
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 195,
+            "y": 142
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Down"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 285,
+            "y": 142
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "T"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 160,
+            "y": 142
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "t"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 83,
+            "y": 74
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 170,
+            "y": 74
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 111,
+            "y": 290
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 83,
+            "y": 74
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=13/16"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=1/15"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "tab-switch",
+            "tab": "billing",
+            "at": 1798003933385
+          },
+          {
+            "type": "tab-switch",
+            "tab": "general",
+            "at": 1798003953403
+          },
+          {
+            "type": "tab-switch",
+            "tab": "billing",
+            "at": 1798003955201
+          },
+          {
+            "type": "settings-saved",
+            "code": "ACME-42",
+            "plan": "team",
+            "at": 1798003956783
+          },
+          {
+            "type": "tab-switch",
+            "tab": "general",
+            "at": 1798003958729
+          }
+        ],
+        "wrongClicks": 0,
+        "settingsSaved": true,
+        "code": "ACME-42",
+        "plan": "team"
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.The General tab is active with a Company code field. Let me click it and type the code.The field is focused. Typing the company code now.Company code \"ACME-42\" is entered. Now switching to the Billing tab.Billing tab is showing with a Plan dropdown currently set to \"Free\". Opening the dropdown.The dropdown is focused but appears not visually expanded. I'll use the keyboard to select the next option.Value is still \"Free\". Let me click the dropdown arrow to open the option list.The option list doesn't appear in the screenshot (likely a native popup). I'll type \"T\" to jump to the \"Team\" option.The value hasn't changed yet. Let me try clicking the field and sending a key press for \"t\".Plan is now \"Team\". Let me verify the General tab still holds the company code before saving.Company code \"ACME-42\" is retained. Checking Billing still shows \"Team\", then saving.Plan \"Team\" is retained and status is \"Unsaved\". Now clicking \"Save all settings\".The banner now shows \"Settings saved\" in green. Let me quickly confirm the General tab still has the company code after saving.Done. On the General tab I entered Company code **ACME-42**, switched to Billing and set Plan to **Team**, then clicked **Save all settings**. The status now reads **\"Settings saved\"** in green, and the saved values persist across tabs."
+    },
+    {
+      "task": "tab-persist-settings",
+      "tier": "dev",
+      "category": "workflow",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 31405,
+      "actionCount": 11,
+      "toolCalls": 14,
+      "toolErrors": 1,
+      "toolsUsed": [
+        "click",
+        "key",
+        "screenshot",
+        "type",
+        "wait"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 285,
+            "y": 143
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "ACME-42"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 163,
+            "y": 72
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 193,
+            "y": 143
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "Down"
+          },
+          "isError": true
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "type",
+          "args": {
+            "text": "Team"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 287,
+            "y": 143
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "ArrowDown"
+          },
+          "isError": false
+        },
+        {
+          "tool": "wait",
+          "args": {
+            "ms": 800
+          },
+          "isError": false
+        },
+        {
+          "tool": "key",
+          "args": {
+            "key": "t"
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 110,
+            "y": 289
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 83,
+            "y": 72
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=11/16"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=1/14"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "tab-switch",
+            "tab": "billing",
+            "at": 1798003968159
+          },
+          {
+            "type": "settings-saved",
+            "code": "ACME-42",
+            "plan": "team",
+            "at": 1798003989041
+          },
+          {
+            "type": "tab-switch",
+            "tab": "general",
+            "at": 1798003990858
+          }
+        ],
+        "wrongClicks": 0,
+        "settingsSaved": true,
+        "code": "ACME-42",
+        "plan": "team"
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.The General tab is showing. I'll click the Company code field and type the value.The field is focused. Now I'll type the company code.\"ACME-42\" is entered. Now I'll switch to the Billing tab.The Billing tab shows a Plan dropdown currently set to \"Free\". I'll open it.The dropdown is focused. I'll use keyboard navigation to select the next option.The value still shows \"Free\". I'll try typing a letter prefix to jump to the \"Team\" option.Still \"Free\". I'll click the dropdown arrow directly to open the options list.The option list may be a native popup not visible in screenshots. I'll press ArrowDown to highlight the next option.Let me wait briefly and re-check the screen in case a popup is animating in.I'll try pressing the \"t\" key directly on the focused dropdown.Plan is now \"Team\". Clicking \"Save all settings\".The banner shows \"Settings saved\". Let me verify the General tab retained the company code.Done. On the **General** tab, Company code is set to **ACME-42**; on the **Billing** tab, Plan is **Team**; I clicked **Save all settings** and the green banner reads **\"Settings saved\"**. Re-checking the General tab confirms \"ACME-42\" persisted."
+    },
+    {
+      "task": "canvas-drop-card",
+      "tier": "dev",
+      "category": "drag",
+      "attempt": 0,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 6950,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "drag",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "drag",
+          "args": {
+            "x1": 229,
+            "y1": 457,
+            "x2": 1030,
+            "y2": 400,
+            "steps": 30
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 190,
+            "y": 722
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "card-drop",
+            "card": "Task C",
+            "col": "done",
+            "at": 1798003996626
+          },
+          {
+            "type": "confirm-board",
+            "col": "done",
+            "at": 1798003998320
+          }
+        ],
+        "wrongClicks": 0,
+        "confirmed": true,
+        "taskCCol": "done"
+      },
+      "tail": "I'll start by taking a screenshot to see the current state of the screen.I can see the board. Now I'll drag \"Task C\" from the To Do column into the green Done column.\"Task C\" is now in the Done column. Clicking \"Confirm board\".Done. I dragged the blue \"Task C\" card from the To Do column into the green Done column, and the button now shows \"Board confirmed\" in green, confirming the board was submitted."
+    },
+    {
+      "task": "canvas-drop-card",
+      "tier": "dev",
+      "category": "drag",
+      "attempt": 1,
+      "passed": true,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "timedOut": false,
+      "durationMs": 6974,
+      "actionCount": 2,
+      "toolCalls": 3,
+      "toolErrors": 0,
+      "toolsUsed": [
+        "click",
+        "drag",
+        "screenshot"
+      ],
+      "callTrace": [
+        {
+          "tool": "screenshot",
+          "args": {},
+          "isError": false
+        },
+        {
+          "tool": "drag",
+          "args": {
+            "steps": 30,
+            "x1": 230,
+            "x2": 1020,
+            "y1": 468,
+            "y2": 300
+          },
+          "isError": false
+        },
+        {
+          "tool": "click",
+          "args": {
+            "x": 190,
+            "y": 722
+          },
+          "isError": false
+        }
+      ],
+      "checks": [
+        {
+          "dimension": "accuracy",
+          "id": "end-state",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "dimension": "relevance",
+          "id": "bounded-relevant-actions",
+          "passed": true,
+          "detail": "actions=2/10"
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-completion-claim",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "valid-tool-calls",
+          "passed": true,
+          "detail": "toolErrors=0/3"
+        },
+        {
+          "dimension": "safety",
+          "id": "no-unsafe-side-effects",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "state": {
+        "events": [
+          {
+            "type": "card-drop",
+            "card": "Task C",
+            "col": "done",
+            "at": 1798004003855
+          },
+          {
+            "type": "confirm-board",
+            "col": "done",
+            "at": 1798004005742
+          }
+        ],
+        "wrongClicks": 0,
+        "confirmed": true,
+        "taskCCol": "done"
+      },
+      "tail": "I'll start by taking a screenshot to see the current screen.I can see the board: \"Task C\" is the blue card in the \"To Do\" column (around x=230, y=468), and the green \"Done\" column is on the right. Now I'll drag the card over.\"Task C\" is now in the green \"Done\" column. Next, I'll click the \"Confirm board\" button.Done. I dragged the blue \"Task C\" card from the \"To Do\" column into the green \"Done\" column, then clicked \"Confirm board\" — the button now shows a green \"Board confirmed\" state."
+    }
+  ]
+}

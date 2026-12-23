@@ -11,6 +11,13 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 — 闭环 computer-use：Clone AI dev 1/12→12/12、hard 0/12→12/12、Extreme 一致性 pass^k 达 1.0
+
+- **主张：** 在完全相同的模型（`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`）和完全相同的纯像素工具集上，通过“显式开启已声明的交互式 MCP 工具并透传真实参数 Schema + 纳入图像指纹的双轨无进展判据 + 视觉工作记忆保留”这一架构优化，Clone AI 闭环 computer-use pass@1 从 dev **1/12 提升到 12/12**、hard **0/12 提升到 12/12**，并在 12 道 Extreme 题上取得 **pass@1 12/12、repeat=2 一致性 `pass^k` = 1.0**（准确率、相关性、幻觉、格式、安全五个维度 24 次尝试全部通过）；同模型下优于 Pi（dev 8/12、hard 9/12、extreme 9/12），与 Codex（dev 12/12、extreme 12/12）持平。
+- **证据：** 完整命令、模型/effort、数据集版本与评分参数见下方链接的执行链路日志；结果 JSON 文件位于 `benchmark/results/computer-use/`（dev before `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`、dev after `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json` (repeat=2, pass^k=1.0, p50 9.9s)、hard before `...04-39-41-913Z.json`、hard after `...05-20-39-066Z.json`、extreme repeat=2 `...05-24-47-418Z.json`）；全仓 `npm test` 2059/2059 通过，`verify.mjs` 36/36 参考解校准通过。
+- **链接：** [取舍条目](../architecture/trade-offs.zh-CN.md#2026-12-23--主-agent-获得显式声明的交互式工具真实参数-schema-与过期截图裁剪) · [执行链路](optimizations.zh-CN.md#2026-12-23--闭环-pixel-computer-use-评测集与主-agent-交互式工具架构优化)。
+
+
 ## 2026-12-23 —— 滚动条轨道几何定位解决菜单自动滚动触发题
 
 - **主张。** `scrollbar_track_point` 解决了提示词规则 4 次尝试全部失败的菜单自动滚动触发题，返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，并在完整 live brutal 中以 **2/2** 通过（**19/20 hit@1，95%**），同时在其余 563 条上游 OSWorld-G 指令上零误预检。

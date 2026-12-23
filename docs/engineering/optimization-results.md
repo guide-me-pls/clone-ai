@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Closed-loop computer-use: Clone AI 1/12→12/12 (dev repeat=2, pass^k 1.0), 0/12→12/12 (hard), pass^k 1.0 on extreme
+
+- **Claim:** on identical model (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`) and the same pixel-only tool set, enabling declared interactive MCP tools with real schemas plus image-aware no-progress detection and visual working memory lifts Clone AI's closed-loop computer-use pass@1 from **1/12 → 12/12** on dev and **0/12 → 12/12** on hard, and reaches **12/12 pass@1 with pass^k = 1.0** on the 12-task extreme tier (24/24 trials passing accuracy, relevance, hallucination, format, and safety), ahead of Pi on the same model (dev 8/12, hard 9/12, extreme 9/12) and on par with Codex (dev 12/12, extreme 12/12).
+- **Evidence:** commands, model/effort, dataset and scoring parameters are recorded in the linked execution chain; result JSON files in `benchmark/results/computer-use/` (`computer-use-clone-ai-2026-12-23T04-34-47-266Z.json` before dev, `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json` after dev, `...04-39-41-913Z.json` before hard, `...05-20-39-066Z.json` after hard, `...05-24-47-418Z.json` after extreme repeat=2); `npm test` 2059/2059 pass, `verify.mjs` 36/36 references pass.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-23--main-agent-gains-declared-interactive-tools-with-real-schemas-and-stale-screenshot-elision) · [execution chain](optimizations.md#2026-12-23--closed-loop-pixel-computer-use-suite-and-main-agent-interactive-tool-architecture).
+
+
 ## 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
 
 - **Claim.** `scrollbar_track_point` resolves the menu auto-scroll trigger case that prompt rules missed **0/4 attempts**, returning `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]` and passing **2/2** in a full live brutal run (**19/20 hit@1, 95%**) with zero false preflight triggers across the other 563 upstream OSWorld-G instructions.
