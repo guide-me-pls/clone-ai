@@ -35,6 +35,8 @@ const DURABLE_SIGNALS: readonly RegExp[] = [
   /(记住|记得|别忘|注意|务必|一定)/,
   /\b(i (prefer|like|hate|always|usually|never|live in|work at|use|plan to|intend to)|remember|from now on|every (week|month|year|day|friday)|my (name|address|team|manager))\b/i,
   /let's stick to|i will from now|my plan is/i,
+  /还没决定|尚未决定|还没定|没想好|还在考虑|正在考虑|犹豫|待定|要不要/,
+  /\b(i'm considering|i am considering|not sure yet|haven't decided|undecided)\b/i,
 ];
 
 /** Pure questions and request-for-search prefixes never state a standing fact on their own. 纯提问及查询请求前缀本身不代表持久陈述。 */

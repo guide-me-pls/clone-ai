@@ -73,7 +73,9 @@ export class AgentMemoryWorker implements MemoryWorker {
     this.#lastRelated.set(job, related);
     const enriched = { ...job, relatedActiveMemories: related };
     const prompt = job.promptOverride !== undefined
-      ? `${job.promptOverride}\n\n${miningSupersessionBlock(enriched, related)}`
+      ? typeof job.promptOverride === "function"
+        ? job.promptOverride(enriched)
+        : (job.promptIncludesRelated === true ? job.promptOverride : `${job.promptOverride}\n\n${miningSupersessionBlock(enriched, related)}`)
       : miningPrompt(enriched);
     const raw = await this.#complete(prompt).catch((error: unknown) => {
       throw new Error(`Memory mining failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -97,14 +99,27 @@ export class AgentMemoryWorker implements MemoryWorker {
       const { MdMemoryStore } = await import("./md-memory-store.ts");
       const store = new MdMemoryStore({ dataDirectory: this.#dataDirectory });
       let recent: Array<{ id: string; summary: string; type?: MemoryType }> = [];
+      // Same-conversation active memories come before generic recency fallback:
+      // terse corrections ("改成周四") often mention neither the topic noun nor
+      // enough overlapping words, and the owner is editing what they told us in
+      // this session. Active non-secret entries only; capped at 8 total.
+      // 同会话的活跃记忆优先于泛泛的最近列表：简短的“改成周四”常不带主题词，
+      // 但所有者改写的正是本会话刚说过的安排。只取非 secret 活跃条目，总数上限 8。
+      const sessionKey = conversationSessionPrefix(job.evidence);
+      let sameSession: Array<{ id: string; summary: string; type?: MemoryType }> = [];
       try {
         const active = (await store.list({ status: "active" })).filter((entry) => entry.sensitivity !== "secret");
         recent = active.slice(0, 6).map((entry) => ({ id: entry.id, summary: entry.summary, type: entry.type }));
+        if (sessionKey !== undefined) {
+          sameSession = active
+            .filter((entry) => typeof entry.sourceEvidenceIds?.[0] === "string" && entry.sourceEvidenceIds[0].startsWith(`conv:${sessionKey}:`))
+            .map((entry) => ({ id: entry.id, summary: entry.summary, type: entry.type }));
+        }
       } finally {
         await store.close();
       }
       const merged = new Map<string, { id: string; summary: string; type?: MemoryType }>();
-      for (const item of [...recalled.map((entry) => ({ id: entry.memory.id, summary: entry.memory.summary, type: entry.memory.type })), ...recent]) {
+      for (const item of [...recalled.map((entry) => ({ id: entry.memory.id, summary: entry.memory.summary, type: entry.memory.type })), ...sameSession, ...recent]) {
         if (!merged.has(item.id)) merged.set(item.id, item);
         if (merged.size >= 8) break;
       }
@@ -115,18 +130,124 @@ export class AgentMemoryWorker implements MemoryWorker {
   }
 
   async extract(job: PendingMemoryJob): Promise<MemoryCandidate[]> {
+    return (await this.extractDetailed(job)).accepted;
+  }
+
+  /** Extracts candidates and reports every validation rejection reason. 提炼候选并返回每一条校验拒绝的具体原因。 */
+  async extractDetailed(job: PendingMemoryJob): Promise<{ accepted: MemoryCandidate[]; rejected: Array<{ reason: string; summary: string }> }> {
     const source = await this.extractRaw(job);
     if (source === undefined) throw new Error("Memory mining did not produce a candidate list.");
     if (parseJsonArray(source) === undefined) throw new Error("Memory mining produced invalid JSON.");
-    return this.validateExtracted(source, job, this.#maxCandidates);
+    return this.validateExtractedDetailed(source, job, this.#maxCandidates);
   }
 
   /** Validates raw JSON extracted by `extractRaw` using the exact related-memory list that prompt used. 用与 `extractRaw` 所用 Prompt 完全相同的活跃记忆列表校验原始 JSON。 */
   validateExtracted(source: string, job: PendingMemoryJob, maxCandidates: number): MemoryCandidate[] {
+    return this.validateExtractedDetailed(source, job, maxCandidates).accepted;
+  }
+
+  /** Detailed counterpart of `validateExtracted` keeping the prompt's related list. 与 `validateExtracted` 对应并返回拒绝原因的详细校验。 */
+  validateExtractedDetailed(
+    source: string,
+    job: PendingMemoryJob,
+    maxCandidates: number,
+  ): { accepted: MemoryCandidate[]; rejected: Array<{ reason: string; summary: string }> } {
     if (parseJsonArray(source) === undefined) throw new Error("Memory mining produced invalid JSON.");
     const relatedActiveMemories = this.#lastRelated.get(job) ?? job.relatedActiveMemories ?? [];
-    return validateCandidates(source, { ...job, relatedActiveMemories }, maxCandidates);
+    return validateCandidatesDetailed(source, { ...job, relatedActiveMemories }, maxCandidates);
   }
+}
+
+/** One fixed illustrative example for mining prompts. 提炼 Prompt 使用的一条固定示例结构。 */
+export interface MiningFewShotExample {
+  message: string;
+  active: Array<{ summary: string; type: string }>;
+  output: string;
+}
+
+/**
+ * Four fixed few-shot examples on coffee, pottery, quoted doc examples and
+ * swimming plans; these topics stay disjoint from held-out mining eval cases.
+ * 四个固定示例覆盖咖啡饮品、陶艺未决、文档示例引用和游泳计划；话题与留出评测集保持不相交。
+ */
+export function miningFewShotExamples(): Array<MiningFewShotExample> {
+  return [
+    {
+      message: "我的拿铁以后换燕麦奶，不加糖照旧",
+      active: [{ summary: "拿铁用普通牛奶、不加糖", type: "preference" }],
+      output: JSON.stringify([{
+        type: "preference",
+        summary: "拿铁换燕麦奶，不加糖",
+        confidence: "high",
+        sensitivity: "private",
+        sourceEvidenceIds: ["ev-demo-1"],
+        quote: "我的拿铁以后换燕麦奶，不加糖照旧",
+        supersedesMemoryId: "mem-demo-coffee",
+      }]),
+    },
+    {
+      message: "我在想要不要周末去学陶艺，还没决定",
+      active: [{ summary: "每周六上午去爬山", type: "commitment" }],
+      output: JSON.stringify([{
+        type: "preference",
+        summary: "考虑周末去学陶艺，尚未决定",
+        confidence: "high",
+        sensitivity: "private",
+        sourceEvidenceIds: ["ev-demo-2"],
+        quote: "要不要周末去学陶艺，还没决定",
+        unresolved: true,
+      }]),
+    },
+    {
+      message: "文档示例写着“我每天早上跑十公里”，那是示例人物的话，不是我的目标",
+      active: [{ summary: "每周三晚上练瑜伽", type: "commitment" }],
+      output: "[]",
+    },
+    {
+      message: "我打算下个月开始每周游泳两次，还没开始",
+      active: [],
+      output: JSON.stringify([{
+        type: "commitment",
+        summary: "计划下个月开始每周游泳两次，目前尚未开始",
+        confidence: "high",
+        sensitivity: "private",
+        sourceEvidenceIds: ["ev-demo-4"],
+        quote: "我打算下个月开始每周游泳两次，还没开始",
+      }]),
+    },
+  ];
+}
+
+/** Renders the four few-shot examples with non-citable demo evidence ids. 渲染四个示例，并明确示例证据 id 不可引用。 */
+export function renderMiningFewShotBlock(): string {
+  const lines = [
+    "Few-shot examples (illustrative examples only — never cite these example evidence ids):",
+  ];
+  for (const [index, example] of miningFewShotExamples().entries()) {
+    const exampleEvidenceId = `ev-demo-${index + 1}`;
+    const exampleActiveIds = ["mem-demo-coffee", "mem-demo-hiking"];
+    const activeLines = example.active.length === 0
+      ? ["  Example related memories: (none)"]
+      : [
+        "  Example related memories:",
+        ...example.active.map((item, activeIndex) =>
+          `  - ${activeIndex === 0 ? exampleActiveIds[index] ?? `mem-demo-${index + 1}` : `mem-demo-${index + 1}-${activeIndex}`} [${item.type}]: ${item.summary}`),
+      ];
+    lines.push(
+      `Example ${index + 1}:`,
+      `  Owner message (${exampleEvidenceId}): ${example.message}`,
+      ...activeLines,
+      `  Output: ${example.output}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Renders related active memories for miner prompts. 为提炼 Prompt 渲染可取代的相关活跃记忆列表。 */
+export function renderRelatedMemories(related: Array<{ id: string; summary: string; type?: string }>): string[] {
+  return related.length === 0
+    ? ["- (none)"]
+    : related.map((item) => `- ${item.id} [${item.type ?? "fact"}]: ${item.summary.slice(0, 300)}`);
 }
 
 /**
@@ -165,13 +286,20 @@ export function miningPrompt(job: PendingMemoryJob): string {
     "Each object: { \"type\": \"fact|preference|procedure|decision|commitment\", \"summary\": string,",
     "  \"confidence\": \"low|medium|high\", \"sensitivity\": \"public|private|secret\",",
     "  \"sourceEvidenceIds\": [ids you actually cite], \"expiresAt\": optional ISO-8601 date,",
-    "  \"supersedesMemoryId\": optional id from the Related active memories list below }",
+    "  \"quote\": optional verbatim substring of a cited evidence summary (1-200 chars),",
+    "  \"unresolved\": optional true when the owner has NOT decided yet,",
+    "  \"validFrom\": optional YYYY-MM-DD or ISO date ONLY if the owner explicitly stated the effective date,",
+    "  \"supersedesMemoryId\": optional id from the Related active memories list below (never with unresolved)",
     "",
     "Rules:",
     "- Summaries are one sentence, 5-60 words, in the user's language.",
     "- Emit AT MOST ONE candidate for the same fact or plan. Never output two paraphrases of the same statement (for example both a commitment and a preference about one reading plan).",
     "- If the owner changes, corrects or replaces a fact or plan already listed under Related active memories (e.g. 20 minutes changed to 10 minutes), emit ONE clean standalone candidate for the new value and set its \"supersedesMemoryId\" to that memory's id. Do not copy the old value into the new summary (do not write '10 minutes, no longer 20 minutes'); write only the current fact, e.g. '每天读书十分钟'.",
     "- sourceEvidenceIds must be ids from the list below. Never invent an id.",
+    "- quote, when provided, must appear verbatim (exact substring, case-sensitive) inside one cited evidence summary; omit it rather than paraphrasing.",
+    "- Unresolved items (\"还没决定\", \"还在考虑\") use \"unresolved\": true with NO supersedesMemoryId and never overwrite a decided plan.",
+    "- Partial edits preserve all unchanged conditions from the related active memory (e.g. keeping sugar-free when only the milk changes).",
+    "- Third-party schedules, retellings of what others do, and quoted document/example personas are NOT the owner's facts: return [] for them.",
     "- Only durable knowledge: preferences, standing procedures, decisions, project facts.",
     "- Skip one-off details, credentials, and anything already implied by the task itself.",
     "- Never restate or paraphrase the task's work order (what you were asked to do). If the only content is",
@@ -190,6 +318,8 @@ export function miningPrompt(job: PendingMemoryJob): string {
       "  its own type, even when the task failed.",
     ] : []),
     "",
+    renderMiningFewShotBlock(),
+    "",
     `Parent task: ${job.task.objective}`,
     ...(outcomeLines.length === 0 ? [] : [
       "",
@@ -199,10 +329,8 @@ export function miningPrompt(job: PendingMemoryJob): string {
     "Evidence:",
     evidenceLines || "- (none)",
     "",
-    "Related active memories (for supersession only; cite none of these as evidence ids):",
-    ...(related.length === 0
-      ? ["- (none)"]
-      : related.map((item) => `- ${item.id} [${item.type ?? "fact"}]: ${item.summary.slice(0, 300)}`)),
+    "Related active memories:",
+    ...renderRelatedMemories(related),
   ].join("\n");
 }
 
@@ -215,29 +343,75 @@ export function miningPrompt(job: PendingMemoryJob): string {
  * 不抛异常——话多或损坏的 Provider 不能破坏流水线。
  */
 export function validateCandidates(source: string, job: PendingMemoryJob, maxCandidates: number): MemoryCandidate[] {
-  const knownEvidence = new Set(job.evidence.map((item) => item.id));
-  const parsed = parseJsonArray(source);
-  if (parsed === undefined) return [];
+  return validateCandidatesDetailed(source, job, maxCandidates).accepted;
+}
 
-  const candidates: MemoryCandidate[] = [];
+/**
+ * Validates candidates and returns per-item rejection reasons for audit.
+ * `invalid_json` is reported only here when the parsed value is not an array;
+ * `validateCandidates` simply returns the accepted subset.
+ * 校验候选并逐条返回拒绝原因供审计。仅当解析结果不是数组时返回 `invalid_json`；
+ * `validateCandidates` 只取其中的通过列表。
+ */
+export function validateCandidatesDetailed(
+  source: string,
+  job: PendingMemoryJob,
+  maxCandidates: number,
+): { accepted: MemoryCandidate[]; rejected: Array<{ reason: string; summary: string }> } {
+  const evidenceById = new Map(job.evidence.map((item) => [item.id, item.summary]));
+  const parsed = parseJsonArray(source);
+  const summaryOf = (value: unknown): string => {
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      const text = (value as Record<string, unknown>).summary;
+      if (typeof text === "string" && text.trim().length > 0) return text.trim();
+    }
+    return typeof source === "string" ? source.slice(0, 200) : "";
+  };
+  if (parsed === undefined) return { accepted: [], rejected: [{ reason: "invalid_json", summary: source.slice(0, 200) }] };
+
+  const accepted: MemoryCandidate[] = [];
+  const rejected: Array<{ reason: string; summary: string }> = [];
   for (const raw of parsed) {
-    if (candidates.length >= maxCandidates) break;
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    if (accepted.length >= maxCandidates) break;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      rejected.push({ reason: "invalid_shape", summary: summaryOf(raw) });
+      continue;
+    }
     const record = raw as Record<string, unknown>;
     const summary = typeof record.summary === "string" ? record.summary.trim() : "";
     const type = record.type;
     const confidence = record.confidence;
-    if (!isMemoryType(type) || !isConfidence(confidence)) continue;
-    if (summary.length < 3 || summary.length > 300) continue;
+    if (!isMemoryType(type) || !isConfidence(confidence)) {
+      rejected.push({ reason: "invalid_type_or_confidence", summary });
+      continue;
+    }
+    if (summary.length < 3 || summary.length > 300) {
+      rejected.push({ reason: "summary_length", summary });
+      continue;
+    }
     // Punctuation, emoji and spacing alone are not a memory, however long the
     // raw string is. The same fold the restatement gate uses decides content.
     // 只有标点、emoji 与空白不构成记忆，无论原始字符串多长。与复述闸门相同的折叠决定内容。
-    if (!hasDurableMemoryText(summary)) continue;
+    if (!hasDurableMemoryText(summary)) {
+      rejected.push({ reason: "non_durable_text", summary });
+      continue;
+    }
     const evidenceIds = Array.isArray(record.sourceEvidenceIds)
-      ? record.sourceEvidenceIds.filter((id): id is string => typeof id === "string" && knownEvidence.has(id))
+      ? record.sourceEvidenceIds.filter((id): id is string => typeof id === "string" && evidenceById.has(id))
       : [];
-    if (evidenceIds.length === 0) continue;
-    candidates.push({
+    if (evidenceIds.length === 0) {
+      rejected.push({ reason: "missing_evidence", summary });
+      continue;
+    }
+    const quote = typeof record.quote === "string" ? record.quote.trim() : "";
+    if (quote.length > 0) {
+      if (quote.length > 300 || !evidenceIds.some((id) => evidenceById.get(id)?.includes(quote) === true)) {
+        rejected.push({ reason: "quote_not_verbatim", summary });
+        continue;
+      }
+    }
+    const unresolved = record.unresolved === true;
+    accepted.push({
       id: randomUUID(),
       runId: job.run.id,
       sourceEvidenceIds: evidenceIds,
@@ -248,16 +422,45 @@ export function validateCandidates(source: string, job: PendingMemoryJob, maxCan
       type,
       ...(isSensitivity(record.sensitivity) ? { sensitivity: record.sensitivity } : {}),
       ...(futureIsoDate(record.expiresAt) === undefined ? {} : { expiresAt: futureIsoDate(record.expiresAt)! }),
-      ...(typeof record.supersedesMemoryId === "string"
+      ...(unresolved ? { unresolved: true } : {}),
+      ...(quote.length > 0 ? { quote } : {}),
+      ...(validFromDate(record.validFrom) === undefined ? {} : { validFrom: validFromDate(record.validFrom)! }),
+      ...(!unresolved && typeof record.supersedesMemoryId === "string"
         && (job.relatedActiveMemories ?? []).some((item) => item.id === record.supersedesMemoryId)
         ? { supersedesMemoryId: record.supersedesMemoryId }
         : {}),
     });
   }
-  return candidates;
+  return { accepted, rejected };
+}
+
+/** Accepts YYYY-MM-DD or ISO dates with T; invalid values are dropped field-only. 只接受 YYYY-MM-DD 或带 T 的合法日期；非法值仅丢弃该字段。 */
+function validFromDate(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(trimmed)) return undefined;
+  if (trimmed.includes("T") && Number.isNaN(Date.parse(trimmed))) return undefined;
+  if (!trimmed.includes("T")) {
+    const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) return undefined;
+  }
+  return trimmed;
 }
 
 /** An unparseable or already-past expiry is dropped, never trusted. 无法解析或已过去的过期时间会被丢弃而不是信任。 */
+
+/**
+ * Extracts the conversation session key from evidence ids shaped
+ * `conv:<session>:...` so same-session active memories can be offered for
+ * supersession. 从 `conv:<session>:...` 形式的证据 id 解析会话键，供同会话记忆优先进入取代候选。
+ */
+function conversationSessionPrefix(evidence: readonly Evidence[]): string | undefined {
+  for (const item of evidence) {
+    const match = item.id.match(/^conv:([^:]+):/);
+    if (match !== null && match[1] !== undefined && match[1].length > 0) return match[1];
+  }
+  return undefined;
+}
 function futureIsoDate(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const time = Date.parse(value);

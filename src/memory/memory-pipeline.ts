@@ -30,14 +30,25 @@ export interface PendingMemoryJob {
    * 也不被提炼。
    */
   realTask?: boolean;
-  /** Replaces the built-in mining prompt, for workers with their own extraction rules. 替换内建提炼 Prompt，供有自己提炼规则的 Worker 使用。 */
-  promptOverride?: string;
+  /** Replaces the built-in mining prompt; a function receives the job enriched with `relatedActiveMemories`. 替换内建提炼 Prompt；函数形式可拿到补齐 `relatedActiveMemories` 后的任务。 */
+  promptOverride?: string | ((job: PendingMemoryJob) => string);
+  /**
+   * Marks a prompt override that already renders its own related-memory list,
+   * so the miner does not append a duplicate supersession block.
+   * 标记已经自行渲染相关记忆列表的 Prompt 覆盖，使提炼器不再重复追加取代规则块。
+   */
+  promptIncludesRelated?: boolean;
   /** Active memories related to this job's evidence, offered for `supersedesMemoryId`. 与本任务证据相关、可被选为 `supersedesMemoryId` 的活跃记忆。 */
   relatedActiveMemories?: Array<{ id: string; summary: string; type?: import("../core/contracts.ts").MemoryType }>;
 }
 
 export interface MemoryWorker {
   extract(job: PendingMemoryJob): Promise<MemoryCandidate[]>;
+  /**
+   * Optional detailed extraction that also reports validation rejections for audit.
+   * 可选的详细提炼接口，同时返回校验拒绝明细供审计记录。
+   */
+  extractDetailed?(job: PendingMemoryJob): Promise<{ accepted: MemoryCandidate[]; rejected: Array<{ reason: string; summary: string }> }>;
 }
 
 /**
@@ -189,7 +200,9 @@ export class MemoryPipeline {
           outcomeContext: taskOutcomeFromEvents(runEvents),
           realTask: isRealTaskTrigger(linkEvents),
         };
-        const candidates = await this.#worker.extract(enriched);
+        const { accepted: candidates, rejected: validationRejected } = this.#worker.extractDetailed !== undefined
+          ? await this.#worker.extractDetailed(enriched)
+          : { accepted: await this.#worker.extract(enriched), rejected: [] };
         // A candidate that only repeats the task is refused before it can reach
         // the owner's review list: "what I was asked to do" is not something to
         // remember, and a miner that echoes the objective has learned nothing.
@@ -234,6 +247,15 @@ export class MemoryPipeline {
                   id: candidate.id,
                   summary: redactMemoryPii(candidate.summary).text,
                   reason: restated.includes(candidate) ? "restatement" : "ungrounded_failure_lesson",
+                })),
+              }),
+              // Validation rejections are audited with PII-redacted text only when non-empty.
+              // 校验拒绝记录仅在非空时写入审计载荷，摘要一律先做 PII 脱敏。
+              ...(validationRejected.length === 0 ? {} : {
+                validationRejectedCount: validationRejected.length,
+                validationRejected: validationRejected.map((item) => ({
+                  reason: item.reason,
+                  summary: redactMemoryPii(item.summary).text.slice(0, 200),
                 })),
               }),
               outcome: job.outcome ?? "completed",

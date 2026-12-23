@@ -306,3 +306,38 @@ test("dedupeContext and applySupersedes handle the owner examples conservatively
   ]);
   assert.deepEqual(newerPlainWins.map((item) => item.id), ["newer-plain"], "an older 改成 statement must not beat a newer statement on date and score");
 });
+
+test("unresolved items never supersede decided memories and never merge with them", () => {
+  const decided = { id: "decided", summary: "我每天晚上读书二十分钟", score: 0.5, type: "commitment", createdAt: "2026-12-01T00:00:00.000Z" };
+  const undecided = { id: "undecided", summary: "我在考虑把读书改成早上十分钟，还没决定", type: "fact", unresolved: true, createdAt: "2026-12-20T00:00:00.000Z" };
+
+  assert.deepEqual(
+    dedupeContext([decided, { ...undecided, score: 0.9 }]).map((item) => item.id),
+    ["decided", "undecided"],
+    "a newer undecided conflict never drops the decided memory in dedupeContext",
+  );
+  assert.deepEqual(
+    dedupeContext([{ ...undecided, score: 0.9 }, decided]).map((item) => item.id),
+    ["undecided", "decided"],
+    "input order does not change unresolved-vs-decided protection",
+  );
+  assert.deepEqual(
+    applySupersedes([decided, { ...undecided, summary: "读书时间改成早上十分钟" }]).map((item) => item.id),
+    ["decided", "undecided"],
+    "an unresolved item with an explicit change verb never supersedes in applySupersedes",
+  );
+
+  const olderUndecided = { id: "old-u", summary: "我打算每天读书二十分钟，还没定下来", type: "commitment", unresolved: true, createdAt: "2026-12-01T00:00:00.000Z" };
+  const newerDecided = { id: "new-d", summary: "改成每天读书二十分钟，每天读书十分钟", type: "fact", createdAt: "2026-12-20T00:00:00.000Z" };
+  assert.deepEqual(
+    applySupersedes([olderUndecided, newerDecided]).map((item) => item.id),
+    ["old-u", "new-d"],
+    "applySupersedes never pairs an undecided item with a decided item",
+  );
+
+  const twoUndecided = dedupeContext([
+    { id: "u1", summary: "考虑周末去学陶艺，尚未决定", score: 0.6, type: "preference", unresolved: true },
+    { id: "u2", summary: "考虑周末去学陶艺，尚未决定", score: 0.8, type: "preference", unresolved: true },
+  ]);
+  assert.deepEqual(twoUndecided.map((item) => item.id), ["u2"], "two unresolved near-duplicates still deduplicate normally");
+});
