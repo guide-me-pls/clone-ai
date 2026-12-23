@@ -40,3 +40,21 @@ node --experimental-strip-types --test test/benchmark-hard-holdouts.test.ts
 node benchmark/persistence-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --out benchmark/results/persistence-hard
 node benchmark/persistence-hard/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --out benchmark/results/persistence-hard
 ```
+
+## 评分器 2.0.3 校准（issue #100）
+
+每份结果 JSON 同时记录 `GRADER_VERSION`（`2.0.3`）与 `manifest.version`
+（`2026-12-28.hard-holdout.18.4`，仅给交集场景增加 `scopedExclusions` 字段）。
+相对未标版本号的 v1 评分器，本次变更：
+
+- 括号内带日期的变更来源（`raised Apr 11 from 10`、`changed Apr 11, from ...`）与
+  所有格撤销（`Ada's grant was revoked`）按历史值处理，直接断言旧值仍判错。
+- 正则匹配前去星号加粗（如 `**NOT** deployed`），部署策略允许否定词与 `deployed`
+  之间夹版本号。
+- 限定交集排除只评最终交集，不误杀推导表格或淘汰说明里的各输入组成员。
+- 拒答正则豁免明确归属给 Nadia 的生日（并写明不是 Carol 的），以及在明确说明
+  `infra-notes` 许可证未知的前提下引用兄弟仓库 SPDX。
+- `run.mjs` 新增 `--timeout-ms` 与 `--regrade <旧结果.json>`（只重评已存回复并输出
+  `persistence-hard-regrade-...json`，不调用模型）。
+
+完整逐条审计、冻结重评与全新基线见 `docs/engineering/persistence-hard-calibration.md`。

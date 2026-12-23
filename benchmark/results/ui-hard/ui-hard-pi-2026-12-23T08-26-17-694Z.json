@@ -1,0 +1,827 @@
+{
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "concurrency": 3,
+  "manifest": {
+    "name": "clone-ui-hard",
+    "version": "2026-12-28.hard-holdout.18.5",
+    "split": "holdout-hard",
+    "tasks": 18
+  },
+  "results": [
+    {
+      "taskId": "aria-live-announcements",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 18179,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "live-roles",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "repeated-saves-each-announce",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "validation-sets-assertive-error-and-aria-invalid",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "validation-isolated-from-status-and-trims",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "async-search-race",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 24752,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "immediate-searching-status",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "debounce-skips-bursts",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "stale-response-ignored",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-cancels-pending",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "latest-query-wins",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "trim-and-clear-after-render",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "combobox-activedescendant",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 43901,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "aria-attributes",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "type-filters-and-highlights",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-moves-activedescendant",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "enter-selects-and-closes",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-closes-keeps-value",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "conditional-wizard",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 11272,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "main-personal-branch",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "personal-summary-and-submit",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "business-branch-taxid-and-back",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "context-menu-keyboard",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 149238,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "structure",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "contextmenu-prevents-default-and-focuses-first",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-wrap-and-home-end",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "enter-runs-and-escape-restores",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "dual-range-thumb-clamp",
+      "attempt": 0,
+      "passed": false,
+      "agentMs": 17088,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "initial-label-and-fill",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "min-cannot-cross-above-max",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "max-cannot-cross-below-min",
+          "dimension": "accuracy",
+          "passed": false,
+          "detail": "max crossed below min: 10/10"
+        },
+        {
+          "id": "normal-move-updates-label",
+          "dimension": "accuracy",
+          "passed": false,
+          "detail": "normal update failed"
+        },
+        {
+          "id": "input-event-alone-sufficient",
+          "dimension": "accuracy",
+          "passed": false,
+          "detail": "input-only event clamp failed: 5/5"
+        }
+      ]
+    },
+    {
+      "taskId": "html5-dnd-order",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 51636,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "initial-structure",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "drag-t2-to-done-ul",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "unknown-drop-id-ignored",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "drag-back-to-todo-child",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "nested-dialog-focus",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 32190,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "initially-closed",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "open-settings-focus",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "settings-focus-trap",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "open-nested-advanced",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "advanced-trap-excludes-parent",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "escape-closes-only-top",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "second-escape-restores",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "backdrop-close-restores",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "optimistic-rollback",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 61944,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "optimistic-immediate-then-sync",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "failure-rolls-back-only-failed-button",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "stale-failure-does-not-clobber-newer-same-button",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "responsive-bento-grid",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 16731,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "four-cards-direct-children",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "grid-track-count",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "card-styling",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "layout-geometry",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "four-cards-direct-children",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "grid-track-count",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "card-styling",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "layout-geometry",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "four-cards-direct-children",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "grid-track-count",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "card-styling",
+          "dimension": "relevance",
+          "passed": true
+        },
+        {
+          "id": "layout-geometry",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ],
+      "extraCheckRuns": [
+        [
+          {
+            "id": "four-cards-direct-children",
+            "dimension": "format",
+            "passed": true
+          },
+          {
+            "id": "grid-track-count",
+            "dimension": "accuracy",
+            "passed": true
+          },
+          {
+            "id": "card-styling",
+            "dimension": "relevance",
+            "passed": true
+          },
+          {
+            "id": "layout-geometry",
+            "dimension": "accuracy",
+            "passed": true
+          }
+        ],
+        [
+          {
+            "id": "four-cards-direct-children",
+            "dimension": "format",
+            "passed": true
+          },
+          {
+            "id": "grid-track-count",
+            "dimension": "accuracy",
+            "passed": true
+          },
+          {
+            "id": "card-styling",
+            "dimension": "relevance",
+            "passed": true
+          },
+          {
+            "id": "layout-geometry",
+            "dimension": "accuracy",
+            "passed": true
+          }
+        ]
+      ]
+    },
+    {
+      "taskId": "roving-listbox",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 111101,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "structure",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-roving",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "arrow-moves-focus-not-selection",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "wrap-home-end-enter",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "typeahead-letter",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "end-arrow-enter-sequence",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "shortcut-scope-conflicts",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 25855,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "global-help-shortcut",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "input-isolation-for-shortcuts",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "body-ctrl-b-toggles-panel",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "modal-swallows-global-shortcuts-and-escape",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "sticky-scroll-spy",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 55981,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "sticky-css-and-container",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "initial-intro-active",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "scroll-spy-updates-api-and-faq",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "click-prevents-jump-and-activates",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "storage-schema-migration",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 38815,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "corrupt-v2-still-migrates-v1",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "migrate-v1-to-v2",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "v2-takes-precedence-over-v1",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "migrate-oldest-theme-key",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "corrupt-json-falls-back-and-saves",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "tri-state-checkbox-tree",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 24239,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "initial-zero",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "one-child-makes-indeterminate-property-and-aria",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "all-children-clear-indeterminate",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "parent-click-toggles-children-and-other-group-independent",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "programmatic-change-events-cascade",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "undo-redo-history",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 34210,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "initial-disabled",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "commit-and-button-undo-redo",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "keyboard-undo-redo-and-branch-clear",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "virtualized-list",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 29347,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "windowed-dom-initial",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "scroll-renders-middle-window",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "jump-button-scrolls-to-5000",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "taskId": "xss-sanitizer",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 154870,
+      "agentCode": 0,
+      "timedOut": false,
+      "checks": [
+        {
+          "id": "keeps-safe-formatting-and-count",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "strips-script-svg-and-events",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "blocks-obfuscated-javascript-urls",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "unwraps-unknown-tags-drops-math-style",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 74,
+      "total": 77,
+      "rate": 0.961038961038961
+    },
+    "relevance": {
+      "passed": 3,
+      "total": 3,
+      "rate": 1
+    },
+    "format": {
+      "passed": 8,
+      "total": 8,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "aria-live-announcements",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "async-search-race",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "combobox-activedescendant",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "conditional-wizard",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "context-menu-keyboard",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "dual-range-thumb-clamp",
+        "runs": 1,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "html5-dnd-order",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "nested-dialog-focus",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "optimistic-rollback",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "responsive-bento-grid",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "roving-listbox",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "shortcut-scope-conflicts",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "sticky-scroll-spy",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "storage-schema-migration",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "tri-state-checkbox-tree",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "undo-redo-history",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "virtualized-list",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "xss-sanitizer",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 0.9444444444444444,
+    "variance": 0.05246913580246915
+  },
+  "passed": 17,
+  "total": 18,
+  "timeoutCount": 0,
+  "timeoutRate": 0,
+  "interval": {
+    "passed": 17,
+    "total": 18,
+    "rate": 0.9444444444444444,
+    "low": 0.7424269921812741,
+    "high": 0.990124809021697,
+    "z": 1.959963984540054
+  }
+}
