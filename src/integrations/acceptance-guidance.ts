@@ -45,6 +45,9 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
     const actions = ["press", "set_text", "click", "scroll", "press_key"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
     guidance.push(`- The Worker can inspect the configured foreground macOS app with ${observations.map((name) => `computer-use.${name}`).join(", ")}. Session and OS permissions apply.`);
     if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions. Your own mouse or keyboard input takes priority; an action is refused while you are active.`);
+    if (desktop.tools?.some((tool) => tool.name === "act" && tool.risk === "write")) {
+      guidance.push("- When several actions are already known, send them in one computer-use.act call instead of one call per action: it runs them in order against the last snapshot and returns a fresh snapshot, so one model round covers the whole sequence.");
+    }
     if (desktop.tools?.some((tool) => tool.name === "highlight" && tool.risk === "read")) {
       guidance.push("- Use computer-use.highlight to point at a control on the screen; the overlay never intercepts your mouse.");
     }

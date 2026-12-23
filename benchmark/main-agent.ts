@@ -74,6 +74,10 @@ Runs the Main Agent task set against the endpoint in CLONE_AI_NATIVE_BASE_URL
   --repeat <n>        samples per task cell (default 5, 1..20)
   --only <ids>        run only these task cells, comma-separated
   --baseline <file>   compare with an earlier run record; the exit code is the decision
+  --allow-different-model
+                      compare with a baseline from another model or another
+                      sampling; the report names both, and the exit code is
+                      not a regression gate
   --label <name>      mark an exploratory run: exit 0 unless the harness itself failed
   --allow-dirty       run on a tree with uncommitted changes (recorded as dirty: true)
   --out <dir>         where to write the record (default benchmark/results)
@@ -151,6 +155,7 @@ const ONLY = onlyFilter();
 const BASELINE_PATH = option("--baseline");
 const LABEL = option("--label");
 const ALLOW_DIRTY = process.argv.includes("--allow-dirty");
+const ALLOW_DIFFERENT_MODEL = process.argv.includes("--allow-different-model");
 const OUT_DIRECTORY = option("--out");
 const resultsDirectory = OUT_DIRECTORY === undefined
   ? join(fileURLToPath(new URL(".", import.meta.url)), "results")
@@ -821,6 +826,9 @@ const BASELINE = await (async (): Promise<RunRecord | undefined> => {
       ranAt: new Date().toISOString(),
       model: MODEL,
       endpoint: BASE_URL,
+      effort: SAMPLING.effort,
+      temperature: SAMPLING.temperature,
+      seed: SAMPLING.seed,
       taskSetVersion: TASK_SET_VERSION,
       repeat: REPEAT,
       tasks: selectedTasks,
@@ -829,7 +837,7 @@ const BASELINE = await (async (): Promise<RunRecord | undefined> => {
         durationMs: 0, totalTokens: 0, modelCalls: 0, toolCalls: [], runs: 0, replyLength: 0, journalEvents: 0,
       }))),
       summary: { repeat: REPEAT, native: { passed: 0, samples: 0 } },
-    }, BASELINE_PATH);
+    }, BASELINE_PATH, { allowDifferentModel: ALLOW_DIFFERENT_MODEL });
   } catch (error: unknown) {
     invalid(error instanceof Error ? error.message : String(error));
   }
@@ -942,7 +950,7 @@ const record: RunRecord = {
 
 let decisionRecord: RunRecord["decision"];
 if (BASELINE !== undefined) {
-  const comparison = compareRecords(BASELINE, record, {}, BASELINE_PATH);
+  const comparison = compareRecords(BASELINE, record, {}, BASELINE_PATH, { allowDifferentModel: ALLOW_DIFFERENT_MODEL });
   decisionRecord = {
     decision: comparison.decision,
     difference: comparison.paired.difference,
@@ -951,6 +959,17 @@ if (BASELINE !== undefined) {
   };
   console.log(`\nBaseline: ${BASELINE_PATH} (commit ${BASELINE.gitCommit ?? "unknown"}, model ${BASELINE.model})`);
   console.log(`Run:      this run (commit ${GIT.gitCommit}${GIT.dirty ? ", dirty" : ""}, model ${MODEL})`);
+  if (ALLOW_DIFFERENT_MODEL) {
+    // A cross-model difference measures the models, not a change in this
+    // system; the exit code below is not a regression gate.
+    // 跨模型的差测的是模型，不是本系统的变化；下面的退出码不是回退门禁。
+    console.log(
+      `Cross-model comparison: baseline model ${BASELINE.model} (effort ${BASELINE.effort ?? "unknown"}, `
+      + `temperature ${BASELINE.temperature ?? "unknown"}, seed ${BASELINE.seed ?? "unknown"}) against `
+      + `run model ${MODEL} (effort ${SAMPLING.effort}, temperature ${SAMPLING.temperature}, seed ${SAMPLING.seed}). `
+      + "The decision below is not a regression gate.",
+    );
+  }
   for (const line of formatComparison(comparison)) console.log(line);
 } else {
   decisionRecord = { decision: "NO_BASELINE" };
@@ -964,7 +983,11 @@ if (harnessFailed) {
 } else if (LABEL !== undefined) {
   exitCode = 0;
 } else if (BASELINE !== undefined) {
-  exitCode = decisionRecord.decision === "REGRESSION" ? 1 : 0;
+  // A cross-model comparison reports its decision but never gates: the two
+  // sides are different systems, so exit 1 would be read as a regression of
+  // this one. 跨模型比较只报告判定，绝不作为门禁：两边是不同的系统，退出码 1 会被读成
+  // 本系统的回退。
+  exitCode = ALLOW_DIFFERENT_MODEL ? 0 : decisionRecord.decision === "REGRESSION" ? 1 : 0;
 } else {
   exitCode = records.some((sample) => !sample.passed) ? 1 : 0;
 }

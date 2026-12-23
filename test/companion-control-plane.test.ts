@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 
 import { startCompanionServer, type RunningCompanionServer } from "../src/companion-server.ts";
 import { mainAgentLockPath } from "../src/main-agent/prompt-lock.ts";
+import { registerActiveTurnInput } from "../src/main-agent/active-turn-input.ts";
 import { ScheduleStore } from "../src/scheduling/schedule-store.ts";
 import { localDayKey } from "../src/reporting/daily-report-runner.ts";
 import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
@@ -688,6 +689,73 @@ test("a second Main Agent query is 409 while the session lock is held", async (t
   });
   assert.equal(response.status, 409);
   assert.match((await response.json() as { error: string }).error, /already answering/);
+});
+
+test("a follow-up for a running conversation is queued instead of refused", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const active = registerActiveTurnInput(dataDirectory, "conversation-running", "turn-running");
+  t.after(() => active.unregister());
+
+  const response = await companionFetch(url, token, "/api/main-agent/queue", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ conversationId: "conversation-running", text: "  use the staging bucket  " }),
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json() as { queued: boolean; id: string; conversationId: string };
+  assert.equal(payload.queued, true);
+  assert.equal(payload.conversationId, "conversation-running");
+  assert.ok(payload.id.length > 0);
+  assert.deepEqual(active.queue.drain().map((input) => input.text), ["use the staging bucket"]);
+});
+
+test("a completed turn can be forked into a new conversation through the API", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "turn-fork-point",
+    text: "Use the blue template.",
+    status: "completed",
+    startedAt: "2026-12-17T08:00:00.000Z",
+    completedAt: "2026-12-17T08:00:01.000Z",
+    conversationId: "conversation-source",
+    reply: "Blue it is.",
+  });
+
+  const response = await companionFetch(url, token, "/api/conversations/conversation-source/fork", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ turnId: "turn-fork-point", newConversationId: "conversation-forked" }),
+  });
+  assert.equal(response.status, 201);
+  const payload = await response.json() as { conversationId: string; copiedTurns: number; sourceConversationId: string };
+  assert.equal(payload.conversationId, "conversation-forked");
+  assert.equal(payload.sourceConversationId, "conversation-source");
+  assert.equal(payload.copiedTurns, 1);
+
+  const view = await companionFetch(url, token, "/api/sessions/conversation-forked");
+  assert.equal(view.status, 200);
+  const session = await view.json() as { turns: Array<{ id: string; reply?: string }> };
+  assert.deepEqual(session.turns.map((turn) => turn.id), ["turn-fork-point"]);
+  assert.equal(session.turns[0]?.reply, "Blue it is.");
+});
+
+test("forking an unfinished turn is refused as a conflict", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "turn-running",
+    text: "Still working.",
+    status: "started",
+    startedAt: "2026-12-17T08:00:00.000Z",
+    conversationId: "conversation-source",
+  });
+
+  const response = await companionFetch(url, token, "/api/conversations/conversation-source/fork", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ turnId: "turn-running", newConversationId: "conversation-forked" }),
+  });
+  assert.equal(response.status, 409);
+  assert.match((await response.json() as { error: string }).error, /cannot be forked/);
 });
 
 test("a prompt in another conversation is not blocked by the main conversation lock", async (t) => {

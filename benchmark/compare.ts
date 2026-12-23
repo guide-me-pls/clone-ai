@@ -45,8 +45,14 @@ export interface Comparison {
  * `IncompatibleRunError` when the two files do not measure the same thing.
  * 按各任务通过率比较运行与基线。两份文件测的不是同一件事时抛出 `IncompatibleRunError`。
  */
-export function compareRecords(baseline: RunRecord, run: RunRecord, options: BootstrapOptions = {}, baselinePath = "baseline"): Comparison {
-  checkCompatible(baseline, run, baselinePath);
+export function compareRecords(
+  baseline: RunRecord,
+  run: RunRecord,
+  options: BootstrapOptions = {},
+  baselinePath = "baseline",
+  compatibility: { allowDifferentModel?: boolean } = {},
+): Comparison {
+  checkCompatible(baseline, run, baselinePath, compatibility);
   const baselineRates = taskRates(baseline.records);
   const runRates = new Map(taskRates(run.records).map((entry) => [entry.taskId, entry.rate]));
   const tasks: TaskComparison[] = baselineRates.map((entry) => {
@@ -70,6 +76,8 @@ export interface CompareOptions {
   run: string;
   samples?: number;
   seed?: number;
+  /** Compare two models instead of two commits of one system. 比较两个模型，而不是同一系统的两个 commit。 */
+  allowDifferentModel?: boolean;
 }
 
 export interface LoadedComparison {
@@ -87,7 +95,13 @@ export interface LoadedComparison {
 export async function compareFiles(options: CompareOptions): Promise<LoadedComparison> {
   const [baseline, run] = await Promise.all([loadRunRecord(options.baseline), loadRunRecord(options.run)]);
   return {
-    comparison: compareRecords(baseline, run, { samples: options.samples, seed: options.seed }, options.baseline),
+    comparison: compareRecords(
+      baseline,
+      run,
+      { samples: options.samples, seed: options.seed },
+      options.baseline,
+      { allowDifferentModel: options.allowDifferentModel === true },
+    ),
     baseline,
     run,
   };
@@ -127,10 +141,16 @@ Compares two Main Agent run files on per-task pass rates.
   --run <file>        the run to judge
   --samples <n>       bootstrap replicates per comparison (default 2000)
   --seed <n>          bootstrap seed (default 20261130)
+  --allow-different-model
+                      compare two models instead of two commits of one
+                      system; the report prints both models and their
+                      sampling, and the decision is not a gate
   --help              show this text
 
 Exit codes: 0 NO_CHANGE or IMPROVEMENT, 1 REGRESSION,
-            2 the files cannot be compared (task set or repeat differs), or a file is unreadable.`;
+            2 the files cannot be compared (task set, repeat, model or
+            sampling differs without --allow-different-model), or a file is
+            unreadable.`;
 
 function option(name: string): string | undefined {
   const index = process.argv.indexOf(name);
@@ -150,11 +170,13 @@ async function main(): Promise<number> {
   }
   const samples = option("--samples");
   const seed = option("--seed");
+  const allowDifferentModel = process.argv.includes("--allow-different-model");
   const options: CompareOptions = {
     baseline,
     run,
     ...(samples === undefined ? {} : { samples: Number(samples) }),
     ...(seed === undefined ? {} : { seed: Number(seed) }),
+    ...(allowDifferentModel ? { allowDifferentModel: true } : {}),
   };
   let loaded: LoadedComparison;
   try {
@@ -166,6 +188,17 @@ async function main(): Promise<number> {
   const { comparison, baseline: baselineRecord, run: runRecord } = loaded;
   console.log(`Baseline: ${options.baseline} (commit ${baselineRecord.gitCommit ?? "unknown"}, model ${baselineRecord.model})`);
   console.log(`Run:      ${options.run} (commit ${runRecord.gitCommit ?? "unknown"}, model ${runRecord.model})`);
+  if (allowDifferentModel) {
+    // A cross-model difference measures the models, not a change in this
+    // system; the reader has to see that before the table.
+    // 跨模型的差测的是模型，不是本系统的变化；读者必须在看表格之前就知道这一点。
+    console.log(
+      `Cross-model comparison: baseline model ${baselineRecord.model} (effort ${baselineRecord.effort ?? "unknown"}, `
+      + `temperature ${baselineRecord.temperature ?? "unknown"}, seed ${baselineRecord.seed ?? "unknown"}) against `
+      + `run model ${runRecord.model} (effort ${runRecord.effort ?? "unknown"}, temperature ${runRecord.temperature ?? "unknown"}, `
+      + `seed ${runRecord.seed ?? "unknown"}). The decision below is not a regression gate.`,
+    );
+  }
   for (const line of formatComparison(comparison)) console.log(line);
   return comparison.decision === "REGRESSION" ? 1 : 0;
 }

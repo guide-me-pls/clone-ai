@@ -33,6 +33,8 @@ import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { expandHome, isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
+import { loadCommandHooks } from "../agent/command-hooks.ts";
+import { logJson } from "../observability/json-log.ts";
 import {
   runAgentLoop,
   type AgentMessage,
@@ -106,6 +108,8 @@ export interface NativeAgentWorkerConfig {
    * 所有者配置的单步模型轮次。它提高硬编码默认值，但不覆盖计划里显式的预算；非法值已被工厂丢弃。
    */
   maxRounds?: number;
+  /** Clone home whose `hooks.json` configures owner hooks. 配置所有者 Hook 的 clone home。 */
+  dataDirectory?: string;
 }
 
 const DEFAULT_NATIVE_WORK = ["research", "filesystem_read", "filesystem_write"] as const;
@@ -263,6 +267,13 @@ export class NativeAgentWorker implements RuntimeAdapter {
    */
   async *execute(input: ExecutionAssignment): AsyncIterable<ExecutionEvent> {
     const workspace = resolve(input.workspacePath ?? process.cwd());
+    const commandHooks = this.#config.dataDirectory === undefined
+      ? undefined
+      : await loadCommandHooks(this.#config.dataDirectory);
+    const initialHookErrors = commandHooks?.errors.length ?? 0;
+    for (const error of commandHooks?.errors ?? []) {
+      logJson("warn", "worker.hooks_config", { error });
+    }
     const sourceRoot = input.step.sourceWorkspace;
     if (sourceRoot !== undefined && sourceRoot !== realTarget(workspace)) {
       yield { type: "failed", message: "The source delivery workspace does not match the execution workspace." };
@@ -420,6 +431,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        const runTestsAvailable = offered.some((tool) => tool.name === "run_tests");
+        let testsRunSinceWrite = true;
+        let testsPrompted = false;
         let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
         const wrapUpRounds = roundLimit === undefined
@@ -431,14 +445,38 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && offered.some((tool) => tool.risk === "write");
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
-            sourceWriteOccurred = true;
-            passingChecks.clear();
-            if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
-              editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
-              if (editExcerpts.length > 4) editExcerpts.shift();
-            }
-          })),
+          tools: offered.map((tool) => {
+            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
+              sourceWriteOccurred = true;
+              passingChecks.clear();
+              if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
+                editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
+                if (editExcerpts.length > 4) editExcerpts.shift();
+              }
+            });
+            const testsTool = tool.name === "write_file" || tool.name === "edit_file"
+              ? offered.find((candidate) => candidate.name === "run_tests")
+              : undefined;
+            if (testsTool === undefined) return spec;
+            const base = spec.run;
+            return {
+              ...spec,
+              run: async (input, context) => {
+                const result = await base(input, context);
+                if (result.isError === true) return result;
+                // The Kernel runs the workspace's tests itself after every
+                // successful write and hands the output back with the write
+                // result, so verification does not depend on the model
+                // choosing to call run_tests.
+                // 写成功后 Kernel 自己运行工作区测试，并把输出随写结果一起交回；验证不依赖模型
+                // 主动调用 run_tests。
+                const tests = await testsTool.run({ name: "run_tests", input: {} }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
+                testsRunSinceWrite = tests.isError !== true;
+                testsPrompted = false;
+                return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
+              },
+            };
+          }),
           messages,
           maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
@@ -468,21 +506,25 @@ export class NativeAgentWorker implements RuntimeAdapter {
               return undefined;
             },
           } : {}),
-          ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
+          ...((sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined)) && !runTestsAvailable ? {} : {
             beforeFinish: ({ truncated }) => {
-              if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
+              if (sourceRoot !== undefined && truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
                 sourceContinuationRequested = true;
                 return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
               }
               const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
-              if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
+              if (sourceRoot !== undefined && !sourceCheckCorrectionRequested && pendingChecks.length > 0) {
                 sourceCheckCorrectionRequested = true;
                 return [
                   sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
                   ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
                 ].join("\n");
               }
-              if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
+              if (runTestsAvailable && !testsRunSinceWrite && !testsPrompted) {
+                testsPrompted = true;
+                return "You changed files. Run the workspace's tests with run_tests now and fix any failures before answering.";
+              }
+              if (sourceRoot === undefined || !sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
               sourceReviewRequested = true;
               const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
               return [
@@ -538,6 +580,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               ? { behavior: "allow" as const, ...(scopedPath === undefined ? {} : { updatedInput: { ...request.input, path: scopedPath } }) }
               : { behavior: "deny" as const, reason: decision.reason };
           },
+          ...(commandHooks === undefined ? {} : { hooks: commandHooks.hooks }),
           // A step has no round cap, and its files stay where it read them: a
           // result that has grown old is cut before it is sent again, instead
           // of being re-sent on every later call of the step.
@@ -560,6 +603,11 @@ export class NativeAgentWorker implements RuntimeAdapter {
               });
             } else if (event.type === "tool_completed") {
               push({ type: "tool_completed", toolCallId: event.toolCallId, tool: event.tool, isError: event.isError, durationMs: event.durationMs });
+              if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
+              else if ((event.tool === "write_file" || event.tool === "edit_file") && event.isError !== true) {
+                testsRunSinceWrite = false;
+                testsPrompted = false;
+              }
             }
           },
         });
@@ -638,6 +686,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
         finished = true;
         notify?.();
         notify = undefined;
+        for (const error of commandHooks?.errors.slice(initialHookErrors) ?? []) {
+          logJson("warn", "worker.hook_failed", { error });
+        }
       }
     })();
 

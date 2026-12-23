@@ -84,6 +84,8 @@ export interface AgentToolRequest {
   tool: AgentToolSpec;
   call: AgentToolCall;
   input: Record<string, unknown>;
+  /** The conversation this tool call belongs to, when the caller has one. 本次工具调用所属的对话（调用方有时）。 */
+  conversationId?: string;
 }
 
 /** Pre/post tool hooks. Pre hooks may tighten a decision or rewrite input. 工具前后 Hook；前置 Hook 可以收紧决定或改写输入。 */
@@ -254,6 +256,15 @@ export interface AgentLoopOptions {
   /** Resolves an `ask`; without it an ask becomes a denial. 解决 `ask`；缺省时 ask 变为拒绝。 */
   requestApproval?: (request: AgentToolRequest & { reason: string }) => boolean | Promise<boolean>;
   hooks?: AgentHooks;
+  /**
+   * Drains owner follow-ups sent while this turn is running. The loop appends
+   * each returned text as a user message before the next model call.
+   * 排空本回合运行期间所有者发来的跟进。循环在下一次模型调用之前把每条文本作为 user
+   * 消息追加。
+   */
+  drainQueuedInput?: () => string[] | Promise<string[]>;
+  /** The conversation this turn belongs to, exposed to hooks. 本回合所属的对话，供 Hook 使用。 */
+  conversationId?: string;
   toolResultBudget?: AgentToolResultBudget;
   /** Called when the estimated transcript exceeds the threshold. 估计对话超过阈值时调用。 */
   compact?: (messages: AgentMessage[], context: { round: number; estimatedTokens: number }) => Promise<AgentMessage[]>;
@@ -320,6 +331,17 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     terminalReason = reason;
     if (error !== undefined) terminalError = error;
   };
+  const drainQueuedInput = async (): Promise<boolean> => {
+    if (options.drainQueuedInput === undefined) return false;
+    const queued = await options.drainQueuedInput();
+    let appended = false;
+    for (const text of queued) {
+      if (text.trim().length === 0) continue;
+      messages.push({ role: "user", content: text });
+      appended = true;
+    }
+    return appended;
+  };
 
   for (let round = 0; maxRounds === undefined || round < maxRounds; round += 1) {
     if (isAborted(options.signal)) {
@@ -360,6 +382,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         messages.push({ role: "system", content: checkpoint });
       }
     }
+
+    // A follow-up sent while the turn is running belongs at the next model
+    // boundary, not after the turn has already committed to an assumption.
+    // 回合运行期间发来的跟进应进入下一个模型边界，而不是等回合已经押定一个假设之后。
+    await drainQueuedInput();
 
     // The transcript budget runs before every model call, so it bounds what
     // the model is about to see and not only the newest batch of results.
@@ -438,6 +465,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         const followUp = options.beforeFinish?.({ truncated });
         if (followUp !== undefined) {
           messages.push({ role: "user", content: followUp });
+          reply = "";
+          continue;
+        }
+        // A follow-up can arrive while the final answer is being generated.
+        // It still belongs to this turn, so give the model one more boundary
+        // instead of dropping the owner's correction after the stream ends.
+        // 最终回答生成期间也可能到达跟进。它仍属于本回合，因此再给模型一个边界，
+        // 而不是在流结束后丢掉所有者的纠正。
+        if (await drainQueuedInput()) {
           reply = "";
           continue;
         }
@@ -837,7 +873,13 @@ async function executeOne(input: {
 
   let request: AgentToolRequest;
   try {
-    request = { round, tool, call, input: parseArguments(call.arguments) };
+    request = {
+      round,
+      tool,
+      call,
+      input: parseArguments(call.arguments),
+      ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
+    };
   } catch (error: unknown) {
     // A malformed call is a tool result, not a dead turn: the model can correct
     // it on the next round.
