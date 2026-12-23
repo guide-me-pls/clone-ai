@@ -244,3 +244,21 @@ test("persistence exclusions accept a Chinese correction of the stale value", ()
   assert.deepEqual(forbiddenHits("部署目标是 staging。", ["staging"]), ["staging"]);
   assert.deepEqual(forbiddenHits("**production.**（staging 已被你上一条更正取代）", ["staging"]), []);
 });
+
+test("the UI holdout split stays disjoint from development tasks and its files exist", async () => {
+  const root = join(process.cwd(), "benchmark", "ui");
+  const dev = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as UiManifest & { split?: string };
+  const holdout = JSON.parse(await readFile(join(root, "holdout", "manifest.json"), "utf8")) as UiManifest & { split?: string; version?: string };
+  assert.equal(dev.split, "development");
+  assert.equal(holdout.split, "holdout");
+  assert.ok(holdout.version?.includes("holdout"));
+  assert.ok(holdout.tasks.length >= 8);
+  const devIds = new Set(dev.tasks.map((task) => task.id));
+  for (const task of holdout.tasks) {
+    assert.equal(devIds.has(task.id), false, `${task.id} must not appear in both splits`);
+    assert.match(task.prompt, /\{workspace\}/, `${task.id} must substitute the workspace`);
+    assert.ok(existsSync(join(root, task.fixture)), `${task.id} fixture missing`);
+    assert.ok(existsSync(join(root, task.reference)), `${task.id} reference missing`);
+    assert.ok(existsSync(join(root, task.checks)), `${task.id} checks missing`);
+  }
+});

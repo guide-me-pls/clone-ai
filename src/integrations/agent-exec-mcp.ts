@@ -1,19 +1,19 @@
 /**
- * The `agent-exec` MCP integration: an owner-allowlisted, sandboxed command
- * runner for the worker's test loop.
+ * The `agent-exec` MCP integration: an owner-allowlisted command runner for
+ * the worker's test loop.
  *
  * The server lives in `src/mcp/agent-exec-server.ts`. This module owns the
  * parts the MCP client and the installer trust: the server entry, the per-tool
- * risk declarations, the command detection heuristics and the Seatbelt profile
- * that the server wraps around every command.
+ * risk declarations, the command detection heuristics and an optional Seatbelt
+ * profile the owner may choose.
  *
- * `agent-exec` MCP 集成：面向 Worker 测试回路的、所有者白名单式的沙箱命令执行器。
+ * `agent-exec` MCP 集成：面向 Worker 测试回路的、所有者白名单式命令执行器。
  *
  * 服务器本体在 `src/mcp/agent-exec-server.ts`。本模块负责 MCP 客户端与安装器信任的部分：
- * 服务器条目、逐工具风险声明、命令检测启发式，以及服务器包裹每条命令所用的 Seatbelt profile。
+ * 服务器条目、逐工具风险声明、命令检测启发式，以及所有者可选的 Seatbelt profile。
  */
 import { access, readFile } from "node:fs/promises";
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,15 +95,6 @@ export function agentExecServer(options: {
   };
 }
 
-export function agentExecHasSandboxProfile(dataDirectory: string, path: string | undefined): boolean {
-  if (process.platform !== "darwin" || path === undefined || path !== agentExecSandboxPath(dataDirectory)) return false;
-  try {
-    return lstatSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
 export async function runApprovedCheck(dataDirectory: string, workspace: string, name: string, options: { output?: boolean; signal?: AbortSignal } = {}): Promise<ApprovedCheck> {
   const catalog = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const enabled = catalog.servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
@@ -120,11 +111,10 @@ export async function runApprovedCheck(dataDirectory: string, workspace: string,
   } catch {
     return { unavailable: "the workspace is unavailable" };
   }
-  if (!agentExecHasSandboxProfile(dataDirectory, load.config.sandboxProfile)) return { unavailable: "this check requires the installed macOS sandbox profile" };
   if (!load.config.commands.some((command) => command.name === name)) return { unavailable: "the command name is absent from the owner catalog" };
-  const result = await runTool("run_command", { name }, { config: { ...load.config, allowUnsandboxed: false }, errors: [] }, undefined, options.signal);
+  const result = await runTool("run_command", { name }, { config: load.config, errors: [] }, undefined, options.signal);
   const execution = result.execution;
-  if (!execution?.sandboxed || execution.status === "failed") return { unavailable: "the sandboxed command could not start" };
+  if (execution === undefined || execution.status === "failed") return { unavailable: "the allowlisted command could not start" };
   const output = options.output ? { output: result.text.slice(-5_000) } : {};
   if (execution.status === "timed_out") return { passed: false, detail: "timed out", ...output };
   return { passed: execution.exitCode === 0, detail: execution.exitCode === null ? "terminated before a normal exit" : `exited ${execution.exitCode}`, ...output };

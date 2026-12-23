@@ -1,0 +1,225 @@
+/*
+ * Quiet Workbench design tokens.
+ *
+ * One semantic source for the desktop shell. Page styles consume these roles;
+ * they do not invent a second palette. The warm paper and moss accent are
+ * Clone AI's own visual language, not a copy of another product.
+ *
+ * 静默工作台设计 token。
+ *
+ * 桌面外壳的唯一语义来源。页面样式只消费这些角色，不再发明第二套色板。暖纸底与墨绿强调
+ * 是 Clone AI 自己的视觉语言，不是对另一个产品的复制。
+ */
+:root {
+  color-scheme: light;
+  --qw-canvas: #f7f6f1;
+  --qw-sidebar: #f1efe8;
+  --qw-surface: #fffefa;
+  --qw-surface-raised: #ffffff;
+  --qw-surface-hover: #f0eee7;
+  --qw-surface-strong: #20241f;
+  --qw-border: #dedbd2;
+  --qw-border-strong: #c8c4b8;
+  --qw-text: #20241f;
+  --qw-text-secondary: #5f665d;
+  --qw-text-tertiary: #626a62;
+  --qw-accent: #2f6b4f;
+  --qw-accent-hover: #24563f;
+  --qw-accent-contrast: #ffffff;
+  --qw-accent-soft: #e2eee7;
+  --qw-user: #e9f0ea;
+  --qw-success: #2a704b;
+  --qw-success-soft: #e3f2e9;
+  --qw-warning: #895617;
+  --qw-warning-soft: #f8eedf;
+  --qw-danger: #a84a43;
+  --qw-danger-soft: #f8e7e4;
+  --qw-info: #356b8c;
+  --qw-info-soft: #e8f1f6;
+  --qw-diff-added: #1e7b4b;
+  --qw-diff-added-soft: #e8f5ed;
+  --qw-diff-removed: #a13d4b;
+  --qw-diff-removed-soft: #f9e9ec;
+  --qw-diff-hunk: #6d5b93;
+  --qw-shadow: 0 18px 52px rgba(45, 49, 43, 0.10);
+  --qw-shadow-soft: 0 8px 26px rgba(45, 49, 43, 0.06);
+  --qw-radius-sm: 8px;
+  --qw-radius-md: 12px;
+  --qw-radius-lg: 18px;
+  --qw-space-1: 4px;
+  --qw-space-2: 8px;
+  --qw-space-3: 12px;
+  --qw-space-4: 16px;
+  --qw-space-5: 24px;
+  --qw-space-6: 32px;
+  --qw-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --qw-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --qw-font-mono: "SF Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --qw-duration-fast: 80ms;
+  --qw-duration-base: 160ms;
+  --qw-duration-slow: 240ms;
+  --qw-ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --qw-z-modal: 40;
+  --qw-z-popover: 50;
+  --qw-z-toast: 60;
+
+  /* Compatibility aliases used by the existing shell. 现有外壳使用的兼容别名。 */
+  --canvas: var(--qw-canvas);
+  --sidebar: var(--qw-sidebar);
+  --surface: var(--qw-surface);
+  --surface-raised: var(--qw-surface-raised);
+  --surface-hover: var(--qw-surface-hover);
+  --surface-strong: var(--qw-surface-strong);
+  --line: var(--qw-border);
+  --line-strong: var(--qw-border-strong);
+  --text: var(--qw-text);
+  --subtle: var(--qw-text-secondary);
+  --muted: var(--qw-text-tertiary);
+  --accent: var(--qw-accent);
+  --accent-strong: var(--qw-accent-hover);
+  --accent-ink: var(--qw-accent-contrast);
+  --accent-soft: var(--qw-accent-soft);
+  --user: var(--qw-user);
+  --warning: var(--qw-warning);
+  --warning-soft: var(--qw-warning-soft);
+  --danger: var(--qw-danger);
+  --danger-soft: var(--qw-danger-soft);
+  --success: var(--qw-success);
+  --success-soft: var(--qw-success-soft);
+  --shadow: var(--qw-shadow);
+  --shadow-soft: var(--qw-shadow-soft);
+  --radius-sm: var(--qw-radius-sm);
+  --radius-md: var(--qw-radius-md);
+  --radius-lg: var(--qw-radius-lg);
+  --font-ui: var(--qw-font-ui);
+  --font-display: var(--qw-font-display);
+  --font-mono: var(--qw-font-mono);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --qw-canvas: #151814;
+  --qw-sidebar: #1b1f1a;
+  --qw-surface: #1e221d;
+  --qw-surface-raised: #242923;
+  --qw-surface-hover: #2b312a;
+  --qw-surface-strong: #eef2eb;
+  --qw-border: #343b33;
+  --qw-border-strong: #4a5348;
+  --qw-text: #eef2eb;
+  --qw-text-secondary: #b8c0b5;
+  --qw-text-tertiary: #96a094;
+  --qw-accent: #7fc9a4;
+  --qw-accent-hover: #9adbb9;
+  --qw-accent-contrast: #102018;
+  --qw-accent-soft: #23382c;
+  --qw-user: #26352b;
+  --qw-success: #82d3a5;
+  --qw-success-soft: #20372a;
+  --qw-warning: #e2b16e;
+  --qw-warning-soft: #3b3020;
+  --qw-danger: #ef9b95;
+  --qw-danger-soft: #3d2525;
+  --qw-info: #9bc8e4;
+  --qw-info-soft: #20333f;
+  --qw-diff-added: #8bdbab;
+  --qw-diff-added-soft: #1f3a2b;
+  --qw-diff-removed: #f0a0aa;
+  --qw-diff-removed-soft: #3d252b;
+  --qw-diff-hunk: #c2b0ef;
+  --qw-shadow: 0 18px 52px rgba(0, 0, 0, 0.34);
+  --qw-shadow-soft: 0 8px 26px rgba(0, 0, 0, 0.24);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    color-scheme: dark;
+    --qw-canvas: #151814;
+    --qw-sidebar: #1b1f1a;
+    --qw-surface: #1e221d;
+    --qw-surface-raised: #242923;
+    --qw-surface-hover: #2b312a;
+    --qw-surface-strong: #eef2eb;
+    --qw-border: #343b33;
+    --qw-border-strong: #4a5348;
+    --qw-text: #eef2eb;
+    --qw-text-secondary: #b8c0b5;
+    --qw-text-tertiary: #8f998d;
+    --qw-accent: #7fc9a4;
+    --qw-accent-hover: #9adbb9;
+    --qw-accent-contrast: #102018;
+    --qw-accent-soft: #23382c;
+    --qw-user: #26352b;
+    --qw-success: #82d3a5;
+    --qw-success-soft: #20372a;
+    --qw-warning: #e2b16e;
+    --qw-warning-soft: #3b3020;
+    --qw-danger: #ef9b95;
+    --qw-danger-soft: #3d2525;
+    --qw-info: #9bc8e4;
+    --qw-info-soft: #20333f;
+    --qw-diff-added: #8bdbab;
+    --qw-diff-added-soft: #1f3a2b;
+    --qw-diff-removed: #f0a0aa;
+    --qw-diff-removed-soft: #3d252b;
+    --qw-diff-hunk: #c2b0ef;
+    --qw-shadow: 0 18px 52px rgba(0, 0, 0, 0.34);
+    --qw-shadow-soft: 0 8px 26px rgba(0, 0, 0, 0.24);
+  }
+}
+
+html {
+  background: var(--qw-canvas);
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+body {
+  background:
+    radial-gradient(circle at 72% -18%, color-mix(in srgb, var(--qw-surface-raised) 92%, transparent), transparent 36rem),
+    radial-gradient(circle at 12% 108%, color-mix(in srgb, var(--qw-accent-soft) 42%, transparent), transparent 32rem),
+    var(--qw-canvas);
+  color: var(--qw-text);
+  font-family: var(--qw-font-ui);
+}
+
+::selection {
+  color: var(--qw-accent-contrast);
+  background: var(--qw-accent);
+}
+
+.skip-link {
+  position: fixed;
+  z-index: var(--qw-z-toast);
+  top: 8px;
+  left: 8px;
+  padding: 8px 12px;
+  border-radius: var(--qw-radius-sm);
+  color: var(--qw-accent-contrast);
+  background: var(--qw-accent);
+  transform: translateY(-160%);
+  transition: transform var(--qw-duration-fast) var(--qw-ease-out);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.session-delete {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -29,6 +29,8 @@ export function workerBriefOf(input: {
 
 const BROWSER_UI_BRIEF = /(?:\.html?\b|\b(?:browser|web\s*page|webpage|dom|ui)\b|<(?:form|input|button|table|dialog)|页面|网页|浏览器|前端|表单|按钮|输入框)/iu;
 
+const CALL_CONTRACT_RULE = "Preserve the call contract of functions you edit: keep the existing parameter list and concrete return type (for example, a tuple return stays a tuple) unless you update every caller in the workspace; do not replace the returned value with a custom wrapper type.";
+
 function browserUiGuidance(brief: string | undefined): string | undefined {
   if (brief === undefined || !BROWSER_UI_BRIEF.test(brief)) return undefined;
   return "For browser UI work, bind live text filtering to the `input` event, handle form `submit` with `event.preventDefault()`, and treat every required field as invalid when empty — including a confirmation field when both password and confirmation are empty.";
@@ -49,6 +51,7 @@ export function systemPrompt(brief: string | undefined, tools: readonly { name: 
       "If the brief names a project or directory, read that exact path. If it cannot be found or read, say so and stop; do not review this workspace in its place.",
       "If a required input file is missing, say so and stop; never invent its contents.",
       "For a small change to an existing file, use edit_file with exact old/new excerpts. Do not rewrite a large existing file with write_file.",
+      CALL_CONTRACT_RULE,
       "For a localized fix, confirm the named source and make the edit. Unless the brief contains the exact path of a file under tests/, do not open files under tests/ at all; do not open lint or formatting configuration or unrelated modules. After the edit, run the workspace's tests with `run_tests` when that tool is available and fix failures before answering; if it is not available or there are no tests, say so and finish.",
       "Use search_text and find_files to locate symbols and edit anchors instead of paging through an entire large file.",
       ...(uiGuidance === undefined ? [] : [uiGuidance]),
@@ -64,6 +67,7 @@ export function systemPrompt(brief: string | undefined, tools: readonly { name: 
     "Call only the tools provided. Reads may reach any readable location on this computer except protected locations; a write is refused unless the path is inside a write root granted to this step, and the refusal is returned to you.",
     "If a required input file is missing, say so and stop; never invent its contents.",
     "For a small change to an existing file, use edit_file with exact old/new excerpts. Do not rewrite a large existing file with write_file.",
+    CALL_CONTRACT_RULE,
     "For a localized fix, confirm the named source and make the edit. Unless the brief contains the exact path of a file under tests/, do not open files under tests/ at all; do not open lint or formatting configuration or unrelated modules. After the edit, run the workspace's tests with `run_tests` when that tool is available and fix failures before answering; if it is not available or there are no tests, say so and finish.",
     "Use search_text and find_files to locate symbols and edit anchors instead of paging through an entire large file.",
     "If the step requires a file to be created or changed, call a write tool and wait for its success before answering.",
