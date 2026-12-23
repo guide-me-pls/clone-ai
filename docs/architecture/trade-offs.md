@@ -6,6 +6,184 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
+
+**Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
+removing it would let a slow run improve by shrinking what it is measured
+against — but a timeout stops being invisible. `summarize` reports
+`timeoutRate`; the run prints the time limit it used and how many trials hit
+it; and `compareCodingRuns` refuses to gate when either side has a timeout,
+naming the tasks, the limit and the count. The record stays readable and
+quotable as a signal.
+
+**Evidence.** The committed records already contain the confusion.
+`benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json`
+(DeepSeek, `high`, limit 120,000 ms) has one trial at **120,749 ms** recorded
+as `timeout`. `benchmark/results/coding/coding-breadth-baseline-2026-12-14.json`
+(limit 180,000 ms) has **3 timeouts of 50** with `p90Ms` 114,771, and its
+0.84 `pass@1` counts those three as unresolved, exactly like wrong code. A
+calibration of MiniMax-M4 at `max` effort on five tasks resolved 5 of 5 with a
+slowest trial of 85.8 s and 4.4–9.5 s per request, so the limit is not
+obviously too small — but five samples cannot bound a tail, and a trial 4 ms
+under the limit on one day is over it on another.
+
+**Alternatives rejected.** (a) Dropping timeouts from `evaluated`. A run that
+timed out half its tasks would look better because its denominator shrank.
+(b) Leaving it invisible and explaining it in prose. The number that gets
+quoted is `pass@1`; a 0.84 with three hidden timeouts reads as capability.
+(c) Refusing to write a record that contains a timeout. That throws away the
+evidence a later reader needs. (d) Raising the default limit. The limit is
+already in `protocol.timeoutMs` and a differing protocol is refused; what was
+missing is that the report never said which limit it used.
+
+**Cost and guards.** An existing baseline that contains a timeout can no
+longer gate a change: the owner has to raise the limit and rerun to get a
+gating baseline. That is intended — a timeout-limited baseline understates
+capability, so gating on it would hide exactly the thing a model change is
+supposed to show.
+
+**Reversal condition.** Reverse it if timeouts become the dominant failure
+mode and refusing to gate blocks all progress — then compare a timeout rate
+with its own threshold instead of refusing any timeout outright.
+
+## 2026-12-17 — A run record is comparable only with the same model and sampling
+
+**Decision.** `compatibilityReasons` refuses a baseline whose `model`,
+`effort`, `temperature` or `seed` differ from the run's, with the same exit 2
+the task-set rule already produces. A record that predates one of these fields
+is refused as a baseline rather than compared with a missing value. A new
+`--allow-different-model` flag on `bench:compare` and `bench:main` names the
+one intended use — measuring one model against another — and prints both
+models above the table, so a cross-model difference can never be read as a
+regression of the same system. `bench:coding` already refuses a differing
+protocol and keeps doing so.
+
+**Evidence.** `benchmark/compare.ts` and `benchmark/run-record.ts` checked
+`taskSetVersion`, `repeat` and the task ids only. The committed records under
+`benchmark/results/` carry a model per file — `deepseek/deepseek-v4.1-flash`
+in 20 of them, `my-provider/deepseek/deepseek-v4.1-flash` in 3, one
+`Qwen/Qwen3-0.6B`, one `anthropic/claude-sonnet-5-5` — and the same task set
+has been run on several of them. Comparing a record from one model with a
+record from another therefore returned a paired difference and a decision
+over two different systems, and the report printed both model ids in a line
+that reads like a provenance note rather than a warning. The owner's next
+evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, so the
+first comparison this rule meets is exactly that one.
+
+**Alternatives rejected.** (a) Leaving the rule as it is and relying on the
+printed model line. A decision is an exit code, and a CI gate reads the exit
+code. (b) Refusing every differing model with no way out. Comparing two
+models is the point of a model change, and a rule with no escape gets
+disabled. (c) Hashing the model into `taskSetVersion`. The task set is a
+property of the tasks; folding the model in would make one model's record
+look like a different benchmark rather than the same one on another model.
+(d) Comparing only `model` and ignoring effort. `max` and `low` on the same
+model are different systems: `docs/engineering/optimizations.md` records
+`max` effort spending a whole completion ceiling on hidden reasoning.
+
+**Cost and guards.** A cross-model comparison now needs an explicit flag and
+its report says so. Records written before `effort`, `temperature` or `seed`
+existed cannot gate a change; they remain readable and quotable as signals.
+`bench:coding` is untouched: its `protocol differs` refusal is stricter than
+this rule and already covers the model.
+
+**Reversal condition.** Reverse it if a legitimate gating workflow needs a
+baseline from another model or another effort without the flag — for example
+a provider that silently changes the model behind one id, which would make
+the rule refuse every comparison rather than catch a real one.
+
+## 2026-12-17 — Computer-use batches several actions per call
+
+**Decision.** The `computer-use` helper accepts an `actions` array on a new
+`act` tool: each entry is one bounded action (`press`, `set_text`, `click`,
+`scroll`, `press_key`) executed in order against the same captured window, and
+the call returns one result per action plus a fresh snapshot at the end. Every
+action keeps the checks it has alone — the control must come from the current
+snapshot, the window must still be the captured one, secure and disabled
+controls are refused, and the user-input takeover guard runs before each write.
+The batch stops at the first failed action and reports which one failed and
+what the earlier actions already did. A batch is capped at 12 actions, and
+`act` is a write tool.
+
+**Evidence.** Measured on this Mac with Calculator in the foreground: a
+`2 + 3` flow takes 11 tool calls (5 presses, 6 snapshots) and 199 ms of tool
+time, and it reaches the right display. The tool time is not the cost; each
+tool call is one model round trip. On the same day, MiniMax-M4 at `max` effort
+spent 100–300 s on individual calls during real `doc_translate` replays on
+large prompts (79 of 551 calls over 30 s, 19 in the 100–300 s band, slowest
+279 s), so eleven round trips is the difference between a finished task and a
+deadline. A later calibration on five small `bench:coding` tasks measured
+4.4–9.5 s per request, so the tail follows the context size rather than being
+a fixed model latency.
+The helper already clears its references after every write, which forces the
+snapshot that makes the next action a separate round trip.
+
+**Alternatives rejected.** (a) Letting a model issue several tool calls in one
+round. The loop already executes a batch, but the helper invalidates every
+reference after one write, so the second call in the same round always fails.
+(b) Keeping references valid across writes. A stale reference would press a
+control that no longer exists, which is how a wrong button gets pressed.
+(c) Removing the snapshot from the result. The model would act blind on the
+next round; one trailing snapshot is what makes the batch safe to continue.
+(d) An unbounded batch. One mistaken plan would replay many actions before the
+model sees a result.
+
+**Cost and guardrails.** One call now performs several writes, so a wrong plan
+does more before the model can react; the 12-action cap and stop-at-first-
+failure bound that. The trailing snapshot makes each `act` result larger than a
+single action's. The takeover guard still runs before every action, so the
+user keeps priority inside a batch.
+
+**Reversal condition.** Remove `act` if a batch ever performs an action the
+user did not intend, if a stop-at-first-failure leaves the app in a state the
+model cannot recover from, or if the trailing snapshot makes results too large
+to be useful. Lower the cap before removing the per-action checks.
+
+## 2026-12-17 — Memory mining learns from real task outcomes, not evidence lists alone
+
+**Decision.** A task Run is mined for durable memory by default. A Run whose
+trigger names it as a probe — `repair-lane`, `benchmark`, `eval`, `evaluation`,
+`selfcheck`, `nightly-rsi` — is not. A trigger with no source is the runtime's
+own accepted work and is mined: the first shape was an allowlist
+(`desktop-client`, `main-agent`, `whatsapp`, `schedule`), which silently
+stopped mining runs the runtime accepts without a source. The miner receives
+the run's terminal answer, its verification verdict and summary, its recorded
+failure reason and category, and the owner's label when one exists, in
+addition to the evidence lines. Candidates continue to cite evidence ids; the
+added outcome lines are context, and a lesson that claims a failure still has
+to cite an evidence line that records one. The mining call uses the owner's
+configured reasoning effort.
+
+**Evidence.** The live clone home contained 39 terminal Runs and 12 mining
+requests. Task mining was off unless `CLONE_AI_MEMORY_MINING=all`, and every
+request that did run received only evidence summaries. The two surviving
+project candidates were static file inventories; the one promoted lesson
+repeated its task. The same journal already held the final answers,
+verification summaries, failure reasons, and owner labels that distinguish a
+real task that worked from one that merely listed files. No recent real
+project task produced a candidate about how the work was done or verified.
+
+**Alternatives rejected.** (a) Keep task mining opt-in. The tasks that matter
+most are exactly the ones whose lessons never get mined. (b) Mine every Run
+including benchmarks. A benchmark's synthetic objective would become durable
+memory about work the owner never did. (c) Let candidates cite outcome lines
+instead of evidence ids. The existing promotion gate verifies cited evidence
+against the run; a second citation kind would weaken that check. (d) Have the
+miner infer success from an answer's wording. The verification verdict and the
+owner label are the recorded truth.
+
+**Cost and guardrails.** One model call runs per terminal real Run. Outcome
+lines are bounded, and a candidate still needs at least one existing evidence
+id. A failed run's lesson still has to cite an evidence line that records a
+failure, and a candidate that only restates the task is still refused. Owner
+approval remains the only path to durable memory.
+
+**Reversal condition.** Turn real-task mining off again if it floods the review
+list with candidates that repeat their task, if benchmark Runs start producing
+candidates, or if the added outcome context makes lessons cite failures they
+did not observe. Add the offending source to the probe list before dropping
+the outcome context.
+
 ## 2026-12-17 — The Main Agent reads its MCP servers through the owner's own declarations
 
 **Decision.** A Main Agent turn connects to the same `mcp.json` the worker

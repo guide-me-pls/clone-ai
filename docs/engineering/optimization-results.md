@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
+
+- **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
+- **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
+
 ## 2026-12-17 — Main Agent MCP read surface
 
 - **Claim.** A Main Agent turn can inspect the owner-enabled MCP servers through their declared `read` tools, with protected-path checks and untrusted-output framing, while write, network and external tools remain unavailable.

@@ -26,6 +26,54 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+### 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
+
+- **目标 / 假设：** 超时不能被读成错误的答案。`pass@1` 把超时的 trial 与未解决的 trial 算成同一种失败，于是慢模型看起来像差模型，受上限约束的运行回答不了"这个模型是不是更好"——只能回答"它是不是比上限慢"。
+- **取舍：** [超时是 harness 的上限，不是错误的答案](../architecture/trade-offs.zh-CN.md#2026-12-17--超时是-harness-的上限不是错误的答案)。
+- **变更：** `benchmark/coding/run.ts` 仍把超时计入通过率的分母——移出会让慢跑因为分母变小而显得更好——但把它报告出来：`summarize` 新增 `timeoutRate`，运行打印 `time limit <ms>, timeouts <n>/<attempted>`，有 trial 撞线时再打印一行 `Timeout-limited`；`requireComplete` 在任一侧存在超时时拒绝比较，并点名任务、attempt 与上限。`test/benchmark-coding.test.ts` 覆盖超时率、两个方向的拒绝，以及重复协议下的 attempt 标签。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts` —— **11 个全部通过**（变更前 10 例）。`npm run typecheck` 通过。在已提交的真实记录上：`coding-run-2026-12-14T02-57-49-574Z.json`（9 个 trial 里 1 个超时，上限 120,000 ms）现在被拒绝，消息为 `1 of 9 trials hit the 120000 ms limit (batch-import-conflicts#2)`；50 题的广度汇总记录里有 3 个超时（上限 180,000 ms），其原始运行一旦参与比较就不能再作门禁。
+- **Benchmark run：** 对 `my-provider/minimax/MiniMax-M4` `max` 强度的标定，五道开发题、各一个 trial、`--timeout-ms 600000`：`slugify-lowercase` 40.1 秒 / 7 次请求，`batch-import-conflicts` 85.8 秒 / 9，`invoice-schema-migration` 40.2 秒 / 6，`async-provider-fallback` 47.9 秒 / 11，`dependency-order-cycles` 53.3 秒 / 6；5/5 解决，最慢 85.8 秒，单次请求 4.4–9.5 秒，共 174,761 tokens。记录：`benchmark/results/coding/coding-m4-max-calibration-2026-12-17T08-08-56.json` 与 `...-08-10-03.json`（`dirty: true`，仅作信号）。命令：`CLONE_AI_MAIN_EFFORT=max CLONE_AI_NATIVE_REASONING_EFFORT=max CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 npm run bench:coding -- run --dataset benchmark/coding/manifest.json --only ... --model my-provider/minimax/MiniMax-M4 --repeat 1 --timeout-ms 600000 --max-calls 24 --max-completion-tokens 4096 --allow-dirty`。computer-use 取舍条目里记录的 100–300 秒单次调用没有在这里复现；所有者随后改用 DeepSeek V4.1 做实际基线，因此没有 M4 基线被门禁。**变更后的 DeepSeek V4.1 基线：** 开发集 20 题——20/20 解决，0 超时，412,076 tokens，中位 21.0 秒，p90 29.2 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-25-47-167Z.json`（commit `4f97d57`，工作树干净）；广度 50 题——49/50 解决（`form-required-fields` 未通过独立检查），0 超时，1,135,241 tokens，中位 21.7 秒，p90 33.3 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-34-43-205Z.json`（commit `5283dc9`，工作树干净）。两次都使用 `--model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 --timeout-ms 240000 --max-calls 24 --max-completion-tokens 4096`，强度 `high`、温度 0、种子 20261214。此前的广度基线（42/50，180,000 ms）不可比较：协议因时限不同而不同，且它含 3 个超时。
+- **执行链路：** 阅读 `summarize`、`requireComplete` 与两份含超时的已提交记录；用两种语言写下取舍条目；实现超时率、打印的上限与拒绝规则；补测试；跑 typecheck 与 coding 套件，一次通过；除夹具外还在真实 20 题记录上验证了拒绝。未使用子 Agent，所有者把评测模型切回 DeepSeek 之前有一轮付费的 M4 标定。
+- **优点：** 超时现在在被引用的数字里、在运行输出里、在比较门禁里都可见，且拒绝消息点名任务、attempt 与上限。分母没有改变，因此历史 `pass@1` 仍可比较。
+- **缺点 / 下次：** 所有含超时的既有基线都失去门禁资格，所有者必须用足够高的时限重跑出零超时的基线。标定只有五道题，不是全集，尾部仍未测量。
+- **推翻条件：** 如果超时成为主要失败模式、拒绝门禁阻塞了一切进展，就推翻它——改为用超时率自身的阈值来比较，而不是一概拒绝任何超时。
+
+### 2026-12-17 —— 运行记录只与同一模型、同一采样可比
+
+- **目标 / 假设：** 作为变更门禁的比较必须测的是本系统，而不是两个模型。兼容性规则只检查任务集、重复次数与任务 id，因此一个模型的记录与另一个模型的记录比较，会在两套不同的系统上给出配对差与判定——而所有者下一个评测模型是 `max` 强度的 `my-provider/minimax/MiniMax-M4`，这使它恰好成为这条规则遇到的第一次比较。
+- **取舍：** [运行记录只与同一模型、同一采样可比](../architecture/trade-offs.zh-CN.md#2026-12-17--运行记录只与同一模型同一采样可比)。
+- **变更：** `benchmark/run-record.ts` 拒绝 `model`、`effort`、`temperature` 或 `seed` 与本次运行不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。`benchmark/compare.ts`、`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 接受 `--allow-different-model`：它比较两个模型，在表格上方打印两者的模型与采样，退出码为 0 而不是回退门禁。`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 现在把计划中的采样参数写进用来核对基线的记录，因此强度不同会在第一个样本花费模型调用之前就被拒绝。`benchmark/coding/run.ts` 把 `protocol.sampling` 带进 `asRunRecord`，使它自身更严的 `protocol differs` 拒绝与共享规则不再在"哪份文件缺字段"上互相矛盾。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-compare.test.ts test/benchmark-run-record.test.ts test/benchmark-owner-run.test.ts test/benchmark-owner-checks.test.ts test/benchmark-stats.test.ts test/benchmark-model-env.test.ts test/benchmark-coding.test.ts` —— **73 个全部通过**。变更前同一命令通过 69 个：变更后 `test/benchmark-coding.test.ts` 的两个用例与两个兼容性用例失败，原因是 `asRunRecord` 丢掉了协议里的采样参数，而测试夹具也没有采样字段。`npm run typecheck` 通过。`npm run gate` 通过，`baseline unchanged`。在已提交的真实记录上：把 `main-agent-2026-12-02T07-38-20-225Z.json` 与一份改名为 `max` 强度 `my-provider/minimax/MiniMax-M4` 的副本比较，会以退出码 2 被拒绝，并同时点名模型与强度；加上 `--allow-different-model` 后退出码为 0，并在表格之前打印跨模型说明。两份早于采样字段的旧记录被拒绝作为基线。`compareCodingRuns` 仍以 `protocol differs` 拒绝换了模型的比较，说明更严的 coding 路径没有被削弱。
+- **Benchmark run：** 无。本变更是确定性契约变更，没有调用模型，也没有对任何任务集计分。
+- **执行链路：** 阅读兼容性规则、三个运行器的基线核对与 coding 比较；从已提交记录确认同一任务集确实在多个模型上跑过；用两种语言写下取舍条目；实现规则、开关与两处缺失的采样通路；跑 benchmark 测试，暴露出 `asRunRecord` 丢掉了 `protocol.sampling`、测试夹具也没有采样字段；两处都修好后重跑到 73 个全过。除夹具外，还在真实已提交记录上验证过。未使用子 Agent，无付费模型调用，一轮修正。
+- **优点：** 跨模型的差不会再被读成本系统的回退，且拒绝发生在第一个样本之前，因此不兼容的基线不会花费任何模型调用。开关保留了唯一的正当用途——测量一个模型对另一个模型——并在报告里写明。coding 路径更严的协议检查未被触碰。
+- **缺点 / 下次：** 在采样字段出现之前写下的记录不能再作为变更门禁；它们仍可读取、仍可作为信号引用。开关是覆盖四个字段的单一开关，因此"模型不同且温度不同"的跨模型比较与"只有模型不同"用的是同一个开关；更细的开关需要先有存在的理由。
+- **推翻条件：** 如果某个正当的门禁流程需要在没有开关的情况下使用另一个模型或另一个强度的基线——例如某个 Provider 在同一个 id 背后悄悄更换模型，那会让这条规则拒绝每一次比较，而不是抓住真实的那一次——就推翻它。
+
+### 2026-12-17 —— computer-use 一次调用批量执行多个动作
+
+- **目标 / 假设：** 桌面任务不该为每次点击花一次模型往返。在本机以计算器为前台实测，`2 + 3` 流程需要 11 次工具调用（5 次 press、6 次 snapshot）、工具耗时 199 毫秒，并得到正确显示：成本不在工具耗时，而在往返次数。同一天，MiniMax-M4 在 `max` 强度下于真实 `doc_translate` 的长提示词回放中单次调用耗时 100–300 秒（551 次调用中 79 次超过 30 秒、19 次落在 100–300 秒区间、最慢 279 秒），因此 11 次往返就是“任务完成”与“撞期限”的差别。之后在五个小型 `bench:coding` 任务上的校准测得每次请求 4.4–9.5 秒，因此这条长尾取决于上下文大小，而非固定的模型延迟。
+- **取舍：** [computer-use 一次调用批量执行多个动作](../architecture/trade-offs.zh-CN.md#2026-12-17--computer-use-一次调用批量执行多个动作)。
+- **变更：** 在 `apps/desktop/macos/computer-use.swift` 新增 `act` 工具。它接受 `actions` 数组，按顺序针对调用方已捕获的引用执行每个有界动作（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查——已捕获窗口的身份、secure 与禁用控件的拒绝、每次写入前的用户输入让位守卫。批次在第一个失败处停止，并报告失败下标、消息以及已经执行过的动作。批次上限 12 个动作。安装器把 `act` 声明为写工具，`acceptanceGuidance` 告诉 Worker 在序列已知时优先使用它，两份使用文档都已说明。服务版本升到 0.3.0。
+- **Eval：** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` 通过 5/6；那一个失败是本沙箱的 `listen EPERM`，在未改动的检出上同样失败。`npm run typecheck` 与 `npm run lint:tests`（216 个文件）通过。对真实桌面（计算器在前台）的实测：`2 + 3` 流程现在只需 **2 次工具调用**（一次 snapshot、一次 `act`），工具耗时 151 毫秒，`requested: 5, completed: 5`，显示为 `5`——此前是 11 次。守卫已在真实环境验证：第二个引用无效的批次返回 `completed: 1, failedIndex: 1` 并报告已执行的动作；未知动作名被拒绝；13 个动作在任何动作执行前被拒绝；空批次被拒绝；用户活跃时发出的批次被让位守卫拒绝。
+- **Benchmark run：** 无。该测量是单个应用上的单次真实桌面流程，不是计分任务集；冻结的 `doc_translate` 与 `knowledge_base` 回放中没有任何任务使用 computer-use。
+- **执行链路：** 先测量既有的单动作流程，阅读辅助程序与 Agent 循环，确认循环已支持每轮执行多个工具调用，写下取舍条目，然后实现批次。第一版在真实环境失败：批次自己捕获快照，生成了新引用，而调用方传的是上一次快照的引用，于是每个动作都落空。曾尝试放宽窗口校验，随后撤回而非保留，改为让批次像单个动作一样作用于调用方已捕获的引用。第二次真实运行被让位守卫拒绝，因为在测试进程内部激活窗口被计为用户输入；把激活作为独立步骤后得到通过的测量。辅助程序已重新编译进 `dist/Clone AI.app` 并重签名。
+- **优点：** 一次调用现在覆盖一个已知序列，逐动作检查与让位守卫保持不变。部分执行是可见的：结果说明哪个动作失败、已经做了什么。上限与“首个失败即停”限制了错误计划。
+- **缺点 / 下次：** 末尾快照使每次 `act` 的结果比单个动作更大。测量只覆盖一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。测试期间桌面焦点不稳定（其他应用正在使用），导致真实运行时断时续。
+- **推翻条件：** 如果批次曾执行所有者未打算的动作、如果“首个失败即停”让应用停在模型无法恢复的状态，或如果末尾快照让结果大到无用，就移除 `act`。应先降低上限，再考虑移除逐动作检查。
+
+### 2026-12-17 —— 记忆提炼从真实任务结局学习
+
+- **目标 / 假设：** 所有者的记忆库应当沉淀他们真正做过的工作的教训。生效 clone home 中有 48 个终态 Run、14 条提炼请求，却只提升了 3 条记忆，存活的候选还是静态文件清单——提炼器只看到证据行，而目录列表与通过验证的修复在那种形状下没有区别。提炼还是显式开启（`CLONE_AI_MEMORY_MINING=all`），因此教训最重要的那些任务恰恰从未被提炼。
+- **取舍：** [记忆提炼从真实任务结局学习，而不只看证据列表](../architecture/trade-offs.zh-CN.md#2026-12-17--记忆提炼从真实任务结局学习而不只看证据列表)。
+- **变更：** 新增 `src/memory/task-outcome.ts`，从 Journal 重建已结束 Run 的结局：步骤的最终答复、验证结论与摘要、已记录的失败原因与归一化分类，以及所有者判定。`MemoryPipeline` 通过 Task 的 `triggerId` 把每个 Run 连到它的触发（触发事件不带 Run id），在 `processJob` 中重建结局上下文，并拒绝触发表明是探针来源（`repair-lane`、`benchmark`、`eval`、`evaluation`、`selfcheck`、`nightly-rsi`）的 Run。`miningPrompt` 把结局渲染为明确不可引用的上下文行；候选仍只引用 Evidence id。`runtime-factory.ts` 让任务提炼默认开启（`off` 仍可关闭），并把所有者配置的 `mainAgentEffort` 传给提炼调用。测试：`test/task-outcome-memory.test.ts`（10 例）。
+- **Eval：** `node --experimental-strip-types --test test/task-outcome-memory.test.ts test/agent-memory-worker.test.ts test/memory-pipeline-concurrency.test.ts test/conversation-memory.test.ts test/memory-governance.test.ts test/memory-hygiene.test.ts test/runtime.test.ts test/golden-path.test.ts test/memory-candidate-quality.test.ts` 通过 **75/75**。`npm run gate` 通过，memory 32 例一致性 100%。`npm run lint:tests` 报告 216 个文件干净。本检出完整 `npm test`：1762 个测试，1588 通过，174 失败；同一提交干净 `git archive HEAD` 检出上的同一命令：1752 个测试，1579 通过，173 失败。失败集合完全一致，只多出一个变异测试——它读取 `.clone-ai/external/workspace-bench-runs/` 下已删除的一次性产物（`ENOENT`）；共有的 173 个失败是沙箱限制（`EPERM listen`、文件 watcher 无事件）。两个计数都在本沙箱内测得，此处套件无法完整通过。
+- **Benchmark run：** 无。本变更是确定性契约与接线变更，由测试与回归门禁覆盖；新 Prompt 的在线提炼质量尚未对照所有者标签测量。
+- **执行链路：** 阅读既有记忆模块、当天早些时候写好的取舍条目与 Journal 事件形状；写下结局模块，接好流水线与工厂，并写十个测试。第一次运行失败两例，原因是触发事件不带 Run id、白名单永远匹配不上；修复方式是通过 Task 关联触发。第二次运行暴露出两个既有测试的真实回归：白名单同时拒绝了 Runtime 在不带 `source` 时接受的 Run，于是把规则反转为拒绝已知探针来源。取舍条目已改为与实现边界一致。未使用子 Agent，无付费模型调用，除两次修正外无重试。
+- **优点：** 提炼器现在能区分“通过验证的工作”与“只是碰了文件的工作”，引用闸门保持不变。真实工作的提炼默认开启，探针仍被排除。触发边界写成拒绝清单，因此新的面向所有者的来源无需改代码即可被提炼。
+- **缺点 / 下次：** 结局行是有上限的文本而非结构化事实，过长的最终答复会被裁剪。新 Prompt 是否真的产出更好的候选尚未测量——下一步是 `npm run bench:memory-lesson` 与一次带标签的真实运行。完全没有触发的 Run 被当作真实工作，这是有意的选择，不是证明。
+- **推翻条件：** 如果真实任务提炼用复述任务的候选淹没审核列表、benchmark Run 开始产出候选，或新增的结局上下文让教训引用未观察到的失败，就重新关闭真实任务提炼。应先把出问题的来源加入探针清单，再考虑去掉结局上下文。
+
 ### 2026-12-17 —— 主 Agent 的 MCP 读取面
 
 - **目标 / 假设：** 主 Agent 回合应看到所有者声明的 MCP 检视工具，但不能获得写入、网络或外部副作用工具。回合没有步骤 Scope，因此只有声明为 `read` 的工具能越过边界。
