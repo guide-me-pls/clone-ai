@@ -39,6 +39,8 @@ export interface MemoryEntry {
   sensitivity: MemorySensitivity;
   sourceRunId?: string;
   sourceEvidenceIds: string[];
+  /** Who made this statement (the speaker whose fact/preference it is), when known. 这条陈述的说话人/归属方（若已知）。 */
+  speaker?: string;
   /** One-line summary; also the first line of the .md file. 一句话摘要，也是 .md 文件首行。 */
   summary: string;
   /** Full human-readable content. 完整的人可读正文。 */
@@ -76,6 +78,7 @@ export interface MemoryCommitInput {
   sensitivity?: MemorySensitivity;
   sourceRunId?: string;
   sourceEvidenceIds?: string[];
+  speaker?: string;
   expiresAt?: string;
   validFrom?: string;
   recordedAt?: string;
@@ -91,7 +94,7 @@ export interface MemoryCommitInput {
   occurredAt?: string;
 }
 
-export type MemoryUpdate = Partial<Pick<MemoryEntry, "summary" | "content" | "type" | "confidence" | "sensitivity" | "expiresAt" | "status" | "validFrom" | "supersededBy" | "unresolved">>;
+export type MemoryUpdate = Partial<Pick<MemoryEntry, "summary" | "content" | "type" | "confidence" | "sensitivity" | "expiresAt" | "status" | "validFrom" | "supersededBy" | "unresolved" | "speaker">>;
 
 export interface MemoryRecallMatch {
   entry: MemoryEntry;
@@ -149,6 +152,26 @@ function expandedRecallTerms(query: string, direct: ReadonlySet<string>): string
  */
 function isSubstantiveTerm(term: string): boolean {
   return !LATIN_STOPWORDS.has(term) && !CJK_FUNCTION_WORDS.has(term);
+}
+
+/** Soft rank bonus when a memory's speaker is explicitly named in the query. 查询明确点名说话人时加的软分。 */
+export const SPEAKER_MATCH_BOOST = 0.2;
+
+/**
+ * Whether the query names the given speaker as a whole word (Latin) or contiguous
+ * phrase (CJK). Never penalises non-matching speakers. 查询是否以完整词（拉丁）或连续子串（中文）点到了该说话人；不扣任何不匹配者的分。
+ */
+export function speakerMatchesQuery(speaker: string | undefined, query: string): boolean {
+  if (speaker === undefined) return false;
+  const name = speaker.trim();
+  if (name.length < 2 || name === "owner") return false;
+  if (/[\u3400-\u9fff]/.test(name)) return query.includes(name);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (/^\w+$/.test(name)) return new RegExp("\\b" + escaped + "\\b", "i").test(query);
+  const lowerQuery = query.toLowerCase();
+  const lowerName = name.toLowerCase();
+  const idx = lowerQuery.indexOf(lowerName);
+  return idx >= 0;
 }
 
 /**
@@ -243,6 +266,7 @@ export class MdMemoryStore {
         recorded_at TEXT,
         superseded_by TEXT,
         unresolved INTEGER NOT NULL DEFAULT 0,
+        speaker TEXT,
         access_count INTEGER NOT NULL DEFAULT 0,
         last_accessed_at TEXT
       );
@@ -312,6 +336,7 @@ export class MdMemoryStore {
       sensitivity: input.sensitivity ?? DEFAULT_SENSITIVITY,
       ...(input.sourceRunId === undefined ? {} : { sourceRunId: input.sourceRunId }),
       sourceEvidenceIds: input.sourceEvidenceIds ?? [],
+      ...(input.speaker !== undefined && input.speaker.trim().length > 0 ? { speaker: input.speaker.trim().slice(0, 80) } : {}),
       summary,
       content: input.content?.trim() || summary,
       // createdAt is when the thing happened, not when we wrote it down.
@@ -343,6 +368,7 @@ export class MdMemoryStore {
       ...("validFrom" in update ? { validFrom: update.validFrom } : {}),
       ...("supersededBy" in update ? { supersededBy: update.supersededBy } : {}),
       ...("unresolved" in update ? { unresolved: update.unresolved } : {}),
+      ...("speaker" in update ? { speaker: update.speaker } : {}),
       updatedAt: new Date().toISOString(),
     };
     // Explicit `undefined` clears nullable temporal links: `prepareUpdate`
@@ -350,7 +376,7 @@ export class MdMemoryStore {
     // rather than leaving `{ validFrom: undefined }` behind.
     // 显式 `undefined` 清空可空时间字段：上面的 `prepareUpdate` 已把键设为 undefined，
     // 这里删掉值为 undefined 的新增键，确保序列化与返回对象都不残留空值键。
-    for (const key of ["validFrom", "supersededBy", "unresolved"] as const) {
+    for (const key of ["validFrom", "supersededBy", "unresolved", "speaker"] as const) {
       if (next[key] === undefined) delete next[key];
     }
     return next;
@@ -518,7 +544,7 @@ export class MdMemoryStore {
     const rows = this.#db.prepare(`
       SELECT m.id, m.type, m.status, m.confidence, m.sensitivity, m.source_run_id, m.source_evidence_ids,
         m.summary, m.content, m.created_at, m.updated_at, m.expires_at, m.access_count, m.last_accessed_at,
-        m.valid_from, m.recorded_at, m.superseded_by, m.unresolved, t.term, w.weight
+        m.valid_from, m.recorded_at, m.superseded_by, m.unresolved, m.speaker, t.term, w.weight
       FROM memory_terms t
       JOIN memories m ON m.id = t.memory_id
       JOIN memory_term_weights w ON w.memory_id = t.memory_id AND w.term = t.term
@@ -600,6 +626,15 @@ export class MdMemoryStore {
       const idfCoverage = weightedTotal > 0 ? Math.min(1, weightedHit / weightedTotal) : ratio;
       const cosine = this.cosineFromWeights(bucket.weights, docNorms.get(memoryId) ?? 0, queryVector, idf);
       const preferenceBoost = entry.type === "preference" ? 0.03 : 0;
+      // Speaker attribution is a soft bonus, never a penalty on non-matching speakers:
+      // questions naming one person are usually answered by that person's own words
+      // (LoCoMo 1,255/1,296 = 96.8%), yet ~3.2% of valid answers are reported by someone
+      // else. A bonus surfaces the speaker's own account above third-party mentions
+      // (and above vocative "Hey John!" lines) without hiding second-hand evidence.
+      // 说话人归属只加软分、绝不扣别人的分：问题点名某一个人时，该人亲口陈述在原话中占
+      // 绝对多数（LoCoMo 1,255/1,296 = 96.8%），但约 3.2% 的有效答案来自别人转述。软加分
+      // 让本人陈述排在旁人提及（和寒暄“Hey John!”）之前，而不隐藏二手依据。
+      const speakerBonus = speakerMatchesQuery(entry.speaker, query) ? SPEAKER_MATCH_BOOST : 0;
       // A stated preference may be recalled on a lower floor. It is rare, it is
       // the owner's own words, and it is the class a long natural-language
       // question most easily buries: "这周的周报应该怎么写" shares one bigram with
@@ -634,7 +669,7 @@ export class MdMemoryStore {
         : Math.max(ratio, contentRatio);
       matches.push({
         entry,
-        score: Number(Math.min(1, combined + recencyBoost * 0.05 + usageBoost * 0.5 + preferenceBoost).toFixed(3)),
+        score: Number(Math.min(1, combined + recencyBoost * 0.05 + usageBoost * 0.5 + preferenceBoost + speakerBonus).toFixed(3)),
         matchedTerms: [...matched],
       });
     }
@@ -909,22 +944,22 @@ export class MdMemoryStore {
 
       this.#db.prepare(`
         INSERT INTO memories (id, type, status, confidence, sensitivity, source_run_id, source_evidence_ids,
-          summary, content, content_path, created_at, updated_at, expires_at, valid_from, recorded_at, superseded_by, unresolved,
+          summary, content, content_path, created_at, updated_at, expires_at, valid_from, recorded_at, superseded_by, unresolved, speaker,
           access_count, last_accessed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET
           type = excluded.type, status = excluded.status, confidence = excluded.confidence,
           sensitivity = excluded.sensitivity, source_run_id = excluded.source_run_id,
           source_evidence_ids = excluded.source_evidence_ids, summary = excluded.summary,
           content = excluded.content, content_path = excluded.content_path, updated_at = excluded.updated_at,
           expires_at = excluded.expires_at, valid_from = excluded.valid_from, recorded_at = excluded.recorded_at,
-          superseded_by = excluded.superseded_by, unresolved = excluded.unresolved
+          superseded_by = excluded.superseded_by, unresolved = excluded.unresolved, speaker = excluded.speaker
       `).run(
         entry.id, entry.type, entry.status, entry.confidence, entry.sensitivity,
         entry.sourceRunId ?? null, JSON.stringify(entry.sourceEvidenceIds),
         entry.summary, entry.content, `${entry.id}.md`, entry.createdAt, entry.updatedAt,
         entry.expiresAt ?? null, entry.validFrom ?? null, entry.recordedAt ?? entry.updatedAt,
-        entry.supersededBy ?? null, entry.unresolved === true ? 1 : 0,
+        entry.supersededBy ?? null, entry.unresolved === true ? 1 : 0, entry.speaker ?? null,
         entry.accessCount, entry.lastAccessedAt ?? null,
       );
       // The version row lands in the same transaction as the entry it
@@ -962,6 +997,7 @@ export class MdMemoryStore {
       confidence: row.confidence as MemoryConfidence,
       sensitivity: row.sensitivity as MemorySensitivity,
       ...(row.source_run_id == null ? {} : { sourceRunId: String(row.source_run_id) }),
+      ...(row.speaker == null || String(row.speaker).trim().length === 0 ? {} : { speaker: String(row.speaker) }),
       sourceEvidenceIds: JSON.parse(String(row.source_evidence_ids)) as string[],
       summary: String(row.summary),
       content: String(row.content),
@@ -991,6 +1027,7 @@ function migrateTemporalColumns(db: DatabaseSync): void {
   if (!columns.has("recorded_at")) db.exec("ALTER TABLE memories ADD COLUMN recorded_at TEXT");
   if (!columns.has("superseded_by")) db.exec("ALTER TABLE memories ADD COLUMN superseded_by TEXT");
   if (!columns.has("unresolved")) db.exec("ALTER TABLE memories ADD COLUMN unresolved INTEGER NOT NULL DEFAULT 0");
+  if (!columns.has("speaker")) db.exec("ALTER TABLE memories ADD COLUMN speaker TEXT");
 }
 
 /**
@@ -1042,6 +1079,7 @@ export function renderMemoryFile(entry: MemoryEntry): string {
     `sensitivity: ${entry.sensitivity}`,
     ...(entry.sourceRunId === undefined ? [] : [`sourceRunId: ${entry.sourceRunId}`]),
     `sourceEvidenceIds: ${JSON.stringify(entry.sourceEvidenceIds)}`,
+    ...(entry.speaker === undefined ? [] : [`speaker: ${entry.speaker}`]),
     `createdAt: ${entry.createdAt}`,
     `updatedAt: ${entry.updatedAt}`,
     ...(entry.expiresAt === undefined ? [] : [`expiresAt: ${entry.expiresAt}`]),
@@ -1088,6 +1126,7 @@ export function parseMemoryFile(source: string): Omit<MemoryEntry, "id" | "acces
     confidence: confidence as MemoryConfidence,
     sensitivity: sensitivity as MemorySensitivity,
     ...(fields.get("sourceRunId") === undefined ? {} : { sourceRunId: fields.get("sourceRunId") }),
+    ...(fields.get("speaker") === undefined || fields.get("speaker") === "" ? {} : { speaker: fields.get("speaker") }),
     sourceEvidenceIds: parseIds(fields.get("sourceEvidenceIds")),
     summary,
     content: content.length === 0 ? summary : content,

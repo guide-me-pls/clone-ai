@@ -194,6 +194,7 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
           confidence: "medium",
           sensitivity: "public",
           sourceRunId: runId,
+          speaker: turn.speaker,
           sourceEvidenceIds: [`ev-${sample.sample_id}-${index}`],
           occurredAt: turn.occurredAt,
         });

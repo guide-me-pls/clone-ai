@@ -1,0 +1,2300 @@
+{
+  "command": "node cheap-readback-ab.mjs",
+  "provider": "http://127.0.0.1:3425",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 4096,
+    "repeats": 2,
+    "seed": 0,
+    "maxSnippetCharsPerItem": 240,
+    "maxSnippets": 4,
+    "maxTotalSnippetChars": 800
+  },
+  "cases": [
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which places or events have John and James planned to meet at?",
+      "ref": "VR Club, McGee's, baseball game",
+      "gold": [
+        "D1:36",
+        "D21:15",
+        "D23:5",
+        "D23:6"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "They agreed to try VR gaming together next Saturday (relative to their 17 March 2022 conversation). They also agreed to go somewhere together next year (2023), with James planning to look for a country, but no specific place was named.",
+            "evidence": [
+              "James",
+              "John",
+              "17 March 2022",
+              "20 April 2022"
+            ]
+          },
+          "tok": 1616,
+          "calls": 1,
+          "f1": 0.05714285714285714,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "They planned to meet for VR gaming together next Saturday (relative to their 17 March 2022 conversation), and they also agreed to go somewhere together next year (2023), with James planning to start looking for a country.",
+            "evidence": [
+              "17 March 2022",
+              "2023"
+            ]
+          },
+          "tok": 1440,
+          "calls": 1,
+          "f1": 0.06451612903225806,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "They planned to meet for VR gaming together next Saturday (relative to their 17 March 2022 conversation), and they also agreed to go somewhere together next year (2023), though the specific country was not stated.",
+            "evidence": [
+              "James",
+              "John",
+              "17 March 2022",
+              "2023"
+            ]
+          },
+          "tok": 1580,
+          "calls": 1,
+          "f1": 0.06451612903225806,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which places or events have John and James planned to meet at?",
+      "ref": "VR Club, McGee's, baseball game",
+      "gold": [
+        "D1:36",
+        "D21:15",
+        "D23:5",
+        "D23:6"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "They planned to try VR gaming together next Saturday (relative to their 17 March 2022 conversation), and James suggested that he and John go somewhere together next year (2023), with John agreeing and James planning to look for a country.",
+            "evidence": [
+              "17 March 2022",
+              "20 April 2022",
+              "John",
+              "James"
+            ]
+          },
+          "tok": 1385,
+          "calls": 1,
+          "f1": 0.06060606060606061,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "They planned to try VR gaming together next Saturday (relative to their 17 March 2022 conversation); they also agreed to go somewhere together in 2023, but no specific country or place was named.",
+            "evidence": [
+              "James",
+              "John",
+              "17 March 2022",
+              "2023"
+            ]
+          },
+          "tok": 1504,
+          "calls": 1,
+          "f1": 0.06666666666666667,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "They planned to meet for VR gaming next Saturday (relative to their 17 March 2022 conversation), and they agreed to go somewhere together next year (2023), with James looking for a country; no specific place was stated yet.",
+            "evidence": [
+              "17 March 2022",
+              "2023",
+              "James",
+              "John"
+            ]
+          },
+          "tok": 1618,
+          "calls": 1,
+          "f1": 0.0625,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 1,
+      "question": "How many pets does James have?",
+      "ref": "Three dogs.",
+      "gold": [
+        "D1:12",
+        "D1:14",
+        "D5:1"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "3",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1183,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "James has three pets: dogs Max, Daisy, and Ned.",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1376,
+          "calls": 1,
+          "f1": 0.4,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "James has three pets: his dogs Max and Daisy, plus Ned, the pup he adopted from a shelter.",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1488,
+          "calls": 1,
+          "f1": 0.26666666666666666,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 2,
+      "question": "How many pets does James have?",
+      "ref": "Three dogs.",
+      "gold": [
+        "D1:12",
+        "D1:14",
+        "D5:1"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "3",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1215,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "James has 3 pets (dogs): Max, Daisy, and Ned.",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1314,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "3",
+            "evidence": [
+              "James",
+              "12 April 2022"
+            ]
+          },
+          "tok": 1467,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which books has John recommended to James?",
+      "ref": "The Name of the Wind, Stormlight Archive, Kingkiller Chronicles, Expanse",
+      "gold": [
+        "D8:14",
+        "D14:10"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1156,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1239,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James",
+              "John"
+            ]
+          },
+          "tok": 1295,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which books has John recommended to James?",
+      "ref": "The Name of the Wind, Stormlight Archive, Kingkiller Chronicles, Expanse",
+      "gold": [
+        "D8:14",
+        "D14:10"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1094,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1262,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1398,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Who or which organizations have been the beneficiaries of John's charity tournaments?",
+      "ref": "animal shelter, homeless, children's hospital",
+      "gold": [
+        "D10:10",
+        "D10:12",
+        "D29:1"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "John",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "A dog shelter near John's street and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "John",
+              "7 May 2022"
+            ]
+          },
+          "tok": 1231,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "A dog shelter near John's street and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "7 May 2022"
+            ]
+          },
+          "tok": 1467,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "A dog shelter near John's street and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "John",
+              "7 May 2022"
+            ]
+          },
+          "tok": 1447,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Who or which organizations have been the beneficiaries of John's charity tournaments?",
+      "ref": "animal shelter, homeless, children's hospital",
+      "gold": [
+        "D10:10",
+        "D10:12",
+        "D29:1"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "John",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "A dog shelter near John's street and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "7 May 2022",
+              "John"
+            ]
+          },
+          "tok": 1204,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "A dog shelter near John's street and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "John",
+              "7 May 2022"
+            ]
+          },
+          "tok": 1420,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "A dog shelter near John's street, and homeless people (leftover money was used to buy groceries and cook food for them).",
+            "evidence": [
+              "John",
+              "7 May 2022"
+            ]
+          },
+          "tok": 1555,
+          "calls": 1,
+          "f1": 0.2727272727272727,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which countries has James visited?",
+      "ref": "Italy, Mexico, Turkey, Canada, Greenland",
+      "gold": [
+        "D6:12",
+        "D6:14",
+        "D16:9",
+        "D17:22"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Italy, Turkey, and Mexico",
+            "evidence": [
+              "James",
+              "20 April 2022"
+            ]
+          },
+          "tok": 1132,
+          "calls": 1,
+          "f1": 0.75,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "James has visited Italy, Turkey, and Mexico.",
+            "evidence": [
+              "James",
+              "20 April 2022"
+            ]
+          },
+          "tok": 1329,
+          "calls": 1,
+          "f1": 0.5454545454545454,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Italy, Turkey, and Mexico",
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1348,
+          "calls": 1,
+          "f1": 0.75,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which countries has James visited?",
+      "ref": "Italy, Mexico, Turkey, Canada, Greenland",
+      "gold": [
+        "D6:12",
+        "D6:14",
+        "D16:9",
+        "D17:22"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Italy, Turkey, and Mexico",
+            "evidence": [
+              "James",
+              "20 April 2022"
+            ]
+          },
+          "tok": 1154,
+          "calls": 1,
+          "f1": 0.75,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Italy, Turkey, and Mexico",
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1275,
+          "calls": 1,
+          "f1": 0.75,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "James has visited Italy, Turkey, and Mexico.",
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1326,
+          "calls": 1,
+          "f1": 0.5454545454545454,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "Where was James at on July 12, 2022?",
+      "ref": "Toronto, Canada",
+      "gold": [
+        "D16:9"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1221,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1175,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1237,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "Where was James at on July 12, 2022?",
+      "ref": "Toronto, Canada",
+      "gold": [
+        "D16:9"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1177,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1178,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1238,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "What kind of beer does McGee's bar serve?",
+      "ref": "Stout, lager",
+      "gold": [
+        "D21:15",
+        "D21:17",
+        "D23:3"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1099,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "McGee's is said to serve a great stout; one excerpt also mentions Samantha loving a good lager beer at McGee's bar.",
+            "evidence": [
+              "Samantha"
+            ]
+          },
+          "tok": 1815,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "McGee's bar serves a great stout, according to James.",
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1454,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "What kind of beer does McGee's bar serve?",
+      "ref": "Stout, lager",
+      "gold": [
+        "D21:15",
+        "D21:17",
+        "D23:3"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1111,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "McGee's bar serves lager and stout (a dark beer).",
+            "evidence": []
+          },
+          "tok": 1384,
+          "calls": 1,
+          "f1": 0.4,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "McGee's bar serves lager and stout (James mentioned Samantha loved a good lager there and that he heard they serve a great stout).",
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1470,
+          "calls": 1,
+          "f1": 0.21052631578947367,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 1,
+      "question": "When did James, Samantha and John go to the baseball game together?",
+      "ref": "September 11, 2022",
+      "gold": [
+        "D23:5",
+        "D23:6"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "John",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1121,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James",
+              "John"
+            ]
+          },
+          "tok": 1381,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1380,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 2,
+      "question": "When did James, Samantha and John go to the baseball game together?",
+      "ref": "September 11, 2022",
+      "gold": [
+        "D23:5",
+        "D23:6"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "John",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1114,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1420,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1392,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which of James's family members have visited him in the last year?",
+      "ref": "mother, sister",
+      "gold": [
+        "D17:28",
+        "D28:19"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1115,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1304,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1392,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which of James's family members have visited him in the last year?",
+      "ref": "mother, sister",
+      "gold": [
+        "D17:28",
+        "D28:19"
+      ],
+      "recalledTop4Speakers": [
+        "James",
+        "James",
+        "James",
+        "James"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1123,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1351,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "James"
+            ]
+          },
+          "tok": 1433,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "Which company's headphones did John choose for gaming?",
+      "ref": "Sennheiser",
+      "gold": [
+        "D23:10"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "John",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1140,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1297,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "John"
+            ]
+          },
+          "tok": 1277,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "Which company's headphones did John choose for gaming?",
+      "ref": "Sennheiser",
+      "gold": [
+        "D23:10"
+      ],
+      "recalledTop4Speakers": [
+        "John",
+        "John",
+        "John",
+        "John"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1123,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1262,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "John"
+            ]
+          },
+          "tok": 1328,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 1,
+      "question": "What symbolic gifts do Deborah and Jolene have from their mothers?",
+      "ref": "pendants",
+      "gold": [
+        "D1:8",
+        "D1:9"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Jolene has a pendant from her mother, given in Paris in 2010, whose symbol represents freedom to her. The supplied text does not mention any symbolic gift Deborah has from her mother.",
+            "evidence": [
+              "Jolene",
+              "2010"
+            ]
+          },
+          "tok": 1265,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        },
+        "B1": {
+          "ans": {
+            "answer": "Jolene has a pendant from her mother that symbolizes freedom; the provided text does not specify a symbolic gift Deborah received from her mother.",
+            "evidence": [
+              "Jolene",
+              "Deborah"
+            ]
+          },
+          "tok": 1684,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "Jolene has a pendant her mother gave her in Paris in 2010; its symbol represents freedom to her. Deborah has a pendant that reminds her of her mother.",
+            "evidence": [
+              "Jolene",
+              "Deborah"
+            ]
+          },
+          "tok": 1437,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 2,
+      "question": "What symbolic gifts do Deborah and Jolene have from their mothers?",
+      "ref": "pendants",
+      "gold": [
+        "D1:8",
+        "D1:9"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Jolene has a pendant from her mother that symbolizes freedom; no symbolic gift from Deborah’s mother is mentioned.",
+            "evidence": [
+              "Jolene",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1399,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        },
+        "B1": {
+          "ans": {
+            "answer": "Jolene has a pendant from her mother that symbolizes freedom; the supplied text does not state a symbolic gift Deborah received from her mother.",
+            "evidence": [
+              "Jolene",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1474,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "Deborah has a pendant that reminds her of her mother; Jolene has a pendant given to her by her mother in Paris in 2010, and its symbol represents freedom to her.",
+            "evidence": [
+              "Deborah",
+              "Jolene"
+            ]
+          },
+          "tok": 1438,
+          "calls": 1,
+          "f1": 0,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 1,
+      "question": "What were Deborah's mother's hobbies?",
+      "ref": "reading, traveling, art, cooking",
+      "gold": [
+        "D2:17",
+        "D2:19",
+        "D12:3",
+        "D29:7"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1035,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Reading was one of her hobbies.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1342,
+          "calls": 1,
+          "f1": 0.2857142857142857,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Reading was one of Deborah's mother's hobbies.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1238,
+          "calls": 1,
+          "f1": 0.18181818181818182,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 2,
+      "question": "What were Deborah's mother's hobbies?",
+      "ref": "reading, traveling, art, cooking",
+      "gold": [
+        "D2:17",
+        "D2:19",
+        "D12:3",
+        "D29:7"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1043,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Reading was one of her hobbies.",
+            "evidence": [
+              "Deborah",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1498,
+          "calls": 1,
+          "f1": 0.2857142857142857,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Reading was one of her mother's hobbies.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1253,
+          "calls": 1,
+          "f1": 0.2222222222222222,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "How many times has Jolene been to France?",
+      "ref": "two times",
+      "gold": [
+        "D2:24",
+        "D1:8"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Twice, based on the two Paris mentions: in 2010 and about a year before the summary date.",
+            "evidence": [
+              "Jolene",
+              "2010"
+            ]
+          },
+          "tok": 1353,
+          "calls": 1,
+          "f1": 0.15384615384615385,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "2010",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1676,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene",
+              "2010"
+            ]
+          },
+          "tok": 4284,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "How many times has Jolene been to France?",
+      "ref": "two times",
+      "gold": [
+        "D2:24",
+        "D1:8"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "Two times: in 2010 in Paris and about a year before 23 January 2023 in Paris.",
+            "evidence": [
+              "Jolene",
+              "2010",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1368,
+          "calls": 1,
+          "f1": 0.3076923076923077,
+          "hit": true
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "2010",
+              "23 January 2023"
+            ]
+          },
+          "tok": 1632,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1615,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which games have Jolene and her partner played together?",
+      "ref": "Detroit, Walking Dead, Battlefield 1, It Takes Two, Overcooked 2",
+      "gold": [
+        "D2:26",
+        "D2:30",
+        "D20:1",
+        "D15:10",
+        "D19:10"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "They played \"Detroit\" together; they planned to play \"Walking Dead\" next Saturday.",
+            "evidence": [
+              "27 January 2023"
+            ]
+          },
+          "tok": 1155,
+          "calls": 1,
+          "f1": 0.3333333333333333,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Detroit",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1363,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "They have played \"Detroit\" together; they planned to play \"Walking Dead\" next.",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1421,
+          "calls": 1,
+          "f1": 0.3333333333333333,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which games have Jolene and her partner played together?",
+      "ref": "Detroit, Walking Dead, Battlefield 1, It Takes Two, Overcooked 2",
+      "gold": [
+        "D2:26",
+        "D2:30",
+        "D20:1",
+        "D15:10",
+        "D19:10"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "They played \"Detroit\" on the console last week as of 27 January 2023; \"Walking Dead\" was only planned for the following Saturday, not yet played.",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1141,
+          "calls": 1,
+          "f1": 0.2222222222222222,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Detroit",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1400,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Detroit",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1360,
+          "calls": 1,
+          "f1": 0.2,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "When do Jolene and her partner plan to complete the game \"Walking Dead\"?",
+      "ref": "Saturday after 27 January, 2023",
+      "gold": [
+        "D2:30"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "27 January 2023"
+            ]
+          },
+          "tok": 1196,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "They planned to play \"Walking Dead\" next Saturday (relative to 27 January 2023); the provided text does not state a completion date.",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1635,
+          "calls": 1,
+          "f1": 0.36363636363636365,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Next Saturday (relative to 27 January 2023)",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1415,
+          "calls": 1,
+          "f1": 0.7272727272727273,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "When do Jolene and her partner plan to complete the game \"Walking Dead\"?",
+      "ref": "Saturday after 27 January, 2023",
+      "gold": [
+        "D2:30"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "They planned to play \"Walking Dead\" next Saturday as of 27 January 2023; the summary does not specify when they plan to complete it.",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1610,
+          "calls": 1,
+          "f1": 0.36363636363636365,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1620,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "They planned to play \"Walking Dead\" next Saturday (relative to 27 January 2023); the provided text does not specify when they plan to complete it.",
+            "evidence": [
+              "Jolene",
+              "27 January 2023"
+            ]
+          },
+          "tok": 1548,
+          "calls": 1,
+          "f1": 0.34782608695652173,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 1,
+      "question": "What new yoga poses did Deborah try?",
+      "ref": "Warrior II, Dancer Pose (Natarajasana), Tree pose",
+      "gold": [
+        "D4:14",
+        "D14:3",
+        "D14:15"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1092,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Tree pose.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1281,
+          "calls": 1,
+          "f1": 0.4444444444444444,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Tree pose",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1271,
+          "calls": 1,
+          "f1": 0.4444444444444444,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 2,
+      "question": "What new yoga poses did Deborah try?",
+      "ref": "Warrior II, Dancer Pose (Natarajasana), Tree pose",
+      "gold": [
+        "D4:14",
+        "D14:3",
+        "D14:15"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1137,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "She tried a tree pose.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1692,
+          "calls": 1,
+          "f1": 0.4,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Tree pose.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1244,
+          "calls": 1,
+          "f1": 0.4444444444444444,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 1,
+      "question": "How long did Jolene work on the robotics project given to her by her Professor?",
+      "ref": "four months",
+      "gold": [
+        "D3:1",
+        "D12:10",
+        "D13:1"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1113,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1427,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1441,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 2,
+      "question": "How long did Jolene work on the robotics project given to her by her Professor?",
+      "ref": "four months",
+      "gold": [
+        "D3:1",
+        "D12:10",
+        "D13:1"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": []
+          },
+          "tok": 1106,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1460,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1350,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Which pet did Jolene adopt first - Susie or Seraphim?",
+      "ref": "Susie",
+      "gold": [
+        "D2:24",
+        "D2:28",
+        "D16:6"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1183,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Susie",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1301,
+          "calls": 1,
+          "f1": 1,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "Susie",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1300,
+          "calls": 1,
+          "f1": 1,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Which pet did Jolene adopt first - Susie or Seraphim?",
+      "ref": "Susie",
+      "gold": [
+        "D2:24",
+        "D2:28",
+        "D16:6"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": null,
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1144,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "Susie — Seraphim is described as Jolene's second snake, so Susie came first.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1260,
+          "calls": 1,
+          "f1": 0.15384615384615385,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "Susie",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1340,
+          "calls": 1,
+          "f1": 1,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 1,
+      "question": "Has Jolene tried surfing?",
+      "ref": "no",
+      "gold": [
+        "D10:20",
+        "D29:26",
+        "D29:30"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson, so the supplied text does not indicate she has tried surfing.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1208,
+          "calls": 1,
+          "f1": 0.06451612903225806,
+          "hit": true
+        },
+        "B1": {
+          "ans": {
+            "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1451,
+          "calls": 1,
+          "f1": 0.09090909090909091,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1359,
+          "calls": 1,
+          "f1": 0.09090909090909091,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 2,
+      "question": "Has Jolene tried surfing?",
+      "ref": "no",
+      "gold": [
+        "D10:20",
+        "D29:26",
+        "D29:30"
+      ],
+      "recalledTop4Speakers": [
+        "Jolene",
+        "Jolene",
+        "Jolene",
+        "Jolene"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "No, Jolene has not tried surfing yet; she wants to learn and has gathered information, watched videos, and gotten a beginners' guide, but still needs to find the right time and place for a lesson.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1244,
+          "calls": 1,
+          "f1": 0.07692307692307693,
+          "hit": true
+        },
+        "B1": {
+          "ans": {
+            "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1443,
+          "calls": 1,
+          "f1": 0.09090909090909091,
+          "hit": true
+        },
+        "B2": {
+          "ans": {
+            "answer": "No, Jolene has not tried surfing yet; she wants to learn and has gathered information and a beginners' guide, but still needs to find the right time and place for a lesson.",
+            "evidence": [
+              "Jolene"
+            ]
+          },
+          "tok": 1369,
+          "calls": 1,
+          "f1": 0.08695652173913043,
+          "hit": true
+        }
+      }
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 1,
+      "question": "What activity does Deborah incorporate into her daily routine after going for a morning jog in the park?",
+      "ref": "spending time with loved ones",
+      "gold": [
+        "D7:18"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "She planned to add the morning jog in the park to her daily routine.",
+            "evidence": [
+              "Deborah",
+              "25 February 2023"
+            ]
+          },
+          "tok": 1323,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "She incorporates the morning jog in the nearby park into her daily routine.",
+            "evidence": [
+              "Deborah",
+              "25 February 2023"
+            ]
+          },
+          "tok": 1371,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "morning jog",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1390,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 2,
+      "question": "What activity does Deborah incorporate into her daily routine after going for a morning jog in the park?",
+      "ref": "spending time with loved ones",
+      "gold": [
+        "D7:18"
+      ],
+      "recalledTop4Speakers": [
+        "Deborah",
+        "Deborah",
+        "Deborah",
+        "Deborah"
+      ],
+      "arms": {
+        "A": {
+          "ans": {
+            "answer": "She planned to add the morning jog in the park to her daily routine; her routine also includes morning meditation, yoga, teaching classes, and evenings with loved ones.",
+            "evidence": [
+              "Deborah",
+              "25 February 2023"
+            ]
+          },
+          "tok": 1527,
+          "calls": 1,
+          "f1": 0.18181818181818182,
+          "hit": false
+        },
+        "B1": {
+          "ans": {
+            "answer": "She incorporates the morning jog in a nearby park into her daily routine.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1451,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        },
+        "B2": {
+          "ans": {
+            "answer": "Going for a morning jog in a nearby park.",
+            "evidence": [
+              "Deborah"
+            ]
+          },
+          "tok": 1399,
+          "calls": 1,
+          "f1": 0,
+          "hit": false
+        }
+      }
+    }
+  ],
+  "summary": {
+    "A": {
+      "n": 40,
+      "hits": 5,
+      "hitRate": 0.125,
+      "nonNullRate": 0.475,
+      "meanF1": 0.097,
+      "avgTokens": 1209,
+      "avgCalls": 1
+    },
+    "B1": {
+      "n": 40,
+      "hits": 10,
+      "hitRate": 0.25,
+      "nonNullRate": 0.625,
+      "meanF1": 0.167,
+      "avgTokens": 1416,
+      "avgCalls": 1
+    },
+    "B2": {
+      "n": 40,
+      "hits": 8,
+      "hitRate": 0.2,
+      "nonNullRate": 0.65,
+      "meanF1": 0.193,
+      "avgTokens": 1465,
+      "avgCalls": 1
+    }
+  },
+  "baseline3armFromPrevRun": {
+    "A": {
+      "n": 40,
+      "answerHitRate": 0.125,
+      "answerHits": 5,
+      "nonNullRate": 0.475,
+      "meanF1": 0.099,
+      "citedEvidenceFullRate": 0.125,
+      "avgTokens": 1446,
+      "avgCalls": 1
+    },
+    "B": {
+      "n": 40,
+      "answerHitRate": 0.15,
+      "answerHits": 6,
+      "nonNullRate": 0.475,
+      "meanF1": 0.101,
+      "citedEvidenceFullRate": 0.15,
+      "avgTokens": 6723,
+      "avgCalls": 3.45
+    },
+    "C": {
+      "n": 40,
+      "answerHitRate": 0.35,
+      "answerHits": 14,
+      "nonNullRate": 0.75,
+      "meanF1": 0.269,
+      "citedEvidenceFullRate": 0.325,
+      "avgTokens": 10596,
+      "avgCalls": 3.45
+    }
+  }
+}
