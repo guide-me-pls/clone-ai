@@ -197,6 +197,15 @@ function asRunRecord(record: CodingRun): RunRecord {
   const repeat = record.protocol.repeat;
   return {
     ranAt: record.startedAt, model: record.protocol.agent.model, endpoint: record.protocol.agent.endpoint, repeat,
+    // The protocol's own sampling, so the shared compatibility rule sees what
+    // was actually sent. `requireComplete` already refuses a differing
+    // protocol; carrying the fields keeps the two rules from disagreeing
+    // about which file lacks them.
+    // 协议自身的采样参数，使共享的兼容性规则能看到实际发送的值。`requireComplete` 原本就拒绝
+    // 不同的协议；带上这些字段可避免两条规则在"哪份文件缺字段"上互相矛盾。
+    effort: record.protocol.sampling.effort,
+    temperature: record.protocol.sampling.temperature,
+    seed: record.protocol.sampling.seed,
     taskSetVersion: record.dataset.version, tasks: [], records, summary: { repeat, native: { passed: record.summary.resolved, samples: records.length } },
   };
 }
