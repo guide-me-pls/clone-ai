@@ -1,0 +1,437 @@
+/*
+ * Dark theme overrides for the legacy literal colors in the shell.
+ *
+ * The token layer changes the semantic roles; this file maps the existing
+ * component surfaces onto those roles so dark mode does not leave white
+ * composer, settings, and conversation panels behind.
+ *
+ * 外壳旧字面色值的暗色覆盖。
+ *
+ * token 层改变语义角色；本文件把既有组件表面映射到这些角色，使暗色模式不会在
+ * composer、设置和对话面板上留下白色块。
+ */
+html[data-theme="dark"] .app-shell,
+html[data-theme="dark"] .workspace {
+  background: var(--qw-canvas);
+  color: var(--qw-text);
+}
+
+html[data-theme="dark"] .sidebar {
+  background: var(--qw-sidebar);
+  border-right-color: var(--qw-border);
+}
+
+html[data-theme="dark"] .workspace {
+  background:
+    radial-gradient(circle at 48% -26%, color-mix(in srgb, var(--qw-accent-soft) 36%, transparent) 0, transparent 33rem),
+    var(--qw-canvas);
+}
+
+html[data-theme="dark"] .topbar {
+  border-bottom-color: var(--qw-border);
+  background: color-mix(in srgb, var(--qw-surface) 90%, transparent);
+}
+
+html[data-theme="dark"] .topbar-title h1,
+html[data-theme="dark"] .brand,
+html[data-theme="dark"] .session-title,
+html[data-theme="dark"] .message-heading b,
+html[data-theme="dark"] .message-copy,
+html[data-theme="dark"] .activity-summary b,
+html[data-theme="dark"] .agent-row strong,
+html[data-theme="dark"] .plan-step b,
+html[data-theme="dark"] .welcome h2,
+html[data-theme="dark"] .settings-panel h3,
+html[data-theme="dark"] .settings-card h4,
+html[data-theme="dark"] .schedule-row b {
+  color: var(--qw-text);
+}
+
+html[data-theme="dark"] .topbar-title p,
+html[data-theme="dark"] .brand-caption,
+html[data-theme="dark"] .session-label,
+html[data-theme="dark"] .session-group,
+html[data-theme="dark"] .session-meta,
+html[data-theme="dark"] .empty-sessions,
+html[data-theme="dark"] .day-divider,
+html[data-theme="dark"] .message-heading time,
+html[data-theme="dark"] .activity-summary,
+html[data-theme="dark"] .activity-summary span,
+html[data-theme="dark"] .agent-row small,
+html[data-theme="dark"] .agent-status,
+html[data-theme="dark"] .plan-summary,
+html[data-theme="dark"] .plan-step span,
+html[data-theme="dark"] .trace-row p,
+html[data-theme="dark"] .composer-hint,
+html[data-theme="dark"] .welcome p,
+html[data-theme="dark"] .settings-panel > p,
+html[data-theme="dark"] .settings-card p,
+html[data-theme="dark"] .schedule-row span,
+html[data-theme="dark"] .schedule-empty,
+html[data-theme="dark"] .tool-description,
+html[data-theme="dark"] .memory-lead {
+  color: var(--qw-text-tertiary);
+}
+
+html[data-theme="dark"] .mark {
+  color: var(--qw-accent-contrast);
+  background: linear-gradient(145deg, var(--qw-accent), var(--qw-accent-hover));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--qw-accent) 28%, transparent);
+}
+
+html[data-theme="dark"] .brand span {
+  color: var(--qw-accent);
+}
+
+html[data-theme="dark"] .local-dot {
+  background: var(--qw-success);
+  box-shadow: 0 0 0 3px var(--qw-success-soft);
+}
+
+html[data-theme="dark"] .new-session {
+  border-color: var(--qw-accent);
+  color: var(--qw-accent-contrast);
+  background: var(--qw-accent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--qw-accent) 24%, transparent);
+}
+
+html[data-theme="dark"] .new-session:hover {
+  background: var(--qw-accent-hover);
+}
+
+html[data-theme="dark"] .new-session kbd {
+  border-color: color-mix(in srgb, var(--qw-accent-contrast) 26%, transparent);
+  color: color-mix(in srgb, var(--qw-accent-contrast) 78%, transparent);
+  background: color-mix(in srgb, var(--qw-accent-contrast) 10%, transparent);
+}
+
+html[data-theme="dark"] .schedule-button {
+  color: var(--qw-text-secondary);
+}
+
+html[data-theme="dark"] .schedule-button:hover {
+  border-color: var(--qw-border);
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .schedule-button svg {
+  color: var(--qw-accent);
+}
+
+html[data-theme="dark"] .schedule-button b {
+  color: var(--qw-accent);
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .session {
+  color: var(--qw-text);
+}
+
+html[data-theme="dark"] .session:hover {
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .session[aria-current="true"] {
+  border-color: color-mix(in srgb, var(--qw-accent) 38%, var(--qw-border));
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .session-delete:hover {
+  color: var(--qw-danger);
+  background: var(--qw-danger-soft);
+}
+
+html[data-theme="dark"] .private-pill,
+html[data-theme="dark"] .status-pill,
+html[data-theme="dark"] .c-badge {
+  border-color: var(--qw-border);
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface);
+}
+
+html[data-theme="dark"] .status-pill.running {
+  border-color: color-mix(in srgb, var(--qw-info) 45%, var(--qw-border));
+  color: var(--qw-info);
+  background: var(--qw-info-soft);
+}
+
+html[data-theme="dark"] .status-pill.waiting,
+html[data-theme="dark"] .c-badge--warning {
+  border-color: color-mix(in srgb, var(--qw-warning) 45%, var(--qw-border));
+  color: var(--qw-warning);
+  background: var(--qw-warning-soft);
+}
+
+html[data-theme="dark"] .status-pill.completed,
+html[data-theme="dark"] .c-badge--success {
+  border-color: color-mix(in srgb, var(--qw-success) 45%, var(--qw-border));
+  color: var(--qw-success);
+  background: var(--qw-success-soft);
+}
+
+html[data-theme="dark"] .status-pill.needs-attention,
+html[data-theme="dark"] .c-badge--danger {
+  border-color: color-mix(in srgb, var(--qw-danger) 45%, var(--qw-border));
+  color: var(--qw-danger);
+  background: var(--qw-danger-soft);
+}
+
+html[data-theme="dark"] .c-badge--accent {
+  border-color: color-mix(in srgb, var(--qw-accent) 45%, var(--qw-border));
+  color: var(--qw-accent);
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .conversation {
+  background: transparent;
+}
+
+html[data-theme="dark"] .message-copy {
+  color: var(--qw-text);
+}
+
+html[data-theme="dark"] .person .message-copy {
+  border-color: color-mix(in srgb, var(--qw-accent) 28%, var(--qw-border));
+  color: var(--qw-text);
+  background: var(--qw-user);
+}
+
+html[data-theme="dark"] .turn-query-bubble {
+  border-color: color-mix(in srgb, var(--qw-accent) 28%, var(--qw-border));
+  color: var(--qw-text);
+  background: var(--qw-user);
+}
+
+html[data-theme="dark"] .clone-card {
+  color: var(--qw-text);
+  background: transparent;
+}
+
+html[data-theme="dark"] .clone-card.success {
+  border-color: color-mix(in srgb, var(--qw-success) 35%, var(--qw-border));
+  background: var(--qw-success-soft);
+}
+
+html[data-theme="dark"] .clone-card.warning,
+html[data-theme="dark"] .clone-card.approval,
+html[data-theme="dark"] .approval-card {
+  border-color: color-mix(in srgb, var(--qw-warning) 38%, var(--qw-border));
+  color: var(--qw-text);
+  background: var(--qw-warning-soft);
+}
+
+html[data-theme="dark"] .approval-kicker {
+  color: var(--qw-warning);
+}
+
+html[data-theme="dark"] .approval-card h2,
+html[data-theme="dark"] .approval-card p {
+  color: var(--qw-text);
+}
+
+html[data-theme="dark"] .activity-card,
+html[data-theme="dark"] .log-entry,
+html[data-theme="dark"] .evidence,
+html[data-theme="dark"] .plan-card {
+  border-color: var(--qw-border);
+  background: var(--qw-surface);
+  box-shadow: var(--qw-shadow-soft);
+}
+
+html[data-theme="dark"] .agent-row,
+html[data-theme="dark"] .plan-step {
+  border-top-color: var(--qw-border);
+}
+
+html[data-theme="dark"] .activity-summary svg,
+html[data-theme="dark"] .trace-row::before {
+  color: var(--qw-accent);
+  background: var(--qw-accent);
+}
+
+html[data-theme="dark"] .evidence {
+  border-color: color-mix(in srgb, var(--qw-success) 35%, var(--qw-border));
+  color: var(--qw-success);
+  background: var(--qw-success-soft);
+}
+
+html[data-theme="dark"] .plan-step-index {
+  color: var(--qw-accent);
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .trace {
+  border-left-color: var(--qw-border-strong);
+}
+
+html[data-theme="dark"] .trace-sequence {
+  color: var(--qw-text-tertiary);
+}
+
+html[data-theme="dark"] .welcome-mark {
+  border-color: color-mix(in srgb, var(--qw-accent) 35%, var(--qw-border));
+  color: var(--qw-accent);
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .suggestion {
+  border-color: var(--qw-border);
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface);
+  box-shadow: var(--qw-shadow-soft);
+}
+
+html[data-theme="dark"] .suggestion:hover {
+  border-color: color-mix(in srgb, var(--qw-accent) 48%, var(--qw-border));
+  color: var(--qw-accent);
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .composer-wrap {
+  background: linear-gradient(180deg, transparent, var(--qw-canvas) 18%);
+}
+
+html[data-theme="dark"] .composer {
+  border-color: var(--qw-border-strong);
+  background: var(--qw-surface-raised);
+  box-shadow: var(--qw-shadow-soft);
+}
+
+html[data-theme="dark"] .composer:focus-within {
+  border-color: color-mix(in srgb, var(--qw-accent) 65%, var(--qw-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--qw-accent) 16%, transparent), var(--qw-shadow-soft);
+}
+
+html[data-theme="dark"] .composer textarea {
+  color: var(--qw-text);
+  border-color: transparent;
+  background: transparent;
+}
+
+html[data-theme="dark"] .composer textarea::placeholder {
+  color: var(--qw-text-tertiary);
+}
+
+html[data-theme="dark"] .send {
+  color: var(--qw-accent-contrast);
+  background: var(--qw-accent);
+}
+
+html[data-theme="dark"] .send:hover {
+  background: var(--qw-accent-hover);
+}
+
+html[data-theme="dark"] .stop,
+html[data-theme="dark"] .attach {
+  color: var(--qw-text-secondary);
+  border-color: var(--qw-border);
+  background: var(--qw-surface);
+}
+
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  color: var(--qw-text);
+  border-color: var(--qw-border);
+  background-color: var(--qw-surface);
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: var(--qw-text-tertiary);
+}
+
+html[data-theme="dark"] .settings-dialog,
+html[data-theme="dark"] .schedule-dialog,
+html[data-theme="dark"] .confirm-dialog,
+html[data-theme="dark"] .command-palette__dialog {
+  border-color: var(--qw-border-strong);
+  color: var(--qw-text);
+  background: var(--qw-surface-raised);
+  box-shadow: var(--qw-shadow);
+}
+
+html[data-theme="dark"] .settings-nav {
+  border-right-color: var(--qw-border);
+  background: var(--qw-sidebar);
+}
+
+html[data-theme="dark"] .settings-nav button {
+  color: var(--qw-text-secondary);
+}
+
+html[data-theme="dark"] .settings-nav button:hover {
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .settings-nav button[aria-current="true"] {
+  color: var(--qw-accent);
+  background: var(--qw-accent-soft);
+}
+
+html[data-theme="dark"] .settings-card,
+html[data-theme="dark"] .c-card,
+html[data-theme="dark"] .c-list {
+  border-color: var(--qw-border);
+  background: var(--qw-surface);
+}
+
+html[data-theme="dark"] .tool-row {
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .tool-row code {
+  color: var(--qw-text-secondary);
+}
+
+html[data-theme="dark"] .schedule-row {
+  border-bottom-color: var(--qw-border);
+}
+
+html[data-theme="dark"] .schedule-toggle,
+html[data-theme="dark"] .secondary,
+html[data-theme="dark"] .c-button--secondary {
+  border-color: var(--qw-border);
+  color: var(--qw-text);
+  background: var(--qw-surface);
+}
+
+html[data-theme="dark"] .md-code,
+html[data-theme="dark"] .md-diff,
+html[data-theme="dark"] .md-table-wrap {
+  border-color: var(--qw-border);
+  color: var(--qw-text);
+  background: var(--qw-surface);
+}
+
+html[data-theme="dark"] .md-copy,
+html[data-theme="dark"] .md-table-export {
+  border-color: var(--qw-border);
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface-raised);
+}
+
+html[data-theme="dark"] .notice {
+  border-color: color-mix(in srgb, var(--qw-info) 45%, var(--qw-border));
+  color: var(--qw-info);
+  background: var(--qw-info-soft);
+}
+
+html[data-theme="dark"] .notice.error {
+  border-color: color-mix(in srgb, var(--qw-danger) 45%, var(--qw-border));
+  color: var(--qw-danger);
+  background: var(--qw-danger-soft);
+}
+
+html[data-theme="dark"] .command-palette__item[aria-selected="true"],
+html[data-theme="dark"] .command-palette__item:hover {
+  background: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] .command-palette__footer {
+  border-top-color: var(--qw-border);
+  background: var(--qw-surface);
+}

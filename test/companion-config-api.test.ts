@@ -14,7 +14,7 @@ import {
   type RunningCompanionServer,
 } from "../src/companion-server.ts";
 import { createJournalStore } from "../src/core/sqlite-journal.ts";
-import { beginMainAgentTurn, finishMainAgentTurn, appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
+import { beginMainAgentTurn, finishMainAgentTurn, appendMainAgentTurnRecord, recordContextAccounting } from "../src/main-agent/turn-audit.ts";
 import { companionFetch } from "./helpers/companion-api.ts";
 
 async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string }> {
@@ -843,4 +843,101 @@ test("server mode admits a request whose Host is the public name", async (t) => 
   const refused = await asIfProxied(loopbackOnly.url, "/api/health", { host: "agent.example.com" });
   assert.equal(refused.status, 403);
   assert.match(refused.body, /loopback-only/);
+});
+
+test("model profiles are write-only and never return their API keys", async (t) => {
+  const { url, token } = await companion(t);
+  const update = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      modelProfiles: [
+        { id: "local", baseUrl: "http://127.0.0.1:9", model: "m-local" },
+        { id: "strong", baseUrl: "http://127.0.0.1:10", model: "m-strong", apiKey: "sk-secret-profile-key", uses: ["main"] },
+      ],
+    }),
+  });
+  assert.equal(update.status, 200);
+  const updated = await update.json() as {
+    config: { modelProfiles?: Array<{ id: string; hasApiKey?: boolean; apiKey?: string }> };
+  };
+  assert.equal(updated.config.modelProfiles?.length, 2);
+  assert.equal(updated.config.modelProfiles?.[0]?.hasApiKey, undefined);
+  assert.equal(updated.config.modelProfiles?.[1]?.hasApiKey, true);
+  assert.equal(updated.config.modelProfiles?.[1]?.apiKey, undefined);
+
+  const read = await companionFetch(url, token, "/api/config");
+  assert.equal(read.status, 200);
+  const text = await read.text();
+  assert.doesNotMatch(text, /sk-secret-profile-key/);
+  assert.match(text, /"hasApiKey":true/);
+
+  const invalid = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      modelProfiles: [
+        { id: "dup", baseUrl: "http://a", model: "m" },
+        { id: "dup", baseUrl: "http://b", model: "m" },
+      ],
+    }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json() as { error: string }).error, /duplicates/);
+
+  const cleared = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ modelProfiles: null }),
+  });
+  assert.equal(cleared.status, 200);
+  const clearedBody = await cleared.json() as { config: { modelProfiles?: unknown } };
+  assert.equal(clearedBody.config.modelProfiles, undefined);
+});
+
+test("the context endpoint returns the latest turn ledger and its window", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const turn = await beginMainAgentTurn({
+    dataDirectory,
+    text: "context question",
+    source: "cli",
+    turnId: "context-turn",
+    conversationId: "conversation-context",
+  });
+  await recordContextAccounting(turn, {
+    estimatedTokens: 321,
+    source: "bootstrap",
+    parts: [
+      { id: "charter", characters: 300, estimatedTokens: 96 },
+      { id: "briefing", characters: 400, estimatedTokens: 127 },
+      { id: "history", characters: 200, estimatedTokens: 64 },
+      { id: "user", characters: 110, estimatedTokens: 34 },
+    ],
+    window: { effectiveWindow: 108_000, compactAt: 86_400, warnAt: 66_400, blockedAt: 105_000 },
+    tools: 12,
+    historyMessages: 3,
+    historyTurns: 2,
+  });
+  await finishMainAgentTurn(turn, { status: "completed", reply: "答案" });
+
+  const response = await companionFetch(url, token, "/api/context/ledger?conversationId=conversation-context");
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    turnId: string;
+    conversationId: string;
+    context: { estimatedTokens: number; source: string; parts: Array<{ id: string }>; window: { compactAt: number }; tools: number };
+    compactions: unknown[];
+    routeAttempts: unknown[];
+  };
+  assert.equal(body.turnId, "context-turn");
+  assert.equal(body.conversationId, "conversation-context");
+  assert.equal(body.context.estimatedTokens, 321);
+  assert.equal(body.context.source, "bootstrap");
+  assert.deepEqual(body.context.parts.map((part) => part.id), ["charter", "briefing", "history", "user"]);
+  assert.equal(body.context.window.compactAt, 86_400);
+  assert.equal(body.context.tools, 12);
+  assert.deepEqual(body.compactions, []);
+
+  const empty = await companionFetch(url, token, "/api/context/ledger?conversationId=missing-conversation");
+  assert.equal(empty.status, 404);
 });

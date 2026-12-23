@@ -83,7 +83,11 @@ node --experimental-strip-types benchmark/coding/replay.ts \
 公开仓库里的题目与参考解可能已被模型见过。发布验收可用
 `--dataset /path/to/manifest.json` 指向独立维护的 `holdout` 题集。格式沿用 [manifest.json](manifest.json)，
 其中 `fixture`、`reference` 和可选的 `negative` 均为相对清单的目录。由题集维护者控制权限并记录题目在候选版本
-选定前的封存或之后的新增时间与暴露情况。`holdout` 标签只记录操作方提供的来源。
+选定前的封存或之后的新增时间与暴露情况。holdout manifest 还需携带 `holdout` 证明
+（`kind`、`source`、`owner`、`datasetSha256`、`evaluationCohortSha256`、
+`selectionCutoffMs`，以及 `sealedAtMs` 或 `window.startMs` 和 `optimizerExposure`）；
+缺少、复用、暴露或过期的证明会被发布门禁阻断。冻结的 20 题 JS/TS 切片见
+[holdout/README.zh-CN.md](holdout/README.zh-CN.md)，证明契约见 `docs/engineering/release-gate.zh-CN.md`。
 
 ## 参考实现
 
