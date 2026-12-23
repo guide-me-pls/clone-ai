@@ -1,0 +1,397 @@
+{
+  "format": 2,
+  "name": "clone-grounding-brutal",
+  "version": "2026-12-22.osworld-g.brutal.20",
+  "split": "brutal",
+  "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+  "license": "Apache-2.0",
+  "selection": {
+    "sourceAnnotations": "benchmark/OSWorld-G.json",
+    "excludedManifests": [
+      "manifest.json",
+      "manifest.hard.json"
+    ],
+    "rule": "For each hand-reviewed image, choose the smallest-area valid annotation on a previously unused screenshot. Reject boxes whose short side is below 4 px. Keep one screenshot per task.",
+    "reviewedCandidates": 60
+  },
+  "cases": [
+    {
+      "id": "kSmmkdLgeD-0",
+      "image": "images/osworld-g-brutal/kSmmkdLgeD.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Select the place between the word \"person\" and the number \"1\"",
+      "bbox": [
+        585,
+        438,
+        592.2,
+        471.4
+      ],
+      "guiTypes": [
+        "Input Box"
+      ]
+    },
+    {
+      "id": "rpngAhRMhE-1",
+      "image": "images/osworld-g-brutal/rpngAhRMhE.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Add \"s\" after the word \"extension\".",
+      "bbox": [
+        684.1,
+        415.4,
+        700.1,
+        457
+      ],
+      "guiTypes": [
+        "Text Field/Input Box",
+        "Search Bar",
+        "Label"
+      ]
+    },
+    {
+      "id": "Dd5jH9nufm-0",
+      "image": "images/osworld-g-brutal/Dd5jH9nufm.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "The scroll trigger area at the bottom edge of the tab dropdown menu",
+      "bbox": [
+        392.7,
+        631.8,
+        397.4,
+        664.9
+      ],
+      "guiTypes": [
+        "Dropdown Menu",
+        "Slider"
+      ]
+    },
+    {
+      "id": "9bQOfLzvdu-0",
+      "image": "images/osworld-g-brutal/9bQOfLzvdu.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Scroll up the screen in terminal.",
+      "bbox": [
+        1905,
+        71.8,
+        1920,
+        524.9
+      ],
+      "guiTypes": [
+        "Slider"
+      ]
+    },
+    {
+      "id": "ZYlLS6Wqmr-0",
+      "image": "images/osworld-g-brutal/ZYlLS6Wqmr.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Collapse the tool menu on the right",
+      "bbox": [
+        1511.4,
+        557.1,
+        1518.2,
+        629.9
+      ],
+      "guiTypes": [
+        "Accordion/Collapsible Panel"
+      ]
+    },
+    {
+      "id": "B6XOOLSCJF-0",
+      "image": "images/osworld-g-brutal/B6XOOLSCJF.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Collapse the Properties panel by clicking on the right arrow",
+      "bbox": [
+        1511,
+        576,
+        1518,
+        649
+      ],
+      "guiTypes": [
+        "Drawer"
+      ]
+    },
+    {
+      "id": "zU0WHpKAjl-0",
+      "image": "images/osworld-g-brutal/zU0WHpKAjl.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Close the ad about the \"stay connected while traveling\" on the left side of the web page",
+      "bbox": [
+        231.8,
+        186,
+        247.1,
+        201.2
+      ],
+      "guiTypes": [
+        "Label",
+        "Icon"
+      ]
+    },
+    {
+      "id": "5EELuOrP6i-1",
+      "image": "images/osworld-g-brutal/5EELuOrP6i.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Close the Slides panel.",
+      "bbox": [
+        244,
+        177,
+        260.3,
+        192.2
+      ],
+      "guiTypes": [
+        "Icon",
+        "Button",
+        "Label"
+      ]
+    },
+    {
+      "id": "UJEEK2XCW7-0",
+      "image": "images/osworld-g-brutal/UJEEK2XCW7.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Hide the dropdown menu opened under Interface",
+      "bbox": [
+        83.2,
+        656.9,
+        99.1,
+        672.5
+      ],
+      "guiTypes": [
+        "Tree View",
+        "Icon"
+      ]
+    },
+    {
+      "id": "v60hjsfr9l-1",
+      "image": "images/osworld-g-brutal/v60hjsfr9l.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Split the view of the main editor",
+      "bbox": [
+        1223.1,
+        98.4,
+        1239.7,
+        114.4
+      ],
+      "guiTypes": [
+        "Icon",
+        "Button"
+      ]
+    },
+    {
+      "id": "nIgFpJQcyc-0",
+      "image": "images/osworld-g-brutal/nIgFpJQcyc.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Select the entire row 16",
+      "bbox": [
+        74.5,
+        580.6,
+        106.8,
+        595.5
+      ],
+      "guiTypes": [
+        "Table",
+        "Label"
+      ]
+    },
+    {
+      "id": "NpfPa5jbae-0",
+      "image": "images/osworld-g-brutal/NpfPa5jbae.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Select the row where the value in column A is 42",
+      "bbox": [
+        69.9,
+        469.4,
+        110.5,
+        486.2
+      ],
+      "guiTypes": [
+        "Table",
+        "Label"
+      ]
+    },
+    {
+      "id": "YGnsHWemJN-0",
+      "image": "images/osworld-g-brutal/YGnsHWemJN.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Apr Column",
+      "bbox": [
+        418.7,
+        245.4,
+        495.4,
+        265.4
+      ],
+      "guiTypes": [
+        "Label",
+        "Table"
+      ]
+    },
+    {
+      "id": "3665T6DMTQ-1",
+      "image": "images/osworld-g-brutal/3665T6DMTQ.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Choose the second recent color",
+      "bbox": [
+        837.7,
+        663.7,
+        852.4,
+        678.4
+      ],
+      "guiTypes": [
+        "Color Picker",
+        "Label"
+      ]
+    },
+    {
+      "id": "qkByHYi0jR-0",
+      "image": "images/osworld-g-brutal/qkByHYi0jR.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Drag the resize grip of the current active block",
+      "bbox": [
+        435.9,
+        347.9,
+        441.2,
+        353
+      ],
+      "guiTypes": [
+        "Icon",
+        "Button",
+        "Toolbar"
+      ]
+    },
+    {
+      "id": "iVkNplCzlj-1",
+      "image": "images/osworld-g-brutal/iVkNplCzlj.png",
+      "size": [
+        1280,
+        720
+      ],
+      "instruction": "Skip to the middle of this video/song",
+      "bbox": [
+        649.1,
+        535.5,
+        696.7,
+        544.7
+      ],
+      "guiTypes": [
+        "Slider"
+      ]
+    },
+    {
+      "id": "uFNby7qVe6-0",
+      "image": "images/osworld-g-brutal/uFNby7qVe6.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Reduce brightness",
+      "bbox": [
+        613.8,
+        262.4,
+        631.4,
+        275.8
+      ],
+      "guiTypes": [
+        "Stepper",
+        "Panel/Container"
+      ]
+    },
+    {
+      "id": "tR5gErKrt6-0",
+      "image": "images/osworld-g-brutal/tR5gErKrt6.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Increase Audio Gain",
+      "bbox": [
+        1309.2,
+        329.4,
+        1327.7,
+        343.1
+      ],
+      "guiTypes": [
+        "Stepper"
+      ]
+    },
+    {
+      "id": "BHXSNCTIKJ-0",
+      "image": "images/osworld-g-brutal/BHXSNCTIKJ.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Reduce the posterize levels",
+      "bbox": [
+        594.1,
+        712.4,
+        610,
+        726.2
+      ],
+      "guiTypes": [
+        "Dialog/Modal",
+        "Icon",
+        "Dropdown Menu"
+      ]
+    },
+    {
+      "id": "0lp8IshCDB-0",
+      "image": "images/osworld-g-brutal/0lp8IshCDB.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "instruction": "Check News of NFL teams",
+      "bbox": [
+        594.4,
+        236.3,
+        648.9,
+        250.1
+      ],
+      "guiTypes": [
+        "Dropdown Menu",
+        "Label"
+      ]
+    }
+  ]
+}

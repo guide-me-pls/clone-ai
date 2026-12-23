@@ -14226,3 +14226,39 @@ checks.
 launches reliably carry a complete PATH, if every supported installation can
 provide `CLONE_AI_TESSERACT_BIN`, or if probing adds a measured startup delay.
 Keep the explicit override regardless of platform while OCR remains optional.
+
+## 2026-12-22 — Brutal grounding uses a hand-reviewed official-image tier
+
+**Decision.** Add a third, disjoint 20-case grounding tier,
+`manifest.brutal.json`. It uses previously unused screenshots and unchanged
+instructions/boxes from the pinned OSWorld-G benchmark. For each hand-reviewed
+image, the selected case is the valid annotation with the smallest area;
+selection prefers semantic edge cases (text insertion gaps, scroll triggers,
+panel arrows, sliders, dense table rows/columns and nested menus) over
+downscaled or composited screenshots.
+
+**Evidence.** The development tier is 20/20 and the hard tier is 19/20 after
+the OCR-backed table tool; the only stable hard miss is an ambiguous
+annotation, so further prompt tuning on that tier has little signal. The
+pinned upstream snapshot still has about 199 unused images and 413 annotations.
+A visual review rejected 1–3 px text-caret annotations as label noise rather
+than capability. The selected cases are all at least 4 px on their short side,
+come from distinct applications, and retain upstream boxes without tolerance
+changes. The expected pre-change baseline is an assumption: the tier must
+break the 19/20 ceiling or expose a stable failure chain before it justifies
+harness work.
+
+**Alternatives rejected.** (a) Add more tasks to `manifest.hard.json`: that
+invalidates the recorded hard-tier comparison and mixes different difficulty
+criteria. (b) Downscale or occlude existing screenshots: those transformations
+measure synthetic robustness, not the official annotation distribution.
+(c) Select the absolute smallest boxes automatically: several 1–3 px boxes are
+cursor/caret annotations whose rounding dominates the score. (d) Tune prompts
+against the selected instructions: that is benchmark overfitting.
+
+**Reversal condition.** Replace or retire the tier if a repeat-2 baseline is
+at least 17/20, if failures are dominated by ambiguous boxes rather than
+repeatable agent behavior, or if the selected cases do not cover materially
+different failure modes from the hard tier. Revisit a case only with upstream
+annotation evidence or a separately documented correction; never widen a box
+to make the score improve.

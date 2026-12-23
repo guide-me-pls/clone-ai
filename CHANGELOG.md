@@ -459,6 +459,21 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Grounding adds a disjoint 20-case brutal tier
+
+Added `manifest.brutal.json`, selected from 60 visually reviewed, previously
+unused OSWorld-G screenshots. It targets text insertion gaps, scroll strips,
+panel-collapse arrows, sliders, dense table headers and duplicate-looking
+controls. Clone AI's repeat-2 baseline is **14/20 hit@1** and **29/40
+attempts**, replacing the saturated 19/20 ceiling with measurable headroom.
+
+### Grounding 新增互不重叠的 20 题 brutal tier
+
+新增 `manifest.brutal.json`，从 60 张人工审核、此前未使用的 OSWorld-G 截图中选出。
+覆盖文本插入间隙、滚动条带、面板收合箭头、滑块、密集表头与外观相似控件。Clone AI
+repeat=2 基线为 **14/20 hit@1**、**29/40 尝试**，用可测的提升空间替代了饱和的
+19/20 天花板。
+
 ### Local OCR works from Finder-launched apps
 
 `table_cell_point` now resolves Tesseract through an explicit
