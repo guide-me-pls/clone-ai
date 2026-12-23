@@ -1,0 +1,300 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-18T02:08:27.011Z",
+  "finishedAt": "2026-12-18T02:10:46.216Z",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-brutal",
+    "split": "development",
+    "version": "77bffacab0d17dbeaec92e05f36bf093cc06f95137680513bf4bfa64a80964de",
+    "tasks": [
+      "gitignore-match",
+      "cron-next",
+      "csv-parse"
+    ]
+  },
+  "git": {
+    "gitCommit": "a7bbf552ab16dc4b673cac1382f83f38ccc16dd7",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "gitignore-match",
+      "passed": true,
+      "durationMs": 65845,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/gitignore-match.mjs": "function escapeRegExp(character) {\n  return character.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&');\n}\n\nfunction globToRegExpSource(glob) {\n  let source = '';\n\n  for (let i = 0; i < glob.length; i++) {\n    const character = glob[i];\n\n    if (character === '*') {\n      if (glob[i + 1] === '*') {\n        let end = i;\n        while (glob[end] === '*') end++;\n\n        // \"**/\" matches zero or more directories.\n        if (glob[end] === '/') {\n          source += '(?:.*/)?';\n          i = end;\n        } else {\n          source += '.*';\n          i = end - 1;\n        }\n      } else {\n        source += '[^/]*';\n      }\n    } else if (character === '?') {\n      source += '[^/]';\n    } else {\n      source += escapeRegExp(character);\n    }\n  }\n\n  return source;\n}\n\nfunction parsePattern(rawPattern) {\n  if (typeof rawPattern !== 'string') return null;\n\n  let pattern = rawPattern.trim();\n  if (pattern === '' || pattern.startsWith('#')) return null;\n\n  let negated = false;\n  if (pattern.startsWith('!')) {\n    negated = true;\n    pattern = pattern.slice(1);\n  }\n\n  let directoryOnly = false;\n  if (pattern.endsWith('/')) {\n    directoryOnly = true;\n    pattern = pattern.slice(0, -1);\n  }\n\n  if (pattern === '') return null;\n\n  const anchored = pattern.startsWith('/') || pattern.includes('/');\n  if (pattern.startsWith('/')) {\n    pattern = pattern.slice(1);\n  }\n\n  if (pattern === '') return null;\n\n  const source = globToRegExpSource(pattern);\n  const regex = anchored\n    ? new RegExp(`^${source}$`)\n    : new RegExp(`(?:^|/)${source}$`);\n\n  return { regex, directoryOnly, negated };\n}\n\nfunction normalizePath(path) {\n  if (typeof path !== 'string') return [];\n\n  return path\n    .split('/')\n    .filter((segment) => segment !== '' && segment !== '.');\n}\n\nexport function isIgnored(path, isDirectory, patterns) {\n  const segments = normalizePath(path);\n  if (segments.length === 0 || !Array.isArray(patterns)) return false;\n\n  let ignored = false;\n\n  for (const rawPattern of patterns) {\n    const pattern = parsePattern(rawPattern);\n    if (!pattern) continue;\n\n    let matches = false;\n    for (let index = 1; index <= segments.length; index++) {\n      const candidate = segments.slice(0, index).join('/');\n\n      if (!pattern.regex.test(candidate)) continue;\n\n      // A trailing \"/\" matches directories only. Ancestor prefixes are\n      // always directories; the full path is only a directory when\n      // isDirectory is true.\n      if (\n        pattern.directoryOnly &&\n        index === segments.length &&\n        !isDirectory\n      ) {\n        continue;\n      }\n\n      matches = true;\n      break;\n    }\n\n    if (matches) {\n      ignored = !pattern.negated;\n    }\n  }\n\n  return ignored;\n}"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `isIgnored` in `src/gitignore-match.mjs` with:\n\n- Trimmed pattern handling, skipping empty lines and `#` comments\n- Trailing `/` directory-only matching (including descendants)\n- Root anchoring for leading or embedded `/`\n- `*`/`?` segment-local wildcards and `**` cross-segment matching\n- Negation with last-match-wins semantics\n- Prefix matching so ignored directories also ignore their contents\n\nOnly `src/gitignore-match.mjs` was modified, preserving the existing public API. Verified with a 31-case ad hoc test set covering wildcards, anchoring, negation, and directory-only patterns.\n"
+    },
+    {
+      "taskId": "cron-next",
+      "passed": true,
+      "durationMs": 50700,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/cron-next.mjs": "/**\n * Minimal 5-field cron evaluation (UTC) -> next matching instants.\n *\n * Supported syntax per field: `*`, single values, lists (`a,b`), ranges\n * (`a-b`) and steps (`*\\/n`, `a-b/n`, `a/n`). Day-of-week accepts 0-7 where\n * both 0 and 7 mean Sunday.\n *\n * Standard cron \"day\" semantics: when both day-of-month and day-of-week are\n * restricted (neither field is literally `*`), a day matches if EITHER field\n * matches; otherwise only the restricted field decides.\n */\n\nconst MINUTE_MS = 60_000;\nconst HOUR_MS = 60 * MINUTE_MS;\nconst DAY_MS = 24 * HOUR_MS;\n\n// How far ahead we are willing to look for matches (~1 year).\nconst SEARCH_WINDOW_MS = 366 * DAY_MS;\n\nconst isDigits = (value) => /^\\d+$/.test(value);\n\n/**\n * Expand one cron field into a sorted array of integers.\n * Returns `null` when the field is syntactically invalid or out of range.\n */\nfunction parseField(raw, min, max, normalize = (value) => value) {\n  const values = new Set();\n\n  for (const part of raw.split(',')) {\n    if (part === '') return null;\n\n    const [rangePart, stepPart, ...rest] = part.split('/');\n    if (rest.length > 0) return null;\n\n    let step = 1;\n    if (stepPart !== undefined) {\n      if (!isDigits(stepPart)) return null;\n      step = Number(stepPart);\n      if (step < 1) return null;\n    }\n\n    let low;\n    let high;\n\n    if (rangePart === '*') {\n      low = min;\n      high = max;\n    } else if (rangePart.includes('-')) {\n      const [startText, endText, ...extra] = rangePart.split('-');\n      if (extra.length > 0 || !isDigits(startText) || !isDigits(endText)) return null;\n      low = Number(startText);\n      high = Number(endText);\n    } else {\n      if (!isDigits(rangePart)) return null;\n      low = Number(rangePart);\n      // `a/n` means \"from a to the field maximum, every n\".\n      high = stepPart === undefined ? low : max;\n    }\n\n    if (low < min || high > max || low > high) return null;\n\n    for (let value = low; value <= high; value += step) {\n      values.add(normalize(value));\n    }\n  }\n\n  if (values.size === 0) return null;\n  return [...values].sort((a, b) => a - b);\n}\n\nfunction toTimestamp(fromISO) {\n  if (fromISO instanceof Date) return fromISO.getTime();\n  if (typeof fromISO === 'number' || typeof fromISO === 'string') {\n    return new Date(fromISO).getTime();\n  }\n  return Number.NaN;\n}\n\n/**\n * @param {string} expression 5-field cron expression evaluated in UTC.\n * @param {string|number|Date} fromISO Lower bound (exclusive).\n * @param {number} count Maximum number of results.\n * @returns {string[]|null} ISO timestamps, or `null` when the expression is\n *   invalid / no match exists within ~1 year.\n */\nexport function nextRuns(expression, fromISO, count) {\n  let fields;\n  try {\n    fields = String(expression).trim().split(/\\s+/);\n  } catch {\n    return null;\n  }\n  if (fields.length !== 5) return null;\n\n  const minutes = parseField(fields[0], 0, 59);\n  const hours = parseField(fields[1], 0, 23);\n  const daysOfMonth = parseField(fields[2], 1, 31);\n  const months = parseField(fields[3], 1, 12);\n  const daysOfWeek = parseField(fields[4], 0, 7, (value) => (value === 7 ? 0 : value));\n\n  if (!minutes || !hours || !daysOfMonth || !months || !daysOfWeek) return null;\n\n  if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return null;\n  const limit = Math.floor(count);\n  if (limit === 0) return [];\n\n  const from = toTimestamp(fromISO);\n  if (!Number.isFinite(from)) return null;\n\n  // Cron instants live on minute boundaries; start strictly after `from`.\n  const start = Math.floor(from / MINUTE_MS) * MINUTE_MS + MINUTE_MS;\n  const end = start + SEARCH_WINDOW_MS;\n\n  const monthSet = new Set(months);\n  const dayOfMonthSet = new Set(daysOfMonth);\n  const dayOfWeekSet = new Set(daysOfWeek);\n\n  // Literal `*` fields are unrestricted; anything else (including `*/n`) is\n  // treated as restricted for the OR-rule below, matching classic cron.\n  const domRestricted = fields[2] !== '*';\n  const dowRestricted = fields[4] !== '*';\n  const useOrSemantics = domRestricted && dowRestricted;\n\n  const results = [];\n  // `start - (start % DAY_MS)` is the UTC day boundary at or before `start`.\n  const firstDay = start - (start % DAY_MS);\n\n  for (let dayStart = firstDay; dayStart <= end; dayStart += DAY_MS) {\n    const day = new Date(dayStart);\n    if (!monthSet.has(day.getUTCMonth() + 1)) continue;\n\n    const domMatches = dayOfMonthSet.has(day.getUTCDate());\n    const dowMatches = dayOfWeekSet.has(day.getUTCDay());\n    const dayMatches = useOrSemantics ? domMatches || dowMatches : domMatches && dowMatches;\n    if (!dayMatches) continue;\n\n    for (const hour of hours) {\n      for (const minute of minutes) {\n        const timestamp = dayStart + hour * HOUR_MS + minute * MINUTE_MS;\n        if (timestamp < start) continue;\n        if (timestamp > end) return results.length > 0 ? results : null;\n        results.push(new Date(timestamp).toISOString());\n        if (results.length >= limit) return results;\n      }\n    }\n  }\n\n  return results.length > 0 ? results : null;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "All cases pass. Implementation complete in `src/cron-next.mjs`.\n\n**Behavior:**\n- **Parsing**: 5 whitespace-separated fields; each supports `*`, single values, lists (`a,b`), ranges (`a-b`), and steps (`*/n`, `a-b/n`, `a/n`). Anything malformed — wrong field count, non-numeric tokens, reversed ranges (`5-1`), out-of-range values, `*/0`, empty list items — returns `null`.\n- **Ranges**: minute 0-59, hour 0-23, day-of-month 1-31, month 1-12, day-of-week 0-7 with `7` normalized to `0` (so `5-7` = Fri/Sat/Sun).\n- **Day matching**: if both day-of-month and day-of-week are restricted (not literally `*`), a day matches when *either* matches; otherwise the restricted field alone decides.\n- **Search**: starts at the next minute boundary strictly after `fromISO`, walks UTC days through a 366-day window. Returns `[]`-free results, `null` if nothing matches (e.g. `0 0 31 2 *`), and `[]` for `count === 0`.\n- **Public API unchanged** — `nextRuns` is still the sole export; helpers are module-private.\n\nTwo calls (a full-year dead scan plus 1000 results) took 0ms, and pre-epoch `fromISO` values work since the day walk uses UTC epoch arithmetic rather than local-time date math.\n"
+    },
+    {
+      "taskId": "csv-parse",
+      "passed": true,
+      "durationMs": 21431,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/csv-parse.mjs": "export function parseCsv(text) {\n  if (!text) return [];\n\n  let index = 0;\n  if (text.charCodeAt(0) === 0xfeff) index = 1;\n\n  const rows = [];\n  let row = [];\n  let field = \"\";\n  let inQuotes = false;\n  let fieldQuoted = false;\n  let recordStarted = false;\n\n  while (index < text.length) {\n    const char = text[index];\n\n    if (inQuotes) {\n      if (char === '\"') {\n        if (text[index + 1] === '\"') {\n          field += '\"';\n          index += 2;\n          continue;\n        }\n        inQuotes = false;\n        index += 1;\n        continue;\n      }\n      field += char;\n      index += 1;\n      continue;\n    }\n\n    if (char === '\"' && field.length === 0 && !fieldQuoted) {\n      inQuotes = true;\n      fieldQuoted = true;\n      recordStarted = true;\n      index += 1;\n      continue;\n    }\n\n    if (char === \",\") {\n      row.push(field);\n      field = \"\";\n      fieldQuoted = false;\n      recordStarted = true;\n      index += 1;\n      continue;\n    }\n\n    if (char === \"\\r\" || char === \"\\n\") {\n      row.push(field);\n      rows.push(row);\n      row = [];\n      field = \"\";\n      fieldQuoted = false;\n      recordStarted = false;\n      if (char === \"\\r\" && text[index + 1] === \"\\n\") {\n        index += 2;\n      } else {\n        index += 1;\n      }\n      continue;\n    }\n\n    field += char;\n    recordStarted = true;\n    index += 1;\n  }\n\n  if (inQuotes) return null;\n\n  if (recordStarted) {\n    row.push(field);\n    rows.push(row);\n  }\n\n  return rows;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "Implemented `parseCsv(text)` in `src/csv-parse.mjs` with RFC 4180 handling: BOM stripping, comma-separated fields, `\\n`/`\\r\\n`/`\\r` endings, quoted fields, escaped quotes, preserved empty fields, no trailing empty row, and `null` for unterminated quotes.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 3,
+    "passed": 3,
+    "passRate": 1,
+    "medianMs": 50700,
+    "p90Ms": 65845
+  }
+}

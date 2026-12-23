@@ -1,0 +1,300 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-18T02:00:20.915Z",
+  "finishedAt": "2026-12-18T02:01:50.800Z",
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-brutal",
+    "split": "development",
+    "version": "77bffacab0d17dbeaec92e05f36bf093cc06f95137680513bf4bfa64a80964de",
+    "tasks": [
+      "gitignore-match",
+      "cron-next",
+      "csv-parse"
+    ]
+  },
+  "git": {
+    "gitCommit": "a7bbf552ab16dc4b673cac1382f83f38ccc16dd7",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "gitignore-match",
+      "passed": true,
+      "durationMs": 30654,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/gitignore-match.mjs": "function globToRegExp(pattern) {\n  let source = '^';\n\n  for (let i = 0; i < pattern.length; i++) {\n    const char = pattern[i];\n\n    if (char === '*') {\n      if (pattern[i + 1] === '*') {\n        while (pattern[i + 1] === '*') {\n          i++;\n        }\n        if (pattern[i + 1] === '/') {\n          // \"**/\" matches zero or more path segments.\n          i++;\n          source += '(?:.*/)?';\n        } else {\n          source += '.*';\n        }\n      } else {\n        source += '[^/]*';\n      }\n    } else if (char === '?') {\n      source += '[^/]';\n    } else {\n      source += char.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&');\n    }\n  }\n\n  source += '$';\n  return new RegExp(source);\n}\n\nfunction normalizePath(path) {\n  let normalized = path;\n  while (normalized.startsWith('./')) {\n    normalized = normalized.slice(2);\n  }\n  normalized = normalized.replace(/^\\/+/, '');\n  normalized = normalized.replace(/\\/+$/, '');\n  return normalized;\n}\n\nexport function isIgnored(path, isDirectory, patterns) {\n  if (!path || !Array.isArray(patterns)) {\n    return false;\n  }\n\n  const normalizedPath = normalizePath(path);\n  if (normalizedPath === '') {\n    return false;\n  }\n\n  const segments = normalizedPath.split('/');\n  const ancestors = [];\n  for (let i = 1; i < segments.length; i++) {\n    ancestors.push(segments.slice(0, i).join('/'));\n  }\n\n  let ignored = false;\n\n  for (const rawPattern of patterns) {\n    if (typeof rawPattern !== 'string') {\n      continue;\n    }\n\n    let pattern = rawPattern.trim();\n    if (pattern === '' || pattern.startsWith('#')) {\n      continue;\n    }\n\n    let negated = false;\n    if (pattern.startsWith('!')) {\n      negated = true;\n      pattern = pattern.slice(1);\n    }\n    if (pattern === '') {\n      continue;\n    }\n\n    let directoryOnly = false;\n    if (pattern.endsWith('/')) {\n      directoryOnly = true;\n      pattern = pattern.replace(/\\/+$/, '');\n    }\n    if (pattern === '') {\n      continue;\n    }\n\n    let anchored = false;\n    if (pattern.startsWith('/')) {\n      anchored = true;\n      pattern = pattern.replace(/^\\/+/, '');\n    } else if (pattern.includes('/')) {\n      anchored = true;\n    }\n    if (pattern === '') {\n      continue;\n    }\n\n    const regex = globToRegExp(pattern);\n    let matches = false;\n\n    if (anchored) {\n      for (const candidate of [normalizedPath, ...ancestors]) {\n        if (!regex.test(candidate)) {\n          continue;\n        }\n        // Ancestors are directories; the target itself must be a directory\n        // when the pattern has a trailing slash.\n        const candidateIsDirectory =\n          candidate !== normalizedPath || isDirectory;\n        if (!directoryOnly || candidateIsDirectory) {\n          matches = true;\n          break;\n        }\n      }\n    } else {\n      for (let i = 0; i < segments.length; i++) {\n        if (!regex.test(segments[i])) {\n          continue;\n        }\n        const segmentIsDirectory = i < segments.length - 1 || isDirectory;\n        if (!directoryOnly || segmentIsDirectory) {\n          matches = true;\n          break;\n        }\n      }\n    }\n\n    if (matches) {\n      ignored = !negated;\n    }\n  }\n\n  return ignored;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "plain-false",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-only-not-dir",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-hit",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-under",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dir-itself",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "segment",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "star",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "anchored-star-miss",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-prefix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-suffix",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "double-star-middle",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negated",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "negation-last",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "question",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "comments",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "node-modules",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `isIgnored` in `src/gitignore-match.mjs` with:\n\n- Trimming and skipping of empty/`#` comment lines\n- Root anchoring via leading `/` or any internal `/`; unanchored patterns match a single segment at any depth\n- Directory-only trailing `/` matching directories and their descendants\n- Glob translation where `*`/`?` stay within a segment and `**` crosses `/` (including zero-segment `**/`)\n- `!` negation with last-match-wins semantics, defaulting to not ignored\n\nVerified against an inline test set covering all of the above; all cases passed. Only `src/gitignore-match.mjs` was modified.\n"
+    },
+    {
+      "taskId": "cron-next",
+      "passed": true,
+      "durationMs": 38194,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/cron-next.mjs": "const FIELD_SPECS = [\n  { name: 'minute', min: 0, max: 59 },\n  { name: 'hour', min: 0, max: 23 },\n  { name: 'day-of-month', min: 1, max: 31 },\n  { name: 'month', min: 1, max: 12 },\n  { name: 'day-of-week', min: 0, max: 7 },\n];\n\nconst MAX_DAYS = 366;\n\nfunction parseField(raw, spec, normalize) {\n  const values = new Set();\n  if (raw.length === 0) return null;\n\n  for (const part of raw.split(',')) {\n    if (part.length === 0) return null;\n\n    const slashParts = part.split('/');\n    if (slashParts.length > 2) return null;\n\n    let step = 1;\n    if (slashParts.length === 2) {\n      if (!/^\\d+$/.test(slashParts[1])) return null;\n      step = Number(slashParts[1]);\n      if (step <= 0) return null;\n    }\n\n    const base = slashParts[0];\n    let start;\n    let end;\n\n    if (base === '*') {\n      start = spec.min;\n      end = spec.max;\n    } else if (/^\\d+$/.test(base)) {\n      start = Number(base);\n      end = slashParts.length === 2 ? spec.max : start;\n    } else {\n      const rangeMatch = /^(\\d+)-(\\d+)$/.exec(base);\n      if (!rangeMatch) return null;\n      start = Number(rangeMatch[1]);\n      end = Number(rangeMatch[2]);\n      if (start > end) return null;\n    }\n\n    if (start < spec.min || end > spec.max) return null;\n\n    for (let v = start; v <= end; v += step) {\n      values.add(normalize ? normalize(v) : v);\n    }\n  }\n\n  return values;\n}\n\nfunction parseExpression(expression) {\n  const fields = String(expression).trim().split(/\\s+/);\n  if (fields.length !== 5) return null;\n\n  // Normalize day-of-week 7 to 0 (both are Sunday). Keep track of whether the\n  // field is a bare wildcard for the day-matching rules.\n  const parsed = [];\n  for (let i = 0; i < fields.length; i++) {\n    const normalize = i === 4 ? (v) => (v === 7 ? 0 : v) : undefined;\n    const set = parseField(fields[i], FIELD_SPECS[i], normalize);\n    if (!set || set.size === 0) return null;\n    parsed.push(set);\n  }\n\n  return {\n    minutes: [...parsed[0]].sort((a, b) => a - b),\n    hours: [...parsed[1]].sort((a, b) => a - b),\n    daysOfMonth: parsed[2],\n    months: parsed[3],\n    daysOfWeek: parsed[4],\n    domRestricted: fields[2] !== '*',\n    dowRestricted: fields[4] !== '*',\n  };\n}\n\nfunction dayMatches(parsed, date) {\n  const month = date.getUTCMonth() + 1;\n  if (!parsed.months.has(month)) return false;\n\n  const domOk = parsed.daysOfMonth.has(date.getUTCDate());\n  const dowOk = parsed.daysOfWeek.has(date.getUTCDay());\n\n  if (parsed.domRestricted && parsed.dowRestricted) {\n    return domOk || dowOk;\n  }\n  if (parsed.domRestricted) return domOk;\n  if (parsed.dowRestricted) return dowOk;\n  return true;\n}\n\nexport function nextRuns(expression, fromISO, count) {\n  const parsed = parseExpression(expression);\n  if (!parsed) return null;\n\n  const fromMs = Date.parse(fromISO);\n  if (!Number.isFinite(fromMs)) return null;\n\n  const limit = Number.isFinite(count) ? Math.floor(count) : 0;\n  if (limit <= 0) return [];\n\n  // First whole-minute boundary strictly after fromISO.\n  let startMs = Math.floor(fromMs / 60000) * 60000 + 60000;\n\n  const first = new Date(startMs);\n  const baseYear = first.getUTCFullYear();\n  const baseMonth = first.getUTCMonth();\n  const baseDate = first.getUTCDate();\n\n  const results = [];\n\n  for (let dayOffset = 0; dayOffset <= MAX_DAYS; dayOffset++) {\n    const date = new Date(Date.UTC(baseYear, baseMonth, baseDate + dayOffset));\n    if (!dayMatches(parsed, date)) continue;\n\n    const y = date.getUTCFullYear();\n    const m = date.getUTCMonth();\n    const d = date.getUTCDate();\n\n    for (const hour of parsed.hours) {\n      for (const minute of parsed.minutes) {\n        const ts = Date.UTC(y, m, d, hour, minute, 0, 0);\n        if (ts < startMs) continue;\n        results.push(new Date(ts).toISOString());\n        if (results.length >= limit) return results;\n      }\n    }\n  }\n\n  return results.length > 0 ? results : null;\n}"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "bad-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bad-month",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "every-15",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "weekday",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "monthly",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dom-dow-or",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dow-7",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "step-range",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lists",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "month-bound",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "strict-after",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `nextRuns(expression, fromISO, count)` in `src/cron-next.mjs`.\n\nWhat it does:\n- Parses 5-field cron expressions in UTC with `*`, lists, ranges, `/step`, and `a/step` forms; validates field bounds and rejects malformed input with `null`.\n- Treats day-of-week `0` and `7` as Sunday.\n- Applies OR semantics when both day-of-month and day-of-week are restricted (not literally `*`), otherwise the restricted field alone decides.\n- Returns ISO UTC strings strictly after `fromISO`, aligned to whole minutes.\n- Returns `null` for invalid expressions/dates or when no match exists within ~1 year (366 days).\n\nSanity checks passed for step/list/range parsing, day matching, Sunday normalization, invalid expressions, and impossible dates like Feb 31.\n"
+    },
+    {
+      "taskId": "csv-parse",
+      "passed": true,
+      "durationMs": 19776,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/csv-parse.mjs": "export function parseCsv(text) {\n  if (!text) return [];\n\n  let i = 0;\n  const len = text.length;\n\n  // Skip a leading UTF-8 BOM.\n  if (text.charCodeAt(0) === 0xfeff) i = 1;\n  if (i >= len) return [];\n\n  const rows = [];\n\n  while (i < len) {\n    const row = [];\n\n    for (;;) {\n      let field = \"\";\n\n      if (text[i] === '\"') {\n        i++;\n        let closed = false;\n        while (i < len) {\n          const ch = text[i];\n          if (ch === '\"') {\n            if (text[i + 1] === '\"') {\n              field += '\"';\n              i += 2;\n            } else {\n              i++;\n              closed = true;\n              break;\n            }\n          } else {\n            field += ch;\n            i++;\n          }\n        }\n        if (!closed) return null;\n\n        // Leniently accept characters following a closing quote until the delimiter.\n        while (i < len && text[i] !== \",\" && text[i] !== \"\\n\" && text[i] !== \"\\r\") {\n          field += text[i++];\n        }\n      } else {\n        while (i < len && text[i] !== \",\" && text[i] !== \"\\n\" && text[i] !== \"\\r\") {\n          field += text[i++];\n        }\n      }\n\n      row.push(field);\n\n      if (i >= len) break;\n\n      if (text[i] === \",\") {\n        i++;\n        if (i >= len) {\n          // Trailing comma introduces a final empty field.\n          row.push(\"\");\n          break;\n        }\n        continue;\n      }\n\n      // Record ending: \\r\\n, \\n, or \\r.\n      if (text[i] === \"\\r\") {\n        i++;\n        if (i < len && text[i] === \"\\n\") i++;\n      } else {\n        i++;\n      }\n      break;\n    }\n\n    rows.push(row);\n    // A trailing record ending at EOF does not produce an extra row.\n    if (i >= len) break;\n  }\n\n  return rows;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "simple",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "two-rows",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-newline",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "trailing-comma",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-fields",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "quoted-newline",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bom",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unterminated",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "lone-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `parseCsv(text)` in `src/csv-parse.mjs`.\n\nIt handles:\n- UTF-8 BOM stripping at start of input\n- `\\n`, `\\r\\n`, and `\\r` record endings\n- Quoted fields with embedded commas, newlines, and `\"\"` escapes\n- Preserved empty fields, including trailing commas (`a,` → `[\"a\", \"\"]`)\n- No extra row for trailing record endings\n- `null` returned for unterminated quotes; `[]` for empty input\n\nAll spot tests passed, and the public API (`export function parseCsv(text)`) is unchanged.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 3,
+    "passed": 3,
+    "passRate": 1,
+    "medianMs": 30654,
+    "p90Ms": 38194
+  }
+}

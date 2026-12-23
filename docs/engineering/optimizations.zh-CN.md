@@ -134,6 +134,13 @@
 - **缺点 / 下次：** 台账会因复制行而增长；来源之后的更正不会到达分叉。
 - **推翻条件：** 若分叉携带来源的 Run、记忆或锁，复制行在审计中无法区分，或分叉被用来绕过对话锁，则移除分叉。
 
+### 2026-12-18 —— brutal 层：四家仍全部 3/3
+
+- **变更：** `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`；18 / 11 / 14 条隐藏检查；数据集版本 `77bffacab0d1…`。
+- **Eval：** `npm run bench:coding -- qualify --dataset benchmark/coding/brutal/manifest.json` —— 3/3 READY，无模型调用。
+- **Benchmark run：** DeepSeek V4.1 Flash high，时限 240 秒，repeat 1。Clone AI 3/3（65.6 / 49.5 / 29.6 秒，155,061 tokens）；Claude Code 3/3（30.7 / 38.2 / 19.8 秒）；Codex 3/3（146.2 / 80.1 / 168.2 秒）；Pi 3/3（65.8 / 50.7 / 21.4 秒）。记录位于 `benchmark/results/agents/` 与 `benchmark/results/coding/coding-run-2026-12-18T01-58-46-979Z.json`。
+- **结论：** 仍然饱和。三层（hard、extreme、brutal）加了 13 道题，没有任何一个 agent 出错；只有耗时不同。下一档难度必须来自多文件范围或"由测试定义规格"，而不是再写一道单函数边界题。
+
 ### 2026-12-18 —— 极端层：四家仍全部 4/4
 
 - **目标 / 假设：** 用四道更长、有状态的题突破已饱和的六题 hard 层。
