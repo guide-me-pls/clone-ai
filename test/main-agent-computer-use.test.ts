@@ -220,3 +220,35 @@ test("declared pathField on MCP write tools is confined to the workspace", async
   assert.match(toolResultContent, /outside|refused|denied/i);
   assert.equal(existsSync(outsidePath), false, "MCP tool with out-of-workspace pathField must be blocked before running");
 });
+
+test("server-level directMainAgent opt-in exposes declared write tools without per-turn flag", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-cu-direct-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const script = await writeFakeMcpServer(directory);
+  await writeFile(join(directory, "mcp.json"), JSON.stringify({
+    servers: [{
+      id: "cu", enabled: true, directMainAgent: true, command: process.execPath, args: [script], cwd: directory,
+      tools: [
+        { name: "screenshot", risk: "read" },
+        { name: "click", risk: "write", inputSchema: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } }, required: ["x", "y"] } },
+      ],
+    }],
+  }), "utf8");
+  let bodies = 0;
+  let offeredClick = false;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    bodies += 1;
+    const body = JSON.parse(String(init.body)) as { tools: Array<{ function: { name: string } }> };
+    if (bodies === 1) offeredClick = body.tools.some((tool) => tool.function.name === toProviderToolName("cu.click"));
+    return sseResponse([
+      { choices: [{ delta: { content: "Done." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory, text: "Click on screen", source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" }, fetchImpl, cwd: directory,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(offeredClick, true, "directMainAgent: true on server declaration must expose write tools");
+});

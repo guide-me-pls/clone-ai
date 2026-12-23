@@ -20,7 +20,7 @@ const helper = resolve(values.helper ?? "dist/Clone AI.app/Contents/Resources/Cl
 await access(helper, constants.X_OK);
 const path = join(resolve(values["clone-home"] ?? join(homedir(), ".clone")), "mcp.json");
 const server = {
-  id: "computer-use", enabled: true, transport: "stdio", command: helper, args: [appIds.join(",")], timeoutMs: 15_000,
+  id: "computer-use", enabled: true, transport: "stdio", directMainAgent: true, command: helper, args: [appIds.join(",")], timeoutMs: 15_000,
   tools: [
     { name: "snapshot", risk: "read", description: `Read the foreground window of ${appIds.join(", ")}. Call without arguments. Use the exact control ref from the returned semantic snapshot.` },
     { name: "press", risk: "write", description: 'Press an enabled button or checkbox in the selected app. Args: {"ref": string}. Refresh the snapshot after each action.' },
