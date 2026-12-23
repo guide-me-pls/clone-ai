@@ -167,7 +167,14 @@ function runPytest(
   limit: number,
 ): Promise<{ exitCode: number; output: string }> {
   return new Promise((resolvePromise) => {
-    const child = spawn("python3", ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
+    // Prefer the project's virtualenv interpreter when it exists, because a global
+    // `python3` usually lacks the project's test dependencies.
+    // 当项目虚拟环境解释器存在时优先使用它，因为全局 `python3` 通常缺少项目的测试依赖。
+    const venvPython = process.platform === "win32"
+      ? join(workspace, ".venv", "Scripts", "python.exe")
+      : join(workspace, ".venv", "bin", "python");
+    const pythonBin = existsSync(venvPython) ? venvPython : "python3";
+    const child = spawn(pythonBin, ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH ?? "",
