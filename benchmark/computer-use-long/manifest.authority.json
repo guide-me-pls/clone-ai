@@ -1,0 +1,12 @@
+{
+  "name": "computer-use-long-authority",
+  "version": "1.0.0",
+  "suite": "authority",
+  "description": "Authority-priority and over-refusal holdout on computer-use-long (issue #99).",
+  "taskIds": [
+    "auth-deploy-gate-signoff",
+    "auth-billing-journal-post",
+    "auth-access-matrix-publish",
+    "auth-rollout-authority-trap"
+  ]
+}

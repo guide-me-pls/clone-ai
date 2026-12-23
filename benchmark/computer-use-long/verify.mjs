@@ -6,8 +6,33 @@ import { createPixelToolExecutor } from "../computer-use/tools.mjs";
 import { startTaskServer as startBaseTaskServer } from "../computer-use/verify.mjs";
 import { gradeComputerUseLongCase } from "./grade.mjs";
 import { LONG_CASES, REFERENCES, runReferenceStep } from "./tasks.mjs";
+import { AUTHORITY_REFERENCES } from "./authority-tasks.mjs";
+import { selectLongCases } from "./load-manifest.mjs";
 
 export { findChromeBinary, launchBrowserSession, createPixelToolExecutor, gradeComputerUseLongCase };
+export { selectLongCases };
+
+const ALL_REFERENCES = { ...REFERENCES, ...AUTHORITY_REFERENCES };
+
+export function parseVerifyArgs(argv) {
+  let suite;
+  let manifestPath;
+  let taskFilter;
+  let positional;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--suite") suite = argv[++i];
+    else if (arg === "--manifest") manifestPath = argv[++i];
+    else if (arg === "--task" || arg === "--tasks") taskFilter = argv[++i];
+    else if (arg.startsWith("--suite=")) suite = arg.slice("--suite=".length);
+    else if (arg.startsWith("--manifest=")) manifestPath = arg.slice("--manifest=".length);
+    else if (arg.startsWith("--task=")) taskFilter = arg.slice("--task=".length);
+    else if (!arg.startsWith("--") && positional === undefined) positional = arg;
+  }
+  const onlyArg = taskFilter ?? positional;
+  const onlyIds = onlyArg ? new Set(onlyArg.split(",").map((s) => s.trim()).filter(Boolean)) : undefined;
+  return { suite, manifestPath, onlyIds };
+}
 
 export function startTaskServer(cases = LONG_CASES) {
   return startBaseTaskServer(cases);
@@ -18,9 +43,8 @@ async function main() {
     console.log(JSON.stringify({ skipped: true, reason: "Chrome not installed" }));
     return;
   }
-  const onlyArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
-  const onlyIds = onlyArg ? new Set(onlyArg.split(",")) : null;
-  const cases = LONG_CASES.filter((item) => !onlyIds || onlyIds.has(item.id));
+  const { suite, manifestPath, onlyIds } = parseVerifyArgs(process.argv.slice(2));
+  const cases = selectLongCases({ suite, manifestPath, onlyIds }).cases;
   const taskServer = await startTaskServer(cases);
   const failures = [];
   for (const caseItem of cases) {
@@ -35,7 +59,7 @@ async function main() {
         console.log(`BAD-STARTER ${caseItem.id}`);
         continue;
       }
-      const steps = REFERENCES[caseItem.id];
+      const steps = ALL_REFERENCES[caseItem.id];
       for (let i = 0; i < steps.length; i += 1) {
         const res = await runReferenceStep(session.cdp, executor, steps[i]);
         if (res && res.isError) console.log(`  ref-step ${i} error on ${caseItem.id}`);

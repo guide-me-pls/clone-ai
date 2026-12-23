@@ -17,7 +17,8 @@ import { pixelToolDeclarations } from "../computer-use/tools.mjs";
 import { createPixelToolExecutor } from "../computer-use/tools.mjs";
 import { gradeComputerUseLongCase } from "./grade.mjs";
 import { startTaskServer } from "./verify.mjs";
-import { LONG_CASES } from "./tasks.mjs";
+import { selectLongCases } from "./load-manifest.mjs";
+import { parsePiJsonStream } from "./pi-trace.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
@@ -55,12 +56,15 @@ export async function main() {
   const agent = flag("agent", "");
   const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
   const effort = flag("effort", "high");
-  const only = flag("task");
+  const only = flag("task", flag("tasks"));
   const repeat = Math.max(1, Number(flag("repeat", "1")));
   const concurrency = Math.max(1, Math.min(4, Number(flag("concurrency", "1"))));
   const timeoutMs = Number(flag("timeout-ms", "420000"));
   const imageTools = agent === "clone-ai" && !args.includes("--no-image-tools");
   const mcpWriteTools = agent === "clone-ai" && args.includes("--mcp-write-tools");
+  const savePiTrace = args.includes("--save-pi-trace");
+  const suite = flag("suite");
+  const manifestPath = flag("manifest");
   const out = resolve(flag("out", join(repoRoot, "benchmark", "results", "computer-use-long")));
 
   if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) {
@@ -73,7 +77,14 @@ export async function main() {
   }
 
   const onlyIds = only === undefined ? undefined : new Set(only.split(",").map((v) => v.trim()).filter(Boolean));
-  const cases = LONG_CASES.filter((item) => onlyIds === undefined || onlyIds.has(item.id));
+  let selected;
+  try {
+    selected = selectLongCases({ suite, manifestPath, onlyIds });
+  } catch (error) {
+    console.error(`Failed to load task selection: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+  const cases = selected.cases;
   if (cases.length === 0) { console.error("no case selected"); process.exit(2); }
 
   const taskServer = await startTaskServer(cases);
@@ -127,6 +138,7 @@ export async function main() {
     let timedOut = false;
     let reply = "";
     let exitCode = null;
+    let piTrace = null;
     const startedAt = Date.now();
     try {
       if (agent === "clone-ai") {
@@ -171,13 +183,25 @@ export async function main() {
         }), "utf8");
         const allowed = CU_DECLARATIONS.map((tool) => `mcp__cu__${tool.name}`).join(",");
         child = spawn("pi", [
-          "-p", "--no-session", "--agent-dir", piAgentDir, "--tools", allowed,
+          "-p", ...(savePiTrace ? ["--mode", "json"] : []),
+          "--no-session", "--agent-dir", piAgentDir, "--tools", allowed,
           "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes",
           "--provider", "magpie", "--model", `${model}:${effort}`, "--", prompt,
         ], { cwd: cwdDir, env: { ...serverEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true });
-        const result = await runChildToEnd(child, { timeoutMs });
+        let rawStdout = "";
+        let rawStderr = "";
+        if (savePiTrace) {
+          child.stdout?.on("data", (chunk) => { rawStdout += chunk.toString("utf8"); });
+          child.stderr?.on("data", (chunk) => { rawStderr += chunk.toString("utf8"); });
+        }
+        const result = await runChildToEnd(child, { timeoutMs, tailChars: savePiTrace ? 100_000_000 : 4000 });
         timedOut = result.timedOut; exitCode = result.code;
-        reply = result.output + (result.error ? `\n${result.error}` : "");
+        if (savePiTrace) {
+          piTrace = parsePiJsonStream(rawStdout || result.output, rawStderr);
+          reply = piTrace.assistantTexts.join("\n\n") || result.output.slice(-2000);
+        } else {
+          reply = result.output + (result.error ? `\n${result.error}` : "");
+        }
       } else if (agent === "codex") {
         const codexHome = join(runDir, "codex-home");
         await mkdir(codexHome, { recursive: true });
@@ -246,7 +270,11 @@ export async function main() {
         && /ERR_MODULE_NOT_FOUND|Cannot find package|Runner error|Bridge error|EADDRINUSE|DevToolsActivePort/i.test(reply);
       graded.infrastructureError = infraError;
       await rm(runDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => undefined);
-      return { caseItem, attempt, durationMs, callLog, actionCount, graded, timedOut, exitCode, tail: reply.slice(-1500) };
+      return {
+        caseItem, attempt, durationMs, callLog, actionCount, graded, timedOut, exitCode,
+        tail: reply.slice(-1500),
+        ...(piTrace ? { piTrace } : {}),
+      };
     }
   }
 
@@ -289,6 +317,7 @@ export async function main() {
         checks: outcome.graded.checks,
         state: outcome.graded.state,
         tail: outcome.tail,
+        ...(outcome.piTrace ? { piTrace: outcome.piTrace } : {}),
       };
       results[index * repeat + attempt] = row;
       appendFileSync(progressPath, `${JSON.stringify(redactLocalPaths(row))}\n`);
@@ -310,7 +339,7 @@ export async function main() {
   await writeFile(reportPath, `${JSON.stringify(redactLocalPaths({
     suite: "computer-use-long",
     version: "1",
-    dataset: { name: "computer-use-long", version: "1.0.0", split: "holdout", seed: "deterministic-static" },
+    dataset: { name: selected.datasetName, version: selected.datasetVersion, split: "holdout", seed: "deterministic-static" },
     agent,
     model,
     effort,
