@@ -281,6 +281,12 @@
 - **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— 存储治理回收 469.8 MB 陈旧 checkpoint
+
+- **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
+- **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
+
 ## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
 
 - **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
