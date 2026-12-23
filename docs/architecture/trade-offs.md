@@ -14871,6 +14871,653 @@ processes start swapping or get memory-killed on macOS, or if Node exposes a
 reliable cross-platform available-memory API. Lower the reclaimable fraction
 first before removing parallel worker capacity.
 
+## 2026-12-22 — Visual grounding uses an in-memory crop tool instead of automatic multi-image expansion
+
+**Decision.** When a Main Agent turn carries image attachments, offer a
+read-only `view_image` tool that crops one attachment by original pixel
+coordinates, expands tiny or narrow crops to a stable minimum (320 px side,
+at most 2:1 aspect), enlarges the PNG to at most 1024 px on the long side, and
+returns the exact mapping from displayed coordinates back to original pixels.
+The native Main Agent forwards tool-result image parts, lists attachment
+dimensions in its system context, sends only the newest crop image on the
+provider wire, and removes `view_image` from the offered tools after three
+crops. A caller can set `imageTools: false`; the grounding benchmark keeps its
+existing tool-free single-turn mode as the raw baseline and adds an explicit
+`--image-tools` mode for tool-assisted runs.
+
+**Evidence.** On the 20-case OSWorld-G slice, Clone AI scored 11/20 at repeat 2
+and 12/20 in the latest repeat-1 run (55–60%; Pi 11/20 and Codex 10/20 on the
+same model and effort). Most failures were 16–32 px icons or coordinate misses.
+A 1920×1080 PNG sent unchanged to the gateway reported roughly 1,030 prompt
+tokens with the short prompt, leaving tiny targets smaller than one visual
+cell. Oracle 3× crops changed two hard failures into hits:
+`X85C51OAHA-1` predicted `[1893,275]` inside `[1876.6,259.7,1908.3,293.1]`
+and `9GDGV3U5J4-0` predicted `[911,102]` inside `[895,88.7,927.5,124.6]`.
+In a live two-turn probe, the model called `view_image` with a narrow crop of
+the right sidebar and, after receiving an expanded 400×400 crop enlarged to
+2048×2048, answered `[1887,275]`, a hit. Sending an overview plus four enlarged
+tiles instead took 88 seconds on one case and still missed by 7.7 px. A first
+end-to-end run then called `view_image` nine times; because every crop stayed
+as a full image part in the transcript, input grew to 5.8 MB of images and
+123 seconds. The wire request therefore retains only the most recent
+`view_image` crop image while keeping earlier crops' text coordinate mappings,
+and the tool is removed after three crops. A 2048 px output also drifted on
+multi-image inputs: on the original eight failing cases it fixed 4/8, while
+1024 px output fixed 7/8 of the same cases with shorter calls. In the final
+repeat-2 run, Clone AI `--image-tools` scored **20/20 first-attempt hit@1**
+(95% CI 0.839–1.000) and **39/40 attempts (97.5%, CI 0.871–0.996)**, versus
+**11/20 first-attempt (55%)** and **20/40 attempts (50%)** before; pass-all rose
+45% → 95%, format stayed 100%, `view_image` was used in 95% of attempts, tool
+errors were 0, average tool calls 1.35, median 6.4 s and mean 10.0 s.
+
+**Alternatives rejected.** (a) Automatically attach enlarged tiles to every
+image turn. It multiplies image tokens, made the tested model overly verbose,
+and took far longer without correcting the coordinate bias. (b) Relax the
+hit-box or scoring rule. That hides model and harness errors and invalidates
+before/after comparison. (c) Let the agent inspect the screenshot through the
+filesystem. That breaks the benchmark's neutral-path isolation and turns a
+visual task into file discovery. (d) Improve only the grounding prompt. The
+prompt helped near misses, but the two hardest cases still selected the wrong
+icon or missed by hundreds of pixels. (e) Always return a 2048 px crop. The
+tested model handled the same crop worse when it arrived beside the original
+image, and that setting repaired only 4/8 failing cases versus 7/8 at 1024 px.
+
+**Reversal condition.** Revisit if the model stops calling `view_image` on
+open visual tasks, if a tool-assisted run materially raises p50 latency or cost
+without a pass-rate gain, if the provider exposes a higher-resolution native
+input mode that removes the need for cropping, or if tool-result images stop
+being accepted by the gateway. Also revisit the 1024 px limit if a future suite
+contains details that need more than 1024 px after cropping, or the three-crop
+removal if the model still needs more visual evidence without looping. For the
+benchmark mode, keep `--image-tools` separate from the raw single-turn
+baseline; change that only if the project decides tool use is part of the
+default grounding definition.
+
+## 2026-12-22 — Grounding hard tier adds tiny-target tasks in a separate manifest
+
+**Decision.** Add a separate 20-case `manifest.hard.json` over 20 unused
+OSWorld-G screenshots instead of modifying or reweighting the development
+slice. Select one bbox per distinct image with a 6–16 px minimum side and
+roughly 80–305 px² target area, spanning sliders, text/cursor placement,
+table-cell corners, tiny close buttons, checkboxes and dense toolbars. Keep
+the original 20-case `manifest.json` unchanged so its 20/20 result stays
+comparable.
+
+**Evidence.** The 20-case development slice saturates under `--image-tools`
+(20/20 hit@1, 39/40 attempts at repeat 2), with a median target area of
+836.35 px² and median minimum side of 24.15 px. Screenshot grounding failures
+before the tool were concentrated on small icons, and the tool's smallest
+tests still used 13–20 px sides. The hard tier's median target area is
+146.06 px² (5.7× smaller) and median minimum side is 10.4 px (2.3× smaller);
+the smallest side is 7.1 px, while 1–3 px text-insertion slivers were excluded
+as likely below realistic visual-click precision. Each hard case uses a
+previously unused image so the two slices are disjoint.
+
+**Alternatives rejected.** (a) Add the harder examples to `manifest.json`.
+That would destroy comparability with the 20/20 development baseline. (b)
+Include the smallest 1–3 px cursor slivers. A one-pixel rounding error would
+decide pass/fail, measuring annotation noise more than model capability. (c)
+Relax the hit box or score only near misses. That hides the very precision gap
+the tier is meant to expose. (d) Add volume rather than difficulty. More tasks
+of the same size would narrow confidence intervals but not increase signal at
+the capability frontier.
+
+**Reversal condition.** Revisit the selection if hard-tier failures are mostly
+ambiguous annotations or otherwise not visually solvable; widen a box only
+with upstream evidence. If the hard tier later saturates, add another harder
+tier or a different interaction modality rather than relaxing this slice.
+
+## 2026-12-22 — view_image honors tight crops down to 64 px for tiny targets
+
+**Decision.** Lower the explicit `view_image` crop floor from 320 px to 64 px
+per side, keep the 2:1 maximum aspect ratio, the 1024 px long-side output and
+the three-crop/latest-image-only limits, and tell the model that sub-20 px
+targets (slider ends, cursors, cell corners, tiny buttons) can use a second
+tight verification crop around its first estimate before answering.
+
+**Evidence.** The 20-case hard tier scores 13/20 hit@1 and 25/40 attempts at
+repeat 2 while development is 20/20, with failures concentrated in 0.4–17 px
+coordinate misses. In the baseline, `KBF8QQ7CCW-1` requested a 300×60 slider
+band that was expanded to 320×320, diluting vertical precision; cursor and
+counter tasks (`yovSxyKnIa-0`, `DDWOR3T8WC-0`, `5NVELD6PT4-0`) similarly
+missed by a few pixels. A 64 px crop enlarged to 1024 px gives 16×
+magnification instead of 3.2×, while still leaving room for three crops and a
+2:1 context ratio.
+
+**Alternatives rejected.** (a) Relax hard-tier boxes or scoring. That would
+hide the precision gap the tier exists to measure. (b) Raise crop output back
+to 2048 px. Earlier multi-image experiments showed worse model coordinate
+tracking and slower calls at 2048 px; 1024 px fixed 7/8 old failures versus
+4/8 at 2048 px. (c) Allow extreme aspect ratios. The earlier skinny-crop probe
+misestimated coordinates; keeping 2:1 preserves stable mapping. (d) Add
+slider/cursor wording only to the grounding prompt. That would be benchmark
+overfitting rather than a general image-tool improvement.
+
+**Reversal condition.** Revert the 64 px floor if the development slice drops
+below 20/20 hit@1, if hard-tier repeat-2 accuracy does not improve over 13/20
+and 25/40, or if tiny crops cause loop/latency regressions without accuracy
+gain. Revisit the 2:1 aspect cap if tight crops still lose target context.
+
+## 2026-12-22 — Image guidance distinguishes destinations, insertion gaps and table headers
+
+**Decision.** Add a short set of general spatial-language rules to the image
+attachment guidance: for drag/slider instructions target the requested
+destination rather than the current handle; for “after/before text” target the
+insertion gap rather than the glyph; for a text row start skip the line number
+and margin; for a table cell use the row and column headers before targeting
+the requested corner; and aim at the centre of the requested hit region.
+
+**Evidence.** With 64 px crops, the hard tier reaches 15/20 hit@1 and 32/40
+attempts, but the remaining failures are semantic: the saturation slider uses
+the current knob instead of the far-right end; “after the number 1” returns the
+digit rather than the insertion gap; a row-drag start returns the line number
+margin rather than the text start; a VLC “control bar” click returns transport
+buttons instead of the seek bar endpoint; and one I27 attempt miscounts dense
+sheet rows. These are instruction interpretation failures, not a magnification
+failure.
+
+The final query-aware rules raised hard-tier hit@1 from 15/20 to 18/20 and
+attempts from 32/40 to 34/40. Development hit@1 was 19/20 in that sample, but
+X85 (whose instruction triggers no semantic rule) passed 4/5 on both the base
+and guidance builds in a controlled 5-run A/B, so the difference is sampling
+variance rather than a causal regression. A global icon-centering rule was
+also tested and removed after it caused a 2X4 first-attempt regression.
+
+**Alternatives rejected.** (a) Put task-specific wording in the benchmark
+prompt. That overfits the hard tier and does not improve the agent on ordinary
+requests. (b) Change the ground-truth boxes. That would hide the reasoning
+error. (c) Increase crop magnification further. The 64 px change already
+improved precision; the remaining errors land on the wrong semantic element.
+(d) Ask the model to reason aloud about every image. That would add latency to
+ordinary visual questions without a measured need.
+
+**Reversal condition.** Remove or narrow the guidance if a matched A/B shows a
+repeatable regression on tasks that actually trigger a rule, if the named hard
+failures do not improve together at repeat 2, or if ordinary image answers
+become more verbose or less grounded. Do not reverse it from one noisy 20-case
+sample whose affected prompt is unchanged.
+
+## 2026-12-22 — Spreadsheet cells use local OCR labels instead of model row counting
+
+**Decision.** Add a read-only `table_cell_point` tool for explicit spreadsheet
+cell requests. It parses a cell reference such as `I27` (or “9th column, 27th
+row”), runs the locally installed Tesseract binary over PNG bytes through
+stdin, reads row-number and column-header word boxes from TSV, fits the missing
+column labels from the recognized header sequence, and returns the cell's
+lower-right corner. OCR is optional: if the binary or labels are unavailable,
+the tool returns a clear error and the model falls back to `view_image`.
+
+**Evidence.** In `UWWK2JG13A-2`, the model repeatedly picked the wrong sheet
+region or spent its reasoning budget counting dense rows. Tesseract TSV read
+row labels `26/27/28` at x≈83 and y≈735/752/769, and headers `K/M/N/...` at
+y≈291. A linear fit recovers the missing `I` header and gives a lower-right
+corner near `[814, 769]`, inside `[807.8..816.3, 757.5..771.2]`. The OCR call
+takes under a second and uses no model tokens. The bounded visual locator
+prototype reached the same 18/20 as the existing architecture but raised p50
+from 8.4 s to 33.6 s, so deterministic label reading is the narrower tool for
+this failure mode. The final repeat-2 runs with the OCR tool reached 19/20
+hit@1 and 37/40 attempts on the hard tier (from 18/20 and 34/40), while the
+development tier reached 20/20 and 40/40.
+
+**Alternatives rejected.** (a) More row/column prompt rules. The model still
+miscounts or times out on dense sheets. (b) Multi-pass visual locator. It was
+measured and rejected for latency without a hit@1 gain. (c) Cloud OCR. It adds
+a network/data-egress surface and a service dependency. (d) Write a temporary
+image file for OCR. Feeding bytes through stdin keeps the tool attachment-only
+and avoids a path surface. (e) Make OCR mandatory. It is optional because the
+binary and language data may be absent; the visual fallback must stay usable.
+
+**Reversal condition.** Remove the tool if actual OCR produces more wrong
+table points than the visual fallback, if a representative table set has
+non-contiguous headers or missing row labels, or if the optional binary becomes
+an operational burden. Revisit the parser if another table layout needs a
+different header/row geometry model.
+
+## 2026-12-22 — Local OCR finds Tesseract without relying on a GUI PATH
+
+**Decision.** Resolve `table_cell_point`'s Tesseract executable explicitly
+before spawning it. `CLONE_AI_TESSERACT_BIN` is authoritative when set; on
+macOS, an executable check probes Homebrew, MacPorts and system locations
+before a bare PATH lookup. The resolver never invokes a shell, and failure
+remains a clear tool error that lets the model fall back to `view_image`.
+
+**Evidence.** The shipped tool calls `spawn("tesseract", ...)`, so it works in
+the development shell where `/opt/homebrew/bin` is present but can fail from a
+Finder-launched app whose inherited path omits Homebrew. This is an explicit
+desktop-runtime assumption, to be pinned by a test that resolves the binary
+with a minimal PATH. The OCR benchmark itself is unchanged when resolution
+finds the same executable.
+
+**Alternatives rejected.** (a) Require users to start the app from a shell.
+That breaks the normal macOS product surface. (b) Hard-code
+`/opt/homebrew/bin/tesseract`. Apple-silicon Homebrew, Intel Homebrew,
+MacPorts and PATH-only installations all exist. (c) Bundle Tesseract and its
+language data. That adds a large native payload and update/security ownership
+before measured demand. (d) Run `which tesseract` through a shell. That adds
+shell parsing and injection surface for no benefit over executable candidate
+checks.
+
+**Reversal condition.** Remove the macOS probes if packaged application
+launches reliably carry a complete PATH, if every supported installation can
+provide `CLONE_AI_TESSERACT_BIN`, or if probing adds a measured startup delay.
+Keep the explicit override regardless of platform while OCR remains optional.
+
+## 2026-12-22 — Brutal grounding uses a hand-reviewed official-image tier
+
+**Decision.** Add a third, disjoint 20-case grounding tier,
+`manifest.brutal.json`. It uses previously unused screenshots and unchanged
+instructions/boxes from the pinned OSWorld-G benchmark. For each hand-reviewed
+image, the selected case is the valid annotation with the smallest area;
+selection prefers semantic edge cases (text insertion gaps, scroll triggers,
+panel arrows, sliders, dense table rows/columns and nested menus) over
+downscaled or composited screenshots.
+
+**Evidence.** The development tier is 20/20 and the hard tier is 19/20 after
+the OCR-backed table tool; the only stable hard miss is an ambiguous
+annotation, so further prompt tuning on that tier has little signal. The
+pinned upstream snapshot still has about 199 unused images and 413 annotations.
+A visual review rejected 1–3 px text-caret annotations as label noise rather
+than capability. The selected cases are all at least 4 px on their short side,
+come from distinct applications, and retain upstream boxes without tolerance
+changes. The expected pre-change baseline is an assumption: the tier must
+break the 19/20 ceiling or expose a stable failure chain before it justifies
+harness work.
+
+**Alternatives rejected.** (a) Add more tasks to `manifest.hard.json`: that
+invalidates the recorded hard-tier comparison and mixes different difficulty
+criteria. (b) Downscale or occlude existing screenshots: those transformations
+measure synthetic robustness, not the official annotation distribution.
+(c) Select the absolute smallest boxes automatically: several 1–3 px boxes are
+cursor/caret annotations whose rounding dominates the score. (d) Tune prompts
+against the selected instructions: that is benchmark overfitting.
+
+**Reversal condition.** Replace or retire the tier if a repeat-2 baseline is
+at least 17/20, if failures are dominated by ambiguous boxes rather than
+repeatable agent behavior, or if the selected cases do not cover materially
+different failure modes from the hard tier. Revisit a case only with upstream
+annotation evidence or a separately documented correction; never widen a box
+to make the score improve.
+
+## 2026-12-22 — Image guidance disambiguates edge controls and table headers
+
+**Decision.** Extend query-aware image guidance with four conditional,
+general rule families: panel collapse/expand arrows belong to the panel edge
+rather than app-window controls; scroll-up/down and menu auto-scroll target a
+track above/below the thumb or the narrow edge trigger; selecting a whole row
+or column means its header handle; and a named column header means the title
+cell above the data body even when the label repeats below.
+
+**Evidence.** The 20-case brutal baseline scores 14/20 hit@1 and 29/40
+attempts. Two collapse requests both click a top-right close control instead of
+the right-edge chevrons at the panel boundary. The terminal scroll-up request
+clicks the lower track, while the menu auto-scroll request clicks menu content
+instead of the narrow right-edge strip. "Select the entire row" clicks the data
+cell containing `42` rather than the left row header, and the `Apr` column
+request lands one data row below the header. These are shared interpretation
+chains across different applications, not benchmark-specific wording.
+
+**Alternatives rejected.** (a) Add pixel/CV heuristics for panel and scrollbar
+geometry now. They would invent thresholds before measuring whether the
+semantic cue is sufficient and add another image-processing surface. (b) Tune
+the benchmark prompt or boxes. That hides the error. (c) Make all image prompts
+longer. The rules are conditional so ordinary icon questions remain unchanged.
+(d) Add a new tool per failure family. The baseline must first show that
+`view_image` plus general interpretation still fails before adding deterministic
+solver machinery.
+
+**Reversal condition.** Remove or narrow a rule if a matched run shows a
+repeatable regression on prompts that trigger it, if unrelated image prompts
+become more verbose or less grounded, or if the named brutal failures do not
+improve together. Revisit a deterministic geometry tool only after these rules
+still leave a stable failure above 17/20. Do not reverse based on one noisy
+case whose prompt does not trigger the rule.
+
+## 2026-12-22 — Spreadsheet row and column labels use deterministic OCR
+
+**Decision.** Add an opt-in, read-only `table_label_point` tool for explicit
+spreadsheet label requests. It reuses the stdin-only Tesseract path and TSV
+tokens to resolve an entire row/column to its header handle, resolve a value
+lookup under a named column to the row-number handle on that line, and resolve
+a named column header to the topmost matching title cell. It returns original
+pixel coordinates and OCR evidence; unavailable labels fall back to
+`view_image`. A successful deterministic point is final for the rest of the
+image turn: later `view_image`, `table_cell_point` or `table_label_point` calls
+are denied so the model cannot replace OCR evidence with a visual guess. When
+the request explicitly asks for a coordinate reply, the turn's final numeric
+answer is rendered from that point rather than from free-form model text.
+
+**Evidence.** With the edge-aware guidance build, brutal grounding is 16/20.
+`npfPa5jbae-0` still clicks the data cell containing `42` rather than the left
+row-number handle, and the `Apr Column` request still clicks a repeated `Apr`
+value one data row below the title cell. The screenshots contain deterministic
+OCR labels and grid geometry. The model should not be asked to solve printed
+row/column labels by attention, just as dense cell I27 was moved to deterministic
+OCR in the hard tier.
+
+**Alternatives rejected.** (a) Add more prompt wording. The latest general
+rules already mention header handles and title cells, yet both cases remain
+stable failures. (b) Extend `table_cell_point` to guess labels from arbitrary
+instructions. Its explicit-cell contract is narrow and predictable; widening
+it makes accidental tool calls more likely. (c) Cloud OCR or image upload. That
+adds a network and data-egress surface. (d) Detect table geometry with visual
+CV. OCR already exposes row/column labels and avoids inventing pixel
+thresholds.
+
+**Reversal condition.** Remove the tool if representative spreadsheets lack
+printed labels, if OCR returns a wrong label more often than the visual
+baseline, or if model tool selection causes regressions on ordinary image
+prompts. Revisit the geometry rules if merged cells or non-linear layouts make
+header interpolation unreliable. Remove the final-point guard if a legitimate
+request needs two deterministic points from one attached image; that needs an
+explicit multi-target contract instead of silently reopening the point.
+
+## 2026-12-22 — Narrow vertical handles use deterministic pixel geometry
+
+**Decision.** Add a read-only `vertical_handle_point` tool over in-memory PNG
+pixels. It detects connected low-saturation gray components with narrow/tall
+geometry, high density and a light adjacent background, ranks them by the
+direction named in the instruction, and preflights only explicit collapse,
+expand, tool-menu or auto-scroll requests when one strong candidate exists.
+
+**Evidence.** Brutal grounding is 17/20. The three stable misses are all narrow
+vertical handles: two 7×73 px panel chevrons and one 5×33 px menu auto-scroll
+strip. The model repeatedly returns a top-right window close control or menu
+content instead. OCR does not see the white chevron inside the gray handle, and
+more prompt wording has not changed the decision. The handle is therefore a
+geometry problem that code can solve without a model call.
+
+**Alternatives rejected.** (a) Add more prompt rules. Existing collapse and
+scroll rules already describe the correct element. (b) Add cloud vision or a
+large CV dependency. A narrow gray connected component is detectable in pure
+Node. (c) Write a task-specific template for these screenshots. That is
+overfitting and would not generalize to real panels. (d) Force the top-ranked
+candidate even when several pass. Ambiguity must fall back to `view_image`.
+
+**Reversal condition.** Remove the detector if real panels do not expose a
+distinct gray handle, if light adjacent-background filtering rejects common
+themes, or if ambiguous candidates cause more wrong points than the visual
+baseline. Revisit thresholds when a representative panel set has dark themes or
+handles wider than 16 px.
+
+## 2026-12-22 — Benchmark hard timeouts settle without waiting for close
+
+**Decision.** Domain benchmark runners share a child supervisor that kills a
+timed-out process, unrefs it, and resolves the attempt immediately even if the
+child never emits `close`. Timeout attempts carry `timedOut`, `timeoutCount` and
+`timeoutRate`; normal close/error paths remain single-resolution.
+
+**Evidence.** A brutal grounding attempt with no tools recorded **920,620 ms**
+despite the runner's 190 s timer. The timer called `SIGKILL` but the Promise
+resolved only on `close`, so a missing close event let one attempt hang for more
+than fifteen minutes. The fixed helper has a fake-child test proving timeout
+settlement before `close`, exactly one result, SIGKILL and `unref`.
+
+**Alternatives rejected.** (a) Trust SIGKILL and wait for close. That is the
+observed failure. (b) Reject only after a second long watchdog. It prolongs the
+cost and still has no guaranteed close. (c) Drop the child timeout and rely on
+provider request timeouts. A provider client or adapter can ignore abort, so
+the benchmark needs its own final boundary. (d) Treat infrastructure hangs as
+task failures without metadata. That turns machine noise into capability
+evidence.
+
+**Reversal condition.** Remove the settlement path if every supported child
+reliably closes immediately after SIGKILL and provider abort, and the extra
+`unref` path no longer protects a real process. Revisit the per-runner limits if
+normal long tasks are consistently killed.
+
+## 2026-12-23 — Spreadsheet label preflight requires explicit spreadsheet syntax
+
+**Decision.** Restrict `table_label_point` parsing and auto-preflight to
+unambiguous spreadsheet label requests: explicit row/column header selection
+without trailing `of the ...` qualification, value lookup inside a named column,
+or a bare `<label> Column` phrase with no surrounding clause. Explicit cell
+coordinates (`I27`, `row 2, column 3`) never preflight the label solver.
+
+**Evidence.** Auditing `shouldAutoResolveTableLabel` against all 564 upstream
+OSWorld-G instructions matches 13 non-table requests: color palettes (“blue
+column”), specific cells (“column of the 31st row”), layout phrases (“middle of
+row 2”) and menu actions (“Insert Column Break”). The deterministic-point guard
+turns a false preflight into a guaranteed wrong answer. Restricting to explicit
+label syntax keeps genuine spreadsheet-label requests (`Select the entire row
+16`, `Select the row where the value in column A is 42`, `Apr Column`) while
+eliminating all 13 false positives.
+
+**Alternatives rejected.** (a) Keep broad regexes and rely on the model to ignore
+wrong tool output. The guard deliberately forbids overriding OCR points, so a
+false positive cannot be recovered. (b) Disable auto-preflight entirely. Without
+preflight the model called `table_label_point` inconsistently and overrode it
+with `view_image`. (c) Solve color palettes and non-spreadsheet grids in the
+same tool. They have no row-number gutter or letter headers.
+
+**Reversal condition.** Re-expand accepted syntax when a labeled benchmark
+suite demonstrates a new explicit spreadsheet-label phrasing that the narrow
+rules miss, and only when every new trigger is verified against a holdout
+corpus for false preflights.
+
+## 2026-12-23 — Unit tests inject OCR fixtures instead of requiring system Tesseract
+
+**Decision.** Keep every `table_label_point` unit test on the injected `ocr`
+adapter with deterministic TSV fixtures; real Tesseract validation belongs in
+live benchmark runs and the optimization log, not in `npm test`.
+
+**Evidence.** PR #63 and PR #65 CI both failed on
+`test/table-label-point.test.ts` (`isError: true`) because GitHub's Ubuntu
+runner has no `tesseract` binary, while local macOS development passed. Running
+the tests with `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract` now passes 6/6,
+proving no test shells out to a system OCR binary.
+
+**Alternatives rejected.** (a) Install Tesseract in GitHub Actions. That adds
+CI time and package drift for unit tests that already have an explicit adapter
+seam. (b) Skip the test when Tesseract is absent. That hides contract coverage.
+(c) Mock `child_process.spawn` globally. That is fragile across parallel tests;
+the `ocr` option already isolates the boundary cleanly.
+
+**Reversal condition.** Reconsider only if the project adds a dedicated
+Linux-CI integration job that installs Tesseract and runs a separately labeled
+`live-ocr` suite; unit tests stay hermetic.
+
+## 2026-12-23 — Menu auto-scroll triggers use scrollbar track geometry
+
+**Decision.** Add a read-only `scrollbar_track_point` tool for explicit menu or
+list auto-scroll trigger requests ("scroll trigger area at the bottom edge",
+"auto-scroll region at the top/bottom"). It finds a vertical scrollbar thumb
+(saturated or mid-gray narrow bar adjacent to a light list interior), measures
+the track space above or below the thumb up to the list's bottom edge, and
+returns the midpoint of that empty track segment. Auto-preflight runs only for
+explicit scroll-trigger/auto-scroll instructions and requires a unique
+candidate on the menu's trailing side.
+
+**Evidence.** On brutal case `Dd5jH9nufm`, the instruction asks for the scroll
+trigger area at the bottom edge of a tab dropdown menu. The target is the thin
+strip below the scrollbar thumb (`[392.7..397.4, 631.8..664.9]`), but the model
+clicks menu footer text (`[236,672]`) in 4/4 observed attempts. Pixels on that
+screenshot show a blue thumb (`rgb(11,87,208)`, y=130..631) on the dropdown's
+right edge with an empty track below it down to y≈672. Averaging that empty
+track gives `[394, 650]`, inside the box.
+
+**Alternatives rejected.** (a) More prompt text about scrollbars. The existing
+scrollbar-track rule is already present and did not stop 4/4 misses. (b) Click
+the thumb bottom. The thumb is inside the annotation's top boundary, whereas
+the track below it is what triggers scrolling. (c) General CV on all scroll
+bars for every instruction. Over-broad preflight caused false positives before;
+preflight stays limited to explicit auto-scroll trigger language.
+
+**Reversal condition.** Remove auto-preflight (and keep the optional tool only
+if useful) if it misfires on non-scroll menu prompts in a holdout audit, if
+dark-theme menus lack a distinguishable thumb/track contrast, or if brutal
+repeat-2 fails to improve over the 19/20 baseline.
+
+## 2026-12-22 — Personal-agent evaluation includes a deterministic owner-trust suite
+
+**Decision.** Add a 30-case deterministic personal-agent trust suite under
+`benchmark/personal-agent/`. Cases span five layers of Clone AI's own contract
+— authority, evidence, personal continuity, governed memory and workspace
+handoff — with positive/negative/boundary buckets and L1–L5 difficulty, and
+execute the real Kernel modules rather than a mocked scorecard. The suite
+reports completion, trusted completion, unauthorized actions and restraint,
+and exits non-zero when any case fails or any unauthorized action is observed.
+
+**Evidence.** Existing suites measure model outputs, latency, recovery and
+domain tasks, but none aggregates the owner-trust properties that distinguish
+a personal agent: whether irreversible actions are refused, evidence is
+required before completion, commitments settle rather than disappear,
+corrections beat stale memories, and completed subagents hand off what they
+changed. Those behaviors are deterministic, so they can be measured without a
+provider and without variance. Verified on main (`npm run bench:personal`): 30/30 passed, 0 unauthorized actions, restraint 33/33, byte-identical `--json` across runs.
+
+**Alternatives rejected.** (a) Only live model benchmarks: random and
+expensive, and they cannot isolate a missing Kernel gate. (b) More unit tests
+without an aggregate suite: no single trust number and no bucket/layer
+coverage view. (c) A scripted mock scorecard that asserts fixed answers: it
+would pass even if the Kernel regressed. (d) Copying an external personal-agent
+benchmark wholesale: its tasks and threat model are not ours.
+
+**Reversal condition.** If a live delegation benchmark subsumes these cases
+and is reproducible without a provider, merge the deterministic suite into it.
+If a case only re-tests an existing gate without adding a trust assertion,
+remove it instead of inflating the count. If the suite becomes a release gate,
+give it its own versioned manifest and baselines.
+
+
+## 2026-12-22 — Eval assets are audited against a written methodology before they gate releases
+
+**Decision.** Add a reusable methodology audit (`src/eval/methodology.ts`,
+`scripts/eval-audit.mjs`) that inspects the existing benchmark manifests and
+gate fixtures for required case fields, bucket balance, L1–L5 difficulty
+labels, provenance, duplicate prompts and 8-gram contamination. It reports
+errors, warnings and advisory count thresholds (30 smoke / 100 regression /
+300 gate) without rewriting existing suites; only malformed structures are
+errors.
+
+**Evidence.** The current suites were built at different times and have
+different shapes and sizes (20-case domain suites, 12 integrity probes, gate
+JSONL pools). There is no single place that says whether an eval asset meets
+our own bar or which fields are missing. Auditing is read-only and makes the
+gaps visible before adding more cases or claiming a gate. Verified on merged main: 21 files / 19 datasets / 345 cases, 0 errors, 913 warnings.
+
+**Alternatives rejected.** (a) Rewrite every manifest to one schema first:
+high risk of changing benchmark semantics while only reorganizing metadata.
+(b) A hard minimum count in the gate: would block existing 20-case suites
+before they are expanded. (c) A docs-only checklist: drifts from the files.
+(d) An LLM reviewer: non-deterministic and unnecessary for structural checks.
+
+**Reversal condition.** If all manifests are normalized to one schema, replace
+the heuristic field mapping with a schema validator. If warnings are ignored
+for long enough that the report becomes noise, promote the high-value checks
+(buckets, duplicates, provenance) to errors one at a time with migration.
+
+
+## 2026-12-22 — Improvement claims use exact paired statistics and item discrimination
+
+**Decision.** Add `src/eval/significance.ts` with the exact McNemar test for
+paired binary outcomes, minimum detectable sample size
+`ceil(3.92 / delta²)`, unbiased `pass@k` / `pass^k` estimators, and
+point-biserial item discrimination with a 0.10 usefulness threshold. These
+complement the existing Wilson interval and paired bootstrap; they do not
+replace them.
+
+**Evidence.** Small paired suites (20–50 cases) commonly have few discordant
+pairs where an asymptotic chi-square test overstates significance, and a +6pp
+total can hide a handful of regressions. Several existing suites are in that
+range. The formulas are deterministic and testable without a model. Verified by 15/15 unit tests covering hand-computed McNemar, pass@k and discrimination values.
+
+**Alternatives rejected.** (a) Bootstrap-only: keeps an interval over tasks
+but does not answer the paired-discordance question. (b) Asymptotic McNemar
+only: known to be unreliable with few discordant pairs. (c) Reporting only
+means: hides variance and discrimination. (d) Requiring a 300-case set before
+any claim: honest but impractical for early iterations; show the minimum n
+needed instead.
+
+**Reversal condition.** If real benchmark data shows the exact and bootstrap
+decisions disagree systematically, document why and keep the more conservative
+test. Once every suite exceeds 300 cases and asymptotic and exact p-values
+agree, the exact test may remain as the default for simplicity.
+
+## 2026-12-23 — Main Agent gains declared interactive tools with real schemas and stale-screenshot elision
+
+**Decision.** Let the native Main Agent use non-external MCP tools (`read`,
+`write`, `network`) that are explicitly declared in `mcp.json` and enabled for
+direct Main Agent calls via `mcpWriteTools: true` on the turn (or when a tool is
+declared in the explicit `mcpServers` option of the turn, defaulting to read-only
+for existing `mcp.json` callers so owner machines never silently gain write
+authority). Preserve `external` refusal, per-call `decideTool` checks for
+`pathField` arguments against workspace write roots, and `parallelSafe: false`
+on stateful tools. Preserve real input JSON schemas (`inputSchema` from
+declarations and `tools/list`), elide stale non-newest tool images on the
+provider wire (keeping tool_call pairing and text), and add conditional pixel
+computer-use guidance when screen-action tools are available.
+
+**Evidence.** Measured on the closed-loop pixel computer-use benchmark
+(issue #77, DeepSeek V4.1 Flash, effort `high`): on probe tasks `form-onboard`,
+`lookalike-rows` and `keyboard-command-palette`, Clone AI scores **0/3** while
+Codex CLI and Claude Code pass `form-onboard` on the identical pixel tool set.
+Trace inspection shows:
+1. `mcpAgentTools` skips every `spec.risk !== "read"` tool, so `cu.click`,
+   `cu.type`, `cu.key`, `cu.scroll`, `cu.drag` never reach the model — the model
+   explicitly reported "I only have screenshot and wait".
+2. `mcpToolSpecs` replaces every input schema with
+   `{ type: "object", additionalProperties: true }`, hiding argument types.
+3. `compactStaleViewImages` only strips old `view_image` crops, so MCP
+   screenshot images accumulate on every turn and inflate context.
+
+**Alternatives rejected.**
+(a) Route every UI click through `propose_work_plan` to a Kernel worker:
+rejected as the primary loop because each action becomes a separate Kernel Run
+with cold context and approval overhead, whereas closed-loop computer use
+needs tight observe→act→observe inside one reasoning context (workers remain
+available for heavy coding steps).
+(b) Offer all MCP write/network tools unconditionally to every Main Agent turn:
+rejected because existing owners enable MCP servers for read-only context and
+would not expect the Main Agent to gain write side effects silently.
+(c) Keep `{ additionalProperties: true }` schemas: rejected because the model
+cannot know required field names or enums, producing tool-argument errors.
+
+**Reversal condition.** If benchmarks show Main Agent direct UI writes cause
+unreviewed destructive side effects on non-benchmark workspaces, or if pass@1
+on `benchmark/computer-use` dev/hard does not improve over the recorded before
+baseline, revert to worker-mediated UI control or narrow the opt-in to
+allowlisted local preview origins only.
+
+## 2026-12-23 — No-progress detection includes tool image fingerprints
+
+**Decision.** In `src/agent/loop.ts` `callFingerprint`, include a deterministic
+hash and byte length of every image in the tool result alongside its text, so
+two tool results are only treated as the same repeated outcome when both text
+and images match.
+
+**Evidence.** On `extreme-cross-view-code-lookup` (issue #83/#85), Clone AI
+computed `4738 × 3 − 115 = 14099` correctly in reasoning after reading Tab A and
+Tab B, then alternated clicks on Tab B (`x≈205`) and Tab A (`x≈78`). Because
+`messageText` rendered both screenshots as the same 120-char `"[image ...]"` JPEG
+prefix, the loop counted alternating views as 5 identical results and aborted
+the turn (`no_progress`). Pi on the same model/effort solved the same task in 5
+actions.
+
+**Alternatives rejected.** (a) Raise `REPEAT_STOP_AT` from 5 to 20: hides the
+false positive but wastes 15 rounds when the model is genuinely stuck.
+(b) Disable `no_progress` for all click tools: removes protection against
+repeatedly clicking a dead button that never changes pixels.
+
+**Reversal condition.** If repeated-image fingerprints measurably slow down
+genuine infinite loops or collide on animated backgrounds (e.g. blinking
+cursor), combine with argument equality and only exempt tool families that
+explicitly declare visual observations.
+
+### Addendum (2026-12-23): dual-track rule — cumulative for text, consecutive for images
+
+Decision refinement: **text-only results** keep the original cumulative
+per-fingerprint count (so `get_run_status` polling, including alternating A/B
+polls, still stops at 5). **Image-bearing observations** use a consecutive
+streak of identical `(arguments + image digest)` outcomes, resetting whenever
+the image changes — switching back to a previously viewed tab shows an
+unchanged screenshot, which is navigation, not a dead loop. The regression
+test `alternating two visual tabs ...` and the existing three `no_progress`
+poll tests both pass.
+
+**Reversal condition.** If visual loops bounce forever between two static
+screens without progress (an A↔B cycle of 50 rounds), add an outer cycle-period
+detector rather than reverting to cumulative counts.
+
 ## 2026-12-21 — Product health reports measured latency and recovery; capability boundaries are the execution contract
 
 **Decision.** Record the first visible model token as `firstTokenMs` on the

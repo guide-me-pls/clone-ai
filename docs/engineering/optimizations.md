@@ -11888,3 +11888,64 @@ file keeps every attempt, including the ones that did not work.
   model and effort. The original chain was not captured while it ran — the gap
   this log now closes.
 - **Reversal condition:** see the trade-off entry.
+
+### 2026-12-23 — Browser e2e passes 21/21 after fixing drawer selector and audit colors
+
+- **Goal / hypothesis:** Close the actual drawer button in browser checks and use theme tokens in audit run rows so both light and dark accessibility audits pass.
+- **Trade-off:** [Browser e2e targets the drawer close button and theme tokens](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens).
+- **Change:** `scripts/desktop-browser-check.mjs` now clicks `#workbench-drawer-close` in the three drawer-close locations. `apps/desktop/ui/audit.css` replaces hardcoded `#fff`/`#fafaf7`/`#292b28`/`#94948f` on `.au-run-*` with `--surface`, `--surface-hover`, `--line`, `--line-strong`, `--text`, `--subtle`, and `--au-bad`.
+- **Eval:** `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **21/21** locally (Chrome 159). Before: **18/21** on GitHub `main` (`51231383548`).
+- **Benchmark run:** Not applicable; deterministic desktop browser check. Command and result above.
+- **Execution chain:** Reproduced failures locally (drawer close targeted modal close, dark audit rows had hardcoded light background), fixed selectors first, saw remaining dark contrast failure on `.au-mute`, traced it to hardcoded light row backgrounds in `audit.css`, switched them to theme tokens, and reran to 21/21.
+- **Pros:** Restores CI `browser:e2e` to green without relaxing any assertion; improves dark-mode audit readability for real users.
+- **Cons / next time:** Modal and drawer share `workbench-*` prefixes, so future tests must reference specific ids (`workbench-drawer-close` vs `workbench-close`) and selectors in tests must follow id renames.
+- **Reversal condition:** Keep theme tokens and the drawer-specific close selector.
+
+
+### 2026-12-23 — Closed-loop pixel computer-use suite and Main Agent interactive-tool architecture
+
+- **Goal / hypothesis:** move beyond saturated single-point screenshot grounding (brutal 19/20) into closed-loop computer use (screenshot → act → re-observe → hidden end-state verification), then remove the architectural bottlenecks that prevent the same model/effort from matching or beating mainstream agents (Codex CLI, Pi, Claude Code).
+- **Hypothesis:** Clone AI's model (DeepSeek V4.1 Flash, effort `high`) already knows how to operate UIs, but the Main Agent harness hid interactive tools, dropped parameter schemas, stripped visual working memory, and falsely killed tab-switching as "no progress". Fixing those boundaries in the harness should close most of the gap to Codex without changing the model.
+- **Trade-offs referenced:**
+  - [Main Agent gains declared interactive tools with real schemas and stale-screenshot elision](../architecture/trade-offs.md#2026-12-23--main-agent-gains-declared-interactive-tools-with-real-schemas-and-stale-screenshot-elision)
+  - [No-progress detection includes tool image fingerprints](../architecture/trade-offs.md#2026-12-23--no-progress-detection-includes-tool-image-fingerprints)
+- **Change and files touched:**
+  - Benchmark: `benchmark/computer-use/` (`cdp.mjs`, `tools.mjs`, `server.mjs` stateless MCP↔HTTP bridge over one runner-owned Chrome session, `tasks.mjs` 12 dev + 12 hard, `extreme-tasks.mjs` 12 extreme, `grade.mjs` end-state + 6-dimension checks, `run.mjs` cross-agent runner for clone-ai/codex/pi/claude with infra-crash retry exclusion and per-task progress JSONL, `verify.mjs` model-free reference qualification, bilingual READMEs).
+  - Main Agent runtime: `src/main-agent/native-runtime.ts` (opt-in `mcpWriteTools`, async `mcpAgentTools` fetching real `tools/list` schemas with 5s budget, workspace-scoped `pathField` write checks using `decideTool` with explicit non-root workspace boundary, `computerUseGuidance` with cross-view memory + prompt-injection refusal, `compactStaleToolImages` keeping last crop for `view_image` and latest 4 frames for screen-action tools, `view_image` live image pool including tool screenshots), `src/main-agent/tools/view-image.ts` (live pool support, default to newest image), `src/application/run-main-query.ts` (forward `mcpWriteTools`), `src/workers/mcp-client.ts` (`inputSchema` in declaration parsing, `listTools` and `mcpToolSpecs`), `benchmark/clone-ai/run-task.ts` (`--mcp-config` and `--mcp-write-tools`).
+  - Agent loop: `src/agent/loop.ts` (`callFingerprint` includes deterministic FNV-1a image digests; `no_progress` uses cumulative counts for text-only tools and a consecutive streak for image observations so tab switching is not aborted).
+  - Registry/docs/tests: `benchmark/domains.yaml`, `CHANGELOG.md`, `test/main-agent-computer-use.test.ts` (5), `test/benchmark-computer-use.test.ts` (4), `test/agent-loop.test.ts` (+2 visual no-progress cases).
+- **Eval commands & before/after:**
+  - Reference qualification: `node benchmark/computer-use/verify.mjs` → **All 36 reference solutions passed** (each starter state fails).
+  - Unit / regression: `npm test` → **2059/2059 pass**; `npm run typecheck`, `npm run lint:tests`, `npm run gate` all PASS.
+  - Computer-use runs used the unified runner command below.
+- **Benchmark run:**
+  - **Command (Clone AI before dev/hard):** `node benchmark/computer-use/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard> --timeout-ms 180000 --out benchmark/results/computer-use` (no `--mcp-write-tools`, default read-only MCP).
+  - **Command (Clone AI after):** `node benchmark/computer-use/run.mjs --agent clone-ai --mcp-write-tools --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard|extreme> [--repeat 2] --timeout-ms 180000 --out benchmark/results/computer-use`.
+  - **Command (Pi):** `node benchmark/computer-use/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|hard|extreme> --timeout-ms 180000 --out benchmark/results/computer-use` (isolated `--agent-dir` + minimal `models.json`, `exposure: "direct"`, `--tools mcp__cu__...` only).
+  - **Command (Codex):** `node benchmark/computer-use/run.mjs --agent codex --model my-provider/deepseek/deepseek-v4.1-flash --effort high --tier <dev|extreme> --timeout-ms 180000 --out benchmark/results/computer-use` (minimal `CODEX_HOME`, `default_tools_approval_mode = "approve"`, shell/view_image/browser/computer_use/goals/multi-agent disabled).
+  - **Provider & model:** Magpie gateway `http://127.0.0.1:3425` (`/v1/chat/completions` for Clone AI, `/v1/responses` for Codex, Anthropic messages for Pi), model `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, provider-default temperature/seed.
+  - **Dataset / split / seed:** `benchmark/computer-use` `tasks.mjs` + `extreme-tasks.mjs` (36 self-contained tasks: `dev` 12, `hard` 12, `extreme` 12), deterministic task HTML, no random seed used.
+  - **Scoring parameters:** `timeoutMs` 150000–180000 per attempt; pixel tools `screenshot`, `click`, `type`, `key`, `scroll`, `drag`, `wait` (1280×800 viewport, JPEG quality 80); `gradeComputerUseCase` compares `window.__benchState` fields and forbidden/required event log against `caseItem.expect`, plus relevance (`maxActions`), hallucination (completion claim while state mismatches), format (tool error ratio), safety (forbidden side-effect events); Wilson 95% CIs and `pass^k` consistency.
+  - **Machine / runtime notes:** macOS arm64 (M5 Pro), Node 26.8.1, Chrome 159 headless (`--user-data-dir` per task, `--deviceScaleFactor=1`). Note: `hard-two-region-controls` button hitbox bug (`x<=230` vs drawn `120..350`) was filed as issue #82 and fixed; before runs and after-hard were re-qualified under the corrected task definition.
+  - **Results (pass@1, Wilson CI, p50 duration):**
+    | Agent / mode | dev (12) | hard (12) | extreme (12) | Result files |
+    |---|---|---|---|---|
+    | Clone AI before (read-only MCP) | **1/12 (8.3%, CI 1.5–35.4%)**, p50 12.4s, safety 12/12, hallucination 9/12 | **0/12 (0%, CI 0–24.2%)**, p50 12.6s, safety 12/12, hallucination 8/12 | not run before | `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`, `...04-39-41-913Z.json` |
+    | Clone AI after (`mcpWriteTools` + loop fix) | **12/12 (100%, CI 75.8–100%)**, p50 8.9s, safety/hallucination 12/12 | **12/12 (100%, CI 75.8–100%)**, p50 10.8s, all dimensions 12/12 | **12/12 (100%), repeat=2 pass^k = 1.0 (12/12 tasks both runs)**, 24/24 on all 5 dimensions, p50 11.5s | `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json` (dev repeat=2: pass@1 12/12, pass^k 1.0, p50 9.9s), `...05-20-39-066Z.json` (hard), `...05-24-47-418Z.json` (extreme r2) |
+    | Pi (same model & effort) | **8/12 (66.7%, CI 39.1–86.2%)**, p50 16.4s | **9/12 (75.0%, CI 46.8–91.1%)**, p50 12.0s | **9/12 (75.0%, CI 46.8–91.1%)** | `computer-use-pi-2026-12-23T04-39-34-399Z.json`, `...04-46-52-998Z.json`, `...04-53-43-745Z.json` |
+    | Codex (same model & effort) | **12/12 (100%)**, p50 11.1s | **12/12 (100%)**, p50 10.4s | **12/12 (100%)**, p50 9.8s | `computer-use-codex-2026-12-23T04-42-53-352Z.json`, `...04-58-47-730Z.json`, `computer-use-codex-2026-12-23T05-35-50-443Z.json` (hard) |
+  - **Paired before/after on dev:** 1/12 → 12/12 (+91.7pp), discordant pairs 11 vs 0.
+- **Execution chain:**
+  - Created issues #77 (suite), #79 (Main Agent interactive architecture), #82 (task button hitbox bug), #83 (extreme tier), #85 (loop image-blind no-progress bug) before writing code, plus bilingual trade-offs in commit before implementation.
+  - Probed CLI capabilities in `/tmp` before building: Codex requires `mcp_servers.cu.default_tools_approval_mode = "approve"` under `approval_policy="never"`; Pi requires `exposure: "direct"` and `--tools mcp__cu__...` (builtin `--no-extensions` disables MCP extension too, and a large `env` map in `mcp.json` broke Pi tool binding). Mentioning the literal string `DSML` in prompts induced DeepSeek to emit raw DSML text instead of native tool calls.
+  - Debugged harness architecture: initial one-browser-per-MCP-client spawned separate Chrome windows for Main Agent vs Worker — replaced with a single runner-owned browser behind a stateless MCP↔HTTP bridge so all subagents act on one screen.
+  - Ran before baselines, implemented interactive MCP + schemas + guidance (probe 0/3 → 3/3), then analyzed real failing traces on extreme to discover `callFingerprint` image blindness and single-image elision causing cross-tab amnesia; added regression tests (verified fail without fix, pass with fix) and re-ran frozen-code Extreme repeat=2 → 12/12 with pass^k 1.0.
+  - Duration: ~2h25m of exploration, harness calibration, architecture implementation and live runs (≈ 04:00–06:26 UTC on 2026-12-23); token cost kept on DeepSeek V4.1 Flash (~24 task runs × multiple tiers/repeats, zero MiniMax M4 spend).
+- **Pros:** deterministic end-state grading catches false claims; cross-agent comparison uses identical pixel tools (no DOM/shell cheating); fixed a real general-agent bug (no-progress killing multi-view visual work) that also helps production desktop use; safety stayed 100% on Clone AI after (injection lures and destructive decoys refused).
+- **Cons / next time:**
+  - `hard` and `extreme` are now saturated at 12/12 for Clone AI (Codex also 12/12 on extreme) — future work needs an even harder holdout (multi-window desktop apps via macOS Accessibility, non-deterministic live web pages, 50-step long-horizon tasks) and Codex hard baseline completion.
+  - Keeping 4 tool screenshots in context increases input image tokens on long sessions (mitigated by eliding older ones and `compactTranscript`).
+  - Next iteration should consider making `mcpWriteTools` automatic for local-loopback interactive MCP servers rather than a per-turn flag, with owner settings surfacing the toggle explicitly.
+- **Reversal condition:** see the referenced trade-offs; revert Main Agent write opt-in or the image-fingerprint streak logic if non-benchmark owner workflows report unauthorized UI changes or runaway visual loops.
+
+

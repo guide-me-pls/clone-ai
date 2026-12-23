@@ -1558,3 +1558,48 @@ test("without a round limit the model decides when to stop after more than forty
   assert.equal(requests.length, 46);
   assert.equal(result.reply, "All checks complete.");
 });
+
+test("alternating two visual tabs with changing screens does not trip the no-progress guard", async () => {
+  // Two tabs A and B: alternating A -> B -> A -> B gives 2 occurrences of each
+  // (not 5 of any one), so with image-aware fingerprints the turn is not stopped.
+  // 交替切换两个视觉 Tab 时，每种画面各出现 2~3 次（而非同一结果累计 5 次），不会触发死循环中止。
+  const header = Buffer.alloc(2048, 66).toString("base64");
+  let turn = 0;
+  const frames = ["A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule"];
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("t1", "cu.click", { x: 78, y: 48 })] },
+    { content: null, toolCalls: [call("t2", "cu.click", { x: 205, y: 48 })] },
+    { content: null, toolCalls: [call("t3", "cu.click", { x: 78, y: 48 })] },
+    { content: null, toolCalls: [call("t4", "cu.click", { x: 205, y: 48 })] },
+    { content: null, toolCalls: [call("t5", "cu.click", { x: 78, y: 48 })] },
+    { content: null, toolCalls: [call("t6", "cu.click", { x: 205, y: 48 })] },
+    { content: null, toolCalls: [call("t7", "cu.click", { x: 78, y: 48 })] },
+    { content: null, toolCalls: [call("t8", "cu.click", { x: 205, y: 48 })] },
+    { content: "Typed 14099.", toolCalls: [] },
+  ]);
+  const visualTool: AgentToolSpec = {
+    name: "cu.click",
+    description: "Click screen pixel",
+    run: async () => ({ content: "Clicked.", images: [{ mimeType: "image/png", data: `${header}${frames[turn++]}!unique` }] }),
+  };
+  const result = await runAgentLoop({ model, tools: [visualTool], messages: [userMessage("switch views")] });
+  assert.equal(result.terminalReason, "completed");
+  const found = result.messages.filter((message) => message.role === "system" && String(message.content).includes("No progress")); assert.equal(found.length, 0, "FOUND: " + JSON.stringify(found));
+});
+
+test("repeating the exact same screenshot and text still triggers no-progress", async () => {
+  const model = scriptedModel(Array.from({ length: 6 }, (_, index) => ({
+    content: null,
+    toolCalls: [call(`t${index}`, "cu.click", { x: 500, y: 500 })],
+  })));
+  const stuckTool: AgentToolSpec = {
+    name: "cu.click",
+    description: "Click screen pixel",
+    run: async () => ({
+      content: "Clicked.",
+      images: [{ mimeType: "image/png", data: Buffer.from("identical-unchanged-screen").toString("base64") }],
+    }),
+  };
+  const result = await runAgentLoop({ model, tools: [stuckTool], messages: [userMessage("click stuck button")] });
+  assert.equal(result.terminalReason, "no_progress", "identical screenshot + text must still be caught as no progress");
+});

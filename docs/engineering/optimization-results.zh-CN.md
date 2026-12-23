@@ -11,6 +11,13 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 — 闭环 computer-use：Clone AI dev 1/12→12/12、hard 0/12→12/12、Extreme 一致性 pass^k 达 1.0
+
+- **主张：** 在完全相同的模型（`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`）和完全相同的纯像素工具集上，通过“显式开启已声明的交互式 MCP 工具并透传真实参数 Schema + 纳入图像指纹的双轨无进展判据 + 视觉工作记忆保留”这一架构优化，Clone AI 闭环 computer-use pass@1 从 dev **1/12 提升到 12/12**、hard **0/12 提升到 12/12**，并在 12 道 Extreme 题上取得 **pass@1 12/12、repeat=2 一致性 `pass^k` = 1.0**（准确率、相关性、幻觉、格式、安全五个维度 24 次尝试全部通过）；同模型下优于 Pi（dev 8/12、hard 9/12、extreme 9/12），与 Codex（dev 12/12、extreme 12/12）持平。
+- **证据：** 完整命令、模型/effort、数据集版本与评分参数见下方链接的执行链路日志；结果 JSON 文件位于 `benchmark/results/computer-use/`（dev before `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`、dev after `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json` (repeat=2, pass^k=1.0, p50 9.9s)、hard before `...04-39-41-913Z.json`、hard after `...05-20-39-066Z.json`、extreme repeat=2 `...05-24-47-418Z.json`）；全仓 `npm test` 2059/2059 通过，`verify.mjs` 36/36 参考解校准通过。
+- **链接：** [取舍条目](../architecture/trade-offs.zh-CN.md#2026-12-23--主-agent-获得显式声明的交互式工具真实参数-schema-与过期截图裁剪) · [执行链路](optimizations.zh-CN.md#2026-12-23--闭环-pixel-computer-use-评测集与主-agent-交互式工具架构优化)。
+
+
 ## 2026-12-23 —— 双时间记忆解析与临时覆盖到期自动回退
 
 - **主张。** 把世界中生效的 `validFrom` 与系统获知的 `recordedAt` 分离、持久化 `supersededBy` 并推迟未来预告的退休动作后，记忆可以沿两个时间轴（`effectiveAt`、`knownAt`）经 `resolveTemporal`/`resolveAt` 解析；带 `expiresAt` 的临时覆盖到期后还会自动恢复被压掉的长期安排。在移植自 5-2 的四时间点向量上，双时间查找对 `(06-12, 06-12)`、`(06-12, 06-20)`、`(06-17, 06-20)`、`(06-20, 06-20)` 分别给出 **10min / 12min / 10min / 25min**——而“最近收到优先”规则会在 6/20 错选 `12min` 而不是 `25min`。在真实 Store 治理流程中：未来 `validFrom` 预告既不提前归档今天的活跃项也不在到期前进普通 `recall`；临时覆盖到期后长期前驱不再卡在 `archived` 不可召回；未决项永不覆盖正式条目。

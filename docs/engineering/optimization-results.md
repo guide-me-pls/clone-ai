@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Closed-loop computer-use: Clone AI 1/12→12/12 (dev repeat=2, pass^k 1.0), 0/12→12/12 (hard), pass^k 1.0 on extreme
+
+- **Claim:** on identical model (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`) and the same pixel-only tool set, enabling declared interactive MCP tools with real schemas plus image-aware no-progress detection and visual working memory lifts Clone AI's closed-loop computer-use pass@1 from **1/12 → 12/12** on dev and **0/12 → 12/12** on hard, and reaches **12/12 pass@1 with pass^k = 1.0** on the 12-task extreme tier (24/24 trials passing accuracy, relevance, hallucination, format, and safety), ahead of Pi on the same model (dev 8/12, hard 9/12, extreme 9/12) and on par with Codex (dev 12/12, extreme 12/12).
+- **Evidence:** commands, model/effort, dataset and scoring parameters are recorded in the linked execution chain; result JSON files in `benchmark/results/computer-use/` (`computer-use-clone-ai-2026-12-23T04-34-47-266Z.json` before dev, `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json` after dev, `...04-39-41-913Z.json` before hard, `...05-20-39-066Z.json` after hard, `...05-24-47-418Z.json` after extreme repeat=2); `npm test` 2059/2059 pass, `verify.mjs` 36/36 references pass.
+- **Where:** [trade-off](../architecture/trade-offs.md#2026-12-23--main-agent-gains-declared-interactive-tools-with-real-schemas-and-stale-screenshot-elision) · [execution chain](optimizations.md#2026-12-23--closed-loop-pixel-computer-use-suite-and-main-agent-interactive-tool-architecture).
+
+
 ## 2026-12-23 — Bitemporal memory resolution and automatic rollback of expired temporary overrides
 
 - **Claim.** Separating world-effective `validFrom` from system-knowledge `recordedAt`, persisting `supersededBy`, and deferring future-dated promotions makes time-sensitive memory queryable on both axes (`effectiveAt`, `knownAt`) via `resolveTemporal`/`resolveAt`, while temporary overrides with `expiresAt` automatically restore the superseded long-term arrangement once they expire. On the transplanted 5-2 four-date vector, bitemporal lookup picks **10min / 12min / 10min / 25min** for `(06-12, 06-12)`, `(06-12, 06-20)`, `(06-17, 06-20)` and `(06-20, 06-20)` — where a "latest recorded wins" rule wrongly returns `12min` on 6/20 instead of `25min` — and in live-store governance flows future `validFrom` announcements never archive today's active entry early (and stay out of ordinary `recall` until due), temporary overrides never trap the long-term predecessor in `archived` after expiry, and `unresolved` items never overwrite formal entries.
