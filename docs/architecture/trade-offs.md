@@ -6,6 +6,381 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
+
+**Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
+removing it would let a slow run improve by shrinking what it is measured
+against — but a timeout stops being invisible. `summarize` reports
+`timeoutRate`; the run prints the time limit it used and how many trials hit
+it; and `compareCodingRuns` refuses to gate when either side has a timeout,
+naming the tasks, the limit and the count. The record stays readable and
+quotable as a signal.
+
+**Evidence.** The committed records already contain the confusion.
+`benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json`
+(DeepSeek, `high`, limit 120,000 ms) has one trial at **120,749 ms** recorded
+as `timeout`. `benchmark/results/coding/coding-breadth-baseline-2026-12-14.json`
+(limit 180,000 ms) has **3 timeouts of 50** with `p90Ms` 114,771, and its
+0.84 `pass@1` counts those three as unresolved, exactly like wrong code. A
+calibration of MiniMax-M4 at `max` effort on five tasks resolved 5 of 5 with a
+slowest trial of 85.8 s and 4.4–9.5 s per request, so the limit is not
+obviously too small — but five samples cannot bound a tail, and a trial 4 ms
+under the limit on one day is over it on another.
+
+**Alternatives rejected.** (a) Dropping timeouts from `evaluated`. A run that
+timed out half its tasks would look better because its denominator shrank.
+(b) Leaving it invisible and explaining it in prose. The number that gets
+quoted is `pass@1`; a 0.84 with three hidden timeouts reads as capability.
+(c) Refusing to write a record that contains a timeout. That throws away the
+evidence a later reader needs. (d) Raising the default limit. The limit is
+already in `protocol.timeoutMs` and a differing protocol is refused; what was
+missing is that the report never said which limit it used.
+
+**Cost and guards.** An existing baseline that contains a timeout can no
+longer gate a change: the owner has to raise the limit and rerun to get a
+gating baseline. That is intended — a timeout-limited baseline understates
+capability, so gating on it would hide exactly the thing a model change is
+supposed to show.
+
+**Reversal condition.** Reverse it if timeouts become the dominant failure
+mode and refusing to gate blocks all progress — then compare a timeout rate
+with its own threshold instead of refusing any timeout outright.
+
+## 2026-12-17 — A run record is comparable only with the same model and sampling
+
+**Decision.** `compatibilityReasons` refuses a baseline whose `model`,
+`effort`, `temperature` or `seed` differ from the run's, with the same exit 2
+the task-set rule already produces. A record that predates one of these fields
+is refused as a baseline rather than compared with a missing value. A new
+`--allow-different-model` flag on `bench:compare` and `bench:main` names the
+one intended use — measuring one model against another — and prints both
+models above the table, so a cross-model difference can never be read as a
+regression of the same system. `bench:coding` already refuses a differing
+protocol and keeps doing so.
+
+**Evidence.** `benchmark/compare.ts` and `benchmark/run-record.ts` checked
+`taskSetVersion`, `repeat` and the task ids only. The committed records under
+`benchmark/results/` carry a model per file — `deepseek/deepseek-v4.1-flash`
+in 20 of them, `my-provider/deepseek/deepseek-v4.1-flash` in 3, one
+`Qwen/Qwen3-0.6B`, one `anthropic/claude-sonnet-5-5` — and the same task set
+has been run on several of them. Comparing a record from one model with a
+record from another therefore returned a paired difference and a decision
+over two different systems, and the report printed both model ids in a line
+that reads like a provenance note rather than a warning. The owner's next
+evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, so the
+first comparison this rule meets is exactly that one.
+
+**Alternatives rejected.** (a) Leaving the rule as it is and relying on the
+printed model line. A decision is an exit code, and a CI gate reads the exit
+code. (b) Refusing every differing model with no way out. Comparing two
+models is the point of a model change, and a rule with no escape gets
+disabled. (c) Hashing the model into `taskSetVersion`. The task set is a
+property of the tasks; folding the model in would make one model's record
+look like a different benchmark rather than the same one on another model.
+(d) Comparing only `model` and ignoring effort. `max` and `low` on the same
+model are different systems: `docs/engineering/optimizations.md` records
+`max` effort spending a whole completion ceiling on hidden reasoning.
+
+**Cost and guards.** A cross-model comparison now needs an explicit flag and
+its report says so. Records written before `effort`, `temperature` or `seed`
+existed cannot gate a change; they remain readable and quotable as signals.
+`bench:coding` is untouched: its `protocol differs` refusal is stricter than
+this rule and already covers the model.
+
+**Reversal condition.** Reverse it if a legitimate gating workflow needs a
+baseline from another model or another effort without the flag — for example
+a provider that silently changes the model behind one id, which would make
+the rule refuse every comparison rather than catch a real one.
+
+## 2026-12-17 — Computer-use batches several actions per call
+
+**Decision.** The `computer-use` helper accepts an `actions` array on a new
+`act` tool: each entry is one bounded action (`press`, `set_text`, `click`,
+`scroll`, `press_key`) executed in order against the same captured window, and
+the call returns one result per action plus a fresh snapshot at the end. Every
+action keeps the checks it has alone — the control must come from the current
+snapshot, the window must still be the captured one, secure and disabled
+controls are refused, and the user-input takeover guard runs before each write.
+The batch stops at the first failed action and reports which one failed and
+what the earlier actions already did. A batch is capped at 12 actions, and
+`act` is a write tool.
+
+**Evidence.** Measured on this Mac with Calculator in the foreground: a
+`2 + 3` flow takes 11 tool calls (5 presses, 6 snapshots) and 199 ms of tool
+time, and it reaches the right display. The tool time is not the cost; each
+tool call is one model round trip. On the same day, MiniMax-M4 at `max` effort
+spent 100–300 s on individual calls during real `doc_translate` replays on
+large prompts (79 of 551 calls over 30 s, 19 in the 100–300 s band, slowest
+279 s), so eleven round trips is the difference between a finished task and a
+deadline. A later calibration on five small `bench:coding` tasks measured
+4.4–9.5 s per request, so the tail follows the context size rather than being
+a fixed model latency.
+The helper already clears its references after every write, which forces the
+snapshot that makes the next action a separate round trip.
+
+**Alternatives rejected.** (a) Letting a model issue several tool calls in one
+round. The loop already executes a batch, but the helper invalidates every
+reference after one write, so the second call in the same round always fails.
+(b) Keeping references valid across writes. A stale reference would press a
+control that no longer exists, which is how a wrong button gets pressed.
+(c) Removing the snapshot from the result. The model would act blind on the
+next round; one trailing snapshot is what makes the batch safe to continue.
+(d) An unbounded batch. One mistaken plan would replay many actions before the
+model sees a result.
+
+**Cost and guardrails.** One call now performs several writes, so a wrong plan
+does more before the model can react; the 12-action cap and stop-at-first-
+failure bound that. The trailing snapshot makes each `act` result larger than a
+single action's. The takeover guard still runs before every action, so the
+user keeps priority inside a batch.
+
+**Reversal condition.** Remove `act` if a batch ever performs an action the
+user did not intend, if a stop-at-first-failure leaves the app in a state the
+model cannot recover from, or if the trailing snapshot makes results too large
+to be useful. Lower the cap before removing the per-action checks.
+
+## 2026-12-17 — Memory mining learns from real task outcomes, not evidence lists alone
+
+**Decision.** A task Run is mined for durable memory by default. A Run whose
+trigger names it as a probe — `repair-lane`, `benchmark`, `eval`, `evaluation`,
+`selfcheck`, `nightly-rsi` — is not. A trigger with no source is the runtime's
+own accepted work and is mined: the first shape was an allowlist
+(`desktop-client`, `main-agent`, `whatsapp`, `schedule`), which silently
+stopped mining runs the runtime accepts without a source. The miner receives
+the run's terminal answer, its verification verdict and summary, its recorded
+failure reason and category, and the owner's label when one exists, in
+addition to the evidence lines. Candidates continue to cite evidence ids; the
+added outcome lines are context, and a lesson that claims a failure still has
+to cite an evidence line that records one. The mining call uses the owner's
+configured reasoning effort.
+
+**Evidence.** The live clone home contained 39 terminal Runs and 12 mining
+requests. Task mining was off unless `CLONE_AI_MEMORY_MINING=all`, and every
+request that did run received only evidence summaries. The two surviving
+project candidates were static file inventories; the one promoted lesson
+repeated its task. The same journal already held the final answers,
+verification summaries, failure reasons, and owner labels that distinguish a
+real task that worked from one that merely listed files. No recent real
+project task produced a candidate about how the work was done or verified.
+
+**Alternatives rejected.** (a) Keep task mining opt-in. The tasks that matter
+most are exactly the ones whose lessons never get mined. (b) Mine every Run
+including benchmarks. A benchmark's synthetic objective would become durable
+memory about work the owner never did. (c) Let candidates cite outcome lines
+instead of evidence ids. The existing promotion gate verifies cited evidence
+against the run; a second citation kind would weaken that check. (d) Have the
+miner infer success from an answer's wording. The verification verdict and the
+owner label are the recorded truth.
+
+**Cost and guardrails.** One model call runs per terminal real Run. Outcome
+lines are bounded, and a candidate still needs at least one existing evidence
+id. A failed run's lesson still has to cite an evidence line that records a
+failure, and a candidate that only restates the task is still refused. Owner
+approval remains the only path to durable memory.
+
+**Reversal condition.** Turn real-task mining off again if it floods the review
+list with candidates that repeat their task, if benchmark Runs start producing
+candidates, or if the added outcome context makes lessons cite failures they
+did not observe. Add the offending source to the probe list before dropping
+the outcome context.
+
+## 2026-12-17 — The Main Agent reads its MCP servers through the owner's own declarations
+
+**Decision.** A Main Agent turn connects to the same `mcp.json` the worker
+uses, and offers exactly the tools the owner declared there **as `read`** —
+nothing else. A turn has no step, so it has no write scopes and no network
+grant: a tool declared `write`, `network` or `external` (which includes every
+undeclared tool) is not offered to the Main Agent at all, and executing stays
+with a Kernel step. Every offered tool is reached through the worker's
+`McpClient` and the `mcpToolSpecs` adapter, so the turn inherits the worker's
+gate: a server must be `enabled`, a tool that names a path is checked per call
+against the protected locations, and output is sanitized and framed as
+observed data. The Main Agent's `McpHost` is not used by the turn; it stays
+the probe used by the installer. A turn with no `mcp.json`, with every server
+disabled, or with no declared read tool offers no MCP tool and its tool table
+is byte-for-byte what it was before.
+
+**Evidence.** `runNativeMainAgentTurn` accepts `mcpServers` and builds an
+`McpHost`, but no production caller passes the option: `run-main-query.ts`
+passes skill roots and never MCP, and the only reference to `mcpServers`
+outside the runtime is a benchmark test. The owner-enabled servers on this
+machine declare 41 tools across four servers, 23 of them `read` — the
+inspection surface a Main Agent turn cannot see today. `McpHost` exposes every
+tool a server lists, including undeclared ones and the `agent-exec` command
+catalog, so routing the turn through it would have handed the Main Agent a
+write tool it must not hold.
+
+**Alternatives rejected.** (a) Give the Main Agent every tool a server lists.
+The server's own `tools/list` is not authority — a server would declare itself
+harmless. (b) Build a second Main-Agent-only MCP client. Two clients means two
+sets of gate rules that can drift. (c) Offer the declared `write` and
+`network` tools too, so the Main Agent can click, press and run catalog
+commands itself. A turn has no step scopes, no network grant and no
+verification; `agent-exec.run_command` and the computer-use write tools are a
+step's work under the Kernel. (d) Wait for a tool-search layer first. The
+declarations already bound the table; search only changes how many schemas are
+sent per request.
+
+**Cost and guardrails.** Each turn starts one child process per enabled
+server and closes it when the turn ends, whatever path the turn took. A
+server that fails to start contributes no tool and is reported, never thrown.
+A tool whose declared path field yields no readable value is refused per call,
+as it is for a worker. The offered tools are read tools, so they may run
+concurrently with the Main Agent's own read tools.
+
+**Reversal condition.** Remove this if a Main Agent MCP call ever performs an
+effect the owner did not declare as a `read` in `mcp.json`, if the per-turn
+child processes outlive a cancelled turn, or if connecting four servers
+measurably delays the first model call of a turn. Narrow the table further —
+rather than removing it — if a declared read tool proves too broad for
+conversation.
+
+## 2026-12-17 — Owner hooks run as commands with an exit-code contract, and can only narrow
+
+**Decision.** A `hooks.json` in the clone home configures two events,
+`PreToolUse` and `PostToolUse`, each entry naming a command. A hook runs with
+the tool name and its arguments as JSON on standard input, in a minimal
+environment, with its own timeout. `PreToolUse` may block: exit code 2 with a
+reason on standard error refuses the call, and the reason is returned to the
+model as the tool result so the turn continues. Any other non-zero exit, a
+timeout, or malformed output is recorded and does not change the decision. A
+hook cannot allow a call the loop's authorization refused, and cannot widen
+an input beyond what the model sent. `PostToolUse` is telemetry: it sees the
+result and cannot turn a successful tool into a failure. With no `hooks.json`
+the turn passes no hooks and behaves exactly as before.
+
+**Evidence.** `AgentHooks` and `decideTool` already implement this shape —
+`deny` beats `ask` beats `allow`, `updatedInput` from the last allowing
+source wins — and `test/agent-loop.test.ts` proves a hook can rewrite input,
+deny, and observe a result. No caller passes `hooks`: a search for `hooks:`
+across `src/` returns only the loop's own definition and the worker tests. The
+`agent-exec` server already runs owner-named commands with `spawn`, an argv
+array, a minimal environment and no shell, which is the contract reused here.
+
+**Alternatives rejected.** (a) In-process hooks. A hook is owner code; it
+must not share the daemon's address space or credentials. (b) A shell
+command line. A shell turns the hook's own configuration into an injection
+surface. (c) Events beyond tool calls. Start with the two the loop already
+defines; a stop or compaction event earns its own decision. (d) Letting a
+hook return an allow that overrides authorization. The Kernel's gate is the
+authority; a hook that can lift it is a second authority.
+
+**Cost and guardrails.** A hook adds latency to every tool call it matches,
+bounded by its timeout. A hook that blocks repeatedly can stop a turn's
+progress, so the block reason is what the model reads. Hook output is capped
+and never carries credentials: the environment is the minimal set, not the
+daemon's.
+
+**Reversal condition.** Remove `hooks.json` if a hook is ever able to allow a
+call the gate refused, if a hook's output reaches the model as instructions
+rather than as a tool result, or if hook latency becomes a measurable share of
+a turn. Drop `PostToolUse` first if only one event has to go.
+
+## 2026-12-17 — A follow-up sent to a running turn is queued into it, not refused
+
+**Decision.** While a conversation's turn is running, a message sent to that
+conversation is appended to a per-turn input queue instead of being refused
+with 409. The loop drains the queue before each model call and appends each
+drained message as a user message, so a follow-up reaches the model at the
+next round boundary. A queued message is marked as the owner's own words, not
+as an instruction from a tool result. The queue is bounded and in memory: it
+belongs to a live turn, and a daemon restart loses the turn and the queue
+together. When no turn is running, nothing changes: the message starts a turn.
+The existing 409 for a duplicate turn id, a hidden conversation, and a
+non-stream retry of a finished turn stay as they are.
+
+**Evidence.** `withMainAgentLock` fails closed and the companion answers 409
+`The Main Agent is already answering another request in this conversation.`
+for a second prompt in the same conversation, and the desktop refuses to send
+at all (`这个任务仍在处理中`) when its own stream is live. The loop already
+re-reads the transcript before every model call, so a queue has a natural
+drain point between rounds. A long turn with no way to correct it is the
+failure this closes: the owner sees the agent work for minutes on an
+assumption they already changed.
+
+**Alternatives rejected.** (a) Keep the 409 and let the owner wait. It is the
+behavior that makes a running turn uncorrectable. (b) Abort the running turn
+and start a new one. The first turn may already have dispatched a Run; aborting
+it loses work and leaves the Run's outcome to recovery. (c) Persist the queue.
+A persisted message would outlive the only turn that could consume it.
+(d) Deliver queued text as a system message. A system message is the
+developer's voice; the follow-up is the owner's.
+
+**Cost and guardrails.** A queued message changes a turn's direction after it
+started, so the turn's reply may not match its first request; the turn record
+carries the queued text so the audit shows it. The queue is bounded, so a
+client that keeps sending cannot grow a turn without limit. A turn already
+inside a tool call receives the message at the next round, not mid-call.
+
+**Reversal condition.** Remove the queue if a queued message ever reaches the
+model as anything other than the owner's own words, if a turn's record cannot
+show what was queued into it, or if queued messages make a turn's result
+ambiguous to the verification that follows it. Revert to the 409 before
+allowing a queued message to mutate a dispatched Run.
+
+## 2026-12-17 — A worker can open a local image, under the attachment validator
+
+**Decision.** The worker's built-in tool table gains `view_image`: it reads
+one image file by path and returns it as an image part on the tool result, so
+the model sees the picture. The bytes pass the same validator the owner's
+attachments pass — a supported signature (PNG, JPEG, GIF, WebP), the
+attachment size ceiling, and a declared type that matches the bytes — and the
+path passes the step's gate exactly like `read_file`. The tool is a read: a
+read-only step may use it, and it never writes.
+
+**Evidence.** The loop already forwards `result.images` as content parts on
+the tool message and the worker's client already serializes them, but no
+built-in tool populates `images`: the only source is an MCP screenshot. A
+worker that renders a page or draws a chart can write the file and cannot look
+at it. The attachment validator is one function, `parseAttachments`, and
+refuses a wrong signature, a non-base64 payload and an oversized image.
+
+**Alternatives rejected.** (a) Let `read_file` return image bytes. Its
+contract is text and documents; a binary result there is what the binary check
+exists to refuse. (b) A separate validator with a looser ceiling. Two
+validators means an image that one accepts and the other refuses. (c) Return
+the image as a data URL in the text. The loop carries images as content parts;
+text would spend the result budget on base64.
+
+**Cost and guardrails.** An image costs context tokens in every later request
+of the step, which is why the result budget keeps images out of its character
+count and the tool returns one image per call.
+
+**Reversal condition.** Remove `view_image` if an image it returns is ever
+one the attachment validator would refuse, if the path gate can be bypassed
+through it, or if images measurably crowd a step's transcript.
+
+## 2026-12-17 — A conversation can be forked from a completed turn
+
+**Decision.** A completed turn can be forked into a new conversation that
+inherits the turns up to and including it. The fork copies the ledger rows
+into the new conversation id with their original timestamps, so history order
+is preserved, and it records a `conversation.forked` event naming the source
+conversation, the turn, and the new conversation. Only completed turns with a
+visible reply can be forked: a started, failed or interrupted turn has no
+settled content to inherit. Forking never copies the source conversation's
+runs, memories or prompt lock.
+
+**Evidence.** No file under `src/` mentions a fork. The ledger is already
+conversation-scoped and append-only, and `buildHistory` reads exactly the rows
+of one conversation, so a copied prefix is a complete conversation. The
+alternative the owner has today is retyping context into a new conversation.
+
+**Alternatives rejected.** (a) Fork by copying the model transcript. The
+ledger is the conversation record; a second record would drift. (b) Let the
+model fork. A conversation boundary is an owner decision. (c) Copy the
+forked conversation's runs too. A Run belongs to the work that was asked for;
+the fork is a new line of work from the same context.
+
+**Cost and guardrails.** The ledger file grows by the copied rows. A forked
+conversation's history is a copy, so a later correction in the source does not
+reach the fork — which is what a fork means.
+
+**Reversal condition.** Remove forking if a fork ever carries a run, a
+memory or a lock from its source, if the copied rows cannot be distinguished
+from the source's in the audit, or if forks are used to bypass the
+conversation lock.
+
 ## 2026-12-18 — A brutal tier: gitignore, cron and CSV semantics
 
 **Decision.** Three tasks live in `benchmark/coding/brutal/manifest.json` (`clone-coding-brutal`): `gitignore-match`, `cron-next`, `csv-parse`, each with fixture, reference, negative and 11–18 hidden checks.

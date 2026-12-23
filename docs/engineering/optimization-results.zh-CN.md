@@ -11,6 +11,42 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-17 —— 已知的桌面动作序列从 11 次模型往返降到 1 次
+
+- **主张。** `computer-use.act` 在一次调用里针对调用方已捕获的引用执行多个有界动作，并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，每次调用最多 12 个动作。
+- **证据。** 对真实桌面（计算器在前台）的实测：`2 + 3` 流程只需 **2 次工具调用**（一次 snapshot、一次 `act`），工具耗时 151 毫秒，`requested: 5, completed: 5`，显示为 `5`——单动作路径此前是 11 次调用、199 毫秒。守卫已在真实环境验证：第二个引用无效时返回 `completed: 1, failedIndex: 1` 并报告已执行的动作；未知动作名被拒绝；13 个动作在任何动作执行前被拒绝；空批次被拒绝；用户活跃时发出的批次被让位守卫拒绝。`node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` 通过 5/6（那一个失败是沙箱的 `listen EPERM`，在未改动的检出上同样失败）；`npm run typecheck` 与 `npm run lint:tests`（216 个文件）通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。局限：只测量了一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。
+
+## 2026-12-17 —— 主 Agent 的 MCP 读取面
+
+- **主张。** 主 Agent 回合可以通过所有者声明的 `read` 工具检视已开启的 MCP 服务器，受保护路径检查与不可信输出包裹生效，而写入、网络与外部工具不可用。
+- **证据。** `test/mcp.test.ts` 通过 **16/16**，其中真实 stdio 服务器提供读工具、不提供声明为写的工具。完整套件通过 **1,821/1,821**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--主-agent-通过所有者自己的声明读取-mcp-服务器) · [执行链路](optimizations.zh-CN.md#2026-12-17--主-agent-的-mcp-读取面)
+
+## 2026-12-17 —— 所有者命令 Hook
+
+- **主张。** `hooks.json` 可以在工具调用前后运行所有者命令，带有界超时与退出码契约。`PreToolUse` 可以拒绝或改写输入，绝不能放宽 Kernel 拒绝；`PostToolUse` 是遥测，不能让成功工具失败。
+- **证据。** `test/command-hooks.test.ts` 通过 **13/13**，`test/agent-loop.test.ts` 通过 **56/56**，覆盖拒绝、改写、超时、畸形输出、匹配器选择与后置 Hook 失败隔离。完整套件通过 **1,821/1,821**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--所有者-hook-以命令方式运行遵守退出码契约且只能收紧) · [执行链路](optimizations.zh-CN.md#2026-12-17--所有者命令-hook)
+
+## 2026-12-17 —— 引导运行中的回合
+
+- **主张。** 发给运行中对话的跟进会排入该回合，并在下一次模型调用前排空；若在最终回答期间到达，还会获得额外一个边界。队列有界、按对话隔离，并写入回合台账。
+- **证据。** `test/turn-input-queue.test.ts` 通过 **12/12**，`test/active-turn-input.test.ts` 通过 **6/6**，`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--发给运行中回合的跟进被排入其中而不是被拒绝) · [执行链路](optimizations.zh-CN.md#2026-12-17--引导运行中的回合而不是拒绝)
+
+## 2026-12-17 —— Worker 的 view_image
+
+- **主张。** Worker 可以通过 `view_image` 打开本地 PNG、JPEG、GIF 或 WebP；字节经过与所有者图片相同的附件校验器，路径经过 Worker 的读取闸门。
+- **证据。** `test/view-image-tool.test.ts` 通过 **10/10**，`test/mcp.test.ts` 通过 **16/16**，`test/worker-evidence-contract.test.ts` 现在期望只读工具表包含 `view_image`。完整套件通过 **1,821/1,821**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--worker-可以打开本地图片且走附件校验器) · [执行链路](optimizations.zh-CN.md#2026-12-17--worker-的-view_image)
+
+## 2026-12-17 —— 从已完成回合分叉对话
+
+- **主张。** 所有者可以在已完成回合处把对话分叉到新的对话 id。分叉只复制带可见回复的已定型行，保留时间戳与顺序，记录 `conversation.forked`，绝不携带 Run、记忆或锁。
+- **证据。** `test/conversation-fork.test.ts` 通过 **14/14**；Companion API 测试覆盖成功分叉与未完成回合冲突。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--对话可以从一个已完成回合分叉) · [执行链路](optimizations.zh-CN.md#2026-12-17--从已完成回合分叉对话)
+
 ## 2026-12-17 —— Clone AI 自己提炼并读取项目知识
 
 - **主张。** 项目知识由 Clone AI 从有界项目材料和自身已结束 Run 的证据中提炼。`find_project` 返回紧凑且带新鲜度状态的索引，`read_project_knowledge` 按需返回一个有界章节；私有路径、主机、URL、Run id 与 Evidence id 在模型调用前完成占位化；超长描述文本不再让完整画像被丢弃。
