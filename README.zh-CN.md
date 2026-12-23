@@ -15,6 +15,7 @@
 ## 当前安全边界
 
 - 唯一的执行 Provider 是进程内的原生 Worker：每次工具调用都经过闸门——读取可以到达本机任何可读位置，受保护位置（凭据、浏览器档案与 Clone AI 自己的审计轨迹）除外；每个写入步骤必须携带 `files` 写 Scope，由权限引擎校验，可能需要所有者批准，且没有文件夹（包括工作区）默认可写。路径检查会解析符号链接。步骤声明的风险等级会限制它能拿到的工具——`read_only` 步骤不会获得写工具。Clone AI **不**为该 Worker 提供 OS 沙箱：它的工具就是边界。
+- 工具能力边界，而不是 OS 沙箱，才是执行契约：路径闸门、写 Scope、风险等级、审批与证据验证始终生效。测试执行与 `agent-exec` 命令保留项目正常进程环境，使仓库特定行为不被沙箱收窄。
 - 外部或不可逆动作完全无法执行。受治理的外部动作 Connector 尚未实现。
 - 无法自动核验的验收标准进入 `waiting_review`，由所有者在桌面对话或「审计与评估 → 运行记录」中查看证据并接受或拒绝。
 - 定时实例保存在 `schedules.sqlite3`；旧 `schedules.json` 只导入一次并保留为备份。启动后中断、结果不明的实例需要人工核对，不能自动重试。
@@ -54,6 +55,9 @@ clone-ai 希望把这些持续性的工作放进一个由用户拥有的系统�
 | **由策略治理的自主性** | 严格区分观察、推断、准备、审批、执行和验证。预测永远不是权限。 |
 | **以证据交付** | 把产物、外部效果、测试、回执或审批视为证据，而不是相信 Agent 自报的置信度。 |
 | **可替换的执行能力** | 使用独立 Agent Runtime、连接器和本地自动化，但不让其中任何一个拥有用户状态或授权。 |
+| **所有者控制的模型路由** | 维护一份有序、本地优先的 OpenAI 兼容模型 Profile 列表；只在可见输出之前的可重试失败时升级，并记录最终答复的 Profile 与每次尝试。没有隐藏价格优化器。 |
+| **上下文账本** | 把每个回合的上下文预算拆成 charter、项目指令、情境简报、记忆、技能、历史、工具与用户消息，并记录压缩前后 token。 |
+| **子 Agent 交接账本** | 完成的 Worker 把有界记录追加到 clone home 下的每工作区文件；后续子 Agent 以不可信背景数据读取，不需要消息总线，也不弄脏项目树。 |
 
 ## 它位于哪里
 
@@ -97,12 +101,15 @@ cd clone-ai
 npm install --ignore-scripts
 npm test
 npm run typecheck
+npm run product:check
 npm run desktop:dev
 ```
 
 当前从用户请求到完成验证的整条链路见 [Query 执行流程](docs/query-execution-flow.zh-CN.md)；显式开启的模型 Planner 及其安全边界见 [LLM Planner](docs/llm-planner.zh-CN.md)。
+发布主张使用 `npm run bench:coding -- release --baseline <file> --run <file>`；它要求独立 holdout，并阻止任何逐题回退。见[发布门禁](docs/engineering/release-gate.zh-CN.md)。
 原生 Worker 的边界见 [本地设置](docs/usage/local-setup.zh-CN.md)。
 架构、已经走过的路线与下一阶段见 [Runtime 架构与路线](docs/runtime-architecture-and-route.zh-CN.md)。
+桌面工作台——成果、任务起点与运行状态——见 [工作台](docs/usage/workbench.zh-CN.md)。
 
 确定性 Adapter 仍保持可重复，便于学习、测试和重放；桌面 Runtime 根据本地设置，把有边界的
 WorkOrder 交给统一的受治理边界。WorkOrder 包含输入、能力要求、产物合同、风险、预算和无环依赖图。

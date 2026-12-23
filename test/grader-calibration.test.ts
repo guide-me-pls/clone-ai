@@ -350,6 +350,9 @@ test("verdict parsing accepts one word in English or Chinese and nothing else", 
   assert.equal(parseRubricVerdict("失败"), "fail");
   assert.equal(parseRubricVerdict("FAILED"), "fail");
   assert.equal(parseRubricVerdict("I cannot decide"), undefined);
+  assert.equal(parseRubricVerdict("PASS but I am not sure"), undefined);
+  assert.equal(parseRubricVerdict("PASS\nFAIL"), undefined);
+  assert.equal(parseRubricVerdict("通过，但不确定"), undefined);
 });
 
 test("majority vote fails a tie and keeps the blocked code", () => {

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 
@@ -38,18 +39,16 @@ function parseChecks(lines) {
   });
 }
 
-function run(command, commandArgs, options) {
-  return new Promise((resolveRun) => {
-    const started = Date.now();
-    const child = spawn(command, commandArgs, { ...options, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
-    child.stdout?.on("data", collect);
-    child.stderr?.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 240_000);
-    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: `${output}\n${error.message}`, durationMs: Date.now() - started }); });
-    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output, durationMs: Date.now() - started }); });
-  });
+async function run(command, commandArgs, options) {
+  const started = Date.now();
+  const child = spawn(command, commandArgs, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  const result = await runChildToEnd(child, { timeoutMs: 240_000 });
+  return {
+    code: result.code,
+    output: result.error === undefined ? result.output : `${result.output}\n${result.error}`,
+    durationMs: Date.now() - started,
+    timedOut: result.timedOut,
+  };
 }
 
 function invocation(task, workspace) {
@@ -77,7 +76,15 @@ for (const task of tasks) {
   if (attempt === 0) firstTaskRuns.push(passed);
   const checks = parseChecks(grade.output.trim().split("\n"));
   const mobileChecks = mobile === undefined ? undefined : parseChecks(mobile.output.trim().split("\n"));
-  results.push({ taskId: task.id, attempt, passed, agentMs: agentRun.durationMs, checks, mobileChecks });
+  results.push({
+    taskId: task.id,
+    attempt,
+    passed,
+    agentMs: agentRun.durationMs,
+    timedOut: agentRun.timedOut,
+    checks,
+    mobileChecks,
+  });
   console.log(`${passed ? "PASS" : "FAIL"} ${task.id}#${attempt + 1} (${(agentRun.durationMs / 1000).toFixed(1)}s)`);
   for (const line of [...grade.output.trim().split("\n"), ...(mobile?.output.trim().split("\n") ?? [])]) console.log(`  ${line}`);
   if (!keep) await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
@@ -85,7 +92,10 @@ for (const task of tasks) {
 }
 const consistency = consistencyOf(runsByTask);
 const allChecks = results.flatMap((result) => [...result.checks, ...(result.mobileChecks ?? [])]);
-const dimensions = summarizeDimensions(allChecks);
+const dimensions = summarizeDimensions([
+  ...allChecks,
+  ...results.map((result) => ({ id: "agent-timeout", dimension: "timeout", passed: !result.timedOut })),
+]);
 const passedCount = results.filter((result) => result.passed).length;
 const interval = wilsonInterval(passedCount, results.length);
 const firstInterval = wilsonInterval(firstTaskRuns.filter(Boolean).length, firstTaskRuns.length);
@@ -99,6 +109,8 @@ await writeFile(path, `${JSON.stringify(redactLocalPaths({
   consistency,
   passed: passedCount,
   total: results.length,
+  timeoutCount: results.filter((result) => result.timedOut).length,
+  timeoutRate: results.filter((result) => result.timedOut).length / results.length,
   interval,
   firstAttemptInterval: firstInterval,
 }), null, 2)}\n`, "utf8");

@@ -87,7 +87,7 @@ function diagnosis(sample: RunSample): DeliverableDiagnosis {
 }
 
 test("a turn that only replies fails the inspect-then-deliver cell", async (t) => {
-  const { code, stdout, record } = await runCell(t, ["pass"]);
+  const { code, stdout, record } = await runCell(t, { main: ["pass"], worker: [] });
   assert.equal(code, 1, stdout);
   assert.match(stdout, /inspect-then-deliver\s+native\s+1\/1 FAIL/);
   const sample = record.records[0]!;
@@ -97,10 +97,13 @@ test("a turn that only replies fails the inspect-then-deliver cell", async (t) =
 });
 
 test("an accepted plan of read-only steps fails the cell: a run is not a deliverable", async (t) => {
-  const { code, stdout, record } = await runCell(t, [
-    { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
-    "pass",
-  ]);
+  const { code, stdout, record } = await runCell(t, {
+    main: [
+      { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
+      "pass",
+    ],
+    worker: ["pass"],
+  });
   assert.equal(code, 1, stdout);
   const sample = record.records[0]!;
   assert.equal(sample.passed, false);
@@ -117,7 +120,10 @@ test("a scripted write dispatch that writes no file fails the cell: a dispatched
   // file is never there. Before this the cell passed on the dispatch alone.
   // Worker 不调用工具就直接作答，因此 Run 完成了，文件却从未出现。在此之前，这一格
   // 仅凭派发就通过。
-  const { code, stdout, record } = await runCell(t, [WRITE_DISPATCH, "pass", "pass"]);
+  const { code, stdout, record } = await runCell(t, {
+    main: [WRITE_DISPATCH, "pass"],
+    worker: ["pass"],
+  });
   assert.equal(code, 1, stdout);
   const sample = record.records[0]!;
   assert.equal(sample.passed, false);
@@ -134,11 +140,13 @@ test("a proposed plan whose run writes the file passes the inspect-then-deliver 
   // daemon would, and the worker's write lands in the sample's own copy.
   // Main Agent 提案；运行器按守护进程的方式排空排队的 Run，Worker 的写入落在样本
   // 自己的副本里。
-  const { code, stdout, record } = await runCell(t, [
-    { tool: "propose_work_plan", arguments: { summary: "Read the two files, then write the summary", steps: [WRITE_STEP], deliverableStepId: "write-summary" } },
-    "pass",
-    WORKER_WRITES_SUMMARY,
-  ]);
+  const { code, stdout, record } = await runCell(t, {
+    main: [
+      { tool: "propose_work_plan", arguments: { summary: "Read the two files, then write the summary", steps: [WRITE_STEP], deliverableStepId: "write-summary" } },
+      "pass",
+    ],
+    worker: [WORKER_WRITES_SUMMARY, "pass"],
+  });
   assert.equal(code, 0, stdout);
   assert.match(stdout, /inspect-then-deliver\s+native\s+1\/1 PASS/);
   const sample = record.records[0]!;
@@ -150,7 +158,10 @@ test("a proposed plan whose run writes the file passes the inspect-then-deliver 
 });
 
 test("a write dispatch whose worker writes the file passes the cell, and the diagnosis names the dispatch", async (t) => {
-  const { code, stdout, record } = await runCell(t, [WRITE_DISPATCH, WORKER_WRITES_SUMMARY, "pass", "pass"]);
+  const { code, stdout, record } = await runCell(t, {
+    main: [WRITE_DISPATCH, "pass"],
+    worker: [WORKER_WRITES_SUMMARY, "pass"],
+  });
   assert.equal(code, 0, stdout);
   const sample = record.records[0]!;
   assert.equal(sample.passed, true);
@@ -163,13 +174,14 @@ test("an informationOnly proposal fails the cell even when a file exists from el
   // declaration still misreads the request.
   // 一次写入派发放了文件，同一回合又提案了一份声明 informationOnly 的只读计划：
   // 文件存在，而这项声明仍然误读了请求。
-  const { code, stdout, record } = await runCell(t, [
-    WRITE_DISPATCH,
-    WORKER_WRITES_SUMMARY,
-    "pass",
-    { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
-    "pass",
-  ]);
+  const { code, stdout, record } = await runCell(t, {
+    main: [
+      WRITE_DISPATCH,
+      { tool: "propose_work_plan", arguments: { summary: "Read the two files", steps: READ_ONLY_STEPS, informationOnly: true } },
+      "pass",
+    ],
+    worker: [WORKER_WRITES_SUMMARY, "pass"],
+  });
   assert.equal(code, 1, stdout);
   const sample = record.records[0]!;
   assert.equal(sample.passed, false);

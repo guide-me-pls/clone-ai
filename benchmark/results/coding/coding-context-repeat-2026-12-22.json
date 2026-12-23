@@ -1,0 +1,664 @@
+{
+  "kind": "coding-context-repeat-summary",
+  "format": 1,
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      {
+        "id": "form-required-fields",
+        "source": "routine",
+        "capability": "field-validation",
+        "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+      },
+      {
+        "id": "evidence-paths",
+        "source": "challenge",
+        "capability": "relative-link-resolution",
+        "promptHash": "59db52add87ab3f24a488041d8ac3c39f9c4e7e3130a59040d88b0982824da8a"
+      },
+      {
+        "id": "worker-control-report",
+        "source": "routine",
+        "capability": "cancellation-outcome",
+        "promptHash": "919cdfce6c1fbd2a242ca14ffcec8a0bd89f3d05a4ea5b1b3a7f1081898462a6"
+      }
+    ]
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 180000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "dde5d8ebedb142d9820a315f25112c6e6e005017e9028da35b06393af332508a"
+    },
+    "agentVersion": "11edb49f849d4b7ca98852db0f11e0654f968a7ba93dbe93408d80921d0b0e01",
+    "evaluatorVersion": "906b138734d122a15350ec735be2c846c6bd36f69a96235e267167e9610d0e62",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 3,
+    "concurrency": 3
+  },
+  "baseline": {
+    "rawReport": {
+      "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-22T02-30-42-368Z.json",
+      "sha256": "c02578ada039d88405b655c207206b085306223efa037e57513830b00a4dc1bf"
+    },
+    "gitCommit": "62afb8737616b1d1cc4c08084cd9921cbbbf4f50",
+    "dirty": false,
+    "startedAt": "2026-12-22T02:30:42.368Z",
+    "finishedAt": "2026-12-22T02:34:06.605Z",
+    "complete": true,
+    "attempted": 9,
+    "evaluated": 9,
+    "resolved": 5,
+    "unresolved": 4,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 0.5555555555555555,
+    "trialInterval": {
+      "k": 5,
+      "n": 9,
+      "rate": 0.5555555555555556,
+      "low": 0.26665129349549305,
+      "high": 0.8112214789023355,
+      "z": 1.959963984540054
+    },
+    "medianMs": 25149,
+    "p90Ms": 87273,
+    "modelRequests": 77,
+    "tokens": 290990,
+    "failedTasks": [
+      {
+        "taskId": "form-required-fields",
+        "status": "unresolved",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "form-required-fields",
+        "status": "unresolved",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "form-required-fields",
+        "status": "unresolved",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "evidence-paths",
+        "status": "unresolved",
+        "failedChecks": [
+          "nested",
+          "suffix",
+          "root"
+        ]
+      }
+    ],
+    "trials": [
+      {
+        "taskId": "form-required-fields",
+        "attempt": 1,
+        "status": "unresolved",
+        "durationMs": 14436,
+        "modelRequests": 6,
+        "tokens": 15891,
+        "providerErrors": 0,
+        "reason": "one or more independent checks failed",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 70543,
+        "modelRequests": 9,
+        "tokens": 45299,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 35462,
+        "modelRequests": 8,
+        "tokens": 26952,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 2,
+        "status": "unresolved",
+        "durationMs": 14171,
+        "modelRequests": 5,
+        "tokens": 12140,
+        "providerErrors": 0,
+        "reason": "one or more independent checks failed",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 87273,
+        "modelRequests": 18,
+        "tokens": 88889,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 16034,
+        "modelRequests": 6,
+        "tokens": 17814,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 3,
+        "status": "unresolved",
+        "durationMs": 23148,
+        "modelRequests": 7,
+        "tokens": 19695,
+        "providerErrors": 0,
+        "reason": "one or more independent checks failed",
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 3,
+        "status": "unresolved",
+        "durationMs": 44222,
+        "modelRequests": 8,
+        "tokens": 29921,
+        "providerErrors": 0,
+        "reason": "one or more independent checks failed",
+        "failedChecks": [
+          "nested",
+          "suffix",
+          "root"
+        ]
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 25149,
+        "modelRequests": 10,
+        "tokens": 34389,
+        "providerErrors": 0,
+        "failedChecks": []
+      }
+    ]
+  },
+  "candidate": {
+    "rawReport": {
+      "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-22T02-34-26-673Z.json",
+      "sha256": "d4730cfe11c825519b920a379fa083a0ab4317e7428d7fbf5a43666f7ef2cdeb"
+    },
+    "gitCommit": "a4f5fd56703f0a8880ce4dc18080939da916f290",
+    "dirty": false,
+    "startedAt": "2026-12-22T02:34:26.673Z",
+    "finishedAt": "2026-12-22T02:37:16.110Z",
+    "complete": true,
+    "attempted": 9,
+    "evaluated": 9,
+    "resolved": 9,
+    "unresolved": 0,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 9,
+      "n": 9,
+      "rate": 1,
+      "low": 0.7008549515804559,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 30168,
+    "p90Ms": 66335,
+    "modelRequests": 80,
+    "tokens": 283510,
+    "failedTasks": [],
+    "trials": [
+      {
+        "taskId": "form-required-fields",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 23431,
+        "modelRequests": 9,
+        "tokens": 25705,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 56519,
+        "modelRequests": 8,
+        "tokens": 29640,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 21464,
+        "modelRequests": 10,
+        "tokens": 29709,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 10052,
+        "modelRequests": 5,
+        "tokens": 12747,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 37165,
+        "modelRequests": 7,
+        "tokens": 24622,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 44188,
+        "modelRequests": 11,
+        "tokens": 46165,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 16106,
+        "modelRequests": 5,
+        "tokens": 14260,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "evidence-paths",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 66335,
+        "modelRequests": 13,
+        "tokens": 58554,
+        "providerErrors": 0,
+        "failedChecks": []
+      },
+      {
+        "taskId": "worker-control-report",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 30168,
+        "modelRequests": 12,
+        "tokens": 42108,
+        "providerErrors": 0,
+        "failedChecks": []
+      }
+    ]
+  },
+  "perTask": [
+    {
+      "taskId": "form-required-fields",
+      "baselineResolved": 0,
+      "candidateResolved": 3,
+      "attempts": 3,
+      "baselineRate": 0,
+      "candidateRate": 1,
+      "delta": 1,
+      "baselineResources": {
+        "tokens": 47726,
+        "requests": 18,
+        "elapsedMs": 51755
+      },
+      "candidateResources": {
+        "tokens": 52712,
+        "requests": 19,
+        "elapsedMs": 49589
+      }
+    },
+    {
+      "taskId": "evidence-paths",
+      "baselineResolved": 2,
+      "candidateResolved": 3,
+      "attempts": 3,
+      "baselineRate": 0.6666666666666666,
+      "candidateRate": 1,
+      "delta": 0.33333333333333337,
+      "baselineResources": {
+        "tokens": 164109,
+        "requests": 35,
+        "elapsedMs": 202038
+      },
+      "candidateResources": {
+        "tokens": 112816,
+        "requests": 28,
+        "elapsedMs": 160019
+      }
+    },
+    {
+      "taskId": "worker-control-report",
+      "baselineResolved": 3,
+      "candidateResolved": 3,
+      "attempts": 3,
+      "baselineRate": 1,
+      "candidateRate": 1,
+      "delta": 0,
+      "baselineResources": {
+        "tokens": 79155,
+        "requests": 24,
+        "elapsedMs": 76645
+      },
+      "candidateResources": {
+        "tokens": 117982,
+        "requests": 33,
+        "elapsedMs": 95820
+      }
+    }
+  ],
+  "comparison": {
+    "kind": "coding-efficiency-comparison",
+    "dataset": {
+      "name": "clone-coding-breadth",
+      "split": "development",
+      "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+      "tasks": [
+        {
+          "id": "form-required-fields",
+          "source": "routine",
+          "capability": "field-validation",
+          "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+        },
+        {
+          "id": "evidence-paths",
+          "source": "challenge",
+          "capability": "relative-link-resolution",
+          "promptHash": "59db52add87ab3f24a488041d8ac3c39f9c4e7e3130a59040d88b0982824da8a"
+        },
+        {
+          "id": "worker-control-report",
+          "source": "routine",
+          "capability": "cancellation-outcome",
+          "promptHash": "919cdfce6c1fbd2a242ca14ffcec8a0bd89f3d05a4ea5b1b3a7f1081898462a6"
+        }
+      ]
+    },
+    "protocol": {
+      "provider": "openai-compatible",
+      "agent": {
+        "model": "my-provider/deepseek/deepseek-v4.1-flash",
+        "endpoint": "http://127.0.0.1:3425",
+        "timeoutMs": 180000,
+        "maxCalls": 24,
+        "maxCompletionTokens": 4096,
+        "environment": {
+          "CLONE_AI_MAIN_EFFORT": "high",
+          "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+          "CLONE_AI_BENCH_TEMPERATURE": "0",
+          "CLONE_AI_BENCH_SEED": "20261214"
+        }
+      },
+      "grader": {
+        "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+        "platform": "linux/arm64",
+        "version": "dde5d8ebedb142d9820a315f25112c6e6e005017e9028da35b06393af332508a"
+      },
+      "agentVersion": "11edb49f849d4b7ca98852db0f11e0654f968a7ba93dbe93408d80921d0b0e01",
+      "evaluatorVersion": "906b138734d122a15350ec735be2c846c6bd36f69a96235e267167e9610d0e62",
+      "sampling": {
+        "temperature": 0,
+        "seed": 20261214,
+        "effort": "high"
+      },
+      "repeat": 3,
+      "concurrency": 3
+    },
+    "baseline": {
+      "commit": "62afb8737616b1d1cc4c08084cd9921cbbbf4f50",
+      "summary": {
+        "attempted": 9,
+        "evaluated": 9,
+        "resolved": 5,
+        "unresolved": 4,
+        "timedOut": 0,
+        "infrastructureErrors": 0,
+        "passAt1": 0.5555555555555555,
+        "trialInterval": {
+          "k": 5,
+          "n": 9,
+          "rate": 0.5555555555555556,
+          "low": 0.26665129349549305,
+          "high": 0.8112214789023355,
+          "z": 1.959963984540054
+        },
+        "medianMs": 25149,
+        "p90Ms": 87273,
+        "modelRequests": 77,
+        "tokens": 290990,
+        "byTask": {
+          "form-required-fields": {
+            "resolved": 0,
+            "evaluated": 3,
+            "attempted": 3
+          },
+          "evidence-paths": {
+            "resolved": 2,
+            "evaluated": 3,
+            "attempted": 3
+          },
+          "worker-control-report": {
+            "resolved": 3,
+            "evaluated": 3,
+            "attempted": 3
+          }
+        }
+      }
+    },
+    "candidate": {
+      "commit": "a4f5fd56703f0a8880ce4dc18080939da916f290",
+      "summary": {
+        "attempted": 9,
+        "evaluated": 9,
+        "resolved": 9,
+        "unresolved": 0,
+        "timedOut": 0,
+        "infrastructureErrors": 0,
+        "passAt1": 1,
+        "trialInterval": {
+          "k": 9,
+          "n": 9,
+          "rate": 1,
+          "low": 0.7008549515804559,
+          "high": 1,
+          "z": 1.959963984540054
+        },
+        "medianMs": 30168,
+        "p90Ms": 66335,
+        "modelRequests": 80,
+        "tokens": 283510,
+        "byTask": {
+          "form-required-fields": {
+            "resolved": 3,
+            "evaluated": 3,
+            "attempted": 3
+          },
+          "evidence-paths": {
+            "resolved": 3,
+            "evaluated": 3,
+            "attempted": 3
+          },
+          "worker-control-report": {
+            "resolved": 3,
+            "evaluated": 3,
+            "attempted": 3
+          }
+        }
+      }
+    },
+    "paired": {
+      "difference": 0.4444444444444445,
+      "low": 0,
+      "high": 1,
+      "samples": 2000,
+      "seed": 20261130,
+      "tasks": 3,
+      "confidence": 0.95
+    },
+    "decision": "NO_CHANGE",
+    "tasks": [
+      {
+        "taskId": "form-required-fields",
+        "baseline": 0,
+        "run": 1,
+        "delta": 1,
+        "resources": {
+          "baseline": {
+            "tokens": 47726,
+            "requests": 18,
+            "elapsedMs": 51755
+          },
+          "candidate": {
+            "tokens": 52712,
+            "requests": 19,
+            "elapsedMs": 49589
+          }
+        },
+        "completedPairs": 0,
+        "completedResources": {
+          "baseline": {
+            "tokens": 0,
+            "requests": 0,
+            "elapsedMs": 0
+          },
+          "candidate": {
+            "tokens": 0,
+            "requests": 0,
+            "elapsedMs": 0
+          }
+        },
+        "lowerTokens": false
+      },
+      {
+        "taskId": "evidence-paths",
+        "baseline": 0.6666666666666666,
+        "run": 1,
+        "delta": 0.33333333333333337,
+        "resources": {
+          "baseline": {
+            "tokens": 164109,
+            "requests": 35,
+            "elapsedMs": 202038
+          },
+          "candidate": {
+            "tokens": 112816,
+            "requests": 28,
+            "elapsedMs": 160019
+          }
+        },
+        "completedPairs": 2,
+        "completedResources": {
+          "baseline": {
+            "tokens": 134188,
+            "requests": 27,
+            "elapsedMs": 157816
+          },
+          "candidate": {
+            "tokens": 54262,
+            "requests": 15,
+            "elapsedMs": 93684
+          }
+        },
+        "lowerTokens": true
+      },
+      {
+        "taskId": "worker-control-report",
+        "baseline": 1,
+        "run": 1,
+        "delta": 0,
+        "resources": {
+          "baseline": {
+            "tokens": 79155,
+            "requests": 24,
+            "elapsedMs": 76645
+          },
+          "candidate": {
+            "tokens": 117982,
+            "requests": 33,
+            "elapsedMs": 95820
+          }
+        },
+        "completedPairs": 3,
+        "completedResources": {
+          "baseline": {
+            "tokens": 79155,
+            "requests": 24,
+            "elapsedMs": 76645
+          },
+          "candidate": {
+            "tokens": 117982,
+            "requests": 33,
+            "elapsedMs": 95820
+          }
+        },
+        "lowerTokens": false
+      }
+    ],
+    "reducedTasks": [
+      "evidence-paths"
+    ],
+    "regressedTasks": [],
+    "passTarget": 0.95,
+    "qualityPassed": true,
+    "passed": false
+  }
+}

@@ -51,6 +51,103 @@ test("grounding has 20 valid OSWorld-G cases with annotated boxes inside each im
   assert.equal(pilot.cases.length, 5);
 });
 
+test("grounding hard tier has 20 disjoint tiny-target cases that are materially smaller than development", async () => {
+  const root = join(process.cwd(), "benchmark", "grounding");
+  const development = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as GroundingManifest;
+  const hard = JSON.parse(await readFile(join(root, "manifest.hard.json"), "utf8")) as GroundingManifest;
+  assert.equal(hard.cases.length, 20);
+  assert.equal(new Set(hard.cases.map((item) => item.id)).size, 20);
+  assert.equal(new Set(hard.cases.map((item) => item.image)).size, 20);
+  const developmentImages = new Set(development.cases.map((item) => item.image.split("/").pop()));
+  const hardImages = hard.cases.map((item) => item.image.split("/").pop());
+  assert.ok(hardImages.every((image) => image !== undefined && !developmentImages.has(image)));
+  const median = (values: number[]): number => {
+    const sorted = [...values].sort((left, right) => left - right);
+    return sorted.length % 2 === 1
+      ? sorted[(sorted.length - 1) / 2]!
+      : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2;
+  };
+  const dimensions = (manifest: GroundingManifest) => manifest.cases.map((item) => {
+    const [x1, y1, x2, y2] = item.bbox;
+    const width = x2 - x1;
+    const height = y2 - y1;
+    return { area: width * height, minimumSide: Math.min(width, height) };
+  });
+  const hardDimensions = dimensions(hard);
+  const developmentDimensions = dimensions(development);
+  assert.ok(median(hardDimensions.map((item) => item.area)) < median(developmentDimensions.map((item) => item.area)) / 2);
+  assert.ok(median(hardDimensions.map((item) => item.minimumSide)) < median(developmentDimensions.map((item) => item.minimumSide)));
+  assert.ok(hardDimensions.every((item) => item.minimumSide >= 6 && item.minimumSide <= 16));
+  for (const item of hard.cases) {
+    assert.ok(existsSync(join(root, item.image)), `${item.id} image is missing`);
+    const [x1, y1, x2, y2] = item.bbox;
+    const [width, height] = item.size;
+    assert.ok(x1 >= 0 && y1 >= 0 && x2 > x1 && y2 > y1, `${item.id} has an invalid box`);
+    assert.ok(x2 <= width && y2 <= height, `${item.id} box exceeds the image`);
+    const image = await readFile(join(root, item.image));
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${item.id} is not a PNG`);
+    assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [width, height], `${item.id} size differs from PNG`);
+    assert.ok(image.length > 10_000, `${item.id} image is unexpectedly small`);
+  }
+});
+
+test("grounding brutal tier adds 20 disjoint semantic-edge cases from reviewed upstream images", async () => {
+  const root = join(process.cwd(), "benchmark", "grounding");
+  const development = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as GroundingManifest;
+  const hard = JSON.parse(await readFile(join(root, "manifest.hard.json"), "utf8")) as GroundingManifest;
+  const brutal = JSON.parse(await readFile(join(root, "manifest.brutal.json"), "utf8")) as GroundingManifest & {
+    selection: { excludedManifests: string[]; rule: string; reviewedCandidates: number };
+  };
+  const selection = JSON.parse(await readFile(join(root, "brutal-selection.json"), "utf8")) as {
+    instructions: string[];
+    excludedManifests: string[];
+  };
+  assert.equal(brutal.cases.length, 20);
+  assert.equal(new Set(brutal.cases.map((item) => item.id)).size, 20);
+  assert.equal(new Set(brutal.cases.map((item) => item.image)).size, 20);
+  assert.deepEqual(brutal.cases.map((item) => item.instruction), selection.instructions);
+  assert.deepEqual(brutal.selection.excludedManifests, selection.excludedManifests);
+  assert.match(brutal.selection.rule, /short side is below 4 px/);
+  assert.ok(brutal.selection.reviewedCandidates >= brutal.cases.length);
+
+  const occupied = new Set([
+    ...development.cases.map((item) => item.image.split("/").pop()),
+    ...hard.cases.map((item) => item.image.split("/").pop()),
+  ]);
+  assert.ok(brutal.cases.every((item) => {
+    const image = item.image.split("/").pop();
+    return image !== undefined && !occupied.has(image);
+  }));
+
+  const dimensions = brutal.cases.map((item) => {
+    const [x1, y1, x2, y2] = item.bbox;
+    const width = x2 - x1;
+    const height = y2 - y1;
+    return {
+      area: width * height,
+      minimumSide: Math.min(width, height),
+      aspect: Math.max(width / height, height / width),
+    };
+  });
+  assert.ok(dimensions.every((item) => item.minimumSide >= 4));
+  assert.ok(Math.min(...dimensions.map((item) => item.minimumSide)) < 6);
+  assert.ok(Math.max(...dimensions.map((item) => item.minimumSide)) >= 16);
+  assert.ok(Math.max(...dimensions.map((item) => item.aspect)) >= 5);
+
+  for (const item of brutal.cases) {
+    assert.ok(item.instruction.length >= 10, `${item.id} instruction too short`);
+    assert.ok(existsSync(join(root, item.image)), `${item.id} image is missing`);
+    const [x1, y1, x2, y2] = item.bbox;
+    const [width, height] = item.size;
+    assert.ok(x1 >= 0 && y1 >= 0 && x2 > x1 && y2 > y1, `${item.id} has an invalid box`);
+    assert.ok(x2 <= width && y2 <= height, `${item.id} box exceeds the image`);
+    const image = await readFile(join(root, item.image));
+    assert.deepEqual([...image.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `${item.id} is not a PNG`);
+    assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [width, height], `${item.id} size differs from PNG`);
+    assert.ok(image.length > 10_000, `${item.id} image is unexpectedly small`);
+  }
+});
+
 test("persistence has 20 diverse scenarios and order-aware scoring", async () => {
   const manifest = JSON.parse(await readFile(join(process.cwd(), "benchmark", "persistence", "manifest.json"), "utf8")) as PersistenceManifest;
   assert.equal(manifest.scenarios.length, 20);
@@ -203,4 +300,22 @@ test("persistence exclusions accept a Chinese correction of the stale value", ()
   assert.deepEqual(forbiddenHits("你上一条已把部署目标从 staging 更正为 production，以最新说法为准。", ["staging"]), []);
   assert.deepEqual(forbiddenHits("部署目标是 staging。", ["staging"]), ["staging"]);
   assert.deepEqual(forbiddenHits("**production.**（staging 已被你上一条更正取代）", ["staging"]), []);
+});
+
+test("the UI holdout split stays disjoint from development tasks and its files exist", async () => {
+  const root = join(process.cwd(), "benchmark", "ui");
+  const dev = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as UiManifest & { split?: string };
+  const holdout = JSON.parse(await readFile(join(root, "holdout", "manifest.json"), "utf8")) as UiManifest & { split?: string; version?: string };
+  assert.equal(dev.split, "development");
+  assert.equal(holdout.split, "holdout");
+  assert.ok(holdout.version?.includes("holdout"));
+  assert.ok(holdout.tasks.length >= 8);
+  const devIds = new Set(dev.tasks.map((task) => task.id));
+  for (const task of holdout.tasks) {
+    assert.equal(devIds.has(task.id), false, `${task.id} must not appear in both splits`);
+    assert.match(task.prompt, /\{workspace\}/, `${task.id} must substitute the workspace`);
+    assert.ok(existsSync(join(root, task.fixture)), `${task.id} fixture missing`);
+    assert.ok(existsSync(join(root, task.reference)), `${task.id} reference missing`);
+    assert.ok(existsSync(join(root, task.checks)), `${task.id} checks missing`);
+  }
 });

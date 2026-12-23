@@ -18,6 +18,7 @@ const documentPairs = [
   ["docs/usage/agent-tools-mcp.md", "docs/usage/agent-tools-mcp.zh-CN.md"],
   ["docs/usage/agent-exec-mcp.md", "docs/usage/agent-exec-mcp.zh-CN.md"],
   ["docs/usage/tools-settings.md", "docs/usage/tools-settings.zh-CN.md"],
+  ["docs/usage/workbench.md", "docs/usage/workbench.zh-CN.md"],
   ["docs/architecture/agent-runtime-convergence.md", "docs/architecture/agent-runtime-convergence.zh-CN.md"],
   ["docs/engineering/optimizations.md", "docs/engineering/optimizations.zh-CN.md"],
   ["docs/engineering/optimization-results.md", "docs/engineering/optimization-results.zh-CN.md"],

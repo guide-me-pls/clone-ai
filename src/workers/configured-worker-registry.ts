@@ -34,6 +34,8 @@ export async function createConfiguredAgentRegistry(
       dataDirectory: options.dataDirectory,
       workspacePath: options.workspacePath,
       failureCatalog: options.failureCatalog,
+      ...(agent.modelProfileId === undefined ? {} : { modelProfileId: agent.modelProfileId }),
+      ...(agent.effort === undefined ? {} : { effort: agent.effort }),
     }));
   return new StaticAgentRegistry(adapters);
 }

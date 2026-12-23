@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temperature converter</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  label { display: block; margin-top: 1rem; }
+</style>
+</head>
+<body>
+  <main>
+    <label for="celsius">Celsius</label>
+    <input id="celsius" type="number" step="any" />
+    <label for="fahrenheit">Fahrenheit</label>
+    <input id="fahrenheit" type="number" step="any" />
+    <p id="converter-status"></p>
+  </main>
+  <script>
+    const celsius = document.getElementById("celsius");
+    const fahrenheit = document.getElementById("fahrenheit");
+    const status = document.getElementById("converter-status");
+    const round = (value) => Math.round(value * 10) / 10;
+    const toF = (value) => round(value * 9 / 5 + 32);
+    const toC = (value) => round((value - 32) * 5 / 9);
+
+    celsius.addEventListener("input", () => {
+      if (celsius.value.trim() === "" || !Number.isFinite(Number(celsius.value))) {
+        fahrenheit.value = "";
+        status.textContent = "Enter a number";
+        return;
+      }
+      fahrenheit.value = String(toF(Number(celsius.value)));
+      status.textContent = "Converted";
+    });
+    fahrenheit.addEventListener("input", () => {
+      if (fahrenheit.value.trim() === "" || !Number.isFinite(Number(fahrenheit.value))) {
+        celsius.value = "";
+        status.textContent = "Enter a number";
+        return;
+      }
+      celsius.value = String(toC(Number(fahrenheit.value)));
+      status.textContent = "Converted";
+    });
+  </script>
+</body>
+</html>

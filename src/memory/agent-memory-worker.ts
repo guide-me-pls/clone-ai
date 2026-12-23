@@ -26,6 +26,7 @@ import type { Evidence, MemoryCandidate, MemorySensitivity, MemoryType } from ".
 import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import type { MemoryWorker, PendingMemoryJob } from "./memory-pipeline.ts";
 import { evidenceRecordsFailure, hasDurableMemoryText } from "./memory-hygiene.ts";
+import { outcomePromptLines } from "./task-outcome.ts";
 import { completeWithNativeEndpoint } from "./synthesized-recall.ts";
 
 export interface AgentMemoryWorkerOptions {
@@ -35,6 +36,8 @@ export interface AgentMemoryWorkerOptions {
   dataDirectory?: string;
   /** Hard cap on candidates per task. 每个任务候选条数上限。 */
   maxCandidates?: number;
+  /** The owner's configured reasoning effort for the mining call. 提炼调用使用的所有者配置推理强度。 */
+  effort?: string;
 }
 
 const MEMORY_TYPES = new Set<MemoryType>(["fact", "preference", "procedure", "decision", "commitment"]);
@@ -43,11 +46,14 @@ const SENSITIVITIES = new Set<MemorySensitivity>(["public", "private", "secret"]
 export class AgentMemoryWorker implements MemoryWorker {
   readonly #complete: (prompt: string) => Promise<string>;
   readonly #maxCandidates: number;
+  readonly #effort: string | undefined;
 
   constructor(options: AgentMemoryWorkerOptions = {}) {
     const dataDirectory = options.dataDirectory;
+    this.#effort = options.effort;
     this.#complete = options.complete ?? (async (prompt) => completeWithNativeEndpoint(prompt, {
       fallback: dataDirectory === undefined ? {} : await readPersistedMainAgentEndpoint(dataDirectory),
+      ...(this.#effort === undefined ? {} : { effort: this.#effort }),
     }));
     this.#maxCandidates = options.maxCandidates ?? 3;
   }
@@ -80,6 +86,7 @@ export function miningPrompt(job: PendingMemoryJob): string {
     const locator = item.locator === undefined ? "" : ` (${item.locator})`;
     return `- ${item.id}: [${item.kind}]${failure} ${item.summary}${locator}`;
   }).join("\n");
+  const outcomeLines = job.outcomeContext === undefined ? [] : outcomePromptLines(job.outcomeContext);
   return [
     "You are the memory miner for Clone AI. Extract durable memory candidates from the task evidence below.",
     "Answer with JSON only (an array of at most 3 objects, no prose, no code fence) to out/candidates.json: the worker writes that file from your answer.",
@@ -109,6 +116,11 @@ export function miningPrompt(job: PendingMemoryJob): string {
     ] : []),
     "",
     `Parent task: ${job.task.objective}`,
+    ...(outcomeLines.length === 0 ? [] : [
+      "",
+      "How the run ended (context only; cite evidence ids below, never these lines):",
+      ...outcomeLines,
+    ]),
     "Evidence:",
     evidenceLines || "- (none)",
   ].join("\n");

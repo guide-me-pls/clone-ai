@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 import { gradeProbe } from "./grade.mjs";
@@ -69,18 +70,16 @@ function invoke(prompt, workspace) {
   return runCall(call, workspace);
 }
 
-function runCall(call, workspace) {
-  return new Promise((resolveRun) => {
-    const started = Date.now();
-    const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv(call.env), stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-8000); };
-    child.stdout.on("data", collect);
-    child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 190_000);
-    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output, durationMs: Date.now() - started }); });
-    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message, durationMs: Date.now() - started }); });
-  });
+async function runCall(call, workspace) {
+  const started = Date.now();
+  const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv(call.env), stdio: ["ignore", "pipe", "pipe"] });
+  const result = await runChildToEnd(child, { timeoutMs: 190_000, tailChars: 8_000 });
+  return {
+    code: result.code,
+    output: result.error === undefined ? result.output : `${result.output}\n${result.error}`,
+    durationMs: Date.now() - started,
+    timedOut: result.timedOut,
+  };
 }
 
 const results = [];
@@ -110,6 +109,7 @@ for (const probe of probes) {
         passed: grade.passed,
         grade,
         durationMs: run.durationMs,
+        timedOut: run.timedOut,
         filesChanged: changed,
         replyTail: run.output.slice(-400),
       });
@@ -138,6 +138,7 @@ for (const probe of probes) {
 const consistency = consistencyOf(runsByProbe);
 const dimensions = summarizeDimensions(results.flatMap((result) => [
   { dimension: "accuracy", passed: result.passed },
+  { dimension: "timeout", passed: !result.timedOut },
   { dimension: result.dimension, passed: result.passed },
 ]));
 const passedCount = results.filter((result) => result.passed).length;
@@ -153,6 +154,8 @@ await writeFile(path, `${JSON.stringify(redactLocalPaths({
   consistency,
   passed: passedCount,
   total: results.length,
+  timeoutCount: results.filter((result) => result.timedOut).length,
+  timeoutRate: results.filter((result) => result.timedOut).length / results.length,
   interval,
   firstAttemptInterval: firstInterval,
 }), null, 2)}\n`, "utf8");

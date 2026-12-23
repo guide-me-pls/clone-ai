@@ -71,6 +71,7 @@ import {
   RUN_RECORD_VERSION,
   samplingRecord,
   taskSetVersion,
+  type SamplingRecord,
   type RunCell,
   type RunRecord,
   type RunSample,
@@ -106,6 +107,10 @@ checker over state decides pass or fail.
   --model <id>         model id; default CLONE_AI_BENCH_MAIN_MODEL, then
                        CLONE_AI_NATIVE_MODEL, then deepseek/deepseek-v4.1-flash
   --baseline <file>    compare with an earlier run record; the exit code is the decision
+  --allow-different-model
+                       compare with a baseline from another model or another
+                       sampling; the report names both, and the exit code is
+                       not a regression gate
   --label <name>       mark an exploratory run: exit 0 unless the harness failed
   --allow-dirty        run on a tree with uncommitted changes (recorded as dirty: true)
   --out <dir>          where to write the record (default benchmark/results/owner); the run's
@@ -801,11 +806,14 @@ function aggregateCell(samples: readonly OwnerSample[]): RunCell {
 }
 
 /** The planned record a baseline is checked against, before any sample is paid for. 任何样本付费之前，用来核对基线的计划记录。 */
-export function plannedRecord(options: RunnerOptions, git: { gitCommit: string; dirty: boolean }, taskSet: string): RunRecord {
+export function plannedRecord(options: RunnerOptions, git: { gitCommit: string; dirty: boolean }, taskSet: string, sampling: SamplingRecord = samplingRecord()): RunRecord {
   return {
     ranAt: new Date().toISOString(),
     model: options.model,
     endpoint: options.baseUrl,
+    effort: sampling.effort,
+    temperature: sampling.temperature,
+    seed: sampling.seed,
     taskSetVersion: taskSet,
     repeat: options.repeat,
     tasks: options.tasks.map(toRunTask),
@@ -826,18 +834,19 @@ export interface RunOutcome {
 }
 
 /** Run the selected tasks to completion or to the cap, print the report, write the record. 把选中的任务跑到结束或上限，打印报告，写出记录。 */
-export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: string; dirty: boolean }; taskSet: string; label?: string; baselinePath?: string; out: string; resultsName: string }): Promise<RunOutcome> {
+export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: string; dirty: boolean }; taskSet: string; label?: string; baselinePath?: string; allowDifferentModel?: boolean; out: string; resultsName: string }): Promise<RunOutcome> {
   const sink = options.log ?? ((line: string) => console.log(line));
   const records: OwnerSample[] = [];
   const cells: RunCell[] = [];
   let capped = false;
+  const sampling = samplingRecord();
   let baseline: RunRecord | undefined;
   if (options.baselinePath !== undefined) {
     baseline = await loadRunRecord(options.baselinePath);
     if ((baseline as OwnerRunRecord).partial !== undefined) {
       throw new Error(`the baseline ${options.baselinePath} is a partial record (${(baseline as OwnerRunRecord).partial!.samplesRecorded} of ${(baseline as OwnerRunRecord).partial!.samplesPlanned} samples; its run was interrupted), so it cannot gate a change`);
     }
-    checkCompatible(baseline, plannedRecord(options, options.git, options.taskSet), options.baselinePath);
+    checkCompatible(baseline, plannedRecord(options, options.git, options.taskSet, sampling), options.baselinePath, { allowDifferentModel: options.allowDifferentModel === true });
   }
   const startedAt = new Date();
   // Two files are kept while the run is in progress, beside the record, in a
@@ -856,7 +865,6 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     appendFileSync(logPath, `${line}\n`, "utf8");
     sink(line);
   };
-  const sampling = samplingRecord();
   const head = (at: Date): OwnerRunRecord => ({
     recordVersion: RUN_RECORD_VERSION,
     ranAt: at.toISOString(),
@@ -979,10 +987,21 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
   };
   let decision: RunRecord["decision"];
   if (baseline !== undefined) {
-    const comparison = compareRecords(baseline, record, {}, options.baselinePath!);
+    const comparison = compareRecords(baseline, record, {}, options.baselinePath!, { allowDifferentModel: options.allowDifferentModel === true });
     decision = { decision: comparison.decision, difference: comparison.paired.difference, low: comparison.paired.low, high: comparison.paired.high };
     log(`\nBaseline: ${options.baselinePath} (commit ${baseline.gitCommit ?? "unknown"}, model ${baseline.model})`);
     log(`Run:      this run (commit ${options.git.gitCommit}${options.git.dirty ? ", dirty" : ""}, model ${options.model})`);
+    if (options.allowDifferentModel === true) {
+      // A cross-model difference measures the models, not a change in this
+      // system; the exit code below is not a regression gate.
+      // 跨模型的差测的是模型，不是本系统的变化；下面的退出码不是回退门禁。
+      log(
+        `Cross-model comparison: baseline model ${baseline.model} (effort ${baseline.effort ?? "unknown"}, `
+        + `temperature ${baseline.temperature ?? "unknown"}, seed ${baseline.seed ?? "unknown"}) against `
+        + `run model ${options.model} (effort ${sampling.effort}, temperature ${sampling.temperature}, seed ${sampling.seed}). `
+        + "The decision below is not a regression gate.",
+      );
+    }
     for (const line of formatComparison(comparison)) log(line);
   } else {
     decision = { decision: "NO_BASELINE" };
@@ -998,7 +1017,9 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
   } else if (options.label !== undefined) {
     exitCode = 0;
   } else if (baseline !== undefined) {
-    exitCode = decision.decision === "REGRESSION" ? 1 : 0;
+    // A cross-model comparison reports its decision but never gates.
+    // 跨模型比较只报告判定，绝不作为门禁。
+    exitCode = options.allowDifferentModel === true ? 0 : decision.decision === "REGRESSION" ? 1 : 0;
   } else {
     exitCode = records.some((sample) => !sample.passed) ? 1 : 0;
   }
@@ -1048,7 +1069,8 @@ async function main(): Promise<number> {
   const out = resolve(option("--out") ?? join(ownerDirectory, "..", "results", "owner"));
   const baselinePath = option("--baseline");
   const label = option("--label");
-  const options: RunnerOptions & { git: { gitCommit: string; dirty: boolean }; taskSet: string; label?: string; baselinePath?: string; out: string; resultsName: string } = {
+  const allowDifferentModel = process.argv.includes("--allow-different-model");
+  const options: RunnerOptions & { git: { gitCommit: string; dirty: boolean }; taskSet: string; label?: string; baselinePath?: string; allowDifferentModel?: boolean; out: string; resultsName: string } = {
     model,
     baseUrl,
     repeat,
@@ -1061,6 +1083,7 @@ async function main(): Promise<number> {
     taskSet: await ownerTaskSetVersion(tasks),
     ...(label === undefined ? {} : { label }),
     ...(baselinePath === undefined ? {} : { baselinePath }),
+    ...(allowDifferentModel ? { allowDifferentModel: true } : {}),
     out,
     resultsName: "owner",
   };

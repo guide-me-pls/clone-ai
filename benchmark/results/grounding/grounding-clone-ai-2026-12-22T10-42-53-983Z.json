@@ -1,0 +1,154 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 5,
+  "imageTools": true,
+  "manifest": {
+    "name": "clone-grounding-hard",
+    "version": "2026-12-22.osworld-g.hard.20",
+    "split": "hard",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 1
+  },
+  "results": [
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        122,
+        136
+      ],
+      "durationMs": 6670,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[122, 136]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        121,
+        134
+      ],
+      "durationMs": 7224,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[121, 134]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 2,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        122,
+        134
+      ],
+      "durationMs": 5223,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 1,
+      "toolErrors": 0,
+      "tail": "[122, 134]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 3,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        122,
+        137
+      ],
+      "durationMs": 11418,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[122, 137]"
+    },
+    {
+      "task": "2TeQ48aM48-3",
+      "attempt": 4,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        121,
+        153
+      ],
+      "durationMs": 10088,
+      "toolsUsed": [
+        "view_image"
+      ],
+      "toolCallCount": 2,
+      "toolErrors": 0,
+      "tail": "[121, 153]"
+    }
+  ],
+  "hitAt1": 1,
+  "hitAt1Interval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.8,
+  "attemptInterval": {
+    "passed": 4,
+    "total": 5,
+    "rate": 0.8,
+    "low": 0.37553462976252533,
+    "high": 0.9637758913675698,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 1,
+  "toolCallRate": 1,
+  "averageToolCalls": 1.6,
+  "toolErrors": 0,
+  "averageDurationMs": 8125,
+  "p50DurationMs": 7224,
+  "dimensions": {
+    "accuracy": {
+      "passed": 4,
+      "total": 5,
+      "rate": 0.8
+    },
+    "format": {
+      "passed": 5,
+      "total": 5,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "2TeQ48aM48-3",
+        "runs": 5,
+        "passRate": 0.8,
+        "passAll": false
+      }
+    ],
+    "passAllRate": 0,
+    "variance": 0
+  }
+}

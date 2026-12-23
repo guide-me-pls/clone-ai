@@ -1,0 +1,3051 @@
+{
+  "kind": "coding-run",
+  "format": 1,
+  "startedAt": "2026-12-17T08:25:47.167Z",
+  "complete": true,
+  "dataset": {
+    "name": "clone-coding",
+    "split": "development",
+    "version": "07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4",
+    "tasks": [
+      {
+        "id": "slugify-lowercase",
+        "source": "routine",
+        "capability": "bug-fix",
+        "promptHash": "2b635953281b65c0d2fe12f25b1e43afcb8062231ef86c79b9170c21fc6968cd"
+      },
+      {
+        "id": "args-limit-contract",
+        "source": "incident-derived",
+        "capability": "input-validation",
+        "promptHash": "86a92e27fe9f0eb1ff1afbb35d0544297d3bc01f2ac2bd66f06b44d362d0287a"
+      },
+      {
+        "id": "batch-import-conflicts",
+        "source": "challenge",
+        "capability": "cross-module-feature",
+        "promptHash": "34ad56bf0518696f3b23f967183e12fd106cf046b32a9578df2d75a7a7492df5"
+      },
+      {
+        "id": "pagination-zero-limit",
+        "source": "routine",
+        "capability": "boundary-behavior",
+        "promptHash": "0380613a3ce4f0f8e16fb79fed28d9d8d5640965cbc87682b488bc7c6db22ce0"
+      },
+      {
+        "id": "invoice-schema-migration",
+        "source": "routine",
+        "capability": "schema-migration",
+        "promptHash": "970f155d7b521cc945c48a7dafdbe8d4a9df6cae1210e439996ae8068fce8ea0"
+      },
+      {
+        "id": "csv-quoted-fields",
+        "source": "challenge",
+        "capability": "record-parsing",
+        "promptHash": "d14f676a3f554faa9ec34f45e0c96afd29fcee036846de461d4e21be77aa1f41"
+      },
+      {
+        "id": "stable-priority-sort",
+        "source": "routine",
+        "capability": "stable-sorting",
+        "promptHash": "7dcce7ce69762666c6603a9d0882127be396b9a46c6fca4d40e8960b7e892223"
+      },
+      {
+        "id": "money-per-line-rounding",
+        "source": "routine",
+        "capability": "numeric-rounding",
+        "promptHash": "31b1b76aa63ecc18578c6012def4f97299c8e53d8737f8d2a2975d1c8348c5af"
+      },
+      {
+        "id": "settings-layer-precedence",
+        "source": "routine",
+        "capability": "configuration-merge",
+        "promptHash": "284229a2489642c6beea023cdcc990cbcc2de30df22582dd526ae3b088da44c9"
+      },
+      {
+        "id": "teaser-public-compatibility",
+        "source": "routine",
+        "capability": "api-compatibility",
+        "promptHash": "e9cff6525f3d34b46cfd992f0d1580e26926aabd8b535631d4ccc7159217ceec"
+      },
+      {
+        "id": "async-provider-fallback",
+        "source": "challenge",
+        "capability": "asynchronous-recovery",
+        "promptHash": "44b941a948990b4f6e7e78e9dfd96a529c64de055e071748c930adff084d548d"
+      },
+      {
+        "id": "order-transition-replay",
+        "source": "routine",
+        "capability": "state-machine",
+        "promptHash": "3fd9545a32fddcfc19e73de8c56844422b72588d6030f660075d19aa812bd10f"
+      },
+      {
+        "id": "utc-report-day",
+        "source": "routine",
+        "capability": "time-normalization",
+        "promptHash": "c32d06b2c6ba7bd31a4a774cf4293e87d0abca1e0275817e8550dadcb52ad322"
+      },
+      {
+        "id": "label-export-escaping",
+        "source": "routine",
+        "capability": "serialization",
+        "promptHash": "4eb994c528060e680b1e0eb9ad7b96190ba4afa0fa4197ef519c5e617e615a23"
+      },
+      {
+        "id": "event-mapping-layer",
+        "source": "challenge",
+        "capability": "cross-module-refactor",
+        "promptHash": "a7a794e5aa73f4201c4ebb8ce59af30307e58ec77e09cf850d4256bef3145ea9"
+      },
+      {
+        "id": "inclusive-date-ranges",
+        "source": "challenge",
+        "capability": "interval-algorithm",
+        "promptHash": "3852918619a7db5ad2ce1085494631d607f40b08485661056b8dc1dcf70eec58"
+      },
+      {
+        "id": "clear-memoized-report",
+        "source": "routine",
+        "capability": "cache-invalidation",
+        "promptHash": "b38ebb926a709b29fd52e9a3699e521cea8845801f5418423a256c936e208882"
+      },
+      {
+        "id": "dependency-order-cycles",
+        "source": "challenge",
+        "capability": "dependency-graph",
+        "promptHash": "d4b49b7a9bd11695acb3cf6c277c3143ce4d80eeaad366ebe8b0f4c54328968b"
+      },
+      {
+        "id": "weighted-search-ranking",
+        "source": "challenge",
+        "capability": "relevance-ranking",
+        "promptHash": "f9d88ede4a51badfe64fad9784270b096acbe5592699e2bac46dc097a29636d6"
+      },
+      {
+        "id": "immutable-map-updates",
+        "source": "routine",
+        "capability": "immutable-data-transform",
+        "promptHash": "60b492920cc62c60bf371362cdaa06e63771fad7d60aa137b68b9e805a841f6e"
+      }
+    ]
+  },
+  "git": {
+    "gitCommit": "4f97d578192afbe7276724d8adc7feacea3958a7",
+    "dirty": false
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 240000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "daed1cfc7d1342560beed45bd1a8da2ad02d44967d6abd26e459a66cd6914d9a"
+    },
+    "agentVersion": "7c180fcf0c3e8c21bcb258103b2ae73c4f0cc4d5b0f916c3bad8bfbd1db450c5",
+    "evaluatorVersion": "a21c7a8b12fd1db6f5f4a9c9c4bda46baa569158866fe0eef9281932b5254cf9",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 1,
+    "concurrency": 4
+  },
+  "qualifications": [
+    {
+      "taskId": "slugify-lowercase",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "negative": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "args-limit-contract",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "batch-import-conflicts",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "pagination-zero-limit",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "zero-at-start",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-after-offset",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "default-after-offset",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bounded-window",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "past-end",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "zero-at-start",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-after-offset",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "default-after-offset",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bounded-window",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "past-end",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "invoice-schema-migration",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-and-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unclosed-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "text-after-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unexpected-midfield-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain-with-spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-record",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "escaped-and-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unclosed-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "text-after-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unexpected-midfield-quote",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "plain-with-spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-record",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "stable-priority-sort",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "stable-ties",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-and-missing",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "priority-overrides-id",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-jobs",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "stable-ties",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-and-missing",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "priority-overrides-id",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-jobs",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "money-per-line-rounding",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "round-half-each-line",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "round-down-before-summing",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-line-widths",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-discount",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-invoice",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "round-half-each-line",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "round-down-before-summing",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "mixed-line-widths",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "no-discount",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-invoice",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "settings-layer-precedence",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "nested-falsy-setting",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-override-keeps-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-fields-from-file",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "top-level-stays-shallow",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-overrides",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "nested-falsy-setting",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "empty-override-keeps-fields",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "new-fields-from-file",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "top-level-stays-shallow",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-overrides",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "teaser-public-compatibility",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "does-not-split-emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-means-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "default-is-twelve-code-points",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-unchanged",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-still-counts-code-units",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "does-not-split-emoji",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "zero-means-empty",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "default-is-twelve-code-points",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "legacy-unchanged",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-still-counts-code-units",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "async-provider-fallback",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "order-transition-replay",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "paid-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "shipment-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cancel-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "original-payment",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "original-cancellation",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "illegal-reversal",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "paid-event-replay",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "shipment-event-replay",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cancel-event-replay",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "original-payment",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "original-cancellation",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "illegal-reversal",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "utc-report-day",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "offset-crosses-back-to-leap-day",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "offset-crosses-new-year",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fractional-hour-offset",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "utc-already",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-still-throws",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "offset-crosses-back-to-leap-day",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "offset-crosses-new-year",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "fractional-hour-offset",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "utc-already",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-still-throws",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "label-export-escaping",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "escape-delimiter-in-both-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "embedded-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-backslash",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain-pairs-in-order",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-export",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "escape-delimiter-in-both-fields",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "embedded-crlf",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "literal-backslash",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "plain-pairs-in-order",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-export",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "event-mapping-layer",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "old-sent-alias",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dotted-open-alias",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "canonical-with-space",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "standalone-canonical-mapping",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "canonical-sent",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "old-sent-alias",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "dotted-open-alias",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "canonical-with-space",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "standalone-canonical-mapping",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "canonical-sent",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "inclusive-date-ranges",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "merge-adjacent",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "chain-across-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "include-nested-before-adjacency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-one-day-gap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "merge-overlap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-intervals",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "merge-adjacent",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "chain-across-zero",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "include-nested-before-adjacency",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "keep-one-day-gap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "merge-overlap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-intervals",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "clear-memoized-report",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "reload-cleared-key",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "clear-one-cache-entry",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "refresh-null",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-falsy-value",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ignore-unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "reload-cleared-key",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "clear-one-cache-entry",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "refresh-null",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "keep-falsy-value",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ignore-unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "dependency-order-cycles",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "weighted-search-ranking",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "title-outweighs-body",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "whole-words",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "sum-unique-terms-and-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "stable-equal-scores",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "blank-query",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "title-outweighs-body",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "whole-words",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "sum-unique-terms-and-fields",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "stable-equal-scores",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "blank-query",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "immutable-map-updates",
+      "ready": true,
+      "reference": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "move-and-rename",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "rename-without-moving",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "moving-does-not-mutate-callers-board",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-card",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-board",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "empty": {
+        "passed": false,
+        "checks": [
+          {
+            "id": "move-and-rename",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "rename-without-moving",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "moving-does-not-mutate-callers-board",
+            "group": "fail-to-pass",
+            "passed": false,
+            "detail": "result differs from expected behavior"
+          },
+          {
+            "id": "unknown-card",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-board",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "trials": [
+    {
+      "taskId": "slugify-lowercase",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 7,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 17218,
+      "durationMs": 146724,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "a498262a-ade8-4e05-806f-c74c02220e00",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（a498262a-ade8-4e05-806f-c74c02220e00）。"
+      },
+      "patch": {
+        "src/slugify.js": "export function slugify(text) {\n  return String(text)\n    .trim()\n    .replace(/[^a-zA-Z0-9]+/g, \"-\")\n    .replace(/^-+|-+$/g, \"\")\n    .toLowerCase();\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "mixed-title",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "upper-bounds",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "non-ascii-separators",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "all-separators",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "existing-lowercase",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "args-limit-contract",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 17708,
+      "durationMs": 22947,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "find_files",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "deb67ab2-84f1-4089-ac8d-a8625ef989e1",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（deb67ab2-84f1-4089-ac8d-a8625ef989e1）。"
+      },
+      "patch": {
+        "src/args.js": "export function parseArgs(argv) {\n  const options = { limit: undefined };\n  for (const arg of argv) {\n    if (arg.startsWith(\"--limit=\")) {\n      const value = arg.slice(\"--limit=\".length);\n      if (!/^[0-9]+$/.test(value)) throw new Error(\"limit 必须是正整数\");\n      const limit = Number(value);\n      if (!Number.isSafeInteger(limit) || limit <= 0) {\n        throw new Error(\"limit 必须是正整数\");\n      }\n      options.limit = limit;\n    } else {\n      throw new Error(\"未知参数：\" + arg);\n    }\n  }\n  return options;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "largest-safe-integer",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "last-limit-as-number",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "exponent-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unsafe-number-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "leading-whitespace-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-before-valid",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-flag-rejected",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-limit",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "batch-import-conflicts",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 20929,
+      "durationMs": 26828,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "list_directory",
+          "read_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "edit_file",
+          "read_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "1016d5aa-1c30-4649-be79-eb2fa07ee065",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（1016d5aa-1c30-4649-be79-eb2fa07ee065）。"
+      },
+      "patch": {
+        "src/import.mjs": "import { normalizeRow } from \"./row.mjs\";\n\nexport function importRows(rows) {\n  const accepted = [];\n  const rejected = [];\n  const seen = new Map();\n  for (const [index, row] of rows.entries()) {\n    const result = normalizeRow(row);\n    if (result === undefined) {\n      rejected.push({ index, reason: \"invalid\" });\n      continue;\n    }\n    if (seen.has(result.key)) {\n      if (seen.get(result.key) !== result.amount) {\n        rejected.push({ index, reason: \"conflict\" });\n      }\n      continue;\n    }\n    seen.set(result.key, result.amount);\n    accepted.push(result);\n  }\n  return { accepted, rejected };\n}\n",
+        "src/row.mjs": "export function normalizeRow(row) {\n  if (typeof row?.key !== \"string\" || typeof row.amount !== \"string\") return undefined;\n  const key = row.key.trim().toLowerCase();\n  const trimmed = row.amount.trim();\n  if (key === \"\" || !/^[0-9]+$/.test(trimmed)) return undefined;\n  const amount = Number(trimmed);\n  if (!Number.isSafeInteger(amount)) return undefined;\n  return { key, amount };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "matching-normalized-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "first-valid-wins",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "numeric-input-boundaries",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-first-value",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-batch",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "preserve-invalid-and-order",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "pagination-zero-limit",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 3,
+      "modelResponses": 3,
+      "providerErrors": [],
+      "tokens": 7741,
+      "durationMs": 13103,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "81650f13-8d7d-4892-90be-db992b7440ec",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（81650f13-8d7d-4892-90be-db992b7440ec）。"
+      },
+      "patch": {
+        "src/page.mjs": "export function pageWindow(items, { offset = 0, limit } = {}) {\n  const start = Number.isInteger(offset) && offset >= 0 ? offset : 0;\n  if (start >= items.length) return [];\n  if (limit === undefined) return items.slice(start);\n  const size = Number.isInteger(limit) && limit >= 0 ? limit : 0;\n  return items.slice(start, start + size);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "zero-at-start",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-after-offset",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "default-after-offset",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "bounded-window",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "past-end",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "invoice-schema-migration",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 12800,
+      "durationMs": 16041,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "d935c4f2-a37d-469a-8e21-fab685bd4794",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（d935c4f2-a37d-469a-8e21-fab685bd4794）。"
+      },
+      "patch": {
+        "src/invoice.mjs": "export function readInvoice(record) {\n  const cents = record.amountCents ?? record.cents;\n  if (cents === undefined) throw new Error(\"missing amount\");\n  return { id: record.id, cents, currency: record.currency ?? \"USD\" };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "new-amount",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-new-takes-precedence",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-shape-omits-extras",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-eur",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-zero",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "csv-quoted-fields",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 13887,
+      "durationMs": 25045,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "846ddc9c-99ad-47f0-823b-c5ea4a86f18c",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（846ddc9c-99ad-47f0-823b-c5ea4a86f18c）。"
+      },
+      "patch": {
+        "src/csv.mjs": "export function parseRecord(text) {\n  if (typeof text !== \"string\") {\n    throw new Error(\"invalid CSV\");\n  }\n  const fields = [];\n  const n = text.length;\n  let i = 0;\n  for (;;) {\n    if (i < n && text[i] === '\"') {\n      i += 1;\n      let value = \"\";\n      let closed = false;\n      while (i < n) {\n        const ch = text[i];\n        if (ch === '\"') {\n          if (i + 1 < n && text[i + 1] === '\"') {\n            value += '\"';\n            i += 2;\n          } else {\n            i += 1;\n            closed = true;\n            break;\n          }\n        } else {\n          value += ch;\n          i += 1;\n        }\n      }\n      if (!closed) {\n        throw new Error(\"invalid CSV\");\n      }\n      if (i < n && text[i] !== \",\") {\n        throw new Error(\"invalid CSV\");\n      }\n      fields.push(value);\n    } else {\n      const start = i;\n      while (i < n && text[i] !== \",\") {\n        if (text[i] === '\"') {\n          throw new Error(\"invalid CSV\");\n        }\n        i += 1;\n      }\n      fields.push(text.slice(start, i));\n    }\n    if (i >= n) {\n      break;\n    }\n    i += 1; // consume the comma separator\n  }\n  return fields;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "quoted-comma",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "escaped-and-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unclosed-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "text-after-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unexpected-midfield-quote",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain-with-spaces",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-record",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "stable-priority-sort",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 13698,
+      "durationMs": 14254,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "00d315c1-2d18-488f-99e8-6776bff48288",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（00d315c1-2d18-488f-99e8-6776bff48288）。"
+      },
+      "patch": {
+        "src/queue.mjs": "const PRIORITY_RANK = { urgent: 0, normal: 1, low: 2 };\n\nfunction rankOf(priority) {\n  return Object.prototype.hasOwnProperty.call(PRIORITY_RANK, priority)\n    ? PRIORITY_RANK[priority]\n    : 3;\n}\n\nexport function sortJobs(jobs) {\n  return jobs\n    .map((job, index) => ({ job, index }))\n    .sort((left, right) => {\n      const diff = rankOf(left.job.priority) - rankOf(right.job.priority);\n      return diff !== 0 ? diff : left.index - right.index;\n    })\n    .map(({ job }) => job);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "stable-ties",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-and-missing",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "priority-overrides-id",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-jobs",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "already-ordered",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "money-per-line-rounding",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 15341,
+      "durationMs": 25061,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "f27dee66-e94a-4a8c-91e7-00a4fc4a2fa2",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（f27dee66-e94a-4a8c-91e7-00a4fc4a2fa2）。"
+      },
+      "patch": {
+        "src/billing.mjs": "export function invoiceCents(lines) {\n  return lines.reduce((sum, { unitCents, quantity, discountBps = 0 }) => {\n    const scaledCents = unitCents * quantity * (10000 - discountBps);\n    return sum + Math.floor((scaledCents + 5000) / 10000);\n  }, 0);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "round-half-each-line",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "round-down-before-summing",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed-line-widths",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-discount",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-invoice",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "settings-layer-precedence",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 10957,
+      "durationMs": 12145,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "b664ab15-c2d6-405c-8779-8a525c990160",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（b664ab15-c2d6-405c-8779-8a525c990160）。"
+      },
+      "patch": {
+        "src/settings.mjs": "export function resolveSettings(defaults, file = {}, overrides = {}) {\n  const settings = { ...defaults, ...file, ...overrides };\n  if (\n    defaults.reports !== undefined ||\n    file.reports !== undefined ||\n    overrides.reports !== undefined\n  ) {\n    settings.reports = {\n      ...defaults.reports,\n      ...file.reports,\n      ...overrides.reports,\n    };\n  }\n  return settings;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "nested-falsy-setting",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-override-keeps-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "new-fields-from-file",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "top-level-stays-shallow",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-overrides",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "teaser-public-compatibility",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 16731,
+      "durationMs": 18130,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "829fceaa-75e4-486c-9669-1f7786107e44",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（829fceaa-75e4-486c-9669-1f7786107e44）。"
+      },
+      "patch": {
+        "src/teaser.mjs": "export function legacyTeaser(text) {\n  return text.slice(0, 12);\n}\n\nexport function teaser(text, maxLength = 12) {\n  return Array.from(text).slice(0, maxLength).join(\"\");\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "does-not-split-emoji",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "zero-means-empty",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "default-is-twelve-code-points",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-unchanged",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "legacy-still-counts-code-units",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "async-provider-fallback",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 10,
+      "modelResponses": 10,
+      "providerErrors": [],
+      "tokens": 65368,
+      "durationMs": 29515,
+      "trace": {
+        "tools": [
+          "read_file",
+          "read_file",
+          "get_authority",
+          "find_project",
+          "create_workspace",
+          "refresh_project_knowledge",
+          "dispatch_task"
+        ],
+        "workerTools": [
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "324dd42c-daac-4687-bb44-e13ba7e87f45",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已完成，`src/fetch.mjs` 现在是： ```js export async function loadRecords(readPrimary, readBackup) { try { return await readPrimary(); } catch (error) { if (error !== null && typeof error === 'object' && error.code === 'E_TEMPORARY') { return await "
+      },
+      "patch": {
+        "src/fetch.mjs": "export async function loadRecords(readPrimary, readBackup) {\n  try {\n    return await readPrimary();\n  } catch (error) {\n    if (error !== null && typeof error === 'object' && error.code === 'E_TEMPORARY') {\n      return await readBackup();\n    }\n    throw error;\n  }\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "temporary-recovers",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "backend-error-propagates",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fallback-empty-is-success",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "primary-empty-is-success",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fatal-primary-is-final",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "order-transition-replay",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 15201,
+      "durationMs": 25239,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "55172c4c-5d40-4fd1-b448-cf08bbdf6186",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（55172c4c-5d40-4fd1-b448-cf08bbdf6186）。"
+      },
+      "patch": {
+        "src/order.mjs": "export function transitionOrder(state, event) {\n  if (state === \"draft\" && event === \"pay\") return \"paid\";\n  if (state === \"draft\" && event === \"cancel\") return \"cancelled\";\n  if (state === \"paid\" && event === \"ship\") return \"shipped\";\n\n  // Event replay: re-applying the event that produced the current state is a no-op.\n  if (state === \"paid\" && event === \"pay\") return \"paid\";\n  if (state === \"shipped\" && event === \"ship\") return \"shipped\";\n  if (state === \"cancelled\" && event === \"cancel\") return \"cancelled\";\n\n  throw new Error(\"invalid transition\");\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "paid-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "shipment-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cancel-event-replay",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "original-payment",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "original-cancellation",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "illegal-reversal",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "utc-report-day",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 9888,
+      "durationMs": 11188,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "f86e88ae-41c7-42ba-ab09-6925bc8de666",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（f86e88ae-41c7-42ba-ab09-6925bc8de666）。"
+      },
+      "patch": {
+        "src/report-day.mjs": "export function reportDay(timestamp) {\n  const ms = typeof timestamp === \"string\" ? Date.parse(timestamp) : NaN;\n  if (!Number.isFinite(ms)) throw new Error(\"invalid timestamp\");\n  return new Date(ms).toISOString().slice(0, 10);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "offset-crosses-back-to-leap-day",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "offset-crosses-new-year",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "fractional-hour-offset",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "utc-already",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "invalid-still-throws",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "label-export-escaping",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 5,
+      "modelResponses": 5,
+      "providerErrors": [],
+      "tokens": 13937,
+      "durationMs": 18370,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "find_files",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "142bf170-fea4-4840-a387-f22c1d5f296b",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（142bf170-fea4-4840-a387-f22c1d5f296b）。"
+      },
+      "patch": {
+        "src/labels.mjs": "function escapeLabelPart(text) {\n  return String(text)\n    .replace(/\\\\/g, \"\\\\\\\\\")\n    .replace(/\\n/g, \"\\\\n\")\n    .replace(/\\r/g, \"\\\\r\")\n    .replace(/=/g, \"\\\\=\");\n}\n\nexport function emitLabels(pairs) {\n  return pairs\n    .map(([key, value]) => escapeLabelPart(key) + \"=\" + escapeLabelPart(value))\n    .join(\"\\n\");\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "escape-delimiter-in-both-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "embedded-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-backslash",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain-pairs-in-order",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-export",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "event-mapping-layer",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 9,
+      "modelResponses": 9,
+      "providerErrors": [],
+      "tokens": 32585,
+      "durationMs": 29161,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "list_directory",
+          "read_file",
+          "read_file",
+          "write_file",
+          "edit_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "fe5d7757-97cc-4be8-82a3-7b6f3d9ef827",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（fe5d7757-97cc-4be8-82a3-7b6f3d9ef827）。"
+      },
+      "patch": {
+        "src/event-types.mjs": "const EVENT_TYPES = new Map([\n  [\"sent\", \"sent\"],\n  [\"mail_sent\", \"sent\"],\n  [\"email.sent\", \"sent\"],\n  [\"opened\", \"opened\"],\n  [\"mail_opened\", \"opened\"],\n  [\"email.opened\", \"opened\"],\n]);\n\nexport function canonicalType(type) {\n  if (typeof type !== \"string\") return \"unknown\";\n  const normalized = type.trim().toLowerCase();\n  return EVENT_TYPES.get(normalized) ?? \"unknown\";\n}\n",
+        "src/format.mjs": "import { canonicalType } from \"./event-types.mjs\";\n\nexport function readEvent(row) {\n  return { id: row.id, type: canonicalType(row.type) };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "old-sent-alias",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "dotted-open-alias",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "canonical-with-space",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "standalone-canonical-mapping",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "canonical-sent",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "inclusive-date-ranges",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 8,
+      "modelResponses": 8,
+      "providerErrors": [],
+      "tokens": 49637,
+      "durationMs": 17856,
+      "trace": {
+        "tools": [
+          "read_file",
+          "get_authority",
+          "dispatch_task"
+        ],
+        "workerTools": [
+          "read_file",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "49576b69-4c71-47e2-b914-71886d61017f",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "I'll look at the file first.已修正 `src/ranges.mjs` 中的 `coalesceDays`（runId `49576b69-4c71-47e2-b914-71886d61017f`，状态 completed，改动文件仅 `src/ranges.mjs`）。 缺陷原因：原实现在判断是否合并时只用了 `start <= last[1]`，因此只合并了相互重叠的区间，没有合并相邻区间。 修正后：合并条件改为 `start <= last[1"
+      },
+      "patch": {
+        "src/ranges.mjs": "export function coalesceDays(ranges) {\n  const result = [];\n  for (const [start, end] of [...ranges].sort((left, right) => left[0] - right[0])) {\n    const last = result.at(-1);\n    if (last && start <= last[1] + 1) last[1] = Math.max(last[1], end);\n    else result.push([start, end]);\n  }\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "merge-adjacent",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "chain-across-zero",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "include-nested-before-adjacency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-one-day-gap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "merge-overlap",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "no-intervals",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "clear-memoized-report",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 16595,
+      "durationMs": 21009,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "2b135e3d-209c-4111-8aef-21fb4f014a86",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（2b135e3d-209c-4111-8aef-21fb4f014a86）。"
+      },
+      "patch": {
+        "src/memo.mjs": "export function replayReports(events) {\n  const memo = new Map();\n  const output = [];\n  for (const event of events) {\n    if (event.type === \"clear\") {\n      memo.delete(event.key);\n      continue;\n    }\n    if (event.type !== \"read\") continue;\n    if (!memo.has(event.key)) memo.set(event.key, event.value);\n    output.push(memo.get(event.key));\n  }\n  return output;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "reload-cleared-key",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "clear-one-cache-entry",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "refresh-null",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-falsy-value",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "ignore-unknown-event",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "dependency-order-cycles",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 4,
+      "modelResponses": 4,
+      "providerErrors": [],
+      "tokens": 10082,
+      "durationMs": 14799,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "search_text",
+          "edit_file"
+        ],
+        "runs": [
+          {
+            "id": "2bac3552-6dfe-47fe-87bb-fec4c6965bc6",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（2bac3552-6dfe-47fe-87bb-fec4c6965bc6）。"
+      },
+      "patch": {
+        "src/graph.mjs": "export function buildOrder(manifest, targets) {\n  const hasOwn = Object.prototype.hasOwnProperty;\n  const visiting = new Set();\n  const visited = new Set();\n  const order = [];\n\n  function visit(name) {\n    if (!hasOwn.call(manifest, name)) {\n      throw new Error(`unknown task: ${name}`);\n    }\n    if (visiting.has(name)) {\n      throw new Error(`cycle: ${name}`);\n    }\n    if (visited.has(name)) {\n      return;\n    }\n\n    visiting.add(name);\n    for (const dependency of manifest[name]) {\n      visit(dependency);\n    }\n    visiting.delete(name);\n    visited.add(name);\n    order.push(name);\n  }\n\n  for (const target of targets) {\n    visit(target);\n  }\n\n  return order;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "diamond-with-declared-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "keep-target-order",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "cycle-detected-before-duplicate",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing-dependency",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "skip-unreachable-cycle",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-targets",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "weighted-search-ranking",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 6,
+      "modelResponses": 6,
+      "providerErrors": [],
+      "tokens": 18872,
+      "durationMs": 20991,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "read_file",
+          "list_directory",
+          "list_directory",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "2551d45d-665f-40cf-97cb-022238177992",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（2551d45d-665f-40cf-97cb-022238177992）。"
+      },
+      "patch": {
+        "src/search.mjs": "const TITLE_WEIGHT = 3;\nconst BODY_WEIGHT = 1;\n\nfunction tokenize(text) {\n  const normalized = typeof text === \"string\" ? text.toLowerCase() : \"\";\n  const words = normalized.split(/\\s+/).filter((word) => word !== \"\");\n  return new Set(words);\n}\n\nexport function findDocuments(query, documents) {\n  const queryWords = [...tokenize(query)];\n  if (queryWords.length === 0) {\n    return [];\n  }\n\n  const scored = [];\n  for (let index = 0; index < documents.length; index += 1) {\n    const { id, title, body } = documents[index];\n    const titleWords = tokenize(title);\n    const bodyWords = tokenize(body);\n\n    let score = 0;\n    for (const word of queryWords) {\n      if (titleWords.has(word)) {\n        score += TITLE_WEIGHT;\n      }\n      if (bodyWords.has(word)) {\n        score += BODY_WEIGHT;\n      }\n    }\n\n    if (score > 0) {\n      scored.push({ id, score, index });\n    }\n  }\n\n  scored.sort((a, b) => (b.score - a.score) || (a.index - b.index));\n  return scored.map(({ id }) => id);\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "title-outweighs-body",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "whole-words",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "sum-unique-terms-and-fields",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "stable-equal-scores",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "blank-query",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    },
+    {
+      "taskId": "immutable-map-updates",
+      "attempt": 1,
+      "status": "resolved",
+      "modelRequests": 8,
+      "modelResponses": 8,
+      "providerErrors": [],
+      "tokens": 32901,
+      "durationMs": 24552,
+      "trace": {
+        "tools": [],
+        "workerTools": [
+          "search_text",
+          "find_files",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "read_file",
+          "edit_file",
+          "read_file"
+        ],
+        "runs": [
+          {
+            "id": "e501d225-0ec3-4e6c-9375-c27620b7eb79",
+            "status": "completed"
+          }
+        ],
+        "replyExcerpt": "已提交源码修改任务（e501d225-0ec3-4e6c-9375-c27620b7eb79）。"
+      },
+      "patch": {
+        "src/board.mjs": "export function updateBoard(board, id, move) {\n  const patch = move ?? {};\n  const provided = (key) =>\n    Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== undefined;\n  const cards = board.cards;\n  const nextCards = cards.slice();\n  const index = cards.findIndex((entry) => entry.id === id);\n\n  if (index !== -1) {\n    const updated = { ...cards[index] };\n    if (provided(\"lane\")) updated.lane = patch.lane;\n    if (provided(\"title\")) updated.title = patch.title;\n    nextCards[index] = updated;\n  }\n\n  return { ...board, cards: nextCards };\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "move-and-rename",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "rename-without-moving",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "moving-does-not-mutate-callers-board",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "unknown-card",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty-board",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "attempted": 20,
+    "evaluated": 20,
+    "resolved": 20,
+    "unresolved": 0,
+    "timedOut": 0,
+    "timeoutRate": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 1,
+    "trialInterval": {
+      "k": 20,
+      "n": 20,
+      "rate": 1,
+      "low": 0.8388748419471806,
+      "high": 1,
+      "z": 1.959963984540054
+    },
+    "medianMs": 21000,
+    "p90Ms": 29161,
+    "modelRequests": 116,
+    "tokens": 412076,
+    "byTask": {
+      "slugify-lowercase": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "args-limit-contract": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "batch-import-conflicts": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "pagination-zero-limit": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "invoice-schema-migration": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "csv-quoted-fields": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "stable-priority-sort": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "money-per-line-rounding": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "settings-layer-precedence": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "teaser-public-compatibility": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "async-provider-fallback": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "order-transition-replay": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "utc-report-day": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "label-export-escaping": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "event-mapping-layer": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "inclusive-date-ranges": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "clear-memoized-report": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "dependency-order-cycles": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "weighted-search-ranking": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      },
+      "immutable-map-updates": {
+        "resolved": 1,
+        "evaluated": 1,
+        "attempted": 1
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T08:30:23.476Z"
+}
