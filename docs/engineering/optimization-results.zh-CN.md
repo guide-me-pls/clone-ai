@@ -11,6 +11,15 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-24 —— `search_history` 命中居中摘录与 `recall_memory` 可选精确检索控制（确定性工具契约收益）
+
+- **主张。** 在 `00419d9` 上修复三个确定性的搜索工具缺陷，且不改变默认推送摘要和全局检索精度：① `search_history` 不再丢失第 600 字之后的答案——此前当长回复末尾才有答案（如 `"Keychron Q1 Pro"`）时返回的摘录里一个命中词都没有，现在围绕命中词居中开窗完整返回目标句；② `search_history` 不再让只含虚词的回合压过主题词——查询 `"the and marathon"` 现在把含变形词 `"marathons"` 的回合排在只含 `"the and"` 的新回合前面；③ 显式 `recall_memory` 新增说话人过滤（`speaker`）、最多 24 条（`maxResults`）以及可选词形与拼写纠错（`favorite`↔`favourite`、`develop`↔`developing`、库内 0 命中的拼错词 `reccomended`→`recommended`），且默认底层 `recall` 关闭扩展不受影响——4/4 契约测试在 `00419d9` 上全挂、改后全过。LongMemEval 零模型上下文命中率保持 **95.5%**（与 R4 完全一致），全量 `npm test` **2,165/2,165** 通过。
+- **证据。**
+  - 测试命令：`node --experimental-strip-types --test test/memory-recall-variants-integration.test.ts test/history-search-window.test.ts test/recall-variants.test.ts test/history-search.test.ts`（Provider：**no provider**；测试内 tmpdir 合成库，确定性无随机）：Before（`00419d9`）4/4 变体测试与居中摘录测试失败；After **全部通过**。全量 `npm test` **2,165/2,165** 通过，`typecheck`、`lint:tests`（272 文件）、`gate`、`bench:personal`（30/30）全部 PASS。
+  - LongMemEval 回归（无 Provider）：`node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context`，在默认 `expandVariants: false` 下保持上下文命中率 **95.5%**（与基线 95.5% 一致；若全局开启变体扩展会降到 94.9%、偏好上下文降到 70.0%，已在探索中主动否决）。
+  - **主张边界说明（严格遵守规则 6）**：本条成果只主张**确定性的检索工具契约改进**（摘录完整可见性与显式召回过滤/变体能力）。在保持原 Charter 提示词不变时，端到端 LLM 问答在 `temperature=0` 下的基线自身运行间波动已达 ±3–5pp（高于本工具的增量幅度），因此**不主张**端到端 LLM 准确率提升；探索中能把 GPT 正确率再推高 +6.17pp 的严格核实提示词方案，实测让 DeepSeek 平均时延增加 85%，已按负收益放弃、未合入。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--显式-recall_memory-词形拼写变体与说话人控制search_history-命中居中摘录) · [执行链与 Benchmark run](optimizations.zh-CN.md#2026-12-24--显式-recall_memory-词形归属控制与-search_history-命中居中摘录第二轮记忆正确率探索)。
+
 ## 2026-12-23 —— 记忆问答 Harness 修复：两个模型家族官方 F1 同涨（+5.86pp / +8.09pp），留出集语义正确率与对抗拒答双升
 
 - **主张。** 修复生产记忆 Harness 接口（召回与推送行加发言日期标签、`queries` 并行多子查询检索、`read_source_context` 输出带说话人且优先保目标的合法 JSON、提示词简报与推送故障隔离、最后一轮强制给出回答、Charter 要求相对时间按发言日期换算且否定归属时结论先行），在不降低检索精度阈值的前提下，让**两个不同家族的模型**在 LoCoMo 官方词干 F1 上都获得显著提升，在留出集上大幅提升语义正确率与对抗拒答，并减少工具调用、消除“跑到上限没给出答案”的烂尾回合：

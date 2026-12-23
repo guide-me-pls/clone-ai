@@ -5,6 +5,27 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-24 —— 显式 `recall_memory` 词形/拼写变体与说话人控制、`search_history` 命中居中摘录
+
+**决定。**
+1. **仅在显式 `recall_memory` 开启词形与拼写扩展（`MdMemoryStore.recall` 新增 `expandVariants` 参数，默认 `false`）**：新增 `src/memory/recall-variants.ts` 支持词形词族扩展（`develop` ↔ `developing`/`developed`）、显式英美拼写映射表（`favorite` ↔ `favourite` 及安全 `ize/ise` 后缀，不做盲目 `or`→`our` 替换，`world` 不会变 `wourld`），以及**仅在库内 0 命中时触发的拼写纠错**（仅限长度 ≥5 且在 `memory_terms` 中 0 次的拉丁实词，在共享前 3 字母的候选中取编辑距离 ≤1（长 ≤7）或 ≤2（长 ≥8）的最多 2 个词，以较低权重 0.5 计入）。只在显式 `recall_memory` 工具中开启；底层默认 `recall`、Worker 记忆包与 `pushRelevantMemories` 保持 `expandVariants: false` 不变。
+2. **`tokenize` 所有格清洗**：分词前剥掉英文 `'s`/`’s` 并忽略单字母拉丁碎片（`"Deborah's mother's hobbies"` 以前会多出独立的 `'s'`），索引和查询同步生效。
+3. **`recall_memory` 支持 `speaker` 过滤、`maxResults`（1–24，默认 8）与相邻句上下文**：单查询前 2 条强命中（分数 ≥0.45）和多子查询全局最强 1 条，本地并行调用 `readSourceContext({ neighbors: 1 })`（自带 secret 拦截，零模型调用）附带前后相邻发言（每块 ≤700 字符）；命中词落在 280 字摘要之后时渲染有界的相关原文窗口。**默认推送（`pushRelevantMemories`）完全不改动**，继续只展示摘要（`attachSourceSnippets` 仍为显式开关）。全局 `minRatio` 保持 `0.2`。
+4. **`search_history` 命中居中摘录与实词加权**：把固定 `slice(0, 600)` 改为围绕命中位置开窗（≤760 字符），按实词覆盖率配词形/英美拼写权重计分，避免只含 `"the"` 的回合压过主题命中。
+
+**依据。**
+- 在 `00419d9` 上复现：当答案位于长回复末尾时，`searchOwnerHistory` 返回的摘录**完全不含命中词**（`test/history-search-window.test.ts` 修复前失败）；一个只含 `"the and or but"` 的新回合在查询 `"the and marathon"` 时分数高于含 `"marathons"` 的回合。
+- `store.recall("favourite")` / `"James favorite game"` 搜不到写 `"my favourite game called Apex Legends"` 的记忆（`englishMorphVariants` 只会加减 `s`），拼错 `"reccomended"` 0 命中；`recall_memory` 无 `speaker`/`maxResults` 参数。`test/memory-recall-variants-integration.test.ts` 4 个测试在 `00419d9` 上 **4/4 失败**、修改后 **4/4 通过**。
+- **为何收窄为仅显式工具开启**：迭代中实测全局开启 `expandVariants` 会让 LongMemEval 500 上下文命中率从 **95.5% 跌到 94.9%**（单会话偏好类从 **73.3% 跌到 70.0%**）；设默认 `false` 后保持全局检索行为不变。
+
+**被否决的备选。**
+- 全局默认开启 `expandVariants`。否决：实测导致 LongMemEval 偏好上下文命中率下降 3.3pp。
+- 全局下调 `minRatio`（本轮早些时候的 R2 实验实测过 0.2→0.1）。否决：导致 cat-5 拒答率从 85.71% 跌至 80.36%，且留出集无收益，已撤回。
+- 默认推送改为渲染 `content` 替代 `summary`。否决：破坏 `attachSourceSnippets` 的摘要隔离隐私契约。
+
+**可推翻条件。**
+若显式工具契约测试失败、或在显式工具检索评测中开启扩展导致 cat-5 诱饵比例上升则回退 `expandVariants`；若 `test/history-search.test.ts` 任何既有断言失败或摘录超过 800 字符上限，回退 `search_history` 的评分/开窗改动。`'s` 所有格修复为纯分词缺陷修复，不回退。
+
 ## 2026-12-23 —— 记忆问答正确率：先把测量仪器偏差与真实 Harness 缺陷分开，再做优化
 
 **决定。**

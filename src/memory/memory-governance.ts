@@ -762,7 +762,7 @@ export class MemoryGovernance {
     });
   }
 
-  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean } = {}): Promise<ReturnType<MdMemoryStore["recall"]> extends Promise<infer T> ? T : never> {
+  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; expandVariants?: boolean } = {}): Promise<ReturnType<MdMemoryStore["recall"]> extends Promise<infer T> ? T : never> {
     return this.withLock(async () => {
       await this.recoverUnlocked();
       return this.#store.recall(query, options);

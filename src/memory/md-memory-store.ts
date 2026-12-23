@@ -23,6 +23,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { expandInflectionAndSpellingTerms, recoverUnknownTermSpellings } from "./recall-variants.ts";
 
 import type { MemorySensitivity, MemoryType } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
@@ -119,13 +120,17 @@ const RECALL_ALIASES: readonly (readonly string[])[] = [
  */
 export function tokenize(text: string): string[] {
   const tokens = new Set<string>();
+  // Strip English possessive "'s" / "’s" before splitting so possessive markers
+  // never become a standalone token `'s'` in queries or indexes (CJK untouched).
+  // 分词前剥掉英文所有格 `'s`/`’s`，避免所有格标记变成独立的 `'s'` 词项污染索引与查询（不影响中文）。
+  text = text.replace(/['’]s\b/giu, " ");
   const cjkRuns = text.match(/[\u3400-\u9fff]+/g) ?? [];
   for (const run of cjkRuns) {
     if (run.length === 1) tokens.add(run);
     for (let i = 0; i < run.length - 1; i += 1) tokens.add(run.slice(i, i + 2));
   }
   const latin = text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 0 && /[a-z0-9]/.test(word));
+    .filter((word) => word.length >= 2 && /[a-z0-9]/.test(word));
   for (const word of latin) tokens.add(word);
   return [...tokens];
 }
@@ -514,153 +519,237 @@ export class MdMemoryStore {
    * 才有意义；而一句 30 个词的话与记忆共享 3 个词只有 10%，会被丢掉。记忆基准把它
    * 暴露出来，让下限的代价被测量，而不是被默认。
    */
-  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number } = {}): Promise<MemoryRecallMatch[]> {
+  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number; expandVariants?: boolean } = {}): Promise<MemoryRecallMatch[]> {
     const terms = tokenize(query).slice(0, 128);
     if (terms.length === 0) return [];
     const direct = new Set(terms);
+    const expandVariants = options.expandVariants === true;
+    const plan = expandVariants ? expandInflectionAndSpellingTerms(terms) : { variantWeights: new Map<string, ReadonlyMap<string, number>>(), candidateTerms: terms };
+
+    // Typo recovery ONLY for substantive Latin words absent from the vocabulary
+    // table (never rewrites a valid rare word into a different frequent word).
+    // 拼写纠错只在拉丁实词完全不在词表中出现时触发（绝不把真实存在的罕见词改成别的常用词）。
+    const latinTerms = expandVariants ? terms.filter((t) => t.length >= 5 && isSubstantiveTerm(t)) : [];
+    const presentTerms = new Set<string>();
+    for (let start = 0; start < latinTerms.length; start += 300) {
+      const chunk = latinTerms.slice(start, start + 300);
+      const ph = chunk.map(() => "?").join(", ");
+      const cRows = this.#db.prepare(`SELECT term FROM memory_terms WHERE term IN (${ph}) GROUP BY term`).all(...chunk) as Array<{ term: string }>;
+      for (const r of cRows) presentTerms.add(String(r.term));
+    }
+    const zeroCountTerms = latinTerms.filter((t) => !presentTerms.has(t));
+    const spellingFixes = zeroCountTerms.length === 0 ? new Map<string, string[]>() : recoverUnknownTermSpellings({
+      unknownTerms: zeroCountTerms,
+      queryCandidates: (prefix: string) => (this.#db.prepare("SELECT DISTINCT term FROM memory_terms WHERE substr(term, 1, 3) = ? LIMIT 400").all(prefix) as Array<{ term: string }>).map((r) => String(r.term)),
+    });
+
     const morph = new Set<string>();
     for (const term of direct) {
       for (const variant of englishMorphVariants(term)) if (!direct.has(variant)) morph.add(variant);
     }
-    const expanded = new Set([...expandedRecallTerms(query, direct), ...morph]);
-    // Direct query content terms: how many did we actually match (exact or by
-    // plural inflection)? Synonym/alias terms (`周报` -> `工作汇报`) are counted
-    // in `ratio` only, so an expanded alias never masquerades as the asked topic.
-    // 原查询的直接实词命中数：统计原词精确命中或英文复数变形命中。同义别名
-    // （`周报` -> `工作汇报`）只计入 `ratio`，不冒充原查询直接命中的主题词。
+    const familyVariants = new Set<string>();
+    for (const variants of plan.variantWeights.values()) {
+      for (const v of variants.keys()) if (!direct.has(v) && !morph.has(v)) familyVariants.add(v);
+    }
+    const typoVariants = new Set<string>();
+    for (const variants of spellingFixes.values()) {
+      for (const v of variants) {
+        if (!direct.has(v) && !morph.has(v)) typoVariants.add(v);
+        familyVariants.delete(v);
+      }
+    }
+    const expanded = new Set([...expandedRecallTerms(query, direct), ...morph, ...familyVariants, ...typoVariants]);
     const morphVariantsOf = new Map<string, string[]>();
     for (const term of direct) {
       const variants = englishMorphVariants(term);
       if (variants.length > 0) morphVariantsOf.set(term, variants);
     }
-    const searchTerms = [...terms, ...expanded].slice(0, 256);
+    const searchTerms = [...new Set([...terms, ...expanded])].slice(0, 700);
+
     const now = new Date().toISOString();
-    const placeholders = searchTerms.map(() => "?").join(", ");
-    // One join for candidate terms and stored weights (instead of an N+1 loop of
-    // `get()` + `cosine()` per candidate); non-matching terms still get weight 0
-    // in the norm sum because only matched weights are fetched here.
-    // 一次 JOIN 取出候选词的词项与存储权重（替代每个候选各跑一次 `get()` 与
-    // `cosine()` 的 N+1 循环）；未命中的词对分子无贡献，其范数项由库内权重表补齐。
-    const rows = this.#db.prepare(`
+    const rowSql = `
       SELECT m.id, m.type, m.status, m.confidence, m.sensitivity, m.source_run_id, m.source_evidence_ids,
         m.summary, m.content, m.created_at, m.updated_at, m.expires_at, m.access_count, m.last_accessed_at,
         m.valid_from, m.recorded_at, m.superseded_by, m.unresolved, m.speaker, t.term, w.weight
       FROM memory_terms t
       JOIN memories m ON m.id = t.memory_id
       JOIN memory_term_weights w ON w.memory_id = t.memory_id AND w.term = t.term
-      WHERE t.term IN (${placeholders})
+      WHERE t.term IN (`;
+    const tailSql = `
         AND m.status = 'active'
         AND (m.expires_at IS NULL OR m.expires_at > ?)
         AND (m.valid_from IS NULL OR substr(m.valid_from, 1, 10) <= substr(?, 1, 10))
-        AND (m.sensitivity != 'secret' OR ? = 1)
-    `).all(...searchTerms, now, now, options.includeSecret === true ? 1 : 0) as Array<Record<string, unknown> & { memory_id?: string; term: string; weight: number }>;
+        AND (m.sensitivity != 'secret' OR ? = 1)`;
+    const rows: Array<Record<string, unknown> & { term: string; weight: number }> = [];
+    for (let start = 0; start < searchTerms.length; start += 300) {
+      const chunk = searchTerms.slice(start, start + 300);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const chunkRows = this.#db.prepare(`${rowSql}${placeholders})${tailSql}`).all(...chunk, now, now, options.includeSecret === true ? 1 : 0) as Array<Record<string, unknown> & { term: string; weight: number }>;
+      rows.push(...chunkRows);
+    }
 
     const byId = new Map<string, { matched: Set<string>; weights: Map<string, number>; entry: MemoryEntry }>();
     for (const row of rows) {
       const id = String(row.id);
       let bucket = byId.get(id);
       if (bucket === undefined) {
-        bucket = { matched: new Set(), weights: new Map(), entry: this.rowToEntry(row) };
+        bucket = { matched: new Set(), weights: new Map<string, number>(), entry: this.rowToEntry(row) };
         byId.set(id, bucket);
       }
       bucket.matched.add(row.term);
-      bucket.weights.set(row.term, Number(row.weight));
+      const wScale = direct.has(row.term) ? 1 : typoVariants.has(row.term) ? 0.5 : familyVariants.has(row.term) ? 0.85 : 1;
+      bucket.weights.set(row.term, Number(row.weight) * wScale);
     }
-    const { idf, df, total } = this.termDocumentFrequency(searchTerms);
-    const docNorms = this.fullDocumentNorms([...byId.keys()], idf);
-    // Query vector over content-bearing terms only. Stopwords (`the`, `what`,
-    // `was`) inflated the denominator of `ratio` and the norm of cosine, so a
-    // greeting repeating "James" and "which" beat an answer line that carried
-    // the one decisive verb/noun. Measured on LoCoMo: filtering stopwords from
-    // the denominator raised full-evidence coverage from 32.3% to 51.8% on
-    // held-out conversations at k=6.
-    // 只在实词上构建查询向量与命中比例分母。停用词（`the`、`what`、`was`）过去同时
-    // 进入分子与分母，导致反复说 “James / which” 的寒暄句压过只含一个关键实词的答案句。
-    const queryVector = new Map<string, number>();
+
+    // Map each query term to its best variant weight in this document (1 exact,
+    // 0.9 UK/US spelling, 0.85 inflection, 0.75 plural, 0.5 typo) so one query
+    // term never counts twice when several inflections appear.
+    // 把每个查询词映射到本文档中最佳命中变体的权重（精确 1、英美拼写 0.9、词形变形 0.85、
+    // 复数 0.75、拼写修正 0.5），使同一个查询词绝不会因多个变形同时出现而重复计分。
+    const termMatchWeight = (matched: ReadonlySet<string>, queryTerm: string): number => {
+      if (matched.has(queryTerm)) return 1;
+      let best = 0;
+      const vars = plan.variantWeights.get(queryTerm);
+      if (!expandVariants) {
+        return englishMorphVariants(queryTerm).some((v) => matched.has(v)) ? 0.75 : 0;
+      }
+      if (vars !== undefined) {
+        for (const [v, w] of vars) {
+          if (v === queryTerm || !matched.has(v)) continue;
+          if (typoVariants.has(v)) continue; // typo handled below at 0.5
+          const eff = morph.has(v) ? Math.min(w, 0.75) : w;
+          if (eff > best) best = eff;
+        }
+      }
+      if (best > 0) return best;
+      const fixes = spellingFixes.get(queryTerm);
+      if (fixes !== undefined && fixes.some((v) => matched.has(v))) return 0.5;
+      return 0;
+    };
+
+    // Precompute query vector templates per content term; only variants actually
+    // present in candidate docs contribute to a document's query cosine vector.
+    // 预计算各实词的查询向量模板；只有出现在候选文档中的变体才计入该文档的余弦查询向量。
     const contentQueryTerms = terms.filter(isSubstantiveTerm);
-    for (const term of contentQueryTerms) queryVector.set(term, 1 / Math.sqrt(Math.max(1, contentQueryTerms.length)));
+    const vectorTemplates = new Map<string, Map<string, number>>();
+    for (const term of contentQueryTerms) {
+      const vec = new Map<string, number>([[term, 1]]);
+      const vars = plan.variantWeights.get(term);
+      if (vars !== undefined) {
+        for (const [v, w] of vars) if (v !== term && !typoVariants.has(v) && !direct.has(v)) vec.set(v, w);
+      }
+      const fixes = spellingFixes.get(term);
+      if (fixes !== undefined) for (const v of fixes) if (!vec.has(v)) vec.set(v, 0.5);
+      vectorTemplates.set(term, vec);
+    }
+
+    // Batch DF across all candidate terms (chunked to stay below SQLite bind limits).
+    // 批量统计全部候选词 DF（分块查询避免超出 SQLite 绑定参数上限）。
+    const dfMap = new Map<string, number>();
+    for (let start = 0; start < searchTerms.length; start += 300) {
+      const chunk = searchTerms.slice(start, start + 300);
+      const ph = chunk.map(() => "?").join(", ");
+      const dRows = this.#db.prepare(`SELECT term, COUNT(DISTINCT memory_id) AS count FROM memory_terms WHERE term IN (${ph}) GROUP BY term`).all(...chunk) as Array<{ term: string; count: number }>;
+      for (const r of dRows) dfMap.set(String(r.term), Number(r.count));
+    }
+    const total = (this.#db.prepare("SELECT COUNT(*) AS count FROM memories WHERE status = 'active'").get() as { count: number }).count;
+    const idf = new Map<string, number>();
+    for (const t of searchTerms) {
+      const c = dfMap.get(t) ?? 0;
+      idf.set(t, Math.log(1 + (total - c + 0.5) / (c + 0.5)));
+    }
+    const docNorms = this.fullDocumentNorms([...byId.keys()], idf);
+
+    // Per-term family document frequency cached per query so IDF reflects the
+    // family (`favorite` + `favourite`), not only the rare spelling in query.
+    // 每个查询词族缓存一次“词族 DF”（如 `favorite` + `favourite` 的总文档频次），
+    // 避免语料常用英式拼写时美式查询词 IDF 虚高。
+    const familyIdf = new Map<string, number>();
+    for (const term of contentQueryTerms) {
+      if (!expandVariants) {
+        const c0 = Math.min(total, dfMap.get(term) ?? 0);
+        familyIdf.set(term, Math.log(1 + (total - c0 + 0.5) / (c0 + 0.5)));
+        continue;
+      }
+      const vSet = new Set<string>([term]);
+      for (const v of plan.variantWeights.get(term)?.keys() ?? []) if (!typoVariants.has(v)) vSet.add(v);
+
+      const varsArr = [...vSet].slice(0, 30);
+      const ph = varsArr.map(() => "?").join(", ");
+      const row = this.#db.prepare(`SELECT COUNT(DISTINCT memory_id) AS count FROM memory_terms WHERE term IN (${ph})`).get(...varsArr) as { count: number };
+      const c = Math.min(total, Number(row.count));
+      familyIdf.set(term, Math.log(1 + (total - c + 0.5) / (c + 0.5)));
+    }
 
     const matches: MemoryRecallMatch[] = [];
     for (const [memoryId, bucket] of byId) {
       const { matched, entry } = bucket;
       const directMatches = [...matched].filter((term) => direct.has(term)).length;
-      // Alias-expanded terms count as substantive too: they were derived from a
-      // phrase the query did contain ("周报" -> "汇报"), not matched by accident.
-      // 别名展开的词也算实词：它们由查询里确实出现的短语推导而来（"周报" -> "汇报"），不是偶然命中。
       const substantive = [...matched].filter((term) => (direct.has(term) || expanded.has(term))
         && isSubstantiveTerm(term)).length;
       if (substantive === 0) continue;
-      let expandedMatches = matched.size - directMatches;
+      const queryVector = new Map<string, number>();
+      for (const [qTerm, vec] of vectorTemplates) {
+        let activeNorm = 0;
+        for (const [vTerm, vWeight] of vec) {
+          if (vTerm === qTerm || (expandVariants && bucket.weights.has(vTerm))) {
+            activeNorm += vWeight * vWeight;
+          }
+        }
+        if (activeNorm > 0) {
+          for (const [vTerm, vWeight] of vec) {
+            if (vTerm === qTerm || (expandVariants && bucket.weights.has(vTerm))) {
+              queryVector.set(vTerm, (queryVector.get(vTerm) ?? 0) + (vWeight / Math.sqrt(activeNorm)) * (1 / Math.sqrt(contentQueryTerms.length)));
+            }
+          }
+        }
+      }
+
+      let expandedMatches = [...matched].filter((t) => !direct.has(t) && !familyVariants.has(t) && !typoVariants.has(t)).length;
       if (query.includes("周报") && !/(周报|每周|周[一二三四五六日天末]|星期[一二三四五六日天末])/.test(`${entry.summary} ${entry.content}`)) {
         expandedMatches *= 0.5;
       }
       const ratio = Math.min(1, (directMatches + expandedMatches * 0.5) / terms.length);
-      const contentDirect = [...matched].filter((term) => direct.has(term) && isSubstantiveTerm(term)).length;
-      let morphOnlyHits = 0;
-      for (const [queryTerm, variants] of morphVariantsOf) {
-        if (matched.has(queryTerm)) continue;
-        if (variants.some((variant) => matched.has(variant))) morphOnlyHits += 1;
+
+      let contentHits = 0;
+      for (const t of contentQueryTerms) {
+        const w = termMatchWeight(matched, t);
+        if (w === 1) contentHits += 1;
+        else if (w >= 0.8) contentHits += w;
+        else if (w > 0) contentHits += w;
       }
-      const contentRatio = contentQueryTerms.length > 0
-        ? Math.min(1, (contentDirect + morphOnlyHits * 0.75) / contentQueryTerms.length)
-        : ratio;
-      // IDF-weighted content coverage: a rare matched noun/verb ("bowling",
-      // "lager") counts more than a common one, and morphological variants only
-      // add half weight. Unlike raw cosine, document length does not dilute a
-      // long conversational turn for containing extra words.
-      // IDF 加权的实词覆盖率：稀有命中实词比高频词分量更重，词形变体只加半权重。
-      // 与纯余弦不同，长对话句不会因为多写了些别的词而被文档长度惩罚稀释。
+      const contentRatio = contentQueryTerms.length > 0 ? Math.min(1, contentHits / contentQueryTerms.length) : ratio;
+
       let weightedHit = 0;
       let weightedTotal = 0;
       for (const term of contentQueryTerms) {
-        const weight = Math.log(1 + (total - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
+        const weight = familyIdf.get(term) ?? 1;
         weightedTotal += weight;
-        if (direct.has(term) && matched.has(term)) weightedHit += weight;
-        else if (morphVariantsOf.get(term)?.some((variant) => matched.has(variant))) weightedHit += weight * 0.75;
+        const mw = termMatchWeight(matched, term);
+        if (mw >= 0.8) weightedHit += weight * mw;
+        else if (mw > 0) weightedHit += weight * mw;
       }
       for (const term of matched) {
-        if (!expanded.has(term) || direct.has(term) || morph.has(term) || !isSubstantiveTerm(term)) continue;
-        const weight = Math.log(1 + (total - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
+        if (!expanded.has(term) || direct.has(term) || morph.has(term) || familyVariants.has(term) || typoVariants.has(term) || !isSubstantiveTerm(term)) continue;
+        const weight = idf.get(term) ?? 1;
         weightedHit += weight * 0.25;
       }
       const idfCoverage = weightedTotal > 0 ? Math.min(1, weightedHit / weightedTotal) : ratio;
       const cosine = this.cosineFromWeights(bucket.weights, docNorms.get(memoryId) ?? 0, queryVector, idf);
       const preferenceBoost = entry.type === "preference" ? 0.03 : 0;
-      // Speaker attribution is a soft bonus, never a penalty on non-matching speakers:
-      // questions naming one person are usually answered by that person's own words
-      // (LoCoMo 1,255/1,296 = 96.8%), yet ~3.2% of valid answers are reported by someone
-      // else. A bonus surfaces the speaker's own account above third-party mentions
-      // (and above vocative "Hey John!" lines) without hiding second-hand evidence.
-      // 说话人归属只加软分、绝不扣别人的分：问题点名某一个人时，该人亲口陈述在原话中占
-      // 绝对多数（LoCoMo 1,255/1,296 = 96.8%），但约 3.2% 的有效答案来自别人转述。软加分
-      // 让本人陈述排在旁人提及（和寒暄“Hey John!”）之前，而不隐藏二手依据。
+      // Speaker attribution is a soft bonus, never a penalty on non-matching speakers.
+      // 说话人归属是软加分，绝不扣非匹配说话人的分。
       const speakerBonus = speakerMatchesQuery(entry.speaker, query) ? SPEAKER_MATCH_BOOST : 0;
-      // A stated preference may be recalled on a lower floor. It is rare, it is
-      // the owner's own words, and it is the class a long natural-language
-      // question most easily buries: "这周的周报应该怎么写" shares one bigram with
-      // "我偏好周报用简洁的要点列表", a 0.1 ratio that the 0.2 product floor drops.
-      // Measured: at 0.08 it is recalled; unrelated queries ("今天天气怎么样",
-      // "帮我订一张去上海的机票") still return nothing at that floor.
-      // 所有者声明的偏好可用更低的下限召回。它罕见、出自所有者本人，也正是长自然语言问题最容易埋没的
-      // 一类："这周的周报应该怎么写"与"我偏好周报用简洁的要点列表"只共享一个 bigram，比例 0.1，会被
-      // 0.2 的产品下限丢弃。实测：0.08 时可召回；无关查询在该下限下仍返回空。
-      // The lower floor is only for a *distinctive* match: a term shared by a
-      // quarter of the library says as little as a function word, and letting it
-      // through made idle memories look used. A rare term is what a buried
-      // preference is actually recognised by.
-      // 更低的下限只给"有区分度"的命中：一个被库中四分之一记忆共享的词，信息量与虚词无异，放它进来
-      // 会让闲置记忆显得被用过。真正让被埋没的偏好被认出的，是稀有的词。
       const distinctive = [...matched].some((term) => direct.has(term)
         && !LATIN_STOPWORDS.has(term) && !CJK_FUNCTION_WORDS.has(term)
-        && (df.get(term) ?? total) <= Math.max(1, Math.floor(total * 0.25)));
-      const floor = entry.type === "preference" && distinctive
+        && (dfMap.get(term) ?? total) <= Math.max(1, Math.floor(total * 0.25)));
+      // A memory matching a distinctive family variant of a content term also
+      // qualifies for the rare-term preference floor when the query named it.
+      // 若记忆命中了查询里某个稀有实词的非精确词族变形，也允许享受偏好低门槛（前提是该词族 DF 稀疏）。
+      const distinctiveFamily = expandVariants && contentQueryTerms.some((t) => termMatchWeight(matched, t) > 0 && (familyIdf.get(t) ?? 0) > Math.log(4));
+      const floor = entry.type === "preference" && (distinctive || distinctiveFamily)
         ? Math.min(options.minRatio ?? 0.2, PREFERENCE_MIN_RATIO)
         : (options.minRatio ?? 0.2);
-      // Keep the original ratio and cosine gates so Chinese alias queries and
-      // negative tests behave identically; contentRatio only opens the gate on
-      // direct (or plural-inflected) content hits.
-      // 保留原有 ratio 与 cosine 门禁，确保中文别名查询和负向测试行为一致；
-      // contentRatio 只在直接实词（或其复数变形）命中时放行。
       if (ratio < floor && contentRatio < floor && cosine < COSINE_ONLY_FLOOR) continue;
       const recencyBoost = Math.min(1, Math.max(0, 1 - (Date.now() - Date.parse(entry.createdAt)) / (90 * 24 * 3600 * 1000)));
       const usageBoost = Math.min(0.1, entry.accessCount * 0.01);
@@ -690,9 +779,15 @@ export class MdMemoryStore {
    */
   private fullDocumentNorms(memoryIds: readonly string[], idf: ReadonlyMap<string, number>): Map<string, number> {
     if (memoryIds.length === 0) return new Map();
-    const placeholders = memoryIds.map(() => "?").join(", ");
-    const rows = this.#db.prepare(`SELECT memory_id, term, weight FROM memory_term_weights WHERE memory_id IN (${placeholders})`)
-      .all(...memoryIds) as Array<{ memory_id: string; term: string; weight: number }>;
+    // Chunk memory ids so large candidate sets never exceed SQLite's bound-variable limit.
+    // 对记忆 id 分块查询，防止大候选集超出 SQLite 绑定变量数上限。
+    const rows: Array<{ memory_id: string; term: string; weight: number }> = [];
+    for (let start = 0; start < memoryIds.length; start += 300) {
+      const chunk = memoryIds.slice(start, start + 300);
+      const placeholders = chunk.map(() => "?").join(", ");
+      rows.push(...(this.#db.prepare(`SELECT memory_id, term, weight FROM memory_term_weights WHERE memory_id IN (${placeholders})`)
+        .all(...chunk) as Array<{ memory_id: string; term: string; weight: number }>));
+    }
     const norms = new Map<string, number>();
     for (const row of rows) {
       const weight = (row.weight + 1e-3) * (idf.get(row.term) ?? 1);
@@ -1166,11 +1261,13 @@ export class GovernedMemorySource {
   readonly #dataDirectory: string;
   readonly #maxResults: number;
   readonly #journal?: JournalStore;
+  readonly #expandVariants: boolean;
 
-  constructor(dataDirectory: string, maxResults = 4, journal?: JournalStore) {
+  constructor(dataDirectory: string, maxResults = 4, journal?: JournalStore, expandVariants = false) {
     this.#dataDirectory = dataDirectory;
     this.#maxResults = maxResults;
     this.#journal = journal;
+    this.#expandVariants = expandVariants;
   }
 
   /**
@@ -1191,7 +1288,7 @@ export class GovernedMemorySource {
       : undefined;
     const governance = new MemoryGovernance({ store, journal: this.#journal ?? ownedJournal! });
     try {
-      const matches = await governance.recall(query, { maxResults: this.#maxResults });
+      const matches = await governance.recall(query, { maxResults: this.#maxResults, expandVariants: this.#expandVariants });
       // The whole entry crosses the boundary, not just its id and summary: the
       // context builder classifies by `type`, orders supersedes by `createdAt`
       // and drops `secret` by `sensitivity`. Narrowing it here is why every

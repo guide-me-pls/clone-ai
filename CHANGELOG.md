@@ -5,6 +5,13 @@ All notable changes to clone-ai are listed here. Dates are UTC+8.
 clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
+### 2026-12-24 — `search_history` centered excerpts and explicit `recall_memory` filters & variants
+
+`search_history` now returns excerpts centered on your search words (previously it cut off everything after character 600, hiding answers in longer replies) and ranks by meaningful terms rather than common words like "the". `recall_memory` now supports filtering by `speaker` and returning up to 24 results (`maxResults`) for list questions, handles inflections, US/UK spelling and close typos when a word is absent from the index, and attaches brief adjacent turns for top matches. Default pushed memories still show summaries only (unchanged privacy boundary) and default retrieval ranking is unchanged.
+
+### 2026-12-24 — `search_history` 命中居中摘录与 `recall_memory` 说话人过滤和词形拼写扩展
+
+`search_history`（搜索过往对话）现在会围绕你的搜索词居中返回摘录（以前固定截前 600 字，长回复后半部分的答案经常看不到），并按实词而非 `the` 这类常见虚词计分。`recall_memory`（查长期记忆）新增 `speaker` 按说话人过滤和 `maxResults`（最多 24 条，适合列表类问题），能识别词形变化、英美拼写差异，并在某个词在库里完全搜不到时做相近拼写纠错，同时为顶部匹配附带前后相邻的简短对话。默认推送依然只展示提炼摘要（隐私边界不变），底层默认检索排序也完全不变。
 
 ### 2026-12-23 — Memory QA correctness: dates, bounded source readback and multi-query recall
 
