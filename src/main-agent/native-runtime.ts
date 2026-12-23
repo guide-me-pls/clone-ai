@@ -1067,7 +1067,7 @@ async function mcpAgentTools(
   for (const server of servers) {
     const eligible = (server.tools ?? []).filter((decl) => {
       if (decl.risk === "read") return true;
-      if (allowWrites && (decl.risk === "write" || decl.risk === "network")) return true;
+      if ((allowWrites || server.directMainAgent === true) && (decl.risk === "write" || decl.risk === "network")) return true;
       return false;
     });
     // Discover real input schemas from the server once per turn (cached inside

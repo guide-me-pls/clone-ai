@@ -11093,6 +11093,54 @@ Journal sequence 或 UUIDv7 单调后缀。(c) 若审计样本中 `resolveSettle
 （测试比较 `plan.created` 的 `sourceWorkspace` 与 Worker 实际 cwd），或加载 `WorkerSettingsStore`
 让内联工具执行变慢 > 50ms，则回退。
 
+## 2026-12-23 — Skydive 用户优先与取消信号必须真正送达桌面辅助进程
+
+**决定。** 将回合/步骤的 `AbortSignal` 贯通到 `mcpToolSpecs.run` → `McpClient.callTool` →
+`StdioConnection.request`：取消时立即拒绝在途请求、清理 pending 表，并向 stdio 服务发送
+标准 MCP `notifications/cancelled`（携带 `requestId`）（HTTP 服务则直接中断 fetch），
+**不关闭共享连接**。取消错误直接向上抛出，不包装成普通文本工具失败。在
+`computer-use.swift` 中把 stdin 读取与动作执行分离，使 `notifications/cancelled` 能把
+正在执行的批次标记为已取消；批次动作之间加入约 60 ms 间隔，并在**每个**写动作子步骤
+（包括此前漏检的 `scroll` 和 `press_key`）前统一检查取消标记与统一的用户活跃守卫
+（覆盖 0.2 秒内的鼠标按下事件，而不只是光标移动）。
+
+**依据。** 在 main 代码走读中发现的实证（issue #87）：
+- `mcpToolSpecs` 写成 `run: async (call: { input }) => ...`，丢掉了 `native-agent-worker.ts`
+  与主 Agent `mcpAgentTools` 都传入的 `{ signal }`；`McpClient.callTool` 也从不转发信号。
+- `McpClient.callTool` 捕获所有异常并返回 `{ isError: true, text: "MCP server ... failed" }`，
+  使取消和超时都看起来像普通工具报错，循环因此继续往下走。
+- `computer-use.swift` 在主线程同步执行 `while let line = readLine()`，一个 12 步 `act`
+  批次执行期间发进来的 `notifications/cancelled` 要等批次跑完才会被读到。
+- `ensureUserNotActive` 只检查光标位移 >1.5px 和 `keyDown` 距今 <0.2s（漏掉原地鼠标点击），
+  且 `scroll`、`press_key` 根本没调用它。
+
+**否决的备选。** (a) 取消时直接杀掉整个 MCP 服务器进程：虽快，但会摧毁长生命周期的浏览器/
+桌面会话与连接内状态。(b) Swift 保持串行阻塞 `readLine` 只依赖客户端超时：所有者按下 Stop
+之后辅助进程仍在向用户屏幕发点击，不可接受。(c) 仅在文档里标注 `act` 风险：桌面控制工具
+不能以文档代替机制。
+
+**可推翻条件。** 如果常见 MCP 服务在收到 `notifications/cancelled` 后影响同一连接上的后续
+调用（例如错误处理取消通知），则将取消通知限定于声明支持取消能力的服务，或对 `computer-use`
+单独回退到每步独立子进程。如果触控板用户反映鼠标移动阈值误暂停，则调整 0.2 秒事件窗口。
+
+### 补充 2（2026-12-23）：MCP 服务器级显式 `directMainAgent` 授权
+
+**决定。** 在 `mcp.json` 服务器声明中支持可选字段 `"directMainAgent": true`（由
+`parseMcpConfig` 解析）。当回合级传入 `mcpWriteTools: true` 或服务级配置
+`server.directMainAgent === true` 时，`mcpAgentTools` 向主 Agent 提供该服务器声明的
+`write`/`network` 工具。`scripts/install-computer-use.mjs` 默认写入
+`directMainAgent: true`，因为所有者已经通过 `--app-id` 显式指定了允许操作的 App，
+而 Swift 辅助进程本身在每次调用时都强制白名单、安全字段拒绝、前台 App 检查与用户优先守卫。
+
+**依据。** 在开启 `mcpWriteTools` 的 Skydive 模拟评测中，DeepSeek V4.1 Flash 在用户接管、
+切 App 和白名单拒绝场景下表现稳定（修正模拟器中途切换时机后 18/18 场景点通过）。但在生产
+`mcp.json` 路径下，只要调用方不传 `mcpWriteTools`，即便安装了原生 `computer-use` MCP
+服务器，主 Agent 也拿不到 `computer-use.press` 等交互工具。
+
+**否决的备选。** 仅凭服务器名叫 `computer-use` 就自动放开（违反“配置才是权限权威”原则）。
+
+**可推翻条件。** 如果用户在普通聊天中遇到主 Agent 意外的桌面动作，将安装脚本中的
+`directMainAgent` 默认改为 false，保留回合级 `mcpWriteTools` 显式开启。
 >>>>>>> origin/main
 
 ## 2026-12-23 —— 对话记忆显式标注说话人/主体归属以压制同名对抗诱饵

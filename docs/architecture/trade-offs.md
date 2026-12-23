@@ -15899,6 +15899,72 @@ than the persisted plan's steps in tests (`plan.created` step `sourceWorkspace`
 vs executed worker cwd), or if loading `WorkerSettingsStore` slows inline tool
 execution by > 50ms.
 
+## 2026-12-23 — Skydive user-priority and cancellation must reach the desktop helper
+
+**Decision.** Propagate turn/step `AbortSignal` through `mcpToolSpecs.run` →
+`McpClient.callTool` → `StdioConnection.request`: on abort, reject the pending
+call immediately, remove it from the pending map, and send a standard MCP
+`notifications/cancelled` (`requestId`) to stdio servers (or abort the HTTP
+fetch for HTTP servers) without closing the shared connection. Propagate abort
+errors instead of wrapping them as ordinary MCP text failures. In
+`computer-use.swift`, separate stdin reading from action execution so
+`notifications/cancelled` can mark in-flight batches cancelled; pace batch
+steps (~60 ms) and check cancellation plus a unified user-activity guard before
+**every** write sub-action (including `scroll` and `press_key`, and mouse-button
+down events within 0.2 s, not only cursor movement).
+
+**Evidence.** Code inspection on main (issue #87):
+- `mcpToolSpecs` defines `run: async (call: { input }) => ...`, dropping the
+  `{ signal }` context passed by both `native-agent-worker.ts` and Main Agent
+  `mcpAgentTools`; `McpClient.callTool` never forwards a signal.
+- `McpClient.callTool` catches all errors and returns `{ isError: true, text:
+  "MCP server ... failed" }`, so even a timeout/cancellation looks like an
+  ordinary tool failure and the loop continues.
+- `computer-use.swift` handles `while let line = readLine()` synchronously on
+  the main thread, so a `notifications/cancelled` line sent during a 12-step
+  `act` batch is not read until the batch has finished.
+- `ensureUserNotActive` checks cursor delta > 1.5 px and `keyDown` age < 0.2 s
+  (missing stationary mouse clicks) and is not called in `scroll` or `press_key`
+  at all.
+
+**Alternatives rejected.** (a) Kill the entire MCP server process on cancel:
+fast, but destroys the long-lived browser/desktop session and all in-memory
+state for other subsequent turns in the same conversation. (b) Keep serial
+blocking `readLine` in Swift and rely on client-side timeout only: leaves the
+helper firing clicks on the user's screen after the owner pressed Stop.
+(c) Only document that `act` is risky: unacceptable for a desktop control tool.
+
+**Reversal condition.** If `notifications/cancelled` handling in common MCP
+servers breaks later calls on the same connection (e.g. they misinterpret
+cancellation notifications), scope cancellation messages to servers that
+declare cancellation capability or fall back to per-call process teardown for
+`computer-use` only. Revisit the 200 ms mouse-event threshold if users report
+false-positive pauses on trackpads.
+
+### Addendum 2 (2026-12-23): explicit server-level `directMainAgent` opt-in for interactive MCP
+
+**Decision.** Add optional `"directMainAgent": true` on `mcp.json` server
+declarations (parsed by `parseMcpConfig`). `mcpAgentTools` enables declared
+`write`/`network` tools for a server when `options.mcpWriteTools === true` (turn
+override) OR `server.directMainAgent === true` (owner-configured per server in
+`mcp.json`). `scripts/install-computer-use.mjs` sets `directMainAgent: true`
+because the owner explicitly installs it to operate named bundle IDs with
+`--app-id`, and the Swift helper enforces allowlist, secure-field refusal,
+foreground-app checks and user-priority on every call.
+
+**Evidence.** In Skydive simulation runs with `mcpWriteTools` enabled, DeepSeek
+V4.1 Flash handled user takeover, app switching and allowlist refusals cleanly
+(18/18 scenarios after fixing simulator mid-batch switch timing). However, in
+production `mcp.json` Main Agent calls default to read-only unless the caller
+passes `mcpWriteTools`, meaning installing the native `computer-use` MCP server
+still leaves the Main Agent unable to use `computer-use.press` directly.
+
+**Alternatives rejected.** Auto-enabling for any server named `computer-use`
+without an explicit flag in `mcp.json` (breaks the config-is-authority rule).
+
+**Reversal condition.** Remove `directMainAgent` from the installer default if
+users report unexpected Main Agent desktop actions from ordinary chat prompts;
+keep the turn-level `mcpWriteTools` override for explicit sessions.
 >>>>>>> origin/main
 
 ## 2026-12-23 — Speaker/owner attribution on conversation memories to curb look-alike decoys
