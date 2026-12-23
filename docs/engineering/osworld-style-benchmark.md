@@ -93,6 +93,12 @@ which point a v2 harder holdout split should replace `holdout` scoring.
    - Verified `.xlsx` and `.pdf` fixtures parse with Python stdlib XML and `pdftotext`.
 7. Verified hermetic unit tests in `test/benchmark-osworld-style.test.ts`, `npm run lint:tests` (scoped lint
    script `node --experimental-strip-types scripts/lint-tests.mjs test`), and `npx tsc --noEmit`.
+   - CI caught `test/eval-methodology.test.ts` (`auditRepo` smoke audit) flagging 24 `case.missing_expected`
+     and 24 `case.invalid_difficulty` errors on our `manifest.json` (repo methodology audit requires a
+     top-level `expected`/`checks` alias and L1-L5 difficulty). Fixed in `catalog.mjs`/`build-manifest.mjs`
+     by adding top-level `expected` (mirror of `evaluator.expected`), `difficulty` = `L3`/`L4` with original
+     label in `difficultyLabel`, `bucket` = `boundary`/`positive`, and `fixed: true` — leaving all
+     instructions, rules, and baselines unchanged.
 8. Ran live baselines with model `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`, using `screen -dmS`
    detached sessions so exec-session timers cannot pause long runs. Added `--concurrency 4` support to
    `run.mjs` (default remains serial `--concurrency 1`) because Clone AI's non-shell main loop spends

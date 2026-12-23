@@ -79,6 +79,10 @@ Docker 或图形界面。
      与 grader 产生。
    - 用系统 `pdftotext` 与 Python 标准库验证二进制夹具可读。
 7. 通过 `test/benchmark-osworld-style.test.ts` 单元测试、`scripts/lint-tests.mjs test` 与 `npx tsc --noEmit`。
+   - 首轮 CI 抓出仓库级 `test/eval-methodology.test.ts` 的 `auditRepo` 冒烟审计报错：我们 `manifest.json`
+     缺少顶层 `expected` 契约别名且 `difficulty` 用了 medium/hard 而非 L1–L5。在 `catalog.mjs`/`build-manifest.mjs`
+     中补齐顶层 `expected`（与 `evaluator.expected` 同值）、`difficulty` 为 `L3`/`L4`（原 medium/hard 存入
+     `difficultyLabel`）、`bucket`（`boundary`/`positive`）与 `fixed: true`；不改动任何指令、规则或基线数据。
 8. 使用 `screen -dmS` 后台会话运行模型 `my-provider/deepseek/deepseek-v4.1-flash`（effort `high`）的真实
    基线，避免 exec 会话计时器暂停干扰长任务。由于 Clone AI 非交互 shell 主循环在二进制/表格题上耗时明显长于
    Pi，给 `run.mjs` 增加了 `--concurrency 4` 并发参数（默认仍为 `--concurrency 1` 串行）。

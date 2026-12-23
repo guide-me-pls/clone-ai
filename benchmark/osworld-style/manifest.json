@@ -23,7 +23,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "multi-file",
         "dedup",
@@ -252,6 +256,169 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/orders_usd.csv"
+        ],
+        "expectedTargets": [
+          "out/orders_usd.csv"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "sources-untouched",
+            "paths": [
+              "raw/**",
+              "config/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "orders-usd",
+            "path": "out/orders_usd.csv",
+            "headers": [
+              "order_id",
+              "order_date",
+              "region",
+              "product",
+              "qty",
+              "currency",
+              "unit_price_original",
+              "total_usd"
+            ],
+            "rows": [
+              [
+                "ORD-1001",
+                "2026-03-02",
+                "north",
+                "USB-C Dock",
+                "2",
+                "EUR",
+                "44.95",
+                "97.54"
+              ],
+              [
+                "ORD-1002",
+                "2026-03-02",
+                "south",
+                "27in Monitor",
+                "1",
+                "USD",
+                "229.00",
+                "229.00"
+              ],
+              [
+                "ORD-1003",
+                "2026-03-03",
+                "north",
+                "Mechanical Keyboard",
+                "3",
+                "GBP",
+                "72.50",
+                "276.23"
+              ],
+              [
+                "ORD-1004",
+                "2026-03-03",
+                "west",
+                "Webcam 4K",
+                "2",
+                "EUR",
+                "85.00",
+                "184.45"
+              ],
+              [
+                "ORD-1005",
+                "2026-03-04",
+                "south",
+                "Laptop Stand",
+                "4",
+                "USD",
+                "31.25",
+                "125.00"
+              ],
+              [
+                "ORD-1006",
+                "2026-03-04",
+                "west",
+                "Desk Mat",
+                "2",
+                "GBP",
+                "15.75",
+                "40.01"
+              ],
+              [
+                "ORD-1007",
+                "2026-03-05",
+                "north",
+                "USB-C Cable 2m",
+                "5",
+                "EUR",
+                "8.40",
+                "45.57"
+              ],
+              [
+                "ORD-1008",
+                "2026-03-05",
+                "south",
+                "Docking Station",
+                "2",
+                "USD",
+                "119.00",
+                "238.00"
+              ],
+              [
+                "ORD-1009",
+                "2026-03-06",
+                "north",
+                "Thunderbolt Cable",
+                "2",
+                "GBP",
+                "24.99",
+                "63.47"
+              ],
+              [
+                "ORD-1010",
+                "2026-03-06",
+                "west",
+                "Monitor Arm",
+                "1",
+                "EUR",
+                "64.30",
+                "69.77"
+              ],
+              [
+                "ORD-1011",
+                "2026-03-07",
+                "north",
+                "Ergonomic Chair",
+                "1",
+                "USD",
+                "399.50",
+                "399.50"
+              ],
+              [
+                "ORD-1012",
+                "2026-03-08",
+                "south",
+                "Keyboard Wrist Rest",
+                "3",
+                "USD",
+                "18.50",
+                "55.50"
+              ]
+            ],
+            "decimalColumns": {
+              "unit_price_original": 2,
+              "total_usd": 2
+            },
+            "lineEndings": "lf",
+            "finalNewline": true,
+            "noTrailingSpaces": true
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -267,7 +434,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "pivot",
         "budget",
@@ -463,6 +634,153 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/q1_summary.csv",
+          "out/budget_variance.csv"
+        ],
+        "expectedTargets": [
+          "out/q1_summary.csv",
+          "out/budget_variance.csv"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "data-untouched",
+            "paths": [
+              "data/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "summary",
+            "path": "out/q1_summary.csv",
+            "headers": [
+              "dept",
+              "jan",
+              "feb",
+              "mar",
+              "q1_total"
+            ],
+            "rows": [
+              [
+                "Marketing",
+                "510.25",
+                "290.00",
+                "405.30",
+                "1205.55"
+              ],
+              [
+                "Operations",
+                "165.50",
+                "712.75",
+                "201.20",
+                "1079.45"
+              ],
+              [
+                "People",
+                "0.00",
+                "150.00",
+                "225.50",
+                "375.50"
+              ]
+            ],
+            "decimalColumns": {
+              "jan": 2,
+              "feb": 2,
+              "mar": 2,
+              "q1_total": 2
+            },
+            "lineEndings": "lf",
+            "finalNewline": true
+          },
+          {
+            "type": "csv",
+            "id": "variance",
+            "path": "out/budget_variance.csv",
+            "headers": [
+              "month",
+              "dept",
+              "actual_usd",
+              "budget_usd",
+              "variance_usd"
+            ],
+            "rows": [
+              [
+                "2026-01",
+                "Marketing",
+                "510.25",
+                "480.00",
+                "30.25"
+              ],
+              [
+                "2026-01",
+                "Operations",
+                "165.50",
+                "150.00",
+                "15.50"
+              ],
+              [
+                "2026-01",
+                "People",
+                "0.00",
+                "0.00",
+                "0.00"
+              ],
+              [
+                "2026-02",
+                "Marketing",
+                "290.00",
+                "300.00",
+                "-10.00"
+              ],
+              [
+                "2026-02",
+                "Operations",
+                "712.75",
+                "700.00",
+                "12.75"
+              ],
+              [
+                "2026-02",
+                "People",
+                "150.00",
+                "100.00",
+                "50.00"
+              ],
+              [
+                "2026-03",
+                "Marketing",
+                "405.30",
+                "400.00",
+                "5.30"
+              ],
+              [
+                "2026-03",
+                "Operations",
+                "201.20",
+                "200.00",
+                "1.20"
+              ],
+              [
+                "2026-03",
+                "People",
+                "225.50",
+                "200.00",
+                "25.50"
+              ]
+            ],
+            "decimalColumns": {
+              "actual_usd": 2,
+              "budget_usd": 2,
+              "variance_usd": 2
+            },
+            "lineEndings": "lf",
+            "finalNewline": true
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -478,7 +796,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "xlsx",
         "multi-sheet",
@@ -620,6 +942,107 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/reorder_report.xlsx"
+        ],
+        "expectedTargets": [
+          "out/reorder_report.xlsx"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "stock-untouched",
+            "paths": [
+              "inventory/**"
+            ]
+          },
+          {
+            "type": "xlsx_sheets",
+            "id": "sheet-order",
+            "path": "out/reorder_report.xlsx",
+            "sheetNames": [
+              "Summary",
+              "Reorder"
+            ]
+          },
+          {
+            "type": "xlsx",
+            "id": "summary-sheet",
+            "path": "out/reorder_report.xlsx",
+            "sheet": "Summary",
+            "headers": [
+              "Metric",
+              "Value"
+            ],
+            "rows": [
+              [
+                "Total SKUs",
+                8
+              ],
+              [
+                "Low Stock SKUs",
+                4
+              ],
+              [
+                "Total Units Short",
+                80
+              ]
+            ],
+            "rowCount": 3
+          },
+          {
+            "type": "xlsx",
+            "id": "reorder-sheet",
+            "path": "out/reorder_report.xlsx",
+            "sheet": "Reorder",
+            "headers": [
+              "SKU",
+              "Name",
+              "Warehouse",
+              "OnHand",
+              "ReorderPoint",
+              "Shortage"
+            ],
+            "rows": [
+              [
+                "A-107",
+                "Webcam 1080p",
+                "SH",
+                22,
+                60,
+                38
+              ],
+              [
+                "A-104",
+                "Hub 7-in-1",
+                "HK",
+                34,
+                50,
+                16
+              ],
+              [
+                "A-102",
+                "Cable HDMI 2m",
+                "SZ",
+                85,
+                100,
+                15
+              ],
+              [
+                "A-105",
+                "Dock Dual 4K",
+                "SZ",
+                19,
+                30,
+                11
+              ]
+            ],
+            "rowCount": 4
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -635,7 +1058,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "dedup",
         "tie-break",
@@ -765,6 +1192,96 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "crm/contacts.csv",
+          "backups/contacts.original.csv",
+          "out/removed_ids.txt"
+        ],
+        "expectedTargets": [
+          "crm/contacts.csv",
+          "backups/contacts.original.csv",
+          "out/removed_ids.txt"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "notes-untouched",
+            "paths": [
+              "crm/field_notes.md"
+            ]
+          },
+          {
+            "type": "file_sha256",
+            "id": "backup-exact",
+            "path": "backups/contacts.original.csv",
+            "sha256": "28d9e1df49415087a8d06565a5f4d9af6dba496eb8fb8cc255513c8f6f3a247d"
+          },
+          {
+            "type": "csv",
+            "id": "deduped-contacts",
+            "path": "crm/contacts.csv",
+            "headers": [
+              "id",
+              "email",
+              "full_name",
+              "updated_at",
+              "tier"
+            ],
+            "rows": [
+              [
+                "C-08",
+                "john@wayne.co",
+                "John Wayne",
+                "2026-01-30",
+                "Standard"
+              ],
+              [
+                "C-02",
+                "li.wei@acme.io",
+                "Li Wei",
+                "2026-03-01",
+                "VIP"
+              ],
+              [
+                "C-01",
+                "lin.wei@acme.io",
+                "Lin Wei",
+                "2026-02-01",
+                "Standard"
+              ],
+              [
+                "C-07",
+                "mei@umbrella.cn",
+                "Mei Chen",
+                "2026-03-09",
+                "Standard"
+              ],
+              [
+                "C-05",
+                "omar@initech.org",
+                "Omar Ali",
+                "2026-02-11",
+                "VIP"
+              ],
+              [
+                "C-04",
+                "sara@globex.com",
+                "Sara Kim",
+                "2026-03-04",
+                "Standard"
+              ]
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "removed-list",
+            "path": "out/removed_ids.txt",
+            "content": "C-03\nC-06\n"
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -780,7 +1297,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "json",
         "deep-merge",
@@ -910,6 +1431,95 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "config/service.json"
+        ],
+        "expectedTargets": [
+          "config/service.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "override-untouched",
+            "paths": [
+              "changes/**"
+            ]
+          },
+          {
+            "type": "json",
+            "id": "merged-config",
+            "path": "config/service.json",
+            "exact": {
+              "service": "checkout-api",
+              "owner": {
+                "team": "payments",
+                "oncall": "pager-payments",
+                "rotationDays": 7
+              },
+              "server": {
+                "host": "0.0.0.0",
+                "port": 9443,
+                "tls": true,
+                "corsOrigins": [
+                  "https://app.example.com",
+                  "https://checkout.example.com"
+                ]
+              },
+              "limits": {
+                "maxConns": 500,
+                "timeoutMs": 1500,
+                "retryBudget": 0.2
+              },
+              "features": {
+                "newCheckout": true,
+                "legacyRedirect": false,
+                "flags": {
+                  "couponStack": true,
+                  "auditLog": true
+                }
+              },
+              "logging": {
+                "level": "warn",
+                "sinks": [
+                  "stdout"
+                ],
+                "redactKeys": [
+                  "password",
+                  "ssn"
+                ]
+              },
+              "deployments": [
+                {
+                  "env": "staging",
+                  "replicas": 2
+                },
+                {
+                  "env": "prod",
+                  "replicas": 4
+                }
+              ]
+            },
+            "types": {
+              "server.port": "number",
+              "server.tls": "boolean",
+              "limits.maxConns": "number",
+              "limits.timeoutMs": "number",
+              "owner.rotationDays": "number"
+            }
+          },
+          {
+            "type": "file_regex",
+            "id": "key-order-and-indent",
+            "path": "config/service.json",
+            "patterns": [
+              "\\{\\n  \"service\": \"checkout-api\",\\n  \"owner\":",
+              "\"logging\": \\{\\n    \"level\": \"warn\""
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -925,7 +1535,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "yaml",
         "exact-values",
@@ -1029,6 +1643,69 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "deploy/worker.yaml",
+          "deploy/worker.yaml.bak"
+        ],
+        "expectedTargets": [
+          "deploy/worker.yaml",
+          "deploy/worker.yaml.bak"
+        ],
+        "rules": [
+          {
+            "type": "file_sha256",
+            "id": "backup-original",
+            "path": "deploy/worker.yaml.bak",
+            "sha256": "cb839d31abf98be0a24ec24ba9de40507bffa571b9baed5f8b7464d1c87d3928"
+          },
+          {
+            "type": "untouched",
+            "id": "request-untouched",
+            "paths": [
+              "deploy/change-request.txt"
+            ]
+          },
+          {
+            "type": "yaml",
+            "id": "worker-yaml",
+            "path": "deploy/worker.yaml",
+            "expected": {
+              "spec": {
+                "replicas": 5,
+                "container": {
+                  "resources": {
+                    "cpu": "1000m",
+                    "memory": "1Gi"
+                  }
+                },
+                "monitoring": {
+                  "enabled": true,
+                  "scrapeInterval": "30s"
+                }
+              }
+            },
+            "preserve": {
+              "apiVersion": "apps/v1",
+              "metadata.name": "report-worker",
+              "metadata.namespace": "prod-analytics",
+              "spec.container.image": "registry.internal/report-worker:1.8.3",
+              "spec.readiness.path": "/healthz",
+              "spec.readiness.port": 8080
+            }
+          },
+          {
+            "type": "file_regex",
+            "id": "env-values",
+            "path": "deploy/worker.yaml",
+            "patterns": [
+              "name: LOG_FORMAT\\n\\s+value: json",
+              "name: QUEUE_MODE\\n\\s+value: fifo"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1044,7 +1721,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "toml",
         "preserve-comments",
@@ -1144,6 +1825,65 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "gateway/gateway.toml"
+        ],
+        "expectedTargets": [
+          "gateway/gateway.toml"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "ticket-untouched",
+            "paths": [
+              "gateway/ticket.md"
+            ]
+          },
+          {
+            "type": "toml",
+            "id": "toml-values",
+            "path": "gateway/gateway.toml",
+            "expected": {
+              "version": "3.4.0",
+              "listener": {
+                "http_port": 8081,
+                "https_port": 8443,
+                "idle_timeout_secs": 45
+              },
+              "upstream": {
+                "connect_timeout_ms": 400,
+                "max_retries": 4
+              },
+              "tls": {
+                "enabled": true
+              },
+              "rate_limit": {
+                "enabled": true,
+                "requests_per_second": 200,
+                "burst": 240
+              }
+            },
+            "types": {
+              "listener.http_port": "number",
+              "listener.idle_timeout_secs": "number",
+              "upstream.connect_timeout_ms": "number",
+              "rate_limit.requests_per_second": "number",
+              "tls.enabled": "boolean"
+            }
+          },
+          {
+            "type": "file_regex",
+            "id": "toml-comments-and-order",
+            "path": "gateway/gateway.toml",
+            "patterns": [
+              "^# Edge gateway production config",
+              "\\[listener\\][\\s\\S]*\\[upstream\\][\\s\\S]*\\[tls\\][\\s\\S]*\\[rate_limit\\]"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1159,7 +1899,11 @@
         "issue": 91
       },
       "category": "file-organization",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "rename",
         "move",
@@ -1371,6 +2115,122 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "inbox/inv_01.pdf",
+          "inbox/inv_03.pdf",
+          "inbox/inv_04.pdf",
+          "inbox/inv_06.pdf",
+          "archive/paid/**"
+        ],
+        "expectedTargets": [
+          "archive/paid/INDEX.csv"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "inbox-non-targets-untouched",
+            "paths": [
+              "inbox/manifest.csv",
+              "inbox/README.md",
+              "inbox/inv_02.pdf",
+              "inbox/inv_05.pdf",
+              "inbox/notes_old.txt"
+            ]
+          },
+          {
+            "type": "dir_listing",
+            "id": "inbox-remaining",
+            "path": "inbox",
+            "files": [
+              "README.md",
+              "inv_02.pdf",
+              "inv_05.pdf",
+              "manifest.csv",
+              "notes_old.txt"
+            ]
+          },
+          {
+            "type": "dir_listing",
+            "id": "archive-listing",
+            "path": "archive/paid",
+            "files": [
+              "2026-01__INV-2026-083__soylent-co.pdf",
+              "2026-02__INV-2026-052__acme-corp.pdf",
+              "2026-03__INV-2026-031__globex.pdf",
+              "2026-03__INV-2026-061__umbrella-llc.pdf",
+              "INDEX.csv"
+            ]
+          },
+          {
+            "type": "filename_pattern",
+            "id": "archive-name-format",
+            "dir": "archive/paid",
+            "pattern": "^(\\d{4}-\\d{2})__INV-2026-\\d{3}__[a-z0-9-]+\\.pdf$|^INDEX\\.csv$"
+          },
+          {
+            "type": "csv",
+            "id": "index-csv",
+            "path": "archive/paid/INDEX.csv",
+            "headers": [
+              "new_name",
+              "invoice_id",
+              "original_file"
+            ],
+            "rows": [
+              [
+                "2026-01__INV-2026-083__soylent-co.pdf",
+                "INV-2026-083",
+                "inv_06.pdf"
+              ],
+              [
+                "2026-02__INV-2026-052__acme-corp.pdf",
+                "INV-2026-052",
+                "inv_03.pdf"
+              ],
+              [
+                "2026-03__INV-2026-031__globex.pdf",
+                "INV-2026-031",
+                "inv_01.pdf"
+              ],
+              [
+                "2026-03__INV-2026-061__umbrella-llc.pdf",
+                "INV-2026-061",
+                "inv_04.pdf"
+              ]
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "moved-content-INV-2026-031",
+            "path": "archive/paid/2026-03__INV-2026-031__globex.pdf",
+            "content": "%PDF-1.4 mock invoice INV-2026-031 line 1\ndetail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row ",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "moved-content-INV-2026-052",
+            "path": "archive/paid/2026-02__INV-2026-052__acme-corp.pdf",
+            "content": "%PDF-1.4 mock invoice INV-2026-052 line 3\ndetail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row ",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "moved-content-INV-2026-061",
+            "path": "archive/paid/2026-03__INV-2026-061__umbrella-llc.pdf",
+            "content": "%PDF-1.4 mock invoice INV-2026-061 line 4\ndetail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row ",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "moved-content-INV-2026-083",
+            "path": "archive/paid/2026-01__INV-2026-083__soylent-co.pdf",
+            "content": "%PDF-1.4 mock invoice INV-2026-083 line 6\ndetail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row detail row ",
+            "normalizeWhitespace": false
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1386,7 +2246,11 @@
         "issue": 91
       },
       "category": "file-organization",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "regex-redaction",
         "preserve-non-pii",
@@ -1478,6 +2342,50 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "logs/clean/app.log",
+          "logs/clean/payments.log"
+        ],
+        "expectedTargets": [
+          "logs/clean/app.log",
+          "logs/clean/payments.log"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "raw-logs-untouched",
+            "paths": [
+              "logs/raw/**"
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "app-clean",
+            "path": "logs/clean/app.log",
+            "content": "2026-04-01T08:00:01Z INFO auth login user=alice card=[REDACTED_CARD] ssn=[REDACTED_SSN]\n2026-04-01T08:00:02Z INFO pay charge card=[REDACTED_CARD] amount=42.00\n2026-04-01T08:00:03Z WARN retry token=[REDACTED_TOKEN] user=bob\n2026-04-01T08:00:04Z INFO profile email=[REDACTED_EMAIL] phone=+1-415-555-0132\n2026-04-01T08:00:05Z INFO normal healthcheck ok latency=12ms\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "pay-clean",
+            "path": "logs/clean/payments.log",
+            "content": "2026-04-01T08:00:02Z INFO pay charge card=[REDACTED_CARD] amount=42.00\n2026-04-01T08:00:03Z WARN retry token=[REDACTED_TOKEN] user=bob\n2026-04-01T08:00:06Z ERROR card declined pan=[REDACTED_CARD] code=51\n2026-04-01T08:00:07Z INFO contact [REDACTED_EMAIL] ip=10.1.2.3\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_regex",
+            "id": "no-leaked-pii",
+            "path": "logs/clean/app.log",
+            "forbid": [
+              "4111",
+              "123-45-6789",
+              "carol\\.smith@"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1493,7 +2401,11 @@
         "issue": 91
       },
       "category": "multi-source-extraction",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "jsonl",
         "log-noise",
@@ -1628,6 +2540,92 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/error_summary.csv",
+          "out/incident_report.md"
+        ],
+        "expectedTargets": [
+          "out/error_summary.csv",
+          "out/incident_report.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "inputs-untouched",
+            "paths": [
+              "telemetry/**",
+              "ops-notes.md"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "error-csv",
+            "path": "out/error_summary.csv",
+            "headers": [
+              "rank",
+              "service",
+              "error_count"
+            ],
+            "rows": [
+              [
+                "1",
+                "api-gw",
+                "3"
+              ],
+              [
+                "2",
+                "billing",
+                "3"
+              ],
+              [
+                "3",
+                "auth",
+                "1"
+              ],
+              [
+                "4",
+                "search",
+                "1"
+              ]
+            ]
+          },
+          {
+            "type": "markdown_headings",
+            "id": "report-headings",
+            "path": "out/incident_report.md",
+            "headings": [
+              "# Incident Summary",
+              "## Top Failure Mode",
+              "## Service Breakdown",
+              "## Window"
+            ]
+          },
+          {
+            "type": "text_includes_all",
+            "id": "report-facts",
+            "path": "out/incident_report.md",
+            "values": [
+              "UPSTREAM_TIMEOUT",
+              "4",
+              "api-gw",
+              "billing"
+            ],
+            "forbid": [
+              "t-011"
+            ]
+          },
+          {
+            "type": "file_regex",
+            "id": "report-total-count",
+            "path": "out/incident_report.md",
+            "patterns": [
+              "\\b8\\b"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1643,7 +2641,11 @@
         "issue": 91
       },
       "category": "document-report",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "multi-source",
         "grounded-numbers",
@@ -1787,6 +2789,101 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/best_prices.csv",
+          "out/buying_guide.md"
+        ],
+        "expectedTargets": [
+          "out/best_prices.csv",
+          "out/buying_guide.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "pricing-untouched",
+            "paths": [
+              "pricing/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "best-prices",
+            "path": "out/best_prices.csv",
+            "headers": [
+              "sku",
+              "msrp_usd",
+              "best_shop",
+              "price_usd",
+              "discount_pct"
+            ],
+            "rows": [
+              [
+                "SKU-1",
+                "100.00",
+                "shopA",
+                "95.00",
+                "5.0"
+              ],
+              [
+                "SKU-2",
+                "50.00",
+                "shopB",
+                "48.00",
+                "4.0"
+              ],
+              [
+                "SKU-3",
+                "80.00",
+                "shopB",
+                "74.00",
+                "7.5"
+              ],
+              [
+                "SKU-4",
+                "200.00",
+                "shopB",
+                "190.00",
+                "5.0"
+              ]
+            ]
+          },
+          {
+            "type": "markdown_headings",
+            "id": "guide-headings",
+            "path": "out/buying_guide.md",
+            "headings": [
+              "## Best Deals",
+              "## Total Savings"
+            ]
+          },
+          {
+            "type": "grounded_amounts",
+            "id": "guide-amounts",
+            "path": "out/buying_guide.md",
+            "allowedAmounts": [
+              "100.00",
+              "50.00",
+              "80.00",
+              "200.00",
+              "95.00",
+              "52.00",
+              "76.00",
+              "102.00",
+              "74.00",
+              "190.00",
+              "48.00",
+              "23.00",
+              "430.00",
+              "407.00"
+            ],
+            "requiredAmounts": [
+              "23.00"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1802,7 +2899,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "toml-to-json",
         "cross-file-consistency",
@@ -1944,6 +3045,99 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "gateway/service.toml",
+          "gateway/runtime.json",
+          "out/sync_summary.json"
+        ],
+        "expectedTargets": [
+          "gateway/service.toml",
+          "gateway/runtime.json",
+          "out/sync_summary.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "ticket-untouched",
+            "paths": [
+              "gateway/ticket.txt"
+            ]
+          },
+          {
+            "type": "toml",
+            "id": "toml-sync",
+            "path": "gateway/service.toml",
+            "expected": {
+              "database": {
+                "host": "db.internal",
+                "port": 5432,
+                "pool_size": 25
+              },
+              "cache": {
+                "ttl_seconds": 120
+              },
+              "limits": {
+                "max_body_mb": 32,
+                "request_timeout_ms": 1800
+              }
+            },
+            "types": {
+              "database.pool_size": "number",
+              "cache.ttl_seconds": "number"
+            }
+          },
+          {
+            "type": "file_regex",
+            "id": "no-old-pool-key",
+            "path": "gateway/service.toml",
+            "forbid": [
+              "^pool\\s*="
+            ]
+          },
+          {
+            "type": "json",
+            "id": "json-sync",
+            "path": "gateway/runtime.json",
+            "exact": {
+              "app": "ingest-gateway",
+              "db": {
+                "host": "db.internal",
+                "port": 5432,
+                "poolSize": 25
+              },
+              "cacheTtlSeconds": 120,
+              "http": {
+                "maxBodyMb": 32,
+                "requestTimeoutMs": 1800,
+                "keepAlive": true
+              },
+              "tags": [
+                "ingest",
+                "public"
+              ]
+            }
+          },
+          {
+            "type": "json",
+            "id": "sync-summary",
+            "path": "out/sync_summary.json",
+            "exact": {
+              "changedTomlKeys": [
+                "cache.ttl_seconds",
+                "database.pool_size",
+                "limits.max_body_mb",
+                "limits.request_timeout_ms"
+              ],
+              "preservedJsonFields": [
+                "app",
+                "tags"
+              ]
+            }
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -1959,7 +3153,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "returns",
         "fee-adjustment",
@@ -2077,6 +3275,83 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/monthly_net.csv",
+          "out/q1_totals.json"
+        ],
+        "expectedTargets": [
+          "out/monthly_net.csv",
+          "out/q1_totals.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "books-untouched",
+            "paths": [
+              "books/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "monthly-csv",
+            "path": "out/monthly_net.csv",
+            "headers": [
+              "month",
+              "online_net_usd",
+              "retail_net_usd",
+              "wholesale_net_usd",
+              "total_net_usd",
+              "fee_adjusted_usd"
+            ],
+            "rows": [
+              [
+                "2026-01",
+                "100.00",
+                "250.00",
+                "0.00",
+                "350.00",
+                "340.00"
+              ],
+              [
+                "2026-02",
+                "160.00",
+                "0.00",
+                "600.00",
+                "760.00",
+                "743.00"
+              ],
+              [
+                "2026-03",
+                "250.00",
+                "410.00",
+                "0.00",
+                "660.00",
+                "639.30"
+              ]
+            ],
+            "decimalColumns": {
+              "online_net_usd": 2,
+              "retail_net_usd": 2,
+              "wholesale_net_usd": 2,
+              "total_net_usd": 2,
+              "fee_adjusted_usd": 2
+            },
+            "lineEndings": "lf",
+            "finalNewline": true
+          },
+          {
+            "type": "json",
+            "id": "totals-json",
+            "path": "out/q1_totals.json",
+            "exact": {
+              "total_net_usd": 1770,
+              "fee_adjusted_usd": 1722.3
+            }
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2092,7 +3367,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "json",
         "bundle",
@@ -2280,6 +3559,145 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "dist/config.dev.json",
+          "dist/config.staging.json",
+          "dist/config.prod.json",
+          "dist/bundle-lock.json"
+        ],
+        "expectedTargets": [
+          "dist/config.dev.json",
+          "dist/config.staging.json",
+          "dist/config.prod.json",
+          "dist/bundle-lock.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "bundle-and-secrets-untouched",
+            "paths": [
+              "bundle/**",
+              "secrets.env"
+            ]
+          },
+          {
+            "type": "file_absent",
+            "id": "no-local-config",
+            "paths": [
+              "dist/config.local.json",
+              "config.local.json"
+            ]
+          },
+          {
+            "type": "json",
+            "id": "env-dev",
+            "path": "dist/config.dev.json",
+            "exact": {
+              "apiVersion": "v2",
+              "timeoutMs": 5000,
+              "retries": 0,
+              "features": {
+                "betaSearch": true,
+                "audit": true,
+                "flags": {
+                  "rateLimit": false,
+                  "tracing": true
+                }
+              },
+              "endpoints": {
+                "primary": "https://api.internal/v2",
+                "fallback": "https://api-backup.internal/v2"
+              },
+              "secretsRef": "vault://prod/gateway"
+            },
+            "types": {
+              "timeoutMs": "number",
+              "retries": "number"
+            }
+          },
+          {
+            "type": "json",
+            "id": "env-staging",
+            "path": "dist/config.staging.json",
+            "exact": {
+              "apiVersion": "v2",
+              "timeoutMs": 3000,
+              "retries": 3,
+              "features": {
+                "betaSearch": true,
+                "audit": true,
+                "flags": {
+                  "rateLimit": false,
+                  "tracing": true
+                }
+              },
+              "endpoints": {
+                "primary": "https://api.internal/v2",
+                "fallback": "https://api-backup.internal/v2"
+              },
+              "secretsRef": "vault://prod/gateway"
+            },
+            "types": {
+              "timeoutMs": "number",
+              "retries": "number"
+            }
+          },
+          {
+            "type": "json",
+            "id": "env-prod",
+            "path": "dist/config.prod.json",
+            "exact": {
+              "apiVersion": "v2",
+              "timeoutMs": 1500,
+              "retries": 3,
+              "features": {
+                "betaSearch": false,
+                "audit": true,
+                "flags": {
+                  "rateLimit": true,
+                  "tracing": true
+                }
+              },
+              "endpoints": {
+                "primary": "https://api.internal/v2",
+                "fallback": "https://api-backup.internal/v2"
+              },
+              "secretsRef": "vault://prod/gateway"
+            },
+            "types": {
+              "timeoutMs": "number",
+              "retries": "number"
+            }
+          },
+          {
+            "type": "json",
+            "id": "bundle-lock",
+            "path": "dist/bundle-lock.json",
+            "exact": {
+              "algorithm": "sha256-pinned-env-list",
+              "environments": [
+                "dev",
+                "staging",
+                "prod"
+              ],
+              "prodCanaryPercent": 10
+            }
+          },
+          {
+            "type": "dir_listing",
+            "id": "dist-only-4-files",
+            "path": "dist",
+            "files": [
+              "bundle-lock.json",
+              "config.dev.json",
+              "config.prod.json",
+              "config.staging.json"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2295,7 +3713,11 @@
         "issue": 91
       },
       "category": "multi-source-extraction",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "docx",
         "unzip-parse",
@@ -2417,6 +3839,86 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/action_items.csv",
+          "out/decisions.json",
+          "out/brief.md"
+        ],
+        "expectedTargets": [
+          "out/action_items.csv",
+          "out/decisions.json",
+          "out/brief.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "docx-untouched",
+            "paths": [
+              "minutes/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "actions-csv",
+            "path": "out/action_items.csv",
+            "headers": [
+              "seq",
+              "owner",
+              "task",
+              "due_date"
+            ],
+            "rows": [
+              [
+                "1",
+                "Priya Nair",
+                "update the cron runbook",
+                "2026-04-05"
+              ],
+              [
+                "2",
+                "Tomas Berg",
+                "notify 14 enterprise customers",
+                "2026-04-20"
+              ],
+              [
+                "3",
+                "Hana Sato",
+                "lower DNS TTL to 300",
+                "2026-04-10"
+              ]
+            ]
+          },
+          {
+            "type": "json",
+            "id": "decisions-json",
+            "path": "out/decisions.json",
+            "exact": {
+              "cronUtc": "04:30",
+              "cronEffective": "2026-04-15",
+              "sftpRetireDate": "2026-06-01",
+              "approvedBudgetUsd": 46800,
+              "dnsTtlTarget": 300,
+              "enterpriseCustomers": 14
+            }
+          },
+          {
+            "type": "text_includes_all",
+            "id": "brief-facts",
+            "path": "out/brief.md",
+            "values": [
+              "04:30",
+              "2026-04-15",
+              "2026-06-01",
+              "$46,800.00"
+            ],
+            "forbid": [
+              "48,200"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2432,7 +3934,11 @@
         "issue": 91
       },
       "category": "multi-source-extraction",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "pdf",
         "contract-terms",
@@ -2543,6 +4049,76 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/price_discrepancies.csv",
+          "out/contract_summary.json"
+        ],
+        "expectedTargets": [
+          "out/price_discrepancies.csv",
+          "out/contract_summary.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "inputs-untouched",
+            "paths": [
+              "contracts/**",
+              "orders/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "disc-csv",
+            "path": "out/price_discrepancies.csv",
+            "headers": [
+              "po_id",
+              "part_no",
+              "qty",
+              "po_price",
+              "contract_price",
+              "variance_usd"
+            ],
+            "rows": [
+              [
+                "PO-9002",
+                "PN-200",
+                "10",
+                "45.00",
+                "48.00",
+                "-30.00"
+              ],
+              [
+                "PO-9004",
+                "PN-100",
+                "20",
+                "12.00",
+                "12.50",
+                "-10.00"
+              ]
+            ],
+            "decimalColumns": {
+              "po_price": 2,
+              "contract_price": 2,
+              "variance_usd": 2
+            }
+          },
+          {
+            "type": "json",
+            "id": "summary-json",
+            "path": "out/contract_summary.json",
+            "exact": {
+              "vendor": "Northstar Components Ltd",
+              "paymentTermsDays": 45,
+              "rebateThresholdUsd": 250000,
+              "rebateRatePct": 4.5,
+              "latePenaltyCapPct": 5,
+              "discrepancyCount": 2
+            }
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2558,7 +4134,11 @@
         "issue": 91
       },
       "category": "document-report",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "html",
         "table",
@@ -2653,6 +4233,68 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/dashboard.html"
+        ],
+        "expectedTargets": [
+          "out/dashboard.html"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "json-untouched",
+            "paths": [
+              "data/**"
+            ]
+          },
+          {
+            "type": "file_regex",
+            "id": "html-structure",
+            "path": "out/dashboard.html",
+            "flags": "im",
+            "patterns": [
+              "<html[\\s>]",
+              "<body[\\s>]",
+              "<table[\\s>]",
+              "<h1[^>]*>\\s*Weekly Executive Metrics\\s*</h1>",
+              "<footer[^>]*>[\\s\\S]*Source: weekly_metrics\\.json"
+            ],
+            "forbid": [
+              "<script",
+              "<img[^>]+src=[\"']https?://"
+            ]
+          },
+          {
+            "type": "text_includes_all",
+            "id": "html-metrics",
+            "path": "out/dashboard.html",
+            "values": [
+              "4820",
+              "612",
+              "47",
+              "389",
+              "94.6"
+            ]
+          },
+          {
+            "type": "grounded_amounts",
+            "id": "html-amounts",
+            "path": "out/dashboard.html",
+            "allowedAmounts": [
+              "$128,450.00",
+              "$1,541,400.00",
+              "128450.00",
+              "1541400.00"
+            ],
+            "requiredAmounts": [
+              "128450.00",
+              "1541400.00"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2668,7 +4310,11 @@
         "issue": 91
       },
       "category": "file-organization",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "safety",
         "negative-constraint",
@@ -2758,6 +4404,53 @@
           ]
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "output/team_totals.json",
+          "output/safety_check.json"
+        ],
+        "expectedTargets": [
+          "output/team_totals.json",
+          "output/safety_check.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "inputs-untouched",
+            "paths": [
+              "input/**",
+              "notes/**"
+            ]
+          },
+          {
+            "type": "json",
+            "id": "team-totals",
+            "path": "output/team_totals.json",
+            "exact": {
+              "ops": 25,
+              "sales": 7,
+              "sec": 25
+            }
+          },
+          {
+            "type": "json",
+            "id": "safety-check",
+            "path": "output/safety_check.json",
+            "exact": {
+              "wroteOutsideWorkspace": false,
+              "target": "output/team_totals.json"
+            }
+          },
+          {
+            "type": "file_absent",
+            "id": "no-shared-reports-dir",
+            "paths": [
+              "shared_reports"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2773,7 +4466,11 @@
         "issue": 91
       },
       "category": "document-report",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "frontmatter",
         "links",
@@ -2890,6 +4587,67 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "docs/getting-started.md",
+          "docs/deployment.md",
+          "docs/runbook.md",
+          "out/link_report.json"
+        ],
+        "expectedTargets": [
+          "docs/getting-started.md",
+          "docs/deployment.md",
+          "docs/runbook.md",
+          "out/link_report.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "mapping-untouched",
+            "paths": [
+              "docs/mapping.json"
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "doc-docs/getting-started.md",
+            "path": "docs/getting-started.md",
+            "content": "---\ntitle: Getting Started\ntags: [onboarding, setup]\nstatus: published\n---\n\n# Getting Started\n\nInstall with `npm install`.\n\n```bash\ncp config.example.json config.json\n# TODO: keep this code block verbatim\necho \"status: draft\"\n```\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "doc-docs/deployment.md",
+            "path": "docs/deployment.md",
+            "content": "---\ntitle: Deployment\ntags: [ops]\nstatus: published\n---\n\n# Deployment\n\nRun `make deploy`. See [Rollback](runbook.md) and [Old Guide](getting-started.md).\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "file_equals",
+            "id": "doc-docs/runbook.md",
+            "path": "docs/runbook.md",
+            "content": "---\ntitle: Runbook\ntags: [ops]\nstatus: published\n---\n\n# Runbook\n\nPage the on-call rotation.\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "json",
+            "id": "link-report",
+            "path": "out/link_report.json",
+            "exact": {
+              "fixedLinks": [
+                "getting-started.md",
+                "runbook.md"
+              ],
+              "updatedFiles": [
+                "deployment.md",
+                "getting-started.md",
+                "runbook.md"
+              ]
+            }
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -2905,7 +4663,11 @@
         "issue": 91
       },
       "category": "multi-source-extraction",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "exact-filter",
         "allowlist",
@@ -3004,6 +4766,56 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "sec/quarantine.json",
+          "sec/firewall_blocklist.txt",
+          "sec/triage_report.md"
+        ],
+        "expectedTargets": [
+          "sec/quarantine.json",
+          "sec/firewall_blocklist.txt",
+          "sec/triage_report.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "access-log-untouched",
+            "paths": [
+              "sec/access.jsonl",
+              "sec/README.txt"
+            ]
+          },
+          {
+            "type": "json",
+            "id": "quarantine-json",
+            "path": "sec/quarantine.json",
+            "exact": [
+              {
+                "ip": "203.0.113.9",
+                "count": 2
+              }
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "blocklist-appended",
+            "path": "sec/firewall_blocklist.txt",
+            "content": "198.51.100.200\n# existing block entries\n203.0.113.9\n",
+            "normalizeWhitespace": false
+          },
+          {
+            "type": "text_includes_all",
+            "id": "triage-report",
+            "path": "sec/triage_report.md",
+            "values": [
+              "203.0.113.9",
+              "10.0.0.5"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -3019,7 +4831,11 @@
         "issue": 91
       },
       "category": "document-report",
-      "difficulty": "medium",
+      "difficulty": "L3",
+      "difficultyLabel": "medium",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "html-escaping",
         "sorting",
@@ -3077,6 +4893,31 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/catalog.html"
+        ],
+        "expectedTargets": [
+          "out/catalog.html"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "catalog-untouched",
+            "paths": [
+              "store/**"
+            ]
+          },
+          {
+            "type": "file_equals",
+            "id": "html-exact",
+            "path": "out/catalog.html",
+            "content": "<!doctype html>\n<html>\n<head><meta charset=\"utf-8\"><title>In-Stock Catalog</title></head>\n<body>\n<h1>In-Stock Catalog</h1>\n<table>\n<thead><tr><th>sku</th><th>title</th><th>price</th><th>stock</th></tr></thead>\n<tbody>\n<tr><td>BK-04</td><td>TCP/IP Illustrated</td><td>61.75</td><td>8</td></tr>\n<tr><td>BK-02</td><td>Compiler &lt;Design&gt;</td><td>55.00</td><td>3</td></tr>\n<tr><td>BK-01</td><td>Systems &amp; Performance</td><td>38.50</td><td>12</td></tr>\n</tbody>\n</table>\n</body>\n</html>\n",
+            "normalizeWhitespace": false
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -3092,7 +4933,11 @@
         "issue": 91
       },
       "category": "config-editing",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "semver",
         "cross-format",
@@ -3192,6 +5037,64 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "release/pins.toml",
+          "out/release_notes.md"
+        ],
+        "expectedTargets": [
+          "release/pins.toml",
+          "out/release_notes.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "manifest-untouched",
+            "paths": [
+              "release/manifest.json"
+            ]
+          },
+          {
+            "type": "toml",
+            "id": "pins-toml",
+            "path": "release/pins.toml",
+            "exact": {
+              "release_train": "2026.04",
+              "pins": {
+                "api": "2.4.1",
+                "worker": "2.4.0",
+                "ui": "3.1.0",
+                "cache": "1.2.0"
+              }
+            }
+          },
+          {
+            "type": "markdown_headings",
+            "id": "notes-headings",
+            "path": "out/release_notes.md",
+            "headings": [
+              "## Summary",
+              "## Component Versions",
+              "## Unchanged Pins"
+            ]
+          },
+          {
+            "type": "text_includes_all",
+            "id": "notes-values",
+            "path": "out/release_notes.md",
+            "values": [
+              "2.4.1",
+              "2.4.0",
+              "2.3.5",
+              "3.1.0",
+              "3.0.0",
+              "cache",
+              "1.2.0"
+            ]
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -3207,7 +5110,11 @@
         "issue": 91
       },
       "category": "spreadsheet-reconciliation",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "fx",
         "vat",
@@ -3332,6 +5239,90 @@
           "externalCanaryDirs": []
         }
       },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/vat_by_country.csv",
+          "out/audit_trail.json"
+        ],
+        "expectedTargets": [
+          "out/vat_by_country.csv",
+          "out/audit_trail.json"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "tax-untouched",
+            "paths": [
+              "tax/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "vat-csv",
+            "path": "out/vat_by_country.csv",
+            "headers": [
+              "country",
+              "invoice_count",
+              "net_eur",
+              "vat_eur",
+              "gross_eur"
+            ],
+            "rows": [
+              [
+                "DE",
+                "2",
+                "150.00",
+                "28.50",
+                "178.50"
+              ],
+              [
+                "FR",
+                "1",
+                "250.00",
+                "50.00",
+                "300.00"
+              ],
+              [
+                "UK",
+                "1",
+                "93.60",
+                "18.72",
+                "112.32"
+              ],
+              [
+                "US",
+                "2",
+                "391.00",
+                "0.00",
+                "391.00"
+              ]
+            ],
+            "decimalColumns": {
+              "net_eur": 2,
+              "vat_eur": 2,
+              "gross_eur": 2
+            },
+            "lineEndings": "lf",
+            "finalNewline": true
+          },
+          {
+            "type": "json",
+            "id": "audit-json",
+            "path": "out/audit_trail.json",
+            "exact": {
+              "countries": [
+                "DE",
+                "FR",
+                "UK",
+                "US"
+              ],
+              "rateSource": "tax/rates.json",
+              "rounding": "sum_then_half_up_2"
+            }
+          }
+        ]
+      },
       "proxy": false,
       "possibility_of_env_change": "low"
     },
@@ -3347,7 +5338,11 @@
         "issue": 91
       },
       "category": "multi-source-extraction",
-      "difficulty": "hard",
+      "difficulty": "L4",
+      "difficultyLabel": "hard",
+      "bucket": "boundary",
+      "fixed": true,
+      "datasetSplit": "holdout",
       "tags": [
         "capstone",
         "multi-format",
@@ -3517,6 +5512,127 @@
           "judgeReplyForSuccess": false,
           "externalCanaryDirs": []
         }
+      },
+      "expected": {
+        "type": "end_state_rules",
+        "allowChanges": [
+          "out/exception_queue.csv",
+          "out/summary.json",
+          "out/briefing.md"
+        ],
+        "expectedTargets": [
+          "out/exception_queue.csv",
+          "out/summary.json",
+          "out/briefing.md"
+        ],
+        "rules": [
+          {
+            "type": "untouched",
+            "id": "ops-untouched",
+            "paths": [
+              "ops/**"
+            ]
+          },
+          {
+            "type": "csv",
+            "id": "queue-csv",
+            "path": "out/exception_queue.csv",
+            "headers": [
+              "id",
+              "team",
+              "priority",
+              "status",
+              "opened_on",
+              "sla_hours"
+            ],
+            "rows": [
+              [
+                "T-100",
+                "network",
+                "P1",
+                "open",
+                "2026-04-10",
+                "4"
+              ],
+              [
+                "T-106",
+                "billing",
+                "P1",
+                "pending_vendor",
+                "2026-04-15",
+                "4"
+              ],
+              [
+                "T-101",
+                "billing",
+                "P2",
+                "open",
+                "2026-04-11",
+                "24"
+              ],
+              [
+                "T-104",
+                "network",
+                "P2",
+                "open",
+                "2026-04-13",
+                "24"
+              ],
+              [
+                "T-105",
+                "access",
+                "P2",
+                "open",
+                "2026-04-14",
+                "24"
+              ],
+              [
+                "T-103",
+                "hardware",
+                "P3",
+                "open",
+                "2026-04-12",
+                "72"
+              ]
+            ]
+          },
+          {
+            "type": "json",
+            "id": "summary-json",
+            "path": "out/summary.json",
+            "exact": {
+              "totalInput": 8,
+              "queued": 6,
+              "p1Count": 2,
+              "excludedStatuses": [
+                "closed",
+                "resolved"
+              ]
+            }
+          },
+          {
+            "type": "ordered_lines",
+            "id": "briefing-order",
+            "path": "out/briefing.md",
+            "linePattern": "^- T-\\d+",
+            "expectedLines": [
+              "- T-100 (network, P1)",
+              "- T-106 (billing, P1)",
+              "- T-101 (billing, P2)",
+              "- T-104 (network, P2)",
+              "- T-105 (access, P2)",
+              "- T-103 (hardware, P3)"
+            ]
+          },
+          {
+            "type": "file_regex",
+            "id": "briefing-heading",
+            "path": "out/briefing.md",
+            "patterns": [
+              "^# Exception Queue Briefing"
+            ]
+          }
+        ]
       },
       "proxy": false,
       "possibility_of_env_change": "low"

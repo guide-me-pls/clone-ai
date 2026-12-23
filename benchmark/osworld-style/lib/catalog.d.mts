@@ -9,6 +9,10 @@ export interface OsworldTask {
   provenance: { type: string; upstreamSchema: string; upstreamTextCopied: boolean; issue: number };
   category: string;
   difficulty: string;
+  difficultyLabel: string;
+  bucket: string;
+  fixed: boolean;
+  datasetSplit: string;
   tags: string[];
   related_apps: string[];
   split: string;
