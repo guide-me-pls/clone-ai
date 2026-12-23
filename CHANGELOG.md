@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Remove accidental `node_modules` symlink from version control
+
+Removes a `node_modules` symlink entry that pointed to a local absolute path (it bypassed `.gitignore`'s directory-only `node_modules/` pattern) and broadens `.gitignore` to ignore `node_modules` files or links as well as directories.
+
+### 从版本控制中移除误提交的 `node_modules` 符号链接
+
+移除一个指向本机绝对路径的 `node_modules` 符号链接（它绕过了 `.gitignore` 只匹配目录的 `node_modules/` 规则），并将 `.gitignore` 改为 `node_modules` 以同时忽略目录、文件与符号链接。
+
 ### CI stability: deterministic retries, ordered file-watch events and single-run PR checks
 
 Fixed two real races behind random CI failures: `WhatsAppBridge` could lose a queued retry when a timer woke slightly early, and `WorkspaceWatcher` could record a new file as `modified` when `rename` and `change` handlers raced. Child cold-start allowance in the chaos test is now 45 s, and CI `push` runs on `main` only (PRs run once via `pull_request`, cancelling superseded runs).
