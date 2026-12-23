@@ -435,6 +435,7 @@ export class MemoryGovernance {
         sensitivity: before.sensitivity,
         status: before.status,
         ...(before.expiresAt === undefined ? {} : { expiresAt: before.expiresAt }),
+        speaker: before.speaker,
       });
       await this.applyRecorded(entry, {
         type: "memory.updated",

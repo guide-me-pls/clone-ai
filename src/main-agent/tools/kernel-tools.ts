@@ -443,7 +443,8 @@ export async function recallMemories(dataDirectory: string, query: string, runId
   if (matches.length === 0) return "No matching memories.";
   const lines = matches.map((match) => {
     const undecided = (match.memory as { unresolved?: boolean }).unresolved === true;
-    return `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}) ${match.memory.summary}`;
+    const speaker = match.memory.speaker !== undefined && match.memory.speaker !== "owner" ? `, speaker: ${match.memory.speaker}` : "";
+    return `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}${speaker}) ${match.memory.summary}`;
   });
   return [
     ...lines,

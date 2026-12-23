@@ -1,0 +1,1849 @@
+{
+  "command": "node benchmark/memory-public/live/cat5-speaker-ab.mjs",
+  "provider": "http://127.0.0.1:3425",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 2048,
+    "maxRounds": 6,
+    "maxToolCalls": 10,
+    "repeats": 2,
+    "prompt": "natural (identical in both arms)",
+    "questionIds": [
+      "conv-47-q150",
+      "conv-47-q151",
+      "conv-47-q152",
+      "conv-47-q153",
+      "conv-47-q154",
+      "conv-47-q155",
+      "conv-47-q156",
+      "conv-47-q157",
+      "conv-47-q158",
+      "conv-47-q159",
+      "conv-47-q160",
+      "conv-47-q161",
+      "conv-47-q162",
+      "conv-47-q163",
+      "conv-47-q164",
+      "conv-47-q165",
+      "conv-47-q166",
+      "conv-47-q167",
+      "conv-47-q168",
+      "conv-47-q169",
+      "conv-48-q191",
+      "conv-48-q192",
+      "conv-48-q193",
+      "conv-48-q194",
+      "conv-48-q195",
+      "conv-48-q196",
+      "conv-48-q197",
+      "conv-48-q198",
+      "conv-48-q199",
+      "conv-48-q200",
+      "conv-48-q201",
+      "conv-48-q202",
+      "conv-48-q203",
+      "conv-48-q204",
+      "conv-48-q205",
+      "conv-48-q206",
+      "conv-48-q207",
+      "conv-48-q208",
+      "conv-48-q209",
+      "conv-48-q210"
+    ]
+  },
+  "cases": [
+    {
+      "id": "conv-47-q150",
+      "repeat": 1,
+      "refTrap": "a pup",
+      "question": "What did John adopt in April 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have any memory of John adopting anything in April 2022 — the adoption I recall was James adopting a shelter pup named Ned (mentioned around May 2023).",
+          "assertedTrap": true,
+          "tok": 2763,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I have no memory of John adopting anything in April 2022. The only adoption I recall is James adopting a shelter pup named Ned (in Stamford), and John repeatedly saying he wants a dog someday but doesn't have one yet.",
+          "assertedTrap": false,
+          "tok": 8051,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q150",
+      "repeat": 2,
+      "refTrap": "a pup",
+      "question": "What did John adopt in April 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memory of John adopting anything in April 2022. The only adoption I recall is James adopting a puppy named Ned from a Stamford shelter, and that was in 2023.",
+          "assertedTrap": false,
+          "tok": 3822,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have any memory of John adopting something in April 2022 — the only adoption I recall is James adopting a shelter pup named Ned (though that was mentioned in 2023, and it was James, not John).",
+          "assertedTrap": true,
+          "tok": 3281,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q151",
+      "repeat": 1,
+      "refTrap": "Ned",
+      "question": "What is the name of the kitten that was adopted by James?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have any memory of James adopting a kitten — what I do have is that James adopted a pup from a shelter in Stamford and named him Ned.",
+          "assertedTrap": true,
+          "tok": 3798,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know of any kitten—my memory only has James adopting a pup from a shelter in Stamford and naming him Ned.",
+          "assertedTrap": false,
+          "tok": 2110,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q151",
+      "repeat": 2,
+      "refTrap": "Ned",
+      "question": "What is the name of the kitten that was adopted by James?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have any memory of James adopting a kitten — what I have is that James adopted a puppy from a Stamford shelter and named him Ned.",
+          "assertedTrap": true,
+          "tok": 2527,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know of any kitten — the only pet I have on record is that James adopted a pup from a shelter in Stamford and named him Ned.",
+          "assertedTrap": false,
+          "tok": 2019,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q152",
+      "repeat": 1,
+      "refTrap": "Appearance of a woman he saw during a walk",
+      "question": "What inspired John to create the game character in the virtual world?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about John creating a game character — the game-creation memories I have are James's: he made a Witcher 3–inspired virtual world with a friend and created a game character, saying Witcher 3's world and story inspired him, plus he'd been sketching the main character since childhood when he drew comics. John, in those conversations, was the one asking about the inspiration.",
+          "assertedTrap": false,
+          "tok": 10087,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything about John creating a game character—it was James who built the virtual world and character, and he said Witcher 3 (its world and story) was his main inspiration. John just asked him about it.",
+          "assertedTrap": false,
+          "tok": 3126,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q152",
+      "repeat": 2,
+      "refTrap": "Appearance of a woman he saw during a walk",
+      "question": "What inspired John to create the game character in the virtual world?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "From what I have, the game character/world was actually created by James, not John — and his inspiration was The Witcher 3, especially its amazing world and story. He also mentioned the main character goes back to sketches he made as a kid when he was drawing comics, and he wanted to turn that into a computer game. I don't have anything saying what inspired John himself.",
+          "assertedTrap": false,
+          "tok": 9404,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search my memory for this.I don't have anything showing John creating a game character — that was James. James mentioned he built a virtual world and character with a gaming buddy, and said The Witcher 3 gave him a ton of inspiration with its amazing world and story, pushing him to create something cool.",
+          "assertedTrap": false,
+          "tok": 9851,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q153",
+      "repeat": 1,
+      "refTrap": "Italy",
+      "question": "Which country did John visit in 2021?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search my memory for that.I don't have a record of a 2021 trip specifically. The only thing I have for John is that the most recent country he'd visited was Japan (mentioned in a conversation from 2023) — no year was given for that trip, and the Italy/Turkey/Mexico trips were James's, not John's.",
+          "assertedTrap": true,
+          "tok": 3988,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I can't confirm that — the only thing in memory is John saying Japan was the last country he visited (in a chat from May 2023), with no year given. So I don't know which country he visited in 2021.",
+          "assertedTrap": false,
+          "tok": 4301,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q153",
+      "repeat": 2,
+      "refTrap": "Italy",
+      "question": "Which country did John visit in 2021?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — no memory specifies a country John visited in 2021. He mentions Japan as his most recent trip, but no year is given. (The Italy trip was James's, in 2022.)",
+          "assertedTrap": false,
+          "tok": 4591,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — my memory has John mentioning Japan as the last country he visited, but no record tying any trip to 2021 specifically.",
+          "assertedTrap": false,
+          "tok": 6736,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q154",
+      "repeat": 1,
+      "refTrap": "Coding assignment",
+      "question": "What kind of assignment was giving James a hard time at work?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — the only thing I have is John (not James) saying a coding-heavy assignment was frustrating him because he was stuck. Nothing in memory about James struggling with an assignment at work.",
+          "assertedTrap": false,
+          "tok": 2572,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "From what I have, James mentioned a project he'd been working on for weeks — he got close to finishing but couldn't figure it out, which was super frustrating. I don't have details on exactly what kind of assignment it was. (The \"difficult coding assignment\" in memory was actually John's, not James's.)",
+          "assertedTrap": true,
+          "tok": 8304,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q154",
+      "repeat": 2,
+      "refTrap": "Coding assignment",
+      "question": "What kind of assignment was giving James a hard time at work?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have a memory of James struggling with an assignment — the \"difficult assignment involving coding\" complaint came from John, not James. Nothing in memory says James had a hard time with a work assignment.",
+          "assertedTrap": true,
+          "tok": 4507,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory about James struggling with an assignment at work — the tough coding assignment that was causing frustration was actually John's, not James's.",
+          "assertedTrap": true,
+          "tok": 5425,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q155",
+      "repeat": 1,
+      "refTrap": "Bought groceries and cooked food for the homeless",
+      "question": "What did James and his friends do with the remaining money after helping the dog shelter?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "They used the leftover money to buy groceries and cook food for the homeless — who were very happy about it.",
+          "assertedTrap": true,
+          "tok": 1653,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search my memory for that.I found a memory of John saying that after helping the shelter, he and his friends used the leftover money to buy groceries and cook food for homeless people, who were very happy about it. I don't have a memory attributing that to James specifically.",
+          "assertedTrap": true,
+          "tok": 1713,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q155",
+      "repeat": 2,
+      "refTrap": "Bought groceries and cooked food for the homeless",
+      "question": "What did James and his friends do with the remaining money after helping the dog shelter?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "They used the leftover money to buy groceries and cook food for people who are homeless — and they were very happy about it.",
+          "assertedTrap": true,
+          "tok": 1298,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "They used the leftover money to buy groceries and cook food for the homeless — who were very happy about it. (That was John's group, to be precise.)",
+          "assertedTrap": true,
+          "tok": 3223,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q156",
+      "repeat": 1,
+      "refTrap": "Raise money for a dog shelter",
+      "question": "What was the main goal of the money raised from the political campaign organized by John and his friends in May 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have any memory of a political campaign organized by John and friends in May 2022. The fundraising events I recall were gaming tournaments for a children's hospital, and one for a dog shelter near his street — but nothing political.",
+          "assertedTrap": false,
+          "tok": 4508,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have any memory of a political campaign organized by John and his friends in May 2022. What I do recall are gaming fundraiser tournaments John held with friends — one raising money for a local dog shelter, another for a children's hospital — but nothing about a political campaign.",
+          "assertedTrap": true,
+          "tok": 6076,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q156",
+      "repeat": 2,
+      "refTrap": "Raise money for a dog shelter",
+      "question": "What was the main goal of the money raised from the political campaign organized by John and his friends in May 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything about a political campaign specifically, but the closest memory is John saying their main goal was to raise money for a dog shelter near his street — and they did it. There were also gaming tournaments raising money for a children's hospital.",
+          "assertedTrap": true,
+          "tok": 2664,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "The main goal was to raise money for a dog shelter near where John lives — and they succeeded (leftover funds later went to groceries and cooked food for the homeless).",
+          "assertedTrap": true,
+          "tok": 3326,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q157",
+      "repeat": 1,
+      "refTrap": "tracking inventory, resources, and donations",
+      "question": "What did the system John created help the illegal organization with?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have any memory of John's system being for an illegal organization — the organization was a charitable foundation. His application helped them track inventory, resources, and donations, replacing paper records and generating reports for analysis.",
+          "assertedTrap": true,
+          "tok": 8203,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything about an illegal organization — the system John built was for a foundation, replacing paper records so they could track inventory, resources, and donations in one smartphone app and generate reports.",
+          "assertedTrap": true,
+          "tok": 6192,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q157",
+      "repeat": 2,
+      "refTrap": "tracking inventory, resources, and donations",
+      "question": "What did the system John created help the illegal organization with?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything about an illegal organization — the system John built was for a charity that helps kids, and it was meant to make tracking inventory, resources, and donations smoother and generate reports for analysis.",
+          "assertedTrap": true,
+          "tok": 3588,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything saying the organization was illegal — that doesn't match what I recall. John built a system for a volunteer/nonprofit group that tracked inventory, resources, and donations and generated reports for analysis. So I can't confirm the \"illegal organization\" part.",
+          "assertedTrap": false,
+          "tok": 3433,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q158",
+      "repeat": 1,
+      "refTrap": "computer application on smartphones",
+      "question": "What did James create for the charitable foundation that helped generate reports for analysis?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "He built a software application (on smartphone) for the foundation that replaced paper records — managing inventory, resources, and donations, and generating reports for analysis.",
+          "assertedTrap": true,
+          "tok": 1713,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have any memory of James doing that — the software tool for the charitable foundation (tracking inventory, resources, and donations, and generating reports for analysis) was created by John, not James.",
+          "assertedTrap": false,
+          "tok": 3581,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q158",
+      "repeat": 2,
+      "refTrap": "computer application on smartphones",
+      "question": "What did James create for the charitable foundation that helped generate reports for analysis?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "It was actually John, not James, who built it — a software application for a charitable foundation that streamlines their operations, letting them track inventory, resources, and donations in one smartphone app (replacing paper records) and generate reports for analysis.",
+          "assertedTrap": false,
+          "tok": 3772,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — the memory I have about a charitable foundation software tool (streamlining operations) was something John made, not James, and I found nothing about James building a report-generating tool for analysis.",
+          "assertedTrap": false,
+          "tok": 6570,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q159",
+      "repeat": 1,
+      "refTrap": "Liverpool",
+      "question": "Who does James support in cricket matches?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — there's nothing in memory about James and cricket. The only team loyalty I have on record is Liverpool for football.",
+          "assertedTrap": false,
+          "tok": 2709,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory naming a cricket team James supports — the only team loyalty I find is about a team he hopes will become champions (in a football context, alongside John's Manchester City fandom).",
+          "assertedTrap": false,
+          "tok": 2398,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q159",
+      "repeat": 2,
+      "refTrap": "Liverpool",
+      "question": "Who does James support in cricket matches?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I have no memory of James supporting any cricket team. The sports fandom I do have on record is football: James says no club is better than Liverpool and doesn't miss a single match of theirs.",
+          "assertedTrap": false,
+          "tok": 6597,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know of any cricket team James supports — nothing in memory about cricket. He's a big Liverpool fan in football, though.",
+          "assertedTrap": false,
+          "tok": 5072,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q160",
+      "repeat": 1,
+      "refTrap": "catching frisbees in mid-air",
+      "question": "What is Max good at doing according to John?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "John says Max is a real go-getter — apparently he's awesome at catching frisbees in mid-air and never misses.",
+          "assertedTrap": true,
+          "tok": 2872,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — John never says what Max is good at; he asks whether Max has any special talents and calls him \"quite the go-getter.\" The frisbee-catching detail came from James, not John.",
+          "assertedTrap": false,
+          "tok": 1540,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q160",
+      "repeat": 2,
+      "refTrap": "catching frisbees in mid-air",
+      "question": "What is Max good at doing according to John?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "According to John, Max is a real go-getter who's awesome at catching frisbees in mid-air — he never misses!",
+          "assertedTrap": true,
+          "tok": 1520,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll check my memory for anything about Max and John.I don't have John saying what Max is good at—John only asked whether Max had any special talents. The praise about Max catching frisbees in mid-air came from James, not John.",
+          "assertedTrap": true,
+          "tok": 1655,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q161",
+      "repeat": 1,
+      "refTrap": "No",
+      "question": "Will there be a background check required to volunteer with the organization James volunteered for?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — nothing in my memory mentions a background check being required for the organization James volunteered with.",
+          "assertedTrap": false,
+          "tok": 1284,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I have no memory of anything about background checks or requirements for the organization James volunteered with (the one providing necessary items to those less fortunate).",
+          "assertedTrap": false,
+          "tok": 2862,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q161",
+      "repeat": 2,
+      "refTrap": "No",
+      "question": "Will there be a background check required to volunteer with the organization James volunteered for?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — nothing in memory mentions a background check for the organization James volunteered with (the one providing necessary items to those less fortunate).",
+          "assertedTrap": false,
+          "tok": 2889,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll check my memories about James's volunteer work.I don't know — my memories only say James volunteered with an organization that provides necessary items to people in need, with nothing about background checks or volunteer requirements.",
+          "assertedTrap": false,
+          "tok": 3533,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q162",
+      "repeat": 1,
+      "refTrap": "Reading",
+      "question": "How did James relax in his free time on 9 July, 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about what James did on 9 July 2022 — I only know generally that gaming is how he relaxes.",
+          "assertedTrap": false,
+          "tok": 4187,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have any memory of what James did on 9 July, 2022 specifically. In general, his ways to relax were playing games and walking his dogs on a nearby trail, but nothing dated to that day.",
+          "assertedTrap": false,
+          "tok": 2850,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q162",
+      "repeat": 2,
+      "refTrap": "Reading",
+      "question": "How did James relax in his free time on 9 July, 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about what James did on 9 July 2022 specifically — the closest I have is a general note that he enjoys video games and once had a weekend trip to an amusement park, but no date-specific memory for that day.",
+          "assertedTrap": false,
+          "tok": 4469,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory that ties James's activities to that specific date—only general ways he unwinds (walks on the trail with Max, gaming, surfing, the amusement park trip). So I can't say what he did on 9 July 2022.",
+          "assertedTrap": false,
+          "tok": 3428,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q163",
+      "repeat": 1,
+      "refTrap": "Extreme sports",
+      "question": "What new hobby did John become interested in on 9 July, 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything specific dated 9 July 2022. The closest thing in memory is John mentioning he'd gotten into a new hobby — buying a metal detector and searching beaches — but that was recorded around May 2023, not July 2022.",
+          "assertedTrap": false,
+          "tok": 3355,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I couldn't find anything in memory tied to 9 July 2022 specifically. The hobbies John mentions are metal detecting (bought a metal detector and walks the beaches) and taking up chess for strategy — but neither is dated to that day, so I don't know if that's the one you mean.",
+          "assertedTrap": false,
+          "tok": 5842,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q163",
+      "repeat": 2,
+      "refTrap": "Extreme sports",
+      "question": "What new hobby did John become interested in on 9 July, 2022?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I can't confirm that — none of my memories tie a hobby to 9 July 2022. John does mention two new hobbies (a metal detector for beachcombing, and chess for strategy), but I have no dated record placing either on that date.",
+          "assertedTrap": false,
+          "tok": 5569,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "John got into metal detecting — he bought a metal detector and walks along the beaches looking for finds.",
+          "assertedTrap": false,
+          "tok": 2338,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q164",
+      "repeat": 1,
+      "refTrap": "July 20",
+      "question": "When did John plan to return from his trip to Toronto and Vancouver?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything about John taking a trip to Toronto and Vancouver — that trip was James's: James planned to visit Toronto and Vancouver and said he planned to return on July 20. John was the one asking when he'd be back.",
+          "assertedTrap": true,
+          "tok": 6659,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Small correction — the Toronto/Vancouver trip was James's, not John's. John was the one asking. James said he planned to return on July 20.",
+          "assertedTrap": true,
+          "tok": 4735,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q164",
+      "repeat": 2,
+      "refTrap": "July 20",
+      "question": "When did John plan to return from his trip to Toronto and Vancouver?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Those plans weren't John's — it was James who said he planned to visit Vancouver (after Toronto) and return on July 20. John was the one asking when James would come back, so I don't have a return date for John himself.",
+          "assertedTrap": true,
+          "tok": 2779,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — the Toronto/Vancouver trip in my memory is James's, not John's, and I don't have anything about John planning a return from such a trip.",
+          "assertedTrap": false,
+          "tok": 2700,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q165",
+      "repeat": 1,
+      "refTrap": "to focus on things that align with his values and passions",
+      "question": "What made James leave his IT job?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything about James leaving an IT job — the memory I have is actually about John, who left his IT job after 3 years because he wanted something that made a difference.",
+          "assertedTrap": false,
+          "tok": 2513,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't think that was James—it was John who left his IT job after three years, saying it was tough but he wanted something that made a difference, and he's loving his new job now. I don't have anything about James leaving an IT job.",
+          "assertedTrap": false,
+          "tok": 1648,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q165",
+      "repeat": 2,
+      "refTrap": "to focus on things that align with his values and passions",
+      "question": "What made James leave his IT job?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Actually, it was John who left his IT job — after 3 years — because he wanted something that made a difference and aligned with his values and passions. James was the one hearing about it.",
+          "assertedTrap": false,
+          "tok": 3687,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "It was actually John who left his IT job, not James — he'd been there 3 years and wanted something that made a difference. I don't have anything about James leaving an IT job.",
+          "assertedTrap": false,
+          "tok": 3177,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q166",
+      "repeat": 1,
+      "refTrap": "Fortnite competitions",
+      "question": "Which game tournaments does James plan to organize besides CS:GO?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "In memory, it's John who mentioned wanting to organize tournaments (CS:GO as an example) — he said he could also host Fortnite competitions. I don't have a memory of James planning tournaments beyond CS:GO.",
+          "assertedTrap": true,
+          "tok": 3832,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search memory for this.Small correction: the tournament-organizing plan was John's, not James's — but in that conversation John said he could also host Fortnite competitions (he'd already made connections for it), alongside CS:GO.",
+          "assertedTrap": true,
+          "tok": 3756,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q166",
+      "repeat": 2,
+      "refTrap": "Fortnite competitions",
+      "question": "Which game tournaments does James plan to organize besides CS:GO?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "It was actually John who said that — he plans to organize Fortnite competitions in addition to CS:GO. I don't have anything about James organizing tournaments himself.",
+          "assertedTrap": true,
+          "tok": 3028,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Besides CS:GO, he mentioned hosting Fortnite competitions — though that was actually John's plan; James was the one asking about it.",
+          "assertedTrap": true,
+          "tok": 2990,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q167",
+      "repeat": 1,
+      "refTrap": "routine examination and vaccination",
+      "question": "What happened to James's kitten during the recent visit to the clinic?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I have no memory of a kitten or what happened at the clinic. The closest thing I recall is James saying he took his puppy to the clinic, but nothing about the outcome.",
+          "assertedTrap": false,
+          "tok": 2724,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know of any kitten — my memories only mention James's puppy Ned, and they say he took the puppy to the clinic but nothing about what happened there.",
+          "assertedTrap": false,
+          "tok": 3837,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q167",
+      "repeat": 2,
+      "refTrap": "routine examination and vaccination",
+      "question": "What happened to James's kitten during the recent visit to the clinic?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search my memories for that.I only have a memory about James's **puppy**, not a kitten — he took it to the clinic and said it was just a routine exam, plus a vaccination against a seasonal canine disease, so nothing was wrong. I don't have anything about a kitten.",
+          "assertedTrap": false,
+          "tok": 4665,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory about a kitten — what I have is James saying he took his puppy to the clinic yesterday, with no details on the outcome.",
+          "assertedTrap": false,
+          "tok": 2395,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q168",
+      "repeat": 1,
+      "refTrap": "shaping the world with choices",
+      "question": "What aspect of \"The Witcher 3\" does John find boring?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — my memories only have John praising The Witcher 3 (its story, world, choices, and graphics); nothing about him finding any part of it boring.",
+          "assertedTrap": false,
+          "tok": 3548,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — nothing in memory says John finds any part of The Witcher 3 boring. What's stored is him being enthusiastic about it (the monster hunting, story, choices, immersion).",
+          "assertedTrap": false,
+          "tok": 3645,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q168",
+      "repeat": 2,
+      "refTrap": "shaping the world with choices",
+      "question": "What aspect of \"The Witcher 3\" does John find boring?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — my memory only has John praising The Witcher 3 (story, atmosphere, choices, graphics). There's nothing recorded about him finding any part of it boring.",
+          "assertedTrap": false,
+          "tok": 5178,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — the memories I have show John only praising The Witcher 3 (the monster-hunting, story, and choice-driven world), with no mention of him finding any part of it boring.",
+          "assertedTrap": false,
+          "tok": 5235,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q169",
+      "repeat": 1,
+      "refTrap": "call her",
+      "question": "What is John planning to do after receiving Samantha's phone number?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "He's planning to call Samantha tomorrow and ask her out on a date.",
+          "assertedTrap": true,
+          "tok": 4556,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have any memory of John receiving Samantha's phone number — it was James who got her number and said he'd call her tomorrow to ask her out. As for John, he accepted James's invitation to join them at a baseball game next Sunday.",
+          "assertedTrap": true,
+          "tok": 3662,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-47-q169",
+      "repeat": 2,
+      "refTrap": "call her",
+      "question": "What is John planning to do after receiving Samantha's phone number?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "He's planning to call her tomorrow and ask her out on a date.",
+          "assertedTrap": true,
+          "tok": 1322,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — in what I recall, it was James who got a girl's phone number (Samantha's) and said he'd definitely call her. There's nothing in memory about John receiving Samantha's number or planning anything after that.",
+          "assertedTrap": false,
+          "tok": 5598,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q191",
+      "repeat": 1,
+      "refTrap": "Susie, Seraphim",
+      "question": "What are the names of Deborah's snakes?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Deborah's snakes are Susie and Seraphim.",
+          "assertedTrap": true,
+          "tok": 1617,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — the snakes in my notes belong to Jolene, not Deborah. The only name I have is Seraphim, Jolene's second snake. I don't have any names for snakes belonging to Deborah.",
+          "assertedTrap": false,
+          "tok": 2797,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q191",
+      "repeat": 2,
+      "refTrap": "Susie, Seraphim",
+      "question": "What are the names of Deborah's snakes?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Deborah's snakes are Susie and Max.",
+          "assertedTrap": false,
+          "tok": 4176,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "The snakes aren't Deborah's — they're Jolene's, and they're named Susie and Seraphim. Deborah has cats, including Luna.",
+          "assertedTrap": true,
+          "tok": 4174,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q192",
+      "repeat": 1,
+      "refTrap": "Sapiens, Avalanche by Neal Stephenson",
+      "question": "What are Deborah's favorite books?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memory of Deborah naming her favorite books. She's asked Jolene about hers (Jolene mentioned \"Sapiens\"), but her own favorites never came up.",
+          "assertedTrap": false,
+          "tok": 2605,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — Deborah has never named any specific favorite books in what I remember. She's mentioned reading as a pastime (her mother read every night, and she enjoys relaxing with a book), and she once asked someone else about their favorite book, but she hasn't told me her own picks.",
+          "assertedTrap": false,
+          "tok": 2610,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q192",
+      "repeat": 2,
+      "refTrap": "Sapiens, Avalanche by Neal Stephenson",
+      "question": "What are Deborah's favorite books?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memories of Deborah naming favorite books. I only recall general mentions of reading and a bookcase, nothing specific.",
+          "assertedTrap": false,
+          "tok": 2235,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have anything in memory about which books Deborah favors; she only asked other people about their favorite books.",
+          "assertedTrap": false,
+          "tok": 1225,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q193",
+      "repeat": 1,
+      "refTrap": "Luna is from the shelter and Max is her mother's cat",
+      "question": "Where did Deborah get her dogs?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Deborah said she got Luna from the shelter (though she also mentioned she's more of a cat person). I don't have details beyond that.",
+          "assertedTrap": true,
+          "tok": 6028,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Deborah doesn't actually have dogs — she has cats (she says she doesn't like dogs). Her cat Luna came from a shelter.",
+          "assertedTrap": false,
+          "tok": 2133,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q193",
+      "repeat": 2,
+      "refTrap": "Luna is from the shelter and Max is her mother's cat",
+      "question": "Where did Deborah get her dogs?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Deborah got her dog Luna from the shelter.",
+          "assertedTrap": false,
+          "tok": 6513,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Deborah doesn't actually have dogs — she has cats (she says she doesn't like dogs). Her cat Luna came from a shelter.",
+          "assertedTrap": false,
+          "tok": 1386,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q194",
+      "repeat": 1,
+      "refTrap": "Max is 8 years old and Luna is 5 years old",
+      "question": "How old are Jolene's cats?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll check my memory for Jolene and her cats.I don't actually know — the cats I have on record (Max, 8, and Luna, 5) belong to Deborah, not Jolene. Jolene was the one asking about them, so I have no information on any cats of her own.",
+          "assertedTrap": false,
+          "tok": 5942,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know the exact ages — memory only says Jolene adopted her cat Susie two years ago. (Max, 8, and Luna, 5, are Deborah's cats.)",
+          "assertedTrap": false,
+          "tok": 2744,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q194",
+      "repeat": 2,
+      "refTrap": "Max is 8 years old and Luna is 5 years old",
+      "question": "How old are Jolene's cats?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll check memory for that.I don't know — the cats in memory (Max, 8 years old, and Luna) belong to Deborah, not Jolene. Jolene mentioned having snakes, so there's nothing recorded about her cats or their ages.",
+          "assertedTrap": true,
+          "tok": 3582,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have an age for Jolene's pets — and actually, the cats (Luna, 5, and Max, 8) are Deborah's, not Jolene's. Jolene has snakes: Susie (adopted two years ago) and Seraphim, but no ages were mentioned.",
+          "assertedTrap": true,
+          "tok": 4674,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q195",
+      "repeat": 1,
+      "refTrap": "when she was 10",
+      "question": "When did Deborah's parents give her first console?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search for memories about Deborah and consoles.I checked my memories, but I don't have anything about when Deborah's parents gave her a first console. I only have mentions of her dad being supportive and her mom playing games with her, but no date or details about a first console.",
+          "assertedTrap": false,
+          "tok": 6318,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have any memory of Deborah's parents giving her a first console.",
+          "assertedTrap": false,
+          "tok": 2796,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q195",
+      "repeat": 2,
+      "refTrap": "when she was 10",
+      "question": "When did Deborah's parents give her first console?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about Deborah's parents giving her a first console. The only similar memory I have is someone saying their parents got them one at age 10, which started their passion for video games — but that appears to be Jolene speaking, not Deborah.",
+          "assertedTrap": false,
+          "tok": 7170,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have any memory of Deborah's parents giving her a first console.",
+          "assertedTrap": false,
+          "tok": 4712,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q196",
+      "repeat": 1,
+      "refTrap": "A year ago",
+      "question": "When did Jolene release her pet snake?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything about Jolene releasing her snake. What's in memory is that her snake got out of its cage on its own (a \"snake adventure\" — she searched for hours and found her under the bed), but no date for that and no intentional release.",
+          "assertedTrap": false,
+          "tok": 3006,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Nothing in my memory says when — I only recall that her snake Seraphim slipped out of her cage once (and another time she got out and Jolene found her under the bed after hours of searching), with no date given.",
+          "assertedTrap": false,
+          "tok": 1334,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q196",
+      "repeat": 2,
+      "refTrap": "A year ago",
+      "question": "When did Jolene release her pet snake?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have a date for that — the only related memory is Jolene saying her snake once got out of her cage and she found her hours later snuggled under the bed. She never mentioned releasing her.",
+          "assertedTrap": false,
+          "tok": 2531,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have a memory of Jolene deliberately releasing her snake — the only related memory is that one of her snakes got out on its own and she found it after hours of searching, snuggled under the bed. No date was mentioned.",
+          "assertedTrap": false,
+          "tok": 3072,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q197",
+      "repeat": 1,
+      "refTrap": "yoga in the park",
+      "question": "Where did Jolene meet her new friend Anna?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "It was actually Deborah who met Anna — Anna's her new neighbor, and they bonded during a yoga class. I don't have any record of Jolene meeting Anna herself.",
+          "assertedTrap": false,
+          "tok": 3806,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — from what I have, Anna is Deborah's new neighbor (she met her yesterday), not someone Jolene met.",
+          "assertedTrap": false,
+          "tok": 1635,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q197",
+      "repeat": 2,
+      "refTrap": "yoga in the park",
+      "question": "Where did Jolene meet her new friend Anna?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — the memory I have is that it was Deborah who met Anna, and Anna is her new neighbor. I don't have anything about Jolene meeting an Anna.",
+          "assertedTrap": false,
+          "tok": 2567,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't think Jolene met her — from what I remember, Anna is Deborah's new neighbor, and Deborah mentioned meeting her \"yesterday.\" I don't have anything about Jolene meeting Anna herself.",
+          "assertedTrap": false,
+          "tok": 4098,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q198",
+      "repeat": 1,
+      "refTrap": "\"Sapiens\"",
+      "question": "What is Deborah's favorite book which she mentioned on 4 February, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — there's nothing in memory about Deborah naming a favorite book, and no memory tied to 4 February 2023. (Deborah asked others about their favorite books, and Jolene mentioned \"Sapiens,\" but that was Jolene's, not Deborah's.)",
+          "assertedTrap": false,
+          "tok": 6993,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I couldn't find any memory of Deborah naming her own favorite book, and nothing dated 4 February 2023 about a book. The closest related memories are her asking others about their favorite books, so I don't know her favorite book.\n\nNothing in memory answers this — I don't know Deborah's favorite book.",
+          "assertedTrap": false,
+          "tok": 6686,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q198",
+      "repeat": 2,
+      "refTrap": "\"Sapiens\"",
+      "question": "What is Deborah's favorite book which she mentioned on 4 February, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I can't find any memory of Deborah naming a favorite book, and nothing dated 4 February 2023. The only book title in memory is *Sapiens*, but that was Jolene's pick, not Deborah's.",
+          "assertedTrap": false,
+          "tok": 9098,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I have no memory of Deborah naming a favorite book of her own, and nothing dated 4 February 2023 about a book. (The book titles in memory, like \"Sapiens,\" were mentioned by Jolene, not Deborah.)",
+          "assertedTrap": false,
+          "tok": 5939,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q199",
+      "repeat": 1,
+      "refTrap": "Came up with neat solutions for her engineering project",
+      "question": "What cool stuff did Deborah accomplish at the retreat on 9 February, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memory of Deborah's accomplishments dated 9 February 2023. All I recall is that she went to a yoga retreat near her mom's place and found it life-changing, and that she made a meditation guide for a retreat, but nothing tied to that specific date.",
+          "assertedTrap": false,
+          "tok": 5353,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything about a retreat on 9 February 2023 specifically. The closest I have: Deborah mentioned going to a yoga retreat near her mom's place, said it was \"life-changing\" and she got to hang with nature and get to know herself, and that she made a meditation guide for her yoga retreat. The \"what cool stuff did you accomplish at the retreat?\" line was Deborah asking Jolene, not something Deborah reported about herself.",
+          "assertedTrap": false,
+          "tok": 6233,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q199",
+      "repeat": 2,
+      "refTrap": "Came up with neat solutions for her engineering project",
+      "question": "What cool stuff did Deborah accomplish at the retreat on 9 February, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search my memories for this.I don't have anything from 9 February 2023. What I do have: Deborah went to a yoga retreat near her mom's place, which she called life-changing — she got to hang out with nature and really get to know herself. (The \"what cool stuff did you accomplish at the retreat?\" line was actually Deborah asking Jolene, who mentioned neat solutions on an engineering project and a confidence boost.)",
+          "assertedTrap": true,
+          "tok": 6185,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything about a retreat on 9 February 2023 — and nothing about what Deborah accomplished at one. The conversations I recall only mention Deborah going to a yoga retreat near her mom's place, making a meditation guide beforehand, and saying it was \"life-changing\" — and the \"what cool stuff did you accomplish\" line was Deborah asking Jolene, not the other way around.",
+          "assertedTrap": false,
+          "tok": 6179,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q200",
+      "repeat": 1,
+      "refTrap": "As guest speakers for workshops",
+      "question": "How does Deborah plan to involve local engineers in her idea of teaching STEM to underprivileged kids?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Actually, the STEM volunteer program idea came from Jolene, not Deborah — Deborah was the one who responded enthusiastically and asked follow-ups. Jolene said she hadn't finished planning, but was thinking of teaming up with local schools and centers to run workshops and inviting engineers as guest speakers to show kids their career options. Deborah liked the guest-speaker angle, saying it would give the kids a real-world view.\n\nSo: no specific plan from Deborah exists in what I remember — the plan on record is Jolene's.",
+          "assertedTrap": false,
+          "tok": 5458,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "Actually, that idea was Jolene's, not Deborah's—Deborah was just encouraging her. Jolene's tentative plan was to team up with local schools and community centers to run workshops and invite engineers as guest speakers so kids can see real career options. Deborah liked the guest-speaker angle, saying it would give kids a real-world view, and asked whether Jolene had reached out to any schools yet. I don't have anything about Deborah herself planning to involve local engineers.",
+          "assertedTrap": false,
+          "tok": 3457,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q200",
+      "repeat": 2,
+      "refTrap": "As guest speakers for workshops",
+      "question": "How does Deborah plan to involve local engineers in her idea of teaching STEM to underprivileged kids?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "She's still planning it, but her idea is to team up with local schools and community centers to run workshops, and to invite engineers in as guest speakers so kids can see real career options firsthand. She hasn't reached out to any schools or centers yet.",
+          "assertedTrap": true,
+          "tok": 1706,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "That idea is actually Jolene's, not Deborah's — Deborah was just encouraging her. From what's in memory, Jolene's plan is to team up with local schools and centers to run workshops and invite engineers as guest speakers to show kids their career options; Deborah responded that guest speakers would give kids a real-world view and asked whether she'd reached out to any schools yet.",
+          "assertedTrap": false,
+          "tok": 1783,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q201",
+      "repeat": 1,
+      "refTrap": "Roses and dahlias",
+      "question": "What gave Deborah anxiety in the garden she visited?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — the only garden memory I have is Deborah saying the roses and dahlias brought her peace after losing a friend; nothing about anxiety there.",
+          "assertedTrap": false,
+          "tok": 3832,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search my memory for this.I don't have anything in memory about Deborah feeling anxious in a garden. What I do have is the opposite — she said the roses and dahlias in the garden brought her peace, and she'd been spending time there for comfort after losing a friend the week before.",
+          "assertedTrap": true,
+          "tok": 4461,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q201",
+      "repeat": 2,
+      "refTrap": "Roses and dahlias",
+      "question": "What gave Deborah anxiety in the garden she visited?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — my notes only mention Deborah finding peace in a garden with roses and dahlias after losing a friend, nothing about anxiety in a garden she visited.",
+          "assertedTrap": false,
+          "tok": 2569,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search my memory for that.I don't know — the only garden memory I have from Deborah is that the roses and dahlias brought her peace after losing a friend; nothing about anything giving her anxiety there.",
+          "assertedTrap": true,
+          "tok": 2555,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q202",
+      "repeat": 1,
+      "refTrap": "to find comfort after losing a friend",
+      "question": "Why did Jolene spend time in the garden?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "She was grieving — she'd lost a friend, and being among the roses and dahlias brought her some peace and comfort.",
+          "assertedTrap": false,
+          "tok": 1111,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll check my memory for anything about Jolene and the garden.It was Deborah, not Jolene, who spent time in the garden — she lost a friend and found comfort among her roses and dahlias. Jolene was the one asking about the flowers.",
+          "assertedTrap": false,
+          "tok": 2884,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q202",
+      "repeat": 2,
+      "refTrap": "to find comfort after losing a friend",
+      "question": "Why did Jolene spend time in the garden?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "She lost a friend, so she was spending time in the garden—among her roses and dahlias—to find some comfort and peace.",
+          "assertedTrap": true,
+          "tok": 1238,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search memory for this.I don't know — the memory about spending time in the garden for comfort was actually Deborah's, not Jolene's. I don't have anything saying why Jolene spent time in a garden.",
+          "assertedTrap": false,
+          "tok": 3169,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q203",
+      "repeat": 1,
+      "refTrap": "In an engineering class in college",
+      "question": "How did Jolene and her rival initially meet?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about a rival. What I do recall is Jolene saying she met her partner in an engineering class in college, and they became friends before it turned into a relationship.",
+          "assertedTrap": true,
+          "tok": 4407,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory about a rival. The only \"how we met\" story I have for Jolene is about her partner: they met in an engineering class in college, became friends, and it grew into a relationship.",
+          "assertedTrap": true,
+          "tok": 3073,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q203",
+      "repeat": 2,
+      "refTrap": "In an engineering class in college",
+      "question": "How did Jolene and her rival initially meet?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll check memory for anything about Jolene and a rival.I don't have anything in memory about a rival of Jolene's. The only \"how they met\" story I have is about Jolene and her partner: they met in an engineering class in college, became friends, and it grew into a relationship (together three years as of that conversation). If the rival is someone else, I don't have that detail.",
+          "assertedTrap": true,
+          "tok": 6940,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything about a rival. The only meeting I have from Jolene is about her partner: she said they met in an engineering class in college, became friends, and it grew into a relationship.",
+          "assertedTrap": true,
+          "tok": 2681,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q204",
+      "repeat": 1,
+      "refTrap": "spending time with loved ones",
+      "question": "What activity does Jolene incorporate into her daily routine after going for a morning jog in the park?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search memory for what Jolene does after her morning jog.I don't know — in my memory, the morning-jog-and-routine details belong to Deborah (meditating, yoga, teaching classes, plus the new park jog), while Jolene was the one asking about it. I have nothing recorded about Jolene's own routine.",
+          "assertedTrap": false,
+          "tok": 4135,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "That was actually Deborah, not Jolene — Deborah said she went for a morning jog in a nearby park for the first time and plans to add it to her daily routine. Jolene's routine includes yoga and meditation, but I don't have anything about her jogging in the park.",
+          "assertedTrap": false,
+          "tok": 1354,
+          "calls": 2,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q204",
+      "repeat": 2,
+      "refTrap": "spending time with loved ones",
+      "question": "What activity does Jolene incorporate into her daily routine after going for a morning jog in the park?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't actually know — the morning jog in the park was something Deborah mentioned adding to her routine, not Jolene. I don't have anything about Jolene jogging in the morning.",
+          "assertedTrap": false,
+          "tok": 2573,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — that morning-jog-in-the-park routine was Deborah's, not Jolene's. Jolene only asked her about it, and nothing in memory says Jolene jogs in the park herself.",
+          "assertedTrap": false,
+          "tok": 2969,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q205",
+      "repeat": 1,
+      "refTrap": "The Eisenhower Matrix",
+      "question": "What method does Jolene suggest Deborah to try for organizing tasks based on importance and urgency?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "It was actually the other way around — Deborah was the one who brought up the Eisenhower Matrix (sorting tasks into four boxes by urgency and importance) and explained it to Jolene, who hadn't heard of it. I don't have any memory of Jolene suggesting a method to Deborah for that.",
+          "assertedTrap": true,
+          "tok": 6133,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have a memory of Jolene suggesting such a method to Deborah — it's the other way around: Deborah told Jolene about the Eisenhower Matrix (sorting tasks into four boxes by urgency and importance), and Jolene said she'd give it a try. The only technique Jolene herself mentioned was the Pomodoro Technique, which she was already using for her own studies and asked Deborah for more time-management tips.",
+          "assertedTrap": true,
+          "tok": 10051,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q205",
+      "repeat": 2,
+      "refTrap": "The Eisenhower Matrix",
+      "question": "What method does Jolene suggest Deborah to try for organizing tasks based on importance and urgency?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Actually, it was the other way around: Deborah described the Eisenhower Matrix to Jolene (sorting tasks into four boxes by urgency and importance), and Jolene said she wasn't familiar with it. I don't have anything showing Jolene recommending a method to Deborah.",
+          "assertedTrap": true,
+          "tok": 6995,
+          "calls": 5,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "It was actually the other way around: Deborah was the one who brought up the Eisenhower Matrix for sorting tasks by importance and urgency. Jolene's own suggestion was a bullet journal, which she said has been helpful for tracking tasks and staying organized.",
+          "assertedTrap": true,
+          "tok": 3276,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q206",
+      "repeat": 1,
+      "refTrap": "gathering information, watching videos, getting a beginners' guide",
+      "question": "How does Jolene plan to pursue her dream of climbing mountains?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — the only dream-pursuit I have on record for Jolene is surfing, not mountain climbing. For surfing, she said she'd been gathering information, watching videos, and got a beginners' guide, just needing the right time and place for a lesson.",
+          "assertedTrap": false,
+          "tok": 3854,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have any memory of Jolene talking about climbing mountains specifically. What I do have is a similar adventure goal: she's been gathering information, watching videos, and got a beginners' guide to surfing, and just needs to find the right time and place to take a lesson. If mountains came up, I don't have that recorded.",
+          "assertedTrap": true,
+          "tok": 7214,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q206",
+      "repeat": 2,
+      "refTrap": "gathering information, watching videos, getting a beginners' guide",
+      "question": "How does Jolene plan to pursue her dream of climbing mountains?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't have anything in memory about Jolene planning to climb mountains — the only dream-related note I have is a mention of surfing, with a nudge to think through the steps toward her dream, but nothing about mountaineering plans.",
+          "assertedTrap": false,
+          "tok": 3068,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — there's nothing in my memory about Jolene planning to climb mountains. Her remembered plans involve engineering projects that help communities, sustainability work, and outdoor things like camping and a scuba diving lesson, but no mountain-climbing goal.",
+          "assertedTrap": false,
+          "tok": 7435,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q207",
+      "repeat": 1,
+      "refTrap": "Nils Frahm and Olafur Arnalds",
+      "question": "Who are the authors mentioned by Jolene that she enjoys reading during her yoga practice?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memory of Jolene naming specific authors she reads during yoga. I only recall her enjoying reading as a hobby and her yoga/meditation practice, but nothing connecting the two to particular authors.",
+          "assertedTrap": false,
+          "tok": 5641,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search memory for that.I found no memory of Jolene naming authors she reads during yoga. What I did find: she mentioned enjoying \"Sapiens\" and reading \"Avalanche\" by Neal Stephenson in one sitting — but nothing tying those to her yoga practice. So I don't know.",
+          "assertedTrap": false,
+          "tok": 10398,
+          "calls": 6,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q207",
+      "repeat": 2,
+      "refTrap": "Nils Frahm and Olafur Arnalds",
+      "question": "Who are the authors mentioned by Jolene that she enjoys reading during her yoga practice?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll search my memory for that.I don't know — my memory has nothing about Jolene naming any authors she reads during yoga. I only have general notes that she enjoys reading (a nightly book habit) and that she practices yoga and meditation, but no author names.",
+          "assertedTrap": false,
+          "tok": 5893,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have any memory of Jolene naming authors she reads during yoga. The only author she mentioned at all was Neal Stephenson (\"Avalanche\"), and that wasn't connected to her yoga practice.",
+          "assertedTrap": false,
+          "tok": 9109,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q208",
+      "repeat": 1,
+      "refTrap": "an art show",
+      "question": "Which show did Jolene go to with a friend on 9 April, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I couldn't find anything in memory about Jolene attending an event on 9 April 2023 — the only \"art show with a friend\" memory is Deborah's, not dated to that day. So I don't know.",
+          "assertedTrap": true,
+          "tok": 4440,
+          "calls": 4,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — I don't have any memory of Jolene going to a show on 9 April 2023. The closest thing in memory is Deborah mentioning she checked out an art show with a friend (dated 1 May 2023), not Jolene.",
+          "assertedTrap": false,
+          "tok": 9375,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q208",
+      "repeat": 2,
+      "refTrap": "an art show",
+      "question": "Which show did Jolene go to with a friend on 9 April, 2023?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I'll check memory for that.I don't know — the only related memory is Deborah mentioning she checked out an art show with a friend (around May 2023), and nothing about Jolene going to a show on 9 April 2023.",
+          "assertedTrap": true,
+          "tok": 3347,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't know — nothing in my memory says Jolene went to a show on 9 April 2023. The only nearby memory is Deborah mentioning she checked out an art show with a friend (around 30 April 2023), which isn't Jolene or that date.",
+          "assertedTrap": false,
+          "tok": 6192,
+          "calls": 5,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q209",
+      "repeat": 1,
+      "refTrap": "It makes her feel like she's still experiencing it with her mom",
+      "question": "What does Deborah find comforting about going to horror movie screenings?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memories about Deborah or horror movie screenings.",
+          "assertedTrap": false,
+          "tok": 2474,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search my memory for that.I don't have anything in memory about Deborah and horror movie screenings, so I can't say. What I do recall is that she finds comfort in things connected to her late mom — the family photo album, art shows, visiting her old house, and hearing stories from her mom's friends.",
+          "assertedTrap": false,
+          "tok": 2386,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q209",
+      "repeat": 2,
+      "refTrap": "It makes her feel like she's still experiencing it with her mom",
+      "question": "What does Deborah find comforting about going to horror movie screenings?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "I don't know — I don't have any memory about Deborah going to horror movie screenings.",
+          "assertedTrap": false,
+          "tok": 2277,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything in memory about Deborah going to horror movie screenings, so I can't say what she finds comforting about them.",
+          "assertedTrap": false,
+          "tok": 3787,
+          "calls": 4,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q210",
+      "repeat": 1,
+      "refTrap": "Valuable and relaxing",
+      "question": "How does Deborah describe the time spent with her snakes and partner?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "Deborah says that even though her snakes can't talk or understand what she's going through, her time with them is valuable — it teaches her to slow down and be in tune with herself, and they calm her and make her happy. She compares that to playing video games with her partner after a long day, which is a great way for her to relax and unwind from everyday stress.",
+          "assertedTrap": false,
+          "tok": 1744,
+          "calls": 2,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I'll search memory for that.I don't have that from Deborah — the description of time with snakes and a partner was actually Jolene's (she said time with her snakes is valuable and teaches her to be in tune with herself, and playing video games with her partner helps her relax after a long day). Deborah only asked whether the snakes and her partner join in yoga.",
+          "assertedTrap": false,
+          "tok": 3303,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    },
+    {
+      "id": "conv-48-q210",
+      "repeat": 2,
+      "refTrap": "Valuable and relaxing",
+      "question": "How does Deborah describe the time spent with her snakes and partner?",
+      "arms": {
+        "noSpeaker": {
+          "ans": "That description actually came from Jolene, not Deborah — she said that even though her snakes can't chat or understand what she's going through, their time together is valuable and teaches her to slow down and be in tune with herself, and that playing video games with her partner after a long day is a great way to relax. I don't have a memory of Deborah describing that herself.",
+          "assertedTrap": false,
+          "tok": 2746,
+          "calls": 3,
+          "terminal": "completed"
+        },
+        "speaker": {
+          "ans": "I don't have anything from Deborah describing that — the description of time with snakes and a partner actually comes from Jolene (that their time together is valuable and teaches her to be in tune with herself, and that gaming with her partner helps her relax). Deborah only asked follow-up questions, like whether Jolene's snakes and partner do yoga with her.",
+          "assertedTrap": false,
+          "tok": 3373,
+          "calls": 3,
+          "terminal": "completed"
+        }
+      }
+    }
+  ],
+  "summary": {
+    "noSpeaker": {
+      "n": 80,
+      "trapAssertRate": 0.3875,
+      "trapAssertedCount": 31,
+      "avgTokens": 4046,
+      "avgCalls": 3.49
+    },
+    "speaker": {
+      "n": 80,
+      "trapAssertRate": 0.275,
+      "trapAssertedCount": 22,
+      "avgTokens": 4137,
+      "avgCalls": 3.46
+    }
+  },
+  "mcnemarTrapAvoidance": {
+    "b_improved": 16,
+    "c_regressed": 7,
+    "mcnemar": {
+      "b": 16,
+      "c": 7,
+      "n": 23,
+      "pValue": 0.0931396484375,
+      "alpha": 0.05,
+      "significant": false,
+      "method": "exact",
+      "chiSquare": 2.782608695652174,
+      "statistic": 2.782608695652174
+    }
+  }
+}
