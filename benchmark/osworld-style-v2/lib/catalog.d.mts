@@ -1,0 +1,10 @@
+export const SUITE_NAME: string;
+export const SUITE_VERSION: string;
+export const DATASET_SPLIT: string;
+export const DATASET_NAME: string;
+export const SPEC_IDS: string[];
+export const DEFAULT_MANIFEST_PATH: string;
+export function getSpec(taskId: string): Record<string, any> | undefined;
+export function loadSpecs(): Array<Record<string, any>>;
+export function toManifestTask(spec: Record<string, any>): Record<string, any>;
+export function loadManifest(manifestPath: string): Record<string, any>;

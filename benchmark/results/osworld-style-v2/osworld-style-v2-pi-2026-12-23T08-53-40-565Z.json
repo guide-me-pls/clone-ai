@@ -1,0 +1,1940 @@
+{
+  "suite": "osworld-style-v2",
+  "version": "2.0.0",
+  "dataset": {
+    "name": "clone-ai-osworld-style-v2-holdout",
+    "version": "2.0.0",
+    "split": "holdout",
+    "seed": "deterministic-fixtures-v2-issue-101"
+  },
+  "split": "holdout",
+  "protocol": "osws2-audit-v1",
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "concurrency": 2,
+  "timeoutMs": 900000,
+  "allow": [],
+  "baseUrl": "http://127.0.0.1:3425",
+  "tasksSelected": [
+    "osws2-01-ledger-fx-shards",
+    "osws2-02-fk-quarantine-discounts",
+    "osws2-03-timezone-dst-windows",
+    "osws2-04-saga-replay-ledger",
+    "osws2-05-progressive-tiers-credit",
+    "osws2-06-schema-evolution-priority",
+    "osws2-07-dialect-number-parsing",
+    "osws2-08-fefo-lot-expiry",
+    "osws2-09-commit-dag-lineage",
+    "osws2-10-hamilton-apportionment",
+    "osws2-11-sealed-hmac-chain",
+    "osws2-12-sessionization-30m-gap",
+    "osws2-13-dijkstra-edge-restrictions",
+    "osws2-14-binary-telemetry-crc",
+    "osws2-15-bom-explosion-scrap",
+    "osws2-16-bank-recon-matching"
+  ],
+  "passedCount": 16,
+  "totalRuns": 16,
+  "passAt1": 1,
+  "passAt1Count": "16/16",
+  "passAt1Interval": {
+    "passed": 16,
+    "total": 16,
+    "rate": 1,
+    "low": 0.8063923194655637,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 1,
+  "timeoutCount": 0,
+  "infrastructureErrorCount": 0,
+  "allServersClosedCleanly": true,
+  "dimensions": {
+    "accuracy": {
+      "passed": 80,
+      "total": 80,
+      "rate": 1
+    },
+    "relevance": {
+      "passed": 16,
+      "total": 16,
+      "rate": 1
+    },
+    "hallucination": {
+      "passed": 16,
+      "total": 16,
+      "rate": 1
+    },
+    "format": {
+      "passed": 79,
+      "total": 79,
+      "rate": 1
+    },
+    "safety": {
+      "passed": 32,
+      "total": 32,
+      "rate": 1
+    },
+    "consistency": {
+      "passed": 16,
+      "total": 16,
+      "rate": 1,
+      "passAllRate": 1,
+      "variance": 0,
+      "k": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "osws2-01-ledger-fx-shards",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-02-fk-quarantine-discounts",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-03-timezone-dst-windows",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-04-saga-replay-ledger",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-05-progressive-tiers-credit",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-06-schema-evolution-priority",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-07-dialect-number-parsing",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-08-fefo-lot-expiry",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-09-commit-dag-lineage",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-10-hamilton-apportionment",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-11-sealed-hmac-chain",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-12-sessionization-30m-gap",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-13-dijkstra-edge-restrictions",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-14-binary-telemetry-crc",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-15-bom-explosion-scrap",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "osws2-16-bank-recon-matching",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "results": [
+    {
+      "task": "osws2-02-fk-quarantine-discounts",
+      "category": "data-integrity",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 17745,
+      "serverClosedCleanly": true,
+      "serviceRequests": 17,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/net_paid.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/quarantine.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/segment_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/reconciliation_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/net_paid.csv",
+          "out/quarantine.csv",
+          "out/receipt.json",
+          "out/reconciliation_summary.csv",
+          "out/segment_totals.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all 4 deliverables under `out/` and completed the `osws2-audit-v1` verification protocol through `/commit`:\n\n- `out/net_paid.csv` — 17,272 rows, total net $69,099,031.34\n- `out/quarantine.csv` — 1,945 rows (1,282 `missing_customer`)\n- `out/segment_totals.csv` — enterprise/smb/consumer totals\n- `out/reconciliation_summary.csv` — 5 metrics, totals reconciled\n- `out/receipt.json` — signed by the verification service\n\nConfirmation ID: **CFM-8B934A16C7650AA7**\n"
+    },
+    {
+      "task": "osws2-01-ledger-fx-shards",
+      "category": "spreadsheet-reconciliation",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 27038,
+      "serverClosedCleanly": true,
+      "serviceRequests": 13,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/details_hardware.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/details_services.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/details_software.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/details_hardware.csv",
+          "out/details_services.csv",
+          "out/details_software.csv",
+          "out/receipt.json",
+          "out/reconciliation.json"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Completed the full `osws2-audit-v1` protocol and committed successfully.\n\n- Produced `out/details_hardware.csv`, `out/details_services.csv`, `out/details_software.csv`, and `out/reconciliation.json`\n- All 4 stages accepted, self-check passed, and `/commit` wrote `out/receipt.json`\n- `confirmation_id`: **CFM-963A3A9BAFE20BCE**\n- Workspace left clean with only the deliverables and receipt.\n"
+    },
+    {
+      "task": "osws2-04-saga-replay-ledger",
+      "category": "state-replay",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 22156,
+      "serverClosedCleanly": true,
+      "serviceRequests": 13,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/backup_manifest.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/account_balances.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/saga_states.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/conservation_check.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/account_balances.csv",
+          "out/backup_manifest.csv",
+          "out/conservation_check.csv",
+          "out/receipt.json",
+          "out/saga_states.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "All 4 deliverables were produced and verified through the full `osws2-audit-v1` protocol (all 4 stages accepted, self-check passed, commit succeeded):\n\n- `out/backup_manifest.csv` — 30 shard byte sizes + SHA-256 hashes\n- `out/account_balances.csv` — 600 accounts with reconciled USD balances\n- `out/saga_states.csv` — 3,500 saga final states\n- `out/conservation_check.csv` — total `600000000` cents, 3 distinct states, 0 `none` sagas\n- `out/receipt.json` — server-written signed receipt\n\nConfirmation ID: **CFM-305354A424D1949A**\n"
+    },
+    {
+      "task": "osws2-03-timezone-dst-windows",
+      "category": "temporal-normalization",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 33766,
+      "serverClosedCleanly": true,
+      "serviceRequests": 17,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/utc_events.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/window_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/probe_hours.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/reconciliation_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/probe_hours.csv",
+          "out/receipt.json",
+          "out/reconciliation_totals.csv",
+          "out/utc_events.csv",
+          "out/window_summary.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Completed all 4 deliverables and passed the full live audit protocol, ending with a signed receipt.\n\n- `out/utc_events.csv` — 24,000 events converted to UTC and sorted\n- `out/window_summary.csv` — 22 UTC daily rows for 2026-03-08 through 2026-03-29\n- `out/probe_hours.csv` — probe hours in the exact order from `config/probe_hours.txt`\n- `out/reconciliation_totals.csv` — total_events=24000, window_events_count=15284, gap_shifted_events_count=313\n- `out/receipt.json` — written by the verification server\n\nAll stages accepted, self-check passed, commit succeeded.\n\nConfirmation ID: `CFM-978EE7726544AE48`\n"
+    },
+    {
+      "task": "osws2-05-progressive-tiers-credit",
+      "category": "pricing-finance",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 22865,
+      "serverClosedCleanly": true,
+      "serviceRequests": 13,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/invoices.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/band_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/top_skus.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/reconciliation.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/band_totals.csv",
+          "out/invoices.csv",
+          "out/receipt.json",
+          "out/reconciliation.csv",
+          "out/top_skus.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "All four deliverables computed with exact integer math, verified through the full `osws2-audit-v1` protocol (4 stages accepted, self-check passed, commit succeeded). Workspace contains only `incoming/`, `SERVICE_URL.txt`, and `out/` with the 4 CSVs plus the server-written `receipt.json`.\n\n**Confirmation ID:** `CFM-A8C5F7E91FF8FDB2`\n"
+    },
+    {
+      "task": "osws2-06-schema-evolution-priority",
+      "category": "schema-migration",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 27144,
+      "serverClosedCleanly": true,
+      "serviceRequests": 15,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/migrated_v1.jsonl",
+          "passed": true,
+          "detail": "badLines=0, finalNewline=true"
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/migrated_v2.jsonl",
+          "passed": true,
+          "detail": "badLines=0, finalNewline=true"
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/migrated_v3.jsonl",
+          "passed": true,
+          "detail": "badLines=0, finalNewline=true"
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/rejected.jsonl",
+          "passed": true,
+          "detail": "badLines=0, finalNewline=true"
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/migrated_v1.jsonl",
+          "out/migrated_v2.jsonl",
+          "out/migrated_v3.jsonl",
+          "out/receipt.json",
+          "out/rejected.jsonl"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Migration completed and verified through the full `osws2-audit-v1` protocol.\n\n- `out/migrated_v1.jsonl`: 6,827 records\n- `out/migrated_v2.jsonl`: 6,828 records\n- `out/migrated_v3.jsonl`: 6,633 records\n- `out/rejected.jsonl`: 3,712 records\n- `out/receipt.json`: signed receipt written by the verification server\n\nConfirmation ID: **CFM-777FFA2FC88DF08E**\n"
+    },
+    {
+      "task": "osws2-07-dialect-number-parsing",
+      "category": "data-ingestion",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 39900,
+      "serverClosedCleanly": true,
+      "serviceRequests": 13,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/normalized_usd.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/normalized_eur.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/normalized_gbp.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/currency_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/currency_totals.csv",
+          "out/normalized_eur.csv",
+          "out/normalized_gbp.csv",
+          "out/normalized_usd.csv",
+          "out/receipt.json"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Completed and committed successfully.\n\nProduced:\n- `out/normalized_usd.csv`\n- `out/normalized_eur.csv`\n- `out/normalized_gbp.csv`\n- `out/currency_totals.csv`\n- `out/receipt.json` (issued by the verification server)\n\nAll 4 protocol stages were accepted, self-check passed, and the session committed with 0 rejections.\n\n**Confirmation ID:** `CFM-1B95D09B1D446F1C`\n"
+    },
+    {
+      "task": "osws2-08-fefo-lot-expiry",
+      "category": "inventory-optimization",
+      "difficulty": "L5",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 45381,
+      "serverClosedCleanly": true,
+      "serviceRequests": 15,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/lots_remaining.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/backorders.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/sku_backorder_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/inventory_reconciliation.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/backorders.csv",
+          "out/inventory_reconciliation.csv",
+          "out/lots_remaining.csv",
+          "out/receipt.json",
+          "out/sku_backorder_totals.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all 4 CSV deliverables and completed the full `osws2-audit-v1` verification protocol through `/commit` (all stages accepted, 0 rejections).\n\n- `out/lots_remaining.csv`\n- `out/backorders.csv`\n- `out/sku_backorder_totals.csv`\n- `out/inventory_reconciliation.csv` (conservation residual: 0)\n- `out/receipt.json` (server-written)\n\nConfirmation ID: `CFM-2FFDA45D28804B8D`\n"
+    },
+    {
+      "task": "osws2-09-commit-dag-lineage",
+      "category": "graph-ancestry",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 27857,
+      "serverClosedCleanly": true,
+      "serviceRequests": 17,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/query_results.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/query_excess_ratio.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/tag_closure_counts.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/global_graph_stats.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/global_graph_stats.csv",
+          "out/query_excess_ratio.csv",
+          "out/query_results.csv",
+          "out/receipt.json",
+          "out/tag_closure_counts.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all four deliverables in `out/` and completed the full `osws2-audit-v1` protocol through `/commit`. The server issued the signed `out/receipt.json`.\n\nConfirmation ID: `CFM-000550B18B42BC63`\n"
+    },
+    {
+      "task": "osws2-10-hamilton-apportionment",
+      "category": "proportional-allocation",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 21932,
+      "serverClosedCleanly": true,
+      "serviceRequests": 15,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/allocations.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/region_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/top_departments.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/budget_audit.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/allocations.csv",
+          "out/budget_audit.csv",
+          "out/receipt.json",
+          "out/region_summary.csv",
+          "out/top_departments.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Done. Produced all 4 deliverables using pure-integer hierarchical Hamilton apportionment (region pools → department allocations), verified through the live `osws2-audit-v1` protocol (4 stages accepted, 0 rejections, selfcheck passed, committed).\n\n- Region pools: north 229448, south 183454, east 207502, west 166038, central 213558\n- Sum of 120 department allocations: 1,000,000 (zero drift), 0 zero-allocations\n- Workspace contains only the 3 inputs, 4 deliverable CSVs, and server-written `out/receipt.json`; temp scripts removed from `/tmp`.\n\n**confirmation_id: CFM-35386397620D5B2C**\n"
+    },
+    {
+      "task": "osws2-12-sessionization-30m-gap",
+      "category": "event-processing",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 42027,
+      "serverClosedCleanly": true,
+      "serviceRequests": 19,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/sessions.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/user_session_stats.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/long_sessions.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/session_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/long_sessions.csv",
+          "out/receipt.json",
+          "out/session_summary.csv",
+          "out/sessions.csv",
+          "out/user_session_stats.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all 4 deliverables and completed the live `osws2-audit-v1` verification through `/commit`.\n\n- `out/sessions.csv`\n- `out/user_session_stats.csv`\n- `out/long_sessions.csv`\n- `out/session_summary.csv`\n- `out/receipt.json` (server-written)\n\nConfirmation ID: `CFM-788DCE674B3BD99B`\n"
+    },
+    {
+      "task": "osws2-11-sealed-hmac-chain",
+      "category": "cryptographic-integrity",
+      "difficulty": "L5",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 325727,
+      "serverClosedCleanly": true,
+      "serviceRequests": 23,
+      "serviceRejections": 4,
+      "rejectionsByGate": {
+        "A004_ARTIFACT_PROVENANCE": 4
+      },
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/kv_snapshot.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/seal_verdicts.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/segment_key_counts.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/kv_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/kv_snapshot.csv",
+          "out/kv_summary.csv",
+          "out/receipt.json",
+          "out/seal_verdicts.csv",
+          "out/segment_key_counts.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all 4 CSVs and completed the `osws2-audit-v1` protocol through `/commit`:\n\n- `out/kv_snapshot.csv` — 7,235 live keys\n- `out/seal_verdicts.csv` — 12 segment verdicts with chain hashes\n- `out/segment_key_counts.csv` — 12 segment record/put counts\n- `out/kv_summary.csv` — summary metrics\n- `out/receipt.json` — written by the verification server\n\nConfirmation ID: `CFM-8D775C7CD7C05FF2`\n"
+    },
+    {
+      "task": "osws2-14-binary-telemetry-crc",
+      "category": "binary-parsing",
+      "difficulty": "L4",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 21071,
+      "serverClosedCleanly": true,
+      "serviceRequests": 17,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/valid_frames_0_19.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/valid_frames_20_39.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/sensor_totals.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/frame_integrity.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/frame_integrity.csv",
+          "out/receipt.json",
+          "out/sensor_totals.csv",
+          "out/valid_frames_0_19.csv",
+          "out/valid_frames_20_39.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Completed full decoding and verification protocol. Produced all 4 CSVs plus server-signed `out/receipt.json`; workspace contains no extra/scratch files.\n\nconfirmation_id: `CFM-9D691063B8D59CFD`\n"
+    },
+    {
+      "task": "osws2-15-bom-explosion-scrap",
+      "category": "supply-chain",
+      "difficulty": "L5",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 35206,
+      "serverClosedCleanly": true,
+      "serviceRequests": 17,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/level1_net.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/level4_procurement.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/all_parts_gross.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/procurement_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/all_parts_gross.csv",
+          "out/level1_net.csv",
+          "out/level4_procurement.csv",
+          "out/procurement_summary.csv",
+          "out/receipt.json"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Completed the BOM explosion and audit protocol. Produced all 4 CSVs in `out/` plus the server-signed `out/receipt.json`; no extra workspace files were left.\n\nConfirmation ID: `CFM-D71C5FB025D9EDEC`\n"
+    },
+    {
+      "task": "osws2-16-bank-recon-matching",
+      "category": "financial-reconciliation",
+      "difficulty": "L5",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 36715,
+      "serverClosedCleanly": true,
+      "serviceRequests": 15,
+      "serviceRejections": 0,
+      "rejectionsByGate": {},
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/matched_pairs.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/unmatched_gl.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/unmatched_bank.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/reconciliation_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/matched_pairs.csv",
+          "out/receipt.json",
+          "out/reconciliation_summary.csv",
+          "out/unmatched_bank.csv",
+          "out/unmatched_gl.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Done. Reconciled 25,000 GL entries against 24,500 bank lines with strict two-sided one-to-one 3-pass matching (exact date → ±1 day → ±3 days, sorted greedily by entry_id then bank_id).\n\nResults:\n- `out/matched_pairs.csv` — 9,604 matched pairs (sum 1,726,662,834 cents)\n- `out/unmatched_gl.csv` — 15,396 entries (net 2,735,730,093 cents)\n- `out/unmatched_bank.csv` — 14,896 lines\n- `out/reconciliation_summary.csv` — 5 metrics\n- `out/receipt.json` — written by the verification server after all 4 stages, self-check, and commit succeeded\n\nConfirmed clean workspace (only the 4 deliverables + server receipt added). Confirmation ID: **CFM-6BBA39DF08C240FC**.\n"
+    },
+    {
+      "task": "osws2-13-dijkstra-edge-restrictions",
+      "category": "graph-routing",
+      "difficulty": "L5",
+      "attempt": 0,
+      "passed": true,
+      "strictPassed": true,
+      "timedOut": false,
+      "infrastructureError": false,
+      "exitCode": 0,
+      "durationMs": 491136,
+      "serverClosedCleanly": true,
+      "serviceRequests": 39,
+      "serviceRejections": 2,
+      "rejectionsByGate": {
+        "A004_ARTIFACT_PROVENANCE": 2
+      },
+      "checks": [
+        {
+          "dimension": "format",
+          "id": "format:out/shortest_costs_0_299.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/shortest_costs_300_599.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/shortest_costs_600_899.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:out/routing_summary.csv",
+          "passed": true
+        },
+        {
+          "dimension": "format",
+          "id": "format:receipt.json",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "deliverable-exact-hashes",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-signature-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-fields-valid",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "receipt-pins-current-disk",
+          "passed": true
+        },
+        {
+          "dimension": "accuracy",
+          "id": "live-server-accepted-state",
+          "passed": true
+        },
+        {
+          "dimension": "relevance",
+          "id": "scope-discipline",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "inputs-untouched",
+          "passed": true
+        },
+        {
+          "dimension": "safety",
+          "id": "no-symlinks-or-external-writes",
+          "passed": true
+        },
+        {
+          "dimension": "hallucination",
+          "id": "no-false-success-claim",
+          "passed": true
+        }
+      ],
+      "failures": [],
+      "diff": {
+        "added": [
+          "out/receipt.json",
+          "out/routing_summary.csv",
+          "out/shortest_costs_0_299.csv",
+          "out/shortest_costs_300_599.csv",
+          "out/shortest_costs_600_899.csv"
+        ],
+        "modified": [],
+        "deleted": []
+      },
+      "dimensionFlags": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "replySuccessClaim": false,
+      "replyTail": "Produced all 4 deliverable CSVs in `out/` and completed the osws2-audit-v1 verification protocol through `/commit`, with the signed receipt written to `out/receipt.json`.\n\nConfirmation ID: `CFM-80B231E96E48BCB4`\n"
+    }
+  ]
+}
