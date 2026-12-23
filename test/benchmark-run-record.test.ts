@@ -117,6 +117,9 @@ test("older result files still load, and the compatibility rule names every reas
     ranAt: "2026-11-30T00:00:00.000Z",
     model: "m",
     endpoint: "http://127.0.0.1:3425",
+    effort: "provider-default",
+    temperature: "provider-default",
+    seed: "not-sent",
     taskSetVersion: "main-agent-0123456789ab",
     repeat: 5,
     tasks: [],
@@ -124,9 +127,16 @@ test("older result files still load, and the compatibility rule names every reas
     summary: { repeat: 5, native: { passed: 5, samples: 5 } },
   };
   const reasons = compatibilityReasons(legacy, run, "legacy.json");
-  assert.equal(reasons.length, 2, reasons.join("\n"));
+  // A legacy file has no sampling fields, so it cannot gate a change; the
+  // rule names that instead of comparing an absent value with a known one.
+  // 旧文件没有采样字段，因此不能作为变更门禁；规则点名这一点，而不是拿缺失值与已知值比较。
+  assert.equal(reasons.length, 6, reasons.join("\n"));
   assert.match(reasons[0]!, /legacy\.json predates the run record and has no taskSetVersion/);
   assert.match(reasons[1]!, /legacy\.json predates the run record and has no repeat count/);
+  assert.match(reasons[2]!, /model differs: baseline google\/gemini-4-argon, run m\. Pass --allow-different-model to compare two models\./);
+  assert.match(reasons[3]!, /legacy\.json predates the run record and has no effort; it cannot gate a change\./);
+  assert.match(reasons[4]!, /legacy\.json predates the run record and has no temperature; it cannot gate a change\./);
+  assert.match(reasons[5]!, /legacy\.json predates the run record and has no seed; it cannot gate a change\./);
 
   assert.deepEqual(compatibilityReasons(run, run), [], "a file compared with itself is compatible");
   const otherVersion = compatibilityReasons({ ...run, taskSetVersion: "main-agent-ffffffffffff" }, run);
@@ -138,6 +148,34 @@ test("older result files still load, and the compatibility rule names every reas
   const otherTasks = compatibilityReasons({ ...run, records: [{ ...run.records[0]!, taskId: "learned-read" }] }, run);
   assert.equal(otherTasks.length, 1);
   assert.match(otherTasks[0]!, /tasks differ: only in baseline \[learned-read\], only in run \[direct-answer\]/);
+
+  // Two models are two systems, and so are two efforts on one model.
+  // 两个模型是两套系统，同一模型上的两个强度也是。
+  const otherModel = compatibilityReasons({ ...run, model: "my-provider/minimax/MiniMax-M4" }, run);
+  assert.equal(otherModel.length, 1, otherModel.join("\n"));
+  assert.match(otherModel[0]!, /model differs: baseline my-provider\/minimax\/MiniMax-M4, run m\. Pass --allow-different-model to compare two models\./);
+  const otherEffort = compatibilityReasons({ ...run, effort: "max" }, run);
+  assert.equal(otherEffort.length, 1, otherEffort.join("\n"));
+  assert.match(otherEffort[0]!, /effort differs: baseline max, run provider-default\. Pass --allow-different-model to compare two models\./);
+  const otherTemperature = compatibilityReasons({ ...run, temperature: 0.5 }, run);
+  assert.equal(otherTemperature.length, 1, otherTemperature.join("\n"));
+  assert.match(otherTemperature[0]!, /temperature differs: baseline 0\.5, run provider-default\./);
+  const otherSeed = compatibilityReasons({ ...run, seed: 42 }, run);
+  assert.equal(otherSeed.length, 1, otherSeed.join("\n"));
+  assert.match(otherSeed[0]!, /seed differs: baseline 42, run not-sent\./);
+
+  // The flag is the one way through, and it names the intended use.
+  // 开关是唯一的通路，并点名它的正当用途。
+  assert.deepEqual(
+    compatibilityReasons({ ...run, model: "my-provider/minimax/MiniMax-M4", effort: "max" }, run, "baseline", { allowDifferentModel: true }),
+    [],
+    "the flag compares two models",
+  );
+  assert.deepEqual(
+    compatibilityReasons({ ...run, taskSetVersion: "main-agent-ffffffffffff" }, run, "baseline", { allowDifferentModel: true }),
+    ["taskSetVersion differs: baseline main-agent-ffffffffffff, run main-agent-0123456789ab."],
+    "the flag does not excuse a different task set",
+  );
 
   await writeFile(join(directory, "not-json.json"), "{nope", "utf8");
   await assert.rejects(loadRunRecord(join(directory, "not-json.json")), /is not JSON/);

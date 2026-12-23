@@ -107,6 +107,12 @@ test("pass@1 weights tasks equally and keeps infrastructure errors out of the de
   assert.equal(summary.evaluated, 3);
   assert.equal(summary.infrastructureErrors, 1);
   assert.equal(summary.timedOut, 1);
+  // A timeout stays in the denominator — dropping it would let a slow run
+  // improve by shrinking what it is measured against — but the report says
+  // how much of the run the limit governed.
+  // 超时仍留在分母里——移出会让慢跑因为分母变小而显得更好——但报告会说明这个上限支配了
+  // 运行的多大比例。
+  assert.equal(summary.timeoutRate, 0.25);
 });
 
 function measuredRun(trials: Trial[]): CodingRun {
@@ -135,6 +141,22 @@ test("comparison refuses missing trials, dirty trees, scripted providers, and ch
   assert.throws(() => compareCodingRuns(record, { ...record, git: { ...record.git, dirty: true } }), /committed code/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, provider: "scripted" } }), /real provider/);
   assert.throws(() => compareCodingRuns(record, { ...record, protocol: { ...record.protocol, grader: { ...graderIdentity, imageId: "changed" } } }), /protocol differs/);
+});
+
+test("a run that hit the time limit cannot gate a change, and names the tasks and the limit", () => {
+  const record = measuredRun([measuredTrial("one", 1)]);
+  const limited = measuredRun([{ ...measuredTrial("one", 1), status: "timeout" }]);
+  const refusal = /comparison requires a run without timeouts: 1 of 1 trials hit the 1000 ms limit \(one\); a timeout is a harness limit, not a wrong answer/;
+  assert.throws(() => compareCodingRuns(limited, record), refusal, "the baseline is the limited side");
+  assert.throws(() => compareCodingRuns(record, limited), refusal, "the run is the limited side");
+  // The refusal names the attempt when the protocol repeats.
+  // 当协议重复时，拒绝消息会点名 attempt。
+  const repeated = measuredRun([
+    measuredTrial("one", 1),
+    { ...measuredTrial("one", 1), attempt: 2, status: "timeout" },
+  ]);
+  repeated.protocol = { ...repeated.protocol, repeat: 2 };
+  assert.throws(() => compareCodingRuns(repeated, repeated), /hit the 1000 ms limit \(one#2\)/);
 });
 
 test("efficiency requires task-by-task savings on completed work and preserves quality", () => {

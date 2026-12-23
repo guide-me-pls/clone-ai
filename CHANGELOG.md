@@ -6,6 +6,104 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The benchmark test endpoint scripts the Main Agent and workers separately
+
+The fake endpoint behind the Main Agent benchmark tests can now keep one
+outcome queue for the Main Agent and another for workers. Its memory-miner
+probe does not consume either queue. The `inspect-then-deliver` guard cases
+therefore drive the intended proposal deterministically instead of letting a
+worker follow-up request take the Main Agent's next scripted tool call.
+
+### 基准测试端点分别编排 Main Agent 与 Worker
+
+Main Agent 基准测试所用的假端点现在可以为 Main Agent 与 Worker 各保留一条结果队列，
+记忆提炼探针不消耗其中任何一条。因此 `inspect-then-deliver` 的防退用例会确定地执行
+预期中的提案，而不会再让 Worker 的后续请求拿走 Main Agent 下一个脚本化工具调用。
+
+### A timeout is a limit of the harness, not a wrong answer
+
+`bench:coding` still counts a timed-out trial in the pass-rate denominator,
+but it no longer hides it: the summary gains `timeoutRate`, the run prints the
+time limit it used and how many trials hit it, and a comparison in which
+either side has a timeout is refused with the tasks, the attempt and the
+limit named. A timeout-limited record stays readable and quotable as a
+signal. Existing baselines that contain a timeout stop gating until they are
+rerun under a limit that produces none.
+
+### 超时是 harness 的上限，不是错误的答案
+
+`bench:coding` 仍把超时的 trial 计入通过率的分母，但不再隐藏它：汇总新增
+`timeoutRate`，运行打印它使用的时限与撞线的 trial 数，任一侧存在超时的比较会被拒绝，
+并点名任务、attempt 与上限。受超时限制的记录仍可读取，仍可作为信号引用。含超时的既有
+基线会失去门禁资格，直到用不产生超时的上限重跑。
+
+### A run record is comparable only with the same model and sampling
+
+`bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose
+model, effort, temperature or seed differ from the run's, and refuse a
+baseline that predates one of those fields instead of comparing an absent
+value with a known one. Two models are two systems, so a paired difference
+over them measures the models rather than a change in this one. The new
+`--allow-different-model` flag compares two models on purpose: the report
+prints both models with their sampling above the table, and the exit code is
+0 rather than a regression gate. `bench:coding` already refused a differing
+protocol and is unchanged.
+
+### 运行记录只与同一模型、同一采样可比
+
+`bench:compare`、`bench:main` 与 `bench:owner` 拒绝模型、强度、温度或种子与本次运行
+不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。两个模型是
+两套系统，因此在它们之上算出的配对差测的是模型，而不是本系统的变化。新增的
+`--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
+采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
+
+### Computer-use runs several actions in one call
+
+The native `computer-use` helper gains `act`: it runs several bounded actions
+(`press`, `set_text`, `click`, `scroll`, `press_key`) in order against the
+references the caller already captured, and returns one result per action plus
+a fresh snapshot. Every action keeps the checks it has alone, the batch stops at
+the first failure and reports what already ran, and at most 12 actions run per
+call. Measured live against Calculator, a `2 + 3` flow takes 2 tool calls
+instead of 11.
+
+### computer-use 一次调用执行多个动作
+
+原生 `computer-use` 辅助程序新增 `act`：它按顺序针对调用方已捕获的引用执行多个有界动作
+（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份
+新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，
+每次调用最多 12 个动作。对计算器的真实测量显示，`2 + 3` 流程从 11 次工具调用降到 2 次。
+
+### Memory mining learns from real task outcomes
+
+Task mining is on by default for real work and now reads how a Run actually
+ended: its final answer, verification verdict and summary, recorded failure
+reason and category, and the owner's label. A Run whose trigger names it as a
+probe — `repair-lane`, `benchmark`, `eval`, `evaluation`, `selfcheck`,
+`nightly-rsi` — is not mined, and a trigger without a source is the runtime's
+own work and is mined. Candidates still cite evidence ids only; the outcome
+lines are context. The mining call uses the owner's configured reasoning
+effort. Ten new tests cover the outcome context, the probe boundary, and the
+effort field; the memory regression gate stays at 32 cases with 100%
+agreement.
+
+### 记忆提炼从真实任务结局学习
+
+真实工作的任务提炼默认开启，并读取 Run 真正的结局：最终答复、验证结论与摘要、已记录的
+失败原因与分类，以及所有者判定。触发表明它是探针——`repair-lane`、`benchmark`、`eval`、
+`evaluation`、`selfcheck`、`nightly-rsi`——的 Run 不被提炼；没有来源的触发是 Runtime
+自己的工作，照常提炼。候选仍只引用 Evidence id，结局行只是上下文。提炼调用使用所有者
+配置的推理强度。新增十个测试覆盖结局上下文、探针边界与强度字段；记忆回归门禁保持 32 例、
+一致性 100%。
+
+### Codex personal-agent parity: MCP read tools, owner hooks, steer, view_image, and fork
+
+The Main Agent now reads owner-enabled MCP servers through the same `mcp.json` declarations as Workers, but exposes only tools declared `read`; write, network and external tools remain step work. Owner hooks run from `hooks.json` as bounded child processes with a `PreToolUse` deny/rewrite contract and `PostToolUse` telemetry that cannot fail a tool. A follow-up sent to a running conversation is queued into that turn instead of returning 409, is recorded in the turn ledger, and gets one more model boundary if it arrives during the final answer. Workers gain `view_image`, which opens a local PNG, JPEG, GIF or WebP through the shared attachment validator. A completed turn can be forked into a new conversation through the API and a “从这里分叉” action, copying only settled rows and recording `conversation.forked`. The full suite passes 1,821/1,821 with typecheck, gate, and test lint.
+
+### Codex 个人 Agent 对齐：MCP 读工具、所有者 Hook、引导、view_image 与分叉
+
+主 Agent 现在通过与 Worker 相同的 `mcp.json` 声明读取所有者已开启的 MCP 服务器，但只暴露声明为 `read` 的工具；写入、网络与外部工具仍属于步骤工作。所有者 Hook 从 `hooks.json` 以有界子进程运行，`PreToolUse` 可以拒绝或改写输入，`PostToolUse` 是遥测且不能让工具失败。发给运行中对话的跟进会排入该回合而不是返回 409，并写入回合台账；若在最终回答期间到达，还会获得额外一个模型边界。Worker 新增 `view_image`，通过共享附件校验器打开本地 PNG、JPEG、GIF 或 WebP。已完成回合可以通过 API 与“从这里分叉”动作分叉到新对话，只复制已定型行并记录 `conversation.forked`。完整套件通过 1,821/1,821，类型检查、门禁与测试 lint 均通过。
+
 ### A six-task hard tier for agent comparison
 
 `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) adds six challenge
