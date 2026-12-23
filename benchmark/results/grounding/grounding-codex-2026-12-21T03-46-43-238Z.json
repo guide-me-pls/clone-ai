@@ -1,0 +1,166 @@
+{
+  "agent": "codex",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "results": [
+    {
+      "task": "settings-gear",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        339,
+        31
+      ],
+      "tail": "9 to358, y11 to51. Gear center around 339,31. Need perhaps click center. Reply only JSON.\ncodex\n[339, 31]\n2026-12-21T03:45:04.996908Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n4,255\n[339, 31]\n"
+    },
+    {
+      "task": "settings-gear",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        346,
+        32
+      ],
+      "tail": "e 400 wide, 300 tall. The gear appears around x=345-347, y=31-33.\n\nReply ONLY JSON array.\ncodex\n[346, 32]\n2026-12-21T03:45:10.032043Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n3,760\n[346, 32]\n"
+    },
+    {
+      "task": "signin-button",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        200,
+        240
+      ],
+      "tail": "(200, 240).\n\nVerify no other blue regions (the heading is black). So answer [200, 240].\ncodex\n[200, 240]\n2026-12-21T03:45:25.197392Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n8,623\n[200, 240]\n"
+    },
+    {
+      "task": "signin-button",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        200,
+        240
+      ],
+      "tail": "ine.\n\nThe prompt says reply with ONLY a JSON array [x, y]. So final answer: [200, 240].\ncodex\n[200, 240]\n2026-12-21T03:45:45.501686Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n7,419\n[200, 240]\n"
+    },
+    {
+      "task": "search-icon",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        30,
+        30
+      ],
+      "tail": "Y a JSON array [x, y] of the click point in image pixels.\" No markdown. Final just [30,30].\ncodex\n[30, 30]\n2026-12-21T03:46:04.863799Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n6,151\n[30, 30]\n"
+    },
+    {
+      "task": "search-icon",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        30,
+        30
+      ],
+      "tail": "he search icon, either works. But grounding tasks typically use bbox center. Use [30, 30].\ncodex\n[30, 30]\n2026-12-21T03:46:26.724273Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n12,018\n[30, 30]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        315,
+        113
+      ],
+      "tail": "own visually around x 260-371, y 96-130. Click center maybe (315, 113). Need only JSON.\ncodex\n[315, 113]\n2026-12-21T03:46:30.392030Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n8,190\n[315, 113]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        315,
+        113
+      ],
+      "tail": "of the \"Sort by ▾\" box: left ~259, right ~371, top ~98, bottom ~128. Center ≈ (315, 113).\ncodex\n[315, 113]\n2026-12-21T03:46:34.476254Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n307\n[315, 113]\n"
+    },
+    {
+      "task": "download-button",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        83,
+        113
+      ],
+      "tail": "dimensions just to be sure. The button is blue; center around x≈83, y≈113. Reply only JSON.\ncodex\n[83, 113]\n2026-12-21T03:46:38.406147Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n565\n[83, 113]\n"
+    },
+    {
+      "task": "download-button",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        75,
+        111
+      ],
+      "tail": " 400x300. Button appears from x37 to 116, y93 to122, center x76.5 y107.5. Need only JSON.\ncodex\n[76, 108]\n2026-12-21T03:46:42.141977Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n6,445\n[76, 108]\n"
+    }
+  ],
+  "hitAt1": 1,
+  "formatOkRate": 1,
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "settings-gear",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "signin-button",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "search-icon",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "sort-dropdown",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "download-button",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  }
+}

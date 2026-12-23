@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#f4f5f7"/>
+  <rect x="10" y="10" width="380" height="30" fill="#ffffff" stroke="#ccc"/>
+  <text x="20" y="30" font-size="12" fill="#333">Home</text>
+  <text x="80" y="30" font-size="12" fill="#333">Docs</text>
+  <text x="130" y="30" font-size="12" fill="#333">Pricing</text>
+  <rect x="330" y="20" width="30" height="30" rx="4" fill="#e8eefc" stroke="#4a6cf7"/>
+  <text x="339" y="40" font-size="14" fill="#4a6cf7">⚙</text>
+  <rect x="20" y="60" width="120" height="24" fill="#fff" stroke="#ccc"/>
+  <text x="28" y="76" font-size="11" fill="#666">Search…</text>
+  <rect x="20" y="100" width="180" height="150" fill="#fff" stroke="#ddd"/>
+  <rect x="220" y="100" width="160" height="150" fill="#fff" stroke="#ddd"/>
+</svg>

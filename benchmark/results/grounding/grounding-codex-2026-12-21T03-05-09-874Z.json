@@ -1,0 +1,53 @@
+{
+  "agent": "codex",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "task": "settings-gear",
+      "hit": true,
+      "point": [
+        350,
+        45
+      ],
+      "tail": "navailable server_name=\"deepwiki\" reason=\"startup still pending; omitted from this turn\"\ncodex\n[350, 45]\n2026-12-21T03:04:49.444635Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n16,077\n[350, 45]\n"
+    },
+    {
+      "task": "signin-button",
+      "hit": true,
+      "point": [
+        200,
+        242
+      ],
+      "tail": " data maybe. I could use exec to inspect, but simple. Just reply with JSON array only.\ncodex\n[200, 242]\n2026-12-21T03:04:53.293427Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n19,507\n[200, 242]\n"
+    },
+    {
+      "task": "search-icon",
+      "hit": true,
+      "point": [
+        30,
+        28
+      ],
+      "tail": "ly x 20-41, y 18-38, with magnifier circle around (30, 29). Click point center ~ (30, 28).\ncodex\n[30, 28]\n2026-12-21T03:04:59.287650Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n19,674\n[30, 28]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "hit": true,
+      "point": [
+        318,
+        112
+      ],
+      "tail": "N. No tools needed? Could use image view maybe but obvious. Must reply ONLY JSON array.\ncodex\n[318, 112]\n2026-12-21T03:05:04.260294Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n4,119\n[318, 112]\n"
+    },
+    {
+      "task": "download-button",
+      "hit": true,
+      "point": [
+        77,
+        108
+      ],
+      "tail": "ad button blue at approx x=38 to 116, y=94 to 122. Center ~77,108. Need ONLY JSON array.\ncodex\n[77, 108]\n2026-12-21T03:05:08.738167Z  WARN codex_mcp::rmcp_client: failed to initialize MCP client during shutdown: MCP startup failed: No such file or directory (os error 2)\ntokens used\n16,146\n[77, 108]\n"
+    }
+  ],
+  "hitAt1": 1
+}

@@ -1,6 +1,7 @@
 import type { AgentRole } from "../config/worker-settings.ts";
 import type { ArtifactContract, PlanStep, RiskClass, SubagentWorkOrder, WorkPlan } from "../core/contracts.ts";
 import type { UsageRecord } from "../observability/usage.ts";
+import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { normalizeWorkerBrief } from "./worker-brief.ts";
 
 export type PlannedWork = Pick<WorkPlan, "summary" | "steps">;
@@ -423,7 +424,7 @@ function budgetForRisk(risk: RiskClass): SubagentWorkOrder["budget"] {
     // The model decides when work is complete. Only a long duration ceiling
     // and the attempt limit remain as safety bounds.
     // 由模型决定工作何时完成。仅保留较长的时长上限与尝试次数上限作为安全边界。
-    maxDurationMs: 30 * 60_000,
+    maxDurationMs: workOrderMaxDurationMs(),
     // Retrying external actions can duplicate real-world effects. The Runtime
     // may retry planning, but never repeats a risky WorkOrder automatically.
     // 重试外部动作可能造成重复副作用。Runtime 可以重试规划，但绝不能自动重复

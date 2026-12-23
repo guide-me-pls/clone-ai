@@ -1,0 +1,53 @@
+{
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "results": [
+    {
+      "task": "settings-gear",
+      "hit": true,
+      "point": [
+        345,
+        43
+      ],
+      "tail": "[345, 43]\n"
+    },
+    {
+      "task": "signin-button",
+      "hit": true,
+      "point": [
+        199,
+        240
+      ],
+      "tail": "[199, 240]\n"
+    },
+    {
+      "task": "search-icon",
+      "hit": true,
+      "point": [
+        28,
+        32
+      ],
+      "tail": "[28, 32]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "hit": true,
+      "point": [
+        305,
+        113
+      ],
+      "tail": "[305, 113]\n"
+    },
+    {
+      "task": "download-button",
+      "hit": true,
+      "point": [
+        76,
+        112
+      ],
+      "tail": "[76, 112]\n"
+    }
+  ],
+  "hitAt1": 1
+}

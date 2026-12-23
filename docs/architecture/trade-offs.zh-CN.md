@@ -563,6 +563,42 @@ source-review 步骤（`reviewSourceChange`）与已配置命名检查中运行�
 
 **推翻条件。** 若暗色无法保持可读对比度，或焦点隔离破坏所有者动作，则退回单一亮色主题。若命令面板只是重复动作而没有减少击键，则移除。若 diff 渲染器会误报补丁，或让用户更相信摘要而不是实际文件，则移除。若未来组件无法在不写页面局部颜色字面量的情况下表达，则移除 token 层。
 
+## 2026-12-21 —— 域注册表与 grounding、持久记忆切片
+
+**决定。** 新增 `benchmark/domains.yaml`（clowder-ai 风格的评测域注册表）、`benchmark/grounding/`（ScreenSpot 风格截图定位，hit@1）与 `benchmark/persistence/`（LoCoMo 风格跨会话记忆）。两个切片都是合成的，但沿用上游 schema，官方 ScreenSpot / LoCoMo 的 JSON 可以一对一转换。
+
+**依据。** 评测盘点显示没有可评分的 UI/grounding/持久记忆任务；clowder-ai 提供的是域/指标注册表而非数据集；ScreenSpot/OSWorld-G 与 LoCoMo/LongMemEval 是公开格式。
+
+**否决的备选。** 直接 vendoring 上游数据集（许可以及体积问题）；用截图裁判（需要模型裁判；点命中与关键词打分是确定性的）。
+
+**可推翻条件。** 当网络允许按许可证下载上游切分时，用转换后的真实切片替换合成样例。
+
+## 2026-12-21 —— 零依赖 UI 评测套件：用浏览器检查复用同一套 agent 对比
+
+**决定。** `benchmark/ui/` 评测 UI/设计任务：题目 prompt + 起始工作区，由 `check.mjs` 评分——它起静态服务器、注入检查脚本、用 `--dump-dom` 运行无头 Chrome 并读取 JSON 结果。零 npm 依赖；Chrome 是唯一外部工具。`run.mjs` 在任务上运行外部 agent CLI 并评分。
+
+**依据。** 仅编码的对比（hard 6、extreme 4、brutal 3、multi 2）四家 agent 全部饱和；设计/UI 只有单次能力演示（forbidden-city、shadowport），没有可评分任务或跨 agent 基线。评测集盘点显示 UI/设计域没有任何可评分任务。
+
+**否决的备选。** 引入 playwright-core 依赖（不在受跟踪的 manifest 里；Chrome 已是能力基准的必需项）；只靠截图的评分（需要裁判；DOM/计算样式/交互断言确定且便宜）。
+
+**可推翻条件。** 当"美感"本身成为被测量的主张时，换成 Playwright 或视觉裁判。
+
+## 2026-12-19 —— 真实任务回放预算跟随模型的调用延迟，并允许 Agent 验证 Worker 的改动
+
+**决定。** 三项改动针对 22 例 MiniMax-M4 真实任务回放（改动前 14/22 resolved，pass@1 0.636）。
+
+1. `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 可覆盖 WorkOrder 时长上限（默认仍为 30 分钟）。回放 harness 每个案例使用 3,600 秒超时、160 次模型调用与 3,600 秒 WorkOrder 上限，此前为 1,800 秒与 80 次。
+2. 当请求路径以 `.py` 结尾，或工作区是没有 `package.json` 的 Python 项目（有 `pyproject.toml`、`pytest.ini`、`setup.cfg` 或 `tests/`）时，`run_tests` 运行 pytest（`python3 -m pytest`）。Node 工作区的运行器不变。
+3. `dispatch_task` 返回后重置 Main Agent 的 4 次 worktree 后发现预算，使它能读回 Worker 的改动来验证，而不是只凭 Worker 的报告收尾。
+
+**依据。** 8 个未通过案例中有 5 个是被预算中途截断而非答案错误：`amm-graphic-reference-name-column` 与 `amm-torque-range-units` 在 Worker 仍在编辑时撞上 1,800 秒回合期限，`aipc-legacy-figure-heading`、`amm-cross-section-chinese-title` 与 `amm-graphic-reference-effectivity` 撞上 80 次调用上限。961 次模型调用中 157 次超过 30 秒（最慢 279 秒；同一模型多数调用 1–5 秒结束）。30 分钟的 WorkOrder 上限是为秒级响应的模型选的。第二种失败模式是未经验证的交付：`amm-empty-refblock-prefix` 中 Main Agent 回复“我的直接读取预算已用尽”，Worker 运行后无法再读改动文件，只能凭 Worker 报告收尾——补丁在测试替身上调用了不存在的属性（`Source.number_nodes`）。`amm-figure-sheet-and-breaker-effectivity` 的 `KeyError` 已被仓库自身的 `tests/test_airbus_amm_render.py` 捕获（`test_named_circuit_breaker_records_become_the_source_four_column_table`），因此能跑 pytest 的 worker 可以看到它；只跑 Node 的 `run_tests` 跑不了。
+
+**否决的备选。** (a) 维持 1,800 秒 / 80 次而只改提示词：5 个案例是在编辑途中被截断的，提示词改不出 Worker 尚未完成的编辑。(b) 为所有所有者提高默认 WorkOrder 上限：更长的安全上限只在模型慢的地方需要；环境变量覆盖保留产品默认值。(c) 为 pytest 提供通用 shell 工具：与被否决的 shell 运行器同风险——固定可执行文件、固定参数与硬超时让测试运行器保持有界。(d) 去掉发现预算：该预算用来阻止派发前的乱逛（曾有一个 Main Agent 回合做了十六次发现调用而不派发）。只在 dispatch 后重置它，保留该守卫，只去掉挡住 Worker 结果的那部分。
+
+**代价与守卫。** 预算翻倍会让原本也会失败的案例成本翻倍；回放同时只跑两个案例，上限仍约束每个案例。每次 dispatch 后重置让 Main Agent 最多为每个 Worker 结果做四次读取；始终不派发的回合仍在四次读取后被拒绝。只有当工作区或路径明确是 Python 时才选 pytest。
+
+**可推翻条件。** 如果更大预算的案例通过数不多于同案例在 1,800 秒 / 80 次下，或每个已解决任务的成本翻倍，就去掉更长预算。如果 Node 工作区被路由到 pytest，或 Python 工作区的测试无法启动，就去掉 pytest 支持。如果 Main Agent 在 Worker 失败后开始反复读取而不是再次派发，就恢复不重置的发现预算。
+
 ## 2026-12-19 —— Worker 可以运行工作区里的测试
 
 **决定。** 新增 `run_tests` 工具，在工作区内运行 `node --test`：固定可执行文件与参数（不经 shell）、路径限定在工作区内、最小环境变量、硬超时与 8,000 字符输出上限。风险等级为 `write`（只在允许写入的步骤提供），证据类型记为 `observation`，因此测试运行永远不会满足产物契约。

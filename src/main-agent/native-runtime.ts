@@ -1108,6 +1108,17 @@ function nativeTools(
         ...tool,
         execute: async (toolCallId: string, params: any) => {
           const result = await tool.execute(toolCallId, params);
+          // A Worker has just read and (for a write) changed the code. The
+          // discovery budget exists to stop wandering *before* the dispatch; it
+          // must not also hide the Worker's change from the Agent that has to
+          // verify it. In the real-task replay the Main Agent ran out of read
+          // budget after create_workspace and finished on the Worker's report
+          // alone — which is how a wrong attribute went unchecked.
+          // Worker 刚读过代码（写入时还改了代码）。发现预算用来阻止派发前的乱逛，不应
+          // 连带挡住需要验证的 Agent 去读 Worker 的改动。真实任务回放中 Main Agent 在
+          // create_workspace 之后用尽读取预算，只凭 Worker 的报告收尾——一个错误的属性
+          // 因此没有被发现。
+          postWorkspaceDiscovery = 0;
           if (params?.responsibility === "write") {
             const text = result.content.map((part) => part.type === "text" ? part.text ?? "" : "").join("\n");
             let completed = false;

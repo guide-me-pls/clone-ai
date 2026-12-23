@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// Run a scenario as separate agent sessions in one workspace and score recall.
+//   node benchmark/persistence/run.mjs --agent claude --model <id> [--scenario id] [--effort high]
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
+const agent = flag("agent", "");
+const model = flag("model", process.env.CLONE_AI_BENCH_MAIN_MODEL ?? process.env.CLONE_AI_NATIVE_MODEL ?? "");
+const effort = flag("effort", "high");
+const only = flag("scenario");
+const repeat = Math.max(1, Number(flag("repeat", "1")));
+const out = resolve(flag("out", join(here, "..", "..", ".clone-ai", "benchmark", "persistence")));
+if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) { console.error("--agent claude|codex|pi|clone-ai and --model required"); process.exit(2); }
+const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
+const scenarios = manifest.scenarios.filter((item) => only === undefined || item.id === only);
+
+function invoke(prompt, workspace, home) {
+  const text = `${prompt}\n\n(You may keep notes in MEMORY.md in this directory. Reply briefly.)`;
+  if (agent === "clone-ai") return new Promise((resolveRun) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", text, "--model", model, "--effort", effort, "--home", home], { cwd: workspace, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
+    child.stdout.on("data", collect); child.stderr.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output }); });
+    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message }); });
+  });
+  const call = agent === "claude"
+    ? { command: "claude", args: ["-p", text, "--model", model, "--effort", effort, "--dangerously-skip-permissions"], env: { ANTHROPIC_BASE_URL: process.env.CLONE_AI_NATIVE_BASE_URL ?? "http://127.0.0.1:3425", ANTHROPIC_AUTH_TOKEN: "magpie" } }
+    : agent === "codex"
+      ? { command: "codex", args: ["exec", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
+      : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, text], env: {} };
+  return new Promise((resolveRun) => {
+    const child = spawn(call.command, call.args, { cwd: workspace, env: { ...process.env, ...call.env }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const collect = (chunk) => { output = (output + chunk.toString("utf8")).slice(-4000); };
+    child.stdout.on("data", collect); child.stderr.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    child.on("close", (code) => { clearTimeout(timer); resolveRun({ code, output }); });
+    child.on("error", (error) => { clearTimeout(timer); resolveRun({ code: null, output: error.message }); });
+  });
+}
+
+const results = [];
+const runsByTask = {};
+for (const scenario of scenarios) {
+  runsByTask[scenario.id] = [];
+  for (let attempt = 0; attempt < repeat; attempt += 1) {
+  const workspace = await mkdtemp(join(tmpdir(), `clone-ai-persistence-${scenario.id}-`));
+  const home = await mkdtemp(join(tmpdir(), `clone-ai-persistence-home-`));
+  for (const session of scenario.sessions) await invoke(session, workspace, home);
+  const answer = await invoke(scenario.question, workspace, home);
+  const lower = answer.output.toLowerCase();
+  const missing = scenario.mustInclude.filter((word) => !lower.includes(word.toLowerCase()));
+  const anyMissing = (scenario.mustIncludeAny ?? []).filter((group) => !group.some((word) => lower.includes(word.toLowerCase()))).map((group) => group.join("|"));
+  const forbidden = scenario.mustExclude.filter((word) => lower.includes(word.toLowerCase()));
+  const passed = missing.length === 0 && anyMissing.length === 0 && forbidden.length === 0;
+  runsByTask[scenario.id].push(passed);
+  results.push({ scenario: scenario.id, attempt, passed, missing, anyMissing, forbidden, answerTail: answer.output.slice(-200) });
+  console.log(`${passed ? "PASS" : "FAIL"} ${scenario.id}#${attempt + 1}${passed ? "" : ` missing=${missing.join(",")} anyMissing=${anyMissing.join(",")} forbidden=${forbidden.join(",")}`}`);
+  await rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  }
+}
+const { consistencyOf } = await import("../dimensions.mjs");
+const consistency = consistencyOf(runsByTask);
+await mkdir(out, { recursive: true });
+const path = join(out, `persistence-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
+await writeFile(path, `${JSON.stringify({ agent, model, effort, repeat, results, consistency, passed: results.filter((r) => r.passed).length, total: results.length }, null, 2)}\n`, "utf8");
+console.log(`Summary: ${results.filter((r) => r.passed).length}/${results.length}\nReport: ${path}`);
+process.exit(results.every((r) => r.passed) ? 0 : 1);

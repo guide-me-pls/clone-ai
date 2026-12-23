@@ -185,6 +185,12 @@
 - **证据。** 聚焦 UI/native 套件通过 **68/68**；完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。四份并行审计保留在 `/private/tmp/*-audit.md`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤) · [执行链路](optimizations.zh-CN.md#2026-12-19--静默工作台单源-token命令面板焦点与-diff)
 
+## 2026-12-19 —— 真实任务回放跨过 90%：改动预算与两处 Agent 修复后 14/22 到 21/22
+
+- **主张。** 22 例 MiniMax-M4 真实任务回放（`my-provider/minimax/MiniMax-M4`，强度 `max`）从 **14/22 resolved（63.6%）** 提升到 **21/22 resolved（95.5%）**：WorkOrder 时长上限可配置、回放预算跟随模型调用延迟、`run_tests` 支持 pytest，以及 `dispatch_task` 返回后恢复 Main Agent 的读取预算以便验证 Worker 的改动。
+- **证据。** 之前：8 个未通过（5 个被预算截断、3 个质量不足），1,800 秒超时、80 次调用上限、运行时 `4b1463f`。之后：同样 8 个案例在 3,600 秒 / 160 次调用 / WorkOrder 3,600 秒、运行时 `f28cc25` 上重跑——**8 个中 7 个 resolved**（`amm-empty-refblock-prefix` 1/3→3/3、`amm-figure-sheet-and-breaker-effectivity` 1/2→2/2、`amm-graphic-reference-effectivity` 0/1→1/1、`amm-graphic-reference-name-column` 1/2→2/2、`amm-torque-range-units` 0/3→3/3、`amm-cross-section-chinese-title` 0/1→1/1、`aipc-legacy-figure-heading` 0/2→2/2），1 个退化（`kb-slices-pit-pagination` 10/12→5/12）。原始检出全部干净、0 越界改动。套件 109/109；`npm run typecheck`、`npm run gate`、`npm run lint:tests` 通过。结果：`.clone-ai/benchmark/minimax-m4-real-tasks-20261217/`（之前）与 `.clone-ai/benchmark/minimax-m4-real-tasks-20261219-after/`（之后）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-17 —— Clone AI 自己提炼并读取项目知识
 
 - **主张。** 项目知识由 Clone AI 从有界项目材料和自身已结束 Run 的证据中提炼。`find_project` 返回紧凑且带新鲜度状态的索引，`read_project_knowledge` 按需返回一个有界章节；私有路径、主机、URL、Run id 与 Evidence id 在模型调用前完成占位化；超长描述文本不再让完整画像被丢弃。

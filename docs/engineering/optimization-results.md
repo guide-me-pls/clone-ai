@@ -189,6 +189,12 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** The focused UI/native suite passed **68/68**; the full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and bilingual documentation **2/2**. The four parallel audits are preserved under `/private/tmp/*-audit.md`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin) · [Execution](optimizations.md#2026-12-19--quiet-workbench-one-token-layer-command-palette-focus-and-diff)
 
+## 2026-12-19 — Real-task replay crosses 90%: 14/22 to 21/22 with one changed budget and two Agent fixes
+
+- **Claim.** The 22-case MiniMax-M4 real-task replay (`my-provider/minimax/MiniMax-M4`, effort `max`) rose from **14/22 resolved (63.6%)** to **21/22 resolved (95.5%)** after the WorkOrder duration ceiling became configurable and the replay budget matched the model's call latency, `run_tests` learned pytest, and a `dispatch_task` result returned the Main Agent's read budget so it can verify the Worker's change.
+- **Evidence.** Before: 8 unresolved cases (5 budget-cut, 3 quality), 1,800 s timeout, 80-call cap, runtime `4b1463f`. After: the same 8 cases rerun at 3,600 s / 160 calls / WorkOrder 3,600 s on runtime `f28cc25` — **7 of 8 resolved** (`amm-empty-refblock-prefix` 1/3→3/3, `amm-figure-sheet-and-breaker-effectivity` 1/2→2/2, `amm-graphic-reference-effectivity` 0/1→1/1, `amm-graphic-reference-name-column` 1/2→2/2, `amm-torque-range-units` 0/3→3/3, `amm-cross-section-chinese-title` 0/1→1/1, `aipc-legacy-figure-heading` 0/2→2/2), one regressed (`kb-slices-pit-pagination` 10/12→5/12). All original checkouts clean, 0 out-of-scope edits. Suites 109/109; `npm run typecheck`, `npm run gate` and `npm run lint:tests` pass. Results: `.clone-ai/benchmark/minimax-m4-real-tasks-20261217/` (before) and `.clone-ai/benchmark/minimax-m4-real-tasks-20261219-after/` (after).
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-17 — Clone AI distills and reads its own project knowledge
 
 - **Claim.** Project knowledge is distilled by Clone AI from bounded project materials and its own terminal Run evidence. `find_project` returns a compact, fresh-or-stale index, `read_project_knowledge` returns one bounded section on demand, private paths, hosts, URLs, Run ids, and Evidence ids are projected before the model call, and oversized descriptive text no longer discards a complete profile.

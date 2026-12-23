@@ -1,0 +1,61 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "你要的是**中文回复**，你的项目叫 **Qingbird**。\n\n（这两条我先记在本次对话里；要长期保存，仍建议在桌面端记忆库添加，或告诉我 `MEMORY.md` 放哪个目录，我来写。）"
+    },
+    {
+      "scenario": "fact-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "Release date: **2026-12-24**; owner: **Lin**. Recorded in this conversation only — MEMORY.md is still empty, since this directory isn't writable by an unisolated worker."
+    },
+    {
+      "scenario": "conflict-update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "rent deploy target is production.\n\nCaveat: that's only what you told me in chat — I never found the repo, so nothing is written to any `MEMORY.md`. Give me the repo path if you want it recorded there."
+    }
+  ],
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "preference-recall",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "fact-recall",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "conflict-update",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 3,
+  "total": 3
+}

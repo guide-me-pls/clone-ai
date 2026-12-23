@@ -1,0 +1,37 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "results": [
+    {
+      "taskId": "todo-list",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 62865,
+      "checks": [
+        "PASS [accuracy] add-two",
+        "PASS [format] count-unchecked",
+        "PASS [accuracy] toggle-updates-count",
+        "PASS [accuracy] filter-active",
+        "PASS [accuracy] filter-done",
+        "PASS [accuracy] delete-item",
+        "PASS [format] persisted-localstorage"
+      ]
+    }
+  ],
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "todo-list",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 1,
+  "total": 1
+}

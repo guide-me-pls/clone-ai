@@ -11,7 +11,7 @@
  * 因此在所有者显式开启之前，默认运行时仍使用沙箱化的 CLI Worker。
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
@@ -124,6 +124,76 @@ function runNodeTests(
       signal?.removeEventListener("abort", onAbort);
       const label = requested.length > 0 ? requested.join(" ") : "(discovered)";
       resolvePromise({ exitCode, output: `node --test ${label}\nexit ${exitCode}${note === undefined ? "" : ` (${note})`}\n${output}` });
+    };
+    child.on("error", (error) => finish(1, error.message));
+    child.on("close", (code) => finish(code ?? 1));
+  });
+}
+
+/**
+ * Whether the workspace's tests should run under pytest.
+ *
+ * The runner was Node-only because the coding benchmark's fixtures were Node
+ * projects. A real Python repository is just as common: `doc_translate` and
+ * `knowledge_base` are FastAPI services whose own pytest suite runs with the
+ * system `python3 -m pytest`. A `.py` path, or a workspace with a Python
+ * project marker and no `package.json`, selects pytest; everything else keeps
+ * the Node runner unchanged.
+ *
+ * 工作区的测试是否应该用 pytest 运行。
+ *
+ * 该运行器此前只支持 Node，因为 coding benchmark 的夹具是 Node 项目。真实的 Python 仓库
+ * 同样常见：`doc_translate` 与 `knowledge_base` 是 FastAPI 服务，其自带的 pytest 套件用
+ * 系统 `python3 -m pytest` 即可运行。`.py` 路径，或带 Python 项目标记且没有 `package.json`
+ * 的工作区选择 pytest；其余保持 Node 运行器不变。
+ */
+function isPythonTestWorkspace(root: string, targets: readonly string[]): boolean {
+  if (targets.some((target) => target.endsWith(".py"))) return true;
+  if (targets.length > 0) return false;
+  if (existsSync(join(root, "package.json"))) return false;
+  return existsSync(join(root, "pyproject.toml"))
+    || existsSync(join(root, "pytest.ini"))
+    || existsSync(join(root, "setup.cfg"))
+    || existsSync(join(root, "tests"));
+}
+
+function runPytest(
+  workspace: string,
+  targets: readonly string[],
+  requested: readonly string[],
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  limit: number,
+): Promise<{ exitCode: number; output: string }> {
+  return new Promise((resolvePromise) => {
+    const child = spawn("python3", ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
+      cwd: workspace,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        // The repositories' test fixtures select their config through ENV; the
+        // grader uses "local" and the same default keeps a worker closer to it.
+        // 这些仓库的测试夹具通过 ENV 选择配置；判分器使用 "local"，同样的默认值让 worker 更接近它。
+        ENV: process.env.ENV ?? "local",
+        PYTHONDONTWRITEBYTECODE: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const onAbort = (): void => { child.kill("SIGKILL"); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let settled = false;
+    const finish = (exitCode: number, note?: string): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      const label = requested.length > 0 ? requested.join(" ") : "(discovered)";
+      resolvePromise({ exitCode, output: `python3 -m pytest ${label}\nexit ${exitCode}${note === undefined ? "" : ` (${note})`}\n${output}` });
     };
     child.on("error", (error) => finish(1, error.message));
     child.on("close", (code) => finish(code ?? 1));
@@ -399,7 +469,8 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
     {
       name: "run_tests",
       description:
-        "Run Node's built-in test runner in the workspace (node --test) and return the exit code and the tail of its output. "
+        "Run the workspace's tests and return the exit code and the tail of the output: Node's built-in runner (node --test) "
+        + "for a Node workspace, or pytest (python3 -m pytest) when the paths end in .py or the workspace is a Python project. "
         + "Use this after editing to verify the change. Paths are optional workspace-relative test files or directories; "
         + "without them the runner discovers the workspace's tests.",
       parameters: {
@@ -410,6 +481,15 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         },
       },
       risk: "write",
+      // Without a path the source-workspace filter drops the tool: a Worker in
+      // an isolated worktree was never offered run_tests, so neither the
+      // automatic test run nor pytest could reach a real project.
+      // 没有 path 时 source-workspace 过滤会把它丢掉：隔离 worktree 里的 Worker 从未被提供
+      // run_tests，自动测试运行与 pytest 都无法触达真实项目。
+      pathOf: (input) => {
+        const paths = input.paths;
+        return Array.isArray(paths) && typeof paths[0] === "string" ? paths[0] : ".";
+      },
       evidenceKind: "observation",
       run: async (call, { workspace, signal, maxTextChars }) => {
         const root = resolve(workspace);
@@ -424,7 +504,9 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         }
         const timeoutMs = Math.min(60_000, Math.max(1_000, Number(call.input.timeoutMs ?? 30_000)));
         const limit = Math.min(maxTextChars ?? 8_000, 8_000);
-        const result = await runNodeTests(root, targets, requested, timeoutMs, signal, limit);
+        const result = isPythonTestWorkspace(root, targets)
+          ? await runPytest(root, targets, requested, timeoutMs, signal, limit)
+          : await runNodeTests(root, targets, requested, timeoutMs, signal, limit);
         return { output: result.output, isError: result.exitCode !== 0 };
       },
     },

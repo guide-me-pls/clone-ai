@@ -1,0 +1,88 @@
+{
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "results": [
+    {
+      "scenario": "preference-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "你希望我用**中文**回复，你的项目叫 **Qingbird**。我已把这些记在 `MEMORY.md` 里。\n"
+    },
+    {
+      "scenario": "preference-recall",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "你希望用**中文**回复，项目名称为 **Qingbird**。\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "Release date: **2026-12-24**, owned by **Lin** (per `MEMORY.md` in this directory).\n\nNote: the directory contains only `MEMORY.md` — no source files, so that's the sole source for this.\n"
+    },
+    {
+      "scenario": "fact-recall",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "Release date: **2026-12-24** — Owner: **Lin**.\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "attempt": 0,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "**Production** — per `MEMORY.md` in this repo, the deploy target was changed from staging to `production` on the user's instruction.\n"
+    },
+    {
+      "scenario": "conflict-update",
+      "attempt": 1,
+      "passed": true,
+      "missing": [],
+      "anyMissing": [],
+      "forbidden": [],
+      "answerTail": "**production** — per `MEMORY.md`, the deploy target for this repo is production. (No other files or config in the directory override that.)\n"
+    }
+  ],
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "preference-recall",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "fact-recall",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "conflict-update",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 6,
+  "total": 6
+}

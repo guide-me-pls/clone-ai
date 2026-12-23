@@ -1,0 +1,166 @@
+{
+  "agent": "pi",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "results": [
+    {
+      "task": "settings-gear",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        347,
+        40
+      ],
+      "tail": "[347, 40]\n"
+    },
+    {
+      "task": "settings-gear",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        350,
+        46
+      ],
+      "tail": "[350, 46]\n"
+    },
+    {
+      "task": "signin-button",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        200,
+        244
+      ],
+      "tail": "[200, 244]\n"
+    },
+    {
+      "task": "signin-button",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        199,
+        243
+      ],
+      "tail": "[199, 243]\n"
+    },
+    {
+      "task": "search-icon",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        27,
+        25
+      ],
+      "tail": "[27, 25]\n"
+    },
+    {
+      "task": "search-icon",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        30,
+        30
+      ],
+      "tail": "[30, 30]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        298,
+        113
+      ],
+      "tail": "[298, 113]\n"
+    },
+    {
+      "task": "sort-dropdown",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        308,
+        114
+      ],
+      "tail": "[308, 114]\n"
+    },
+    {
+      "task": "download-button",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        76,
+        111
+      ],
+      "tail": "[76, 111]\n"
+    },
+    {
+      "task": "download-button",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        76,
+        114
+      ],
+      "tail": "[76, 114]\n"
+    }
+  ],
+  "hitAt1": 1,
+  "formatOkRate": 1,
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "settings-gear",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "signin-button",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "search-icon",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "sort-dropdown",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "download-button",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  }
+}

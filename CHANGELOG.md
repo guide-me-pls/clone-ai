@@ -248,6 +248,38 @@ The desktop now uses one semantic token layer with light/dark/system themes, rea
 
 桌面端现在使用单一语义 token 层，支持带真实暗色表面与 WCAG 正文对比度的亮色/暗色/跟随系统，并采用共享图标注册表；输入框内新增带类型化参数（`/theme`、`/model`、`/effort`、`/search`）的斜杠命令菜单与有界 `@` 文件提及，均复用既有所有者动作；命令面板可搜索完整会话历史，加入 `?` 与 `⌘,` 快捷键、同步 `theme-color`、`⌘N`/`Ctrl+N` 新请求、带 Tab 陷阱与打开者恢复的模态框、绑定步骤的审批请求、按动画帧合并的流式更新、原地工具时间线更新、以 `toolCallId` 为键的稳定工具时间线，以及 fenced diff 渲染器。整个对话区的 live region 改为聚焦状态播报，UI 契约与对比度测试钉住键盘、ARIA、token、对比度、图标覆盖、菜单定位、参数校验、提及边界、审批关联与工具调用身份行为。完整套件通过 1788/1788，类型检查、门禁、测试 lint 与双语文档均通过。
 
+### Evaluation dimensions and repeat-based consistency
+
+`benchmark/dimensions.mjs` defines the six dimensions (accuracy, relevance, hallucination, format, consistency, safety) and a consistency summariser (pass^k, per-task variance). UI checks carry dimension tags; UI, grounding and persistence runners accept `--repeat N` and record consistency. `benchmark/dimensions.yaml` maps every suite onto the six dimensions and lists the gaps.
+
+### 评测维度与基于重复的一致性统计
+
+`benchmark/dimensions.mjs` 定义六个维度（准确性、相关性、幻觉、格式、一致性、安全）以及一致性汇总器（pass^k、每任务方差）。UI 检查带维度标签；UI、grounding、persistence 运行器支持 `--repeat N` 并记录一致性。`benchmark/dimensions.yaml` 把每个套件映射到六个维度并列出缺口。
+
+### Grounding and persistence eval slices, plus a domain registry
+
+`benchmark/grounding/` adds ScreenSpot-style screenshot grounding (hit@1 against annotated boxes, with `score.mjs` and an agent runner). `benchmark/persistence/` adds LoCoMo-style multi-session recall. `benchmark/domains.yaml` registers every eval domain and its metric, modelled on clowder-ai's eval-domains.
+
+### Grounding 与持久记忆评测切片 + 域注册表
+
+`benchmark/grounding/` 新增 ScreenSpot 风格截图定位（对标注框的 hit@1，含 `score.mjs` 与运行器）；`benchmark/persistence/` 新增 LoCoMo 风格跨会话记忆；`benchmark/domains.yaml` 参照 clowder-ai 的 eval-domains 登记每个评测域及其指标。
+
+### A zero-dependency UI eval suite
+
+`benchmark/ui/` adds scored UI tasks (pricing cards with responsive stacking and an annual toggle; a todo list with filters, count and localStorage) checked by `check.mjs` via headless Chrome `--dump-dom` with no npm dependency, plus `run.mjs` to run an external agent CLI and grade it.
+
+### 零依赖 UI 评测套件
+
+`benchmark/ui/` 新增可评分的 UI 任务（带响应式堆叠与年付切换的定价卡；带过滤、计数与 localStorage 的待办列表），由 `check.mjs` 用无头 Chrome `--dump-dom` 评分且无 npm 依赖；`run.mjs` 可运行外部 agent CLI 并评分。
+
+### Real-task replay: 14/22 to 21/22 with a calibrated budget and verified edits
+
+`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` overrides the 30-minute WorkOrder ceiling, `run_tests` runs pytest for Python workspaces, and a `dispatch_task` result returns the Main Agent's read budget so it can verify the Worker's change. The 22-case MiniMax-M4 real-task replay went from 14/22 resolved (63.6%) to 21/22 (95.5%): 7 of the 8 previously unresolved cases resolved at 3,600 s / 160 calls, one regressed.
+
+### 真实任务回放：校准预算并验证改动后 14/22 升到 21/22
+
+`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 可覆盖 30 分钟的 WorkOrder 时长上限，`run_tests` 对 Python 工作区运行 pytest，`dispatch_task` 返回后恢复 Main Agent 的读取预算以便验证 Worker 的改动。22 例 MiniMax-M4 真实任务回放从 14/22 resolved（63.6%）升至 21/22（95.5%）：之前未通过的 8 个案例中 7 个在 3,600 秒 / 160 次调用下通过，1 个退化。
+
 ### Workers can run the workspace's tests
 
 The native worker gains `run_tests`: it runs `node --test` inside the workspace without a shell, with workspace-contained paths, a minimal environment, a hard timeout and an 8,000-character output cap. It is offered only on steps that may write and records `observation` evidence, so a test run never satisfies an artifact contract.
