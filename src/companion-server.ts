@@ -28,6 +28,8 @@ import { MAIN_AGENT_HISTORY_TURNS } from "./main-agent/native-runtime.ts";
 import { MainAgentBusyError } from "./main-agent/prompt-lock.ts";
 import { MainAgentCapacityError } from "./main-agent/main-agent-slots.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./main-agent/conversation.ts";
+import { enqueueActiveTurnInput } from "./main-agent/active-turn-input.ts";
+import { forkConversation } from "./main-agent/conversation-fork.ts";
 import { routeConversation, type RouteContext } from "./main-agent/conversation-router.ts";
 import { mainAgentRunConversations } from "./main-agent/run-triggers.ts";
 import {
@@ -2528,6 +2530,40 @@ async function handleRequest(
     return;
   }
 
+  if (request.method === "POST" && url.pathname === "/api/main-agent/queue") {
+    const body = await readJsonBody(request);
+    const conversation = parseConversationId(body.conversationId);
+    if (!conversation.ok) {
+      sendJson(response, 400, { error: conversation.error });
+      return;
+    }
+    const text = normalizeMainAgentRequestText(body.text);
+    if (text.length === 0) {
+      sendJson(response, 400, { error: "A queued follow-up needs non-empty text." });
+      return;
+    }
+    if (await context.sessions.isConversationDeleted(conversation.id)) {
+      sendJson(response, 409, { error: "This conversation was hidden. Restore it before sending." });
+      return;
+    }
+    const queued = enqueueActiveTurnInput(context.dataDirectory, conversation.id, text);
+    if (!queued.ok) {
+      sendJson(response, queued.reason === "queue-full" ? 429 : 409, {
+        error: queued.reason === "queue-full"
+          ? "The running turn's follow-up queue is full."
+          : "No turn is running for this conversation.",
+      });
+      return;
+    }
+    sendJson(response, 200, {
+      queued: true,
+      id: queued.input.id,
+      at: queued.input.at,
+      conversationId: conversation.id,
+    });
+    return;
+  }
+
   if (request.method === "POST" && (url.pathname === "/api/main-agent/stream" || url.pathname === "/api/main-agent/query")) {
     const streaming = url.pathname === "/api/main-agent/stream";
     const body = await readJsonBody(request);
@@ -2618,6 +2654,43 @@ async function handleRequest(
       }
       if (existingTurn?.status === "started") {
         sendJson(response, 409, { error: "This turn is already running.", deduplicated: true });
+        return;
+      }
+    }
+    // A follow-up for a running turn is queued into it instead of being
+    // refused. Attachments need the next turn's attachment resolver, so they
+    // keep the existing busy response rather than being silently dropped.
+    // 运行中回合的跟进会排入该回合，而不是被拒绝。附件需要下一回合的附件解析器，因此仍
+    // 保留既有忙碌响应，而不是静默丢弃。
+    if (text.length > 0
+      && attachments.images.length === 0
+      && attachments.documents.length === 0
+      && attachments.binaryDocuments.length === 0) {
+      const queued = enqueueActiveTurnInput(context.dataDirectory, conversation.id, text);
+      if (queued.ok) {
+        const payload = {
+          queued: true,
+          id: queued.input.id,
+          at: queued.input.at,
+          conversationId: conversation.id,
+        };
+        if (streaming) {
+          response.writeHead(200, {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-cache",
+            connection: "keep-alive",
+            "x-accel-buffering": "no",
+          });
+          response.write(`event: queued-input\ndata: ${JSON.stringify(payload)}\n\n`);
+          response.write(`event: done\ndata: ${JSON.stringify(payload)}\n\n`);
+          response.end();
+        } else {
+          sendJson(response, 200, payload);
+        }
+        return;
+      }
+      if (queued.reason === "queue-full") {
+        sendJson(response, 429, { error: "The running turn's follow-up queue is full." });
         return;
       }
     }
@@ -2774,6 +2847,39 @@ async function handleRequest(
     sendJson(response, 202, record === undefined
       ? { recorded: false, reason: "This turn never started, so there is nothing to interrupt." }
       : { recorded: true, turn: record });
+    return;
+  }
+
+  const forkMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/fork$/);
+  if (request.method === "POST" && forkMatch?.[1] !== undefined) {
+    const conversation = parseConversationId(decodeURIComponent(forkMatch[1]));
+    if (!conversation.ok) {
+      sendJson(response, 400, { error: conversation.error });
+      return;
+    }
+    const body = await readJsonBody(request);
+    const turnId = typeof body.turnId === "string" ? body.turnId.trim() : "";
+    if (turnId.length === 0) {
+      sendJson(response, 400, { error: "A fork needs the completed turnId to fork at." });
+      return;
+    }
+    const requestedId = typeof body.newConversationId === "string" ? body.newConversationId.trim() : "";
+    const newConversationId = requestedId.length === 0 ? `conversation-${randomUUID()}` : requestedId;
+    const outcome = await forkConversation(context.dataDirectory, {
+      conversationId: conversation.id,
+      turnId,
+      newConversationId,
+    });
+    if (!outcome.ok) {
+      const status = /not part of conversation|has no turns/.test(outcome.error)
+        ? 404
+        : /cannot be forked/.test(outcome.error)
+          ? 409
+          : 400;
+      sendJson(response, status, { error: outcome.error });
+      return;
+    }
+    sendJson(response, 201, outcome.result);
     return;
   }
 

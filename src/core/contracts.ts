@@ -474,6 +474,10 @@ export type JournalEventType =
   // 来自任意入口的一次主 Agent 回合：模型看到之前的输入，以及之后的回复/工具调用/用量。
   // 没有它们，外部调用方或 WhatsApp 的任务不会留下"问过什么、做过什么"的可审计轨迹。
   | "main_agent.turn_started"
+  // The owner corrected a running turn. The text is recorded as the owner's
+  // own words so the turn's final answer can be read against what changed.
+  // 所有者纠正了运行中的回合。文本按所有者原话记录，使回合的最终回答可以对照中途改变。
+  | "main_agent.input_queued"
   | "main_agent.turn_completed"
   // A deterministic context compaction: the estimated size, the threshold, how
   // many messages were summarised away and kept, and the summary the model saw
@@ -486,7 +490,11 @@ export type JournalEventType =
   // the audit needs the provenance to explain the context the model assembled.
   // 一次 search_history 调用：查询、范围与结果来源的对话。只有工具调用看不出召回了什么；
   // 审计需要来源信息才能解释模型组装的上下文。
-  | "main_agent.history_searched";
+  | "main_agent.history_searched"
+  // A conversation was forked at a completed turn: which source conversation and
+  // turn it was cut at, the new conversation id, and how many ledger rows were copied.
+  // 一次对话在某个已完成回合处被分叉：从哪个源对话、哪个回合切开，新的对话 id，以及复制了多少行台账。
+  | "conversation.forked";
 
 export interface JournalEvent {
   id: string;
