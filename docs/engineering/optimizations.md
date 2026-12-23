@@ -25,6 +25,20 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Only handles with the paired-gray structure are caught. That run also showed one `IS42` preflight misfire on a value-row task (fixed separately in #59) and two non-handle misses (menu scroll track and a stepper button).
 - **Reversal condition:** Remove preflight if edge-handle prompts without a unique handle gain errors, or if a holdout set of panel instructions shows false handle detections; keep the opt-in tool only where `view_image` remains the fallback.
 
+### 2026-12-23 — NEGATIVE: view_image displayPoint mapping reduces brutal grounding (reverted)
+
+- **Goal / hypothesis:** Letting the model pass `displayPoint` (pixel coordinates on the returned crop) to `view_image` would eliminate mental scale/offset arithmetic and raise hit@1.
+- **Trade-off:** [view_image maps display coordinates in code instead of model arithmetic](../architecture/trade-offs.md#2026-12-23--view_image-maps-display-coordinates-in-code-instead-of-model-arithmetic).
+- **Change (experimental, reverted):** Added `displayPoint` to `view_image` with `mapDisplayPointToOriginal` and non-OCR `imagePointGuardHooks` tracking, and updated guidance to recommend passing `displayPoint`. Unit tests passed (**19/19** focused; full **1819/1819**, typecheck, lint, gate). **All source/test changes were reverted after the benchmark.**
+- **Benchmark run — after (experimental):** command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`; model `my-provider/deepseek/deepseek-v4.1-flash`, effort `high`; result `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-32-38-481Z.json`. hit@1 **17/20 (85%, CI 0.640–0.948)**, attempts **34/40 (85.0%)**, format **40/40**, mean **8,026 ms**, p50 **5,710 ms**.
+- **Benchmark run — before (baseline):** identical 19/20 build without `displayPoint` (`grounding-clone-ai-2026-12-23T02-20-15-763Z.json`): hit@1 **19/20 (95%)**, attempts **37/40 (92.5%)**, format **40/40**, pass-all **90%**.
+- **Failure analysis:** The cases that regressed (`kSmmkdLgeD-0` 588,455 → 572,455; `rpngAhRMhE-1` 690,436 → 677,449 / 678,431) were already passing reliably with free-form answers. Adding an extra `view_image` step asking the model to read off display pixels made it commit to a wrong intermediate coordinate instead of trusting its direct visual estimate, and the guard rendered that point. Arithmetic was not the main bottleneck on these tasks; forcing a two-step visual reread is.
+- **Execution chain:** Wrote trade-off, implemented `mapDisplayPointToOriginal` and tests, ran focused/full/static checks, then one full 40-attempt brutal run in a detached screen. Stopped at the first measured result because it regressed.
+- **What worked / what did not:** `mapDisplayPointToOriginal` itself was exact (unit tests proved it), but the *protocol* of making the model report `displayPoint` from an enlarged crop degraded perception-to-answer fidelity. Reverted cleanly and recorded the negative result.
+- **What to do differently:** Keep coordinate conversion optional and non-authoritative (a helper the model can query without locking its answer), or focus deterministic tools on geometry classes where visual estimates are structurally unreliable (as with table labels and panel handles), rather than replacing already-good direct estimates.
+- **Reversal condition:** Already reversed in code. Do not reintroduce a mandatory `displayPoint` commit loop without a controlled A/B showing it beats free-form coordinates on a holdout set.
+- **Result entry:** None, per AGENTS.md rule 6 for negative optimizations.
+
 ### 2026-12-23 — Hermetic OCR unit tests fix CI without Tesseract
 
 - **Goal / hypothesis:** Unit tests must not depend on optional host binaries. Injecting TSV through the existing `ocr` option makes `table-label-point.test.ts` pass identically on macOS and GitHub Ubuntu.

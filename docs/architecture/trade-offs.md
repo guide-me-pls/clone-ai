@@ -13353,6 +13353,9 @@ brutal/development A/B shows lower hit@1 than free-form coordinate replies, if
 models confuse `displayPoint` with original-image pixels often enough to lower
 accuracy, or if the commit semantics block legitimate second-target requests.
 
+**Outcome (2026-12-23).** Reverted: the code change is not kept. See the
+execution-chain entry for the measured regression.
+
 ## 2026-12-23 — Unit tests inject OCR fixtures instead of requiring system Tesseract
 
 **Decision.** Keep every `table_label_point` unit test on the injected `ocr`

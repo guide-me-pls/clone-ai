@@ -60,35 +60,14 @@ function formatMapping(crop: PngCropResult): string {
   ].join("\n");
 }
 
-/** Map a point on an enlarged crop back to exact original-image pixels. 把放大裁剪图上的点精确换算回原图像素。 */
-export function mapDisplayPointToOriginal(
-  point: [number, number],
-  crop: { x: number; y: number; width: number; height: number },
-  output: { width: number; height: number },
-): [number, number] {
-  return [
-    Math.round(crop.x + point[0] * (crop.width / output.width)),
-    Math.round(crop.y + point[1] * (crop.height / output.height)),
-  ];
-}
-
-function parseDisplayPoint(value: unknown): [number, number] | undefined {
-  if (!Array.isArray(value) || value.length !== 2) return undefined;
-  const x = finiteNumber(value[0]);
-  const y = finiteNumber(value[1]);
-  if (x === undefined || y === undefined) return undefined;
-  return [x, y];
-}
-
 /** Build the per-turn view_image tool over already validated attachments. 基于已校验附件构建本回合的 view_image 工具。 */
 export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
   let cropCount = 0;
-  let currentRegion: { crop: { x: number; y: number; width: number; height: number }; output: { width: number; height: number } } | undefined;
   return {
     name: "view_image",
     description:
       "Inspect an image attached to this turn, optionally cropping and enlarging a region in original pixel coordinates. "
-      + "Use this for tiny icons, fine text, or exact point coordinates. Start with a region around your best estimate; for targets under about 20 px (slider ends, cursors, cell corners), inspect a second tight crop around your first estimate to verify the exact coordinate before answering. Tight crops down to 64 px are supported, with at most three crops per turn. Once you see the target in the returned image, call view_image with displayPoint: [displayX, displayY] (coordinates in the returned image) and the tool converts it to exact original-image pixels for you—no manual scale math. "
+      + "Use this for tiny icons, fine text, or exact point coordinates. Start with a region around your best estimate; for targets under about 20 px (slider ends, cursors, cell corners), inspect a second tight crop around your first estimate to verify the exact coordinate before answering. Tight crops down to 64 px are supported, with at most three crops per turn. "
       + "The tool is read-only and can only see attachments from this turn.",
     parameters: {
       type: "object",
@@ -101,13 +80,6 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
         y: { type: "number", description: "Original image top pixel of the region to inspect." },
         width: { type: "number", description: "Region width in original image pixels." },
         height: { type: "number", description: "Region height in original image pixels." },
-        displayPoint: {
-          type: "array",
-          items: { type: "number" },
-          minItems: 2,
-          maxItems: 2,
-          description: "Point [x, y] in the currently displayed image (the last returned crop, or the full image if none). Converts to original pixels without manual math and finalizes the point.",
-        },
       },
       additionalProperties: false,
     },
@@ -123,43 +95,9 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
       }
       const image = options.images[attachmentIndex - 1]!;
       try {
-        const displayPoint = parseDisplayPoint(args.displayPoint);
-        if (displayPoint !== undefined) {
-          const dimensions = imageDimensions(image.data, image.mimeType);
-          if (dimensions === undefined) {
-            return { content: "view_image could not read attachment dimensions for displayPoint mapping.", isError: true };
-          }
-          const region = currentRegion ?? {
-            crop: { x: 0, y: 0, width: dimensions.width, height: dimensions.height },
-            output: { width: dimensions.width, height: dimensions.height },
-          };
-          if (
-            displayPoint[0] < 0 || displayPoint[1] < 0
-            || displayPoint[0] > region.output.width || displayPoint[1] > region.output.height
-          ) {
-            return {
-              content: `displayPoint [${displayPoint}] is outside the displayed image size ${region.output.width}x${region.output.height}. Use coordinates from the image just returned.`,
-              isError: true,
-            };
-          }
-          const original = mapDisplayPointToOriginal(displayPoint, region.crop, region.output);
-          return {
-            content: [
-              `Mapped displayPoint [${displayPoint}] from the displayed ${region.output.width}x${region.output.height} image to original coordinates [${original[0]}, ${original[1]}].`,
-              `Result JSON: ${JSON.stringify({ point: original, displayPoint })}`,
-              "These original-image coordinates are exact. Reply with ONLY [x, y] using them.",
-            ].join("\n"),
-          };
-        }
         const crop = parseCropArgs(args);
         if (crop === undefined) {
           const dimensions = imageDimensions(image.data, image.mimeType);
-          currentRegion = dimensions === undefined
-            ? undefined
-            : {
-              crop: { x: 0, y: 0, width: dimensions.width, height: dimensions.height },
-              output: { width: dimensions.width, height: dimensions.height },
-            };
           return {
             content: [
               `Viewed attachment ${attachmentIndex} (${image.mimeType}${dimensions === undefined ? "" : `, ${dimensions.width}x${dimensions.height}`}).`,
@@ -183,10 +121,6 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
         }
         const result = cropAndEnlargePng(image.data, crop);
         cropCount += 1;
-        currentRegion = {
-          crop: { x: result.crop.x, y: result.crop.y, width: result.crop.width, height: result.crop.height },
-          output: result.output,
-        };
         const finalCropNote = cropCount >= MAX_VIEW_IMAGE_CROPS
           ? `\nThis is crop ${cropCount} of ${MAX_VIEW_IMAGE_CROPS} and the final crop for this turn; answer now from this crop and its mapping.`
           : "";
@@ -243,7 +177,7 @@ export function imageAttachmentGuidance(
     "Image attachments in this turn:",
     ...entries,
     "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn; for targets smaller than about 20 px, verify with a second tight crop centered on your first estimate before answering, and answer as soon as the target is clear.",
-    "- view_image returns a magnified crop. When you can see the target in the returned image and need its coordinate in the original image, call view_image once more with displayPoint: [x, y] taken from that returned image so the tool computes exact original pixels for you. Do not multiply or add scale factors in your head, and do not answer with raw display coordinates.",
+    "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
     "- For a spreadsheet cell with explicit row and column labels, call table_cell_point and use its returned coordinates verbatim; it is deterministic OCR evidence. Do not replace either coordinate with a visual estimate. If OCR is unavailable or the table is not label-structured, use view_image instead.",
     "- For an entire spreadsheet row/column, a row selected by a value in a named column, or a named column header, call table_label_point and use its returned coordinates verbatim. If OCR cannot recover the label grid, use view_image instead.",
     "- For an explicit panel or tool-menu edge collapse arrow (such as 'right arrow' or a tool menu on the right edge), call vertical_handle_point and copy its returned point verbatim if it finds a unique handle; if it returns an error, use view_image.",
