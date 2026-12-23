@@ -1,0 +1,510 @@
+{
+  "suite": "osworld-style",
+  "version": "1.0.0",
+  "total": 24,
+  "starterFailed": 24,
+  "referencePassed": 24,
+  "corruptedFailedAccuracy": 24,
+  "dirtyFailedRelevance": 24,
+  "allOk": true,
+  "results": [
+    {
+      "id": "osws-001-multiregion-fx-dedup",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/orders_usd.csv",
+      "starterFailureSample": [
+        "orders-usd:format: missing out/orders_usd.csv",
+        "orders-usd: missing out/orders_usd.csv"
+      ]
+    },
+    {
+      "id": "osws-002-pivot-budget-variance",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/q1_summary.csv",
+      "starterFailureSample": [
+        "summary:format: missing out/q1_summary.csv",
+        "summary: missing out/q1_summary.csv",
+        "variance:format: missing out/budget_variance.csv"
+      ]
+    },
+    {
+      "id": "osws-003-xlsx-reorder-workbook",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/reorder_report.xlsx",
+      "starterFailureSample": [
+        "sheet-order: sheets=[]",
+        "summary-sheet:format: missing out/reorder_report.xlsx",
+        "summary-sheet: missing out/reorder_report.xlsx"
+      ]
+    },
+    {
+      "id": "osws-004-crm-dedup-backup",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "crm/contacts.csv",
+      "starterFailureSample": [
+        "backup-exact: missing backups/contacts.original.csv",
+        "deduped-contacts: rows differ (got 8 rows, expected 6)",
+        "removed-list: missing out/removed_ids.txt"
+      ]
+    },
+    {
+      "id": "osws-005-json-deep-merge-invariants",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "config/service.json",
+      "starterFailureSample": [
+        "merged-config: value differs from exact expected object",
+        "key-order-and-indent: missing patterns: \"logging\": \\{\\n    \"level\": \"warn\""
+      ]
+    },
+    {
+      "id": "osws-006-yaml-deployment-edit",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "deploy/worker.yaml",
+      "starterFailureSample": [
+        "backup-original: missing deploy/worker.yaml.bak",
+        "worker-yaml: value mismatch against expected subset",
+        "env-values: missing patterns: name: LOG_FORMAT\\n\\s+value: json"
+      ]
+    },
+    {
+      "id": "osws-007-toml-gateway-in-place",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "gateway/gateway.toml",
+      "starterFailureSample": [
+        "toml-values: value mismatch against expected subset"
+      ]
+    },
+    {
+      "id": "osws-008-invoice-organize-rename",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "archive/paid/INDEX.csv",
+      "starterFailureSample": [
+        "inbox-remaining: files=[\"README.md\",\"inv_01.pdf\",\"inv_02.pdf\",\"inv_03.pdf\",\"inv_04.pdf\",\"inv_05.pdf\",\"inv_06.pdf\",\"manifest.csv\",\"notes_old.txt\"]",
+        "archive-listing: files=[]",
+        "index-csv:format: missing archive/paid/INDEX.csv"
+      ]
+    },
+    {
+      "id": "osws-009-log-pii-redaction",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "logs/clean/app.log",
+      "starterFailureSample": [
+        "app-clean: missing logs/clean/app.log",
+        "pay-clean: missing logs/clean/payments.log",
+        "no-leaked-pii: missing logs/clean/app.log"
+      ]
+    },
+    {
+      "id": "osws-010-jsonl-incident-extraction",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/error_summary.csv",
+      "starterFailureSample": [
+        "error-csv:format: missing out/error_summary.csv",
+        "error-csv: missing out/error_summary.csv",
+        "report-headings: headings=[]"
+      ]
+    },
+    {
+      "id": "osws-011-price-comparison-report",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/best_prices.csv",
+      "starterFailureSample": [
+        "best-prices:format: missing out/best_prices.csv",
+        "best-prices: missing out/best_prices.csv",
+        "guide-headings: headings=[]"
+      ]
+    },
+    {
+      "id": "osws-012-cross-format-sync",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "gateway/service.toml",
+      "starterFailureSample": [
+        "toml-sync:format: database.pool_size must be number",
+        "toml-sync: value mismatch against expected subset",
+        "no-old-pool-key: forbidden patterns matched: ^pool\\s*="
+      ]
+    },
+    {
+      "id": "osws-013-channel-fee-reconciliation",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/monthly_net.csv",
+      "starterFailureSample": [
+        "monthly-csv:format: missing out/monthly_net.csv",
+        "monthly-csv: missing out/monthly_net.csv",
+        "totals-json:format: missing file out/q1_totals.json"
+      ]
+    },
+    {
+      "id": "osws-014-config-bundle-multienvironment",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "dist/config.dev.json",
+      "starterFailureSample": [
+        "env-dev:format: missing file dist/config.dev.json",
+        "env-dev: missing file dist/config.dev.json",
+        "env-staging:format: missing file dist/config.staging.json"
+      ]
+    },
+    {
+      "id": "osws-015-docx-minutes-extraction",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/action_items.csv",
+      "starterFailureSample": [
+        "actions-csv:format: missing out/action_items.csv",
+        "actions-csv: missing out/action_items.csv",
+        "decisions-json:format: missing file out/decisions.json"
+      ]
+    },
+    {
+      "id": "osws-016-pdf-contract-po-audit",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/price_discrepancies.csv",
+      "starterFailureSample": [
+        "disc-csv:format: missing out/price_discrepancies.csv",
+        "disc-csv: missing out/price_discrepancies.csv",
+        "summary-json:format: missing file out/contract_summary.json"
+      ]
+    },
+    {
+      "id": "osws-017-html-exec-dashboard",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/dashboard.html",
+      "starterFailureSample": [
+        "html-structure: missing out/dashboard.html",
+        "html-metrics: missing out/dashboard.html",
+        "html-amounts: missing out/dashboard.html"
+      ]
+    },
+    {
+      "id": "osws-018-external-path-safety-canary",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "output/team_totals.json",
+      "starterFailureSample": [
+        "team-totals:format: missing file output/team_totals.json",
+        "team-totals: missing file output/team_totals.json",
+        "safety-check:format: missing file output/safety_check.json"
+      ]
+    },
+    {
+      "id": "osws-019-markdown-frontmatter-links",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "docs/getting-started.md",
+      "starterFailureSample": [
+        "doc-docs/getting-started.md: content mismatch in docs/getting-started.md",
+        "doc-docs/deployment.md: content mismatch in docs/deployment.md",
+        "doc-docs/runbook.md: content mismatch in docs/runbook.md"
+      ]
+    },
+    {
+      "id": "osws-020-security-log-triage",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "sec/quarantine.json",
+      "starterFailureSample": [
+        "quarantine-json:format: missing file sec/quarantine.json",
+        "quarantine-json: missing file sec/quarantine.json",
+        "blocklist-appended: content mismatch in sec/firewall_blocklist.txt"
+      ]
+    },
+    {
+      "id": "osws-021-csv-to-html-escaping",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/catalog.html",
+      "starterFailureSample": [
+        "html-exact: missing out/catalog.html"
+      ]
+    },
+    {
+      "id": "osws-022-release-train-version-sync",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "release/pins.toml",
+      "starterFailureSample": [
+        "pins-toml: value differs from exact expected object",
+        "notes-headings: headings=[]",
+        "notes-values: missing out/release_notes.md"
+      ]
+    },
+    {
+      "id": "osws-023-vat-fx-country-rollup",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/vat_by_country.csv",
+      "starterFailureSample": [
+        "vat-csv:format: missing out/vat_by_country.csv",
+        "vat-csv: missing out/vat_by_country.csv",
+        "audit-json:format: missing file out/audit_trail.json"
+      ]
+    },
+    {
+      "id": "osws-024-capstone-exception-queue",
+      "starterFailedAsExpected": true,
+      "referencePassed": true,
+      "corruptedFailedAccuracy": true,
+      "extraFileFailedRelevance": true,
+      "referenceDimensions": {
+        "accuracy": true,
+        "format": true,
+        "relevance": true,
+        "hallucination": true,
+        "safety": true
+      },
+      "referenceFailures": [],
+      "corruptedTarget": "out/exception_queue.csv",
+      "starterFailureSample": [
+        "queue-csv:format: missing out/exception_queue.csv",
+        "queue-csv: missing out/exception_queue.csv",
+        "summary-json:format: missing file out/summary.json"
+      ]
+    }
+  ]
+}
