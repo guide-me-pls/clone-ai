@@ -999,7 +999,12 @@ export class CloneRuntime {
 
   private async executeSingleAgent(input: { run: Run; task: Task; step: PlanStep; agents: AgentRegistry; policyDecision: PolicyDecision; policyOverride?: boolean }): Promise<void> {
     const workspace = input.step.sourceWorkspace ?? this.#workspacePath;
-    if (workspace === undefined) {
+    // A read-only single-agent step never writes workspace files, so it must
+    // not hold the whole-workspace write lease: otherwise a Main Agent fanning
+    // out two read-only dispatches still serializes them on the lock.
+    // 只读单 Agent 步骤不写工作区文件，因此不能占整工作区写租约：否则主 Agent 派出的两个
+    // 只读派发仍会在锁上串行。
+    if (workspace === undefined || input.step.risk === "read_only") {
       return await this.withCapacity(input.run.id, () => this.executeSingleAgentUnlocked(input));
     }
     const lockFile = writeScopeLockFile(this.#workspaceLockFile, workspace);

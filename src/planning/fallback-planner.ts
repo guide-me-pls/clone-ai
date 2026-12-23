@@ -301,6 +301,15 @@ export function buildResponsibilityPlan(input: {
   executorId: string;
   /** The Main Agent's own criteria, which become the step's criteria. 主 Agent 自己写的标准，成为步骤标准。 */
   acceptanceCriteria?: readonly string[];
+  /**
+   * Explicit write targets for a write dispatch. They become `files` write
+   * scopes on both the step and its work order so the Kernel's write-scope
+   * lease can lock only these paths (disjoint writes run concurrently,
+   * overlapping writes serialize) instead of the whole workspace.
+   * 写入派发的显式目标路径。它们同时成为步骤与工作单的 `files` 写 Scope，使 Kernel 的写 Scope
+   * 租约只锁这些路径（不相交并发、重叠串行），而不是锁整个工作区。
+   */
+  writePaths?: readonly string[];
 }): FallbackPlan {
   const request = requestSummary(input.query);
   const criteria = (input.acceptanceCriteria ?? [])
@@ -324,6 +333,10 @@ export function buildResponsibilityPlan(input: {
   }
 
   const stepCriteria = criteria.length > 0 ? criteria : [`完成请求要求的本地交付物：${request}`];
+  const writeScopes = (input.writePaths ?? [])
+    .map((path) => path.trim())
+    .filter((path) => path.length > 0)
+    .map((resource) => ({ domain: "files" as const, resource, access: "write" as const }));
   return {
     summary: "One local write step carries out this request; writes stay inside the step's scopes.",
     steps: [{
@@ -332,6 +345,7 @@ export function buildResponsibilityPlan(input: {
       instructions: `${input.query}\n\nThis is a local write step: create or change only the files the brief names, and do not touch any external system.`,
       risk: "reversible_write",
       acceptanceCriteria: stepCriteria,
+      ...(writeScopes.length === 0 ? {} : { scopes: writeScopes }),
       // A write task must produce a write. Without this contract a task that
       // only read and answered could complete with an observation and tell the
       // owner the work was done; the artifact is the proof the Kernel can check.
@@ -349,6 +363,7 @@ export function buildResponsibilityPlan(input: {
         acceptanceCriteria: stepCriteria,
         risk: "reversible_write" as const,
         budget: defaultWorkOrderBudget(),
+        ...(writeScopes.length === 0 ? {} : { scopes: writeScopes }),
       }],
     }],
   };
