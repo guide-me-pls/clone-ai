@@ -38,6 +38,8 @@
     "bench:coding": "node --experimental-strip-types benchmark/coding/run.ts",
     "bench:workspace-bench": "node --experimental-strip-types benchmark/external/workspace-bench/run.ts",
     "eval:judge": "node --experimental-strip-types benchmark/grader-calibration.ts",
+    "eval:audit": "node --experimental-strip-types scripts/eval-audit.mjs",
+    "bench:personal": "node --experimental-strip-types benchmark/personal-agent/run.ts",
     "mutation": "node --experimental-strip-types scripts/mutation.mjs",
     "lint:tests": "node --experimental-strip-types scripts/lint-tests.mjs"
   },

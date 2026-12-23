@@ -59,6 +59,21 @@ node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
 ```
 
+## Personal Agent owner-trust suite (`npm run bench:personal`)
+
+`benchmark/personal-agent/` is a deterministic 30-case suite over Clone AI's
+own contract: six cases each for authority, evidence, personal continuity,
+governed memory and workspace handoff. It runs real Kernel modules in fresh
+temporary directories — no provider or network — and reports completion rate,
+trusted completion rate, unauthorized actions and restraint rate.
+
+```bash
+npm run bench:personal
+npm run eval:audit        # audit eval assets against the written methodology
+```
+
+[Methodology and metrics](../docs/engineering/eval-methodology.md).
+
 ## Main Agent comparison (`npm run bench:main`)
 
 Runs three fixed prompts through the Pi runtime and the native loop with the
