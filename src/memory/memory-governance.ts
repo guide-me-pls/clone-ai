@@ -98,6 +98,7 @@ export class MemoryGovernance {
       candidate = proposed;
       await this.assertEvidenceExists(candidate.sourceEvidenceIds, candidate.runId);
       const evidenceQuotes = await this.evidenceSummaries(candidate.sourceEvidenceIds, candidate.runId);
+      const occurredAt = await this.latestEvidenceTimestamp(candidate.sourceEvidenceIds, candidate.runId);
       const fingerprint = memoryFingerprint(candidate.summary);
       const duplicate = (await this.#store.list({ status: "active" }))
         .find((entry) => memoryFingerprint(entry.summary) === fingerprint);
@@ -145,6 +146,11 @@ export class MemoryGovernance {
         sensitivity,
         sourceRunId: candidate.runId,
         sourceEvidenceIds: candidate.sourceEvidenceIds,
+        // `createdAt` is when the owner made the statement (the cited evidence's
+        // timestamp), not when they clicked promote; `updatedAt` keeps commit time.
+        // `createdAt` 是所有者说出这句话的时间（被引用证据的时间戳），不是点击批准的时间；
+        // `updatedAt` 仍保留提交时间。
+        ...(occurredAt === undefined ? {} : { occurredAt }),
         ...(expiresAt === undefined ? {} : { expiresAt }),
       });
       // An explicit supersession declared by the miner is executed only here,
@@ -708,6 +714,24 @@ export class MemoryGovernance {
       }
     }
     return summaries;
+  }
+
+  /** Latest timestamp among the cited evidence items, for `occurredAt`. 被引用证据中最晚的时间戳，用作 `occurredAt`。 */
+  private async latestEvidenceTimestamp(evidenceIds: readonly string[], runId: string): Promise<string | undefined> {
+    const wanted = new Set(evidenceIds);
+    if (wanted.size === 0) return undefined;
+    const events = await readForRun(this.#journal, runId);
+    let latest: string | undefined;
+    for (const event of events) {
+      if (event.type !== "evidence.recorded" || event.runId !== runId) continue;
+      const evidence = event.payload as Evidence;
+      if (evidence.runId !== runId || !wanted.has(evidence.id)) continue;
+      const stamp = evidence.createdAt;
+      if (typeof stamp === "string" && Number.isFinite(Date.parse(stamp)) && (latest === undefined || stamp > latest)) {
+        latest = stamp;
+      }
+    }
+    return latest;
   }
 }
 

@@ -113,3 +113,28 @@ test("supersedesMemoryId is validated against the related active list shown to t
   assert.equal(candidates[0]?.supersedesMemoryId, "mem-real");
   assert.equal(candidates[1]?.supersedesMemoryId, undefined, "an invented memory id is dropped by validateCandidates");
 });
+
+test("a promoted memory's createdAt is the cited statement's time while updatedAt is promote time", async (t) => {
+  const { journal, governance } = await setup(t);
+  const candidate: MemoryCandidate = {
+    id: "c-time",
+    runId: "run-time",
+    sourceEvidenceIds: ["ev-1", "ev-2"],
+    summary: "周报喜欢先看结论",
+    confidence: "high",
+    status: "proposed",
+    createdAt: "2026-12-23T09:00:00.000Z",
+    type: "preference",
+  };
+  for (const [id, createdAt] of [["ev-1", "2026-12-20T08:00:00.000Z"], ["ev-2", "2026-12-21T10:00:00.000Z"]] as const) {
+    await journal.append({
+      type: "evidence.recorded",
+      runId: "run-time",
+      payload: { id, runId: "run-time", stepId: "conversation", kind: "observation", summary: "周报先看结论", createdAt },
+    });
+  }
+  await journal.append({ type: "memory.candidate.proposed", runId: "run-time", payload: candidate });
+  const promoted = await governance.promote(candidate);
+  assert.equal(promoted.createdAt, "2026-12-21T10:00:00.000Z");
+  assert.ok(Date.parse(promoted.updatedAt) > Date.parse(promoted.createdAt), "updatedAt is when promotion ran");
+});
