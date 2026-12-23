@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>async-search-race</title>
+<style>
+
+</style>
+</head>
+<body>
+<input id="search-input" type="text"><div id="search-status">Idle</div><ul id="results-list"></ul>
+<script>
+window.__mockFetchSearch = window.__mockFetchSearch || (async () => []);
+document.getElementById('search-input').addEventListener('input', () => { document.getElementById('search-status').textContent = 'Idle'; });
+</script>
+</body>
+</html>

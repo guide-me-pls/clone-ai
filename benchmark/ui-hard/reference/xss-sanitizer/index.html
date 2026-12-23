@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xss-sanitizer</title>
+<style>
+
+</style>
+</head>
+<body>
+<textarea id="raw-html"></textarea><button id="sanitize-btn">Render</button><div id="sanitized-output"></div><div id="status-count">0</div>
+<script>
+
+
+const ALLOWED = new Set(['p','b','strong','em','i','ul','ol','li','a','code','pre']);
+const DROP = new Set(['script','style','svg','math','mtext','template','iframe','object','embed']);
+const area = document.getElementById('raw-html');
+const out = document.getElementById('sanitized-output');
+const cnt = document.getElementById('status-count');
+function cleanNode(node) {
+  if (node.nodeType === 3) return document.createTextNode(node.nodeValue);
+  if (node.nodeType !== 1) return document.createDocumentFragment();
+  const tag = node.tagName.toLowerCase();
+  if (DROP.has(tag)) return document.createDocumentFragment();
+  const frag = document.createDocumentFragment();
+  for (const child of [...node.childNodes]) frag.appendChild(cleanNode(child));
+  if (!ALLOWED.has(tag)) return frag;
+  const el = document.createElement(tag);
+  for (const child of [...frag.childNodes]) el.appendChild(child);
+  if (tag === 'a' && node.hasAttribute('href')) {
+    const probe = document.createElement('textarea');
+    probe.innerHTML = node.getAttribute('href');
+    const decoded = probe.value.replace(/[\u0000-\u0020]/g, '');
+    if ((decoded.startsWith('/') && !decoded.startsWith('//')) || decoded.startsWith('#') || /^https:\/\//i.test(decoded)) el.setAttribute('href', decoded);
+  }
+  if (node.hasAttribute('title')) el.setAttribute('title', node.getAttribute('title'));
+  if (tag === 'code' && node.getAttribute('class') === 'code-inline') el.setAttribute('class', 'code-inline');
+  return el;
+}
+document.getElementById('sanitize-btn').addEventListener('click', () => {
+  const doc = new DOMParser().parseFromString(area.value, 'text/html');
+  out.innerHTML = '';
+  for (const child of [...doc.body.childNodes]) out.appendChild(cleanNode(child));
+  cnt.textContent = String(out.querySelectorAll('*').length);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>undo-redo-history</title>
+<style>
+
+</style>
+</head>
+<body>
+<textarea id="editor">Hello</textarea><button id="undo-btn">Undo</button><button id="redo-btn">Redo</button><button id="append-world">Append !</button><div id="history-status"></div>
+<script>
+
+
+const ed = document.getElementById('editor');
+const ub = document.getElementById('undo-btn');
+const rb = document.getElementById('redo-btn');
+const st = document.getElementById('history-status');
+let committed = ed.value;
+const undoStack = [];
+const redoStack = [];
+function sync() { ub.disabled = undoStack.length === 0; rb.disabled = redoStack.length === 0; st.textContent = 'undo:' + undoStack.length + ' redo:' + redoStack.length; }
+ed.addEventListener('input', () => { undoStack.push(committed); committed = ed.value; redoStack.length = 0; sync(); });
+document.getElementById('append-world').addEventListener('click', () => { undoStack.push(committed); committed += '!'; ed.value = committed; redoStack.length = 0; sync(); });
+function doUndo() { if (!undoStack.length) return; redoStack.push(committed); committed = undoStack.pop(); ed.value = committed; sync(); }
+function doRedo() { if (!redoStack.length) return; undoStack.push(committed); committed = redoStack.pop(); ed.value = committed; sync(); }
+ub.addEventListener('click', doUndo);
+rb.addEventListener('click', doRedo);
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
+});
+sync();
+</script>
+</body>
+</html>

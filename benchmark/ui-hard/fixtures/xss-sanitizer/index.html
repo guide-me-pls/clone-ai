@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xss-sanitizer</title>
+<style>
+
+</style>
+</head>
+<body>
+<textarea id="raw-html"></textarea><button id="sanitize-btn">Render</button><div id="sanitized-output"></div><div id="status-count">0</div>
+<script>
+
+document.getElementById('sanitize-btn').addEventListener('click', () => { document.getElementById('sanitized-output').innerHTML = document.getElementById('raw-html').value; });
+</script>
+</body>
+</html>

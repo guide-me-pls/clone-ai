@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>optimistic-rollback</title>
+<style>
+
+</style>
+</head>
+<body>
+<button class="like-btn" data-id="p1" aria-pressed="false">Like 0</button><button class="like-btn" data-id="p2" aria-pressed="false">Like 0</button><div id="sync-status"></div>
+<script>
+window.__mockSaveLike = window.__mockSaveLike || (async () => ({ ok: true }));
+
+const statusEl = document.getElementById('sync-status');
+const states = { p1: { count: 0, token: 0 }, p2: { count: 0, token: 0 } };
+function paint(btn, s) { btn.setAttribute('aria-pressed', s.count > 0 ? 'true' : 'false'); btn.textContent = s.count > 0 ? 'Liked ' + s.count : 'Like 0'; }
+document.querySelectorAll('.like-btn').forEach((btn) => {
+  const id = btn.dataset.id;
+  const s = states[id];
+  paint(btn, s);
+  btn.addEventListener('click', async () => {
+    const prevCount = s.count;
+    const myToken = ++s.token;
+    s.count += 1;
+    paint(btn, s);
+    try {
+      const res = await window.__mockSaveLike(id, s.count);
+      if (myToken !== s.token) return;
+      if (res && res.ok) { statusEl.textContent = 'Synced'; return; }
+      throw new Error('failed');
+    } catch (e) {
+      if (myToken !== s.token) return;
+      s.count = prevCount;
+      paint(btn, s);
+      statusEl.textContent = 'Sync failed — reverted';
+    }
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>virtualized-list</title>
+<style>
+#viewport { height: 400px; overflow-y: auto; position: relative; } #spacer { position: relative; width: 100%; } .row { position: absolute; left: 0; right: 0; height: 24px; line-height: 24px; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="spacer"></div></div><input id="jump-index" type="number"><button id="jump-btn">Jump</button>
+<script>
+
+const ul = document.createElement('ul'); for (let i = 0; i < 100; i++) { const li = document.createElement('li'); li.textContent = 'Item ' + i; ul.appendChild(li); } document.body.prepend(ul);
+</script>
+</body>
+</html>

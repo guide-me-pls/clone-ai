@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nested-dialog-focus</title>
+<style>
+
+</style>
+</head>
+<body>
+
+<button id="open-settings">Settings</button><button id="bg-btn">Background</button>
+<div id="settings-backdrop" hidden></div>
+<div id="settings-dialog" role="dialog" aria-modal="true" hidden>
+  <input id="settings-name"><button id="open-advanced">Advanced</button><button id="close-settings">Done</button>
+</div>
+<div id="advanced-backdrop" hidden></div>
+<div id="advanced-dialog" role="dialog" aria-modal="true" hidden>
+  <input id="advanced-key"><button id="close-advanced">Apply</button>
+</div>
+<script>
+
+document.getElementById('open-settings').addEventListener('click', () => { document.getElementById('settings-dialog').hidden = false; });
+</script>
+</body>
+</html>

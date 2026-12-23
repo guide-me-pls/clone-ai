@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>conditional-wizard</title>
+<style>
+
+</style>
+</head>
+<body>
+
+<div id="step-indicator">Step 1 of 3</div>
+<div class="step-pane" data-step="1">
+  <input type="radio" name="account-type" value="personal"><input type="radio" name="account-type" value="business">
+  <button id="next-1">Next</button>
+</div>
+<div class="step-pane" data-step="2" hidden>
+  <div id="personal-fields"><input id="full-name"></div>
+  <div id="business-fields" hidden><input id="company-name"><input id="tax-id"></div>
+  <input id="country">
+  <button id="back-2">Back</button><button id="next-2">Next</button>
+</div>
+<div class="step-pane" data-step="3" hidden><div id="summary-text"></div><button id="finish">Finish</button></div>
+<div id="step-error"></div><div id="wizard-done"></div>
+<script>
+
+
+const err = document.getElementById('step-error');
+const panes = [...document.querySelectorAll('.step-pane')];
+const type = () => document.querySelector('input[name="account-type"]:checked')?.value || '';
+function toggleTypeFields() {
+  const biz = type() === 'business';
+  document.getElementById('personal-fields').hidden = biz;
+  document.getElementById('business-fields').hidden = !biz;
+}
+function show(n) {
+  panes.forEach((p) => { p.hidden = Number(p.dataset.step) !== n; });
+  document.getElementById('step-indicator').textContent = 'Step ' + n + ' of 3';
+  err.textContent = '';
+  toggleTypeFields();
+  if (n === 3) {
+    const biz = type() === 'business';
+    const name = biz ? document.getElementById('company-name').value.trim() : document.getElementById('full-name').value.trim();
+    const country = document.getElementById('country').value.trim();
+    document.getElementById('summary-text').textContent = type() + ': ' + name + ' (' + country + ')';
+  }
+}
+document.querySelectorAll('input[name="account-type"]').forEach((r) => r.addEventListener('change', toggleTypeFields));
+document.getElementById('next-1').onclick = () => { if (!type()) { err.textContent = 'Select account type'; return; } show(2); };
+document.getElementById('back-2').onclick = () => show(1);
+document.getElementById('next-2').onclick = () => {
+  const country = document.getElementById('country').value.trim();
+  if (type() === 'personal') {
+    if (!document.getElementById('full-name').value.trim()) { err.textContent = 'Full name required'; return; }
+  } else {
+    if (!document.getElementById('company-name').value.trim()) { err.textContent = 'Company name required'; return; }
+    if (!/^[0-9-]{6,}$/.test(document.getElementById('tax-id').value.trim())) { err.textContent = 'Valid tax id required'; return; }
+  }
+  if (!country) { err.textContent = 'Country required'; return; }
+  show(3);
+};
+document.getElementById('finish').onclick = () => { document.getElementById('wizard-done').textContent = 'Submitted'; };
+show(1);
+</script>
+</body>
+</html>

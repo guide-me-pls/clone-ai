@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shortcut-scope-conflicts</title>
+<style>
+
+</style>
+</head>
+<body>
+<input id="search-box" type="text"><div id="editor-ce" contenteditable="true">editable</div><div id="panel">Side panel</div><div id="help-hint"></div><button id="open-modal">Open</button><div id="modal" role="dialog" hidden><input id="modal-input"></div>
+<script>
+
+
+const box = document.getElementById('search-box');
+const panel = document.getElementById('panel');
+const hint = document.getElementById('help-hint');
+const modal = document.getElementById('modal');
+const openBtn = document.getElementById('open-modal');
+const mInput = document.getElementById('modal-input');
+const inEditable = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+openBtn.addEventListener('click', () => { modal.hidden = false; mInput.focus(); });
+modal.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); modal.hidden = true; openBtn.focus(); }
+  e.stopPropagation();
+});
+document.addEventListener('keydown', (e) => {
+  if (!modal.hidden || inEditable(e.target)) return;
+  if (e.key === '?') { hint.textContent = 'Help shown'; }
+  else if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); panel.hidden = !panel.hidden; }
+});
+</script>
+</body>
+</html>
