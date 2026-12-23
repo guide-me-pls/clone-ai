@@ -1025,15 +1025,27 @@ interface WorkbenchPayload {
 async function buildHealthPayload(context: {
   journal: JournalStore;
   runtime: CloneRuntime;
+  runtimeView?: { get(): Promise<unknown> };
   runQueue: RunQueueConsumer;
   capacityGate: CapacityGate;
   startedAt: number;
 }): Promise<HealthPayload> {
   let journal: "ok" | "error" = "ok";
   try {
-    await context.journal.list();
+    if (context.runtimeView !== undefined) {
+      await context.runtimeView.get();
+    } else {
+      await context.journal.list();
+    }
   } catch {
-    journal = "error";
+    // The shared view can fail on an event that does not replay; health
+    // reports the journal as unhealthy only when a fresh read also fails.
+    // 共享视图可能因无法重放的事件失败；只有全新读取也失败时，健康检查才把 journal 报为异常。
+    try {
+      await context.journal.list();
+    } catch {
+      journal = "error";
+    }
   }
   let runs = emptyRunMetrics();
   let usage = summarizeUsage([]);
@@ -1254,22 +1266,7 @@ async function handleRequest(
   }
 
   if (method === "GET" && url.pathname === "/api/health") {
-<<<<<<< HEAD
-    let journal: "ok" | "error" = "ok";
-    try {
-      await context.runtimeView.get();
-    } catch {
-      // The shared view can fail on an event that does not replay; health
-      // reports the journal as unhealthy only when a fresh read also fails.
-      // 共享视图可能因无法重放的事件失败；只有全新读取也失败时，健康检查才把 journal 报为异常。
-      try {
-        await context.journal.list();
-        journal = "ok";
-      } catch {
-        journal = "error";
-      }
-=======
-    const health = await buildHealthPayload(context);
+    const health = await buildHealthPayload({ ...context, runtimeView: context.runtimeView });
     sendJson(response, health.ok ? 200 : 503, health);
     return;
   }
@@ -1287,7 +1284,6 @@ async function handleRequest(
     if (latest === undefined) {
       sendJson(response, 404, { error: "No context accounting has been recorded yet." });
       return;
->>>>>>> origin/main
     }
     sendJson(response, 200, {
       turnId: latest.turnId,
