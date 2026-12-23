@@ -50,6 +50,8 @@ import { createRuntimeAssembly, type RuntimeAssembly } from "../core/runtime-fac
 import { WorkerSettingsStore } from "../config/worker-settings.ts";
 import { tracesDirectory, type FailedTrace } from "../audit/failed-traces.ts";
 import { createConfiguredAgentRegistry } from "../workers/configured-worker-registry.ts";
+import { createConfiguredNativeWorker, fileTools } from "../workers/native-worker-factory.ts";
+import { StaticAgentRegistry } from "../workers/static-worker-registry.ts";
 import {
   commitRepair,
   compareHashes,
@@ -258,11 +260,26 @@ export async function runRepairLane(options: RepairLaneOptions): Promise<RepairR
     if (options.agentId !== undefined && !settings.some((agent) => agent.id === options.agentId && agent.enabled)) {
       throw new Error(`No enabled worker "${options.agentId}" can run the repair; configure one in ${join(dataDirectory, "settings.json")}.`);
     }
-    const registry = options.registry ?? await createConfiguredAgentRegistry(settings, {
-      dataDirectory,
-      workspacePath: worktree.path,
-      failureCatalog: assembly.failureCatalog,
-    });
+    // Repair workers edit source while the lane's gates run the tests. Giving them run_tests
+    // causes unscoped test runs after every edit (and loops on unrelated failures).
+    // 修复 Worker 专注改代码，测试统一交给通道闸门执行，避免每次写入都触发全仓测试循环。
+    const repairTools = fileTools({ writeFileMode: "refuse-existing" }).filter((tool) => tool.name !== "run_tests");
+    const defaultNative = options.registry === undefined
+      ? createConfiguredNativeWorker(process.env, worktree.path, {
+          id: "native",
+          label: "Repair worker",
+          dataDirectory,
+          workCapabilities: ["drafting", "filesystem_read", "filesystem_write"],
+          tools: repairTools,
+        })
+      : undefined;
+    const registry = options.registry ?? (defaultNative !== undefined
+      ? new StaticAgentRegistry([defaultNative])
+      : await createConfiguredAgentRegistry(settings, {
+          dataDirectory,
+          workspacePath: worktree.path,
+          failureCatalog: assembly.failureCatalog,
+        }));
     const agentId = options.agentId ?? await defaultRepairAgent(dataDirectory, registry);
     // The worker must exist before a trigger is accepted: an accepted run that
     // can never dispatch is worse than an immediate, explainable refusal.
