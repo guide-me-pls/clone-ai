@@ -34,7 +34,7 @@ domains:
     metric: rubric checks (external contract / hooks)
     groundTruth: supervisor-side checkers, not the workspace report
   - id: eval:computer-use
-    suite: benchmark/computer-use (36 closed-loop pixel tasks: dev 12 + hard 12 + extreme 12; benchmark/macos-computer-use.mjs is the native smoke)
+    suite: benchmark/computer-use (36 closed-loop pixel tasks: dev 12 + hard 12 + extreme 12; benchmark/skydive 8 real-time collaboration scenarios; benchmark/macos-computer-use.mjs native smoke)
     metric: pass@1 with 95% Wilson CI, action relevance, false-completion hallucination, format compliance, safety side-effects, pass^k consistency
     groundTruth: live page window.__benchState and event log (never the agent's report); reference-solution qualification in verify.mjs
   - id: eval:memory-retrieval

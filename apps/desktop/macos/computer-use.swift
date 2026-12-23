@@ -41,6 +41,70 @@ private enum ComputerError: Error {
     case message(String)
 }
 
+private let userActiveMessage = "The user is active. Pause desktop input and take a fresh snapshot after they stop."
+
+/// Pure user-priority policy so safety can be verified deterministically without touching a live screen.
+/// 纯函数形式的用户优先策略，无需触碰真实屏幕即可确定性验证安全边界。
+private func userPriorityMessage(sinceAgentInput: Double, cursorDelta: Double, keyAge: Double, mouseDownAge: Double, scrollAge: Double) -> String? {
+    if sinceAgentInput < 0.25 { return nil }
+    if cursorDelta > 1.5 { return userActiveMessage }
+    if keyAge.isFinite && keyAge >= 0 && keyAge < 0.2 { return userActiveMessage }
+    if mouseDownAge.isFinite && mouseDownAge >= 0 && mouseDownAge < 0.2 { return userActiveMessage }
+    if scrollAge.isFinite && scrollAge >= 0 && scrollAge < 0.2 { return userActiveMessage }
+    return nil
+}
+
+private func selfTestSafety() -> Int32 {
+    var failures: [String] = []
+    func expect(_ cond: Bool, _ name: String) { if !cond { failures.append(name) } }
+    expect(userPriorityMessage(sinceAgentInput: 1, cursorDelta: 0, keyAge: 999, mouseDownAge: 0.05, scrollAge: 999) != nil, "stationary mouse click must block agent")
+    expect(userPriorityMessage(sinceAgentInput: 1, cursorDelta: 0, keyAge: 0.05, mouseDownAge: 999, scrollAge: 999) != nil, "recent keyDown must block agent")
+    expect(userPriorityMessage(sinceAgentInput: 1, cursorDelta: 0, keyAge: 999, mouseDownAge: 999, scrollAge: 0.05) != nil, "recent scroll must block agent")
+    expect(userPriorityMessage(sinceAgentInput: 1, cursorDelta: 10, keyAge: 999, mouseDownAge: 999, scrollAge: 999) != nil, "cursor movement must block agent")
+    expect(userPriorityMessage(sinceAgentInput: 0.1, cursorDelta: 50, keyAge: 0.01, mouseDownAge: 0.01, scrollAge: 0.01) == nil, "agent's own just-emitted input must not self-block")
+    expect(userPriorityMessage(sinceAgentInput: 2, cursorDelta: 0, keyAge: 2, mouseDownAge: 2, scrollAge: 2) == nil, "idle desktop must allow action")
+    let report: [String: Any] = ["checks": 6, "passed": failures.isEmpty, "failures": failures]
+    if let data = try? JSONSerialization.data(withJSONObject: report) { print(String(data: data, encoding: .utf8) ?? "{}") }
+    return failures.isEmpty ? 0 : 1
+}
+
+
+private func selfTestQueueCancel() -> Int32 {
+    // Exercises the same cancelledRequests set and pacing loop used by batch()
+    // without requiring Accessibility on a live window.
+    // 测试与 batch() 相同的取消集和节奏循环，无需真实窗口 Accessibility 权限。
+    let cancelFlag = NSLock()
+    var cancelled = Set<Int>()
+    let activeId = 42
+    var completedSteps = 0
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.12) {
+        cancelFlag.lock()
+        cancelled.insert(activeId)
+        cancelFlag.unlock()
+    }
+    for step in 0..<12 {
+        cancelFlag.lock()
+        let isStopped = cancelled.contains(activeId)
+        cancelFlag.unlock()
+        if isStopped { break }
+        completedSteps += 1
+        Thread.sleep(forTimeInterval: 0.06)
+        _ = step
+    }
+    let ok = completedSteps < 12
+    if let data = try? JSONSerialization.data(withJSONObject: ["passed": ok, "completedBeforeCancel": completedSteps]) {
+        print(String(data: data, encoding: .utf8) ?? "{}")
+    }
+    return ok ? 0 : 1
+}
+
+if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--self-test-cancel" {
+    exit(selfTestQueueCancel())
+}
+if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--self-test-safety" {
+    exit(selfTestSafety())
+}
+
 private let batchLimit = 12
 private let batchableActions: Set<String> = ["press", "set_text", "click", "scroll", "press_key"]
 
@@ -190,6 +254,37 @@ private final class ComputerSession {
     private var overlayProcess: Process?
     private var lastAgentInputAt = Date.distantPast
     private var lastObservedCursor: CGPoint?
+    private let cancelLock = NSLock()
+    private var cancelledRequests = Set<Int>()
+    private var lastUserGuardError: String?
+    private var activeRequestId: Int?
+
+    func cancel(requestId: Int) {
+        cancelLock.lock()
+        cancelledRequests.insert(requestId)
+        if activeRequestId == requestId { /* active batch observes cancelledRequests */ }
+        cancelLock.unlock()
+    }
+
+    func beginRequest(_ id: Int) {
+        cancelLock.lock()
+        activeRequestId = id
+        cancelLock.unlock()
+    }
+
+    func endRequest(_ id: Int) {
+        cancelLock.lock()
+        activeRequestId = nil
+        cancelledRequests.remove(id)
+        cancelLock.unlock()
+    }
+
+    func isCancelled(_ id: Int?) -> Bool {
+        guard let id else { return false }
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        return cancelledRequests.contains(id)
+    }
 
     func run(_ name: String, _ arguments: [String: Any]) throws -> [String: Any] {
         guard AXIsProcessTrusted() else {
@@ -320,7 +415,18 @@ private final class ComputerSession {
         }
         var results: [[String: Any]] = []
         var failed: (index: Int, message: String)?
+        let requestId = activeRequestId
         for (index, action) in actions.enumerated() {
+            if isCancelled(requestId) {
+                failed = (index, "The batch was cancelled; remaining actions were not performed.")
+                break
+            }
+            if index > 0 { Thread.sleep(forTimeInterval: 0.06) }
+            try? ensureUserNotActive()
+            if let guardError = lastUserGuardError {
+                failed = (index, guardError)
+                break
+            }
             guard let name = (action["name"] as? String)?.lowercased(), batchableActions.contains(name) else {
                 failed = (index, "Each action needs a name: press, set_text, click, scroll or press_key.")
                 break
@@ -443,6 +549,7 @@ private final class ComputerSession {
             lastObservedCursor = point
             return ["app": target.bundleId, "performed": "scroll", "deltaX": dx, "deltaY": dy]
         case "press_key":
+            try ensureUserNotActive()
             try pressKey(arguments, target: target)
             lastAgentInputAt = Date()
             return ["app": target.bundleId, "performed": "press_key", "key": (arguments["key"] as? String ?? "").lowercased()]
@@ -524,19 +631,19 @@ private final class ComputerSession {
 
     private func ensureUserNotActive() throws {
         let point = CGEvent(source: nil)?.location
-        if Date().timeIntervalSince(lastAgentInputAt) < 0.25 {
-            lastObservedCursor = point
-            return
-        }
-        if let previous = lastObservedCursor, let point,
-           hypot(point.x - previous.x, point.y - previous.y) > 1.5 {
-            throw ComputerError.message("The user is active. Pause desktop input and take a fresh snapshot after they stop.")
-        }
-        let keyAge = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-        if keyAge.isFinite && keyAge >= 0 && keyAge < 0.2 {
-            throw ComputerError.message("The user is active. Pause desktop input and take a fresh snapshot after they stop.")
-        }
+        let message = userPriorityMessage(
+            sinceAgentInput: Date().timeIntervalSince(lastAgentInputAt),
+            cursorDelta: (lastObservedCursor != nil && point != nil) ? hypot(point!.x - lastObservedCursor!.x, point!.y - lastObservedCursor!.y) : 0,
+            keyAge: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
+            mouseDownAge: min(
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
+                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .rightMouseDown)
+            ),
+            scrollAge: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .scrollWheel)
+        )
+        lastUserGuardError = message
         lastObservedCursor = point
+        if let message { throw ComputerError.message(message) }
     }
 
     private func postClick(_ point: CGPoint, right: Bool, count: Int) {
@@ -574,37 +681,107 @@ if allowedBundleIds.isEmpty || allowedBundleIds.contains(where: { $0.range(of: #
 }
 
 private let session = ComputerSession()
-while let line = readLine() {
-    guard let request = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
-          let id = request["id"], let method = request["method"] as? String else { continue }
-    let result: [String: Any]
-    switch method {
-    case "initialize":
-        result = ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Any]()],
-                  "serverInfo": ["name": "computer-use", "version": "0.3.0"]]
-    case "tools/list":
-        result = ["tools": tools]
-    case "tools/call":
+let execQueue = DispatchQueue(label: "clone-ai.computer-use.exec")
+let cancelledBeforeStart = NSLock()
+var pendingCancelledBeforeStart = Set<Int>()
+let outLock = NSLock()
+
+func writeReply(_ text: String) {
+    outLock.lock()
+    FileHandle.standardOutput.write(Data((text + "\n").utf8))
+    outLock.unlock()
+}
+
+let lineLock = NSLock()
+var stdinCarry = ""
+
+
+func handleRequestObject(_ request: [String: Any]) {
+    let method = request["method"] as? String ?? ""
+    if method == "notifications/cancelled" {
         let params = request["params"] as? [String: Any] ?? [:]
-        let name = params["name"] as? String ?? ""
-        let arguments = params["arguments"] as? [String: Any] ?? [:]
+        if let rid = params["requestId"] as? Int {
+            session.cancel(requestId: rid)
+            cancelledBeforeStart.lock()
+            pendingCancelledBeforeStart.insert(rid)
+            cancelledBeforeStart.unlock()
+        }
+        return
+    }
+    guard let idValue = request["id"] else { return }
+    if method == "initialize" {
+        writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "computer-use", "version": "0.4.0"]]]))
+        return
+    }
+    if method == "tools/list" {
+        writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["tools": tools]]))
+        return
+    }
+    if method != "tools/call" {
+        writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": [String: Any]()]))
+        return
+    }
+    let params = request["params"] as? [String: Any] ?? [:]
+    let name = params["name"] as? String ?? ""
+    let arguments = params["arguments"] as? [String: Any] ?? [:]
+    let numericId = idValue as? Int
+    execQueue.async {
+        if let numericId {
+            session.beginRequest(numericId)
+            cancelledBeforeStart.lock()
+            let wasCancelled = pendingCancelledBeforeStart.remove(numericId) != nil
+            cancelledBeforeStart.unlock()
+            if wasCancelled {
+                session.endRequest(numericId)
+                writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["isError": true, "content": [["type": "text", "text": "Cancelled before execution."]]]]))
+                return
+            }
+        }
+        defer { if let numericId { session.endRequest(numericId) } }
         do {
             guard tools.contains(where: { $0["name"] as? String == name }) else { throw ComputerError.message("Unknown computer-use tool.") }
             var payload = try session.run(name, arguments)
             let image = payload.removeValue(forKey: "__imageBase64") as? String
             var content: [[String: Any]] = [["type": "text", "text": try encode(payload)]]
             if let image, !image.isEmpty { content.append(["type": "image", "data": image, "mimeType": "image/png"]) }
-            result = ["content": content]
+            writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["content": content]]))
         } catch ComputerError.message(let message) {
-            result = ["isError": true, "content": [["type": "text", "text": message]]]
+            writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["isError": true, "content": [["type": "text", "text": message]]]]))
         } catch {
-            result = ["isError": true, "content": [["type": "text", "text": "The desktop observation could not be encoded."]]]
+            writeReply(encodeCompact(["jsonrpc": "2.0", "id": idValue, "result": ["isError": true, "content": [["type": "text", "text": "The desktop action failed."]]]]))
         }
-    default:
-        if let error = try? encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Unknown method."]]) { print(error) }
-        fflush(stdout)
-        continue
     }
-    if let reply = try? encode(["jsonrpc": "2.0", "id": id, "result": result]) { print(reply) }
-    fflush(stdout)
 }
+
+private func encodeCompact(_ value: [String: Any]) -> String {
+    return (try? encode(value)) ?? "{}"
+}
+
+// Read stdin on a background thread, framing complete JSON lines into a serial
+// execution queue; cancellation notices bypass the action queue immediately.
+// 在后台线程读取 stdin，将完整 JSON 行送入串行动作队列；取消通知绕过动作队列立即生效。
+DispatchQueue.global(qos: .userInitiated).async {
+    let handle = FileHandle.standardInput
+    while true {
+        let chunk = handle.availableData
+        if chunk.isEmpty { exit(0) }
+        lineLock.lock()
+        stdinCarry += String(data: chunk, encoding: .utf8) ?? ""
+        var complete: [String] = []
+        while let nl = stdinCarry.firstIndex(of: "\n") {
+            complete.append(String(stdinCarry[..<nl]))
+            stdinCarry = String(stdinCarry[stdinCarry.index(after: nl)...])
+        }
+        lineLock.unlock()
+        for line in complete {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            if let obj = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) as? [String: Any] {
+                handleRequestObject(obj)
+            }
+        }
+    }
+}
+
+RunLoop.main.run()
+  

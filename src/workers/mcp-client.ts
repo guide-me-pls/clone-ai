@@ -76,6 +76,8 @@ export interface McpServerConfig {
   cwd?: string;
   /** Per-server request timeout; absent means the client-wide default. 每服务器请求超时；缺省使用客户端级默认值。 */
   timeoutMs?: number;
+  /** Explicitly allow the Main Agent to call this server's declared write/network tools directly. 显式允许主 Agent 直接调用该服务器声明的写/网络工具。 */
+  directMainAgent?: boolean;
   tools?: McpToolDeclaration[];
 }
 
@@ -180,6 +182,7 @@ export function parseMcpConfig(raw: unknown, where = MCP_CONFIG_FILE): McpConfig
       ...(typeof record.url === "string" && record.url.trim().length > 0 ? { url: record.url.trim() } : {}),
       ...(typeof record.cwd === "string" && record.cwd.trim().length > 0 ? { cwd: record.cwd.trim() } : {}),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(record.directMainAgent === true ? { directMainAgent: true } : {}),
       tools: parseToolDeclarations(record.tools, `${where}: server ${id}`, errors),
     };
     if (server.enabled && transport === "stdio" && server.command === undefined) {
@@ -291,8 +294,14 @@ export function mcpToolSpecs(
     risk: tool.risk ?? "external",
     ...(server.cwd === undefined ? {} : { integrationCwd: server.cwd }),
     ...(tool.pathField === undefined ? {} : { pathOf: (input: Record<string, unknown>) => stringValue(input[tool.pathField!]) }),
-    run: async (call: { input: Record<string, unknown> }) => {
-      const result = await client.callTool(server.id, tool.name, call.input);
+    run: async (call: { input: Record<string, unknown> }, context?: { signal?: AbortSignal }) => {
+      const result = await client.callTool(server.id, tool.name, call.input, context?.signal !== undefined ? { signal: context.signal } : {});
+      // Cancellation is control flow, not an observation: never wrap an
+      // aborted request into text that invites the model to continue.
+      // 取消是控制流而不是观察结果：绝不能把取消包装成诱导模型继续重试的普通文本。
+      if (result.cancelled === true || signalOf(context)?.aborted === true) {
+        return { isError: true, cancelled: true, output: "Cancelled: the call was aborted before completion. Do not continue or retry the cancelled actions." };
+      }
       return {
         output: frameMcpOutput(server.id, tool.name, result.text),
         ...(result.images === undefined || result.images.length === 0 ? {} : { images: result.images }),
@@ -329,7 +338,7 @@ export function deferredToolSpecs(server: McpServerConfig, client: McpClientLike
 }
 
 export interface McpClientLike {
-  callTool(serverId: string, toolName: string, input: Record<string, unknown>): Promise<{ text: string; images?: Array<{ mimeType: string; data: string }>; isError: boolean }>;
+  callTool(serverId: string, toolName: string, input: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<{ text: string; images?: Array<{ mimeType: string; data: string }>; isError: boolean; cancelled?: boolean }>;
   listTools(serverId: string): Promise<Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>>;
 }
 
@@ -411,16 +420,23 @@ export class McpClient implements McpClientLike {
       .filter((tool) => tool.name.length > 0);
   }
 
-  async callTool(serverId: string, toolName: string, input: Record<string, unknown>): Promise<{ text: string; images?: Array<{ mimeType: string; data: string }>; isError: boolean }> {
+  async callTool(serverId: string, toolName: string, input: Record<string, unknown>, options: { signal?: AbortSignal } = {}): Promise<{ text: string; images?: Array<{ mimeType: string; data: string }>; isError: boolean; cancelled?: boolean }> {
     const server = this.#server(serverId);
+    const signal = options.signal;
+    if (signal?.aborted === true) {
+      return { text: "Cancelled before execution.", isError: true, cancelled: true };
+    }
     try {
-      const result = await this.#request(server, "tools/call", { name: toolName, arguments: input }) as {
+      const result = await this.#request(server, "tools/call", { name: toolName, arguments: input }, signal) as {
         content?: unknown;
         isError?: unknown;
       };
       const images = imageContent(result.content);
       return { text: textContent(result.content), ...(images.length === 0 ? {} : { images }), isError: result.isError === true };
     } catch (error) {
+      if (isAbortError(error) || signalAborted(signal)) {
+        return { text: "Cancelled by the caller.", isError: true, cancelled: true };
+      }
       // A server that is down is a tool error the model can see, not a dead run:
       // the step may still finish using other tools and report honestly.
       // 服务器不可用是模型能看到的工具错误，而不是死掉的 Run：步骤仍可用其他工具完成并如实上报。
@@ -442,10 +458,10 @@ export class McpClient implements McpClientLike {
     return server;
   }
 
-  async #request(server: McpServerConfig, method: string, params: unknown): Promise<unknown> {
-    if (server.transport === "http") return this.#httpRequest(server, method, params);
+  async #request(server: McpServerConfig, method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
+    if (server.transport === "http") return this.#httpRequest(server, method, params, signal);
     const connection = await this.#connection(server);
-    return connection.request(method, params);
+    return connection.request(method, params, signal);
   }
 
   async #connection(server: McpServerConfig): Promise<StdioConnection> {
@@ -468,7 +484,7 @@ export class McpClient implements McpClientLike {
     return connection;
   }
 
-  async #httpRequest(server: McpServerConfig, method: string, params: unknown): Promise<unknown> {
+  async #httpRequest(server: McpServerConfig, method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (server.url === undefined) throw new Error(`MCP server ${server.id} has no url.`);
     const state = this.#http.get(server.id) ?? {};
     this.#http.set(server.id, state);
@@ -491,8 +507,8 @@ export class McpClient implements McpClientLike {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: {},
           clientInfo: { name: "clone-ai", version: "0.1.0" },
-        });
-        await this.#httpRequest(server, "notifications/initialized", {});
+        }, signal);
+        await this.#httpRequest(server, "notifications/initialized", {}, signal);
       } catch (error: unknown) {
         // A failed handshake must not leave the server looking initialized.
         // 握手失败不能留下"已初始化"的假象。
@@ -510,7 +526,7 @@ export class McpClient implements McpClientLike {
         ...(state.sessionId === undefined ? {} : { "mcp-session-id": state.sessionId }),
       },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal: AbortSignal.timeout(server.timeoutMs ?? this.#timeoutMs),
+      signal: signal === undefined ? AbortSignal.timeout(server.timeoutMs ?? this.#timeoutMs) : AbortSignal.any([signal, AbortSignal.timeout(server.timeoutMs ?? this.#timeoutMs)]),
     });
     const session = response.headers.get("mcp-session-id");
     if (session !== null) state.sessionId = session;
@@ -614,18 +630,32 @@ class StdioConnection {
     this.#write({ jsonrpc: "2.0", method: "notifications/initialized" });
   }
 
-  request(method: string, params: unknown): Promise<unknown> {
+  request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.#closed) return Promise.reject(new Error("the MCP server exited"));
+    if (signal?.aborted === true) return Promise.reject(abortError());
     const id = nextRequestId();
     return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        this.#pending.delete(id);
+        // Standard MCP cancellation notification keeps the server process and
+        // shared connection alive while cancelling in-flight work.
+        // 标准 MCP 取消通知让服务端停手，同时保留服务器进程与共享连接存活。
+        if (method !== "notifications/cancelled" && id !== undefined) {
+          this.#write({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "cancelled" } });
+        }
+        reject(abortError());
+      };
       const timer = setTimeout(() => {
         this.#pending.delete(id);
+        signal?.removeEventListener("abort", onAbort);
         reject(new Error(`${method} timed out after ${this.#timeoutMs} ms`));
       }, this.#timeoutMs);
       this.#pending.set(id, {
-        resolve: (value) => { clearTimeout(timer); resolve(value); },
-        reject: (error) => { clearTimeout(timer); reject(error); },
+        resolve: (value) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); resolve(value); },
+        reject: (error) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); reject(error); },
       });
+      signal?.addEventListener("abort", onAbort, { once: true });
       this.#write({ jsonrpc: "2.0", id, method, params });
     });
   }
@@ -863,4 +893,22 @@ export function mcpServersForStep(input: {
     allowedTools.push(...risk.map((tool) => `mcp__${server.id}__${tool.name}`));
   }
   return { document, allowedTools, refused };
+}
+
+function abortError(): Error {
+  const error = new Error("MCP call cancelled.");
+  error.name = "AbortError";
+  return error;
+}
+
+function signalAborted(signal?: AbortSignal): boolean {
+  return signal === undefined ? false : Boolean((signal as AbortSignal).aborted);
+}
+
+function signalOf(context?: { signal?: AbortSignal }): AbortSignal | undefined {
+  return context?.signal;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }

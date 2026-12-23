@@ -6,6 +6,31 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Skydive user-priority and interruptible MCP tool calls
+
+MCP tool calls now propagate `AbortSignal` all the way to `McpClient`, sending a
+standard `notifications/cancelled` message on abort and reporting cancellation
+distinctly from tool errors without closing the shared server connection. The
+macOS `computer-use` helper now reads cancellation notices asynchronously during
+multi-action `act` batches, stops cancelled batches, checks user input activity
+(including stationary mouse clicks and keyboard/scroll activity) before every
+sub-action including `press_key`, and exits cleanly on stdin EOF. Interactive
+computer-use tools can also be enabled for the Main Agent via `directMainAgent: true`
+in `mcp.json` (set by the `computer-use` installer) or per-turn `mcpWriteTools`.
+Added `benchmark/skydive/` with 8 real-time collaboration scenarios and hermetic
+cancellation / safety self-tests.
+
+### Skydive 用户优先与可中断的 MCP 工具调用
+
+MCP 工具调用现在将 `AbortSignal` 一路传递到 `McpClient`，取消时发送标准 MCP
+`notifications/cancelled` 通知，并将取消与普通工具错误区分返回而不关闭共享连接。
+macOS `computer-use` 辅助进程在 `act` 批次执行期间异步接收取消通知并立即停止剩余
+动作；在每个子动作前（包括此前漏检的 `press_key`）统一检查用户输入活跃状态（新增
+原地鼠标点击与滚轮事件检测，不再只看光标移动）；stdin 关闭时干净退出。交互式
+computer-use 工具支持通过 `mcp.json` 中的 `directMainAgent: true`（安装脚本默认写入）
+或回合级 `mcpWriteTools` 开放给主 Agent。新增 `benchmark/skydive/`（8 个实时协作场景）
+以及取消链路、Swift 安全自检等离线测试。
+
 ### Closed-loop computer-use benchmark and opt-in interactive MCP tools for the Main Agent
 
 Added `benchmark/computer-use`, a closed-loop pixel computer-use benchmark

@@ -20,7 +20,7 @@ test("the computer-use installer lists the visual and takeover tools for multipl
     "--app-id", "com.apple.Calculator", "--app-id", "com.apple.TextEdit",
     "--helper", "/usr/bin/true", "--print",
   ], { cwd: process.cwd(), encoding: "utf8" });
-  const server = JSON.parse(output) as { args: string[]; tools: Array<{ name: string; risk: string }> };
+  const server = JSON.parse(output) as { directMainAgent?: boolean; args: string[]; tools: Array<{ name: string; risk: string }> };
   assert.deepEqual(server.args, ["com.apple.Calculator,com.apple.TextEdit"]);
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
     "act", "click", "highlight", "press", "press_key", "screenshot", "scroll", "set_text", "snapshot",
@@ -28,6 +28,7 @@ test("the computer-use installer lists the visual and takeover tools for multipl
   assert.equal(server.tools.find((tool) => tool.name === "screenshot")?.risk, "read");
   assert.equal(server.tools.find((tool) => tool.name === "click")?.risk, "write");
   assert.equal(server.tools.find((tool) => tool.name === "act")?.risk, "write");
+  assert.equal(server.directMainAgent, true, "installer explicitly opts computer-use into direct Main Agent calls");
 });
 
 test("computer-use guidance names screenshots, coordinates, keys and takeover priority", async (t) => {
@@ -83,4 +84,49 @@ test("a global Playwright server exposes read-only visual observation guidance",
   assert.match(text, /Local browser observation: playwright\.browser_navigate, playwright\.browser_snapshot/);
   assert.match(text, /playwright\.browser_take_screenshot/);
   assert.match(text, /playwright\.browser_click/);
+});
+
+test("Swift computer-use safety self-tests pass (user-priority and batch cancel)", { skip: process.platform !== "darwin" }, async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const execFileAsync = promisify(execFile);
+  const dir = await temporary(t, "clone-swift-cu-test-");
+  const binary = `${dir}/ComputerUse`;
+  try {
+    // Async spawn with timeout avoids stdio pipe-buffer deadlocks under parallel test load.
+    // 异步执行并设超时，避免并发测试压力下同步读取管道缓冲区导致死锁。
+    await execFileAsync("xcrun", [
+      "swiftc", "-target", "arm64-apple-macos14.0",
+      "apps/desktop/macos/computer-use.swift",
+      "-framework", "ScreenCaptureKit", "-o", binary,
+    ], { maxBuffer: 8 * 1024 * 1024, timeout: 90_000 });
+  } catch {
+    t.skip("xcrun swiftc with ScreenCaptureKit SDK is unavailable in this environment");
+    return;
+  }
+
+  const safety = JSON.parse((await execFileAsync(binary, ["--self-test-safety"])).stdout.trim()) as { passed: boolean; checks: number };
+  assert.equal(safety.passed, true);
+  assert.equal(safety.checks, 6);
+
+  const cancel = JSON.parse((await execFileAsync(binary, ["--self-test-cancel"])).stdout.trim()) as { passed: boolean; completedBeforeCancel: number };
+  assert.equal(cancel.passed, true);
+  assert.ok(cancel.completedBeforeCancel < 12);
+
+  // Live MCP handshake over stdio and clean exit on stdin EOF. 验证 stdio 上的 MCP 握手与 stdin 关闭时的干净退出。
+  const { spawn } = await import("node:child_process");
+  const child = spawn(binary, ["com.apple.Calculator"], { stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => { try { child.kill("SIGKILL"); } catch {} });
+  child.stderr.resume();
+  const lines: string[] = [];
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => { for (const line of chunk.split("\n")) if (line.trim()) lines.push(line); });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })}\n`);
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.ok(lines.some((line) => line.includes('"id":1') && line.includes('"protocolVersion"')));
+  assert.ok(lines.some((line) => line.includes('"id":2') && line.includes('"snapshot"') && line.includes('"act"')));
+  child.stdin.end();
+  const code = await new Promise<number | null>((resolve) => child.once("close", resolve));
+  assert.equal(code, 0, "stdin EOF should close the helper cleanly with exit code 0");
 });
