@@ -795,12 +795,17 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       // 按 token 的压缩始终启用：调用方不指定窗口时使用默认窗口，因此任何产品入口都不会
       // 悄悄退回字符预算、在没有审计记录的情况下截断。
       compactThresholdTokens: windowPolicy.compactAt,
+      // Estimate context on the wire view (after stale screenshot elision) so
+      // in-memory history does not trigger false compaction or overflow stops.
+      // 按剔除过期截图后的线上视图估算 token，避免内存历史里的旧截图触发虚假超窗。
+      estimateTokens: (current) => estimateMessages(compactStaleToolImages(current), agentToolSpecs, calibrator),
       calibrator,
       compact: async (current, context) => {
-        const pressure = contextPressure(context.estimatedTokens, windowPolicy);
-        if (pressure === "blocked") {
-          throw new Error(`Context is at its ${windowPolicy.blockedAt}-token blocked level.`);
-        }
+        // Attempt compaction even above blockedAt: the whole point of compaction
+        // is to recover an over-threshold transcript. compactIfNeeded verifies
+        // after < tokens and stops cleanly only if compaction truly cannot help.
+        // 即使超过 blockedAt 也先尝试压缩：压缩的意义正是挽救超限上下文；压不下来时由
+        // compactIfNeeded 的 after < tokens 判定正常终止。
         const outcome = compactTranscript(current, { estimatedTokens: context.estimatedTokens });
         const estimatedTokensAfter = estimateMessages(outcome.messages, agentToolSpecs, calibrator);
         await recordContextCompaction(turn, {

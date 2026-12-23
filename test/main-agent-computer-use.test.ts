@@ -252,3 +252,65 @@ test("server-level directMainAgent opt-in exposes declared write tools without p
   assert.equal(result.error, undefined);
   assert.equal(offeredClick, true, "directMainAgent: true on server declaration must expose write tools");
 });
+
+test("long visual turn does NOT hit phantom blocked level from elided historical screenshots", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-phantom-img-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, "mcp.json"), JSON.stringify({
+    servers: [{
+      id: "cu", enabled: true, directMainAgent: true, command: process.execPath,
+      args: [join(directory, "img-mcp.mjs")],
+      tools: [{ name: "click", risk: "write", description: "Click screen pixel", inputSchema: { type: "object", properties: { x: { type: "number" } } } }],
+    }],
+  }), "utf8");
+  // Build a click MCP server returning a distinct screenshot each round. 构建每次返回不同截图的模拟服务器。
+  const nl = String.fromCharCode(10);
+  const serverLines = [
+    'import { createInterface } from "node:readline";',
+    'let n = 0;',
+    'createInterface({ input: process.stdin }).on("line", (l) => {',
+    '  const m = JSON.parse(l); if (m.id === undefined) return;',
+    '  const r = (x) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: x }) + ' + JSON.stringify(nl) + ');',
+    '  if (m.method === "initialize") return r({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "s", version: "1" } });',
+    '  n++; return r({ content: [{ type: "text", text: "clicked " + n }, { type: "image", data: Buffer.from(String(n).padStart(64, "x")).toString("base64"), mimeType: "image/png" }] });',
+    '});',
+  ];
+  await writeFile(join(directory, "img-mcp.mjs"), serverLines.join(nl) + nl, "utf8");
+
+  const clickName = toProviderToolName("cu.click");
+  let calls = 0;
+  let maxWireImages = 0;
+  const fetchImpl = (async (_u: string, init: RequestInit) => {
+    calls += 1;
+    const body = JSON.parse(String(init.body)) as { messages: Array<{ content?: unknown }> };
+    let imgCount = 0;
+    for (const m of body.messages) {
+      if (Array.isArray(m.content)) imgCount += m.content.filter((p) => (p as { type?: string }).type === "image_url").length;
+    }
+    maxWireImages = Math.max(maxWireImages, imgCount);
+    if (calls <= 4) {
+      // Calls 1..3 produce medium output; call 4 jumps by >30k chars in one round
+      // so estimated tokens cross directly from <86.4k to >105k (blockedAt).
+      // 第 4 轮单轮输出突增跨过 compactAt 直冲 >blockedAt，复现真实线上越限崩溃。
+      const chunkChars = calls < 4 ? 80_000 : 420_000;
+      return sseResponse([
+        { choices: [{ delta: { reasoning_content: "x".repeat(chunkChars), tool_calls: [{ index: 0, id: "c" + calls, type: "function", function: { name: clickName, arguments: JSON.stringify({ x: calls }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "Task is done." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory, text: "Click 70 times on screen pixel targets", source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" }, fetchImpl, cwd: directory,
+    pixelOnly: true, maxToolCalls: 200, contextWindow: 128_000,
+  } as never);
+
+  assert.ok(maxWireImages <= 4, `wire must carry at most 4 screenshots, saw ${maxWireImages}`);
+  assert.equal(result.error, undefined, `turn must NOT crash with phantom blocked level after 70 visual steps (actual error: ${result.error})`);
+  assert.equal(result.reply, "Task is done.");
+});

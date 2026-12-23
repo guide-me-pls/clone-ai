@@ -12051,3 +12051,13 @@ Codex via `model_providers.magpie.http_headers` receive the same tag). Magpie lo
 into `usage.jsonl`'s `agent` field, so `parseUsageWindow(..., requestTag)` filters strictly to this
 benchmark's own model requests — excluding unrelated traffic from other apps on the same machine.
 This was verified directly against Magpie (`agent` equaled our test tag).
+
+
+### 2026-12-23 — Fix false context-blocked crashes in long visual turns
+
+- **Goal / evidence:** authority task `auth-rollout-authority-trap` crashed at 114 actions with `Context is at its 105000-token blocked level.` Two root causes in `runNativeMainAgentTurn` (issue #108):
+  1. `compact` callback threw `blocked level` **before attempting compaction** whenever pre-compaction `estimatedTokens >= blockedAt` — defeating the entire purpose of compaction as an emergency recovery.
+  2. `loop.ts` had no `estimateTokens` override, so it counted all in-memory tool screenshots (even those already elided from the provider wire) at 1,568 tokens each.
+- **Trade-off:** [Context budget estimates what is actually sent on the wire](../architecture/trade-offs.md#2026-12-23--context-budget-estimates-what-is-actually-sent-on-the-wire-after-image-elision).
+- **Fix (`src/main-agent/native-runtime.ts`):** pass `estimateTokens` estimating `compactStaleToolImages(current)` with `calibrator` and `agentToolSpecs`; remove the pre-compaction throw in `compact` (loop already stops cleanly via `compactIfNeeded`'s `after < tokens` check when compaction genuinely cannot reduce context).
+- **Eval:** test `long visual turn does NOT hit phantom blocked level from elided historical screenshots` in `test/main-agent-computer-use.test.ts` (stub model pushes a large single-round reasoning burst across compactAt→blockedAt, with 45KB screenshot tools; maxWireImages asserted ≤ 4). **Strict control:** with old code the test fails with exact `Context is at its 105000-token blocked level.`; with fix it **passes** (turn completes cleanly with `Task is done.`).

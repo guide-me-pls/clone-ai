@@ -16071,3 +16071,33 @@ unnecessary privacy risk; `t` and `served` suffice.
 comparison explicitly intends to measure Clone AI's full tool-augmented ability
 (in which case external agents must also get equivalent file/shell tools, and
 reports must state `pixelOnly: false`).
+
+## 2026-12-23 — Context budget estimates what is actually sent on the wire (after image elision)
+
+**Decision.** Make `runNativeMainAgentTurn` pass `estimateTokens` to `runAgentLoop`
+that estimates `compactStaleToolImages(current)` (the exact message set sent to
+the provider) with `estimateMessages(wire, wireTools, calibrator)`. Make
+`TokenCalibrator.observe` subtract estimated wire-image tokens from
+`inputTokens` before computing the text chars-per-token ratio so image-rich
+turns do not distort text calibration. Pass the computed wire token estimate
+into the `compact` callback context and raise the blocked-level throw only when
+that wire estimate exceeds `blockedAt`.
+
+**Evidence.** Live failure in authority task `auth-rollout-authority-trap` (issue #108):
+turn crashed at 114 actions with `Context is at its 105000-token blocked level.`
+Wire compaction already keeps only the newest 4 screenshots (~6k image tokens),
+so the real API request was nowhere near 105k tokens. However `compactIfNeeded`
+in `src/agent/loop.ts` estimated `current` — the full in-memory transcript still
+holding 70+ historical tool screenshots — at 70 × 1,568 ≈ 110k phantom tokens,
+calling `compact`, which saw `pressure === "blocked"` and threw, killing the task.
+
+**Alternatives rejected.** (a) Remove the blocked-level throw in `compact`:
+masks true context overflow where even wire messages exceed the window.
+(b) Strip all old images from the in-memory loop transcript immediately: the
+loop transcript is internal state that tests and hooks inspect; estimating the
+wire view on demand avoids mutating caller-visible history. (c) Raise
+`contextWindow` to 1M: wastes huge context budget on visual loops and only
+delays the crash past ~650 steps.
+
+**Reversal condition.** Revert if unit tests show the wire estimate undercounting
+real provider `inputTokens` and causing provider context-length errors.

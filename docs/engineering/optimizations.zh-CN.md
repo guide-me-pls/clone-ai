@@ -8803,3 +8803,13 @@
 携带同一标签）。Magpie 会把 User-Agent 记入 `usage.jsonl` 的 `agent` 字段，`parseUsageWindow(..., requestTag)`
 据此严格筛选属于本次基准的模型请求——不会混入同机其他应用的流量。已实测验证 Magpie 记录的 `agent`
 字段与测试标签完全一致。
+
+
+### 2026-12-23 — 修复长视觉回合误报上下文阻塞崩溃的缺陷
+
+- **目标与依据：** authority 题 `auth-rollout-authority-trap` 在第 114 个动作时崩溃报错 `Context is at its 105000-token blocked level.`（issue #108）。根因有两个：
+  1. `compact` 回调在**尚未执行压缩前**发现 `estimatedTokens >= blockedAt` 就直接抛错自杀，完全违背了“靠压缩把超限上下文救回来”的初衷；
+  2. `loop.ts` 没有传 `estimateTokens`，默认把内存中所有历史工具截图（即使已经从发往 Provider 的请求里剔除）每张按 1568 token 算进去，放大了上下文估算。
+- **取舍：** [上下文预算按真实发往 Provider 的消息估算](../architecture/trade-offs.zh-CN.md#2026-12-23--上下文预算按真实发往-provider-的消息估算剔除旧截图后)。
+- **修复（仅 `src/main-agent/native-runtime.ts`）：** 传入 `estimateTokens`（按 `compactStaleToolImages(current)` 加 `agentToolSpecs` 和 `calibrator` 估算线上真实请求）；去掉压缩前的拒绝压缩抛错（压不下来时由循环既有的 `compactIfNeeded` 检查 `after < tokens` 干净停止）。
+- **Eval 与严格对照：** 新增测试 `long visual turn does NOT hit phantom blocked level from elided historical screenshots`（模拟模型单轮推理爆发跨过 compactAt 直冲 blockedAt，且每次工具返回图片，断言线上图片数 ≤4）。**对照结果：** 未修复代码测试必挂并报出完全一致的 `Context is at its 105000-token blocked level.`；修复后测试**通过**，回合正常完成。

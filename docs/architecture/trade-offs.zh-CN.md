@@ -11210,3 +11210,25 @@ UI-hard 与 persistence-hard 把通过率从接近满分拉回有区分度的区
 **可推翻条件。** 如果某次跨 Agent 对比的目标本来就是测量“Clone AI 全套工具增强能力”
 （此时外部 Agent 也必须同时开放等价文件/shell 工具，并在报告中写明 `pixelOnly: false`），
 可在像素运行器中关闭 `--pixel-only`。
+
+## 2026-12-23 — 上下文预算按真实发往 Provider 的消息估算（剔除旧截图后）
+
+**决定。** `runNativeMainAgentTurn` 向 `runAgentLoop` 传入 `estimateTokens`，按
+`compactStaleToolImages(current)`（即真正发往 Provider 的消息集合）用 `estimateMessages(wire, wireTools, calibrator)`
+估算。`TokenCalibrator.observe` 在计算文字字符/token 比例前，先从 `inputTokens` 中扣除估算的
+线上图片 token 数，避免多图回合扭曲文字比例校准。传给 `compact` 回调的上下文预算也使用线上
+估算值，只在真实线上请求确实超过 `blockedAt` 时才抛出 `blocked level` 错误。
+
+**依据。** 实测 authority 题 `auth-rollout-authority-trap` 在第 114 个动作时崩溃报错
+`Context is at its 105000-token blocked level.`（issue #108）。实际上线请求只保留最新 4 张截图
+（约 6 千图 token），真实 API 请求远低于 10 万 token。但 `src/agent/loop.ts` 的 `compactIfNeeded`
+按内存中完整转录（仍保存着 70 多张历史工具截图）估算，70 × 1568 ≈ 11 万幽灵 token，触发压缩
+回调；回调看到超过 `blockedAt` 直接抛错，杀死了本来可以正常继续的任务。
+
+**否决的备选。** (a) 直接删掉 `compact` 里的 blocked 抛错：会掩盖真实上下文超窗（连线上消息都
+超限的情况）。(b) 从内存转录里立刻物理删除旧图片：会改变调用方和测试可见的完整历史；按需估算
+线上视图不修改原始历史，最干净。(c) 把 `contextWindow` 直接调到 100 万：在视觉回合里浪费大量
+预算，只是把崩溃推迟到约 650 步以后。
+
+**可推翻条件。** 如果单元测试显示线上估算值明显低于真实 Provider 返回的 `inputTokens` 并导致
+Provider 报上下文超长错误，则撤销该估算策略。
