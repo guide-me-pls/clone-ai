@@ -16,6 +16,7 @@
  * 这个检索按需弥合缺口：模型给出词，拿回所有对话中带日期的摘录，每条结果都说明来自哪个对话。
  * 它是检索，不是上下文注入：除非模型调用工具，否则不会往 Prompt 里添加任何东西。
  */
+import { expandInflectionAndSpellingTerms } from "../memory/recall-variants.ts";
 import { tokenize } from "../memory/md-memory-store.ts";
 import { searchHistory } from "./conversation-history.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
@@ -46,6 +47,26 @@ export interface OwnerHistorySearch {
  * an absence of words, so the tool result says how many turns were searched.
  * 词重叠，不是向量：确定性、离线、便宜。未命中就是词没有出现，因此工具结果会说明搜了多少回合。
  */
+/**
+ * Builds an excerpt window centered on matched positions rather than cutting at
+ * char 0..600 (which hid answers at the end of long turns). Up to ~750 chars.
+ * 围绕命中位置开窗生成摘录（上限约 750 字符），不再固定从 0 切到 600 而漏掉长回合后半的答案。
+ */
+function buildCenteredExcerpt(text: string, positions: readonly number[], userTextLen: number): string {
+  const labeled = (sliceText: string, offset: number): string => {
+    if (userTextLen === 0) return sliceText;
+    if (offset + sliceText.length <= userTextLen) return sliceText;
+    if (offset >= userTextLen + 1) return sliceText;
+    return sliceText.replace("\n", "\n— ");
+  };
+  if (text.length <= 760) return labeled(text, 0);
+  const sorted = [...positions].sort((a, b) => a - b);
+  const first = sorted[0] ?? 0;
+  const start = Math.max(0, Math.min(first - 120, text.length - 760));
+  const end = Math.min(text.length, start + 760);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end).replace("\n", "\n— ")}${end < text.length ? "…" : ""}`;
+}
+
 export async function searchOwnerHistory(
   dataDirectory: string,
   query: string,
@@ -61,17 +82,54 @@ export async function searchOwnerHistory(
     .filter((record) => record.status === "completed")
     .filter((record) => scope === "all" || conversationIdOf(record.conversationId) === scopedConversation);
 
+  const FUNCTION_WORDS = new Set("a an and are as at be been but by can did do does for from had has have he her his how i if in is it its me my of on or our she so that the their them then there these they this to was we were what when where which who why will with would you your".split(" "));
+  const rawTerms = terms.filter((term) => term.length >= 2);
+  const substantiveTerms = rawTerms.filter((term) => !FUNCTION_WORDS.has(term) || /[\u3400-\u9fff]/u.test(term));
+  const scoringTerms = substantiveTerms.length > 0 ? substantiveTerms : rawTerms;
+  if (scoringTerms.length === 0) return { query, scope, searchedTurns: records.length, hits: [] };
+  const plan = expandInflectionAndSpellingTerms(scoringTerms);
+
+  // Score by substantive coverage (exact 1.0, US/UK 0.9, inflection 0.8) so a turn matching only function words like "the" never outranks a topic hit.
+  // 按实词覆盖率评分（精确 1.0、英美拼写 0.9、词形 0.8），避免只命中 "the" 的回合排过主题命中。
   const hits: OwnerHistoryHit[] = [];
   for (const record of records) {
-    const haystack = `${record.text}\n${record.reply ?? ""}`.toLocaleLowerCase();
-    const matched = terms.filter((term) => haystack.includes(term.toLocaleLowerCase()));
-    if (matched.length === 0) continue;
+    const userText = record.text ?? "";
+    const replyText = record.reply ?? "";
+    const fullText = `${userText}\n${replyText}`;
+    const lower = fullText.toLocaleLowerCase();
+    let earned = 0;
+    const hitPositions: number[] = [];
+    for (const term of scoringTerms) {
+      const variants = plan.variantWeights.get(term);
+      let best = lower.includes(term) ? 1 : 0;
+      if (best === 0 && variants !== undefined) {
+        for (const [variant, w] of variants) {
+          if (variant === term || !lower.includes(variant)) continue;
+          const vWeight = w >= 0.9 ? 0.9 : w >= 0.8 ? 0.8 : 0.7;
+          if (vWeight > best) best = vWeight;
+        }
+      }
+      if (best > 0) {
+        earned += best;
+        // Prefer locating the rarest/strongest variant position for excerpt centering.
+        // 定位该查询词的最优命中位置用于摘录居中。
+        let pos = lower.indexOf(term);
+        if ((variants !== undefined) && (pos < 0 || best < 1)) {
+          for (const [variant, w] of variants) {
+            const p = lower.indexOf(variant);
+            if (p >= 0 && w >= best - 0.01) { pos = p; break; }
+          }
+        }
+        if (pos >= 0) hitPositions.push(pos);
+      }
+    }
+    if (earned === 0) continue;
     hits.push({
       conversationId: conversationIdOf(record.conversationId),
       turnId: record.id,
       at: record.completedAt ?? record.startedAt,
-      score: matched.length / terms.length,
-      excerpt: `${record.text}\n— ${record.reply ?? ""}`.slice(0, 600),
+      score: Math.min(1, Number((earned / scoringTerms.length).toFixed(3))),
+      excerpt: buildCenteredExcerpt(fullText, hitPositions, userText.length),
       source: "ledger",
     });
   }
