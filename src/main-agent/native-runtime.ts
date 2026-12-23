@@ -775,6 +775,10 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       tools: agentToolSpecs,
       messages,
       maxRounds,
+      // With a round cap, reserve the last model call for answering the owner
+      // rather than issuing one more tool call that ends as max_turns.
+      // 有轮次上限时，把最后一次模型调用留给所有者作答，而不是再发一个导致 max_turns 的工具调用。
+      finalRoundNoTools: true,
       // Token-aware compaction is always on: the default window applies when a
       // caller does not name one, so no production surface can silently fall
       // back to the character budget and truncate without an audit record.

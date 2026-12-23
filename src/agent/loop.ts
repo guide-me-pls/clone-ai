@@ -264,6 +264,14 @@ export interface AgentLoopOptions {
   /** Optional earlier wrap-up and its instructions. 可选的提前收尾轮次与提示。 */
   wrapUp?: { remainingRounds: number; instructions: string };
   /**
+   * When true and `maxRounds` is set, the final remaining round offers no
+   * tools and asks the model for its best answer from what it already has,
+   * so a turn cannot end on an unexecuted tool call without a reply.
+   * 为 true 且设置了 `maxRounds` 时，最后一个剩余轮次不再提供工具，并要求模型基于已有信息
+   * 给出最佳回答，避免回合停在未执行的工具调用上没有答复。默认 false（保持旧行为）。
+   */
+  finalRoundNoTools?: boolean;
+  /**
    * Optional per-round checkpoint. Return text to append as a system message.
    * 可选的逐轮检查点。返回文本时追加一条系统消息。
    */
@@ -338,6 +346,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let terminalReason: AgentTerminalReason | undefined;
   let terminalError: string | undefined;
   let budgetNoticeSent = false;
+  let finalRoundNoticeSent = false;
   // Non-visual calls: each call's identity and how many times this turn produced it.
   // 非视觉调用：每次调用的身份及其本回合出现次数。
   // A model that alternates two identical polls, or hides one beside a changing
@@ -395,8 +404,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       messages.push({
         role: "system",
         content: `Budget notice: only ${remainingRounds} model round(s) remain before the hard limit. `
-          + (options.wrapUp?.instructions ?? "Stop exploring, editing and polishing now. Run only the essential final check, then answer with a concise "
-            + "summary of what was built, what was verified, and what remains unverified. Do not start new work."),
+          + (options.wrapUp?.instructions ?? "Stop starting new subtasks, searches or speculative checks now. Finish only the essential remaining step, then answer the user's request directly and concisely using what you have. Do not start new work."),
+      });
+    }
+    const finalRoundNoTools = options.finalRoundNoTools === true && remainingRounds === 1;
+    if (finalRoundNoTools && !finalRoundNoticeSent) {
+      finalRoundNoticeSent = true;
+      messages.push({
+        role: "system",
+        content: "Final round: tools are no longer available. Give your best final answer to the user's request right now using the information already gathered. If information is still missing, state what you found and what is missing honestly instead of making a tool call.",
       });
     }
     if (remainingRounds !== undefined) {
@@ -432,7 +448,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     await emit(options, { type: "model_call_started", round });
     let response: AgentModelResponse;
     try {
-      response = await completeWithRetry(options, messages, tools);
+      response = await completeWithRetry(options, messages, finalRoundNoTools ? [] : tools);
     } catch (error: unknown) {
       if (isAborted(options.signal)) {
         stop("aborted", "The turn was cancelled.");
