@@ -604,6 +604,24 @@ export class NativeAgentWorker implements RuntimeAdapter {
             if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {
               return { behavior: "deny" as const, reason: `${path} is repair evidence and is read-only.` };
             }
+            // While a named approved check grades the step, a write to a test file would let
+            // the worker weaken the very tests that decide whether the check passes. Refuse it
+            // only when the tool names a path, because `run_check` has no path and must stay allowed.
+            // 当已命名的批准检查为步骤评分时，写入测试文件会让 Worker 削弱决定检查是否通过的
+            // 测试本身。只有当工具点名了路径时才拒绝，因为 `run_check` 没有路径且必须保持放行。
+            if (checks !== undefined && checks.names.length > 0 && path !== undefined
+              && (tool.risk === "write" || tool.name === "write_file" || tool.name === "edit_file")) {
+              const target = resolve(workspace, scopedPath ?? path);
+              const relativeTarget = relative(sourceRoot ?? workspace, target);
+              const segments = relativeTarget.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+              const name = basename(target);
+              const isTestPath = segments.some((segment) => segment === "tests" || segment === "test")
+                || /^(?:test_[^/\\]+|[^/\\]+_test)\.py$/i.test(name)
+                || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name);
+              if (isTestPath) {
+                return { behavior: "deny" as const, reason: "Approved check is active: do not modify test files to make the check pass. Fix the production code instead." };
+              }
+            }
             const decision = decideTool({
               risk: tool.risk,
               grants,
