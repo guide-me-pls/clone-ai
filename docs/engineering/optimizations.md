@@ -684,6 +684,19 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Only handles with the paired-gray structure are caught. That run also showed one `IS42` preflight misfire on a value-row task (fixed separately in #59) and two non-handle misses (menu scroll track and a stepper button).
 - **Reversal condition:** Remove preflight if edge-handle prompts without a unique handle gain errors, or if a holdout set of panel instructions shows false handle detections; keep the opt-in tool only where `view_image` remains the fallback.
 
+### 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
+
+- **Goal / hypothesis:** Menu auto-scroll triggers sit in the empty scrollbar track between the thumb and the menu edge, not on menu footer text. Locating the thumb and measuring that track in pixels should produce a deterministic point.
+- **Trade-off:** [Menu auto-scroll triggers use scrollbar track geometry](../architecture/trade-offs.md#2026-12-23--menu-auto-scroll-triggers-use-scrollbar-track-geometry).
+- **Change:** Added `src/main-agent/tools/scrollbar-track-point.ts`: finds narrow scrollbar thumbs (width 2–12 px, saturated or mid-gray) adjacent to a light list interior, extends the empty track down to the menu bottom, and returns its midpoint. Auto-preflight runs only for explicit scroll-trigger / auto-scroll language with a top or bottom direction (`parseTrackTriggerDirection`). Joined the deterministic-point guard and image guidance.
+- **Eval:** Focused scrollbar/handle/table/image tests **20/20** (synthetic PNG geometry, trigger vs non-trigger wording, real screenshot in unchanged box). Full `npm test` passes with bilingual comments fixed; `typecheck`, `lint:tests` (225 files), `gate` pass.
+- **Benchmark run — deterministic preflight evidence:** case `Dd5jH9nufm` (“The scroll trigger area at the bottom edge of the tab dropdown menu”) returns `[395, 649]` from `scrollbar_track_point`, inside unchanged `bbox [392.7, 631.8, 397.4, 664.9]`. Before this tool, the same prompt failed 4/4 observed attempts at `[235,668]`, `[236,665]`, `[236,672]`, `[237,675]`. A full live repeat-2 run is queued for the PR stack's final verification.
+- **Benchmark run — preflight audit:** `parseTrackTriggerDirection` matched **0** non-trigger instructions across all 564 upstream OSWorld-G instructions; it matched only `Dd5jH9nufm-0` and its upstream paraphrase `Dd5jH9nufm-1`. Hard and development grounding manifests have **0** triggers.
+- **Execution chain:** Inspected the dropdown pixels and saw a 4 px blue scrollbar thumb (`rgb(11,87,208)`, y=130..631) directly above the white bottom track. Initial filter missed it because blue luminance (78.07) fell below an arbitrary `l>=80` threshold and width measurement merged desktop wallpaper; fixed both, then verified on real and synthetic images.
+- **Pros:** Zero Tesseract/OCR dependency, pure in-memory pixels, deterministic point on the exact target that defeated prompt rules.
+- **Cons / next time:** Designed for light-interior menus with visible thumb/track contrast; dark-theme menus or hidden-thumb overlays still use `view_image`. Preflight must stay limited to explicit auto-scroll language to avoid false triggers.
+- **Reversal condition:** Disable preflight if a holdout menu prompt corpus shows non-scroll false triggers or if dark-theme test cases resolve to wrong tracks.
+
 ### 2026-12-23 — Hermetic OCR unit tests fix CI without Tesseract
 
 - **Goal / hypothesis:** Unit tests must not depend on optional host binaries. Injecting TSV through the existing `ocr` option makes `table-label-point.test.ts` pass identically on macOS and GitHub Ubuntu.

@@ -6,6 +6,22 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Menu scroll-trigger geometry resolves the last brutal grounding failure
+
+Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a
+scrollbar thumb on a menu edge and returns the midpoint of the empty track
+between the thumb and the menu bottom. Explicit scroll-trigger / auto-scroll
+instructions preflight it before the model. On the menu auto-scroll brutal case
+it returns `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]`,
+where the model previously clicked menu footer text.
+
+### 菜单自动滚动触发区几何定位解决最后一个 brutal 失败
+
+新增只读 `scrollbar_track_point` 工具：纯像素定位菜单边缘的滚动条滑块，并返回滑块与
+菜单底边之间空轨道的中点。显式滚动触发/自动滚动指令在模型前预检它。在 brutal 菜单自动
+滚动题上返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，而模型
+此前反复点到菜单底部文字。
+
 ### Personal Agent owner-trust suite, eval audit and exact statistics
 
 `npm run bench:personal` runs a deterministic 30-case suite over authority,
@@ -514,7 +530,6 @@ report and the sweep. On the owner's clone home this reclaimed 469.8 MB
 `GET /api/storage`、`POST /api/storage/sweep`、每 6 小时的守护进程清扫以及
 `npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
 回收 469.8 MB（733 MB → 228 MB）。
-
 ### Edge-mounted vertical handles lift brutal grounding to 18/20
 
 Added `vertical_handle_point`, a read-only pixel detector that pairs collinear

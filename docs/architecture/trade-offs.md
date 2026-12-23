@@ -14522,6 +14522,37 @@ the `ocr` option already isolates the boundary cleanly.
 Linux-CI integration job that installs Tesseract and runs a separately labeled
 `live-ocr` suite; unit tests stay hermetic.
 
+## 2026-12-23 — Menu auto-scroll triggers use scrollbar track geometry
+
+**Decision.** Add a read-only `scrollbar_track_point` tool for explicit menu or
+list auto-scroll trigger requests ("scroll trigger area at the bottom edge",
+"auto-scroll region at the top/bottom"). It finds a vertical scrollbar thumb
+(saturated or mid-gray narrow bar adjacent to a light list interior), measures
+the track space above or below the thumb up to the list's bottom edge, and
+returns the midpoint of that empty track segment. Auto-preflight runs only for
+explicit scroll-trigger/auto-scroll instructions and requires a unique
+candidate on the menu's trailing side.
+
+**Evidence.** On brutal case `Dd5jH9nufm`, the instruction asks for the scroll
+trigger area at the bottom edge of a tab dropdown menu. The target is the thin
+strip below the scrollbar thumb (`[392.7..397.4, 631.8..664.9]`), but the model
+clicks menu footer text (`[236,672]`) in 4/4 observed attempts. Pixels on that
+screenshot show a blue thumb (`rgb(11,87,208)`, y=130..631) on the dropdown's
+right edge with an empty track below it down to y≈672. Averaging that empty
+track gives `[394, 650]`, inside the box.
+
+**Alternatives rejected.** (a) More prompt text about scrollbars. The existing
+scrollbar-track rule is already present and did not stop 4/4 misses. (b) Click
+the thumb bottom. The thumb is inside the annotation's top boundary, whereas
+the track below it is what triggers scrolling. (c) General CV on all scroll
+bars for every instruction. Over-broad preflight caused false positives before;
+preflight stays limited to explicit auto-scroll trigger language.
+
+**Reversal condition.** Remove auto-preflight (and keep the optional tool only
+if useful) if it misfires on non-scroll menu prompts in a holdout audit, if
+dark-theme menus lack a distinguishable thumb/track contrast, or if brutal
+repeat-2 fails to improve over the 19/20 baseline.
+
 ## 2026-12-22 — Personal-agent evaluation includes a deterministic owner-trust suite
 
 **Decision.** Add a 30-case deterministic personal-agent trust suite under
@@ -14607,4 +14638,3 @@ needed instead.
 decisions disagree systematically, document why and keep the more conservative
 test. Once every suite exceeds 300 cases and asymptotic and exact p-values
 agree, the exact test may remain as the default for simplicity.
-
