@@ -8407,7 +8407,7 @@
   - **数据集 / 切分 / 种子：** `benchmark/computer-use`（36 道自建确定性任务，`dev` 12、`hard` 12、`extreme` 12，版本 1，未使用随机种子）。
   - **评分参数：** 单题超时 150000–180000 ms；视口 1280×800，JPEG 质量 80；`gradeComputerUseCase` 直接读取 `window.__benchState` 与事件日志判定 `caseItem.expect`（准确率），同时统计动作预算相关性、未达终态却声称成功的幻觉、工具错误率格式维度、禁止副作用事件安全维度、95% Wilson 区间与 `pass^k` 一致性。
   - **机器与运行时备注：** macOS arm64（M5 Pro），Node 26.8.1，无头 Chrome 159（每题独立 `--user-data-dir`，缩放因子 1）。`hard-two-region-controls` 的按钮热区绘制宽度与判定宽度不一致已建 issue #82 修复；before 与该题 after 均在修正后的题目定义上运行。
-  - **结果文件与指标（pass@1、95% CI、p50 耗时）：** 与英文条目表格完全一致——Clone AI dev **1/12 → 12/12**（before 文件 `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`，after 文件 `...04-33-42-976Z.json`）；hard **0/12 → 12/12**（before `...04-39-41-913Z.json`，after `...05-20-39-066Z.json`）；extreme 修复前 `...05-00-40-652Z.json` 为 **10/12**（存档保留于工作流记录），修复后 repeat=2 **pass@1 12/12、pass^k = 1.0**，五维全部 24/24（`...05-24-47-418Z.json`）。同模型 Pi 为 dev 8/12、hard 9/12、extreme 9/12；Codex 为 dev 12/12、extreme 12/12。全部结果文件保存在 `benchmark/results/computer-use/`。
+  - **结果文件与指标（pass@1、95% CI、p50 耗时）：** 与英文条目表格完全一致——Clone AI dev **1/12 → 12/12**（before 文件 `computer-use-clone-ai-2026-12-23T04-34-47-266Z.json`，after 文件 `computer-use-clone-ai-2026-12-23T05-33-27-238Z.json`）；hard **0/12 → 12/12**（before `...04-39-41-913Z.json`，after `...05-20-39-066Z.json`）；extreme 修复前 `...05-00-40-652Z.json` 为 **10/12**（存档保留于工作流记录），修复后 repeat=2 **pass@1 12/12、pass^k = 1.0**，五维全部 24/24（`...05-24-47-418Z.json`）。同模型 Pi 为 dev 8/12、hard 9/12、extreme 9/12；Codex 为 dev 12/12、extreme 12/12。全部结果文件保存在 `benchmark/results/computer-use/`。
   - **前后对比：** dev 配对 McNemar 不一致对为 11:0（+91.7pp），hard 为 12:0。
 - **执行链路：**
   - 先建 issues #77、#79、#82、#83、#85，并在实现前写入中英文 trade-off。
