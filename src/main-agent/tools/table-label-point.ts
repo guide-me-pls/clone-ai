@@ -118,6 +118,49 @@ export function parseTableLabelRequest(instruction: string): TableLabelRequest |
   return undefined;
 }
 
+/**
+ * Strict request parser for automatic preflight before a model turn.
+ * Rejects qualified cell references, chart/color/menu uses of "row"/"column"
+ * and long surrounding clauses that a header handle cannot answer.
+ * 自动预检前的严格请求解析：拒绝带限定的单元格引用、图表/颜色/菜单里的“行列”
+ * 以及标题手柄回答不了的长从句。
+ */
+export function parseExplicitTableLabelInstruction(instruction: string): TableLabelRequest | undefined {
+  const trimmed = instruction.trim().replace(/[.。]+$/, "");
+  const valueRow = /\bSelect the row where the value in (?:column|col) ([A-Za-z]{1,2}) is ([A-Za-z0-9._-]+)\b/i.exec(trimmed)
+    ?? /\b(?:value|cell) in (?:column|col) ([A-Za-z]{1,2}) is ([A-Za-z0-9._-]+)/i.exec(trimmed);
+  if (valueRow !== null) {
+    const value = valueRow[2]!.replace(/[.,;:!?]+$/, "");
+    return { kind: "value-row", column: valueRow[1]!.toUpperCase(), value };
+  }
+  const chineseValue = /^([A-Za-z]{1,2})\s*列(?:的)?(?:值|内容)(?:为|是)\s*([A-Za-z0-9._-]+)\s*(?:的整行|所在行)?$/.exec(trimmed);
+  if (chineseValue !== null) {
+    return { kind: "value-row", column: chineseValue[1]!.toUpperCase(), value: chineseValue[2]! };
+  }
+
+  const row = /^(?:Please\s+)?(?:Click|Select|Choose|Highlight)\s+(?:the\s+)?(?:entire\s+)?row\s+(\d{1,3})(?:\s+header)?$/i.exec(trimmed)
+    ?? /^(?:Select|Click)\s+(?:entire\s+)?row\s+(\d{1,3})$/i.exec(trimmed)
+    ?? /^选择(?:第)?\s*(\d{1,3})\s*行(?:标题)?$/.exec(trimmed);
+  if (row !== null) {
+    const rowNumber = Number(row[1]);
+    if (Number.isInteger(rowNumber) && rowNumber > 0) return { kind: "row", row: rowNumber };
+  }
+
+  const column = /^(?:Please\s+)?(?:Click|Select|Choose|Highlight)\s+(?:the\s+)?(?:entire\s+)?column\s+([A-Za-z]{1,2})(?:\s+header)?$/i.exec(trimmed)
+    ?? /^选择(?:第)?\s*([A-Za-z]{1,2})\s*列(?:标题)?$/.exec(trimmed);
+  if (column !== null) return { kind: "column", column: column[1]!.toUpperCase() };
+
+  const named = /^([A-Za-z][A-Za-z0-9]{1,15})\s+Column$/i.exec(trimmed)
+    ?? /^([A-Za-z0-9_一-龥]{2,16})\s*列标题$/.exec(trimmed);
+  if (named !== null) {
+    const label = named[1]!;
+    if (!NAMED_COLUMN_STOPWORDS.has(label.toLowerCase()) && !/^(?:blue|red|green|yellow|white|black|gray|grey|orange|purple|pink|brown)$/i.test(label)) {
+      return { kind: "named-column", label };
+    }
+  }
+  return undefined;
+}
+
 function center(token: TableOcrToken): [number, number] {
   return [token.left + token.width / 2, token.top + token.height / 2];
 }

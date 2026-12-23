@@ -227,6 +227,24 @@
 - **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+- **主张。** 让 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批检查等读取共享一份增量刷新的 `RuntimeViewCache` 后，每次轮询不再重放整本 journal：12 接口刷新轮在 3,740 条事件下从 **35.58 ms 降到 10.10 ms**，在 7,990 条事件下从 **115.01 ms 降到 12.75 ms**；`/api/sessions/:id` 从 12.05/46.51 ms 降到 1.80/1.76 ms；`/api/dashboard` 从 13.17/47.82 ms 降到 2.37/3.30 ms。130 次 dashboard 轮询后的 RSS 从 304.2/260.0 MB 降到 200.8/219.1 MB，静置 10 秒后从 278.1/257.8 MB 降到 100.1/145.5 MB；UI 7 秒后台轮询的 DOM 变更从 30 次降到 0 次。
+- **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 存储治理回收 469.8 MB 陈旧 checkpoint
+
+- **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
+- **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
+
+## 2026-12-23 —— 严格表格预检消除 13 个上游误触发
+
+- **主张。** 在全部 **564** 条上游 OSWorld-G 指令上审计，非表格自动预检匹配从 **13 降为 0**，只保留 **3** 道真实行列标签题，并修复 `column A is 42` 被误解析为单元格 `IS42` 的问题。
+- **证据。** `shouldAutoResolveTableLabel` 在 564 条上游指令上的审计结果；`parseTableCellReference("Select the row where the value in column A is 42")` 现在返回 `undefined`；真实 Tesseract 仍在 brutal 表格标签题的未改标注框内命中。完整 `npm test` **1813/1813**，typecheck、lint、gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法) · [执行链路](optimizations.zh-CN.md#2026-12-23--严格表格预检消除-13-个上游误触发)。
+
 ## 2026-12-22 —— 确定性电子表格标签把 brutal grounding 提升到 17/20
 
 - **主张。** OCR-backed 整行/整列选择、值行定位与具名列标题把 brutal grounding 从 **16/20 hit@1（80%）**、**30/40 尝试（75%）**提升到 **17/20（85%）**、**33/40（82.5%）**，格式 **40/40**、超时 **0**，p50 从 **9.4 秒降到 7.4 秒**。
@@ -274,18 +292,6 @@
 - **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。
 - **证据。** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`：hit@1 **20/20**，95% Wilson 区间 0.839–1.000；尝试级 **39/40（97.5%，CI 0.871–0.996）**；格式 **40/40**；全过率 **95%**；中位 **6.4 秒**、平均 **10.0 秒**；38/40 次尝试使用过 `view_image`，平均 **1.35** 次调用，**0** 次工具错误。同切片同重复次数的之前结果（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`）：hit@1 **11/20（55%，CI 0.342–0.742）**，尝试级 **20/40（50%）**，全过率 **45%**。确定性检查：`npm test` **1799/1799**、`npm run typecheck`、`npm run lint:tests`（220 文件）、`npm run gate` **PASS**（基线未变）。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
-
-- **主张。** 让 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批检查等读取共享一份增量刷新的 `RuntimeViewCache` 后，每次轮询不再重放整本 journal：12 接口刷新轮在 3,740 条事件下从 **35.58 ms 降到 10.10 ms**，在 7,990 条事件下从 **115.01 ms 降到 12.75 ms**；`/api/sessions/:id` 从 12.05/46.51 ms 降到 1.80/1.76 ms；`/api/dashboard` 从 13.17/47.82 ms 降到 2.37/3.30 ms。130 次 dashboard 轮询后的 RSS 从 304.2/260.0 MB 降到 200.8/219.1 MB，静置 10 秒后从 278.1/257.8 MB 降到 100.1/145.5 MB；UI 7 秒后台轮询的 DOM 变更从 30 次降到 0 次。
-- **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— 存储治理回收 469.8 MB 陈旧 checkpoint
-
-- **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
-- **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
 
 ## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
 

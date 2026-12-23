@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -104,6 +104,55 @@ test("table label parser distinguishes rows, columns, value rows and named heade
     shouldAutoResolveTableLabel("row 2, column 3 of “Symbol Shapes” section"),
     false,
   );
+  for (const rejected of [
+    "Choose the bottom color of the blue column in the background color set.",
+    "Click the second column of the 31st row.",
+    "Click on the product of row 12",
+    "Click to select row 12",
+    "Insert column after",
+    "middle option among the chart variants for Column type charts",
+    "Insert Column Break for this file by clicking the corresponding element",
+    "Choose the picture in the middle of row 2.",
+    "Choose the blue color from row 1 the third",
+    "In the dropdown panel choose the shape in the middle of the 5th row.",
+  ]) {
+    assert.equal(
+      shouldAutoResolveTableLabel(`The attached image is a screenshot. Find: ${rejected}. You may call view_image. Reply with ONLY a JSON array [x, y].`),
+      false,
+      rejected,
+    );
+  }
+});
+
+test("automatic label preflight audit stays on genuine spreadsheet labels across upstream OSWorld-G", async (t) => {
+  const root = join(process.cwd(), "benchmark", "grounding");
+  const brutal = JSON.parse(await readFile(join(root, "manifest.brutal.json"), "utf8")) as {
+    cases: Array<{ id: string; image: string; instruction: string; bbox: [number, number, number, number] }>;
+  };
+  const targets = brutal.cases.filter((item) => shouldAutoResolveTableLabel(`Find: ${item.instruction}.`));
+  assert.equal(targets.length, 3);
+  assert.deepEqual(targets.map((item) => item.instruction).sort(), [
+    "Apr Column",
+    "Select the entire row 16",
+    "Select the row where the value in column A is 42",
+  ]);
+  for (const item of targets) {
+    const data = (await readFile(join(root, item.image))).toString("base64");
+    const tool = tableLabelPointTool({
+      images: [{ mimeType: "image/png", data }],
+      instruction: item.instruction,
+      // CI runners do not install Tesseract; unit tests inject deterministic TSV.
+      // CI 运行器不安装 Tesseract；单元测试注入确定性的 TSV。
+      ocr: async () => fixtureTsv(),
+    });
+    const result = await tool.run({}, { toolCallId: item.id, signal: new AbortController().signal });
+    assert.equal(result.isError, undefined, item.id);
+    const match = /Result JSON: (\{[^\n]+\})/.exec(result.content);
+    const point = (JSON.parse(match![1]!) as { point: [number, number] }).point;
+    const [x1, y1, x2, y2] = item.bbox;
+    assert.ok(point[0] >= x1 && point[0] <= x2 && point[1] >= y1 && point[1] <= y2, `${item.id} point ${point}`);
+  }
+  t.diagnostic(`Audited ${targets.length} brutal preflight targets`);
 });
 
 test("table label resolution returns the row handle, value-row handle and named column header", () => {

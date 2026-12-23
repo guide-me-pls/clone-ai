@@ -80,7 +80,7 @@ import { logJson } from "../observability/json-log.ts";
 import { registerActiveTurnInput } from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
 import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
-import { parseTableLabelRequest, tableLabelPointTool } from "./tools/table-label-point.ts";
+import { parseTableLabelRequest, tableLabelPointTool, parseExplicitTableLabelInstruction } from "./tools/table-label-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
 const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point"]);
@@ -113,7 +113,11 @@ export function imagePointReplyRequested(text: string): boolean {
 
 /** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
 export function shouldAutoResolveTableLabel(text: string): boolean {
-  return parseTableLabelRequest(text) !== undefined && parseTableCellReference(text) === undefined;
+  const marked = /\bFind:\s*([\s\S]*?)(?:\.\s+You may call\b|\.\s+For an entire\b|\.\s+Reply with\b|$)/.exec(text);
+  const candidates = marked === null ? [text] : [marked[1]!.trim(), text];
+  return candidates.some((candidate) =>
+    parseExplicitTableLabelInstruction(candidate) !== undefined
+    && parseTableCellReference(candidate) === undefined);
 }
 
 export interface ImagePointGuard {

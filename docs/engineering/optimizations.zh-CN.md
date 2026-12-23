@@ -592,6 +592,68 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+- **目标 / 假设：** Companion server 不应在每次轮询都新开 journal Store、逐行读取并重放整本 journal。UI 每 3 秒刷新约十几个接口，macOS App 每 5 秒探活 `/api/health`；journal 增长后，每次轮询都会分配数千个解析后的 payload，进程堆随之上涨。一份共享增量视图应让轮询变便宜，并让 RSS 不再随 journal 增长。
+- **取舍：** [Companion HTTP 读取共享一份增量运行时视图](../architecture/trade-offs.zh-CN.md#2026-12-22--companion-http-读取共享一份增量运行时视图)。
+- **变更：** 新增 `src/core/runtime-view-cache.ts`，保留最近的事件列表与投影，用 `journal.listSince(sequence)` 增量刷新、合并并发读取、只通过 `reduceEvent` 并入新事件；无变化时返回同一对象且不重放。`src/companion-server.ts` 从共享 assembly journal 创建一份 `RuntimeViewCache`，并让 `/api/dashboard`、`/api/sessions/:id`（GET 与删除检查）、`/api/approvals/pending|requested`、`/api/situation`、`/api/health`、`/api/authority/decisions`、记忆详情、提示词快照以及启动时的坏案例种子改走该视图；`/api/runs/:id/trace` 保留原始读取，使残缺合成事件仍可显示；`/api/health` 在报 503 前回退一次全新 `journal.list()`。`src/main-agent/situation-briefing.ts` 接受预加载事件（`BriefingInput.events`）并把 `renderRecentWork` 放宽为只读数组。`apps/desktop/ui/app.js` 在 `renderWhatsApp`、`renderMemoryCandidates`、`renderComputerUseHud`、侧栏计数与顶栏 `setTopbar` 未变化时跳过 DOM 重写。
+- **Eval：** `node --experimental-strip-types --test test/runtime-view-cache.test.ts` → **5/5**（无变化复用不重放、增量并入、并发合并、JSONL 回退、跨连接新鲜度）；companion + situation 套件 → **126/126**；UI 结构/壳层/本地化/HUD 测试 → **61/61**；`npm run typecheck`；完整 `npm test` → **1797/1797**；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。
+- **Benchmark run：** 无 Provider、无模型。在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 **3,740** 与 **7,990** 条事件，macOS arm64 M5 Pro，Node 26.8.1。方法与原始输出：`.clone-ai/benchmark/perf-20261222/`：10 轮预热；25 次串行单接口调用取中位；12 次调用的刷新轮（UI 的 11 个接口 + 选中会话并行）取 20 次中位；用 `ps -o rss` 在预热后、130 次 `GET /api/dashboard` 后与静置 10 秒后读 RSS；UI DOM 变更用无头 Chrome 的 `MutationObserver` 统计 7 秒（两次刷新）。
+
+  | 指标 | 3,740 条事件 前 → 后 | 7,990 条事件 前 → 后 |
+  | --- | --- | --- |
+  | `/api/dashboard` 中位 | 13.17 → 2.37 ms | 47.82 → 3.30 ms |
+  | `/api/situation` 中位 | 7.80 → 3.54 ms | 15.71 → 5.45 ms |
+  | `/api/health` 中位 | 5.98 → 1.56 ms | 11.35 → 1.58 ms |
+  | `/api/sessions/:id` 中位 | 12.05 → 1.80 ms | 46.51 → 1.76 ms |
+  | 12 接口刷新轮 | 35.58 → 10.10 ms | 115.01 → 12.75 ms |
+  | 预热后 RSS | 240.7 → 197.0 MB | 357.2 → 213.2 MB |
+  | 130 次 dashboard 后 RSS | 304.2 → 200.8 MB | 260.0 → 219.1 MB |
+  | 静置 10 秒后 RSS | 278.1 → 100.1 MB | 257.8 → 145.5 MB |
+  | UI DOM 变更 / 7 秒 | 30 → 0（0 异常） | — |
+
+  改动前实测的本机 live sidecar：静止 53.7 MB RSS → 130 次 `GET /api/dashboard` 后 **156.4 MB**，静置 10 秒不降。
+- **执行链路：** 用 `ps`/`top` 与带本机 companion 令牌的 curl 剖析运行中的 sidecar；把增长定位到 `loadRuntimeView`、`/api/health`、`/api/situation`（`compileBriefing`）与 `/api/sessions/:id` 的每请求 `createJournalStore`/`journal.list()`；写取舍；实现 `RuntimeViewCache` 与单测；接入 companion 处理函数；第一版也把 `/api/runs/:id/trace` 接入缓存，因合成 trace 事件无法归约导致 `companion-coverage` 失败——把 trace 恢复为原始读取并给 health 加回退；用无头 Chrome 统计 DOM 变更（30 → 0）后加 UI 渲染守卫；生成 3,740 与 7,990 条事件的 journal 对照测量两个运行时；跑聚焦与完整测试。
+- **优点：** 轮询成本不再随 journal 长度增长：约 8,000 条事件时刷新轮快约 9×，`/api/sessions/:id` 快约 26×；RSS 不再随每次轮询上涨，静置占用下降约 64%（3,740 条事件）；因为 `listSince` 仍查库，事件新鲜度与响应结构不变。
+- **不足 / 下次：** 缓存常驻事件列表（3,740 条事件比空库多约 40 MB；静置 RSS 仍约 100–145 MB，主要是 Node 运行时）。`/api/situation` 每次仍遍历全部事件（3.5–5.5 ms），可复用增量个人状态投影。UI 仍每 3 秒轮询 12 个接口；为不使任务更新显得滞后，未改批量或自适应间隔。测量是单机合成数据，没有 CI 性能门禁。
+- **可推翻条件：** 见取舍条目：如果消费方会原地修改共享数组，或需要不经 Store 查询的新鲜度，则回退。
+
+### 2026-12-22 —— 派生存储有保留策略与清扫器
+
+- **目标 / 假设：** 给 clone home 的磁盘占用设上限。持久数据（Journal、记忆、配置、审计）必须保留，但派生数据（工作区检查点、提示词快照、失败轨迹、日志）不能无限累积；工作区检查点此前完全没有清理机制，达到 505 MB。
+- **取舍：** [派生运行时数据有保留策略与可清扫的存储报告](../architecture/trade-offs.zh-CN.md#2026-12-22--派生运行时数据有保留策略与可清扫的存储报告)。
+- **变更：** 新增 `src/storage/storage-governance.ts`（`DEFAULT_STORAGE_POLICY`、`resolveStoragePolicy`、`resolveStorageSweepInterval`、`inspectStorage`、`activeCheckpointLocators`、`governStorage`：超过 7 天或超过最新 20 份的 checkpoint 对——被非终态 Run 引用时保护；提示词快照上限 200；失败轨迹上限 100；`companion.log` 超 5 MB copy-truncate；`workspace-history` 调用 `pruneWorkspaceLedger`；结果写入 `storage-governance.json`）。`src/companion-server.ts` 新增 `GET /api/storage`、`POST /api/storage/sweep` 与后台清扫（启动后 30 秒首轮，之后每 6 小时，unref 并在 close 时等待）。`scripts/storage-governance.mjs`（`npm run storage -- report|sweep [--dry-run]`）与 `docs/usage/storage-governance.md` 及中文版说明用法。
+- **Eval：** `node --experimental-strip-types --test test/storage-governance.test.ts` → **7/7**（盘点、活动 Run 引用保护、dry-run、删除+上限+日志轮转+持久化结果、环境策略、数量上限、鉴权 API）；完整 `npm test` → **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。在真实 `~/.clone` 上运行：报告 687.8 MB（字节和；`du -sh` 733 MB），dry-run 提出 4 个 checkpoint / **469.8 MB**，真实清扫回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；`journal.sqlite3`（2.7 MB）、`workspace-history`（179.1 MB）与配置/记忆未受影响。
+- **Benchmark run：** 无 Provider、无模型。测试套件中的确定性文件系统夹具 + 对所有者 clone home 的一次真实清扫；前后数字如上，持久化结果在 `~/.clone/storage-governance.json`。
+- **执行链路：** 用 `du -sh` 盘点 `~/.clone`；发现 `checkpoints/` **505 MB**（四份 2026-11-18 的 120–144 MB 全量工作区副本，所属 Run 都已终态 `failed`）、`workspace-history/` 188 MB（已有 90 天保留）、`branch-backups/` 32 MB 历史遗留；确认 `JsonWorkspaceCheckpointStore.save` 没有清理；写取舍；实现模块与测试；测试发现并修复 `scanCheckpoints` 的合并 bug（`.files` 目录排在 `.json` 之前时覆盖了 map 条目，导致 `.files` 目录残留）；接入 API、定时器与 CLI；先在真实 clone home 上 dry-run 再清扫；写使用文档与本日志。
+- **优点：** 立即回收 469.8 MB 陈旧派生数据；永不删除 Journal、记忆、配置、审计账本或回合记录；保护非终态 Run 的 checkpoint；同一策略可通过 CLI、鉴权 HTTP 端点与守护进程定时器使用；删除前可 dry-run。
+- **不足 / 下次：** `workspace-history`（179 MB）与遗留 `branch-backups/`（32 MB）仅报告。checkpoint 年龄按文件系统 mtime 计算，若恢复操作重写了 mtime 会推迟清理。尚无面向所有者的 UI 面板——可见性目前来自 CLI/API 报告。`storage-governance.json` 本身很小且不受治理。
+- **可推翻条件：** 见取舍条目：若恢复需要更旧的 checkpoint，提高保留或保护；若自动清扫删掉了需要的数据，改为只读报告。
+
+### 2026-12-23 —— 封闭 OCR 单元测试修复无 Tesseract 的 CI
+
+- **目标 / 假设：** 单元测试不能依赖可选的宿主二进制。通过已有的 `ocr` 选项注入 TSV，使 `table-label-point.test.ts` 在 macOS 和 GitHub Ubuntu 上表现一致。
+- **取舍：** [单元测试注入 OCR fixture，不依赖系统 Tesseract](../architecture/trade-offs.zh-CN.md#2026-12-23--单元测试注入-ocr-fixture不依赖系统-tesseract)。
+- **变更：** 在预检审计测试的 `tableLabelPointTool` 调用中传入 `ocr: async () => fixtureTsv()`。
+- **Eval：** `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract node --experimental-strip-types --test test/table-label-point.test.ts` → **6/6**；GitHub Actions CI 在 PR #63 与 PR #65 上验证。
+- **Benchmark run：** 不适用。三个目标题的真实 Tesseract 证据记录在上一条标签预检日志中。
+- **执行链路：** 读取 GitHub Actions 失败日志（run `51224965246` 与 `51226364538`），看到未注入适配器的调用返回 `result.isError === true`，注入 `fixtureTsv()`，并用无效 `CLONE_AI_TESSERACT_BIN` 验证。
+- **优点：** 恢复 CI，不改变生产 OCR 行为，也不在 CI 安装额外包。
+- **缺点 / 下次：** 后续新增 OCR 测试必须传入 `ocr` 适配器，或在显式请求 `live-ocr` 时才走真实二进制。
+- **推翻条件：** 单元测试保持封闭；真实 OCR 检查放到独立的标记 CI 任务。
+
+### 2026-12-23 —— 严格表格预检消除 13 个上游误触发
+
+- **目标 / 假设：** 自动预检受确定性坐标闸门保护，任何误触发的非表格 prompt 都会拿到不可恢复的错误坐标。把预检收窄到显式标签语法，应消除非表格假阳性并保留真正的表格标签题。
+- **取舍：** [电子表格标签预检要求显式表格语法](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法)。
+- **变更：** 新增 `parseExplicitTableLabelInstruction` 专供自动预检，先提取 `Find:` 目标短语再匹配，并排除显式单元格引用。把 `parseTableCellReference` 收窄为列字母必须大写，修复 `column A is 42` 被解析为 `IS42`（IS 列 42 行）的真实 bug。模型显式调用 `table_label_point` 的参数解析保持不变。
+- **Eval：** `node --experimental-strip-types --test test/table-label-point.test.ts test/table-cell-point.test.ts test/view-image.test.ts` 通过；完整 `npm test` → **1813/1813**；`npm run typecheck`、`lint:tests`（223 文件）、`gate` 全部通过。
+- **Benchmark run：** 对全部 **564** 条上游 OSWorld-G 指令做确定性审计：修复前 **13** 条非表格匹配（`blue column`、`column of the 31st row`、`middle of row 2`、`Insert Column Break` 等）；修复后 **3** 条，全部是真实表格标签题。真实 Tesseract 在 brutal 目标题上返回未改标注框内的点。本次是守卫范围收紧，不需要模型打分运行。
+- **执行链路：** 在 564 条上游指令上审计预检正则，追踪 `column A is 42` 到 `parseTableCellReference` 匹配了 `IS 42`，先写回归断言，再加显式语法解析与负例 prompt 测试，最后跑完整质量门。
+- **优点：** 消除色板/图表/菜单/版式 prompt 上必然出错的预检，同时修复了自然语言 “is 42” 的单元格解析 bug。
+- **缺点 / 下次：** 严格预检覆盖常见中英文标签形式；不常见措辞仍靠模型主动调用工具（工具一旦成功仍有后置坐标守卫）。
+- **推翻条件：** 只有标注 benchmark 展示漏掉的显式表格标签措辞，且候选模式在留出指令语料上无误预检时，才扩宽语法。
+
 ### 2026-12-22 —— 确定性电子表格标签把 brutal grounding 从 16/20 提升到 17/20
 
 - **目标 / 假设：** 整行/整列选择与具名列标题应由电子表格已印出的标签决定，而不是模型注意力。显式非单元格标签请求可以在模型前运行本地 OCR；其坐标应在图片回合剩余时间内保持最终答案。
@@ -723,44 +785,6 @@
 - **优点：** 首次命中从 55% 到 100%，尝试级从 50% 到 97.5%，格式无回退；原始单轮模式保持可用且无工具；工具只读、只在内存中、最多三次裁剪；裁剪历史去重让每次 Provider 请求只带一张裁剪图而不是累积数 MB。
 - **缺点 / 下次：** repeat=2 仍有一次尝试失败，模型用满三次裁剪时尾部延迟可达 68 秒；裁剪目前仅支持 PNG，JPEG/WebP 仍只能看整图或等待后续解码器；20 题是开发切片，下一步应扩展 holdout 与视觉导航任务，而不是假设其他套件也已饱和。
 - **推翻条件：** 见取舍条目；如果模型不再使用 `view_image`、延迟/成本超过通过率收益、Provider 提供无需裁剪的高分辨率输入，或工具结果图片不可用，就移除或收窄该工具。
-
-### 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
-
-- **目标 / 假设：** Companion server 不应在每次轮询都新开 journal Store、逐行读取并重放整本 journal。UI 每 3 秒刷新约十几个接口，macOS App 每 5 秒探活 `/api/health`；journal 增长后，每次轮询都会分配数千个解析后的 payload，进程堆随之上涨。一份共享增量视图应让轮询变便宜，并让 RSS 不再随 journal 增长。
-- **取舍：** [Companion HTTP 读取共享一份增量运行时视图](../architecture/trade-offs.zh-CN.md#2026-12-22--companion-http-读取共享一份增量运行时视图)。
-- **变更：** 新增 `src/core/runtime-view-cache.ts`，保留最近的事件列表与投影，用 `journal.listSince(sequence)` 增量刷新、合并并发读取、只通过 `reduceEvent` 并入新事件；无变化时返回同一对象且不重放。`src/companion-server.ts` 从共享 assembly journal 创建一份 `RuntimeViewCache`，并让 `/api/dashboard`、`/api/sessions/:id`（GET 与删除检查）、`/api/approvals/pending|requested`、`/api/situation`、`/api/health`、`/api/authority/decisions`、记忆详情、提示词快照以及启动时的坏案例种子改走该视图；`/api/runs/:id/trace` 保留原始读取，使残缺合成事件仍可显示；`/api/health` 在报 503 前回退一次全新 `journal.list()`。`src/main-agent/situation-briefing.ts` 接受预加载事件（`BriefingInput.events`）并把 `renderRecentWork` 放宽为只读数组。`apps/desktop/ui/app.js` 在 `renderWhatsApp`、`renderMemoryCandidates`、`renderComputerUseHud`、侧栏计数与顶栏 `setTopbar` 未变化时跳过 DOM 重写。
-- **Eval：** `node --experimental-strip-types --test test/runtime-view-cache.test.ts` → **5/5**（无变化复用不重放、增量并入、并发合并、JSONL 回退、跨连接新鲜度）；companion + situation 套件 → **126/126**；UI 结构/壳层/本地化/HUD 测试 → **61/61**；`npm run typecheck`；完整 `npm test` → **1797/1797**；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。
-- **Benchmark run：** 无 Provider、无模型。在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 **3,740** 与 **7,990** 条事件，macOS arm64 M5 Pro，Node 26.8.1。方法与原始输出：`.clone-ai/benchmark/perf-20261222/`：10 轮预热；25 次串行单接口调用取中位；12 次调用的刷新轮（UI 的 11 个接口 + 选中会话并行）取 20 次中位；用 `ps -o rss` 在预热后、130 次 `GET /api/dashboard` 后与静置 10 秒后读 RSS；UI DOM 变更用无头 Chrome 的 `MutationObserver` 统计 7 秒（两次刷新）。
-
-  | 指标 | 3,740 条事件 前 → 后 | 7,990 条事件 前 → 后 |
-  | --- | --- | --- |
-  | `/api/dashboard` 中位 | 13.17 → 2.37 ms | 47.82 → 3.30 ms |
-  | `/api/situation` 中位 | 7.80 → 3.54 ms | 15.71 → 5.45 ms |
-  | `/api/health` 中位 | 5.98 → 1.56 ms | 11.35 → 1.58 ms |
-  | `/api/sessions/:id` 中位 | 12.05 → 1.80 ms | 46.51 → 1.76 ms |
-  | 12 接口刷新轮 | 35.58 → 10.10 ms | 115.01 → 12.75 ms |
-  | 预热后 RSS | 240.7 → 197.0 MB | 357.2 → 213.2 MB |
-  | 130 次 dashboard 后 RSS | 304.2 → 200.8 MB | 260.0 → 219.1 MB |
-  | 静置 10 秒后 RSS | 278.1 → 100.1 MB | 257.8 → 145.5 MB |
-  | UI DOM 变更 / 7 秒 | 30 → 0（0 异常） | — |
-
-  改动前实测的本机 live sidecar：静止 53.7 MB RSS → 130 次 `GET /api/dashboard` 后 **156.4 MB**，静置 10 秒不降。
-- **执行链路：** 用 `ps`/`top` 与带本机 companion 令牌的 curl 剖析运行中的 sidecar；把增长定位到 `loadRuntimeView`、`/api/health`、`/api/situation`（`compileBriefing`）与 `/api/sessions/:id` 的每请求 `createJournalStore`/`journal.list()`；写取舍；实现 `RuntimeViewCache` 与单测；接入 companion 处理函数；第一版也把 `/api/runs/:id/trace` 接入缓存，因合成 trace 事件无法归约导致 `companion-coverage` 失败——把 trace 恢复为原始读取并给 health 加回退；用无头 Chrome 统计 DOM 变更（30 → 0）后加 UI 渲染守卫；生成 3,740 与 7,990 条事件的 journal 对照测量两个运行时；跑聚焦与完整测试。
-- **优点：** 轮询成本不再随 journal 长度增长：约 8,000 条事件时刷新轮快约 9×，`/api/sessions/:id` 快约 26×；RSS 不再随每次轮询上涨，静置占用下降约 64%（3,740 条事件）；因为 `listSince` 仍查库，事件新鲜度与响应结构不变。
-- **不足 / 下次：** 缓存常驻事件列表（3,740 条事件比空库多约 40 MB；静置 RSS 仍约 100–145 MB，主要是 Node 运行时）。`/api/situation` 每次仍遍历全部事件（3.5–5.5 ms），可复用增量个人状态投影。UI 仍每 3 秒轮询 12 个接口；为不使任务更新显得滞后，未改批量或自适应间隔。测量是单机合成数据，没有 CI 性能门禁。
-- **可推翻条件：** 见取舍条目：如果消费方会原地修改共享数组，或需要不经 Store 查询的新鲜度，则回退。
-
-### 2026-12-22 —— 派生存储有保留策略与清扫器
-
-- **目标 / 假设：** 给 clone home 的磁盘占用设上限。持久数据（Journal、记忆、配置、审计）必须保留，但派生数据（工作区检查点、提示词快照、失败轨迹、日志）不能无限累积；工作区检查点此前完全没有清理机制，达到 505 MB。
-- **取舍：** [派生运行时数据有保留策略与可清扫的存储报告](../architecture/trade-offs.zh-CN.md#2026-12-22--派生运行时数据有保留策略与可清扫的存储报告)。
-- **变更：** 新增 `src/storage/storage-governance.ts`（`DEFAULT_STORAGE_POLICY`、`resolveStoragePolicy`、`resolveStorageSweepInterval`、`inspectStorage`、`activeCheckpointLocators`、`governStorage`：超过 7 天或超过最新 20 份的 checkpoint 对——被非终态 Run 引用时保护；提示词快照上限 200；失败轨迹上限 100；`companion.log` 超 5 MB copy-truncate；`workspace-history` 调用 `pruneWorkspaceLedger`；结果写入 `storage-governance.json`）。`src/companion-server.ts` 新增 `GET /api/storage`、`POST /api/storage/sweep` 与后台清扫（启动后 30 秒首轮，之后每 6 小时，unref 并在 close 时等待）。`scripts/storage-governance.mjs`（`npm run storage -- report|sweep [--dry-run]`）与 `docs/usage/storage-governance.md` 及中文版说明用法。
-- **Eval：** `node --experimental-strip-types --test test/storage-governance.test.ts` → **7/7**（盘点、活动 Run 引用保护、dry-run、删除+上限+日志轮转+持久化结果、环境策略、数量上限、鉴权 API）；完整 `npm test` → **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。在真实 `~/.clone` 上运行：报告 687.8 MB（字节和；`du -sh` 733 MB），dry-run 提出 4 个 checkpoint / **469.8 MB**，真实清扫回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；`journal.sqlite3`（2.7 MB）、`workspace-history`（179.1 MB）与配置/记忆未受影响。
-- **Benchmark run：** 无 Provider、无模型。测试套件中的确定性文件系统夹具 + 对所有者 clone home 的一次真实清扫；前后数字如上，持久化结果在 `~/.clone/storage-governance.json`。
-- **执行链路：** 用 `du -sh` 盘点 `~/.clone`；发现 `checkpoints/` **505 MB**（四份 2026-11-18 的 120–144 MB 全量工作区副本，所属 Run 都已终态 `failed`）、`workspace-history/` 188 MB（已有 90 天保留）、`branch-backups/` 32 MB 历史遗留；确认 `JsonWorkspaceCheckpointStore.save` 没有清理；写取舍；实现模块与测试；测试发现并修复 `scanCheckpoints` 的合并 bug（`.files` 目录排在 `.json` 之前时覆盖了 map 条目，导致 `.files` 目录残留）；接入 API、定时器与 CLI；先在真实 clone home 上 dry-run 再清扫；写使用文档与本日志。
-- **优点：** 立即回收 469.8 MB 陈旧派生数据；永不删除 Journal、记忆、配置、审计账本或回合记录；保护非终态 Run 的 checkpoint；同一策略可通过 CLI、鉴权 HTTP 端点与守护进程定时器使用；删除前可 dry-run。
-- **不足 / 下次：** `workspace-history`（179 MB）与遗留 `branch-backups/`（32 MB）仅报告。checkpoint 年龄按文件系统 mtime 计算，若恢复操作重写了 mtime 会推迟清理。尚无面向所有者的 UI 面板——可见性目前来自 CLI/API 报告。`storage-governance.json` 本身很小且不受治理。
-- **可推翻条件：** 见取舍条目：若恢复需要更旧的 checkpoint，提高保留或保护；若自动清扫删掉了需要的数据，改为只读报告。
 
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 

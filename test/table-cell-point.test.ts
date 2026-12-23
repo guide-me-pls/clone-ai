@@ -51,6 +51,7 @@ test("table OCR resolves I27 from labels and interpolates the missing column", (
   assert.deepEqual(resolution.point, [814, 769]);
   assert.equal(resolution.nextRowToken?.text, "28");
   assert.ok(resolution.headerSlope > 70 && resolution.headerSlope < 85);
+  assert.equal(parseTableCellReference("Select the row where the value in column A is 42"), undefined);
 });
 
 test("table_cell_point returns the resolved OCR point and falls back with an OCR error", async () => {

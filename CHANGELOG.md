@@ -459,6 +459,70 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Companion polls share one incremental journal view; idle UI skips redundant DOM rewrites
+
+The companion server now serves `/api/dashboard`, `/api/sessions/:id`,
+`/api/situation`, `/api/health`, approval checks and related reads from one
+incrementally refreshed `RuntimeViewCache` (new events via `journal.listSince`)
+instead of opening a journal store and replaying the whole journal per request.
+On 3,740/7,990-event journals the 12-call UI refresh round fell from
+35.6/115.0 ms to 10.1/12.8 ms, `/api/sessions/:id` from 12.1/46.5 ms to
+1.8/1.8 ms, and RSS after 130 dashboard polls from 304/260 MB to 201/219 MB
+(idle: 278/258 MB to 100/146 MB). The UI skips DOM rewrites for unchanged
+WhatsApp status, memory candidates, the computer-use HUD, the sidebar count and the session topbar
+(30 → 0 DOM mutations in 7 s of background polling).
+
+### Companion 轮询共享一份增量 journal 视图；空闲 UI 跳过无变化的 DOM 重写
+
+Companion server 现在从一份增量刷新的 `RuntimeViewCache`（新事件用 `journal.listSince`
+读取）提供 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批
+检查等读取，不再每个请求都新开 journal Store 并重放整本 journal。在 3,740/7,990 条事件的
+journal 上，12 接口刷新轮从 35.6/115.0 ms 降到 10.1/12.8 ms，`/api/sessions/:id` 从
+12.1/46.5 ms 降到 1.8/1.8 ms，130 次 dashboard 轮询后的 RSS 从 304/260 MB 降到
+201/219 MB（静置：278/258 MB → 100/146 MB）。UI 在 WhatsApp 状态、记忆候选、电脑操作
+HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 0 次）。
+
+### Derived storage has a retention policy, a sweep and a report
+
+Workspace checkpoints are pruned when older than 7 days or beyond the newest
+20 (checkpoints referenced by non-terminal runs are always kept); prompt
+snapshots are capped at 200 files, failed traces at 100, and `companion.log`
+is truncated past 5 MB keeping a `.1` tail. `workspace-history` uses its
+existing 90-day retention. The Journal, memory, config, audit and turn records
+are never deleted. `GET /api/storage`, `POST /api/storage/sweep`, a 6-hour
+daemon sweep and `npm run storage -- report|sweep [--dry-run]` expose the
+report and the sweep. On the owner's clone home this reclaimed 469.8 MB
+(733 MB → 228 MB).
+
+### 派生存储有保留策略、清扫与报告
+
+工作区检查点超过 7 天或超出最新 20 份即清理（被非终态 Run 引用的始终保留）；提示词快照
+上限 200 个文件，失败轨迹上限 100 项，`companion.log` 超过 5 MB 时截断并保留 `.1` 尾部；
+`workspace-history` 沿用现有 90 天保留。Journal、记忆、配置、审计与回合记录永不删除。
+`GET /api/storage`、`POST /api/storage/sweep`、每 6 小时的守护进程清扫以及
+`npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
+回收 469.8 MB（733 MB → 228 MB）。
+
+### Spreadsheet label preflight avoids non-table requests
+
+`shouldAutoResolveTableLabel` now uses strict spreadsheet-label syntax and
+extracts the target instruction before parsing. Auditing all 564 upstream
+OSWorld-G instructions drops false preflights from **13 to 0**, leaving only 3
+genuine row/column-label tasks. Cell references now require uppercase column
+letters so phrases such as `column A is 42` no longer parse as `IS42`.
+
+### 电子表格标签预检不再误触非表格请求
+
+Unit tests for `table_label_point` now inject OCR TSV fixtures instead of
+calling a system `tesseract` binary, fixing CI on runners without Tesseract.
+
+`table_label_point` 的单元测试改为注入 OCR TSV fixture，不再调用系统 `tesseract`
+二进制，修复未安装 Tesseract 的 CI 环境。
+
+`shouldAutoResolveTableLabel` 改用严格的表格标签语法并先提取目标指令。对全部 564 条
+上游 OSWorld-G 指令审计后，误预检从 **13 降为 0**，只保留 3 道真实行列标签题。单元格
+引用现在要求大写列字母，`column A is 42` 不再被误读成 `IS42`。
+
 ### Deterministic spreadsheet labels raise brutal grounding to 17/20
 
 Added an opt-in `table_label_point` tool for whole-row/column selection,
@@ -602,50 +666,6 @@ stops offering the tool after three crops. The grounding benchmark adds
 像素精确映射的有界放大图，在 Provider 链路上只保留最新裁剪图，并在三次裁剪后不再提供
 该工具。Grounding 基准增加 `--image-tools`（repeat 2 首次命中 20/20、尝试 39/40，之前
 为 11/20、20/40），默认单轮模式仍保持无工具。
-
-### Companion polls share one incremental journal view; idle UI skips redundant DOM rewrites
-
-The companion server now serves `/api/dashboard`, `/api/sessions/:id`,
-`/api/situation`, `/api/health`, approval checks and related reads from one
-incrementally refreshed `RuntimeViewCache` (new events via `journal.listSince`)
-instead of opening a journal store and replaying the whole journal per request.
-On 3,740/7,990-event journals the 12-call UI refresh round fell from
-35.6/115.0 ms to 10.1/12.8 ms, `/api/sessions/:id` from 12.1/46.5 ms to
-1.8/1.8 ms, and RSS after 130 dashboard polls from 304/260 MB to 201/219 MB
-(idle: 278/258 MB to 100/146 MB). The UI skips DOM rewrites for unchanged
-WhatsApp status, memory candidates, the computer-use HUD, the sidebar count and the session topbar
-(30 → 0 DOM mutations in 7 s of background polling).
-
-### Companion 轮询共享一份增量 journal 视图；空闲 UI 跳过无变化的 DOM 重写
-
-Companion server 现在从一份增量刷新的 `RuntimeViewCache`（新事件用 `journal.listSince`
-读取）提供 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批
-检查等读取，不再每个请求都新开 journal Store 并重放整本 journal。在 3,740/7,990 条事件的
-journal 上，12 接口刷新轮从 35.6/115.0 ms 降到 10.1/12.8 ms，`/api/sessions/:id` 从
-12.1/46.5 ms 降到 1.8/1.8 ms，130 次 dashboard 轮询后的 RSS 从 304/260 MB 降到
-201/219 MB（静置：278/258 MB → 100/146 MB）。UI 在 WhatsApp 状态、记忆候选、电脑操作
-HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 0 次）。
-
-### Derived storage has a retention policy, a sweep and a report
-
-Workspace checkpoints are pruned when older than 7 days or beyond the newest
-20 (checkpoints referenced by non-terminal runs are always kept); prompt
-snapshots are capped at 200 files, failed traces at 100, and `companion.log`
-is truncated past 5 MB keeping a `.1` tail. `workspace-history` uses its
-existing 90-day retention. The Journal, memory, config, audit and turn records
-are never deleted. `GET /api/storage`, `POST /api/storage/sweep`, a 6-hour
-daemon sweep and `npm run storage -- report|sweep [--dry-run]` expose the
-report and the sweep. On the owner's clone home this reclaimed 469.8 MB
-(733 MB → 228 MB).
-
-### 派生存储有保留策略、清扫与报告
-
-工作区检查点超过 7 天或超出最新 20 份即清理（被非终态 Run 引用的始终保留）；提示词快照
-上限 200 个文件，失败轨迹上限 100 项，`companion.log` 超过 5 MB 时截断并保留 `.1` 尾部；
-`workspace-history` 沿用现有 90 天保留。Journal、记忆、配置、审计与回合记录永不删除。
-`GET /api/storage`、`POST /api/storage/sweep`、每 6 小时的守护进程清扫以及
-`npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
-回收 469.8 MB（733 MB → 228 MB）。
 
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
