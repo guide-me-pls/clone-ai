@@ -50,7 +50,7 @@ export interface MergeSuggestion extends Suggestion {
 
 /** Signals that two statements describe different values of the same thing, so a merge would pick one silently. 表示两条陈述描述同一事物的不同取值——合并会静默选中其中一个。 */
 const DIFFERENT_VALUE_SIGNALS: readonly RegExp[] = [
-  /改成|改为|改到|不再|取代|替换|changed? to|instead of|no longer/i,
+  /改成|改为|改到|更正|纠正|重命名|废弃|退役|取代|替换|不再|changed? to|instead of|no longer|correction|corrected|renamed|obsolete|retired|superseded|replaced/i,
 ];
 
 /**

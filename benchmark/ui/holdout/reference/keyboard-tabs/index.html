@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keyboard tabs</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  [role="tab"][aria-selected="true"] { font-weight: 700; border-bottom: 2px solid #1a56db; }
+  [role="tabpanel"] { border: 1px solid #ccc; padding: 12px; margin-top: 8px; }
+  [role="tabpanel"][hidden] { display: none; }
+</style>
+</head>
+<body>
+  <main>
+    <div role="tablist" aria-label="Sections">
+      <button role="tab" type="button" id="tab-a" aria-controls="panel-a" aria-selected="true" tabindex="0">Alpha</button>
+      <button role="tab" type="button" id="tab-b" aria-controls="panel-b" aria-selected="false" tabindex="-1">Beta</button>
+      <button role="tab" type="button" id="tab-c" aria-controls="panel-c" aria-selected="false" tabindex="-1">Gamma</button>
+    </div>
+    <section role="tabpanel" id="panel-a" aria-labelledby="tab-a">Alpha content</section>
+    <section role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden>Beta content</section>
+    <section role="tabpanel" id="panel-c" aria-labelledby="tab-c" hidden>Gamma content</section>
+  </main>
+  <script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+    function select(tab, focus) {
+      for (const candidate of tabs) {
+        const active = candidate === tab;
+        candidate.setAttribute("aria-selected", active ? "true" : "false");
+        candidate.tabIndex = active ? 0 : -1;
+        const panel = document.getElementById(candidate.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !active;
+      }
+      if (focus) tab.focus();
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => select(tab, false));
+      tab.addEventListener("keydown", (event) => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        select(tabs[next], true);
+      });
+    });
+  </script>
+</body>
+</html>

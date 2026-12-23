@@ -38,6 +38,23 @@ export interface ScriptedToolCall {
 
 export type Outcome = "pass" | "fail" | "error" | ScriptedToolCall;
 
+/**
+ * Outcomes split by the side that asks: the Main Agent, and the worker a
+ * dispatch or drained proposal starts. A shared FIFO mixes two independent
+ * conversations: a worker's follow-up request can take the Main Agent's next
+ * scripted tool call (or the reverse), so a cell passes or fails by timing.
+ *
+ * 按提问方拆开的结果：Main Agent，以及派发或排空提案所启动的 Worker。共享 FIFO
+ * 会把两段独立对话混在一起：Worker 的后续请求可能拿走 Main Agent 下一个脚本化
+ * 工具调用（反之亦然），于是同一个格会随调度时序通过或失败。
+ */
+export interface SplitPlan {
+  main: readonly Outcome[];
+  worker: readonly Outcome[];
+}
+
+export type Plan = readonly Outcome[] | SplitPlan;
+
 /** The usage block every streamed answer ends with. 每个流式回答结尾的 usage 块。 */
 const USAGE = { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 };
 
@@ -46,12 +63,29 @@ export interface FakeEndpoint {
   /** Request bodies in arrival order. 按到达顺序排列的请求体。 */
   requests: Array<Record<string, unknown>>;
   /** Replace the plan the next requests draw from. 替换后续请求所要抽取的计划。 */
-  setPlan(plan: readonly Outcome[]): void;
+  setPlan(plan: Plan): void;
   close(): Promise<void>;
 }
 
-export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<FakeEndpoint> {
-  let queue: Outcome[] = [...plan];
+export async function startFakeEndpoint(plan: Plan = []): Promise<FakeEndpoint> {
+  let shared: Outcome[] = [];
+  let main: Outcome[] = [];
+  let worker: Outcome[] = [];
+  let split = false;
+  const setPlan = (next: Plan): void => {
+    split = !Array.isArray(next);
+    if (split) {
+      const routes = next as SplitPlan;
+      shared = [];
+      main = [...routes.main];
+      worker = [...routes.worker];
+    } else {
+      shared = [...next as readonly Outcome[]];
+      main = [];
+      worker = [];
+    }
+  };
+  setPlan(plan);
   const requests: Array<Record<string, unknown>> = [];
   const server = createServer((request, response) => {
     if (request.url !== "/v1/chat/completions") {
@@ -65,7 +99,17 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
     request.on("end", () => {
       const body = JSON.parse(raw) as Record<string, unknown>;
       requests.push(body);
-      const outcome = queue.shift() ?? "pass";
+      const messages = Array.isArray(body.messages) ? body.messages as Array<Record<string, unknown>> : [];
+      // The memory miner is an auxiliary one-message call, not either side of
+      // the cell; it must not consume a scripted worker outcome.
+      // 记忆挖掘器是单消息的辅助调用，不属于格的两侧；它不能消耗脚本化的 Worker 结果。
+      const outcome = split
+        ? body.stream === true
+          ? main.shift() ?? "pass"
+          : messages.length === 1
+            ? "pass"
+            : worker.shift() ?? "pass"
+        : shared.shift() ?? "pass";
       if (outcome === "error") {
         response.writeHead(400, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: { message: "model `fake-model` is not served by this gateway", type: "invalid_request_error" } }));
@@ -113,9 +157,7 @@ export async function startFakeEndpoint(plan: readonly Outcome[] = []): Promise<
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     requests,
-    setPlan(next: readonly Outcome[]): void {
-      queue = [...next];
-    },
+    setPlan,
     close(): Promise<void> {
       server.closeAllConnections?.();
       return new Promise<void>((resolve) => server.close(() => resolve()));
