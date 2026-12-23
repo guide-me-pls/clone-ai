@@ -9,7 +9,6 @@ const EXTERNAL_ACTION = /\b(?:git\s+(?:push|commit)|(?:deploy|publish|upload|sen
 const EXPLICIT_SOURCE_CHANGE = /\b(?:fix|repair|implement|refactor|update|edit|modify|change|patch)\s+(?:(?:the|this|that|our|existing|current|actual|local)\s+)*(?:source(?:\s+code)?|code|bug|regression|implementation|function|module|backend|frontend|parser)\b|\b(?:find|locate)\s*[,，]\s*(?:edit|fix|modify)\b|(?:修复|修改|更改|更新|交付|改动|重构|编辑|改)\s*(?:(?:实际|这个|当前|现有|本地)\s*)?(?:源代码|源码|代码|实现|函数|模块|后端|前端|缺陷|故障)|定位[、，,]\s*(?:修复|修改|编辑)/iu;
 const SOURCE_PATH = /(?:^|[\s`"'(（])(?:[\w.@~/-]+\.)?(?:[\w.@~/-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)(?=$|[\s`"')）.,，。;；:：])/iu;
 const EDIT_VERB = /\b(?:fix|edit|update|modify|refactor|change|patch|implement)\b|修改|编辑|修复|更新|更改|重构|实现/iu;
-const TEST_REQUEST = /\b(?:verify|validate|run\s+(?:the\s+)?tests?|tests?\s+(?:must\s+)?pass)\b|验证|验收|(?:运行|执行|跑)\s*(?:回归)?测试/iu;
 const SKIP_TESTS = /\b(?:do not run|don['’]t run|skip|without running)\s+(?:the\s+)?tests?\b|(?:不(?:要|用)?|无需|跳过)\s*(?:运行|执行|跑)?\s*(?:回归)?测试/iu;
 const NAMED_CHECK = /(?:^|[\s`"“])Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})(?=$|[\s`"”'。。，,；;])/giu;
 const WORKSPACE_DECLARATION = /(?:^|[\s，。；])(?:(?:project|workspace) root(?:\s+is)?|working in|work in|根目录(?:是|为)|工作区(?:是|为|在)|项目在)\s*[:：]?\s*(`[^`\n]+`|"[^"\n]+"|(?:~\/|\/|[A-Za-z]:[\\/])[^\s，。；;]+)/giu;
@@ -86,11 +85,13 @@ export function declaredSourceWorkspaces(text: string): string[] {
   }))];
 }
 
-/** Return installed checks the owner requested, with one default test check. 返回用户请求的已安装测试，支持一个默认测试。 */
+/** Return installed checks the owner requested, defaulting to the installed test check. 返回用户请求的已安装检查，默认使用已安装的测试检查。 */
 export function sourceRequestChecks(text: string, installed: readonly string[]): string[] | undefined {
   const prose = requestProse(text);
   const requested = [...new Set([...text.matchAll(NAMED_CHECK)].map((match) => match[1]!))];
   if (SKIP_TESTS.test(prose)) return requested.length === 0 ? [] : undefined;
   if (requested.length > 0) return requested.every((name) => installed.includes(name)) ? requested : undefined;
-  return TEST_REQUEST.test(prose) && installed.includes("test") ? ["test"] : [];
+  // A plain source edit still needs the installed test check, so an unverifiable
+  // patch is never accepted on prose alone. 普通源码修改仍需已安装的测试检查，避免仅凭文字就接受未经验证的补丁。
+  return installed.includes("test") ? ["test"] : [];
 }
