@@ -141,17 +141,34 @@ export function viewImageTool(options: ViewImageToolOptions): AgentToolSpec {
 /** Describe attached image dimensions and how to use view_image. 说明附件尺寸以及如何使用 view_image。 */
 export function imageAttachmentGuidance(
   images: ReadonlyArray<{ mimeType: string; data: string }>,
+  query = "",
 ): string {
   const entries = images.map((image, index) => {
     const dimensions = imageDimensions(image.data, image.mimeType);
     const kind = image.mimeType.replace(/^image\//, "").toUpperCase();
     return `${index + 1}) ${dimensions === undefined ? "unknown dimensions" : `${dimensions.width}x${dimensions.height}`} ${kind}`;
   });
-  return [
+  const semanticRules: string[] = [];
+  if (/\b(?:drag|slider|progress|seek|control bar|replay|playback|track)\b|拖动|拖拽|滑块|滑杆|进度|控制条|重播|播放条|播放控制/i.test(query)) {
+    semanticRules.push("- For a slider, progress bar or drag instruction, target the requested destination (far end, percentage position or row boundary), not the current handle. A request to replay or seek from the beginning targets the progress/seek bar's left endpoint, not the transport buttons.");
+  }
+  if (/\b(?:cursor|caret|insertion|immediately|before|after|position|place)\b|光标|插入|之前|之后|前面|后面/i.test(query)) {
+    semanticRules.push("- Follow spatial language literally: \"after/before <text>\" means the insertion gap after/before that glyph, not the glyph center.");
+  }
+  if (/(?:\b(?:row|line)\b|行|文本行|选区)/i.test(query) && /(?:\b(?:start|select|drag)\b|起点|选择|拖拽|拖动)/i.test(query)) {
+    semanticRules.push("- For a row or text-line start, target the start of its content, not the line number or outside margin.");
+  }
+  if (/\b(?:cell|row|column|sheet|spreadsheet|table|grid)\b|单元格|行|列|工作表|表格|网格/i.test(query)) {
+    semanticRules.push("- For a table cell, use the row and column headers to locate the requested cell, then target the requested corner.");
+  }
+  const lines = [
     "Image attachments in this turn:",
     ...entries,
     "- A full screenshot may be downsampled by the vision encoder. For a PNG attachment, if an icon, label, cursor target or exact coordinate is too small to resolve confidently, call view_image with the attachment index and original-pixel x, y, width and height before answering. Use focused crops, at most three in this turn; for targets smaller than about 20 px, verify with a second tight crop centered on your first estimate before answering, and answer as soon as the target is clear.",
     "- view_image returns a magnified crop and an exact display-to-original coordinate mapping. Do not answer with crop-display coordinates when the owner asked for coordinates in the original image.",
+    ...semanticRules,
+    ...(semanticRules.length === 0 ? [] : ["- Aim at the requested gap, end or corner itself; use the centre only when the instruction names a whole control."]),
     "- Do not call view_image for ordinary high-level questions that are already clear from the attached image.",
-  ].join("\n");
+  ];
+  return lines.join("\n");
 }

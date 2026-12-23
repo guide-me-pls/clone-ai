@@ -14122,3 +14122,42 @@ overfitting rather than a general image-tool improvement.
 below 20/20 hit@1, if hard-tier repeat-2 accuracy does not improve over 13/20
 and 25/40, or if tiny crops cause loop/latency regressions without accuracy
 gain. Revisit the 2:1 aspect cap if tight crops still lose target context.
+
+## 2026-12-22 — Image guidance distinguishes destinations, insertion gaps and table headers
+
+**Decision.** Add a short set of general spatial-language rules to the image
+attachment guidance: for drag/slider instructions target the requested
+destination rather than the current handle; for “after/before text” target the
+insertion gap rather than the glyph; for a text row start skip the line number
+and margin; for a table cell use the row and column headers before targeting
+the requested corner; and aim at the centre of the requested hit region.
+
+**Evidence.** With 64 px crops, the hard tier reaches 15/20 hit@1 and 32/40
+attempts, but the remaining failures are semantic: the saturation slider uses
+the current knob instead of the far-right end; “after the number 1” returns the
+digit rather than the insertion gap; a row-drag start returns the line number
+margin rather than the text start; a VLC “control bar” click returns transport
+buttons instead of the seek bar endpoint; and one I27 attempt miscounts dense
+sheet rows. These are instruction interpretation failures, not a magnification
+failure.
+
+The final query-aware rules raised hard-tier hit@1 from 15/20 to 18/20 and
+attempts from 32/40 to 34/40. Development hit@1 was 19/20 in that sample, but
+X85 (whose instruction triggers no semantic rule) passed 4/5 on both the base
+and guidance builds in a controlled 5-run A/B, so the difference is sampling
+variance rather than a causal regression. A global icon-centering rule was
+also tested and removed after it caused a 2X4 first-attempt regression.
+
+**Alternatives rejected.** (a) Put task-specific wording in the benchmark
+prompt. That overfits the hard tier and does not improve the agent on ordinary
+requests. (b) Change the ground-truth boxes. That would hide the reasoning
+error. (c) Increase crop magnification further. The 64 px change already
+improved precision; the remaining errors land on the wrong semantic element.
+(d) Ask the model to reason aloud about every image. That would add latency to
+ordinary visual questions without a measured need.
+
+**Reversal condition.** Remove or narrow the guidance if a matched A/B shows a
+repeatable regression on tasks that actually trigger a rule, if the named hard
+failures do not improve together at repeat 2, or if ordinary image answers
+become more verbose or less grounded. Do not reverse it from one noisy 20-case
+sample whose affected prompt is unchanged.

@@ -592,6 +592,21 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
+
+- **目标 / 假设：** 使用 64 px 紧裁剪后，剩余 hard 失败主要是语义而非放大不足。只在请求提到拖动/滑块、光标/前后位置、行/选区或表格单元格时注入通用空间语言规则，应改善这些控件，同时不改变无关图标题的 prompt。
+- **取舍：** [图片指引区分拖动目的地、插入间隙与表头定位](../architecture/trade-offs.zh-CN.md#2026-12-22--图片指引区分拖动目的地插入间隙与表头定位)。
+- **变更：** `imageAttachmentGuidance` 接收本回合文本，按条件追加四类通用规则：滑块/拖动/control bar 目的地、光标插入间隙、文本行起点、表格行列标题；命中这些规则时再追加“对准请求的间隙/端点/角点”。`runNativeMainAgentTurn` 传入 `options.text`。`test/view-image.test.ts` 验证普通图标题没有这些规则，而滑块、光标、行起点和表格题有。全局图标居中规则测试后因导致 2X4 开发集首轮回退而移除。
+- **Eval：** `node --experimental-strip-types --test test/view-image.test.ts` → **7/7**；完整 `npm test` → **1800/1800**；`npm run typecheck` 通过；`npm run lint:tests` → **220 files clean**；`npm run gate` → **PASS**（基线未变）。
+- **Benchmark run —— hard 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.hard.json --out /private/tmp/grounding-semantics-conditional/hard`；`clone-grounding-hard` 版本 `2026-12-22.osworld-g.hard.20`，split `hard`，20 题，repeat 2，闭区间落框 hit@1；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json`。**hit@1 18/20（90%，95% CI 0.699–0.972）**，尝试 **34/40（85.0%，CI 0.709–0.929）**，格式 **39/40（97.5%）**，全过率 **75%**，方差 **0.0775**，平均工具调用 **1.9**，工具错误 **0**，平均耗时 **13,929 ms**，p50 **8,370 ms**。一次 UWWK 尝试 180s 超时；`yovSxyKnIa-0` 两次都失败（插入点标注存在歧义）；另有一次行起点和一次极小字母尝试偏差。
+- **Benchmark run —— hard 之前：** 64 px 结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`：hit@1 **15/20（75%，CI 0.531–0.888）**，尝试 **32/40（80.0%，CI 0.652–0.895）**，格式 40/40，全过率 75%，方差 0.135，平均耗时 14,916 ms，p50 8,518 ms。
+- **Benchmark run —— 开发集之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out /private/tmp/grounding-semantics-conditional/dev`；`clone-grounding` 版本 `2026-12-21.osworld-g.20`，development split，20 题；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-14-10-909Z.json`。hit@1 **19/20（95%，CI 0.764–0.991）**，尝试 **39/40（97.5%，CI 0.871–0.996）**，格式 **40/40**，全过率 **95%**，方差 **0.011875**，平均工具调用 **1.65**，工具错误 **0**，平均耗时 **10,250 ms**，p50 **7,378 ms**。唯一失败是 X85C51OAHA-1 首次尝试。
+- **受控 X85 A/B：** 64 px 基线与查询感知版各跑 X85 五次，都是 **4/5** 命中，各有一次近失（基线 `grounding-clone-ai-2026-12-22T06-39-20-199Z.json`，指引版 `grounding-clone-ai-2026-12-22T06-40-51-095Z.json`）。X85 指令不触发任何语义规则，其 prompt 未变，因此开发集那次差异是采样波动，不是因果回退。
+- **执行链路：** 检查剩余 hard 失败和实际裁剪参数；加入条件规则后在 5 道命名失败题上试跑。通用规则在单次试跑中修复滑块与表格题，但没有修复“数字 1 之后”这种标注歧义题。全局图标居中规则让 X85 单次 5 连测提高，却导致 2X4 开发集首轮回退，因此删除。最后跑 dev/hard repeat=2 和受控 X85 A/B 得到上述数字；没有修改评分、manifest 或 raw 模式。每次运行经同一模型/网关顺序执行，约 10–15 分钟；运行器不记录精确 token/成本。
+- **优点：** hard hit@1 15/20 → 18/20，尝试 32/40 → 34/40；指引按查询条件注入，普通图标题不会多出规则；受控 X85 A/B 显示没有语义规则回退；原始单轮模式不变。
+- **缺点 / 下次：** UWWK 仍偶发 180s 超时；`yovSxyKnIa-0` 是标注歧义（框从右引号后开始，而指令说数字后），不应靠 prompt 过拟合；行起点和极小字母题仍有几像素偏差。
+- **推翻条件：** 见取舍条目；回退前必须在真正触发规则的题上做匹配 A/B。
+
 ### 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20
 
 - **目标 / 假设：** hard grounding tier 的剩余失败大多是 0.4–17 px 误差，且 `view_image` 的 320 px 最小裁剪会吞掉模型主动请求的紧区域（例如 300×60 滑块带被扩成 320×320）。保留最小 64 px 的显式裁剪，并要求对小于 20 px 的目标在首次估计后做第二次紧裁剪核验，应在不降低开发集 hit@1 的前提下提高 hard tier 准确率。
