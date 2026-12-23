@@ -86,6 +86,7 @@ import {
 import { logJson } from "../observability/json-log.ts";
 import { registerActiveTurnInput } from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
+import { tableCellPointTool } from "./tools/table-cell-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
 
@@ -471,6 +472,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   for (const error of mcp.errors) logJson("warn", "main_agent.mcp_config", { error });
   const extraTools = agentExtraTools(skillLibrary.skills, mcp.tools);
   const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
+  const tableCellTool = options.imageTools !== false && images.length > 0
+    ? tableCellPointTool({ images, instruction: options.text })
+    : undefined;
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -496,6 +500,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         label: "View Image",
         description: attachmentTool.description,
         parameters: attachmentTool.parameters,
+      }]),
+      ...(tableCellTool === undefined ? [] : [{
+        name: tableCellTool.name,
+        label: "Table Cell Point",
+        description: tableCellTool.description,
+        parameters: tableCellTool.parameters,
       }]),
     ],
     modelId: endpoint.model,
@@ -577,7 +587,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool])];
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool])];
   const contextLedger = accountContext({
     systemPrompt,
     charter: compiled.charter,

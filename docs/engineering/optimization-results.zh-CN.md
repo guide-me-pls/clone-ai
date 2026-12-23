@@ -227,6 +227,12 @@
 - **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
+## 2026-12-22 —— OCR-backed 表格单元格把 hard grounding 提升到 19/20
+
+- **主张。** 确定性的本地 OCR 表格单元格解析把 hard grounding tier 从 **18/20 hit@1（90%）**、**34/40 尝试（85%）**提升到 **19/20（95%）**、**37/40（92.5%）**；UWWK 两次都以 `[814,769]` 命中，开发集达到 **20/20 hit@1、40/40 尝试**。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json`——19/20，95% CI 0.764–0.991；尝试 37/40，CI 0.801–0.974；格式 40/40；平均 12.1s、中位 9.4s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20、34/40。开发集之后：`grounding-clone-ai-2026-12-22T09-29-28-790Z.json`——20/20、40/40、格式 40/40、工具错误 0。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
 
 - **主张。** 查询感知的空间语言指引把 hard grounding tier 从 **15/20 hit@1（75%）**、**32/40 尝试（80%）**提升到 **18/20（90%）**、**34/40（85%）**，同时不改变无关图标题的 prompt。该次开发集采样为 **19/20 hit@1**；受控 5 次 X85 A/B 中基线与指引版都是 **4/5**，因此该差异是波动，不是因果回退。

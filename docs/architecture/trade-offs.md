@@ -14161,3 +14161,39 @@ repeatable regression on tasks that actually trigger a rule, if the named hard
 failures do not improve together at repeat 2, or if ordinary image answers
 become more verbose or less grounded. Do not reverse it from one noisy 20-case
 sample whose affected prompt is unchanged.
+
+## 2026-12-22 — Spreadsheet cells use local OCR labels instead of model row counting
+
+**Decision.** Add a read-only `table_cell_point` tool for explicit spreadsheet
+cell requests. It parses a cell reference such as `I27` (or “9th column, 27th
+row”), runs the locally installed Tesseract binary over PNG bytes through
+stdin, reads row-number and column-header word boxes from TSV, fits the missing
+column labels from the recognized header sequence, and returns the cell's
+lower-right corner. OCR is optional: if the binary or labels are unavailable,
+the tool returns a clear error and the model falls back to `view_image`.
+
+**Evidence.** In `UWWK2JG13A-2`, the model repeatedly picked the wrong sheet
+region or spent its reasoning budget counting dense rows. Tesseract TSV read
+row labels `26/27/28` at x≈83 and y≈735/752/769, and headers `K/M/N/...` at
+y≈291. A linear fit recovers the missing `I` header and gives a lower-right
+corner near `[814, 769]`, inside `[807.8..816.3, 757.5..771.2]`. The OCR call
+takes under a second and uses no model tokens. The bounded visual locator
+prototype reached the same 18/20 as the existing architecture but raised p50
+from 8.4 s to 33.6 s, so deterministic label reading is the narrower tool for
+this failure mode. The final repeat-2 runs with the OCR tool reached 19/20
+hit@1 and 37/40 attempts on the hard tier (from 18/20 and 34/40), while the
+development tier reached 20/20 and 40/40.
+
+**Alternatives rejected.** (a) More row/column prompt rules. The model still
+miscounts or times out on dense sheets. (b) Multi-pass visual locator. It was
+measured and rejected for latency without a hit@1 gain. (c) Cloud OCR. It adds
+a network/data-egress surface and a service dependency. (d) Write a temporary
+image file for OCR. Feeding bytes through stdin keeps the tool attachment-only
+and avoids a path surface. (e) Make OCR mandatory. It is optional because the
+binary and language data may be absent; the visual fallback must stay usable.
+
+**Reversal condition.** Remove the tool if actual OCR produces more wrong
+table points than the visual fallback, if a representative table set has
+non-contiguous headers or missing row labels, or if the optional binary becomes
+an operational burden. Revisit the parser if another table layout needs a
+different header/row geometry model.

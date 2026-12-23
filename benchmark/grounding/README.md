@@ -53,6 +53,14 @@ intervals, parse-format rate, `toolCallRate`, `averageToolCalls`, `toolErrors`,
 `averageDurationMs`, `p50DurationMs`, per-dimension checks and pass^k
 consistency.
 
+For an explicit spreadsheet cell request (`I27`, or “9th column, 27th row”),
+Clone AI can also use `table_cell_point`. It feeds the PNG bytes to a locally
+installed Tesseract through stdin, reads row-number and column-header boxes from
+TSV, fits missing headers and returns the cell's lower-right corner. OCR is
+optional: if the binary or labels are unavailable, the tool returns a clear
+error and the model falls back to `view_image`. No temporary image, path or
+network request is created.
+
 ## Upstream sources
 
 - OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for

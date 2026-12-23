@@ -592,6 +592,20 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— OCR-backed table cells 把 hard grounding 提升到 19/20
+
+- **目标 / 假设：** 密集表格不该让视觉模型数行列。截图本身已有行号与列头；使用本地 OCR 读这些标签，可以确定性算出单元格角点，改善 UWWK 并减少长推理。
+- **取舍：** [表格单元格使用本地 OCR 标签，而不是让模型数行](../architecture/trade-offs.zh-CN.md#2026-12-22--表格单元格使用本地-ocr-标签而不是让模型数行)。
+- **变更：** 新增 `src/main-agent/tools/table-cell-point.ts`：从普通指令解析单元格引用，通过 stdin 调用 Tesseract（无临时文件或网络），解析 TSV 词框，对列头序列做线性拟合并恢复缺失列，用下一行标签确定底边，返回原图像素点。它随 image tools 启用，OCR/标签不可用时明确回退；仅为显式表格单元格广告。接入 `native-runtime.ts`，补 grounding/benchmark 双语 README 与解析/工具测试。
+- **Eval：** `node --experimental-strip-types --test test/view-image.test.ts test/table-cell-point.test.ts` → **9/9**；完整 `npm test` → **1802/1802**；`npm run typecheck` 通过；`npm run lint:tests` → **220 files clean**；`npm run gate` → **PASS**（基线未变）。
+- **Benchmark run —— hard 之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.hard.json --out benchmark/results/grounding`；`clone-grounding-hard` 版本 `2026-12-22.osworld-g.hard.20`，split `hard`，20 题，repeat 2；本机有 Tesseract；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json`。**hit@1 19/20（95%，95% CI 0.764–0.991）**，尝试 **37/40（92.5%，CI 0.801–0.974）**，格式 **40/40**，全过率 **90%**，方差 **0.056875**，平均工具调用 **1.8**，工具错误 **0**，平均耗时 **12,076 ms**，p50 **9,411 ms**。唯一首轮失败是 `yovSxyKnIa-0`（标注从 JSON 右引号后开始而指令说数字后）；UWWK 两次都通过 `table_cell_point` 的 `[814,769]`。
+- **Benchmark run —— hard 之前：** query-aware `view_image` 结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json`：hit@1 18/20（90%）、尝试 34/40（85%）、格式 39/40、全过率 75%、平均 13,929 ms、p50 8,370 ms。
+- **Benchmark run —— 开发集之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；`clone-grounding` 版本 `2026-12-21.osworld-g.20`，development split，20 题；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-29-28-790Z.json`。hit@1 **20/20（100%，CI 0.839–1.000）**，尝试 **40/40（100%，CI 0.912–1.000）**，格式 **40/40**，全过率 **100%**，方差 **0**，平均耗时 **13,305 ms**，p50 **9,167 ms**，工具错误 **0**。普通非单元格 prompt 不会触发表格工具，开发集无回退。
+- **执行链路：** 用 Tesseract TSV 在 UWWK 上找到行号 `26/27/28` 与列头 `K/M/N/...`，拟合缺失的 `I` 列并算出 `[814,769]`。实现解析器/工具，OCR 适配器可注入、执行只走 stdin；实际 UWWK 连测 3/3，然后跑完整 hard/dev repeat=2。OCR 本身 <1s 且不消耗模型 token，外层 Agent 仍按原方式推理/调工具。不创建临时图片路径或网络请求。此分支没有使用 issue #45 的 locator。
+- **优点：** UWWK 现在有确定性 OCR 证据并 3/3 通过；hard hit@1 18/20 → 19/20，尝试 34/40 → 37/40；开发集 20/20、40/40；工具错误 0。
+- **缺点 / 下次：** Tesseract 是可选依赖，另一台机器可能没有；OCR 依赖打印行号/列头和近似线性的列头。剩余 hard miss 是 yov 标注歧义，不是表格布局失败。开发集 p50 因模型波动上升，但 40/40 全过。
+- **推翻条件：** 见取舍条目；非标签化或不规则表格使用视觉回退。
+
 ### 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
 
 - **目标 / 假设：** 使用 64 px 紧裁剪后，剩余 hard 失败主要是语义而非放大不足。只在请求提到拖动/滑块、光标/前后位置、行/选区或表格单元格时注入通用空间语言规则，应改善这些控件，同时不改变无关图标题的 prompt。

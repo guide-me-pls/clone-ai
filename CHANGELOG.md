@@ -459,6 +459,20 @@ execution chain remain in the docs.
 仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
 其取舍与执行链保留在文档中。
 
+### Local OCR resolves dense spreadsheet cells and hard grounding reaches 19/20
+
+Added `table_cell_point`, an opt-in local-OCR tool for explicit cell references.
+It reads row/column labels over stdin, recovers missing headers by fitting the
+header sequence, and returns the lower-right cell corner. Hard grounding rises
+from **18/20 to 19/20 hit@1** and **34/40 to 37/40 attempts**; development is
+**20/20**.
+
+### 本地 OCR 解析密集表格单元格，hard grounding 达到 19/20
+
+新增可选的 `table_cell_point` 本地 OCR 工具，用于显式单元格引用。它通过 stdin 读取
+行号/列头，对列头序列拟合以恢复缺失列，返回单元格右下角。Hard grounding 从
+**18/20 提升到 19/20 hit@1**，尝试从 **34/40 提升到 37/40**；开发集为 **20/20**。
+
 ### Query-aware image guidance raises hard grounding to 18/20
 
 Image turns now receive general spatial-language rules only when the request
