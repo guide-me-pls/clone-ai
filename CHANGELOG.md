@@ -104,6 +104,14 @@ The Main Agent now reads owner-enabled MCP servers through the same `mcp.json` d
 
 主 Agent 现在通过与 Worker 相同的 `mcp.json` 声明读取所有者已开启的 MCP 服务器，但只暴露声明为 `read` 的工具；写入、网络与外部工具仍属于步骤工作。所有者 Hook 从 `hooks.json` 以有界子进程运行，`PreToolUse` 可以拒绝或改写输入，`PostToolUse` 是遥测且不能让工具失败。发给运行中对话的跟进会排入该回合而不是返回 409，并写入回合台账；若在最终回答期间到达，还会获得额外一个模型边界。Worker 新增 `view_image`，通过共享附件校验器打开本地 PNG、JPEG、GIF 或 WebP。已完成回合可以通过 API 与“从这里分叉”动作分叉到新对话，只复制已定型行并记录 `conversation.forked`。完整套件通过 1,821/1,821，类型检查、门禁与测试 lint 均通过。
 
+### Workers can run the workspace's tests
+
+The native worker gains `run_tests`: it runs `node --test` inside the workspace without a shell, with workspace-contained paths, a minimal environment, a hard timeout and an 8,000-character output cap. It is offered only on steps that may write and records `observation` evidence, so a test run never satisfies an artifact contract.
+
+### Worker 可以运行工作区的测试
+
+原生 worker 新增 `run_tests`：在工作区内以无 shell 方式运行 `node --test`，路径限定在工作区内、最小环境变量、硬超时、输出上限 8,000 字符。它只在允许写入的步骤提供，并把证据类型记为 `observation`，因此测试运行不会满足产物契约。
+
 ### A six-task hard tier for agent comparison
 
 `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) adds six challenge

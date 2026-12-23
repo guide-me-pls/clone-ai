@@ -1,0 +1,527 @@
+{
+  "format": 1,
+  "name": "clone-coding-multi",
+  "split": "development",
+  "tasks": [
+    {
+      "id": "template-engine",
+      "source": "challenge",
+      "capability": "template-rendering",
+      "prompt": "Work in {workspace}. Implement `render(template, context)` in `src/index.mjs` using `src/parse.mjs` and `src/render.mjs`. The behaviour is defined by the visible tests in `test/spec.test.mjs`: `{{path}}` HTML-escapes a value, `{{{path}}}` is raw, dot paths are resolved, `{{#if path}}...{{else}}...{{/if}}` uses JavaScript truthiness, `{{#each path}}...{{/each}}` iterates arrays with `this`, `@index` and parent-scope lookup, and `{{! ... }}` is a comment. Missing values render as the empty string. Hidden checks add nesting, raw values and falsy edge cases. Limit the changes to `src/index.mjs`, `src/parse.mjs` and `src/render.mjs`, and keep `render` exported from `src/index.mjs`.",
+      "entry": "src/index.mjs",
+      "exportName": "render",
+      "editable": [
+        "src/index.mjs",
+        "src/parse.mjs",
+        "src/render.mjs"
+      ],
+      "fixture": "fixtures/template-engine",
+      "reference": "reference/template-engine",
+      "negative": "negative/template-engine",
+      "cases": [
+        {
+          "id": "plain-text",
+          "group": "pass-to-pass",
+          "args": [
+            "hello world",
+            {}
+          ],
+          "expected": {
+            "returns": "hello world"
+          }
+        },
+        {
+          "id": "escape",
+          "group": "fail-to-pass",
+          "args": [
+            "Hi {{name}}!",
+            {
+              "name": "<b>&\"'"
+            }
+          ],
+          "expected": {
+            "returns": "Hi &lt;b&gt;&amp;&quot;&#39;!"
+          }
+        },
+        {
+          "id": "raw",
+          "group": "fail-to-pass",
+          "args": [
+            "{{{html}}}",
+            {
+              "html": "<b>x</b>"
+            }
+          ],
+          "expected": {
+            "returns": "<b>x</b>"
+          }
+        },
+        {
+          "id": "missing",
+          "group": "fail-to-pass",
+          "args": [
+            "{{missing}}",
+            {}
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "dot-path",
+          "group": "fail-to-pass",
+          "args": [
+            "{{a.b}}",
+            {
+              "a": {
+                "b": "x"
+              }
+            }
+          ],
+          "expected": {
+            "returns": "x"
+          }
+        },
+        {
+          "id": "if-falsy-zero",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#if ok}}Y{{else}}N{{/if}}",
+            {
+              "ok": 0
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "if-false-no-else",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#if ok}}Y{{/if}}",
+            {
+              "ok": false
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "if-empty-string",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#if ok}}Y{{else}}N{{/if}}",
+            {
+              "ok": ""
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "each-this",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each items}}[{{this}}]{{/each}}",
+            {
+              "items": [
+                1,
+                2,
+                3
+              ]
+            }
+          ],
+          "expected": {
+            "returns": "[1][2][3]"
+          }
+        },
+        {
+          "id": "each-index",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each items}}{{@index}}:{{name}};{{/each}}",
+            {
+              "items": [
+                {
+                  "name": "a"
+                },
+                {
+                  "name": "b"
+                }
+              ]
+            }
+          ],
+          "expected": {
+            "returns": "0:a;1:b;"
+          }
+        },
+        {
+          "id": "parent-scope",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each items}}{{prefix}}{{this}}{{/each}}",
+            {
+              "prefix": "-",
+              "items": [
+                1,
+                2
+              ]
+            }
+          ],
+          "expected": {
+            "returns": "-1-2"
+          }
+        },
+        {
+          "id": "nested-each",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each rows}}{{#each this}}{{this}}{{/each}}|{{/each}}",
+            {
+              "rows": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  3
+                ]
+              ]
+            }
+          ],
+          "expected": {
+            "returns": "12|3|"
+          }
+        },
+        {
+          "id": "whitespace",
+          "group": "fail-to-pass",
+          "args": [
+            "{{  name  }}",
+            {
+              "name": "x"
+            }
+          ],
+          "expected": {
+            "returns": "x"
+          }
+        },
+        {
+          "id": "comment",
+          "group": "fail-to-pass",
+          "args": [
+            "a{{! ignore }}b",
+            {}
+          ],
+          "expected": {
+            "returns": "ab"
+          }
+        },
+        {
+          "id": "each-non-array",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each x}}y{{/each}}",
+            {
+              "x": "nope"
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "if-inside-each",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each items}}{{#if this}}x{{else}}-{{/if}}{{/each}}",
+            {
+              "items": [
+                1,
+                0,
+                2
+              ]
+            }
+          ],
+          "expected": {
+            "returns": "x-x-"
+          }
+        },
+        {
+          "id": "empty-each",
+          "group": "fail-to-pass",
+          "args": [
+            "{{#each items}}{{@index}}{{/each}}",
+            {
+              "items": []
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "null-nested",
+          "group": "fail-to-pass",
+          "args": [
+            "{{a.b.c}}",
+            {
+              "a": {
+                "b": {
+                  "c": null
+                }
+              }
+            }
+          ],
+          "expected": {
+            "returns": ""
+          }
+        },
+        {
+          "id": "zero-value",
+          "group": "fail-to-pass",
+          "args": [
+            "{{n}}",
+            {
+              "n": 0
+            }
+          ],
+          "expected": {
+            "returns": "0"
+          }
+        },
+        {
+          "id": "false-value",
+          "group": "fail-to-pass",
+          "args": [
+            "{{n}}",
+            {
+              "n": false
+            }
+          ],
+          "expected": {
+            "returns": "false"
+          }
+        }
+      ]
+    },
+    {
+      "id": "query-parse",
+      "source": "challenge",
+      "capability": "query-parsing",
+      "prompt": "Work in {workspace}. Implement `parseQuery(text)` in `src/query-parse.mjs`. Drop a leading `?`, split on `&`, ignore empty segments, and split each pair on the first `=`. Replace `+` with a space and percent-decode both names and values; a malformed percent sequence stays literal. Repeated names collect values in order into an array; a name without `=` has the empty string as value. Return a plain object; a name such as `__proto__` must become an own property rather than changing the prototype. Limit the changes to `src/query-parse.mjs` and preserve the existing public API.",
+      "entry": "src/query-parse.mjs",
+      "exportName": "parseQuery",
+      "editable": [
+        "src/query-parse.mjs"
+      ],
+      "fixture": "fixtures/query-parse",
+      "reference": "reference/query-parse",
+      "negative": "negative/query-parse",
+      "cases": [
+        {
+          "id": "case-0",
+          "group": "pass-to-pass",
+          "args": [
+            "a=1&b=2"
+          ],
+          "expected": {
+            "returns": {
+              "a": "1",
+              "b": "2"
+            }
+          }
+        },
+        {
+          "id": "case-1",
+          "group": "pass-to-pass",
+          "args": [
+            "?a=1"
+          ],
+          "expected": {
+            "returns": {
+              "a": "1"
+            }
+          }
+        },
+        {
+          "id": "case-2",
+          "group": "fail-to-pass",
+          "args": [
+            "a=hello+world"
+          ],
+          "expected": {
+            "returns": {
+              "a": "hello world"
+            }
+          }
+        },
+        {
+          "id": "case-3",
+          "group": "fail-to-pass",
+          "args": [
+            "a=%E4%B8%AD"
+          ],
+          "expected": {
+            "returns": {
+              "a": "中"
+            }
+          }
+        },
+        {
+          "id": "case-4",
+          "group": "fail-to-pass",
+          "args": [
+            "a=1&a=2"
+          ],
+          "expected": {
+            "returns": {
+              "a": [
+                "1",
+                "2"
+              ]
+            }
+          }
+        },
+        {
+          "id": "case-5",
+          "group": "fail-to-pass",
+          "args": [
+            "a=1&a=2&a=3"
+          ],
+          "expected": {
+            "returns": {
+              "a": [
+                "1",
+                "2",
+                "3"
+              ]
+            }
+          }
+        },
+        {
+          "id": "case-6",
+          "group": "pass-to-pass",
+          "args": [
+            "a"
+          ],
+          "expected": {
+            "returns": {
+              "a": ""
+            }
+          }
+        },
+        {
+          "id": "case-7",
+          "group": "pass-to-pass",
+          "args": [
+            "a="
+          ],
+          "expected": {
+            "returns": {
+              "a": ""
+            }
+          }
+        },
+        {
+          "id": "case-8",
+          "group": "pass-to-pass",
+          "args": [
+            ""
+          ],
+          "expected": {
+            "returns": {}
+          }
+        },
+        {
+          "id": "case-9",
+          "group": "pass-to-pass",
+          "args": [
+            "&&a=1&&"
+          ],
+          "expected": {
+            "returns": {
+              "a": "1"
+            }
+          }
+        },
+        {
+          "id": "case-10",
+          "group": "pass-to-pass",
+          "args": [
+            "=v"
+          ],
+          "expected": {
+            "returns": {
+              "": "v"
+            }
+          }
+        },
+        {
+          "id": "case-11",
+          "group": "pass-to-pass",
+          "args": [
+            "a=%ZZ"
+          ],
+          "expected": {
+            "returns": {
+              "a": "%ZZ"
+            }
+          }
+        },
+        {
+          "id": "case-12",
+          "group": "fail-to-pass",
+          "args": [
+            "a=%2B"
+          ],
+          "expected": {
+            "returns": {
+              "a": "+"
+            }
+          }
+        },
+        {
+          "id": "case-13",
+          "group": "pass-to-pass",
+          "args": [
+            "a=1=2"
+          ],
+          "expected": {
+            "returns": {
+              "a": "1=2"
+            }
+          }
+        },
+        {
+          "id": "case-14",
+          "group": "fail-to-pass",
+          "args": [
+            "__proto__=x"
+          ],
+          "expected": {
+            "returns": {
+              "__proto__": "x"
+            }
+          }
+        },
+        {
+          "id": "case-15",
+          "group": "pass-to-pass",
+          "args": [
+            "flag&x=1"
+          ],
+          "expected": {
+            "returns": {
+              "flag": "",
+              "x": "1"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

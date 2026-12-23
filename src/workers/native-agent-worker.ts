@@ -56,6 +56,14 @@ export interface NativeToolSpec {
   /** JSON Schema for the tool input, sent to providers that use tool calling. 供使用 tool calling 的 Provider 使用的 JSON Schema。 */
   parameters?: Record<string, unknown>;
   risk: NativeToolRisk;
+  /**
+   * Evidence kind this tool produces, when it differs from the default
+   * (`artifact` for writes, `observation` for reads). A test run writes no
+   * artifact and must not satisfy an artifact contract.
+   * 该工具产出的证据类型，当它不同于默认值时使用（写为 `artifact`，读为 `observation`）。
+   * 测试运行不产出 artifact，不得满足产物契约。
+   */
+  evidenceKind?: "artifact" | "observation";
   /** Working directory of an installed integration, when one is declared. 集成配置声明的工作目录。 */
   integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
@@ -418,6 +426,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let sourceReviewRequested = false;
         let sourceContinuationRequested = false;
         let sourceCheckCorrectionRequested = false;
+        const runTestsAvailable = offered.some((tool) => tool.name === "run_tests");
+        let testsRunSinceWrite = true;
+        let testsPrompted = false;
         let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
         const wrapUpRounds = roundLimit === undefined
@@ -429,14 +440,38 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && offered.some((tool) => tool.risk === "write");
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
-            sourceWriteOccurred = true;
-            passingChecks.clear();
-            if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
-              editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
-              if (editExcerpts.length > 4) editExcerpts.shift();
-            }
-          })),
+          tools: offered.map((tool) => {
+            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
+              sourceWriteOccurred = true;
+              passingChecks.clear();
+              if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
+                editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
+                if (editExcerpts.length > 4) editExcerpts.shift();
+              }
+            });
+            const testsTool = tool.name === "write_file" || tool.name === "edit_file"
+              ? offered.find((candidate) => candidate.name === "run_tests")
+              : undefined;
+            if (testsTool === undefined) return spec;
+            const base = spec.run;
+            return {
+              ...spec,
+              run: async (input, context) => {
+                const result = await base(input, context);
+                if (result.isError === true) return result;
+                // The Kernel runs the workspace's tests itself after every
+                // successful write and hands the output back with the write
+                // result, so verification does not depend on the model
+                // choosing to call run_tests.
+                // 写成功后 Kernel 自己运行工作区测试，并把输出随写结果一起交回；验证不依赖模型
+                // 主动调用 run_tests。
+                const tests = await testsTool.run({ name: "run_tests", input: {} }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
+                testsRunSinceWrite = tests.isError !== true;
+                testsPrompted = false;
+                return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
+              },
+            };
+          }),
           messages,
           maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
@@ -466,21 +501,25 @@ export class NativeAgentWorker implements RuntimeAdapter {
               return undefined;
             },
           } : {}),
-          ...(sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined) ? {} : {
+          ...((sourceRoot === undefined || (input.step.reviewSourceChange !== true && checks === undefined)) && !runTestsAvailable ? {} : {
             beforeFinish: ({ truncated }) => {
-              if (truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
+              if (sourceRoot !== undefined && truncated && !sourceWriteOccurred && !sourceContinuationRequested) {
                 sourceContinuationRequested = true;
                 return "The previous response reached the output limit. Use the code and edit anchors already found. Make the smallest missing change with edit_file, and use short, separate calls for later corrections.";
               }
               const pendingChecks = checks?.names.filter((name) => !passingChecks.has(name)) ?? [];
-              if (!sourceCheckCorrectionRequested && pendingChecks.length > 0) {
+              if (sourceRoot !== undefined && !sourceCheckCorrectionRequested && pendingChecks.length > 0) {
                 sourceCheckCorrectionRequested = true;
                 return [
                   sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
                   ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
                 ].join("\n");
               }
-              if (!sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
+              if (runTestsAvailable && !testsRunSinceWrite && !testsPrompted) {
+                testsPrompted = true;
+                return "You changed files. Run the workspace's tests with run_tests now and fix any failures before answering.";
+              }
+              if (sourceRoot === undefined || !sourceWriteOccurred || sourceReviewRequested || input.step.reviewSourceChange !== true) return undefined;
               sourceReviewRequested = true;
               const changed = [...produced.values()].filter((item) => item.kind === "artifact").map((item) => relative(sourceRoot, item.locator));
               return [
@@ -559,6 +598,11 @@ export class NativeAgentWorker implements RuntimeAdapter {
               });
             } else if (event.type === "tool_completed") {
               push({ type: "tool_completed", toolCallId: event.toolCallId, tool: event.tool, isError: event.isError, durationMs: event.durationMs });
+              if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
+              else if ((event.tool === "write_file" || event.tool === "edit_file") && event.isError !== true) {
+                testsRunSinceWrite = false;
+                testsPrompted = false;
+              }
             }
           },
         });
@@ -716,7 +760,7 @@ function agentTool(
         // 后续成功读取或写入证明先前的缺失已不再适用。只有步骤结束时仍缺失的输入才会导致失败。
         if (path !== undefined) missingInputs.delete(normalizePath(path));
         if (path !== undefined) {
-          const kind = tool.risk === "write" ? "artifact" : "observation";
+          const kind = tool.evidenceKind ?? (tool.risk === "write" ? "artifact" : "observation");
           if (kind === "artifact" && outcome.changed !== false) sourceWrite?.(input, outcome);
           const existing = produced.get(path);
           // A write to a path that was already read is still an artifact. The
