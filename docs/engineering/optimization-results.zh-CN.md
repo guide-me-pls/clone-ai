@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 —— 滚动条轨道几何定位解决菜单自动滚动触发题
+
+- **主张。** `scrollbar_track_point` 解决了提示词规则 4 次尝试全部失败的菜单自动滚动触发题，返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，并在完整 live brutal 中以 **2/2** 通过（**19/20 hit@1，95%**），同时在其余 563 条上游 OSWorld-G 指令上零误预检。
+- **证据。** 在最新 `main` + 本分支上的完整 repeat=2：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json`——hit@1 **19/20（95%，CI 0.764–0.991）**，尝试 36/40（90%），p50 6.0 秒；`Dd5jH9nufm` 两次均为 `[395,649]`。`test/scrollbar-track-point.test.ts` 在合成 PNG 和真实截图上均通过且不依赖 Tesseract。`parseTrackTriggerDirection` 在全部 564 条上游指令中只匹配 `Dd5jH9nufm-0` 与 `Dd5jH9nufm-1`。完整 `npm test`：**2048/2048**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--菜单自动滚动触发区使用滚动条轨道几何) · [执行链路](optimizations.zh-CN.md#2026-12-23--滚动条轨道几何定位菜单自动滚动触发区)。
+
 ## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
 
 - **主张。** Clone AI 现在有一套针对自身契约、无需 Provider 的 30 题确定性套件：权限、证据、连续性、记忆与交接各 6 题，正向/负向/边界 10/10/10 均衡，覆盖 L1–L5。它报告完成率、可信完成率、越权次数与克制率；任一题失败或出现越权即非零退出。用例执行真实 Kernel 模块，护栏移除测试证明负向断言确实会失败。
@@ -258,7 +264,6 @@
 - **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
 - **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
-
 ## 2026-12-23 —— 竖向手柄检测把 brutal grounding 提升到 18/20
 
 - **主张。** 通过亮色箭头间隙配对共线中灰段的只读像素检测器，把 brutal grounding 从 **17/20 hit@1（85%）**、**33/40 尝试（82.5%）**提升到 **18/20（90%）**、**35/40（87.5%）**，两个面板手柄题从 **0/2 提升到 2/2**，且 hard/development 的手柄预检触发为 0。

@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
+
+- **Claim.** `scrollbar_track_point` resolves the menu auto-scroll trigger case that prompt rules missed **0/4 attempts**, returning `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]` and passing **2/2** in a full live brutal run (**19/20 hit@1, 95%**) with zero false preflight triggers across the other 563 upstream OSWorld-G instructions.
+- **Evidence.** Live repeat-2 run on latest `main` + this branch: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json` — hit@1 **19/20 (95%, CI 0.764–0.991)**, attempts 36/40 (90%), p50 6.0 s; `Dd5jH9nufm` `[395,649]` on both preflight and follow-up. `test/scrollbar-track-point.test.ts` passes on synthetic PNGs and the real screenshot without Tesseract. Audit of `parseTrackTriggerDirection` on all 564 upstream instructions matches only `Dd5jH9nufm-0` and `Dd5jH9nufm-1`. Full `npm test` on this branch: **2048/2048**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--menu-auto-scroll-triggers-use-scrollbar-track-geometry) · [Execution](optimizations.md#2026-12-23--scrollbar-track-geometry-resolves-menu-auto-scroll-trigger).
+
 ## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
 
 - **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
@@ -262,7 +268,6 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Claim.** A storage policy and sweep now bound derived data in the clone home. On the owner's `~/.clone` the sweep removed four checkpoints from terminal failed runs (2026-11-18), reclaiming **469.8 MB** and taking `du -sh ~/.clone` from **733 MB to 228 MB**, while keeping the Journal, memory, config, audit and turn records untouched; checkpoints of non-terminal runs are protected, and dry-run reports before deleting.
 - **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
-
 ## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
 
 - **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.

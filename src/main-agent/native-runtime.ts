@@ -82,9 +82,10 @@ import { formatQueuedInput } from "./turn-input-queue.ts";
 import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
 import { parseTableLabelRequest, tableLabelPointTool, parseExplicitTableLabelInstruction } from "./tools/table-label-point.ts";
 import { shouldAutoResolveVerticalHandle, verticalHandlePointTool } from "./tools/vertical-handle-point.ts";
+import { parseTrackTriggerDirection, scrollbarTrackPointTool } from "./tools/scrollbar-track-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
-const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point", "vertical_handle_point"]);
+const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point", "vertical_handle_point", "scrollbar_track_point"]);
 const IMAGE_POINT_TOOLS = new Set([...DETERMINISTIC_IMAGE_POINT_TOOLS, "view_image"]);
 
 /**
@@ -554,6 +555,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const verticalHandleTool = options.imageTools !== false && images.length > 0
     ? verticalHandlePointTool({ images, instruction: options.text })
     : undefined;
+  const scrollbarTrackTool = options.imageTools !== false && images.length > 0
+    ? scrollbarTrackPointTool({ images, instruction: options.text })
+    : undefined;
   const imagePointGuard = imagePointGuardHooks();
   if (
     tableLabelTool !== undefined
@@ -575,6 +579,17 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       );
       const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
       if (point !== undefined) imagePointGuard.record(point, "vertical_handle_point");
+    }
+  }
+  if (imagePointGuard.finalPoint() === undefined && scrollbarTrackTool !== undefined) {
+    const direction = parseTrackTriggerDirection(requestedVisualTarget(options.text));
+    if (direction !== undefined) {
+      const automatic = await scrollbarTrackTool.run(
+        { direction },
+        { toolCallId: "auto-scrollbar-track", signal: options.signal ?? new AbortController().signal },
+      );
+      const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+      if (point !== undefined) imagePointGuard.record(point, "scrollbar_track_point");
     }
   }
   const listing = skillListing(skillLibrary.skills);
@@ -620,6 +635,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         label: "Vertical Handle Point",
         description: verticalHandleTool.description,
         parameters: verticalHandleTool.parameters,
+      }]),
+      ...(scrollbarTrackTool === undefined ? [] : [{
+        name: scrollbarTrackTool.name,
+        label: "Scrollbar Track Point",
+        description: scrollbarTrackTool.description,
+        parameters: scrollbarTrackTool.parameters,
       }]),
     ],
     modelId: endpoint.model,
@@ -701,7 +722,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool])];
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool]), ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]), ...(scrollbarTrackTool === undefined ? [] : [scrollbarTrackTool])];
   const contextLedger = accountContext({
     systemPrompt,
     charter: compiled.charter,

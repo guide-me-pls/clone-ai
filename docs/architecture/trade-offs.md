@@ -6,6 +6,30 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-23 — Browser e2e targets the drawer close button and theme tokens
+
+**Decision.** Update `scripts/desktop-browser-check.mjs` to close the workbench
+**drawer** via `#workbench-drawer-close` (the selector wired to `setWorkbenchOpen(false)`),
+and replace hardcoded light colors in `.au-run-item` / `.au-run-title` / `.au-run-foot`
+with theme variables (`--surface`, `--surface-hover`, `--text`, `--subtle`, `--au-bad`).
+
+**Evidence.** Merging the workbench modal and drawer created two close buttons:
+drawer `#workbench-drawer-close` and modal `#workbench-close`. The check clicked
+`#workbench-close`, so `#workbench.hidden` never became true in `a11y-dark` and
+`mobile-layout` timed out. Separately, `audit.css` hardcoded light row colors
+(`#fff`, `#fafaf7`, `#292b28`, `#94948f` at 2.91:1 contrast); in dark mode a selected
+row stayed `#fafaf7` with light text at 1.79:1. `main` CI failed on all of these
+(`51231383548`). Locally `browser:e2e` moved from 18/21 to **21/21** with all
+assertions kept at full strictness.
+
+**Alternatives rejected.** (a) Relax or delete failing assertions. That hides a
+broken close selector and real dark-mode contrast failures. (b) Rename
+`#workbench-close` in `index.html`. Modal JS listeners bind to that id; renaming
+would break the modal for no benefit. (c) Dark-theme-only overrides. Token colors
+keep light and dark themes consistent from one definition.
+
+**Reversal condition.** Update the selectors again only if the drawer close
+button id changes together with its `setWorkbenchOpen(false)` binding.
 ## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
 
 **Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
@@ -14522,6 +14546,37 @@ the `ocr` option already isolates the boundary cleanly.
 Linux-CI integration job that installs Tesseract and runs a separately labeled
 `live-ocr` suite; unit tests stay hermetic.
 
+## 2026-12-23 — Menu auto-scroll triggers use scrollbar track geometry
+
+**Decision.** Add a read-only `scrollbar_track_point` tool for explicit menu or
+list auto-scroll trigger requests ("scroll trigger area at the bottom edge",
+"auto-scroll region at the top/bottom"). It finds a vertical scrollbar thumb
+(saturated or mid-gray narrow bar adjacent to a light list interior), measures
+the track space above or below the thumb up to the list's bottom edge, and
+returns the midpoint of that empty track segment. Auto-preflight runs only for
+explicit scroll-trigger/auto-scroll instructions and requires a unique
+candidate on the menu's trailing side.
+
+**Evidence.** On brutal case `Dd5jH9nufm`, the instruction asks for the scroll
+trigger area at the bottom edge of a tab dropdown menu. The target is the thin
+strip below the scrollbar thumb (`[392.7..397.4, 631.8..664.9]`), but the model
+clicks menu footer text (`[236,672]`) in 4/4 observed attempts. Pixels on that
+screenshot show a blue thumb (`rgb(11,87,208)`, y=130..631) on the dropdown's
+right edge with an empty track below it down to y≈672. Averaging that empty
+track gives `[394, 650]`, inside the box.
+
+**Alternatives rejected.** (a) More prompt text about scrollbars. The existing
+scrollbar-track rule is already present and did not stop 4/4 misses. (b) Click
+the thumb bottom. The thumb is inside the annotation's top boundary, whereas
+the track below it is what triggers scrolling. (c) General CV on all scroll
+bars for every instruction. Over-broad preflight caused false positives before;
+preflight stays limited to explicit auto-scroll trigger language.
+
+**Reversal condition.** Remove auto-preflight (and keep the optional tool only
+if useful) if it misfires on non-scroll menu prompts in a holdout audit, if
+dark-theme menus lack a distinguishable thumb/track contrast, or if brutal
+repeat-2 fails to improve over the 19/20 baseline.
+
 ## 2026-12-22 — Personal-agent evaluation includes a deterministic owner-trust suite
 
 **Decision.** Add a 30-case deterministic personal-agent trust suite under
@@ -14607,29 +14662,3 @@ needed instead.
 decisions disagree systematically, document why and keep the more conservative
 test. Once every suite exceeds 300 cases and asymptotic and exact p-values
 agree, the exact test may remain as the default for simplicity.
-
-
-## 2026-12-23 — Browser e2e targets the drawer close button and theme tokens
-
-**Decision.** Update `scripts/desktop-browser-check.mjs` to close the workbench
-**drawer** via `#workbench-drawer-close` (the selector wired to `setWorkbenchOpen(false)`),
-and replace hardcoded light colors in `.au-run-item` / `.au-run-title` / `.au-run-foot`
-with theme variables (`--surface`, `--surface-hover`, `--text`, `--subtle`, `--au-bad`).
-
-**Evidence.** Merging the workbench modal and drawer created two close buttons:
-drawer `#workbench-drawer-close` and modal `#workbench-close`. The check clicked
-`#workbench-close`, so `#workbench.hidden` never became true in `a11y-dark` and
-`mobile-layout` timed out. Separately, `audit.css` hardcoded light row colors
-(`#fff`, `#fafaf7`, `#292b28`, `#94948f` at 2.91:1 contrast); in dark mode a selected
-row stayed `#fafaf7` with light text at 1.79:1. `main` CI failed on all of these
-(`51231383548`). Locally `browser:e2e` moved from 18/21 to **21/21** with all
-assertions kept at full strictness.
-
-**Alternatives rejected.** (a) Relax or delete failing assertions. That hides a
-broken close selector and real dark-mode contrast failures. (b) Rename
-`#workbench-close` in `index.html`. Modal JS listeners bind to that id; renaming
-would break the modal for no benefit. (c) Dark-theme-only overrides. Token colors
-keep light and dark themes consistent from one definition.
-
-**Reversal condition.** Update the selectors again only if the drawer close
-button id changes together with its `setWorkbenchOpen(false)` binding.

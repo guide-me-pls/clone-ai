@@ -5,6 +5,26 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 —— Browser e2e 定位抽屉关闭按钮并使用主题颜色变量
+
+**决定。** 把 `scripts/desktop-browser-check.mjs` 中关闭工作台**抽屉**的选择器改为
+`#workbench-drawer-close`（绑定 `setWorkbenchOpen(false)`），并把 `.au-run-item`、
+`.au-run-title`、`.au-run-foot` 的硬编码浅色换成主题变量（`--surface`、`--surface-hover`、
+`--text`、`--subtle`、`--au-bad`）。
+
+**依据。** 合并工作台 modal 与抽屉后出现了两个关闭按钮：抽屉的 `#workbench-drawer-close`
+和 modal 的 `#workbench-close`。检查脚本点了 `#workbench-close`，导致 `a11y-dark` 中
+`#workbench.hidden` 永不为 true，`mobile-layout` 随后超时。另外 `audit.css` 硬编码了浅色
+行样式（`#fff`、`#fafaf7`、`#292b28`、`#94948f` 对比度 2.91:1）；暗色下选中行仍是浅底
+`#fafaf7`、文字对比度只有 1.79:1。`main` CI 因此全部失败（`51231383548`）。本地
+`browser:e2e` 从 18/21 提升到 **21/21**，所有断言保持原严格度。
+
+**否决的备选。** (a) 放宽或删除失败的断言。那掩盖了真实的选择器错误与暗色对比度问题。
+(b) 改 `index.html` 的 `#workbench-close` id。Modal 的 JS 绑在这个 id 上，改名会破坏 modal。
+(c) 只为暗色写覆盖样式。统一用主题变量可保证两种主题一致。
+
+**可推翻条件。** 只有当抽屉关闭按钮 id 与它的 `setWorkbenchOpen(false)` 绑定一起改变时，
+才再次更新选择器。
 ## 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
 
 **决定。** `bench:coding` 仍把超时计入通过率的分母——移出分母会让一次慢跑因为分母变小而
@@ -10142,6 +10162,27 @@ CI 耗时与包版本漂移。(b) 没有 Tesseract 时跳过测试。那会掩�
 **可推翻条件。** 只有当项目新增专门安装 Tesseract 的 Linux CI 集成任务、单独运行带标签
 的 `live-ocr` 套件时才重新考虑；单元测试保持封闭可移植。
 
+## 2026-12-23 —— 菜单自动滚动触发区使用滚动条轨道几何
+
+**决定。** 增加只读 `scrollbar_track_point` 工具，用于显式菜单/列表自动滚动触发区请求
+（如“bottom edge 的 scroll trigger area”、“顶部/底部 auto-scroll region”）。它寻找
+竖向滚动条滑块（紧邻亮色列表内部的饱和色或中灰窄条），测量滑块上方或下方到列表底边之间
+的空轨道，并返回该空轨道的中点。自动预检只在显式滚动触发/自动滚动指令且候选唯一时执行。
+
+**依据。** 在 brutal 题 `Dd5jH9nufm` 上，指令要求标签下拉菜单底边的滚动触发区。目标是
+滚动条滑块下方的窄轨道（`[392.7..397.4, 631.8..664.9]`），但模型在 4/4 次观察中都点了
+菜单底部文字（`[236,672]`）。截图像素显示下拉菜单右边缘有蓝色滑块（`rgb(11,87,208)`，
+y=130..631），下方是直到 y≈672 的空轨道。取这段空轨道中点得到 `[394, 650]`，落在框内。
+
+**否决的备选。** (a) 继续加滚动条提示词。现有滚动条轨道规则已在 prompt 中，仍未阻止
+4/4 失败。(b) 点滑块底边。滑块底边正好在标注框上边界之外，真正触发滚动的是下方轨道。
+(c) 对所有指令通用 CV 检测所有滚动条。之前过宽预检造成过误触发；预检仍只限显式自动滚动
+触发措辞。
+
+**可推翻条件。** 如果在留出 prompt 审计中对非滚动菜单误预检、深色主题菜单缺少可区分的
+滑块/轨道对比度，或 brutal repeat-2 没有超过 19/20 基线，就删除自动预检（可选工具仅在
+确实有帮助时保留）。
+
 ## 2026-12-22 —— 个人 Agent 评测包含确定性的 owner-trust 套件
 
 **决定。** 在 `benchmark/personal-agent/` 下新增 30 题确定性个人 Agent 信任套件。题目覆盖
@@ -10201,25 +10242,3 @@ gate JSONL 池）。没有一个地方能回答某个评测资产是否达到我
 **可推翻条件。** 如果真实基准数据显示确切检验与 bootstrap 的结论系统性不一致，记录原因
 并保留更保守的检验。等每个套件都超过 300 题、渐近与确切 p 值一致后，可保留确切检验作为
 更简单的默认。
-
-
-## 2026-12-23 —— Browser e2e 定位抽屉关闭按钮并使用主题颜色变量
-
-**决定。** 把 `scripts/desktop-browser-check.mjs` 中关闭工作台**抽屉**的选择器改为
-`#workbench-drawer-close`（绑定 `setWorkbenchOpen(false)`），并把 `.au-run-item`、
-`.au-run-title`、`.au-run-foot` 的硬编码浅色换成主题变量（`--surface`、`--surface-hover`、
-`--text`、`--subtle`、`--au-bad`）。
-
-**依据。** 合并工作台 modal 与抽屉后出现了两个关闭按钮：抽屉的 `#workbench-drawer-close`
-和 modal 的 `#workbench-close`。检查脚本点了 `#workbench-close`，导致 `a11y-dark` 中
-`#workbench.hidden` 永不为 true，`mobile-layout` 随后超时。另外 `audit.css` 硬编码了浅色
-行样式（`#fff`、`#fafaf7`、`#292b28`、`#94948f` 对比度 2.91:1）；暗色下选中行仍是浅底
-`#fafaf7`、文字对比度只有 1.79:1。`main` CI 因此全部失败（`51231383548`）。本地
-`browser:e2e` 从 18/21 提升到 **21/21**，所有断言保持原严格度。
-
-**否决的备选。** (a) 放宽或删除失败的断言。那掩盖了真实的选择器错误与暗色对比度问题。
-(b) 改 `index.html` 的 `#workbench-close` id。Modal 的 JS 绑在这个 id 上，改名会破坏 modal。
-(c) 只为暗色写覆盖样式。统一用主题变量可保证两种主题一致。
-
-**可推翻条件。** 只有当抽屉关闭按钮 id 与它的 `setWorkbenchOpen(false)` 绑定一起改变时，
-才再次更新选择器。
