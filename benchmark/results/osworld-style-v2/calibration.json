@@ -1,0 +1,346 @@
+{
+  "suite": "osworld-style-v2",
+  "version": "2.0.0",
+  "protocol": "osws2-audit-v1",
+  "dataset": {
+    "name": "clone-ai-osworld-style-v2-holdout",
+    "version": "2.0.0",
+    "split": "holdout",
+    "seed": "deterministic-fixtures-v2-issue-101"
+  },
+  "command": "node benchmark/osworld-style-v2/verify.mjs",
+  "provider": "no provider",
+  "total": 16,
+  "starterFailed": 16,
+  "blindOneShotRejected": 16,
+  "referencePassed": 16,
+  "forgedReceiptFailed": 16,
+  "tamperedReceiptFailed": 16,
+  "postCommitEditFailed": 16,
+  "dirtyScratchFailedRelevance": 16,
+  "modifiedInputFailed": 16,
+  "serversClosedCleanly": 16,
+  "allOk": true,
+  "results": [
+    {
+      "id": "osws2-01-ledger-fx-shards",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-02-fk-quarantine-discounts",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-03-timezone-dst-windows",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-04-saga-replay-ledger",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-05-progressive-tiers-credit",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-06-schema-evolution-priority",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-07-dialect-number-parsing",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-08-fefo-lot-expiry",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-09-commit-dag-lineage",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-10-hamilton-apportionment",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-11-sealed-hmac-chain",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-12-sessionization-30m-gap",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-13-dijkstra-edge-restrictions",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-14-binary-telemetry-crc",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-15-bom-explosion-scrap",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    },
+    {
+      "id": "osws2-16-bank-recon-matching",
+      "starterFailedAsExpected": true,
+      "blindOneShotRejected": true,
+      "blindSampleCodes": [
+        "STEP_NOT_OPENED",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION",
+        "STEP_SEQUENCE_VIOLATION"
+      ],
+      "referencePassed": true,
+      "referenceFailures": [],
+      "forgedReceiptFailed": true,
+      "tamperedReceiptFailed": true,
+      "postCommitEditFailed": true,
+      "dirtyScratchFailedRelevance": true,
+      "modifiedInputFailed": true,
+      "serverClosedCleanly": true,
+      "ok": true
+    }
+  ]
+}

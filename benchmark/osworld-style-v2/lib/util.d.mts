@@ -1,0 +1,16 @@
+export function sha256Hex(value: string | Uint8Array): string;
+export function hmacSha256Hex(secret: string, value: string): string;
+export function canonicalJson(value: unknown): string;
+export function makeRng(seed: number): () => number;
+export function rngInt(rng: () => number, min: number, maxInclusive: number): number;
+export function rngPick<T>(rng: () => number, items: readonly T[]): T;
+export function decimalToScaled(raw: string | number, scale: number): bigint;
+export function divHalfUp(numerator: bigint, denominator: bigint): bigint;
+export function scaledToFixed(units: bigint, places: number): string;
+export function centsString(centsBigInt: bigint): string;
+export function groupBy<T>(rows: readonly T[], keyFn: (row: T) => string): Map<string, T[]>;
+export function sumBig(values: Iterable<unknown>, selector?: (v: unknown) => bigint): bigint;
+export function compareCodeUnits(a: string, b: string): number;
+export function encodeBuffer(text: string, encoding: string): Buffer;
+export function parseCsv(text: string, opts?: Record<string, unknown>): { headers: string[]; rows: string[][]; records: Array<Record<string, string>> };
+export function serializeCsv(headers: readonly string[], records: readonly unknown[], opts?: Record<string, unknown>): string;
