@@ -6,6 +6,26 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-23 — Owner control over individual file writes
+
+**Decision.** Record the actual before and after bytes of eligible native writes in the local Clone home, with run, step, work order and tool call identifiers. Offer a stable change review, file and run undo/redo, and explicit inspection after cancellation, failure or interruption. Check the current target again before changing it. Preserve independent edits, block ambiguous conflicts, and keep the original evidence after undo. Limit the promise to captured file operations. Shell, integrations and legacy Git views have their own evidence. Keep the existing process execution model.
+
+**Evidence.** A disposable Git project with a staged baseline, a prior theme edit, an observed note and a later font edit showed all three in the same run's live Git view. A separate checkpoint restore overwrote the later note, left a newly created file and skipped a 2,000,001-byte input. The native run recorded a checkpoint and no replay guarantee. Benefit is assumed until the contract tests run.
+
+**Alternatives declined.** Resetting the checkout discards owner work. Replaying a command may repeat external effects. A whole-directory copy scales with unrelated files. A run-end scan misses partial writes and confuses concurrent work.
+
+**Reversal condition.** Disable the affected recovery action if an unrelated byte can change, a replay can apply twice, or an interrupted action can be reported complete without a matching on-disk state. Revisit storage limits when measured local workloads exceed them.
+
+## 2026-12-23 — Check requested outcomes against real task evidence
+
+**Decision.** Track file delivery, machine checks and owner judgments separately. Require review for recorded source edits with unverified outcomes, expose remaining work in the desktop, and measure real histories locally using aggregate records. Use disposable incident traces for the gated repair of existing defects. Keep company prompts, contents and locators local. Preserve independent regression cases for the explicit file contract and its natural-language counterpart.
+
+**Evidence.** On an isolated native write with a scripted model, the default verifier accepted 20 for a request for 30. Prefixing the quoted criterion with the word 文件 changed the verdict to failure. Prior local work includes interrupted turns and failed writes. The effect on their acceptance is an assumption until measured.
+
+**Alternatives declined.** Treating a tool success or a completed conversation as business acceptance inflates coverage. Replaying the owner's tasks in their original directories can repeat external effects. Mandatory review for every read would interrupt routine lookups.
+
+**Reversal condition.** Revisit review scope if verified deliveries unnecessarily wait for the owner, a missing proof becomes a pass, or the audit counts unlabeled tasks as owner decisions.
+
 ## 2026-12-23 — Retry timers and workspace-watch events cannot drop or reorder work under CI load
 
 **Decision.** (a) `WhatsAppBridge` computes one `retryAtMs` shared by both `store.requeue` and the retry timer, and when a timer wakes before any row is due it re-arms for the earliest pending `available_at`. (b) `WorkspaceWatcher` serializes `#handle` through a per-watcher promise queue so events are recorded in arrival order. (c) `kill-restart` allows 45 s for the cold-starting child (test budget stays 60 s). (d) CI `push` runs on `main` only and cancels superseded runs per ref/PR via `concurrency`.
@@ -15880,3 +15900,113 @@ vs executed worker cwd), or if loading `WorkerSettingsStore` slows inline tool
 execution by > 50ms.
 
 >>>>>>> origin/main
+
+## 2026-12-23 — Speaker/owner attribution on conversation memories to curb look-alike decoys
+
+**Decision.** (measured — positive on retrieval metrics; live answer-level gain not significant.) Conversation-ingested
+memory summaries and tool-facing renderings carry explicit attribution of WHO
+the statement is about / WHO said it (speaker label preserved in stored summary
+or prefixed when rendered to model, and speaker query matching treated as
+subject signal rather than punctuation-free token overlap), and push/recall
+ranking respects that attribution rather than rewarding mere mentions of a
+name in a greeting ("Hey John! ... I adopted a pup" is James speaking about
+James's dog, not a fact about John's dog). Measured on LoCoMo category-5
+adversarial questions (446 questions whose annotated "evidence" is the
+intentional look-alike trap line) and on the 1,444 non-adversarial questions.
+
+**Evidence.** Measured side effect of the 2026-12-23 stopword-free IDF recall
+change (`4f72d6c`): on public LoCoMo, full evidence coverage (`recallAll@10`)
+rose 42.17% -> 56.23%, but category-5 adversarial trap rate in top-4 rose from
+**39.01% to 56.95%**. Inspection of cat-5 items shows `summary` is stored as
+bare turn text without speaker, while turn text frequently starts with a
+vocative greeting ("Hey John! ...") naming the *other* person, so lexical and
+cosine scores reward naming the queried subject even though the fact belongs to
+the speaker.
+
+**Alternatives rejected.** (a) Hard-exclude any memory whose text contains the
+queried person's name if speaker differs. Rejected: questions like "What did
+John's friends buy for James" or replies mentioning the person genuinely
+concern them; use attribution to rank/label, not blind deletion. (b) Rely
+purely on prompt instruction "check who said it". Rejected: token context still
+fills up with trap text and pushes out real evidence at top-k; test both input
+coverage and answer behaviour.
+
+**Reversal condition.** Revert if on LoCoMo holdout (1,126 non-adversarial
+questions across 8 untouched conversations) `recallAll@10` drops by more than
+2.0pp relative to `4f72d6c`, or if cat-5 trapInTop4Rate does not fall by at
+least 3.0pp on the after implementation while answer accuracy on cat-5 stays
+unchanged or worsens in a paired live-model check.
+
+## 2026-12-23 — Deterministic budgeted source-quote attachment vs model-driven multi-turn readback
+
+**Decision.** (measured — mixed/neutral, kept strictly opt-in and OFF by default.) Add an opt-in deterministic source-snippet attachment step during
+context assembly (`buildMemoryContextFromCandidates` / `pushRelevantMemories` via caller-supplied snippets)
+that attaches short source snippets for top admitted non-secret memories
+within a bounded budget (max 2 snippets, <= 600 extra characters). Keep `read_source_context` tool for
+deeper on-demand reading, but measure whether zero-extra-LLM-call deterministic
+attachment beats the 3.45-call model-driven loop on accuracy-per-token.
+
+**Evidence.** In our live 3-arm readback run (`4f72d6c`,
+`benchmark/results/memory-public/live-readback-3arm.json`), model-driven
+readback (C) reached 35.0% strict answer hit vs 15.0% for equal-count self-check
+(B, McNemar p=0.0078), but spent **3.45 model calls and 10,596 avg tokens per
+question** (B 6,723, A 1,446). how-agentic 5-4's own diagnostic oracle row
+(summary + gold originals) scored F1 **0.473 (6/6 coverage)** at only **1,373.8
+tokens** — almost the same cost as summary-only (1,251.5) and far cheaper than
+autonomous readback (3,423.5). That strongly suggests the cost is in the
+multi-turn tool loop, not the source text itself.
+
+**Alternatives rejected.** (a) Always attach quotes for every memory in
+context. Rejected: increases idle-turn prompt size and un-pushed context cost;
+test selective/budgeted attachment vs unconditional first. (b) Let an LLM
+decide per memory whether to fetch source before answering. Rejected: that IS
+the expensive multi-turn loop being measured.
+
+**Reversal condition.** If on the same 40 LoCoMo item-runs (and a second
+held-out question subset), deterministic zero-extra-call attachment does not
+beat A (summary-only) on exact McNemar p < 0.05, OR uses > 40% more tokens per
+question than A without beating C's answer hit rate, keep attachment off by
+default and only document it as an opt-in option.
+
+## 2026-12-23 — Main Agent finishes spoken tool promises before ending a turn (REVERTED after live A/B showed negative return)
+
+**Decision (final status: REVERTED, not shipped in default runtime).** Original proposal: wire `beforeFinish` on `runAgentLoop` in `src/main-agent/native-runtime.ts`
+with a bounded (at most 2 follow-ups per turn) detector for explicit
+*unfinished tool-intent statements* in the model's final text when zero tool
+calls have executed in that turn (or the model explicitly claims it is about to
+search/read/check memories or files after its last tool call, e.g.
+"I'll search my memory for that.", "Let me look that up."). Only narrow patterns
+matching future/imperative tool-intent prefixes (search/look up/check/recall/read
+memory, files, or runs) trigger a single user follow-up telling the model it has
+not called a tool yet and must call one now or answer directly. Ordinary answers,
+summaries and future intentions stated as plans do not match.
+
+**Evidence.** In paired `runAgentLoop` experiments on `deepseek-v4.1-flash`
+(40-item cat-5 runs and readback runs), the model frequently emitted
+`"I'll search my memory for that.I don't have a record..."` with no `tool_calls`
+(`finish_reason: stop`). `runAgentLoop` at `loop.ts:473` treats any response with
+`response.toolCalls.length === 0` and normal finish reason as a completed answer.
+Workers already guard "no file written / tests not run" via `beforeFinish`
+(`native-agent-worker.ts:524`); `native-runtime.ts` passed no `beforeFinish`,
+so the owner receives hollow promises of checking memory instead of actual recalls.
+
+**Alternatives rejected.** (a) Change `runAgentLoop` core termination logic to
+regex-inspect every response. Rejected: that alters shared coding/worker loops
+and risks surprising loop termination behaviour in coding benchmarks. (b) Force
+tool choice `"required"` on the last round. Rejected: it prevents legitimate
+"unknown" answers and can cause infinite tool calling; a bounded reminder lets
+the model choose to answer honestly or call a tool. (c) Unbounded retries.
+Rejected: capped at 2 per turn and subject to `remainingRounds > 1` and
+`maxTotalTokens` budgets.
+
+**Reversal condition (triggered — executed).** Live 3-run check on 40 LoCoMo items
+showed the guard fired at most 2 times while the model still repeated the
+`"I'll check memory..."` catchphrase prefix in its final answer, and added
+~15–24% tokens plus extra model calls per turn (model calls rose 3.08 -> 3.45 in
+the final committed-prompt run, unexecuted-promise strings did not reliably drop).
+Because word-overlap trap scoring was also found unreliable (confusing
+"It wasn't James — it was John" corrections with assertions), there was no
+demonstrated accuracy gain to offset the cost. Wiring and guard test were removed
+from `native-runtime.ts`; full evidence and results are retained in
+`optimizations.md` and `benchmark/results/memory-public/live-lookup-promise-guard.json`
+and intentionally NOT listed in `optimization-results.md`.

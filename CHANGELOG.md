@@ -6,6 +6,33 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Speaker-aware memory recall and safer personal-context handling
+
+`MemoryEntry` now supports an optional `speaker` attribution (persisted in SQLite
+and `.md` front matter, preserved on update and undo) and recall adds a small
+positive-only boost when a query names that speaker, while `recall_memory`,
+pushed memories and `read_source_context` keep memory ids and speaker tags. On
+the untouched 1,126-question LoCoMo holdout (zero model calls), full-evidence
+recall@10 rises from 56.57% to 58.79% and category-5 look-alike traps in top-4
+fall from 57.26% to 43.30%. This improves retrieval only — a paired live-model
+check trended better on avoiding traps (38.75% → 27.5%) without reaching
+statistical significance (McNemar p = 0.093), and neighbour-union readback
+coverage moved from 68.12% to 65.99%. An experimental source-snippet attachment
+option (`attachSourceSnippets`) is available for callers but stays off by default
+because live multi-run tests did not reach a statistically reliable gain.
+
+### 检索支持说话人归属标注，记忆核对更稳
+
+`MemoryEntry` 现在支持可选的 `speaker`（谁说的）归属字段（持久化到 SQLite 与 `.md`
+front matter，更新与撤销时保留）；当查询点到该说话人时，召回给一个只加不减的软加分，
+`recall_memory`、推送记忆与原话回读也会带上归属标签。在从未调参的 1,126 道 LoCoMo
+held-out 题上（零模型调用），完整证据召回 recall@10 从 56.57% 提升到 58.79%，category-5
+同名对抗诱饵进入 top-4 的比例从 57.26% 降到 43.30%。边界要说清：这改善的是检索层指标——
+实模型对抗核对中诱饵断言率虽从 38.75% 降到 27.5%，但未达统计显著（McNemar p = 0.093），
+且邻居并集回读覆盖率从 68.12% 微降到 65.99%。实验性的原话片段附带开关
+（`attachSourceSnippets`）已留给调用方，但因多轮实测未达到统计稳健增益而默认关闭。
+
+
 ### Closed-loop computer-use benchmark and opt-in interactive MCP tools for the Main Agent
 
 Added `benchmark/computer-use`, a closed-loop pixel computer-use benchmark

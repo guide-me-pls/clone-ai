@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 —— 检索归属软加分提升 held-out 完整证据覆盖（+2.22pp）并降低 top-4 诱饵率（−13.96pp）
+
+- **主张。** 在 `MemoryEntry` 持久化可选 `speaker` 并在查询点到该 speaker 时加只加不扣的 `SPEAKER_MATCH_BOOST`（`0.2`），在从未用于调参的 LoCoMo holdout（1,126 题、8 段未调参会话）上把完整证据召回 `recallAll@10` 从 **56.57% 提升到 58.79%（+2.22pp）**，同时在同一 holdout 上把 category-5 对抗诱饵进入 top-4 的比例（`trapInTop4Rate`）从 **57.26% 降到 43.30%（−13.96pp）**——全程**零模型调用**，本地 `recall` 平均耗时基本持平（15.79ms → 16.32ms）。全量 1,444 道非对抗题 `recallAll@10` 从 **56.23% 升至 58.59%**、`trapInTop4Rate` 从 **56.95% 降到 42.60%**。无 `speaker` 的存量记忆在 LongMemEval 500 题上行为与基线**完全一致**。
+- **证据。** 命令 `npm run bench:memory-public -- --data <locomo10.json> --out <file>`（零模型调用；`minRatio=0.2`、`maxResults=[6,10,16]`、`seed: 0`、LoCoMo `locomo10.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，`speaker` 传该发言说话人）。结果文件 `benchmark/results/memory-public/locomo-before-4f72d6c.json` 与 `locomo-after-speaker.json`：全量 `recallAll@10` 0.5623→0.5859、`recallAll@6` 0.5132→0.5353、`trapInTop4Rate` 0.5695→0.4260、`trapInTop10Rate` 0.6726→0.5247；holdout `recallAll@10` 0.5657→0.5879、`recallAll@6` 0.5160→0.5409、`trapInTop4Rate` 0.5726→0.4330。LongMemEval 回归（`--granularity session --max-results 10 --context`，归档 `benchmark/results/memory-public/longmemeval-after-speaker-regression.json`）聚合指标与 `4f72d6c` 逐项相同（recallAny@1 82.8%、recallAll@10 90.2%、偏好上下文命中 73.3%）。单元测试 `test/memory-speaker-snippets.test.ts`（5/5）验证 SQLite/frontmatter 往返、软加分排序和显式 `undefined` 清空。**必须与主张一起保留的局限**：(1) 收益依赖 `speaker` 元数据（部分旧记忆没有该字段）；(2) holdout 的邻居并集 `readbackEvidenceAllAt16` 因根条目变化从 68.12% 微降至 65.99%；(3) 40 道对抗题的实模型 A/B（80 题次、`deepseek-v4.1-flash`、相同自然提示）中最终回答的诱饵断言率从 **38.75% 降到 27.5%**，但配对 McNemar `b=16, c=7`、**精确 p = 0.093（α=0.05 下不显著）**。因此本成果条目只主张**确定性的检索层改善**，不主张端到端抗对抗答题正确率已被证明提升。
+- **取舍与链路：** [Trade-off](../architecture/trade-offs.zh-CN.md#2026-12-23--对话记忆显式标注说话人主体归属以压制同名对抗诱饵) · [执行链与 Benchmark run](optimizations.zh-CN.md#2026-12-23--检索归属speaker软加分在提升完整证据覆盖的同时压制同名对抗诱饵)。
+
 ## 2026-12-23 — 闭环 computer-use：Clone AI dev 1/12→12/12、hard 0/12→12/12、Extreme 一致性 pass^k 达 1.0
 
 - **主张：** 在完全相同的模型（`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`）和完全相同的纯像素工具集上，通过“显式开启已声明的交互式 MCP 工具并透传真实参数 Schema + 纳入图像指纹的双轨无进展判据 + 视觉工作记忆保留”这一架构优化，Clone AI 闭环 computer-use pass@1 从 dev **1/12 提升到 12/12**、hard **0/12 提升到 12/12**，并在 12 道 Extreme 题上取得 **pass@1 12/12、repeat=2 一致性 `pass^k` = 1.0**（准确率、相关性、幻觉、格式、安全五个维度 24 次尝试全部通过）；同模型下优于 Pi（dev 8/12、hard 9/12、extreme 9/12），与 Codex（dev 12/12、extreme 12/12）持平。

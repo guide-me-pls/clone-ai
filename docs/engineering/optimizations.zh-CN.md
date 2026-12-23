@@ -9,6 +9,71 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 主 Agent `beforeFinish` 口头检索承诺守卫实测 ROI 为负并已撤回（负优化，不写入成果清单）
+
+- **目标 / 假设：** 用有界 `beforeFinish` 提醒（每回合最多 2 次）把“说了要去查记忆”但零 tool_calls 的回答转成真实检索，提高回答有据性。
+- **取舍：** [主 Agent 说出“我去查一下”后必须先真正调用工具再结束回合（已撤回）](../architecture/trade-offs.zh-CN.md#2026-12-23--主-agent-说出我去查一下后必须先真正调用工具再结束回合实模型-ab-回报为负后已撤回)。
+- **尝试过的变更与撤回动作：** 曾在 `src/main-agent/native-runtime.ts` 接入 `unfinishedLookupPromiseFollowUp` 与 `beforeFinish` 并编写 `test/main-agent-lookup-promise.test.ts`（单测 3/3 与全仓 `npm test` 2,128/2,128 均通过）。**实模型 A/B 显示投入产出不成立、属于负向尝试后，已将接线从运行时代码撤回（`git checkout src/main-agent/native-runtime.ts`）并删除守卫单测，生产默认行为保持不变。**
+- **Eval（为什么撤回）：**
+  - 起因是真实可复现的问题：在已归档的对抗题运行（`live-cat5-speaker-ab.json`）里，有 10/80（12.5%）与 12/80（15.0%）的回答以未执行的 `"I'll search/check ... memor"` 收尾（有时还粘着自编的 `"I checked..."`）。
+  - 但在 40 题配对的三轮实模型核对中，抑制效果不稳定且开销稳定为正：第 1 轮残留承诺 5/40（关）vs 2/40（开），token 3,012 vs 3,269；**最终提交提示语版本**残留承诺反而变成 **2/40（关）vs 6/40（开）**——因为模型在真正调用完工具后，仍习惯在最终答案开头粘一句 `"I'll check my memory..."`，把 2 次提醒上限耗尽后照旧残留。最终轮平均模型调用 **3.08 → 3.45（+12%）**，平均 token **2,836 → 3,516（+24%）**。
+  - 脚本一度输出的词法 `trapAssertRate`（15% → 35%）经人工复核**确认判分器不可靠并主动弃用**：正则把 `"It wasn't James — it was John..."` / `"我没有 James 的记录，那是 John..."` 这类**正确的纠偏回答**误判成了断言诱饵。因此既不拿它报正向也不拿它报负向正确率，只报告无歧义的 token、调用次数和字面残留计数。
+- **Benchmark run：**
+  - 评测时的完整命令：`node --experimental-strip-types benchmark/memory-public/live/lookup-promise-guard.mjs benchmark/results/memory-public`（临时评测脚本在撤回接线后一并移除，因为它依赖未合入生产的守卫谓词；归档 JSON 保留了全部逐题回答、调用次数和 token 供审计）。
+  - Provider / 模型 / 推理强度：本机 Magpie `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，`temperature: 0`、`reasoning_effort: "low"`。
+  - 数据集 / 题目 id / 切分 / 种子：LoCoMo `locomo10`（sha256 `79fa87e9...`）conv-47 与 conv-48 各前 20 道 category-5 共 40 个固定 id，重复 1 次（`seed: 0`）；两组库均带 `speaker`。
+  - 评分参数：循环 `maxRounds: 8`、`maxToolCalls: 12`、单次 HTTP 超时 60s；报告指标为字面正则 `finalContainsUnexecutedPromise`、平均 token 和平均模型调用次数。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1，独立 worktree `/private/tmp/clone-ai-r2-work`。
+  - 结果文件与指标：`benchmark/results/memory-public/live-lookup-promise-guard.json` → 关守卫 `{ 残留承诺: 2, avgTokens: 2836, avgCalls: 3.08 }` vs 开守卫 `{ 残留承诺: 6, avgTokens: 3516, avgCalls: 3.45 }`。
+- **执行链路：** 从真实轨迹问题出发 → 写 trade-off + 单测（先复现失败再通过 + 2 次封顶测试）→ 边调提示语边跑三轮 40 题配对实模型核对 → 追踪原始每轮响应，发现模型把 `"I'll check memory..."` 当成礼貌开场白，在真正调完工具后仍会在最终答案开头重说一遍。综合多轮开销，确认这条机制得不偿失。
+- **哪些做得好（方法论上）：** 在测试全过但实模型数据不划算时果断撤回代码，且拒绝“只挑第 1 轮好看的 5→2 报功、藏起第 3 轮难看的 2→6”；也拦住了有系统性误判的词法 `trapAssertRate` 不被写进简历/报告。取舍条目与失败链路按规则完整保留。
+- **哪些不好 / 下次怎么做：** 事后用 `user` 消息提醒改不掉模型习惯性礼貌前缀；若要解决，下次优先试**确定性的最终文本后处理**（只剥离开头纯承诺句，当该回合确实没有对应工具调用且后文已有明确结论时），或回合开始前在 system 指令里一次说清“不要写‘我去查一下’这类前缀”，并在 ≥100 题配对样本上用盲语义判分验证。
+- **推翻条件：** 本次已撤回。只有新方案在 n ≥ 100 配对样本上稳定降低字面空承诺且 token 增幅 < 10%、正确率不退步时才考虑重新引入。
+
+### 2026-12-23 —— 检索归属（`speaker`）软加分在提升完整证据覆盖的同时压制同名对抗诱饵
+
+- **目标 / 假设：** 在 `MemoryEntry` 持久化 `speaker`（说话人归属），当查询明确点到该 speaker 时加**只加不扣**的软分（`SPEAKER_MATCH_BOOST = 0.2`，绝不扣其他说话人的分），使本人陈述排在旁人转述和寒暄“Hey John!”之前，从而降低 category-5 对抗诱饵进入 top-k 的比例并提升正常证据覆盖。
+- **取舍：** [对话记忆显式标注说话人/主体归属以压制同名对抗诱饵](../architecture/trade-offs.zh-CN.md#2026-12-23--对话记忆显式标注说话人主体归属以压制同名对抗诱饵)。
+- **变更：** `src/memory/md-memory-store.ts`（`speaker` SQLite 列与幂等迁移、`MemoryCommitInput`/`MemoryUpdate` 与 frontmatter 往返、`speakerMatchesQuery`、`SPEAKER_MATCH_BOOST = 0.2`）；`src/main-agent/memory-push.ts` 与 `src/main-agent/memory-context-builder.ts`（传 `speaker` 字段、非 owner 说话人渲染 `[speaker: ...]` 标签；`attachSourceSnippets` 默认**关闭**、仅作 opt-in，见下条中性记录）；`src/main-agent/tools/kernel-tools.ts`（`recall_memory` 有 speaker 时打印 `speaker:`）；`src/memory/memory-governance.ts`（`undo` 透传 `speaker`）；`benchmark/memory-public/run.ts`（入库时传 LoCoMo 的 `speaker`）。
+- **Eval：**
+  - 零模型公开 LoCoMo（`npm run bench:memory-public -- --data <locomo10.json>`，before = `4f72d6c`，after = 本改动，同样 1,444 道非对抗题 + 446 道对抗题）：全量 `recallAll@10` **56.23% → 58.59%（+2.36pp）**、`recallAll@6` **51.32% → 53.53%**；从未调参的 `holdout`（1,126 题）`recallAll@10` **56.57% → 58.79%（+2.22pp）**、`recallAll@6` **51.60% → 54.09%（+2.49pp）**。同时 category-5 对抗诱饵率**显著下降**：全量 `trapInTop4Rate` **56.95% → 42.60%（−14.35pp）**、`trapInTop10Rate` **67.26% → 52.47%（−14.79pp）**；holdout `trapInTop4Rate` **57.26% → 43.30%（−13.96pp）**。本地 `recall` 平均耗时 15.79ms → 16.32ms（+0.5ms）。
+  - 已知输入层边界：`readbackEvidenceAllAt16`（叠加 `read_source_context` 邻居后的并集覆盖）在 holdout 从 **68.12% → 65.99%（−2.13pp）**，因为 top 归属软加分改变了参与邻居扩读的 4 个根条目。存量无 `speaker` 数据的 LongMemEval 500 题回归与 `4f72d6c` **完全一致**（`recallAll@10` 90.2%、偏好上下文命中 73.3%）。
+- **Benchmark run：**
+  - 命令：检索与回读覆盖 `node --experimental-strip-types benchmark/memory-public/run.ts --data /path/to/locomo10.json --out <result.json>`；LongMemEval 回归 `node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context`。另有实模型对抗题答题核对 `node --experimental-strip-types benchmark/memory-public/live/cat5-speaker-ab.mjs <outDir>`。
+  - Provider / 模型 / 推理强度：检索与回读覆盖指标**无 Provider**（零模型调用）。对抗题实模型核对用本机 Magpie `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`（`temperature: 0`、`reasoning_effort: "low"`、`max_tokens: 2048`、`maxRounds: 6`、`maxToolCalls: 10`），选题固定为 conv-47 与 conv-48 各前 20 道带诱饵标注的 category-5 题共 40 题 × 2 次，两组用**完全相同的自然提示词**，唯一差别是 `speaker` 字段与 `recall_memory` 输出中的 `speaker:` 标签。
+  - 数据集 / 切分 / 种子：LoCoMo `locomo10.json`（sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，CC BY-NC 4.0 不在仓库再分发）；`all` 1,444 道 cat 1/2/4 题、`holdout` 1,126 道未调参会话题、category-5 共 446 道单列；LongMemEval S cleaned 500 题（470 非弃权 + 30 弃权），`session` 粒度，`maxResults=10`，`minRatio=0.2`；对抗实模型核对 `seed: 0`（题目索引固定无随机抽样）。
+  - 评分参数：`minRatio=0.2`、`maxResults=[6,10,16]`、`readbackNeighbors=1`、`readbackMaxItems=24`、`SPEAKER_MATCH_BOOST=0.2`（只加软分，总分封顶 1.0）；实模型对抗核对统计回答中是否断言了 `adversarial_answer` 诱饵（保守正则规则判 `assertedTrap`）并用 `exactMcNemar` 配对检验。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1，独立 worktree（分支 `codex/memory-attribution-bounded-readback`）。
+  - 结果文件与指标：`benchmark/results/memory-public/locomo-before-4f72d6c.json` 与 `locomo-after-speaker.json`；`benchmark/results/memory-public/longmemeval-after-speaker-regression.json`（聚合指标与 `4f72d6c` 完全一致）；实模型对抗结果 `benchmark/results/memory-public/live-cat5-speaker-ab.json`。
+- **执行链路：** 先分析为什么 IDF 召回多捞了 cat-5 诱饵：446 道 cat-5 中 442 道只点名一个人，其中 333 道（75%）的诱饵句根本不是被问那个人说的（是对方说的）；而 1,296 道只点一个人的正常题里 1,255 道（96.8%）至少有一条 gold 原话是被点名人亲口说的。离线先对比了“摘要加 speaker 前缀”“只加归属软分”“既加软分又扣别人分”三档，最终选**只加软分不扣分**（保护约 3.2% 的他人转述正常题）。实现存储列、迁移、frontmatter、标签与测试（`test/memory-speaker-snippets.test.ts` 5/5 通过），再跑公开 LoCoMo 前后、LongMemEval 回归与实模型对抗配对核对。
+- **哪些做得好：** 只加软分不扣分的归属策略在同一批从未调参的 holdout 上**同时改善了两个相反方向**：正常完整证据覆盖 +2.22pp，对抗诱饵进 top-4 的比例 −13.96pp，且零额外模型调用、耗时仅 +0.5ms；对无 `speaker` 的存量记忆完全兼容（LongMemEval 逐数字不变）。
+- **哪些不好 / 下次怎么做：** 没有 `speaker` 元数据的旧记忆和外部导入记忆暂时享受不到归属软分；邻居回读的根条目变化使 `readbackEvidenceAllAt16` 在 holdout 微降 2.13pp。下次可从 evidence 的 `producedBy` 自动回填 `speaker`，并让邻居扩读同时覆盖“最高分归属根”与“最高分综合根”。
+- **推翻条件：** 如果在后续封存 holdout 上 `recallAll@10` 跌回 56.57%（无 speaker 软分的 `4f72d6c` 水平）以下，或实模型对抗核对中 speaker 组没有降低诱饵断言率反而提高，则把 `SPEAKER_MATCH_BOOST` 下调或置 0 回退。
+
+### 2026-12-23 —— 回读降本三组尝试（首轮预置片段、单次调用片段、本地盲目多查询融合）：中性/负向，不写成果清单
+
+- **目标 / 假设：** 上一轮模型自主回读虽显著胜过自检，但每题要 3.45–4.5 次模型调用、上万 token。尝试三种更便宜的替代：(a) 在工具循环首轮就预置 top-3 召回原话片段；(b) 不做多轮检索，直接 1 次模型调用拿召回原话片段作答；(c) 不花 LLM 调用，在本地把问题拆成多个子查询用 RRF 融合。
+- **取舍：** [确定性有界原话片段装配 vs 模型多轮自主回读](../architecture/trade-offs.zh-CN.md#2026-12-23--确定性有界原话片段装配-vs-模型多轮自主回读)。
+- **变更（保持最小，未达标的不合入默认行为）：** 新增纯函数 `renderSourceSnippetsBlock` 与可选开关 `attachSourceSnippets?: boolean`（**默认 `false`**，生产默认推送文本不变）；新增可复现评测脚本 `benchmark/memory-public/live/seeded-readback-ab.mjs`（基于真实 `runAgentLoop`）与 `benchmark/memory-public/live/cat5-speaker-ab.mjs`。本地盲目多查询 RRF 融合与“额外提示词说教 speaker 归属”两组未合入生产代码。
+- **Eval（三组均为中性或负向，按规则不写入 `optimization-results.md`）：**
+  1. **工具循环首轮预置 top-3 片段（真实 `runAgentLoop`，20 题 × 2 次 = 40 题次）**：同一批固定题与盲摘要跑了两轮独立测试。**第 1 轮**：基线 18/40（45.0%）vs 预置 19/40（47.5%），配对 `b=3, c=4`，McNemar **p = 1.0**（不显著），token 10,787 vs 10,965。**最终提交代码重跑（已归档 `live-seeded-readback-ab.json`）**：基线 **14/40（35.0%）** vs 预置 **19/40（47.5%）**，模型调用 4.40 → 4.08，token 9,932 → 9,963（基本持平），配对 `b=1, c=6`，McNemar **p = 0.125**（仍未达 α=0.05 显著线）。同一配置两次基线跑出 14/40 与 18/40 的波动本身就说明 n=40 不足以确认这种幅度的效果。**因此不写进 `optimization-results`，`attachSourceSnippets` 默认保持 `false`。** 轨迹也确认了**部分证据锚定**（如 `conv-47-q18` 书目题预置片段只列了部分书，模型提前收工不再搜全）。
+  2. **纯单次调用直接给 top-4 召回片段（0 次 LLM 检索词生成、1 次作答调用）**：`B1` 命中 **10/40（25.0%）**，平均 **1,416 token、1 次调用**——对比自主工具回读 C 的 35.0% 命中、10,596 token、3.45 次调用（C 的 token 是 B1 的 **7.5 倍**），以及仅摘要 A 的 12.5% 命中（1,209 token）。B1 以极低价格拿到了 C 约七成的命中、比仅摘要翻倍，但在 C 靠“模型自己换关键词再搜一轮”答对的那 5 题（耳机 Sennheiser、书目、日期、家人）上，原问题直接检索没捞到对应原话就答了 `null`。**而给 prompt 额外加“优先信本人说的”说教规则（`B2`）反而降到 8/40（20.0%）**，未采用。
+  3. **本地盲目多查询 RRF 融合（零 LLM 调用）——明确负向**：在未调参的 LoCoMo holdout（1,126 题）上，`all@4` 从 **47.2% 降到 44.8%**，对抗诱饵 top-4 从 **47.5% 升到 50.3%**。把问题拆成残缺子短语去检索再融合，拉高了“只沾半边意思”句子的排名、挤掉了完整问题意图匹配的结果。**拒绝合入。**
+- **Benchmark run：**
+  - 命令：
+    - 首轮预置循环 A/B：`LOCOMO_DATA=<locomo10.json> node --experimental-strip-types benchmark/memory-public/live/seeded-readback-ab.mjs <outDir>`（结果 `benchmark/results/memory-public/live-seeded-readback-ab.json`）。
+    - 单次调用片段 A/B：在同一批 20 题 × 2 次、同一份盲摘要上运行，结果归档 `benchmark/results/memory-public/live-cheap-readback-ab.json`。
+    - 本地多查询 RRF：离线脚本 `multiquery-offline.mts` 直接测真实 `MdMemoryStore.recall`（每个子查询 `maxResults=10`，5 个确定性子查询 RRF 权重 `(qi===0 ? 1.3 : 1.0)/(3+rank)`，零模型调用）。
+  - Provider / 模型 / 推理强度：前两项实模型实验为本机 Magpie `http://127.0.0.1:3425`、`my-provider/deepseek/deepseek-v4.1-flash`，`temperature: 0`、`reasoning_effort: "low"`、`max_tokens: 4096`；本地多查询 RRF **无 Provider**。
+  - 数据集 / id / 切分 / 种子：LoCoMo `locomo10`（sha256 `79fa87e9...`）conv-47 与 conv-48，与前次 `live-readback-3arm.json` **完全相同的 20 个题目 id**（含 Feya 6 题 `conv-47-q45,q32,q120`、`conv-48-q19,q21,q115` 与 14 道预声明步长题）各重复 2 次（`seed: 0`）；本地多查询 RRF 在全部 1,126 道 holdout 非对抗题（及 358 道 cat-5）上评估。
+  - 评分参数：预置循环 `maxRounds: 5`、`maxToolCalls: 8`；片段 prompt 最多 4 条、单条 240 字、总 800 字上限；所有臂统一用严格参考包含判定 `answerContentHit` 与诊断 `lexicalF1`；盲摘要复用同一份（26 条/段，经 `>=15` 条完整性硬校验，摘要生成 token 单独列账）。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1。
+  - 结果文件与指标：`benchmark/results/memory-public/live-seeded-readback-ab.json`（详细配对命中、调用次数、token 与 `b`/`c` 不一致对数）、`benchmark/results/memory-public/live-cheap-readback-ab.json`（A 12.5% / 1,209 tok / 1 次调用；B1 25.0% / 1,416 tok / 1 次调用；B2 20.0% / 1,465 tok / 1 次调用）。本地多查询 RRF：holdout `all@4` 47.2%→44.8%、`all@8` 52.8%→52.4%、cat-5 trap@4 47.5%→50.3%。
+- **执行链路：** 为把“3.45 次调用的回读收益”降到接近零额外成本，同时设计了三条便宜路径，先测再决定是否改默认行为。三条路径都未通过预先写下的推翻条件（要么配对 p 不显著且存在锚定退化，要么被单次检索召回率卡死，要么直接负向），因此不合并进默认行为。过程中如实废弃了首次未校验、只有 1 条/0 条事实的坏盲摘要缓存并重建。
+- **哪些做得好：** 先测后合避免把三个“听起来很聪明”的机制变成负优化上线。同时确认了 B1（25% 命中、仅 1,416 token、1 次调用）是一个**便宜的兜底下限**（比仅摘要翻倍命中、成本只有自主回读的零头），未来若资源极度受限可选开启。
+- **哪些不好 / 下次怎么做：** 预置半截片段会让模型在多实体题上“提前满足”停止检索；机械切碎查询做 RRF 会劣化排序；额外加“归属说教”提示词反而比只在数据里标 `speaker` 更差。下次若要降本，试**只在“最高归属匹配分数足够高且唯一”时才触发免检索直接答**，其余仍走工具循环，而不是无差别首轮塞片段。
+- **推翻条件：** 本轮默认已保持关闭/未合入（`attachSourceSnippets` 默认 `false`，多查询 RRF 与归属说教未合入）。只有当新触发规则在 ≥40 个配对题次上达到 p < 0.05 正向收益且 token 增幅 < 20% 时，才考虑把 `attachSourceSnippets` 改为默认开启。
+
 ### 2026-12-23 —— 去停用词 IDF 检索打分提升 LongMemEval 与 LoCoMo 召回
 
 - **目标 / 假设：** 原召回用原始命中词占比作为分母，把英文 `what`/`did`/`the` 等停用词和中文虚词 bigram 也算进分母，稀释了主题实词相关性，余弦文档范数还按每次查询重复计算。把分母改为去停用词实词、按 IDF 加权实词覆盖、批量预计算文档范数做余弦、并支持英文复数词形匹配，应当在不增加召回期模型调用的前提下提升精确证据召回——尤其是被埋没的偏好与多跳证据。
