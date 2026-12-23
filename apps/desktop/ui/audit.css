@@ -7,7 +7,7 @@
 [hidden] { display: none !important; }
 
 /* Audit & eval view. Scoped under #audit-root so it cannot restyle the rest of the app. 审计与评估视图，限定在 #audit-root 内，不影响其他界面。 */
-#audit-root { --au-ok: var(--success, #238653); --au-bad: var(--danger, #c23f45); --au-warn: var(--warning, #b86d12); --au-info: var(--accent, #3468f6); --au-mute: #8791a1; font-size: 13px; color: var(--text, #20242c); }
+#audit-root { --au-ok: var(--success, #238653); --au-bad: var(--danger, #c23f45); --au-warn: var(--warning, #b86d12); --au-info: var(--accent, #3468f6); --au-mute: #667085; font-size: 13px; color: var(--text, #20242c); }
 #audit-root * { box-sizing: border-box; }
 #audit-root h3 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
 #audit-root h4 { margin: 0 0 10px; font-size: 13px; }
@@ -62,13 +62,13 @@
 .au-toolbar input[type="search"], .au-toolbar select { border: 1px solid var(--line-strong, #ccd4df); border-radius: 8px; padding: 6px 10px; font: inherit; background: var(--surface, #fff); }
 .au-toolbar input[type="search"] { flex: 1; min-width: 160px; }
 .au-chip { border: 1px solid var(--line-strong, #ccd4df); background: var(--surface, #fff); border-radius: 99px; padding: 4px 12px; font: inherit; cursor: pointer; }
-.au-chip.is-on { background: var(--au-info); border-color: var(--au-info); color: #fff; }
+.au-chip.is-on { background: var(--au-info); border-color: var(--au-info); color: var(--accent-ink, #fff); }
 .au-check { display: inline-flex; gap: 5px; align-items: center; color: var(--subtle, #5c6675); font-size: 12px; }
 .au-count-note { color: var(--muted, #8791a1); font-size: 11.5px; white-space: nowrap; }
 .au-split { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(320px, 3fr); gap: 12px; align-items: start; }
 @media (max-width: 900px) { .au-split { grid-template-columns: 1fr; } }
 .au-list { display: grid; gap: 6px; max-height: 70vh; overflow: auto; padding-right: 2px; }
-.au-row { display: flex; gap: 6px; align-items: stretch; }
+.au-row { display: flex; gap: 6px; align-items: stretch; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .au-row-pick { flex: 1; min-width: 0; display: grid; gap: 6px; text-align: left; padding: 10px 12px; border: 1px solid var(--line, #e3e7ee); border-radius: 10px; background: var(--surface, #fff); font: inherit; cursor: pointer; color: inherit; }
 .au-row-pick:hover { border-color: var(--line-strong, #ccd4df); } .au-row-pick.is-selected { border-color: var(--au-info); box-shadow: 0 0 0 2px color-mix(in srgb, var(--au-info) 18%, transparent); } .au-row-pick.is-deleted { opacity: .62; }
 .au-row-action { flex: 0 0 auto; align-self: center; padding: 6px 10px; border: 1px solid var(--line, #e3e7ee); border-radius: 8px; background: var(--surface, #fff); color: var(--subtle, #5c6675); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }

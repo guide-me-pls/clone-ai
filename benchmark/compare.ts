@@ -24,7 +24,7 @@ import {
   taskRates,
   type RunRecord,
 } from "./run-record.ts";
-import { decide, pairedBootstrap, percent, type BootstrapOptions, type Decision, type PairedDifference } from "./stats.ts";
+import { pairedBootstrap, percent, type BootstrapOptions, type Decision, type PairedDifference } from "./stats.ts";
 
 export interface TaskComparison {
   taskId: string;

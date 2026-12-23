@@ -261,7 +261,10 @@ export function compatibilityReasons(
     reasons.push(`taskSetVersion differs: baseline ${baseline.taskSetVersion}, run ${run.taskSetVersion}.`);
   }
   if (baseline.repeat === undefined) reasons.push(`${baselinePath} predates the run record and has no repeat count.`);
-  else if (baseline.repeat !== run.repeat) {
+  else if (!Number.isInteger(baseline.repeat) || baseline.repeat < 1) reasons.push(`baseline repeat must be a positive integer, got ${String(baseline.repeat)}.`);
+  if (run.repeat === undefined) reasons.push("run record has no repeat count.");
+  else if (!Number.isInteger(run.repeat) || run.repeat < 1) reasons.push(`run repeat must be a positive integer, got ${String(run.repeat)}.`);
+  if (baseline.repeat !== undefined && run.repeat !== undefined && baseline.repeat !== run.repeat) {
     reasons.push(`repeat differs: baseline ${baseline.repeat}, run ${run.repeat}.`);
   }
   const baselineIds = new Set(baseline.records.map((record) => record.taskId));
@@ -292,6 +295,18 @@ export function compatibilityReasons(
         reasons.push(`${baselinePath} predates the run record and has no ${field}; it cannot gate a change.`);
       } else if (runValue !== undefined && baselineValue !== runValue) {
         reasons.push(`${field} differs: baseline ${baselineValue}, run ${runValue}. Pass --allow-different-model to compare two models.`);
+      }
+    }
+  }
+  if (onlyBaseline.length === 0 && onlyRun.length === 0) {
+    if (baseline.repeat !== undefined && Number.isInteger(baseline.repeat) && baseline.repeat > 0) {
+      for (const rate of taskRates(baseline.records)) {
+        if (rate.samples !== baseline.repeat) reasons.push(`baseline task ${rate.taskId} has ${rate.samples} samples, expected ${baseline.repeat}.`);
+      }
+    }
+    if (run.repeat !== undefined && Number.isInteger(run.repeat) && run.repeat > 0) {
+      for (const rate of taskRates(run.records)) {
+        if (rate.samples !== run.repeat) reasons.push(`run task ${rate.taskId} has ${rate.samples} samples, expected ${run.repeat}.`);
       }
     }
   }

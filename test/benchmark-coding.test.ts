@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import type { CodingAgent } from "../benchmark/coding/agent-container.ts";
 import { capturePatch, digest, loadDataset, type Files } from "../benchmark/coding/dataset.ts";
 import { evaluateOutcome, qualify, type Grader } from "../benchmark/coding/grader.ts";
-import { compareCodingEfficiency, compareCodingRuns, runTrialBatches, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
+import { normalizeOutcome } from "../benchmark/coding/invoke.mjs";
+import { compareCodingEfficiency, compareCodingRuns, runTrial, runTrialBatches, summarize, type CodingRun, type Trial } from "../benchmark/coding/run.ts";
 import { checkOwnerTask, type WorkspaceSnapshot } from "../benchmark/owner/checks.ts";
 import { OWNER_TASKS } from "../benchmark/owner/tasks.ts";
 
@@ -93,6 +95,95 @@ test("function results preserve required undefined properties and compare JSON o
   assert.equal(evaluateOutcome({ returns: {}, undefinedKeys: ["limit"] }, { returns: {}, undefinedKeys: ["limit"] }).passed, true);
   assert.equal(evaluateOutcome({ returns: { a: 1, b: 2 } }, { returns: { b: 2, a: 1 } }).passed, true);
   assert.equal(evaluateOutcome({ throws: "expected" }, { error: "candidate exited 1" }).passed, false);
+});
+
+test("coding outcomes reject non-JSON types and record nested undefined paths", () => {
+  assert.deepEqual(normalizeOutcome({ limit: undefined }), { returns: { limit: undefined }, undefinedKeys: ["limit"] });
+  const nested = normalizeOutcome({ outer: { limit: undefined, ok: 1 } });
+  assert.deepEqual(nested.undefinedKeys, ["outer.limit"]);
+  const roundTripped = JSON.parse(JSON.stringify(nested)) as { returns: { outer: { limit?: unknown; ok: number } }; undefinedKeys?: string[] };
+  assert.equal(roundTripped.returns.outer.limit, undefined);
+  assert.deepEqual(roundTripped.undefinedKeys, ["outer.limit"]);
+  for (const invalid of [
+    new Date(0), new Map(), new Set(), Number.NaN, Number.POSITIVE_INFINITY, 1n,
+    [1, undefined], { nested: new Date(0) }, { toJSON: () => "x" }, Object.create(null), Symbol("x"),
+  ]) {
+    assert.throws(() => normalizeOutcome(invalid), TypeError);
+  }
+  assert.throws(() => normalizeOutcome(undefined), TypeError);
+});
+
+test("a non-JSON candidate result counts as a behavioral mismatch during qualification", async () => {
+  const { tasks: [task] } = await loadDataset(manifest);
+  const grader: Grader = {
+    identity: graderIdentity,
+    grade: async (value, patch) => {
+      const empty = Object.keys(patch).length === 0;
+      return {
+        passed: !empty,
+        checks: value.cases.map(({ id, group }) => ({
+          id,
+          group,
+          passed: group === "pass-to-pass" || !empty,
+          ...(empty && group === "fail-to-pass" ? { detail: "result is not JSON-safe: unsupported function value" } : {}),
+        })),
+      };
+    },
+  };
+  const result = await qualify(grader, { ...task!, negative: undefined });
+  assert.equal(result.ready, true, result.error);
+  assert.match(evaluateOutcome({ returns: 1 }, { mismatch: "result is not JSON-safe: unsupported function value" }).detail ?? "", /not JSON-safe/);
+});
+
+test("a recovered provider error does not exclude a graded failure from pass@1", async () => {
+  const { tasks: [task] } = await loadDataset(manifest);
+  const before = snapshot(task!.fixture);
+  const afterFiles: Files = { ...task!.fixture };
+  for (const [path, source] of Object.entries(task!.reference)) {
+    if (source === null) delete afterFiles[path];
+    else afterFiles[path] = source;
+  }
+  const after = snapshot(afterFiles);
+  const outcome = {
+    before,
+    after,
+    sample: {
+      totalTokens: 12,
+      replyExcerpt: "Done.",
+      trace: { mainAgentTools: [], workerTools: [], runs: [] },
+    },
+  };
+  const agent: CodingAgent = {
+    version: "test",
+    close: async () => undefined,
+    run: async () => ({
+      outcome: outcome as never,
+      timedOut: false,
+      modelRequests: 2,
+      modelResponses: 2,
+      providerErrors: ["HTTP 500"],
+    }),
+  };
+  const failing: Grader = {
+    identity: graderIdentity,
+    grade: async (value) => ({
+      passed: false,
+      checks: value.cases.map(({ id, group }) => ({ id, group, passed: false, detail: "failed" })),
+    }),
+  };
+  const failedTrial = await runTrial(agent, failing, task!, 1);
+  assert.equal(failedTrial.status, "unresolved");
+  assert.deepEqual(failedTrial.providerErrors, ["HTTP 500"]);
+  const passing: Grader = {
+    identity: graderIdentity,
+    grade: async (value) => ({
+      passed: true,
+      checks: value.cases.map(({ id, group }) => ({ id, group, passed: true })),
+    }),
+  };
+  const passedTrial = await runTrial(agent, passing, task!, 1);
+  assert.equal(passedTrial.status, "resolved");
+  assert.deepEqual(passedTrial.providerErrors, ["HTTP 500"]);
 });
 
 test("pass@1 weights tasks equally and keeps infrastructure errors out of the denominator", () => {

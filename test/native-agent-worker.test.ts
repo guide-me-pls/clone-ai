@@ -93,6 +93,28 @@ test("a scoped compatibility review sees the actual edit and can correct it befo
   assert.equal(completed?.summary, "Compatibility checked.");
 });
 
+test("a worker receives workspace rules and root documentation in its system prompt", async (t) => {
+  const directory = realpathSync(await workspace(t));
+  await writeFile(join(directory, "AGENTS.md"), "KEEP_PUBLIC_API\n");
+  await writeFile(join(directory, "README.md"), "OWN_PROPERTIES_ONLY\n");
+  const requests: AgentModelRequest[] = [];
+  const worker = new NativeAgentWorker({
+    id: "native",
+    label: "Worker",
+    tools: fileTools(),
+    createClient: () => fakeClient([{ content: "Done.", toolCalls: [] }], requests),
+  });
+  for await (const _event of worker.execute(assignment(directory))) {
+    // Consume the execution stream.
+    // 消费执行事件流。
+  }
+  const system = String(requests[0]?.messages.find((message) => message.role === "system")?.content ?? "");
+  const user = String(requests[0]?.messages.find((message) => message.role === "user")?.content ?? "");
+  assert.match(system, /KEEP_PUBLIC_API/);
+  assert.match(system, /OWN_PROPERTIES_ONLY/);
+  assert.doesNotMatch(user, /OWN_PROPERTIES_ONLY/, "workspace docs stay in the system context owned by the Worker");
+});
+
 test("an order-level write scope narrows the Worker below the step scopes", async (t) => {
   const directory = realpathSync(await workspace(t));
   const a = join(directory, "a.txt");

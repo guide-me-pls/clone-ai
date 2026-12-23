@@ -42,6 +42,7 @@ import {
   type AgentToolSpec,
 } from "../agent/loop.ts";
 import { systemPrompt, workerBriefOf } from "./native-worker-prompt.ts";
+import { loadWorkerWorkspaceContext } from "./workspace-context.ts";
 
 export type NativeToolRisk = "read" | "write" | "network" | "external";
 
@@ -419,8 +420,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const runloop = (async (): Promise<void> => {
       try {
         const instructions = buildInstructions(input, grants.dropped.map((item) => `${item.scope.domain}:${item.scope.resource} (${item.reason})`));
+        const workspaceContext = await loadWorkerWorkspaceContext({ workspacePath: sourceRoot ?? workspace }).catch(() => undefined);
+        const baseSystemPrompt = systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined);
         const messages: AgentMessage[] = [
-          { role: "system", content: systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined) },
+          { role: "system", content: workspaceContext?.text === undefined || workspaceContext.text.length === 0
+            ? baseSystemPrompt
+            : `${baseSystemPrompt}\n\n${workspaceContext.text}` },
           { role: "user", content: instructions },
         ];
         let sourceReviewRequested = false;

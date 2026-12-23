@@ -1,0 +1,142 @@
+{
+  "kind": "coding-breadth-repeat-summary",
+  "format": 1,
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      {
+        "id": "form-required-fields",
+        "source": "routine",
+        "capability": "field-validation",
+        "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+      },
+      {
+        "id": "threshold-buckets",
+        "source": "routine",
+        "capability": "ordered-thresholding",
+        "promptHash": "fb67e3fe08cd4295e80e95693f905e60e265b12f9a6d346553c3dc1605259e2e"
+      }
+    ]
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 180000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "dde5d8ebedb142d9820a315f25112c6e6e005017e9028da35b06393af332508a"
+    },
+    "agentVersion": "11edb49f849d4b7ca98852db0f11e0654f968a7ba93dbe93408d80921d0b0e01",
+    "evaluatorVersion": "906b138734d122a15350ec735be2c846c6bd36f69a96235e267167e9610d0e62",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 3,
+    "concurrency": 2
+  },
+  "qualification": {
+    "readyTasks": 2,
+    "totalTasks": 2
+  },
+  "candidate": {
+    "rawReport": {
+      "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json",
+      "sha256": "a93d2263686f83963ce009982802158caa0c2ba33ca76cf07cfbd7cc68db08d3"
+    },
+    "gitCommit": "224a4db6365b8309b084511c42582f03cc67ba50",
+    "dirty": false,
+    "startedAt": "2026-12-21T10:23:06.778Z",
+    "finishedAt": "2026-12-21T10:24:19.461Z",
+    "complete": true,
+    "attempted": 6,
+    "evaluated": 6,
+    "resolved": 5,
+    "unresolved": 1,
+    "timedOut": 0,
+    "infrastructureErrors": 0,
+    "passAt1": 0.8333333333333333,
+    "medianMs": 20665.5,
+    "p90Ms": 32129,
+    "modelRequests": 43,
+    "tokens": 127548,
+    "trials": [
+      {
+        "taskId": "form-required-fields",
+        "attempt": 1,
+        "status": "unresolved",
+        "durationMs": 14075,
+        "modelRequests": 6,
+        "tokens": 15313,
+        "failedChecks": [
+          "own-field"
+        ]
+      },
+      {
+        "taskId": "threshold-buckets",
+        "attempt": 1,
+        "status": "resolved",
+        "durationMs": 13033,
+        "modelRequests": 4,
+        "tokens": 10459,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 18092,
+        "modelRequests": 6,
+        "tokens": 16330,
+        "failedChecks": []
+      },
+      {
+        "taskId": "threshold-buckets",
+        "attempt": 2,
+        "status": "resolved",
+        "durationMs": 32129,
+        "modelRequests": 10,
+        "tokens": 30252,
+        "failedChecks": []
+      },
+      {
+        "taskId": "form-required-fields",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 25133,
+        "modelRequests": 10,
+        "tokens": 31337,
+        "failedChecks": []
+      },
+      {
+        "taskId": "threshold-buckets",
+        "attempt": 3,
+        "status": "resolved",
+        "durationMs": 23239,
+        "modelRequests": 7,
+        "tokens": 23857,
+        "failedChecks": []
+      }
+    ]
+  },
+  "singleTrialContext": {
+    "summaryFile": "benchmark/results/coding/coding-breadth-summary-2026-12-21.json",
+    "formRequiredFields": "0/1 unresolved in the single-trial breadth run; 2/3 resolved in these repeats (still misses own-field on inherited-property input)",
+    "thresholdBuckets": "0/1 unresolved in the single-trial breadth run; 3/3 resolved in these repeats (single-trial miss was sampling variance)"
+  }
+}
