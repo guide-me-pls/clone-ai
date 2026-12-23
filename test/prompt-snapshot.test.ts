@@ -134,6 +134,7 @@ test("every registered Kernel tool is visible to provenance", async (t) => {
     "read_file",
     "read_memory",
     "read_project_knowledge",
+    "read_source_context",
     "recall_memory",
     "recent_file_changes",
     "record_state",

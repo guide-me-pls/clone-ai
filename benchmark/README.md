@@ -259,6 +259,14 @@ extraction, debrief, console errors, external requests).
 See [`capability/shadowport-fps/README.md`](capability/shadowport-fps/README.md)
 and its [`ANALYSIS.md`](capability/shadowport-fps/ANALYSIS.md).
 
+## Public memory retrieval and readback (`benchmark/memory-public`)
+
+Zero-model public recall and source-readback measurement on LoCoMo (1,444 non-adversarial
+questions across 10 conversations, plus category-5 adversarial look-alikes) and
+LongMemEval (`bench:memory`), with SHA-256-pinned upstream data and fixed/rotating
+splits. See [`memory-public/README.md`](memory-public/README.md) and run
+`npm run bench:memory-public -- --data /path/to/locomo10.json`.
+
 ## What this is not
 
 - Not a model benchmark: pass/fail reflects orchestration + the provider's

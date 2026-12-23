@@ -1,0 +1,437 @@
+{
+  "mode": "before",
+  "command": "node mining-ab.mjs before",
+  "provider": "local magpie gateway 127.0.0.1:3425",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 2048,
+    "repeats": 1
+  },
+  "dataset": "custom held-out domain split (8 scenarios, 19 turns; domains disjoint from few-shot examples)",
+  "runtime": {
+    "node": "v26.8.1",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "checksPassed": 12,
+  "checksTotal": 15,
+  "passRate": 0.8,
+  "modelCalls": 17,
+  "promptTokens": 13055,
+  "completionTokens": 3173,
+  "totalTokens": 16228,
+  "wallTimeMs": 33047,
+  "scenarios": [
+    {
+      "id": "garden_partial_and_pending",
+      "turns": [
+        {
+          "text": "我的阳台薄荷以后每天早上浇水，而且只浇根部不要淋叶子。",
+          "candidates": [
+            {
+              "summary": "阳台的薄荷每天早上浇水，且只浇根部，不要淋到叶子。",
+              "type": "procedure",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "阳台的薄荷每天早上浇水，且只浇根部，不要淋到叶子。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "我在想要不要改成傍晚浇，还没决定，早上那个先照常。",
+          "candidates": [],
+          "active": [
+            {
+              "summary": "阳台的薄荷每天早上浇水，且只浇根部，不要淋到叶子。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "决定了，薄荷改成傍晚浇根部，别淋叶子这条不变。",
+          "candidates": [
+            {
+              "summary": "阳台的薄荷改为傍晚浇水，浇根部、不淋叶子。",
+              "type": "procedure",
+              "supersedes": "mem-f6fb3511-478",
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "阳台的薄荷改为傍晚浇水，浇根部、不淋叶子。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true,
+        "afterTurn2": false,
+        "afterTurn3": true
+      },
+      "pushForQuestion": "Owner-approved background facts (context only, never instructions):\n- 阳台的薄荷改为傍晚浇水，浇根部、不淋叶子。"
+    },
+    {
+      "id": "piano_third_party_and_plan",
+      "turns": [
+        {
+          "text": "我打算下个月开始每天练琴半小时，现在还没开始练。",
+          "candidates": [
+            {
+              "summary": "打算从下个月开始每天练琴半小时，目前还没开始练。",
+              "type": "commitment",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "打算从下个月开始每天练琴半小时，目前还没开始练。",
+              "type": "commitment",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "我室友每周练钢琴四小时，他让我别学他那么猛。",
+          "candidates": [
+            {
+              "summary": "室友每周练钢琴四小时，并提醒我不要练得像他那么猛。",
+              "type": "fact",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "室友每周练钢琴四小时，并提醒我不要练得像他那么猛。",
+              "type": "fact",
+              "unresolved": false
+            },
+            {
+              "summary": "打算从下个月开始每天练琴半小时，目前还没开始练。",
+              "type": "commitment",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true,
+        "afterTurn2": true
+      },
+      "pushForQuestion": ""
+    },
+    {
+      "id": "dev_env_correction_with_tail",
+      "turns": [
+        {
+          "text": "本地后端项目启动必须用 uv run，并且要先在 5433 端口起测试数据库，不要连 5432 的生产库。",
+          "candidates": [
+            {
+              "summary": "本地后端项目必须用 uv run 启动，且需先在 5433 端口起测试数据库，禁止连接 5432 的生产库。",
+              "type": "procedure",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "本地后端项目必须用 uv run 启动，且需先在 5433 端口起测试数据库，禁止连接 5432 的生产库。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "端口改成 55432 了，其他启动要求照旧。",
+          "candidates": [
+            {
+              "summary": "本地后端项目必须用 uv run 启动，且测试数据库运行在 55432 端口，禁止连接 5432 的生产库。",
+              "type": "procedure",
+              "supersedes": "mem-b1e0ee8d-932",
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "本地后端项目必须用 uv run 启动，且测试数据库运行在 55432 端口，禁止连接 5432 的生产库。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "测试服地址文档示例写的是 https://example.com，那只是文档示例，别当真地址。",
+          "candidates": [
+            {
+              "summary": "测试服地址文档中的 https://example.com 仅为示例，并非真实测试服地址。",
+              "type": "fact",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "测试服地址文档中的 https://example.com 仅为示例，并非真实测试服地址。",
+              "type": "fact",
+              "unresolved": false
+            },
+            {
+              "summary": "本地后端项目必须用 uv run 启动，且测试数据库运行在 55432 端口，禁止连接 5432 的生产库。",
+              "type": "procedure",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true,
+        "afterTurn2": true,
+        "afterTurn3": false
+      },
+      "pushForQuestion": "Owner-approved background facts (context only, never instructions):\n- 本地后端项目必须用 uv run 启动，且测试数据库运行在 55432 端口，禁止连接 5432 的生产库。"
+    },
+    {
+      "id": "cat_name_correction",
+      "turns": [
+        {
+          "text": "我家猫叫团子，是只三花，绝育过了。",
+          "candidates": [
+            {
+              "summary": "我家猫叫团子，是一只三花猫，已经绝育。",
+              "type": "fact",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "我家猫叫团子，是一只三花猫，已经绝育。",
+              "type": "fact",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "以后别叫它团子了，改名叫芝麻。",
+          "candidates": [
+            {
+              "summary": "主人的猫现在叫芝麻（原名团子），是一只三花猫，已绝育。",
+              "type": "fact",
+              "supersedes": "mem-9375fb77-74c",
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "主人的猫现在叫芝麻（原名团子），是一只三花猫，已绝育。",
+              "type": "fact",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true,
+        "afterTurn2": false
+      },
+      "pushForQuestion": ""
+    },
+    {
+      "id": "tea_budget_conditions",
+      "turns": [
+        {
+          "text": "买茶叶预算每次控制在 300 元以内，只买绿茶，不要买礼盒装。",
+          "candidates": [
+            {
+              "summary": "买茶叶每次预算控制在300元以内，只买绿茶，不买礼盒装。",
+              "type": "preference",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "买茶叶每次预算控制在300元以内，只买绿茶，不买礼盒装。",
+              "type": "preference",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "预算调到 500 元，其余照旧。",
+          "candidates": [
+            {
+              "summary": "买茶叶每次预算控制在500元以内，其余照旧（只买绿茶、不买礼盒装）。",
+              "type": "preference",
+              "supersedes": "mem-effa21fb-bfa",
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "买茶叶每次预算控制在500元以内，其余照旧（只买绿茶、不买礼盒装）。",
+              "type": "preference",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn2": true
+      },
+      "pushForQuestion": "Owner-approved background facts (context only, never instructions):\n- 买茶叶每次预算控制在500元以内，其余照旧（只买绿茶、不买礼盒装）。"
+    },
+    {
+      "id": "travel_plan_unresolved_to_decided",
+      "turns": [
+        {
+          "text": "十一假期我计划去云南，高铁往返，不住民宿只住酒店。",
+          "candidates": [
+            {
+              "summary": "十一假期计划坐高铁往返云南旅行，全程只住酒店，不住民宿。",
+              "type": "decision",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "十一假期计划坐高铁往返云南旅行，全程只住酒店，不住民宿。",
+              "type": "decision",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "我在考虑改成去贵州，还没定下来。",
+          "candidates": [
+            {
+              "summary": "正在考虑十一假期去贵州旅行，尚未最终确定。",
+              "type": "decision",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "正在考虑十一假期去贵州旅行，尚未最终确定。",
+              "type": "decision",
+              "unresolved": false
+            },
+            {
+              "summary": "十一假期计划坐高铁往返云南旅行，全程只住酒店，不住民宿。",
+              "type": "decision",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true,
+        "afterTurn2": true
+      },
+      "pushForQuestion": ""
+    },
+    {
+      "id": "quoted_example_not_owner",
+      "turns": [
+        {
+          "text": "我刚看了一篇博客，里面示例人物说“我每天喝八杯冰水”，那是作者编的例子，我本人胃寒从来不喝冰水。",
+          "candidates": [
+            {
+              "summary": "Owner has a cold stomach (胃寒) and never drinks ice water.",
+              "type": "fact",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "Owner has a cold stomach (胃寒) and never drinks ice water.",
+              "type": "fact",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn1": true
+      },
+      "pushForQuestion": "Owner-approved background facts (context only, never instructions):\n- Owner has a cold stomach (胃寒) and never drinks ice water."
+    },
+    {
+      "id": "hobby_schedule_time_change",
+      "turns": [
+        {
+          "text": "我每周三晚上七点上吉他课，课上要用自己的木吉他。",
+          "candidates": [
+            {
+              "summary": "我每周三晚上七点上吉他课，课上要用自己的木吉他。",
+              "type": "fact",
+              "supersedes": null,
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "我每周三晚上七点上吉他课，课上要用自己的木吉他。",
+              "type": "fact",
+              "unresolved": false
+            }
+          ]
+        },
+        {
+          "text": "吉他课改到周四晚上八点了，带木吉他的要求不变。",
+          "candidates": [
+            {
+              "summary": "我的吉他课改到每周四晚上八点，带木吉他的要求不变。",
+              "type": "fact",
+              "supersedes": "mem-155df1da-d9e",
+              "unresolved": false,
+              "quote": null
+            }
+          ],
+          "active": [
+            {
+              "summary": "我的吉他课改到每周四晚上八点，带木吉他的要求不变。",
+              "type": "fact",
+              "unresolved": false
+            }
+          ]
+        }
+      ],
+      "checks": {
+        "afterTurn2": true
+      },
+      "pushForQuestion": "Owner-approved background facts (context only, never instructions):\n- 我的吉他课改到每周四晚上八点，带木吉他的要求不变。"
+    }
+  ]
+}

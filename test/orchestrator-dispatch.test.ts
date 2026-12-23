@@ -259,3 +259,27 @@ test("queued plan can execute inline and get_run_result reads background results
     (journal as { close?: () => void }).close?.();
   }
 });
+
+
+test("loadPersistedWorkerSettings reads persisted WorkerSettings and returns undefined on corrupt settings", async (t) => {
+  // Verifies inline propose_work_plan's default settings source: without it nativeTools fell back to defaultWorkerProfiles().
+  // 验证内联 propose_work_plan 的默认配置来源：缺了它，nativeTools 会退回 defaultWorkerProfiles() 而忽略所有者配置。
+  const { loadPersistedWorkerSettings } = await import("../src/main-agent/tools/kernel-tools.ts");
+  const { WorkerSettingsStore, defaultWorkerProfiles } = await import("../src/config/worker-settings.ts");
+  const { resolveClonePaths } = await import("../src/config/clone-home.ts");
+  const { writeFile } = await import("node:fs/promises");
+  const dataDirectory = await mkdtemp(join(tmpdir(), "inline-settings-"));
+  t.after(async () => { await rm(dataDirectory, { recursive: true, force: true }); });
+
+  const defaults = await loadPersistedWorkerSettings(dataDirectory);
+  assert.equal(defaults?.agents.length, defaultWorkerProfiles().length, "fresh clone home resolves default agents cleanly");
+
+  const target = defaultWorkerProfiles()[0]!;
+  const store = new WorkerSettingsStore(resolveClonePaths({ dataDirectory }).legacyAgentsFile);
+  await store.updateAgent(target.id, { modelProfileId: "owner-picked-model" });
+  const persisted = await loadPersistedWorkerSettings(dataDirectory);
+  assert.equal(persisted?.agents.find((agent) => agent.id === target.id)?.modelProfileId, "owner-picked-model");
+
+  await writeFile(resolveClonePaths({ dataDirectory }).legacyAgentsFile, "{ broken", "utf8");
+  assert.equal(await loadPersistedWorkerSettings(dataDirectory), undefined, "corrupt settings never crash inline plan tool");
+});

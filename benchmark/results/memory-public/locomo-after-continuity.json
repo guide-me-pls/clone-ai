@@ -1,0 +1,161 @@
+{
+  "benchmark": "locomo-public-retrieval-and-readback",
+  "version": 1,
+  "dataset": {
+    "name": "locomo10",
+    "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+    "sourceUrl": "https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json",
+    "license": "CC BY-NC 4.0 (Attribution-NonCommercial 4.0 International; upstream content is fetched and verified at runtime, never redistributed in this MIT repository)",
+    "localFile": "/private/tmp/clone-ai-public-evals/locomo-pinned.json"
+  },
+  "provider": "no provider",
+  "params": {
+    "granularity": "turn",
+    "maxResults": [
+      6,
+      10,
+      16
+    ],
+    "minRatio": 0.2,
+    "readbackNeighbors": 1,
+    "readbackMaxItems": 24,
+    "seed": 0
+  },
+  "metrics": {
+    "all": {
+      "questions": 1444,
+      "recallAllAt6": 0.5132,
+      "recallAllAt10": 0.5623,
+      "recallAllAt16": 0.6115,
+      "recallAt6": 0.5642,
+      "recallAt10": 0.6161,
+      "recallAt16": 0.6715,
+      "readbackEvidenceAllAt16": 0.6925,
+      "readbackEvidenceRecallAt16": 0.754,
+      "adversarialCat5": {
+        "questions": 446,
+        "trapInTop4Rate": 0.5695,
+        "trapInTop10Rate": 0.6726
+      }
+    },
+    "dev": {
+      "questions": 318,
+      "recallAllAt6": 0.5031,
+      "recallAllAt10": 0.5503,
+      "recallAllAt16": 0.6321,
+      "recallAt6": 0.5567,
+      "recallAt10": 0.6161,
+      "recallAt16": 0.6943,
+      "readbackEvidenceAllAt16": 0.7327,
+      "readbackEvidenceRecallAt16": 0.7919,
+      "adversarialCat5": {
+        "questions": 88,
+        "trapInTop4Rate": 0.5568,
+        "trapInTop10Rate": 0.6364
+      }
+    },
+    "holdout": {
+      "questions": 1126,
+      "recallAllAt6": 0.516,
+      "recallAllAt10": 0.5657,
+      "recallAllAt16": 0.6057,
+      "recallAt6": 0.5663,
+      "recallAt10": 0.6161,
+      "recallAt16": 0.665,
+      "readbackEvidenceAllAt16": 0.6812,
+      "readbackEvidenceRecallAt16": 0.7433,
+      "adversarialCat5": {
+        "questions": 358,
+        "trapInTop4Rate": 0.5726,
+        "trapInTop10Rate": 0.6816
+      }
+    },
+    "feyaSix": {
+      "questions": 6,
+      "recallAllAt6": 0.3333,
+      "recallAllAt10": 0.3333,
+      "recallAllAt16": 0.3333,
+      "recallAt6": 0.4444,
+      "recallAt10": 0.4444,
+      "recallAt16": 0.4444,
+      "readbackEvidenceAllAt16": 0.6667,
+      "readbackEvidenceRecallAt16": 0.6667,
+      "adversarialCat5": {
+        "questions": 0,
+        "trapInTop4Rate": 0,
+        "trapInTop10Rate": 0
+      }
+    },
+    "feyaPerCase": [
+      {
+        "id": "conv-47-q32",
+        "question": "Where was James at on July 12, 2022?",
+        "gold": [
+          "D16:9"
+        ],
+        "k6Hits": 0,
+        "k16Hits": 0,
+        "readbackHits": 0
+      },
+      {
+        "id": "conv-47-q45",
+        "question": "What kind of beer does McGee's bar serve?",
+        "gold": [
+          "D21:15",
+          "D21:17",
+          "D23:3"
+        ],
+        "k6Hits": 2,
+        "k16Hits": 2,
+        "readbackHits": 3
+      },
+      {
+        "id": "conv-47-q120",
+        "question": "Which company's headphones did John choose for gaming?",
+        "gold": [
+          "D23:10"
+        ],
+        "k6Hits": 0,
+        "k16Hits": 0,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q19",
+        "question": "How many times has Jolene been to France?",
+        "gold": [
+          "D2:24",
+          "D1:8"
+        ],
+        "k6Hits": 0,
+        "k16Hits": 0,
+        "readbackHits": 0
+      },
+      {
+        "id": "conv-48-q21",
+        "question": "When do Jolene and her partner plan to complete the game \"Walking Dead\"?",
+        "gold": [
+          "D2:30"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      },
+      {
+        "id": "conv-48-q115",
+        "question": "What activity does Deborah incorporate into her daily routine after going for a morning jog in the park?",
+        "gold": [
+          "D7:18"
+        ],
+        "k6Hits": 1,
+        "k16Hits": 1,
+        "readbackHits": 1
+      }
+    ],
+    "recallLatencyMs": {
+      "count": 1986,
+      "mean": 15.65,
+      "p50": 15.47,
+      "p95": 22.71
+    }
+  }
+}

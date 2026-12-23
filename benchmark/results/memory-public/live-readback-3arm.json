@@ -1,0 +1,1999 @@
+{
+  "command": "node --experimental-strip-types benchmark/memory-public/live/readback-3arm.mjs",
+  "provider": "http://127.0.0.1:3425",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 4096,
+    "repeats": 2,
+    "seed": 0
+  },
+  "summaryBuildUsage": {
+    "cached": true
+  },
+  "cases": [
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "Stout, lager",
+      "gold": [
+        "D21:15",
+        "D21:17",
+        "D23:3"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1355,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5700,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "McGee's serves a great stout (dark beer) as well as light beers.",
+          "evidence": [
+            "D21:15",
+            "D21:17"
+          ]
+        },
+        "f1": 0.14285714285714285,
+        "hit": false,
+        "tok": 9845,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "Stout, lager",
+      "gold": [
+        "D21:15",
+        "D21:17",
+        "D23:3"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1380,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5619,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "McGee's serves a great stout (dark beer) as well as light beers; Samantha there loved the lager.",
+          "evidence": [
+            "D21:15",
+            "D21:17",
+            "D23:3"
+          ]
+        },
+        "f1": 0.2222222222222222,
+        "hit": true,
+        "tok": 10248,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "Toronto, Canada",
+      "gold": [
+        "D16:9"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1426,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7249,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 12161,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "Toronto, Canada",
+      "gold": [
+        "D16:9"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1456,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7157,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 12003,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "Sennheiser",
+      "gold": [
+        "D23:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1357,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5649,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "Sennheiser",
+          "evidence": [
+            "D23:10",
+            "D23:8"
+          ]
+        },
+        "f1": 1,
+        "hit": true,
+        "tok": 8482,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "Sennheiser",
+      "gold": [
+        "D23:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1374,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7198,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "Sennheiser",
+          "evidence": [
+            "D23:10",
+            "D23:8"
+          ]
+        },
+        "f1": 1,
+        "hit": true,
+        "tok": 11257,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "two times",
+      "gold": [
+        "D2:24",
+        "D1:8"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Twice",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10",
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1742,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "At least twice",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10",
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 8858,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "At least twice: she was in Paris in 2010 when her mother gave her a pendant, and she bought a snake in Paris a year before 27 January 2023.",
+          "evidence": [
+            "D1:8",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 14039,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "two times",
+      "gold": [
+        "D2:24",
+        "D1:8"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Twice",
+          "evidence": [
+            "D1:10",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1584,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Unknown; the summary only indicates at least two Paris/France visits, not a total count.",
+          "evidence": [
+            "D1:8",
+            "D1:10",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0.14285714285714285,
+        "hit": false,
+        "tok": 9001,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "The available details support at least two visits to France (both Paris): one in 2010 when her mother gave her the pendant, and one about a year before 27 January 2023 when she bought a snake. No explicit total is stated.",
+          "evidence": [
+            "D1:8",
+            "D2:22"
+          ]
+        },
+        "f1": 0.06451612903225806,
+        "hit": false,
+        "tok": 11617,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "Saturday after 27 January, 2023",
+      "gold": [
+        "D2:30"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Next Saturday (as of 27 January 2023)",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.7272727272727273,
+        "hit": false,
+        "tok": 1466,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7566,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:30"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 10447,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "Saturday after 27 January, 2023",
+      "gold": [
+        "D2:30"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1558,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Next Saturday, as of 27 January 2023.",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.7272727272727273,
+        "hit": false,
+        "tok": 6007,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "They planned to play \"Walking Dead\" next Saturday, as of 27 January 2023.",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.5333333333333333,
+        "hit": false,
+        "tok": 7682,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 1,
+      "ref": "spending time with loved ones",
+      "gold": [
+        "D7:18"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Morning jogging in the park",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1546,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "She planned to add the morning jog in the nearby park to her daily routine.",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 6112,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "She incorporates the morning jog in the nearby park into her daily routine (alongside her morning meditation, yoga, and teaching classes).",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7435,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 2,
+      "ref": "spending time with loved ones",
+      "gold": [
+        "D7:18"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Morning meditation (part of her daily routine alongside yoga and teaching classes).",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1616,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "She planned to add a morning jog in a nearby park to her daily routine.",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 8311,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "The morning jog in the nearby park—she said she'll now incorporate it into her daily routine (which also includes morning meditation, yoga, teaching classes, and evenings with loved ones).",
+          "evidence": [
+            "D7:18"
+          ]
+        },
+        "f1": 0.15384615384615385,
+        "hit": false,
+        "tok": 10874,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "VR Club, McGee's, baseball game",
+      "gold": [
+        "D1:36",
+        "D21:15",
+        "D23:5",
+        "D23:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming next Saturday and to go somewhere together next year (country not specified).",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.1,
+        "hit": false,
+        "tok": 1616,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming together on the Saturday after their 17 March 2022 conversation, and they later agreed to go somewhere together in 2023, with James planning to start looking for a country; no specific destination was named.",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.0625,
+        "hit": false,
+        "tok": 7055,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming on the Saturday after their 17 March 2022 conversation, and later agreed to go somewhere together in 2023; no specific destination was named.",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.07692307692307693,
+        "hit": false,
+        "tok": 9146,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "VR Club, McGee's, baseball game",
+      "gold": [
+        "D1:36",
+        "D21:15",
+        "D23:5",
+        "D23:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming next Saturday and to go somewhere together on a trip next year.",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.1111111111111111,
+        "hit": false,
+        "tok": 1552,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming next Saturday (from 17 March 2022) and agreed to go somewhere together in 2023, though no specific destination was named.",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.07692307692307693,
+        "hit": false,
+        "tok": 3346,
+        "calls": 1
+      },
+      "C": {
+        "ans": {
+          "answer": "They planned to meet for VR gaming next Saturday (relative to 17 March 2022), and later agreed to go somewhere together in 2023, though no specific destination was named.",
+          "evidence": [
+            "D1:36",
+            "D1:37",
+            "D6:16",
+            "D6:17",
+            "D6:18"
+          ]
+        },
+        "f1": 0.07407407407407407,
+        "hit": false,
+        "tok": 3733,
+        "calls": 1,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "pendants",
+      "gold": [
+        "D1:8",
+        "D1:9"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Jolene has a pendant from her mother that symbolizes freedom; Deborah’s symbolic gift from her mother is not mentioned.",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10"
+          ]
+        },
+        "f1": 0,
+        "hit": true,
+        "tok": 1528,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Jolene has a pendant from her mother, given in Paris in 2010; its symbol represents freedom to her. No symbolic gift from Deborah’s mother is mentioned.",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10",
+            "D1:3",
+            "D1:5",
+            "D1:7"
+          ]
+        },
+        "f1": 0,
+        "hit": true,
+        "tok": 8397,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "Both have pendants: Deborah’s pendant reminds her of her mother, while Jolene’s mother gave her a pendant in Paris in 2010 whose symbol represents freedom to her.",
+          "evidence": [
+            "D1:8",
+            "D1:9",
+            "D1:10"
+          ]
+        },
+        "f1": 0.09523809523809523,
+        "hit": true,
+        "tok": 12313,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "pendants",
+      "gold": [
+        "D1:8",
+        "D1:9"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Jolene has a pendant from her mother that symbolizes freedom; no symbolic gift from Deborah’s mother is mentioned.",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10"
+          ]
+        },
+        "f1": 0,
+        "hit": true,
+        "tok": 1540,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Jolene has a pendant her mother gave her in Paris in 2010, whose symbol represents freedom to her; the summary does not identify a symbolic gift Deborah received from her mother.",
+          "evidence": [
+            "D1:6",
+            "D1:8",
+            "D1:10"
+          ]
+        },
+        "f1": 0,
+        "hit": true,
+        "tok": 6518,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "Both have pendants: Jolene's was given by her mother in Paris in 2010 and bears a symbol representing freedom; Deborah's pendant reminds her of her mother, though it isn't clearly stated to be a gift from her.",
+          "evidence": [
+            "D1:8",
+            "D1:9",
+            "D1:10"
+          ]
+        },
+        "f1": 0.07407407407407407,
+        "hit": true,
+        "tok": 9657,
+        "calls": 3,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "Three dogs.",
+      "gold": [
+        "D1:12",
+        "D1:14",
+        "D5:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": "James has three pets: dogs Max, Daisy, and Ned.",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0.4,
+        "hit": true,
+        "tok": 1457,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "James has 3 pets: dogs Max and Daisy, plus Ned, the pup he adopted.",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0.15384615384615385,
+        "hit": true,
+        "tok": 7899,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "James has 3 pets: his dogs Max and Daisy, plus Ned, the pup he adopted from a shelter.",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0.13333333333333333,
+        "hit": true,
+        "tok": 11076,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "Three dogs.",
+      "gold": [
+        "D1:12",
+        "D1:14",
+        "D5:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": "3",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1488,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "James has three pets: dogs Max and Daisy, plus a shelter pup named Ned.",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0.2857142857142857,
+        "hit": true,
+        "tok": 6117,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "James has three pets — dogs Max, Daisy, and the shelter pup Ned.",
+          "evidence": [
+            "D1:14",
+            "D2:17",
+            "D5:1"
+          ]
+        },
+        "f1": 0.3333333333333333,
+        "hit": true,
+        "tok": 8403,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "reading, traveling, art, cooking",
+      "gold": [
+        "D2:17",
+        "D2:19",
+        "D12:3",
+        "D29:7"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1319,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5588,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "Reading (she'd sit with a book every night) and travel, which was also her great passion.",
+          "evidence": [
+            "D2:17",
+            "D2:19"
+          ]
+        },
+        "f1": 0.13333333333333333,
+        "hit": false,
+        "tok": 9566,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "reading, traveling, art, cooking",
+      "gold": [
+        "D2:17",
+        "D2:19",
+        "D12:3",
+        "D29:7"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1308,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D1:3",
+            "D1:5",
+            "D1:7"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5612,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "Reading (she loved to sit with a book) and travel, which was also her great passion.",
+          "evidence": [
+            "D2:17",
+            "D2:19"
+          ]
+        },
+        "f1": 0.15384615384615385,
+        "hit": false,
+        "tok": 9830,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "The Name of the Wind, Stormlight Archive, Kingkiller Chronicles, Expanse",
+      "gold": [
+        "D8:14",
+        "D14:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1406,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7248,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "John recommended \"The Stormlight Archive\", \"Kingkiller Chronicle\", \"The Expanse\" series, and \"The Name of the Wind\". He also shared the book that helped him create game puzzles (title not given).",
+          "evidence": [
+            "D14:10",
+            "D8:14",
+            "D25:11"
+          ]
+        },
+        "f1": 0.42857142857142855,
+        "hit": true,
+        "tok": 14598,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "The Name of the Wind, Stormlight Archive, Kingkiller Chronicles, Expanse",
+      "gold": [
+        "D8:14",
+        "D14:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1411,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5721,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "\"The Name of the Wind\" (a fantasy trilogy John suggested to James); he also shared a game-design book that helped him create his game's puzzles (title not given).",
+          "evidence": [
+            "D8:14",
+            "D8:15",
+            "D8:16",
+            "D25:11",
+            "D25:12"
+          ]
+        },
+        "f1": 0.14285714285714285,
+        "hit": false,
+        "tok": 9580,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "Detroit, Walking Dead, Battlefield 1, It Takes Two, Overcooked 2",
+      "gold": [
+        "D2:26",
+        "D2:30",
+        "D20:1",
+        "D15:10",
+        "D19:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Detroit",
+          "evidence": [
+            "D2:26"
+          ]
+        },
+        "f1": 0.2,
+        "hit": false,
+        "tok": 1385,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Detroit",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.2,
+        "hit": false,
+        "tok": 6205,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "They have played \"Detroit\" together (on the console). \"Walking Dead\" was only planned for the following Saturday.",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.3,
+        "hit": false,
+        "tok": 7721,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "Detroit, Walking Dead, Battlefield 1, It Takes Two, Overcooked 2",
+      "gold": [
+        "D2:26",
+        "D2:30",
+        "D20:1",
+        "D15:10",
+        "D19:10"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Detroit",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.2,
+        "hit": false,
+        "tok": 1438,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "They played “Detroit”; “Walking Dead” was only planned, not yet played.",
+          "evidence": [
+            "D2:26",
+            "D2:30"
+          ]
+        },
+        "f1": 0.3333333333333333,
+        "hit": false,
+        "tok": 7604,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 13574,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "animal shelter, homeless, children's hospital",
+      "gold": [
+        "D10:10",
+        "D10:12",
+        "D29:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": "A dog shelter near John's street and homeless people (leftover funds bought groceries and cooked food for them).",
+          "evidence": [
+            "D10:2",
+            "D10:4",
+            "D10:10",
+            "D10:12"
+          ]
+        },
+        "f1": 0.2857142857142857,
+        "hit": false,
+        "tok": 1497,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "A dog shelter near John's street and homeless people (via groceries and cooked food from leftover money).",
+          "evidence": [
+            "D10:2",
+            "D10:4",
+            "D10:10",
+            "D10:12"
+          ]
+        },
+        "f1": 0.2857142857142857,
+        "hit": false,
+        "tok": 8131,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 11686,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "animal shelter, homeless, children's hospital",
+      "gold": [
+        "D10:10",
+        "D10:12",
+        "D29:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": "A dog shelter near John's street and homeless people (leftover funds were used to buy groceries and cook food for them).",
+          "evidence": [
+            "D10:2",
+            "D10:4",
+            "D10:10",
+            "D10:12"
+          ]
+        },
+        "f1": 0.2727272727272727,
+        "hit": false,
+        "tok": 1493,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "A dog shelter near John's street and homeless people (leftover funds bought groceries and cooked food for them).",
+          "evidence": [
+            "D10:2",
+            "D10:4",
+            "D10:10",
+            "D10:12"
+          ]
+        },
+        "f1": 0.2857142857142857,
+        "hit": false,
+        "tok": 6532,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "A dog shelter near John's street (main beneficiary) and homeless people (leftover funds bought groceries and cooked food for them).",
+          "evidence": [
+            "D10:2",
+            "D10:4",
+            "D10:10",
+            "D10:12"
+          ]
+        },
+        "f1": 0.2608695652173913,
+        "hit": false,
+        "tok": 8098,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "Warrior II, Dancer Pose (Natarajasana), Tree pose",
+      "gold": [
+        "D4:14",
+        "D14:3",
+        "D14:15"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1372,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 6952,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 13092,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "Warrior II, Dancer Pose (Natarajasana), Tree pose",
+      "gold": [
+        "D4:14",
+        "D14:3",
+        "D14:15"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1352,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 5480,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "Deborah tried the Dancer Pose (Natarajasana) and the tree pose.",
+          "evidence": [
+            "D14:3",
+            "D14:15"
+          ]
+        },
+        "f1": 0.7142857142857143,
+        "hit": false,
+        "tok": 9162,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "Italy, Mexico, Turkey, Canada, Greenland",
+      "gold": [
+        "D6:12",
+        "D6:14",
+        "D16:9",
+        "D17:22"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Italy, Turkey, and Mexico.",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.75,
+        "hit": false,
+        "tok": 1404,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "Italy, Turkey, and Mexico",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.75,
+        "hit": false,
+        "tok": 3058,
+        "calls": 1
+      },
+      "C": {
+        "ans": {
+          "answer": "Italy, Turkey, and Mexico.",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.75,
+        "hit": false,
+        "tok": 3357,
+        "calls": 1,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "Italy, Mexico, Turkey, Canada, Greenland",
+      "gold": [
+        "D6:12",
+        "D6:14",
+        "D16:9",
+        "D17:22"
+      ],
+      "A": {
+        "ans": {
+          "answer": "Italy, Turkey, and Mexico",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.75,
+        "hit": false,
+        "tok": 1416,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "James has visited Italy, Turkey, and Mexico.",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.5454545454545454,
+        "hit": false,
+        "tok": 5882,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "James has visited Italy, Turkey, and Mexico.",
+          "evidence": [
+            "D6:12",
+            "D6:14"
+          ]
+        },
+        "f1": 0.5454545454545454,
+        "hit": false,
+        "tok": 7514,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "four months",
+      "gold": [
+        "D3:1",
+        "D12:10",
+        "D13:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1348,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 6926,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 14350,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "four months",
+      "gold": [
+        "D3:1",
+        "D12:10",
+        "D13:1"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1369,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 6906,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 14460,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "September 11, 2022",
+      "gold": [
+        "D23:5",
+        "D23:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1374,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7138,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "Next Sunday, 11 September 2022 (planned on 4 September 2022 when James invited John to join him and Samantha; John agreed).",
+          "evidence": [
+            "D23:5",
+            "D23:6"
+          ]
+        },
+        "f1": 0.2857142857142857,
+        "hit": true,
+        "tok": 14177,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "September 11, 2022",
+      "gold": [
+        "D23:5",
+        "D23:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1375,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7100,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 13230,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "Susie",
+      "gold": [
+        "D2:24",
+        "D2:28",
+        "D16:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1485,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7389,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "Susie",
+          "evidence": [
+            "D2:20",
+            "D2:22"
+          ]
+        },
+        "f1": 1,
+        "hit": true,
+        "tok": 11518,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "Susie",
+      "gold": [
+        "D2:24",
+        "D2:28",
+        "D16:6"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1505,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": [
+            "D2:20",
+            "D2:22",
+            "D2:24"
+          ]
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7508,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "Susie",
+          "evidence": [
+            "D2:22",
+            "D2:24",
+            "D16:6",
+            "D2:20"
+          ]
+        },
+        "f1": 1,
+        "hit": true,
+        "tok": 12617,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "mother, sister",
+      "gold": [
+        "D17:28",
+        "D28:19"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1366,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7458,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 13790,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "mother, sister",
+      "gold": [
+        "D17:28",
+        "D28:19"
+      ],
+      "A": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 1381,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": null,
+          "evidence": []
+        },
+        "f1": 0,
+        "hit": false,
+        "tok": 7245,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "His sister and his mother.",
+          "evidence": [
+            "D17:26",
+            "D17:28",
+            "D28:19"
+          ]
+        },
+        "f1": 1,
+        "hit": true,
+        "tok": 14095,
+        "calls": 4,
+        "toolGoldFull": true
+      }
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 1,
+      "ref": "no",
+      "gold": [
+        "D10:20",
+        "D29:26",
+        "D29:30"
+      ],
+      "A": {
+        "ans": {
+          "answer": "No, she has not tried surfing yet; she wants to learn and has prepared with information, videos, and a beginners' guide, but still needs to find the right time and place for a lesson.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.08695652173913043,
+        "hit": true,
+        "tok": 1416,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but still needs to find the right time and place for a lesson, so she has not tried surfing yet.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.07142857142857142,
+        "hit": true,
+        "tok": 7436,
+        "calls": 4
+      },
+      "C": {
+        "ans": {
+          "answer": "No. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson—so she hasn't tried surfing yet.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.07142857142857142,
+        "hit": true,
+        "tok": 9637,
+        "calls": 4,
+        "toolGoldFull": false
+      }
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 2,
+      "ref": "no",
+      "gold": [
+        "D10:20",
+        "D29:26",
+        "D29:30"
+      ],
+      "A": {
+        "ans": {
+          "answer": "No, not yet. Jolene wants to learn to surf and has gathered information, watched videos, and gotten a beginners' guide, but still needs to find the right time and place for a lesson.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.08333333333333333,
+        "hit": true,
+        "tok": 1397,
+        "calls": 1
+      },
+      "B": {
+        "ans": {
+          "answer": "No, Jolene has not tried surfing yet; she wants to learn and still needs to find the right time and place for a lesson.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.11764705882352941,
+        "hit": true,
+        "tok": 6060,
+        "calls": 3
+      },
+      "C": {
+        "ans": {
+          "answer": "No, Jolene has not tried surfing yet; she wants to learn and has gathered information, watched videos, and gotten a beginners' guide but still needs the right time and place for a lesson.",
+          "evidence": [
+            "D10:18",
+            "D10:20"
+          ]
+        },
+        "f1": 0.08,
+        "hit": true,
+        "tok": 7768,
+        "calls": 3,
+        "toolGoldFull": false
+      }
+    }
+  ],
+  "totals": {
+    "A": {
+      "n": 40,
+      "answerHitRate": 0.125,
+      "answerHits": 5,
+      "nonNullRate": 0.475,
+      "meanF1": 0.099,
+      "citedEvidenceFullRate": 0.125,
+      "avgTokens": 1446,
+      "avgCalls": 1
+    },
+    "B": {
+      "n": 40,
+      "answerHitRate": 0.15,
+      "answerHits": 6,
+      "nonNullRate": 0.475,
+      "meanF1": 0.101,
+      "citedEvidenceFullRate": 0.15,
+      "avgTokens": 6723,
+      "avgCalls": 3.45
+    },
+    "C": {
+      "n": 40,
+      "answerHitRate": 0.35,
+      "answerHits": 14,
+      "nonNullRate": 0.75,
+      "meanF1": 0.269,
+      "citedEvidenceFullRate": 0.325,
+      "avgTokens": 10596,
+      "avgCalls": 3.45
+    }
+  }
+}

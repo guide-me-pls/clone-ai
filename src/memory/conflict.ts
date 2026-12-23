@@ -403,6 +403,8 @@ export interface SupersedeSubject {
   summary: string;
   type?: string;
   createdAt?: string;
+  /** Undecided items never replace decided ones or get replaced by them. 未决事项绝不取代已决事项，也绝不被已决事项在此规则中取代。 */
+  unresolved?: boolean;
 }
 
 function candidateIsNewer(candidate: { score: number; createdAt?: string }, current: { score: number; createdAt?: string }): boolean {
@@ -423,9 +425,11 @@ export function applySupersedes<T extends SupersedeSubject>(candidates: readonly
   const dated = candidates.filter((candidate) => candidate.createdAt !== undefined);
   const superseded = new Set<string>();
   for (const newer of dated) {
+    if (newer.unresolved === true) continue;
     if (!SUPERSEDE_MARKERS.test(newer.summary)) continue;
     for (const older of dated) {
       if (older === newer) continue;
+      if (older.unresolved !== newer.unresolved) continue;
       if (!allowsValueSupersession(newer, older)) continue;
       if (!(Date.parse(newer.createdAt!) > Date.parse(older.createdAt!))) continue;
       if (SUPERSEDE_MARKERS.test(older.summary)) continue;
@@ -470,12 +474,13 @@ function hasConflict(left: string, right: string): boolean {
  * 2. 残余取值词冲突的陈述绝不按近重复合并；其余只有类型相容且相似度 >= NEAR_DUPLICATE 的
  *    近似复述才合并，保留分数更高者（平分取较新者）。
  */
-export function dedupeContext<T extends { id: string; summary: string; score: number; createdAt?: string; type?: string }>(candidates: readonly T[]): T[] {
+export function dedupeContext<T extends { id: string; summary: string; score: number; createdAt?: string; type?: string; unresolved?: boolean }>(candidates: readonly T[]): T[] {
   const superseded = new Set<string>();
   for (let i = 0; i < candidates.length; i += 1) {
     for (let j = i + 1; j < candidates.length; j += 1) {
       const left = candidates[i]!;
       const right = candidates[j]!;
+      if (left.unresolved !== right.unresolved) continue;
       if (superseded.has(left.id) || superseded.has(right.id) || !allowsValueSupersession(left, right)) continue;
       if (!sharesSubject(left.summary, right.summary)) continue;
       const leftValues = valueSets(left.summary);
@@ -491,7 +496,8 @@ export function dedupeContext<T extends { id: string; summary: string; score: nu
   const kept: T[] = [];
   for (const candidate of candidates) {
     if (superseded.has(candidate.id)) continue;
-    const duplicateIndex = kept.findIndex((item) => !incompatibleTypes(item, candidate)
+    const duplicateIndex = kept.findIndex((item) => item.unresolved === candidate.unresolved
+      && !incompatibleTypes(item, candidate)
       && summarySimilarity(item.summary, candidate.summary) >= NEAR_DUPLICATE
       && !hasConflict(item.summary, candidate.summary));
     if (duplicateIndex < 0) {

@@ -21,7 +21,8 @@ import { randomUUID } from "node:crypto";
 import type { Evidence, JournalEvent, MemoryCandidate } from "../core/contracts.ts";
 import {
   AgentMemoryWorker,
-  miningPrompt,
+  renderMiningFewShotBlock,
+  renderRelatedMemories,
   type AgentMemoryWorkerOptions,
 } from "./agent-memory-worker.ts";
 import type { MemoryWorker, PendingMemoryJob } from "./memory-pipeline.ts";
@@ -141,15 +142,24 @@ export class ConversationMemoryWorker implements MemoryWorker {
   }
 
   async extract(job: PendingMemoryJob): Promise<MemoryCandidate[]> {
-    const conversationJob: PendingMemoryJob = { ...job, promptOverride: conversationPrompt(job) };
+    return (await this.extractDetailed(job)).accepted;
+  }
+
+  /** Extracts conversation candidates with detailed validation rejections. 提炼对话候选并返回校验拒绝明细。 */
+  async extractDetailed(job: PendingMemoryJob): Promise<{ accepted: MemoryCandidate[]; rejected: Array<{ reason: string; summary: string }> }> {
+    const conversationJob: PendingMemoryJob = {
+      ...job,
+      promptOverride: (enriched: PendingMemoryJob) => conversationPrompt(enriched),
+      promptIncludesRelated: true,
+    };
     const raw = await this.#miner.extractRaw(conversationJob);
-    if (raw === undefined) return [];
+    if (raw === undefined) return { accepted: [], rejected: [] };
     // Validate against the SAME enriched job (with `relatedActiveMemories`)
     // that `extractRaw` resolved for the prompt — validating against the
     // caller's bare `job` silently drops every `supersedesMemoryId` link.
     // 对照 `extractRaw` 为 Prompt 解析出的同一个 enriched job（带 `relatedActiveMemories`）
     // 做校验——用调用方的原始 `job` 校验会把所有 `supersedesMemoryId` 链接悄悄丢掉。
-    return this.#miner.validateExtracted(raw, conversationJob, this.#maxCandidates);
+    return this.#miner.validateExtractedDetailed(raw, conversationJob, this.#maxCandidates);
   }
 }
 
@@ -172,13 +182,38 @@ export const CONVERSATION_OBJECTIVE = "Conversation with the owner";
 
 /** The conversation prompt: durable statements only, in the owner's own words. 对话 Prompt：只提炼持久陈述，并保留所有者的原话。 */
 export function conversationPrompt(job: PendingMemoryJob): string {
+  const earlier = job.evidence.slice(-5).map((item) => `- ${item.summary}`);
+  const currentEvidence = job.evidence.map((item) =>
+    `- ${item.id}: [${item.kind}] ${item.summary}${item.locator === undefined ? "" : ` (${item.locator})`}`);
+  const related = job.relatedActiveMemories ?? [];
   return [
-    "The owner's messages below are from an ordinary conversation, not a task.",
-    "Extract only durable, owner-specific statements they would expect you to remember: preferences, constraints, standing decisions, plans, relationships, and facts about their work or life.",
-    "Ignore greetings, questions about the system, one-off tasks, and anything the assistant said.",
-    "Never invent; if nothing qualifies, return [].",
+    "The owner's messages below are from an ordinary conversation with the owner.",
+    "Extract durable, owner-specific statements from the current Evidence messages. Never invent; if nothing qualifies, return [].",
+    "Return JSON only: an array of at most 3 objects, no prose, no code fence.",
+    'Each object: { "type": "fact|preference|procedure|decision|commitment", "summary": string, "confidence": "low|medium|high", "sensitivity": "public|private|secret", "sourceEvidenceIds": [ids from Evidence] } with optional fields "quote", "unresolved", "supersedesMemoryId", "validFrom", "expiresAt".',
     "",
-    miningPrompt({ ...job, task: { ...job.task, objective: CONVERSATION_OBJECTIVE } }),
+    "Rules:",
+    "- summary is one standalone sentence in the owner's language; replace pronouns like \"这本\" or \"那个\" with the concrete subject from context. For a correction write ONLY the new value cleanly (write \"每天读书十分钟\", not \"改为十分钟，不再二十分钟\").",
+    "- sourceEvidenceIds must come only from the Evidence list below; never cite ids from Earlier context, examples, or Related active memories.",
+    "- quote (optional) must be a verbatim, case-sensitive substring (1-200 characters) of one cited evidence summary.",
+    "- Plans stay plans: never rewrite \"打算/准备\" as already done. Undecided matters (\"还没决定\", \"还在考虑\") use \"unresolved\": true and MUST NOT set supersedesMemoryId.",
+    "- Partial edits keep every unchanged condition from the related active memory being corrected (for example, changing milk while keeping no-sugar).",
+    "- supersedesMemoryId (optional) is allowed only when explicitly correcting or replacing one item in Related active memories, and never for unresolved items.",
+    "- validFrom (optional) is YYYY-MM-DD or an ISO date ONLY when the owner explicitly states the effective date; omit it when unsure. expiresAt (optional ISO date) is only for temporary arrangements.",
+    "- Only mine the OWNER's own durable situation: third-party schedules, retold arrangements of others, and quoted document/example personas are NOT the owner's facts.",
+    "- Ignore questions, greetings, small talk, one-off requests, and anything the assistant said. Emit AT MOST ONE candidate per distinct fact.",
+    "- Never invent an id.",
+    "",
+    renderMiningFewShotBlock(),
+    "",
+    "Earlier context (context only, never cite ids):",
+    ...(earlier.length === 0 ? ["- (none)"] : earlier),
+    "",
+    "Evidence:",
+    ...(currentEvidence.length === 0 ? ["- (none)"] : currentEvidence),
+    "",
+    "Related active memories:",
+    ...renderRelatedMemories(related),
   ].join("\n");
 }
 
@@ -208,7 +243,7 @@ export function conversationJobsFromEvents(events: readonly JournalEvent[]): Pen
       evidence: recorded,
       outcome: "completed",
     };
-    jobs.push({ ...job, promptOverride: conversationPrompt(job) });
+    jobs.push({ ...job, promptOverride: (enriched: PendingMemoryJob) => conversationPrompt(enriched), promptIncludesRelated: true });
   }
   return jobs;
 }

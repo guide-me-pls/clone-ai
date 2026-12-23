@@ -15,9 +15,11 @@
  */
 import type { Evidence, MemoryCandidate, NewJournalEvent, Task } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
-import { MdMemoryStore, type MemoryEntry } from "./md-memory-store.ts";
+import { MdMemoryStore, tokenize, type MemoryEntry } from "./md-memory-store.ts";
+import { sharesSubject } from "./conflict.ts";
 import type { MemoryVersion } from "./memory-versions.ts";
 import type { MemoryType } from "../core/contracts.ts";
+import { dayOf, resolveTemporal, toEffectiveInstant } from "./temporal.ts";
 import { workspaceExecutionLock } from "../core/workspace-lock.ts";
 import { readForRun, readTypes } from "../core/journal-types.ts";
 import { isTaskRestatement, memoryFingerprint, redactMemoryPii } from "./memory-hygiene.ts";
@@ -152,6 +154,9 @@ export class MemoryGovernance {
         // `updatedAt` 仍保留提交时间。
         ...(occurredAt === undefined ? {} : { occurredAt }),
         ...(expiresAt === undefined ? {} : { expiresAt }),
+        ...(candidate.validFrom === undefined ? {} : { validFrom: candidate.validFrom }),
+        recordedAt: new Date().toISOString(),
+        ...(candidate.unresolved === true ? { unresolved: true } : {}),
       });
       // An explicit supersession declared by the miner is executed only here,
       // after owner approval, under the governance lock: archive the old entry
@@ -161,11 +166,17 @@ export class MemoryGovernance {
       // 提炼器声明的显式取代只在所有者批准后的这里、在治理锁内执行：写入新记忆之后
       // 再归档旧条目（status archived、reason retired，保留版本供 undo）。两次写之间
       // 崩溃只会留下"两条都在"，绝不会"两条都不见"，重放会按 Journal 补齐状态。
+      // Future announcements and undecided items never retire today's active entry
+      // up front; `settleTemporalTransitions` retires the target once `validFrom` arrives.
+      // 未来预告与未决项绝不会提前退休今天的活跃条目；等 `validFrom` 到达后由 `settleTemporalTransitions` 取代目标。
       let supersededEntry: MemoryEntry | undefined;
-      if (candidate.supersedesMemoryId !== undefined && candidate.supersedesMemoryId.length > 0) {
+      const nowIso = new Date().toISOString();
+      const canSupersedeNow = candidate.unresolved !== true
+        && (candidate.validFrom === undefined || dayOf(candidate.validFrom) <= dayOf(nowIso));
+      if (candidate.supersedesMemoryId !== undefined && candidate.supersedesMemoryId.length > 0 && canSupersedeNow) {
         const old = await this.#store.get(candidate.supersedesMemoryId);
-        if (old !== undefined && old.status === "active") {
-          supersededEntry = await this.#store.prepareUpdate(old.id, { status: "archived" });
+        if (old !== undefined && old.status === "active" && old.id !== entry.id) {
+          supersededEntry = await this.#store.prepareUpdate(old.id, { status: "archived", supersededBy: entry.id });
         }
       }
       await this.applyRecorded(entry, {
@@ -177,7 +188,9 @@ export class MemoryGovernance {
           summary: entry.summary,
           type: entry.type,
           sensitivity: entry.sensitivity,
-          ...(supersededEntry === undefined ? {} : { supersedesMemoryId: supersededEntry.id }),
+          ...(candidate.supersedesMemoryId === undefined || candidate.supersedesMemoryId.length === 0
+            ? {}
+            : { supersedesMemoryId: supersededEntry?.id ?? candidate.supersedesMemoryId }),
           fingerprint,
           ...(redactedSummary.kinds.length === 0 ? {} : { piiRedacted: redactedSummary.kinds }),
           decidedAt: new Date().toISOString(),
@@ -194,8 +207,51 @@ export class MemoryGovernance {
           },
         }, { recordVersionAs: "memory.archived:retired" });
       }
-      return entry;
+      await this.resolveSettledUnresolvedUnlocked(entry, supersededEntry?.id ?? candidate.supersedesMemoryId);
+      await this.settleTemporalTransitionsUnlocked(new Date().toISOString(), { skipExpiry: true });
+      return this.#store.get(entry.id).then((settled) => settled ?? entry);
     });
+  }
+
+  /**
+   * When a decided memory is promoted, archive pending `unresolved` memories
+   * that it settles (named by `supersedesMemoryId`, or sharing the same subject
+   * and overlapping topic tokens and an earlier timestamp). Leaves unrelated
+   * undecided items and all decided items untouched, and records versions so
+   * `undo` restores them.
+   * 一条已决定记忆被批准时，归档它所消解的未决记忆（被 `supersedesMemoryId` 显式指向，
+   * 或与它同主题、实义 bigram 有重叠且时间更早）。不动无关未决项与任何已决定项，
+   * 并写入版本使 `undo` 可恢复。
+   */
+  private async resolveSettledUnresolvedUnlocked(entry: MemoryEntry, supersedeTargetId?: string): Promise<void> {
+    if (entry.unresolved === true || entry.sensitivity === "secret") return;
+    const active = await this.#store.list({ status: "active" });
+    const oldPlan = supersedeTargetId === undefined ? undefined : await this.#store.get(supersedeTargetId);
+    const topicAnchorText = oldPlan !== undefined ? `${entry.summary} ${oldPlan.summary}` : entry.summary;
+    const entryTerms = new Set(tokenize(entry.summary).filter((term) => /[a-z0-9]/.test(term) || /^[\u3400-\u9fff]{2}$/.test(term)));
+    const oldPlanTerms = new Set(oldPlan === undefined ? [] : tokenize(oldPlan.summary).filter((term) => term.length >= 2 && !/^(?:的|了|在|是|把|被|改|成|为|和|或|也|都|还)$/.test(term)));
+    const entryTime = Date.parse(entry.createdAt);
+    for (const old of active) {
+      if (old.id === entry.id || old.unresolved !== true || old.status !== "active") continue;
+      const explicitlyNamed = supersedeTargetId !== undefined && supersedeTargetId === old.id;
+      const oldTime = Date.parse(old.createdAt);
+      const earlier = Number.isFinite(oldTime) && (!Number.isFinite(entryTime) || oldTime <= entryTime);
+      const oldTerms = tokenize(old.summary).filter((term) => /[a-z0-9]/.test(term) || /^[\u3400-\u9fff]{2}$/.test(term));
+      const overlap = oldTerms.filter((term) => entryTerms.has(term)).length;
+      // Unresolved entries that discuss the same topic as the superseded plan
+      // are open questions about *that* plan; a new decision on that plan
+      // settles them even when the decision rewords or omits phrases ("还没决定").
+      // 围绕被取代旧计划展开的未决讨论，会在该计划的新决定落地时被消解——即使新决定删去了“还没决定”等字样。
+      const planOverlap = oldTerms.filter((term) => oldPlanTerms.has(term)).length;
+      const aboutOldPlan = oldPlan !== undefined && planOverlap >= 2
+        && (sharesSubject(oldPlan.summary, old.summary) || sharesSubject(topicAnchorText, old.summary) || overlap >= 3);
+      if (!explicitlyNamed && !(earlier && aboutOldPlan)) continue;
+      const archived = await this.#store.prepareUpdate(old.id, { status: "archived", supersededBy: entry.id });
+      await this.applyRecorded(archived, {
+        type: "memory.archived",
+        payload: { memoryId: archived.id, reason: "retired", supersededBy: entry.id, resolvedUnresolved: true, archivedAt: new Date().toISOString() },
+      }, { recordVersionAs: "memory.archived:resolved" });
+    }
   }
 
   /** Rejects a candidate; the decision is journaled for audit. 拒绝候选；决定记入 Journal 供审计。 */
@@ -420,21 +476,165 @@ export class MemoryGovernance {
     });
   }
 
-  /** Archives every expired memory and returns their ids. 归档全部过期记忆并返回其 id。 */
+  /**
+   * Archives every expired memory, then settles due temporal transitions
+   * (restoring overridden long-term entries whose temporary override expired,
+   * and retiring targets of future announcements whose `validFrom` arrived).
+   * Keeps its historical return shape: the ids archived by expiry itself.
+   * 归档全部过期记忆，随后结算到期的双时间转换（临时覆盖过期后恢复被压掉的长期条目，
+   * 以及已到 `validFrom` 的未来预告取代目标）。保持原有返回结构：本次因过期而归档的 id 列表。
+   */
   async expireDue(): Promise<string[]> {
     return this.withLock(async () => {
       await this.recoverUnlocked();
-      const now = new Date().toISOString();
-      const expired = (await this.#store.list({ status: "active" })).filter((entry) => entry.expiresAt !== undefined && entry.expiresAt <= now);
-      for (const memory of expired) {
+      return (await this.settleTemporalTransitionsUnlocked()).expired;
+    });
+  }
+
+  /**
+   * Runs expiry plus bitemporal transitions under the governance lock and
+   * reports every moved id grouped by transition kind.
+   * 在治理锁内执行过期归档与双时间转换，并按转换类型分组报告所有变动的记忆 id。
+   */
+  async settleTemporalTransitions(): Promise<{ expired: string[]; restored: string[]; superseded: string[] }> {
+    return this.withLock(async () => {
+      await this.recoverUnlocked();
+      await this.#journal.reload?.();
+      return this.settleTemporalTransitionsUnlocked();
+    });
+  }
+
+  /**
+   * Resolves what arrangement is in force at `(effectiveAt, knownAt)`.
+   * Combines active and archived entries (excluding secrets), optionally
+   * narrowing to entries sharing subject terms with `query.subject`, then
+   * delegates the pure bitemporal selection to `resolveTemporal`.
+   * 解析在 `(effectiveAt, knownAt)` 生效的安排。
+   * 合并活跃与已归档条目（排除 secret），可选按 `query.subject` 的主题词交集收窄，
+   * 再把纯函数双时间选择交给 `resolveTemporal`。
+   */
+  async resolveAt(query: { effectiveAt: string; knownAt: string; subject?: string }): Promise<{
+    value?: MemoryEntry;
+    chain: MemoryEntry[];
+    unresolved: MemoryEntry[];
+  }> {
+    return this.withLock(async () => {
+      await this.recoverUnlocked();
+      const [active, archived] = await Promise.all([
+        this.#store.list({ status: "active" }),
+        this.#store.list({ status: "archived" }),
+      ]);
+      const visible = [...active, ...archived].filter((entry) => entry.sensitivity !== "secret");
+      const subject = query.subject?.trim();
+      let pool = visible;
+      if (subject !== undefined && subject.length > 0) {
+        const subjectTokens = new Set(tokenize(subject));
+        pool = visible.filter((entry) => {
+          if (entry.summary.includes(subject)) return true;
+          const entryTokens = tokenize(`${entry.summary} ${entry.content}`);
+          return entryTokens.some((token) => subjectTokens.has(token));
+        });
+      }
+      const resolved = resolveTemporal(pool, { effectiveAt: query.effectiveAt, knownAt: query.knownAt });
+      const byId = new Map(pool.map((entry) => [entry.id, entry]));
+      return {
+        ...(resolved.value === undefined ? {} : { value: byId.get(resolved.value.id) ?? resolved.value }),
+        chain: resolved.chain.map((entry) => byId.get(entry.id) ?? entry),
+        unresolved: resolved.unresolved.map((entry) => byId.get(entry.id) ?? entry),
+      };
+    });
+  }
+
+  /**
+   * Unlocked worker behind `expireDue`, `settleTemporalTransitions` and
+   * `promote`. Never call a public lock-taking method from here: the
+   * workspace governance lock is not reentrant.
+   * `expireDue`、`settleTemporalTransitions` 与 `promote` 的无锁内部实现。
+   * 这里绝不能调用会再取公共锁的方法：工作区治理锁不可重入。
+   */
+  private async settleTemporalTransitionsUnlocked(
+    nowIso = new Date().toISOString(),
+    options: { skipExpiry?: boolean } = {},
+  ): Promise<{
+    expired: string[];
+    restored: string[];
+    superseded: string[];
+  }> {
+    const today = dayOf(nowIso);
+    const expiredIds: string[] = [];
+    const restoredIds: string[] = [];
+    const supersededIds: string[] = [];
+
+    const activeBefore = options.skipExpiry === true ? [] : await this.#store.list({ status: "active" });
+    for (const memory of activeBefore) {
+      if (memory.expiresAt !== undefined && memory.expiresAt <= nowIso) {
         const entry = await this.#store.prepareUpdate(memory.id, { status: "archived" });
         await this.applyRecorded(entry, {
           type: "memory.archived",
           payload: { memoryId: memory.id, reason: "expired", archivedAt: new Date().toISOString() },
         }, { recordVersionAs: "memory.archived:expired" });
+        expiredIds.push(memory.id);
       }
-      return expired.map((entry) => entry.id);
-    });
+    }
+
+    // Restore long-term predecessors whose overriding successor is no longer
+    // active or in force (for example a temporary override whose `expiresAt`
+    // just passed). Only entries carrying `supersededBy` qualify, so manual,
+    // idle or expired archives are never resurrected here.
+    // 恢复覆盖后继已不再活跃/生效的长期前驱（例如 `expiresAt` 刚过的临时覆盖）。
+    // 只有带 `supersededBy` 的条目符合条件，手动、闲置或过期归档绝不会在这里复活。
+    const archivedAfterExpiry = await this.#store.list({ status: "archived" });
+    const entryById = new Map((await this.#store.list()).map((entry) => [entry.id, entry]));
+    for (const prev of archivedAfterExpiry) {
+      if (prev.supersededBy === undefined) continue;
+      const next = entryById.get(prev.supersededBy);
+      const nextActiveInForce = next !== undefined && next.status === "active"
+        && (next.expiresAt === undefined || Date.parse(next.expiresAt) > Date.parse(nowIso))
+        && dayOf(next.validFrom ?? next.createdAt) <= today;
+      if (nextActiveInForce) continue;
+      if (prev.expiresAt !== undefined && Date.parse(prev.expiresAt) <= Date.parse(nowIso)) continue;
+      const restoredEntry = await this.#store.prepareUpdate(prev.id, { status: "active", supersededBy: undefined });
+      await this.applyRecorded(restoredEntry, {
+        type: "memory.restored",
+        payload: { memoryId: prev.id, reason: "override_inactive", restoredAt: restoredEntry.updatedAt },
+      }, { recordVersionAs: "memory.restored" });
+      restoredIds.push(prev.id);
+      entryById.set(prev.id, restoredEntry);
+    }
+
+    // Retire targets of future announcements whose effective day has arrived.
+    // The promotion journal event carries `supersedesMemoryId` even when the
+    // target stayed active at promotion time (future `validFrom`).
+    // 已到生效日的预告取代其目标。提升时的 Journal 事件始终记录 `supersedesMemoryId`，
+    // 即使提升当下因 `validFrom` 在未来而让目标保持活跃。
+    const promotedEvents = await readTypes(this.#journal, ["memory.candidate.promoted"]);
+    const supersedesByMemoryId = new Map<string, string>();
+    for (const event of promotedEvents) {
+      const payload = event.payload as { memoryId?: unknown; supersedesMemoryId?: unknown } | null;
+      if (typeof payload?.memoryId === "string" && typeof payload.supersedesMemoryId === "string" && payload.supersedesMemoryId.length > 0) {
+        supersedesByMemoryId.set(payload.memoryId, payload.supersedesMemoryId);
+      }
+    }
+    const dueAnnouncements = (await this.#store.list({ status: "active" }))
+      .filter((entry) => entry.unresolved !== true
+        && entry.validFrom !== undefined
+        && dayOf(entry.validFrom) <= today
+        && (entry.expiresAt === undefined || Date.parse(entry.expiresAt) > Date.parse(nowIso)))
+      .sort((left, right) => dayOf(right.validFrom!).localeCompare(dayOf(left.validFrom!)) || left.id.localeCompare(right.id));
+    for (const entry of dueAnnouncements) {
+      const targetId = supersedesByMemoryId.get(entry.id);
+      if (targetId === undefined || targetId === entry.id) continue;
+      const target = await this.#store.get(targetId);
+      if (target === undefined || target.status !== "active") continue;
+      const retired = await this.#store.prepareUpdate(target.id, { status: "archived", supersededBy: entry.id });
+      await this.applyRecorded(retired, {
+        type: "memory.archived",
+        payload: { memoryId: target.id, reason: "retired", supersededBy: entry.id, archivedAt: new Date().toISOString() },
+      }, { recordVersionAs: "memory.archived:retired" });
+      supersededIds.push(target.id);
+    }
+
+    return { expired: expiredIds, restored: restoredIds, superseded: supersededIds };
   }
 
   /**

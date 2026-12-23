@@ -257,10 +257,11 @@ test("a class stops at its share even while the total budget still has room", ()
   // is not exhausted yet. Six 99-character preference lines against a 1,000
   // budget: five fit the 500 share, the sixth must wait.
   // 按类上限正是权重的意义所在：偏好再多，也不能因为总量还没用完就占掉留给结果与事实的
-  // 那一半。预算 1,000、每行 99 字符的六条偏好：五条填满 500 的份额，第六条必须让位。
+  // 那一半。预算 1,000、每行 99 字符（含 11 字符的 ` [id: P0]` 后缀）的六条偏好：五条填满
+  // 500 的份额，第六条必须让位。
   const memories = (prefix: string, count: number, type: string) => Array.from({ length: count }, (_, index) => ({
     id: `${prefix}${index}`,
-    summary: `${prefix}${index} ${"x".repeat(97 - prefix.length - String(index).length - 1)}`,
+    summary: `${prefix}${index} ${"x".repeat(88 - prefix.length - String(index).length - 1)}`,
     score: 0.9,
     type,
   }));

@@ -44,21 +44,21 @@ test("a production Main Agent turn records context compaction without an explici
     ]);
   }) as unknown as typeof fetch;
 
-  // A long *history* with a normal current turn: 12 prior turns of 15k
-  // characters is ~90k estimated tokens, past the default 128k window's compact
-  // level (86,400) and below its blocked level (105,000). A current turn that
-  // is itself over the window cannot be compacted — the tail is the message —
-  // so the case must exercise history, which is what compaction can drop.
-  // 长「历史」加正常的当前问题：约 360k 字符的历史约 90k token，越过默认 128k 窗口的压缩线
-  // （86,400）而不到阻断线（105,000）。当前一轮本身超过窗口时无法压缩——尾部就是这条消息——
-  // 因此用例必须针对历史，那才是压缩能丢弃的部分。
-  // 12 turns x 2 messages x 12k characters = 288k characters, which the
-  // conservative bootstrap ratio (3.15 chars/token) reads as ~91k tokens:
-  // past the 128k window's compact level (86,400) and below its blocked level.
-  // 12 轮 x 2 条 x 12k 字符 = 288k 字符，保守的引导比例（3.15 字符/token）读作约 91k token：
-  // 越过 128k 窗口的压缩线（86,400），低于阻断线。
-  const filler = "x".repeat(12_000);
-  for (let index = 0; index < 12; index += 1) {
+  // A long *history* with a normal current turn must sit in the middle of the
+  // compact-to-blocked band (~86,400..105,000), not 291 tokens below blocked:
+  // 12 turns x 12k landed at 104,709 estimated tokens on 2d8f1ee, so registering
+  // any new Kernel tool pushed the turn over 105,000 and it failed BEFORE the model
+  // call instead of testing compaction. 10 turns x 13k lands at ~96,300 tokens
+  // (~10k below blocked, ~10k above compact) with headroom for tool-list growth.
+  // A current turn that is itself over the window cannot be compacted — the tail
+  // is the message — so the case must exercise history.
+  // 长「历史」加正常的当前问题必须落在“压缩—阻断”区间中段（约 86,400..105,000），
+  // 而不是只比阻断线低 291 token：原先 12 轮 × 12k 在基线已达 104,709 估算 token，
+  // 只要新注册任何 Kernel 工具就越过 105,000，导致在调用模型前就阻断而不是测压缩。
+  // 改为 10 轮 × 13k 后约 96,300 token（距阻断与压缩线各有约 1 万 token 裕度）。
+  // 当前一轮本身超窗口无法压缩（尾部就是问题本身），因此必须压历史。
+  const filler = "x".repeat(13_000);
+  for (let index = 0; index < 10; index += 1) {
     await appendMainAgentTurnRecord(directory, {
       id: `prior-${index}`,
       text: `question ${index} ${filler}`,

@@ -92,6 +92,7 @@ export async function buildMemoryContext(
       sensitivity: match.entry.sensitivity,
       type: match.entry.type,
       createdAt: match.entry.createdAt,
+      unresolved: (match.entry as { unresolved?: boolean }).unresolved === true,
     })),
     options,
   );
@@ -106,6 +107,20 @@ export interface MemoryCandidateInput {
   type?: string;
   /** When the remembered thing happened; used to order statements that replace each other. 事情发生的时间；用于排序互相取代的陈述。 */
   createdAt?: string;
+  /** True when the memory records an unsettled idea the owner has not decided. 记忆记录的是所有者尚未决定的未决想法时为真。 */
+  unresolved?: boolean;
+}
+
+/**
+ * Formats one admitted line with its id tag (and undecided marker) so the model
+ * can open the exact entry with read_memory or read_source_context. Callers
+ * budget against this full line, not the bare summary.
+ * 格式化带 id 标签（及未决标记）的一行，使模型能用 read_memory 或 read_source_context 打开原条目。
+ * 调用方按完整行长度而非裸摘要计算预算。
+ */
+function memoryLine(candidate: MemoryCandidateInput): string {
+  const prefix = candidate.unresolved === true ? "[undecided, not yet settled] " : "";
+  return `- ${prefix}${sanitize(candidate.summary)} [id: ${candidate.id}]`;
 }
 
 /**
@@ -136,7 +151,7 @@ export function buildMemoryContextFromCandidates(
     // and the advertised total was the only bound that ever applied.
     // 一条记忆就是一行。没有单条上限时，一条超长记忆会吃掉整个字符预算，其后的类别全被饿死，
     // 而宣传的总量成了唯一真正生效的界限。
-    .map((candidate) => ({ ...candidate, summary: sanitize(candidate.summary).slice(0, PER_ITEM_CHARACTERS) }))));
+    .map((candidate) => ({ ...candidate, unresolved: candidate.unresolved === true, summary: sanitize(candidate.summary).slice(0, PER_ITEM_CHARACTERS) }))));
   if (relevant.length === 0) return undefined;
 
   // Fill class by class, each capped at its share of what is left, so the
@@ -156,7 +171,7 @@ export function buildMemoryContextFromCandidates(
       if (evidence.length >= maxItems) break;
       // Only the one-line summary crosses the boundary; full content stays home.
       // 只有一行摘要越界；完整正文留在本地。
-      const line = `- ${sanitize(candidate.summary)}`;
+      const line = memoryLine(candidate);
       if (classUsed + line.length > share || used + line.length > maxCharacters) continue;
       classUsed += line.length + 1;
       used += line.length + 1;
@@ -178,7 +193,7 @@ export function buildMemoryContextFromCandidates(
     const best = relevant.slice().sort((left, right) => right.score - left.score)[0];
     if (best === undefined) return undefined;
     evidence.push({ id: best.id, kind: classifyCandidate(best), summary: best.summary, relevanceScore: Number(best.score.toFixed(3)) });
-    lines.push(`- ${sanitize(best.summary)}`);
+    lines.push(memoryLine(best));
   }
 
   return {

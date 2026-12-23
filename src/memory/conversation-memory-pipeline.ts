@@ -82,6 +82,16 @@ export async function recordConversationTurn(
     runId,
     payload: { session: input.session, taskObjective: input.objective },
   };
+  // Locators are session-wide monotonic positions, not batch-local indices:
+  // `${session}#0` written by two separate batches collided and mixed unrelated
+  // batches into each other's neighbour window during source readback.
+  // locator 使用会话内单调递增位置而非批内下标：不同批次各自写 `${session}#0`
+  // 会互相撞号，把不相关的批次混进彼此的邻居窗口。
+  const priorSessionEvidence = (await readTypes(journal, ["evidence.recorded"]))
+    .filter((event) => {
+      const payload = event.payload as { locator?: unknown } | undefined;
+      return typeof payload?.locator === "string" && payload.locator.startsWith(`${input.session}#`);
+    }).length;
   const evidence: Evidence[] = userTurns.map((turn, index) => ({
     id: `conv:${input.session}:${runId.split(":").at(-1)}:${index}`,
     runId,
@@ -89,7 +99,7 @@ export async function recordConversationTurn(
     producedBy: "owner",
     kind: "observation",
     summary: turn.text.trim().slice(0, 600),
-    locator: `${input.session}#${index}`,
+    locator: `${input.session}#${priorSessionEvidence + index}`,
     createdAt: turn.at,
   }));
   const events: NewJournalEvent[] = [

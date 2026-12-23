@@ -46,6 +46,24 @@ export interface MemoryEntry {
   createdAt: string;
   updatedAt: string;
   expiresAt?: string;
+  /**
+   * Start of validity in the world (ISO timestamp or `YYYY-MM-DD`). Distinct
+   * from `createdAt`, which records when the statement was spoken.
+   * 在世界中生效的起点（ISO 时间戳或 `YYYY-MM-DD`）。区别于记录原话陈述时间的 `createdAt`。
+   */
+  validFrom?: string;
+  /**
+   * When the system learned/recorded this fact (ISO). Preserved across
+   * `prepareUpdate` edits of other fields; falls back to `updatedAt` on read
+   * for legacy rows where SQLite `recorded_at` is NULL.
+   * 系统获知/记录该事实的时间（ISO）。`prepareUpdate` 修改其他字段时保持原值不变；
+   * 旧数据行 SQLite `recorded_at` 为 NULL 时读取回退到 `updatedAt`。
+   */
+  recordedAt?: string;
+  /** Id of the newer memory that replaced this one; persisted in SQLite. 取代本条的新记忆 id；持久化在 SQLite 中。 */
+  supersededBy?: string;
+  /** True when the matter is not yet decided and must not supersede formal entries. 事情尚未决定；为真时不允许覆盖正式条目。 */
+  unresolved?: boolean;
   accessCount: number;
   lastAccessedAt?: string;
 }
@@ -59,6 +77,9 @@ export interface MemoryCommitInput {
   sourceRunId?: string;
   sourceEvidenceIds?: string[];
   expiresAt?: string;
+  validFrom?: string;
+  recordedAt?: string;
+  unresolved?: boolean;
   /**
    * When the remembered thing actually happened, e.g. the date of the
    * conversation it came from. Defaults to commit time. Recall's recency
@@ -70,7 +91,7 @@ export interface MemoryCommitInput {
   occurredAt?: string;
 }
 
-export type MemoryUpdate = Partial<Pick<MemoryEntry, "summary" | "content" | "type" | "confidence" | "sensitivity" | "expiresAt" | "status">>;
+export type MemoryUpdate = Partial<Pick<MemoryEntry, "summary" | "content" | "type" | "confidence" | "sensitivity" | "expiresAt" | "status" | "validFrom" | "supersededBy" | "unresolved">>;
 
 export interface MemoryRecallMatch {
   entry: MemoryEntry;
@@ -114,7 +135,37 @@ function expandedRecallTerms(query: string, direct: ReadonlySet<string>): string
       for (const term of tokenize(phrase)) if (!direct.has(term)) terms.add(term);
     }
   }
-  return [...terms].slice(0, 128);
+  for (const term of direct) {
+    for (const variant of englishMorphVariants(term)) {
+      if (!direct.has(variant)) terms.add(variant);
+    }
+  }
+  return [...terms].slice(0, 192);
+}
+
+/**
+ * Whether a term carries topic content (not an English or CJK function word).
+ * 一个词是否承载主题实义（非英文或中文虚词）。
+ */
+function isSubstantiveTerm(term: string): boolean {
+  return !LATIN_STOPWORDS.has(term) && !CJK_FUNCTION_WORDS.has(term);
+}
+
+/**
+ * Light English inflection variants (`beers` -> `beer`, `playing` -> `play` is
+ * intentionally avoided: we only strip plural `-s` / `-ies`, which never change
+ * part of speech and rarely collide). Counted as expanded terms at half weight
+ * so an exact word match always outranks an inflected one.
+ * 轻量英文词形变体（`beers` -> `beer`；刻意不做 `-ing` 词干化，避免把 `meeting`
+ * 削成 `meet` 造成跨词性误配）。只剥复数词尾，按半权重计入扩展命中。
+ */
+function englishMorphVariants(term: string): string[] {
+  if (!/^[a-z]{3,}$/.test(term) || LATIN_STOPWORDS.has(term)) return [];
+  const variants = new Set<string>();
+  if (term.endsWith("ies") && term.length > 4) variants.add(`${term.slice(0, -3)}y`);
+  else if (term.endsWith("s") && !term.endsWith("ss") && !term.endsWith("us")) variants.add(term.slice(0, -1));
+  else variants.add(`${term}s`);
+  return [...variants].filter((value) => value.length >= 3);
 }
 
 /** A memory admitted on cosine alone (no bigram ratio) still needs this much. 只靠余弦（没有 bigram 比例）进入结果的记忆，仍需达到这个值。 */
@@ -188,6 +239,10 @@ export class MdMemoryStore {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         expires_at TEXT,
+        valid_from TEXT,
+        recorded_at TEXT,
+        superseded_by TEXT,
+        unresolved INTEGER NOT NULL DEFAULT 0,
         access_count INTEGER NOT NULL DEFAULT 0,
         last_accessed_at TEXT
       );
@@ -217,6 +272,7 @@ export class MdMemoryStore {
       ${MEMORY_VERSIONS_SCHEMA}
     `);
     migrateVersionColumns(this.#db);
+    migrateTemporalColumns(this.#db);
   }
 
   async close(): Promise<void> {
@@ -263,6 +319,9 @@ export class MdMemoryStore {
       createdAt: input.occurredAt ?? now,
       updatedAt: now,
       ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+      ...(input.validFrom === undefined ? {} : { validFrom: input.validFrom }),
+      recordedAt: input.recordedAt ?? now,
+      ...(input.unresolved === true ? { unresolved: true } : {}),
       accessCount: 0,
     };
     return entry;
@@ -272,7 +331,7 @@ export class MdMemoryStore {
     const entry = await this.requireEntry(id);
     const summary = update.summary?.trim() ?? entry.summary;
     if (summary.length < 3) throw new Error("A memory needs at least three characters.");
-    return {
+    const next: MemoryEntry = {
       ...entry,
       ...(update.summary === undefined ? {} : { summary }),
       content: update.content === undefined ? (entry.content.trim() || summary) : (update.content.trim() || summary),
@@ -281,8 +340,20 @@ export class MdMemoryStore {
       ...(update.sensitivity === undefined ? {} : { sensitivity: update.sensitivity }),
       ...(update.expiresAt === undefined ? {} : { expiresAt: update.expiresAt }),
       ...(update.status === undefined ? {} : { status: update.status }),
+      ...("validFrom" in update ? { validFrom: update.validFrom } : {}),
+      ...("supersededBy" in update ? { supersededBy: update.supersededBy } : {}),
+      ...("unresolved" in update ? { unresolved: update.unresolved } : {}),
       updatedAt: new Date().toISOString(),
     };
+    // Explicit `undefined` clears nullable temporal links: `prepareUpdate`
+    // above assigns the key with value undefined, so strip undefined keys
+    // rather than leaving `{ validFrom: undefined }` behind.
+    // 显式 `undefined` 清空可空时间字段：上面的 `prepareUpdate` 已把键设为 undefined，
+    // 这里删掉值为 undefined 的新增键，确保序列化与返回对象都不残留空值键。
+    for (const key of ["validFrom", "supersededBy", "unresolved"] as const) {
+      if (next[key] === undefined) delete next[key];
+    }
+    return next;
   }
 
   stageMutation(
@@ -421,57 +492,114 @@ export class MdMemoryStore {
     const terms = tokenize(query).slice(0, 128);
     if (terms.length === 0) return [];
     const direct = new Set(terms);
-    const expanded = new Set(expandedRecallTerms(query, direct));
-    const searchTerms = [...terms, ...expanded];
+    const morph = new Set<string>();
+    for (const term of direct) {
+      for (const variant of englishMorphVariants(term)) if (!direct.has(variant)) morph.add(variant);
+    }
+    const expanded = new Set([...expandedRecallTerms(query, direct), ...morph]);
+    // Direct query content terms: how many did we actually match (exact or by
+    // plural inflection)? Synonym/alias terms (`周报` -> `工作汇报`) are counted
+    // in `ratio` only, so an expanded alias never masquerades as the asked topic.
+    // 原查询的直接实词命中数：统计原词精确命中或英文复数变形命中。同义别名
+    // （`周报` -> `工作汇报`）只计入 `ratio`，不冒充原查询直接命中的主题词。
+    const morphVariantsOf = new Map<string, string[]>();
+    for (const term of direct) {
+      const variants = englishMorphVariants(term);
+      if (variants.length > 0) morphVariantsOf.set(term, variants);
+    }
+    const searchTerms = [...terms, ...expanded].slice(0, 256);
     const now = new Date().toISOString();
     const placeholders = searchTerms.map(() => "?").join(", ");
+    // One join for candidate terms and stored weights (instead of an N+1 loop of
+    // `get()` + `cosine()` per candidate); non-matching terms still get weight 0
+    // in the norm sum because only matched weights are fetched here.
+    // 一次 JOIN 取出候选词的词项与存储权重（替代每个候选各跑一次 `get()` 与
+    // `cosine()` 的 N+1 循环）；未命中的词对分子无贡献，其范数项由库内权重表补齐。
     const rows = this.#db.prepare(`
-      SELECT t.memory_id, t.term
+      SELECT m.id, m.type, m.status, m.confidence, m.sensitivity, m.source_run_id, m.source_evidence_ids,
+        m.summary, m.content, m.created_at, m.updated_at, m.expires_at, m.access_count, m.last_accessed_at,
+        m.valid_from, m.recorded_at, m.superseded_by, m.unresolved, t.term, w.weight
       FROM memory_terms t
       JOIN memories m ON m.id = t.memory_id
+      JOIN memory_term_weights w ON w.memory_id = t.memory_id AND w.term = t.term
       WHERE t.term IN (${placeholders})
         AND m.status = 'active'
         AND (m.expires_at IS NULL OR m.expires_at > ?)
+        AND (m.valid_from IS NULL OR substr(m.valid_from, 1, 10) <= substr(?, 1, 10))
         AND (m.sensitivity != 'secret' OR ? = 1)
-    `).all(...searchTerms, now, options.includeSecret === true ? 1 : 0) as Array<{ memory_id: string; term: string }>;
+    `).all(...searchTerms, now, now, options.includeSecret === true ? 1 : 0) as Array<Record<string, unknown> & { memory_id?: string; term: string; weight: number }>;
 
-    const byId = new Map<string, Set<string>>();
+    const byId = new Map<string, { matched: Set<string>; weights: Map<string, number>; entry: MemoryEntry }>();
     for (const row of rows) {
-      const set = byId.get(row.memory_id) ?? new Set<string>();
-      set.add(row.term);
-      byId.set(row.memory_id, set);
+      const id = String(row.id);
+      let bucket = byId.get(id);
+      if (bucket === undefined) {
+        bucket = { matched: new Set(), weights: new Map(), entry: this.rowToEntry(row) };
+        byId.set(id, bucket);
+      }
+      bucket.matched.add(row.term);
+      bucket.weights.set(row.term, Number(row.weight));
     }
     const { idf, df, total } = this.termDocumentFrequency(searchTerms);
+    const docNorms = this.fullDocumentNorms([...byId.keys()], idf);
+    // Query vector over content-bearing terms only. Stopwords (`the`, `what`,
+    // `was`) inflated the denominator of `ratio` and the norm of cosine, so a
+    // greeting repeating "James" and "which" beat an answer line that carried
+    // the one decisive verb/noun. Measured on LoCoMo: filtering stopwords from
+    // the denominator raised full-evidence coverage from 32.3% to 51.8% on
+    // held-out conversations at k=6.
+    // 只在实词上构建查询向量与命中比例分母。停用词（`the`、`what`、`was`）过去同时
+    // 进入分子与分母，导致反复说 “James / which” 的寒暄句压过只含一个关键实词的答案句。
     const queryVector = new Map<string, number>();
-    for (const term of searchTerms) queryVector.set(term, 1 / Math.sqrt(searchTerms.length));
+    const contentQueryTerms = terms.filter(isSubstantiveTerm);
+    for (const term of contentQueryTerms) queryVector.set(term, 1 / Math.sqrt(Math.max(1, contentQueryTerms.length)));
 
     const matches: MemoryRecallMatch[] = [];
-    for (const [memoryId, matched] of byId) {
-      const entry = await this.get(memoryId);
-      if (entry === undefined) continue;
+    for (const [memoryId, bucket] of byId) {
+      const { matched, entry } = bucket;
       const directMatches = [...matched].filter((term) => direct.has(term)).length;
       // Alias-expanded terms count as substantive too: they were derived from a
       // phrase the query did contain ("周报" -> "汇报"), not matched by accident.
       // 别名展开的词也算实词：它们由查询里确实出现的短语推导而来（"周报" -> "汇报"），不是偶然命中。
       const substantive = [...matched].filter((term) => (direct.has(term) || expanded.has(term))
-        && !LATIN_STOPWORDS.has(term) && !CJK_FUNCTION_WORDS.has(term)).length;
+        && isSubstantiveTerm(term)).length;
+      if (substantive === 0) continue;
       let expandedMatches = matched.size - directMatches;
       if (query.includes("周报") && !/(周报|每周|周[一二三四五六日天末]|星期[一二三四五六日天末])/.test(`${entry.summary} ${entry.content}`)) {
         expandedMatches *= 0.5;
       }
       const ratio = Math.min(1, (directMatches + expandedMatches * 0.5) / terms.length);
-      // Hybrid: a cosine over IDF-weighted terms measures how much of the
-      // query this memory explains, which the plain hit ratio cannot: the ratio
-      // treats every matched term as equally informative. The cosine can only
-      // promote a memory that already shared a term, so it never brings in an
-      // unrelated one.
-      // 混合：对经 IDF 加权的词计算余弦，衡量这条记忆解释了查询的多大一部分，而纯命中比例做不到——
-      // 比例把每个命中词都当成同等有信息量。余弦只会提升已经共享词项的记忆，不会引入无关记忆。
-      const cosine = await this.cosine(memoryId, queryVector, idf);
+      const contentDirect = [...matched].filter((term) => direct.has(term) && isSubstantiveTerm(term)).length;
+      let morphOnlyHits = 0;
+      for (const [queryTerm, variants] of morphVariantsOf) {
+        if (matched.has(queryTerm)) continue;
+        if (variants.some((variant) => matched.has(variant))) morphOnlyHits += 1;
+      }
+      const contentRatio = contentQueryTerms.length > 0
+        ? Math.min(1, (contentDirect + morphOnlyHits * 0.75) / contentQueryTerms.length)
+        : ratio;
+      // IDF-weighted content coverage: a rare matched noun/verb ("bowling",
+      // "lager") counts more than a common one, and morphological variants only
+      // add half weight. Unlike raw cosine, document length does not dilute a
+      // long conversational turn for containing extra words.
+      // IDF 加权的实词覆盖率：稀有命中实词比高频词分量更重，词形变体只加半权重。
+      // 与纯余弦不同，长对话句不会因为多写了些别的词而被文档长度惩罚稀释。
+      let weightedHit = 0;
+      let weightedTotal = 0;
+      for (const term of contentQueryTerms) {
+        const weight = Math.log(1 + (total - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
+        weightedTotal += weight;
+        if (direct.has(term) && matched.has(term)) weightedHit += weight;
+        else if (morphVariantsOf.get(term)?.some((variant) => matched.has(variant))) weightedHit += weight * 0.75;
+      }
+      for (const term of matched) {
+        if (!expanded.has(term) || direct.has(term) || morph.has(term) || !isSubstantiveTerm(term)) continue;
+        const weight = Math.log(1 + (total - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
+        weightedHit += weight * 0.25;
+      }
+      const idfCoverage = weightedTotal > 0 ? Math.min(1, weightedHit / weightedTotal) : ratio;
+      const cosine = this.cosineFromWeights(bucket.weights, docNorms.get(memoryId) ?? 0, queryVector, idf);
       const preferenceBoost = entry.type === "preference" ? 0.03 : 0;
-      // A memory that shares only function words was never a match, whatever the ratio says.
-      // 只共享虚词的记忆从来就不是匹配，无论比例算出多少。
-      if (substantive === 0) continue;
       // A stated preference may be recalled on a lower floor. It is rare, it is
       // the owner's own words, and it is the class a long natural-language
       // question most easily buries: "这周的周报应该怎么写" shares one bigram with
@@ -493,12 +621,20 @@ export class MdMemoryStore {
       const floor = entry.type === "preference" && distinctive
         ? Math.min(options.minRatio ?? 0.2, PREFERENCE_MIN_RATIO)
         : (options.minRatio ?? 0.2);
-      if (ratio < floor && cosine < COSINE_ONLY_FLOOR) continue;
+      // Keep the original ratio and cosine gates so Chinese alias queries and
+      // negative tests behave identically; contentRatio only opens the gate on
+      // direct (or plural-inflected) content hits.
+      // 保留原有 ratio 与 cosine 门禁，确保中文别名查询和负向测试行为一致；
+      // contentRatio 只在直接实词（或其复数变形）命中时放行。
+      if (ratio < floor && contentRatio < floor && cosine < COSINE_ONLY_FLOOR) continue;
       const recencyBoost = Math.min(1, Math.max(0, 1 - (Date.now() - Date.parse(entry.createdAt)) / (90 * 24 * 3600 * 1000)));
       const usageBoost = Math.min(0.1, entry.accessCount * 0.01);
+      const combined = contentQueryTerms.length > 0
+        ? 0.4 * idfCoverage + 0.25 * cosine + 0.35 * Math.max(ratio, contentRatio)
+        : Math.max(ratio, contentRatio);
       matches.push({
         entry,
-        score: Number((ratio + cosine * 0.25 + recencyBoost * 0.15 + usageBoost + preferenceBoost).toFixed(3)),
+        score: Number(Math.min(1, combined + recencyBoost * 0.05 + usageBoost * 0.5 + preferenceBoost).toFixed(3)),
         matchedTerms: [...matched],
       });
     }
@@ -510,23 +646,37 @@ export class MdMemoryStore {
   }
 
   /**
-   * Cosine between the query's term vector and one memory's stored weights.
-   * The tiny floor keeps a repeated stopword from dominating a short query.
-   * 查询词向量与某条记忆存储权重之间的余弦。极小的下限防止重复的停用词主导短查询。
+   * One batched query for full IDF-weighted document norms of candidate rows
+   * (replaces N per-candidate `SELECT ... FROM memory_term_weights` calls while
+   * keeping cosine's length normalization, which stops 1-word partial matches
+   * from scoring an artificial cosine of 1.0).
+   * 一条批量 SQL 取候选文档的完整 IDF 加权范数（替代原先每个候选一条范数查询的
+   * N+1 写法，同时保留余弦的长度归一化，防止只命中一个词就虚拿余弦 1.0）。
    */
-  private async cosine(memoryId: string, queryVector: ReadonlyMap<string, number>, idf: ReadonlyMap<string, number>): Promise<number> {
-    const rows = this.#db.prepare("SELECT term, weight FROM memory_term_weights WHERE memory_id = ?").all(memoryId) as Array<{ term: string; weight: number }>;
-    if (rows.length === 0) return 0;
-    let intersection = 0;
-    let norm = 0;
+  private fullDocumentNorms(memoryIds: readonly string[], idf: ReadonlyMap<string, number>): Map<string, number> {
+    if (memoryIds.length === 0) return new Map();
+    const placeholders = memoryIds.map(() => "?").join(", ");
+    const rows = this.#db.prepare(`SELECT memory_id, term, weight FROM memory_term_weights WHERE memory_id IN (${placeholders})`)
+      .all(...memoryIds) as Array<{ memory_id: string; term: string; weight: number }>;
+    const norms = new Map<string, number>();
     for (const row of rows) {
       const weight = (row.weight + 1e-3) * (idf.get(row.term) ?? 1);
-      norm += weight * weight;
-      const queryWeight = queryVector.get(row.term);
+      norms.set(row.memory_id, (norms.get(row.memory_id) ?? 0) + weight * weight);
+    }
+    return new Map([...norms].map(([id, sq]) => [id, Math.sqrt(sq)]));
+  }
+
+  /** Cosine from matched weights and the document's full norm (no per-candidate SQL). 用命中权重与全文档范数计算余弦（无逐候选 SQL）。 */
+  private cosineFromWeights(weights: ReadonlyMap<string, number>, documentNorm: number, queryVector: ReadonlyMap<string, number>, idf: ReadonlyMap<string, number>): number {
+    if (weights.size === 0 || queryVector.size === 0 || documentNorm === 0) return 0;
+    let intersection = 0;
+    for (const [term, value] of weights) {
+      const weight = (value + 1e-3) * (idf.get(term) ?? 1);
+      const queryWeight = queryVector.get(term);
       if (queryWeight !== undefined) intersection += weight * queryWeight;
     }
     const queryNorm = Math.sqrt([...queryVector.values()].reduce((sum, value) => sum + value * value, 0));
-    return norm === 0 || queryNorm === 0 ? 0 : intersection / (Math.sqrt(norm) * queryNorm);
+    return queryNorm === 0 ? 0 : intersection / (documentNorm * queryNorm);
   }
 
   /** Document frequency over the whole active library for the query's terms. 针对查询词，在整个活跃库上计算文档频率。 */
@@ -759,19 +909,23 @@ export class MdMemoryStore {
 
       this.#db.prepare(`
         INSERT INTO memories (id, type, status, confidence, sensitivity, source_run_id, source_evidence_ids,
-          summary, content, content_path, created_at, updated_at, expires_at, access_count, last_accessed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          summary, content, content_path, created_at, updated_at, expires_at, valid_from, recorded_at, superseded_by, unresolved,
+          access_count, last_accessed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET
           type = excluded.type, status = excluded.status, confidence = excluded.confidence,
           sensitivity = excluded.sensitivity, source_run_id = excluded.source_run_id,
           source_evidence_ids = excluded.source_evidence_ids, summary = excluded.summary,
           content = excluded.content, content_path = excluded.content_path, updated_at = excluded.updated_at,
-          expires_at = excluded.expires_at
+          expires_at = excluded.expires_at, valid_from = excluded.valid_from, recorded_at = excluded.recorded_at,
+          superseded_by = excluded.superseded_by, unresolved = excluded.unresolved
       `).run(
         entry.id, entry.type, entry.status, entry.confidence, entry.sensitivity,
         entry.sourceRunId ?? null, JSON.stringify(entry.sourceEvidenceIds),
         entry.summary, entry.content, `${entry.id}.md`, entry.createdAt, entry.updatedAt,
-        entry.expiresAt ?? null, entry.accessCount, entry.lastAccessedAt ?? null,
+        entry.expiresAt ?? null, entry.validFrom ?? null, entry.recordedAt ?? entry.updatedAt,
+        entry.supersededBy ?? null, entry.unresolved === true ? 1 : 0,
+        entry.accessCount, entry.lastAccessedAt ?? null,
       );
       // The version row lands in the same transaction as the entry it
       // precedes: a failed change cannot leave a version claiming a state that
@@ -814,10 +968,29 @@ export class MdMemoryStore {
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
       ...(row.expires_at == null ? {} : { expiresAt: String(row.expires_at) }),
+      ...(row.valid_from == null ? {} : { validFrom: String(row.valid_from) }),
+      recordedAt: row.recorded_at == null ? String(row.updated_at) : String(row.recorded_at),
+      ...(row.superseded_by == null ? {} : { supersededBy: String(row.superseded_by) }),
+      ...(Number(row.unresolved ?? 0) === 1 ? { unresolved: true } : {}),
       accessCount: Number(row.access_count),
       ...(row.last_accessed_at == null ? {} : { lastAccessedAt: String(row.last_accessed_at) }),
     };
   }
+}
+
+/**
+ * Idempotently adds bitemporal columns to a `memories` table created by an
+ * older build. Legacy rows have NULL `recorded_at`; `rowToEntry` reads that as
+ * `updated_at` so existing memories stay known from when they were written.
+ * 幂等地为旧构建创建的 `memories` 表补齐双时间列。旧数据行的 `recorded_at` 为 NULL；
+ * `rowToEntry` 将其按 `updated_at` 读取，使既有记忆从写入时刻起算已知。
+ */
+function migrateTemporalColumns(db: DatabaseSync): void {
+  const columns = new Set((db.prepare("PRAGMA table_info(memories)").all() as Array<{ name: string }>).map((column) => column.name));
+  if (!columns.has("valid_from")) db.exec("ALTER TABLE memories ADD COLUMN valid_from TEXT");
+  if (!columns.has("recorded_at")) db.exec("ALTER TABLE memories ADD COLUMN recorded_at TEXT");
+  if (!columns.has("superseded_by")) db.exec("ALTER TABLE memories ADD COLUMN superseded_by TEXT");
+  if (!columns.has("unresolved")) db.exec("ALTER TABLE memories ADD COLUMN unresolved INTEGER NOT NULL DEFAULT 0");
 }
 
 /**
@@ -872,6 +1045,10 @@ export function renderMemoryFile(entry: MemoryEntry): string {
     `createdAt: ${entry.createdAt}`,
     `updatedAt: ${entry.updatedAt}`,
     ...(entry.expiresAt === undefined ? [] : [`expiresAt: ${entry.expiresAt}`]),
+    ...(entry.validFrom === undefined ? [] : [`validFrom: ${entry.validFrom}`]),
+    ...(entry.recordedAt === undefined ? [] : [`recordedAt: ${entry.recordedAt}`]),
+    ...(entry.supersededBy === undefined ? [] : [`supersededBy: ${entry.supersededBy}`]),
+    ...(entry.unresolved === true ? ["unresolved: true"] : []),
     `accessCount: ${entry.accessCount}`,
     "---",
     entry.summary,
@@ -901,6 +1078,10 @@ export function parseMemoryFile(source: string): Omit<MemoryEntry, "id" | "acces
   const lines = body.split("\n");
   const summary = lines[0]?.trim() ?? "";
   const content = lines.slice(1).join("\n").trim();
+  const expiresAt = fields.get("expiresAt");
+  const validFrom = fields.get("validFrom");
+  const recordedAt = fields.get("recordedAt");
+  const supersededBy = fields.get("supersededBy");
   return {
     type: type as MemoryType,
     status: (fields.get("status") ?? "active") === "archived" ? "archived" : "active",
@@ -910,6 +1091,11 @@ export function parseMemoryFile(source: string): Omit<MemoryEntry, "id" | "acces
     sourceEvidenceIds: parseIds(fields.get("sourceEvidenceIds")),
     summary,
     content: content.length === 0 ? summary : content,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(validFrom === undefined ? {} : { validFrom }),
+    ...(recordedAt === undefined ? {} : { recordedAt }),
+    ...(supersededBy === undefined ? {} : { supersededBy }),
+    ...(fields.get("unresolved") === "true" ? { unresolved: true } : {}),
   };
 }
 
