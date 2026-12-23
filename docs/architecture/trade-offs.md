@@ -6,6 +6,16 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-23 — Retry timers and workspace-watch events cannot drop or reorder work under CI load
+
+**Decision.** (a) `WhatsAppBridge` computes one `retryAtMs` shared by both `store.requeue` and the retry timer, and when a timer wakes before any row is due it re-arms for the earliest pending `available_at`. (b) `WorkspaceWatcher` serializes `#handle` through a per-watcher promise queue so events are recorded in arrival order. (c) `kill-restart` allows 45 s for the cold-starting child (test budget stays 60 s). (d) CI `push` runs on `main` only and cancels superseded runs per ref/PR via `concurrency`.
+
+**Evidence.** Pure-documentation PR #78 failed CI twice with unrelated flakes: `whatsapp-bridge.test.ts` "a queued message resumes" timed out at 5037 ms with `completed=0` (a timer waking before the stored `available_at` exited `#drain` with no further timer armed, stranding the retry forever; `requeue` and `#scheduleKick` also computed `Date.now()` separately across an `await sendText`), and `kill-restart.test.ts` timed out at 20,033 ms waiting for child startup. Earlier main/PR runs recorded `workspace-watch` kind `modified` instead of `created` because concurrent `rename`/`change` handlers raced on `lstat` and gitignore lookups before writing. A branch head also ran two parallel CI jobs (`push` and `pull_request`) where one passed and one failed. The new regression test fails on the old bridge (4.17 s timeout) and passes on the fixed bridge (1.63 s).
+
+**Alternatives rejected.** (a) Just raising test timeouts or adding CI retries. Retrying the timer test masks a real lost-retry bug that also affects production messages when Node timers fire 1 ms early. (b) Treating `eventType === "change"` on a brand-new path as `created` via birthtime heuristics. Reordering concurrent handlers is the actual race; serializing them preserves platform event semantics without guessing. (c) Keeping both `push` and `pull_request` on all branches with `cancel-in-progress`. They have different group refs (`refs/heads/x` vs `refs/pull/N/merge`), so duplicate runs on one SHA would still race to opposite conclusions.
+
+**Reversal condition.** Revisit the CI `push` scope if maintainers rely on push-only CI on branches without PRs. Revisit the single timer queue if profiling shows `await lstat` serialization drops events on a very busy directory with more than 500 events/s.
+
 ## 2026-12-23 — Browser e2e targets the drawer close button and theme tokens
 
 **Decision.** Update `scripts/desktop-browser-check.mjs` to close the workbench
@@ -14896,6 +14906,39 @@ test matrix shows it does not change the behavior under measurement. If
 first-token timing proves inaccurate for providers that buffer content, record
 the provider's first chunk separately and stop calling the value TTFT.
 
+
+## 2026-12-23 — view_image maps display coordinates in code instead of model arithmetic
+
+**Decision.** Add optional `displayPoint: [x, y]` to `view_image`. When a
+crop has been shown (or on the full image when no crop is active), passing the
+pixel location seen on the returned image makes the tool compute the original
+image coordinates exactly and record them as a deterministic image point for
+that crop. It is an explicit "commit this point" step: subsequent point tools
+are denied and coordinate-only requests return the computed point.
+
+**Evidence.** `view_image` currently tells the model `original_x = crop.x +
+display_x * scale` and leaves multiplication and rounding to the model. In
+brutal runs the model repeatedly miscomputes this mapping: `qj7avqnf` answers
+`x=360` (the label text) instead of the control around `x=622`, and insertion
+tasks miss by 5–20 px. Giving code the display-space click removes arithmetic
+and rounding errors while keeping visual target selection with the model.
+
+**Alternatives rejected.** (a) Return only exact `crop` origin and scale in a
+larger font in prose. The model still performs multiplication and can drop the
+origin. (b) Always treat a visual `view_image` estimate as final. Requiring an
+explicit `displayPoint` call is stronger because the model states which pixel
+of the returned image it is pointing at, and code maps it unambiguously. (c)
+Use a third-party grounding model. Adds cost, privacy egress and model
+dependency when the model can already see the enlarged crop.
+
+**Reversal condition.** Remove or de-promote `displayPoint` if a matched
+brutal/development A/B shows lower hit@1 than free-form coordinate replies, if
+models confuse `displayPoint` with original-image pixels often enough to lower
+accuracy, or if the commit semantics block legitimate second-target requests.
+
+**Outcome (2026-12-23).** Reverted: the code change is not kept. See the
+execution-chain entry for the measured regression.
+
 ## 2026-12-23 — Undecided items stay `unresolved` and never supersede decided memories; few-shot before any fine-tuning
 
 **Decision.** Memory candidates and entries gain optional `unresolved?: boolean`
@@ -15188,3 +15231,5 @@ and less disruptive.
 than the persisted plan's steps in tests (`plan.created` step `sourceWorkspace`
 vs executed worker cwd), or if loading `WorkerSettingsStore` slows inline tool
 execution by > 50ms.
+
+>>>>>>> origin/main

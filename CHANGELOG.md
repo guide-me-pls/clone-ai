@@ -6,6 +6,30 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Remove accidental `node_modules` symlink from version control
+
+Removes a `node_modules` symlink entry that pointed to a local absolute path (it bypassed `.gitignore`'s directory-only `node_modules/` pattern) and broadens `.gitignore` to ignore `node_modules` files or links as well as directories.
+
+### 从版本控制中移除误提交的 `node_modules` 符号链接
+
+移除一个指向本机绝对路径的 `node_modules` 符号链接（它绕过了 `.gitignore` 只匹配目录的 `node_modules/` 规则），并将 `.gitignore` 改为 `node_modules` 以同时忽略目录、文件与符号链接。
+
+### CI stability: deterministic retries, ordered file-watch events and single-run PR checks
+
+Fixed two real races behind random CI failures: `WhatsAppBridge` could lose a queued retry when a timer woke slightly early, and `WorkspaceWatcher` could record a new file as `modified` when `rename` and `change` handlers raced. Child cold-start allowance in the chaos test is now 45 s, and CI `push` runs on `main` only (PRs run once via `pull_request`, cancelling superseded runs).
+
+### CI 稳定性：确定性重试、有序文件监听与单一 PR 检查
+
+修复了两个导致 CI 随机失败的竞态：`WhatsAppBridge` 在定时器提前醒来时可能丢失排队重试，`WorkspaceWatcher` 在 `rename` 与 `change` 并发处理时可能把新建文件记成 `modified`。混沌测试子进程冷启动余量提至 45 秒；CI `push` 仅在 `main` 运行（PR 只跑一套 `pull_request` 检查并自动取消过时运行）。
+
+### Record negative result for view_image `displayPoint` mapping (reverted)
+
+Archived the measured A/B where mapping `view_image` display pixels in code reduced brutal hit@1 from 19/20 to 17/20; the code was reverted and is not shipped.
+
+### 记录 `view_image` `displayPoint` 映射的负向结果（已撤销）
+
+归档一次实测 A/B：在代码中把 `view_image` 的显示坐标映射为原图坐标使 brutal hit@1 从 19/20 降到 17/20；相关代码已撤销、不随产品发布。
+
 ### Menu scroll-trigger geometry resolves the last brutal grounding failure
 
 Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a

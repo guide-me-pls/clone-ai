@@ -12,6 +12,18 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-23 — Stabilize CI by fixing WhatsApp retry-loss race, watcher event ordering and duplicate runs
+
+- **Goal / hypothesis:** Eliminate non-deterministic CI failures on PRs and main without masking real defects: fix the WhatsApp retry timer race, order workspace-watch handlers, give chaos-test child startup a CI-load-safe budget, and stop running two independent CI jobs per PR head SHA.
+- **Trade-off:** [Retry timers and workspace-watch events cannot drop or reorder work under CI load](../architecture/trade-offs.md#2026-12-23--retry-timers-and-workspace-watch-events-cannot-drop-or-reorder-work-under-ci-load).
+- **Change:** `src/mobile/whatsapp-bridge.ts` (single `retryAtMs` deadline + `nextPendingAtMs()` re-arm on early wake), `src/main-agent/workspace-watch.ts` (serialized `#eventQueue` per watcher, still tracked in `#inFlight` for `close()`), `test/kill-restart.test.ts` (startup wait 20 s -> 45 s), `.github/workflows/ci.yml` (`push` only on `main`, `concurrency` with `cancel-in-progress`), plus regression test in `test/whatsapp-bridge.test.ts`.
+- **Eval:** New regression test `an early retry wake still schedules the pending message for its due time` fails on `origin/main` bridge code (4.17 s timeout, `completed=0`) and passes on the fixed bridge (1.63 s). Full `npm test` **2080/2080** pass; `typecheck`, `lint:tests` (256 files clean), and `gate` (baseline unchanged) pass.
+- **Benchmark run:** none — deterministic unit/regression tests and CI configuration; no provider or model call.
+- **Execution chain:** Collected failure signatures from recent GitHub Actions runs; distinguished historical merge-conflict commits (already superseded on main) from live flakes on clean main (`whatsapp-bridge` 5 s timeout, `kill-restart` 20 s startup timeout, `workspace-watch` `modified` vs `created`, and `push`+`pull_request` dual runs). Reproduced the bridge timer loss deterministically before fixing; serialized watcher event handling; scoped CI triggers.
+- **Pros:** Fixes a real message-delivery retry loss bug and a real event-ordering race rather than papering over them with sleeps; eliminates duplicate CI runs on one commit.
+- **Cons / next time:** Serializing `#handle` per watcher bounds event throughput to roughly one lookup per event when directories change very fast; noisy non-gitignored bursts may still queue briefly (filtered by `isNoisePath` before queueing only after `handle` — future improvement: pre-filter noise paths before queueing).
+- **Reversal condition:** Reverse per trade-off if push-only CI on PR-less branches is required, or under measured >500 events/s backpressure.
+
 ### 2026-12-22 — Worker call-contract rule and a PIT test correction resolve the last real-task replay case
 
 - **Goal / hypothesis:** The 160-call MiniMax-M4 replay regressed `kb-slices-pit-pagination` (10/12 → 5/12) because the Worker replaced `_search_slices`'s `(hits, total)` tuple with a custom `_SlicesPage` wrapper. A general execution-contract rule ("preserve the concrete return type of functions you edit unless every caller is updated") should keep private return contracts stable without per-task hints.

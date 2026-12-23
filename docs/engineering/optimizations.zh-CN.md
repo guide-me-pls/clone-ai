@@ -9,6 +9,32 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 修复 CI 随机失败：WhatsApp 重试丢失竞态、监听事件乱序与重复 CI 运行
+
+- **目标 / 假设：** 不靠掩盖真实缺陷来消除 PR 与 main 上的随机 CI 失败：修复 WhatsApp 重试定时器竞态、保证工作区监听事件按到达顺序处理、给混沌测试子进程留出 CI 高负载下的启动余量，并停止同一个 PR HEAD 并行跑两套独立 CI。
+- **Trade-off：** [重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序](../architecture/trade-offs.zh-CN.md#2026-12-23--重试定时器与工作区监听事件在-ci-负载下不能丢任务或乱序)。
+- **变更：** `src/mobile/whatsapp-bridge.ts`（共用一个 `retryAtMs` 截止时间 + 提前醒来时用 `nextPendingAtMs()` 重新挂定时器）、`src/main-agent/workspace-watch.ts`（每个 watcher 串行 `#eventQueue`，仍纳入 `#inFlight` 供 `close()` 等待）、`test/kill-restart.test.ts`（启动等待 20 s 提至 45 s）、`.github/workflows/ci.yml`（`push` 仅限 `main`、增加 `concurrency` 自动取消），以及在 `test/whatsapp-bridge.test.ts` 中新增回归测试。
+- **评估：** 新增回归测试 `an early retry wake still schedules the pending message for its due time` 在 `origin/main` 旧桥代码上失败（4.17 秒超时、`completed=0`），在修复后的桥代码上通过（1.63 秒）。实测完整 `npm test` **2080/2080** 通过；`typecheck`、`lint:tests`（256 文件干净）与 `gate`（baseline unchanged）通过。
+- **Benchmark run：** 无——纯确定性单元/回归测试与 CI 配置，不调用任何 Provider 或模型。
+- **执行链路：** 汇总近期 GitHub Actions 失败 run 的失败签名，区分“合并中间提交的历史失败”（main 上早已修复）与“干净 main 上的真实抖动”（`whatsapp-bridge` 5 秒超时、`kill-restart` 20 秒启动超时、`workspace-watch` 记成 `modified`、以及 `push`+`pull_request` 双触发）。先在旧代码上确定性复现重试丢失再修复；串行化监听事件处理并收敛 CI 触发条件。
+- **优点：** 修的是真实的消息重试丢失 bug 与事件乱序竞态，而不是靠加长 sleep 糊弄；同时消除了同一提交双跑 CI 导致的一绿一红。
+- **缺点 / 下次：** 每个 watcher 串行处理 `#handle` 后，极高频写入目录的事件吞吐受单次 `lstat` 耗时约束；非噪声过滤路径的事件可以在入队前先做 `isNoisePath` 过滤，进一步减少无效排队。
+- **可推翻条件：** 与取舍条目一致：若必须支持无 PR 分支的 push CI，或实测每秒 >500 事件下出现积压，再调整。
+
+### 2026-12-23 —— 负优化记录：`view_image` 的 displayPoint 换算降低 brutal grounding（已回滚）
+
+- **目标 / 假设：** 让模型把 `displayPoint`（返回裁剪图上的像素坐标）传给 `view_image`，可以省去心算缩放/偏移并提高 hit@1。
+- **取舍：** [view_image 用代码换算坐标，不让模型心算](../architecture/trade-offs.zh-CN.md#2026-12-23--view_image-用代码换算坐标不让模型心算)。
+- **变更（实验性，已回滚）：** 给 `view_image` 增加 `displayPoint` 与 `mapDisplayPointToOriginal`，并在 `imagePointGuardHooks` 中跟踪非 OCR 换算结果，同时指引模型传 `displayPoint`。单元测试通过（聚焦 **19/19**；完整 **1819/1819**，typecheck、lint、gate 通过）。**benchmark 显示回退后，所有源码与测试改动已回滚。**
+- **Benchmark run —— 实验版之后：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.brutal.json --out benchmark/results/grounding`；模型 `my-provider/deepseek/deepseek-v4.1-flash`，强度 `high`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-32-38-481Z.json`。hit@1 **17/20（85%，CI 0.640–0.948）**，尝试 **34/40（85.0%）**，格式 **40/40**，平均 **8,026 ms**，p50 **5,710 ms**。
+- **Benchmark run —— 之前基线：** 不含 `displayPoint` 的 19/20 版本（`grounding-clone-ai-2026-12-23T02-20-15-763Z.json`）：hit@1 **19/20（95%）**，尝试 **37/40（92.5%）**，格式 **40/40**，全过率 **90%**。
+- **失败分析：** 回退的题（`kSmmkdLgeD-0` 从 588,455 变成 572,455；`rpngAhRMhE-1` 从 690,436 变成 677,449 / 678,431）原本用自由回答就稳定通过。多加一步“从放大图里读出像素坐标”迫使模型提交一个错误的中间点，而守卫又把这个点当成了最终答案。这里的瓶颈不是算术，而是“强制二次视觉读数”破坏了原本正确的直接判断。
+- **执行链路：** 写取舍，实现 `mapDisplayPointToOriginal` 与测试，跑聚焦/完整/静态检查，再用 detached 跑一次完整 40 次 brutal。看到第一次完整实测回退后立即停止并回滚。
+- **哪些有效 / 哪些无效：** `mapDisplayPointToOriginal` 本身计算精确（单测证明），但**协议**（让模型汇报 `displayPoint`）降低了“视觉判断 → 最终坐标”的保真度。已干净回滚并记录负结果。
+- **下次怎么做：** 坐标换算只能做成可选、非权威的小工具（模型可查但不锁死答案），或者只针对视觉估算结构性不可靠的几何类别做确定性工具（如表格标签、面板手柄），不要替换本来就很准的直接估算。
+- **推翻条件：** 代码已回滚。没有留出集对照实验证明它优于自由坐标前，不要重新引入强制的 `displayPoint` 提交闭环。
+- **成果条目：** 按 AGENTS.md 第 6 条，负优化不写 `optimization-results.md`。
+
 ### 2026-12-22 —— Worker 调用契约规则与 PIT 测试修正解决最后一道真实任务回放题
 
 - **目标 / 假设：** 160 次调用的 MiniMax-M4 回放中 `kb-slices-pit-pagination` 退化（10/12 → 5/12），因为 Worker 用自定义 `_SlicesPage` 包装替换了 `_search_slices` 的 `(hits, total)` 元组。一个通用的执行契约规则（“修改已有函数时保持具体返回类型，除非更新所有调用方”）应能在不加逐题提示的情况下稳定私有返回契约。
