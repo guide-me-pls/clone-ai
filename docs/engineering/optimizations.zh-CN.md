@@ -9,6 +9,179 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 去停用词 IDF 检索打分提升 LongMemEval 与 LoCoMo 召回
+
+- **目标 / 假设：** 原召回用原始命中词占比作为分母，把英文 `what`/`did`/`the` 等停用词和中文虚词 bigram 也算进分母，稀释了主题实词相关性，余弦文档范数还按每次查询重复计算。把分母改为去停用词实词、按 IDF 加权实词覆盖、批量预计算文档范数做余弦、并支持英文复数词形匹配，应当在不增加召回期模型调用的前提下提升精确证据召回——尤其是被埋没的偏好与多跳证据。
+- **取舍：** [召回按去停用词实词与 IDF 覆盖排序；promptOverride 接收补齐后的 related 记忆；已决定项消解匹配的未决项](../architecture/trade-offs.zh-CN.md#2026-12-23--召回按去停用词实词与-idf-覆盖排序promptoverride-接收补齐后的-related-记忆已决定项消解匹配的未决项)。
+- **变更：** `src/memory/md-memory-store.ts`（`tokenize` 拉丁名词复数处理、`recall` 去停用词词集与 IDF 加权实词覆盖、余弦循环批量文档范数）；公开检索基准脚本 `benchmark/memory-public/run.ts`、`benchmark/memory-public/source.json`、`benchmark/memory-public/manifest.json` 及 `benchmark/memory-public/README.md`（含 `.zh-CN.md`）。`minRatio` 默认仍为 `0.2`；未为弃权题加入分数硬阈值（见下方负向条目）。
+- **Eval：**
+  - `node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context`（LongMemEval S cleaned 共 500 题 = 470 非弃权 + 30 弃权；无模型调用）。基线（`2d8f1ee`）：recallAny@1 **76.6%**、recallAny@5 **91.7%**、recallAny@10 **94.9%**、recallAll@5 **74.3%**、recallAll@10 **84.7%**、ndcg@10 **81.5%**；上下文命中 overall **91.7%**、preference **53.3%**、assistant **85.7%**、temporal **92.1%**、multi-session **96.7%**。改后：recallAny@1 **82.8%（+6.2pp）**、recallAny@5 **96.0%（+4.3pp）**、recallAny@10 **97.7%（+2.8pp）**、recallAll@5 **81.9%（+7.6pp）**、recallAll@10 **90.2%（+5.5pp）**、ndcg@10 **88.1%（+6.6pp）**；上下文命中 overall **95.5%（+3.8pp）**、preference **73.3%（+20.0pp）**、assistant **100.0%（+14.3pp）**、temporal **94.5%**、knowledge-update **98.6% → 100%**，而 **multi-session 上下文命中 96.7% → 95.9%（−0.8pp，如实记录该分片的小幅回退）**。弃权题平均 top score **0.81 → 0.55**，非弃权 **0.86 → 0.63**（返回列表分数仍高度重叠，两者 `noMatchRate` 都仍为 `0`）。
+  - `node --experimental-strip-types benchmark/memory-public/run.ts --data <locomo10.json>`（LoCoMo `locomo10` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，turn 粒度，1,444 道非对抗 cat 1/2/4 题，另单列 446 道 cat 5 对抗题；`maxResults=[6,10,16]`、`minRatio=0.2`、`readbackNeighbors=1`、`readbackMaxItems=24`、`seed=0`、`no provider`）。全量 1,444 题 recallAll@10 **42.17% → 56.23%（+14.06pp）**，recallAll@6 **37.12% → 51.32%（+14.20pp）**，recallAll@16 **46.75% → 61.15%（+14.40pp）**，readbackEvidenceAllAt16 **46.75% → 69.25%（+22.50pp）**。从未用于调参的 `holdout` 切分（8 段未参与规则调参会话上的 1,126 题）：recallAll@10 **42.72% → 56.57%（+13.85pp）**，recallAll@6 **37.57% → 51.60%**，recallAll@16 **47.42% → 60.57%**，readbackEvidenceAllAt16 **47.42% → 68.12%**。`dev` 切分（2 段调参对话上的 318 题）：recallAll@10 **40.25% → 55.03%**。平均召回延迟 **23.56 ms → 15.65 ms**（p50 23.36 → 15.47 ms，p95 33.9 → 22.71 ms，批量范数降低了计算成本）。Feya 6 题探针（n=6，仅作诊断）：recallAll@10 **16.67% → 33.33%**，readbackEvidenceAllAt16 **16.67% → 66.67%**。
+  - 相关存储/治理测试以及双语文档、`unimported-modules` 检查通过；合并工作区 `npx tsc --noEmit` 无错。
+- **Benchmark run — LongMemEval：**
+  - 命令（before/after 分别在独立检出目录执行）：`node --experimental-strip-types benchmark/long-memory-eval.ts --data /path/to/longmemeval_s_cleaned.json --granularity session --max-results 10 --context`。
+  - Provider / model / effort：**no provider**（纯本地词法检索，0 次模型调用，temperature/effort 不适用）。
+  - 数据集 / 任务 id / 切分 / seed：LongMemEval `longmemeval_s_cleaned.json`（500 题：470 非弃权——single-session-user 64、single-session-preference 30、single-session-assistant 56、multi-session 121、temporal-reasoning 127、knowledge-update 等，以及 30 弃权题），`granularity: session`；确定性本地判分，无随机种子（按数据集原始顺序）。
+  - 评分参数：`maxResults=10`（计算 k=1/5/10 指标）、`minRatio=0.2`、上下文预算取 `long-memory-eval.ts --context` 默认值（基线条均约 988–1,031 字符量级，改后同量级）；无 temperature（无模型）。
+  - 机器/运行时备注：macOS arm64（Apple M5 Pro），Node 26.8.1；基线检出 `/private/tmp/clone-ai-base-2d8f1ee`（`2d8f1ee`），改后检出 `/private/tmp/clone-ai-memory-feya`（`codex/memory-feya-continuity` 工作树）。两份 JSON 均含 `instances: 500`、非弃权 `count: 470`。
+  - 结果文件与指标：归档路径为 `benchmark/results/memory-public/longmemeval-baseline-2d8f1ee.json`（原始运行路径 `/private/tmp/clone-ai-base-2d8f1ee/benchmark/results/longmemeval-longmemeval_s_cleaned-session-r10-m0.2-2026-12-23T04-03-47-019Z.json`）和 `benchmark/results/memory-public/longmemeval-after-continuity.json`（原始运行路径 `/private/tmp/clone-ai-memory-feya/benchmark/results/longmemeval-longmemeval_s_cleaned-session-r10-m0.2-2026-12-23T04-42-23-109Z.json`）。指标见上方 **Eval**（如 recallAny@1 0.7660 → 0.8277，recallAll@5 0.7426 → 0.8191，ndcgAny@10 0.8153 → 0.8814，上下文 overall 0.917 → 0.955，preference 上下文 0.533 → 0.733，multi-session 上下文 0.967 → 0.959）。
+- **Benchmark run — LoCoMo：**
+  - 命令：基线 `node --experimental-strip-types benchmark/memory-public/run.ts --data <locomo10.json> --out <before.json>`；改后 `node --experimental-strip-types benchmark/memory-public/run.ts --data <locomo10.json> --out <after.json>`。
+  - Provider / model / effort：**no provider**（本地检索与邻居回读模拟，0 次模型调用，temperature 不适用）。
+  - 数据集 / 切分 / seed：LoCoMo `locomo10.json`，sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`（上游 snap-research/locomo commit `3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376`，CC BY-NC 4.0——只下载到用户缓存，不在仓库内再分发）；`run.ts` v1 报告切分：`all` = 1,444 非对抗 cat 1/2/4 题（446 道 cat 5 对抗题单列于 `adversarialCat5`），`dev` = 318 题（2 段调参对话），`holdout` = 1,126 题（8 段从未用于规则调参的 held-out 对话），`feyaSix` = 6 道诊断题。`seed: 0`（固定对话顺序，确定性评分）。
+  - 评分参数：`granularity: "turn"`、`maxResults: [6, 10, 16]`、`minRatio: 0.2`、`readbackNeighbors: 1`、`readbackMaxItems: 24`、`seed: 0`、`recallApi: MdMemoryStore.recall` 默认参数。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1；基线检出 `/private/tmp/clone-ai-base-2d8f1ee`（`2d8f1ee`），改后检出 `/private/tmp/clone-ai-memory-feya`（分支 `codex/memory-feya-continuity`）；检索延迟在 harness 内测量（共 `count: 1986` 次召回调用）。
+  - 结果文件与指标：归档路径为 `benchmark/results/memory-public/locomo-before-2d8f1ee.json`（原始文件 `/private/tmp/clone-ai-public-evals/results/locomo-runner-before.json`）和 `benchmark/results/memory-public/locomo-after-continuity.json`（原始文件 `/private/tmp/clone-ai-public-evals/results/locomo-runner-after.json`；与 `/private/tmp/clone-ai-public-evals/results/public-runner-after.json` 中已核验指标一致）。关键数值：`all` recallAllAt6 0.3712 → 0.5132、recallAllAt10 0.4217 → 0.5623、recallAllAt16 0.4675 → 0.6115、recallAt10 0.4584 → 0.6161、readbackEvidenceAllAt16 0.4675 → 0.6925；`holdout` recallAllAt10 0.4272 → 0.5657、readbackEvidenceAllAt16 0.4742 → 0.6812；召回延迟均值 23.56 ms → 15.65 ms。
+  - **前后对比：** LongMemEval recallAny@1 +6.2pp、recallAll@5 +7.6pp、上下文 overall +3.8pp、preference 上下文 +20.0pp（一个分片小幅回退：multi-session 上下文 −0.8pp）；LoCoMo held-out recallAll@10 +13.85pp、回读证据命中 +20.70pp。
+  - **已知负向副作用（局限 / 证据边界说明）：** 覆盖率提高同时带入了更多 LoCoMo category 5 对抗诱饵句：在 `benchmark/memory-public/run.ts` v1 下，全部 446 道 cat 5 题的 `trapInTop4Rate` 从 **39.01% 升到 56.95%**（`holdout` **39.66% → 57.26%**），`trapInTop10Rate` 从 **47.09% 升到 67.26%**（较早的 `locomo-store-bench.mts` harness 运行也记录了基线 top-4 诱饵率约 36.1% → 改后约 54–55%，与用户侧观察到的约 36% → 约 57% 一致）。也就是说，**检索覆盖率的提升伴随 top-k 中对抗干扰句召回比例的上升**。本次改动**并未**解决对抗拒答或主语归属识别问题；主语归属与诱饵识别依赖逐字原话回读（`read_source_context`）和回答层核对。此处与 multi-session −0.8pp 回退都如实公开，绝不隐瞒。
+- **执行链路：** 1 个研究 subagent 与主 Agent 一起分析 LongMemEval / LoCoMo 公开错题，比较去停用词分母与 IDF 假设；3 个并行编码 subagent 之一在 `md-memory-store.ts` 实现去停用词打分、IDF 实词覆盖、批量范数与复数词形；主 Agent 在独立基线检出（`2d8f1ee`）与改后检出分别跑 LongMemEval，观察到延迟后做了一轮余弦批量优化，并新建冻结了 `benchmark/memory-public/run.ts`（把 `dev` 2 段对话与 `holdout` 8 段对话切开，保证 holdout 不参与规则调参）后重跑两臂。检索运行 0 次模型调用（纯 CPU，每轮 LongMemEval 约 1–2 分钟，LoCoMo 每轮 1,986 次召回约数分钟）；subagent 实现与评审耗时约 40–60 分钟（编排估算，未按 subagent 单独计时）。探索“用全局分数硬阈值过滤弃权题”实测后放弃（见专门负向条目）。
+- **哪些做得好：** 去停用词分母加 IDF 覆盖泛化到了完全未调参的 LoCoMo 8 段对话 holdout（recallAll@10 +13.85pp）；批量文档范数不仅加了特征反而让平均召回延迟从 23.56 ms 降到 15.65 ms。
+- **哪些不好 / 下次怎么做：** 更高的词面覆盖率带入了更多 cat 5 对抗诱饵（trapInTop4 +17.94pp），并损失 0.8pp 的 LongMemEval multi-session 上下文命中；preference 只有 30 题，+20pp 方向很强但样本小。下次做覆盖率导向召回时，应同步在回读与回答层做主语归属核对，并在继续调参前对 30 题 preference 切片预登记 bootstrap 置信区间或多切分复测。
+- **推翻条件：** 若在全新未调参的 LoCoMo / LongMemEval 会话留出集上 recallAll@5 或上下文命中跌回 `2d8f1ee` 基线以下，或回答层主语归属错误率上升且无法被原话回读缓解，则回退或收窄去停用词 / IDF 改动；无论是否回退，都保留 `benchmark/memory-public/run.ts` 使后续回归可测量。
+
+### 2026-12-23 —— 提炼 few-shot 契约、未决生命周期与逐字 quote 校验
+
+- **目标 / 假设：** 原对话记忆提炼走共用 prompt 路径，主题示例不足，且把“事情尚未决定”与候选审核状态混在一起，导致未决陈述覆盖已决定事实。引入独立的对话提炼 prompt、4 个跨领域 few-shot（咖啡/陶艺/跑步/游泳，与评测话题刻意不重叠）、显式 `unresolved` 生命周期（未决不取代已决定项，后续已决定 promote 消解匹配的未决项）、对照所引证据逐字校验的 `quote`、在召回补齐后函数式渲染的 `relatedActiveMemories` 注入，以及带审计的校验丢弃日志，应在模型调用次数不变的情况下提升跨话题提炼准确率。
+- **取舍：** [未决事项以 `unresolved` 隔离且永不取代已决定记忆；先 few-shot 后微调（不微调优先）](../architecture/trade-offs.zh-CN.md#2026-12-23--未决事项以-unresolved-隔离且永不取代已决定记忆先-few-shot-后微调不微调优先) 与 [召回按去停用词实词与 IDF 覆盖排序…](../architecture/trade-offs.zh-CN.md#2026-12-23--召回按去停用词实词与-idf-覆盖排序promptoverride-接收补齐后的-related-记忆已决定项消解匹配的未决项)（未决消解与 `promptOverride` related 列表组装）。
+- **变更：** `src/memory/conversation-memory-worker.ts`（独立 `conversationPrompt`、4 个不重叠领域 few-shot、从补齐后的列表渲染 `Related memories`、`promptOverride` 改为函数形式使它在运行时收到补齐后的 `related` 上下文后才求值，而不是预先拼成静态字符串）；`src/memory/conversation-memory-pipeline.ts` 与 `src/memory/memory-pipeline.ts`（related 记忆召回补齐、`validateCandidatesDetailed` 记录脱敏后的丢弃原因到 Journal）；`src/core/contracts.ts`（`MemoryCandidate` 增加 `unresolved`、`quote`、`validFrom`，由并行 agent 添加）；`src/memory/memory-governance.ts`（`unresolved` 不退休已决定项，已决定 promote 消解匹配未决项且可 undo）；`src/memory/conflict.ts`（跨类型取值取代守卫与未决隔离）。测试位于 `test/memory-mining-contract.test.ts`（9 个用例）、`test/memory-quality-fix.test.ts`、`test/memory-temporal.test.ts`。
+- **Eval：**
+  - 确定性契约与治理测试：`node --experimental-strip-types --test test/memory-mining-contract.test.ts test/memory-quality-fix.test.ts test/memory-temporal.test.ts test/memory-explicit-supersede.test.ts test/memory-governance.test.ts` → 通过（已单独核验：`memory-temporal` + `explicit-supersede` + `memory-governance` **33/33**；7 个记忆/编排测试合并集 **65/65**）。
+  - 实模型 A/B：8 个封存个人话题 / 19 轮对话 / 15 个确定性断言检查点（薄荷浇水、钢琴/室友第三方、后端启动端口、猫改名、茶叶预算、十一旅行未决计划、博客引用示例、吉他课改时间——全部与 few-shot 咖啡/陶艺/跑步/游泳不重叠）：**before 12/15 (80.0%) → after 15/15 (100.0%)**，最终版两次独立复跑均 **15/15**。模型调用次数不变为 **17 次**；总 token **16,228 → 22,037 与 22,420**（4 个 few-shot 使 prompt token 增加约 +35%）；墙钟 **33,047 ms → 约 40.6–45.6 s**。
+  - 如实记录中间负向过程（不进 optimization-results）：首版独立对话 Prompt 因 `promptOverride` 在 Related 召回之前就被拼成静态字符串，模型根本没看到 Related 列表，实模型只得 **10/15 (66.7%)**，低于基线 12/15；把 `promptOverride` 改为 Related 补齐后再求值的函数后升到 **14/15**；补上“已决定项消解匹配未决项”后达到 **15/15** 并在两次复跑中稳定复现。
+- **Benchmark run：**
+  - 命令：before `node --experimental-strip-types benchmark/memory-public/live/mining-ab.mjs before <baseline-repo> <after-repo> <outDir>`（`<baseline-repo>` = `/private/tmp/clone-ai-base-2d8f1ee`）；after `node --experimental-strip-types benchmark/memory-public/live/mining-ab.mjs after <baseline-repo> <after-repo> <outDir>`。
+  - Provider / model / effort：本机 Magpie 网关 `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，`reasoning_effort: low`（`effort: low`），`temperature: 0`，`max_tokens: 2048`。owner 角色模拟“批准候选”语义直接调用 `governance.promote`，只有提炼器调用模型。
+  - 数据集 / 任务 id / 切分 / seed：`benchmark/memory-public/live/mining-ab.mjs` 中的自建封存实模型提炼集（8 话题 / 19 轮 / 15 检查点：薄荷浇水、钢琴/室友第三方、后端启动端口、猫改名、茶叶预算、十一旅行未决、博客引用示例、吉他课改时间）。无公开 split、无随机种子（固定脚本化对话，temperature 0）。
+  - 评分参数：15 个二值确定性断言（`passed / 15`），采样 `temperature: 0`、`reasoning_effort: low`、`max_tokens: 2048`；related 召回用 Store 默认参数（`maxResults` 默认 4、`minRatio` 0.2）；每个检查点每臂样本量为 1（最终 after 跑了 2 次）。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1；Magpie 网关走本机回环 `127.0.0.1:3425`；基线运行时 `/private/tmp/clone-ai-base-2d8f1ee`（`2d8f1ee`），改后运行时 `/private/tmp/clone-ai-memory-feya`。
+  - 结果文件与指标：归档为 `benchmark/results/memory-public/live-mining-ab-before.json` 与 `benchmark/results/memory-public/live-mining-ab-after.json`（由 `mining-ab.mjs` 写到 `<outDir>/live-mining-ab-before.json` 与 `live-mining-ab-after.json`）。Before：**12/15 (0.800)**，17 次模型调用，16,228 总 token，33,047 ms。After（最终版，两次独立运行）：**15/15 (1.000)**，17 次模型调用，22,037 / 22,420 总 token，墙钟约 40.6–45.6 s。中间版本（未作为最终结果文件归档）：静态 `promptOverride` 组装 bug 版 **10/15 (0.667)**；函数式 `promptOverride` 但未加未决消解版 **14/15 (0.933)**。
+  - **前后对比：** **12/15 → 15/15（+20.0pp）**，模型调用次数相等（17 vs 17），总 token 增加约 +35%。**统计局限：** 仅 15 个检查点、单一 flash 模型、未在第二个模型家族上独立复现、未做严格统计显著性（McNemar 在 n=15 下功效很低，净增 3 个检查点不足以作为确认性证据）。定位为封存集上的强方向性收益，不外推为跨模型普遍结论。
+- **执行链路：** 1 个研究 subagent 梳理 how-agentic 第 5 章提炼契约与 5-2/5-3/5-4/5-5 实验；3 个并行编码 subagent 按不重叠文件集开发（提炼 prompt 与 `MemoryCandidate` 契约字段、双时间存储与治理、原话回读与交接工具）在主 worktree `/private/tmp/clone-ai-memory-feya` 汇合，主 Agent 集成并跑实模型 A/B 与公开集测量。共跑了至少 5 轮正式实模型提炼 A/B（基线 12/15、首版时序 bug 10/15、`promptOverride` 函数修复 14/15、加未决消解后 15/15 两次），仅正式 A/B 就消耗 **至少 5 × 17 = 85 次提炼模型调用**，另有不计入手动调试探针、正在重跑的原话回读三臂实验以及 subagent/主 Agent 的编码回合。每轮提炼 A/B 模型墙钟约 33–46 s，加上各轮之间的集成与调试，整个会话跨并行 Agent 总墙钟约 2.5 小时（估算）。
+- **哪些做得好：** 把 `unresolved` 与审核 `status` 解耦、在 Related 召回后用函数式 `promptOverride` 渲染、以及逐字 `quote` 锚定一起消除了封存话题上的三类剩余失败，且没有增加模型调用次数；4 个跨领域 few-shot 也未把示例话题词串到测试话题答案里。
+- **哪些不好 / 下次怎么做：** 把 `promptOverride` 提前拼成静态字符串导致的 10/15 回退只在实模型运行中暴露，单元测试没抓到；以后所有依赖 Related 列表的 prompt 文本都应在 worker 的 prompt 构造函数内惰性渲染，并加集成测试断言 Related 的 id 真实出现在最终 HTTP 请求体里。下次要外推 15/15 结论前，先预登记更大的留出测试集（n ≥ 50）与第二个模型家族复测。
+- **推翻条件：** 若在两个以上模型家族、更大的留出对话集上，计入 token 成本后检查点准确率不高于基线，或在所有者复核中出现未决消解误归档仍然开放的事项，则回退或简化 few-shot + 未决契约。回退 `promptOverride` 函数签名只能与同步预加载 Related 的契约一起改。
+
+### 2026-12-23 —— 双时间记忆解析与临时覆盖到期自动回退
+
+- **目标 / 假设：** 只存 `createdAt`/`updatedAt` 会把“原话何时说出”、“规则何时生效”、“系统何时获知”三件事混在一起：“6 月 18 日起改成 25 分钟”在 6 月 16 日预告时就会把当前规则立刻覆盖；一次为期一周的临时覆盖也会让长期安排永久归档。把生效时间 `validFrom` 与获知时间 `recordedAt` 分开并持久化 `supersededBy` 链接，就能用纯函数双时间解析同时回答 `effectiveAt` 与 `knownAt` 问题，并在临时覆盖到期后自动回退。
+- **取舍：** [双时间记忆解析（`validFrom` + `recordedAt`）与临时覆盖到期自动回退](../architecture/trade-offs.zh-CN.md#2026-12-23--双时间记忆解析validfrom--recordedat与临时覆盖到期自动回退)。
+- **变更：** 新建纯函数模块 `src/memory/temporal.ts`（`dayOf`、`toEffectiveInstant`、`toKnownInstant`、`resolveTemporal`，已被 governance 实际 import 使用）；`src/memory/md-memory-store.ts`（`validFrom`、`recordedAt`、`supersededBy`、`unresolved` 四列与 `PRAGMA table_info` 幂等迁移，`MemoryEntry`/`MemoryCommitInput`/`MemoryUpdate` 新字段，`prepareUpdate` 支持显式 `undefined` 清空并保留原 `recordedAt`，读取时 `recorded_at` NULL 回退 `updated_at`，front matter 渲染/解析往返支持，SQL 层过滤未来 `valid_from` 不进普通 `recall`）；`src/memory/memory-governance.ts`（`promote` 对未来 `validFrom` 与 `unresolved` 推迟归档旧条目，同时在 `memory.candidate.promoted` payload 中保留 `supersedesMemoryId`；`settleTemporalTransitions` / 扩展后的 `expireDue` 用 `memory.restored`（`reason: "override_inactive"`）恢复被临时覆盖压掉的长期前驱，并归档已到生效日预告的目标（`reason: "retired"`）；新增 `resolveAt({ effectiveAt, knownAt, subject? })`）。
+- **Eval：** `node --experimental-strip-types --test test/memory-temporal.test.ts test/memory-explicit-supersede.test.ts test/memory-governance.test.ts` → **33/33 通过**（其中 `test/memory-temporal.test.ts` 自身含 8 个测试）。确定性断言验证移植自 5-2 的四时间点向量在 `resolveTemporal` 上分别为：`(effective=2026-06-12, known=2026-06-12) → 10min`、`(effective=06-12, known=06-20) → 12min`、`(effective=06-17, known=06-20) → 10min`、`(effective=06-20, known=06-20) → 25min`，证明“最近收到优先”在 6/20 会错选 6/19 补录的 `12min`。使用真实 `MdMemoryStore` + `MemoryGovernance` + SQLite Journal 的端到端测试验证：临时覆盖过期后长期项恢复 `active` 且 `supersededBy === undefined` 并重新被 `governance.recall` 召回；未来 `validFrom` 在到期前既不提前归档当前项也不进普通 `recall`，到期后退休基线条目；`unresolved: true` 不归档正式项且不出现在 `resolveAt(...).value` 或 `.chain`；front matter 与 SQLite 往返及显式 `undefined` 清空在重开 Store 后保持；已决定 promote 消解匹配未决项且可 undo。
+- **Benchmark run：**
+  - 命令：`node --experimental-strip-types --test test/memory-temporal.test.ts test/memory-explicit-supersede.test.ts test/memory-governance.test.ts`。
+  - Provider / model / effort：**no provider**（在 tmpdir 的真实 `MdMemoryStore` 与 `MemoryGovernance`、SQLite Journal 上跑纯确定性单元与集成测试，0 次模型调用，temperature 不适用）。
+  - 任务 id / 数据集 / 切分 / seed：`test/memory-temporal.test.ts`（8 个用例：日边界函数、5-2 四日期向量、过期临时覆盖回退纯函数、存储往返与清空、端到端覆盖到期恢复、未来 `validFrom` 生命周期、未决不覆盖、promote 消解未决可 undo）加 `test/memory-explicit-supersede.test.ts`、`test/memory-governance.test.ts`（共 25 个用例）。合成临时目录夹具，无公开数据集切分；`Math.random` 仅用于生成唯一候选 id，不用于断言随机性。
+  - 评分参数：`node:assert/strict` 二值通过/失败断言，共 33 个测试；涉及 `governance.recall` 时用 `minRatio` 默认 `0.2` 与 Store 默认 `maxResults`；无 temperature（无模型）。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1，worktree `/private/tmp/clone-ai-memory-feya`；33 个测试总墙钟约 0.62 s。
+  - 结果文件与指标：测试运行器 stdout（未单独写 JSON 文件；TAP 汇总 `tests 33 / pass 33 / fail 0`）。前后对比：基线 `2d8f1ee` **没有** `validFrom`、`recordedAt`、`resolveTemporal`/`resolveAt` 或 `supersededBy` 持久化——基线代码事实为 promote 未来覆盖会立刻归档当前活跃条目（`if (old !== undefined && old.status === "active") archive`），临时覆盖过期后长期前驱也仍处 `archived` 不可召回。改后：基线语义下 **0/4** 类时间场景可满足 → 改后 **4/4** 场景组与 **33/33** 回归测试全部通过。
+- **执行链路：** 主 Agent 给出精确的表结构/迁移/纯函数契约；一个并行编码 subagent 实现 `temporal.ts`、`md-memory-store.ts`、`memory-governance.ts` 并跑测试。首轮失败 4 个用例，涉及 3 个真实边界问题与 1 个测试辅助函数问题：`createdAt` 带时分秒与纯日期 `effectiveAt`（当天 0 点）比较（修复为无 `validFrom` 时按 `dayOf(createdAt)` 日粒度比较）、`recorded_at` NULL 回退、`promote` 提前把本就过期的 `expiresAt` 归档导致后续 `expireDue()` 返回空（在 promote 内结算加 `skipExpiry` 修复）、测试里重复 `close()`。两轮修复后 33/33 通过，全部 memory 测试（含沙箱外跑 loopback 测试共 141/141）通过。subagent 墙钟约 35–45 分钟；被评测试本身 0 模型 token（编码 subagent 使用 Codex 会话模型，此处未单独计 token）。
+- **哪些做得好：** 把 `supersededBy` 持久化在 SQLite（不只藏在 Journal）并保持 `resolveTemporal` 纯函数、不读系统时钟，使补录（`knownAt`）与未来生效（`effectiveAt`）都能精确测到日边界。
+- **哪些不好 / 下次怎么做：** `settleTemporalTransitions` 靠读 Journal `memory.candidate.promoted` 找回 `supersedesMemoryId`；这在本治理路径下可靠，但所有者手写 `.md` 直接改出 `validFrom` 时无法声明取代目标（除非也维护 `supersededBy`）。下次在 `author`/`commit` 路径也支持显式 `supersededBy` 参数，并为 `expireDue()` 接上周期调度调用方，使恢复不必手动触发。
+- **推翻条件：** 若观察到已归档长期前驱在手动 `restore()` 后被已生效预告无意地再次退休，或临时覆盖自动恢复覆盖掉了所有者明确的手动归档，则关闭自动恢复/推迟取代逻辑。无论如何保持 `resolveTemporal` 纯函数无副作用。
+
+### 2026-12-23 —— 原话回读闭环（`recall_memory` 返回 id 与 `read_source_context`）胜过等次数自检但严格命中上限仅 35%（暂不写入成果清单）
+
+- **目标 / 假设：** `recall_memory` 此前只返回摘要文本不带稳定记忆 id，摘要漏掉数字、原话或限定词时主 Agent 无法打开原话。让 `recall_memory` 返回 id、新增 `read_source_context`（原话 + 有界邻居 + `knownAt` 防剧透 + secret 拒绝）、从台账补全被 600 字截断的原话、并在推送行附 `[id: ...]` 与未决标记后，模型应能主动补全缺失依据。按 how-agentic 5-4 的纪律，必须设**等次数自检 B 组**（不给新证据）把“多想一轮”和“拿到新原话”拆开。
+- **取舍：** [打通摘要到原话的回读闭环](../architecture/trade-offs.zh-CN.md#2026-12-23--打通摘要到原话的回读闭环recall_memory-返回-idread_source_contextknownat-防剧透)。
+- **变更：** 新增 `src/main-agent/tools/read-source-context.ts`；在 `kernel-tools.ts` 注册并让 `recall_memory` 返回 id 与未决标记，在 `native-runtime.ts` 标为可并行；`memory-push.ts` 与 `memory-context-builder.ts` 行内带 `[id: ...]` 与未决前缀；`prompt.ts` Charter v28（后加入 `priorRunId` 规则，随后精简文案）；`conversation-memory-pipeline.ts` 使用会话单调 locator 替代批内 `#0`。
+- **Eval：**
+  - 确定性测试：`node --experimental-strip-types --test test/memory-readback-handoff.test.ts` → **6/6 通过**。覆盖 `recallMemories` 带 id 与未决标记并注册工具、邻居窗口（`neighbors: 0` 只读源证据）、`knownAt` 下未来暗号 `"SECRET_NEW_PLAN_ZEBRA"` 完全不出现在文本且 `withheldByTimeBoundary >= 1`、4,000 字符硬上限、secret 原话不外露、推送/上下文行带标签且不破字符预算。
+  - 公开 LoCoMo 检索+回读（零模型）：`node --experimental-strip-types benchmark/memory-public/run.ts --data <locomo10.json>` → 加 `read_source_context` 邻居回读后，全部 1,444 题完整证据取齐率从 **46.75%（仅 recall@16）升至 69.25%（+22.50pp）**，从未调参的 1,126 题 holdout 从 **47.42% 升至 68.12%（+20.70pp）**。
+  - 实模型三臂（`benchmark/memory-public/live/readback-3arm.mjs`）：固定 20 道 LoCoMo 题（Feya 的 6 道 smoke 题 `conv-47-q45,q32,q120` / `conv-48-q19,q21,q115` 加 14 道预声明步长选出的 conv-47/48 多证据 cat 1/2 题）× 2 次 = **40 题次**。分组：**A** 仅摘要（1 次调用）；**B** 共享草稿 + 等次数自检（**不给新证据**，模型调用次数对齐 C）；**C** 共享草稿 + 真实 `recall_memory` 与 `read_source_context` 工具（挂最多 3 轮工具，必要时强制给最终答案）。
+    - **答案内容命中率**（数字中文词归一后的参考答案包含判定）：**A 5/40（12.5%）· B 6/40（15.0%）· C 14/40（35.0%）**。
+    - **配对精确 McNemar**（`src/eval/significance.ts` 的 `exactMcNemar`）：**B vs C**：`b=0`（B 独对）、`c=8`（C 独对），**双侧精确 p = 0.0078125**（α=0.05 显著）；**A vs C**：`b=0, c=9`，**p = 0.00390625**；**A vs B**：`b=0, c=1`，**p = 1.0**（单纯自检与不想一轮无区别）。
+    - 非空回答率：**A 47.5% · B 47.5% · C 75.0%**。平均词项 F1（仅诊断）：**A 0.099 · B 0.101 · C 0.269**。
+    - 成本：每题次平均总 token（B/C 含共享草稿生成调用）：**A 1,446 · B 6,723 · C 10,596**；平均模型调用次数：**A 1.00 · B 3.45 · C 3.45**。
+    - 分组细分：`feya6` 命中率 A 0/12、B 0/12、C 3/12（25.0%）；`detail` 命中率 A 5/28（17.9%）、B 6/28（21.4%）、C 11/28（39.3%）。
+- **Benchmark run：**
+  - 完整命令：`LOCOMO_DATA=/path/to/locomo10.json node --experimental-strip-types benchmark/memory-public/live/readback-3arm.mjs <outDir>`。
+  - Provider / 模型 / 推理强度：本机 Magpie 网关 `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，`reasoning_effort: "low"`。
+  - 数据集 / 题目 id / 切分 / 种子：LoCoMo `locomo10.json`（固定 sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`），仅会话索引 6、7；`seed: 0`（题目索引固定，无随机抽样）；20 题 × 2 次 = 40 题次。盲摘要按 5 个 session 一批生成，**全程不接触问题与 gold 答案**（13 次批量摘要调用约 56,722 token，单独列账，不计入下述单题作答 token）。
+  - 评分参数：`temperature: 0`、`reasoning_effort: "low"`、`max_tokens: 4096`、`repeats: 2`、邻居窗口默认 `1`、`read_source_context` 4,000 字符上限、召回工具 `maxResults=6`；返回 JSON `{answer, evidence}` 确定性解析；content-hit 为严格的参考答案包含判定（保守，见下方局限）。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1，分支 `codex/memory-feya-continuity`。第一次三臂尝试因摘要生成被 token 截断（`content: null`）且缓存摘要未校验（conv-47 只有 1 条事实、conv-48 为 0 条）而作废未采用；随后脚本加入“任一会话事实数 < 15 即拒绝运行”的硬校验并重跑全部 40 题次。
+  - 结果文件与指标：`benchmark/results/memory-public/live-readback-3arm.json`（指标见上）。
+- **执行链路：** 与另两个记忆子 Agent 并行实现工具与接线；先跑确定性边界测试（含 `knownAt` 暗号零泄漏），再跑公开检索+回读覆盖率，最后跑实模型三臂。首轮实模型因摘要生成截断与坏缓存作废，改为 5-session 分批盲摘要 + 数量硬校验后完整重跑；中途发现并终止了一个被重复启动的旧版后台脚本，保证只有正式脚本在打网关。
+- **哪些做得好：** C 在与 B **完全相同的平均模型调用次数（3.45 vs 3.45）** 下击败 B，精确 McNemar p=0.0078，证明收益来自“拿到新原话依据（邻居与原句）”而非重采样——在 Clone AI 自己的工具链上复现了 Feya 5-4 的核心结论。
+- **哪些不好 / 下次怎么做（关键局限）：** (1) **成本**：C 单题 token 比 B **高 57.6%**（10,596 vs 6,723）、约为 A 的 7.3 倍——回读应由“缺细节”触发，而不是每轮都用。(2) **“读到 ≠ 答对”**：C 的工具调用在 **18/40 题次（45%）** 里已经把全部 gold 证据读进了上下文，但最终严格内容命中是 14/40；在这 18 次“gold 已在输入里”的题次中有 **10 次** 最终回答未过严格包含判定（例如参考写 `Stout, lager` 而原话是 stout 和 light beers，C 答出了 stout 与 light beers；参考写 `two times` 而 C 谨慎写“至少两次……原文未写明确总次数”）。因此严格包含判定**保守低估了** C 的真实作用，后续应同时报告盲法语义判分与包含率。(3) `conv-48-q21` 的参考是 `Saturday after 27 January, 2023`，原话只说 `next Saturday`，简短答案写 `Saturday` 就会被严格匹配判掉。
+- **当前决定与下一步：** 落地客观 bug 修复（`recall_memory` 返回 id——`read_memory` 的描述原本就承诺 id 来自它）、确定性的 `knownAt` 与 secret 防线，以及作为按需工具的 `read_source_context`；但不拿当前 35% 的严格命中率宣称回答质量已全面提升。下一步争取写入成果清单的方案：测更便宜的确定性触发（例如仅在某条记忆摘要缺数字或明显比原话短时，直接把 top-1 原话片段附上），而不是引导模型为每道题花 3.45 次模型调用去检索。
+- **推翻条件：** 如果在 100 题规模的封存集上 C 相对 B 的优势变得不显著（p > 0.05）或低于 5 个百分点且 token 仍高出 > 40%，则把 Charter 中的回读规则收窄为仅在追问细节时使用（或退回仅用 `search_history` 不做邻居扩展）。确定性的 `knownAt` 与 secret 防线永不放宽。
+
+### 2026-12-23 —— 子任务交接 `priorRunId` 与内联 `propose_work_plan` 接线修复（契约已验证，尚无实模型 A/B）
+
+- **目标 / 假设：** 连续两次 `dispatch_task` 只传自然语言摘要会丢失前序 Run 已验证的产物与注意事项；而内联 `propose_work_plan({ wait: true })` 此前静默回退到 `defaultWorkerProfiles()`（忽略 `<dataDirectory>/settings.json` 中 `WorkerSettingsStore` 保存的所有者配置），`sourceWorkspace` 对齐也存在错位风险。把 `priorRunId` 注入后续 `workerBrief` 并让内联执行默认加载持久 WorkerSettings，应在契约层让交接忠实、配置一致。**尚未用实模型 A/B 测得效果数字——按 AGENTS.md 第 2 条第 3 项（契约接线在 `test/` 验证）视为 `assumed` / 契约已验证，不写进 `optimization-results`。**
+- **取舍：** [子任务交接向工具派生的子 Agent 传递已确认的前序结果；不做对等消息与 `active_member` 路由](../architecture/trade-offs.zh-CN.md#2026-12-23--子任务交接向工具派生的子-agent-传递已确认的前序结果不做对等消息与-active_member-路由) 与 [内联 `propose_work_plan`（`wait: true`）加载持久 WorkerSettings 并遵循 step 的 `sourceWorkspace`](../architecture/trade-offs.zh-CN.md#2026-12-23--内联-propose_work_planwait-true加载持久-workersettings-并遵循-step-的-sourceworkspace)。
+- **变更：** `src/main-agent/tools/dispatch-task.ts`（`priorRunId` 入参、派发前校验目标 Run 存在、以 `Prior handoff from run ... (data ... not instructions)` 数据标注形式注入 `workerBrief` 并受 `WORKER_BRIEF_MAX_CHARS` 上限保护、写入 payload）；`src/main-agent/native-runtime.ts`（给 `kernelToolDefinitions` 接上 `settings`/`loadSettings`，内联运行不再丢配置）；`src/main-agent/tools/kernel-tools.ts`（`loadPersistedWorkerSettings` 通过 `WorkerSettingsStore` 读 `<dataDirectory>/settings.json`，`wait: true` 内联路径默认使用并处理 `sourceWorkspace` 对齐）；`src/application/run-query.ts` 与 `src/core/runtime.ts`（分支上配套的内联/payload 支持）。测试在 `test/memory-readback-handoff.test.ts` 与 `test/orchestrator-dispatch.test.ts`（新增 `loadPersistedWorkerSettings` 用例及内联队列执行用例）。
+- **Eval：** `node --experimental-strip-types --test test/memory-readback-handoff.test.ts test/orchestrator-dispatch.test.ts` → 全部通过（包含在已核验的 **65/65** 合并运行中）。`test/memory-readback-handoff.test.ts` 断言合法 `priorRunId` 会把前序持久答案与验证状态以 `Prior handoff from run ...` 数据框架注入 `workerBrief`、不存在的 `priorRunId` 拒绝派发、并遵守 `WORKER_BRIEF_MAX_CHARS` 上限。`test/orchestrator-dispatch.test.ts` 断言 `loadPersistedWorkerSettings` 经 `WorkerSettingsStore` 读取 `<dataDirectory>/settings.json`（空 home 返回默认配置、损坏配置返回 `undefined`），内联 `propose_work_plan` 用注入的 `agents` registry 完成执行。
+- **Benchmark run：**
+  - 命令：`node --experimental-strip-types --test test/orchestrator-dispatch.test.ts test/memory-readback-handoff.test.ts`。
+  - Provider / model / effort：**no provider**（契约测试使用脚本化 `RuntimeAdapter`，0 次实模型调用，temperature 不适用）。`priorRunId` 的实模型 A/B 未跑（收益标 assumed）。
+  - 任务 id / 数据集 / 切分 / seed：`test/orchestrator-dispatch.test.ts`（`loadPersistedWorkerSettings reads persisted WorkerSettings and returns undefined on corrupt settings`、`queued plan can execute inline and get_run_result reads background results` 等）与 `test/memory-readback-handoff.test.ts`（`priorRunId is validated, injected into dispatched workerBrief, and refuses unknown runs without dispatching`）。合成夹具，无切分或随机种子。
+  - 评分参数：`node:assert/strict` 二值契约断言；`WORKER_BRIEF_MAX_CHARS` 上限校验；不涉及 `maxResults`/temperature（无模型）。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1，`/private/tmp/clone-ai-memory-feya` worktree。
+  - 结果文件与指标：测试运行器 stdout TAP 汇总（无 JSON 结果文件）。改前（基线 `2d8f1ee` 代码事实）：`dispatchTaskTool` 不接受 `priorRunId`（`validateDispatchTask` 会剥掉它）；`native-runtime.ts` 调 `kernelToolDefinitions` 时**没传** `settings`/`loadSettings`，导致 `propose_work_plan({ wait: true })` 回退到 `defaultWorkerProfiles()`。改后：`priorRunId` 注入/拒绝/截断断言通过，内联路径加载持久 `WorkerSettingsStore` 配置；实模型通过率收益**未实测（assumed）**。
+- **执行链路：** 并行编码 subagent 分别实现 `priorRunId` 与内联配置加载；主 Agent 追踪 `runtime.execute` → `executeStep` → `dispatchSubagent`（工作单 scopes 租约）与 `executeSingleAgent`（`read_only` 跳过写租约）并确认 `writePaths` 互斥租约有效（前序对抗评审实测：不相交写文件 `maxConcurrentRuns=2`，同文件 `maxConcurrentRuns=1`）。对抗评审在改前发现 `native-runtime.ts` 漏传 `settings`，subagent 修复后由主 Agent 验证测试通过。评审+修复合计约 45 分钟；契约测试内 0 次模型调用。
+- **哪些做得好：** 用确定性契约测试验证接线修复，精准抓到真实的调用点遗漏（`native-runtime.ts` 漏传 `settings`），无需消耗实模型 token。
+- **哪些不好 / 下次怎么做：** 还没有实模型任务 A/B 把 `priorRunId` 交接与手动复述简报做对照，因此端到端成功率收益仍是 `assumed`；下次用配对顺序派发任务集（如“接着刚才那个选方案 2”）跑 10 题盲评 A/B 后再决定是否写成果条目。
+- **推翻条件：** 若 `priorRunId` 自动注入频繁撑满 `WORKER_BRIEF_MAX_CHARS` 或在实测试验中用过期前序事实干扰 worker，则改为显式引用摘要；若内联加载持久配置导致计划点名未通过 `proposePlanToKernel` 执行者校验的 agent，则收紧配置归一化对齐逻辑。
+
+### 2026-12-23 —— 全局召回分数硬阈值过滤弃权题实测后放弃（负向，未采纳）
+
+- **目标 / 假设：** 给 `MdMemoryStore.recall` 加一个全局 top-score 下限，让 LongMemEval 的 30 道弃权题返回空列表，期望弃权题的 top score 聚在低于正常题的区域。
+- **取舍：** 关联 [召回按去停用词实词与 IDF 覆盖排序…](../architecture/trade-offs.zh-CN.md#2026-12-23--召回按去停用词实词与-idf-覆盖排序promptoverride-接收补齐后的-related-记忆已决定项消解匹配的未决项)（弃权硬阈值备选方案经测量否决）。
+- **变更：** **代码零保留**（只对已有结果 JSON 分数做离线分析）。
+- **Eval：** 检查 `longmemeval-longmemeval_s_cleaned-session-r10-m0.2-*.json` 的 `abstention` 与逐题 top score（改前/后 `abstention.noMatchRate` 都是 `0`；平均 top score 改前弃权 0.815 vs 非弃权 0.86，改后 **0.55 vs 0.63**——均值拉开了一些但分布仍重叠）。分布统计：弃权题 top score **中位数约 0.434**，与正常题下四分位（**p25 ≈ 0.39–0.44**）重叠。
+- **Benchmark run：**
+  - 命令：对 `node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context` 产出的 LongMemEval JSON 做离线分布分析（未新发 benchmark，0 次模型调用）。
+  - Provider / model / effort：**no provider**。
+  - 数据集 / 切分 / seed：LongMemEval S cleaned 500（470 非弃权、30 弃权），session 粒度，确定性。
+  - 评分参数：在 0.434 中位数与 0.39–0.44 p25 附近扫描候选硬阈值，对照 `maxResults=10`、`minRatio=0.2`。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1，纯 JSON 数值计算。
+  - 结果文件：基线 `/private/tmp/clone-ai-base-2d8f1ee/benchmark/results/longmemeval-longmemeval_s_cleaned-session-r10-m0.2-2026-12-23T04-03-47-019Z.json`、改后 `/private/tmp/clone-ai-memory-feya/benchmark/results/longmemeval-longmemeval_s_cleaned-session-r10-m0.2-2026-12-23T04-42-23-109Z.json`（归档于 `benchmark/results/memory-public/`）。结果：**负向——任何能筛掉较多弃权题的阈值都会同时砍掉落在 p25 附近的正常偏好/会话题**，拉低召回（`recallAny@5` 与偏好召回受损）。代码未合并；按 AGENTS.md 第 6 条，该负向结论**不写** `optimization-results`。
+- **执行链路：** 主 Agent 注意到改后弃权均分从 0.81 降到 0.55 后做了一次分布对比，不到 5 分钟（0 模型 token）即确认分位数重叠并放弃硬阈值，没有交付一个脆弱的魔法常数。
+- **哪些做得好 / 哪些不好：** 先查分位数再写代码避免了上线未校准阈值。单靠词面 top score 判断不了“所有者从没说过这句话”；弃权判断属于回答层 grounding（或校准过的 cross-encoder/verifier），不该压在检索层的单一分数阈值上。
+- **下次怎么做：** 在**回答层**评测弃权（要求引用记忆证据的回答规则），或在独立标注 dev 集上校准专用弃权分类器并测留出误弃权率——绝不在那 30 道测试弃权题本身上调参。
+- **推翻条件：** 只有当某个候选阈值在独立校准切分上能把非弃权留出题的误弃权率压到 <1%、同时抓出 ≥80% 弃权题时才重议。
+
+### 2026-12-23 —— `audit-ctx-1` 压缩夹具裕度修复与固定 prompt 开销精简（测试夹具维护，非能力优化）
+
+- **目标 / 假设：** 让上下文压缩回归 `test/regression/audit-ctx-1.test.ts` 测的真是压缩，而不是每新增一个工具就被预模型阻断线拦住；同时精简新加的 Charter 句子和工具描述带来的每回合固定 prompt 开销。这是测试夹具/机械性预算卫生修复，**不是** Agent 能力优化，不写 `optimization-results`。
+- **取舍：** 见 [打通摘要到原话的回读闭环…](../architecture/trade-offs.zh-CN.md#2026-12-23--打通摘要到原话的回读闭环recall_memory-返回-idread_source_contextknownat-防剧透) 与 [子任务交接…](../architecture/trade-offs.zh-CN.md#2026-12-23--子任务交接向工具派生的子-agent-传递已确认的前序结果不做对等消息与-active_member-路由)（新增 Charter/工具 token 暴露了夹具裕度脆弱性）。
+- **变更：** `test/regression/audit-ctx-1.test.ts` 填充历史从 12 轮 × 12,000 字符（`"x".repeat(12_000)`）改为 **10 轮 × 13,000 字符**（`"x".repeat(13_000)`），保持测试目标不变（验证生产主 Agent 回合触发 token 压缩且模型恰好被调用 1 次）；`src/main-agent/prompt.ts` 精简新增的 `read_source_context` 与 `priorRunId` 两条 Charter 文案，保持 charter 版本 `28`。
+- **Eval：** 在基线 `2d8f1ee` 上，12 轮 × 12k 的 `estimatedTokens` 已达 **104,709**，而压缩线为 **86,400**、阻断线为 **105,000**——只差 **291 token**。加上 `read_source_context` 和 Charter 文案后估算越过 105,000，回合在**调用模型之前**就被阻断，根本测不到压缩。改为 10 × 13k 后估算落在 **约 96,300**（距阻断线约 1 万 token、距压缩线约 1 万 token）。命令 `node --experimental-strip-types --test test/regression/audit-ctx-1.test.ts test/prompt-snapshot.test.ts test/worker-brief.test.ts test/main-agent-tools-coverage.test.ts` → **51/51 通过**（已实测，墙钟约 3.2 s）。
+- **Benchmark run：**
+  - 命令：`node --experimental-strip-types --test test/regression/audit-ctx-1.test.ts test/prompt-snapshot.test.ts test/worker-brief.test.ts test/main-agent-tools-coverage.test.ts`。
+  - Provider / model / effort：**no provider**（回归测试内 mock `fetch` 返回合成模型回复；真实 companion 回合循环记录 `estimatedTokens` 并触发压缩）。无外部 API 调用，temperature 不适用。
+  - 任务 id / 数据集 / 切分 / seed：回归用例 `test/regression/audit-ctx-1.test.ts`（`a production Main Agent turn records context compaction without an explicit user request`，id `audit-ctx-1`）、`test/prompt-snapshot.test.ts`、`test/worker-brief.test.ts`、`test/main-agent-tools-coverage.test.ts`（共 51 个测试）；合成历史夹具，确定性。
+  - 评分参数：压缩事件已入账且模型调用一次的二值断言；默认上下文窗口 128k token（压缩线 86,400、阻断线 105,000）；`maxResults`/temperature 不适用（无模型）。
+  - 机器/运行时备注：macOS arm64 M5 Pro，Node 26.8.1，worktree `/private/tmp/clone-ai-memory-feya`。
+  - 结果文件与指标：stdout TAP 汇总 **51/51 通过**，以及 `estimatedTokens` 104,709（基线脆弱夹具）→ 约 96,342（调整后区间中段）。改前：一注册 `read_source_context` 测试即红；改后：两侧各留约 1 万 token 裕度且全绿。
+- **执行链路：** 给原生工具表加 `read_source_context` 后 `audit-ctx-1.test.ts` 在调模型前变红；主 Agent 查出 `estimatedTokens`（104,709 对 105,000 上限）只差 291 token，把历史填充改为 10 × 13k、精简两条新 Charter 文案，重跑压缩 + prompt + brief + 工具覆盖套件（51/51）。耗时约 15 分钟，0 外部模型 token。
+- **哪些做得好：** 修夹具的 token 预算区间而不是给 `read_source_context` 开特判，保住了真实压缩路径的测试覆盖，也给未来工具增长留了裕度。
+- **哪些不好 / 下次怎么做：** 旧夹具注释自称“约 91k 估算 token”，实际估算器算出来是 104,709；过时注释掩盖了裕度脆弱。下次直接在测试里显式断言 `estimatedTokens` 落在 `(compact + 8_000, blocked - 8_000)` 区间，让估算漂移时报清晰的预算错误。
+- **推翻条件：** 只有上下文估算器或默认压缩/阻断阈值本身改变时才再调填充大小——绝不靠抬高 105,000 阻断线来迁就测试填充字符。
+
+### 2026-12-23 —— 明确不做的备选方案：微调记忆整理器、A-MEM 关系图、对等 Agent 团队与 DGM 式分叉（未采纳）
+
+- **目标 / 假设：** 评估 `how-agentic` 第 5/6/7 章的技术（小模型微调记忆整理器、A-MEM 自动关系图连边、多智能体对等协商 / 自治团队与 `active_member` 消息路由移交、DGM 式候选分叉搜索或运行时热执行模型生成的 `check` 代码，以及游戏式强制 `load_skill` 打卡）是否值得引入 Clone AI 当前选定的单一 Main Agent Loop 架构。
+- **取舍：** [未决事项以 `unresolved` 隔离且永不取代已决定记忆；先 few-shot 后微调（不微调优先）](../architecture/trade-offs.zh-CN.md#2026-12-23--未决事项以-unresolved-隔离且永不取代已决定记忆先-few-shot-后微调不微调优先)（few-shot 未触顶前不微调）、[一个 Main Agent 通过工具派生有界子任务；不做多 Agent 团队或对等消息总线](../architecture/trade-offs.zh-CN.md#2026-12-23--一个-main-agent-通过工具派生有界子任务不做多-agent-团队或对等消息总线)、[子任务交接向工具派生的子 Agent 传递已确认的前序结果…](../architecture/trade-offs.zh-CN.md#2026-12-23--子任务交接向工具派生的子-agent-传递已确认的前序结果不做对等消息与-active_member-路由)（不做 `active_member` 消息路由）。（关系图与 DGM 拒绝依据外部实验数据与现有 `repair-lane` 设计，在此留档，避免后续 agent 误当成没试过的新点子。）
+- **Change / 变更：****未写任何实现代码**——以下四族方案明确**不做**，各自证据如下：
+  1. **第 5 章小模型微调记忆整理器 —— 不做。** `how-agentic` 5-5 实测 4 个 few-shot 已达 **74/80**，微调达 **80/80**，但微调首轮自由表达回退到 **8/12**，且需要 GPU 常驻。我们的 few-shot 契约刚在不重叠封存话题上达到 **15/15**（云端 flash 模型、temperature 0），当前没有必要承担本地 GPU 常驻成本与自由表达回退风险。
+  2. **第 5 章关系图扩展 / A-MEM 自动连边 —— 不做。** `how-agentic` 5-3 实测多记录覆盖率仅 **0/19 → 1/19**，连 **oracle 连边**也只有 **1/19**，而错误连边会把单记录准确率从 **4/8 降到 3/8**。自动连边带来的图维护与噪声远大于实测检索收益。
+  3. **第 6 章对等消息协商 / 自治 Agent 团队 / `active_member` 消息路由移交 —— 不做。** `how-agentic` 6-5 实测团队消耗 **62,165 token vs 单体 38,627（+60.9%）**、墙钟 **251.1 s vs 156.4 s（+60.6%）**，局部分数虽强（**6/6 + 4/4**）但合并后公开测试只有 **11/13**；6-4 团队 **1/2 vs 单体 2/2**。Clone AI 产品定位明确坚持**单一 Main Agent Loop 通过工具派生子 Agent**（已写入 trade-offs）；子任务连续性由 `priorRunId` 数据交接承接，不走对等消息路由或 `active_member` 信箱移交。
+  4. **第 7 章 DGM 式候选分叉搜索、运行时热执行模型生成的 `check` 代码、强制 `load_skill` 打卡 —— 不做。** `repair-lane` 已经采用 **git worktree 隔离 + 红绿测试门禁 + 草稿 PR 不自动合并**，覆盖了安全自改边界，无需 DGM 的组合爆炸式分叉搜索。`how-agentic` 7-3 实测基线与候选 **4 次全过、零净增益**；7-1 出现来源 ID 全部真实但因果错误的“音量影响功率”幻觉经验——证明**来源存在 ≠ 推论正确**，热执行未审模型 `check` 代码只会放大这类风险。强制 `load_skill` 打卡只会增加每回合固定 token，无能力增益证据（见上面的 Charter 开销精简）。
+- **Eval：** 上文数字来自 `how-agentic` 第 5–7 章公开/内部实验测量，加上本地封存话题 few-shot 结果（15/15）与既有 `test/` 契约测试（`repair-lane` 与工具派发契约）。未为未实现的方案跑新 benchmark。
+- **Benchmark run：**
+  - 命令：未实现方案无本地 benchmark 命令（决策记录）。支撑性本地命令：`node --experimental-strip-types --test test/memory-mining-contract.test.ts test/memory-readback-handoff.test.ts`（契约套件，包含在 **65/65** 合并验证运行中）。
+  - Provider / model / effort：本地契约检查为 **no provider**。引用的 `how-agentic` 实验使用其报告自身的 provider/model（作为外部证据引用，未在本地重跑）。
+  - 任务 id / 数据集 / 切分 / seed：`how-agentic` 实验编号（5-5 few-shot 74/80 vs 微调 80/80 与自由表达 8/12；5-3 覆盖 0/19→1/19、oracle 1/19、单记录 4/8→3/8；6-5 团队 62,165 tok / 251.1 s vs 单体 38,627 tok / 156.4 s、合并公开测试 11/13；6-4 1/2 vs 2/2；7-3 4/4 vs 4/4；7-1 因果幻觉案例）。其 seed/数据集版本属于 `how-agentic` 协议，按报告原样引用，不冒充本地新跑数据。
+  - 评分参数：按 `how-agentic` 原报告（通过数 / N、token 与墙钟总量）；本地契约测试用 `node:assert/strict` 通过/失败。
+  - 机器/运行时备注：本地契约测试在 macOS arm64 M5 Pro、Node 26.8.1 运行。
+  - 结果文件与指标：未采纳方案无新结果文件；本地契约证据在 stdout TAP（合并 **65/65**）。对 Clone AI 的前后影响：代码不变，避免了文献测得的 +60.9% token、+60.6% 延迟开销与 4/8→3/8 图噪声回退。
+- **执行链路：** 研究 subagent 提取 `how-agentic` 第 5–7 章实验结论并与 Clone AI 现有架构对照（`repair-lane` worktree + 草稿 PR、单一 Main Agent + 工具派发）；主 Agent 结合我们自己的 15/15 few-shot 结果，在动手前就把“先 few-shot 不微调”与“不做对等消息”写进 trade-off 条目。研究综合约 30 分钟；四个被拒方案本身 0 次模型调用。
+- **哪些做得好：** 直接读了 `how-agentic` 里的负向对照（oracle 连边也只有 1/19、微调自由表达掉到 8/12、团队 token 膨胀），避免了花数天造关系图或对等消息总线。
+- **哪些不好 / 下次怎么做：** 拒绝证据来自 `how-agentic` 的任务与模型，不是 Clone AI 自有留出集——如果未来出现深层跨项目引用负载且在我们的平铺存储上多记录问题明显失败，应重新实测，不把外部数字当成永恒定律。
+- **推翻条件：** 只有当 ≥100 检查点、≥2 个模型家族的封存集上 few-shot 明显触顶且低于微调上限时才重议微调；只有当显式 `supersedes`/`priorRunId` 链接在全新留出集上仍解决不了多跳召回时才重议关系图连边；只有当受控 A/B 在等 token 预算下证明多智能体对等路由质量更高时才重议消息路由（默认不接受 6-5 的团队开销）；模型生成的 `check` 代码除非在进程外沙箱执行并像 `repair-lane` 一样过门禁，否则绝不在运行时热执行。
+
 ### 2026-12-23 —— 修复 CI 随机失败：WhatsApp 重试丢失竞态、监听事件乱序与重复 CI 运行
 
 - **目标 / 假设：** 不靠掩盖真实缺陷来消除 PR 与 main 上的随机 CI 失败：修复 WhatsApp 重试定时器竞态、保证工作区监听事件按到达顺序处理、给混沌测试子进程留出 CI 高负载下的启动余量，并停止同一个 PR HEAD 并行跑两套独立 CI。

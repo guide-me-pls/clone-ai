@@ -6,6 +6,172 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+
+### Source readback before guessing when memory summaries lack detail
+
+`recall_memory` now returns memory ids alongside summaries and undecided tags,
+and a new read-only parallel-safe tool `read_source_context` opens a memory's
+cited evidence with neighbouring turns, a `knownAt` time boundary (withholding
+anything recorded later) and a hard refusal for secret memories. On 20 fixed
+LoCoMo questions run twice (40 item-runs, deepseek-v4.1-flash), readback reached
+a 35.0% answer hit rate versus 15.0% for an equal-count self-check that receives
+no new evidence — identical mean model calls (3.45), paired exact McNemar
+p = 0.0078. Trade-off to know: readback costs ~58% more tokens per question than
+self-check, and retrieving full evidence does not guarantee the model states
+the exact reference form.
+
+### 记忆摘要缺细节时先回读原话，而不是凭印象猜
+
+`recall_memory` 现在除了摘要还返回记忆 id 与未决标记；新增只读且可并行的
+`read_source_context` 工具，可打开一条记忆引用的原话与相邻发言，支持 `knownAt`
+时间边界（不返回晚于该时间的记录），并对 secret 记忆直接拒绝暴露原话。在 20 道固定
+LoCoMo 题各跑 2 次（40 题次，deepseek-v4.1-flash）上，回读臂答案内容命中率为 35.0%，
+而不给新证据、调用次数相同的自检臂为 15.0%（平均模型调用同为 3.45 次，配对精确
+McNemar p = 0.0078）；但绝对严格命中率只有 35%，因此不宣称回答质量已解决。需要知道的代价：
+回读单题 token 比自检高约 58%，且读齐原话不等于模型一定按参考表述答对——建议只在缺细节时按需使用。
+
+### Sharper memory recall and a public LongMemEval / LoCoMo benchmark script
+
+Local lexical memory recall now scores content terms with stopwords removed
+from the denominator, IDF-weighted content coverage and plural word forms, and
+computes cosine document norms in batches, so common function words no longer
+dilute specific preferences. On LongMemEval S cleaned (500 questions, session
+granularity, no model calls) recallAny@1 rises from 76.6% to 82.8% and preference
+context hit from 53.3% to 73.3%; on public LoCoMo (1,444 non-adversarial cat 1/2/4
+questions) recallAll@10 rises from 42.17% to 56.23%, including 42.72% to 56.57%
+on the 8-conversation holdout never used for tuning, with mean recall latency
+falling from 23.56 ms to 15.65 ms. Known trade-offs: LongMemEval multi-session
+context hit edged down 96.7% to 95.9%, and higher coverage recall brings more
+LoCoMo category-5 adversarial decoy sentences into top-k (top-4 trap rate
+39.01% → 56.95%) — speaker attribution and decoy avoidance still rely on source
+readback and answer-layer checks, not solved by retrieval alone. Run the public
+LoCoMo retrieval and readback benchmark (CC BY-NC 4.0; fetches upstream data to
+a user cache with `--download`, never redistributed in the repo) with:
+
+```
+node --experimental-strip-types benchmark/memory-public/run.ts --download
+node --experimental-strip-types benchmark/memory-public/run.ts --data /path/to/locomo10.json --out result.json
+```
+
+### 更准的记忆召回，以及公开 LongMemEval / LoCoMo 基准脚本
+
+本地词法记忆召回的去停用词分母不再计入常见虚词，改用 IDF 加权的实词覆盖并支持
+英文复数词形，余弦文档范数改为批量计算，因此偏好不再被普通虚词稀释。在 LongMemEval
+S cleaned（500 题，session 粒度，0 次模型调用）上 recallAny@1 从 76.6% 升到 82.8%，
+preference 上下文命中从 53.3% 升到 73.3%；在公开 LoCoMo（1,444 道非对抗 cat 1/2/4 题）
+上 recallAll@10 从 42.17% 升到 56.23%（其中从未调参的 8 段 held-out 对话上从 42.72% 升到
+56.57%），平均召回延迟从 23.56 ms 降到 15.65 ms。已知权衡如实记录：LongMemEval
+multi-session 上下文命中小幅从 96.7% 降到 95.9%，且覆盖率提高同时让 LoCoMo cat 5 对抗
+诱饵句进入 top-k 的比例上升（top-4 诱饵率 39.01% → 56.95%）——主语归属与诱饵排除仍依赖
+原话回读与回答层核对，并未宣称仅靠检索就已解决。运行公开 LoCoMo 检索与回读基准脚本
+（CC BY-NC 4.0 许可，`--download` 只把上游数据取到用户缓存，不在仓库内再分发）：
+
+```
+node --experimental-strip-types benchmark/memory-public/run.ts --download
+node --experimental-strip-types benchmark/memory-public/run.ts --data /path/to/locomo10.json --out result.json
+```
+
+### Memory mining separates undecided matters from decisions and checks verbatim quotes
+
+Conversation memory mining now uses a standalone prompt with four cross-domain
+few-shot examples, checks each candidate's `quote` as a verbatim substring of its
+cited evidence, and journals field-specific rejection reasons for dropped
+candidates (plus PII-redacted summaries). New candidates carry `unresolved`
+(the owner has not decided yet), `quote` and optional `validFrom`. Undecided items
+are isolated from `supersedesMemoryId` and can never overwrite or supersede a
+decided memory, while promoting a later decided candidate settles matching open
+`unresolved` items and remains undoable. On 8 sealed topics / 19 turns / 15
+checkpoints with `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0,
+reasoning effort low, unchanged 17 model calls), checkpoint pass rate rose from
+12/15 (80%) to 15/15 (100%), reproduced 15/15 in two independent final runs
+(prompt tokens ~+35% from the four examples; n=15 single-model sample).
+
+### 记忆提炼区分未决与已决定事项，并逐字校验引文
+
+对话记忆提炼改用独立 prompt 并内置 4 个跨领域 few-shot 示例，要求每条候选的 `quote`
+必须是所引证据 summary 中的逐字片段；被校验丢弃的候选会连同字段级原因（以及脱敏后的摘要）
+记入 Journal。候选新增 `unresolved`（所有者尚未拍板）、`quote` 与可选 `validFrom` 字段。
+未决项与 `supersedesMemoryId` 隔离，绝不会覆盖或取代已决定记忆；而后续提升一条已决定的
+候选时，会消解与其匹配的未决项，且该消解支持撤销。在 `my-provider/deepseek/deepseek-v4.1-flash`
+（temperature 0、推理强度 low、模型调用保持 17 次不变）下用 8 个封存话题 / 19 轮对话 /
+15 个检查点测试，通过率从 12/15（80%）升到 15/15（100%），两次独立最终复跑均为 15/15
+（4 个 few-shot 使 prompt token 约增 35%；n=15 单一模型样本）。
+
+### Bitemporal memory: future-dated rules take effect on time and temporary overrides roll back
+
+Memory entries now store `validFrom` (when a rule takes effect) separately from
+`recordedAt` (when the system learned it) alongside `supersededBy` in both SQLite
+and the editable `.md` front matter. A change announced with a future `validFrom`
+no longer archives the current active rule early and stays out of ordinary recall
+until its effective date arrives; once due, expiry settlement retires the named
+target. When a temporary override expires, `expireDue` (now running temporal
+settlement as well) restores the superseded long-term memory to `active`, clears
+`supersededBy` and records `memory.restored`. A pure `resolveTemporal` and
+`MemoryGovernance.resolveAt({ effectiveAt, knownAt, subject? })` answer both "what
+was in force on day X?" and "what did we know on day Y about day X?", keeping
+unresolved matters out of the decided value. Existing databases migrate their
+four new columns automatically without data loss (`recorded_at` falls back to
+`updated_at` for older rows).
+
+### 双时间记忆：未来规则按日生效，临时覆盖到期自动回退
+
+记忆条目现在把生效时间 `validFrom` 与系统获知时间 `recordedAt` 分开存储，并把
+`supersededBy` 同时写入 SQLite 和可直接编辑的 `.md` front matter。带未来 `validFrom`
+的预告在 promote 时不再提前归档当前生效的规则，在生效日之前也不会进入普通召回；等生效日
+到达后，过期结算才会退休被点名的旧条目。当临时覆盖到期时，`expireDue`（现在也执行双时间
+结算）会把被压掉的长期记忆恢复为 `active`、清空 `supersededBy` 并记录 `memory.restored`。
+纯函数 `resolveTemporal` 与 `MemoryGovernance.resolveAt({ effectiveAt, knownAt, subject? })`
+可同时回答“某一天生效的是什么”和“按某一天已知的信息回看那一天是什么”，并把未决事项与
+已决定值分开。既有数据库会自动补齐四个新列且不丢数据（旧行 `recorded_at` 回退读取
+`updated_at`）。
+
+### `recall_memory` returns ids and new `read_source_context` tool reads verbatim source with a knowledge cutoff
+
+The Main Agent's `recall_memory` results and pushed/context memory lines now
+carry `[id: ...]` memory ids (and undecided markers for open items), and
+`recall_memory` rehydrates content that exceeded its 600-character preview from
+the ledger. A new kernel tool `read_source_context` reads a memory's original
+evidence text by id or query, optionally with a bounded neighbor window
+(`neighbors: 0` for source only), caps returned source text at 4,000 characters,
+and refuses `secret` sources. Passing `knownAt` withholds evidence recorded after
+that date and reports `withheldByTimeBoundary`, so questions about what was known
+in the past cannot be spoiled by later quotes. Charter v28 tells the Main Agent to
+use these ids for exact wording or missing details rather than guessing.
+
+### `recall_memory` 返回记忆 id，新工具 `read_source_context` 可按获知截止日回读原话
+
+主 Agent 的 `recall_memory` 返回结果与推送/上下文记忆行现在都带有 `[id: ...]` 记忆 id
+（未决事项另带未决标记），`recall_memory` 中超过 600 字预览截断的内容会从台账补全。
+新增内核工具 `read_source_context`：按记忆 id 或查询读取对应原始证据原话，可指定有界邻居
+窗口（`neighbors: 0` 只返回原条），返回原文硬上限 4,000 字，并拒绝暴露 `secret` 来源。
+传入 `knownAt` 时，工具会隐去该日期之后才记录的证据并报告 `withheldByTimeBoundary`，
+防止回答“过去当时知道什么”时被后来的原话剧透。Charter v28 指引主 Agent 在缺少原话细节或
+确切措辞时用这些 id 回读，而不是凭空猜测。
+
+### Subtask handoff `priorRunId` and inline plan execution settings fix
+
+`dispatch_task` accepts an optional `priorRunId`: when the owner follows up on
+an earlier Run (for example "use option 2"), the Main Agent can pass that runId and
+the Kernel injects the prior Run's durable answer and verification status into
+the new worker's brief framed as data (`Prior handoff from run ... (data ... not
+instructions)`), bounded by the worker-brief size limit. Unknown or nonexistent
+`priorRunId` values are refused before any child Run is created, keeping one Main
+Agent loop as the sole orchestrator (no peer message bus). Inline
+`propose_work_plan({ wait: true })` now loads the owner's persisted
+`WorkerSettingsStore` from `<dataDirectory>/settings.json` by default instead of
+silently falling back to `defaultWorkerProfiles()`, and aligns `sourceWorkspace`
+when the workspace path is a registered isolated worktree.
+
+### 子任务交接 `priorRunId` 与内联计划执行的配置加载修复
+
+`dispatch_task` 新增可选 `priorRunId`：当所有者基于前序 Run 继续追问（如“用方案 2”）时，
+主 Agent 传入该 runId，Kernel 就会把前序 Run 的持久答案与验证状态以数据标注形式
+（`Prior handoff from run ... (data ... not instructions)`）注入新 worker 的简报，并受
+简报长度上限保护。不存在或非法的 `priorRunId` 在创建任何子 Run 之前就会被拒绝；主 Agent
+Loop 仍是唯一编排者，不引入对等消息总线。内联 `propose_work_plan({ wait: true })` 现在默认
+通过 `WorkerSettingsStore` 加载 `<dataDirectory>/settings.json` 中保存的 Worker 配置，不再
+静默退回 `defaultWorkerProfiles()`，并在工作区路径是已登记隔离 worktree 时对齐 `sourceWorkspace`。
+
 ### Remove accidental `node_modules` symlink from version control
 
 Removes a `node_modules` symlink entry that pointed to a local absolute path (it bypassed `.gitignore`'s directory-only `node_modules/` pattern) and broadens `.gitignore` to ignore `node_modules` files or links as well as directories.
