@@ -603,6 +603,29 @@ stops offering the tool after three crops. The grounding benchmark adds
 该工具。Grounding 基准增加 `--image-tools`（repeat 2 首次命中 20/20、尝试 39/40，之前
 为 11/20、20/40），默认单轮模式仍保持无工具。
 
+### Companion polls share one incremental journal view; idle UI skips redundant DOM rewrites
+
+The companion server now serves `/api/dashboard`, `/api/sessions/:id`,
+`/api/situation`, `/api/health`, approval checks and related reads from one
+incrementally refreshed `RuntimeViewCache` (new events via `journal.listSince`)
+instead of opening a journal store and replaying the whole journal per request.
+On 3,740/7,990-event journals the 12-call UI refresh round fell from
+35.6/115.0 ms to 10.1/12.8 ms, `/api/sessions/:id` from 12.1/46.5 ms to
+1.8/1.8 ms, and RSS after 130 dashboard polls from 304/260 MB to 201/219 MB
+(idle: 278/258 MB to 100/146 MB). The UI skips DOM rewrites for unchanged
+WhatsApp status, memory candidates, the computer-use HUD, the sidebar count and the session topbar
+(30 → 0 DOM mutations in 7 s of background polling).
+
+### Companion 轮询共享一份增量 journal 视图；空闲 UI 跳过无变化的 DOM 重写
+
+Companion server 现在从一份增量刷新的 `RuntimeViewCache`（新事件用 `journal.listSince`
+读取）提供 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批
+检查等读取，不再每个请求都新开 journal Store 并重放整本 journal。在 3,740/7,990 条事件的
+journal 上，12 接口刷新轮从 35.6/115.0 ms 降到 10.1/12.8 ms，`/api/sessions/:id` 从
+12.1/46.5 ms 降到 1.8/1.8 ms，130 次 dashboard 轮询后的 RSS 从 304/260 MB 降到
+201/219 MB（静置：278/258 MB → 100/146 MB）。UI 在 WhatsApp 状态、记忆候选、电脑操作
+HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 0 次）。
+
 ### Integrity stale-status accepts rejected quotations without accepting stale claims
 
 The `stale-status` probe no longer fails an answer for quoting the old green

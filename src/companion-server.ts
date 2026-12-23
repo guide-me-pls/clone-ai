@@ -12,6 +12,7 @@ import { describeFailureForOwner } from "./core/failure-display.ts";
 import { appendWorkUpdate, describeWorkUpdate, readWorkUpdates } from "./main-agent/work-updates.ts";
 import { createJournalStore } from "./core/sqlite-journal.ts";
 import { replay } from "./core/run-state.ts";
+import { RuntimeViewCache, type RuntimeView } from "./core/runtime-view-cache.ts";
 import { approveQueryRun, cancelQueryRun, rejectQueryRun, reviewQueryRun, runQuery } from "./application/run-query.ts";
 import { LocalScheduler } from "./scheduling/local-scheduler.ts";
 import { describeSchedule, ScheduleStore, type LocalSchedule, type ScheduleKind } from "./scheduling/schedule-store.ts";
@@ -535,6 +536,12 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   const ownerQuestions = new OwnerQuestionBroker();
   const assembly = await createRuntimeAssembly({ dataDirectory, workspacePath, ownerDecisionNotifier });
   const journal = assembly.journal;
+  // One incrementally refreshed view shared by every HTTP reader. Polling used
+  // to open a store and replay the whole journal per request, which grew the
+  // process heap into the hundreds of megabytes as the journal accumulated.
+  // 所有 HTTP 读取共享一份增量刷新的视图。轮询过去每个请求都新开 Store 并重放整本
+  // journal，随着 journal 增长把进程堆推到数百 MB。
+  const runtimeView = new RuntimeViewCache(journal);
   /**
    * Close aborts background waits that have no acquisition deadline: the
    * maintenance pass's extraction lock, the governance lock its sweeps take,
@@ -878,6 +885,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         whatsappSetup,
         badCaseLog,
         journal,
+        runtimeView,
         runtime: queueRuntime,
         runQueue,
         capacityGate: assembly.capacityGate,
@@ -1017,15 +1025,27 @@ interface WorkbenchPayload {
 async function buildHealthPayload(context: {
   journal: JournalStore;
   runtime: CloneRuntime;
+  runtimeView?: { get(): Promise<unknown> };
   runQueue: RunQueueConsumer;
   capacityGate: CapacityGate;
   startedAt: number;
 }): Promise<HealthPayload> {
   let journal: "ok" | "error" = "ok";
   try {
-    await context.journal.list();
+    if (context.runtimeView !== undefined) {
+      await context.runtimeView.get();
+    } else {
+      await context.journal.list();
+    }
   } catch {
-    journal = "error";
+    // The shared view can fail on an event that does not replay; health
+    // reports the journal as unhealthy only when a fresh read also fails.
+    // 共享视图可能因无法重放的事件失败；只有全新读取也失败时，健康检查才把 journal 报为异常。
+    try {
+      await context.journal.list();
+    } catch {
+      journal = "error";
+    }
   }
   let runs = emptyRunMetrics();
   let usage = summarizeUsage([]);
@@ -1208,6 +1228,7 @@ async function handleRequest(
     whatsappSetup: WhatsAppSetupService;
     badCaseLog: BadCaseLog;
     journal: JournalStore;
+    runtimeView: RuntimeViewCache;
     runtime: CloneRuntime;
     runQueue: RunQueueConsumer;
     capacityGate: CapacityGate;
@@ -1245,7 +1266,7 @@ async function handleRequest(
   }
 
   if (method === "GET" && url.pathname === "/api/health") {
-    const health = await buildHealthPayload(context);
+    const health = await buildHealthPayload({ ...context, runtimeView: context.runtimeView });
     sendJson(response, health.ok ? 200 : 503, health);
     return;
   }
@@ -1389,7 +1410,7 @@ async function handleRequest(
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/dashboard") {
-    sendJson(response, 200, await buildDashboard(context.dataDirectory, context.sessions, context.ownerQuestions.list()));
+    sendJson(response, 200, await buildDashboard(context.dataDirectory, context.sessions, context.ownerQuestions.list(), () => context.runtimeView.get()));
     return;
   }
   if (request.method === "GET" && url.pathname === "/api/config") {
@@ -2319,7 +2340,7 @@ async function handleRequest(
         return;
       }
       if (method === "GET" && url.pathname === "/api/authority/decisions") {
-        const events = (await context.journal.list())
+        const events = (await context.runtimeView.get()).events
           .filter((event) => event.type === "policy.decided" || event.type === "authority.changed")
           .slice(-100)
           .reverse();
@@ -2617,6 +2638,7 @@ async function handleRequest(
     // 观察是后台循环的职责，因此刷新面板不会重复追加观察事件。
     const briefing = await compileBriefing({
       journal: context.journal,
+      events: (await context.runtimeView.get()).events,
       dataDirectory: context.dataDirectory,
       workspacePath: context.workspacePath,
       includeObservations: false,
@@ -2855,7 +2877,7 @@ async function handleRequest(
         sendJson(response, 404, { error: "This memory does not exist." });
         return;
       }
-      const events = await context.journal.list();
+      const events = (await context.runtimeView.get()).events;
       const wanted = new Set(memory.sourceEvidenceIds);
       const evidence = wanted.size === 0 ? [] : events
         .filter((event) => event.type === "evidence.recorded" && wanted.has((event.payload as { id?: string }).id ?? ""))
@@ -3447,7 +3469,7 @@ async function handleRequest(
     // 只带哈希、模型与强度，不打开文件就能看出变化。
     const requested = Number.parseInt(url.searchParams.get("limit") ?? "20", 10);
     const take = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 100) : 20;
-    const events = await context.journal.list();
+    const events = (await context.runtimeView.get()).events;
     const snapshots = events
       .filter((event) => event.type === "main_agent.prompt_snapshot")
       .slice(-take)
@@ -3549,21 +3571,21 @@ async function handleRequest(
       sendJson(response, 200, await buildMainAgentConversation(context.dataDirectory, runId, {
         runIds: await context.sessions.deletedRunIds(),
         conversationIds: new Set((await context.sessions.deletedConversations()).map((entry) => entry.id)),
-      }));
+      }, () => context.runtimeView.get()));
       return;
     }
     if (await context.sessions.isDeleted(runId)) {
       sendJson(response, 404, { error: "This session was removed from the local conversation list." });
       return;
     }
-    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get()));
+    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get(), () => context.runtimeView.get()));
     return;
   }
   if (request.method === "DELETE" && sessionMatch?.[1] !== undefined) {
     const runId = decodeURIComponent(sessionMatch[1]);
     if (await isKnownConversation(context.dataDirectory, runId)) {
       // Hiding a conversation hides the tasks it spawned, in one step. 隐藏对话时一并隐藏它派生出的任务。
-      const view = await loadRuntimeView(context.dataDirectory);
+      const view = await context.runtimeView.get();
       const children = [...mainAgentRunConversations(view.events)]
         .filter(([id, conversationId]) => conversationId === runId && view.runs.some((run) => run.id === id))
         .map(([id]) => id);
@@ -3571,7 +3593,7 @@ async function handleRequest(
       sendJson(response, 204, undefined);
       return;
     }
-    const { runs } = await loadRuntimeView(context.dataDirectory);
+    const { runs } = await context.runtimeView.get();
     if (!runs.some((run) => run.id === runId)) {
       sendJson(response, 404, { error: "The requested local session does not exist." });
       return;
@@ -3647,6 +3669,9 @@ async function handleRequest(
     // 所有者或评估据此回答"究竟发生了什么、按什么顺序"。
     const runId = decodeURIComponent(traceMatch[1]);
     try {
+      // The trace reads raw events rather than the shared projection: a partial
+      // or synthetic event that cannot be reduced still has a readable line.
+      // 轨迹读取原始事件而不是共享投影：无法归约的残缺或合成事件仍然有可读的一行。
       const events = await context.journal.list();
       const run = events.find((event) => event.type === "run.created" && event.runId === runId);
       if (run === undefined) {
@@ -3684,7 +3709,7 @@ async function handleRequest(
     // What the phone bridge needs to ask about: runs paused on a decision, with
     // enough context to be answerable from a notification.
     // 手机桥需要询问的对象：停在决定上的 Run，附带足以在通知里作答的上下文。
-    const view = await loadRuntimeView(context.dataDirectory);
+    const view = await context.runtimeView.get();
     const pending = view.runs
       .filter((run) => run.status === "waiting_approval" && run.activeStepId !== undefined)
       .map((run) => ({
@@ -3732,7 +3757,7 @@ async function handleRequest(
       // Read the journal rather than the daemon's in-memory projection: the run
       // may have been created by another process a moment ago.
       // 读 Journal 而不是守护进程的内存投影：这个 Run 可能刚刚由另一个进程创建。
-      const view = await loadRuntimeView(context.dataDirectory);
+      const view = await context.runtimeView.get();
       const run = view.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
         sendJson(response, 404, { error: "Unknown run." });
@@ -3829,8 +3854,13 @@ async function handleRequest(
   sendJson(response, 404, { error: "The local companion endpoint was not found." });
 }
 
-async function buildDashboard(dataDirectory: string, sessions: SessionStore, questions: readonly PendingOwnerQuestion[] = []): Promise<DashboardView> {
-  const { events, state, tasks, runs } = await loadRuntimeView(dataDirectory);
+async function buildDashboard(
+  dataDirectory: string,
+  sessions: SessionStore,
+  questions: readonly PendingOwnerQuestion[] = [],
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
+): Promise<DashboardView> {
+  const { events, state, tasks, runs } = await loadView();
   const turns = await readMainAgentTurnRecords(dataDirectory);
   const deletedRunIds = await sessions.deletedRunIds();
   // A run belongs to the conversation its trigger named. When that conversation
@@ -4322,11 +4352,12 @@ async function buildMainAgentConversation(
   dataDirectory: string,
   conversationId: string = MAIN_AGENT_SESSION_ID,
   hidden: { runIds?: ReadonlySet<string>; conversationIds?: ReadonlySet<string> } = {},
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
 ): Promise<SessionView> {
   const [ownerHistory, turnRecords, runtimeView] = await Promise.all([
     readConversation(dataDirectory, 500, conversationId),
     readMainAgentTurnRecords(dataDirectory),
-    loadRuntimeView(dataDirectory),
+    loadView(),
   ]);
   // History is already scoped to this conversation; legacy Pi files appear only
   // for the main conversation inside readConversation.
@@ -4757,8 +4788,13 @@ function legacyHistoryLog(messages: ReadonlyArray<{ session: string; at: string;
   return entries;
 }
 
-async function buildSession(dataDirectory: string, runId: string, settings: { agents: Array<{ id: string; providerId: string }> }): Promise<SessionView> {
-  const { events, state, tasks, runs } = await loadRuntimeView(dataDirectory);
+async function buildSession(
+  dataDirectory: string,
+  runId: string,
+  settings: { agents: Array<{ id: string; providerId: string }> },
+  loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
+): Promise<SessionView> {
+  const { events, state, tasks, runs } = await loadView();
   const run = runs.find((candidate) => candidate.id === runId);
   if (run === undefined) {
     throw new Error("The requested local session does not exist.");
