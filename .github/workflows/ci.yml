@@ -2,7 +2,17 @@ name: ci
 
 on:
   push:
+    # Run push CI only on main. Branch pushes are verified by pull_request runs
+    # so a single commit does not run twice with independent pass/fail outcomes.
+    # push 检查只在 main 上运行：分支推送由 pull_request 检查覆盖，
+    # 避免同一个提交跑两套 CI 出现一绿一红。
+    branches:
+      - main
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

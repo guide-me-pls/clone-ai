@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 —— 重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序
+
+**决定。** (a) `WhatsAppBridge` 只计算一个 `retryAtMs`，同时作为入库 `available_at` 和重试定时器的时间；若定时器提前醒来发现没有到期消息，则按最早的待处理 `available_at` 重新挂定时器。(b) `WorkspaceWatcher` 用串行 Promise 队列按到达顺序处理 `#handle` 事件。(c) `kill-restart` 子进程冷启动等待上限提高到 45 秒（测试总预算仍为 60 秒）。(d) CI 的 `push` 只在 `main` 分支运行，并按 ref/PR 通过 `concurrency` 自动取消过时运行。
+
+**依据。** 纯文档 PR #78 连续两次因无关测试抖动失败：`whatsapp-bridge.test.ts` “a queued message resumes” 在 5037 ms 超时且 `completed=0`（定时器提前于入库 `available_at` 醒来后，`#drain` 直接退出且不再挂新定时器，把重试永久搁置；此外 `requeue` 与 `#scheduleKick` 在 `await sendText` 前后分别调用 `Date.now()`，导致两边时间不一致）；`kill-restart.test.ts` 等待子进程启动在 20,033 ms 超时。更早的 main/PR 运行中，`workspace-watch` 把新建文件记成了 `modified`，原因是并发的 `rename`/`change` 处理函数在 `lstat` 与 gitignore 查询上相互抢跑。同时分支 HEAD 会并行跑 `push` 和 `pull_request` 两套 CI，出现一绿一红。新增回归测试在旧桥代码上失败（4.17 秒超时），在修复后 1.63 秒通过。
+
+**被否决的备选。** (a) 只放宽测试超时或给 CI 加失败重试：那会把真实的“重试丢失”产品 bug 掩盖掉（Node 定时器允许提前约 1ms 触发，生产环境同样会中招）。(b) 按 `birthtime` 启发式把 `change` 猜成 `created`：真正的问题是并发处理乱序，串行化按到达顺序处理不需要靠时间猜测平台事件语义。(c) 保留全分支 `push`+`pull_request` 双触发并开 `cancel-in-progress`：两者的 concurrency group ref 不同（`refs/heads/x` vs `refs/pull/N/merge`），同一个提交仍会跑两套 CI 得出一绿一红。
+
+**可推翻条件。** 如果维护者依赖“无 PR 的分支 push”单独跑 CI，再放宽 `push` 的分支范围。如果在超过每秒 500 个事件的繁忙目录压测中发现串行队列因 `lstat` 堆积丢事件，再评估分片并行（按文件路径哈希分桶保序）。
+
 ## 2026-12-23 —— Browser e2e 定位抽屉关闭按钮并使用主题颜色变量
 
 **决定。** 把 `scripts/desktop-browser-check.mjs` 中关闭工作台**抽屉**的选择器改为

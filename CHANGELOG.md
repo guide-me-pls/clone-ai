@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### CI stability: deterministic retries, ordered file-watch events and single-run PR checks
+
+Fixed two real races behind random CI failures: `WhatsAppBridge` could lose a queued retry when a timer woke slightly early, and `WorkspaceWatcher` could record a new file as `modified` when `rename` and `change` handlers raced. Child cold-start allowance in the chaos test is now 45 s, and CI `push` runs on `main` only (PRs run once via `pull_request`, cancelling superseded runs).
+
+### CI 稳定性：确定性重试、有序文件监听与单一 PR 检查
+
+修复了两个导致 CI 随机失败的竞态：`WhatsAppBridge` 在定时器提前醒来时可能丢失排队重试，`WorkspaceWatcher` 在 `rename` 与 `change` 并发处理时可能把新建文件记成 `modified`。混沌测试子进程冷启动余量提至 45 秒；CI `push` 仅在 `main` 运行（PR 只跑一套 `pull_request` 检查并自动取消过时运行）。
+
 ### Record negative result for view_image `displayPoint` mapping (reverted)
 
 Archived the measured A/B where mapping `view_image` display pixels in code reduced brutal hit@1 from 19/20 to 17/20; the code was reverted and is not shipped.

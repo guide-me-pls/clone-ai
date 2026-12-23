@@ -9,6 +9,18 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-23 —— 修复 CI 随机失败：WhatsApp 重试丢失竞态、监听事件乱序与重复 CI 运行
+
+- **目标 / 假设：** 不靠掩盖真实缺陷来消除 PR 与 main 上的随机 CI 失败：修复 WhatsApp 重试定时器竞态、保证工作区监听事件按到达顺序处理、给混沌测试子进程留出 CI 高负载下的启动余量，并停止同一个 PR HEAD 并行跑两套独立 CI。
+- **Trade-off：** [重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序](../architecture/trade-offs.zh-CN.md#2026-12-23--重试定时器与工作区监听事件在-ci-负载下不能丢任务或乱序)。
+- **变更：** `src/mobile/whatsapp-bridge.ts`（共用一个 `retryAtMs` 截止时间 + 提前醒来时用 `nextPendingAtMs()` 重新挂定时器）、`src/main-agent/workspace-watch.ts`（每个 watcher 串行 `#eventQueue`，仍纳入 `#inFlight` 供 `close()` 等待）、`test/kill-restart.test.ts`（启动等待 20 s 提至 45 s）、`.github/workflows/ci.yml`（`push` 仅限 `main`、增加 `concurrency` 自动取消），以及在 `test/whatsapp-bridge.test.ts` 中新增回归测试。
+- **评估：** 新增回归测试 `an early retry wake still schedules the pending message for its due time` 在 `origin/main` 旧桥代码上失败（4.17 秒超时、`completed=0`），在修复后的桥代码上通过（1.63 秒）。实测完整 `npm test` **2080/2080** 通过；`typecheck`、`lint:tests`（256 文件干净）与 `gate`（baseline unchanged）通过。
+- **Benchmark run：** 无——纯确定性单元/回归测试与 CI 配置，不调用任何 Provider 或模型。
+- **执行链路：** 汇总近期 GitHub Actions 失败 run 的失败签名，区分“合并中间提交的历史失败”（main 上早已修复）与“干净 main 上的真实抖动”（`whatsapp-bridge` 5 秒超时、`kill-restart` 20 秒启动超时、`workspace-watch` 记成 `modified`、以及 `push`+`pull_request` 双触发）。先在旧代码上确定性复现重试丢失再修复；串行化监听事件处理并收敛 CI 触发条件。
+- **优点：** 修的是真实的消息重试丢失 bug 与事件乱序竞态，而不是靠加长 sleep 糊弄；同时消除了同一提交双跑 CI 导致的一绿一红。
+- **缺点 / 下次：** 每个 watcher 串行处理 `#handle` 后，极高频写入目录的事件吞吐受单次 `lstat` 耗时约束；非噪声过滤路径的事件可以在入队前先做 `isNoisePath` 过滤，进一步减少无效排队。
+- **可推翻条件：** 与取舍条目一致：若必须支持无 PR 分支的 push CI，或实测每秒 >500 事件下出现积压，再调整。
+
 ### 2026-12-23 —— 负优化记录：`view_image` 的 displayPoint 换算降低 brutal grounding（已回滚）
 
 - **目标 / 假设：** 让模型把 `displayPoint`（返回裁剪图上的像素坐标）传给 `view_image`，可以省去心算缩放/偏移并提高 hit@1。
