@@ -1,8 +1,11 @@
+export const GRADER_VERSION: string;
+
 export interface ScenarioLike {
   id: string;
   mustInclude?: string[];
   mustIncludeAny?: string[][];
   mustExclude?: string[];
+  scopedExclusions?: string[];
   mustAppearInOrder?: string[];
   mustMatch?: string[];
   mustNotMatch?: string[];

@@ -45,3 +45,26 @@ node --experimental-strip-types --test test/benchmark-hard-holdouts.test.ts
 node benchmark/persistence-hard/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --out benchmark/results/persistence-hard
 node benchmark/persistence-hard/run.mjs --agent pi --model my-provider/deepseek/deepseek-v4.1-flash --effort high --concurrency 2 --out benchmark/results/persistence-hard
 ```
+
+## Grader v2.0.3 calibration (issue #100)
+
+`GRADER_VERSION` (`2.0.3`) is recorded in every result JSON alongside
+`manifest.version` (`2026-12-28.hard-holdout.18.4`, which adds a `scopedExclusions`
+field on the intersection scenario only). Changes from the unversioned v1 grader:
+
+- Parenthetical change sources with intervening dates (`raised Apr 11 from 10`,
+  `changed Apr 11, from db-beta.internal`) and possessive revocation
+  (`Ada's grant was revoked`) are recognized as historical, while direct stale
+  claims remain forbidden.
+- Markdown emphasis (`**NOT** deployed`) is stripped before regex matching, and
+  the staging policy accepts version numbers between negation and `deployed`.
+- Scoped intersection exclusions grade the final intersection, not intermediate
+  group listings in derivation tables or explicit elimination notes.
+- Abstention regexes ignore dates explicitly attributed to Nadia ("Nadia's DOB
+  ... not Carol's") and sibling-repo SPDX mentions when `infra-notes`'s own
+  license is stated as unknown.
+- `run.mjs` supports `--timeout-ms` and `--regrade <prior.json>` (writes a
+  `persistence-hard-regrade-...json` file without calling models).
+
+Full audit, frozen regrades and fresh baselines are in
+`docs/engineering/persistence-hard-calibration.md`.

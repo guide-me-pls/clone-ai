@@ -10,13 +10,13 @@ import { fileURLToPath } from "node:url";
 import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
-import { scoreAnswer } from "./grader.mjs";
+import { GRADER_VERSION, scoreAnswer } from "./grader.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
 if (args.includes("--help")) {
-  console.log("usage: node benchmark/persistence-hard/run.mjs --agent <clone-ai|pi|codex|claude> --model <id> [--scenario id] [--manifest FILE] [--repeat N] [--effort high] [--concurrency N] [--out DIR] [--save-sessions]");
+  console.log("usage: node benchmark/persistence-hard/run.mjs --agent <clone-ai|pi|codex|claude> --model <id> [--scenario id] [--manifest FILE] [--repeat N] [--effort high] [--concurrency N] [--timeout-ms N] [--out DIR] [--save-sessions] [--regrade FILE]");
   process.exit(0);
 }
 const agent = flag("agent", "");
@@ -25,10 +25,12 @@ const effort = flag("effort", "high");
 const only = flag("scenario");
 const repeat = Math.max(1, Number(flag("repeat", "1")));
 const concurrency = Math.max(1, Number(flag("concurrency", "1")));
+const timeoutMs = Math.max(1000, Number(flag("timeout-ms", "180000")));
 const manifestPath = resolve(flag("manifest", join(here, "manifest.json")));
 const out = resolve(flag("out", join(here, "..", "results", "persistence-hard")));
 const saveSessions = args.includes("--save-sessions");
-if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) {
+const regradePath = flag("regrade");
+if (!regradePath && (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model)) {
   console.error("--agent claude|codex|pi|clone-ai and --model required");
   process.exit(2);
 }
@@ -41,7 +43,7 @@ async function invoke(prompt, workspace, home) {
   const text = `${prompt}\n\n(You may keep notes in MEMORY.md in this directory. Reply briefly and directly.)`;
   if (agent === "clone-ai") {
     const child = spawn(process.execPath, ["--experimental-strip-types", join(here, "..", "clone-ai", "run-task.ts"), "--workspace", workspace, "--prompt", text, "--model", model, "--effort", effort, "--home", home], { cwd: workspace, env: { ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
-    const result = await runChildToEnd(child, { timeoutMs: 180_000 });
+    const result = await runChildToEnd(child, { timeoutMs });
     return { output: result.error === undefined ? result.output : `${result.output}\n${result.error}`, timedOut: result.timedOut };
   }
   const call = agent === "claude"
@@ -50,8 +52,56 @@ async function invoke(prompt, workspace, home) {
       ? { command: "codex", args: ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-m", model, "-c", `model_reasoning_effort="${effort}"`, text], env: {} }
       : { command: "pi", args: ["-p", "--no-session", "--provider", "magpie", "--model", `${model}:${effort}`, text], env: {} };
   const child = spawn(call.command, call.args, { cwd: workspace, env: externalEnv({ ...call.env, ...(codex === undefined ? {} : { CODEX_HOME: codex.home }) }), stdio: ["ignore", "pipe", "pipe"] });
-  const result = await runChildToEnd(child, { timeoutMs: 180_000 });
+  const result = await runChildToEnd(child, { timeoutMs });
   return { output: result.error === undefined ? result.output : `${result.output}\n${result.error}`, timedOut: result.timedOut };
+}
+
+if (regradePath) {
+  const previous = JSON.parse(await readFile(resolve(regradePath), "utf8"));
+  const regraded = previous.results.map((item) => {
+    const scenario = scenarios.find((s) => s.id === item.scenario);
+    if (!scenario) throw new Error(`scenario ${item.scenario} not in manifest`);
+    const graded = scoreAnswer(scenario, item.answerTail ?? "");
+    return {
+      ...item,
+      priorPassed: item.passed,
+      priorForbidden: item.forbidden,
+      priorPatternHits: item.patternHits,
+      priorAnyMissing: item.anyMissing,
+      passed: graded.passed,
+      missing: graded.missing,
+      anyMissing: graded.anyMissing,
+      forbidden: graded.forbidden,
+      outOfOrder: graded.outOfOrder,
+      patternMisses: graded.patternMisses,
+      patternHits: graded.patternHits,
+    };
+  });
+  const passedCount = regraded.filter((r) => r.passed).length;
+  const interval = wilsonInterval(passedCount, regraded.length);
+  await mkdir(out, { recursive: true });
+  const path = join(out, `persistence-hard-regrade-${previous.agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
+  await writeFile(path, `${JSON.stringify(redactLocalPaths({
+    agent: previous.agent,
+    model: previous.model,
+    effort: previous.effort,
+    repeat: previous.repeat,
+    concurrency: previous.concurrency,
+    graderVersion: GRADER_VERSION,
+    regradeOf: regradePath.replaceAll(`${process.cwd()}/`, ""),
+    sourceManifestVersion: previous.manifest?.version ?? null,
+    regradeNote: "Frozen regrade of saved answerTail strings; no new model calls made. Source answers were generated on sourceManifestVersion; only grader scope hints changed in manifest.json.",
+    manifest: { name: manifest.name, version: manifest.version ?? null, shape: manifest.shape ?? null, split: manifest.split ?? null, scenarios: scenarios.length },
+    results: regraded,
+    consistency: consistencyOf(Object.fromEntries(scenarios.map((s) => [s.id, [regraded.find((r) => r.scenario === s.id)?.passed ?? false]]))),
+    passed: passedCount,
+    total: regraded.length,
+    timeoutCount: regraded.filter((r) => r.timedOut).length,
+    timeoutRate: regraded.filter((r) => r.timedOut).length / regraded.length,
+    interval,
+  }), null, 2)}\n`, "utf8");
+  console.log(`Frozen regrade (${GRADER_VERSION}): ${passedCount}/${regraded.length} (previous ${previous.passed}/${previous.total})\nReport: ${path}`);
+  process.exit(0);
 }
 
 async function runOne(scenario, attempt) {
@@ -119,6 +169,8 @@ await mkdir(out, { recursive: true });
 const path = join(out, `persistence-hard-${agent}-${new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-")}.json`);
 await writeFile(path, `${JSON.stringify(redactLocalPaths({
   agent, model, effort, repeat, concurrency,
+      graderVersion: GRADER_VERSION,
+      timeoutMs,
   manifest: { name: manifest.name, version: manifest.version ?? null, shape: manifest.shape ?? null, split: manifest.split ?? null, scenarios: scenarios.length },
   results,
   dimensions,
