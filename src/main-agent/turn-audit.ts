@@ -47,6 +47,8 @@ export interface MainAgentTurnRecord {
   completedAt?: string;
   reply?: string;
   error?: string;
+  /** Owner follow-ups queued into this turn while it was running. 回合运行期间排入的所有者跟进。 */
+  queuedInputs?: string[];
   /** Context compactions that happened during this turn. 本回合发生的上下文压缩。 */
   compactions?: MainAgentCompactionRecord[];
 }
@@ -96,6 +98,7 @@ export interface MainAgentTurnContext {
   text: string;
   startedAt: string;
   toolCalls: MainAgentToolCall[];
+  queuedInputs: string[];
   compactions?: MainAgentCompactionRecord[];
   context?: MainAgentContextAccountingRecord;
   /** Journal appends are chained so tool events land before the turn completes. Journal 追加串行化，确保工具事件先于回合完成落盘。 */
@@ -139,6 +142,9 @@ export async function readMainAgentTurnRecords(dataDirectory: string): Promise<M
         ...(typeof record.completedAt === "string" ? { completedAt: record.completedAt } : {}),
         ...(typeof record.reply === "string" ? { reply: record.reply } : {}),
         ...(typeof record.error === "string" ? { error: record.error } : {}),
+        ...(Array.isArray(record.queuedInputs)
+          ? { queuedInputs: record.queuedInputs.filter((value): value is string => typeof value === "string") }
+          : {}),
       };
       // A completed row outranks a late interruption or failure, in either
       // append order: a client that gave up after the answer must not erase it.
@@ -225,6 +231,7 @@ export async function beginMainAgentTurn(input: {
     text: input.text,
     startedAt,
     toolCalls: [],
+    queuedInputs: [],
     pending: Promise.resolve(),
     ...(journal === undefined ? {} : { journal }),
     finished: false,
@@ -538,6 +545,32 @@ export async function recordNativeToolCompleted(
 }
 
 /**
+ * Records one owner follow-up drained into the running turn. The model sees the
+ * framed text; the ledger keeps the owner's own words and the journal event
+ * makes the correction visible beside the turn it changed.
+ * 记录一条排入运行中回合的所有者跟进。模型看到带标记的文本；台账保留所有者原话，Journal
+ * 事件让这次纠正与它所改变的回合并排可见。
+ */
+export async function recordQueuedMainAgentInput(
+  context: MainAgentTurnContext,
+  text: string,
+): Promise<void> {
+  const capped = redactAndCap(text, TURN_TEXT_LIMIT);
+  context.queuedInputs.push(capped.text);
+  context.pending = context.pending.then(() => appendSafely(context.journal, context.turnId, {
+    type: "main_agent.input_queued",
+    payload: {
+      schemaVersion: 1,
+      turnId: context.turnId,
+      conversationId: context.conversationId,
+      input: capped.text,
+      ...(capped.truncated ? { inputTruncated: true } : {}),
+    },
+  }));
+  await context.pending;
+}
+
+/**
  * Closes a turn: journals the reply, error, usage and tool calls, updates the
  * ledger, and releases the journal handle. Safe to call twice.
  * 结束一个回合：写入回复、错误、用量与工具调用，更新台账，并释放 Journal 句柄。可重复调用。
@@ -572,6 +605,7 @@ export async function finishMainAgentTurn(
       ...(reply === undefined ? {} : { reply: reply.text }),
       ...(reply?.truncated ? { replyTruncated: true } : {}),
       ...(error === undefined ? {} : { error: error.text }),
+      ...(context.queuedInputs.length === 0 ? {} : { queuedInputs: [...context.queuedInputs] }),
       ...(input.usage === undefined ? {} : { usage: input.usage }),
       toolCalls: context.toolCalls,
       ...(input.spawnedRunIds === undefined || input.spawnedRunIds.length === 0 ? {} : { spawnedRunIds: [...input.spawnedRunIds] }),
@@ -587,6 +621,7 @@ export async function finishMainAgentTurn(
     completedAt,
     ...(input.reply === undefined ? {} : { reply: input.reply }),
     ...(input.error === undefined ? {} : { error: input.error.slice(0, 2_000) }),
+    ...(context.queuedInputs.length === 0 ? {} : { queuedInputs: [...context.queuedInputs] }),
   }).catch((failure: unknown) => {
     logJson("warn", "main_agent turn ledger append failed", {
       error: failure instanceof Error ? failure.message : String(failure),
@@ -657,6 +692,7 @@ export async function recordMainAgentTurnInterrupted(
     completedAt,
     error: input.error.slice(0, 2_000),
     ...(existing.ownerPid === undefined ? {} : { ownerPid: existing.ownerPid }),
+    ...(existing.queuedInputs === undefined ? {} : { queuedInputs: existing.queuedInputs }),
   };
   await appendMainAgentTurnRecord(dataDirectory, record);
   // The owning turn may have completed between the read above and this append;

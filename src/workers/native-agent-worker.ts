@@ -34,6 +34,8 @@ import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { expandHome, isCaseSensitive, isForbiddenPath, outsideProcessWorkspace } from "../authority/scope.ts";
+import { loadCommandHooks } from "../agent/command-hooks.ts";
+import { logJson } from "../observability/json-log.ts";
 import {
   runAgentLoop,
   type AgentMessage,
@@ -41,6 +43,7 @@ import {
   type AgentToolSpec,
 } from "../agent/loop.ts";
 import { systemPrompt, workerBriefOf } from "./native-worker-prompt.ts";
+import { loadWorkerWorkspaceContext } from "./workspace-context.ts";
 
 export type NativeToolRisk = "read" | "write" | "network" | "external";
 
@@ -106,6 +109,8 @@ export interface NativeAgentWorkerConfig {
    * 所有者配置的单步模型轮次。它提高硬编码默认值，但不覆盖计划里显式的预算；非法值已被工厂丢弃。
    */
   maxRounds?: number;
+  /** Clone home whose `hooks.json` configures owner hooks. 配置所有者 Hook 的 clone home。 */
+  dataDirectory?: string;
 }
 
 const DEFAULT_NATIVE_WORK = ["research", "filesystem_read", "filesystem_write"] as const;
@@ -263,6 +268,13 @@ export class NativeAgentWorker implements RuntimeAdapter {
    */
   async *execute(input: ExecutionAssignment): AsyncIterable<ExecutionEvent> {
     const workspace = resolve(input.workspacePath ?? process.cwd());
+    const commandHooks = this.#config.dataDirectory === undefined
+      ? undefined
+      : await loadCommandHooks(this.#config.dataDirectory);
+    const initialHookErrors = commandHooks?.errors.length ?? 0;
+    for (const error of commandHooks?.errors ?? []) {
+      logJson("warn", "worker.hooks_config", { error });
+    }
     const sourceRoot = input.step.sourceWorkspace;
     if (sourceRoot !== undefined && sourceRoot !== realTarget(workspace)) {
       yield { type: "failed", message: "The source delivery workspace does not match the execution workspace." };
@@ -409,8 +421,12 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const runloop = (async (): Promise<void> => {
       try {
         const instructions = buildInstructions(input, grants.dropped.map((item) => `${item.scope.domain}:${item.scope.resource} (${item.reason})`));
+        const workspaceContext = await loadWorkerWorkspaceContext({ workspacePath: sourceRoot ?? workspace }).catch(() => undefined);
+        const baseSystemPrompt = systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined);
         const messages: AgentMessage[] = [
-          { role: "system", content: systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined) },
+          { role: "system", content: workspaceContext?.text === undefined || workspaceContext.text.length === 0
+            ? baseSystemPrompt
+            : `${baseSystemPrompt}\n\n${workspaceContext.text}` },
           { role: "user", content: instructions },
         ];
         let sourceReviewRequested = false;
@@ -584,6 +600,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               ? { behavior: "allow" as const, ...(scopedPath === undefined ? {} : { updatedInput: { ...request.input, path: scopedPath } }) }
               : { behavior: "deny" as const, reason: decision.reason };
           },
+          ...(commandHooks === undefined ? {} : { hooks: commandHooks.hooks }),
           // A step has no round cap, and its files stay where it read them: a
           // result that has grown old is cut before it is sent again, instead
           // of being re-sent on every later call of the step.
@@ -694,6 +711,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
         finished = true;
         notify?.();
         notify = undefined;
+        for (const error of commandHooks?.errors.slice(initialHookErrors) ?? []) {
+          logJson("warn", "worker.hook_failed", { error });
+        }
       }
     })();
 

@@ -33,11 +33,16 @@ private let tools: [[String: Any]] = [
      "inputSchema": ["type": "object", "properties": ["ref": ["type": "string"], "x": ["type": "number"], "y": ["type": "number"],
                                                                "width": ["type": "number"], "height": ["type": "number"], "label": ["type": "string"],
                                                                "durationMs": ["type": "integer"]]]],
+    ["name": "act", "description": "Run several bounded actions in order against the current snapshot, then return one result per action and a fresh snapshot. Each entry needs a name (press, set_text, click, scroll or press_key) and that action's arguments. Every action keeps its own checks, the batch stops at the first failure, and at most 12 actions run per call.",
+     "inputSchema": ["type": "object", "properties": ["actions": ["type": "array", "items": ["type": "object"]]], "required": ["actions"]]],
 ]
 
 private enum ComputerError: Error {
     case message(String)
 }
+
+private let batchLimit = 12
+private let batchableActions: Set<String> = ["press", "set_text", "click", "scroll", "press_key"]
 
 private func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var result: CFTypeRef?
@@ -205,6 +210,8 @@ private final class ComputerSession {
                     "mimeType": "image/png", "__imageBase64": capture.png.base64EncodedString()]
         case "highlight":
             return try highlight(arguments, target: target)
+        case "act":
+            return try batch(arguments, target: target)
         case "click", "scroll", "press_key":
             return try pointerAction(name, arguments, target: target)
         case "press", "set_text":
@@ -280,14 +287,92 @@ private final class ComputerSession {
         return nodes
     }
 
-    private func elementAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+    /**
+     * Several actions against one captured window, in order.
+     *
+     * Every action keeps the checks it has alone, so a batch cannot do anything
+     * a single action could not. The batch stops at the first failure and says
+     * which action failed and what the earlier ones already did, so a partial
+     * run is never hidden behind one error. The trailing snapshot is what lets
+     * the next round act on the state this batch produced.
+     *
+     * 按顺序针对同一个已捕获窗口执行多个动作。
+     *
+     * 每个动作都保留它单独执行时的检查，因此批次做不了单个动作做不到的事。批次在第一个失败处
+     * 停止，并说明是哪个动作失败、之前的动作已经做了什么，因此部分执行不会被一个错误掩盖。
+     * 末尾的快照让下一轮能基于本批次产生的状态继续操作。
+     */
+    private func batch(_ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+        guard let actions = arguments["actions"] as? [[String: Any]], !actions.isEmpty else {
+            throw ComputerError.message("act needs a non-empty actions array.")
+        }
+        guard actions.count <= batchLimit else {
+            throw ComputerError.message("act accepts at most \(batchLimit) actions per call.")
+        }
+        // The batch acts on the references the caller already captured, exactly
+        // as a single action does. Capturing again here would mint new
+        // references and every action in the batch would miss.
+        // 批次作用于调用方已经捕获的引用，与单个动作完全一致。在这里重新捕获会生成新的引用，
+        // 批次里的每个动作都会落空。
+        guard let savedWindow = window, CFEqual(target.window, savedWindow), !references.isEmpty else {
+            references.removeAll()
+            throw ComputerError.message("Capture the current window before acting on a control.")
+        }
+        var results: [[String: Any]] = []
+        var failed: (index: Int, message: String)?
+        for (index, action) in actions.enumerated() {
+            guard let name = (action["name"] as? String)?.lowercased(), batchableActions.contains(name) else {
+                failed = (index, "Each action needs a name: press, set_text, click, scroll or press_key.")
+                break
+            }
+            // Switching apps mid-batch stops it, exactly as one action would be
+            // refused once the configured app is no longer in the foreground.
+            // 批次中途切换应用会让它停下，与配置应用不再处于前台时单个动作被拒绝一致。
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.app.processIdentifier {
+                failed = (index, "The configured app is no longer in the foreground; the batch stopped.")
+                break
+            }
+            do {
+                let performed = name == "press" || name == "set_text"
+                    ? try elementAction(name, action, target: target, preserveReferences: true)
+                    : try pointerAction(name, action, target: target, preserveReferences: true)
+                results.append(["index": index, "name": name, "ok": true, "result": performed])
+            } catch ComputerError.message(let message) {
+                failed = (index, message)
+                break
+            } catch {
+                failed = (index, "The action could not be performed.")
+                break
+            }
+        }
+        // A fresh capture, so the next round acts on what this batch produced.
+        // 重新捕获一次，使下一轮基于本批次产生的结果操作。
+        references.removeAll()
+        window = target.window
+        let nodes = snapshot(target.window)
+        var output: [String: Any] = ["app": target.bundleId, "performed": "act", "requested": actions.count,
+                                     "completed": results.count, "results": results,
+                                     "window": label(target.window, kAXTitleAttribute) ?? "",
+                                     "windowBounds": boundsDictionary(elementFrame(target.window) ?? .zero),
+                                     "nodes": nodes]
+        if let failed {
+            output["failedIndex"] = failed.index
+            output["error"] = failed.message
+        }
+        return output
+    }
+
+    private func elementAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement), preserveReferences: Bool = false) throws -> [String: Any] {
         guard let ref = arguments["ref"] as? String, let element = references[ref], let savedWindow = window,
               CFEqual(target.window, savedWindow), let elementWindow = elementAttribute(element, kAXWindowAttribute),
               CFEqual(elementWindow, target.window) else {
             references.removeAll()
             throw ComputerError.message("Capture the current window before acting on a control.")
         }
-        references.removeAll()
+        // A single action invalidates every reference; a batch keeps them for
+        // its remaining actions, all of which act on the same captured window.
+        // 单个动作会让所有引用失效；批次为剩余动作保留它们，这些动作都针对同一个已捕获窗口。
+        if !preserveReferences { references.removeAll() }
         let role = label(element, kAXRoleAttribute) ?? ""
         guard !secure(element, role), (attribute(element, kAXEnabledAttribute) as? Bool) != false else {
             throw ComputerError.message("That control is secure or disabled.")
@@ -309,7 +394,7 @@ private final class ComputerSession {
         return ["app": target.bundleId, "performed": name, "ref": ref, "refreshSnapshot": true]
     }
 
-    private func pointerAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement)) throws -> [String: Any] {
+    private func pointerAction(_ name: String, _ arguments: [String: Any], target: (bundleId: String, app: NSRunningApplication, window: AXUIElement), preserveReferences: Bool = false) throws -> [String: Any] {
         let windowFrame = elementFrame(target.window) ?? .zero
         guard windowFrame.width > 0, windowFrame.height > 0 else { throw ComputerError.message("The window has no usable on-screen bounds.") }
         switch name {
@@ -320,7 +405,7 @@ private final class ComputerSession {
                 guard let frame = elementFrame(element) else { throw ComputerError.message("That control has no on-screen bounds; use a normalized x/y click.") }
                 point = CGPoint(x: frame.midX, y: frame.midY)
                 usedRef = ref
-                references.removeAll()
+                if !preserveReferences { references.removeAll() }
             } else if let x = (arguments["x"] as? NSNumber)?.doubleValue, let y = (arguments["y"] as? NSNumber)?.doubleValue {
                 guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { throw ComputerError.message("x and y must be normalized window coordinates in 0..1.") }
                 point = CGPoint(x: windowFrame.minX + x * windowFrame.width, y: windowFrame.minY + y * windowFrame.height)
@@ -348,7 +433,7 @@ private final class ComputerSession {
             var point = CGPoint(x: windowFrame.midX, y: windowFrame.midY)
             if let ref = arguments["ref"] as? String, let element = references[ref], let frame = elementFrame(element) {
                 point = CGPoint(x: frame.midX, y: frame.midY)
-                references.removeAll()
+                if !preserveReferences { references.removeAll() }
             }
             try ensureUserNotActive()
             postMouseMove(point)
@@ -496,7 +581,7 @@ while let line = readLine() {
     switch method {
     case "initialize":
         result = ["protocolVersion": "2025-06-18", "capabilities": ["tools": [String: Any]()],
-                  "serverInfo": ["name": "computer-use", "version": "0.2.0"]]
+                  "serverInfo": ["name": "computer-use", "version": "0.3.0"]]
     case "tools/list":
         result = ["tools": tools]
     case "tools/call":

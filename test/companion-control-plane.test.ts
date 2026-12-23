@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { startCompanionServer, type RunningCompanionServer } from "../src/companion-server.ts";
 import { mainAgentLockPath } from "../src/main-agent/prompt-lock.ts";
+import { registerActiveTurnInput } from "../src/main-agent/active-turn-input.ts";
 import { ScheduleStore } from "../src/scheduling/schedule-store.ts";
 import { localDayKey } from "../src/reporting/daily-report-runner.ts";
 import { createRuntimeAssembly } from "../src/core/runtime-factory.ts";
@@ -18,7 +20,7 @@ import { beginInvocation, invocationLedgerPath } from "../src/audit/invocation-l
 import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { createJournalStore, SqliteJournalStore } from "../src/core/sqlite-journal.ts";
 
-async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string }> {
+async function companion(t: TestContext): Promise<{ url: string; token: string; dataDirectory: string; workspacePath: string }> {
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-control-"));
   const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-control-ws-"));
   let server: RunningCompanionServer | undefined;
@@ -28,7 +30,7 @@ async function companion(t: TestContext): Promise<{ url: string; token: string; 
     await rm(workspacePath, { recursive: true, force: true });
   });
   server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
-  return { url: server.url, token: server.token, dataDirectory };
+  return { url: server.url, token: server.token, dataDirectory, workspacePath };
 }
 
 test("health is public; approve without a bearer is 401", async (t) => {
@@ -69,6 +71,364 @@ test("health is public; approve without a bearer is 401", async (t) => {
   const page = await fetch(`${url}/`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), new RegExp(`CLONE_AI_TOKEN="${token}"`));
+});
+
+test("every stylesheet and script the served page links to is served without a token", async (t) => {
+  const { url } = await companion(t);
+  const html = await (await fetch(`${url}/`)).text();
+  const assets = [...html.matchAll(/(?:href|src)="\.\/([^"]+\.(?:css|js))"/g)].map((match) => match[1] ?? "");
+  for (const required of ["tokens.css", "dark-theme.css", "command-palette.css", "slash-menu.css", "workbench.css", "app.js"]) {
+    assert.ok(assets.includes(required), `${required} must be linked from the page`);
+  }
+  for (const asset of assets) {
+    const response = await fetch(`${url}/${asset}`);
+    assert.equal(response.status, 200, `${asset} must be served`);
+    const expectedType = asset.endsWith(".css") ? "text/css" : "text/javascript";
+    assert.match(response.headers.get("content-type") ?? "", new RegExp(`^${expectedType}`));
+    assert.ok((await response.text()).length > 0, `${asset} must not be empty`);
+  }
+});
+
+test("mentions API lists workspace files by query and skips generated directories", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await writeFile(join(workspacePath, "src", "app.ts"), "export const app = 1;\n");
+  await writeFile(join(workspacePath, "README.md"), "# demo\n");
+  await mkdir(join(workspacePath, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(workspacePath, "node_modules", "pkg", "app.ts"), "skip\n");
+
+  const found = await companionFetch(url, token, "/api/mentions?q=app");
+  assert.equal(found.status, 200);
+  const body = await found.json() as { mentions: Array<{ path: string; value: string; root: string; rootNote: string }>; roots: Array<{ path: string; note: string }> };
+  assert.deepEqual(body.mentions.map((item) => item.path), ["src/app.ts"]);
+  assert.equal(body.mentions[0]?.value, "src/app.ts");
+  assert.ok(body.roots.some((root) => root.note === "workspace"));
+  assert.equal(body.mentions[0]?.rootNote, "workspace");
+
+  const all = await companionFetch(url, token, "/api/mentions");
+  const allBody = await all.json() as { mentions: Array<{ path: string }> };
+  assert.ok(allBody.mentions.some((item) => item.path === "README.md"));
+  assert.ok(allBody.mentions.every((item) => !item.path.startsWith("node_modules/")));
+
+  await mkdir(join(workspacePath, "bulk"), { recursive: true });
+  await Promise.all(Array.from({ length: 260 }, (_, index) => writeFile(
+    join(workspacePath, "bulk", `file-${String(index + 1).padStart(3, "0")}.txt`),
+    "x\n",
+  )));
+  await writeFile(join(workspacePath, "bulk", "zzzz-TargetThing.ts"), "export const target = true;\n");
+  const deep = await companionFetch(url, token, "/api/mentions?q=targetthing");
+  assert.equal(deep.status, 200);
+  const deepBody = await deep.json() as { mentions: Array<{ path: string }> };
+  assert.ok(deepBody.mentions.some((item) => item.path === "bulk/zzzz-TargetThing.ts"));
+});
+
+test("mention snapshots read bounded text from allowed roots and refuse escapes", async (t) => {
+  pinEnv(t, { CLONE_AI_DOCUMENT_TOOL: undefined });
+  const { url, token, workspacePath } = await companion(t);
+  await mkdir(join(workspacePath, "src"), { recursive: true });
+  await writeFile(join(workspacePath, "src", "app.ts"), "export const app = 1;\n");
+  await writeFile(join(workspacePath, "notes.bin"), "\u0000\u0001binary");
+  await writeFile(join(workspacePath, "huge.txt"), "a".repeat(1_000_001));
+  await writeFile(join(workspacePath, "long.md"), "b".repeat(50_010));
+  const docxFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.docx.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "sample.docx"), Buffer.from(docxFixture, "base64"));
+  const scannedFixture = (await readFile(join(process.cwd(), "test", "fixtures", "scanned.pdf.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "scanned.pdf"), Buffer.from(scannedFixture, "base64"));
+  const docFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.doc.b64"), "utf8")).trim();
+  await writeFile(join(workspacePath, "sample.doc"), Buffer.from(docFixture, "base64"));
+  const outside = await mkdtemp(join(tmpdir(), "clone-ai-control-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(join(outside, "secret.txt"), "outside secret\n");
+  await symlink(join(outside, "secret.txt"), join(workspacePath, "escape.txt"));
+
+  const root = encodeURIComponent(workspacePath);
+  const okResponse = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=src%2Fapp.ts`);
+  assert.equal(okResponse.status, 200);
+  const okBody = await okResponse.json() as { path: string; name: string; mimeType: string; text: string; bytes: number; truncated: boolean };
+  assert.equal(okBody.path, "src/app.ts");
+  assert.equal(okBody.name, "app.ts");
+  assert.equal(okBody.mimeType, "text/plain");
+  assert.equal(okBody.text, "export const app = 1;\n");
+  assert.equal(okBody.bytes, Buffer.byteLength("export const app = 1;\n"));
+  assert.equal(okBody.truncated, false);
+
+  const truncated = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=long.md`);
+  assert.equal(truncated.status, 200);
+  const truncatedBody = await truncated.json() as { text: string; truncated: boolean };
+  assert.equal(truncatedBody.truncated, true);
+  assert.equal(truncatedBody.text.length, 50_000);
+
+  const docx = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=sample.docx`);
+  assert.equal(docx.status, 200);
+  const docxBody = await docx.json() as { name: string; displayName: string; mimeType: string; text: string; extracted: boolean };
+  assert.equal(docxBody.name, "sample.docx.txt");
+  assert.equal(docxBody.displayName, "sample.docx");
+  assert.equal(docxBody.mimeType, "text/plain");
+  assert.equal(docxBody.extracted, true);
+  assert.match(docxBody.text, /Hello from a PDF fixture/);
+
+  const scanned = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=scanned.pdf`);
+  assert.equal(scanned.status, 415);
+  const scannedBody = await scanned.json() as { error?: string; code?: string; text?: string };
+  assert.equal(scannedBody.code, "document-helper-unavailable");
+  assert.match(scannedBody.error ?? "", /desktop app's document tool/);
+  assert.equal(scannedBody.text, undefined);
+
+  const legacyDoc = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=sample.doc`);
+  assert.equal(legacyDoc.status, 415);
+  const legacyDocBody = await legacyDoc.json() as { error?: string; code?: string; text?: string };
+  assert.equal(legacyDocBody.code, "document-helper-unavailable");
+  assert.match(legacyDocBody.error ?? "", /desktop app's document tool/);
+  assert.equal(legacyDocBody.text, undefined);
+
+  const traversal = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=..%2Fsecret.txt`);
+  assert.equal(traversal.status, 400);
+  const absolute = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=%2Fetc%2Fpasswd`);
+  assert.equal(absolute.status, 400);
+  const escaped = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=escape.txt`);
+  assert.equal(escaped.status, 403);
+  const binary = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=notes.bin`);
+  assert.equal(binary.status, 415);
+  const binaryBody = await binary.json() as { error?: string; code?: string };
+  assert.equal(binaryBody.code, undefined);
+  const huge = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=huge.txt`);
+  assert.equal(huge.status, 413);
+  const foreignRoot = await companionFetch(url, token, `/api/mentions/snapshot?root=${encodeURIComponent(outside)}&path=secret.txt`);
+  assert.equal(foreignRoot.status, 403);
+  const missing = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=missing.txt`);
+  assert.equal(missing.status, 404);
+  const anonymous = await fetch(`${url}/api/mentions/snapshot?root=${root}&path=src%2Fapp.ts`);
+  assert.equal(anonymous.status, 401);
+});
+
+test("workbench endpoints expose read-only git changes and recent runs", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "tracked.txt"), "one\n");
+  execFileSync("git", ["add", "tracked.txt"], { cwd: workspacePath });
+  execFileSync("git", [
+    "-c", "user.email=test@example.com",
+    "-c", "user.name=Test",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "first",
+  ], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "tracked.txt"), "one\ntwo\n");
+
+  const changes = await companionFetch(url, token, "/api/workbench/changes");
+  assert.equal(changes.status, 200);
+  const body = await changes.json() as { available: boolean; status: string; diff: string; log: string; truncated: boolean };
+  assert.equal(body.available, true);
+  assert.match(body.status, /tracked\.txt/);
+  assert.match(body.diff, /\+two/);
+  assert.match(body.log, /first/);
+  assert.equal(body.truncated, false);
+
+  const traces = await companionFetch(url, token, "/api/workbench/traces");
+  assert.equal(traces.status, 200);
+  const traceBody = await traces.json() as { runs: unknown[] };
+  assert.ok(Array.isArray(traceBody.runs));
+  const anonymous = await fetch(`${url}/api/workbench/changes`);
+  assert.equal(anonymous.status, 401);
+});
+
+test("workbench changes report a non-git workspace without failing", async (t) => {
+  const { url, token, workspacePath } = await companion(t);
+  await writeFile(join(workspacePath, "note.txt"), "hello\n");
+  const response = await companionFetch(url, token, "/api/workbench/changes");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { available: boolean; reason: string };
+  assert.equal(body.available, false);
+  assert.ok(body.reason.length > 0);
+});
+
+test("workbench commands expose the allowlist and recent command activity without executing", async (t) => {
+  const { url, token, dataDirectory, workspacePath } = await companion(t);
+  const journal = createJournalStore(dataDirectory);
+  const now = new Date().toISOString();
+  try {
+    await journal.append({
+      type: "run.created",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { id: "run-commands", taskId: "task-commands", status: "completed", createdAt: now, updatedAt: now },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-1", tool: "agent-exec.run_command", inputSummary: JSON.stringify({ name: "test" }) },
+    });
+    await journal.append({
+      type: "agent.tool_completed",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-1", tool: "agent-exec.run_command", isError: false, durationMs: 1234 },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-2", tool: "run_tests", inputSummary: "paths=[\"test/a.test.ts\"]" },
+    });
+    await journal.append({
+      type: "agent.tool_completed",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-2", tool: "run_tests", isError: true, durationMs: 50 },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-commands",
+      runId: "run-commands",
+      payload: { toolCallId: "call-read", tool: "read_file", inputSummary: "README.md" },
+    });
+    // 工作区外 Run 的工具事件不得出现在工作台。 A tool event for a run outside this workspace must not appear.
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-foreign",
+      runId: "run-foreign",
+      payload: { toolCallId: "call-foreign", tool: "run_command", inputSummary: "foreign" },
+    });
+  } finally {
+    (journal as { close?: () => void }).close?.();
+  }
+
+  const missing = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(missing.status, 200);
+  const missingBody = await missing.json() as {
+    available: boolean;
+    reason: string;
+    commands: unknown[];
+    recent: Array<{ runId: string; tool: string; summary: string; status: string; at: string; durationMs?: number }>;
+  };
+  assert.equal(missingBody.available, false);
+  assert.ok(missingBody.reason.length > 0);
+  assert.deepEqual(missingBody.commands, []);
+  assert.equal(missingBody.recent.length, 2);
+  assert.deepEqual(missingBody.recent.map((item) => item.tool), ["run_tests", "agent-exec.run_command"]);
+  assert.equal(missingBody.recent[0]?.status, "failed");
+  assert.equal(missingBody.recent[0]?.durationMs, 50);
+  assert.equal(missingBody.recent[1]?.status, "completed");
+  assert.equal(missingBody.recent[1]?.summary, "{\"name\":\"test\"}");
+  assert.equal(missingBody.recent[1]?.durationMs, 1234);
+  assert.ok(missingBody.recent.every((item) => item.runId === "run-commands"));
+
+  const commands: Array<{ name: string; argv: string[]; description?: string }> = [
+    { name: "test", argv: ["npm", "run", "test"] },
+    { name: "lint", argv: ["npm", "run", "lint"], description: "Lint" },
+  ];
+  for (let index = 1; index <= 55; index += 1) {
+    commands.push({ name: `extra-${index}`, argv: ["node", "--version"] });
+  }
+  await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({ workspace: workspacePath, commands }));
+
+  const listed = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(listed.status, 200);
+  const listedBody = await listed.json() as {
+    available: boolean;
+    reason: string;
+    commands: Array<{ name: string; command: string; cwd?: string }>;
+    recent: Array<{ runId: string; tool: string }>;
+  };
+  assert.equal(listedBody.available, true);
+  assert.equal(listedBody.reason, "");
+  assert.equal(listedBody.commands.length, 50);
+  assert.deepEqual(listedBody.commands.slice(0, 2).map((item) => item.name), ["test", "lint"]);
+  assert.equal(listedBody.commands[0]?.command, "npm run test");
+  assert.equal(listedBody.commands[0]?.cwd, workspacePath);
+  assert.equal(listedBody.recent.length, 2);
+
+  await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({
+    workspace: join(tmpdir(), "clone-ai-control-other-workspace"),
+    commands: [{ name: "test", argv: ["npm", "run", "test"] }],
+  }));
+  const foreign = await companionFetch(url, token, "/api/workbench/commands");
+  assert.equal(foreign.status, 200);
+  const foreignBody = await foreign.json() as { available: boolean; reason: string; commands: unknown[]; recent: unknown[] };
+  assert.equal(foreignBody.available, false);
+  assert.match(foreignBody.reason, /another workspace/);
+  assert.equal(foreignBody.commands.length, 0);
+  assert.equal(foreignBody.recent.length, 2);
+
+  const anonymous = await fetch(`${url}/api/workbench/commands`);
+  assert.equal(anonymous.status, 401);
+});
+
+test("a long conversation keeps the newest 60 turns and reports how many were omitted", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const base = Date.parse("2026-12-01T00:00:00.000Z");
+  const lines = Array.from({ length: 220 }, (_, index) => JSON.stringify({
+    id: `long-turn-${index + 1}`,
+    text: `第 ${index + 1} 个请求`,
+    status: "completed",
+    startedAt: new Date(base + index * 60_000).toISOString(),
+    completedAt: new Date(base + index * 60_000 + 12_000).toISOString(),
+    reply: `第 ${index + 1} 轮回复`,
+    conversationId: "main-agent-conversation",
+  }));
+  await writeFile(join(dataDirectory, "main-agent-turns.jsonl"), `${lines.join("\n")}\n`);
+  const response = await companionFetch(url, token, "/api/sessions/main-agent-conversation");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { turns: Array<{ id: string }>; turnsOmitted: number };
+  assert.equal(body.turns.length, 60);
+  assert.equal(body.turnsOmitted, 160);
+  assert.equal(body.turns[0]?.id, "long-turn-161");
+  assert.equal(body.turns.at(-1)?.id, "long-turn-220");
+});
+
+test("a run diff shows working-tree changes for files the run wrote", async (t) => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-ai-run-diff-"));
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-ai-run-diff-ws-"));
+  let server: RunningCompanionServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(workspacePath, { recursive: true, force: true });
+  });
+  execFileSync("git", ["init", "-q"], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "app.ts"), "one\n");
+  execFileSync("git", ["add", "app.ts"], { cwd: workspacePath });
+  execFileSync("git", [
+    "-c", "user.email=test@example.com",
+    "-c", "user.name=Test",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "first",
+  ], { cwd: workspacePath });
+  await writeFile(join(workspacePath, "app.ts"), "one\ntwo\n");
+  const journal = new SqliteJournalStore(join(dataDirectory, "journal.sqlite3"));
+  const now = new Date().toISOString();
+  try {
+    await journal.append({
+      type: "run.created",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { id: "run-diff", taskId: "task-diff", status: "completed", createdAt: now, updatedAt: now },
+    });
+    await journal.append({
+      type: "agent.tool_started",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { stepId: "step-1", toolCallId: "call-1", tool: "write_file", inputSummary: JSON.stringify({ path: "app.ts", content: "one\ntwo\n" }) },
+    });
+    await journal.append({
+      type: "evidence.recorded",
+      taskId: "task-diff",
+      runId: "run-diff",
+      payload: { id: "ev-1", runId: "run-diff", stepId: "step-1", kind: "artifact", summary: "wrote app.ts", locator: "app.ts", createdAt: now },
+    });
+  } finally {
+    journal.close();
+  }
+  server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
+  const response = await companionFetch(server.url, server.token, "/api/runs/run-diff/diff");
+  assert.equal(response.status, 200);
+  const body = await response.json() as { available: boolean; files: Array<{ path: string; diff: string; untracked: boolean }> };
+  assert.equal(body.available, true);
+  assert.deepEqual(body.files.map((file) => file.path), ["app.ts"]);
+  assert.match(body.files[0]?.diff ?? "", /\+two/);
+  assert.equal(body.files[0]?.untracked, false);
+  const missing = await companionFetch(server.url, server.token, "/api/runs/run-missing/diff");
+  assert.equal(missing.status, 404);
 });
 
 test("the audit API exposes shared Agent invocations and their visible output", async (t) => {
@@ -343,6 +703,73 @@ test("a second Main Agent query is 409 while the session lock is held", async (t
   });
   assert.equal(response.status, 409);
   assert.match((await response.json() as { error: string }).error, /already answering/);
+});
+
+test("a follow-up for a running conversation is queued instead of refused", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  const active = registerActiveTurnInput(dataDirectory, "conversation-running", "turn-running");
+  t.after(() => active.unregister());
+
+  const response = await companionFetch(url, token, "/api/main-agent/queue", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ conversationId: "conversation-running", text: "  use the staging bucket  " }),
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json() as { queued: boolean; id: string; conversationId: string };
+  assert.equal(payload.queued, true);
+  assert.equal(payload.conversationId, "conversation-running");
+  assert.ok(payload.id.length > 0);
+  assert.deepEqual(active.queue.drain().map((input) => input.text), ["use the staging bucket"]);
+});
+
+test("a completed turn can be forked into a new conversation through the API", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "turn-fork-point",
+    text: "Use the blue template.",
+    status: "completed",
+    startedAt: "2026-12-17T08:00:00.000Z",
+    completedAt: "2026-12-17T08:00:01.000Z",
+    conversationId: "conversation-source",
+    reply: "Blue it is.",
+  });
+
+  const response = await companionFetch(url, token, "/api/conversations/conversation-source/fork", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ turnId: "turn-fork-point", newConversationId: "conversation-forked" }),
+  });
+  assert.equal(response.status, 201);
+  const payload = await response.json() as { conversationId: string; copiedTurns: number; sourceConversationId: string };
+  assert.equal(payload.conversationId, "conversation-forked");
+  assert.equal(payload.sourceConversationId, "conversation-source");
+  assert.equal(payload.copiedTurns, 1);
+
+  const view = await companionFetch(url, token, "/api/sessions/conversation-forked");
+  assert.equal(view.status, 200);
+  const session = await view.json() as { turns: Array<{ id: string; reply?: string }> };
+  assert.deepEqual(session.turns.map((turn) => turn.id), ["turn-fork-point"]);
+  assert.equal(session.turns[0]?.reply, "Blue it is.");
+});
+
+test("forking an unfinished turn is refused as a conflict", async (t) => {
+  const { url, token, dataDirectory } = await companion(t);
+  await appendMainAgentTurnRecord(dataDirectory, {
+    id: "turn-running",
+    text: "Still working.",
+    status: "started",
+    startedAt: "2026-12-17T08:00:00.000Z",
+    conversationId: "conversation-source",
+  });
+
+  const response = await companionFetch(url, token, "/api/conversations/conversation-source/fork", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ turnId: "turn-running", newConversationId: "conversation-forked" }),
+  });
+  assert.equal(response.status, 409);
+  assert.match((await response.json() as { error: string }).error, /cannot be forked/);
 });
 
 test("a prompt in another conversation is not blocked by the main conversation lock", async (t) => {

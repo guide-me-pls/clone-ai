@@ -1,0 +1,972 @@
+{
+  "kind": "coding-context-ablation-summary",
+  "format": 1,
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      {
+        "id": "form-required-fields",
+        "source": "routine",
+        "capability": "field-validation",
+        "promptHash": "431498ecffa3172368e0eafb2d3c7aab449f83f6bdf3bc01d96af97d292cf6f7"
+      },
+      {
+        "id": "threshold-buckets",
+        "source": "routine",
+        "capability": "ordered-thresholding",
+        "promptHash": "fb67e3fe08cd4295e80e95693f905e60e265b12f9a6d346553c3dc1605259e2e"
+      },
+      {
+        "id": "evidence-paths",
+        "source": "challenge",
+        "capability": "relative-link-resolution",
+        "promptHash": "59db52add87ab3f24a488041d8ac3c39f9c4e7e3130a59040d88b0982824da8a"
+      },
+      {
+        "id": "draft-revision-merge",
+        "source": "routine",
+        "capability": "version-conflict-detection",
+        "promptHash": "c950f485fdd6fa171bda9c14009a5c4387fc32d2aa5f47f9053be7bde8c01e9c"
+      },
+      {
+        "id": "filter-calendars",
+        "source": "routine",
+        "capability": "working-day-calculation",
+        "promptHash": "08c725b13269b4b4e9ad94d4edf6927e4bb66c38b80b62f42ee02f53a8aa36d2"
+      },
+      {
+        "id": "bundle-discount",
+        "source": "routine",
+        "capability": "checkout-discount-selection",
+        "promptHash": "b17c86fdecbc38bb933458b60a1cc2b2d65c73a4084623b2a607cb692ac0d45a"
+      },
+      {
+        "id": "import-record-locations",
+        "source": "routine",
+        "capability": "diagnostic-source-location",
+        "promptHash": "e5f001306bbe32c1d398eefe0c16130084ce618e41f6d1df293524765ba3c9e3"
+      },
+      {
+        "id": "settle-resource-reservations",
+        "source": "challenge",
+        "capability": "transactional-reservation",
+        "promptHash": "980addbfdf2a602c3de3b53bb817259e5e5752b7cdcbea86d8a11687ff1e9b72"
+      },
+      {
+        "id": "plan-dependency-waves",
+        "source": "challenge",
+        "capability": "bounded-schedule-ordering",
+        "promptHash": "11ff895099ab7c993042e5b5d9c1160eb95c75edd5a15c6aec0eebd2c736e98d"
+      },
+      {
+        "id": "test-shard-plan",
+        "source": "challenge",
+        "capability": "balanced-test-distribution",
+        "promptHash": "e45a4f5e7872382a0756cecacad5d57a849b05a376be186f682e54c40dbd163f"
+      },
+      {
+        "id": "json-record-import",
+        "source": "challenge",
+        "capability": "error-tolerant-ndjson",
+        "promptHash": "4e33591da6a0290759f8fa1738b63338fcbf3b4031556c4815241661d7f2341b"
+      },
+      {
+        "id": "resolve-template-variables",
+        "source": "challenge",
+        "capability": "single-pass-templating",
+        "promptHash": "cd55cdaa27642e597f23f17dd29ebd3f8efba95a3da107dcefb2ddcaed1ebaa0"
+      }
+    ]
+  },
+  "protocol": {
+    "provider": "openai-compatible",
+    "agent": {
+      "model": "my-provider/deepseek/deepseek-v4.1-flash",
+      "endpoint": "http://127.0.0.1:3425",
+      "timeoutMs": 180000,
+      "maxCalls": 24,
+      "maxCompletionTokens": 4096,
+      "environment": {
+        "CLONE_AI_MAIN_EFFORT": "high",
+        "CLONE_AI_NATIVE_REASONING_EFFORT": "high",
+        "CLONE_AI_BENCH_TEMPERATURE": "0",
+        "CLONE_AI_BENCH_SEED": "20261214"
+      }
+    },
+    "grader": {
+      "imageId": "sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d",
+      "platform": "linux/arm64",
+      "version": "dde5d8ebedb142d9820a315f25112c6e6e005017e9028da35b06393af332508a"
+    },
+    "agentVersion": "11edb49f849d4b7ca98852db0f11e0654f968a7ba93dbe93408d80921d0b0e01",
+    "evaluatorVersion": "906b138734d122a15350ec735be2c846c6bd36f69a96235e267167e9610d0e62",
+    "sampling": {
+      "temperature": 0,
+      "seed": 20261214,
+      "effort": "high"
+    },
+    "repeat": 2,
+    "concurrency": 4
+  },
+  "arms": [
+    {
+      "name": "baseline",
+      "note": "62afb87 clean parent",
+      "rawReport": {
+        "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-22T02-02-29-796Z.json",
+        "sha256": "5a3d910cbeb3cbae8e1ab172c52c23d1c95b1e90bb2a5f661433bb1f76e693a1"
+      },
+      "gitCommit": "62afb8737616b1d1cc4c08084cd9921cbbbf4f50",
+      "dirty": false,
+      "startedAt": "2026-12-22T02:02:29.796Z",
+      "finishedAt": "2026-12-22T02:06:38.154Z",
+      "complete": true,
+      "attempted": 24,
+      "evaluated": 24,
+      "resolved": 22,
+      "unresolved": 2,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "passAt1": 0.9166666666666666,
+      "trialInterval": {
+        "k": 22,
+        "n": 24,
+        "rate": 0.9166666666666666,
+        "low": 0.741511978067893,
+        "high": 0.9768411847029567,
+        "z": 1.959963984540054
+      },
+      "medianMs": 18274,
+      "p90Ms": 33225,
+      "modelRequests": 158,
+      "tokens": 497510,
+      "failedTasks": [
+        {
+          "taskId": "form-required-fields",
+          "status": "unresolved",
+          "failedChecks": [
+            "own-field"
+          ]
+        },
+        {
+          "taskId": "form-required-fields",
+          "status": "unresolved",
+          "failedChecks": [
+            "own-field"
+          ]
+        }
+      ],
+      "trials": [
+        {
+          "taskId": "form-required-fields",
+          "attempt": 1,
+          "status": "unresolved",
+          "durationMs": 9345,
+          "modelRequests": 5,
+          "tokens": 11587,
+          "providerErrors": 0,
+          "reason": "one or more independent checks failed",
+          "failedChecks": [
+            "own-field"
+          ]
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 27362,
+          "modelRequests": 6,
+          "tokens": 19858,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 68546,
+          "modelRequests": 12,
+          "tokens": 68473,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15310,
+          "modelRequests": 6,
+          "tokens": 15832,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 18272,
+          "modelRequests": 6,
+          "tokens": 16514,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 13209,
+          "modelRequests": 5,
+          "tokens": 13648,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 18276,
+          "modelRequests": 6,
+          "tokens": 17466,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 21231,
+          "modelRequests": 5,
+          "tokens": 14210,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 21168,
+          "modelRequests": 6,
+          "tokens": 17880,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15228,
+          "modelRequests": 10,
+          "tokens": 26642,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 31247,
+          "modelRequests": 8,
+          "tokens": 20564,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15249,
+          "modelRequests": 5,
+          "tokens": 13725,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "form-required-fields",
+          "attempt": 2,
+          "status": "unresolved",
+          "durationMs": 15222,
+          "modelRequests": 5,
+          "tokens": 12845,
+          "providerErrors": 0,
+          "reason": "one or more independent checks failed",
+          "failedChecks": [
+            "own-field"
+          ]
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 25240,
+          "modelRequests": 7,
+          "tokens": 21953,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 59404,
+          "modelRequests": 9,
+          "tokens": 45660,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 12343,
+          "modelRequests": 6,
+          "tokens": 15071,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 33225,
+          "modelRequests": 8,
+          "tokens": 23259,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 17173,
+          "modelRequests": 6,
+          "tokens": 18356,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 15156,
+          "modelRequests": 6,
+          "tokens": 16335,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 28365,
+          "modelRequests": 6,
+          "tokens": 20081,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 19200,
+          "modelRequests": 7,
+          "tokens": 19690,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 11188,
+          "modelRequests": 5,
+          "tokens": 13017,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 28204,
+          "modelRequests": 6,
+          "tokens": 16456,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 17216,
+          "modelRequests": 7,
+          "tokens": 18388,
+          "providerErrors": 0,
+          "failedChecks": []
+        }
+      ]
+    },
+    {
+      "name": "contextOnly",
+      "note": "dirty ablation worktree: workspace context only",
+      "rawReport": {
+        "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-22T02-13-28-721Z.json",
+        "sha256": "7316698b3c60aafb04927f880d6b6c78328bca9829fbd57049c4e4e899130446"
+      },
+      "gitCommit": "62afb8737616b1d1cc4c08084cd9921cbbbf4f50",
+      "dirty": true,
+      "startedAt": "2026-12-22T02:13:28.721Z",
+      "finishedAt": "2026-12-22T02:17:59.820Z",
+      "complete": true,
+      "attempted": 24,
+      "evaluated": 24,
+      "resolved": 23,
+      "unresolved": 1,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "passAt1": 0.9583333333333334,
+      "trialInterval": {
+        "k": 23,
+        "n": 24,
+        "rate": 0.9583333333333334,
+        "low": 0.7975819352134406,
+        "high": 0.9926065438344942,
+        "z": 1.959963984540054
+      },
+      "medianMs": 18564,
+      "p90Ms": 44447,
+      "modelRequests": 157,
+      "tokens": 505531,
+      "failedTasks": [
+        {
+          "taskId": "evidence-paths",
+          "status": "unresolved",
+          "failedChecks": [
+            "nested"
+          ]
+        }
+      ],
+      "trials": [
+        {
+          "taskId": "form-required-fields",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 17933,
+          "modelRequests": 6,
+          "tokens": 17335,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 16581,
+          "modelRequests": 5,
+          "tokens": 13504,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 1,
+          "status": "unresolved",
+          "durationMs": 70628,
+          "modelRequests": 14,
+          "tokens": 74411,
+          "providerErrors": 0,
+          "reason": "one or more independent checks failed",
+          "failedChecks": [
+            "nested"
+          ]
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 18848,
+          "modelRequests": 8,
+          "tokens": 21118,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 11053,
+          "modelRequests": 4,
+          "tokens": 9838,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15313,
+          "modelRequests": 7,
+          "tokens": 18657,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 16254,
+          "modelRequests": 6,
+          "tokens": 16448,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 40622,
+          "modelRequests": 8,
+          "tokens": 26471,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 22627,
+          "modelRequests": 5,
+          "tokens": 16203,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15623,
+          "modelRequests": 6,
+          "tokens": 16661,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 25566,
+          "modelRequests": 6,
+          "tokens": 18855,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 63704,
+          "modelRequests": 7,
+          "tokens": 32557,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "form-required-fields",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 25610,
+          "modelRequests": 7,
+          "tokens": 20933,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 44447,
+          "modelRequests": 6,
+          "tokens": 20565,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 36444,
+          "modelRequests": 10,
+          "tokens": 41267,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 12331,
+          "modelRequests": 5,
+          "tokens": 12765,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 17403,
+          "modelRequests": 7,
+          "tokens": 20004,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 21225,
+          "modelRequests": 5,
+          "tokens": 14070,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 18280,
+          "modelRequests": 6,
+          "tokens": 16041,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 20223,
+          "modelRequests": 5,
+          "tokens": 14307,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 23535,
+          "modelRequests": 8,
+          "tokens": 21904,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 13367,
+          "modelRequests": 5,
+          "tokens": 12960,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 12475,
+          "modelRequests": 6,
+          "tokens": 15880,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 12491,
+          "modelRequests": 5,
+          "tokens": 12777,
+          "providerErrors": 0,
+          "failedChecks": []
+        }
+      ]
+    },
+    {
+      "name": "contextAndReview",
+      "note": "commit 98d1ce2: workspace context plus forced review round",
+      "rawReport": {
+        "localFile": ".clone-ai/benchmark/coding/coding-run-2026-12-22T02-06-54-340Z.json",
+        "sha256": "1a59b6cdd21ac1bd405557a5b655ba2bc176c74075433e10652f1c11e2e34495"
+      },
+      "gitCommit": "98d1ce27bd703cb979c7ce79e31422f3dbd413f9",
+      "dirty": false,
+      "startedAt": "2026-12-22T02:06:54.340Z",
+      "finishedAt": "2026-12-22T02:12:32.034Z",
+      "complete": true,
+      "attempted": 24,
+      "evaluated": 24,
+      "resolved": 24,
+      "unresolved": 0,
+      "timedOut": 0,
+      "infrastructureErrors": 0,
+      "passAt1": 1,
+      "trialInterval": {
+        "k": 24,
+        "n": 24,
+        "rate": 1,
+        "low": 0.8620237953250198,
+        "high": 1,
+        "z": 1.959963984540054
+      },
+      "medianMs": 27206.5,
+      "p90Ms": 52496,
+      "modelRequests": 166,
+      "tokens": 608814,
+      "failedTasks": [],
+      "trials": [
+        {
+          "taskId": "form-required-fields",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 15440,
+          "modelRequests": 6,
+          "tokens": 16717,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 36454,
+          "modelRequests": 6,
+          "tokens": 17824,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 52496,
+          "modelRequests": 8,
+          "tokens": 34433,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 17434,
+          "modelRequests": 7,
+          "tokens": 19775,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 30147,
+          "modelRequests": 8,
+          "tokens": 29332,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 27140,
+          "modelRequests": 6,
+          "tokens": 17907,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 18102,
+          "modelRequests": 6,
+          "tokens": 17340,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 63373,
+          "modelRequests": 10,
+          "tokens": 45426,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 32249,
+          "modelRequests": 7,
+          "tokens": 24430,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 19411,
+          "modelRequests": 5,
+          "tokens": 14792,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 46416,
+          "modelRequests": 6,
+          "tokens": 20451,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 1,
+          "status": "resolved",
+          "durationMs": 49322,
+          "modelRequests": 8,
+          "tokens": 33593,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "form-required-fields",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 16173,
+          "modelRequests": 7,
+          "tokens": 19588,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "threshold-buckets",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 24390,
+          "modelRequests": 6,
+          "tokens": 17885,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "evidence-paths",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 103404,
+          "modelRequests": 13,
+          "tokens": 105502,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "draft-revision-merge",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 24379,
+          "modelRequests": 7,
+          "tokens": 20310,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "filter-calendars",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 27273,
+          "modelRequests": 6,
+          "tokens": 19450,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "bundle-discount",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 11277,
+          "modelRequests": 5,
+          "tokens": 13187,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "import-record-locations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 18223,
+          "modelRequests": 7,
+          "tokens": 20546,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "settle-resource-reservations",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 21236,
+          "modelRequests": 7,
+          "tokens": 22709,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "plan-dependency-waves",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 28397,
+          "modelRequests": 7,
+          "tokens": 21957,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "test-shard-plan",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 16272,
+          "modelRequests": 4,
+          "tokens": 10930,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "json-record-import",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 36302,
+          "modelRequests": 7,
+          "tokens": 20309,
+          "providerErrors": 0,
+          "failedChecks": []
+        },
+        {
+          "taskId": "resolve-template-variables",
+          "attempt": 2,
+          "status": "resolved",
+          "durationMs": 30312,
+          "modelRequests": 7,
+          "tokens": 24421,
+          "providerErrors": 0,
+          "failedChecks": []
+        }
+      ]
+    }
+  ]
+}

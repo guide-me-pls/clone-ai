@@ -3,6 +3,7 @@ import type { JournalStore } from "../core/journal.ts";
 import { workspaceExecutionLock, type WorkspaceLockOptions } from "../core/workspace-lock.ts";
 import { readForRun, readTypes } from "../core/journal-types.ts";
 import { isTaskRestatement, isUngroundedFailureLesson, redactMemoryPii } from "./memory-hygiene.ts";
+import { isRealTaskTrigger, runLinkEvents, taskOutcomeFromEvents, type TaskOutcomeContext } from "./task-outcome.ts";
 
 export interface PendingMemoryJob {
   run: Run;
@@ -14,6 +15,21 @@ export interface PendingMemoryJob {
    * Run 的结局。失败的 Run 被用来提炼教训（哪里出错、如何避免），而不是交付结果的事实。
    */
   outcome?: "completed" | "failed";
+  /**
+   * How the run actually ended, rebuilt from the Journal: the final answer,
+   * the verification verdict, the recorded failure, the owner's label. Context
+   * for the miner, never a citation.
+   * Run 真正的结局，由 Journal 重建：最终答复、验证结论、已记录的失败、所有者判定。
+   * 供提炼器作为上下文，永远不是引用。
+   */
+  outcomeContext?: TaskOutcomeContext;
+  /**
+   * Whether the run's trigger marks it as the owner's or the Main Agent's real
+   * work. A benchmark or repair-lane probe is not, and is not mined.
+   * Run 的触发是否表明它是所有者或主 Agent 的真实工作。benchmark 或修复通道探针不是，
+   * 也不被提炼。
+   */
+  realTask?: boolean;
   /** Replaces the built-in mining prompt, for workers with their own extraction rules. 替换内建提炼 Prompt，供有自己提炼规则的 Worker 使用。 */
   promptOverride?: string;
 }
@@ -87,15 +103,37 @@ export class MemoryPipeline {
     return true;
   }
 
-  enqueue(run: Run, task: Task, evidence: Evidence[], outcome: "completed" | "failed" = "completed"): void {
-    if (!this.#pending.some((job) => job.run.id === run.id && (job.outcome ?? "completed") === outcome)) this.#pending.push({ run, task, evidence, outcome });
+  enqueue(run: Run, task: Task, evidence: Evidence[], outcome: "completed" | "failed" = "completed", context: { outcomeContext?: TaskOutcomeContext; realTask?: boolean } = {}): void {
+    if (!this.#pending.some((job) => job.run.id === run.id && (job.outcome ?? "completed") === outcome)) {
+      this.#pending.push({
+        run,
+        task,
+        evidence,
+        outcome,
+        ...(context.outcomeContext === undefined ? {} : { outcomeContext: context.outcomeContext }),
+        ...(context.realTask === undefined ? {} : { realTask: context.realTask }),
+      });
+    }
   }
 
   async rebuild(): Promise<void> {
     // Only mining markers matter here; reading them by type keeps a rebuild from
     // walking the whole history.
     // 这里只关心提炼标记；按类型读取使重建不必走完整段历史。
-    const events = await readTypes(this.#journal, ["memory.candidate.requested", "memory.candidate.extracted", "memory.candidate.proposed", "run.created", "task.created", "evidence.recorded"]);
+    const events = await readTypes(this.#journal, [
+      "memory.candidate.requested",
+      "memory.candidate.extracted",
+      "memory.candidate.proposed",
+      "run.created",
+      "task.created",
+      "evidence.recorded",
+      "trigger.received",
+      "execution.completed",
+      "execution.failed",
+      "verification.completed",
+      "run.status_changed",
+      "audit.labeled",
+    ]);
     const processedRunIds = processedRuns(events);
 
     const requested = events.filter((event) => event.type === "memory.candidate.requested");
@@ -128,8 +166,28 @@ export class MemoryPipeline {
     try {
       const process = async (): Promise<MemoryCandidate[]> => {
         await this.#journal.reload?.();
-        if (processedRuns(await readForRun(this.#journal, job.run.id)).has(`${job.run.id}:${job.outcome ?? "completed"}`)) return [];
-        const candidates = await this.#worker.extract(job);
+        const runEvents = await readForRun(this.#journal, job.run.id);
+        if (processedRuns(runEvents).has(`${job.run.id}:${job.outcome ?? "completed"}`)) return [];
+        // A trigger event carries no run id, so the Task marker and the trigger
+        // it names are read by type and linked here.
+        // 触发事件不带 Run id，因此按类型读取 Task 标记与它指向的触发，并在此关联。
+        const linkEvents = runLinkEvents(runEvents, await readTypes(this.#journal, ["task.created", "trigger.received"]));
+        // A run whose trigger does not mark it as real work is not mined: a
+        // benchmark's synthetic objective would become durable memory about
+        // something the owner never did. The verdict is rebuilt from the
+        // Journal, so an enqueued job and a rehydrated one are judged alike.
+        // 触发没有表明是真实工作的 Run 不被提炼：benchmark 的合成目标会变成关于所有者
+        // 从未做过之事的持久记忆。判定从 Journal 重建，因此排队的任务与重建的任务受同样对待。
+        if (!isRealTaskTrigger(linkEvents)) return [];
+        // The outcome context is rebuilt here, so a job enqueued in memory and
+        // one rehydrated from the Journal carry the same facts.
+        // 结局上下文在此重建，使内存中排队的任务与从 Journal 重建的任务携带同样的事实。
+        const enriched: PendingMemoryJob = {
+          ...job,
+          outcomeContext: taskOutcomeFromEvents(runEvents),
+          realTask: isRealTaskTrigger(linkEvents),
+        };
+        const candidates = await this.#worker.extract(enriched);
         // A candidate that only repeats the task is refused before it can reach
         // the owner's review list: "what I was asked to do" is not something to
         // remember, and a miner that echoes the objective has learned nothing.
@@ -254,5 +312,14 @@ function rehydrateJob(events: JournalEvent[], request: JournalEvent): PendingMem
     .filter((event) => event.type === "evidence.recorded" && event.runId === request.runId)
     .map((event) => event.payload as Evidence);
   const outcome = (request.payload as { outcome?: unknown } | null)?.outcome === "failed" ? "failed" : "completed";
-  return { run, task, evidence, outcome };
+  const runEvents = events.filter((event) => event.runId === request.runId);
+  const linkEvents = runLinkEvents(runEvents, events);
+  return {
+    run,
+    task,
+    evidence,
+    outcome,
+    outcomeContext: taskOutcomeFromEvents(runEvents),
+    realTask: isRealTaskTrigger(linkEvents),
+  };
 }
