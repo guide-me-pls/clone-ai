@@ -1,0 +1,27 @@
+OSWorld-Style Local Workspace Benchmark (Clone AI)
+
+Provenance
+==========
+All 24 task instructions, synthetic fixture generators, expected-rule specifications, and
+reference solutions in benchmark/osworld-style/ are self-authored original work for Clone AI
+(issue #91). No upstream OSWorld task JSON, instruction text, or fixture data was copied.
+
+The task specification schema conventions (`id`, `snapshot`, `instruction`, `config`,
+`evaluator.func`, `evaluator.expected`, `evaluator.result`, `evaluator.options`,
+`related_apps`) were studied from and are compatible in spirit with:
+
+  OSWorld — https://github.com/xlang-ai/OSWorld
+  Copyright xlang-ai contributors
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+A copy of the Apache License 2.0 text is included in ./LICENSE for reference.
