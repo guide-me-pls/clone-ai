@@ -60,15 +60,17 @@ export interface AuthorityConfig {
  * The owner chose 全部放行 as the standard for files, shell and network: the
  * model needs no per-target scope, and external/irreversible work does not stop
  * for a confirmation. Protected locations, unenforced domains and the
- * `.git`/`.rsi` write guards still hold. `observe` and `prepare` remain valid
- * for legacy configs and for the corrupt-file fail-closed value, but the UI
- * does not offer them.
+ * `.git`/`.rsi` write guards still hold. `observe`, `prepare` and
+ * `act_with_approval` remain valid for legacy configs and for the corrupt-file
+ * fail-closed value, but the UI offers only Auto (`act_auto`) and full allow
+ * (`allow_all`).
  *
  * 当 `policies.json` 没有点名某个域时的自主档位。
  *
  * 所有者选择「全部放行」作为 files/shell/network 的标准：模型无需逐目标 Scope，外部与
  * 不可逆工作也不再停下确认。受保护位置、未实现强制的域、`.git`/`.rsi` 写入守卫仍然有效。
- * `observe` 与 `prepare` 仍对旧配置和损坏文件的 fail-closed 值有效，但 UI 不再提供。
+ * `observe`、`prepare` 与 `act_with_approval` 仍对旧配置和损坏文件的 fail-closed 值有效，
+ * 但 UI 只提供 Auto（`act_auto`）与完全允许（`allow_all`）。
  */
 export const DEFAULT_DOMAIN_AUTONOMY: Autonomy = "allow_all";
 
@@ -309,7 +311,7 @@ function normalizePolicy(value: StandingPolicy, index: number): StandingPolicy {
 
 /** Plain-text summary shared by the Main Agent tool and the CLI. Main Agent 工具与 CLI 共用的纯文本摘要。 */
 export function describeAuthority(config: AuthorityConfig, now = new Date()): string {
-  const lines = ["Autonomy by domain (observe < prepare < act_with_approval < act_auto < allow_all; allow_all is the default: no scope requirement and no external confirmation, protected locations stay closed):"];
+  const lines = ["Autonomy by domain (owner-facing modes: act_auto = declared scopes run automatically; allow_all = full allow, no scope requirement and no external confirmation, protected locations stay closed; observe/prepare/act_with_approval are legacy config values):"];
   for (const domain of DOMAINS) {
     const level = (ENFORCED_DOMAINS as readonly Domain[]).includes(domain)
       ? autonomyFor(config, domain)
@@ -318,7 +320,7 @@ export function describeAuthority(config: AuthorityConfig, now = new Date()): st
   }
   lines.push("", "Protected locations, unenforced domains and .git/.rsi writes still stop regardless of autonomy.");
   const active = config.policies.filter((policy) => policyIsActive(policy, now));
-  lines.push("", active.length === 0 ? "No active standing policies (optional; not required at 全部放行)." : "Active standing policies (optional; a lower ceiling narrows a scope):");
+  lines.push("", active.length === 0 ? "No active standing policies (optional; not required at allow_all)." : "Active standing policies (optional; a lower ceiling narrows a scope):");
   for (const policy of active) {
     const scopes = policy.scopes.map((scope) => `${scope.domain}:${scope.access}:${scope.resource}`).join(", ");
     const until = policy.validUntil === undefined ? "" : ` until ${policy.validUntil}`;

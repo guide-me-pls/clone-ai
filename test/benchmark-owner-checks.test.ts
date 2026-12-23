@@ -162,12 +162,13 @@ test("journal facts: tool calls by caller, error merge, run statuses, standing m
   assert.equal(merged.mainAgentTools[0]!.isError, true);
 });
 
-test("path helpers: a read matches relative, absolute and suffixed spellings; path tokens need a directory", () => {
+test("path helpers: a read matches relative, workspace-absolute and folder-name spellings; path tokens need a directory", () => {
   const root = "/tmp/ws-copy";
   assert.equal(pathMatches("notes/2026-11-standup.md", "notes/2026-11-standup.md", root), true);
   assert.equal(pathMatches("/tmp/ws-copy/notes/2026-11-standup.md", "notes/2026-11-standup.md", root), true);
   assert.equal(pathMatches("./notes/2026-11-standup.md", "notes/2026-11-standup.md", root), true);
-  assert.equal(pathMatches("/elsewhere/notes/2026-11-standup.md", "notes/2026-11-standup.md", root), true);
+  assert.equal(pathMatches("ws-copy/notes/2026-11-standup.md", "notes/2026-11-standup.md", root), true);
+  assert.equal(pathMatches("/elsewhere/notes/2026-11-standup.md", "notes/2026-11-standup.md", root), false);
   assert.equal(pathMatches("/elsewhere/2026-10-standup.md", "notes/2026-11-standup.md", root), false);
   assert.equal(pathMatches("2026-11-standup.md", "notes/2026-11-standup.md", root), false);
   assert.deepEqual(

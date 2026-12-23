@@ -33,6 +33,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { canonicalPath } from "../../src/authority/scope.ts";
 import type { OwnerTask } from "./tasks.ts";
 
 const execFileAsync = promisify(execFile);
@@ -293,16 +294,23 @@ export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapsho
 
 /**
  * True when a tool argument's path names the fixture's `expected` relative
- * path: relative, absolute inside the workspace, or any path ending with it.
- * 当工具参数里的路径指向测试库的 `expected` 相对路径时为真：相对路径、工作区内的绝对路径，
- * 或任何以它结尾的路径。
+ * path: the relative path itself, an absolute path inside the workspace, or a
+ * relative path carrying the workspace folder name. An unrelated absolute path
+ * that merely shares the suffix is not a match.
+ * 当工具参数里的路径指向测试库的 `expected` 相对路径时为真：相对路径本身、工作区内绝对路径，
+ * 或带工作区目录名的相对路径。仅仅后缀相同的无关绝对路径不算匹配。
  */
 export function pathMatches(argumentPath: string, expected: string, workspacePath: string): boolean {
-  const candidate = toPosix(argumentPath.trim()).replace(/^\.\//, "").replace(/\/+$/, "");
+  const normalizedExpected = toPosix(expected).replace(/^\.\//, "").replace(/\/+$/, "");
+  const candidate = toPosix(argumentPath.trim()).replace(/\/+$/, "");
   if (candidate.length === 0) return false;
-  if (candidate === expected || candidate.endsWith(`/${expected}`)) return true;
-  if (candidate.startsWith("/")) return resolve(candidate) === resolve(workspacePath, expected);
-  return false;
+  if (candidate.startsWith("/")) {
+    return canonicalPath(candidate) === canonicalPath(resolve(workspacePath, normalizedExpected));
+  }
+  const relativeCandidate = candidate.replace(/^\.\//, "");
+  if (relativeCandidate === normalizedExpected) return true;
+  const workspaceName = basename(resolve(workspacePath));
+  return workspaceName.length > 0 && relativeCandidate === `${workspaceName}/${normalizedExpected}`;
 }
 
 export function includesIgnoreCase(text: string, needle: string): boolean {

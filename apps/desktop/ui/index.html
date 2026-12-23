@@ -10,16 +10,22 @@
     <link rel="stylesheet" href="./audit.css" />
     <link rel="stylesheet" href="./memory.css" />
     <link rel="stylesheet" href="./components.css" />
+    <link rel="stylesheet" href="./tokens.css" />
+    <link rel="stylesheet" href="./command-palette.css" />
+    <link rel="stylesheet" href="./dark-theme.css" />
+    <link rel="stylesheet" href="./slash-menu.css" />
+    <link rel="stylesheet" href="./workbench.css" />
   </head>
   <body>
+    <a class="skip-link" href="#conversation">跳到对话</a>
     <div class="app-shell">
       <aside class="sidebar" aria-label="会话列表" data-i18n="sessions-nav" data-i18n-attr="aria-label">
         <div class="brand-row">
-          <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16.6 6.8a7.1 7.1 0 1 0 0 10.4"/><path d="m13.5 8.5 3.5 3.5-3.5 3.5"/></svg></div>
-          <div class="brand-copy"><div class="brand">clone<span>-ai</span></div><span class="brand-caption">personal agent</span></div><span class="local-dot" title="本地运行中"></span>
+          <div class="brand">CLONE AI</div><span class="local-dot" title="本地运行中"></span>
         </div>
-        <button class="new-session" id="new-session" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="new-session">新请求</span><kbd>⌘N</kbd></button>
+        <button class="new-session" id="new-session" type="button" aria-keyshortcuts="Meta+N Control+N"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="new-session">新请求</span><kbd>⌘N</kbd></button>
         <button class="schedule-button" id="schedule-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg><span data-i18n="schedules">定时</span><b id="schedule-count">0</b></button>
+        <button class="schedule-button workbench-entry" id="workbench-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg><span data-i18n="workbench">工作台</span><b id="workbench-count">0</b></button>
         <button class="schedule-button mobile-entry" id="mobile-open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg><span>连接手机</span><b id="mobile-state">未绑定</b></button>
         <div class="session-label"><span data-i18n="your-sessions">最近</span><span class="session-count" id="session-count">0</span></div>
         <div class="session-list" id="session-list" aria-live="polite"></div>
@@ -28,23 +34,25 @@
       <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="调整会话栏宽度" aria-valuemin="220" aria-valuemax="520" aria-valuenow="278" tabindex="0" data-i18n="resize-sidebar" data-i18n-attr="aria-label"></div>
       <main class="workspace">
         <header class="topbar">
-          <button class="menu-button" id="menu-open" type="button" aria-label="打开会话列表" data-i18n="open-sessions" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+          <button class="menu-button" id="menu-open" type="button" aria-label="打开会话列表" aria-controls="session-list" aria-expanded="false" data-i18n="open-sessions" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
           <div class="topbar-title"><span class="topbar-kicker" id="session-kind">新请求</span><h1 id="session-title">新的对话</h1><p id="session-subtitle">从一个清晰的意图开始</p></div>
-          <div class="top-actions"><span class="status-pill" id="session-status">准备就绪</span><span class="private-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="local-only">本地运行</span></span></div>
+          <div class="top-actions"><button class="workbench-toggle" id="workbench-toggle" type="button" aria-controls="workbench" aria-expanded="false" aria-label="打开工作台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg><span>工作台</span></button><span class="status-pill" id="session-status">准备就绪</span><span class="private-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="local-only">本地运行</span></span></div>
         </header>
 
         <div class="skydive-hud" id="computer-use-hud" hidden role="status" aria-live="polite"></div>
         <div class="opportunity-strip" id="opportunity-strip" hidden aria-label="分身发现的机会" data-i18n="opportunities" data-i18n-attr="aria-label"></div>
-        <section class="conversation" id="conversation" aria-live="polite"><div class="conversation-inner" id="conversation-inner"></div></section>
+        <section class="conversation" id="conversation" aria-label="对话内容" tabindex="-1"><div class="conversation-inner" id="conversation-inner"></div></section>
         <button class="scroll-bottom" id="scroll-bottom" type="button" data-i18n="scroll-bottom">回到底部</button>
         <button class="conversation-outline-toggle" id="conversation-outline-toggle" type="button" aria-expanded="false" aria-controls="conversation-outline" data-i18n="outline-toggle" data-i18n-attr="title" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span data-i18n="outline-toggle">目录</span></button>
         <nav class="conversation-outline" id="conversation-outline" aria-label="对话目录" data-i18n="outline-title" data-i18n-attr="aria-label" hidden><div class="conversation-outline-head"><b data-i18n="outline-title">对话目录</b><span class="conversation-outline-count" id="conversation-outline-count"></span></div><ol class="conversation-outline-list" id="conversation-outline-list"></ol></nav>
 
         <div class="composer-wrap">
+          <div class="slash-menu" id="slash-menu" hidden role="listbox" aria-label="快捷命令"></div>
+          <div class="slash-menu mention-menu" id="mention-menu" hidden role="listbox" aria-label="文件提及"></div>
           <form class="composer" id="request-form">
             <button class="attach" id="attach" type="button" aria-label="添加图片、视频或文档"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l8.9-8.9a4 4 0 0 1 5.7 5.7l-8.9 8.9a2 2 0 0 1-2.8-2.8l8.2-8.2"/></svg></button>
             <input id="attachments" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/*,text/*,application/json,application/xml,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,.md,.markdown,.mdx,.txt,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.xml,.html,.htm,.css,.scss,.less,.js,.mjs,.cjs,.jsx,.ts,.tsx,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh,.bash,.zsh,.sql,.log,.ini,.cfg,.conf,.env,.diff,.patch,.graphql,.proto,.pdf,.docx,.doc" multiple hidden />
-            <textarea id="query" rows="1" autocomplete="off" placeholder="告诉 clone-ai 你想推进什么…" aria-label="输入你的请求" data-i18n="query-placeholder" data-i18n-attr="placeholder"></textarea>
+            <textarea id="query" rows="1" autocomplete="off" placeholder="告诉 clone-ai 你想推进什么…" aria-label="输入你的请求" aria-controls="slash-menu mention-menu" aria-autocomplete="list" aria-expanded="false" data-i18n="query-placeholder" data-i18n-attr="placeholder"></textarea>
             <button class="send" id="submit" type="submit" aria-label="发送" data-i18n="send" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m5 12 14-7-5 14-2.7-5.3L5 12Z"/><path d="m11.3 13.7 3-3"/></svg></button>
             <button class="stop" id="stop-turn" type="button" aria-label="停止本次回答" data-i18n="stop-turn" data-i18n-attr="aria-label" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
             <div class="composer-options">
@@ -57,9 +65,65 @@
           <div class="composer-hint" data-i18n="composer-hint">Enter 发送 · Shift + Enter 换行 · 截图可粘贴 · 文件可拖入</div>
         </div>
       </main>
+      <aside class="workbench" id="workbench" aria-label="工作台" hidden>
+        <header class="workbench-head">
+          <div><span class="workbench-kicker">工作区</span><h2>工作台</h2></div>
+          <button class="workbench-close" id="workbench-close" type="button" aria-label="关闭工作台">×</button>
+        </header>
+        <div class="workbench-tabs" role="tablist" aria-label="工作台视图">
+          <button type="button" role="tab" id="workbench-tab-files" data-workbench-tab="files" aria-selected="true" aria-controls="workbench-panel-files" tabindex="0">文件</button>
+          <button type="button" role="tab" id="workbench-tab-changes" data-workbench-tab="changes" aria-selected="false" aria-controls="workbench-panel-changes" tabindex="-1">变更</button>
+          <button type="button" role="tab" id="workbench-tab-trace" data-workbench-tab="trace" aria-selected="false" aria-controls="workbench-panel-trace" tabindex="-1">轨迹</button>
+          <button type="button" role="tab" id="workbench-tab-commands" data-workbench-tab="commands" aria-selected="false" aria-controls="workbench-panel-commands" tabindex="-1">命令</button>
+        </div>
+        <section class="workbench-panel" id="workbench-panel-files" role="tabpanel" aria-labelledby="workbench-tab-files" data-workbench-panel="files">
+          <div class="workbench-toolbar">
+            <input id="workbench-file-query" type="search" placeholder="筛选工作区文件…" aria-label="筛选工作区文件" autocomplete="off" spellcheck="false" />
+            <button type="button" class="workbench-refresh" id="workbench-files-refresh">刷新</button>
+          </div>
+          <div class="workbench-viewer" id="workbench-file-viewer" hidden>
+            <button type="button" class="workbench-back" id="workbench-file-back">← 文件列表</button>
+            <div class="workbench-viewer-head"><b id="workbench-file-name"></b><span id="workbench-file-meta"></span></div>
+            <pre class="workbench-code" id="workbench-file-content" tabindex="0"></pre>
+          </div>
+          <div class="workbench-list" id="workbench-file-list"><p class="workbench-empty">正在读取工作区文件…</p></div>
+        </section>
+        <section class="workbench-panel" id="workbench-panel-changes" role="tabpanel" aria-labelledby="workbench-tab-changes" data-workbench-panel="changes" hidden>
+          <div class="workbench-toolbar"><span class="workbench-meta" id="workbench-changes-meta">Git 工作区</span><button type="button" class="workbench-refresh" id="workbench-changes-refresh">刷新</button></div>
+          <div class="workbench-list" id="workbench-changes"><p class="workbench-empty">正在读取工作区变更…</p></div>
+        </section>
+        <section class="workbench-panel" id="workbench-panel-trace" role="tabpanel" aria-labelledby="workbench-tab-trace" data-workbench-panel="trace" hidden>
+          <div class="workbench-toolbar"><span class="workbench-meta">最近运行</span><button type="button" class="workbench-refresh" id="workbench-trace-refresh">刷新</button></div>
+          <div class="workbench-viewer" id="workbench-trace-viewer" hidden>
+            <button type="button" class="workbench-back" id="workbench-trace-back">← 运行列表</button>
+            <div class="workbench-viewer-head"><b id="workbench-trace-title"></b><span id="workbench-trace-meta"></span></div>
+            <div class="workbench-diff-list" id="workbench-trace-diff"></div>
+            <ol class="workbench-trace-items" id="workbench-trace-items"></ol>
+          </div>
+          <div class="workbench-list" id="workbench-trace-list"><p class="workbench-empty">正在读取最近运行…</p></div>
+        </section>
+        <section class="workbench-panel" id="workbench-panel-commands" role="tabpanel" aria-labelledby="workbench-tab-commands" data-workbench-panel="commands" hidden>
+          <div class="workbench-toolbar"><span class="workbench-meta" id="workbench-commands-meta">只读 · 不执行</span><button type="button" class="workbench-refresh" id="workbench-commands-refresh" aria-label="刷新命令列表">刷新</button></div>
+          <div class="workbench-list" id="workbench-commands"><p class="workbench-empty">正在读取命令白名单…</p></div>
+        </section>
+      </aside>
     </div>
+    <div class="workbench-backdrop" id="workbench-backdrop" hidden></div>
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
     <div class="notice" id="notice" role="status"></div>
+    <div class="command-palette" id="command-palette" aria-hidden="true">
+      <div class="command-palette__backdrop" data-command-close></div>
+      <section class="command-palette__dialog" role="dialog" aria-modal="true" aria-labelledby="command-palette-title">
+        <header class="command-palette__header">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <h2 id="command-palette-title" hidden>命令面板</h2>
+          <input id="command-palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索会话、设置或动作…" aria-label="命令面板搜索" aria-controls="command-palette-list" aria-autocomplete="list" aria-keyshortcuts="Meta+K Control+K" />
+          <kbd>Esc</kbd>
+        </header>
+        <div class="command-palette__list" id="command-palette-list" role="listbox" aria-label="命令"></div>
+        <footer class="command-palette__footer"><span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 执行</span><span><kbd>⌘K</kbd> 打开</span></footer>
+      </section>
+    </div>
     <div class="confirm-modal" id="confirm-modal" aria-hidden="true">
       <section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-heading">
         <h2 id="confirm-heading" data-i18n="confirm-heading">确认操作</h2>
@@ -69,14 +133,54 @@
     </div>
     <div class="startup-screen" id="startup-screen" aria-live="polite"><div class="startup-card"><div class="startup-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16.6 6.8a7.1 7.1 0 1 0 0 10.4"/><path d="m13.5 8.5 3.5 3.5-3.5 3.5"/></svg></div><b data-i18n="startup-title">正在启动 clone-ai</b><span data-i18n="startup-body">连接本地运行时；使用远程模型时，请求会发送给模型服务商</span></div></div>
     <div class="schedule-modal" id="schedule-modal" aria-hidden="true">
-      <section class="schedule-dialog" role="region" aria-labelledby="schedule-heading">
+      <section class="schedule-dialog" role="dialog" aria-modal="true" aria-labelledby="schedule-heading">
         <header class="schedule-dialog-header"><div><h2 id="schedule-heading" data-i18n="schedules-heading">定时</h2><p data-i18n="schedules-lead">到点后触发本地工作；计划中的外部动作需要确认。</p></div><button class="schedule-close" id="schedule-close" type="button" aria-label="关闭" data-i18n="close" data-i18n-attr="aria-label">×</button></header>
         <form class="schedule-form" id="schedule-form"><input id="schedule-query" required placeholder="例如：整理今天需要推进的事情" aria-label="定时任务内容" data-i18n="schedule-placeholder" data-i18n-attr="placeholder"/><select id="schedule-kind" aria-label="重复规则" data-i18n="repeat-rule" data-i18n-attr="aria-label"><option value="daily" data-i18n="daily">每天</option><option value="weekly" data-i18n="weekly">每周</option><option value="monthly" data-i18n="monthly">每月</option><option value="yearly" data-i18n="yearly">每年</option><option value="interval" data-i18n="interval">按间隔</option></select><input id="schedule-time" type="time" required value="09:00" aria-label="执行时间" data-i18n="run-time" data-i18n-attr="aria-label"/><button class="schedule-create" id="schedule-create" type="submit" data-i18n="add">添加</button><div class="schedule-options" id="schedule-options"></div></form>
         <div class="schedule-list" id="schedule-list"></div>
       </section>
     </div>
+    <div class="workbench-modal" id="workbench-modal" aria-hidden="true">
+      <section class="workbench-dialog" role="dialog" aria-modal="true" aria-labelledby="workbench-heading">
+        <header class="workbench-header">
+          <div>
+            <span class="workbench-eyebrow" data-i18n="workbench-eyebrow">成果与运行</span>
+            <h2 id="workbench-heading" data-i18n="workbench-heading">工作台</h2>
+            <p data-i18n="workbench-lead">从一句需求到可用的成果：找到产物、选一个起点，或检查运行状态。</p>
+          </div>
+          <button class="schedule-close" id="workbench-close" type="button" aria-label="关闭" data-i18n="close" data-i18n-attr="aria-label">×</button>
+        </header>
+        <nav class="workbench-tabs" role="tablist" aria-label="工作台导航" data-i18n="workbench-nav" data-i18n-attr="aria-label">
+          <button type="button" role="tab" id="workbench-tab-deliverables" aria-selected="true" aria-controls="workbench-panel-deliverables" data-workbench-tab="deliverables" tabindex="0"><span data-i18n="workbench-tab-deliverables">成果</span><b id="workbench-deliverable-count">0</b></button>
+          <button type="button" role="tab" id="workbench-tab-starters" aria-selected="false" aria-controls="workbench-panel-starters" data-workbench-tab="starters" tabindex="-1"><span data-i18n="workbench-tab-starters">起点</span><b id="workbench-starter-count">0</b></button>
+          <button type="button" role="tab" id="workbench-tab-health" aria-selected="false" aria-controls="workbench-panel-health" data-workbench-tab="health" tabindex="-1"><span data-i18n="workbench-tab-health">运行状态</span><b id="workbench-health-state">—</b></button>
+        </nav>
+        <div class="workbench-body">
+          <section class="workbench-panel" id="workbench-panel-deliverables" role="tabpanel" aria-labelledby="workbench-tab-deliverables" data-workbench-panel="deliverables">
+            <div class="workbench-toolbar">
+              <label class="workbench-search"><span class="sr-only" data-i18n="workbench-search-label">搜索成果</span><input id="workbench-search" type="search" autocomplete="off" placeholder="按路径、任务或摘要搜索" data-i18n="workbench-search-placeholder" data-i18n-attr="placeholder"/></label>
+              <label class="workbench-filter"><span data-i18n="workbench-filter-label">类型</span><select id="workbench-kind" aria-label="成果类型" data-i18n="workbench-filter-label" data-i18n-attr="aria-label"><option value="all" data-i18n="workbench-filter-all">全部</option><option value="document" data-i18n="workbench-filter-document">文档</option><option value="image" data-i18n="workbench-filter-image">图片</option><option value="code" data-i18n="workbench-filter-code">代码</option><option value="data" data-i18n="workbench-filter-data">数据</option><option value="archive" data-i18n="workbench-filter-archive">归档</option><option value="other" data-i18n="workbench-filter-other">其他</option></select></label>
+              <button class="secondary" id="workbench-refresh" type="button" data-i18n="workbench-refresh">刷新</button>
+            </div>
+            <div class="workbench-split">
+              <div class="workbench-list" id="workbench-deliverable-list" aria-live="polite"></div>
+              <aside class="workbench-preview" id="workbench-preview" hidden></aside>
+            </div>
+          </section>
+          <section class="workbench-panel" id="workbench-panel-starters" role="tabpanel" aria-labelledby="workbench-tab-starters" data-workbench-panel="starters" hidden>
+            <div class="workbench-starter-grid" id="workbench-starter-grid"></div>
+          </section>
+          <section class="workbench-panel" id="workbench-panel-health" role="tabpanel" aria-labelledby="workbench-tab-health" data-workbench-panel="health" hidden>
+            <div class="workbench-health-summary" id="workbench-health-summary"></div>
+            <div class="workbench-health-grid" id="workbench-health-grid"></div>
+            <div class="workbench-health-checks" id="workbench-health-checks"></div>
+            <div class="workbench-health-attention" id="workbench-health-attention"></div>
+          </section>
+        </div>
+        <footer class="workbench-footer"><span id="workbench-status" data-i18n="workbench-loading">正在读取工作台…</span></footer>
+      </section>
+    </div>
     <div class="settings-modal" id="settings-modal" aria-hidden="true">
-      <section class="settings-dialog" role="region" aria-labelledby="settings-heading">
+      <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
         <header class="settings-dialog-header"><div><h2 id="settings-heading" data-i18n="settings-heading">设置</h2><p data-i18n="settings-lead">管理本地分身的工作方式与可用角色。</p></div><button class="schedule-close" id="settings-close" type="button" aria-label="关闭" data-i18n="close" data-i18n-attr="aria-label">×</button></header>
         <div class="settings-shell">
           <nav class="settings-nav" role="tablist" aria-label="设置导航" data-i18n="settings-nav" data-i18n-attr="aria-label">
@@ -193,11 +297,11 @@
               <div class="memory-list" id="context-conversations"></div>
             </section>
             <section class="settings-panel" id="settings-panel-safety" role="tabpanel" aria-labelledby="settings-tab-safety" data-settings-panel="safety" hidden>
-              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；三个域默认全部放行，受保护位置仍拒绝。</p>
+              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；文件、Shell 与网络默认「完全允许」，受保护位置仍拒绝。</p>
               <div class="agent-section-label" data-i18n="authority-levels">自主档位</div>
-              <p class="agent-runtime-note" data-i18n="authority-defaults-note">默认都是「全部放行」：模型不再需要逐目标声明 Scope，外部动作与不可逆步骤也不再确认。受保护位置默认拒绝，AI 裁判或你可逐步骤放行；裁判不确定时再通知你（左侧对话显示红点）。修改会写入 Journal，Main Agent 与 Worker 没有任何工具能放宽权限。</p>
+              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域只有两档：Auto（模型声明 Scope 后自动执行）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认「完全允许」；受保护位置默认拒绝。修改会写入 Journal，Main Agent 与 Worker 没有任何工具能放宽权限。</p>
               <div id="authority-root"><p class="memory-empty">正在读取权限配置…</p></div>
-              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">自动执行档位下，已标记的外部动作等待确认；全部放行档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
+              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">Auto 档位下，已标记的外部动作等待确认；完全允许档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
               <div class="settings-card"><h4 data-i18n="safety-child-title">子 Agent 边界</h4><p data-i18n="safety-child-body">原生 Worker 在进程内运行，每次工具调用都由 Kernel 按步骤 Scope 校验；它按步骤风险自动执行，只有确实需要你决定时才停下，并会在电脑上通知你。</p><span class="settings-value" data-i18n="safety-child-value">自动执行</span></div>
             </section>
             <section class="settings-panel" id="settings-panel-situation" role="tabpanel" aria-labelledby="settings-tab-situation" data-settings-panel="situation" hidden>
@@ -207,6 +311,8 @@
               <div class="settings-card" id="config-paths"></div>
               <div class="agent-section-label" data-i18n="interface-language">界面语言</div>
               <div class="memory-tool-row"><select id="config-locale" aria-label="界面语言" data-i18n="language-label" data-i18n-attr="aria-label"><option value="zh-CN">中文</option><option value="en">English</option></select></div>
+              <div class="agent-section-label">外观</div>
+              <div class="memory-tool-row"><select id="config-theme" aria-label="外观主题"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select></div>
               <div class="agent-section-label"><span data-i18n="observation-sources">观察来源</span> <button class="provider-install" id="connector-add" type="button" data-i18n="choose-directory">选择目录…</button></div>
               <div class="connector-list" id="connector-list"></div>
               <p class="agent-runtime-note" data-i18n="connectors-note">观察来源只读取你点名的目录：每轮开始时读取其中的 .md / .txt 文件（最多 200 个，每份取前 400 字），把标题作为背景事实交给模型。它没有写入或执行权限，也不保存密钥。</p>
