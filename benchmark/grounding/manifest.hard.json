@@ -1,0 +1,170 @@
+{
+  "format": 2,
+  "name": "clone-grounding-hard",
+  "version": "2026-12-22.osworld-g.hard.20",
+  "split": "hard",
+  "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+  "license": "Apache-2.0",
+  "cases": [
+    {
+      "id": "yqO1Wx47wE-0",
+      "image": "images/osworld-g-hard/yqO1Wx47wE.png",
+      "size": [1920, 1080],
+      "instruction": "Drag the \"Saturation\" slider to the far right in the \"Adjustments and Effects\" window under the \"Video Effects\" tab in VLC media player.",
+      "bbox": [473.7, 654.2, 483.2, 662.7],
+      "guiTypes": ["Slider", "Label"]
+    },
+    {
+      "id": "DDWOR3T8WC-0",
+      "image": "images/osworld-g-hard/DDWOR3T8WC.png",
+      "size": [1920, 1080],
+      "instruction": "Click the right end of the slider on the buttom-right of the screen to set the zoom level to maximum",
+      "bbox": [1850.1, 1063.1, 1857.2, 1077.4],
+      "guiTypes": ["Slider"]
+    },
+    {
+      "id": "UWWK2JG13A-2",
+      "image": "images/osworld-g-hard/UWWK2JG13A.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the lower right corner of cell in the 9th column and 27th row (this cell is labeled as I27)",
+      "bbox": [807.8, 757.5, 816.3, 771.2],
+      "guiTypes": ["Table", "Label"]
+    },
+    {
+      "id": "o8viNr8L1u-0",
+      "image": "images/osworld-g-hard/o8viNr8L1u.png",
+      "size": [1280, 720],
+      "instruction": "Click on the start point of drag on selecting the fourth row(the line containing '4. Nobu') in the text file",
+      "bbox": [94.8, 130.6, 104.8, 142.4],
+      "guiTypes": ["Label"]
+    },
+    {
+      "id": "yovSxyKnIa-0",
+      "image": "images/osworld-g-hard/yovSxyKnIa.png",
+      "size": [1920, 1080],
+      "instruction": "Place the cursor immediately after the number \"1\" in the JSON file opened in the text editor window.",
+      "bbox": [423.7, 313.5, 430.9, 330.3],
+      "guiTypes": ["Label"]
+    },
+    {
+      "id": "IIUBVIO06D-4",
+      "image": "images/osworld-g-hard/IIUBVIO06D.png",
+      "size": [1920, 1080],
+      "instruction": "Move your mouse to the zoom control bar (the horizontal or vertical line that lets you make things bigger or smaller on your screen), find the point that's about 30% of the way from the minimum end, and press the left mouse button once.",
+      "bbox": [1781.7, 1060.3, 1788.8, 1078.8],
+      "guiTypes": ["Slider"]
+    },
+    {
+      "id": "4NVKY1C69O-1",
+      "image": "images/osworld-g-hard/4NVKY1C69O.png",
+      "size": [1920, 1080],
+      "instruction": "Click the 'x' button to close the opened settings on the right side of the application",
+      "bbox": [1447, 292.4, 1458.9, 303.7],
+      "guiTypes": ["Icon", "Label"]
+    },
+    {
+      "id": "0ombUjVVAI-0",
+      "image": "images/osworld-g-hard/0ombUjVVAI.png",
+      "size": [1280, 720],
+      "instruction": "Increase the value in the 'Spacing' field in the 'Brush' section on the right sidebar of the GIMP window by click on the up arrow on the right side of the field.",
+      "bbox": [1259, 367.6, 1272.2, 378.1],
+      "guiTypes": ["Label", "Stepper"]
+    },
+    {
+      "id": "2TeQ48aM48-3",
+      "image": "images/osworld-g-hard/2TeQ48aM48.png",
+      "size": [1920, 1080],
+      "instruction": "The start point to click and drag from the beginning of the user's information 'user@user-virtual-machine' in the Terminal window.",
+      "bbox": [120.1, 127.7, 129.6, 142.8],
+      "guiTypes": ["Label"]
+    },
+    {
+      "id": "LKmqKFROXk-2",
+      "image": "images/osworld-g-hard/LKmqKFROXk.png",
+      "size": [1280, 720],
+      "instruction": "Click the 'X' button in the update notification popup at the bottom right corner of the Visual Studio Code window.",
+      "bbox": [1242.5, 616, 1253.9, 628.8],
+      "guiTypes": ["Icon", "Button", "Banner/Notification"]
+    },
+    {
+      "id": "KBF8QQ7CCW-1",
+      "image": "images/osworld-g-hard/KBF8QQ7CCW.png",
+      "size": [1920, 1080],
+      "instruction": "Move your mouse to the bottom right corner of your screen where you'll find a horizontal line or bar (this is the zoom slider). Find the point that's about 70% of the way from the left end to the right end of this slider, and press the left mouse button once.",
+      "bbox": [1821.6, 1061.7, 1830.1, 1078.8],
+      "guiTypes": ["Slider"]
+    },
+    {
+      "id": "R5CJC9VSAF-3",
+      "image": "images/osworld-g-hard/R5CJC9VSAF.png",
+      "size": [1920, 1080],
+      "instruction": "Look at the middle-left portion of the screen where you'll see a colorful chart with many vertical colored bars. Find the bottom right corner of this chart, where there should be a small square or dot.",
+      "bbox": [889.9, 600.1, 900.2, 615.5],
+      "guiTypes": ["Image"]
+    },
+    {
+      "id": "5NVELD6PT4-0",
+      "image": "images/osworld-g-hard/5NVELD6PT4.png",
+      "size": [1920, 1080],
+      "instruction": "Click the letter \"t\" in the word \"virtual\" in the terminal window.",
+      "bbox": [188.2, 115.3, 196.6, 135.2],
+      "guiTypes": ["Label"]
+    },
+    {
+      "id": "5Q21KgN00f-0",
+      "image": "images/osworld-g-hard/5Q21KgN00f.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"X\" button on the \"Add-ons Manager\" tab in Mozilla Thunderbird to close it.",
+      "bbox": [595.1, 122.6, 608.8, 135.3],
+      "guiTypes": ["Tab", "Button", "Icon"]
+    },
+    {
+      "id": "X0E85ITYFJ-0",
+      "image": "images/osworld-g-hard/X0E85ITYFJ.png",
+      "size": [1920, 1080],
+      "instruction": "Look at the bottom left corner of your screen and find the word \"Preview\". To the left of this word, there's a small square (this is likely a checkbox). Move your mouse pointer to this small square and press the left mouse button once.",
+      "bbox": [243.6, 889, 256.4, 904.6],
+      "guiTypes": ["Dropdown Menu", "Checkbox", "Label"]
+    },
+    {
+      "id": "Ak6Dn4Q3D8-0",
+      "image": "images/osworld-g-hard/Ak6Dn4Q3D8.png",
+      "size": [1280, 720],
+      "instruction": "Click the start point (on the most left side) in the VLC media player's control bar to replay from the beginning.",
+      "bbox": [126.1, 667.1, 138.1, 684.2],
+      "guiTypes": ["Slider"]
+    },
+    {
+      "id": "5TLJMXTVRF-2",
+      "image": "images/osworld-g-hard/5TLJMXTVRF.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the downward-pointing triangle beside a button showing a capital 'A' with a red underline in the upper toolbar",
+      "bbox": [561, 138.1, 573.7, 159.1],
+      "guiTypes": ["Dropdown Menu", "Toolbar"]
+    },
+    {
+      "id": "CFCohPPz5C-1",
+      "image": "images/osworld-g-hard/CFCohPPz5C.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the full stop \".\" after the text \"Best viewed zoomed in\" on the bottom of the figure",
+      "bbox": [897.9, 960.2, 910.9, 983.7],
+      "guiTypes": ["Label", "Image"]
+    },
+    {
+      "id": "YEDiHTZ1TV-0",
+      "image": "images/osworld-g-hard/YEDiHTZ1TV.png",
+      "size": [1280, 720],
+      "instruction": "Click on the third dot from the left in the password field of the \"Authentication Required\" popup.",
+      "bbox": [520.2, 434.8, 533.6, 449.4],
+      "guiTypes": ["Text Field/Input Box"]
+    },
+    {
+      "id": "F3Tq2CIYu2-0",
+      "image": "images/osworld-g-hard/F3Tq2CIYu2.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"X\" button at the top-right corner of the pop-up window in the browser.",
+      "bbox": [1047.1, 343.2, 1061.2, 357.1],
+      "guiTypes": ["Icon", "Dialog/Modal"]
+    }
+  ]
+}

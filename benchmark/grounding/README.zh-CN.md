@@ -11,10 +11,16 @@
 `[x1, y1, x2, y2]` 像素坐标。原来的 5 个手绘 SVG 样例保留在 `manifest.pilot.json`，
 用于快速 schema 冒烟测试，不计入 20 题成绩。
 
+`manifest.hard.json` 是同一固定提交下互不重叠的 20 题 hard tier：每张未使用截图取一个
+目标，最小边 6–16 px、面积约 80–305 px²（面积中位数 146.06 px²，开发集为 836.35 px²）。
+覆盖文本光标位置、滑块端点、表格单元格角点、极小关闭按钮、复选框与密集工具栏。使用
+`--manifest benchmark/grounding/manifest.hard.json` 运行。
+
 ```bash
 node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
 node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high --image-tools --manifest benchmark/grounding/manifest.hard.json
 node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
 node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```

@@ -592,6 +592,18 @@
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
 
+### 2026-12-22 —— Grounding hard tier 用 20 道极小目标题打破饱和
+
+- **目标 / 假设：** 20 题开发集在 `--image-tools` 下达到 20/20 后继续调优已缺乏信号。建立一个互不重叠的 hard tier，覆盖 6–16 px 目标、光标/滑块/角点语义和密集工具栏，应能暴露开发集不再能捕获的精度与控件选择失败。
+- **取舍：** [Grounding hard tier 用独立 manifest 增加极小目标题](../architecture/trade-offs.zh-CN.md#2026-12-22--grounding-hard-tier-用独立-manifest-增加极小目标题)。
+- **变更：** 新增 `benchmark/grounding/manifest.hard.json` 及 `benchmark/grounding/images/osworld-g-hard/` 下 20 张来自固定 OSWorld-G 提交 `daa6bd8e0e629f0917ad2984df930bf0bd967540` 的截图。每张未使用截图只取一个 bbox，最小边 6–16 px、面积约 80–305 px²（面积中位数 146.06 px²、最小边中位数 10.4 px；开发集为 836.35 px²、24.15 px）。更新 `benchmark/grounding/NOTICE.md`、grounding 双语 README、根 benchmark 双语 README 与领域测试，检查 20 题互不重叠、PNG 尺寸、bbox 合法性和目标尺寸差异。`benchmark/grounding/run.mjs` 现在把 `manifest.split` 写入结果。
+- **Eval：** 确定性检查 `node --experimental-strip-types --test test/benchmark-domains.test.ts test/bilingual-documentation.test.ts` → **14/14**；`npm run typecheck` 通过。
+- **Benchmark run —— hard tier 基线：** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --manifest benchmark/grounding/manifest.hard.json --out benchmark/results/grounding`；Magpie `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，强度 `high`，Provider 默认 temperature/seed；数据集 `clone-grounding-hard` 版本 `2026-12-22.osworld-g.hard.20`，split `hard`，20 题，repeat 2，闭区间落框 hit@1，Wilson 95%，pass^k 一致性；`imageTools=true`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T03-30-46-292Z.json`。**hit@1 13/20（65%，95% CI 0.433–0.819）**，尝试级 **25/40（62.5%，CI 0.470–0.758）**，格式 **40/40**，全过率 **55%**，方差 **0.197**，`toolCallRate` **100%**，平均工具调用 **1.675** 次，工具错误 **1**，平均耗时 **16,781 ms**，p50 **8,238 ms**。失败集中在 3–17 px 坐标偏差和控件选择（`yqO1Wx47wE-0`、`DDWOR3T8WC-0`、`o8viNr8L1u-0`、`yovSxyKnIa-0`、`KBF8QQ7CCW-1`、`Ak6Dn4Q3D8-0`）；`UWWK2JG13A-2`、`R5CJC9VSAF-3`、`5NVELD6PT4-0` 各有一次尝试未命中。
+- **执行链路：** 拉取 564 题/251 张图的 OSWorld-G 标注快照并稀疏克隆固定仓库；筛选 216 张未使用、带 bbox 的候选，按归一化目标面积排序，选出 20 张最小边 6–16 px 的不同截图。从固定提交复制 20 张 PNG，生成 `[x,y,x+w,y+h]` bbox，并用脚本校验尺寸、bbox 与上游一致性。先跑 repeat=1 试验（13/20），再跑 repeat=2 正式基线（见上）；40 次尝试约耗时 12 分钟，部分推理/工具循环达到 20–120 秒。本条目没有改变模型 prompt 或工具行为，属于评测层新增，不作为优化收益主张。
+- **优点：** 该 tier 立即暴露了开发集 20/20 掩盖的失败，使用固定提交下的真实上游截图与标注，与开发集互不重叠，并为后续精度优化提供可重复基线。
+- **缺点 / 下次：** 部分题接近视觉点击精度边界且方差较大（`5NVELD6PT4-0#2` 仅偏 0.4 px）；长尾尝试可能超过 80 秒。后续应针对裁剪/精度链路优化，而不是放宽标注框；滑块/控件措辞若有歧义，应先回到上游核对再修改。
+- **推翻条件：** 见取舍条目；只有证明题目存在歧义或不可解时才替换，并继续保持该 tier 与开发集分离。
+
 ### 2026-12-22 —— 内存内 `view_image` 裁剪把 OSWorld-G grounding 从 11/20 提升到 20/20
 
 - **目标 / 假设：** 在不放宽基准、不授予文件系统能力的前提下提高 Clone AI 的 grounding 通过率。短提示下 1920×1080 截图约只占 1,030 个 prompt token，16–32 px 图标小于一个视觉单元；放大局部裁剪应能给模型足够细节，同时明确保留原图坐标。
