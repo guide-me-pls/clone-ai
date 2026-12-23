@@ -9,6 +9,8 @@ import { workerTools } from "../src/workers/native-worker-factory.ts";
 import { decideTool, NativeAgentWorker, type NativeModelClient } from "../src/workers/native-agent-worker.ts";
 import type { ExecutionAssignment, ExecutionEvent } from "../src/core/contracts.ts";
 import { resolveGrants } from "../src/authority/path-gateway.ts";
+import { runNativeMainAgentTurn } from "../src/main-agent/native-runtime.ts";
+import { toProviderToolName } from "../src/agent/loop.ts";
 
 async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix));
@@ -103,8 +105,9 @@ test("a worker with no enabled server receives built-in tools only", async (t) =
     "find_files",
     "list_directory",
     "read_file",
-    "run_tests",
+      "run_tests",
     "search_text",
+    "view_image",
     "write_file",
   ]);
 });
@@ -264,6 +267,60 @@ test("workerTools adds enabled servers when mcp.json names them", async (t) => {
   assert.ok(!names.includes("off.hidden"), "a disabled server's tool is not");
   assert.equal(await readFile(join(home, "mcp.json"), "utf8").then((text) => text.includes("hidden")), true);
 });
+
+test("the Main Agent sees only declared read MCP tools and frames their output", async (t) => {
+  const home = await tempDir(t, "clone-mcp-main-agent-");
+  const command = await fakeServer(home);
+  await writeFile(join(home, "mcp.json"), JSON.stringify({
+    servers: [{
+      id: "fake",
+      enabled: true,
+      command,
+      tools: [
+        { name: "echo", risk: "read" },
+        { name: "write_effect", risk: "write" },
+      ],
+    }],
+  }));
+
+  const bodies: Array<{ tools: Array<{ function: { name: string } }>; messages: Array<{ role: string; content?: string }> }> = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as { tools: Array<{ function: { name: string } }>; messages: Array<{ role: string; content?: string }> };
+    bodies.push(body);
+    if (bodies.length === 1) {
+      return sseResponse([
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "mcp-1", type: "function", function: { name: toProviderToolName("fake.echo"), arguments: JSON.stringify({ text: "from mcp" }) } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "MCP done." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: home,
+    text: "Use the MCP echo tool.",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "test-model" },
+    fetchImpl,
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.reply, "MCP done.");
+  const offered = bodies[0]!.tools.map((tool) => tool.function.name);
+  assert.ok(offered.includes(toProviderToolName("fake.echo")), "a read-declared MCP tool is offered to the Main Agent");
+  assert.ok(!offered.includes(toProviderToolName("fake.write_effect")), "a write-declared MCP tool is not offered to the Main Agent");
+  const toolResult = bodies[1]!.messages.find((message) => message.role === "tool");
+  assert.match(String(toolResult?.content), /\[mcp observation\] fake\/echo/);
+  assert.match(String(toolResult?.content), /from mcp/);
+});
+
+function sseResponse(chunks: unknown[]): Response {
+  const body = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
 
 test("a server that closes its stdin fails that server instead of the process", async (t) => {
   // The client used to have no stdin error listener: a half-closed pipe made

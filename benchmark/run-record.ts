@@ -249,14 +249,22 @@ export async function loadRunRecord(path: string): Promise<RunRecord> {
  * List every reason the two files cannot be compared. Empty means they can.
  * 列出两份文件不能比较的全部原因。为空表示可以比较。
  */
-export function compatibilityReasons(baseline: RunRecord, run: RunRecord, baselinePath = "baseline"): string[] {
+export function compatibilityReasons(
+  baseline: RunRecord,
+  run: RunRecord,
+  baselinePath = "baseline",
+  options: { allowDifferentModel?: boolean } = {},
+): string[] {
   const reasons: string[] = [];
   if (baseline.taskSetVersion === undefined) reasons.push(`${baselinePath} predates the run record and has no taskSetVersion.`);
   else if (baseline.taskSetVersion !== run.taskSetVersion) {
     reasons.push(`taskSetVersion differs: baseline ${baseline.taskSetVersion}, run ${run.taskSetVersion}.`);
   }
   if (baseline.repeat === undefined) reasons.push(`${baselinePath} predates the run record and has no repeat count.`);
-  else if (baseline.repeat !== run.repeat) {
+  else if (!Number.isInteger(baseline.repeat) || baseline.repeat < 1) reasons.push(`baseline repeat must be a positive integer, got ${String(baseline.repeat)}.`);
+  if (run.repeat === undefined) reasons.push("run record has no repeat count.");
+  else if (!Number.isInteger(run.repeat) || run.repeat < 1) reasons.push(`run repeat must be a positive integer, got ${String(run.repeat)}.`);
+  if (baseline.repeat !== undefined && run.repeat !== undefined && baseline.repeat !== run.repeat) {
     reasons.push(`repeat differs: baseline ${baseline.repeat}, run ${run.repeat}.`);
   }
   const baselineIds = new Set(baseline.records.map((record) => record.taskId));
@@ -268,11 +276,50 @@ export function compatibilityReasons(baseline: RunRecord, run: RunRecord, baseli
       `tasks differ: only in baseline [${onlyBaseline.join(", ")}], only in run [${onlyRun.join(", ")}].`,
     );
   }
+  // Two models are two systems: a paired difference over them measures the
+  // models, not a change in this one. The same holds for the sampling that
+  // was actually sent — `max` and `low` effort on one model are different
+  // systems too. `--allow-different-model` names the one intended use and
+  // leaves the decision to the reader.
+  // 两个模型是两套系统：在它们之上算出的配对差测的是模型，而不是本系统的变化。实际发送的
+  // 采样参数同理——同一模型上的 `max` 与 `low` 强度也是两套系统。
+  // `--allow-different-model` 点名唯一的正当用途，把判定留给读者。
+  if (options.allowDifferentModel !== true) {
+    if (baseline.model !== run.model) {
+      reasons.push(`model differs: baseline ${baseline.model}, run ${run.model}. Pass --allow-different-model to compare two models.`);
+    }
+    for (const field of ["effort", "temperature", "seed"] as const) {
+      const baselineValue = baseline[field];
+      const runValue = run[field];
+      if (baselineValue === undefined) {
+        reasons.push(`${baselinePath} predates the run record and has no ${field}; it cannot gate a change.`);
+      } else if (runValue !== undefined && baselineValue !== runValue) {
+        reasons.push(`${field} differs: baseline ${baselineValue}, run ${runValue}. Pass --allow-different-model to compare two models.`);
+      }
+    }
+  }
+  if (onlyBaseline.length === 0 && onlyRun.length === 0) {
+    if (baseline.repeat !== undefined && Number.isInteger(baseline.repeat) && baseline.repeat > 0) {
+      for (const rate of taskRates(baseline.records)) {
+        if (rate.samples !== baseline.repeat) reasons.push(`baseline task ${rate.taskId} has ${rate.samples} samples, expected ${baseline.repeat}.`);
+      }
+    }
+    if (run.repeat !== undefined && Number.isInteger(run.repeat) && run.repeat > 0) {
+      for (const rate of taskRates(run.records)) {
+        if (rate.samples !== run.repeat) reasons.push(`run task ${rate.taskId} has ${rate.samples} samples, expected ${run.repeat}.`);
+      }
+    }
+  }
   return reasons;
 }
 
-export function checkCompatible(baseline: RunRecord, run: RunRecord, baselinePath = "baseline"): void {
-  const reasons = compatibilityReasons(baseline, run, baselinePath);
+export function checkCompatible(
+  baseline: RunRecord,
+  run: RunRecord,
+  baselinePath = "baseline",
+  options: { allowDifferentModel?: boolean } = {},
+): void {
+  const reasons = compatibilityReasons(baseline, run, baselinePath, options);
   if (reasons.length > 0) throw new IncompatibleRunError(reasons);
 }
 

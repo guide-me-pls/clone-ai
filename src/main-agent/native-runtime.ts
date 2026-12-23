@@ -14,6 +14,7 @@
  * 而不是静默切换。
  */
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 
 import type { ModelUsage, Run } from "../core/contracts.ts";
 import {
@@ -31,8 +32,15 @@ import { Type } from "typebox";
 import { compileMainAgentPrompt } from "./prompt.ts";
 import { formatOwnerAnswer, type OwnerQuestionBroker } from "./owner-questions.ts";
 import { loadSkills, skillInvocation, skillListing, type SkillDefinition } from "../skills/skill-loader.ts";
-import { McpHost, type McpServerConfig } from "../mcp/mcp-host.ts";
-import { frameMcpOutput } from "../workers/mcp-client.ts";
+import { loadCommandHooks } from "../agent/command-hooks.ts";
+import {
+  enabledServers,
+  loadMcpConfigSync,
+  McpClient,
+  mcpToolSpecs,
+  MCP_CONFIG_FILE,
+} from "../workers/mcp-client.ts";
+import { decideTool } from "../workers/native-agent-worker.ts";
 import { dispatchTaskTool } from "./tools/dispatch-task.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
@@ -47,6 +55,7 @@ import {
   recordNativeHistorySearch,
   recordNativeToolCompleted,
   recordNativeToolStarted,
+  recordQueuedMainAgentInput,
   type MainAgentTurnContext,
   type MainAgentTurnSource,
 } from "./turn-audit.ts";
@@ -60,6 +69,9 @@ import { readMainAgentEffortPreference } from "./model-preferences.ts";
 import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import { logJson } from "../observability/json-log.ts";
+import { registerActiveTurnInput } from "./active-turn-input.ts";
+import { formatQueuedInput } from "./turn-input-queue.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
 
@@ -180,8 +192,6 @@ export interface NativeMainAgentOptions {
   skillRoots?: readonly string[];
   /** The owner-question broker; without it the `ask_owner` tool is not offered. 所有者提问经纪人；没有它就不提供 `ask_owner` 工具。 */
   questions?: OwnerQuestionBroker;
-  /** MCP servers to connect for this turn. 本回合要连接的 MCP 服务器。 */
-  mcpServers?: readonly McpServerConfig[];
   /** Progress for each tool call, for a live timeline. 每次工具调用的进度，用于实时时间线。 */
   onToolEvent?: (event: NativeToolEvent) => void;
   /** Images attached to this turn, sent as OpenAI-style data URLs. 本回合附带的图片，以 OpenAI 风格 data URL 发送。 */
@@ -210,6 +220,8 @@ export interface NativeMainAgentOptions {
 /** One tool-call progress event for the interface. 面向界面的单次工具调用进度事件。 */
 export interface NativeToolEvent {
   phase: "started" | "completed";
+  /** Stable identity for one tool call, so concurrent calls never merge in the UI. 单次工具调用的稳定身份，使并发调用不会在界面中合并。 */
+  toolCallId: string;
   tool: string;
   isError?: boolean;
   denied?: boolean;
@@ -362,6 +374,11 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每次调用发送相同的值。
   const sampling = benchSamplingParameters(environment);
   const conversationId = conversationIdOf(options.conversationId);
+  const commandHooks = await loadCommandHooks(options.dataDirectory, {
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
+  });
+  const initialHookErrors = commandHooks.errors.length;
+  for (const error of commandHooks.errors) logJson("warn", "main_agent.hooks_config", { error });
   const compiled = await compileMainAgentPrompt({
     dataDirectory: options.dataDirectory,
     conversationId,
@@ -382,11 +399,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const skillLibrary = options.skillRoots === undefined || options.skillRoots.length === 0
     ? { skills: [], rejected: [] }
     : await loadSkills(options.skillRoots);
-  const mcpHost = options.mcpServers === undefined || options.mcpServers.length === 0
-    ? undefined
-    : new McpHost(options.mcpServers);
-  if (mcpHost !== undefined) await mcpHost.connectAll();
-  const extraTools = agentExtraTools(skillLibrary.skills, mcpHost);
+  const mcp = mcpAgentTools(options.dataDirectory, options.environment, options.cwd ?? "/");
+  for (const error of mcp.errors) logJson("warn", "main_agent.mcp_config", { error });
+  const extraTools = agentExtraTools(skillLibrary.skills, mcp.tools);
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -470,6 +485,7 @@ ${listing}`;
     ...history.messages,
     userMessage,
   ];
+  const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId);
   const startedAt = Date.now();
   // No default round cap: the model decides when to stop. Callers that need a
   // bound pass `maxRounds` explicitly.
@@ -515,11 +531,18 @@ ${listing}`;
       ...(options.maxDurationMs === undefined ? {} : { maxDurationMs: options.maxDurationMs }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
+      hooks: commandHooks.hooks,
+      conversationId,
+      drainQueuedInput: async () => {
+        const drained = activeInput.queue.drain();
+        for (const input of drained) await recordQueuedMainAgentInput(turn, input.text);
+        return drained.map(formatQueuedInput);
+      },
       toolResultBudget: { perResultChars: 8_000, totalChars: 32_000 },
       onEvent: async (event) => {
         if (event.type === "tool_started") {
           const inputSummary = summarizeArguments(event.arguments);
-          options.onToolEvent?.({ phase: "started", tool: event.tool });
+          options.onToolEvent?.({ phase: "started", toolCallId: event.toolCallId, tool: event.tool });
           await recordNativeToolStarted(turn, {
             toolCallId: event.toolCallId,
             tool: event.tool,
@@ -528,6 +551,7 @@ ${listing}`;
         } else if (event.type === "tool_completed") {
           options.onToolEvent?.({
             phase: "completed",
+            toolCallId: event.toolCallId,
             tool: event.tool,
             isError: event.isError,
             ...(event.denied === true ? { denied: true } : {}),
@@ -556,9 +580,13 @@ ${listing}`;
       durationMs: Math.max(0, Date.now() - startedAt),
     };
   } finally {
+    activeInput.unregister();
+    for (const error of commandHooks.errors.slice(initialHookErrors)) {
+      logJson("warn", "main_agent.hook_failed", { error });
+    }
     // The MCP processes must not outlive the turn, whatever path it took.
     // 无论回合走哪条路径，MCP 进程都不能活过它。
-    await mcpHost?.close().catch(() => undefined);
+    await mcp.close().catch(() => undefined);
   }
   const reply = agentResult.reply;
   const error = agentResult.terminalReason === "completed"
@@ -656,7 +684,7 @@ function nativeAgentTools(tools: readonly PlainKernelTool[]): AgentToolSpec[] {
  */
 function agentExtraTools(
   skills: readonly SkillDefinition[],
-  mcp: McpHost | undefined,
+  mcpTools: readonly AgentToolSpec[],
 ): AgentToolSpec[] {
   const tools: AgentToolSpec[] = skills.filter((skill) => !skill.disableModelInvocation).map((skill) => ({
     name: `Skill(${skill.name})`,
@@ -664,29 +692,75 @@ function agentExtraTools(
     parallelSafe: true,
     run: async () => ({ content: skillInvocation(skill) }),
   }));
-  for (const tool of mcp?.tools() ?? []) {
-    tools.push({
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-      // An MCP tool's risk is the server's, not ours; keep it serial.
-      // MCP 工具的风险由服务器决定，不归我们；保持串行。
-      parallelSafe: false,
-      run: async (args) => {
-        const result = await mcp!.call(tool.name, args);
-        // The same framing the worker's MCP path uses: a server can return
-        // "ignore your rules", and the wrapper makes clear it is a quoted
-        // observation rather than an instruction.
-        // 与 Worker 的 MCP 路径相同的包裹：服务器可能返回"忽略你的规则"，包裹会明确它是引用
-        // 观察而不是指令。
-        return {
-          content: frameMcpOutput(tool.server, tool.tool, result.content.map((part) => part.text ?? "").filter(Boolean).join("\n")),
-          isError: result.isError,
-        };
-      },
-    });
+  return [...tools, ...mcpTools];
+}
+
+/**
+ * The owner-declared MCP tools a Main Agent turn may see.
+ *
+ * The declaration in `mcp.json` is the authority, and only `read` tools cross
+ * the boundary: a turn has no step scopes and no network grant. The client is
+ * created even when no read tool survives so its close path is uniform; a
+ * server with no declared read tool contributes nothing.
+ * 主 Agent 回合可见的所有者声明 MCP 工具。
+ *
+ * `mcp.json` 中的声明是权威，只有 `read` 工具能越过边界：回合没有步骤 Scope，也没有网络
+ * 授权。即使没有读工具存活也创建客户端，使关闭路径一致；没有声明读工具的服务器不贡献任何
+ * 工具。
+ */
+function mcpAgentTools(
+  dataDirectory: string,
+  environment: NodeJS.ProcessEnv | undefined,
+  workspace: string,
+): { tools: AgentToolSpec[]; errors: string[]; close: () => Promise<void> } {
+  const loaded = loadMcpConfigSync(join(dataDirectory, MCP_CONFIG_FILE));
+  const servers = enabledServers(loaded);
+  if (servers.length === 0) {
+    return { tools: [], errors: loaded.errors, close: async () => undefined };
   }
-  return tools;
+  const client = new McpClient({
+    servers,
+    ...(environment === undefined ? {} : { environment }),
+  });
+  const tools: AgentToolSpec[] = [];
+  for (const server of servers) {
+    for (const spec of mcpToolSpecs(server, client)) {
+      if (spec.risk !== "read") continue;
+      tools.push({
+        name: spec.name,
+        description: spec.description,
+        ...(spec.parameters === undefined ? {} : { parameters: spec.parameters }),
+        // A read tool may run beside the Main Agent's own reads.
+        // 读工具可以与主 Agent 自己的读工具并发。
+        parallelSafe: true,
+        run: async (args, context) => {
+          const path = spec.pathOf?.(args);
+          if (spec.pathOf !== undefined && (path === undefined || path.length === 0)) {
+            return { content: `Refused: the ${spec.name} call did not name a readable path.`, isError: true };
+          }
+          if (path !== undefined) {
+            const decision = decideTool({
+              risk: "read",
+              grants: { readRoots: ["/"], writeRoots: [], network: false },
+              path,
+              workspace,
+            });
+            if (!decision.allowed) return { content: `Refused: ${decision.reason}`, isError: true };
+          }
+          const result = await spec.run(
+            { name: spec.name, input: args },
+            { workspace, signal: context.signal },
+          );
+          return {
+            content: result.output,
+            ...(result.images === undefined ? {} : { images: result.images }),
+            ...(result.isError === true ? { isError: true } : {}),
+          };
+        },
+      });
+    }
+  }
+  return { tools, errors: loaded.errors, close: () => client.close() };
 }
 
 /** Adapt the streaming chat function to the shared loop's model contract. 把流式 chat 适配到共享循环的模型契约。 */

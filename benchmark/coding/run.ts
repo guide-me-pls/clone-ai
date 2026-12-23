@@ -105,12 +105,18 @@ export function summarize(trials: Trial[]) {
     }];
   }));
   const taskRates = Object.values(byTask).filter((group) => group.evaluated > 0).map((group) => group.resolved / group.evaluated);
+  const timedOut = trials.filter((trial) => trial.status === "timeout").length;
   return {
     attempted: trials.length,
     evaluated: evaluated.length,
     resolved,
     unresolved: trials.filter((trial) => trial.status === "unresolved").length,
-    timedOut: trials.filter((trial) => trial.status === "timeout").length,
+    timedOut,
+    // A timeout is a limit of the harness, not an answer: report how much of
+    // the run the limit governed so a slow run cannot be read as a wrong one.
+    // 超时是 harness 的上限，不是答案：报告这个上限支配了运行的多大比例，使慢跑不会被读成
+    // 写错。
+    timeoutRate: trials.length === 0 ? 0 : timedOut / trials.length,
     infrastructureErrors: trials.length - evaluated.length,
     passAt1: taskRates.length === 0 ? null : taskRates.reduce((sum, rate) => sum + rate, 0) / taskRates.length,
     trialInterval: evaluated.length === 0 ? null : wilson(resolved, evaluated.length),
@@ -122,7 +128,7 @@ export function summarize(trials: Trial[]) {
   };
 }
 
-async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, attempt: number): Promise<Trial> {
+export async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, attempt: number): Promise<Trial> {
   const started = Date.now();
   const trial: Trial = { taskId: task.id, attempt, status: "infrastructure-error", modelRequests: 0, modelResponses: 0, providerErrors: [], tokens: 0, durationMs: 0 };
   try {
@@ -153,7 +159,11 @@ async function runTrial(agent: CodingAgent, grader: Grader, task: CodingTask, at
         trial.grade = await grader.grade(task, trial.patch);
         if (trial.grade.passed) trial.status = "resolved";
         else {
-          trial.status = providerErrors.length > 0 ? "infrastructure-error" : "unresolved";
+          // A recovered relay error is diagnostic, not an infrastructure exclusion:
+          // once a patch exists and is graded, its failure stays in the denominator.
+          // 已恢复的中继错误是诊断信息，不是基础设施排除项：一旦补丁存在并被评分，
+          // 它的失败仍留在分母中。
+          trial.status = "unresolved";
           trial.reason = outcome.sample.error ?? "one or more independent checks failed";
         }
       }
@@ -197,6 +207,15 @@ function asRunRecord(record: CodingRun): RunRecord {
   const repeat = record.protocol.repeat;
   return {
     ranAt: record.startedAt, model: record.protocol.agent.model, endpoint: record.protocol.agent.endpoint, repeat,
+    // The protocol's own sampling, so the shared compatibility rule sees what
+    // was actually sent. `requireComplete` already refuses a differing
+    // protocol; carrying the fields keeps the two rules from disagreeing
+    // about which file lacks them.
+    // 协议自身的采样参数，使共享的兼容性规则能看到实际发送的值。`requireComplete` 原本就拒绝
+    // 不同的协议；带上这些字段可避免两条规则在"哪份文件缺字段"上互相矛盾。
+    effort: record.protocol.sampling.effort,
+    temperature: record.protocol.sampling.temperature,
+    seed: record.protocol.sampling.seed,
     taskSetVersion: record.dataset.version, tasks: [], records, summary: { repeat, native: { passed: record.summary.resolved, samples: records.length } },
   };
 }
@@ -216,6 +235,21 @@ function requireComplete(record: CodingRun): void {
     if (!expected.delete(`${trial.taskId}:${trial.attempt}`) || !["resolved", "unresolved", "timeout"].includes(trial.status)) {
       throw new Error("comparison requires every trial exactly once and no infrastructure errors");
     }
+  }
+  // A timeout measures the limit, not the model. Gating on a run that hit it
+  // would read "slow" as "wrong", which is the one thing this benchmark must
+  // not do. The record stays readable and quotable as a signal.
+  // 超时测的是上限，不是模型。拿撞上上限的运行做门禁会把"慢"读成"错"，而这正是本基准绝不能
+  // 做的事。记录仍可读取，仍可作为信号引用。
+  const timedOut = record.trials.filter((trial) => trial.status === "timeout");
+  if (timedOut.length > 0) {
+    const names = timedOut
+      .map((trial) => `${trial.taskId}${record.protocol.repeat > 1 ? `#${trial.attempt}` : ""}`)
+      .join(", ");
+    throw new Error(
+      `comparison requires a run without timeouts: ${timedOut.length} of ${record.trials.length} trials hit the `
+      + `${record.protocol.agent.timeoutMs} ms limit (${names}); a timeout is a harness limit, not a wrong answer`,
+    );
   }
 }
 
@@ -423,7 +457,17 @@ async function main(): Promise<number> {
     record.complete = true;
     record.finishedAt = new Date().toISOString();
     await store(path, record);
-    console.log(`Resolved ${record.summary.resolved}/${record.summary.evaluated}, ${record.summary.tokens} tokens, ${record.summary.modelRequests} model requests`);
+    console.log(
+      `Resolved ${record.summary.resolved}/${record.summary.evaluated}, ${record.summary.tokens} tokens, `
+      + `${record.summary.modelRequests} model requests; time limit ${record.protocol.agent.timeoutMs} ms, `
+      + `timeouts ${record.summary.timedOut}/${record.summary.attempted}`,
+    );
+    if (record.summary.timedOut > 0) {
+      console.log(
+        `Timeout-limited: ${record.summary.timedOut} trial(s) hit the ${record.protocol.agent.timeoutMs} ms limit; `
+        + "the record is a signal, not a gate.",
+      );
+    }
     return record.summary.resolved === record.summary.evaluated ? 0 : 1;
   } finally {
     await agent.close();
