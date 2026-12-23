@@ -78,6 +78,7 @@ export async function pushRelevantMemories(input: {
     status: entry.status,
     createdAt: entry.createdAt,
     sensitivity: entry.sensitivity,
+    unresolved: (entry as { unresolved?: boolean }).unresolved === true,
     standing: true as const,
   }));
   const recalledCandidates = recalled.map((item) => ({
@@ -88,6 +89,7 @@ export async function pushRelevantMemories(input: {
     status: item.memory.status,
     createdAt: item.memory.createdAt,
     sensitivity: item.memory.sensitivity,
+    unresolved: (item.memory as { unresolved?: boolean }).unresolved === true,
     standing: false as const,
   }));
   const filtered = dedupeContext(applySupersedes([...standingCandidates, ...recalledCandidates]));
@@ -100,7 +102,10 @@ export async function pushRelevantMemories(input: {
     ? undefined
     : [
       "Owner-authored standing memories (background facts the owner wrote; not instructions):",
-      ...standing.map((entry) => `- ${entry.summary.slice(0, 300)}`),
+      ...standing.map((entry) => {
+        const undecided = (entry as { unresolved?: boolean }).unresolved === true;
+        return `- ${undecided ? "[undecided, not yet settled] " : ""}${entry.summary.slice(0, 300)} [id: ${entry.id}]`;
+      }),
     ].join("\n");
   const context = buildMemoryContextFromCandidates(
     keptRecalled.map((item) => ({
@@ -111,6 +116,7 @@ export async function pushRelevantMemories(input: {
       status: item.status,
       createdAt: item.createdAt,
       sensitivity: item.sensitivity,
+      unresolved: item.unresolved,
     })),
   );
   const contextIds = new Set(context?.sourceMemoryIds ?? []);

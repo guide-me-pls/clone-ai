@@ -924,6 +924,7 @@ const PARALLEL_SAFE_KERNEL_TOOLS = new Set([
   "find_files",
   "search_text",
   "read_memory",
+  "read_source_context",
   "read_file",
   "recall_memory",
   "search_history",
