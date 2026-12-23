@@ -51,7 +51,8 @@ interface ParsedPng {
   idat: Buffer[];
 }
 
-interface DecodedRgba {
+/** Decoded RGBA pixels for read-only image analysis. 只读图片分析使用的 RGBA 像素。 */
+export interface DecodedPng {
   width: number;
   height: number;
   rgba: Buffer;
@@ -219,7 +220,8 @@ function paeth(left: number, up: number, upperLeft: number): number {
   return upperLeft;
 }
 
-function decodePng(base64: string): DecodedRgba {
+/** Decode a validated in-memory PNG into RGBA pixels. 把已校验的内存 PNG 解码为 RGBA 像素。 */
+export function decodePng(base64: string): DecodedPng {
   const parsed = parsePng(base64);
   const channels = channelsForColorType(parsed.colorType);
   const stride = parsed.width * channels;

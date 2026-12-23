@@ -13241,6 +13241,34 @@ header interpolation unreliable. Remove the final-point guard if a legitimate
 request needs two deterministic points from one attached image; that needs an
 explicit multi-target contract instead of silently reopening the point.
 
+## 2026-12-22 — Narrow vertical handles use deterministic pixel geometry
+
+**Decision.** Add a read-only `vertical_handle_point` tool over in-memory PNG
+pixels. It detects connected low-saturation gray components with narrow/tall
+geometry, high density and a light adjacent background, ranks them by the
+direction named in the instruction, and preflights only explicit collapse,
+expand, tool-menu or auto-scroll requests when one strong candidate exists.
+
+**Evidence.** Brutal grounding is 17/20. The three stable misses are all narrow
+vertical handles: two 7×73 px panel chevrons and one 5×33 px menu auto-scroll
+strip. The model repeatedly returns a top-right window close control or menu
+content instead. OCR does not see the white chevron inside the gray handle, and
+more prompt wording has not changed the decision. The handle is therefore a
+geometry problem that code can solve without a model call.
+
+**Alternatives rejected.** (a) Add more prompt rules. Existing collapse and
+scroll rules already describe the correct element. (b) Add cloud vision or a
+large CV dependency. A narrow gray connected component is detectable in pure
+Node. (c) Write a task-specific template for these screenshots. That is
+overfitting and would not generalize to real panels. (d) Force the top-ranked
+candidate even when several pass. Ambiguity must fall back to `view_image`.
+
+**Reversal condition.** Remove the detector if real panels do not expose a
+distinct gray handle, if light adjacent-background filtering rejects common
+themes, or if ambiguous candidates cause more wrong points than the visual
+baseline. Revisit thresholds when a representative panel set has dark themes or
+handles wider than 16 px.
+
 ## 2026-12-22 — Benchmark hard timeouts settle without waiting for close
 
 **Decision.** Domain benchmark runners share a child supervisor that kills a

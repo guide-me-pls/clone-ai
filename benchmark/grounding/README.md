@@ -83,6 +83,12 @@ coordinate-only request is rendered from that point. Reports also expose
 `timeoutCount` and `timeoutRate`; a hard timeout settles even if the child never
 emits `close`.
 
+For explicit left/right panel or tool-menu edge collapse arrows,
+`vertical_handle_point` detects the paired mid-gray bar segments around a
+bright arrow gap in pure Node and preflights a unique handle on that side before
+the model. Title-bar folding, border dragging and ambiguous handles fall back
+to `view_image`.
+
 ## Upstream sources
 
 - OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for

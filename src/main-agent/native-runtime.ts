@@ -64,9 +64,10 @@ import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversa
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import { parseTableCellReference, tableCellPointTool, type TableOcr } from "./tools/table-cell-point.ts";
 import { parseTableLabelRequest, tableLabelPointTool } from "./tools/table-label-point.ts";
+import { shouldAutoResolveVerticalHandle, verticalHandlePointTool } from "./tools/vertical-handle-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
-const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point"]);
+const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point", "vertical_handle_point"]);
 const IMAGE_POINT_TOOLS = new Set([...DETERMINISTIC_IMAGE_POINT_TOOLS, "view_image"]);
 
 /**
@@ -96,7 +97,17 @@ export function imagePointReplyRequested(text: string): boolean {
 
 /** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
 export function shouldAutoResolveTableLabel(text: string): boolean {
-  return parseTableLabelRequest(text) !== undefined && parseTableCellReference(text) === undefined;
+  const target = requestedVisualTarget(text);
+  return parseTableLabelRequest(target) !== undefined && parseTableCellReference(target) === undefined;
+}
+
+/**
+ * Extract the target instruction from a harness wrapper that appends tool hints.
+ * 从追加了工具提示的测试包装语中提取真正的目标指令。
+ */
+export function requestedVisualTarget(text: string): string {
+  const marked = /\bFind:\s*([\s\S]*?)(?:\.\s+You may call\b|\.\s+For an entire\b|\.\s+Reply with\b|$)/.exec(text);
+  return marked === null ? text : marked[1]!.trim();
 }
 
 export interface ImagePointGuard {
@@ -467,6 +478,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const tableLabelTool = options.imageTools !== false && images.length > 0
     ? tableLabelPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
     : undefined;
+  const verticalHandleTool = options.imageTools !== false && images.length > 0
+    ? verticalHandlePointTool({ images, instruction: options.text })
+    : undefined;
   const imagePointGuard = imagePointGuardHooks();
   if (
     tableLabelTool !== undefined
@@ -478,6 +492,17 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     );
     const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
     if (point !== undefined) imagePointGuard.record(point, "table_label_point");
+  }
+  if (imagePointGuard.finalPoint() === undefined && verticalHandleTool !== undefined) {
+    const side = shouldAutoResolveVerticalHandle(requestedVisualTarget(options.text));
+    if (side !== undefined) {
+      const automatic = await verticalHandleTool.run(
+        { side },
+        { toolCallId: "auto-vertical-handle", signal: options.signal ?? new AbortController().signal },
+      );
+      const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+      if (point !== undefined) imagePointGuard.record(point, "vertical_handle_point");
+    }
   }
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
@@ -516,6 +541,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         label: "Table Label Point",
         description: tableLabelTool.description,
         parameters: tableLabelTool.parameters,
+      }]),
+      ...(verticalHandleTool === undefined ? [] : [{
+        name: verticalHandleTool.name,
+        label: "Vertical Handle Point",
+        description: verticalHandleTool.description,
+        parameters: verticalHandleTool.parameters,
       }]),
     ],
     modelId: endpoint.model,
@@ -606,6 +637,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         ...(attachmentTool === undefined ? [] : [attachmentTool]),
         ...(tableCellTool === undefined ? [] : [tableCellTool]),
         ...(tableLabelTool === undefined ? [] : [tableLabelTool]),
+        ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]),
       ],
       messages,
       maxRounds,
