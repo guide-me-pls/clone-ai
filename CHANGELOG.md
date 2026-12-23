@@ -14,6 +14,14 @@ Fixed two real races behind random CI failures: `WhatsAppBridge` could lose a qu
 
 修复了两个导致 CI 随机失败的竞态：`WhatsAppBridge` 在定时器提前醒来时可能丢失排队重试，`WorkspaceWatcher` 在 `rename` 与 `change` 并发处理时可能把新建文件记成 `modified`。混沌测试子进程冷启动余量提至 45 秒；CI `push` 仅在 `main` 运行（PR 只跑一套 `pull_request` 检查并自动取消过时运行）。
 
+### Record negative result for view_image `displayPoint` mapping (reverted)
+
+Archived the measured A/B where mapping `view_image` display pixels in code reduced brutal hit@1 from 19/20 to 17/20; the code was reverted and is not shipped.
+
+### 记录 `view_image` `displayPoint` 映射的负向结果（已撤销）
+
+归档一次实测 A/B：在代码中把 `view_image` 的显示坐标映射为原图坐标使 brutal hit@1 从 19/20 降到 17/20；相关代码已撤销、不随产品发布。
+
 ### Menu scroll-trigger geometry resolves the last brutal grounding failure
 
 Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a

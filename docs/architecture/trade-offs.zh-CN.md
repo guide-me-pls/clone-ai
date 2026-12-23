@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 —— 重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序
+
+**决定。** (a) `WhatsAppBridge` 只计算一个 `retryAtMs`，同时作为入库 `available_at` 和重试定时器的时间；若定时器提前醒来发现没有到期消息，则按最早的待处理 `available_at` 重新挂定时器。(b) `WorkspaceWatcher` 用串行 Promise 队列按到达顺序处理 `#handle` 事件。(c) `kill-restart` 子进程冷启动等待上限提高到 45 秒（测试总预算仍为 60 秒）。(d) CI 的 `push` 只在 `main` 分支运行，并按 ref/PR 通过 `concurrency` 自动取消过时运行。
+
+**依据。** 纯文档 PR #78 连续两次因无关测试抖动失败：`whatsapp-bridge.test.ts` “a queued message resumes” 在 5037 ms 超时且 `completed=0`（定时器提前于入库 `available_at` 醒来后，`#drain` 直接退出且不再挂新定时器，把重试永久搁置；此外 `requeue` 与 `#scheduleKick` 在 `await sendText` 前后分别调用 `Date.now()`，导致两边时间不一致）；`kill-restart.test.ts` 等待子进程启动在 20,033 ms 超时。更早的 main/PR 运行中，`workspace-watch` 把新建文件记成了 `modified`，原因是并发的 `rename`/`change` 处理函数在 `lstat` 与 gitignore 查询上相互抢跑。同时分支 HEAD 会并行跑 `push` 和 `pull_request` 两套 CI，出现一绿一红。新增回归测试在旧桥代码上失败（4.17 秒超时），在修复后 1.63 秒通过。
+
+**被否决的备选。** (a) 只放宽测试超时或给 CI 加失败重试：那会把真实的“重试丢失”产品 bug 掩盖掉（Node 定时器允许提前约 1ms 触发，生产环境同样会中招）。(b) 按 `birthtime` 启发式把 `change` 猜成 `created`：真正的问题是并发处理乱序，串行化按到达顺序处理不需要靠时间猜测平台事件语义。(c) 保留全分支 `push`+`pull_request` 双触发并开 `cancel-in-progress`：两者的 concurrency group ref 不同（`refs/heads/x` vs `refs/pull/N/merge`），同一个提交仍会跑两套 CI 得出一绿一红。
+
+**可推翻条件。** 如果维护者依赖“无 PR 的分支 push”单独跑 CI，再放宽 `push` 的分支范围。如果在超过每秒 500 个事件的繁忙目录压测中发现串行队列因 `lstat` 堆积丢事件，再评估分片并行（按文件路径哈希分桶保序）。
+
 ## 2026-12-23 —— Browser e2e 定位抽屉关闭按钮并使用主题颜色变量
 
 **决定。** 把 `scripts/desktop-browser-check.mjs` 中关闭工作台**抽屉**的选择器改为
@@ -10392,13 +10402,24 @@ SQLite 就看不见。既有 `usage.recorded` 与 `subagent.recovery_decided` �
 如果 Provider 缓冲内容导致首 token 计时不准，就单独记录 Provider 首个 chunk，并停止把该值
 叫作 TTFT。
 
-## 2026-12-23 —— 重试定时器与工作区监听事件在 CI 负载下不能丢任务或乱序
+## 2026-12-23 —— view_image 用代码换算坐标，不让模型心算
 
-**决定。** (a) `WhatsAppBridge` 只计算一个 `retryAtMs`，同时作为入库 `available_at` 和重试定时器的时间；若定时器提前醒来发现没有到期消息，则按最早的待处理 `available_at` 重新挂定时器。(b) `WorkspaceWatcher` 用串行 Promise 队列按到达顺序处理 `#handle` 事件。(c) `kill-restart` 子进程冷启动等待上限提高到 45 秒（测试总预算仍为 60 秒）。(d) CI 的 `push` 只在 `main` 分支运行，并按 ref/PR 通过 `concurrency` 自动取消过时运行。
+**决定。** 给 `view_image` 增加可选的 `displayPoint: [x, y]`。在已经展示裁剪图时（未
+裁剪时为整张附件图），模型传入它在返回图上看到的像素位置，工具精确算出原图坐标，并把
+该坐标记为本图片回合的确定性坐标：后续点工具被拒绝，纯坐标请求直接返回这个换算结果。
 
-**依据。** 纯文档 PR #78 连续两次因无关测试抖动失败：`whatsapp-bridge.test.ts` “a queued message resumes” 在 5037 ms 超时且 `completed=0`（定时器提前于入库 `available_at` 醒来后，`#drain` 直接退出且不再挂新定时器，把重试永久搁置；此外 `requeue` 与 `#scheduleKick` 在 `await sendText` 前后分别调用 `Date.now()`，导致两边时间不一致）；`kill-restart.test.ts` 等待子进程启动在 20,033 ms 超时。更早的 main/PR 运行中，`workspace-watch` 把新建文件记成了 `modified`，原因是并发的 `rename`/`change` 处理函数在 `lstat` 与 gitignore 查询上相互抢跑。同时分支 HEAD 会并行跑 `push` 和 `pull_request` 两套 CI，出现一绿一红。新增回归测试在旧桥代码上失败（4.17 秒超时），在修复后 1.63 秒通过。
+**依据。** 现在 `view_image` 告诉模型 `original_x = crop.x + display_x * scale`，乘法
+和四舍五入全靠模型心算。在 brutal 运行中模型反复算错映射：`qj7avqnf` 答出 `x=360`（
+标签文字），而目标控件在 `x=622` 附近；插入间隙题也常偏 5–20 px。让代码接收显示坐标
+并换算，可以消除算术与舍入错误，同时保留模型负责视觉目标选择。
 
-**被否决的备选。** (a) 只放宽测试超时或给 CI 加失败重试：那会把真实的“重试丢失”产品 bug 掩盖掉（Node 定时器允许提前约 1ms 触发，生产环境同样会中招）。(b) 按 `birthtime` 启发式把 `change` 猜成 `created`：真正的问题是并发处理乱序，串行化按到达顺序处理不需要靠时间猜测平台事件语义。(c) 保留全分支 `push`+`pull_request` 双触发并开 `cancel-in-progress`：两者的 concurrency group ref 不同（`refs/heads/x` vs `refs/pull/N/merge`），同一个提交仍会跑两套 CI 得出一绿一红。
+**否决的备选。** (a) 只在说明文字里放大字体写裁剪起点与比例。模型仍要做乘法，仍会漏加
+偏移。(b) 把任何视觉估计都直接当最终答案。显式 `displayPoint` 调用更强，因为模型明确
+声明它指向返回图上的哪个像素，再由代码无歧义换算。(c) 引入第三方 grounding 模型。
+增加成本、隐私外发面与模型依赖，而当前模型已经能看清放大裁剪图。
 
-**可推翻条件。** 如果维护者依赖“无 PR 的分支 push”单独跑 CI，再放宽 `push` 的分支范围。如果在超过每秒 500 个事件的繁忙目录压测中发现串行队列因 `lstat` 堆积丢事件，再评估分片并行（按文件路径哈希分桶保序）。
+**可推翻条件。** 如果受控 brutal/development A/B 显示 `displayPoint` 的 hit@1 低于自由
+坐标回复、模型频繁把 `displayPoint` 与原图像素混淆以致准确率下降，或“提交坐标”语义
+阻塞了合法的多目标请求，就删除或降低它的优先级。
 
+**结果（2026-12-23）。** 已回滚：代码变更不保留。实测回退数据见执行链路条目。
