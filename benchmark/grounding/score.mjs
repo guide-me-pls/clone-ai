@@ -3,13 +3,13 @@
 //   node benchmark/grounding/score.mjs --task settings-gear --point "350,40"
 //   node benchmark/grounding/score.mjs --task settings-gear --box "330,20,370,60"
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; };
-const manifest = JSON.parse(await readFile(join(here, "manifest.json"), "utf8"));
+const manifest = JSON.parse(await readFile(flag("manifest") ? resolve(flag("manifest")) : join(here, "manifest.json"), "utf8"));
 const task = manifest.cases.find((item) => item.id === flag("task"));
 if (!task) { console.error("unknown task"); process.exit(2); }
 const box = task.bbox;

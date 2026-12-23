@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,7 +74,12 @@ import { readTurnChoice, readTurnChoices, writeTurnChoice } from "./main-agent/t
 import type { JournalStore } from "./core/journal.ts";
 import type { CloneRuntime } from "./core/runtime.ts";
 import { logJson } from "./observability/json-log.ts";
-import { emptyRunMetrics, summarizeRuns } from "./observability/run-metrics.ts";
+import { emptyRunMetrics, summarizeRecovery, summarizeRuns, summarizeUsage } from "./observability/run-metrics.ts";
+import { buildDeliverablePage, collectDeliverableEvidence, readDeliverablePreview, type DeliverableKind } from "./product/deliverables.ts";
+import { buildHealthView, type HealthPayload, type HealthView } from "./product/health-view.ts";
+import { listStarterScenarios, type StarterScenario } from "./product/starter-scenarios.ts";
+import type { ProductReadiness } from "./product/readiness.ts";
+import type { CapacityGate } from "./core/capacity.ts";
 import {
   defaultLegacyDirectory,
   migrateLegacyCloneHome,
@@ -82,7 +87,7 @@ import {
   resolveClonePaths,
   type ClonePaths,
 } from "./config/clone-home.ts";
-import { CloneConfigStore } from "./config/clone-config.ts";
+import { CloneConfigStore, normalizeModelProfiles, validateModelProfiles } from "./config/clone-config.ts";
 import { uiStrings } from "./desktop/ui-locale.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
 import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
@@ -875,6 +880,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         journal,
         runtime: queueRuntime,
         runQueue,
+        capacityGate: assembly.capacityGate,
         authority: assembly.authority,
         ownerDecisionNotifier,
         ownerQuestions,
@@ -980,8 +986,186 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
  * 因此没有哪条路由会因为忘记而泄漏密钥。
  */
 function publicConfig(config: Awaited<ReturnType<CloneConfigStore["get"]>>): Record<string, unknown> {
-  const { mainAgentApiKey, ...rest } = config;
-  return { ...rest, ...(mainAgentApiKey === undefined ? {} : { hasMainAgentApiKey: true }) };
+  const { mainAgentApiKey, modelProfiles, ...rest } = config;
+  return {
+    ...rest,
+    ...(mainAgentApiKey === undefined ? {} : { hasMainAgentApiKey: true }),
+    ...(modelProfiles === undefined ? {} : {
+      modelProfiles: modelProfiles.map(({ apiKey, ...profile }) => ({
+        ...profile,
+        ...(apiKey === undefined ? {} : { hasApiKey: true }),
+      })),
+    }),
+  };
+}
+
+interface WorkbenchPayload {
+  generatedAt: string;
+  deliverables: Awaited<ReturnType<typeof buildDeliverablePage>>;
+  starters: StarterScenario[];
+  health: {
+    view: HealthView;
+  };
+}
+
+/**
+ * The health payload is shared by `/api/health` and the workbench so the two
+ * surfaces cannot disagree about what was measured.
+ *
+ * 健康载荷由 `/api/health` 与工作台共用，使两个界面不会对“测到了什么”产生分歧。
+ */
+async function buildHealthPayload(context: {
+  journal: JournalStore;
+  runtime: CloneRuntime;
+  runQueue: RunQueueConsumer;
+  capacityGate: CapacityGate;
+  startedAt: number;
+}): Promise<HealthPayload> {
+  let journal: "ok" | "error" = "ok";
+  try {
+    await context.journal.list();
+  } catch {
+    journal = "error";
+  }
+  let runs = emptyRunMetrics();
+  let usage = summarizeUsage([]);
+  let recovery = summarizeRecovery([]);
+  try {
+    await context.runtime.refresh();
+    runs = summarizeRuns(context.runtime.listRuns());
+    const events = await context.journal.list();
+    usage = summarizeUsage(events);
+    recovery = summarizeRecovery(events);
+  } catch {
+    // Health still answers; missing run counts are better than a 500.
+    // Health 仍然应答；缺 Run 计数好过 500。
+  }
+  return {
+    ok: journal === "ok",
+    pid: process.pid,
+    uptimeMs: Date.now() - context.startedAt,
+    journal,
+    queue: {
+      inFlight: context.runQueue.inFlight().length,
+      waiting: context.capacityGate.waiting,
+      limit: context.capacityGate.snapshot().limit,
+    },
+    runs,
+    usage,
+    recovery,
+  };
+}
+
+/**
+ * One product read: deliverables, starter scenarios and measured health.
+ * Deliverables are derived from the Journal; starters only prefill the
+ * composer; health is the same payload `/api/health` reports.
+ *
+ * 一次产品读取：成果、任务起点与实测健康。成果从 Journal 派生；起点只填充输入框；健康
+ * 与 `/api/health` 报告的是同一份载荷。
+ */
+async function buildWorkbenchPayload(
+  context: {
+    dataDirectory: string;
+    workspacePath: string;
+    journal: JournalStore;
+    runtime: CloneRuntime;
+    runQueue: RunQueueConsumer;
+    capacityGate: CapacityGate;
+    startedAt: number;
+    config: CloneConfigStore;
+    whatsappSetup: WhatsAppSetupService;
+  },
+  query: { query?: string; kind?: DeliverableKind | "all"; limit?: number; offset?: number } = {},
+): Promise<WorkbenchPayload> {
+  const events = await context.journal.list();
+  const state = replay(events);
+  const runTitles = new Map(Object.values(state.runs).map((run) => [run.id, state.tasks[run.taskId]?.title ?? run.id]));
+  const conversationByRun = mainAgentRunConversations(events);
+  const deliverables = await buildDeliverablePage(events, {
+    workspaceRoot: context.workspacePath,
+    runTitles,
+    conversationByRun,
+    ...(query.query === undefined ? {} : { query: query.query }),
+    ...(query.kind === undefined ? {} : { kind: query.kind }),
+    ...(query.limit === undefined ? {} : { limit: query.limit }),
+    ...(query.offset === undefined ? {} : { offset: query.offset }),
+  });
+  const config = await context.config.get();
+  const modelAvailable = Boolean(
+    config.mainAgentModel
+    || process.env.CLONE_AI_NATIVE_MODEL
+    || process.env.CLONE_AI_MAIN_MODEL,
+  );
+  const catalog = await readToolCatalog(context.dataDirectory, context.workspacePath).catch(() => undefined);
+  const networkAvailable = catalog?.servers.some((server) => server.enabled && server.tools.some((tool) => tool.risk === "network")) ?? false;
+  const whatsapp = await context.whatsappSetup.status().catch(() => undefined);
+  const starters = listStarterScenarios(config.locale, {
+    model: modelAvailable,
+    network: networkAvailable,
+    schedule: true,
+    mobile: whatsapp?.configured === true && whatsapp.bindingEnabled !== false,
+  });
+  const raw = await buildHealthPayload(context);
+  const readiness = await readLatestProductReadiness(context.dataDirectory);
+  return {
+    generatedAt: new Date().toISOString(),
+    deliverables,
+    starters,
+    health: {
+      view: buildHealthView(raw, { locale: config.locale, ...(readiness === undefined ? {} : { readiness }) }),
+    },
+  };
+}
+
+/**
+ * Read the newest `npm run product:check` record, if one exists. A malformed
+ * record is ignored rather than crashing the workbench.
+ *
+ * 读取最新的 `npm run product:check` 记录；损坏的记录会被忽略，而不是让工作台崩溃。
+ */
+async function readLatestProductReadiness(dataDirectory: string): Promise<ProductReadiness | undefined> {
+  // `product:check` writes under the checkout's `.clone-ai/product`; a daemon
+  // launched elsewhere may keep its data under `dataDirectory`. Read both so
+  // the health view does not report "Not run" for a record that exists.
+  // `product:check` 写在检出目录的 `.clone-ai/product`；从别处启动的守护进程可能把数据放在
+  // `dataDirectory`。两处都读，避免健康视图对已存在的记录报告"未运行"。
+  const directories = [join(dataDirectory, "product"), join(process.cwd(), ".clone-ai", "product")];
+  const files: string[] = [];
+  for (const directory of directories) {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    files.push(...entries
+      .filter((entry) => entry.isFile() && /^readiness-.*\.json$/.test(entry.name))
+      .map((entry) => join(directory, entry.name)));
+  }
+  const latest = files.sort().at(-1);
+  if (latest === undefined) return undefined;
+  try {
+    const parsed = JSON.parse(await readFile(latest, "utf8")) as Partial<ProductReadiness>;
+    if (typeof parsed.ready !== "boolean" || typeof parsed.checkedAt !== "string" || !Array.isArray(parsed.blockers) || !Array.isArray(parsed.checks)) {
+      return undefined;
+    }
+    return parsed as ProductReadiness;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseDeliverableKind(value: string | null): DeliverableKind | "all" {
+  const allowed = new Set<DeliverableKind | "all">(["all", "document", "image", "code", "data", "archive", "other"]);
+  return value !== null && allowed.has(value as DeliverableKind | "all") ? value as DeliverableKind | "all" : "all";
+}
+
+function parsePositiveInteger(value: string | null): number | undefined {
+  if (value === null || value.trim().length === 0) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function parseNonNegativeInteger(value: string | null): number | undefined {
+  if (value === null || value.trim().length === 0) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 async function handleRequest(
@@ -1026,6 +1210,7 @@ async function handleRequest(
     journal: JournalStore;
     runtime: CloneRuntime;
     runQueue: RunQueueConsumer;
+    capacityGate: CapacityGate;
     authority: StandingPolicyStore;
     /** Owner notification for approvals/reviews; macOS-only and optional. 审批/复核的所有者通知；仅 macOS，可选。 */
     ownerDecisionNotifier?: OwnerDecisionNotifier;
@@ -1060,28 +1245,71 @@ async function handleRequest(
   }
 
   if (method === "GET" && url.pathname === "/api/health") {
-    let journal: "ok" | "error" = "ok";
-    try {
-      await context.journal.list();
-    } catch {
-      journal = "error";
+    const health = await buildHealthPayload(context);
+    sendJson(response, health.ok ? 200 : 503, health);
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/api/context/ledger") {
+    // Owner-facing context ledger: the latest turn's ledger (or the latest turn
+    // of one conversation), its compactions and the route attempts behind it.
+    // 面向所有者的上下文账本：最近一回合的账本（或某对话最近一回合）、压缩记录及背后的路由尝试。
+    const requestedConversation = url.searchParams.get("conversationId")?.trim();
+    const turns = projectTurnAudits(await context.journal.list())
+      .filter((turn) => requestedConversation === undefined || requestedConversation.length === 0 || turn.conversationId === requestedConversation)
+      .filter((turn) => turn.context !== undefined || turn.compactions.length > 0)
+      .sort((left, right) => (Date.parse(right.startedAt) || 0) - (Date.parse(left.startedAt) || 0));
+    const latest = turns[0];
+    if (latest === undefined) {
+      sendJson(response, 404, { error: "No context accounting has been recorded yet." });
+      return;
     }
-    let runs = emptyRunMetrics();
-    try {
-      await context.runtime.refresh();
-      runs = summarizeRuns(context.runtime.listRuns());
-    } catch {
-      // Health still answers; missing run counts are better than a 500.
-      // Health 仍然应答；缺 Run 计数好过 500。
-    }
-    sendJson(response, journal === "ok" ? 200 : 503, {
-      ok: journal === "ok",
-      pid: process.pid,
-      uptimeMs: Date.now() - context.startedAt,
-      journal,
-      queue: { inFlight: context.runQueue.inFlight().length },
-      runs,
+    sendJson(response, 200, {
+      turnId: latest.turnId,
+      conversationId: latest.conversationId,
+      startedAt: latest.startedAt,
+      modelId: latest.usage?.modelId ?? latest.modelId ?? null,
+      modelProfileId: latest.usage?.modelProfileId ?? null,
+      context: latest.context ?? null,
+      compactions: latest.compactions,
+      routeAttempts: latest.usage?.routeAttempts ?? [],
     });
+    return;
+  }
+
+  if (method === "GET" && url.pathname === "/api/workbench") {
+    const payload = await buildWorkbenchPayload(context, {
+      query: url.searchParams.get("q") ?? undefined,
+      kind: parseDeliverableKind(url.searchParams.get("kind")),
+      limit: parsePositiveInteger(url.searchParams.get("limit")),
+      offset: parseNonNegativeInteger(url.searchParams.get("offset")),
+    });
+    sendJson(response, 200, payload);
+    return;
+  }
+
+  const deliverablePreviewMatch = url.pathname.match(/^\/api\/workbench\/deliverables\/([^/]+)\/preview$/);
+  if (method === "GET" && deliverablePreviewMatch?.[1] !== undefined) {
+    let deliverableId: string;
+    try {
+      deliverableId = decodeURIComponent(deliverablePreviewMatch[1]);
+    } catch {
+      sendJson(response, 400, { error: "The deliverable id is malformed." });
+      return;
+    }
+    const events = await context.journal.list();
+    const evidence = collectDeliverableEvidence(events, { workspaceRoot: context.workspacePath })
+      .find((item) => item.id === deliverableId);
+    if (evidence === undefined) {
+      sendJson(response, 404, { error: "This deliverable is not recorded in the Journal." });
+      return;
+    }
+    const preview = await readDeliverablePreview(context.workspacePath, evidence);
+    if (preview === undefined) {
+      sendJson(response, 404, { error: "This deliverable is no longer on disk." });
+      return;
+    }
+    sendJson(response, 200, preview);
     return;
   }
 
@@ -1626,7 +1854,16 @@ async function handleRequest(
       sendJson(response, 400, { error: "The working-directory setting was removed; a step names its own write targets." });
       return;
     }
-    const update: { locale?: "zh-CN" | "en"; mainAgentModel?: string; mainAgentEffort?: string | undefined; mainAgentBaseUrl?: string; mainAgentApiKey?: string; maxConcurrentWorkers?: number; maxConcurrentMainAgents?: number } = {};
+    const update: {
+      locale?: "zh-CN" | "en";
+      mainAgentModel?: string;
+      mainAgentEffort?: string | undefined;
+      mainAgentBaseUrl?: string;
+      mainAgentApiKey?: string;
+      maxConcurrentWorkers?: number;
+      maxConcurrentMainAgents?: number;
+      modelProfiles?: import("./config/clone-config.ts").ModelProfile[];
+    } = {};
     if (body.locale === "zh-CN" || body.locale === "en") update.locale = body.locale;
     if ("mainAgentModel" in body) {
       if (typeof body.mainAgentModel !== "string") {
@@ -1686,8 +1923,18 @@ async function handleRequest(
         return;
       }
     }
+    if ("modelProfiles" in body) {
+      const invalid = validateModelProfiles(body.modelProfiles);
+      if (invalid !== undefined) {
+        sendJson(response, 400, { error: invalid });
+        return;
+      }
+      update.modelProfiles = body.modelProfiles === null
+        ? []
+        : normalizeModelProfiles(body.modelProfiles) ?? [];
+    }
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, or maxConcurrentMainAgents to change." });
+      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, or modelProfiles to change." });
       return;
     }
     const config = await context.config.update(update);
@@ -3346,11 +3593,13 @@ async function handleRequest(
   const agentSettingMatch = url.pathname.match(/^\/api\/settings\/agents\/([^/]+)$/);
   if (request.method === "PATCH" && agentSettingMatch?.[1] !== undefined) {
     const body = await readJsonBody(request);
-    const update: { enabled?: boolean; providerId?: string } = {};
+    const update: { enabled?: boolean; providerId?: string; modelProfileId?: string; effort?: string | null } = {};
     if (typeof body.enabled === "boolean") update.enabled = body.enabled;
     if (typeof body.providerId === "string" && body.providerId.trim().length > 0) update.providerId = body.providerId;
+    if (typeof body.modelProfileId === "string") update.modelProfileId = body.modelProfileId;
+    if (typeof body.effort === "string" || body.effort === null) update.effort = body.effort;
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "An agent setting update needs an enabled boolean or providerId." });
+      sendJson(response, 400, { error: "An agent setting update needs enabled, providerId, modelProfileId, or effort." });
       return;
     }
     try {

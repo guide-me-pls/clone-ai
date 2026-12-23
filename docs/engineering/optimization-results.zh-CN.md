@@ -185,6 +185,48 @@
 - **证据。** 聚焦 UI/native 套件通过 **68/68**；完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。四份并行审计保留在 `/private/tmp/*-audit.md`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤) · [执行链路](optimizations.zh-CN.md#2026-12-19--静默工作台单源-token命令面板焦点与-diff)
 
+## 2026-12-22 —— 子 Agent 收到有界的每工作区交接账本
+
+- **主张。** 单 Agent 步骤或工作单验证通过后，Kernel 把一条有界完成记录（摘要、产物路径、证据、Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本；同一工作区后续 Worker 会把它作为不可信背景数据读取，不需要显式 `dependsOn`、模型自写笔记或消息总线。账本绝不写入项目树，也避免重复显式 `dependsOn` 发现。
+- **证据。** 聚焦 `node --experimental-strip-types --test test/workspace-handoff.test.ts test/worker-brief.test.ts test/work-order.test.ts test/parallel-verification.test.ts test/worker-evidence-contract.test.ts test/query-workflow.test.ts test/project-workspace-tools.test.ts test/runtime.test.ts test/unimported-modules.test.ts test/bilingual-documentation.test.ts` → **81/81**；完整 `npm test` → **1853/1853**；`npm run typecheck`、`npm run lint:tests`（229 文件）与 `npm run gate` 通过。`test/workspace-handoff.test.ts` 覆盖工作区隔离、有界渲染、截断行容忍、两步 Runtime 交接与跨 Run 复用；`test/worker-brief.test.ts` 验证两条提示词路径都把账本渲染为不可信数据。未执行真实 Provider 运行。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 按所有者顺序的模型 Profile 为个人成本控制提供确定路由
+
+- **主张。** 所有者现在可以定义有序的 `modelProfiles` 列表（以及按 Worker 的 `modelProfileId` / `effort`）；Main Agent 与原生 Worker 只有在可见输出之前遇到可重试的传输、超时、429 或 5xx 失败时，才从第一个已启用 Profile 升级到下一个。每次尝试、最终答复的 Profile 与实际模型都进入 `usage.recorded` 与审计；API 响应暴露 `hasApiKey`，绝不返回 Profile 密钥。显式输入框模型与环境端点仍然钉住单一路由。设计是所有者控制的升级，不是隐藏价格优化器，也不是第二套 Provider SDK。
+- **证据。** 聚焦套件 `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**；完整 `npm test` → **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过。测试覆盖 Profile 校验与顺序、环境/输入框钉住、Worker 优先级、503 升级及尝试状态、401/400/中止不升级、流式部分输出不重试、Main Agent 集成与 API 密钥脱敏。未执行真实 Provider 运行。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 上下文账本让个人 Agent 的提示词预算可见
+
+- **主张。** 每个 Main Agent 回合现在记录一条 `main_agent.context_accounted` 账本，把提示词拆成 charter、项目指令、情境简报、记忆、技能、其他系统提示、历史、工具与用户消息，并带上引导/标定来源与窗口阈值。压缩额外记录 `estimatedTokensAfter` 与 `savedTokens`。审计展示账本与升级链，`GET /api/context/ledger` 返回某对话最近一回合的账本（既有 `/api/context` 视图保持不变）。只有计数进入 Journal；提示词正文留在快照文件。
+- **证据。** 同上聚焦套件 → **239/239**；完整 `npm test` → **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过。`test/context-accounting.test.ts` 固定区块拆分、图片 token 成本、回合落盘且不泄漏提示词正文、100 回合压缩记录前后/节省 token；`test/companion-config-api.test.ts` 固定账本端点与既有对话上下文路由。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 发布门禁拒绝无证明或已暴露的 holdout
+
+- **主张。** coding 发布现在需要 Clowder 式 holdout 证明：`datasetSha256` 必须等于被测数据集版本，evaluation cohort 哈希必须不同，optimizer exposure 必须为 `not_exposed`，并且 holdout 必须在 selection cutoff 前封存或在 cutoff 后保持 time-fresh。来自 `SWE-bench-Live/MultiLang` 的冻结 20 题 JS/TS 切片（MIT，20 个不同仓库）作为首份哈希固定的证明记录随仓库发布。
+- **证据。** 聚焦 `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**；完整 `npm test` → **1833/1833**；`npm run typecheck`、`npm run lint:tests`（226 文件）与 `npm run gate` 通过。切片位于 `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；未执行真实 Provider 运行。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。
+
+## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
+
+- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
+- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-21 —— Coding 发布门禁要求独立 holdout
+
+- **主张。** 开发集分数不能再被称作发布。发布门禁要求干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
+- **证据。** `node --experimental-strip-types --test test/release-gate.test.ts test/benchmark-coding.test.ts` → **15/15**；`npm run typecheck` 通过。门禁是确定性的，不调用模型。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-21 —— 产品就绪度拥有实测健康面与能力边界
+
+- **主张。** 产品界面现在报告实测首 token 延迟、token/成本总量、队列深度与恢复结局。工具能力边界仍是执行契约，不使用 OS 沙箱。持久所有者陈述现在原子进入受治理的对话提炼流水线，更正优先于分数更高的过期记忆。
+- **证据。** `npm run product:check` → **PASS typecheck、gate、test-lint、unit-tests；READY**，记录在 `.clone-ai/product/readiness-2026-12-21T11-07-01-701Z.json`。聚焦套件 **63/63**；清理 test-lint fixture 后完整套件 **1803/1803**。`/api/health` 暴露 `usage.firstTokenMs` p50/p95、`usage.totalCostUsd`、`queue.waiting/limit` 与 `recovery.successRate`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-19 —— 真实任务回放跨过 90%：改动预算与两处 Agent 修复后 14/22 到 21/22
 
 - **主张。** 22 例 MiniMax-M4 真实任务回放（`my-provider/minimax/MiniMax-M4`，强度 `max`）从 **14/22 resolved（63.6%）** 提升到 **21/22 resolved（95.5%）**：WorkOrder 时长上限可配置、回放预算跟随模型调用延迟、`run_tests` 支持 pytest，以及 `dispatch_task` 返回后恢复 Main Agent 的读取预算以便验证 Worker 的改动。

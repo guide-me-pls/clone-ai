@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signup form</title></head>
+<body>
+<main>
+  <form id="signup-form" novalidate>
+    <label>Email <input id="email" name="email" type="email"></label><span id="email-error"></span><br>
+    <label>Password <input id="password" name="password" type="password"></label><span id="password-error"></span><br>
+    <label>Confirm <input id="confirm" name="confirm" type="password"></label><span id="confirm-error"></span><br>
+    <button type="submit">Create account</button>
+  </form>
+  <p id="form-status"></p>
+</main>
+<script>
+const form = document.getElementById('signup-form');
+const fields = { email: document.getElementById('email'), password: document.getElementById('password'), confirm: document.getElementById('confirm') };
+const errors = { email: document.getElementById('email-error'), password: document.getElementById('password-error'), confirm: document.getElementById('confirm-error') };
+const status = document.getElementById('form-status');
+let submitted = false;
+function validate() {
+  const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fields.email.value);
+  const passwordOk = fields.password.value.length >= 8;
+  const confirmOk = fields.confirm.value === fields.password.value && fields.confirm.value.length > 0;
+  const result = { email: emailOk, password: passwordOk, confirm: confirmOk };
+  for (const key of Object.keys(result)) {
+    fields[key].setAttribute('aria-invalid', String(!result[key]));
+    errors[key].textContent = submitted && !result[key] ? `Invalid ${key}` : '';
+  }
+  return Object.values(result).every(Boolean);
+}
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitted = true;
+  const valid = validate();
+  status.textContent = valid ? 'Account created' : '';
+});
+for (const input of Object.values(fields)) input.addEventListener('input', () => { if (submitted) validate(); });
+</script>
+</body>
+</html>

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Run one prompt through Clone AI's own runtime in a workspace; used by the
 // UI and persistence runners as `--agent clone-ai`.
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 import { runMainAgentQuery } from "../../src/application/run-main-query.ts";
+import { restrictProcessWorkspace } from "../../src/authority/scope.ts";
 import { prepareCloneHome, resolveClonePaths } from "../../src/config/clone-home.ts";
 import { createRuntimeAssembly } from "../../src/core/runtime-factory.ts";
 
@@ -14,16 +15,24 @@ const flag = (name: string, fallback?: string): string | undefined => {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? args[index + 1] : fallback;
 };
+const flagAll = (name: string): string[] => args.flatMap((value, index) => value === `--${name}` && args[index + 1] !== undefined ? [args[index + 1]!] : []);
 const workspace = flag("workspace");
 const prompt = flag("prompt");
 const model = flag("model");
 const effort = flag("effort", "high") ?? "high";
 const timeoutMs = Number(flag("timeout-ms", "240000"));
 const givenHome = flag("home");
+const imagePaths = flagAll("image");
 if (workspace === undefined || prompt === undefined || model === undefined) {
-  console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N]");
+  console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]...");
   process.exit(2);
 }
+// A benchmark task owns one temporary workspace. Restricting the process keeps
+// model-facing reads and writes from resolving into the owner's home (an early
+// persistence run wrote ~/MEMORY.md and leaked facts between scenarios).
+// 一个基准任务只拥有一个临时工作区。限制进程可避免模型侧的读写落到所有者主目录
+// （早期持久记忆运行写过 ~/MEMORY.md，让不同场景互相泄漏事实）。
+restrictProcessWorkspace(workspace);
 process.env.CLONE_AI_MAIN_RUNTIME = "native";
 process.env.CLONE_AI_MAIN_MODEL = model;
 process.env.CLONE_AI_NATIVE_MODEL = model;
@@ -35,10 +44,28 @@ const home = givenHome ?? await mkdtemp(join(tmpdir(), "clone-ai-task-home-"));
 await mkdir(home, { recursive: true });
 await prepareCloneHome(resolveClonePaths({ dataDirectory: home }));
 const built = await createRuntimeAssembly({ dataDirectory: home, workspacePath: workspace });
+const mimeFor = (path: string): string => {
+  const extension = extname(path).toLowerCase();
+  if (extension === ".jpg" || extension === ".jpeg") return "image/jpeg";
+  if (extension === ".webp") return "image/webp";
+  if (extension === ".gif") return "image/gif";
+  return "image/png";
+};
+const images = await Promise.all(imagePaths.map(async (path) => ({
+  type: "image" as const,
+  data: (await readFile(path)).toString("base64"),
+  mimeType: mimeFor(path),
+})));
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), timeoutMs);
 try {
-  const result = await runMainAgentQuery(home, prompt, { source: "companion", workspacePath: workspace, signal: controller.signal });
+  const result = await runMainAgentQuery(home, prompt, {
+    source: "companion",
+    workspacePath: workspace,
+    auditHome: home,
+    signal: controller.signal,
+    ...(images.length > 0 ? { images } : {}),
+  });
   if (result.reply) process.stdout.write(result.reply);
   if (result.error) { console.error(result.error); process.exitCode = 1; }
 } catch (error: unknown) {

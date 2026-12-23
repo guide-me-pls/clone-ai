@@ -1,25 +1,40 @@
-# Grounding benchmark (ScreenSpot-style)
+# Grounding benchmark (OSWorld-G slice)
 
 **English** · [简体中文](README.zh-CN.md)
 
 Measures visual grounding: given a screenshot and an instruction, the agent
 replies with a click point `[x, y]`. A hit means the point lies inside the
-annotated bounding box; the score is `hit@1` plus the distance to the box edge.
+annotated bounding box; the score is `hit@1`, a 95% Wilson interval,
+`formatOkRate` and repeat consistency.
 
-This slice is **synthetic** (hand-made SVG screens, 5 cases) but uses the
-ScreenSpot/OSWorld-G schema (`image`, `instruction`, `bbox`, `size`), so
-official ScreenSpot JSON can be converted into `manifest.json` one-for-one.
+`manifest.json` is a 20-case development slice of **OSWorld-G**
+(Apache-2.0, pinned commit in [NOTICE.md](NOTICE.md)): 20 distinct real desktop
+screenshots covering banners, toolbars, sidebars, checkboxes, dialog controls
+and icon-only targets. Boxes are converted from the upstream
+`[x, y, width, height]` format to inclusive `[x1, y1, x2, y2]` image pixels.
+The five original hand-drawn SVG cases remain in `manifest.pilot.json` for
+fast schema smoke tests and are not part of the 20-case score.
 
 ```bash
-node benchmark/grounding/score.mjs --task settings-gear --point "350,40"
-node benchmark/grounding/run.mjs --agent claude --model <id> [--task settings-gear]
+node benchmark/grounding/score.mjs --task OH23HT37NP-0 --point "1495,227"
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent claude --model <id> --effort high --repeat 2
+node benchmark/grounding/run.mjs --manifest benchmark/grounding/manifest.pilot.json --task settings-gear --agent clone-ai --model <id>
 ```
 
-## Source benchmarks to import
+`--agent clone-ai` sends the screenshot through Clone AI's real image
+attachment path (`run-task.ts --image`); `claude`, `codex` and `pi` work in a
+neutral temporary directory where the screenshot is copied as `screenshot.png`
+(never exposing the repository manifest). External Codex runs use a minimal
+temporary `CODEX_HOME` with only the Magpie provider and strip nested
+`CODEX_*` session/sandbox variables. Grounding is single-turn: the prompt
+forbids shell/filesystem tools and Pi runs with tools disabled. The report records manifest
+version/source, first-attempt hit@1, the attempt-level pass rate, Wilson
+intervals, parse-format rate, per-dimension checks and pass^k consistency.
 
-- ScreenSpot / ScreenSpot-Pro (GUI grounding, image + instruction + bbox)
-- OSWorld-G (grounding split of OSWorld)
-- OSWorld (full desktop tasks with per-task Python checkers)
+## Upstream sources
 
-Attribution and license of the original datasets stay with their repositories;
-only converted slices belong here.
+- OSWorld-G (<https://github.com/xlang-ai/OSWorld-G>), Apache-2.0 — used for
+  the 20-case slice with attribution in [NOTICE.md](NOTICE.md).
+- ScreenSpot / ScreenSpot-Pro, OSWorld-G and OSWorld — the schema remains
+  compatible with their annotations for future slices.

@@ -321,6 +321,7 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
       workspaceCheckpointStore: new JsonWorkspaceCheckpointStore(paths.checkpointsDirectory),
       workspaceCheckpointDirectory: join(paths.dataDirectory, "checkpoints"),
       isolatedWorkspaceRoot: paths.isolatedWorkspacesDirectory,
+      handoffDirectory: join(paths.dataDirectory, "handoffs"),
       knownAgentIds: () => knownAgents,
     });
     await runtime.hydrate();

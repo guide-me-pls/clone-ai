@@ -1,0 +1,23 @@
+# UI benchmark
+
+**English** · [简体中文](README.zh-CN.md)
+
+Twenty browser-checked UI tasks spanning responsive layout, accessibility and
+keyboard interaction, forms and validation, stateful widgets, persistence,
+data visualization, timed state and safe Markdown rendering. Each task has a
+starter fixture, a reference implementation and a check script. Checks run in
+headless Chrome through `check.mjs`; no npm dependency is added.
+
+```bash
+node benchmark/ui/verify.mjs
+node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high --repeat 2
+node benchmark/ui/run.mjs --agent claude --model <id> --task tabs-panel --out .clone-ai/benchmark/ui
+```
+
+`verify.mjs` qualifies the suite without a model: every reference must pass
+its desktop and mobile checks, and every starter fixture must fail. The runner
+records per-check dimension results, Wilson intervals, pass^k consistency and
+the task-level pass rate.
+
+Requirements: Node 26 and Chrome at `/Applications/Google Chrome.app` (or
+`CHROME_PATH`). Tasks prohibit external libraries and network resources.

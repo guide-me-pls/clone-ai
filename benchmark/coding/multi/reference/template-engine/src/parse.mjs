@@ -35,12 +35,14 @@ export function parse(template) {
   for (const token of tokenize(template)) {
     const current = stack[stack.length - 1];
     if (token.type === "text" || token.type === "var" || token.type === "raw") {
-      current.children.push(token);
+      if (current.type === "section" && current.inElse) current.otherwise.push(token);
+      else current.children.push(token);
       continue;
     }
     if (token.type === "open") {
       const section = { type: "section", kind: token.kind, path: token.path, children: [], otherwise: [], inElse: false };
-      current.children.push(section);
+      if (current.type === "section" && current.inElse) current.otherwise.push(section);
+      else current.children.push(section);
       stack.push(section);
       continue;
     }

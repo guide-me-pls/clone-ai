@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "traces": "node --experimental-strip-types scripts/traces.mjs",
     "selfcheck": "node --experimental-strip-types scripts/selfcheck.mjs",
+    "product:check": "node --experimental-strip-types scripts/product-check.mjs",
     "repair": "node --experimental-strip-types scripts/repair.mjs",
     "rsi:github": "node --experimental-strip-types scripts/github-rsi.mjs",
     "audit:export": "node --experimental-strip-types scripts/audit-export.mjs",

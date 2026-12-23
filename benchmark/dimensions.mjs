@@ -40,3 +40,27 @@ export function consistencyOf(runsByTask) {
     : tasks.reduce((sum, task) => sum + (task.passRate - tasks.reduce((a, b) => a + b.passRate, 0) / tasks.length) ** 2, 0) / tasks.length;
   return { tasks, passAllRate: tasks.length === 0 ? 0 : tasks.filter((task) => task.passAll).length / tasks.length, variance };
 }
+
+/**
+ * 95% Wilson score interval for a proportion. Unlike the normal approximation,
+ * it stays valid at 0/n and n/n, where a small suite would otherwise report a
+ * zero-width interval.
+ * 比例的 95% Wilson 得分区间。与正态近似不同，它在 0/n 与 n/n 仍有效，否则小套件会
+ * 报出零宽区间。
+ */
+export function wilsonInterval(passed, total, z = 1.959963984540054) {
+  if (!Number.isFinite(total) || total <= 0) return { passed, total, rate: 0, low: 0, high: 1, z };
+  const rate = passed / total;
+  const z2 = z * z;
+  const denominator = 1 + z2 / total;
+  const center = (rate + z2 / (2 * total)) / denominator;
+  const half = (z * Math.sqrt((rate * (1 - rate)) / total + z2 / (4 * total * total))) / denominator;
+  return {
+    passed,
+    total,
+    rate,
+    low: Math.min(rate, Math.max(0, center - half)),
+    high: Math.max(rate, Math.min(1, center + half)),
+    z,
+  };
+}

@@ -31,10 +31,34 @@ export interface MainAgentTurnToolCall {
 export interface MainAgentTurnCompaction {
   at: string;
   estimatedTokens: number;
+  estimatedTokensAfter?: number;
+  savedTokens?: number;
   compactAt: number;
   droppedMessages: number;
   keptMessages: number;
   summary: string;
+}
+
+export interface MainAgentTurnContextPart {
+  id: string;
+  characters: number;
+  estimatedTokens: number;
+}
+
+export interface MainAgentTurnContextAccounting {
+  at: string;
+  estimatedTokens: number;
+  source: "bootstrap" | "calibrated";
+  parts: MainAgentTurnContextPart[];
+  window: {
+    effectiveWindow: number;
+    compactAt: number;
+    warnAt: number;
+    blockedAt: number;
+  };
+  tools: number;
+  historyMessages: number;
+  historyTurns: number;
 }
 
 /**
@@ -127,6 +151,8 @@ export interface MainAgentTurnAudit {
   toolCalls: MainAgentTurnToolCall[];
   /** Context compactions during this turn, in occurrence order. 本回合发生的上下文压缩，按发生顺序。 */
   compactions: MainAgentTurnCompaction[];
+  /** The turn's initial context ledger, when recorded. 回合初始上下文账本（记录时存在）。 */
+  context?: MainAgentTurnContextAccounting;
   /** Completed turns and messages this turn's model context was rebuilt from. 本回合重建模型上下文所用的已完成回合与消息数。 */
   historyTurns?: number;
   historyMessages?: number;
@@ -252,6 +278,7 @@ export function projectTurnAudits(events: readonly JournalEvent[]): MainAgentTur
   for (const event of events) {
     if (event.type !== "agent.tool_started" && event.type !== "agent.tool_completed"
       && event.type !== "main_agent.context_compacted" && event.type !== "main_agent.prompt_snapshot"
+      && event.type !== "main_agent.context_accounted"
       && event.type !== "conversation.routed" && event.type !== "main_agent.history_searched") continue;
     const payload = asRecord(event.payload);
     const turnId = typeof payload.turnId === "string" ? payload.turnId : undefined;
@@ -274,6 +301,11 @@ export function projectTurnAudits(events: readonly JournalEvent[]): MainAgentTur
     if (event.type === "main_agent.context_compacted") {
       const compaction = parseCompaction(payload, event.occurredAt);
       if (compaction !== undefined) turn.compactions.push(compaction);
+      continue;
+    }
+    if (event.type === "main_agent.context_accounted") {
+      const context = parseContextAccounting(payload, event.occurredAt);
+      if (context !== undefined) turn.context = context;
       continue;
     }
     if (event.type === "conversation.routed") {
@@ -474,10 +506,43 @@ function parseCompaction(payload: Payload, occurredAt: string): MainAgentTurnCom
     // 日志恰好被读取的时间。
     at: typeof payload.at === "string" ? payload.at : occurredAt,
     estimatedTokens: payload.estimatedTokens,
+    ...(typeof payload.estimatedTokensAfter === "number" ? { estimatedTokensAfter: payload.estimatedTokensAfter } : {}),
+    ...(typeof payload.savedTokens === "number" ? { savedTokens: payload.savedTokens } : {}),
     compactAt: payload.compactAt,
     droppedMessages: typeof payload.droppedMessages === "number" ? payload.droppedMessages : 0,
     keptMessages: typeof payload.keptMessages === "number" ? payload.keptMessages : 0,
     summary: typeof payload.summary === "string" ? payload.summary : "",
+  };
+}
+
+function parseContextAccounting(payload: Payload, occurredAt: string): MainAgentTurnContextAccounting | undefined {
+  if (typeof payload.estimatedTokens !== "number" || !Array.isArray(payload.parts)) return undefined;
+  const window = asRecord(payload.window);
+  if (
+    typeof window.effectiveWindow !== "number"
+    || typeof window.compactAt !== "number"
+    || typeof window.warnAt !== "number"
+    || typeof window.blockedAt !== "number"
+  ) return undefined;
+  const parts = payload.parts.flatMap((raw) => {
+    const part = asRecord(raw);
+    if (typeof part.id !== "string" || typeof part.characters !== "number" || typeof part.estimatedTokens !== "number") return [];
+    return [{ id: part.id, characters: part.characters, estimatedTokens: part.estimatedTokens }];
+  });
+  return {
+    at: typeof payload.at === "string" ? payload.at : occurredAt,
+    estimatedTokens: payload.estimatedTokens,
+    source: payload.source === "calibrated" ? "calibrated" : "bootstrap",
+    parts,
+    window: {
+      effectiveWindow: window.effectiveWindow,
+      compactAt: window.compactAt,
+      warnAt: window.warnAt,
+      blockedAt: window.blockedAt,
+    },
+    tools: typeof payload.tools === "number" ? payload.tools : 0,
+    historyMessages: typeof payload.historyMessages === "number" ? payload.historyMessages : 0,
+    historyTurns: typeof payload.historyTurns === "number" ? payload.historyTurns : 0,
   };
 }
 

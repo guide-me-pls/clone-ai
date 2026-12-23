@@ -1,0 +1,3 @@
+# tests 1
+not ok 1 - login rejects empty password
+# fail 1

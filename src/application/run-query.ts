@@ -15,7 +15,7 @@ import { attachMainAgentBrief, normalizeWorkerBrief } from "../planning/worker-b
 import { reconcileCommitments } from "../state/commitment-reconciler.ts";
 import { createEnvironmentWorkPlanner, type PlanningAgent, type WorkPlanner } from "../planning/llm-planner.ts";
 import { defaultWorkerProfiles, type CloneSettings, type WorkerProfile } from "../config/worker-settings.ts";
-import { classifyIntent } from "../main-agent/intent-classifier.ts";
+import { classifyDeclaredIntent, classifyIntent } from "../main-agent/intent-classifier.ts";
 import { routeTask } from "../main-agent/agent-router.ts";
 import { assignWorkersPerStep, type StepAssignment } from "../main-agent/plan-routing.ts";
 import { buildMemoryContextFromCandidates } from "../main-agent/memory-context-builder.ts";
@@ -227,7 +227,13 @@ async function runQueryWithin(
   // that looks planned but can never legitimately execute.
   // 路由发生在规划之前：所有者显式提出的请求要么被满足要么被拒绝；若在计划已存在之后
   // 才拒绝，就会留下一个看似已规划、却永远无法合法执行的 Run。
-  const intent = classifyIntent(query, { knownAgentIds: agents.map((agent) => agent.id) });
+  const rawResponsibility = trigger.payload?.responsibility;
+  if (rawResponsibility !== undefined && rawResponsibility !== "read" && rawResponsibility !== "write") {
+    throw new Error(`Unknown dispatch responsibility: ${String(rawResponsibility)}.`);
+  }
+  const intent = rawResponsibility === "read" || rawResponsibility === "write"
+    ? classifyDeclaredIntent(query, { knownAgentIds: agents.map((agent) => agent.id) }, rawResponsibility)
+    : classifyIntent(query, { knownAgentIds: agents.map((agent) => agent.id) });
   // An injected registry is the statement of what can run here; the production
   // path configures every agent in-process, so all of them are available.
   // 注入的 Registry 是此处能运行什么的声明；生产路径把所有 Agent 都配置在进程内，
@@ -290,10 +296,6 @@ async function runQueryWithin(
     // caller's acceptance criteria into the step.
     // 主 Agent 声明这次派发是做什么的。存在时，这个选择取代关键词 Planner 的读/写猜测，
     // 并把调用方的验收标准带进步骤。
-    const rawResponsibility = trigger.payload?.responsibility;
-    if (rawResponsibility !== undefined && rawResponsibility !== "read" && rawResponsibility !== "write") {
-      throw new Error(`Unknown dispatch responsibility: ${String(rawResponsibility)}.`);
-    }
     const responsibility = rawResponsibility as DispatchResponsibility | undefined;
     const dispatchCriteria = readDispatchCriteria(trigger.payload?.acceptanceCriteria);
     // The pre-check throws when the objective or the brief carries an

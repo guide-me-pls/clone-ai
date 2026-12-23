@@ -72,6 +72,14 @@ test("a statement that explicitly replaces another is a revision, not a duplicat
   assert.deepEqual(suggestions, []);
 });
 
+test("a correction is not merged with the stale statement it replaces", () => {
+  const suggestions = findMergeCandidates([
+    candidate("mem-old", "The deploy target for this repo is staging.", { type: "fact", createdAt: "2026-10-01T00:00:00.000Z" }),
+    candidate("mem-new", "Correction: the deploy target is production now.", { type: "fact", createdAt: "2026-11-01T00:00:00.000Z" }),
+  ]);
+  assert.deepEqual(suggestions, []);
+});
+
 test("a secret memory never appears in a merge suggestion", () => {
   const suggestions = findMergeCandidates([
     candidate("mem-old", "报告的模板用蓝色"),

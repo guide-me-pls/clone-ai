@@ -101,6 +101,29 @@ test("a final answer completes the turn and streams deltas", async () => {
   assert.equal(result.rounds, 1);
 });
 
+test("the loop preserves the provider's measured first-token latency", async () => {
+  const events: AgentLoopEvent[] = [];
+  const model: AgentModel = {
+    async complete() {
+      return {
+        content: "hello",
+        toolCalls: [],
+        firstTokenMs: 137,
+        usage: { totalTokens: 12, modelCalls: 1 },
+      };
+    },
+  };
+  const result = await runAgentLoop({
+    model,
+    tools: [],
+    messages: [userMessage("hi")],
+    onEvent: (event) => { events.push(event); },
+  });
+  assert.equal(result.firstTokenMs, 137);
+  const completed = events.find((event) => event.type === "model_call_completed");
+  assert.equal(completed?.type === "model_call_completed" ? completed.firstTokenMs : undefined, 137);
+});
+
 test("tool calls continue the turn and results stay paired", async () => {
   const requests: AgentModelRequest[] = [];
   const model = scriptedModel([

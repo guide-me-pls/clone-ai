@@ -31,7 +31,48 @@ const server = createServer(async (request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   if (path === "/__checks.js") {
     response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
-    response.end(`window.addEventListener("load", () => {\n${checkScript}\n});`);
+    response.end(`window.addEventListener("load", () => {
+  // A CSS transition keeps getComputedStyle at the starting value for its
+  // duration; a check that reads a colour right after a click then sees the
+  // old value even though the page is correct. The checks assert final state,
+  // not motion, so disable transitions and animations for the check run.
+  // CSS 过渡期间 getComputedStyle 仍返回起始值；点击后立即读颜色的检查因此会看到旧值，
+  // 尽管页面是对的。检查断言的是最终状态而非动效，所以检查期间禁用过渡与动画。
+  const __noMotion = document.createElement("style");
+  __noMotion.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}";
+  document.head.appendChild(__noMotion);
+  const __isVisible = (el) => {
+    if (!el) return false;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    if (el.tagName === "DIALOG" && !el.open) return false;
+    return true;
+  };
+  const __results = [];
+  const __record = (id, dimension, value) => {
+    __results.push(value === true ? { id, dimension, passed: true } : { id, dimension, passed: false, detail: String(value) });
+  };
+  window.__bench = {
+    isVisible: __isVisible,
+    check(id, dimension, fn) {
+      let value;
+      try { value = fn(); } catch (error) { value = error instanceof Error ? error.message : String(error); }
+      __record(id, dimension, value);
+    },
+    async checkAsync(id, dimension, fn) {
+      let value;
+      try { value = await fn(); } catch (error) { value = error instanceof Error ? error.message : String(error); }
+      __record(id, dimension, value);
+    },
+    finish() {
+      const pre = document.createElement("pre");
+      pre.id = "__ui_results";
+      pre.textContent = JSON.stringify(__results);
+      document.body.appendChild(pre);
+    },
+  };
+${checkScript}
+});`);
     return;
   }
   const file = join(workspace, path === "/" ? "index.html" : path.replace(/^\/+/, ""));
@@ -56,7 +97,7 @@ try {
   const run = promisify(execFile);
   const { stdout } = await run(chrome, [
     "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
-    `--window-size=${width},${height}`, "--virtual-time-budget=4000", "--dump-dom",
+    `--window-size=${width},${height}`, "--virtual-time-budget=8000", "--dump-dom",
     `http://127.0.0.1:${port}/`,
   ], { maxBuffer: 32 * 1024 * 1024 });
   dom = stdout;

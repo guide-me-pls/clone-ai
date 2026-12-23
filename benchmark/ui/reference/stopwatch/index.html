@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Stopwatch</title></head>
+<body>
+<main>
+  <p id="stopwatch-display">00:00</p>
+  <button id="start-stopwatch">Start</button>
+  <button id="stop-stopwatch">Stop</button>
+  <button id="reset-stopwatch">Reset</button>
+</main>
+<script>
+let seconds = 0;
+let timer;
+const display = document.getElementById('stopwatch-display');
+function render() {
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+  display.textContent = `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+document.getElementById('start-stopwatch').addEventListener('click', () => {
+  if (timer !== undefined) return;
+  timer = setInterval(() => { seconds += 1; render(); }, 1000);
+});
+document.getElementById('stop-stopwatch').addEventListener('click', () => {
+  if (timer !== undefined) clearInterval(timer);
+  timer = undefined;
+});
+document.getElementById('reset-stopwatch').addEventListener('click', () => {
+  if (timer !== undefined) clearInterval(timer);
+  timer = undefined;
+  seconds = 0;
+  render();
+});
+</script>
+</body>
+</html>

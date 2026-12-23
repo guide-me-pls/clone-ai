@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 
 import { builtInProviders } from "../workers/provider-catalog.ts";
 import type { ProviderRegistry } from "../workers/provider-registry.ts";
+import { normalizeEffort } from "../workers/effort.ts";
 
 export type AgentRole = "general" | "direct" | "research" | "draft" | "review" | "external";
 /**
@@ -21,6 +22,10 @@ export interface WorkerProfile {
   description: string;
   purpose: string;
   providerId: ProviderId;
+  /** Owner-selected model profile for this worker; omitted follows the profile order. 此 Worker 选中的模型 Profile；缺省按 Profile 顺序。 */
+  modelProfileId?: string;
+  /** Per-worker reasoning effort override; omitted uses the environment/default. 按 Worker 覆盖推理强度；缺省使用环境/默认值。 */
+  effort?: string;
   enabled: boolean;
   required?: boolean;
 }
@@ -93,7 +98,12 @@ export class WorkerSettingsStore {
     }
   }
 
-  async updateAgent(id: string, update: { enabled?: boolean; providerId?: ProviderId }): Promise<CloneSettings> {
+  async updateAgent(id: string, update: {
+    enabled?: boolean;
+    providerId?: ProviderId;
+    modelProfileId?: string;
+    effort?: string | null;
+  }): Promise<CloneSettings> {
     const providers = this.#providers;
     const current = await this.get();
     const agent = current.agents.find((candidate) => candidate.id === id);
@@ -114,8 +124,29 @@ export class WorkerSettingsStore {
           ?? `Provider ${update.providerId} does not support the ${agent.role} role.`,
       );
     }
+    const sanitized: Partial<WorkerProfile> = {
+      ...(update.enabled === undefined ? {} : { enabled: update.enabled }),
+      ...(update.providerId === undefined ? {} : { providerId: update.providerId }),
+    };
+    if (update.modelProfileId !== undefined) {
+      const trimmed = update.modelProfileId.trim();
+      sanitized.modelProfileId = trimmed.length === 0 ? undefined : trimmed;
+    }
+    if (update.effort !== undefined) {
+      const normalized = update.effort === null ? undefined : normalizeEffort(update.effort);
+      if (update.effort !== null && update.effort.trim().length > 0 && normalized === undefined) {
+        throw new Error("The requested effort is not a valid effort name.");
+      }
+      sanitized.effort = normalized;
+    }
     const next = {
-      agents: current.agents.map((candidate) => candidate.id === id ? { ...candidate, ...update } : candidate),
+      agents: current.agents.map((candidate) => {
+        if (candidate.id !== id) return candidate;
+        const merged = { ...candidate, ...sanitized };
+        if (merged.modelProfileId === undefined) delete merged.modelProfileId;
+        if (merged.effort === undefined) delete merged.effort;
+        return merged;
+      }),
     };
     await this.write(next);
     return next;
@@ -141,6 +172,10 @@ function normalize(input: Partial<CloneSettings>, providers: ProviderRegistry, e
     agents: defaultAgents().map((agent) => {
       const saved = configured.get(agent.id);
       const savedProvider = saved?.providerId;
+      const savedProfile = typeof saved?.modelProfileId === "string" && saved.modelProfileId.trim().length > 0
+        ? saved.modelProfileId.trim()
+        : undefined;
+      const savedEffort = normalizeEffort(saved?.effort);
       // An unknown or role-incompatible saved provider falls back to the
       // default instead of failing: settings may outlive a provider being
       // unregistered.
@@ -155,6 +190,8 @@ function normalize(input: Partial<CloneSettings>, providers: ProviderRegistry, e
           && providers.supportsRole(savedProvider, agent.role)
             ? savedProvider
             : agent.providerId,
+        ...(savedProfile === undefined ? {} : { modelProfileId: savedProfile }),
+        ...(savedEffort === undefined ? {} : { effort: savedEffort }),
       };
     }),
   };

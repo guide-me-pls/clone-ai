@@ -1,18 +1,6 @@
 {
   "entries": [
     {
-      "file": "test/companion-control-plane.test.ts",
-      "line": 600,
-      "rule": "fixed-port",
-      "reason": "reporting.json fixture: the daily-email runner dials 127.0.0.1:1 and must fail fast; nothing in the test listens on it"
-    },
-    {
-      "file": "test/companion-control-plane.test.ts",
-      "line": 626,
-      "rule": "fixed-port",
-      "reason": "reporting.json fixture: the daily-email runner dials 127.0.0.1:1 and must fail fast; nothing in the test listens on it"
-    },
-    {
       "file": "test/reporting.test.ts",
       "line": 163,
       "rule": "fixed-port",

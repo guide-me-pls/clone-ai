@@ -162,6 +162,14 @@ export interface AgentModelResponse {
   reasoningContent?: string;
   usage?: ModelUsage;
   finishReason?: string;
+  /**
+   * Time from request start to the first visible streamed token, when the
+   * adapter can observe it. Absent means the provider did not expose a
+   * streamed first chunk; it is not the same as zero.
+   * 从请求开始到首个可见流式 token 的时间（Adapter 能观察时）。缺省表示 Provider
+   * 没有暴露首个流式 chunk，而不是零。
+   */
+  firstTokenMs?: number;
 }
 
 /** A provider adapter. 一个 Provider 适配器。 */
@@ -183,7 +191,7 @@ export type AgentTerminalReason =
 export type AgentLoopEvent =
   | { type: "turn_started"; maxRounds?: number }
   | { type: "model_call_started"; round: number }
-  | { type: "model_call_completed"; round: number; usage?: ModelUsage; toolCalls: number }
+  | { type: "model_call_completed"; round: number; usage?: ModelUsage; toolCalls: number; firstTokenMs?: number }
   | { type: "compaction"; round: number; estimatedTokens: number; before: number; after: number; afterTokens?: number }
   | { type: "tool_started"; round: number; toolCallId: string; tool: string; arguments: string }
   | { type: "tool_decision"; round: number; toolCallId: string; tool: string; behavior: "allow" | "deny"; reason?: string }
@@ -287,6 +295,8 @@ export interface AgentLoopResult {
   error?: string;
   messages: AgentMessage[];
   usage: { inputTokens: number; outputTokens: number; totalTokens: number; modelCalls: number };
+  /** First visible token across the turn, when a provider exposed one. 本回合首个可见 token；Provider 暴露时存在。 */
+  firstTokenMs?: number;
   toolCalls: number;
   rounds: number;
   durationMs: number;
@@ -312,6 +322,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   const messages = [...options.messages];
   const tools = options.tools;
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, modelCalls: 0 };
+  let firstTokenMs: number | undefined;
   let reply = "";
   let toolCalls = 0;
   let rounds = 0;
@@ -437,7 +448,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       round,
       ...(response.usage === undefined ? {} : { usage: response.usage }),
       toolCalls: response.toolCalls.length,
+      ...(response.firstTokenMs === undefined ? {} : { firstTokenMs: response.firstTokenMs }),
     });
+    if (firstTokenMs === undefined && response.firstTokenMs !== undefined) firstTokenMs = response.firstTokenMs;
 
     messages.push({
       role: "assistant",
@@ -574,6 +587,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     ...(terminalError === undefined ? {} : { error: terminalError }),
     messages,
     usage,
+    ...(firstTokenMs === undefined ? {} : { firstTokenMs }),
     toolCalls,
     rounds,
     durationMs: Math.max(0, Date.now() - startedAt),

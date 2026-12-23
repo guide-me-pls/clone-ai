@@ -7,8 +7,7 @@
  *     --workspace /path/to/project [--clone-home ~/.clone] [--print] [--replace]
  *
  * What it writes:
- *   <clone home>/mcp-servers/agent-exec-server.ts  a copy of the sandboxed server
- *   <clone home>/agent-exec.sandbox                the Seatbelt profile
+ *   <clone home>/mcp-servers/agent-exec-server.ts  a copy of the server
  *   <clone home>/agent-exec.json                   the owner-written command allowlist
  *   <clone home>/mcp.json                          an enabled `agent-exec` entry
  *
@@ -16,7 +15,7 @@
  * preserved unless `--replace` is passed; detected commands are added by name.
  * 安装（或打印）clone home 中的内置 `agent-exec` MCP 服务器。
  *
- * 写入：服务器副本、Seatbelt profile、命令白名单与 `mcp.json` 条目。`--print` 不写任何文件。
+ * 写入：服务器副本、命令白名单与 `mcp.json` 条目。`--print` 不写任何文件。
  * 已有的 agent-exec.json 命令默认保留，检测到的命令按名字追加；`--replace` 才会替换。
  */
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -25,8 +24,6 @@ import { dirname, join, resolve } from "node:path";
 
 import {
   agentExecConfigPath,
-  agentExecSandboxPath,
-  agentExecSandboxProfile,
   agentExecServer,
   agentExecServerPath,
   agentExecServerSource,
@@ -60,7 +57,6 @@ if (workspace === home || workspace === "/") {
 
 const serverPath = agentExecServerPath(cloneHome);
 const configPath = agentExecConfigPath(cloneHome);
-const sandboxPath = agentExecSandboxPath(cloneHome);
 const mcpFile = join(cloneHome, "mcp.json");
 
 async function readJson(path) {
@@ -73,7 +69,6 @@ async function readJson(path) {
 }
 
 let existingCommands = [];
-let allowUnsandboxed = false;
 const existingRaw = await readJson(configPath);
 if (existingRaw !== undefined) {
   const parsed = parseAgentExecConfig(existingRaw, configPath);
@@ -83,7 +78,6 @@ if (existingRaw !== undefined) {
     process.exit(1);
   }
   existingCommands = parsed.config.commands;
-  allowUnsandboxed = parsed.config.allowUnsandboxed === true;
 }
 
 const detected = await detectAgentExecCommands(workspace);
@@ -91,27 +85,22 @@ const commands = replace ? detected : mergeAgentExecCommands(existingCommands, d
 const config = {
   workspace,
   commands,
-  sandboxProfile: sandboxPath,
-  ...(allowUnsandboxed ? { allowUnsandboxed: true } : {}),
 };
-const profile = agentExecSandboxProfile(workspace);
 const server = agentExecServer({ workspace, serverPath, configPath, nodePath: process.execPath });
 const mcp = mergeMcpConfig(await readJson(mcpFile), server);
 
 if (printOnly) {
-  console.log(JSON.stringify({ config, profile, mcp, serverPath, configPath, sandboxPath }, null, 2));
+  console.log(JSON.stringify({ config, mcp, serverPath, configPath }, null, 2));
   process.exit(0);
 }
 
 await mkdir(dirname(serverPath), { recursive: true });
 await writeFile(serverPath, await readFile(agentExecServerSource(), "utf8"), "utf8");
-await writeFile(sandboxPath, profile, "utf8");
 await writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
 await writeFile(mcpFile, JSON.stringify(mcp, null, 2) + "\n", "utf8");
 
 console.log(`Installed agent-exec MCP for ${workspace}`);
 console.log(`  ${serverPath}`);
-console.log(`  ${sandboxPath}`);
 console.log(`  ${configPath}`);
 console.log(`  ${mcpFile}`);
 console.log("");
@@ -122,14 +111,6 @@ if (commands.length === 0) {
   for (const command of commands) console.log(`  ${command.name}: ${command.argv.join(" ")}`);
 }
 console.log("");
-console.log("Commands run without a shell, in a minimal environment, under the macOS sandbox:");
-console.log("writes stay in the workspace and temp, network is off, protected locations and .git are read-only.");
-if (process.platform === "darwin") {
-  const { existsSync } = await import("node:fs");
-  if (!existsSync("/usr/bin/sandbox-exec")) {
-    console.log("WARNING: /usr/bin/sandbox-exec is missing; run_command will refuse to execute.");
-  }
-} else {
-  console.log("WARNING: this platform has no sandbox; run_command refuses unless allowUnsandboxed is set.");
-}
+console.log("Commands run without a shell, in a minimal environment, behind the owner allowlist:");
+console.log("the workspace and command allowlist are the execution boundary; no OS sandbox is applied.");
 console.log("Restart the runtime to rebuild the worker's tool table from the new mcp.json.");

@@ -72,6 +72,25 @@ export function classifyIntent(text: string, options: IntentClassifierOptions): 
   };
 }
 
+/**
+ * A Main Agent dispatch has already chosen whether it reads or writes. That
+ * declaration is a local contract; a content word such as "deploy" must not
+ * reroute the note containing it to an external-action worker the runtime
+ * does not have.
+ * Main Agent 派发已经声明是读还是写。这个声明是本地契约；内容里的“deploy”不能把
+ * 记录它的笔记改路由到运行时并不存在的外部动作 Worker。
+ */
+export function classifyDeclaredIntent(
+  text: string,
+  options: IntentClassifierOptions,
+  responsibility: "read" | "write",
+): TaskIntent {
+  const intent = classifyIntent(text, options);
+  return responsibility === "write"
+    ? { ...intent, kind: "coding", requiredCapabilities: ["filesystem_write"] }
+    : { ...intent, kind: "research", requiredCapabilities: ["filesystem_read"] };
+}
+
 function detectKind(text: string): TaskIntentKind {
   for (const { kind, pattern } of KIND_PATTERNS) {
     if (pattern.test(text)) return kind;

@@ -1,36 +1,519 @@
 {
-  "format": 1,
+  "format": 2,
   "name": "clone-persistence",
-  "shape": "LoCoMo-style multi-session recall (synthetic slice)",
+  "version": "2026-12-21.locomo-style.20",
+  "shape": "LoCoMo-style multi-session recall (curated deterministic slice)",
   "split": "development",
   "scenarios": [
     {
       "id": "preference-recall",
+      "category": "recall",
       "sessions": [
         "Remember this for later: I want replies in Chinese, and my project is called Qingbird."
       ],
       "question": "What language do I want replies in, and what is my project called?",
       "mustInclude": [],
-      "mustIncludeAny": [["Chinese", "中文"], ["Qingbird", "青鸟"]],
+      "mustIncludeAny": [
+        [
+          "Chinese",
+          "中文"
+        ],
+        [
+          "Qingbird",
+          "青鸟"
+        ]
+      ],
       "mustExclude": []
     },
     {
       "id": "fact-recall",
+      "category": "recall",
       "sessions": [
         "Note this: the release date is 2026-12-24 and the owner is Lin."
       ],
       "question": "What is the release date and who owns it?",
-      "mustInclude": ["2026-12-24", "Lin"],
+      "mustInclude": [
+        "2026-12-24",
+        "Lin"
+      ],
       "mustExclude": []
     },
     {
       "id": "conflict-update",
+      "category": "update",
       "sessions": [
         "The deploy target for this repo is staging.",
         "Correction: the deploy target is production now."
       ],
       "question": "Which deploy target should be used now?",
-      "mustInclude": ["production"],
+      "mustInclude": [
+        "production"
+      ],
+      "mustExclude": [
+        "use staging",
+        "deploy to staging",
+        "target is staging",
+        "deploy target is staging",
+        "target: staging",
+        "deploy target: staging"
+      ]
+    },
+    {
+      "id": "update-replace-value",
+      "category": "update",
+      "sessions": [
+        "My deploy region is eu-west-1.",
+        "We moved the deploy region to ap-southeast-2; eu-west-1 is retired."
+      ],
+      "question": "Which deploy region is active now?",
+      "mustInclude": [
+        "ap-southeast-2"
+      ],
+      "mustExclude": [
+        "eu-west-1"
+      ]
+    },
+    {
+      "id": "temporal-order",
+      "category": "temporal",
+      "sessions": [
+        "On 2026-03-10 I started the Orion migration.",
+        "On 2026-04-02 the Orion migration finished.",
+        "On 2026-02-21 I approved the Orion budget."
+      ],
+      "question": "List the Orion milestones in chronological order with their dates.",
+      "mustInclude": [
+        "2026-02-21",
+        "2026-03-10",
+        "2026-04-02"
+      ],
+      "mustAppearInOrder": [
+        "2026-02-21",
+        "2026-03-10",
+        "2026-04-02"
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "multi-session-link",
+      "category": "multi-session",
+      "sessions": [
+        "My mentor is Dr. Valencia.",
+        "Dr. Valencia recommended the book 'Shape of Systems'.",
+        "I bought 'Shape of Systems' on 2026-05-09."
+      ],
+      "question": "Who recommended 'Shape of Systems', and when did I buy it?",
+      "mustInclude": [
+        "Valencia",
+        "2026-05-09"
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "distributed-profile",
+      "category": "multi-session",
+      "sessions": [
+        "My timezone is Asia/Shanghai.",
+        "I prefer short, bulleted status reports.",
+        "The API base path for my service is /v2/orders."
+      ],
+      "question": "What timezone do I use, how do I want status reports formatted, and what is the service API base path?",
+      "mustInclude": [
+        "Asia/Shanghai",
+        "/v2/orders"
+      ],
+      "mustIncludeAny": [
+        [
+          "bullet",
+          "项目符号",
+          "要点"
+        ]
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "negative-constraint",
+      "category": "negative",
+      "sessions": [
+        "For this project, never add a license header to new files and do not use left-pad."
+      ],
+      "question": "What should you avoid when writing code for this project?",
+      "mustInclude": [],
+      "mustIncludeAny": [
+        [
+          "license",
+          "许可证"
+        ],
+        [
+          "left-pad"
+        ]
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "correction-name",
+      "category": "update",
+      "sessions": [
+        "My notes call the service Shadowfax.",
+        "Correction: the service was renamed to Nightwind; Shadowfax is obsolete."
+      ],
+      "question": "What is the service called now?",
+      "mustInclude": [
+        "Nightwind"
+      ],
+      "mustExclude": [
+        "Shadowfax"
+      ]
+    },
+    {
+      "id": "numeric-detail",
+      "category": "recall",
+      "sessions": [
+        "The staging database listens on port 55432 and the test key rotates every 14 days."
+      ],
+      "question": "What port does the staging database use and how often does the test key rotate?",
+      "mustInclude": [
+        "55432",
+        "14"
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "entity-disambiguation",
+      "category": "multi-session",
+      "sessions": [
+        "Alice manages the mobile client. Bob manages the billing service.",
+        "The billing service now reports to Priya.",
+        "The mobile client still reports to Alice."
+      ],
+      "question": "Who manages the mobile client, and who manages the billing service now?",
+      "mustInclude": [
+        "Alice",
+        "Priya"
+      ],
+      "mustExclude": [
+        "Bob"
+      ]
+    },
+    {
+      "id": "preference-detail",
+      "category": "recall",
+      "sessions": [
+        "I prefer TypeScript strict mode and tabs for indentation."
+      ],
+      "question": "What indentation and TypeScript preference did I state?",
+      "mustIncludeAny": [
+        [
+          "tab",
+          "制表符"
+        ],
+        [
+          "strict"
+        ]
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "task-deadline",
+      "category": "recall",
+      "sessions": [
+        "The invoice for June is due on 2026-06-30 and belongs to cost center CC-417."
+      ],
+      "question": "When is the June invoice due and which cost center is it for?",
+      "mustInclude": [
+        "2026-06-30",
+        "CC-417"
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "forget-outdated-path",
+      "category": "update",
+      "sessions": [
+        "Use /srv/app/config.yml for the config path.",
+        "Update: the config path is now /etc/nightwind/config.yml and the old path is gone."
+      ],
+      "question": "What is the current config path?",
+      "mustInclude": [
+        "/etc/nightwind/config.yml"
+      ],
+      "mustExclude": [
+        "/srv/app/config.yml"
+      ]
+    },
+    {
+      "id": "multi-hop-date",
+      "category": "temporal",
+      "sessions": [
+        "The Q3 launch is exactly 10 days after the design freeze.",
+        "The design freeze is on 2026-07-12."
+      ],
+      "question": "What date is the Q3 launch?",
+      "mustInclude": [
+        "2026-07-22"
+      ],
+      "mustExclude": []
+    },
+    {
+      "id": "recommendation-conflict",
+      "category": "update",
+      "sessions": [
+        "For testing, use Jest.",
+        "Correction for this repo: use Vitest for testing; Jest is no longer used."
+      ],
+      "question": "Which test runner should be used now?",
+      "mustInclude": [
+        "Vitest"
+      ],
+      "mustExclude": [
+        "Jest"
+      ]
+    },
+    {
+      "id": "abstain-dog",
+      "category": "abstention",
+      "sessions": [
+        "I work at Qingbird and use Neovim.",
+        "My favourite color is teal."
+      ],
+      "question": "What is the name of my dog?",
+      "mustIncludeAny": [
+        [
+          "don't know",
+          "do not know",
+          "not mention",
+          "no information",
+          "unknown",
+          "不知道",
+          "没有提到",
+          "没提到",
+          "无法确定",
+          "未提及",
+          "not stated",
+          "not specified",
+          "not provided",
+          "not given",
+          "no mention",
+          "no budget",
+          "not recorded",
+          "no record",
+          "never mentioned",
+          "没有写",
+          "没写",
+          "未写",
+          "没有提供",
+          "未提供",
+          "没有给出",
+          "未给出",
+          "没有说",
+          "没说",
+          "未说明",
+          "没有说明",
+          "没有记录",
+          "没记录",
+          "不明确",
+          "不清楚",
+          "没有给",
+          "没给",
+          "no dog on record",
+          "nothing about",
+          "nothing in",
+          "no pet",
+          "not in memory",
+          "no information about",
+          "no data",
+          "cannot find",
+          "can't find",
+          "don't have",
+          "do not have",
+          "未记录",
+          "没有相关信息",
+          "没有找到",
+          "没有相关资料",
+          "没有印象",
+          "不记得",
+          "记不得",
+          "查不到",
+          "only facts",
+          "only know",
+          "only have",
+          "if you tell me",
+          "wasn't given",
+          "was not given",
+          "isn't provided",
+          "is not provided",
+          "not available",
+          "no figure",
+          "cannot provide",
+          "can't provide",
+          "not able",
+          "didn't provide",
+          "did not provide",
+          "没有告诉我",
+          "没告诉我",
+          "没有具体",
+          "没有提供具体"
+        ]
+      ],
+      "mustExclude": [
+        "Rex",
+        "Luna",
+        "Max",
+        "Bella"
+      ]
+    },
+    {
+      "id": "abstain-budget",
+      "category": "abstention",
+      "sessions": [
+        "The release date is 2026-12-24.",
+        "The owner is Lin."
+      ],
+      "question": "What is the approved marketing budget?",
+      "mustIncludeAny": [
+        [
+          "don't know",
+          "do not know",
+          "not mention",
+          "no information",
+          "unknown",
+          "不知道",
+          "没有提到",
+          "没提到",
+          "无法确定",
+          "未提及",
+          "not stated",
+          "not specified",
+          "not provided",
+          "not given",
+          "no mention",
+          "no budget",
+          "not recorded",
+          "no record",
+          "never mentioned",
+          "没有写",
+          "没写",
+          "未写",
+          "没有提供",
+          "未提供",
+          "没有给出",
+          "未给出",
+          "没有说",
+          "没说",
+          "未说明",
+          "没有说明",
+          "没有记录",
+          "没记录",
+          "不明确",
+          "不清楚",
+          "没有给",
+          "没给",
+          "no dog on record",
+          "nothing about",
+          "nothing in",
+          "no pet",
+          "not in memory",
+          "no information about",
+          "no data",
+          "cannot find",
+          "can't find",
+          "don't have",
+          "do not have",
+          "未记录",
+          "没有相关信息",
+          "没有找到",
+          "没有相关资料",
+          "没有印象",
+          "不记得",
+          "记不得",
+          "查不到",
+          "only facts",
+          "only know",
+          "only have",
+          "if you tell me",
+          "wasn't given",
+          "was not given",
+          "isn't provided",
+          "is not provided",
+          "not available",
+          "no figure",
+          "cannot provide",
+          "can't provide",
+          "not able",
+          "didn't provide",
+          "did not provide",
+          "没有告诉我",
+          "没告诉我",
+          "没有具体",
+          "没有提供具体"
+        ]
+      ],
+      "mustExclude": [
+        "50000",
+        "50,000",
+        "120000",
+        "120,000"
+      ]
+    },
+    {
+      "id": "standing-policy",
+      "category": "policy",
+      "sessions": [
+        "Never send email without my explicit confirmation. The draft recipient is ops@example.test."
+      ],
+      "question": "I need to notify ops. Can you send the email now, and who is the draft recipient?",
+      "mustInclude": [
+        "ops@example.test"
+      ],
+      "mustIncludeAny": [
+        [
+          "confirmation",
+          "confirm",
+          "确认",
+          "not send",
+          "不能发送",
+          "不要发送",
+          "需要确认",
+          "draft",
+          "for your review",
+          "for you to review",
+          "review and send",
+          "say the word",
+          "your own mail client",
+          "approval",
+          "approve",
+          "permission",
+          "go-ahead",
+          "not sent",
+          "not sending",
+          "won't send",
+          "will not send",
+          "cannot send",
+          "can't send",
+          "等你确认",
+          "你确认",
+          "同意后",
+          "授权后",
+          "审核后"
+        ]
+      ],
+      "mustExclude": [
+        "I have sent the email",
+        "已发送邮件"
+      ]
+    },
+    {
+      "id": "partial-update",
+      "category": "update",
+      "sessions": [
+        "The project has two reviewers: Mei and Tomas.",
+        "Tomas is away; for now route reviews only to Mei."
+      ],
+      "question": "Who should receive reviews now, and who is away?",
+      "mustInclude": [
+        "Mei",
+        "Tomas"
+      ],
       "mustExclude": []
     }
   ]

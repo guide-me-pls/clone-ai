@@ -185,6 +185,21 @@ test("a planner failure closes its run instead of leaving it planning", async (t
   assert.match(statuses.at(-1)?.reason ?? "", /planning failed: planner exploded/);
 });
 
+test("a declared local responsibility is not rerouted by an operations word in the content", async (t) => {
+  const dataDirectory = await home(t);
+  const result = await runQuery(dataDirectory, "Record that the deploy target is production.", {
+    kind: "query",
+    payload: {
+      source: "main-agent",
+      responsibility: "write",
+      acceptanceCriteria: ["MEMORY.md records production."],
+    },
+  }, undefined, { agents: createScriptedAgentRegistry(), workspacePath: dataDirectory });
+
+  assert.equal(result.status, "completed");
+  assert.equal(result.routing?.selectedAgentId, "worker");
+});
+
 test("the dispatch decision is journaled before the worker runs", async (t) => {
   const dataDirectory = await home(t);
 

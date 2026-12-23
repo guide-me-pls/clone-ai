@@ -1,13 +1,170 @@
 {
-  "format": 1,
+  "format": 2,
   "name": "clone-grounding",
-  "source": "ScreenSpot-style (synthetic slice; format-compatible with the annotated bbox schema)",
+  "version": "2026-12-21.osworld-g.20",
   "split": "development",
+  "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+  "license": "Apache-2.0",
   "cases": [
-    { "id": "settings-gear", "image": "images/settings.png", "size": [400, 300], "instruction": "the settings icon in the top bar", "bbox": [330, 20, 370, 60] },
-    { "id": "signin-button", "image": "images/signin.png", "size": [400, 300], "instruction": "the Sign in button that submits the form", "bbox": [150, 220, 250, 260] },
-    { "id": "search-icon", "image": "images/toolbar.png", "size": [400, 300], "instruction": "the search icon in the toolbar", "bbox": [20, 20, 60, 60] },
-    { "id": "sort-dropdown", "image": "images/toolbar.png", "size": [400, 300], "instruction": "the Sort by dropdown", "bbox": [260, 100, 370, 130] },
-    { "id": "download-button", "image": "images/card.png", "size": [400, 300], "instruction": "the Download button on the first card", "bbox": [36, 96, 116, 124] }
+    {
+      "id": "OH23HT37NP-0",
+      "image": "images/osworld-g/OH23HT37NP.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"X\" button on the donations notification banner with the button \"donate\" at the top of the LibreOffice Impress window.",
+      "bbox": [1483.0, 211.3, 1509.6, 243.0],
+      "guiTypes": ["Banner/Notification", "Button", "Label", "Icon"]
+    },
+    {
+      "id": "XQ52HJNEH5-2",
+      "image": "images/osworld-g/XQ52HJNEH5.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"Settings\" icon consists of a gear shape in the \"Properties\" panel on the right side of the LibreOffice Impress window.",
+      "bbox": [1851.6, 191.3, 1871.6, 213.0],
+      "guiTypes": ["Button", "Icon", "Label"]
+    },
+    {
+      "id": "07JVNIBSB9-1",
+      "image": "images/osworld-g/07JVNIBSB9.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"x\" button in the right corner of the blue bar labeled \"Help us make LibreOffice even better!\" to close it.",
+      "bbox": [1835.8, 213.6, 1857.2, 236.4],
+      "guiTypes": ["Icon", "Label", "Banner/Notification"]
+    },
+    {
+      "id": "17VE1HC7Z9-0",
+      "image": "images/osworld-g/17VE1HC7Z9.png",
+      "size": [1920, 1080],
+      "instruction": "Click the button consists of a white sheet and a plus icon next to the \"Sheet1\" tab at the bottom of the LibreOffice Calc window to add a new sheet.",
+      "bbox": [179.5, 1031.8, 209.5, 1060.3],
+      "guiTypes": ["Button", "Icon"]
+    },
+    {
+      "id": "2ENZHM7E2X-2",
+      "image": "images/osworld-g/2ENZHM7E2X.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"X\" button in the top-left corner of the GIMP window to close the current image editing window.",
+      "bbox": [332.1, 103.8, 347.7, 121.0],
+      "guiTypes": ["Icon", "Button"]
+    },
+    {
+      "id": "0FOB4CLBT2-1",
+      "image": "images/osworld-g/0FOB4CLBT2.png",
+      "size": [1920, 1080],
+      "instruction": "Click the dropdown header with text \"afterdelay\" and a downward arrow, in the \"Commonly Used\" panel",
+      "bbox": [989.2, 518.3, 1311.1, 543.3],
+      "guiTypes": ["Dropdown Menu", "Label"]
+    },
+    {
+      "id": "6GNDSETVY9-0",
+      "image": "images/osworld-g/6GNDSETVY9.png",
+      "size": [1920, 1080],
+      "instruction": "Click the black \"Advanced Options\" checkbox with a white plus icon in it, in the \"Create a New Image\" window of GIMP",
+      "bbox": [83.4, 259.7, 96.7, 276.4],
+      "guiTypes": ["Checkbox", "Label"]
+    },
+    {
+      "id": "1GTGZ3A3V8-1",
+      "image": "images/osworld-g/1GTGZ3A3V8.png",
+      "size": [1920, 1080],
+      "instruction": "Click the star-shaped icon in the bottom-left corner of the first slide in the slide preview pane.",
+      "bbox": [83.4, 271.4, 101.8, 288.1],
+      "guiTypes": ["Icon"]
+    },
+    {
+      "id": "X85C51OAHA-1",
+      "image": "images/osworld-g/X85C51OAHA.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"Picture\" icon consists of two overlapping images in the right sidebar of LibreOffice Impress to switch to the Picture panel.",
+      "bbox": [1876.6, 259.7, 1908.3, 293.1],
+      "guiTypes": ["Sidebar", "Icon"]
+    },
+    {
+      "id": "9GDGV3U5J4-0",
+      "image": "images/osworld-g/9GDGV3U5J4.png",
+      "size": [1920, 1080],
+      "instruction": "Click the \"Insert Audio or Video\" icon with a film shape in the toolbar of LibreOffice Impress.",
+      "bbox": [895.0, 88.7, 927.5, 124.6],
+      "guiTypes": ["Toolbar", "Icon"]
+    },
+    {
+      "id": "ZX1JN9R9C5-2",
+      "image": "images/osworld-g/ZX1JN9R9C5.png",
+      "size": [1920, 1080],
+      "instruction": "On the top-left of the screen, click on the icon of a rope",
+      "bbox": [166.7, 125.5, 212.2, 166.8],
+      "guiTypes": ["Icon", "Sidebar"]
+    },
+    {
+      "id": "2X4C2ZQ4NN-0",
+      "image": "images/osworld-g/2X4C2ZQ4NN.png",
+      "size": [1920, 1080],
+      "instruction": "a fire icon (🔥) located on the left side toolbar/sidebar of the Thunderbird email client",
+      "bbox": [157.8, 303.1, 174.6, 319.4],
+      "guiTypes": ["Icon", "Sidebar"]
+    },
+    {
+      "id": "R20F17BPDI-3",
+      "image": "images/osworld-g/R20F17BPDI.png",
+      "size": [1920, 1080],
+      "instruction": "row 2, column 3 of “Symbol Shapes\" section (if we count from left to right, top to bottom)",
+      "bbox": [1655.7, 550.7, 1691.3, 574.0],
+      "guiTypes": ["Icon"]
+    },
+    {
+      "id": "KHXS7B1U44-6",
+      "image": "images/osworld-g/KHXS7B1U44.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the thumbnail of the first image layer on the right toolbar",
+      "bbox": [1797.0, 554.7, 1836.1, 579.8],
+      "guiTypes": ["Image"]
+    },
+    {
+      "id": "CSX8vMhbjY-0",
+      "image": "images/osworld-g/CSX8vMhbjY.png",
+      "size": [1280, 720],
+      "instruction": "Click the picture of the hat object in the middle of the second row on the human verification page.",
+      "bbox": [614.1, 304.2, 722.1, 412.2],
+      "guiTypes": ["Image", "Grid"]
+    },
+    {
+      "id": "ZNXMeuznz8-0",
+      "image": "images/osworld-g/ZNXMeuznz8.png",
+      "size": [1280, 720],
+      "instruction": "Click the right arrow button next to the calendar to move to the next month.",
+      "bbox": [1051.3, 537.9, 1083.7, 576.2],
+      "guiTypes": ["Date Picker"]
+    },
+    {
+      "id": "AQZO503SQJ-1",
+      "image": "images/osworld-g/AQZO503SQJ.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the checkbox on the left of \"Allow growing\" in the left sidebar under the \"Crop\" tab",
+      "bbox": [76.9, 434.5, 92.6, 450.2],
+      "guiTypes": ["Checkbox", "Label"]
+    },
+    {
+      "id": "FQX7O9Z3HY-0",
+      "image": "images/osworld-g/FQX7O9Z3HY.png",
+      "size": [1920, 1080],
+      "instruction": "Click on the checkbox on the left of Split View in the bottom-left window",
+      "bbox": [514.5, 889.2, 528.8, 902.1],
+      "guiTypes": ["Checkbox", "Label"]
+    },
+    {
+      "id": "CK2N607SQT-2",
+      "image": "images/osworld-g/CK2N607SQT.png",
+      "size": [1920, 1080],
+      "instruction": "Click the downward arrow in the second row (\"G\" row) to lower the value of the \"G\" slider in the Color dialog box of GIMP.",
+      "bbox": [1196.0, 319.8, 1216.0, 333.1],
+      "guiTypes": ["Stepper", "List"]
+    },
+    {
+      "id": "8W1YGC8ZFK-0",
+      "image": "images/osworld-g/8W1YGC8ZFK.png",
+      "size": [1920, 1080],
+      "instruction": "Click the icon with a curved arrow points from a rectangle to a trapezoid in the left toolbar of the GIMP window.",
+      "bbox": [121.1, 166.6, 163.8, 203.6],
+      "guiTypes": ["Icon", "Button", "Sidebar"]
+    }
   ]
 }

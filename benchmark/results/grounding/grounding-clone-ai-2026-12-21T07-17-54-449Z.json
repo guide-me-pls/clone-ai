@@ -1,0 +1,651 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 2,
+  "manifest": {
+    "name": "clone-grounding",
+    "version": "2026-12-21.osworld-g.20",
+    "source": "OSWorld-G (Apache-2.0, commit daa6bd8e0e629f0917ad2984df930bf0bd967540)",
+    "cases": 20
+  },
+  "results": [
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1494,
+        225
+      ],
+      "tail": "[1494, 225]"
+    },
+    {
+      "task": "OH23HT37NP-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1495,
+        220
+      ],
+      "tail": "[[1495, 220]]"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1864,
+        209
+      ],
+      "tail": "```json\n[1864, 209]\n```"
+    },
+    {
+      "task": "XQ52HJNEH5-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1867,
+        188
+      ],
+      "tail": "[1867, 188]"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1847,
+        217
+      ],
+      "tail": "[1847, 217]"
+    },
+    {
+      "task": "07JVNIBSB9-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1845,
+        219
+      ],
+      "tail": "[1845, 219]"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        176,
+        1057
+      ],
+      "tail": "[176, 1057]"
+    },
+    {
+      "task": "17VE1HC7Z9-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1380,
+        1048
+      ],
+      "tail": "[1380, 1048]"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        342,
+        112
+      ],
+      "tail": "[342, 112]"
+    },
+    {
+      "task": "2ENZHM7E2X-2",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        339,
+        105
+      ],
+      "tail": "[339, 105]"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1149,
+        533
+      ],
+      "tail": "[1149, 533]"
+    },
+    {
+      "task": "0FOB4CLBT2-1",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1150,
+        533
+      ],
+      "tail": "[1150, 533]"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        92,
+        268
+      ],
+      "tail": "[92, 268]"
+    },
+    {
+      "task": "6GNDSETVY9-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        93,
+        265
+      ],
+      "tail": "[93, 265]"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        55,
+        253
+      ],
+      "tail": "[55, 253]"
+    },
+    {
+      "task": "1GTGZ3A3V8-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        98,
+        253
+      ],
+      "tail": "[98, 253]"
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1899,
+        458
+      ],
+      "tail": "[1899, 458]"
+    },
+    {
+      "task": "X85C51OAHA-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1898,
+        437
+      ],
+      "tail": "[1898, 437]"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        580,
+        103
+      ],
+      "tail": "[580, 103]"
+    },
+    {
+      "task": "9GDGV3U5J4-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        423,
+        105
+      ],
+      "tail": "[423, 105]"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        159,
+        143
+      ],
+      "tail": "[159, 143]"
+    },
+    {
+      "task": "ZX1JN9R9C5-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        97,
+        285
+      ],
+      "tail": "[97, 285]"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        176,
+        307
+      ],
+      "tail": "[176, 307]"
+    },
+    {
+      "task": "2X4C2ZQ4NN-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        140,
+        311
+      ],
+      "tail": "[140, 311]"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1630,
+        583
+      ],
+      "tail": "[1630, 583]"
+    },
+    {
+      "task": "R20F17BPDI-3",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1634,
+        562
+      ],
+      "tail": "[1634, 562]"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1832,
+        571
+      ],
+      "tail": "[1832, 571]"
+    },
+    {
+      "task": "KHXS7B1U44-6",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1811,
+        571
+      ],
+      "tail": "[1811, 571]"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        667,
+        372
+      ],
+      "tail": "[667, 372]"
+    },
+    {
+      "task": "CSX8vMhbjY-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        657,
+        357
+      ],
+      "tail": "[657, 357]"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1067,
+        556
+      ],
+      "tail": "[1067, 556]"
+    },
+    {
+      "task": "ZNXMeuznz8-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1068,
+        556
+      ],
+      "tail": "[1068, 556]"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        90,
+        427
+      ],
+      "tail": "[90, 427]"
+    },
+    {
+      "task": "AQZO503SQJ-1",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        90,
+        452
+      ],
+      "tail": "[90, 452]"
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        518,
+        890
+      ],
+      "tail": "[518, 890]"
+    },
+    {
+      "task": "FQX7O9Z3HY-0",
+      "attempt": 1,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        521,
+        890
+      ],
+      "tail": "[521, 890]"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 0,
+      "hit": true,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1198,
+        322
+      ],
+      "tail": "[1198, 322]"
+    },
+    {
+      "task": "CK2N607SQT-2",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        1200,
+        306
+      ],
+      "tail": "[1200, 306]"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 0,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        162,
+        140
+      ],
+      "tail": "[162, 140]"
+    },
+    {
+      "task": "8W1YGC8ZFK-0",
+      "attempt": 1,
+      "hit": false,
+      "dimension": "accuracy",
+      "formatOk": true,
+      "point": [
+        65,
+        265
+      ],
+      "tail": "[65, 265]"
+    }
+  ],
+  "hitAt1": 0.55,
+  "hitAt1Interval": {
+    "passed": 11,
+    "total": 20,
+    "rate": 0.55,
+    "low": 0.34208534245034233,
+    "high": 0.7418021417443759,
+    "z": 1.959963984540054
+  },
+  "attemptPassRate": 0.5,
+  "attemptInterval": {
+    "passed": 20,
+    "total": 40,
+    "rate": 0.5,
+    "low": 0.35199526933465386,
+    "high": 0.6480047306653461,
+    "z": 1.959963984540054
+  },
+  "formatOkRate": 1,
+  "dimensions": {
+    "accuracy": {
+      "passed": 20,
+      "total": 40,
+      "rate": 0.5
+    },
+    "format": {
+      "passed": 40,
+      "total": 40,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "OH23HT37NP-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "XQ52HJNEH5-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "07JVNIBSB9-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "17VE1HC7Z9-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "2ENZHM7E2X-2",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "0FOB4CLBT2-1",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "6GNDSETVY9-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "1GTGZ3A3V8-1",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "X85C51OAHA-1",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "9GDGV3U5J4-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "ZX1JN9R9C5-2",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "2X4C2ZQ4NN-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "R20F17BPDI-3",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "KHXS7B1U44-6",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CSX8vMhbjY-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "ZNXMeuznz8-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "AQZO503SQJ-1",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      },
+      {
+        "taskId": "FQX7O9Z3HY-0",
+        "runs": 2,
+        "passRate": 1,
+        "passAll": true
+      },
+      {
+        "taskId": "CK2N607SQT-2",
+        "runs": 2,
+        "passRate": 0.5,
+        "passAll": false
+      },
+      {
+        "taskId": "8W1YGC8ZFK-0",
+        "runs": 2,
+        "passRate": 0,
+        "passAll": false
+      }
+    ],
+    "passAllRate": 0.45,
+    "variance": 0.225
+  }
+}

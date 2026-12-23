@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cart</title></head>
+<body>
+<main>
+  <button data-product="notebook">Notebook</button>
+  <button data-product="pen">Pen</button>
+  <ul id="cart-items"></ul>
+  <p id="cart-empty">Cart is empty</p>
+  <p>Subtotal: <span id="subtotal">$0.00</span></p>
+  <p>Tax: <span id="tax">$0.00</span></p>
+  <p>Total: <span id="total">$0.00</span></p>
+</main>
+<script>
+const products = { notebook: { name: 'Notebook', price: 12.5 }, pen: { name: 'Pen', price: 8 } };
+const items = document.getElementById('cart-items');
+const empty = document.getElementById('cart-empty');
+let cart = {};
+try { cart = JSON.parse(localStorage.getItem('cart') ?? '{}') ?? {}; } catch { cart = {}; }
+for (const key of Object.keys(cart)) if (!products[key] || !Number.isInteger(cart[key]) || cart[key] <= 0) delete cart[key];
+function money(value) { return `$${value.toFixed(2)}`; }
+function render() {
+  items.innerHTML = '';
+  let subtotal = 0;
+  for (const [key, quantity] of Object.entries(cart)) {
+    const product = products[key];
+    subtotal += product.price * quantity;
+    const row = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = `${product.name} × ${quantity} `;
+    const remove = document.createElement('button');
+    remove.className = 'remove';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', () => { delete cart[key]; render(); });
+    row.append(label, remove);
+    items.appendChild(row);
+  }
+  const tax = subtotal * 0.1;
+  document.getElementById('subtotal').textContent = money(subtotal);
+  document.getElementById('tax').textContent = money(tax);
+  document.getElementById('total').textContent = money(subtotal + tax);
+  empty.hidden = Object.keys(cart).length > 0;
+  localStorage.setItem('cart', JSON.stringify(cart));
+}
+for (const button of document.querySelectorAll('[data-product]')) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.product;
+    cart[key] = (cart[key] ?? 0) + 1;
+    render();
+  });
+}
+render();
+</script>
+</body>
+</html>

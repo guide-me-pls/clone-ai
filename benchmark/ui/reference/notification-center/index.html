@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Notifications</title></head>
+<body>
+<main>
+  <input id="notify-text" placeholder="Notification text">
+  <button id="notify">Notify</button>
+  <button id="clear-toasts">Clear all</button>
+  <p id="toast-empty">No notifications</p>
+  <ul id="toasts"></ul>
+</main>
+<script>
+let toasts = [];
+const input = document.getElementById('notify-text');
+const list = document.getElementById('toasts');
+const empty = document.getElementById('toast-empty');
+function render() {
+  list.innerHTML = '';
+  toasts.forEach((text, index) => {
+    const row = document.createElement('li');
+    row.className = 'toast';
+    const label = document.createElement('span');
+    label.textContent = text;
+    const dismiss = document.createElement('button');
+    dismiss.className = 'dismiss';
+    dismiss.textContent = 'Dismiss';
+    dismiss.addEventListener('click', () => { toasts.splice(index, 1); render(); });
+    row.append(label, dismiss);
+    list.appendChild(row);
+  });
+  empty.hidden = toasts.length > 0;
+}
+document.getElementById('notify').addEventListener('click', () => {
+  toasts.push(input.value.trim() || 'Empty notification');
+  if (toasts.length > 3) toasts = toasts.slice(-3);
+  input.value = '';
+  render();
+});
+document.getElementById('clear-toasts').addEventListener('click', () => { toasts = []; render(); });
+render();
+</script>
+</body>
+</html>

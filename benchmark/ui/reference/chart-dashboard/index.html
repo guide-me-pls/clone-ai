@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chart</title></head>
+<body>
+<main>
+  <svg id="chart" width="320" height="220" viewBox="0 0 320 220" role="img" aria-label="Quarterly bar chart"></svg>
+  <p id="chart-total">Total: 60</p>
+  <button id="toggle-data">Show Q2</button>
+</main>
+<script>
+const sets = {
+  q1: { labels: ['Jan', 'Feb', 'Mar'], values: [12, 30, 18] },
+  q2: { labels: ['Jan', 'Feb', 'Mar'], values: [24, 15, 30] },
+};
+const chart = document.getElementById('chart');
+const total = document.getElementById('chart-total');
+const toggle = document.getElementById('toggle-data');
+let current = 'q1';
+function render() {
+  const set = sets[current];
+  const max = Math.max(...set.values);
+  chart.innerHTML = '';
+  set.values.forEach((value, index) => {
+    const height = Math.round((value / max) * 160);
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('class', 'bar');
+    rect.setAttribute('x', String(30 + index * 95));
+    rect.setAttribute('y', String(190 - height));
+    rect.setAttribute('width', '60');
+    rect.setAttribute('height', String(height));
+    rect.setAttribute('data-value', String(value));
+    rect.setAttribute('aria-label', `${set.labels[index]}: ${value}`);
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = `${set.labels[index]}: ${value}`;
+    rect.appendChild(title);
+    chart.appendChild(rect);
+  });
+  total.textContent = `Total: ${set.values.reduce((sum, value) => sum + value, 0)}`;
+  toggle.textContent = current === 'q1' ? 'Show Q2' : 'Show Q1';
+}
+toggle.addEventListener('click', () => { current = current === 'q1' ? 'q2' : 'q1'; render(); });
+render();
+</script>
+</body>
+</html>

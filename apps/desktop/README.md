@@ -62,8 +62,10 @@ window. Changes to the Swift shell rebuild the `.app` and relaunch it. Keep the 
 running while editing; press `Ctrl+C` to stop both the watcher and the app.
 
 The title bar uses a native segmented navigation control for Conversation, Schedules,
-Agents, Memory, and Settings. The macOS menu bar provides File, Edit, View, and Window
-menus, with keyboard shortcuts for the same destinations. No browser window is exposed.
+Workbench, Agents, Memory, and Settings. The workbench is the product surface for
+deliverables, task starters and runtime health. The macOS menu bar provides File, Edit,
+View, and Window menus, with keyboard shortcuts for the same destinations. No browser
+window is exposed.
 
 The macOS shell follows standard persistent-app behavior: closing the last window keeps
 the local runtime alive, and reopening from the Dock shows the existing window again.

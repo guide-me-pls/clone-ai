@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kanban</title>
+<style>.board{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem}.column{border:1px solid #ccc;padding:.75rem}</style></head>
+<body>
+<main>
+  <form id="card-form"><input id="new-card" placeholder="New card"><button id="add-card" type="submit">Add</button></form>
+  <div class="board">
+    <section class="column" data-status="todo"><h2>To do</h2><span class="count">0</span><div class="cards"></div></section>
+    <section class="column" data-status="doing"><h2>Doing</h2><span class="count">0</span><div class="cards"></div></section>
+    <section class="column" data-status="done"><h2>Done</h2><span class="count">0</span><div class="cards"></div></section>
+  </div>
+</main>
+<script>
+const statuses = ['todo', 'doing', 'done'];
+const lists = Object.fromEntries(statuses.map((status) => [status, []]));
+const form = document.getElementById('card-form');
+const input = document.getElementById('new-card');
+function render() {
+  for (const status of statuses) {
+    const column = document.querySelector(`[data-status="${status}"]`);
+    const cards = column.querySelector('.cards');
+    cards.innerHTML = '';
+    for (const text of lists[status]) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      const label = document.createElement('span');
+      label.textContent = text;
+      card.appendChild(label);
+      const position = statuses.indexOf(status);
+      if (position < statuses.length - 1) {
+        const move = document.createElement('button');
+        move.className = 'move-next';
+        move.textContent = 'Move next';
+        move.addEventListener('click', () => {
+          lists[status] = lists[status].filter((item) => item !== text);
+          lists[statuses[position + 1]].push(text);
+          render();
+        });
+        card.appendChild(move);
+      }
+      cards.appendChild(card);
+    }
+    column.querySelector('.count').textContent = String(lists[status].length);
+  }
+}
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  lists.todo.push(text);
+  input.value = '';
+  render();
+});
+render();
+</script>
+</body>
+</html>

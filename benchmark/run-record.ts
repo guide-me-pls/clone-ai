@@ -89,6 +89,15 @@ export interface RunSummary {
   tokens?: number;
   modelCalls?: number;
   interval?: { low: number; high: number };
+  /** Pass^k consistency over repeated trials of the same task. 同一任务重复 trial 的 pass^k 一致性。 */
+  consistency?: ConsistencySummary;
+}
+
+/** Per-task pass rates across repeats, and how many tasks passed every repeat. 重复中逐任务通过率，以及每次都通过的任务比例。 */
+export interface ConsistencySummary {
+  tasks: Array<{ taskId: string; runs: number; passRate: number; passAll: boolean }>;
+  passAllRate: number;
+  variance: number;
 }
 
 export interface RunDecision {

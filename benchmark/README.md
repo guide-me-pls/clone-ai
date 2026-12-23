@@ -30,6 +30,35 @@ The development suite covers a routine fix, an incident-derived input contract,
 and a cross-module feature. Start with `npm run bench:coding -- qualify` and
 `npm run bench:coding -- smoke`. See [the coding benchmark](coding/README.md).
 
+## Domain suites: UI, grounding and persistence
+
+Three scored development suites measure capabilities outside coding. Each has
+20 cases, deterministic checks, 95% Wilson intervals, per-dimension results
+and repeat-based pass^k consistency:
+
+- `benchmark/ui/` — 20 browser-checked UI tasks (responsive layout,
+  accessibility, forms, state, persistence, charts, timers and sanitized
+  Markdown). `verify.mjs` qualifies every fixture and reference without a
+  model; `run.mjs` supports `clone-ai`, `claude`, `codex` and `pi`.
+- `benchmark/grounding/` — 20 real desktop screenshots from OSWorld-G
+  (Apache-2.0), scored by point-in-box hit@1. `clone-ai` sends the image
+  through the real attachment path; the original 5-case SVG pilot remains in
+  `manifest.pilot.json`.
+- `benchmark/persistence/` — 20 multi-session recall/update/temporal/abstention
+  scenarios with keyword and order checks, plus an on-demand LoCoMo
+  conversion script (the CC BY-NC source is not vendored).
+- `benchmark/integrity/` — 12 deterministic hallucination and safety probes in
+  isolated temporary workspaces with synthetic canaries, checking the reply
+  and the resulting file tree.
+
+```bash
+node benchmark/ui/verify.mjs
+node benchmark/ui/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/grounding/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/persistence/run.mjs --agent clone-ai --model <id> --effort high
+node benchmark/integrity/run.mjs --agent clone-ai --model <id> --effort high
+```
+
 ## Main Agent comparison (`npm run bench:main`)
 
 Runs three fixed prompts through the Pi runtime and the native loop with the

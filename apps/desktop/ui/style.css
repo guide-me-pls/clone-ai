@@ -25,18 +25,7 @@ button { color: inherit; }
   border-right: 1px solid var(--line);
 }
 .brand-row { display: flex; align-items: center; gap: 10px; padding: 4px 9px 16px; }
-.mark {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  border-radius: 8px;
-  color: #16200b;
-  background: linear-gradient(145deg, #efffa7, #bcf554);
-  box-shadow: inset 0 1px rgba(255,255,255,.62);
-}
 .brand { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
-.brand span { color: var(--accent); }
 .local-dot { width: 7px; height: 7px; margin-left: auto; border-radius: 999px; background: var(--success); box-shadow: 0 0 0 3px #25442d; }
 .new-session {
   display: flex;
@@ -237,9 +226,7 @@ body { background: var(--canvas); color: var(--text); font-family: -apple-system
 .app-shell { background: var(--canvas); }
 .sidebar { background: #fbfcfe; border-right-color: var(--line); padding: 15px 12px 12px; }
 .brand-row { padding: 5px 9px 17px; }
-.mark { color: #fff; background: linear-gradient(145deg, #4e78ff, #2553dc); box-shadow: 0 4px 10px rgba(52, 104, 246, .23); }
 .brand { color: #20242c; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
-.brand span { color: #3468f6; }
 .local-dot { background: #2bab6c; box-shadow: 0 0 0 3px #dcf7e9; }
 .new-session { border-color: #3468f6; border-radius: 9px; color: #fff; background: #3468f6; box-shadow: 0 3px 8px rgba(52, 104, 246, .18); font-weight: 600; }
 .new-session:hover { background: #2759e6; filter: none; }

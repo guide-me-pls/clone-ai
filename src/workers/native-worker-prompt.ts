@@ -27,8 +27,16 @@ export function workerBriefOf(input: {
   return trimmed.length === 0 ? undefined : trimmed;
 }
 
+const BROWSER_UI_BRIEF = /(?:\.html?\b|\b(?:browser|web\s*page|webpage|dom|ui)\b|<(?:form|input|button|table|dialog)|页面|网页|浏览器|前端|表单|按钮|输入框)/iu;
+
+function browserUiGuidance(brief: string | undefined): string | undefined {
+  if (brief === undefined || !BROWSER_UI_BRIEF.test(brief)) return undefined;
+  return "For browser UI work, bind live text filtering to the `input` event, handle form `submit` with `event.preventDefault()`, and treat every required field as invalid when empty — including a confirmation field when both password and confirmation are empty.";
+}
+
 export function systemPrompt(brief: string | undefined, tools: readonly { name: string }[], scoped = false): string {
   const toolList = tools.map((tool) => tool.name).join(", ") || "(none)";
+  const uiGuidance = browserUiGuidance(brief);
   if (brief !== undefined && brief.trim().length > 0) {
     return [
       brief.trim(),
@@ -43,6 +51,7 @@ export function systemPrompt(brief: string | undefined, tools: readonly { name: 
       "For a small change to an existing file, use edit_file with exact old/new excerpts. Do not rewrite a large existing file with write_file.",
       "For a localized fix, confirm the named source and make the edit. Unless the brief contains the exact path of a file under tests/, do not open files under tests/ at all; do not open lint or formatting configuration or unrelated modules. After the edit, run the workspace's tests with `run_tests` when that tool is available and fix failures before answering; if it is not available or there are no tests, say so and finish.",
       "Use search_text and find_files to locate symbols and edit anchors instead of paging through an entire large file.",
+      ...(uiGuidance === undefined ? [] : [uiGuidance]),
       "If the brief requires a file to be created or changed, call a write tool and wait for its success before answering.",
       "Never answer with a summary that claims work you did not perform with a successful tool call.",
       "When the acceptance criteria are met, answer with a short summary of what you did and stop calling tools.",

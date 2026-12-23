@@ -34,6 +34,20 @@ const state = {
   openDisclosures: new Map(),
   disclosureScrollPositions: new Map(),
   schedules: [],
+  // The workbench is one product surface over three facts the runtime already
+  // owns: deliverables derived from Journal evidence, curated starters, and
+  // measured health. It never becomes a second source of truth.
+  // 工作台是运行时已经拥有的三类事实之上的单一产品面：从 Journal 证据派生的成果、精选
+  // 起点与实测健康。它绝不成为第二个事实来源。
+  workbench: null,
+  workbenchTab: "deliverables",
+  workbenchQuery: "",
+  workbenchKind: "all",
+  workbenchSelectedId: null,
+  workbenchPreview: null,
+  workbenchLoading: false,
+  workbenchError: null,
+  workbenchReturnFocus: null,
   // A backlog of failed follow-ups renders as one summary row until the owner
   // expands it; the flag survives the 3-second refresh.
   // 一堆失败跟进在所有者展开前显示为一行摘要；该标记跨越 3 秒刷新保留。
@@ -790,7 +804,100 @@ function plainPreview(value) {
     .replace(/\s+/g, " ")
     .trim();
 }
-const t = (key) => (state.strings && state.strings[key]) || key;
+// A stale sidecar must not paint raw workbench keys. The HTML carries the
+// Chinese defaults, but dynamic rows such as empty, error and health need the
+// same fallback after a partial config response.
+// 陈旧的 sidecar 不得画出原始工作台 key。HTML 带有中文默认值，但动态模板
+//（空/错误/健康行）在配置响应不完整时也需要同一份回退。
+const WORKBENCH_FALLBACK = {
+  workbench: "工作台",
+  "workbench-eyebrow": "成果与运行",
+  "workbench-heading": "工作台",
+  "workbench-lead": "从一句需求到可用的成果：找到产物、选一个起点，或检查运行状态。",
+  "workbench-nav": "工作台导航",
+  "workbench-tab-deliverables": "成果",
+  "workbench-tab-starters": "起点",
+  "workbench-tab-health": "运行状态",
+  "workbench-search-label": "搜索成果",
+  "workbench-search-placeholder": "按路径、任务或摘要搜索",
+  "workbench-filter-label": "类型",
+  "workbench-filter-all": "全部",
+  "workbench-filter-document": "文档",
+  "workbench-filter-image": "图片",
+  "workbench-filter-code": "代码",
+  "workbench-filter-data": "数据",
+  "workbench-filter-archive": "归档",
+  "workbench-filter-other": "其他",
+  "workbench-refresh": "刷新",
+  "workbench-loading": "正在读取工作台…",
+  "workbench-error-title": "工作台暂时不可用",
+  "workbench-error-body": "本地运行时没有返回工作台数据。检查设置与日志后重试；错误详情已写入通知。",
+  "workbench-empty-title": "还没有可查看的成果",
+  "workbench-empty-body": "完成一个会写入文件的任务后，产物会出现在这里；它来自 Journal 证据，不是另一份副本。",
+  "workbench-empty-search": "没有匹配的成果。换个关键词或类型试试。",
+  "workbench-preview-title": "预览",
+  "workbench-preview-empty": "选择一个成果查看预览。",
+  "workbench-preview-binary": "这个文件不能内联预览，可以在 Finder 中打开。",
+  "workbench-preview-truncated": "预览已截断；完整文件仍在磁盘上。",
+  "workbench-preview-missing": "这个成果已经不在磁盘上；Journal 仍保留它的来源记录。",
+  "workbench-reveal": "在 Finder 中显示",
+  "workbench-copy-path": "复制路径",
+  "workbench-open-task": "打开任务",
+  "workbench-copied": "路径已复制。",
+  "workbench-reveal-unavailable": "当前界面不能打开 Finder；路径已复制。",
+  "workbench-starter-fill": "已填入起点；确认后发送。",
+  "workbench-starter-blocked": "这个起点还缺：{requirements}。先到设置里补齐。",
+  "workbench-starter-safety": "边界",
+  "workbench-starter-available": "可用",
+  "workbench-starter-blocked-label": "缺少前置条件",
+  "workbench-starter-empty": "还没有可用的起点。",
+  "workbench-starter-use": "使用这个起点",
+  "workbench-starter-requires": "需要",
+  "workbench-health-headline": "运行状态",
+  "workbench-health-checks": "检查项",
+  "workbench-health-ok": "正常",
+  "workbench-health-degraded": "降级",
+  "workbench-health-blocked": "阻塞",
+  "workbench-health-unknown": "未知",
+  "workbench-health-attention": "需要你处理",
+  "workbench-health-approvals": "等待确认",
+  "workbench-health-reviews": "等待复核",
+  "workbench-health-questions": "等待回答",
+  "workbench-health-active": "运行中的 Run",
+  "workbench-health-schedules": "启用的定时",
+  "workbench-health-mobile": "手机通道",
+  "workbench-health-open": "打开",
+  "workbench-health-none": "没有需要你立即处理的事项。",
+  "workbench-status": "更新于 {time}",
+  "workbench-truncated": "显示前 {shown} 个，共 {total} 个",
+  "workbench-count": "{count} 个成果",
+  "workbench-size": "{size}",
+  "workbench-modified": "修改于 {time}",
+  "workbench-run": "Run {runId}",
+  "workbench-produced-by": "由 {producer} 产出",
+  "workbench-evidence-count": "{count} 条证据",
+  "workbench-kind-document": "文档",
+  "workbench-kind-image": "图片",
+  "workbench-kind-code": "代码",
+  "workbench-kind-data": "数据",
+  "workbench-kind-archive": "归档",
+  "workbench-kind-other": "其他",
+  "workbench-category-research": "调研",
+  "workbench-category-document": "文档",
+  "workbench-category-code": "代码",
+  "workbench-category-planning": "规划",
+  "workbench-category-memory": "记忆",
+  "workbench-category-automation": "自动化",
+  "workbench-health-metric-journal": "Journal",
+  "workbench-health-metric-first-token": "首字延迟",
+  "workbench-health-metric-tokens": "Token 总量",
+  "workbench-health-metric-cost": "网关成本",
+  "workbench-health-metric-queue": "并发队列",
+  "workbench-health-metric-recovery": "恢复成功率",
+  "workbench-health-metric-runs": "已结束 Run",
+  "workbench-health-metric-readiness": "产品就绪",
+};
+const t = (key) => (state.strings && state.strings[key]) || WORKBENCH_FALLBACK[key] || key;
 function notifyDesktopNavigation(section) {
   try {
     window.webkit?.messageHandlers?.cloneNavigation?.postMessage(section);
@@ -820,6 +927,12 @@ function applyChrome(locale, strings) {
     if (!key) return;
     const attr = node.getAttribute("data-i18n-attr");
     const value = t(key);
+    // A stale sidecar or a partial locale table must not paint raw keys such as
+    // "workbench-heading". The HTML already carries the Chinese default, so
+    // keep it when the table has no entry for this key.
+    // 陈旧的 sidecar 或不完整的语言表不得画出 "workbench-heading" 这类原始 key。
+    // HTML 已经带有中文默认值；语言表没有该条目时保留它。
+    if (value === key) return;
     if (attr) node.setAttribute(attr, value);
     else node.textContent = value;
   });
@@ -1098,6 +1211,336 @@ function renderSchedules(schedules, occurrences = [], reportDeliveries = [], rep
   const reportFailure = reportError ? `<div class="schedule-row"><div><b>${escape(t("report-state-error-title"))}</b><span>${escape(t("report-state-error"))}</span></div></div>` : "";
   $("schedule-list").innerHTML = rows + warnings + reportWarnings + reportFailure;
 }
+
+function workbenchDeliverables() {
+  return Array.isArray(state.workbench?.deliverables?.items) ? state.workbench.deliverables.items : [];
+}
+
+function workbenchFilteredDeliverables() {
+  const query = state.workbenchQuery.trim().toLocaleLowerCase();
+  return workbenchDeliverables().filter((item) => {
+    if (state.workbenchKind !== "all" && item.kind !== state.workbenchKind) return false;
+    if (query.length === 0) return true;
+    return [item.path, item.title, item.summary]
+      .some((value) => String(value ?? "").toLocaleLowerCase().includes(query));
+  });
+}
+
+function workbenchKindLabel(kind) {
+  return t(`workbench-kind-${kind}`);
+}
+
+function workbenchCategoryLabel(category) {
+  return t(`workbench-category-${category}`);
+}
+
+function workbenchToneLabel(tone) {
+  return ({
+    ok: t("workbench-health-ok"),
+    warn: t("workbench-health-degraded"),
+    bad: t("workbench-health-blocked"),
+    muted: t("workbench-health-unknown"),
+  }[tone] || t("workbench-health-unknown"));
+}
+
+function formatDeliverableBytes(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function formatWorkbenchTime(value) {
+  const parsed = Date.parse(String(value ?? ""));
+  if (!Number.isFinite(parsed)) return "—";
+  return new Intl.DateTimeFormat(state.locale || "zh-CN", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(parsed));
+}
+
+function renderWorkbench(payload) {
+  state.workbench = payload;
+  state.workbenchError = null;
+  const total = Number(payload?.deliverables?.total ?? 0);
+  const starters = Array.isArray(payload?.starters) ? payload.starters : [];
+  const healthStatus = payload?.health?.view?.status;
+  if ($("workbench-count")) $("workbench-count").textContent = String(total);
+  if ($("workbench-deliverable-count")) $("workbench-deliverable-count").textContent = String(total);
+  if ($("workbench-starter-count")) $("workbench-starter-count").textContent = String(starters.length);
+  if ($("workbench-health-state")) {
+    $("workbench-health-state").textContent = healthStatus === "ok"
+      ? t("workbench-health-ok")
+      : healthStatus === "degraded"
+        ? t("workbench-health-degraded")
+        : healthStatus === "blocked"
+          ? t("workbench-health-blocked")
+          : "—";
+  }
+  if ($("workbench-status")) {
+    const base = payload?.generatedAt
+      ? t("workbench-status").replace("{time}", formatWorkbenchTime(payload.generatedAt))
+      : t("workbench-loading");
+    const shown = Array.isArray(payload?.deliverables?.items) ? payload.deliverables.items.length : 0;
+    $("workbench-status").textContent = total > shown
+      ? `${base} · ${t("workbench-truncated").replace("{shown}", String(shown)).replace("{total}", String(total))}`
+      : base;
+  }
+  if (state.workbenchSelectedId !== null && !workbenchDeliverables().some((item) => item.id === state.workbenchSelectedId)) {
+    state.workbenchSelectedId = null;
+    state.workbenchPreview = null;
+  }
+  renderWorkbenchDeliverables();
+  renderWorkbenchStarters();
+  renderWorkbenchHealth();
+  renderWelcomeStarters();
+  if (state.workbenchSelectedId !== null) void previewDeliverable(state.workbenchSelectedId);
+}
+
+function renderWorkbenchDeliverables() {
+  const host = $("workbench-deliverable-list");
+  if (!host) return;
+  if (state.workbenchError) {
+    host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-error-title"))}</b><p>${escape(t("workbench-error-body"))}</p></div>`;
+    renderWorkbenchPreview();
+    return;
+  }
+  if (state.workbenchLoading && state.workbench === null) {
+    host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-loading"))}</b></div>`;
+    return;
+  }
+  const items = workbenchFilteredDeliverables();
+  if (items.length === 0) {
+    const filtered = state.workbenchQuery.trim().length > 0 || state.workbenchKind !== "all";
+    host.innerHTML = `<div class="workbench-empty"><b>${escape(filtered ? t("workbench-empty-search") : t("workbench-empty-title"))}</b>${filtered ? "" : `<p>${escape(t("workbench-empty-body"))}</p>`}</div>`;
+    renderWorkbenchPreview();
+    return;
+  }
+  host.innerHTML = items.map((item) => `<button class="workbench-deliverable${item.id === state.workbenchSelectedId ? " is-selected" : ""}" type="button" data-deliverable-id="${escape(item.id)}"><span class="workbench-kind workbench-kind-${escape(item.kind)}">${escape(workbenchKindLabel(item.kind))}</span><span class="workbench-deliverable-copy"><b>${escape(item.title)}</b><small>${escape(item.path)}</small><span>${escape(item.summary || "")}</span></span><span class="workbench-deliverable-meta">${item.sizeBytes === null ? "" : escape(formatDeliverableBytes(item.sizeBytes))}<br>${escape(formatWorkbenchTime(item.createdAt))}</span></button>`).join("");
+  renderWorkbenchPreview();
+}
+
+function renderWorkbenchPreview() {
+  const host = $("workbench-preview");
+  if (!host) return;
+  const item = workbenchDeliverables().find((candidate) => candidate.id === state.workbenchSelectedId);
+  if (item === undefined) {
+    host.hidden = true;
+    host.innerHTML = "";
+    return;
+  }
+  host.hidden = false;
+  const preview = state.workbenchPreview?.id === item.id ? state.workbenchPreview : null;
+  const body = !item.exists
+    ? `<p class="workbench-preview-note">${escape(t("workbench-preview-missing"))}</p>`
+    : preview === null
+      ? `<p class="workbench-preview-note">${escape(t("workbench-loading"))}</p>`
+      : preview.error
+        ? `<p class="workbench-preview-note">${escape(preview.error)}</p>`
+      : preview.dataUrl
+        ? `<img class="workbench-preview-image" src="${escape(preview.dataUrl)}" alt="${escape(item.title)}"/>`
+        : preview.text !== undefined
+          ? `<pre class="workbench-preview-text">${escape(preview.text)}</pre>${preview.truncated ? `<p class="workbench-preview-note">${escape(t("workbench-preview-truncated"))}</p>` : ""}`
+          : `<p class="workbench-preview-note">${escape(t("workbench-preview-binary"))}</p>`;
+  host.innerHTML = `<header class="workbench-preview-header"><div><span class="workbench-preview-kicker">${escape(workbenchKindLabel(item.kind))}</span><h3>${escape(item.title)}</h3><code>${escape(item.path)}</code></div><button class="workbench-preview-close" type="button" data-workbench-close-preview aria-label="${escape(t("close"))}">×</button></header><div class="workbench-preview-meta">${item.sizeBytes === null ? "" : `<span>${escape(formatDeliverableBytes(item.sizeBytes))}</span>`}<span>${escape(formatWorkbenchTime(item.createdAt))}</span>${item.producedBy ? `<span>${escape(t("workbench-produced-by").replace("{producer}", item.producedBy))}</span>` : ""}${item.count > 1 ? `<span>${escape(t("workbench-evidence-count").replace("{count}", String(item.count)))}</span>` : ""}</div><div class="workbench-preview-body">${body}</div><div class="workbench-preview-actions">${item.exists ? `<button class="secondary" type="button" data-workbench-action="reveal" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-reveal"))}</button><button class="secondary" type="button" data-workbench-action="copy" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-copy-path"))}</button>` : ""}${item.conversationId || item.runId ? `<button class="secondary" type="button" data-workbench-action="open-task" data-deliverable-id="${escape(item.id)}">${escape(t("workbench-open-task"))}</button>` : ""}</div>`;
+}
+
+async function previewDeliverable(id) {
+  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
+  if (item === undefined) return undefined;
+  state.workbenchSelectedId = id;
+  state.workbenchPreview = null;
+  renderWorkbenchDeliverables();
+  try {
+    const preview = await api(`/api/workbench/deliverables/${encodeURIComponent(id)}/preview`);
+    if (state.workbenchSelectedId !== id) return undefined;
+    state.workbenchPreview = preview;
+    renderWorkbenchPreview();
+    return preview;
+  } catch (error) {
+    if (state.workbenchSelectedId !== id) return undefined;
+    state.workbenchPreview = { id, error: error.message };
+    renderWorkbenchPreview();
+    return state.workbenchPreview;
+  }
+}
+
+function renderWorkbenchStarters() {
+  const host = $("workbench-starter-grid");
+  if (!host) return;
+  const starters = Array.isArray(state.workbench?.starters) ? state.workbench.starters : [];
+  if (starters.length === 0) {
+    host.innerHTML = `<div class="workbench-empty"><b>${escape(t("workbench-starter-empty"))}</b></div>`;
+    return;
+  }
+  host.innerHTML = starters.map((starter) => `<article class="workbench-starter${starter.available ? "" : " is-blocked"}"><span class="workbench-starter-category">${escape(workbenchCategoryLabel(starter.category))}</span><h3>${escape(starter.title)}</h3><p>${escape(starter.description)}</p><p class="workbench-starter-safety"><b>${escape(t("workbench-starter-safety"))}</b> ${escape(starter.safety)}</p>${starter.available ? "" : `<p class="workbench-starter-blocked">${escape(t("workbench-starter-blocked").replace("{requirements}", starter.blockedBy.join(state.locale === "en" ? ", " : "、")))}</p>`}<button class="primary" type="button" data-starter-id="${escape(starter.id)}" ${starter.available ? "" : "disabled"}>${escape(t("workbench-starter-use"))}</button></article>`).join("");
+}
+
+function renderWelcomeStarters() {
+  const host = $("welcome-starters");
+  if (!host) return;
+  const starters = (Array.isArray(state.workbench?.starters) ? state.workbench.starters : [])
+    .filter((starter) => starter.available)
+    .slice(0, 3);
+  if (starters.length === 0) {
+    host.innerHTML = "";
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.innerHTML = starters.map((starter, index) => `<button class="starter-card" type="button" data-starter-id="${escape(starter.id)}"><span class="starter-index">${String(index + 1).padStart(2, "0")} · ${escape(workbenchCategoryLabel(starter.category))}</span><b>${escape(starter.title)}</b><small>${escape(starter.description)}</small><span class="starter-arrow" aria-hidden="true">→</span></button>`).join("");
+}
+
+function renderWorkbenchHealth() {
+  const view = state.workbench?.health?.view;
+  if (!view) return;
+  const summary = $("workbench-health-summary");
+  if (summary) {
+    summary.innerHTML = `<div class="workbench-health-headline workbench-tone-${escape(view.status)}"><b>${escape(view.headline)}</b><span>${escape(formatWorkbenchTime(view.generatedAt))}</span></div>`;
+  }
+  const grid = $("workbench-health-grid");
+  if (grid) {
+    grid.innerHTML = (view.metrics || []).map((metric) => `<article class="workbench-metric workbench-tone-${escape(metric.tone)}"><span>${escape(metric.label)}</span><b>${escape(metric.value)}</b><small>${escape(metric.detail)}</small></article>`).join("");
+  }
+  const checks = $("workbench-health-checks");
+  if (checks) {
+    checks.innerHTML = `<h3>${escape(t("workbench-health-checks"))}</h3>${(view.checks || []).map((check) => `<div class="workbench-check"><span class="workbench-check-dot workbench-tone-${escape(check.tone)}" aria-hidden="true"></span><b>${escape(check.label)}</b><span>${escape(workbenchToneLabel(check.tone))}</span><small>${escape(check.detail)}</small></div>`).join("")}`;
+  }
+  const attention = $("workbench-health-attention");
+  if (attention) {
+    const approvals = state.dashboard?.approvals?.length ?? 0;
+    const reviews = state.dashboard?.reviews?.length ?? 0;
+    const questions = state.dashboard?.questions?.length ?? 0;
+    const active = state.dashboard?.active?.length ?? 0;
+    const schedules = (state.schedules || []).filter((schedule) => schedule.enabled).length;
+    const mobile = state.whatsapp?.configured ? (state.whatsapp.bindingEnabled ? t("workbench-health-ok") : t("workbench-health-degraded")) : t("workbench-health-unknown");
+    const rows = [
+      approvals > 0 ? { label: t("workbench-health-approvals"), value: String(approvals), action: "settings", section: "audit" } : undefined,
+      reviews > 0 ? { label: t("workbench-health-reviews"), value: String(reviews), action: "settings", section: "audit" } : undefined,
+      questions > 0 ? { label: t("workbench-health-questions"), value: String(questions), action: "main" } : undefined,
+      active > 0 ? { label: t("workbench-health-active"), value: String(active), action: "settings", section: "audit" } : undefined,
+      schedules > 0 ? { label: t("workbench-health-schedules"), value: String(schedules), action: "schedules" } : undefined,
+      { label: t("workbench-health-mobile"), value: mobile, action: "mobile" },
+    ].filter(Boolean);
+    attention.innerHTML = `<h3>${escape(t("workbench-health-attention"))}</h3>${rows.length === 0 ? `<p class="workbench-health-none">${escape(t("workbench-health-none"))}</p>` : rows.map((row) => `<div class="workbench-attention-row"><b>${escape(row.label)}</b><span>${escape(row.value)}</span><button class="secondary" type="button" data-workbench-attention="${escape(row.action)}"${row.section ? ` data-workbench-section="${escape(row.section)}"` : ""}>${escape(t("workbench-health-open"))}</button></div>`).join("")}`;
+  }
+}
+
+function setWorkbenchTab(tab) {
+  state.workbenchTab = tab;
+  document.querySelectorAll("[data-workbench-tab]").forEach((button) => {
+    const selected = button.dataset.workbenchTab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll("[data-workbench-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.workbenchPanel !== tab;
+  });
+  if (tab === "deliverables") renderWorkbenchDeliverables();
+  else if (tab === "starters") renderWorkbenchStarters();
+  else renderWorkbenchHealth();
+}
+
+function openWorkbench(tab = "deliverables", { notify = true } = {}) {
+  state.workbenchReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (notify) notifyDesktopNavigation("workbench");
+  $("workbench-modal").setAttribute("aria-hidden", "false");
+  setWorkbenchTab(tab);
+  if (state.workbench === null) void loadWorkbench();
+  window.setTimeout(() => {
+    if (tab === "deliverables") $("workbench-search")?.focus();
+    else document.querySelector(`[data-workbench-tab="${tab}"]`)?.focus();
+  }, 0);
+}
+
+function closeWorkbench() {
+  if ($("workbench-modal").getAttribute("aria-hidden") === "true") return;
+  $("workbench-modal").setAttribute("aria-hidden", "true");
+  notifyDesktopNavigation("conversation");
+  const returnFocus = state.workbenchReturnFocus;
+  state.workbenchReturnFocus = null;
+  if (returnFocus instanceof HTMLElement) returnFocus.focus();
+  else focusComposerIfVisible();
+}
+
+async function loadWorkbench() {
+  if (state.workbenchLoading) return;
+  state.workbenchLoading = true;
+  state.workbenchError = null;
+  renderWorkbenchDeliverables();
+  try {
+    renderWorkbench(await api("/api/workbench?limit=200"));
+  } catch (error) {
+    state.workbenchError = error.message;
+    state.workbench = null;
+    console.error("Workbench load failed", error);
+    announce(t("workbench-error-body"), true);
+  } finally {
+    state.workbenchLoading = false;
+    renderWorkbenchDeliverables();
+  }
+}
+
+function useStarter(id) {
+  const starter = (Array.isArray(state.workbench?.starters) ? state.workbench.starters : [])
+    .find((candidate) => candidate.id === id);
+  if (starter === undefined) return;
+  if (!starter.available) {
+    announce(t("workbench-starter-blocked").replace("{requirements}", starter.blockedBy.join(state.locale === "en" ? ", " : "、")), true);
+    return;
+  }
+  state.composingNew = true;
+  state.newConversationId = null;
+  state.selectedId = null;
+  localStorage.removeItem("clone-ai:selected-session");
+  $("query").value = starter.prompt;
+  resizeComposer();
+  renderSessions(state.dashboard?.sessions || []);
+  renderSession(null);
+  closeWorkbench();
+  announce(t("workbench-starter-fill"));
+  $("query").focus();
+}
+
+async function revealDeliverable(id) {
+  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
+  if (item === undefined) return;
+  const preview = state.workbenchPreview?.id === id ? state.workbenchPreview : await previewDeliverable(id);
+  const path = preview?.absolutePath;
+  if (typeof path !== "string" || path.length === 0) return;
+  if (typeof window.CloneNative?.revealInFinder === "function") {
+    window.CloneNative.revealInFinder(path);
+    return;
+  }
+  void navigator.clipboard.writeText(path)
+    .then(() => announce(t("workbench-reveal-unavailable")))
+    .catch(() => announce(t("local-request-failed"), true));
+}
+
+async function copyDeliverablePath(id) {
+  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
+  if (item === undefined) return;
+  const preview = state.workbenchPreview?.id === id ? state.workbenchPreview : await previewDeliverable(id);
+  const path = preview?.absolutePath;
+  if (typeof path !== "string" || path.length === 0) return;
+  void navigator.clipboard.writeText(path)
+    .then(() => announce(t("workbench-copied")))
+    .catch(() => announce(t("local-request-failed"), true));
+}
+
+function openDeliverableTask(id) {
+  const item = workbenchDeliverables().find((candidate) => candidate.id === id);
+  const target = item?.conversationId || item?.runId;
+  if (target === undefined || target.length === 0) return;
+  closeWorkbench();
+  state.composingNew = false;
+  void selectSession(target);
+}
+
 function agentRoleLabel(role) { return ({ general: t("role-general"), direct: t("role-direct"), research: t("role-research"), draft: t("role-draft"), review: t("role-review"), external: t("role-external") }[role] || role); }
 function providerLabel(id) { return ({ "codex-cli": "Codex CLI", "claude-code": "Claude Code", pi: "Pi" }[id] || id); }
 function renderSettings(settings) {
@@ -3146,6 +3589,7 @@ function welcomeMarkup() {
       <p>直接描述目标，或贴一段上下文。我会先拆解、准备和验证；会影响外部世界的动作会先停下来问你。</p>
       <p class="welcome-routing">${escape(t("welcome-routing"))}</p>
     </div>
+    <div class="starter-grid" id="welcome-starters" aria-live="polite"></div>
   </div>`;
 }
 /** Inline Markdown inside a table cell: the same escape-first path as a message. 表格单元格内的行内 Markdown：与消息相同的先转义路径。 */
@@ -3948,7 +4392,7 @@ function scheduleConversationOutlineCurrent() {
     if (state.outlineOpen) markConversationOutlineCurrent();
   });
 }
-function renderSession(session) { setTopbar(session); document.body.classList.toggle("empty-conversation", !session || !sessionHasContent(session)); const globalDecisions = JSON.stringify([(state.dashboard?.approvals || []).map((approval) => [approval.runId, approval.title, approval.reason, (approval.scopes || []).length]), (state.dashboard?.reviews || []).map((review) => [review.runId, review.title, review.result, review.verification?.summary, (review.verification?.unverifiedCriteria || []).length]), (state.dashboard?.questions || []).map((question) => [question.id, question.question, (question.choices || []).length])]); const signature = session ? JSON.stringify([session, globalDecisions]) : JSON.stringify(["welcome", globalDecisions]); if (state.signatures.conversation === signature) return; state.signatures.conversation = signature; const content = $("conversation-inner"); if (!session) { content.innerHTML = `${decisionDock(null)}${welcomeMarkup()}`; $("conversation").scrollTop = 0; renderConversationOutline(); return; } const conversation = session.kind === "conversation"; const conversationLog = conversation ? turnLogMarkup(session) : ""; const showWelcome = conversation && conversationLog.length === 0; content.innerHTML = showWelcome ? `${decisionDock(session)}${welcomeMarkup()}` : `<div class="day-divider">${day(session.updatedAt)}</div>${dispatchSourceMarkup(session)}${decisionDock(session)}${conversation ? conversationLog : session.messages.filter((message) => String(message.text ?? "").trim()).map(messageMarkup).join("")}${recalledMemoryMarkup(session)}${planMarkup(session)}${agentsMarkup(session)}${evidenceMarkup(session)}${verificationMarkup(session)}${traceMarkup(session)}`; restoreDisclosureScrolls(session.id); revealAgentFocus(session.id); renderConversationOutline(); requestAnimationFrame(updateScrollBottom); }
+function renderSession(session) { setTopbar(session); document.body.classList.toggle("empty-conversation", !session || !sessionHasContent(session)); const globalDecisions = JSON.stringify([(state.dashboard?.approvals || []).map((approval) => [approval.runId, approval.title, approval.reason, (approval.scopes || []).length]), (state.dashboard?.reviews || []).map((review) => [review.runId, review.title, review.result, review.verification?.summary, (review.verification?.unverifiedCriteria || []).length]), (state.dashboard?.questions || []).map((question) => [question.id, question.question, (question.choices || []).length])]); const signature = session ? JSON.stringify([session, globalDecisions]) : JSON.stringify(["welcome", globalDecisions]); if (state.signatures.conversation === signature) return; state.signatures.conversation = signature; const content = $("conversation-inner"); if (!session) { content.innerHTML = `${decisionDock(null)}${welcomeMarkup()}`; if (typeof renderWelcomeStarters === "function") renderWelcomeStarters(); $("conversation").scrollTop = 0; renderConversationOutline(); return; } const conversation = session.kind === "conversation"; const conversationLog = conversation ? turnLogMarkup(session) : ""; const showWelcome = conversation && conversationLog.length === 0; content.innerHTML = showWelcome ? `${decisionDock(session)}${welcomeMarkup()}` : `<div class="day-divider">${day(session.updatedAt)}</div>${dispatchSourceMarkup(session)}${decisionDock(session)}${conversation ? conversationLog : session.messages.filter((message) => String(message.text ?? "").trim()).map(messageMarkup).join("")}${recalledMemoryMarkup(session)}${planMarkup(session)}${agentsMarkup(session)}${evidenceMarkup(session)}${verificationMarkup(session)}${traceMarkup(session)}`; if (showWelcome && typeof renderWelcomeStarters === "function") renderWelcomeStarters(); restoreDisclosureScrolls(session.id); revealAgentFocus(session.id); renderConversationOutline(); requestAnimationFrame(updateScrollBottom); }
 async function selectSession(id, { quiet = false, scrollToBottom = false, epoch = state.sessionEpoch } = {}) { if (!quiet) epoch = ++state.sessionEpoch; setConversationOutline(false); state.composingNew = false; state.newConversationId = null; if (!quiet) notifyDesktopNavigation("conversation"); if (state.selectedId !== id) { if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); $("query").value = state.drafts.get(id) || ""; resizeComposer(); rememberCurrentScroll(); rememberDisclosureScrolls(); } state.selectedId = id; localStorage.setItem("clone-ai:selected-session", id); syncComposer(); renderSessions(state.dashboard?.sessions || []); try { const session = await api(`/api/sessions/${encodeURIComponent(id)}`); if (epoch !== state.sessionEpoch) return; renderSession(session); void hydrateTurnChoice(activeConversationId()); restoreSessionScroll(id, { scrollToBottom }); } catch (error) { if (epoch !== state.sessionEpoch) return; if (!quiet) announce(error.message, true); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); renderSession(null); } }
 function computerUseLabel(tool) {
   const action = String(tool).replace(/^computer-use\./, "");
@@ -6017,14 +6461,113 @@ $("sidebar-resizer").addEventListener("pointerup", (event) => { sidebarResizeAct
 $("sidebar-resizer").addEventListener("keydown", (event) => { if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return; event.preventDefault(); const current = Number($("sidebar-resizer").getAttribute("aria-valuenow")); applySidebarWidth(current + (event.key === "ArrowRight" ? 16 : -16)); });
 window.addEventListener("resize", () => applySidebarWidth(Number($("sidebar-resizer").getAttribute("aria-valuenow")), false));
 restoreSidebarWidth();
+$("workbench-open").addEventListener("click", () => openWorkbench("deliverables"));
+$("workbench-close").addEventListener("click", closeWorkbench);
+$("workbench-refresh").addEventListener("click", () => void loadWorkbench());
+$("workbench-search").addEventListener("input", (event) => {
+  state.workbenchQuery = event.target.value;
+  renderWorkbenchDeliverables();
+});
+$("workbench-kind").addEventListener("change", (event) => {
+  state.workbenchKind = event.target.value;
+  renderWorkbenchDeliverables();
+});
+const workbenchTabs = [...document.querySelectorAll("[data-workbench-tab]")];
+workbenchTabs.forEach((button, index) => {
+  button.addEventListener("click", () => setWorkbenchTab(button.dataset.workbenchTab || "deliverables"));
+  button.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const nextIndex = event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? workbenchTabs.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + workbenchTabs.length) % workbenchTabs.length;
+    const next = workbenchTabs[nextIndex];
+    next.focus();
+    setWorkbenchTab(next.dataset.workbenchTab || "deliverables");
+  });
+});
+$("workbench-deliverable-list").addEventListener("click", (event) => {
+  const row = event.target.closest("[data-deliverable-id]");
+  if (row) void previewDeliverable(row.dataset.deliverableId);
+});
+$("workbench-preview").addEventListener("click", (event) => {
+  if (event.target.closest("[data-workbench-close-preview]")) {
+    state.workbenchSelectedId = null;
+    state.workbenchPreview = null;
+    renderWorkbenchDeliverables();
+    return;
+  }
+  const action = event.target.closest("[data-workbench-action]");
+  if (!action) return;
+  const id = action.dataset.deliverableId;
+  if (action.dataset.workbenchAction === "reveal") revealDeliverable(id);
+  else if (action.dataset.workbenchAction === "copy") copyDeliverablePath(id);
+  else if (action.dataset.workbenchAction === "open-task") openDeliverableTask(id);
+});
+$("workbench-starter-grid").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-starter-id]");
+  if (button) useStarter(button.dataset.starterId);
+});
+$("workbench-health-attention").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-workbench-attention]");
+  if (!button) return;
+  const action = button.dataset.workbenchAttention;
+  closeWorkbench();
+  if (action === "settings") {
+    openSettings();
+    selectSettingsSection(button.dataset.workbenchSection || "audit");
+  } else if (action === "schedules") {
+    openSchedules();
+  } else if (action === "mobile") {
+    openMobileBinding();
+  } else if (action === "main") {
+    state.composingNew = false;
+    void selectSession(MAIN_CONVERSATION_ID);
+  }
+});
+$("conversation-inner").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-starter-id]");
+  if (button) useStarter(button.dataset.starterId);
+});
+$("workbench-modal").addEventListener("click", (event) => {
+  if (event.target === $("workbench-modal")) closeWorkbench();
+});
+$("workbench-modal").addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const focusable = [...$("workbench-modal").querySelectorAll("button, input, select, [tabindex]")]
+    .filter((element) => element instanceof HTMLElement
+      && !element.hasAttribute("disabled")
+      && element.tabIndex >= 0
+      && element.offsetParent !== null);
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
 window.closeSchedules = closeSchedules;
 window.closeSettings = closeSettings;
 window.openSchedules = openSchedules;
 window.openSettings = openSettings;
+window.openWorkbench = openWorkbench;
+window.closeWorkbench = closeWorkbench;
 window.openMobileBinding = openMobileBinding;
 window.selectSettingsSection = selectSettingsSection;
 window.setSidebarOpen = setSidebarOpen;
 window.cloneMarkdownForPreview = richText;
 initTheme();
 notifyDesktopNavigation("ready");
-if (location.protocol === "http:" || location.protocol === "https:") { void refresh({ preserveScroll: false }); state.refreshTimer = setInterval(() => { if (!document.hidden) void refresh(); }, 3000); }
+// The welcome starters and the workbench share one read. Loading it once at
+// startup keeps the first screen useful without polling the Journal every three
+// seconds; the workbench refresh button performs an explicit re-read.
+// 欢迎页起点与工作台共用一次读取。启动时读一次，让首屏有用，又不必每三秒轮询 Journal；
+// 工作台的刷新按钮执行显式重读。
+window.setTimeout(() => { if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); }, 0);
+if (location.protocol === "http:" || location.protocol === "https:") { void refresh({ preserveScroll: false }); state.refreshTimer = setInterval(() => { if (!document.hidden) { void refresh(); if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); } }, 3000); }

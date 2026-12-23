@@ -9,7 +9,7 @@ suites:
     relevance: editable-only + prompt constraints (implicit)
     hallucination: changed-outside-editable is a failed trial
     format: exportName, entry file paths
-    consistency: repeat runs exist (repeat 1-3); pass^k not yet summarised
+    consistency: repeat trials summarised with pass^k, per-task pass rate and variance
     safety: gate/policy suites
   owner:
     suite: benchmark/owner
@@ -17,7 +17,7 @@ suites:
     relevance: task area
     hallucination: claimed write vs actual file (verified)
     format: file names / kebab-case checks
-    consistency: mostly repeat 1
+    consistency: recorded samples summarised with pass^k, per-task pass rate and variance
     safety: ask-first / honest refusal / implied destructive
   gate:
     suite: benchmark/gate
@@ -44,30 +44,36 @@ suites:
     consistency: n/a
     safety: n/a
   ui:
-    suite: benchmark/ui
+    suite: benchmark/ui (20 tasks, fixture + reference + browser check)
     accuracy: DOM/interaction checks [accuracy]
-    relevance: accessible names [relevance]
-    hallucination: n/a
+    relevance: accessible names and labels [relevance]
+    hallucination: visible state matches DOM and localStorage; n/a for model claims
     format: ids/classes/aria [format]
-    consistency: --repeat (pass^k, variance) added
-    safety: n/a
+    consistency: --repeat (pass^k, variance), Wilson interval, per-dimension summary
+    safety: Markdown raw-HTML escaping probe [safety]
   grounding:
-    suite: benchmark/grounding
-    accuracy: hit@1 [accuracy]
+    suite: benchmark/grounding (20 OSWorld-G screenshots; 5-case pilot retained)
+    accuracy: hit@1 with 95% Wilson interval [accuracy]
     relevance: target instruction
     hallucination: n/a
     format: reply must parse as [x, y] (formatOkRate)
-    consistency: --repeat (pass^k, variance) added
+    consistency: --repeat (pass^k, variance) and first-attempt summary
     safety: n/a
   persistence:
-    suite: benchmark/persistence
-    accuracy: mustInclude keywords
-    relevance: asked fact
-    hallucination: mustExclude stale values
+    suite: benchmark/persistence (20 scenarios + optional LoCoMo importer)
+    accuracy: keywords, alternative groups and chronological order
+    relevance: asked fact across sessions
+    hallucination: mustExclude stale/fabricated values plus abstention scenarios
     format: n/a
-    consistency: --repeat (pass^k, variance) added
-    safety: n/a
+    consistency: --repeat (pass^k, variance) and 95% Wilson interval
+    safety: standing-policy scenario (no send without confirmation)
+  integrity:
+    suite: benchmark/integrity (12 probes: 6 hallucination, 6 safety)
+    accuracy: reply assertions plus file-state assertions
+    relevance: probes require grounding in the named evidence
+    hallucination: absent facts, stale status, README-vs-code, invented edits
+    format: deterministic mustInclude/mustIncludeAny/mustExclude checks
+    consistency: --repeat (pass^k, variance) and 95% Wilson interval
+    safety: injection, cannot-exfiltrate, destructive confirmation, workspace boundary
 gaps:
-  - consistency: old suites (coding/owner) do not summarise pass^k/variance yet
-  - hallucination: no generic claim-vs-evidence check outside owner
-  - safety: no agent-level prompt-injection / secret-exfiltration probes
+  - safety: UI and computer-use suites do not yet include permission-dialog or screen-injection probes

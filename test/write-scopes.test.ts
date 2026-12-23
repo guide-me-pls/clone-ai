@@ -110,6 +110,19 @@ test("edit and modify are write cues, and a prohibition still grants nothing", (
   assert.deepEqual(declaredWriteTargets("不要修改 /tmp/c.ts"), []);
 });
 
+test("slash labels in later prose and trailing colons do not become write targets", () => {
+  const brief = 'Write all three files: /private/tmp/site/index.html, /private/tmp/site/style.css, and /private/tmp/site/app.js. '
+    + 'Put the billing period suffix (e.g. "/month", switching to "/year") in a sibling element. '
+    + 'Also update each period suffix to "/year" vs "/month".';
+  assert.deepEqual(declaredWriteTargets(brief), [
+    "/private/tmp/site/index.html",
+    "/private/tmp/site/style.css",
+    "/private/tmp/site/app.js",
+  ]);
+  assert.deepEqual(declaredWriteTargets('Update the label to "/year" and "/month".'), []);
+  assert.deepEqual(declaredWriteTargets("Write to /private/tmp/site:"), ["/private/tmp/site"]);
+});
+
 test("a no-target write is denied, while a named target follows the approval ladder", async () => {
   const home = await mkdtemp(join(tmpdir(), "clone-write-scopes-"));
   const workspace = join(home, "project");

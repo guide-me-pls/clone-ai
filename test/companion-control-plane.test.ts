@@ -41,15 +41,29 @@ test("health is public; approve without a bearer is 401", async (t) => {
   const body = await health.json() as {
     ok: boolean;
     journal: string;
-    queue: { inFlight: number };
+    queue: { inFlight: number; waiting: number; limit: number };
     runs: { byStatus: Record<string, number>; terminalCount: number; averageDurationMs: number | null };
+    usage: { records: number; totalTokens: number; firstTokenMs: { samples: number; p50: number | null; p95: number | null } };
+    recovery: {
+      decisions: number;
+      rerun: number;
+      reconciled: number;
+      blocked: number;
+      successRate: number | null;
+    };
   };
   assert.equal(body.ok, true);
   assert.equal(body.journal, "ok");
   assert.equal(typeof body.queue.inFlight, "number");
+  assert.equal(typeof body.queue.waiting, "number");
+  assert.equal(typeof body.queue.limit, "number");
   assert.equal(typeof body.runs.byStatus.completed, "number");
   assert.equal(body.runs.terminalCount, 0);
   assert.equal(body.runs.averageDurationMs, null);
+  assert.equal(body.usage.records, 0);
+  assert.deepEqual(body.usage.firstTokenMs, { samples: 0, p50: null, p95: null });
+  assert.equal(body.recovery.decisions, 0);
+  assert.equal(body.recovery.successRate, null);
 
   const unauthenticated = await fetch(`${url}/api/runs/missing/approve`, { method: "POST" });
   assert.equal(unauthenticated.status, 401);
@@ -597,7 +611,7 @@ test("an uncertain daily email is visible and can only be dismissed after confir
   t.after(async () => { await server?.close(); await rm(dataDirectory, { recursive: true, force: true }); await rm(workspacePath, { recursive: true, force: true }); });
   const day = localDayKey(new Date());
   await mkdir(join(dataDirectory, "reporting"), { recursive: true });
-  await writeFile(join(dataDirectory, "reporting.json"), JSON.stringify({ enabled: true, smtp: { host: "127.0.0.1", port: 1, from: "a@b", to: "c@d" } }));
+  await writeFile(join(dataDirectory, "reporting.json"), JSON.stringify({ enabled: true, smtp: { host: "127.0.0.1", port: 0, from: "a@b", to: "c@d" } }));
   await writeFile(join(dataDirectory, "reporting", "last-sent.json"), JSON.stringify({ day, status: "dispatching" }));
   server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
   const { url, token } = server;
@@ -623,7 +637,7 @@ test("a corrupt email marker is surfaced without blocking the rest of the deskto
   let server: RunningCompanionServer | undefined;
   t.after(async () => { await server?.close(); await rm(dataDirectory, { recursive: true, force: true }); await rm(workspacePath, { recursive: true, force: true }); });
   await mkdir(join(dataDirectory, "reporting"), { recursive: true });
-  await writeFile(join(dataDirectory, "reporting.json"), JSON.stringify({ enabled: true, smtp: { host: "127.0.0.1", port: 1, from: "a@b", to: "c@d" } }));
+  await writeFile(join(dataDirectory, "reporting.json"), JSON.stringify({ enabled: true, smtp: { host: "127.0.0.1", port: 0, from: "a@b", to: "c@d" } }));
   await writeFile(join(dataDirectory, "reporting", "last-sent.json"), "malformed");
   server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
   const response = await companionFetch(server.url, server.token, "/api/schedules");

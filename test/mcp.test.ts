@@ -105,7 +105,7 @@ test("a worker with no enabled server receives built-in tools only", async (t) =
     "find_files",
     "list_directory",
     "read_file",
-      "run_tests",
+    "run_tests",
     "search_text",
     "view_image",
     "write_file",

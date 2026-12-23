@@ -92,7 +92,7 @@
             }
           ],
           "expected": {
-            "returns": ""
+            "returns": "N"
           }
         },
         {
@@ -118,7 +118,7 @@
             }
           ],
           "expected": {
-            "returns": ""
+            "returns": "N"
           }
         },
         {
@@ -247,7 +247,7 @@
             }
           ],
           "expected": {
-            "returns": "x-x-"
+            "returns": "x-x"
           }
         },
         {

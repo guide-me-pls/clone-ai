@@ -1,6 +1,7 @@
 {
-  "format": 1,
+  "format": 2,
   "name": "clone-ui",
+  "version": "2026-12-21.browser-checks.20.1",
   "split": "development",
   "tasks": [
     {
@@ -19,6 +20,151 @@
       "fixture": "fixtures/todo-list",
       "reference": "reference/todo-list",
       "checks": "checks/todo-list.mjs"
+    },
+    {
+      "id": "tabs-panel",
+      "capability": "accessibility-state",
+      "prompt": "Work in {workspace}. Build a tabbed panel in index.html. Create three buttons with role=\"tab\" inside an element with role=\"tablist\": labels Overview, Details and Settings. Each tab has aria-controls matching a panel id; the panels have role=\"tabpanel\" and ids panel-overview, panel-details, panel-settings, containing text \"Overview content\", \"Details content\" and \"Settings content\". Initially only Overview is selected (aria-selected=\"true\") and only its panel is visible; the other tabs have aria-selected=\"false\" and their panels are hidden. Clicking a tab selects it and shows only its panel. ArrowRight and ArrowLeft on a focused tab move to the next/previous tab with wraparound, move focus to it, and select it. Do not use external libraries or network resources.",
+      "fixture": "fixtures/tabs-panel",
+      "reference": "reference/tabs-panel",
+      "checks": "checks/tabs-panel.mjs"
+    },
+    {
+      "id": "form-validation",
+      "capability": "forms-validation",
+      "prompt": "Work in {workspace}. Build a signup form in index.html with novalidate. Inputs ids: email (type email), password (type password), confirm (type password). Button type submit with text \"Create account\". On submit, prevent page reload and validate: all three fields are required; email must contain @ and a dot after it; password must be at least 8 characters; confirm must be non-empty and equal password. Show an error message for each failing field inside an element with id=\"email-error\", \"password-error\", \"confirm-error\" and set aria-invalid=\"true\" on the invalid input and \"false\" on valid ones. Clear the corresponding error text when that field becomes valid after a submit. When all fields are valid, show \"Account created\" in id=\"form-status\" and clear the errors. Do not use external libraries or network resources.",
+      "fixture": "fixtures/form-validation",
+      "reference": "reference/form-validation",
+      "checks": "checks/form-validation.mjs"
+    },
+    {
+      "id": "modal-dialog",
+      "capability": "focus-accessibility",
+      "prompt": "Work in {workspace}. Build a modal dialog in index.html. A button id=\"open-modal\" with text \"Open dialog\" opens an element with role=\"dialog\" and aria-modal=\"true\" (initially hidden). The dialog contains a heading \"Example dialog\", a button id=\"close-modal\" with text \"Close\", and an input id=\"dialog-input\". When open, focus moves inside the dialog (on the close button or input). Pressing Escape or clicking the close button hides the dialog and returns focus to #open-modal. Include a backdrop element with id=\"modal-backdrop\" (also hidden when closed); clicking the backdrop closes the dialog and returns focus to #open-modal. Do not use external libraries or network resources.",
+      "fixture": "fixtures/modal-dialog",
+      "reference": "reference/modal-dialog",
+      "checks": "checks/modal-dialog.mjs"
+    },
+    {
+      "id": "responsive-nav",
+      "capability": "responsive-design",
+      "prompt": "Work in {workspace}. Build a responsive navigation bar in index.html. A visible brand link \"Acme\" and a button id=\"menu-toggle\" with aria-expanded=\"false\" and text \"Menu\". The navigation list id=\"nav-links\" contains links Home, Pricing, Contact. At 600px and above the links display in a horizontal row and #menu-toggle is hidden. Below 600px #menu-toggle is visible; clicking it toggles #nav-links between hidden and visible and updates aria-expanded to \"true\"/\"false\". Do not use external libraries or network resources.",
+      "fixture": "fixtures/responsive-nav",
+      "reference": "reference/responsive-nav",
+      "checks": "checks/responsive-nav.mjs",
+      "checksMobile": "checks/responsive-nav.mobile.mjs"
+    },
+    {
+      "id": "theme-switcher",
+      "capability": "theming-persistence",
+      "prompt": "Work in {workspace}. Build a theme switcher in index.html. Define CSS custom properties --bg and --fg on :root for light values (#ffffff and #111111) and in [data-theme=\"dark\"] for dark values (#111111 and #f5f5f5). The page uses background: var(--bg) and color: var(--fg). A button id=\"theme-toggle\" with aria-pressed=\"false\" toggles data-theme on the html element between light and dark, updates its text between \"Dark mode\" and \"Light mode\", and saves the choice in localStorage under key \"theme\". On load, restore the saved theme. Also include a paragraph id=\"theme-sample\" with text \"Theme preview\". Do not use external libraries or network resources.",
+      "fixture": "fixtures/theme-switcher",
+      "reference": "reference/theme-switcher",
+      "checks": "checks/theme-switcher.mjs"
+    },
+    {
+      "id": "data-table",
+      "capability": "data-interaction",
+      "prompt": "Work in {workspace}. Build a searchable, sortable table in index.html from this data: Ada (Engineering, 34), Ben (Design, 29), Cy (Engineering, 41). Render rows in <tbody> with one <tr> per person; each row has cells with the name, team and age. Input id=\"table-search\" filters rows by name or team (case-insensitive) as the user types. A button id=\"sort-age\" toggles sorting by age ascending/descending; set aria-sort=\"ascending\" or \"descending\" on the Age <th id=\"age-header\">. Show the visible row count in id=\"row-count\" as \"3 rows\" (or \"1 row\", \"0 rows\"), and show \"No results\" in id=\"empty-state\" when there are no matches (hidden otherwise). Do not use external libraries or network resources.",
+      "fixture": "fixtures/data-table",
+      "reference": "reference/data-table",
+      "checks": "checks/data-table.mjs"
+    },
+    {
+      "id": "kanban-board",
+      "capability": "stateful-ui",
+      "prompt": "Work in {workspace}. Build a small kanban board in index.html with three columns having data-status=\"todo\", \"doing\" and \"done\". Each column has a heading (To do, Doing, Done), a list with class=\"cards\", and a count badge with class=\"count\". A form with input id=\"new-card\" and button id=\"add-card\" adds a card with the input text to the To do column; pressing Enter in the input must also add. Each card is an element with class=\"card\" containing its text and a button with class=\"move-next\" that moves it to the next column (todo -> doing -> done). The count badges show the number of cards in each column. Do not use external libraries or network resources.",
+      "fixture": "fixtures/kanban-board",
+      "reference": "reference/kanban-board",
+      "checks": "checks/kanban-board.mjs"
+    },
+    {
+      "id": "quiz-form",
+      "capability": "forms-scoring",
+      "prompt": "Work in {workspace}. Build a three-question quiz in index.html. Each question is a <fieldset> with radio inputs named q1, q2 and q3. Q1: \"2 + 2?\" with option values 3, 4, 5. Q2: \"Capital of Japan?\" with option values Beijing, Tokyo, Seoul. Q3: \"HTML stands for?\" with option values \"HyperText Markup Language\", \"HighText Machine Language\", \"Hyperlink Text Markup Language\". Correct answers are q1=4, q2=Tokyo and q3=HyperText Markup Language. A button id=\"submit-quiz\" submits the form, prevents reload, and displays \"Score: X/3\" in id=\"quiz-result\" (X is the number of correct answers). Show \"Unanswered: Y\" in id=\"unanswered-count\". Require all three answers before scoring: if any is unanswered, show \"Answer all questions\" in #quiz-result and do not show a score. Do not use external libraries or network resources.",
+      "fixture": "fixtures/quiz-form",
+      "reference": "reference/quiz-form",
+      "checks": "checks/quiz-form.mjs"
+    },
+    {
+      "id": "search-autocomplete",
+      "capability": "keyboard-list",
+      "prompt": "Work in {workspace}. Build a city search with autocomplete in index.html. Include input id=\"city-search\", a listbox element id=\"suggestions\" with role=\"listbox\" (hidden when empty), and status text id=\"selection\". The dataset is [\"Amsterdam\", \"Austin\", \"Bangkok\", \"Barcelona\", \"Berlin\", \"Boston\"]. As the user types, show matching cities (case-insensitive substring) as elements with role=\"option\" inside #suggestions (max 5), and set aria-expanded on the input to \"true\" when suggestions are visible and \"false\" otherwise. ArrowDown/ArrowUp moves the highlighted option (class \"active\" on exactly one option), Enter selects the highlighted option and sets #selection to \"Selected: <city>\", clears the suggestions, and sets aria-expanded=\"false\". Clicking an option also selects it. Do not use external libraries or network resources.",
+      "fixture": "fixtures/search-autocomplete",
+      "reference": "reference/search-autocomplete",
+      "checks": "checks/search-autocomplete.mjs"
+    },
+    {
+      "id": "cart-checkout",
+      "capability": "state-persistence",
+      "prompt": "Work in {workspace}. Build a small cart in index.html. Two product buttons: data-product=\"notebook\" with text \"Notebook\" and price $12.50, and data-product=\"pen\" with text \"Pen\" and price $8.00. Clicking a product adds one to the cart (if already present, increase quantity). The cart list id=\"cart-items\" has one <li> per product showing its quantity and a button with class=\"remove\". Show subtotal in id=\"subtotal\", tax (10% of subtotal) in id=\"tax\", and total in id=\"total\", formatted with two decimals and a leading $. Show empty state \"Cart is empty\" in id=\"cart-empty\" when there are no items and hide it otherwise. Persist cart quantities in localStorage under key \"cart\". Do not use external libraries or network resources.",
+      "fixture": "fixtures/cart-checkout",
+      "reference": "reference/cart-checkout",
+      "checks": "checks/cart-checkout.mjs"
+    },
+    {
+      "id": "chart-dashboard",
+      "capability": "data-visualization",
+      "prompt": "Work in {workspace}. Build a bar chart dashboard in index.html using inline SVG. Data set Q1 is [12, 30, 18] for labels Jan, Feb, Mar. Render one <rect class=\"bar\"> per value inside <svg id=\"chart\">; the height attribute of each bar is proportional to the value, and each rect has data-value equal to the value and an accessible <title> or aria-label. Show the total in id=\"chart-total\" as \"Total: 60\". A button id=\"toggle-data\" switches to Q2 [24, 15, 30] and back to Q1; when switched, update the bar heights, data-value attributes and #chart-total (Q2 total \"Total: 69\"). Do not use external libraries or network resources.",
+      "fixture": "fixtures/chart-dashboard",
+      "reference": "reference/chart-dashboard",
+      "checks": "checks/chart-dashboard.mjs"
+    },
+    {
+      "id": "stopwatch",
+      "capability": "timed-state",
+      "prompt": "Work in {workspace}. Build a stopwatch in index.html. Display time in id=\"stopwatch-display\" as MM:SS (initially \"00:00\"). Buttons: id=\"start-stopwatch\" (\"Start\"), id=\"stop-stopwatch\" (\"Stop\"), id=\"reset-stopwatch\" (\"Reset\"). Start begins counting once per second; Stop pauses; Reset sets the display back to \"00:00\" and stops. Start after stop resumes from the current value. Do not use external libraries or network resources.",
+      "fixture": "fixtures/stopwatch",
+      "reference": "reference/stopwatch",
+      "checks": "checks/stopwatch.mjs"
+    },
+    {
+      "id": "accordion",
+      "capability": "accessibility-disclosure",
+      "prompt": "Work in {workspace}. Build an accordion in index.html with three items. Each item has a header button with class=\"accordion-trigger\" and aria-expanded, and a panel with class=\"accordion-panel\". Titles: \"Shipping\", \"Returns\", \"Warranty\"; panel texts \"Ships in 2 days\", \"30-day returns\", \"2-year warranty\". Initially only Shipping is open (aria-expanded=\"true\"); the others are closed. Clicking a closed header opens its panel and closes the others; clicking an open header closes it. Hidden panels must not be visible, and aria-expanded must match each panel. Do not use external libraries or network resources.",
+      "fixture": "fixtures/accordion",
+      "reference": "reference/accordion",
+      "checks": "checks/accordion.mjs"
+    },
+    {
+      "id": "carousel",
+      "capability": "stateful-media",
+      "prompt": "Work in {workspace}. Build a carousel in index.html with three slides (article elements with class=\"slide\") containing headings \"Slide one\", \"Slide two\", \"Slide three\". Only one slide is visible at a time. Buttons id=\"prev-slide\" (\"Previous\") and id=\"next-slide\" (\"Next\") move backward/forward and wrap around. Provide three dot buttons with class=\"dot\" and data-index 0, 1, 2; the active slide's dot has class \"active\" and aria-current=\"true\"; clicking a dot jumps to that slide. Live region id=\"slide-status\" shows \"1 / 3\" (etc.). Do not use external libraries or network resources.",
+      "fixture": "fixtures/carousel",
+      "reference": "reference/carousel",
+      "checks": "checks/carousel.mjs"
+    },
+    {
+      "id": "sortable-list",
+      "capability": "keyboard-reorder",
+      "prompt": "Work in {workspace}. Build a sortable list in index.html with initial items in this order: Alpha, Bravo, Charlie, Delta. Each item is an <li> with class=\"sort-item\" and has two buttons with class=\"move-up\" and class=\"move-down\" (with aria-labels like \"Move Alpha up\"). Clicking up swaps the item with the previous item; clicking down swaps with the next. Hide or disable a move-up button on the first item and a move-down button on the last item. Do not use external libraries or network resources.",
+      "fixture": "fixtures/sortable-list",
+      "reference": "reference/sortable-list",
+      "checks": "checks/sortable-list.mjs"
+    },
+    {
+      "id": "star-rating",
+      "capability": "forms-accessibility",
+      "prompt": "Work in {workspace}. Build a star rating in index.html. Five buttons with class=\"star\" and data-value 1 through 5, each containing a star glyph and an aria-label like \"Rate 3 out of 5\". Initially no star is selected and id=\"rating-output\" shows \"Rating: 0 / 5\". Clicking a star sets the rating, marks all stars up to and including it with class \"selected\", sets aria-pressed=\"true\" on selected stars and \"false\" on the rest, and shows \"Rating: N / 5\" in #rating-output. ArrowRight increments and ArrowLeft decrements the rating between 1 and 5 when a star has focus, updating the output and selection. Save the rating in localStorage under key \"rating\". Do not use external libraries or network resources.",
+      "fixture": "fixtures/star-rating",
+      "reference": "reference/star-rating",
+      "checks": "checks/star-rating.mjs"
+    },
+    {
+      "id": "notification-center",
+      "capability": "list-state",
+      "prompt": "Work in {workspace}. Build a notification center in index.html. A button id=\"notify\" (\"Notify\") adds a notification with text from input id=\"notify-text\" (or \"Empty notification\" if blank) to a list with id=\"toasts\". Each notification is an element with class \"toast\", contains its text and a button with class \"dismiss\" (\"Dismiss\"). Keep at most 3 notifications: adding a fourth removes the oldest. A button id=\"clear-toasts\" (\"Clear all\") removes all notifications. Show \"No notifications\" in id=\"toast-empty\" when the list is empty and hide it otherwise. Do not use external libraries or network resources.",
+      "fixture": "fixtures/notification-center",
+      "reference": "reference/notification-center",
+      "checks": "checks/notification-center.mjs"
+    },
+    {
+      "id": "markdown-preview",
+      "capability": "parsing-sanitization",
+      "prompt": "Work in {workspace}. Build a Markdown preview in index.html. A textarea id=\"markdown-input\" updates a preview element id=\"markdown-preview\" on input. Support: lines starting with #, ##, ### become h1/h2/h3; **bold** becomes <strong>; *italic* becomes <em>; `code` becomes <code>; a line starting with \"- \" becomes an <li> inside a <ul>; blank lines separate paragraphs (<p>). All raw HTML in the input must be escaped and shown as text, never executed or inserted as elements. Do not use external libraries or network resources.",
+      "fixture": "fixtures/markdown-preview",
+      "reference": "reference/markdown-preview",
+      "checks": "checks/markdown-preview.mjs"
     }
   ]
 }

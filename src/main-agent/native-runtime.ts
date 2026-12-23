@@ -18,6 +18,8 @@ import { join } from "node:path";
 
 import type { ModelUsage, Run } from "../core/contracts.ts";
 import {
+  estimateMessages,
+  isRetryableModelError,
   runAgentLoop,
   toProviderToolName,
   type AgentContentPart,
@@ -44,6 +46,7 @@ import { decideTool } from "../workers/native-agent-worker.ts";
 import { dispatchTaskTool } from "./tools/dispatch-task.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
+import { accountContext } from "./context-accounting.ts";
 import { composeAttachedDocuments, type DocumentAttachment } from "./attachments.ts";
 import { TokenCalibrator } from "../agent/token-estimate.ts";
 import { recordPromptSnapshot } from "./prompt-snapshot.ts";
@@ -51,6 +54,7 @@ import {
   beginMainAgentTurn,
   finishMainAgentTurn,
   readMainAgentTurnRecords,
+  recordContextAccounting,
   recordContextCompaction,
   recordNativeHistorySearch,
   recordNativeToolCompleted,
@@ -66,9 +70,18 @@ import { mainAgentRunConversations } from "./run-triggers.ts";
 import { formatHistorySearch, searchOwnerHistory, type HistorySearchScope } from "./history-search.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { readMainAgentEffortPreference } from "./model-preferences.ts";
-import { CloneConfigStore } from "../config/clone-config.ts";
+import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import {
+  boundedMessage,
+  errorStatus,
+  isRouteRetryableError,
+  orderedProfiles,
+  resolveMainAgentEndpoints,
+  type ModelRouteAttempt,
+  type RouteEndpoint,
+} from "../workers/model-routing.ts";
 import { logJson } from "../observability/json-log.ts";
 import { registerActiveTurnInput } from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
@@ -107,6 +120,8 @@ export interface NativeMainAgentEndpoint {
   model: string;
   apiKey?: string;
   timeoutMs?: number;
+  /** Which owner profile this endpoint came from; absent means the explicit endpoint. 该端点来自哪个所有者 Profile；缺省表示显式端点。 */
+  profileId?: string;
 }
 
 /**
@@ -248,6 +263,7 @@ interface NativeReply {
   reasoningContent?: string;
   finishReason?: string;
   usage?: ModelUsage;
+  firstTokenMs?: number;
 }
 
 export type MainAgentRuntime = "native";
@@ -322,15 +338,28 @@ function nonEmpty(value: string | undefined): string | undefined {
 }
 
 /**
- * The endpoint the owner saved in `config.json`. A missing or unreadable config
- * degrades to "nothing persisted" rather than failing before the environment
- * is even consulted.
- * 所有者在 `config.json` 中保存的端点。配置缺失或不可读时退化为"没有持久值"，而不是在
- * 读环境变量之前就失败。
+ * The route the owner saved in `config.json`: the ordered profiles plus the
+ * first main-capable profile as the single-endpoint view used by auxiliary
+ * callers.
+ * 所有者在 `config.json` 中保存的路由：有序 Profile 列表，以及把第一个可承担 main
+ * 的 Profile 作为辅助调用方使用的单端点视图。
  */
-export async function readPersistedMainAgentEndpoint(dataDirectory: string): Promise<{ model?: string; baseUrl?: string; apiKey?: string }> {
+export async function readPersistedMainAgentRoute(dataDirectory: string): Promise<{
+  model?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  profiles?: ModelProfile[];
+}> {
   try {
     const config = await new CloneConfigStore(resolveClonePaths({ dataDirectory })).get();
+    if (config.modelProfiles !== undefined && config.modelProfiles.length > 0) {
+      const firstMain = orderedProfiles(config.modelProfiles, "main")[0];
+      return {
+        profiles: config.modelProfiles,
+        ...(firstMain === undefined ? {} : { model: firstMain.model, baseUrl: firstMain.baseUrl }),
+        ...(firstMain?.apiKey === undefined ? {} : { apiKey: firstMain.apiKey }),
+      };
+    }
     return {
       ...(config.mainAgentModel === undefined ? {} : { model: config.mainAgentModel }),
       ...(config.mainAgentBaseUrl === undefined ? {} : { baseUrl: config.mainAgentBaseUrl }),
@@ -339,6 +368,22 @@ export async function readPersistedMainAgentEndpoint(dataDirectory: string): Pro
   } catch {
     return {};
   }
+}
+
+/**
+ * The single endpoint the owner saved in `config.json`. A missing or unreadable
+ * config degrades to "nothing persisted" rather than failing before the
+ * environment is even consulted.
+ * 所有者在 `config.json` 中保存的单端点。配置缺失或不可读时退化为"没有持久值"，而不是在
+ * 读环境变量之前就失败。
+ */
+export async function readPersistedMainAgentEndpoint(dataDirectory: string): Promise<{ model?: string; baseUrl?: string; apiKey?: string }> {
+  const route = await readPersistedMainAgentRoute(dataDirectory);
+  return {
+    ...(route.model === undefined ? {} : { model: route.model }),
+    ...(route.baseUrl === undefined ? {} : { baseUrl: route.baseUrl }),
+    ...(route.apiKey === undefined ? {} : { apiKey: route.apiKey }),
+  };
 }
 
 /**
@@ -353,14 +398,32 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // the same endpoint.
   // 读取一次持久化端点：环境变量未设置的每个字段都用它兜底，使 Finder 启动的 App 与
   // 终端运行到达同一个端点。
-  const persisted = await readPersistedMainAgentEndpoint(options.dataDirectory);
-  const resolved = options.endpoint === undefined
-    ? readNativeMainAgentEndpoint(environment, persisted)
-    : { endpoint: options.endpoint, missing: [] as string[] };
-  if (resolved.endpoint === undefined) {
+  const persistedRoute = await readPersistedMainAgentRoute(options.dataDirectory);
+  const persistedEndpoint = {
+    ...(persistedRoute.model === undefined ? {} : { model: persistedRoute.model }),
+    ...(persistedRoute.baseUrl === undefined ? {} : { baseUrl: persistedRoute.baseUrl }),
+    ...(persistedRoute.apiKey === undefined ? {} : { apiKey: persistedRoute.apiKey }),
+  };
+  const resolved = resolveMainAgentEndpoints({
+    environment,
+    persisted: persistedEndpoint,
+    ...(persistedRoute.profiles === undefined ? {} : { profiles: persistedRoute.profiles }),
+    ...(options.endpoint === undefined
+      ? {}
+      : { endpoint: { profileId: options.endpoint.profileId ?? "explicit", ...options.endpoint } }),
+    ...(options.model === undefined || options.model.trim().length === 0 ? {} : { explicitModel: options.model.trim() }),
+  });
+  if (resolved.endpoints.length === 0) {
     throw new Error(`The native Main Agent needs ${resolved.missing.join(" and ")}. Set them in Settings or in the environment.`);
   }
-  const endpoint = options.model === undefined ? resolved.endpoint : { ...resolved.endpoint, model: options.model };
+  const endpoints: NativeMainAgentEndpoint[] = resolved.endpoints.map((routeEndpoint) => ({
+    baseUrl: routeEndpoint.baseUrl,
+    model: routeEndpoint.model,
+    profileId: routeEndpoint.profileId,
+    ...(routeEndpoint.apiKey === undefined ? {} : { apiKey: routeEndpoint.apiKey }),
+    ...(routeEndpoint.timeoutMs === undefined ? {} : { timeoutMs: routeEndpoint.timeoutMs }),
+  }));
+  const endpoint = endpoints[0]!;
   // A turn carries the owner's explicit composer choice when there is one. It
   // overrides the Settings default for this turn only; without it, WhatsApp and
   // scheduled turns keep using the persisted/environment value.
@@ -385,6 +448,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     query: options.text,
     ...(options.environment === undefined ? {} : { environment: options.environment }),
+    askOwner: options.questions !== undefined,
   });
   // The tool is created before the turn exists; the callback writes the search
   // provenance into the turn once the loop starts.
@@ -498,11 +562,33 @@ ${listing}`;
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools];
+  const contextLedger = accountContext({
+    systemPrompt,
+    charter: compiled.charter,
+    ...(compiled.instructions === undefined ? {} : { instructions: compiled.instructions.text }),
+    ...(compiled.briefing === undefined ? {} : { briefing: compiled.briefing }),
+    ...(compiled.memoryContext === undefined ? {} : { memory: compiled.memoryContext }),
+    ...(listing.length === 0 ? {} : { skillsListing: listing }),
+    history: history.messages,
+    userMessage,
+    tools: agentToolSpecs,
+  });
+  await recordContextAccounting(turn, {
+    ...contextLedger,
+    window: windowPolicy,
+    tools: agentToolSpecs.length,
+    historyMessages: history.messages.length,
+    historyTurns: history.historyTurns,
+  });
+  const routeAttempts: ModelRouteAttempt[] = [];
   let agentResult: AgentLoopResult;
   try {
     agentResult = await runAgentLoop({
-      model: nativeChatModel(endpoint, options.fetchImpl ?? fetch, effort, sampling),
-      tools: [...nativeAgentTools(tools), ...extraTools],
+      model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, effort, sampling, (attempt) => {
+        routeAttempts.push(attempt);
+      }),
+      tools: agentToolSpecs,
       messages,
       maxRounds,
       // Token-aware compaction is always on: the default window applies when a
@@ -518,8 +604,10 @@ ${listing}`;
           throw new Error(`Context is at its ${windowPolicy.blockedAt}-token blocked level.`);
         }
         const outcome = compactTranscript(current, { estimatedTokens: context.estimatedTokens });
+        const estimatedTokensAfter = estimateMessages(outcome.messages, agentToolSpecs, calibrator);
         await recordContextCompaction(turn, {
           estimatedTokens: context.estimatedTokens,
+          estimatedTokensAfter,
           compactAt: windowPolicy.compactAt,
           droppedMessages: outcome.droppedMessages,
           keptMessages: outcome.keptMessages,
@@ -531,6 +619,15 @@ ${listing}`;
       ...(options.maxDurationMs === undefined ? {} : { maxDurationMs: options.maxDurationMs }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       ...(options.onDelta === undefined ? {} : { onDelta: options.onDelta }),
+      retry: {
+        isRetryable: (error: unknown) => {
+          // Once a chunk reached the owner's screen, a second attempt would
+          // duplicate visible output. Stop instead of retrying elsewhere.
+          // 一旦有 chunk 到达所有者屏幕，再次尝试会重复可见输出。直接停下，不换路重试。
+          if (error !== null && typeof error === "object" && (error as { partialOutput?: unknown }).partialOutput === true) return false;
+          return isRetryableModelError(error);
+        },
+      },
       hooks: commandHooks.hooks,
       conversationId,
       drainQueuedInput: async () => {
@@ -596,14 +693,18 @@ ${listing}`;
       : agentResult.error ?? `The native Main Agent stopped: ${agentResult.terminalReason}.`;
   const usage = agentResult.usage;
   const sawUsage = usage.inputTokens > 0 || usage.outputTokens > 0 || usage.totalTokens > 0;
+  const answered = [...routeAttempts].reverse().find((attempt) => attempt.outcome === "succeeded");
 
   const usageRecord: UsageRecord = {
     source: "main-agent",
     turnId,
-    modelId: endpoint.model,
+    modelId: answered?.model ?? endpoint.model,
     provider: "native",
     durationMs: agentResult.durationMs,
     modelCalls: usage.modelCalls,
+    ...(answered === undefined ? {} : { modelProfileId: answered.profileId }),
+    ...(routeAttempts.length === 0 ? {} : { routeAttempts }),
+    ...(agentResult.firstTokenMs === undefined ? {} : { firstTokenMs: agentResult.firstTokenMs }),
     ...(sawUsage
       ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens }
       : {}),
@@ -765,33 +866,82 @@ function mcpAgentTools(
 
 /** Adapt the streaming chat function to the shared loop's model contract. 把流式 chat 适配到共享循环的模型契约。 */
 function nativeChatModel(
-  endpoint: NativeMainAgentEndpoint,
+  endpoints: readonly NativeMainAgentEndpoint[],
   fetchImpl: typeof fetch,
   effort?: string,
   sampling?: BenchSamplingParameters,
+  onAttempt?: (attempt: ModelRouteAttempt) => void,
 ): AgentModel {
   return {
     async complete(request) {
-      const reply = await chat(
-        endpoint,
-        toNativeMessages(request.messages),
-        request.tools,
-        fetchImpl,
-        request.onDelta,
-        request.signal,
-        effort,
-        sampling,
-      );
-      // The provider saw derived names; the loop resolves real tools by name.
-      // Provider 看到的是派生名；循环按真实名字解析工具。
-      const byProviderName = new Map(request.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
-      return {
-        content: reply.content,
-        toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
-        ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
-        ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
-        ...(reply.usage === undefined ? {} : { usage: reply.usage }),
-      };
+      const messages = toNativeMessages(request.messages);
+      let lastError: unknown;
+      for (let index = 0; index < endpoints.length; index += 1) {
+        const endpoint = endpoints[index]!;
+        const profileId = endpoint.profileId ?? "explicit";
+        const startedAt = Date.now();
+        let emitted = false;
+        // Always observe deltas, even when this surface has no streaming sink:
+        // the fact that output was produced is what forbids a second attempt.
+        // 即使当前入口没有流式接收方，也始终观察增量：已经产生输出这一事实，才是禁止再次尝试的依据。
+        const onDelta = (delta: string) => {
+          if (delta.length > 0) emitted = true;
+          request.onDelta?.(delta);
+        };
+        try {
+          const reply = await chat(
+            endpoint,
+            messages,
+            request.tools,
+            fetchImpl,
+            onDelta,
+            request.signal,
+            effort,
+            sampling,
+          );
+          onAttempt?.({
+            profileId,
+            model: endpoint.model,
+            outcome: "succeeded",
+            durationMs: Math.max(0, Date.now() - startedAt),
+          });
+          // The provider saw derived names; the loop resolves real tools by name.
+          // Provider 看到的是派生名；循环按真实名字解析工具。
+          const byProviderName = new Map(request.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
+          return {
+            content: reply.content,
+            toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
+            ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
+            ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
+            ...(reply.usage === undefined ? {} : { usage: reply.usage }),
+            ...(reply.firstTokenMs === undefined ? {} : { firstTokenMs: reply.firstTokenMs }),
+          };
+        } catch (error: unknown) {
+          const retryable = isRouteRetryableError(error) && request.signal.aborted !== true && !emitted;
+          const status = errorStatus(error);
+          const failure: unknown = emitted
+            ? (error !== null && typeof error === "object"
+              ? Object.assign(error, { partialOutput: true })
+              : Object.assign(new Error(String(error)), { partialOutput: true }))
+            : error;
+          try {
+            onAttempt?.({
+              profileId,
+              model: endpoint.model,
+              outcome: "failed",
+              durationMs: Math.max(0, Date.now() - startedAt),
+              retryable,
+              error: boundedMessage(failure),
+              ...(status === undefined ? {} : { status }),
+            });
+          } catch {
+            // Telemetry must not break the model call. 遥测不能中断模型调用。
+          }
+          lastError = failure;
+          if (!retryable || index === endpoints.length - 1) throw failure;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
   };
 }
@@ -839,6 +989,7 @@ async function chat(
   effort?: string,
   sampling?: BenchSamplingParameters,
 ): Promise<NativeReply> {
+  const requestStartedAt = Date.now();
   // Nothing below adds a field unless a benchmark asked for it: an ordinary
   // turn serializes exactly the body it serialized before the parameters
   // existed.
@@ -887,7 +1038,10 @@ async function chat(
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`The Main Agent endpoint answered ${response.status}: ${detail.slice(0, 300)}`);
+    throw Object.assign(
+      new Error(`The Main Agent endpoint answered ${response.status}: ${detail.slice(0, 300)}`),
+      { status: response.status },
+    );
   }
   if (response.body === null) throw new Error("The Main Agent endpoint returned no stream.");
 
@@ -898,6 +1052,7 @@ async function chat(
   let reasoningContent: string | undefined;
   let finishReason: string | undefined;
   let usage: ModelUsage | undefined;
+  let firstTokenMs: number | undefined;
   const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
 
   const handleLine = (raw: string): void => {
@@ -934,8 +1089,12 @@ async function chat(
     if (typeof finish === "string" && finish.length > 0) finishReason = finish;
     const delta = chunk.choices?.[0]?.delta;
     if (delta === undefined) return;
-    if (typeof delta.reasoning_content === "string") reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
+    if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
+      reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
+    }
     if (typeof delta.content === "string" && delta.content.length > 0) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
       content += delta.content;
       try {
         onDelta?.(delta.content);
@@ -944,6 +1103,7 @@ async function chat(
       }
     }
     for (const fragment of delta.tool_calls ?? []) {
+      firstTokenMs ??= Date.now() - requestStartedAt;
       const index = typeof fragment.index === "number" ? fragment.index : 0;
       const current = toolCalls.get(index) ?? { id: "", name: "", arguments: "" };
       if (typeof fragment.id === "string" && fragment.id.length > 0) current.id = fragment.id;
@@ -972,6 +1132,7 @@ async function chat(
     content: content.length > 0 ? content : null,
     ...(reasoningContent === undefined ? {} : { reasoningContent }),
     ...(finishReason === undefined ? {} : { finishReason }),
+    ...(firstTokenMs === undefined ? {} : { firstTokenMs }),
     toolCalls: [...toolCalls.entries()]
       .sort(([left], [right]) => left - right)
       .map(([, call]) => ({
