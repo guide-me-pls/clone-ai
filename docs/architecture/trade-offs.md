@@ -6,6 +6,92 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
+
+**Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
+removing it would let a slow run improve by shrinking what it is measured
+against — but a timeout stops being invisible. `summarize` reports
+`timeoutRate`; the run prints the time limit it used and how many trials hit
+it; and `compareCodingRuns` refuses to gate when either side has a timeout,
+naming the tasks, the limit and the count. The record stays readable and
+quotable as a signal.
+
+**Evidence.** The committed records already contain the confusion.
+`benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json`
+(DeepSeek, `high`, limit 120,000 ms) has one trial at **120,749 ms** recorded
+as `timeout`. `benchmark/results/coding/coding-breadth-baseline-2026-12-14.json`
+(limit 180,000 ms) has **3 timeouts of 50** with `p90Ms` 114,771, and its
+0.84 `pass@1` counts those three as unresolved, exactly like wrong code. A
+calibration of MiniMax-M4 at `max` effort on five tasks resolved 5 of 5 with a
+slowest trial of 85.8 s and 4.4–9.5 s per request, so the limit is not
+obviously too small — but five samples cannot bound a tail, and a trial 4 ms
+under the limit on one day is over it on another.
+
+**Alternatives rejected.** (a) Dropping timeouts from `evaluated`. A run that
+timed out half its tasks would look better because its denominator shrank.
+(b) Leaving it invisible and explaining it in prose. The number that gets
+quoted is `pass@1`; a 0.84 with three hidden timeouts reads as capability.
+(c) Refusing to write a record that contains a timeout. That throws away the
+evidence a later reader needs. (d) Raising the default limit. The limit is
+already in `protocol.timeoutMs` and a differing protocol is refused; what was
+missing is that the report never said which limit it used.
+
+**Cost and guards.** An existing baseline that contains a timeout can no
+longer gate a change: the owner has to raise the limit and rerun to get a
+gating baseline. That is intended — a timeout-limited baseline understates
+capability, so gating on it would hide exactly the thing a model change is
+supposed to show.
+
+**Reversal condition.** Reverse it if timeouts become the dominant failure
+mode and refusing to gate blocks all progress — then compare a timeout rate
+with its own threshold instead of refusing any timeout outright.
+
+## 2026-12-17 — A run record is comparable only with the same model and sampling
+
+**Decision.** `compatibilityReasons` refuses a baseline whose `model`,
+`effort`, `temperature` or `seed` differ from the run's, with the same exit 2
+the task-set rule already produces. A record that predates one of these fields
+is refused as a baseline rather than compared with a missing value. A new
+`--allow-different-model` flag on `bench:compare` and `bench:main` names the
+one intended use — measuring one model against another — and prints both
+models above the table, so a cross-model difference can never be read as a
+regression of the same system. `bench:coding` already refuses a differing
+protocol and keeps doing so.
+
+**Evidence.** `benchmark/compare.ts` and `benchmark/run-record.ts` checked
+`taskSetVersion`, `repeat` and the task ids only. The committed records under
+`benchmark/results/` carry a model per file — `deepseek/deepseek-v4.1-flash`
+in 20 of them, `my-provider/deepseek/deepseek-v4.1-flash` in 3, one
+`Qwen/Qwen3-0.6B`, one `anthropic/claude-sonnet-5-5` — and the same task set
+has been run on several of them. Comparing a record from one model with a
+record from another therefore returned a paired difference and a decision
+over two different systems, and the report printed both model ids in a line
+that reads like a provenance note rather than a warning. The owner's next
+evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, so the
+first comparison this rule meets is exactly that one.
+
+**Alternatives rejected.** (a) Leaving the rule as it is and relying on the
+printed model line. A decision is an exit code, and a CI gate reads the exit
+code. (b) Refusing every differing model with no way out. Comparing two
+models is the point of a model change, and a rule with no escape gets
+disabled. (c) Hashing the model into `taskSetVersion`. The task set is a
+property of the tasks; folding the model in would make one model's record
+look like a different benchmark rather than the same one on another model.
+(d) Comparing only `model` and ignoring effort. `max` and `low` on the same
+model are different systems: `docs/engineering/optimizations.md` records
+`max` effort spending a whole completion ceiling on hidden reasoning.
+
+**Cost and guards.** A cross-model comparison now needs an explicit flag and
+its report says so. Records written before `effort`, `temperature` or `seed`
+existed cannot gate a change; they remain readable and quotable as signals.
+`bench:coding` is untouched: its `protocol differs` refusal is stricter than
+this rule and already covers the model.
+
+**Reversal condition.** Reverse it if a legitimate gating workflow needs a
+baseline from another model or another effort without the flag — for example
+a provider that silently changes the model behind one id, which would make
+the rule refuse every comparison rather than catch a real one.
+
 ## 2026-12-17 — Computer-use batches several actions per call
 
 **Decision.** The `computer-use` helper accepts an `actions` array on a new

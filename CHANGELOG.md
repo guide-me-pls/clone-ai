@@ -6,6 +6,57 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### The benchmark test endpoint scripts the Main Agent and workers separately
+
+The fake endpoint behind the Main Agent benchmark tests can now keep one
+outcome queue for the Main Agent and another for workers. Its memory-miner
+probe does not consume either queue. The `inspect-then-deliver` guard cases
+therefore drive the intended proposal deterministically instead of letting a
+worker follow-up request take the Main Agent's next scripted tool call.
+
+### 基准测试端点分别编排 Main Agent 与 Worker
+
+Main Agent 基准测试所用的假端点现在可以为 Main Agent 与 Worker 各保留一条结果队列，
+记忆提炼探针不消耗其中任何一条。因此 `inspect-then-deliver` 的防退用例会确定地执行
+预期中的提案，而不会再让 Worker 的后续请求拿走 Main Agent 下一个脚本化工具调用。
+
+### A timeout is a limit of the harness, not a wrong answer
+
+`bench:coding` still counts a timed-out trial in the pass-rate denominator,
+but it no longer hides it: the summary gains `timeoutRate`, the run prints the
+time limit it used and how many trials hit it, and a comparison in which
+either side has a timeout is refused with the tasks, the attempt and the
+limit named. A timeout-limited record stays readable and quotable as a
+signal. Existing baselines that contain a timeout stop gating until they are
+rerun under a limit that produces none.
+
+### 超时是 harness 的上限，不是错误的答案
+
+`bench:coding` 仍把超时的 trial 计入通过率的分母，但不再隐藏它：汇总新增
+`timeoutRate`，运行打印它使用的时限与撞线的 trial 数，任一侧存在超时的比较会被拒绝，
+并点名任务、attempt 与上限。受超时限制的记录仍可读取，仍可作为信号引用。含超时的既有
+基线会失去门禁资格，直到用不产生超时的上限重跑。
+
+### A run record is comparable only with the same model and sampling
+
+`bench:compare`, `bench:main` and `bench:owner` refuse a baseline whose
+model, effort, temperature or seed differ from the run's, and refuse a
+baseline that predates one of those fields instead of comparing an absent
+value with a known one. Two models are two systems, so a paired difference
+over them measures the models rather than a change in this one. The new
+`--allow-different-model` flag compares two models on purpose: the report
+prints both models with their sampling above the table, and the exit code is
+0 rather than a regression gate. `bench:coding` already refused a differing
+protocol and is unchanged.
+
+### 运行记录只与同一模型、同一采样可比
+
+`bench:compare`、`bench:main` 与 `bench:owner` 拒绝模型、强度、温度或种子与本次运行
+不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。两个模型是
+两套系统，因此在它们之上算出的配对差测的是模型，而不是本系统的变化。新增的
+`--allow-different-model` 开关用于有意比较两个模型：报告在表格上方打印两者的模型与
+采样，退出码为 0 而不是回退门禁。`bench:coding` 原本就拒绝不同的协议，保持不变。
+
 ### Computer-use runs several actions in one call
 
 The native `computer-use` helper gains `act`: it runs several bounded actions
