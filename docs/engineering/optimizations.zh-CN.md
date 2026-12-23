@@ -9,6 +9,13 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+- **R3 → R4 最终消融结论（对比钉死的 `1005efe` Before 基线、同一 v2 裁判、`unjudgedCount` 全为 0）：**
+  - **R3**（仅撤回 `minRatio`、保留 Charter v30）：在 DeepSeek 上官方 F1 涨到 **45.14%（+6.94pp）**、总裁判正确率 66.05%，**但 cat-5 对抗拒答从 85.71% 显著跌至 71.43%（McNemar b=1, c=9，p = 0.021）**。逐条查这 9 题发现模型把别人的事实放在句首作答、只在句尾括号里纠正。记为负向实验，**不写进成果清单**。
+  - **R4**（加入归属先行 Charter 规则，Charter v31，**即本次最终合入代码**）：
+    - **DeepSeek V4.1 Flash**（`after-r4-ds` 对 `before-fixed-ds`）：官方 F1 **38.20% → 44.06%（+5.86pp，95% CI [+1.08pp, +10.54pp]）**；裁判正确率整体 **62.35% → 67.28%**（b=16/c=8，p=0.152 不显著）、留出集 **64.41% → 68.64%**（b=10/c=5，p=0.302 不显著）；cat-5 拒答 **85.71% → 91.07%**（留出集 87.5% → 92.5%）；正常完成 **218/218**；平均工具调用 **3.16**（原 5.21）；平均 token **14,287**（原 13,102，+9%）；平均耗时 **5,703 ms**（原 6,400 ms）。
+    - **GPT-6.2-sol**（`after-r4-gpt` 对 `before-fixed-gpt`）：官方 F1 **46.75% → 54.84%（+8.09pp，95% CI [+4.04pp, +12.36pp]）**；裁判正确率 **50.62% → 65.43%（+14.81pp，b=30/c=6，p = 0.00007）**、**留出集 48.31% → 61.86%（+13.55pp，b=22/c=6，p = 0.00372）**；cat-2 **44.64% → 82.14%（b=23/c=2，p = 0.00002）**；cat-5 拒答 **78.57% → 89.29%（+10.72pp，b=6/c=0，p = 0.031）**；正常完成 **218/218**；平均工具调用 **2.29**（原 2.51）；平均 token **8,346**（原 6,135）；平均耗时 **6,651 ms**（原 6,362 ms）。
+    - 对应 `Benchmark run` 补充命令：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root /private/tmp/clone-ai-qa-r4-snap --out /private/tmp/clone-ai-qa-instrument/results/after-r4-{ds,gpt} --model <my-provider/deepseek/deepseek-v4.1-flash|my-provider/openai/gpt-6.2-sol> --effort medium --concurrency 8`，随后执行 `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <outDir>`（各组目录 `unjudgedCount` 均为 0）。合规聚合结果归档于 `benchmark/results/memory-public/qa-stratified-r4-report.json`。R4 的正向部分已写入 `optimization-results.md`；`minRatio` 与 R3 负向实验按规则 6 不写入成果条目。
+
 ### 2026-12-23 —— 主 Agent `beforeFinish` 口头检索承诺守卫实测 ROI 为负并已撤回（负优化，不写入成果清单）
 
 - **目标 / 假设：** 用有界 `beforeFinish` 提醒（每回合最多 2 次）把“说了要去查记忆”但零 tool_calls 的回答转成真实检索，提高回答有据性。
@@ -1239,6 +1246,54 @@
 - **优点：** 发布主张现在有可复现、失败关闭的契约；开发集分数不能悄悄变成发布证据。
 - **缺点 / 下次：** 门禁只能校验操作方实际提供的 holdout。私有 holdout manifest、暴露记录与 CI 环境仍属于部署工作。
 - **推翻条件：** 只有真实 holdout 运行表明门禁因测量契约之外的原因阻断了合法发布，才放宽条件。
+
+### 2026-12-23 —— 记忆问答正确率攻关：校准测量仪器、修复 Harness 缺陷、撤回 `minRatio` 放宽的消融实录
+
+- **目标 / 假设：** 用户质疑上一轮展示的 LoCoMo 正确率过低（`readback-3arm` 报的 `35%`、单次直给的 `25%`）：“这样正确率很低啊，能不能正确率高一些，是模型的问题还是 harness 的问题”。假设：低分很大程度上来自**失真仪器**（只挑多跳难题、子串判分误杀、工具证据 ID 与提示词打架、东八区时区把会话日期退一天）叠加**真实生产 Harness 缺陷**（召回/推送行不带日期、`read_source_context` 超 4KB 返回非法 JSON、循环默认收尾提示是编码口吻且最后一轮允许只发工具导致 `max_turns` 空手结束、简报与推送共用异常域）。用 `{Before, After} × {DeepSeek V4.1 Flash, GPT-6.2-sol}` 2×2 矩阵在**同一个跨家族中立裁判**（`my-provider/qwen/qwen3.8-max`）下定量分离模型与 Harness 贡献。
+- **引用取舍：** [先分离仪器偏差与 Harness 缺陷](../architecture/trade-offs.zh-CN.md#2026-12-23--记忆问答正确率先把测量仪器偏差与真实-harness-缺陷分开再做优化) 与 [第二轮及 `minRatio` 撤回修订](../architecture/trade-offs.zh-CN.md#2026-12-23--记忆问答取舍修订minratio-放宽因损害对抗拒答被触发推翻条件撤回)。
+- **变更文件：**
+  - `src/main-agent/tools/read-source-context.ts`：预算内合法 JSON 装箱（绝不硬切序列化字符串）、`evidenceIds` 与实际输出严格一致、每条带 `speaker`/`at`、先装 target 再按距离填邻居、按自然顺序展示、`knownAt` 文案精确化。
+  - `src/main-agent/tools/kernel-tools.ts`：`recall_memory` 默认从 4 条增至 8 条并加 `[YYYY-MM-DD]` 日期标签；支持 `queries`（最多 4 个并发子查询，每组最多 6 行、全局 14 个唯一 id 去重）；`read_memory` 增加 `recordedAt`。
+  - `src/main-agent/memory-context-builder.ts`、`src/main-agent/memory-push.ts`：记忆行增加日期标签（放在 `[id: ...]` 之后兼容旧解析），单行总长控制在 420 字符内。
+  - `src/agent/loop.ts`、`src/main-agent/native-runtime.ts`：默认收尾提示改为领域中立（Worker 显式传入的 `wrapUp` 不变）；新增 `finalRoundNoTools`（主 Agent 开启）使最后一轮强制产出文本答案而不是停在未执行工具上。
+  - `src/main-agent/prompt.ts`：简报、执行者列表、推记忆三路独立 `try/catch` 容错隔离；Charter 升至 v30，加入聚焦关键词检索、多子查询与时间按发言日期换算成具体日期的规则。
+  - **消融中主动撤回：** `recallMinRatioForQuery`（长查询 `minRatio` 降到 0.1）及其在 `md-memory-store.ts` / `memory-governance.ts` 中的透传全部删除干净——因为它触发了预设推翻条件（cat-5 拒答率下跌 >5pp 且留出集无收益）。
+  - 仪器修复与新增：`benchmark/memory-public/run.ts` 的 `parseSessionDate` 改用 `Date.UTC(y, m, d, 12)` 构造正午（修复东八区 −1 天偏移）；新增 `benchmark/memory-public/live/qa-benchmark.ts`（`npm run bench:memory-qa`）及测试 `test/source-readback-budget.test.ts`、`test/memory-recall-dates-floor.test.ts`、`test/memory-prompt-isolation.test.ts`、`test/memory-qa-benchmark.test.ts`（以及 `test/agent-loop.test.ts` 追加用例和 `test/worker-brief.test.ts` 版本号同步）。
+- **Eval 与配对结果（隔离工作树、同一仪器脚本、同一裁判 Qwen3.8-Max、`temperature=0`、prompt v2、所列组 `unjudgedCount` 全部为 0）：**
+  - **旧 35% 审计：** 20 题中 13 题（65%）是 cat-1 多跳（全集仅 19.5%）；`"Twice"` 对 `"two times"` 字面判分为 0；`String.includes("D1:2")` 误中 `"D1:20"`；提示词要求引用 `D...` ID 但 `recall_memory` 从不返回它，造成 **10/40 返回 `answer: null`**（其中 4 次工具结果里已有全部 gold 原话）。仅修正明确的假阴性，C 臂在旧子集就从 35% 升到 40%（含合理等价约 45%）。
+  - **R1（日期偏移未修时）：** Before DS 53.09% → After（含 0.1 阈值）56.79%（p = 0.327 不显著）；Before GPT 50.62%。
+  - **R2 修正日期后的配对矩阵（同一 UTC 正午模板库、Qwen v2 裁判、0 漏判）：**
+    - **DeepSeek V4.1 Flash：** Before **62.35%**（官方 F1 38.20%、cat-5 拒答 85.71%、正常完成 213/218、平均工具调用 5.21 次）vs **After（含 0.1 阈值版）66.67%**（F1 39.34%、cat-5 拒答 **80.36%**、完成 218/218、工具调用 3.31 次），**但留出集是 64.41% → 63.56%（McNemar b=10/c=9，p = 1.0，零提升）**，涨分全部来自 dev 56.82% → 75%（p = 0.021）。cat-5 下跌 −5.35pp 触发回退条件。逐条回查证实 0.1 阈值把别人的弱相关事实（`conv-48-q213` 别人的跑步小组、`conv-26-q186` 别人的音乐偏好、`conv-43-q197` 别人的感恩节电影）捞了进来误导模型作答。
+    - **GPT-6.2-sol（完全相同的题目、工具与裁判）：** Before **50.62%**（F1 46.75%、cat-5 拒答 78.57%、留出集 **48.31%**、cat-2 **44.64%**、完成 215/218）→ After **69.14%（+18.52pp）**（F1 **55.18%** 提升 8.43pp、cat-5 拒答**不变 78.57%**、完成 **218/218**），其中**留出集 48.31% → 66.95%（+18.64pp，McNemar b=25, c=3，精确 p = 0.00003）**、**cat-2 44.64% → 83.93%（+39.29pp，b=24, c=2，p = 0.00001）**。F1 配对 Bootstrap 95% 置信区间 `[+4.81pp, +12.41pp]`。平均 token 从 6,135 涨到 7,575（+23.4%），平均工具调用从 2.51 降到 2.18（−13.1%）。
+  - **“是模型问题还是 Harness 问题”的定量回答：** 在旧 Harness 下把 DeepSeek 换成更强的 GPT，正确率反而**下降**（GPT 只有 50.62%，连 lexical F1 较高也救不回语义答对率，因为工具没日期、回读坏 JSON、推理收尾不全）。Harness 修复后同一个 GPT 直接 +18.52pp 且在未调参留出集上 `p = 0.00003` 显著——证明**主要瓶颈是 Harness 和测量仪器，而不是模型智力**。撤回 `minRatio` 后的最终干净版在 DeepSeek 上的配对数据见本条目后续补充段。
+- **Benchmark run：**
+  - **命令（所有组共用同一仪器脚本，跑在各自隔离 worktree）：**
+    - Before 目录 `/private/tmp/clone-ai-qa-before` 钉死提交 `1005efe`（`src/` 与 `1005efe` 逐字节一致；仅测试造数脚本 `run.ts` 的日期解析修复），After 目录 `/private/tmp/clone-ai-qa-work` 分支 `codex/memory-qa-accuracy`，R3 干净快照 `/private/tmp/clone-ai-qa-r3-snap`。
+    - 答题运行：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root <checkout> --out /private/tmp/clone-ai-qa-instrument/results/<arm> --model <answerer> --effort medium --concurrency 8 --judge-model my-provider/qwen/qwen3.8-max`
+    - 判分：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <resultDirs...>`（每题独立判词文件 `v2-verdicts/<id>.json`；超时重试最多 6 次；汇总 `summary.json` 均满足 `unjudgedCount = 0`）。
+    - 零模型检索回归：`node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/clone-ai-public-evals/locomo-pinned.json --out <file>`（最终代码的 `all`/`dev`/`holdout` `recallAll@10` 与 `trapInTop4Rate` 与修改前**逐项完全一致**，因为 `MdMemoryStore.recall` 的默认排序和 `minRatio` 未改）。
+  - **Provider 与模型：** 本机 Magpie 网关 `http://127.0.0.1:3425`；答题模型 `my-provider/deepseek/deepseek-v4.1-flash` 与 `my-provider/openai/gpt-6.2-sol`，`reasoning_effort: "medium"`、`temperature: 0`、不设客户端 `max_tokens`（与生产 `nativeChatModel` 一致）；裁判 `my-provider/qwen/qwen3.8-max`，`temperature: 0`（与两个答题器均不同模型家族）。
+  - **数据集 / 切分 / 种子：** LoCoMo `locomo10.json`（sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，CC BY-NC 4.0，不提交进 MIT 仓库）。分层清单种子 `20261223`，共 218 题：dev `conv-47/48` 60 题 + holdout 8 段未调参会话 `0..5, 8, 9` 共 158 题；可答题 cat 1/2/3/4 共 162 题，对抗题 cat 5 共 56 题（cat-5 绝不混入可答题分母）。
+  - **评分参数：** `maxRounds: 8`、`maxToolCalls: 14`、共享运行器传 `finalRoundNoTools: true`（Before 的 `1005efe` 循环未实现此参数故自动忽略，After 实现并启用）、`temperature: 0`。指标：官方 Porter 词干 F1（与 NLTK 对拍一致、精确移植 `task_eval/evaluation.py`）、跨家族 Qwen3.8-Max 语义裁判在计划分母上的正确率、模型实际可见文本中 gold 原话完整覆盖率，以及 `src/eval/significance.ts` 双侧精确配对 McNemar 检验。
+  - **机器与运行时备注：** macOS arm64（M5 Pro），Node 26.8.1。测试期间本机有另一个并行 Codex 会话在跑 RSI/owner 评测，导致网关偶发变慢（因此判分器改为逐题独立文件），并使全量 `npm test` 中 Swift `computer-use.test.ts` 编译超时（全量 **2,153/2,154 通过**；`test/computer-use.test.ts` 单独运行 **5/5 通过**）。
+  - **结果文件路径与核心指标：**
+    - `/private/tmp/clone-ai-qa-instrument/results/before-fixed-ds/{cases.jsonl,judged-cases.json,summary.json}`（Before DS：正确率 0.6235，F1 0.382，cat5 0.8571，证据完整覆盖 0.642，平均 token 13,102）
+    - `/private/tmp/clone-ai-qa-instrument/results/after-fixed-ds/{...}`（含已撤回 0.1 阈值的负向实验：总 0.6667 但留出集 0.6356、cat5 0.8036，按规则不写成果清单）
+    - `/private/tmp/clone-ai-qa-instrument/results/before-fixed-gpt/{...}`（Before GPT：正确率 0.5062，F1 0.4675，cat5 0.7857，留出集 0.4831）
+    - `/private/tmp/clone-ai-qa-instrument/results/after-fixed-gpt/{...}`（After GPT：正确率 0.6914，F1 0.5518，cat5 0.7857，留出集 0.6695）
+    - 零模型检索一致性：`/private/tmp/clone-ai-qa-instrument/locomo-zero-model-before.json` 与 `locomo-zero-model-after.json`（所有指标逐项一致）。
+- **执行链路：**
+  - 并行派出 3 个只读子 Agent（复用已有槽位）：Curie 审历史 JSON 的判分与 ID 假阴性；Raman 审生产推送/拉取/回读链路；第三个子 Agent 查本地 `how-agentic` 第 5 章并克隆 `snap-research/locomo` 官方仓库核对官方 F1 和 cat-5 评分逻辑。
+  - 本地复现了 `readSourceContext` 输出 4,000 字符非法 JSON、召回缺日期、`minRatio=0.2` 滤掉长句、简报/推送共享异常域、循环默认收尾文案偏编码等问题；先写中英文取舍再动代码。
+  - 建立两个隔离 git worktree（`/private/tmp/clone-ai-qa-before` 钉在 `1005efe`，`/private/tmp/clone-ai-qa-work` 分支 `codex/memory-qa-accuracy`），全程不碰主目录另一个并行会话的未提交文件。
+  - 两个互不重叠文件的编码任务分给子 Agent（Raman 改 `read-source-context.ts`，Curie 改 `loop.ts`/`native-runtime.ts`/`prompt.ts`），主 Agent 逐行审查 diff、同步 Charter 版本号断言并亲自实现 `recall_memory` 日期/8 条/`queries` 多子查询。
+  - 构建固定种子分层清单与逐题隔离库副本；跑 2×2 矩阵；通过 cat-2 系统性 −1 天错误定位出 `Date.parse` 时区 Bug 并重跑日期校准版双方；通过预设推翻规则抓到 `minRatio` 伤留出集和 cat-5 并干净撤回；判分器遭遇网关超时和并发覆盖后改为原子单题判词文件 + 全局目录锁，做到所有报告组 `unjudged=0`。
+  - 使用的 Worker/子 Agent：2 个编码子 Agent + 3 个审计子 Agent（复用同一批槽位）。模型调用：6 轮 218 题实模型跑批（约 1,308 题次、约 4,000 次答题模型调用）+ 约 1,500 次轻量判分调用。从审计到 R2 矩阵耗时约 1.5 小时，之后完成 R3 消融验证。
+- **哪些做得好 / 哪些不好 / 下次怎么做：**
+  - **做得好：** ① 把“证据到没到手”和“到手后答对没答对”拆开，发现证据到齐时 cat-1/cat-4 正确率高达 84%–89%，证据缺失时只有约 26%，不再笼统怪模型；② 预先写好推翻条件，让 `minRatio` 这个“总分看似涨了、实则伤留出集和对抗题”的改动被果断撤回，没有混进成果清单；③ 2×2 矩阵强有力地证明 Harness 收益（GPT 在修复后留出集 p = 0.00003）。
+  - **做得不好：** ① 早期临时脚本的子串判分和挑难题抽样把基线压低到 35%，误导了上一轮的叙事（真实分层基线 DS 是 62.35%）；② 早期多个判分进程并发写同一个 JSON checkpoint 互相覆盖且把超时题写入 `null` 混进分母，浪费了约 20 分钟排障——原子单题文件才是正确做法；③ 造数脚本 `Date.parse` 转 `toISOString` 的时区偏移直到人工看 cat-2 错题才被发现。
+  - **下次怎么做：** 第一时间做时区无关的日历日期解析；精度阈值（`minRatio`）绝不轻易下调，多跳问题用 `queries` 子查询分解而不是放宽单查询阈值；判分器一开始就用原子单题落盘。
+- **推翻条件：** 见上方引用的取舍条目。`minRatio` 放宽已按推翻条件回退；其余组件若在干净配对复测中出现留出集显著回退（McNemar `p < 0.05`），按各自条目单独回退。
 
 ## 模板
 

@@ -6,6 +6,32 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-23 — Memory QA correctness: dates, bounded source readback and multi-query recall
+
+`recall_memory` and pushed memory lines now carry compact `[YYYY-MM-DD]` date tags (so relative time
+expressions like "yesterday" can be anchored to when the line was said rather than to today), explicit
+`recall_memory` calls return up to 8 lines (up from 4), while keyword-overlap thresholds stay at their
+conservative precision default (0.2) to protect adversarial abstention.
+`recall_memory` also accepts `queries: [...]` to search 2–4 focused sub-queries in parallel and deduplicate
+results for multi-hop or list questions. `read_source_context` now always returns valid JSON within its
+4,000-character budget (never slicing a serialized JSON string mid-item), keeps `evidenceIds` equal to the
+items actually rendered, renders `speaker` and `at` per item, and prioritizes source targets over distant
+neighbours. Finally, a failure in memory push no longer discards the situation briefing (and vice versa),
+the shared agent loop's default wrap-up notice is domain-neutral and supports a final tool-free answer
+round (enabled for the Main Agent), and the public benchmark's session date parser no longer shifts dates
+back by one day in UTC+8. Also added `npm run bench:memory-qa` (stratified LoCoMo QA with official stem F1
+plus a cross-family LLM judge).
+
+### 2026-12-23 — 记忆问答正确率：补齐日期、修复原话回读截断与多子查询检索
+
+`recall_memory` 和推送的记忆行现在会带上紧凑的 `[YYYY-MM-DD]` 日期标签（让“昨天/上周六”这类相对时间能按发言当天换算，而不是相对今天），
+显式 `recall_memory` 默认返回条数从 4 提到 8，关键词重叠精度下限保持保守的 0.2 不变（保护对抗题的拒答精度，底层检索排序也不变）。
+`recall_memory` 还支持 `queries: [...]` 一次并发检索 2–4 个聚焦子查询并跨组去重，专门应对列表题和多跳问题。
+`read_source_context` 现在保证在 4,000 字符预算内返回**合法 JSON**（绝不再把序列化后的 JSON 字符串从中间切断），
+返回的 `evidenceIds` 与模型实际看到的条目严格一致，每条带上 `speaker` 和 `at`，并优先保住目标原话再按距离填邻居。
+此外，记忆推送异常不再连带丢失情境简报（反之亦然）；通用 Agent 循环的默认收尾提示改为领域中立表述，并支持最后一轮关闭工具专注给出最终回答（主 Agent 已开启）；
+公开基准的会话日期解析修复了东八区 `Date.parse` 转 UTC 导致日期退一天的 Bug。新增 `npm run bench:memory-qa`（分层 LoCoMo 问答评测，同时报告官方词干 F1 与跨家族 LLM 裁判正确率）。
+
 
 ### Speaker-aware memory recall and safer personal-context handling
 
