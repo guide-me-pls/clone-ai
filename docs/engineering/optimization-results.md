@@ -15,6 +15,42 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
+
+- **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
+- **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
+
+## 2026-12-17 — Main Agent MCP read surface
+
+- **Claim.** A Main Agent turn can inspect the owner-enabled MCP servers through their declared `read` tools, with protected-path checks and untrusted-output framing, while write, network and external tools remain unavailable.
+- **Evidence.** `test/mcp.test.ts` passed **16/16**, including a real stdio server that offers a read tool and withholds a write-declared tool. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations) · [Execution](optimizations.md#2026-12-17--main-agent-mcp-read-surface)
+
+## 2026-12-17 — Owner command hooks
+
+- **Claim.** `hooks.json` can run owner commands around tool calls with a bounded timeout and an exit-code contract. `PreToolUse` can deny or rewrite input, never widen a Kernel denial; `PostToolUse` is telemetry and cannot fail a successful tool.
+- **Evidence.** `test/command-hooks.test.ts` passed **13/13** and `test/agent-loop.test.ts` passed **56/56**, covering deny, rewrite, timeout, malformed output, matcher selection and post-hook failure isolation. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow) · [Execution](optimizations.md#2026-12-17--owner-command-hooks)
+
+## 2026-12-17 — Steering a running turn
+
+- **Claim.** A follow-up sent to a running conversation is queued into that turn and drained before the next model call, including one more boundary when it arrives during the final answer. The queue is bounded, conversation-scoped and recorded in the turn ledger.
+- **Evidence.** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused) · [Execution](optimizations.md#2026-12-17--steer-a-running-turn-instead-of-refusing-it)
+
+## 2026-12-17 — Worker view_image
+
+- **Claim.** Workers can open a local PNG, JPEG, GIF or WebP through `view_image`; the bytes pass the same attachment validator as owner images and the path passes the worker's read gate.
+- **Evidence.** `test/view-image-tool.test.ts` passed **10/10**, `test/mcp.test.ts` passed **16/16**, and `test/worker-evidence-contract.test.ts` now expects `view_image` in the read-only table. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator) · [Execution](optimizations.md#2026-12-17--worker-view_image)
+
+## 2026-12-17 — Conversation fork from a completed turn
+
+- **Claim.** An owner can fork a conversation at a completed turn into a new conversation id. The fork copies only settled rows with visible replies, preserves timestamps and order, records `conversation.forked`, and never carries runs, memories or locks.
+- **Evidence.** `test/conversation-fork.test.ts` passed **14/14**; companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn) · [Execution](optimizations.md#2026-12-17--fork-a-conversation-from-a-completed-turn)
+
 ## 2026-12-17 — Clone AI distills and reads its own project knowledge
 
 - **Claim.** Project knowledge is distilled by Clone AI from bounded project materials and its own terminal Run evidence. `find_project` returns a compact, fresh-or-stale index, `read_project_knowledge` returns one bounded section on demand, private paths, hosts, URLs, Run ids, and Evidence ids are projected before the model call, and oversized descriptive text no longer discards a complete profile.
