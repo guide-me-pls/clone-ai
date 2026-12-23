@@ -9237,3 +9237,20 @@ watchdog。既延长成本，仍无 close 保证。(c) 去掉子进程超时，�
 
 **可推翻条件。** 当有标注 benchmark 套件展示窄规则漏掉的新显式表格标签措辞时，可以重新
 扩宽语法，但前提是新触发词在留出语料上验证过零误预检。
+
+## 2026-12-23 —— 单元测试注入 OCR fixture，不依赖系统 Tesseract
+
+**决定。** `table_label_point` 的所有单元测试都使用注入的 `ocr` 适配器与确定性 TSV
+fixture；真实 Tesseract 验证放在实机 benchmark 与优化日志中，不放进 `npm test`。
+
+**依据。** PR #63 与 PR #65 的 CI 都在 `test/table-label-point.test.ts` 上失败
+（`isError: true`），原因是 GitHub Ubuntu runner 没有 `tesseract` 二进制，而本地 macOS
+开发机装了所以通过。设置 `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract` 后测试仍
+6/6 通过，证明没有任何测试调用系统 OCR 二进制。
+
+**否决的备选。** (a) 在 GitHub Actions 安装 Tesseract。为已有适配器接缝的单元测试增加
+CI 耗时与包版本漂移。(b) 没有 Tesseract 时跳过测试。那会掩盖契约覆盖。(c) 全局 mock
+`child_process.spawn`。并行测试下脆弱；`ocr` 选项已经干净地隔离了边界。
+
+**可推翻条件。** 只有当项目新增专门安装 Tesseract 的 Linux CI 集成任务、单独运行带标签
+的 `live-ocr` 套件时才重新考虑；单元测试保持封闭可移植。

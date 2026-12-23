@@ -25,6 +25,18 @@ file keeps every attempt, including the ones that did not work.
 - **Cons / next time:** Only handles with the paired-gray structure are caught. That run also showed one `IS42` preflight misfire on a value-row task (fixed separately in #59) and two non-handle misses (menu scroll track and a stepper button).
 - **Reversal condition:** Remove preflight if edge-handle prompts without a unique handle gain errors, or if a holdout set of panel instructions shows false handle detections; keep the opt-in tool only where `view_image` remains the fallback.
 
+### 2026-12-23 — Hermetic OCR unit tests fix CI without Tesseract
+
+- **Goal / hypothesis:** Unit tests must not depend on optional host binaries. Injecting TSV through the existing `ocr` option makes `table-label-point.test.ts` pass identically on macOS and GitHub Ubuntu.
+- **Trade-off:** [Unit tests inject OCR fixtures instead of requiring system Tesseract](../architecture/trade-offs.md#2026-12-23--unit-tests-inject-ocr-fixtures-instead-of-requiring-system-tesseract).
+- **Change:** Passed `ocr: async () => fixtureTsv()` to `tableLabelPointTool` in the preflight-audit test.
+- **Eval:** `CLONE_AI_TESSERACT_BIN=/nonexistent/tesseract node --experimental-strip-types --test test/table-label-point.test.ts` → **6/6**; GitHub Actions CI verified on PR #63 and PR #65.
+- **Benchmark run:** Not applicable. Real Tesseract evidence for the three target cases is recorded in the parent label-preflight entry.
+- **Execution chain:** Read GitHub Actions failed logs for runs `51224965246` and `51226364538`, saw `result.isError === true` on the non-injected call, injected `fixtureTsv()`, and verified with an invalid `CLONE_AI_TESSERACT_BIN`.
+- **Pros:** Restores CI without changing production OCR behavior or installing packages on CI.
+- **Cons / next time:** Any new OCR-based test must pass an `ocr` adapter or explicitly skip when `live-ocr` is requested.
+- **Reversal condition:** Keep hermetic unit tests; real OCR checks belong in a separate labeled CI job.
+
 ### 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
 
 - **Goal / hypothesis:** Automatic preflight is protected by a deterministic-point guard, so any non-table prompt that triggers it receives an unrecoverable wrong coordinate. Restricting preflight to explicit label syntax should eliminate non-table false positives while keeping genuine spreadsheet label tasks.
