@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
+
+- **Claim.** `scrollbar_track_point` resolves the menu auto-scroll trigger case that prompt rules missed **0/4 attempts**, returning `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]` with zero false preflight triggers across the other 563 upstream OSWorld-G instructions.
+- **Evidence.** Deterministic tool output on `benchmark/grounding/images/osworld-g-brutal/Dd5jH9nufm.png`; `test/scrollbar-track-point.test.ts` passes on synthetic PNGs and the real screenshot with no Tesseract. Audit of `parseTrackTriggerDirection` on all 564 upstream instructions matches only `Dd5jH9nufm-0` and `Dd5jH9nufm-1`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--menu-auto-scroll-triggers-use-scrollbar-track-geometry) · [Execution](optimizations.md#2026-12-23--scrollbar-track-geometry-resolves-menu-auto-scroll-trigger).
+
 ## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
 
 - **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.

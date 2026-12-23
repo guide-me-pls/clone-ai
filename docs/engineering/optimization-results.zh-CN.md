@@ -11,6 +11,11 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 —— 滚动条轨道几何定位解决菜单自动滚动触发题
+
+- **主张。** `scrollbar_track_point` 解决了提示词规则 4 次尝试全部失败的菜单自动滚动触发题，返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，且在其余 563 条上游 OSWorld-G 指令上零误预检。
+- **证据。** 在 `benchmark/grounding/images/osworld-g-brutal/Dd5jH9nufm.png` 上的确定性工具输出；`test/scrollbar-track-point.test.ts` 在合成 PNG 和真实截图上均通过且不依赖 Tesseract。`parseTrackTriggerDirection` 在全部 564 条上游指令中只匹配 `Dd5jH9nufm-0` 与 `Dd5jH9nufm-1`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--菜单自动滚动触发区使用滚动条轨道几何) · [执行链路](optimizations.zh-CN.md#2026-12-23--滚动条轨道几何定位菜单自动滚动触发区)。
 ## 2026-12-23 —— 竖向手柄检测把 brutal grounding 提升到 18/20
 
 - **主张。** 通过亮色箭头间隙配对共线中灰段的只读像素检测器，把 brutal grounding 从 **17/20 hit@1（85%）**、**33/40 尝试（82.5%）**提升到 **18/20（90%）**、**35/40（87.5%）**，两个面板手柄题从 **0/2 提升到 2/2**，且 hard/development 的手柄预检触发为 0。
