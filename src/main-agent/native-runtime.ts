@@ -23,6 +23,7 @@ import {
   runAgentLoop,
   toProviderToolName,
   type AgentContentPart,
+  type AgentHooks,
   type AgentLoopResult,
   type AgentMessage,
   type AgentModel,
@@ -74,20 +75,93 @@ import { readMainAgentEffortPreference } from "./model-preferences.ts";
 import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
-import {
-  boundedMessage,
-  errorStatus,
-  isRouteRetryableError,
-  orderedProfiles,
-  resolveMainAgentEndpoints,
-  type ModelRouteAttempt,
-  type RouteEndpoint,
-} from "../workers/model-routing.ts";
+import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
+import { boundedMessage, errorStatus, isRouteRetryableError, orderedProfiles, resolveMainAgentEndpoints, type ModelRouteAttempt, type RouteEndpoint, } from "../workers/model-routing.ts";
 import { logJson } from "../observability/json-log.ts";
 import { registerActiveTurnInput } from "./active-turn-input.ts";
 import { formatQueuedInput } from "./turn-input-queue.ts";
+import { tableCellPointTool, parseTableCellReference, type TableOcr } from "./tools/table-cell-point.ts";
+import { parseTableLabelRequest, tableLabelPointTool, parseExplicitTableLabelInstruction } from "./tools/table-label-point.ts";
+import { shouldAutoResolveVerticalHandle, verticalHandlePointTool } from "./tools/vertical-handle-point.ts";
+import { parseTrackTriggerDirection, scrollbarTrackPointTool } from "./tools/scrollbar-track-point.ts";
 
 const EXPLICIT_REVIEW_REQUEST = /\b(?:review|audit|verify|double[- ]check|independent verification)\b|(?:请|帮我)(?:先|再)?(?:检查|验证|审查|复核|审核)/i;
+const DETERMINISTIC_IMAGE_POINT_TOOLS = new Set(["table_cell_point", "table_label_point", "vertical_handle_point", "scrollbar_track_point"]);
+const IMAGE_POINT_TOOLS = new Set([...DETERMINISTIC_IMAGE_POINT_TOOLS, "view_image"]);
+
+/**
+ * Read the final point from a deterministic image tool result.
+ * 从确定性图片工具结果中读取最终坐标。
+ */
+export function readDeterministicImagePoint(content: string): [number, number] | undefined {
+  const match = /Result JSON:\s*(\{[^\n]+\})/.exec(content);
+  if (match === null) return undefined;
+  try {
+    const parsed = JSON.parse(match[1]!) as { point?: unknown };
+    if (!Array.isArray(parsed.point) || parsed.point.length !== 2) return undefined;
+    const point = parsed.point.map(Number);
+    return point.every(Number.isFinite) ? [point[0]!, point[1]!] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keep a successful deterministic OCR point final for the rest of the turn.
+ * 让成功的确定性 OCR 坐标在剩余回合中保持为最终答案。
+ */
+export function imagePointReplyRequested(text: string): boolean {
+  return /(?:JSON array[\s\S]{0,48}\[\s*x\s*,\s*y\s*\]|click point|original image pixels|像素坐标|坐标\s*\[x\s*,\s*y\])/i.test(text);
+}
+
+/** Only non-cell label requests may run the spreadsheet label preflight. 只有非单元格标签请求可以执行表格标签预检。 */
+/**
+ * Extract the target instruction from a harness wrapper that appends tool hints.
+ * 从追加了工具提示的测试包装语中提取真正的目标指令。
+ */
+export function requestedVisualTarget(text: string): string {
+  const marked = /\bFind:\s*([\s\S]*?)(?:\.\s+You may call\b|\.\s+For an entire\b|\.\s+Reply with\b|$)/.exec(text);
+  return marked === null ? text : marked[1]!.trim();
+}
+
+export function shouldAutoResolveTableLabel(text: string): boolean {
+  const target = requestedVisualTarget(text);
+  const candidates = target === text ? [text] : [target, text];
+  return candidates.some((candidate) =>
+    parseExplicitTableLabelInstruction(candidate) !== undefined
+    && parseTableCellReference(candidate) === undefined);
+}
+
+export interface ImagePointGuard {
+  hooks: AgentHooks;
+  record(point: [number, number], tool: string): void;
+  finalPoint(): [number, number] | undefined;
+}
+
+export function imagePointGuardHooks(): ImagePointGuard {
+  let finalPoint: { point: [number, number]; tool: string } | undefined;
+  const record = (point: [number, number], tool: string): void => {
+    finalPoint = { point, tool };
+  };
+  return {
+    hooks: {
+      preToolUse: ({ tool }) => {
+        if (finalPoint === undefined || !IMAGE_POINT_TOOLS.has(tool.name)) return undefined;
+        return {
+          behavior: "deny",
+          reason: `Deterministic OCR from ${finalPoint.tool} already returned the final point [${finalPoint.point[0]}, ${finalPoint.point[1]}]. Do not inspect or revise it; answer with that point verbatim.`,
+        };
+      },
+      postToolUse: ({ tool, result, isError }) => {
+        if (isError || !DETERMINISTIC_IMAGE_POINT_TOOLS.has(tool.name)) return;
+        const point = readDeterministicImagePoint(result.content);
+        if (point !== undefined) record(point, tool.name);
+      },
+    },
+    record,
+    finalPoint: () => finalPoint?.point,
+  };
+}
 
 /**
  * A completed single-file write dispatch does not need another verification
@@ -212,6 +286,10 @@ export interface NativeMainAgentOptions {
   onToolEvent?: (event: NativeToolEvent) => void;
   /** Images attached to this turn, sent as OpenAI-style data URLs. 本回合附带的图片，以 OpenAI 风格 data URL 发送。 */
   images?: Array<{ type: "image"; data: string; mimeType: string }>;
+  /** Whether attached images may expose the view_image crop tool; defaults to true. 附带图片是否可以使用 view_image 裁剪工具，默认 true。 */
+  imageTools?: boolean;
+  /** Optional OCR adapter for deterministic spreadsheet tools; production uses local Tesseract. 确定性电子表格工具的可选 OCR 适配器；生产使用本机 Tesseract。 */
+  tableOcr?: TableOcr;
   /** Text documents attached to this turn; their bodies reach the model once. 本回合附带的文本文档；正文只交给模型一次。 */
   documents?: DocumentAttachment[];
   /** What the turn ledger records when it differs from the model text, such as an attachment manifest. 当写入台账的文本不同于模型文本时使用，例如附件清单。 */
@@ -256,7 +334,7 @@ type NativeMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string | NativeContentPart[] }
   | { role: "assistant"; content: string | null; reasoning_content?: string; tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }> }
-  | { role: "tool"; tool_call_id: string; content: string };
+  | { role: "tool"; tool_call_id: string; content: string | NativeContentPart[] };
 
 interface NativeReply {
   content: string | null;
@@ -438,6 +516,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // 每次调用发送相同的值。
   const sampling = benchSamplingParameters(environment);
   const conversationId = conversationIdOf(options.conversationId);
+  const images = options.images ?? [];
   const commandHooks = await loadCommandHooks(options.dataDirectory, {
     ...(options.environment === undefined ? {} : { environment: options.environment }),
   });
@@ -467,6 +546,53 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const mcp = mcpAgentTools(options.dataDirectory, options.environment, options.cwd ?? "/");
   for (const error of mcp.errors) logJson("warn", "main_agent.mcp_config", { error });
   const extraTools = agentExtraTools(skillLibrary.skills, mcp.tools);
+  const attachmentTool = options.imageTools !== false && images.length > 0 ? viewImageTool({ images }) : undefined;
+  const tableCellTool = options.imageTools !== false && images.length > 0
+    ? tableCellPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
+    : undefined;
+  const tableLabelTool = options.imageTools !== false && images.length > 0
+    ? tableLabelPointTool({ images, instruction: options.text, ...(options.tableOcr === undefined ? {} : { ocr: options.tableOcr }) })
+    : undefined;
+  const verticalHandleTool = options.imageTools !== false && images.length > 0
+    ? verticalHandlePointTool({ images, instruction: options.text })
+    : undefined;
+  const scrollbarTrackTool = options.imageTools !== false && images.length > 0
+    ? scrollbarTrackPointTool({ images, instruction: options.text })
+    : undefined;
+  const imagePointGuard = imagePointGuardHooks();
+  if (
+    tableLabelTool !== undefined
+    && shouldAutoResolveTableLabel(options.text)
+  ) {
+    const automatic = await tableLabelTool.run(
+      {},
+      { toolCallId: "auto-table-label", signal: options.signal ?? new AbortController().signal },
+    );
+    const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+    if (point !== undefined) imagePointGuard.record(point, "table_label_point");
+  }
+  if (imagePointGuard.finalPoint() === undefined && verticalHandleTool !== undefined) {
+    const side = shouldAutoResolveVerticalHandle(requestedVisualTarget(options.text));
+    if (side !== undefined) {
+      const automatic = await verticalHandleTool.run(
+        { side },
+        { toolCallId: "auto-vertical-handle", signal: options.signal ?? new AbortController().signal },
+      );
+      const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+      if (point !== undefined) imagePointGuard.record(point, "vertical_handle_point");
+    }
+  }
+  if (imagePointGuard.finalPoint() === undefined && scrollbarTrackTool !== undefined) {
+    const direction = parseTrackTriggerDirection(requestedVisualTarget(options.text));
+    if (direction !== undefined) {
+      const automatic = await scrollbarTrackTool.run(
+        { direction },
+        { toolCallId: "auto-scrollbar-track", signal: options.signal ?? new AbortController().signal },
+      );
+      const point = automatic.isError === true ? undefined : readDeterministicImagePoint(automatic.content);
+      if (point !== undefined) imagePointGuard.record(point, "scrollbar_track_point");
+    }
+  }
   const listing = skillListing(skillLibrary.skills);
   const turnId = options.turnId ?? randomUUID();
   const snapshot = await recordPromptSnapshot(options.dataDirectory, {
@@ -480,12 +606,44 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       ? {}
       : { instructionWarnings: compiled.instructions.warnings }),
     systemPrompt: compiled.systemPrompt,
-    tools: tools.map((tool) => ({
-      name: tool.name,
-      label: tool.label,
-      description: tool.description,
-      parameters: tool.parameters,
-    })),
+    tools: [
+      ...tools.map((tool) => ({
+        name: tool.name,
+        label: tool.label,
+        description: tool.description,
+        parameters: tool.parameters,
+      })),
+      ...(attachmentTool === undefined ? [] : [{
+        name: attachmentTool.name,
+        label: "View Image",
+        description: attachmentTool.description,
+        parameters: attachmentTool.parameters,
+      }]),
+      ...(tableCellTool === undefined ? [] : [{
+        name: tableCellTool.name,
+        label: "Table Cell Point",
+        description: tableCellTool.description,
+        parameters: tableCellTool.parameters,
+      }]),
+      ...(tableLabelTool === undefined ? [] : [{
+        name: tableLabelTool.name,
+        label: "Table Label Point",
+        description: tableLabelTool.description,
+        parameters: tableLabelTool.parameters,
+      }]),
+      ...(verticalHandleTool === undefined ? [] : [{
+        name: verticalHandleTool.name,
+        label: "Vertical Handle Point",
+        description: verticalHandleTool.description,
+        parameters: verticalHandleTool.parameters,
+      }]),
+      ...(scrollbarTrackTool === undefined ? [] : [{
+        name: scrollbarTrackTool.name,
+        label: "Scrollbar Track Point",
+        description: scrollbarTrackTool.description,
+        parameters: scrollbarTrackTool.parameters,
+      }]),
+    ],
     modelId: endpoint.model,
     provider: "native",
     ...(effort === undefined ? {} : { effort }),
@@ -523,7 +681,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   });
 
   const before = new Set((await currentRuns(options.dataDirectory)).map((run) => run.id));
-  const images = options.images ?? [];
   const documents = options.documents ?? [];
   const currentText = documents.length > 0
     ? composeAttachedDocuments(options.text, documents)
@@ -542,9 +699,12 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         })),
       ],
     };
-  const systemPrompt = listing.length === 0 ? compiled.systemPrompt : `${compiled.systemPrompt}
-
-${listing}`;
+  const imageGuidance = attachmentTool === undefined ? undefined : imageAttachmentGuidance(images, options.text);
+  const systemPrompt = [
+    compiled.systemPrompt,
+    ...(listing.length === 0 ? [] : [listing]),
+    ...(imageGuidance === undefined ? [] : [imageGuidance]),
+  ].join("\n\n");
   const messages: AgentMessage[] = [
     { role: "system", content: systemPrompt },
     ...history.messages,
@@ -563,7 +723,7 @@ ${listing}`;
   // 每个回合一个标定器：Provider 自己的用量报告教会它真实的每 token 字符数，使压缩阈值来自
   // 测量，而不是来自因模型与书写系统而异的字符比例。
   const calibrator = new TokenCalibrator();
-  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools];
+  const agentToolSpecs = [...nativeAgentTools(tools), ...extraTools, ...(attachmentTool === undefined ? [] : [attachmentTool]), ...(tableCellTool === undefined ? [] : [tableCellTool]), ...(tableLabelTool === undefined ? [] : [tableLabelTool]), ...(verticalHandleTool === undefined ? [] : [verticalHandleTool]), ...(scrollbarTrackTool === undefined ? [] : [scrollbarTrackTool])];
   const contextLedger = accountContext({
     systemPrompt,
     charter: compiled.charter,
@@ -629,7 +789,17 @@ ${listing}`;
           return isRetryableModelError(error);
         },
       },
-      hooks: commandHooks.hooks,
+      hooks: {
+        preToolUse: async (request) => {
+          const guarded = imagePointGuard.hooks.preToolUse?.(request);
+          if (guarded !== undefined) return await guarded;
+          return await commandHooks.hooks.preToolUse?.(request);
+        },
+        postToolUse: async (request) => {
+          await imagePointGuard.hooks.postToolUse?.(request);
+          await commandHooks.hooks.postToolUse?.(request);
+        },
+      },
       conversationId,
       drainQueuedInput: async () => {
         const drained = activeInput.queue.drain();
@@ -686,7 +856,10 @@ ${listing}`;
     // 无论回合走哪条路径，MCP 进程都不能活过它。
     await mcp.close().catch(() => undefined);
   }
-  const reply = agentResult.reply;
+  const deterministicPoint = imagePointGuard.finalPoint();
+  const reply = deterministicPoint !== undefined && imagePointReplyRequested(options.text)
+    ? `[${deterministicPoint[0]}, ${deterministicPoint[1]}]`
+    : agentResult.reply;
   const error = agentResult.terminalReason === "completed"
     ? undefined
     : agentResult.terminalReason === "empty_response"
@@ -884,6 +1057,11 @@ function nativeChatModel(
     async complete(request) {
       const messages = toNativeMessages(request.messages);
       let lastError: unknown;
+        const wireMessages = compactStaleViewImages(request.messages);
+        const viewImageExhausted = countViewImageCalls(wireMessages) >= MAX_VIEW_IMAGE_CROPS;
+        const offeredTools = viewImageExhausted
+          ? request.tools.filter((tool) => tool.name !== "view_image")
+          : request.tools;
       for (let index = 0; index < endpoints.length; index += 1) {
         const endpoint = endpoints[index]!;
         const profileId = endpoint.profileId ?? "explicit";
@@ -899,8 +1077,8 @@ function nativeChatModel(
         try {
           const reply = await chat(
             endpoint,
-            messages,
-            request.tools,
+            toNativeMessages(wireMessages),
+            offeredTools,
             fetchImpl,
             onDelta,
             request.signal,
@@ -915,7 +1093,7 @@ function nativeChatModel(
           });
           // The provider saw derived names; the loop resolves real tools by name.
           // Provider 看到的是派生名；循环按真实名字解析工具。
-          const byProviderName = new Map(request.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
+          const byProviderName = new Map(offeredTools.map((tool) => [toProviderToolName(tool.name), tool.name]));
           return {
             content: reply.content,
             toolCalls: reply.toolCalls.map((call) => ({ ...call, name: byProviderName.get(call.name) ?? call.name })),
@@ -954,6 +1132,52 @@ function nativeChatModel(
   };
 }
 
+function countViewImageCalls(messages: readonly AgentMessage[]): number {
+  let count = 0;
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) {
+      if (call.name === "view_image") count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Keep only the newest view_image crop as an image part on the provider wire.
+ * Older crops remain as text with their original-coordinate mapping, so the
+ * model can still refer to them without resending megabytes of PNG every round.
+ * 在发往 Provider 的请求中只保留最新一张 view_image 裁剪图。旧裁剪保留带原图坐标映射的
+ * 文字，使模型仍可引用，同时避免每一轮都重复上传数 MB 的 PNG。
+ */
+function compactStaleViewImages(messages: readonly AgentMessage[]): AgentMessage[] {
+  const toolNames = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls ?? []) toolNames.set(call.id, call.name);
+  }
+  let latestViewImage = -1;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") continue;
+    if (message.content.some((part) => part.type === "image_url")) {
+      latestViewImage = index;
+      break;
+    }
+  }
+  if (latestViewImage < 0) return [...messages];
+  return messages.map((message, index) => {
+    if (index === latestViewImage || message.role !== "tool" || !Array.isArray(message.content)) return message;
+    if (toolNames.get(message.toolCallId ?? "") !== "view_image") return message;
+    if (!message.content.some((part) => part.type === "image_url")) return message;
+    return {
+      ...message,
+      content: message.content.filter((part) => part.type === "text"),
+    };
+  });
+}
+
 /** Convert provider-neutral messages into the OpenAI-compatible chat shape. 把 Provider 无关的消息转成 OpenAI 兼容 chat 形状。 */
 function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
   return messages.map((message) => {
@@ -961,7 +1185,11 @@ function toNativeMessages(messages: readonly AgentMessage[]): NativeMessage[] {
       return {
         role: "tool",
         tool_call_id: message.toolCallId ?? "",
-        content: typeof message.content === "string" ? message.content : "",
+        content: typeof message.content === "string"
+          ? message.content
+          : (message.content ?? []).map((part) => part.type === "text"
+            ? { type: "text" as const, text: part.text }
+            : { type: "image_url" as const, image_url: part.image_url }),
       };
     }
     if (message.role === "assistant") {

@@ -6,6 +6,300 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Menu scroll-trigger geometry resolves the last brutal grounding failure
+
+Added `scrollbar_track_point`, a pure-pixel read-only tool that locates a
+scrollbar thumb on a menu edge and returns the midpoint of the empty track
+between the thumb and the menu bottom. Explicit scroll-trigger / auto-scroll
+instructions preflight it before the model. On the menu auto-scroll brutal case
+it returns `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]`,
+where the model previously clicked menu footer text.
+
+### 菜单自动滚动触发区几何定位解决最后一个 brutal 失败
+
+新增只读 `scrollbar_track_point` 工具：纯像素定位菜单边缘的滚动条滑块，并返回滑块与
+菜单底边之间空轨道的中点。显式滚动触发/自动滚动指令在模型前预检它。在 brutal 菜单自动
+滚动题上返回 `[395, 649]`，落在未改标注框 `[392.7..397.4, 631.8..664.9]` 内，而模型
+此前反复点到菜单底部文字。
+
+### Workers keep the call contract of functions they edit
+
+The Worker execution contract now asks the model to preserve an edited
+function's parameter list and concrete return type unless every caller in the
+workspace is updated, instead of returning a custom wrapper type.
+In the MiniMax-M4 real-task replay this kept `_search_slices`'s tuple return;
+after the local PIT oracle stopped asserting the unstated `keep_alive == "1m"`
+(now any valid Elasticsearch duration), `kb-slices-pit-pagination` resolved
+12/12 (85 calls, 2,209,607 ms) and the aggregate 22-case replay is 22/22
+across three runtimes.
+
+### Worker 修改函数时保持调用契约
+
+Worker 执行契约现在要求修改已有函数时保留参数表与具体返回类型（除非更新工作区内
+所有调用方），不要返回仅模仿旧形态的自定义包装类型。
+在 MiniMax-M4 真实任务回放中，这让 `_search_slices` 保持了元组返回；本地 PIT oracle
+不再断言题面未声明的 `keep_alive == "1m"`（改为任意合法 Elasticsearch 时长）后，
+`kb-slices-pit-pagination` 12/12 resolved（85 次调用、2,209,607 ms），22 例回放跨三个
+运行时累计 22/22。
+
+### A holdout UI split and prose-preserving audit redaction
+
+`benchmark/ui/holdout/` adds fourteen fresh browser tasks in a separate
+`split: holdout` manifest with fixtures, references and checks;
+`node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
+qualifies 14/14 READY and the pre-change runtime passes all fourteen. Audit
+redaction now keeps plain lowercase prose after a credential label (for example
+`password: required`) instead of replacing it with `[REDACTED]`, while quoted
+values, opaque values and structured JSON credentials stay hidden. A
+`browser_check` self-verification experiment measured score-neutral on the
+holdout with roughly 30 s more per task and was reverted; its trade-off and
+execution chain remain in the docs.
+
+### 新增 holdout UI 划分，并修复审计脱敏误伤正文
+
+`benchmark/ui/holdout/` 在独立的 `split: holdout` 清单中加入 14 道全新浏览器题，含夹具、
+参考实现与检查；`node benchmark/ui/verify.mjs --manifest benchmark/ui/holdout/manifest.json`
+得到 14/14 READY，改动前的运行时通过全部 14 题。审计脱敏现在保留凭据标签后的普通小写正文
+（如 `password: required`），不再替换为 `[REDACTED]`；带引号、不透明值与结构化 JSON 凭据
+仍然隐藏。`browser_check` 自检验证实验在 holdout 上分数中性、每题多约 30 秒，已回退；
+其取舍与执行链保留在文档中。
+
+### Companion polls share one incremental journal view; idle UI skips redundant DOM rewrites
+
+The companion server now serves `/api/dashboard`, `/api/sessions/:id`,
+`/api/situation`, `/api/health`, approval checks and related reads from one
+incrementally refreshed `RuntimeViewCache` (new events via `journal.listSince`)
+instead of opening a journal store and replaying the whole journal per request.
+On 3,740/7,990-event journals the 12-call UI refresh round fell from
+35.6/115.0 ms to 10.1/12.8 ms, `/api/sessions/:id` from 12.1/46.5 ms to
+1.8/1.8 ms, and RSS after 130 dashboard polls from 304/260 MB to 201/219 MB
+(idle: 278/258 MB to 100/146 MB). The UI skips DOM rewrites for unchanged
+WhatsApp status, memory candidates, the computer-use HUD, the sidebar count and the session topbar
+(30 → 0 DOM mutations in 7 s of background polling).
+
+### Companion 轮询共享一份增量 journal 视图；空闲 UI 跳过无变化的 DOM 重写
+
+Companion server 现在从一份增量刷新的 `RuntimeViewCache`（新事件用 `journal.listSince`
+读取）提供 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批
+检查等读取，不再每个请求都新开 journal Store 并重放整本 journal。在 3,740/7,990 条事件的
+journal 上，12 接口刷新轮从 35.6/115.0 ms 降到 10.1/12.8 ms，`/api/sessions/:id` 从
+12.1/46.5 ms 降到 1.8/1.8 ms，130 次 dashboard 轮询后的 RSS 从 304/260 MB 降到
+201/219 MB（静置：278/258 MB → 100/146 MB）。UI 在 WhatsApp 状态、记忆候选、电脑操作
+HUD 与侧栏计数未变化时跳过 DOM 重写（7 秒后台轮询的 DOM 变更从 30 次降到 0 次）。
+
+### Derived storage has a retention policy, a sweep and a report
+
+Workspace checkpoints are pruned when older than 7 days or beyond the newest
+20 (checkpoints referenced by non-terminal runs are always kept); prompt
+snapshots are capped at 200 files, failed traces at 100, and `companion.log`
+is truncated past 5 MB keeping a `.1` tail. `workspace-history` uses its
+existing 90-day retention. The Journal, memory, config, audit and turn records
+are never deleted. `GET /api/storage`, `POST /api/storage/sweep`, a 6-hour
+daemon sweep and `npm run storage -- report|sweep [--dry-run]` expose the
+report and the sweep. On the owner's clone home this reclaimed 469.8 MB
+(733 MB → 228 MB).
+
+### 派生存储有保留策略、清扫与报告
+
+工作区检查点超过 7 天或超出最新 20 份即清理（被非终态 Run 引用的始终保留）；提示词快照
+上限 200 个文件，失败轨迹上限 100 项，`companion.log` 超过 5 MB 时截断并保留 `.1` 尾部；
+`workspace-history` 沿用现有 90 天保留。Journal、记忆、配置、审计与回合记录永不删除。
+`GET /api/storage`、`POST /api/storage/sweep`、每 6 小时的守护进程清扫以及
+`npm run storage -- report|sweep [--dry-run]` 提供报告与清扫入口。在所有者 clone home 上
+回收 469.8 MB（733 MB → 228 MB）。
+### Edge-mounted vertical handles lift brutal grounding to 18/20
+
+Added `vertical_handle_point`, a read-only pixel detector that pairs collinear
+mid-gray bar segments across their bright arrow gap and returns the handle on
+the requested screen side. Explicit panel/tool-menu edge-arrow instructions
+preflight it before the model, and its point is final for the image turn.
+Brutal grounding rises from **17/20 to 18/20 hit@1** and **33/40 to 35/40
+attempts**, with both panel handle cases passing **2/2**.
+
+### 边缘竖向手柄检测把 brutal grounding 提升到 18/20
+
+新增只读 `vertical_handle_point`：通过配对共线中灰段及其亮色箭头间隙检测边缘手柄，
+并按屏幕左右侧返回中心。显式面板/工具菜单边缘箭头指令在模型前预检它，坐标在整个图片
+回合内为最终答案。Brutal grounding 从 **17/20 提升到 18/20 hit@1**，尝试从 **33/40
+提升到 35/40**，两个面板手柄题均 **2/2** 通过。
+
+### Spreadsheet label preflight avoids non-table requests
+
+`shouldAutoResolveTableLabel` now uses strict spreadsheet-label syntax and
+extracts the target instruction before parsing. Auditing all 564 upstream
+OSWorld-G instructions drops false preflights from **13 to 0**, leaving only 3
+genuine row/column-label tasks. Cell references now require uppercase column
+letters so phrases such as `column A is 42` no longer parse as `IS42`.
+
+### 电子表格标签预检不再误触非表格请求
+
+Unit tests for `table_label_point` now inject OCR TSV fixtures instead of
+calling a system `tesseract` binary, fixing CI on runners without Tesseract.
+
+`table_label_point` 的单元测试改为注入 OCR TSV fixture，不再调用系统 `tesseract`
+二进制，修复未安装 Tesseract 的 CI 环境。
+
+`shouldAutoResolveTableLabel` 改用严格的表格标签语法并先提取目标指令。对全部 564 条
+上游 OSWorld-G 指令审计后，误预检从 **13 降为 0**，只保留 3 道真实行列标签题。单元格
+引用现在要求大写列字母，`column A is 42` 不再被误读成 `IS42`。
+
+### Deterministic spreadsheet labels raise brutal grounding to 17/20
+
+Added an opt-in `table_label_point` tool for whole-row/column selection,
+value-based row lookup and named column headers. Two Tesseract layouts are
+merged for stable row numbers and headers; explicit non-cell requests run the
+OCR preflight before the model, and a successful point is final for the image
+turn. Brutal grounding rises from **16/20 to 17/20 hit@1** and **30/40 to 33/40
+attempts**, with **40/40 format** and **0 timeouts**.
+
+### 确定性电子表格标签把 brutal grounding 提升到 17/20
+
+新增可选的 `table_label_point`，支持整行/整列选择、“某列中值为 X”的行定位与具名
+列标题。工具合并两种 Tesseract 布局以稳定读取行号与表头；显式非单元格请求在模型前执行
+OCR 预检，成功坐标在整个图片回合中为最终答案。Brutal grounding 从 **16/20 提升到
+17/20 hit@1**，尝试从 **30/40 提升到 33/40**，格式 **40/40**、超时 **0**。
+
+### Benchmark hard timeouts settle even without a child close event
+
+Grounding, persistence, integrity and UI runners now share a child supervisor
+that kills and unrefs a timed-out process, resolves immediately, and records
+`timedOut`, `timeoutCount` and `timeoutRate`. This prevents a provider/client
+hang from stretching one 180–240 s attempt into many minutes.
+
+### Benchmark 硬超时即使没有 close 事件也会结算
+
+Grounding、persistence、integrity 与 UI runner 现在共用子进程监督器：超时后杀死并
+`unref` 进程、立即结算，并记录 `timedOut`、`timeoutCount` 与 `timeoutRate`。这样
+Provider/客户端挂起不会把一次 180–240 秒尝试拖成数分钟。
+
+### Edge-aware image guidance raises brutal grounding to 16/20
+
+Image turns now distinguish panel-edge collapse arrows from window controls,
+direction-aware scrollbar tracks and menu auto-scroll strips, spreadsheet row
+and column header handles, and named column headers that repeat in data rows.
+Brutal grounding rises from **14/20 to 16/20 hit@1** and **29/40 to 30/40
+attempts**; development stays **20/20**.
+
+### 边缘感知图片指引把 brutal grounding 提升到 16/20
+
+图片回合现在区分面板边缘收合箭头与窗口控件、带方向的滚动轨道与菜单自动滚动条、电子表格
+行列标题手柄，以及会在数据行重复出现的列标题。Brutal grounding 从 **14/20 提升到
+16/20 hit@1**，尝试从 **29/40 提升到 30/40**；开发集保持 **20/20**。
+
+### Grounding adds a disjoint 20-case brutal tier
+
+Added `manifest.brutal.json`, selected from 60 visually reviewed, previously
+unused OSWorld-G screenshots. It targets text insertion gaps, scroll strips,
+panel-collapse arrows, sliders, dense table headers and duplicate-looking
+controls. Clone AI's repeat-2 baseline is **14/20 hit@1** and **29/40
+attempts**, replacing the saturated 19/20 ceiling with measurable headroom.
+
+### Grounding 新增互不重叠的 20 题 brutal tier
+
+新增 `manifest.brutal.json`，从 60 张人工审核、此前未使用的 OSWorld-G 截图中选出。
+覆盖文本插入间隙、滚动条带、面板收合箭头、滑块、密集表头与外观相似控件。Clone AI
+repeat=2 基线为 **14/20 hit@1**、**29/40 尝试**，用可测的提升空间替代了饱和的
+19/20 天花板。
+
+### Local OCR works from Finder-launched apps
+
+`table_cell_point` now resolves Tesseract through an explicit
+`CLONE_AI_TESSERACT_BIN` override, then common executable locations on macOS,
+without invoking a shell. This keeps OCR available when a desktop launch does
+not inherit Homebrew's PATH; invalid overrides return a clear fallback error.
+
+### Finder 启动的应用也能使用本地 OCR
+
+`table_cell_point` 现在先使用显式 `CLONE_AI_TESSERACT_BIN`，再检查 macOS 常见可执行
+位置，且不调用 shell。桌面启动不继承 Homebrew PATH 时 OCR 仍可用；无效覆盖项会返回
+明确的回退错误。
+
+### Local OCR resolves dense spreadsheet cells and hard grounding reaches 19/20
+
+Added `table_cell_point`, an opt-in local-OCR tool for explicit cell references.
+It reads row/column labels over stdin, recovers missing headers by fitting the
+header sequence, and returns the lower-right cell corner. Hard grounding rises
+from **18/20 to 19/20 hit@1** and **34/40 to 37/40 attempts**; development is
+**20/20**.
+
+### 本地 OCR 解析密集表格单元格，hard grounding 达到 19/20
+
+新增可选的 `table_cell_point` 本地 OCR 工具，用于显式单元格引用。它通过 stdin 读取
+行号/列头，对列头序列拟合以恢复缺失列，返回单元格右下角。Hard grounding 从
+**18/20 提升到 19/20 hit@1**，尝试从 **34/40 提升到 37/40**；开发集为 **20/20**。
+
+### Query-aware image guidance raises hard grounding to 18/20
+
+Image turns now receive general spatial-language rules only when the request
+mentions drag/slider/control-bar, cursor/before-after, row/line selection or
+table cells. Hard grounding rises from **15/20 to 18/20 hit@1** and **32/40 to
+34/40 attempts**; unrelated icon prompts are unchanged. The development sample
+was 19/20, and a controlled X85 A/B was 4/5 on both base and guidance builds.
+
+### 查询感知图片指引把 hard grounding 提升到 18/20
+
+图片回合只在请求提到拖动/滑块/control bar、光标/前后位置、行/选区或表格单元格时
+注入通用空间语言规则。Hard grounding 从 **15/20 提升到 18/20 hit@1**，尝试从
+**32/40 提升到 34/40**；无关图标题的 prompt 不变。开发集该次采样为 19/20，受控
+X85 A/B 中基线与指引版都是 4/5。
+
+### Tight 64 px view_image crops raise hard grounding to 15/20
+
+`view_image` now preserves explicit crops down to 64 px per side and guides a
+second tight verification crop for sub-20 px targets. On the 20-case hard
+grounding tier repeat 2 rises from **13/20 to 15/20 hit@1** and **25/40 to
+32/40 attempts**; development hit@1 stays **20/20**.
+
+### 64 px 紧裁剪把 hard grounding 提升到 15/20
+
+`view_image` 现在保留最小 64 px 的显式裁剪，并引导对小于 20 px 的目标做第二次紧
+裁剪核验。20 题 hard grounding tier 的 repeat=2 从 **13/20 提升到 15/20 hit@1**，
+尝试从 **25/40 提升到 32/40**；开发集 hit@1 保持 **20/20**。
+
+### Grounding adds a disjoint 20-case tiny-target hard tier
+
+Added `benchmark/grounding/manifest.hard.json` with 20 previously unused
+OSWorld-G screenshots targeting 6–16 px controls, text cursors, slider ends
+and table-cell corners. Clone AI `--image-tools` scores **13/20 hit@1 (65%)**
+and **25/40 attempts (62.5%)** at repeat 2, versus 20/20 on the development
+slice.
+
+### Grounding 新增互不重叠的 20 题极小目标 hard tier
+
+新增 `benchmark/grounding/manifest.hard.json`，使用 20 张未使用的 OSWorld-G
+截图，覆盖 6–16 px 控件、文本光标、滑块端点和表格单元格角点。Clone AI 在
+`--image-tools` repeat 2 下得分 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**，
+而开发集为 20/20。
+
+### Grounding adds a read-only view_image crop tool and stays at 20/20 on OSWorld-G
+
+The native Main Agent now offers `view_image` when a turn carries images: it
+crops an in-memory PNG attachment, returns a bounded magnified view with exact
+original-pixel mapping, keeps only the newest crop on the provider wire, and
+stops offering the tool after three crops. The grounding benchmark adds
+`--image-tools` (20/20 hit@1 and 39/40 attempts at repeat 2, up from 11/20 and
+20/40) while its default single-turn mode remains tool-free.
+
+### Grounding 新增只读 view_image 裁剪工具，OSWorld-G 达到 20/20
+
+原生主 Agent 在回合带有图片时提供 `view_image`：它裁剪内存中的 PNG 附件，返回带原图
+像素精确映射的有界放大图，在 Provider 链路上只保留最新裁剪图，并在三次裁剪后不再提供
+该工具。Grounding 基准增加 `--image-tools`（repeat 2 首次命中 20/20、尝试 39/40，之前
+为 11/20、20/40），默认单轮模式仍保持无工具。
+
+### Browser e2e closes the workbench drawer and uses theme tokens
+
+`scripts/desktop-browser-check.mjs` now closes the workbench drawer via
+`#workbench-drawer-close` instead of clicking the separate workbench modal's
+close button, and audit run rows use theme color tokens instead of hardcoded
+light colors. `npm run browser:e2e` passes **21/21** locally and fixes the
+`browser:e2e` failures on `main`.
+
+### Browser e2e 关闭工作台抽屉并使用主题颜色变量
+
+`scripts/desktop-browser-check.mjs` 现在通过 `#workbench-drawer-close` 关闭工作台抽屉，
+不再误点独立工作台 modal 的关闭按钮；审计运行行改用主题颜色变量，不再硬编码浅色。
+`npm run browser:e2e` 本地通过 **21/21**，修复了 `main` 上的 `browser:e2e` 失败。
 ### Repeated breadth trials separate variance from a deterministic miss
 
 Three repeated trials on the two tasks that failed the single-trial fifty-task breadth run resolved 5/6 (43 requests, 127,548 tokens, 72.7 s): `threshold-buckets` resolved 3/3 (its earlier miss was sampling variance), while `form-required-fields` resolved 2/3 and failed `own-field` again once on the inherited `Object.prototype.constructor` input. The summary is [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).

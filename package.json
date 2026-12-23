@@ -30,6 +30,7 @@
     "selfcheck": "node --experimental-strip-types scripts/selfcheck.mjs",
     "product:check": "node --experimental-strip-types scripts/product-check.mjs",
     "repair": "node --experimental-strip-types scripts/repair.mjs",
+    "storage": "node --experimental-strip-types scripts/storage-governance.mjs",
     "rsi:github": "node --experimental-strip-types scripts/github-rsi.mjs",
     "audit:export": "node --experimental-strip-types scripts/audit-export.mjs",
     "audit:label": "node --experimental-strip-types scripts/audit-label.mjs",

@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "source": {
+    "name": "OSWorld-G",
+    "commit": "daa6bd8e0e629f0917ad2984df930bf0bd967540",
+    "annotations": "benchmark/OSWorld-G.json"
+  },
+  "selectionRule": "For each hand-reviewed image, choose the smallest-area valid annotation on a previously unused screenshot. Reject boxes whose short side is below 4 px. Keep one screenshot per task.",
+  "excludedManifests": [
+    "manifest.json",
+    "manifest.hard.json"
+  ],
+  "reviewedCandidates": 60,
+  "instructions": [
+    "Select the place between the word \"person\" and the number \"1\"",
+    "Add \"s\" after the word \"extension\".",
+    "The scroll trigger area at the bottom edge of the tab dropdown menu",
+    "Scroll up the screen in terminal.",
+    "Collapse the tool menu on the right",
+    "Collapse the Properties panel by clicking on the right arrow",
+    "Close the ad about the \"stay connected while traveling\" on the left side of the web page",
+    "Close the Slides panel.",
+    "Hide the dropdown menu opened under Interface",
+    "Split the view of the main editor",
+    "Select the entire row 16",
+    "Select the row where the value in column A is 42",
+    "Apr Column",
+    "Choose the second recent color",
+    "Drag the resize grip of the current active block",
+    "Skip to the middle of this video/song",
+    "Reduce brightness",
+    "Increase Audio Gain",
+    "Reduce the posterize levels",
+    "Check News of NFL teams"
+  ]
+}

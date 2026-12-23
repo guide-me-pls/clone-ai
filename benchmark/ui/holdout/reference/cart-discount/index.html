@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopping cart</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  .product { display: block; margin: 6px 0; }
+  #cart-list li { margin: 4px 0; }
+</style>
+</head>
+<body>
+  <main>
+    <section aria-label="Products">
+      <button class="add-item product" type="button" data-name="Widget" data-price="1250">Add Widget $12.50</button>
+      <button class="add-item product" type="button" data-name="Gadget" data-price="725">Add Gadget $7.25</button>
+      <button class="add-item product" type="button" data-name="Gizmo" data-price="3000">Add Gizmo $30.00</button>
+    </section>
+    <ul id="cart-list"></ul>
+    <p id="cart-count">0 items</p>
+    <p>Subtotal: <span id="subtotal">$0.00</span></p>
+    <input id="discount-code" type="text" placeholder="Discount code" />
+    <button id="apply-discount" type="button">Apply</button>
+    <p id="discount-status"></p>
+    <p>Total: <span id="total">$0.00</span></p>
+  </main>
+  <script>
+    const cart = [];
+    let activeCode = "";
+    const list = document.getElementById("cart-list");
+    const count = document.getElementById("cart-count");
+    const subtotalEl = document.getElementById("subtotal");
+    const codeInput = document.getElementById("discount-code");
+    const applyButton = document.getElementById("apply-discount");
+    const status = document.getElementById("discount-status");
+    const totalEl = document.getElementById("total");
+    const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+
+    function render() {
+      list.textContent = "";
+      cart.forEach((item, index) => {
+        const entry = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = item.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "remove-item";
+        remove.textContent = "Remove";
+        remove.addEventListener("click", () => {
+          cart.splice(index, 1);
+          render();
+        });
+        entry.append(label, remove);
+        list.appendChild(entry);
+      });
+      const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
+      let discount = 0;
+      let message = "";
+      if (activeCode === "SAVE10") {
+        discount = Math.round(subtotal * 0.1);
+        message = `Discount applied: ${money(discount)}`;
+      } else if (activeCode === "FLAT5") {
+        if (subtotal >= 2000) {
+          discount = 500;
+          message = `Discount applied: ${money(discount)}`;
+        } else {
+          message = "Minimum $20 for FLAT5";
+        }
+      } else if (activeCode.length > 0) {
+        message = "Invalid code";
+      }
+      count.textContent = `${cart.length} items`;
+      subtotalEl.textContent = money(subtotal);
+      status.textContent = message;
+      totalEl.textContent = money(Math.max(0, subtotal - discount));
+    }
+
+    for (const button of document.querySelectorAll(".add-item")) {
+      button.addEventListener("click", () => {
+        cart.push({ name: button.dataset.name, price: Number(button.dataset.price) });
+        render();
+      });
+    }
+    applyButton.addEventListener("click", () => {
+      activeCode = codeInput.value.trim();
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

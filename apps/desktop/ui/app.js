@@ -1177,7 +1177,6 @@ function renderSessions(rawSessions) {
   // 计数是所有者能看到的东西：对话加上等待他决定的任务。不需要所有者做任何事的派发 Run
   // 不是一行。
   const total = ordered.length + (mainConversation === undefined ? 0 : 1) + waitingTasks.length;
-  $("session-count").textContent = String(total);
   const signature = JSON.stringify([
     state.selectedId,
     rawSessions.map((session) => [
@@ -1187,6 +1186,7 @@ function renderSessions(rawSessions) {
   ]);
   if (state.signatures.sessions === signature) return;
   state.signatures.sessions = signature;
+  $("session-count").textContent = String(total);
   if (!total) { $("session-list").innerHTML = `<div class="empty-sessions">${t("empty-sessions").replace("\n", "<br/>")}</div>`; return; }
   const waitingBlock = waitingTasks.length
     ? `<div class="session-group session-group-needs">${escape(t("needs-you"))} · ${waitingTasks.length}</div>${waitingTasks.map((task) => sessionMarkup(task, { context: parentLabel(task) })).join("")}`
@@ -2606,6 +2606,14 @@ function renderSituation(situation, config) {
 function renderWhatsApp(status) {
   if (!status) return;
   state.whatsapp = status;
+  // The three-second refresh returns the same status almost every time.
+  // Rewriting these innerHTML panels under a click invalidates layout and
+  // loses any hover or focus inside them for no change.
+  // 3 秒刷新几乎每次都返回同一份状态。无变化时重写这些 innerHTML 面板会在点击之下
+  // 触发布局失效，并丢掉悬停/焦点，因此状态未变时直接返回。
+  const signature = JSON.stringify(status);
+  if (state.signatures.whatsapp === signature) return;
+  state.signatures.whatsapp = signature;
   const configured = status.configured === true;
   const bridgeRunning = status.bridge?.running === true;
   const tunnelRunning = status.tunnel?.running === true;
@@ -3302,6 +3310,9 @@ function renderAudit(sessions) {
   const signature = JSON.stringify(records.map((session) => [session.id, session.title, session.status, session.updatedAt])); if (state.signatures.audit === signature) return; state.signatures.audit = signature; $("audit-session-list").innerHTML = records.length ? records.map((session) => `<article class="audit-session"><div><b>${escape(session.title)}</b><span>${escape(statusMeta(session.status).label)} · ${time(session.updatedAt)}</span></div><button class="audit-open" type="button" data-open-audit-run="${escape(session.id)}">查看记录</button></article>`).join("") : `<div class="memory-empty">还没有可查看的执行记录。</div>`;
 }
 function renderMemoryCandidates(candidates) {
+  const signature = JSON.stringify(candidates || []);
+  if (state.signatures.memoryCandidates === signature) return;
+  state.signatures.memoryCandidates = signature;
   if (!candidates || !candidates.length) { $("memory-candidates").innerHTML = ""; return; }
   $("memory-candidates").innerHTML = `<h4>待确认的记忆候选（${candidates.length}）</h4><p class="candidates-hint">配置的记忆提炼器从任务证据或对话中提出了这些候选；提升后会写入本地记忆库，拒绝则丢弃。</p>${candidates.map((candidate) => `<article class="memory-card candidate-card"><textarea readonly aria-label="候选记忆内容">${escape(candidate.summary)}</textarea><div class="memory-meta"><span>${escape(candidate.type || "fact")} · ${escape(candidate.confidence)} 置信度</span>${candidate.sensitivity ? `<span>${escape(candidate.sensitivity)}</span>` : ""}<span>引用 ${(candidate.sourceEvidenceIds || []).length} 条证据</span></div><div class="candidate-actions"><button class="approve" type="button" data-promote-candidate="${escape(candidate.id)}">提升为记忆</button><button class="secondary" type="button" data-reject-candidate="${escape(candidate.id)}">拒绝</button></div></article>`).join("")}`;
 }
@@ -4168,29 +4179,39 @@ function parentTitleOf(session) {
   return parent ? shortName(plainPreview(parent.title), 32) : "";
 }
 function setTopbar(session) {
+  let kind, title, subtitle, statusText, statusClass;
   if (!session) {
-    $("session-kind").textContent = t("session-kind-new");
-    $("session-title").textContent = t("new-conversation");
-    $("session-subtitle").textContent = t("start-intent");
-    $("session-status").textContent = t("ready");
-    $("session-status").className = "status-pill";
-    return;
-  }
-  const status = statusMeta(session.status);
-  let kind;
-  if (session.kind === "conversation") {
-    kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+    kind = t("session-kind-new");
+    title = t("new-conversation");
+    subtitle = t("start-intent");
+    statusText = t("ready");
+    statusClass = "status-pill";
   } else {
-    // A task record is one level below its conversation. The breadcrumb names
-    // that level; a run with no conversation names the 定时/自动 group.
-    // 任务记录比它的对话低一层。面包屑点出这一层；没有对话的 Run 点出"定时/自动"。
-    kind = `${parentTitleOf(session) || t("session-group-auto")} → ${t("session-kind-task")}`;
+    const status = statusMeta(session.status);
+    if (session.kind === "conversation") {
+      kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+    } else {
+      // A task record is one level below its conversation. The breadcrumb names
+      // that level; a run with no conversation names the 定时/自动 group.
+      // 任务记录比它的对话低一层。面包屑点出这一层；没有对话的 Run 点出"定时/自动"。
+      kind = `${parentTitleOf(session) || t("session-group-auto")} → ${t("session-kind-task")}`;
+    }
+    title = plainPreview(session.title);
+    subtitle = `${plainPreview(session.preview)} · ${time(session.updatedAt)}`;
+    statusText = session.kind === "conversation" && session.status === "completed" ? "已保存" : status.label;
+    statusClass = `status-pill ${status.className}`;
   }
+  // renderSession runs after every 3-second session fetch; writing identical
+  // text into these header nodes each time is a needless DOM mutation.
+  // renderSession 在每次 3 秒会话拉取后运行；每次把这些相同文本写进头部节点是多余的 DOM 变更。
+  const signature = JSON.stringify([kind, title, subtitle, statusText, statusClass]);
+  if (state.signatures.topbar === signature) return;
+  state.signatures.topbar = signature;
   $("session-kind").textContent = kind;
-  $("session-title").textContent = plainPreview(session.title);
-  $("session-subtitle").textContent = `${plainPreview(session.preview)} · ${time(session.updatedAt)}`;
-  $("session-status").textContent = session.kind === "conversation" && session.status === "completed" ? "已保存" : status.label;
-  $("session-status").className = `status-pill ${status.className}`;
+  $("session-title").textContent = title;
+  $("session-subtitle").textContent = subtitle;
+  $("session-status").textContent = statusText;
+  $("session-status").className = statusClass;
 }
 function traceMarkup(session) {
   const trace = session.trace || session.activity || [];
@@ -4405,7 +4426,16 @@ function renderComputerUseHud() {
     .filter((run) => String(run.currentTool || "").startsWith("computer-use."))
     .sort((left, right) => String(right.currentToolAt || right.updatedAt).localeCompare(String(left.currentToolAt || left.updatedAt)));
   const entry = active[0];
-  if (!entry) { hud.hidden = true; hud.innerHTML = ""; return; }
+  if (!entry) {
+    if (hud.hidden && hud.innerHTML === "") return;
+    hud.hidden = true;
+    hud.innerHTML = "";
+    state.signatures.computerUseHud = "";
+    return;
+  }
+  const signature = `${entry.id}|${entry.currentTool}|${entry.title}|${entry.currentToolAt || entry.updatedAt}`;
+  if (state.signatures.computerUseHud === signature) return;
+  state.signatures.computerUseHud = signature;
   const detail = t("skydive-active").replace("{action}", computerUseLabel(entry.currentTool));
   hud.innerHTML = `<span class="skydive-pulse" aria-hidden="true"></span><div class="skydive-copy"><span class="skydive-kicker">${escape(t("skydive-title"))}</span><strong>${escape(entry.title)}</strong><small>${escape(detail)} · ${escape(t("skydive-takeover"))}</small></div><button class="secondary skydive-stop" type="button" data-cancel-run="${escape(entry.runId)}">${escape(t("skydive-stop"))}</button>`;
   hud.hidden = false;
@@ -6147,8 +6177,8 @@ $("workbench-dev-toggle")?.addEventListener("click", () => setWorkbenchOpen(!sta
 $("workbench-dev-close")?.addEventListener("click", () => setWorkbenchOpen(false));
 $("workbench-dev-backdrop")?.addEventListener("click", () => setWorkbenchOpen(false));
 $("workbench-dev")?.querySelector(".workbench-dev-tabs")?.addEventListener("click", (event) => {
-  const target = event.target instanceof Element ? event.target.closest("[data-workbench-tab]") : null;
-  if (target instanceof HTMLElement && target.dataset.workbenchTab !== undefined) selectWorkbenchTab(target.dataset.workbenchTab);
+  const target = event.target instanceof Element ? event.target.closest("[data-workbench-dev-tab]") : null;
+  if (target instanceof HTMLElement && target.dataset.workbenchDevTab !== undefined) selectWorkbenchTab(target.dataset.workbenchDevTab);
 });
 $("workbench-dev")?.querySelector(".workbench-dev-tabs")?.addEventListener("keydown", (event) => {
   if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;

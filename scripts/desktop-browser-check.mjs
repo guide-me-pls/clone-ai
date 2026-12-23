@@ -1118,8 +1118,8 @@ async function run() {
     await runCheck("workbench", "the right-side workbench lists files, changes and traces", async () => {
       try {
         await focusComposer(connection);
-        await connection.evaluate('document.querySelector("#workbench-toggle").click()');
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
+        await connection.evaluate('document.querySelector("#workbench-dev-toggle").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === false && document.querySelector("#workbench-dev-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
         await waitFor(connection, 'document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
         const names = await connection.evaluate(`[...document.querySelectorAll("#workbench-file-list .workbench-item span")].map((node) => node.textContent.trim())`);
         assert.ok(names.some((name) => name.includes("src/features/MentionPicker.ts")), `workbench files: ${JSON.stringify(names)}`);
@@ -1152,13 +1152,13 @@ async function run() {
         await connection.evaluate('document.querySelector("#workbench-trace-back").click()');
         await waitFor(connection, 'document.querySelector("#workbench-trace-list")?.hidden === false', 3000);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true && document.querySelector("#workbench-dev-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
         await waitFor(connection, 'document.activeElement?.id === "workbench-toggle"', 3000);
         return `${names.length} files listed, snapshot viewer (${workbenchShot.bytes} bytes, panel ${workbenchPanel}), git changes, run trace with diff (${traceDiffText.slice(0, 80)}), Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
       } finally {
-        const stillOpen = await connection.evaluate('document.querySelector("#workbench")?.hidden === false').catch(() => false);
+        const stillOpen = await connection.evaluate('document.querySelector("#workbench-dev")?.hidden === false').catch(() => false);
         if (stillOpen) {
-          await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
+          await connection.evaluate('document.querySelector("#workbench-dev-close")?.click()').catch(() => undefined);
           await sleep(100);
         }
       }
@@ -1207,13 +1207,13 @@ async function run() {
         await waitFor(connection, 'document.documentElement.dataset.theme === "dark"', 5000);
         const pageAudit = await auditAccessibility(connection);
         assert.deepEqual(pageAudit.violations, [], `dark page accessibility: ${pageAudit.violations.join(" | ")}`);
-        await connection.evaluate('document.querySelector("#workbench-toggle").click()');
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false', 3000);
+        await connection.evaluate('document.querySelector("#workbench-dev-toggle").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === false', 3000);
         await waitFor(connection, 'document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
         const workbenchAudit = await auditAccessibility(connection);
         assert.deepEqual(workbenchAudit.violations, [], `dark workbench accessibility: ${workbenchAudit.violations.join(" | ")}`);
-        await connection.evaluate('document.querySelector("#workbench-close").click()');
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true', 3000);
+        await connection.evaluate('document.querySelector("#workbench-dev-close").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true', 3000);
         await focusComposer(connection);
         await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
@@ -1315,8 +1315,8 @@ async function run() {
         assert.deepEqual(conversationDark.violations, [], `conversation dark accessibility: ${conversationDark.violations.join(" | ")}`);
         const conversationDarkShot = await captureScreenshot(connection, outputDirectory, screenshots, "navigation-conversation-dark.png", baseline);
 
-        await clickSelector(connection, "#workbench-toggle");
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
+        await clickSelector(connection, "#workbench-dev-toggle");
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === false && document.querySelector("#workbench-dev-toggle")?.getAttribute("aria-expanded") === "true"', 3000);
         await clickSelector(connection, '[data-workbench-tab="files"]');
         await waitFor(connection, 'document.querySelector("#workbench-tab-files")?.getAttribute("aria-selected") === "true" && document.activeElement?.id === "workbench-tab-files" && document.querySelector("#workbench-panel-files")?.hidden === false && document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
         await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
@@ -1344,7 +1344,7 @@ async function run() {
         assert.equal(commandsTab.selected, "workbench-tab-commands");
         assert.match(commandsTab.text, /白名单命令/);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
-        await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.activeElement?.id === "workbench-toggle"', 3000);
+        await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true && document.activeElement?.id === "workbench-toggle"', 3000);
 
         await focusComposer(connection);
         await connection.send("Input.insertText", { text: "/theme light" });
@@ -1360,7 +1360,7 @@ async function run() {
           focus: document.activeElement?.id ?? "",
           settingsOpen: document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false",
           paletteOpen: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
-          workbenchOpen: document.querySelector("#workbench")?.hidden === false,
+          workbenchOpen: document.querySelector("#workbench-dev")?.hidden === false,
           theme: document.documentElement.dataset.theme ?? "",
         })`);
         assert.equal(final.focus, "query");
@@ -1374,12 +1374,12 @@ async function run() {
         const openState = await connection.evaluate(`({
           palette: document.querySelector("#command-palette")?.getAttribute("aria-hidden") === "false",
           settings: document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false",
-          workbench: document.querySelector("#workbench")?.hidden === false,
+          workbench: document.querySelector("#workbench-dev")?.hidden === false,
           dark: document.documentElement.dataset.theme === "dark",
         })`).catch(() => ({}));
         if (openState.palette === true) await connection.evaluate("window.closeCommandPalette?.()").catch(() => undefined);
         if (openState.settings === true) await connection.evaluate("window.closeSettings?.()").catch(() => undefined);
-        if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-close")?.click()').catch(() => undefined);
+        if (openState.workbench === true) await connection.evaluate('document.querySelector("#workbench-dev-close")?.click()').catch(() => undefined);
         if (openState.dark === true) await connection.evaluate('window.applyTheme?.("light")').catch(() => undefined);
         await sleep(100);
       }
@@ -1413,15 +1413,15 @@ async function run() {
       await waitFor(connection, 'document.body.classList.contains("sidebar-open") === true && document.querySelector("#menu-open").getAttribute("aria-expanded") === "true"', 3000);
       await connection.evaluate('document.querySelector("#sidebar-backdrop").click()');
       await waitFor(connection, 'document.body.classList.contains("sidebar-open") === false && document.querySelector("#menu-open").getAttribute("aria-expanded") === "false"', 3000);
-      await connection.evaluate('document.querySelector("#workbench-toggle").click()');
-      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === false && document.querySelector("#workbench-backdrop")?.hidden === false', 3000);
+      await connection.evaluate('document.querySelector("#workbench-dev-toggle").click()');
+      await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === false && document.querySelector("#workbench-dev-backdrop")?.hidden === false', 3000);
       const drawer = await connection.evaluate(`(() => {
-        const rect = document.querySelector("#workbench").getBoundingClientRect();
+        const rect = document.querySelector("#workbench-dev").getBoundingClientRect();
         return { width: Math.round(rect.width), viewport: window.innerWidth };
       })()`);
       assert.ok(drawer.width <= drawer.viewport && drawer.width >= 360, `workbench drawer width ${drawer.width} in viewport ${drawer.viewport}`);
-      await connection.evaluate('document.querySelector("#workbench-backdrop").click()');
-      await waitFor(connection, 'document.querySelector("#workbench")?.hidden === true && document.querySelector("#workbench-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
+      await connection.evaluate('document.querySelector("#workbench-dev-backdrop").click()');
+      await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true && document.querySelector("#workbench-dev-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
       const mobileShot = await captureScreenshot(connection, outputDirectory, screenshots, "mobile-light.png", baseline);
       const mobileImage = decodePng(mobileShot.buffer);
       assert.equal(mobileImage.width, 390);
