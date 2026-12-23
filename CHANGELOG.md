@@ -417,6 +417,26 @@ the newer correction over a higher-scoring stale memory.
 因此能提出受治理的记忆候选。取代与合并检查识别更正/退役措辞，上下文去重优先保留较新的
 更正，而不是分数更高的过期记忆。
 
+### Workers keep the call contract of functions they edit
+
+The Worker execution contract now asks the model to preserve an edited
+function's parameter list and concrete return type unless every caller in the
+workspace is updated, instead of returning a custom wrapper type.
+In the MiniMax-M4 real-task replay this kept `_search_slices`'s tuple return;
+after the local PIT oracle stopped asserting the unstated `keep_alive == "1m"`
+(now any valid Elasticsearch duration), `kb-slices-pit-pagination` resolved
+12/12 (85 calls, 2,209,607 ms) and the aggregate 22-case replay is 22/22
+across three runtimes.
+
+### Worker 修改函数时保持调用契约
+
+Worker 执行契约现在要求修改已有函数时保留参数表与具体返回类型（除非更新工作区内
+所有调用方），不要返回仅模仿旧形态的自定义包装类型。
+在 MiniMax-M4 真实任务回放中，这让 `_search_slices` 保持了元组返回；本地 PIT oracle
+不再断言题面未声明的 `keep_alive == "1m"`（改为任意合法 Elasticsearch 时长）后，
+`kb-slices-pit-pagination` 12/12 resolved（85 次调用、2,209,607 ms），22 例回放跨三个
+运行时累计 22/22。
+
 ### A holdout UI split and prose-preserving audit redaction
 
 `benchmark/ui/holdout/` adds fourteen fresh browser tasks in a separate

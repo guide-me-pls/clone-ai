@@ -719,6 +719,51 @@ SQLite 就看不见。既有 `usage.recorded` 与 `subagent.recovery_decided` �
 所有者明确要求测试沙箱，并且项目特有的测试矩阵证明它不会改变被测量的行为，才重新引入。
 如果 Provider 缓冲内容导致首 token 计时不准，就单独记录 Provider 首个 chunk，并停止把该值
 叫作 TTFT。
+## 2026-12-22 —— Worker 修改已有函数时保持调用契约
+
+**决定。** Worker 执行契约要求：修改已有函数时保持其参数与具体返回类型（例如返回元组的
+函数继续返回元组），除非更新工作区内所有调用方；也不要把返回值换成仅模仿旧形态的自定义
+包装类型。
+
+**依据。** 2026-12-19 的 160 次调用 MiniMax-M4 真实任务运行中，
+`kb-slices-pit-pagination` 从 10/12（80 次调用）退到 5/12：它把 `_search_slices` 从
+`tuple[list[dict], int]` 改成带 `__iter__`/`__getitem__` 的 `_SlicesPage` dataclass。
+隐藏测试只解包元组（`result[0] if isinstance(result, tuple) else result`），因此 7 项
+检查在列表索引处失败，而 PIT/search_after 逻辑本身通过了 5 项；工作区内没有现有测试调用
+`_search_slices`，`run_tests` 抓不到。更早的 80 次调用运行保持了元组返回。
+**结果（2026-12-22）。** 在运行时 `7b47196` 上按相同协议复跑：85 次模型调用、
+2,209,607 ms，Worker 保持了 `_search_slices(...) -> tuple[list[dict], int]`。剩余失败来自
+隐藏测试未在题面声明的 `assert keep_alive == "1m"`（Worker 用了 `"2m"`）；修正该过度
+约束后（见下一条），同一候选判分为 **12/12 resolved**。
+
+**否决的备选。** (a) 放宽隐藏测试接受任意可迭代对象：那会削弱任务明确要求保持的
+API 兼容契约，也会掩盖真实调用方的同类破坏。(b) 针对 `_SlicesPage` 加专项提示：那是
+定点修补，不是规则。(c) 给每个 Worker 强制加一轮写后复查：Worker 上下文消融已经证明
+成本上升而没有 pass@1 收益。
+
+**可推翻条件。** 如果必须改变返回类型的真实任务被该规则阻塞，移除它；或用写后确定性的
+签名/类型兼容检查取代这条文字规则。
+
+## 2026-12-22 —— PIT 测试接受任意合法 keep-alive 值
+
+**决定。** 本地 `kb-slices-pit-pagination` oracle 的 mock `open_point_in_time` 改为断言
+`keep_alive` 是合法 Elasticsearch 时长（`[1-9]\d*[smhd]`），而不是精确字面量 `"1m"`。
+重新生成冻结 manifest（`4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084`），
+并重新验证 before/known 控制组。
+
+**依据。** 任务题面与 `before` 工作区中的任何文件都没有提到 `1m`、`keep_alive` 或 PIT
+存活时长。2026-12-22 的 MiniMax-M4 复跑中，Worker 正确实现了 PIT 但选择了 `"2m"`，mock
+在 `assert '2m' == '1m'` 上让 12 项测试全部失败。仅把候选副本中的该常量从 `2m` 改成
+`1m` 即通过 12/12，说明该值没有行为意义。修正后：`before` 控制组 0/12 unresolved，
+`known` 控制组 12/12 resolved，复跑候选 12/12 resolved。
+
+**否决的备选。** (a) 在题面加上“keep_alive 必须是 1m”：把历史实现常量写成需求，并使
+之前运行所用的题面失效。(b) 接受任意值（含空串/乱码）：正则仍要求正的 ES 时长，保证
+mock 收到真实的 keep-alive 参数。(c) 保留断言并把该题判为未通过：会把正确实现误报为
+失败，掩盖真实能力信号。
+
+**可推翻条件。** 若真实调用方依赖特定的 keep-alive 值，恢复精确断言并在任务题面中写明。
+
 ## 2026-12-22 —— 浏览器断言自检经过实测，最终不采用
 
 **决定。** 实现并单测了一个内置 `browser_check` 工具（无头 Chrome、模型编写的断言

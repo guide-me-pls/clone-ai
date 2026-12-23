@@ -209,12 +209,6 @@
 - **证据。** 聚焦 `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**；完整 `npm test` → **1833/1833**；`npm run typecheck`、`npm run lint:tests`（226 文件）与 `npm run gate` 通过。切片位于 `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；未执行真实 Provider 运行。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。
 
-## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
-
-- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
-- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
 ## 2026-12-21 —— Coding 发布门禁要求独立 holdout
 
 - **主张。** 开发集分数不能再被称作发布。发布门禁要求干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
@@ -226,6 +220,18 @@
 - **主张。** 产品界面现在报告实测首 token 延迟、token/成本总量、队列深度与恢复结局。工具能力边界仍是执行契约，不使用 OS 沙箱。持久所有者陈述现在原子进入受治理的对话提炼流水线，更正优先于分数更高的过期记忆。
 - **证据。** `npm run product:check` → **PASS typecheck、gate、test-lint、unit-tests；READY**，记录在 `.clone-ai/product/readiness-2026-12-21T11-07-01-701Z.json`。聚焦套件 **63/63**；清理 test-lint fixture 后完整套件 **1803/1803**。`/api/health` 暴露 `usage.firstTokenMs` p50/p95、`usage.totalCostUsd`、`queue.waiting/limit` 与 `recovery.successRate`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— Worker 调用契约规则解决最后一道真实任务回放题
+
+- **主张。** 在 Worker 执行契约中加入通用调用契约规则（`7b47196`）后，Worker 保持了 `_search_slices` 的 `(hits, total)` 元组而未改用自定义包装；把本地 PIT oracle 中未声明的 `keep_alive == "1m"` 放宽为任意合法 Elasticsearch 时长后，`kb-slices-pit-pagination` **12/12 resolved**（85 次模型调用、2,209,607 ms、1,379,941 tokens）。22 例 MiniMax-M4 真实任务回放跨运行时累计 **22/22**（2026-12-17 延续 14 题、2026-12-19 重跑 7 题、本次 `7b47196` 1 题）。
+- **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
+
+- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
+- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
 ## 2026-12-19 —— 真实任务回放跨过 90%：改动预算与两处 Agent 修复后 14/22 到 21/22
 
