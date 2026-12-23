@@ -11605,3 +11605,15 @@ file keeps every attempt, including the ones that did not work.
   model and effort. The original chain was not captured while it ran — the gap
   this log now closes.
 - **Reversal condition:** see the trade-off entry.
+
+### 2026-12-23 — Browser e2e passes 21/21 after fixing drawer selector and audit colors
+
+- **Goal / hypothesis:** Close the actual drawer button in browser checks and use theme tokens in audit run rows so both light and dark accessibility audits pass.
+- **Trade-off:** [Browser e2e targets the drawer close button and theme tokens](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens).
+- **Change:** `scripts/desktop-browser-check.mjs` now clicks `#workbench-drawer-close` in the three drawer-close locations. `apps/desktop/ui/audit.css` replaces hardcoded `#fff`/`#fafaf7`/`#292b28`/`#94948f` on `.au-run-*` with `--surface`, `--surface-hover`, `--line`, `--line-strong`, `--text`, `--subtle`, and `--au-bad`.
+- **Eval:** `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **21/21** locally (Chrome 159). Before: **18/21** on GitHub `main` (`51231383548`).
+- **Benchmark run:** Not applicable; deterministic desktop browser check. Command and result above.
+- **Execution chain:** Reproduced failures locally (drawer close targeted modal close, dark audit rows had hardcoded light background), fixed selectors first, saw remaining dark contrast failure on `.au-mute`, traced it to hardcoded light row backgrounds in `audit.css`, switched them to theme tokens, and reran to 21/21.
+- **Pros:** Restores CI `browser:e2e` to green without relaxing any assertion; improves dark-mode audit readability for real users.
+- **Cons / next time:** Modal and drawer share `workbench-*` prefixes, so future tests must reference specific ids (`workbench-drawer-close` vs `workbench-close`) and selectors in tests must follow id renames.
+- **Reversal condition:** Keep theme tokens and the drawer-specific close selector.
