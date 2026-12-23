@@ -2,24 +2,26 @@
  * Wires the native worker to a provider from configuration, or declines.
  *
  * Configuration is explicit: without CLONE_AI_NATIVE_MODEL the factory returns
- * undefined, and no provider is guessed. That keeps the default runtime on the
- * sandboxed CLI workers until the owner opts in.
+ * undefined, and no provider is guessed. The native worker is the only
+ * executor; capability boundaries are enforced per call.
  *
  * 依据配置接入原生 Worker 的 Provider，或明确拒绝。
  *
  * 配置是显式的：没有 CLONE_AI_NATIVE_MODEL 时工厂返回 undefined，不猜任何 Provider。
- * 因此在所有者显式开启之前，默认运行时仍使用沙箱化的 CLI Worker。
+ * 原生 Worker 是唯一执行者；能力边界在每次调用时执行。
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
-
+import { normalizeModelProfiles, type ModelProfile } from "../config/clone-config.ts";
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
 import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
 import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
+import { FallbackAgentModel, resolveWorkerEndpoints } from "./model-routing.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
+import { viewImageTool } from "./view-image-tool.ts";
 
 export interface NativeWorkerEnvironment {
   /** Model id as the endpoint names it. 端点使用的模型 id。 */
@@ -213,6 +215,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
   // 闸门批准的那个文件。
   const resolveInWorkspace = (workspace: string, path: string): string => resolve(workspace, path);
   return [
+    viewImageTool(),
     {
       name: "search_text",
       description:
@@ -625,6 +628,12 @@ export function createConfiguredNativeWorker(
     workCapabilities?: readonly string[];
     /** Clone home; its mcp.json supplies the enabled MCP servers. Clone home；其 mcp.json 提供已开启的 MCP 服务器。 */
     dataDirectory?: string;
+    /** Owner-selected model profile for this worker; omitted uses worker-capable profiles in order. 此 Worker 选中的模型 Profile；缺省按顺序使用可承担 worker 的 Profile。 */
+    modelProfileId?: string;
+    /** Per-worker effort override; the environment still wins for one-off runs. 按 Worker 覆盖推理强度；一次性运行时环境变量仍优先。 */
+    effort?: string;
+    /** Persisted endpoint override from the provider registry, when any. Provider Registry 传入的持久端点覆盖。 */
+    fallback?: { model?: string; baseUrl?: string; apiKey?: string };
     /** Pre-resolved tool list; when given, MCP is not loaded here. 已解析的工具表；给出时不再在此加载 MCP。 */
     tools?: readonly NativeToolSpec[];
   } = {},
@@ -640,13 +649,21 @@ export function createConfiguredNativeWorker(
  * 持久化在 `config.json` 里的端点，供 launchd 以空环境启动的进程使用。缺少它时，运行时改为
  * 登录任务后 Worker 根本无法启动。
  */
-function persistedEndpoint(dataDirectory: string | undefined): { model?: string; baseUrl?: string } {
+function persistedRoute(dataDirectory: string | undefined): {
+  model?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  profiles?: ModelProfile[];
+} {
   if (dataDirectory === undefined) return {};
   try {
     const raw = JSON.parse(readFileSync(join(dataDirectory, "config.json"), "utf8")) as Record<string, unknown>;
+    const profiles = normalizeModelProfiles(raw.modelProfiles);
     return {
       ...(typeof raw.mainAgentModel === "string" && raw.mainAgentModel.length > 0 ? { model: raw.mainAgentModel } : {}),
       ...(typeof raw.mainAgentBaseUrl === "string" && raw.mainAgentBaseUrl.length > 0 ? { baseUrl: raw.mainAgentBaseUrl } : {}),
+      ...(typeof raw.mainAgentApiKey === "string" && raw.mainAgentApiKey.length > 0 ? { apiKey: raw.mainAgentApiKey } : {}),
+      ...(profiles === undefined ? {} : { profiles }),
     };
   } catch {
     return {};
@@ -661,16 +678,44 @@ function createWorker(
     label?: string;
     workCapabilities?: readonly string[];
     dataDirectory?: string;
+    /** Owner-selected model profile for this worker. 此 Worker 选中的模型 Profile。 */
+    modelProfileId?: string;
+    /** Per-worker effort override. 按 Worker 覆盖推理强度。 */
+    effort?: string;
     /** Persisted endpoint from config.json, used when the environment is empty. 来自 config.json 的持久端点，环境为空时使用。 */
     fallback?: { model?: string; baseUrl?: string; apiKey?: string };
     tools?: readonly NativeToolSpec[];
   },
 ): NativeAgentWorker | undefined {
-  const persisted = persistedEndpoint(options.dataDirectory);
-  const model = config.model ?? options.fallback?.model ?? persisted.model;
-  const baseUrl = config.baseUrl ?? options.fallback?.baseUrl ?? persisted.baseUrl;
-  const apiKey = config.apiKey ?? options.fallback?.apiKey;
-  if (model === undefined || baseUrl === undefined) return undefined;
+  const persisted = persistedRoute(options.dataDirectory);
+  const legacy = {
+    ...(persisted.model === undefined ? {} : { model: persisted.model }),
+    ...(persisted.baseUrl === undefined ? {} : { baseUrl: persisted.baseUrl }),
+    ...(persisted.apiKey === undefined ? {} : { apiKey: persisted.apiKey }),
+    ...(options.fallback?.model === undefined ? {} : { model: options.fallback.model }),
+    ...(options.fallback?.baseUrl === undefined ? {} : { baseUrl: options.fallback.baseUrl }),
+    ...(options.fallback?.apiKey === undefined ? {} : { apiKey: options.fallback.apiKey }),
+  };
+  const endpoints = resolveWorkerEndpoints({
+    environment,
+    persisted: legacy,
+    ...(persisted.profiles === undefined ? {} : { profiles: persisted.profiles }),
+    ...(options.modelProfileId === undefined ? {} : { preferredProfileId: options.modelProfileId }),
+  });
+  if (endpoints.length === 0) return undefined;
+  const effort = config.reasoningEffort ?? options.effort;
+  const candidates = endpoints.map((endpoint) => ({
+    profileId: endpoint.profileId,
+    model: endpoint.model,
+    createModel: () => new OpenAiCompatibleClient({
+      baseUrl: endpoint.baseUrl,
+      model: endpoint.model,
+      ...(endpoint.apiKey === undefined ? {} : { apiKey: endpoint.apiKey }),
+      ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
+      ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      timeoutMs: endpoint.timeoutMs ?? Number(environment.CLONE_AI_NATIVE_TIMEOUT_MS ?? 120_000),
+    }),
+  }));
   return new NativeAgentWorker({
     id: options.id ?? "native",
     label: options.label ?? "Native worker (OpenAI-compatible)",
@@ -678,13 +723,7 @@ function createWorker(
     ...(options.workCapabilities === undefined ? {} : { workCapabilities: options.workCapabilities }),
     tools: options.tools ?? fileTools({ writeFileMode: environment.CLONE_AI_NATIVE_WRITE_FILE === "refuse-existing" ? "refuse-existing" : "overwrite" }),
     ...(config.maxRounds === undefined ? {} : { maxRounds: config.maxRounds }),
-    createClient: () => new OpenAiCompatibleClient({
-      baseUrl,
-      model,
-      ...(apiKey === undefined ? {} : { apiKey }),
-      ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
-      ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
-      timeoutMs: Number(environment.CLONE_AI_NATIVE_TIMEOUT_MS ?? 120_000),
-    }),
+    ...(options.dataDirectory === undefined ? {} : { dataDirectory: options.dataDirectory }),
+    createClient: () => new FallbackAgentModel(candidates),
   });
 }

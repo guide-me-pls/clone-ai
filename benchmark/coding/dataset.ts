@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { diffSnapshots, type WorkspaceSnapshot } from "../owner/checks.ts";
+import { parseHoldoutProof, type HoldoutProof } from "../../src/eval/release-gate.ts";
 
 export type Files = Record<string, string>;
 export type Patch = Record<string, string | null>;
@@ -36,6 +37,7 @@ export interface CodingDataset {
   split: "development" | "holdout";
   version: string;
   tasks: CodingTask[];
+  holdout?: HoldoutProof;
 }
 
 export class InvalidPatchError extends Error {}
@@ -170,7 +172,14 @@ export async function loadDataset(path: string): Promise<CodingDataset> {
   const tasks = await Promise.all(data.tasks.map((task) => parseTask(root, task)));
   unique(tasks.map((task) => task.id), "task ids");
   const version = digest(JSON.stringify({ name, split: data.split, tasks }));
-  return { name, split: data.split, version, tasks };
+  if (data.split === "development" && data.holdout !== undefined) {
+    throw new Error("a development dataset must not carry a holdout proof");
+  }
+  const holdout = data.holdout === undefined ? undefined : parseHoldoutProof(data.holdout);
+  if (holdout !== undefined && holdout.datasetSha256 !== version) {
+    throw new Error("holdout proof datasetSha256 does not match the dataset version");
+  }
+  return { name, split: data.split, version, tasks, ...(holdout === undefined ? {} : { holdout }) };
 }
 
 export async function writeFiles(root: string, files: Files): Promise<void> {

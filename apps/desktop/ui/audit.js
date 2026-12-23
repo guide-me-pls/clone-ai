@@ -278,11 +278,15 @@
   }
 
   function runRow(r) {
-    const why = r.outcome.reason && r.status !== "completed" ? `<small class="au-why">${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · ${esc(r.outcome.failureCategory)}` : ""}：${esc(r.outcome.reason.slice(0, 140))}</small>` : "";
+    const why = r.outcome.reason && r.status !== "completed"
+      ? `<span class="au-run-reason"><b>${esc(STAGE[r.outcome.failureStage] ?? r.outcome.failureStage)}${r.outcome.failureCategory ? ` · ${esc(r.outcome.failureCategory)}` : ""}</b>${esc(r.outcome.reason.slice(0, 180))}</span>`
+      : "";
     const label = r.label ? badge(r.label.verdict === "pass" ? "人工：合格" : "人工：不合格", r.label.verdict === "pass" ? "ok" : "bad") : "";
-    return `<button type="button" class="au-row${r.runId === state.selected ? " is-selected" : ""}${r.deleted ? " is-deleted" : ""}" data-au-run="${esc(r.runId)}">
-      <span class="au-row-main"><b>${esc(r.taskTitle || r.objective || r.runId.slice(0, 8))}</b>${why}</span>
-      <span class="au-row-meta">${statusBadge(r.status)}${r.deleted ? badge("已删除", "mute") : ""}${label}<small>${esc(providersOf(r).join(", ") || "—")} · ${ms(r.durationMs)} · ${usd(costOf(r))} · ${stamp(r.createdAt)}</small></span></button>`;
+    return `<button type="button" class="au-run-item${r.runId === state.selected ? " is-selected" : ""}${r.deleted ? " is-deleted" : ""}" data-au-run="${esc(r.runId)}"${r.runId === state.selected ? ' aria-current="true"' : ""}>
+      <span class="au-run-title">${esc(r.taskTitle || r.objective || r.runId.slice(0, 8))}</span>
+      ${statusBadge(r.status)}${why}
+      <span class="au-run-foot"><span>${esc(providersOf(r).join(", ") || "—")}</span><span>${ms(r.durationMs)}</span><span>${usd(costOf(r))}</span><time>${stamp(r.createdAt)}</time>${r.deleted ? badge("已删除", "mute") : ""}${label}</span>
+    </button>`;
   }
 
   function runs() {
@@ -525,8 +529,17 @@
       ? "未记录"
       : `${num(turn.historyMessages ?? 0)} 条消息 · ${num(turn.historyTurns ?? 0)} 个已完成回合`;
     const compactions = turn.compactions.length ? ` · ${num(turn.compactions.length)} 次压缩` : "";
-    const model = [turn.modelId ?? snapshot?.modelId, turn.provider ?? snapshot?.provider, turn.effort ?? snapshot?.effort]
+    const model = [turn.usage?.modelId ?? turn.modelId ?? snapshot?.modelId, turn.provider ?? snapshot?.provider, turn.effort ?? snapshot?.effort, turn.usage?.modelProfileId ? `profile ${turn.usage.modelProfileId}` : ""]
       .filter((value) => typeof value === "string" && value.length > 0).join(" · ") || "默认模型";
+    const routeAttempts = Array.isArray(turn.usage?.routeAttempts) ? turn.usage.routeAttempts : [];
+    const routeLine = routeAttempts.length > 1 || routeAttempts.some((attempt) => attempt.outcome === "failed")
+      ? `<dt>模型路由</dt><dd>${routeAttempts.map((attempt) => `${esc(attempt.profileId)} ${attempt.outcome === "succeeded" ? "成功" : "失败"}${attempt.status ? ` (${attempt.status})` : ""}`).join(" → ")}</dd>`
+      : "";
+    const contextPartLabels = { charter: "规则 charter", instructions: "项目指令", briefing: "情境简报", memory: "受治理记忆", skills: "技能列表", "system-other": "其他系统提示", history: "历史", tools: "工具表", user: "当前消息" };
+    const context = turn.context;
+    const contextBlock = context?.parts?.length
+      ? `<dt>上下文账本</dt><dd><ul class="au-assembly-context">${context.parts.map((part) => `<li><span>${esc(contextPartLabels[part.id] ?? part.id)}</span><b>约 ${num(part.estimatedTokens)} tokens</b><small>${num(part.characters)} 字符 · ${context.estimatedTokens > 0 ? Math.round((part.estimatedTokens / context.estimatedTokens) * 100) : 0}%</small></li>`).join("")}</ul><small>${context.source === "calibrated" ? "已标定估算" : "引导估算"} · 合计约 ${num(context.estimatedTokens)} tokens · 压缩阈值 ${num(context.window?.compactAt ?? 0)} / 有效窗口 ${num(context.window?.effectiveWindow ?? 0)}</small></dd>`
+      : "";
     const materials = snapshot
       ? [
           `charter v${snapshot.charterVersion}`,
@@ -550,7 +563,7 @@
     // 压缩摘要过去放在对话的"上下文"块里。审计现在是它们唯一的家，因此必须显示摘要正文，
     // 而不只是计数。
     const compactionRows = turn.compactions.length
-      ? `<ul class="au-assembly-compactions">${turn.compactions.map((compaction) => `<li><span>${stamp(compaction.at)}</span><b>丢弃 ${num(compaction.droppedMessages)} 条 / 保留 ${num(compaction.keptMessages)} 条</b>${compaction.estimatedTokens ? `<small>约 ${num(Math.round(compaction.estimatedTokens))} tokens</small>` : ""}${compaction.summary ? `<p>${esc(compaction.summary)}</p>` : ""}</li>`).join("")}</ul>`
+      ? `<ul class="au-assembly-compactions">${turn.compactions.map((compaction) => `<li><span>${stamp(compaction.at)}</span><b>丢弃 ${num(compaction.droppedMessages)} 条 / 保留 ${num(compaction.keptMessages)} 条</b>${compaction.estimatedTokens ? `<small>约 ${num(Math.round(compaction.estimatedTokens))}${compaction.estimatedTokensAfter !== undefined ? ` → ${num(Math.round(compaction.estimatedTokensAfter))} tokens（节省 ${num(Math.round(compaction.savedTokens ?? Math.max(0, compaction.estimatedTokens - compaction.estimatedTokensAfter)))}）` : " tokens"}</small>` : ""}${compaction.summary ? `<p>${esc(compaction.summary)}</p>` : ""}</li>`).join("")}</ul>`
       : "";
     const material = snapshot?.materialHash ? ` · 材料 ${snapshot.materialHash.slice(0, 8)}` : "";
     const routing = turn.routing
@@ -568,9 +581,11 @@
         <dt>路由</dt><dd>${esc(routing)}</dd>
         <dt>历史窗口</dt><dd>${esc(history + compactions)}</dd>
         <dt>模型</dt><dd>${esc(model)}</dd>
+        ${routeLine}
         <dt>提示词材料</dt><dd>${esc(materials)}</dd>
         ${warnings}
         <dt>工具表</dt>${tools}
+        ${contextBlock}
       </dl>
       <p class="au-note">派发的任务</p>${runRows}
       ${compactionRows ? `<p class="au-note">上下文压缩</p>${compactionRows}` : ""}

@@ -158,6 +158,11 @@ export function isUnauthenticatedCompanionPath(method: string, pathname: string)
       || pathname === "/memory.css"
       || pathname === "/memory.js"
       || pathname === "/tool-format.js"
+      || pathname === "/tokens.css"
+      || pathname === "/dark-theme.css"
+      || pathname === "/command-palette.css"
+      || pathname === "/slash-menu.css"
+      || pathname === "/workbench.css"
     )
   ) return true;
   return false;

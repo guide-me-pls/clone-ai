@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seat picker</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  #seat-grid { display: grid; grid-template-columns: repeat(4, 56px); gap: 8px; margin-bottom: 1rem; }
+  .seat { padding: 8px; border: 1px solid #888; border-radius: 6px; background: #fff; cursor: pointer; }
+  .seat.selected { background: #1a56db; color: #fff; }
+  .seat.sold { background: #ddd; color: #777; cursor: not-allowed; }
+</style>
+</head>
+<body>
+  <main>
+    <div id="seat-grid"></div>
+    <p id="seat-count">0 selected</p>
+    <p id="seat-total">$0</p>
+    <p id="seat-message" role="status"></p>
+  </main>
+  <script>
+    const seats = [];
+    for (const row of ["A", "B", "C"]) {
+      for (let column = 1; column <= 4; column += 1) seats.push(`${row}${column}`);
+    }
+    const sold = new Set(["B2", "C4"]);
+    const grid = document.getElementById("seat-grid");
+    const count = document.getElementById("seat-count");
+    const total = document.getElementById("seat-total");
+    const message = document.getElementById("seat-message");
+
+    function render() {
+      const chosen = grid.querySelectorAll(".seat.selected").length;
+      count.textContent = `${chosen} selected`;
+      total.textContent = `$${chosen * 12}`;
+    }
+
+    for (const id of seats) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "seat";
+      button.dataset.seat = id;
+      button.textContent = id;
+      button.setAttribute("aria-pressed", "false");
+      if (sold.has(id)) {
+        button.classList.add("sold");
+        button.disabled = true;
+      }
+      button.addEventListener("click", () => {
+        const selected = button.classList.contains("selected");
+        if (!selected && grid.querySelectorAll(".seat.selected").length >= 3) {
+          message.textContent = "Maximum 3 seats";
+          return;
+        }
+        button.classList.toggle("selected", !selected);
+        button.setAttribute("aria-pressed", selected ? "false" : "true");
+        if (!selected) message.textContent = "";
+        render();
+      });
+      grid.appendChild(button);
+    }
+
+    render();
+  </script>
+</body>
+</html>

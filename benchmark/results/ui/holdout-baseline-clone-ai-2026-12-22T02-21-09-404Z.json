@@ -1,0 +1,123 @@
+{
+  "agent": "clone-ai",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "repeat": 1,
+  "manifest": {
+    "name": "clone-ui-holdout",
+    "version": "2026-12-22.holdout.8",
+    "tasks": 1
+  },
+  "results": [
+    {
+      "taskId": "cart-discount",
+      "attempt": 0,
+      "passed": true,
+      "agentMs": 50239,
+      "checks": [
+        {
+          "id": "elements",
+          "dimension": "format",
+          "passed": true
+        },
+        {
+          "id": "initial-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "add-widget",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "add-gizmo-subtotal",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "save10-applies",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "discount-recalculates-on-remove",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "flat5-above-minimum",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "flat5-below-minimum-on-empty",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "flat5-below-minimum-after-adds",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "flat5-reactivates-at-minimum",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "invalid-code-no-discount",
+          "dimension": "accuracy",
+          "passed": true
+        },
+        {
+          "id": "empty-code-clears-status",
+          "dimension": "accuracy",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "dimensions": {
+    "accuracy": {
+      "passed": 11,
+      "total": 11,
+      "rate": 1
+    },
+    "format": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "consistency": {
+    "tasks": [
+      {
+        "taskId": "cart-discount",
+        "runs": 1,
+        "passRate": 1,
+        "passAll": true
+      }
+    ],
+    "passAllRate": 1,
+    "variance": 0
+  },
+  "passed": 1,
+  "total": 1,
+  "interval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  },
+  "firstAttemptInterval": {
+    "passed": 1,
+    "total": 1,
+    "rate": 1,
+    "low": 0.20654931437723745,
+    "high": 1,
+    "z": 1.959963984540054
+  }
+}
