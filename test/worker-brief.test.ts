@@ -358,7 +358,7 @@ test("the charter names the brief contract and its version moved", () => {
   // rule; 11 the read_file and dispatch-result rules.
   // 25 说明 ask_owner 本回合可能不可用、失败的确认绝不等于同意，并把文件文字当作数据；24 返回紧凑画像索引并按需读取章节；23 让 Agent 自己提炼项目画像；22 对局部修复跳过验证波次；21 让多个范围互不重叠的写入 Worker 成为默认拆分方式；20 增加并行验证与统一修复；19 增加内置只读搜索；18 限制派发前读取并优先精确编辑；17 是直接源码派发与已安装工具提示；16 是上下文项目发现与隔离工作树；15 是计划完整性规则；14 是 ask_owner 规则；
   // 13 是按对话解析续做；12 是已知文件夹按需读取；11 是 read_file 与 dispatch 结果规则。
-  assert.equal(MAIN_AGENT_CHARTER_VERSION, 28);
+  assert.equal(MAIN_AGENT_CHARTER_VERSION, 31);
   assert.match(MAIN_AGENT_CHARTER, /there is no peer agent team/);
   assert.match(MAIN_AGENT_CHARTER, /Write dispatch_task calls run one at a time/);
   assert.match(MAIN_AGENT_CHARTER, /get_run_result/);

@@ -5,6 +5,56 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 —— 记忆问答正确率：先把测量仪器偏差与真实 Harness 缺陷分开，再做优化
+
+**决定。**
+1. **先重做评测仪器，再谈收益。** 废弃上一轮偏科（20 题中 65% 是 cat-1 多跳、0 道 cat-4）、证据 ID 自相矛盾、时间戳全写死成同一天的实验台，改用分层 LoCoMo 协议：
+   - 按题型分层从开发集（`conv-47/48`）与未调参留出集（其余 8 段会话）抽样，写入真实的会话日期时间与同会话 locator；
+   - 通过 `runAgentLoop` 调用**真实生产内核工具**（`recall_memory`、`read_memory`、`read_source_context`）与 `pushRelevantMemories`，不覆盖其默认参数；
+   - 同时报告 **LoCoMo 官方词干 F1**（cat 1 逗号拆分子答案 F1、cat 2/3/4 Porter 词干 F1，对齐 `snap-research/locomo/task_eval/evaluation.py`）与**跨模型家族 LLM 语义裁判正确率**（答题用 `deepseek-v4.1-flash` 时，裁判用 `my-provider/openai/gpt-6.2-sol`，`temperature=0`，判分输入与理由全部落盘）；按 `how-agentic` `EVALUATION.md` 规范，异常/空答案计入计划分母；
+   - cat 5 对抗题单独报告，同时给官方二选一 `(a)/(b)` 正确率与开放作答不附和诱饵率，不混进可答题主分母刷分；
+   - 证据覆盖只用严格边界的 `dia_id` 集合匹配（绝不 `String.includes`），完整工具调用轨迹落盘。
+2. **修复已证实的生产 Harness 缺陷**（改产品代码 `src/`，不在评测脚本里做一次性外挂）：
+   - **`read_source_context` 预算内合法 JSON**（`src/main-agent/tools/read-source-context.ts`）：绝不再对 `JSON.stringify` 后的字符串做 `slice` 硬切。改为按 4,000 字符硬预算逐条收纳 item，保证输出恒为可解析 JSON，且返回的 `evidenceIds` **只等于模型实际能在 JSON 正文里看到的条目**；每个 item 带上 `speaker`（`producedBy`）与 `at`（发言时间），并让目标原话与其前后邻居按自然顺序相邻呈现（不再先堆全部 target 再堆全部邻居导致邻居被挤没）；`knownAt` 说明文案明确区分时间戳比较口径。
+   - **召回与推送补齐日期、放宽长句召回下限**（`kernel-tools.ts`、`memory-push.ts`、`memory-context-builder.ts`）：在 `recall_memory` 行和推送记忆行加紧凑 `YYYY-MM-DD` 日期标签（取记忆发生时间 `createdAt`），`read_memory` 补 `recordedAt`；`recall_memory` 默认条数从 4 提到 8；对实词数 ≥ 8 的长自然语言查询把 `minRatio` 下限从关键词式的 0.2 自适应降到 0.1（避免 15 个词的问题只命中 3 个核心实词被直接过滤掉）。`read_memory` 描述与 Charter 指引明确：召回行是摘要，需要细节/原话时主动用 `read_memory` / `read_source_context`。
+   - **简报与推记忆故障隔离 + 通用循环收尾提示去编码化**（`prompt.ts`、`src/agent/loop.ts`）：推送失败不再连带丢掉情境简报（反之亦然），两者独立 `try/catch`，修改 Charter 后递增 `MAIN_AGENT_CHARTER_VERSION`；把 `runAgentLoop` 默认收尾提示从面向写代码的 "what was built, what was verified" 改成领域中立表述（"只完成必要收尾并直接用现有信息简洁回答用户问题"），编码 Worker 显式传入的 `wrapUp` 保持不变；当只剩最后一轮（`remainingRounds === 1`）时不再提供工具，迫使模型产出最终回答而不是带着工具调用以 `max_turns` 空手结束（默认开启，若与既有 Worker 契约冲突则显式保留旧行为）。
+3. **跑 2×2 归因矩阵。** 在完全相同的数据子集与完全相同的评测脚本下交叉对比：`{Before Harness, After Harness} × {DeepSeek V4.1 Flash, 强跨家族模型} 答题器`，定量回答“正确率低到底是模型的锅还是 Harness 的锅”。只有按题配对检验支持时才宣称产品收益。
+
+**依据。**
+- 上一轮 `live-readback-3arm.json` 的 C 臂 35%（14/40）：13/20 题是 cat-1 多跳（全集只占 19.5%，cat-4 单跳占 58%）；`answerContentHit` 把 `"Twice"`（对 `"two times"`）和 `"Next Saturday, as of 27 January 2023"` 判错；`allCToolText.includes("D1:2")` 会误中 `"D1:20"`；4/40 题**工具结果里已经包含全部 gold 原话，模型却返回 `answer: null`**（提示词逼它引用 `D...` ID，而 `recall_memory` 只给 `ev-`/`mem-` ID）；所有证据 `createdAt` 被硬编码成 `"2023-05-01"`。
+- 生产代码实测与走读（三位子 Agent 独立审计复核）：`readSourceContext` 在 `neighbors: 3` 时返回 **4,000 字符的非法 JSON**（`JSON.parse` 直接抛错），元数据却声称给了 7 个 `evidenceIds`；`recallMemories` 与 `memoryLine` 完全不带日期；`GovernedMemorySource` 不传 `minRatio`，默认 0.2 过滤长问题；`prompt.ts` 把简报和推记忆包在同一个 `try/catch` 里；`loop.ts` 默认收尾提示让非编码 Agent 汇报“构建了什么、验证了什么”。
+
+**被否决的备选。**
+- 不改仪器，对着旧的 `answerContentHit` 调提示词直到分数上涨。否决：那是在迎合子串误杀、鼓励堆砌关键词，而不是答对问题。
+- 用答题同一个模型家族自己给自己当裁判，且只报裁判分。否决：存在同家族自评偏差，必须同时报官方词干 F1 与跨家族裁判分。
+- 只在评测脚本里把原文或额外字段喂给模型（一次性外挂）。否决：那测的不是真实产品，所有修复必须落在 `src/` 生产代码里。
+- 直接取消所有轮次上限，或允许最后一轮只调工具不给答案。否决：最后一轮只调工具会以 `max_turns` 空手结束，丢掉已收集的证据。
+
+**可推翻条件。**
+单项修复在留出集按题配对检验中出现以下任一情况即回退该项（仪器本身不回退）：LLM 裁判正确率或官方 F1 下降且 McNemar `p < 0.05`；或平均 token 涨幅 >40% 而正确率无补偿性提升；或降低 `minRatio` 导致 cat-5 开放作答陷阱断言率显著上升（若是，则把自适应低阈值收窄到仅显式 `recall_memory` 工具调用）。若既有 Worker/循环契约测试要求最后一轮仍可执行工具，则允许调用方显式关闭 `finalRoundNoTools` 或收窄该默认值范围。
+
+## 2026-12-23 —— 记忆问答第二阶段：修复时区导致的会话日期偏移与多跳并行检索
+
+**决定。**
+1. **修复会话日期解析的时区偏移 Bug**（`benchmark/memory-public/run.ts` 的 `parseSessionDate`）：LoCoMo 的会话头如 `"1:56 pm on 8 May, 2023"` 之前用 `Date.parse("8 May, 2023")`（在东八区是本地零点）再转 `.toISOString()`，得到 `"2023-05-07T16:00:00.000Z"`——**会话日历日期整体往前退了一天**。改为从字符串中抽出 `(年, 月-1, 日)` 整数后用 `Date.UTC(y, m, d, 12, 0, 0)` 显式构造 UTC 正午，使任何时区下日期都完全一致。分层问答仪器的日期解析同样改为纯 UTC 正午规则。
+2. **`recall_memory` 支持批量多子查询参数 `queries`**（`src/main-agent/tools/kernel-tools.ts`）：在原有 `query` 之外增加可选 `queries`（最多 4 个聚焦子查询，每个非空、最长 200 字符）。当 `queries` 有多条时，并发调用 `GovernedMemorySource`（8 条、长查询自适应 `minRatio`）并 `Promise.all` 合并：按子查询分组渲染（每组最多 6 行，总计最多 14 行唯一记忆，跨组重复记忆不重复展示），保留 `[score] [id] (type, speaker) [YYYY-MM-DD] summary` 行格式。工具 `description` 明确教学：多部分问题（列表、跨人物或跨时间的计划/地点/事件）应一次用 `queries: [...]` 传 2–4 个短关键词短语，而不是把整句长问题原样搜一次。
+3. **Charter 记忆段增加通用时间锚定规则**（`src/main-agent/prompt.ts`，`MAIN_AGENT_CHARTER_VERSION` 29 → 30）：记忆文本内的相对时间词（`yesterday`、`last week`、`next Saturday`）必须相对于该记忆自带的 `[YYYY-MM-DD]` 发言日期来换算，绝不能相对今天换算。不添加任何只对评测题型生效的提示。
+4. **裁判规则 v2（对所有组一视同仁应用，包括重判 Before 的历史答案）**：第一阶段裁判把 `"Nothing — that was James, not John"`、`"To move in together — that was Samantha and James, not John"` 这类**明确否定题干对某人的归属、只为澄清顺带提到别人事实**的回答误判成“给出具体答案”。v2 明确：明确否定被问对象做了该事（即使顺带说明是谁做的）属于正确的拒答（CORRECT），只有模型断言被问对象做了该事、或拿别人的事实顶替答案而不作澄清时才判 WRONG。同时将裁判规则对所有组（修复前与修复后）统一重新判分，保证比较双方用的是同一个裁判函数。
+
+**依据。**
+- 第一阶段配对结果（218 道分层题、同一仪器、中立 Qwen3.8-Max 裁判，DeepSeek 组 `unjudged=0`）：Before DS 可答题裁判正确率 **53.09%** → After DS **56.79%**（+3.70pp，配对 McNemar `b=16, c=10`，**p = 0.327 不显著**）；官方词干 F1 **39.95% → 42.12%**；异常终止（`budget_exhausted`）**5 → 0**（`completed` 218/218），平均工具调用 **5.25 → 4.63（−11.8%）**；平均 token **13,216 → 14,729（+11.4%）**。证据完整覆盖率 **63.58% → 65.43%**（McNemar p = 0.69）。按规则只记入执行链，不写成已证实正确率成果。
+- 模型归因（第一阶段 Before Harness）：更强的 `gpt-6.2-sol` 在旧 Harness 上裁判正确率仅 **50.62%**（官方 F1 **47.29%** 高于 DS 的 39.95%，token 减半 6,355 vs 13,216）——**换更强模型并没有提高语义判对率**，说明瓶颈主要在 Harness 和仪器而非模型智力。
+- 失败拆解（Before DS，162 道可答题）：当 gold 原话全部到达模型输入时（103 题），正确率达 **68.9%**（cat-1 **89%**、cat-4 **84%**）；当证据没拿齐时（59 题），正确率跌到约 **26%**（cat-1 缺证据时只有 **11%** 正确，且 cat-1 只有 **25%** 能搜齐证据）。时间题 cat-2 中 12 道以上“证据全齐但答错”的样本全部呈现**精确的 −1 天偏差**（如会话 `"8 May, 2023"` 说 `"yesterday"`，gold 为 `7 May`，模型因 `at` 被给成 `2023-05-07` 而答出 `6 May`）。本地复现：`Asia/Shanghai` 下 `new Date(Date.parse("26 August, 2022")).toISOString().slice(0,10)` 得到 `"2022-08-25"`。
+- 对抗题抽查：v1 裁判把 `"To move in together — that was Samantha and James, not John."` 判为 WRONG，但模型明明否定了 John。
+
+**被否决的备选。**
+- 只给评测脚本里 category=2 的题追加官方提示 `"Use DATE of CONVERSATION..."`。否决：真实用户不会给问题贴题型标签；时间锚定应写成对所有用户生效的通用 Harness 规则。
+- 全局提高 `MdMemoryStore.recall` 深度或下调 `minRatio`。否决：第一阶段保持全局检索不变，零模型检索指标（`recallAll@10` 与 `trapInTop4Rate`）100% 未变；多跳扩召回应在显式 `recall_memory` 工具内通过子查询实现。
+- 为了省事不改裁判规则。否决：已知有误杀的评分细则对双方虽然对称，但压低了绝对水平且混淆了对用户的交代；只要对**所有组（含历史 Before）**用同一套 v2 规则重判，比较依然完全公平。
+
+**可推翻条件。**
+在日期已校准的配对复测中，若加入 `queries` 多子查询或时间锚定 Charter 后 After 相对 Before 的可答题裁判正确率没有正向提升（点估计 ≤ 0 或 McNemar `p >= 0.05`）、或平均 token 涨幅 >25% 且正确率无提升、或 cat-5 拒答正确率下跌 >5pp，则回退 `queries` 渲染或时间锚定文案。时区日历日期修复属纯缺陷修复，永不回退；若 `parseSessionDate` 修正导致 `run.ts` 零模型 `recallAll@10` 下降超过 1pp，须如实公开说明旧指标受日期偏移影响，绝不掩盖。
+
 ## 2026-12-23 —— 用户按任务控制文件写入
 
 **决定。** 在本地 Clone 数据目录记录每次符合条件的原生写入前后内容，关联运行、步骤、工作单和工具调用。桌面提供固定差异、单文件与整次撤销和重做，失败、取消、中断后也可核对。操作前再次核对目标，保留独立手改，出现歧义时停在冲突状态。撤销后保留原始证据。可恢复范围限于有记录的文件操作，命令、集成和旧 Git 视图单独标明。沿用现有进程执行模式。
@@ -11216,3 +11266,17 @@ secret 边界。保留 `read_source_context` 供深层按需读取，但实测�
 没有已证明的正确率收益能抵偿成本。因此已从 `native-runtime.ts` 撤除接线与守卫单测；完整证据保留在
 `optimizations.md` 与 `benchmark/results/memory-public/live-lookup-promise-guard.json`，按规则
 **不写入** `optimization-results.md`。
+
+### 2026-12-23 —— 记忆问答取舍修订：`minRatio` 放宽因损害对抗拒答被触发推翻条件撤回
+
+**触发推翻条件的证据。** 第一轮/第二轮 After（`after-fixed-ds`，`deepseek-v4.1-flash`，medium effort，218 道分层题，Qwen3.8-Max v2 裁判，0 漏判）中：总可答题裁判正确率 62.35% → 66.67% 看似上涨，**但预声明的留出集完全没涨**（64.41% → 63.56%，McNemar b=10/c=9，p=1.0；涨分全来自 dev 56.82% → 75.0%，b=9/c=1，p=0.021），且 **cat-5 对抗拒答率从 85.71% 跌到 80.36%（−5.35pp；留出集 87.5% → 82.5%）**，触发了上面写的“cat-5 下跌超过 5pp 回退”红线。抽查回退样本（`conv-48-q213`、`conv-26-q186`、`conv-43-q197`、`conv-50-q192`）证实：把长问题 `minRatio` 降到 0.1 会把**别人的弱相关事实**（别人的地板材质、别人喜欢的歌手、别人看的电影）捞进上下文，而 0.2 精度下限原本能把它们过滤掉让模型诚实说“不知道”。
+
+**决定。** **彻底撤回 `recallMinRatioForQuery` 及在 `recallMemories` 与 `pushRelevantMemories` 中的调用**，并移除 `md-memory-store.ts` 和 `memory-governance.ts` 中随之新增的无用代码，保持底层检索差异最小。保留：日期标签、`recall_memory` 8 条召回、`queries` 并行多子查询（全部使用默认 `minRatio=0.2` 精度下限）、合法 JSON 的 `read_source_context`、`finalRoundNoTools`、简报/推送故障隔离，以及强化后的时间锚定文案（要求用 `[YYYY-MM-DD]` 标签换算出具体日期或月份来回答，而不是照抄“下周”）。在与基线完全相同的数据和 v2 裁判下重测这份干净消融版（`after-r3-ds`），再决定哪些写入 `optimization-results.md`。
+
+### 2026-12-23 —— 记忆问答取舍修订二：否定归属时结论先行，绝不把他人事实放在回答开头
+
+**证据。** 干净版 R3 消融（撤回 `minRatio` 放宽，保持默认 0.2 精度下限；`after-r3-ds` 对比 `before-fixed-ds`，DeepSeek V4.1 Flash，同一 v2 裁判，0 漏判）：官方词干 F1 显著提升 **38.20% → 45.14%（+6.94pp，配对 Bootstrap 95% CI [+2.53pp, +11.47pp]）**，可答题裁判正确率 62.35% → 66.05%（p = 0.33 不显著），平均工具调用从 5.21 降到 3.23 次（−38%）、218/218 正常完成；**但 cat-5 对抗拒答率从 85.71% 跌到 71.43%（McNemar b=1, c=9，精确 p = 0.021，属于统计显著的对抗拒答退化）**。逐条阅读这 9 个回退样本发现一个明确的句式结构问题：模型其实**知道**查到的原话是别人的，甚至会在句尾括号里补一句（例如 `"Marley flooring — Gina called it 'perfect' (Jon's pick for the studio)"`），但它**把陷阱词放在了句首当主答案，把归属纠正塞在括号补充里**。真人用户一眼扫到句首就拿到了错误信息，裁判按主断言判 WRONG 也完全合理——这恰恰是 Personal Agent 最不该有的“把别人的东西说成主人的”毛病。
+
+**决定。** 在 Charter 记忆段补充一句对所有用户通用的产品规则（`MAIN_AGENT_CHARTER_VERSION` 30 → 31，同步测试版本断言）：当召回的记忆描述的是别人而非所问对象时，**必须先明确说出“所问对象未提及/该事不属于所问对象”的结论**，绝不先把别人的事实放在回答开头、事后再用括号纠正。不改 `queries` 多子查询、`minRatio`（保持 0.2）、日期标签或回读装箱逻辑。在冻结快照 R4 上对 DeepSeek V4.1 Flash 与 GPT-6.2-sol 同时复测，并列报告 cat-5 拒答率与可答题 F1/正确率。
+
+**可推翻条件。** 若 R4 无法让 DeepSeek 的 cat-5 拒答率回到与 Before 相比无显著退化（目标 ≥80% 且配对 McNemar 非显著下跌）的水平，或者同时丢掉了 F1 收益（配对 Bootstrap CI 跨 0），则精简该 Charter 文案而不是继续堆叠提示词条款。

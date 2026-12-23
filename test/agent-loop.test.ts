@@ -1603,3 +1603,72 @@ test("repeating the exact same screenshot and text still triggers no-progress", 
   const result = await runAgentLoop({ model, tools: [stuckTool], messages: [userMessage("click stuck button")] });
   assert.equal(result.terminalReason, "no_progress", "identical screenshot + text must still be caught as no progress");
 });
+
+test("default budget notice is domain-neutral and keeps the do-not-start-new-work instruction", async () => {
+  const requests: AgentModelRequest[] = [];
+  const model = scriptedModel([
+    { content: "work", toolCalls: [call("t1", "noop")] },
+    { content: "final answer", toolCalls: [] },
+  ], requests);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop", async () => ({ content: "ok" }))],
+    messages: [userMessage("summarize the memory")],
+    maxRounds: 3,
+  });
+  assert.equal(result.terminalReason, "completed");
+  const notice = requests[0]?.messages.find((message) => message.role === "system" && String(message.content).includes("Budget notice"));
+  assert.ok(notice, "budget notice is pushed on the penultimate round");
+  assert.doesNotMatch(String(notice.content), /what was built/);
+  assert.match(String(notice.content), /Do not start new work\./);
+});
+
+test("finalRoundNoTools withholds tools and sends a final-round instruction on the last round", async () => {
+  const requests: AgentModelRequest[] = [];
+  let step = 0;
+  const model: AgentModel = {
+    async complete(request) {
+      requests.push({ ...request, tools: [...request.tools] });
+      step += 1;
+      if (step < 3) return { content: null, toolCalls: [call(`t${step}`, `noop_${step}`)] };
+      return { content: "Final answer from gathered facts.", toolCalls: [] };
+    },
+  };
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop_1", async () => ({ content: "one" })), tool("noop_2", async () => ({ content: "two" }))],
+    messages: [userMessage("look up and answer")],
+    maxRounds: 3,
+    finalRoundNoTools: true,
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.reply, "Final answer from gathered facts.");
+  assert.equal(requests[0]?.tools.length, 2);
+  assert.equal(requests[1]?.tools.length, 2);
+  assert.equal(requests[2]?.tools.length, 0);
+  const finalNotice = requests[2]?.messages.filter((message) => message.role === "system" && String(message.content).startsWith("Final round:"));
+  assert.equal(finalNotice?.length, 1);
+  assert.match(String(finalNotice?.[0]?.content), /tools are no longer available/);
+});
+
+test("without finalRoundNoTools the last round still receives tools (legacy default)", async () => {
+  const requests: AgentModelRequest[] = [];
+  let step = 0;
+  const model: AgentModel = {
+    async complete(request) {
+      requests.push({ ...request, tools: [...request.tools] });
+      step += 1;
+      if (step < 3) return { content: null, toolCalls: [call(`t${step}`, "noop")] };
+      return { content: "done", toolCalls: [] };
+    },
+  };
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("noop", async () => ({ content: "ok" }))],
+    messages: [userMessage("keep tools until the end")],
+    maxRounds: 3,
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(requests[2]?.tools.length, 1);
+  assert.ok(!requests[2]?.messages.some((message) => message.role === "system" && String(message.content).startsWith("Final round:")));
+});
