@@ -424,6 +424,7 @@ export async function readMemory(dataDirectory: string, id: string): Promise<str
       content: memory.content,
       sourceEvidenceIds: memory.sourceEvidenceIds,
       createdAt: memory.createdAt,
+      ...(memory.recordedAt === undefined ? {} : { recordedAt: memory.recordedAt }),
       updatedAt: memory.updatedAt,
       accessCount: memory.accessCount,
       ...(memory.expiresAt === undefined ? {} : { expiresAt: memory.expiresAt }),
@@ -437,17 +438,62 @@ export async function readMemory(dataDirectory: string, id: string): Promise<str
   }
 }
 
-export async function recallMemories(dataDirectory: string, query: string, runId = "main-agent"): Promise<string> {
-  const source = new GovernedMemorySource(dataDirectory);
-  const matches = await source.recall(query, runId);
-  if (matches.length === 0) return "No matching memories.";
-  const lines = matches.map((match) => {
+export async function recallMemories(
+  dataDirectory: string,
+  queryOrQueries: string | readonly string[],
+  runId = "main-agent",
+): Promise<string> {
+  // Explicit tool calls widen from the dispatch default of 4 hits to 8 and
+  // relax the overlap floor only on long natural-language questions, while
+  // rendering the occurrence date on every line so relative-time questions can
+  // be anchored without opening every id.
+  // 显式工具调用把命中数从派发给 Worker 的默认 4 条放宽到 8 条，只对长自然语言问题
+  // 放宽重叠下限；并在每行渲染发生日期，使相对时间题不必逐个打开 id 也能对齐时间。
+  const queries = (typeof queryOrQueries === "string" ? [queryOrQueries] : [...queryOrQueries])
+    .map((item) => item.trim().slice(0, 200))
+    .filter((item) => item.length > 0)
+    .slice(0, 4);
+  if (queries.length === 0) return "No matching memories.";
+
+  const renderLine = (match: Awaited<ReturnType<GovernedMemorySource["recall"]>>[number]): string => {
     const undecided = (match.memory as { unresolved?: boolean }).unresolved === true;
     const speaker = match.memory.speaker !== undefined && match.memory.speaker !== "owner" ? `, speaker: ${match.memory.speaker}` : "";
-    return `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}${speaker}) ${match.memory.summary}`;
-  });
+    const date = typeof match.memory.createdAt === "string" && match.memory.createdAt.length >= 10 ? ` [${match.memory.createdAt.slice(0, 10)}]` : "";
+    return `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}${speaker})${date} ${match.memory.summary}`;
+  };
+
+  if (queries.length === 1) {
+    const source = new GovernedMemorySource(dataDirectory, 8);
+    const matches = await source.recall(queries[0]!, runId);
+    if (matches.length === 0) return "No matching memories.";
+    return [...matches.map(renderLine), "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours."].join("\n");
+  }
+
+  // Multi-sub-query fan-out for multi-hop or list questions: run up to 4 focused
+  // keyword phrases concurrently, dedupe by memory id across groups so a fact
+  // already shown is never repeated and crowding out a new sub-topic.
+  // 面向多跳或列表问题的多子查询并发召回：并发执行最多 4 个聚焦关键词短语，按记忆 id
+  // 跨组去重，使已经展示过的事实绝不重复占位、挤掉新的子主题。
+  const groups = await Promise.all(queries.map(async (subQuery) => {
+    const source = new GovernedMemorySource(dataDirectory, 8);
+    const matches = await source.recall(subQuery, runId);
+    return { subQuery, matches: matches.slice(0, 6) };
+  }));
+  const seen = new Set<string>();
+  const sections: string[] = [];
+  let totalUnique = 0;
+  for (const group of groups) {
+    const lines: string[] = [];
+    for (const match of group.matches) {
+      if (seen.has(match.memory.id) || totalUnique >= 14) continue;
+      seen.add(match.memory.id);
+      totalUnique += 1;
+      lines.push(renderLine(match));
+    }
+    sections.push([`Results for "${group.subQuery}":`, ...(lines.length > 0 ? lines : ["(no new matches)"])].join("\n"));
+  }
   return [
-    ...lines,
+    ...sections,
     "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours.",
   ].join("\n");
 }
@@ -884,15 +930,24 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
     name: "recall_memory",
     label: "Recall Memory",
     description:
-      "Recall relevant reviewed memories for a query. Returns one line per match as [score] [id] (type) summary; "
+      "Recall relevant reviewed memories. Pass query (single topic, up to 8 lines) OR queries (2-4 short keyword phrases searched concurrently for multi-hop or list questions) as [score] [id] (type[, speaker]) [date] summary lines. "
+      + "Dates [YYYY-MM-DD] are when each line was said/happened: resolve relative time words like 'yesterday' or 'last Saturday' against that date, never today. "
       + "pass the id to read_memory(id) for full content or to read_source_context(memoryId) for the original source quotes and neighbouring messages. "
       + "A type marked (..., undecided) means the owner has not settled the idea yet. Read-only; the owner governs promotion of new memories.",
     parameters: Type.Object({
-      query: Type.String({ description: "Text to match against reviewed memories." }),
+      query: Type.Optional(Type.String({ description: "Single text phrase to match against reviewed memories (preferred short keywords, or the natural question)." })),
+      queries: Type.Optional(Type.Array(Type.String({ description: "One focused keyword phrase per sub-question." }), { minItems: 1, maxItems: 4, description: "2-4 short focused sub-queries for multi-part/list questions; searched in parallel and deduplicated." })),
       runId: Type.Optional(Type.String({ description: "Run id for audit; defaults to main-agent." })),
     }),
     execute: async (_toolCallId, params) => {
-      const text = await recallMemories(options.dataDirectory, params.query, params.runId);
+      const list = Array.isArray(params.queries)
+        ? params.queries.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
+        : [];
+      if (list.length === 0 && (typeof params.query !== "string" || params.query.trim().length === 0)) {
+        return { content: [{ type: "text", text: "Pass query (string) or queries (1-4 strings)." }], details: { isError: true } };
+      }
+      const input = list.length > 0 ? list : params.query;
+      const text = await recallMemories(options.dataDirectory, input, params.runId);
       return { content: [{ type: "text", text }], details: {} };
     },
   });

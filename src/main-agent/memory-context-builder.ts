@@ -131,9 +131,17 @@ export interface MemoryCandidateInput {
 function memoryLine(candidate: MemoryCandidateInput): string {
   const prefix = candidate.unresolved === true ? "[undecided, not yet settled] " : "";
   const speaker = candidate.speaker !== undefined && candidate.speaker.trim().length > 0 && candidate.speaker !== "owner"
-    ? ` [speaker: ${sanitize(candidate.speaker).slice(0, 40)}]`
+    ? ` [speaker: ${sanitize(candidate.speaker).slice(0, 24)}]`
     : "";
-  return `- ${prefix}${sanitize(candidate.summary)}${speaker} [id: ${candidate.id}]`;
+  const date = typeof candidate.createdAt === "string" && /^\d{4}-\d{2}-\d{2}/.test(candidate.createdAt)
+    ? ` [${candidate.createdAt.slice(0, 10)}]`
+    : "";
+  // Keep `[id: ...]` adjacent to the summary so existing parsers and the model's
+  // citation habit stay stable; date and speaker follow as metadata tags.
+  // 让 `[id: ...]` 紧跟摘要，保持既有解析习惯与模型引用习惯稳定；日期与说话人作为后置元信息标签。
+  const tail = ` [id: ${candidate.id}]${date}${speaker}`;
+  const summaryText = sanitize(candidate.summary).slice(0, Math.max(40, 420 - 2 - prefix.length - tail.length));
+  return `- ${prefix}${summaryText}${tail}`;
 }
 
 /**

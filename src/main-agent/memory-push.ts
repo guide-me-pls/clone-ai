@@ -113,7 +113,8 @@ export async function pushRelevantMemories(input: {
       ...standing.map((entry) => {
         const undecided = (entry as { unresolved?: boolean }).unresolved === true;
         const speaker = entry.speaker !== undefined && entry.speaker !== "owner" ? ` [speaker: ${entry.speaker.slice(0, 40)}]` : "";
-        return `- ${undecided ? "[undecided, not yet settled] " : ""}${entry.summary.slice(0, 300)}${speaker} [id: ${entry.id}]`;
+        const date = typeof entry.createdAt === "string" && /^\d{4}-\d{2}-\d{2}/.test(entry.createdAt) ? ` [${entry.createdAt.slice(0, 10)}]` : "";
+        return `- ${undecided ? "[undecided, not yet settled] " : ""}${entry.summary.slice(0, 280)} [id: ${entry.id}]${date}${speaker}`;
       }),
     ].join("\n");
   const context = buildMemoryContextFromCandidates(
