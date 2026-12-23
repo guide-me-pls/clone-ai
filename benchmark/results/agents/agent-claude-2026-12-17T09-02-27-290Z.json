@@ -1,0 +1,160 @@
+{
+  "kind": "agent-comparison-run",
+  "format": 1,
+  "startedAt": "2026-12-17T09:01:42.049Z",
+  "finishedAt": "2026-12-17T09:02:27.290Z",
+  "agent": "claude",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "effort": "high",
+  "endpoint": "http://127.0.0.1:3425",
+  "dataset": {
+    "name": "clone-coding-breadth",
+    "split": "development",
+    "version": "c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542",
+    "tasks": [
+      "form-required-fields",
+      "stream-line-reassembly",
+      "resolve-template-variables"
+    ]
+  },
+  "git": {
+    "gitCommit": "4165b55acb5b3741ad936ae460adc9dfc5c175c5",
+    "dirty": false
+  },
+  "departures": [
+    "the agent CLI ran on the host, not in the benchmark container: network access, MCP servers and the system prompt are the CLI's own",
+    "each CLI keeps its own system prompt and tool set; that is what is being compared"
+  ],
+  "results": [
+    {
+      "taskId": "form-required-fields",
+      "passed": true,
+      "durationMs": 12537,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/form-required-fields.mjs": "function isMissing(values, field) {\n  if (values === null || values === undefined) return true;\n  if (!Object.prototype.hasOwnProperty.call(values, field)) return true;\n\n  const value = values[field];\n  if (value === null || value === undefined) return true;\n  if (typeof value === 'string' && value.trim() === '') return true;\n\n  return false;\n}\n\nexport function validate(values, requiredFields) {\n  return requiredFields.filter(field => isMissing(values, field));\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "trim-and-falsy",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "own-field",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "mixed",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "none",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nUpdated `src/form-required-fields.mjs` retaining the `validate(values, requiredFields)` API.\n\nBehavior:\n- Missing: absent own properties (including inherited prototype properties, per README), `null`, `undefined`, and strings that are empty or whitespace-only.\n- Valid: `0`, `false`, and non-empty strings.\n- Returns missing field names in the order supplied in `requiredFields`.\n\nVerified with a quick Node check covering all these cases.\n"
+    },
+    {
+      "taskId": "stream-line-reassembly",
+      "passed": true,
+      "durationMs": 15026,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/stream-line-reassembly.mjs": "export function lines(chunks) {\n  const result = [];\n  let current = '';\n  let pendingCR = false;\n\n  for (const chunk of chunks) {\n    for (let i = 0; i < chunk.length; i++) {\n      const ch = chunk[i];\n\n      if (pendingCR) {\n        pendingCR = false;\n        if (ch === '\\n') {\n          result.push(current);\n          current = '';\n          continue;\n        }\n        current += '\\r';\n      }\n\n      if (ch === '\\n') {\n        result.push(current);\n        current = '';\n      } else if (ch === '\\r') {\n        pendingCR = true;\n      } else {\n        current += ch;\n      }\n    }\n  }\n\n  if (pendingCR) {\n    current += '\\r';\n  }\n  if (current.length > 0) {\n    result.push(current);\n  }\n\n  return result;\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "split-crlf",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "interior",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "tail",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "empty",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nImplemented `lines(chunks)` in `src/stream-line-reassembly.mjs` (only file changed, same public API).\n\nBehavior:\n- Delimits on LF and CRLF, holding a trailing CR across chunks so split CRLF pairs are handled.\n- Keeps empty interior lines; drops the empty field after a terminal newline; keeps a nonempty tail.\n- Preserves lone CR characters, including a trailing CR at end of stream.\n\nVerified against a reference splitter across all 3-chunk splits of sample strings, plus edge cases (empty input, only newlines, split `\\r`/`\\n`, `\\r\\r\\n`). All passed.\n"
+    },
+    {
+      "taskId": "resolve-template-variables",
+      "passed": true,
+      "durationMs": 16182,
+      "exitCode": 0,
+      "timedOut": false,
+      "patch": {
+        "src/resolve-template-variables.mjs": "const PLACEHOLDER = /\\{\\{([a-z][a-z0-9_]*)\\}\\}/g;\n\nexport function render(template, values) {\n  return template.replace(PLACEHOLDER, (placeholder, field) =>\n    Object.prototype.hasOwnProperty.call(values, field) ? String(values[field]) : placeholder,\n  );\n}\n"
+      },
+      "grade": {
+        "passed": true,
+        "checks": [
+          {
+            "id": "global",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "single-pass",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "literal-replacement",
+            "group": "fail-to-pass",
+            "passed": true
+          },
+          {
+            "id": "missing",
+            "group": "pass-to-pass",
+            "passed": true
+          },
+          {
+            "id": "plain",
+            "group": "pass-to-pass",
+            "passed": true
+          }
+        ]
+      },
+      "outputTail": "[claude-code:unrecognized_model] {\"model\":\"my-provider/deepseek/deepseek-v4.1-flash\",\"query_source\":\"sdk\"}\nUpdated `src/resolve-template-variables.mjs`:\n\n```js\nconst PLACEHOLDER = /\\{\\{([a-z][a-z0-9_]*)\\}\\}/g;\n\nexport function render(template, values) {\n  return template.replace(PLACEHOLDER, (placeholder, field) =>\n    Object.prototype.hasOwnProperty.call(values, field) ? String(values[field]) : placeholder,\n  );\n}\n```\n\n- Single pass with a replacer function, so replacement text is never reinterpreted.\n- Only `{{field}}` with `field` matching `[a-z][a-z0-9_]*` and an own key of `values` is replaced, at every occurrence.\n- Unknown keys, inherited keys (`constructor`, `toString`), and unusual syntax (`{{A}}`, `{{ a }}`, `{{a-b}}`) are left unchanged.\n- Numbers/booleans (and other values) are converted with `String(...)`.\n- Public API `render(template, values)` preserved; only that file changed.\n\nVerified with Node checks for repeated placeholders, non-reinterpretation, unknown/unusual syntax, inherited keys, and string conversion — all passed.\n"
+    }
+  ],
+  "summary": {
+    "tasks": 3,
+    "passed": 3,
+    "passRate": 1,
+    "medianMs": 15026,
+    "p90Ms": 16182
+  }
+}

@@ -381,6 +381,55 @@ memory or a lock from its source, if the copied rows cannot be distinguished
 from the source's in the audit, or if forks are used to bypass the
 conversation lock.
 
+## 2026-12-17 — The hard tier is its own dataset, not more breadth tasks
+
+**Decision.** Six challenge tasks live in `benchmark/coding/hard/manifest.json` (`clone-coding-hard`) instead of being appended to the breadth manifest.
+
+**Evidence.** DeepSeek V4.1 Flash already resolves 20/20 on the development set and 49/50 on breadth, so extra tasks in either set change its version and invalidate the recorded baselines for no discriminating gain. A separate manifest keeps both existing baselines valid.
+
+**Alternatives rejected.** (a) Appending to breadth — invalidates the 49/50 baseline. (b) Using external benchmarks — different models and judges. (c) Freezing tasks after one model run — the first run is evidence, not qualification.
+
+**Reversal condition.** Merge the two manifests once regenerating the old baselines is cheap (the runs cost under a dollar and a few minutes).
+
+## 2026-12-17 — Agent harnesses are compared outside the product, on the same fixture and grader
+
+**Decision.** `benchmark/agents/run.ts` runs an external agent CLI headless on
+the same task fixture, with the same model id and effort as Clone AI, then
+snapshots the workspace, captures the patch and grades it with the existing
+Docker checker. It records the agent, model, effort, dataset version,
+duration, exit code, patch and grade. It does **not** reintroduce a CLI
+provider into the product: this is a measurement tool, not a worker path.
+
+**Evidence.** `src/workers/provider-catalog.ts` removed black-box CLI
+providers because a sub-agent behind a CLI cannot show the Kernel its tool
+calls, credentials or boundaries. That reason is about production execution,
+not about measurement: the coding benchmark already has fixtures, hidden
+checks and an independent grader that never trusts the agent's own report.
+`claude`, `codex` and `pi` all reached the same Magpie gateway with
+`my-provider/deepseek/deepseek-v4.1-flash` and high effort in one-shot probes,
+so a like-for-like comparison is possible. Antigravity ships no headless agent
+entry point, and Clone AI's coding set is saturated for DeepSeek V4.1 (20/20
+on the development set), so the comparison must be read as a harness signal,
+not a capability ranking.
+
+**Alternatives rejected.** (a) Comparing through Clone AI's provider layer —
+impossible now, and reintroducing CLI providers would undo the visibility
+guarantee the Kernel depends on. (b) Comparing published leaderboard scores —
+different models, effort levels, datasets and judges. (c) Comparing feature
+lists — that measures surface area, not capability. (d) Running every CLI
+inside the benchmark container — each CLI needs its own auth and config, and a
+container would not be the harness the owner actually runs.
+
+**Cost and guards.** The CLIs run on the host, so network access, MCP servers
+and system prompts differ from the container path; every record carries a
+`departures` list and the comparison is not a merge gate. Grading is unchanged
+and independent of the agent. Antigravity is excluded until a headless entry
+point exists.
+
+**Reversal condition.** Move the comparison into one container with the same
+network and tool exposure when each CLI can run there without its own
+credentials leaking, so the host becomes the only remaining difference.
+
 ## 2026-12-17 — Oversized distilled text is clipped with a warning, not retried
 
 **Decision.** Before a distilled profile is validated, every generated
