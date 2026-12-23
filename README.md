@@ -15,6 +15,7 @@ Deployment: [Mac app](apps/desktop/README.md) · [WhatsApp phone channel](docs/u
 ## Current Safety Boundary
 
 - The only executor is the in-process native worker. Its tools are gated per call: reads may reach any readable location on this computer except protected locations (credentials, browser profiles and Clone AI's own audit trail); every write step must carry a `files` write scope, the policy engine checks it and may require approval, and no folder — including the workspace — is writable by default. Path checks resolve symlinks. A step's declared risk caps which tools it is offered: a `read_only` step is never given a write tool. Clone AI does **not** enforce an OS sandbox for this worker: its tools are the boundary.
+- Tool capability boundaries, not an OS sandbox, are the execution contract: path gates, write scopes, risk classes, approvals and evidence verification stay in force. Test execution and `agent-exec` commands keep the project's normal process environment so repository-specific behavior is not narrowed by a sandbox.
 - External or irreversible actions cannot be executed at all. A governed external-action connector is not implemented yet.
 - Acceptance criteria that cannot be checked automatically enter `waiting_review` for the owner to inspect and accept or reject in the desktop conversation or under 审计与评估 → 运行记录.
 - Scheduled occurrences live in `schedules.sqlite3`; an existing `schedules.json` is imported once and retained as a backup. Interrupted occurrences with unknown effects require review rather than automatic retry.
@@ -57,6 +58,9 @@ administration, and the digital parts of daily life.
 | **Policy-governed autonomy** | Separates observation, inference, preparation, approval, execution, and verification. A prediction is never permission. |
 | **Evidence-backed delivery** | Treats an artifact, external effect, test, receipt, or approval as evidence—not an agent's self-reported confidence. |
 | **Replaceable execution** | Uses independent agent runtimes, connectors, and local automations without letting any one of them own the user's state or authority. |
+| **Owner-controlled model routing** | Keeps one ordered, local-first list of OpenAI-compatible model profiles; escalates only on a retryable failure before visible output and records which profile and attempts answered. No hidden price oracle. |
+| **Visible context ledger** | Splits each turn's context budget into charter, instructions, briefing, memory, skills, history, tools and the user message, and records compaction before/after tokens. |
+| **Subagent handoff ledger** | Completed workers append a bounded record to a per-workspace file under the clone home; later subagents receive it as untrusted background data without a message bus or project-tree pollution. |
 
 ## Where it sits
 
@@ -107,8 +111,11 @@ desktop product from source:
 npm install --ignore-scripts
 npm test
 npm run typecheck
+npm run product:check
 npm run desktop:dev
 ```
+
+For a release claim, run `npm run bench:coding -- release --baseline <file> --run <file>`; it requires an independent holdout and blocks on any per-task regression. See [Release gate](docs/engineering/release-gate.md).
 
 For the complete current path from a user request to verified completion, see
 [Query execution flow](docs/query-execution-flow.md). The opt-in model planner
@@ -117,6 +124,8 @@ The native worker boundary is documented in
 [Local setup](docs/usage/local-setup.md). The architecture, the
 route already walked, and the next phase are in
 [Runtime architecture and route](docs/runtime-architecture-and-route.md).
+The desktop workbench — deliverables, task starters and runtime health — is
+documented in [Workbench](docs/usage/workbench.md).
 
 The first implementation is a local, inspectable trust loop—not a broad autonomous
 assistant. The deterministic adapters remain repeatable for learning and tests; the

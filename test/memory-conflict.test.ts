@@ -48,3 +48,11 @@ test("dedupe keeps the higher-scoring restatement and drops the other", () => {
   ]);
   assert.deepEqual(kept.map((item) => item.id), ["a"]);
 });
+
+test("dedupe prefers the newer correction even when the stale memory scores higher", () => {
+  const kept = dedupeContext([
+    { id: "old", summary: "deploy target is staging", score: 1.2, createdAt: "2026-01-01T00:00:00.000Z" },
+    { id: "new", summary: "correction: deploy target is production", score: 0.8, createdAt: "2026-02-01T00:00:00.000Z" },
+  ]);
+  assert.deepEqual(kept.map((item) => item.id), ["new"]);
+});

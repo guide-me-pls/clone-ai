@@ -125,7 +125,12 @@ and solutions. For release acceptance, use
 dataset. See [manifest.json](manifest.json) for the format. Its `fixture`,
 `reference` and optional `negative` directories are relative to the manifest.
 The dataset owner maintains access, seal or creation dates, and an exposure
-record. The split field records the operator's declaration.
+record. A holdout manifest also carries a `holdout` proof (`kind`, `source`,
+`owner`, `datasetSha256`, `evaluationCohortSha256`, `selectionCutoffMs`, and
+`sealedAtMs` or `window.startMs`, plus `optimizerExposure`); the release gate
+blocks a missing, reused, exposed or stale proof. See
+[holdout/README.md](holdout/README.md) for the frozen 20-task JS/TS slice and
+`docs/engineering/release-gate.md` for the proof contract.
 
 Clowder AI at `e6478174c` describes independent outcome evidence in Eval E3
 and holdout exposure in F267. SWE-bench Pro V2 provides the clean regrade and

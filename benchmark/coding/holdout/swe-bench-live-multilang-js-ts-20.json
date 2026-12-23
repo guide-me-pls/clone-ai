@@ -1,0 +1,293 @@
+{
+  "format": 1,
+  "kind": "external-holdout-slice",
+  "name": "clone-coding-holdout-swe-bench-live-js-ts",
+  "split": "holdout",
+  "datasetSha256": "deb8fc96f476be2238d60eec6df9216f679be3a9368dd75b42dd0f4bfdf90dd8",
+  "createdAt": "2026-12-22T05:46:59Z",
+  "upstream": {
+    "dataset": "SWE-bench-Live/MultiLang",
+    "url": "https://huggingface.co/datasets/SWE-bench-Live/MultiLang",
+    "revision": "53ffb1204a2772b1715ebd04c73b1eb90fdcf070",
+    "license": "MIT",
+    "taskCount": 20,
+    "languages": {
+      "typescript": 10,
+      "javascript": 10
+    },
+    "selection": {
+      "splits": [
+        "ts",
+        "js"
+      ],
+      "createdAtFrom": "2025-07-01T00:00:00Z",
+      "maxFailToPass": 20,
+      "maxPassToPass": 4000,
+      "maxPerRepo": 1,
+      "perLanguage": 10,
+      "order": "created_at descending, then instance_id descending",
+      "notes": "all 20 repos distinct; newest qualifying tasks per language"
+    }
+  },
+  "evaluationCohortSources": [
+    [
+      "benchmark/coding/manifest.json",
+      "63eaef9d9fa1ae61fa285689eea1b7fd1067ce3c2d3da41addafd338183f746f"
+    ],
+    [
+      "benchmark/coding/breadth/manifest.json",
+      "9df2b5562ad6fbcc7e8f67b3f5d8fb41e91b6ed21f1c9688bf1b186ff0182a01"
+    ],
+    [
+      "benchmark/coding/hard/manifest.json",
+      "ee81bcd8dc086e8e015b926ecb6ff18c2430f575cec4aadb9180d926e8139387"
+    ],
+    [
+      "benchmark/coding/extreme/manifest.json",
+      "94067739d200a600f6745e51f33581cafec0dae9971a14d7da11ac834970a9d0"
+    ],
+    [
+      "benchmark/coding/brutal/manifest.json",
+      "78bfe6e7d81e4cd529591cb1b72b3c04fe4bc0eb72dce32e29329183e870bef8"
+    ],
+    [
+      "benchmark/coding/multi/manifest.json",
+      "c4b45e3472f2108c330cb77b6c3b67b121b8d346dff5e74c91f3240cc3c653de"
+    ]
+  ],
+  "holdout": {
+    "kind": "sealed",
+    "source": "SWE-bench-Live/MultiLang@53ffb1204a2772b1715ebd04c73b1eb90fdcf070",
+    "owner": "owner:local",
+    "datasetSha256": "deb8fc96f476be2238d60eec6df9216f679be3a9368dd75b42dd0f4bfdf90dd8",
+    "evaluationCohortSha256": "4b4cda897f12e64d747ed62da7e2d5fe46e1ca88b0cf05f886d6c785bd7e7155",
+    "selectionCutoffMs": 1797922019771,
+    "sealedAtMs": 1797918419771,
+    "optimizerExposure": {
+      "candidateSelection": "not_exposed",
+      "rubricSelection": "not_exposed"
+    }
+  },
+  "tasks": [
+    {
+      "instance_id": "assistant-ui__assistant-ui-3866",
+      "repo": "assistant-ui/assistant-ui",
+      "base_commit": "1680de3832db82df62cdd11b22e76e23295683be",
+      "created_at": "2026-04-20T15:03:37Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.assistant-ui_1776_assistant-ui-3866",
+      "fail_to_pass_count": 7,
+      "pass_to_pass_count": 168,
+      "rowSha256": "f270e6624652b4daa6c0c5995783bedab197a8d001b1c1558301e1278b7e15dd"
+    },
+    {
+      "instance_id": "RooCodeInc__Roo-Code-12135",
+      "repo": "RooCodeInc/Roo-Code",
+      "base_commit": "cb836567180a3ff1da6d082f3178b90c3bd22a70",
+      "created_at": "2026-04-16T18:19:25Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.roocodeinc_1776_roo-code-12135",
+      "fail_to_pass_count": 1,
+      "pass_to_pass_count": 2575,
+      "rowSha256": "7ebfb29e0ab298727e0d0171eb3d12f4d24b0914ba56381c15312638c5a0db7c"
+    },
+    {
+      "instance_id": "wxt-dev__wxt-2267",
+      "repo": "wxt-dev/wxt",
+      "base_commit": "e67bac08687f7b4ccfdef7a9207a3bedd29364f8",
+      "created_at": "2026-04-14T13:51:30Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.wxt-dev_1776_wxt-2267",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 799,
+      "rowSha256": "6c41572cab5b5c25361ad41289e1f220967c29271ee70c0d2744d79d20285303"
+    },
+    {
+      "instance_id": "kepano__defuddle-243",
+      "repo": "kepano/defuddle",
+      "base_commit": "c1c43d6c78c69ae7c1efd77e0bade99c0aca5b26",
+      "created_at": "2026-04-12T01:55:09Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.kepano_1776_defuddle-243",
+      "fail_to_pass_count": 1,
+      "pass_to_pass_count": 239,
+      "rowSha256": "7f43e660698084c95449e8aa9479bb3c36941de5a7bc2133c7d5a1ae7912ba40"
+    },
+    {
+      "instance_id": "TypeCellOS__BlockNote-2629",
+      "repo": "TypeCellOS/BlockNote",
+      "base_commit": "38be5fd2ddab06977a663ac8b5077042a0a5eac7",
+      "created_at": "2026-04-07T08:35:41Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.typecellos_1776_blocknote-2629",
+      "fail_to_pass_count": 3,
+      "pass_to_pass_count": 1148,
+      "rowSha256": "ee816b8ac36a3dbbd4ea1e7c5b85e7126a69befb60ebe3410dbb9bf35c2149a3"
+    },
+    {
+      "instance_id": "ether__etherpad-7445",
+      "repo": "ether/etherpad",
+      "base_commit": "5199319ceaa3466113f8793cf891d1c0756a9929",
+      "created_at": "2026-04-04T00:13:07Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.ether_1776_etherpad-7445",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 1092,
+      "rowSha256": "ced0b11983649334e18a45e6c978952faa824ad1e243ab07662922aca12e4f2e"
+    },
+    {
+      "instance_id": "puppeteer__puppeteer-14826",
+      "repo": "puppeteer/puppeteer",
+      "base_commit": "67f39219a8f1552682ef4a8636460b59150e2e05",
+      "created_at": "2026-04-03T10:32:58Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.puppeteer_1776_puppeteer-14826",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 1223,
+      "rowSha256": "4981bf2ad78fb7e4e9223f3ba6c1597dbcc4ee0106fbf0e0750005606bcdaebd"
+    },
+    {
+      "instance_id": "code-yeongyu__oh-my-openagent-3013",
+      "repo": "code-yeongyu/oh-my-openagent",
+      "base_commit": "941e265aa15281445ee2953aa435a1c4010214a6",
+      "created_at": "2026-04-02T01:40:24Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.code-yeongyu_1776_oh-my-openagent-3013",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 3410,
+      "rowSha256": "75b857583d29be2e29cb841a38d2ce998d236248c779cb83aa400ca507ec8148"
+    },
+    {
+      "instance_id": "mikro-orm__mikro-orm-7464",
+      "repo": "mikro-orm/mikro-orm",
+      "base_commit": "cd0d47d012947e1872877ec97544c104110f3ca6",
+      "created_at": "2026-04-01T11:40:33Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.mikro-orm_1776_mikro-orm-7464",
+      "fail_to_pass_count": 1,
+      "pass_to_pass_count": 608,
+      "rowSha256": "3701a06d71d94d43564c646be063e349fb8bd714b3d7c164b4fbb4b121c9cff0"
+    },
+    {
+      "instance_id": "iOfficeAI__AionUi-1818",
+      "repo": "iOfficeAI/AionUi",
+      "base_commit": "c4ea66cf4648f6f352592ba8ec7a1528a129698d",
+      "created_at": "2026-03-27T23:54:31Z",
+      "language": "typescript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.iofficeai_1776_aionui-1818",
+      "fail_to_pass_count": 18,
+      "pass_to_pass_count": 1742,
+      "rowSha256": "73ed0a468060849c16ab48b8f8ca8ccdad18c34abeabae8407d0684a4902cc4e"
+    },
+    {
+      "instance_id": "notionnext-org__NotionNext-4338",
+      "repo": "notionnext-org/NotionNext",
+      "base_commit": "383f8a1beed96f0cf9ba58c83fb752c64d9ec0d9",
+      "created_at": "2026-07-28T13:19:40Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.notionnext-org_1776_notionnext-4338",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 192,
+      "rowSha256": "25ba56e9beae48b887b4bc03ba03fe33379f9303651649727ba7bff8d73965d8"
+    },
+    {
+      "instance_id": "playcanvas__engine-9066",
+      "repo": "playcanvas/engine",
+      "base_commit": "5159377046e04d99da4edf3435a42ab636e31ac8",
+      "created_at": "2026-07-17T10:37:44Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.playcanvas_1776_engine-9066",
+      "fail_to_pass_count": 4,
+      "pass_to_pass_count": 2087,
+      "rowSha256": "9e88ea0af3ba70281f1b40f22b9085efc0e88c555520033bf4858968701e5672"
+    },
+    {
+      "instance_id": "jsonata-js__jsonata-817",
+      "repo": "jsonata-js/jsonata",
+      "base_commit": "df63a7cd89c0e345ee19ff4710911aba5d78f3b9",
+      "created_at": "2026-07-15T15:35:12Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.jsonata-js_1776_jsonata-817",
+      "fail_to_pass_count": 1,
+      "pass_to_pass_count": 1784,
+      "rowSha256": "d1cb483fd91bedfc1264111c11250b1f852dc027f2aaed3c60eaaffb044ff4b5"
+    },
+    {
+      "instance_id": "reactjs__react-rails-1418",
+      "repo": "reactjs/react-rails",
+      "base_commit": "5e951a563cf85370b77da65e56aa446f0dc55855",
+      "created_at": "2026-04-13T01:11:26Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.reactjs_1776_react-rails-1418",
+      "fail_to_pass_count": 3,
+      "pass_to_pass_count": 55,
+      "rowSha256": "2b232f5309bab4576286132fe1b8220e2d2772cd80de5e25477e789f792f7200"
+    },
+    {
+      "instance_id": "proj4js__proj4js-560",
+      "repo": "proj4js/proj4js",
+      "base_commit": "a1ff79c635899ee06a9ed9436c1228ad1302d944",
+      "created_at": "2026-04-02T18:43:11Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.proj4js_1776_proj4js-560",
+      "fail_to_pass_count": 17,
+      "pass_to_pass_count": 3648,
+      "rowSha256": "27a14ea6ccec4cbe958d2b4aaa0fae116937631460d3c9f49005a5410c153ad9"
+    },
+    {
+      "instance_id": "openai__codex-plugin-cc-83",
+      "repo": "openai/codex-plugin-cc",
+      "base_commit": "8e403f9d4b496b0b0aff50fa3673f889f6a22cb1",
+      "created_at": "2026-04-01T08:09:41Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.openai_1776_codex-plugin-cc-83",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 64,
+      "rowSha256": "54f3454ab284e822e55a39d47c0e3f6b8f1ee75dcfd33c31f59da03cb1f51e86"
+    },
+    {
+      "instance_id": "usebruno__bruno-7620",
+      "repo": "usebruno/bruno",
+      "base_commit": "c7ebe25cd69ad17d4efbeb5af384415534a68b3e",
+      "created_at": "2026-03-30T14:29:47Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.usebruno_1776_bruno-7620",
+      "fail_to_pass_count": 6,
+      "pass_to_pass_count": 3205,
+      "rowSha256": "88c36f0b180e0f5cd060299fed4e13536b62c618a7d24d2e7261c502a692ea8e"
+    },
+    {
+      "instance_id": "haraka__Haraka-3535",
+      "repo": "haraka/Haraka",
+      "base_commit": "37f2d18c2f757f0ad8aff90a984908d5eb109fb0",
+      "created_at": "2026-03-24T00:23:20Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.haraka_1776_haraka-3535",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 358,
+      "rowSha256": "c22bd536470d815b64fb50c859510211bf5ef616bb5aebba853b91af8a8284eb"
+    },
+    {
+      "instance_id": "GladysAssistant__Gladys-2504",
+      "repo": "GladysAssistant/Gladys",
+      "base_commit": "b32900c920e000491c817d33e748f6b57ffa2569",
+      "created_at": "2026-03-23T14:32:01Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.gladysassistant_1776_gladys-2504",
+      "fail_to_pass_count": 2,
+      "pass_to_pass_count": 3386,
+      "rowSha256": "1d5c54e1a15bc74ce6f775bc1d73c40abe9783ec7b5cb05ff041743f2d91ad08"
+    },
+    {
+      "instance_id": "aralroca__next-translate-1259",
+      "repo": "aralroca/next-translate",
+      "base_commit": "f1fbf473b42cf795ae8eb996003222625bfc58ac",
+      "created_at": "2026-03-22T06:21:20Z",
+      "language": "javascript",
+      "docker_image": "starryzhang/sweb.eval.x86_64.aralroca_1776_next-translate-1259",
+      "fail_to_pass_count": 1,
+      "pass_to_pass_count": 146,
+      "rowSha256": "545dba140b1864794974499042571d905660c5bf93b8e8043b03f7b468ee899f"
+    }
+  ]
+}

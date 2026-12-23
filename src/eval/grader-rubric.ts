@@ -142,12 +142,21 @@ export function rubricJudgePrompt(input: RubricJudgeInput): string {
  * 回答变成通过。
  */
 export function parseRubricVerdict(text: string): Verdict | undefined {
-  // Leading and trailing decoration (`**PASS**`, `"FAIL".`) is stripped before and after the first word is taken.
-  // 取第一个词之前先去掉首尾的装饰（`**PASS**`、`"FAIL".`）。
-  const first = text.trim().replace(/^[\s"'`*_]+/, "").split(/[\s.,;:!?，。；：！？]/)[0]?.replace(/[\s"'`*_]+$/, "") ?? "";
-  const word = first.toUpperCase();
-  if (word === "PASS" || first === "通过") return "pass";
-  if (word === "FAIL" || word === "FAILED" || first === "失败" || first === "不通过") return "fail";
+  // Strip leading/trailing decoration and terminal punctuation, then require
+  // the whole remaining text to be one word: trailing prose or a second
+  // verdict makes the answer ambiguous, not a decisive PASS.
+  // 去掉首尾装饰与句末标点后，要求整段文本仍只有一个词：尾随散文或第二个判定
+  // 都会使回答含糊，不能被当成明确的 PASS。
+  const normalized = text.trim()
+    .replace(/^[\s"'`*_]+/, "")
+    .replace(/[\s"'`*_]+$/, "")
+    .replace(/[.,;:!?，。；：！？]+$/, "")
+    .replace(/[\s"'`*_]+$/, "")
+    .trim();
+  if (normalized.length === 0 || /\s/.test(normalized)) return undefined;
+  const word = normalized.toUpperCase();
+  if (word === "PASS" || normalized === "通过") return "pass";
+  if (word === "FAIL" || word === "FAILED" || normalized === "失败" || normalized === "不通过") return "fail";
   return undefined;
 }
 
