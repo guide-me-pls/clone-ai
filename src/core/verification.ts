@@ -30,6 +30,11 @@ export interface FileExpectation {
   minBytes?: number;
 }
 
+/** A requirement is satisfied when every file in at least one branch passes. 至少一个分支内的全部文件通过，才算满足该要求。 */
+export interface FileRequirement {
+  anyOf: FileExpectation[][];
+}
+
 /**
  * True when the words immediately before a path say the file is *not* expected.
  *
@@ -78,120 +83,271 @@ function withoutProjectInstructions(text: string): string {
   }
 }
 
-/**
- * Recognises the file contract hidden in a plan step.
- *
- * Plans are written in prose by a model, so the contract has to be read out of
- * the words the owner and the agent actually use. Ordinary paths with directory
- * separators are extracted, except for URLs, code expressions and uppercase
- * constant directories. A root-level filename also needs an allowed extension
- * and an explicit file-intent word in the same sentence or assertion.
- * `包含` / `contains` phrases become required substrings. A path the sentence
- * explicitly says not to claim is not extracted at all.
- *
- * 识别隐藏在计划步骤里的文件契约。
- *
- * 计划是模型用自然语言写的，因此契约必须从所有者与 Agent 实际使用的措辞中读出来。
- * 带目录分隔符的普通路径可被提取，但排除 URL、代码表达式和全大写常量目录。根级文件名
- * 还必须使用允许的扩展名，且同一句或同一条标准中有明确文件意图词；`包含` / `contains`
- * 之类的表述则变成必须出现的子串。句子明确说"不要声称"的路径完全不提取。
- */
-export function extractFileExpectations(step: PlanStep): FileExpectation[] {
-  const found = new Map<string, FileExpectation>();
-  const rootExtensions = new Set([
-    "md", "markdown", "txt", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs",
-    "json", "jsonl", "yaml", "yml", "toml", "sh", "py", "go", "rs", "java", "kt",
-    "sql", "html", "css", "csv", "xml", "lock",
-  ]);
-  const fileIntent = /\b(?:file|exists|exist|create|write|save|output|update|add)\b|文件|存在|创建|写入|保存|生成|产出|更新/i;
+const ROOT_FILE_EXTENSIONS = new Set([
+  "md", "markdown", "txt", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs",
+  "json", "jsonl", "yaml", "yml", "toml", "sh", "py", "go", "rs", "java", "kt",
+  "sql", "html", "css", "csv", "xml", "lock",
+]);
+const FILE_INTENT = /\b(?:file|exists|exist|create|write|save|output|update|add)\b|文件|存在|创建|写入|保存|生成|产出|更新/i;
+const CONDITIONAL_BRIEF_SENTENCE = /(?:^|[；;，,])\s*(?:若|如果|倘若|如(?!果)|if\b|when\b)|否则|otherwise\b|无法启动|失败时|不可用时/i;
+const TRANSIENT_CONTEXT = /临时|探测|探针|调试|中间产物|中间文件|--dump-dom|--user-data-dir|\btemporary\b|\bscratch\b|\bprobe\b|\bdebug\b/i;
+const NON_DELIVERABLE_PATH = /\.(?:app|framework|bundle|xcworkspace|xcodeproj)(?:\/|$)|^\/(?:Applications|System|Library|usr\/bin|usr\/sbin|usr\/local\/bin|bin|sbin|opt\/homebrew\/bin)(?:\/|$)/i;
+const LIBRARY_NAMES = new Set([
+  "three.js", "vue.js", "next.js", "node.js", "react.js", "d3.js", "express.js",
+  "socket.io", "alpine.js", "nuxt.js", "angular.js", "ember.js", "svelte.js",
+  "phaser.js", "pixi.js", "babylon.js",
+]);
+const TRANSIENT_FILE_STEM = /^(?:probe|tmp|temp|scratch|dump|debug)(?:[-_.][a-z0-9._-]*)?$/i;
+const DIRECT_BEFORE_BARE = /(?:\b(?:create|write|save|update|edit|modify|output|generate|produce|deliver)\b|文件|创建|写入|保存|生成|产出|更新|修改|编辑|输出|交付)\s*[:：]?\s*$/i;
 
-  // The Main Agent's brief is part of the step's contract: a deliverable named
-  // only there is still a file the Kernel must open and check. A subagent
-  // order's brief is scanned too, because the step verifies its orders.
-  // 主 Agent 的简报属于步骤契约：只写在简报里的交付物仍是 Kernel 必须打开检查的文件。
-  // 子 Agent 工作单的简报也要扫描，因为步骤要验证它的工作单。
-  const briefs = [step.workerBrief ?? "", ...(step.subagents ?? []).map((order) => order.workerBrief ?? "")];
-  for (const rawAssertion of [step.instructions, ...briefs, ...step.acceptanceCriteria]) {
-    const assertion = withoutProjectInstructions(rawAssertion);
-    // A period inside a filename is not a sentence boundary.
-    // 文件名中的点不是句子边界。
-    for (const sentence of assertion.split(/\n|(?<=[。！？；])|(?<=[.!?;])(?=\s|$)/)) {
-      const absolute = /(?:^|[\s(（`"'])(\/(?=[A-Za-z0-9._\\-])(?:[A-Za-z0-9._\\-]+(?:[ \t]+[A-Za-z0-9._\\-]+)*\/)*[A-Za-z0-9._\\-]*(?:[ \t]+[A-Za-z0-9._\\-]+)*?\.[A-Za-z0-9]{1,8})(?=[\s)）`"',.，。;；:：]|$)/g;
-      const quoted = /[`"']([^`"'\s]+)[`"']/g;
-      const bare = /(?:^|[\s(（])([A-Za-z0-9._/\\-]+\.[A-Za-z0-9]{1,8})(?=[\s)）,.，。;；:：]|$)/g;
-      // Reserve complete paths even when excluded, so a suffix cannot become a separate promise.
-      // 即使完整路径被排除，也要占用其范围，避免后缀被误认为单独的文件承诺。
-      const occupied: Array<[number, number]> = [];
-      for (const pattern of [absolute, quoted, bare]) {
-        for (const match of sentence.matchAll(pattern)) {
-          const candidate = match[1];
-          if (candidate === undefined) continue;
-          const candidateStart = match.index + match[0].indexOf(candidate);
-          const candidateEnd = candidateStart + candidate.length;
-          if (occupied.some(([start, end]) => candidateStart < end && candidateEnd > start)) continue;
-          occupied.push([candidateStart, candidateEnd]);
-          if (candidate.startsWith("..")) continue;
-          if (!/^[A-Za-z0-9._/\\ -]+\.[A-Za-z0-9]{1,8}$/.test(candidate)) continue;
-          const prefix = sentence.slice(0, candidateStart).replace(/[`"']$/, "");
-          const suffix = sentence.slice(match.index + match[0].length);
-          if (/(?:目录|文件夹|\bdirectory|\bfolder)\s*[:：]?\s*$/i.test(prefix)) continue;
-          if (candidate.startsWith("/")) {
-            const preceding = sentence.slice(0, candidateStart);
-            const delimiter = preceding.at(-1);
-            const lastBefore = preceding.slice(0, -1).at(-1) ?? "";
-            const closesCode = (lastBefore.length > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$".includes(lastBefore))
-              || [")", "]", "}", "`", '"', "'"].includes(lastBefore);
-            if ((delimiter === "`" || delimiter === '"' || delimiter === "'") && closesCode) continue;
-            const absoluteSegments = candidate.split("/").filter(Boolean);
-            const absoluteExtension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
-            if (absoluteSegments.length === 1 && !rootExtensions.has(absoluteExtension)) continue;
-          }
-          // A location searched for clues is context, not a promised file.
-          // 搜索线索的位置是上下文，并非承诺交付的文件。
-          if (/^\s*(?:里|中|内)的线索/.test(suffix)) continue;
-          if (/[A-Za-z_$][\w.$]*\s*\($/.test(prefix) || /^\s*\(/.test(suffix)) continue;
-          // A file the sentence says not to claim is not a deliverable; reading
-          // it as one punishes the plan for being honest.
-          // 句子说不要声称的文件不是交付物；当成交付物等于因诚实而惩罚计划。
-          if (isNegatedPath(sentence, candidateStart)) continue;
-          const segments = candidate.split(/[/\\]/);
-          if (segments.length > 1) {
-            // A dotted non-final segment is usually member access, not a
-            // directory. Keep dot-directories (.github), version-like
-            // directories (v1.2) and absolute/drive paths.
-            // 带点的非末段通常是成员访问而非目录；保留点目录、版本目录和绝对/盘符路径。
-            const windowsDrive = /^[A-Za-z]:$/.test(segments[0] ?? "");
-            if (!isAbsolute(candidate) && !candidate.startsWith("~/") && !windowsDrive) {
-              // A slash-separated list of short dot-prefixed extensions is
-              // prose, not a path. Keep longer dot-directories like .github.
-              // 斜杠分隔的短点前缀扩展名列表是说明文字而非路径；保留 `.github` 等较长点目录。
-              if (segments.every((segment) => /^\.[A-Za-z0-9]{1,5}$/.test(segment))) continue;
-              const suspect = segments.slice(0, -1).some((segment) => segment.includes(".")
-                && !segment.startsWith(".")
-                && !/^v?\d+(?:\.\d+)+$/i.test(segment));
-              if (suspect) continue;
-            }
-            // Only SCREAMING_SNAKE_CASE segments are code constants. A single
-            // uppercase directory such as macOS's `/var/.../T/` is still a real
-            // path and must remain eligible for the workspace boundary check.
-            // 只有 SCREAMING_SNAKE_CASE 段才是代码常量；macOS `/var/.../T/`
-            // 这类单字母大写目录仍是真实路径，必须继续接受工作区边界检查。
-            if (segments.slice(0, -1).some((segment) => segment.includes("_") && /^[A-Z0-9_]+$/.test(segment))) continue;
-          } else {
-            const extension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
-            if (!rootExtensions.has(extension) || !fileIntent.test(sentence)) continue;
-          }
-          if (!found.has(candidate)) found.set(candidate, { path: candidate, mustContain: [] });
+interface CandidateHit {
+  path: string;
+  start: number;
+  end: number;
+  sentenceId: number;
+}
+
+type ExpectationSource = "criteria" | "instructions" | "brief";
+
+function sentenceSegments(text: string): Array<{ text: string; start: number }> {
+  const result: Array<{ text: string; start: number }> = [];
+  const boundary = /\n|(?<=[。！？；])|(?<=[.!?;])(?=\s|$)/g;
+  let cursor = 0;
+  for (const match of text.matchAll(boundary)) {
+    const end = match.index + match[0].length;
+    const segment = text.slice(cursor, end);
+    if (segment.trim().length > 0) result.push({ text: segment, start: cursor });
+    cursor = end;
+  }
+  if (cursor < text.length) {
+    const segment = text.slice(cursor);
+    if (segment.trim().length > 0) result.push({ text: segment, start: cursor });
+  }
+  return result;
+}
+
+function insideCommandCodeSpan(sentence: string, start: number, end: number): boolean {
+  for (const match of sentence.matchAll(/`[^`]+`/g)) {
+    const spanStart = match.index;
+    const spanEnd = spanStart + match[0].length;
+    if (start < spanStart || end > spanEnd) continue;
+    if (/(?:^|\s)--[a-z0-9-]|(?:^|\s)>|(?:\|\||&&|\|)/i.test(match[0])) return true;
+  }
+  return false;
+}
+
+function isNonDeliverableCandidate(
+  candidate: string,
+  sentence: string,
+  prefix: string,
+  suffix: string,
+  start: number,
+  end: number,
+  source: ExpectationSource,
+  quoted: boolean,
+): boolean {
+  const normalized = candidate.replaceAll("\\", "/");
+  if (NON_DELIVERABLE_PATH.test(normalized)) return true;
+  const bare = !candidate.includes("/") && !candidate.includes("\\");
+  if (bare && !quoted) {
+    if (/^\s*(?:r\d+\b|REVISION\b|v\d+(?:\.\d+)*\b|version\b|版本)/i.test(suffix)) return true;
+    if (LIBRARY_NAMES.has(candidate.toLowerCase())) return true;
+    if (candidate.endsWith(".js") && /^[A-Z][A-Za-z0-9_-]*\.js$/.test(candidate) && !DIRECT_BEFORE_BARE.test(prefix)) return true;
+  }
+  if (source === "criteria") return false;
+  if (insideCommandCodeSpan(sentence, start, end)) return true;
+  const lastSegment = normalized.slice(normalized.lastIndexOf("/") + 1);
+  const stem = lastSegment.replace(/\.[^.]+$/, "");
+  if (TRANSIENT_FILE_STEM.test(stem)) return true;
+  if (TRANSIENT_CONTEXT.test(sentence)) return true;
+  return false;
+}
+
+function candidateHits(text: string, source: ExpectationSource): CandidateHit[] {
+  const hits: CandidateHit[] = [];
+  let sentenceId = 0;
+  for (const segment of sentenceSegments(text)) {
+    const sentence = segment.text;
+    sentenceId += 1;
+    if (source !== "criteria" && CONDITIONAL_BRIEF_SENTENCE.test(sentence)) continue;
+    const absolute = /(?:^|[\s、:：,，;；(（`"'])(\/(?=[A-Za-z0-9._\\-])(?:[A-Za-z0-9._\\-]+(?:[ \t]+[A-Za-z0-9._\\-]+)*\/)*[A-Za-z0-9._\\-]*(?:[ \t]+[A-Za-z0-9._\\-]+)*?\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）`"':：;；。]|\.(?=\s|$)|$)/g;
+    const quoted = /[`"']([^`"'\s]+)[`"']/g;
+    const bare = /(?:^|[\s、:：（(])([A-Za-z0-9._/\\-]+\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）:：;；。]|\.(?=\s|$)|$)/g;
+    // Reserve complete paths even when excluded, so a suffix cannot become a separate promise.
+    // 即使完整路径被排除，也要占用其范围，避免后缀被误认为单独的文件承诺。
+    const occupied: Array<[number, number]> = [];
+    for (const [kind, pattern] of [["absolute", absolute], ["quoted", quoted], ["bare", bare]] as const) {
+      for (const match of sentence.matchAll(pattern)) {
+        const candidate = match[1];
+        if (candidate === undefined) continue;
+        const candidateStart = match.index + match[0].indexOf(candidate);
+        const candidateEnd = candidateStart + candidate.length;
+        if (occupied.some(([start, end]) => candidateStart < end && candidateEnd > start)) continue;
+        occupied.push([candidateStart, candidateEnd]);
+        if (candidate.startsWith("..")) continue;
+        if (!/^[A-Za-z0-9._/\\ -]+\.[A-Za-z0-9]{1,8}$/.test(candidate)) continue;
+        const prefix = sentence.slice(0, candidateStart).replace(/[`"']$/, "");
+        const suffix = sentence.slice(match.index + match[0].length);
+        if (/(?:目录|文件夹|\bdirectory|\bfolder)\s*[:：]?\s*$/i.test(prefix)) continue;
+        if (candidate.startsWith("/")) {
+          const preceding = sentence.slice(0, candidateStart);
+          const delimiter = preceding.at(-1);
+          const lastBefore = preceding.slice(0, -1).at(-1) ?? "";
+          const closesCode = (lastBefore.length > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$".includes(lastBefore))
+            || [")", "]", "}", "`", '"', "'"].includes(lastBefore);
+          if ((delimiter === "`" || delimiter === '"' || delimiter === "'") && closesCode) continue;
+          const absoluteSegments = candidate.split("/").filter(Boolean);
+          const absoluteExtension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
+          if (absoluteSegments.length === 1 && !ROOT_FILE_EXTENSIONS.has(absoluteExtension)) continue;
         }
+        // A location searched for clues is context, not a promised file.
+        // 搜索线索的位置是上下文，并非承诺交付的文件。
+        if (/^\s*(?:里|中|内)的线索/.test(suffix)) continue;
+        if (/[A-Za-z_$][\w.$]*\s*\($/.test(prefix) || /^\s*\(/.test(suffix)) continue;
+        // A file the sentence says not to claim is not a deliverable; reading
+        // it as one punishes the plan for being honest.
+        // 句子说不要声称的文件不是交付物；当成交付物等于因诚实而惩罚计划。
+        if (isNegatedPath(sentence, candidateStart)) continue;
+        const segments = candidate.split(/[/\\]/);
+        if (segments.length > 1) {
+          // A dotted non-final segment is usually member access, not a
+          // directory. Keep dot-directories (.github), version-like
+          // directories (v1.2) and absolute/drive paths.
+          // 带点的非末段通常是成员访问而非目录；保留点目录、版本目录和绝对/盘符路径。
+          const windowsDrive = /^[A-Za-z]:$/.test(segments[0] ?? "");
+          if (!isAbsolute(candidate) && !candidate.startsWith("~/") && !windowsDrive) {
+            // A slash-separated list of short dot-prefixed extensions is
+            // prose, not a path. Keep longer dot-directories like .github.
+            // 斜杠分隔的短点前缀扩展名列表是说明文字而非路径；保留 `.github` 等较长点目录。
+            if (segments.every((segment) => /^\.[A-Za-z0-9]{1,5}$/.test(segment))) continue;
+            const suspect = segments.slice(0, -1).some((segment) => segment.includes(".")
+              && !segment.startsWith(".")
+              && !/^v?\d+(?:\.\d+)+$/i.test(segment));
+            if (suspect) continue;
+          }
+          // Only SCREAMING_SNAKE_CASE segments are code constants. A single
+          // uppercase directory such as macOS's `/var/.../T/` is still a real
+          // path and must remain eligible for the workspace boundary check.
+          // 只有 SCREAMING_SNAKE_CASE 段才是代码常量；macOS `/var/.../T/`
+          // 这类单字母大写目录仍是真实路径，必须继续接受工作区边界检查。
+          if (segments.slice(0, -1).some((segment) => segment.includes("_") && /^[A-Z0-9_]+$/.test(segment))) continue;
+        } else {
+          const extension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
+          if (!ROOT_FILE_EXTENSIONS.has(extension) || !FILE_INTENT.test(sentence)) continue;
+        }
+        if (isNonDeliverableCandidate(candidate, sentence, prefix, suffix, candidateStart, candidateEnd, source, kind === "quoted")) continue;
+        hits.push({ path: candidate, start: segment.start + candidateStart, end: segment.start + candidateEnd, sentenceId });
       }
     }
   }
+  return hits;
+}
 
-  // Required substrings apply to the single file a step is about; a step that
-  // writes two files needs explicit per-file criteria, which the Kernel cannot
-  // invent. 必须出现的子串只适用于步骤所针对的那个文件；写两个文件的步骤需要按文件
-  // 分别给出标准，而这不是 Kernel 能替它编出来的。
-  const only = [...found.values()];
+function requirementBranches(criterion: string, hits: CandidateHit[]): FileRequirement {
+  const splitPattern = /(?:[；;]\s*)(?=(?:若|如果|倘若|如(?!果)|if\b|when\b))|(?:[（(]\s*)?(?:(?<![A-Za-z])or\b|或者|或|否则|otherwise\b)/gi;
+  const cuts = [...criterion.matchAll(splitPattern)]
+    .map((match) => match.index)
+    .filter((index) => index > 0)
+    .sort((left, right) => left - right);
+  if (cuts.length === 0) return { anyOf: [hits.map((hit) => ({ path: hit.path, mustContain: [] }))] };
+  const ranges: Array<[number, number]> = [];
+  let cursor = 0;
+  for (const cut of cuts) {
+    ranges.push([cursor, cut]);
+    cursor = cut;
+  }
+  ranges.push([cursor, criterion.length]);
+  const branches: FileExpectation[][] = [];
+  for (const [start, end] of ranges) {
+    const branch = hits.filter((hit) => hit.start >= start && hit.start < end);
+    if (branch.length === 0) continue;
+    branches.push([...new Map(branch.map((hit) => [hit.path, { path: hit.path, mustContain: [] }])).values()]);
+  }
+  return { anyOf: branches.length === 0 ? [[]] : branches };
+}
+
+function parseMinBytes(text: string): number | undefined {
+  const match = /(大于|超过|>|至少|不少于|at\s+least|>=)\s*(\d{2,})\s*(?:字节|bytes?)/i.exec(text);
+  if (match === null) return undefined;
+  const value = Number(match[2]);
+  if (!Number.isFinite(value)) return undefined;
+  return match[1] === "大于" || match[1] === "超过" || match[1] === ">" ? value + 1 : value;
+}
+
+function comparablePath(path: string): string {
+  return path.replaceAll("\\", "/").replace(/^\.\//, "");
+}
+
+function matchesKnownPath(candidate: string, known: readonly string[]): boolean {
+  const normalized = comparablePath(candidate);
+  return known.some((other) => {
+    const target = comparablePath(other);
+    return normalized === target || normalized.endsWith(`/${target}`) || target.endsWith(`/${normalized}`);
+  });
+}
+
+/**
+ * Recognises explicit file contracts and their conditional branches.
+ *
+ * Instructions and briefs are operational prose: temporary probes, command
+ * redirects, executable bundles and library names are not deliverables. Strong
+ * acceptance criteria may declare alternatives, such as a result file or an
+ * honest failure report; each alternative is verified as its own branch.
+ *
+ * 识别显式文件契约及其条件分支。
+ *
+ * 指令与简报是操作说明：临时探针、命令重定向、可执行包与库名不是交付物。明确的验收标准
+ * 可以声明替代分支，例如结果文件或诚实的失败报告；每个分支独立验证。
+ */
+export function extractFileRequirements(step: PlanStep): FileRequirement[] {
+  const criteriaHits = step.acceptanceCriteria.map((criterion) => {
+    const cleaned = withoutProjectInstructions(criterion);
+    return { criterion: cleaned, hits: candidateHits(cleaned, "criteria") };
+  });
+  const criteriaKnown = criteriaHits.flatMap((entry) => entry.hits.map((hit) => hit.path));
+  const requirements: FileRequirement[] = [];
+
+  const addProseRequirements = (text: string, source: ExpectationSource): void => {
+    if (text.trim().length === 0) return;
+    const cleaned = withoutProjectInstructions(text);
+    const hits = candidateHits(cleaned, source).filter((hit) => !matchesKnownPath(hit.path, criteriaKnown));
+    const bySentence = new Map<number, CandidateHit[]>();
+    for (const hit of hits) {
+      const group = bySentence.get(hit.sentenceId) ?? [];
+      group.push(hit);
+      bySentence.set(hit.sentenceId, group);
+    }
+    for (const group of bySentence.values()) {
+      const branch = [...new Map(group.map((hit) => [hit.path, { path: hit.path, mustContain: [] }])).values()];
+      if (branch.length > 0) requirements.push({ anyOf: [branch] });
+    }
+  };
+
+  addProseRequirements(step.instructions, "instructions");
+  for (const brief of [step.workerBrief ?? "", ...(step.subagents ?? []).map((order) => order.workerBrief ?? "")]) {
+    addProseRequirements(brief, "brief");
+  }
+
+  for (const { criterion, hits } of criteriaHits) {
+    if (hits.length === 0) continue;
+    const requirement = requirementBranches(criterion, hits);
+    const minBytes = parseMinBytes(criterion);
+    if (minBytes !== undefined && requirement.anyOf.length > 0) {
+      const mainBranch = requirement.anyOf[0] ?? [];
+      for (const expectation of mainBranch) expectation.minBytes = minBytes;
+    }
+    requirements.push(requirement);
+  }
+
+  const flattened = new Map<string, FileExpectation>();
+  for (const requirement of requirements) {
+    for (const branch of requirement.anyOf) {
+      for (const expectation of branch) {
+        if (!flattened.has(expectation.path)) flattened.set(expectation.path, expectation);
+      }
+    }
+  }
+  const only = [...flattened.values()];
   if (only.length === 1 && only[0] !== undefined) {
     for (const criterion of step.acceptanceCriteria) {
       for (const match of criterion.matchAll(/(?:包含|contains?|includes?|mentions?)\s*[:：]?\s*[`"'"']([^`"'"']{2,80})[`"'"']/gi)) {
@@ -200,7 +356,19 @@ export function extractFileExpectations(step: PlanStep): FileExpectation[] {
       }
     }
   }
-  return only;
+  return requirements;
+}
+
+export function extractFileExpectations(step: PlanStep): FileExpectation[] {
+  const unique = new Map<string, FileExpectation>();
+  for (const requirement of extractFileRequirements(step)) {
+    for (const branch of requirement.anyOf) {
+      for (const expectation of branch) {
+        if (!unique.has(expectation.path)) unique.set(expectation.path, expectation);
+      }
+    }
+  }
+  return [...unique.values()];
 }
 
 /**
@@ -242,12 +410,35 @@ export class EvidenceVerifier implements Verifier {
         }
       }
 
-      const expectations = extractFileExpectations(step);
-      if (expectations.length === 0) continue;
+      const requirements = extractFileRequirements(step);
+      if (requirements.length === 0) continue;
       const roots = this.#rootsForStep(step);
-      for (const expectation of expectations) {
-        const problem = await this.checkFile(expectation, stepEvidence, roots);
-        if (problem !== undefined) failures.push(`${step.title}: ${problem}`);
+      for (const requirement of requirements) {
+        if (requirement.anyOf.length === 0) continue;
+        if (requirement.anyOf.length === 1) {
+          for (const expectation of requirement.anyOf[0] ?? []) {
+            const problem = await this.checkFile(expectation, stepEvidence, roots);
+            if (problem !== undefined) failures.push(`${step.title}: ${problem}`);
+          }
+          continue;
+        }
+        const branchProblems: string[] = [];
+        let satisfied = false;
+        for (const branch of requirement.anyOf) {
+          const problems: string[] = [];
+          for (const expectation of branch) {
+            const problem = await this.checkFile(expectation, stepEvidence, roots);
+            if (problem !== undefined) problems.push(problem);
+          }
+          if (problems.length === 0) {
+            satisfied = true;
+            break;
+          }
+          branchProblems.push(problems.join("; "));
+        }
+        if (!satisfied) {
+          failures.push(`${step.title}: no required file alternative was satisfied (${branchProblems.join(" | ")})`);
+        }
       }
     }
 

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search highlight</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  mark { background: #ffec99; }
+</style>
+</head>
+<body>
+  <main>
+    <input id="query" type="search" placeholder="Search items" />
+    <p id="match-count">0 matches</p>
+    <ul id="results"></ul>
+  </main>
+  <script>
+    const ITEMS = ["Alpha beta alpha", "Beta gamma", "Gamma (a.b) delta", "a+b literal", "Alphabet"];
+    const queryEl = document.getElementById("query");
+    const countEl = document.getElementById("match-count");
+    const list = document.getElementById("results");
+
+    function highlight(text, query) {
+      if (query.length === 0) return { nodes: [document.createTextNode(text)], matches: 0 };
+      const lower = text.toLowerCase();
+      const needle = query.toLowerCase();
+      const nodes = [];
+      let index = 0;
+      let matches = 0;
+      for (;;) {
+        const at = lower.indexOf(needle, index);
+        if (at < 0) break;
+        if (at > index) nodes.push(document.createTextNode(text.slice(index, at)));
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(at, at + needle.length);
+        nodes.push(mark);
+        matches += 1;
+        index = at + needle.length;
+      }
+      if (index < text.length) nodes.push(document.createTextNode(text.slice(index)));
+      return { nodes, matches };
+    }
+
+    function render() {
+      const query = queryEl.value;
+      list.textContent = "";
+      let total = 0;
+      for (const text of ITEMS) {
+        const { nodes, matches } = highlight(text, query);
+        if (query.length > 0 && matches === 0) continue;
+        total += matches;
+        const item = document.createElement("li");
+        item.append(...nodes);
+        list.appendChild(item);
+      }
+      countEl.textContent = `${total} matches`;
+    }
+
+    queryEl.addEventListener("input", render);
+    render();
+  </script>
+</body>
+</html>

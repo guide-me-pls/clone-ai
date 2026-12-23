@@ -12,7 +12,7 @@ import {
   type Run,
   type WorkPlan,
 } from "../src/core/contracts.ts";
-import { CompositeVerifier, createDefaultVerifier, EvidenceVerifier, extractFileExpectations } from "../src/core/verification.ts";
+import { CompositeVerifier, createDefaultVerifier, EvidenceVerifier, extractFileExpectations, extractFileRequirements } from "../src/core/verification.ts";
 import { DiffFileVerifier, TestCommandVerifier, mentionsTests } from "../src/core/verifier-plugins.ts";
 import { JsonlJournalStore } from "../src/core/journal.ts";
 import { DefaultPolicyEngine } from "../src/core/policy.ts";
@@ -197,6 +197,85 @@ test("a slash after a closing code span is not an absolute file path", () => {
     "/tmp/report.md",
     "/README.md",
   ]);
+});
+
+test("browser probes, libraries and app bundles are not promises, and conditional criteria are branches", async (t) => {
+  const workspace = await tempDir(t, "clone-ai-browser-plan-");
+  await mkdir(join(workspace, "src"), { recursive: true });
+  await mkdir(join(workspace, "vendor"), { recursive: true });
+  await writeFile(join(workspace, "index.html"), "<html></html>\n");
+  await writeFile(join(workspace, "src", "main.js"), "export const selftest = true;\n");
+  await writeFile(join(workspace, "vendor", "three.module.js"), "export const three = true;\n");
+  await writeFile(join(workspace, "README.md"), "# demo\n");
+  await writeFile(join(workspace, "CHANGELOG.md"), "notes\n");
+  await writeFile(join(workspace, "interaction-validation.txt"), "1920×1080 hallHeightRatio\n");
+  const step: PlanStep = {
+    id: "browser-verify",
+    title: "浏览器实测",
+    risk: "reversible_write",
+    instructions: `在 ${workspace} 中给 src/main.js 加 ?selftest=1 自检，用系统 Chrome 无头模式跑出 verify/selftest.json 与三张 1920×1080 截图；若占比 <25%，只调整初始相机参数并重测；用实测数据更新 interaction-validation.txt 和 README.md。浏览器确实无法启动时只写 verify/report.txt 的真实错误，不伪造结果。`,
+    workerBrief: [
+      "目标：给离线故宫 Three.js 页面补上真实浏览器验收。",
+      "本机有 /Applications/Google Chrome.app；先截一个 data: 页面到 verify/probe.png，确认 Chrome 能启动。",
+      "运行命令：`\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --headless=new --dump-dom \"file:///tmp/index.html\" > \"/tmp/verify/dump.html\"`。",
+      "交付文件：index.html、src/main.js、vendor/three.module.js（本地 Three.js REVISION 170，只读，绝对不要改）、README.md、CHANGELOG.md。",
+    ].join("\n"),
+    acceptanceCriteria: [
+      `${workspace}/verify/selftest.json 存在；若浏览器无法启动，则 verify/report.txt 存在并记录确切命令与错误。`,
+      `${workspace}/verify/front-1920.png、verify/side-45-1920.png、verify/top-1920.png 均存在且每个大于 30000 字节（或在 verify/report.txt 中说明未生成的原因）。`,
+      `${workspace}/interaction-validation.txt 含本次实测的 hallHeightRatio 数值。`,
+      `${workspace}/src/main.js 含 selftest 分支。`,
+      `${workspace}/README.md 已更新。`,
+    ],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  for (const forbidden of ["Three.js", "/Applications/Google Chrome.app", "verify/probe.png", "verify/dump.html", "dump.html"]) {
+    assert.ok(!paths.includes(forbidden), `${forbidden} must not be a promised file`);
+  }
+  const requirements = extractFileRequirements(step);
+  const alternatives = requirements.filter((requirement) => requirement.anyOf.length > 1);
+  assert.equal(alternatives.length, 2);
+  assert.equal(alternatives[0]?.anyOf.every((branch) => branch.length === 1), true);
+  assert.equal(alternatives[1]?.anyOf[0]?.length, 3);
+  assert.equal(alternatives[1]?.anyOf[0]?.[0]?.minBytes, 30001);
+
+  const evidence: Evidence[] = [{
+    id: "ev",
+    runId: "run-1",
+    stepId: step.id,
+    kind: "observation",
+    summary: "Browser verification attempted.",
+    createdAt: new Date().toISOString(),
+  }];
+  const verifier = new EvidenceVerifier({ workspacePath: workspace });
+  const input = { run: run(), plan: planFor([step]), evidence };
+  const missing = await verifier.verify(input);
+  assert.equal(missing.passed, false);
+  assert.match(missing.summary, /no required file alternative/);
+  assert.match(missing.summary, /verify\/selftest\.json/);
+  assert.match(missing.summary, /verify\/front-1920\.png/);
+  assert.doesNotMatch(missing.summary, /Three\.js|Chrome\.app|probe\.png|dump\.html/);
+
+  await mkdir(join(workspace, "verify"), { recursive: true });
+  await writeFile(join(workspace, "verify", "report.txt"), "Chrome failed to start with exit 71.\n");
+  const fallback = await verifier.verify(input);
+  assert.equal(fallback.passed, true, fallback.summary);
+
+  await rm(join(workspace, "verify"), { recursive: true, force: true });
+  await mkdir(join(workspace, "verify"), { recursive: true });
+  await writeFile(join(workspace, "verify", "selftest.json"), "{}\n");
+  for (const name of ["front-1920.png", "side-45-1920.png", "top-1920.png"]) {
+    await writeFile(join(workspace, "verify", name), "tiny");
+  }
+  const tooSmall = await verifier.verify(input);
+  assert.equal(tooSmall.passed, false);
+  assert.match(tooSmall.summary, /shorter than the required 30001 bytes/);
+
+  for (const name of ["front-1920.png", "side-45-1920.png", "top-1920.png"]) {
+    await writeFile(join(workspace, "verify", name), "x".repeat(30001));
+  }
+  const complete = await verifier.verify(input);
+  assert.equal(complete.passed, true, complete.summary);
 });
 
 test("a step that expects a test run still needs test evidence", () => {

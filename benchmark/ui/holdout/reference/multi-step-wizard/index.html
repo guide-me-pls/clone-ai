@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signup wizard</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  .step[hidden], #summary[hidden], #done-message[hidden] { display: none; }
+  #step-error { color: #b00020; min-height: 1.2em; }
+</style>
+</head>
+<body>
+  <main>
+    <p id="step-indicator">Step 1 of 3</p>
+    <p id="step-error" role="alert"></p>
+    <section class="step" data-step="1">
+      <label for="full-name">Full name</label>
+      <input id="full-name" type="text" />
+      <button type="button" id="next-1">Next</button>
+    </section>
+    <section class="step" data-step="2" hidden>
+      <label for="email">Email</label>
+      <input id="email" type="email" />
+      <button type="button" id="back-2">Back</button>
+      <button type="button" id="next-2">Next</button>
+    </section>
+    <section class="step" data-step="3" hidden>
+      <button type="button" id="back-3">Back</button>
+      <button type="button" id="submit">Finish</button>
+    </section>
+    <p id="summary" hidden></p>
+    <p id="done-message" hidden>All set</p>
+  </main>
+  <script>
+    const steps = [...document.querySelectorAll(".step")];
+    const indicator = document.getElementById("step-indicator");
+    const error = document.getElementById("step-error");
+    const nameInput = document.getElementById("full-name");
+    const emailInput = document.getElementById("email");
+    const summary = document.getElementById("summary");
+    const done = document.getElementById("done-message");
+    let current = 1;
+
+    function show(step) {
+      current = step;
+      for (const element of steps) element.hidden = Number(element.dataset.step) !== step;
+      indicator.textContent = `Step ${step} of 3`;
+    }
+
+    function advance() {
+      error.textContent = "";
+      show(current + 1);
+    }
+
+    document.getElementById("next-1").addEventListener("click", () => {
+      if (nameInput.value.trim().length === 0) {
+        error.textContent = "Enter your full name.";
+        return;
+      }
+      advance();
+    });
+    document.getElementById("next-2").addEventListener("click", () => {
+      if (!emailInput.value.includes("@")) {
+        error.textContent = "Enter a valid email address.";
+        return;
+      }
+      advance();
+    });
+    document.getElementById("back-2").addEventListener("click", () => show(1));
+    document.getElementById("back-3").addEventListener("click", () => show(2));
+    document.getElementById("submit").addEventListener("click", () => {
+      for (const element of steps) element.hidden = true;
+      summary.textContent = `Name: ${nameInput.value.trim()}; Email: ${emailInput.value.trim()}`;
+      summary.hidden = false;
+      done.hidden = false;
+    });
+  </script>
+</body>
+</html>

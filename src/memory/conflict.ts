@@ -116,7 +116,7 @@ export function findConflicts(memories: readonly ConflictSubject[]): ConflictPai
  * scored higher (ties go to the later one, which is the newer memory).
  * 丢弃后出现却只是复述前一条的候选，保留分数更高的一条（平分时取较新的那条）。
  */
-export function dedupeContext<T extends { id: string; summary: string; score: number }>(candidates: readonly T[]): T[] {
+export function dedupeContext<T extends { id: string; summary: string; score: number; createdAt?: string }>(candidates: readonly T[]): T[] {
   const kept: T[] = [];
   for (const candidate of candidates) {
     const duplicateIndex = kept.findIndex((item) => summarySimilarity(item.summary, candidate.summary) >= NEAR_DUPLICATE);
@@ -124,7 +124,12 @@ export function dedupeContext<T extends { id: string; summary: string; score: nu
       kept.push(candidate);
       continue;
     }
-    if (candidate.score > kept[duplicateIndex]!.score) kept[duplicateIndex] = candidate;
+    const current = kept[duplicateIndex]!;
+    const candidateIsNewer = candidate.createdAt !== undefined && current.createdAt !== undefined
+      && Date.parse(candidate.createdAt) > Date.parse(current.createdAt);
+    if (candidateIsNewer || (candidate.createdAt === current.createdAt && candidate.score > current.score)) {
+      kept[duplicateIndex] = candidate;
+    }
   }
   return kept;
 }
@@ -147,7 +152,7 @@ export function dedupeContext<T extends { id: string; summary: string; score: nu
  * 存在时，同类型、共享任一实词的较旧记忆会从**上下文**中丢弃（而非归档）：丢错的代价是某一轮少一条事实，
  * 归档错的代价是所有者要自己纠正。
  */
-const SUPERSEDE_MARKERS = /改成|改为|改用|改到|换成|不再|取消|推迟|提前|instead of|changed to|moved to|no longer/i;
+const SUPERSEDE_MARKERS = /改成|改为|改用|改到|换成|更正|纠正|重命名|废弃|退役|取代|替换|不再|取消|推迟|提前|instead of|changed to|moved to|no longer|correction|corrected|renamed|obsolete|retired|superseded|replaced/i;
 
 /** Function words that carry no subject; sharing only these is not a shared subject. 不承载主题的虚词；只共享这些不算共享主题。 */
 const FUNCTION_WORDS = new Set([

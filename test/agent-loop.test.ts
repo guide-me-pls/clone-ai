@@ -101,6 +101,29 @@ test("a final answer completes the turn and streams deltas", async () => {
   assert.equal(result.rounds, 1);
 });
 
+test("the loop preserves the provider's measured first-token latency", async () => {
+  const events: AgentLoopEvent[] = [];
+  const model: AgentModel = {
+    async complete() {
+      return {
+        content: "hello",
+        toolCalls: [],
+        firstTokenMs: 137,
+        usage: { totalTokens: 12, modelCalls: 1 },
+      };
+    },
+  };
+  const result = await runAgentLoop({
+    model,
+    tools: [],
+    messages: [userMessage("hi")],
+    onEvent: (event) => { events.push(event); },
+  });
+  assert.equal(result.firstTokenMs, 137);
+  const completed = events.find((event) => event.type === "model_call_completed");
+  assert.equal(completed?.type === "model_call_completed" ? completed.firstTokenMs : undefined, 137);
+});
+
 test("tool calls continue the turn and results stay paired", async () => {
   const requests: AgentModelRequest[] = [];
   const model = scriptedModel([
@@ -463,6 +486,49 @@ test("a post-tool hook sees the result and cannot break the turn", async () => {
   });
   assert.equal(result.terminalReason, "completed");
   assert.deepEqual(observed, ["content"]);
+});
+
+test("queued owner follow-ups are appended before the next model call", async () => {
+  const requests: AgentModelRequest[] = [];
+  let drained = false;
+  const result = await runAgentLoop({
+    model: scriptedModel([{ content: "done", toolCalls: [] }], requests),
+    tools: [],
+    messages: [userMessage("start")],
+    drainQueuedInput: () => {
+      if (drained) return [];
+      drained = true;
+      return ["use the staging bucket instead"];
+    },
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.ok(requests[0]!.messages.some((message) =>
+    message.role === "user" && message.content === "use the staging bucket instead"));
+});
+
+test("a follow-up that arrives during the final answer gets one more model boundary", async () => {
+  const requests: AgentModelRequest[] = [];
+  let calls = 0;
+  let drains = 0;
+  const result = await runAgentLoop({
+    model: {
+      async complete(request) {
+        requests.push(request);
+        calls += 1;
+        return { content: calls === 1 ? "old answer" : "corrected answer", toolCalls: [] };
+      },
+    },
+    tools: [],
+    messages: [userMessage("start")],
+    drainQueuedInput: () => {
+      drains += 1;
+      return drains === 2 ? ["actually use the staging bucket"] : [];
+    },
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.reply, "corrected answer");
+  assert.ok(requests[1]!.messages.some((message) =>
+    message.role === "user" && message.content === "actually use the staging bucket"));
 });
 
 test("a malformed tool call becomes a tool error the model can correct", async () => {

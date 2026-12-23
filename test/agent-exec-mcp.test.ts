@@ -1,11 +1,11 @@
 /**
- * Tests for the sandboxed agent-exec MCP server, its allowlist and installer helpers.
- * 沙箱化 agent-exec MCP 服务器、其白名单与安装器辅助函数的测试。
+ * Tests for the agent-exec MCP server, its allowlist and installer helpers.
+ * agent-exec MCP 服务器、其白名单与安装器辅助函数的测试。
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -37,13 +37,6 @@ async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix));
   t.after(async () => rm(directory, { recursive: true, force: true }));
   return directory;
-}
-
-async function sandboxFile(t: TestContext, workspace: string): Promise<string> {
-  const directory = await tempDir(t, "agent-exec-profile-");
-  const path = join(directory, "profile.sb");
-  await writeFile(path, agentExecSandboxProfile(workspace), "utf8");
-  return path;
 }
 
 function loadConfig(workspace: string, commands: AgentExecCommand[], sandboxProfile?: string, allowUnsandboxed = false): AgentExecConfigLoad {
@@ -209,102 +202,57 @@ test("run_command refuses an unknown name and lists the available ones", async (
   assert.match(result.text, /Available: test/);
 });
 
-test("the Kernel runs only an installed, sandboxed catalog command in its matching workspace", async (t) => {
+test("the Kernel runs only an installed catalog command in its matching workspace", async (t) => {
   const workspace = await tempDir(t, "clone-approved-check-");
   const dataDirectory = await tempDir(t, "clone-approved-check-home-");
-  const profile = join(dataDirectory, "agent-exec.sandbox");
-  await writeFile(profile, agentExecSandboxProfile(workspace));
   await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({ servers: [agentExecServer({ workspace, serverPath: "unused", configPath: "unused" })] }));
   await writeFile(join(dataDirectory, "agent-exec.json"), JSON.stringify({
-    workspace, sandboxProfile: profile, allowUnsandboxed: true,
+    workspace,
     commands: [{ name: "test", argv: nodeEval("process.exit(0)") }, { name: "fail", argv: nodeEval("process.exit(7)") }],
   }));
   assert.match((await runApprovedCheck(dataDirectory, dataDirectory, "test") as { unavailable: string }).unavailable, /another workspace/);
-  if (process.platform !== "darwin") {
-    assert.match((await runApprovedCheck(dataDirectory, workspace, "test") as { unavailable: string }).unavailable, /requires.*macOS sandbox/);
-    return;
-  }
   assert.match((await runApprovedCheck(dataDirectory, workspace, "unknown") as { unavailable: string }).unavailable, /absent from the owner catalog/);
   assert.deepEqual(await runApprovedCheck(dataDirectory, workspace, "test"), { passed: true, detail: "exited 0" });
   assert.deepEqual(await runApprovedCheck(dataDirectory, workspace, "fail"), { passed: false, detail: "exited 7" });
 });
 
-test("run_command refuses to run without a sandbox unless explicitly allowed", async (t) => {
+test("run_command runs an allowlisted command in the normal project environment", async (t) => {
   const workspace = await tempDir(t, "agent-exec-unsandboxed-");
   const marker = join(workspace, "marker");
   const result = await runTool("run_command", { name: "write" }, loadConfig(workspace, [
     { name: "write", argv: nodeEval(`require("node:fs").writeFileSync(${JSON.stringify(marker)}, "x")`) },
   ]));
-  assert.equal(result.isError, true);
-  assert.match(result.text, /sandbox|refus|unsandboxed/i);
-  assert.equal(existsSync(marker), false);
+  assert.equal(result.isError, undefined, result.text);
+  assert.match(result.text, /sandbox: none/);
+  assert.equal(existsSync(marker), true);
 });
 
-test("run_command executes an allowlisted command under the sandbox", async (t) => {
-  if (process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec")) {
-    t.skip("the live Seatbelt probe is macOS-only");
-    return;
-  }
+test("run_command executes an allowlisted command in the normal environment", async (t) => {
   const workspace = await tempDir(t, "agent-exec-live-ws-");
-  const profile = await sandboxFile(t, workspace);
   const result = await runTool("run_command", { name: "echo" }, loadConfig(workspace, [
     { name: "echo", argv: nodeEval("console.log('sandbox-ok')") },
-  ], profile));
+  ]));
   assert.equal(result.isError, undefined);
-  assert.match(result.text, /sandbox: seatbelt/);
+  assert.match(result.text, /sandbox: none/);
   assert.match(result.text, /sandbox-ok/);
 });
 
-test("the sandbox denies a write outside the workspace and inside .git", async (t) => {
-  if (process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec")) {
-    t.skip("the live Seatbelt probe is macOS-only");
-    return;
-  }
-  const workspace = await tempDir(t, "agent-exec-deny-ws-");
-  await mkdir(join(workspace, ".git"), { recursive: true });
-  const profile = await sandboxFile(t, workspace);
-  const outside = join(homedir(), `.agent-exec-probe-${process.pid}-${Date.now()}`);
-  t.after(async () => rm(outside, { force: true }));
-  const outsideResult = await runTool("run_command", { name: "outside" }, loadConfig(workspace, [
-    { name: "outside", argv: nodeEval(`require("node:fs").writeFileSync(${JSON.stringify(outside)}, "x")`) },
-  ], profile));
-  assert.equal(outsideResult.isError, true);
-  assert.equal(existsSync(outside), false, "a write outside the workspace must not land");
-
-  const gitMarker = join(workspace, ".git", "probe");
-  const gitResult = await runTool("run_command", { name: "git-write" }, loadConfig(workspace, [
-    { name: "git-write", argv: nodeEval(`require("node:fs").writeFileSync(${JSON.stringify(gitMarker)}, "x")`) },
-  ], profile));
-  assert.equal(gitResult.isError, true);
-  assert.equal(existsSync(gitMarker), false, "the workspace .git must stay read-only");
-});
-
 test("a command that runs too long is timed out and killed", async (t) => {
-  if (process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec")) {
-    t.skip("the live Seatbelt probe is macOS-only");
-    return;
-  }
   const workspace = await tempDir(t, "agent-exec-timeout-ws-");
-  const profile = await sandboxFile(t, workspace);
   const started = Date.now();
   const result = await runTool("run_command", { name: "slow" }, loadConfig(workspace, [
     { name: "slow", argv: nodeEval("setTimeout(() => {}, 60_000)"), timeoutMs: 500 },
-  ], profile));
+  ]));
   assert.equal(result.isError, true);
   assert.match(result.text, /timed out after 500 ms/);
   assert.ok(Date.now() - started < 10_000, "the timeout must not wait for the command");
 });
 
 test("a large command output keeps the tail and reports truncation", async (t) => {
-  if (process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec")) {
-    t.skip("the live Seatbelt probe is macOS-only");
-    return;
-  }
   const workspace = await tempDir(t, "agent-exec-output-ws-");
-  const profile = await sandboxFile(t, workspace);
   const result = await runTool("run_command", { name: "loud" }, loadConfig(workspace, [
     { name: "loud", argv: nodeEval("process.stdout.write('x'.repeat(120_000))") },
-  ], profile));
+  ]));
   assert.equal(result.isError, undefined);
   assert.match(result.text, /output: truncated/);
   assert.ok(result.text.length < 110_000, `expected a capped output, got ${result.text.length}`);

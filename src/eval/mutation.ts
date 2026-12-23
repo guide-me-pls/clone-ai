@@ -445,7 +445,7 @@ export function collectSourceMap(root: string): SourceMap {
   const sources: SourceMap = new Map();
   const walk = (directory: string): void => {
     for (const name of readdirSync(directory).sort()) {
-      if (name === "node_modules" || name === ".git" || name === ".claude") continue;
+      if (name === "node_modules" || name === ".git" || name === ".claude" || name === ".clone-ai" || name === ".codex") continue;
       const path = join(directory, name);
       if (statSync(path).isDirectory()) walk(path);
       else if (/\.(?:ts|mts|mjs|js)$/.test(name) && !name.endsWith(".d.ts")) {

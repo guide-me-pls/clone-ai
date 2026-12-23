@@ -150,3 +150,88 @@ test("the char estimate covers text, images, and tool arguments", () => {
   ];
   assert.ok(estimateChars(messages) >= 5 + 26 + 9 + 12);
 });
+
+test("compaction records changed files and failed checks in a working state", () => {
+  const messages: AgentMessage[] = [
+    { role: "system", content: "system" },
+    { role: "user", content: "Fix the payment parser" },
+    { role: "assistant", content: null, toolCalls: [{ id: "w1", name: "write_file", arguments: JSON.stringify({ path: "src/payment.ts", content: "export const ok = false;\n" }) }] },
+    { role: "tool", toolCallId: "w1", content: "Wrote src/payment.ts." },
+    { role: "assistant", content: null, toolCalls: [{ id: "t1", name: "run_tests", arguments: JSON.stringify({ paths: ["test/payment.test.ts"] }) }] },
+    { role: "tool", toolCallId: "t1", content: "node --test test/payment.test.ts\nexit 1\n2 tests failed" },
+    { role: "user", content: "Keep the public API stable." },
+    { role: "assistant", content: "Still working." },
+  ];
+  const outcome = compactTranscript(messages, { estimatedTokens: 200, keepTailTokens: 1, summaryChars: 1_200 });
+
+  assert.match(outcome.summary, /Working state \(deterministic/);
+  assert.match(outcome.summary, /src\/payment\.ts/);
+  assert.match(outcome.summary, /run_tests\(test\/payment\.test\.ts\)/);
+  assert.match(outcome.summary, /2 tests failed/);
+  assert.match(outcome.summary, /Keep the public API stable\./);
+  assert.ok(outcome.summary.length <= COMPACTION_PREAMBLE.length + 1_200 + 2);
+});
+
+test("working state survives a second compaction and a newer write clears stale failures", () => {
+  const first: AgentMessage[] = [
+    { role: "system", content: "system" },
+    { role: "user", content: "Fix the payment parser" },
+    { role: "assistant", content: null, toolCalls: [{ id: "w1", name: "edit_file", arguments: JSON.stringify({ path: "src/payment.ts", old_text: "a", new_text: "b" }) }] },
+    { role: "tool", toolCallId: "w1", content: "Edited src/payment.ts." },
+    { role: "assistant", content: null, toolCalls: [{ id: "t1", name: "run_check", arguments: JSON.stringify({ name: "unit" }) }] },
+    { role: "tool", toolCallId: "t1", content: "unit: 1 failed\nexit 1" },
+    { role: "assistant", content: "Continuing." },
+  ];
+  const firstOutcome = compactTranscript(first, { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 900 });
+  assert.match(firstOutcome.summary, /src\/payment\.ts/);
+  assert.match(firstOutcome.summary, /run_check\(unit\)/);
+  const filler: AgentMessage[] = [];
+  for (let index = 0; index < 12; index += 1) {
+    filler.push({ role: "user", content: `filler ${index} ${"z".repeat(300)}` });
+    filler.push({ role: "assistant", content: `acknowledged ${index} ${"y".repeat(300)}` });
+  }
+  const secondOutcome = compactTranscript([...firstOutcome.messages, ...filler, { role: "assistant", content: "latest" }], {
+    estimatedTokens: 100,
+    keepTailTokens: 1,
+    summaryChars: 900,
+  });
+  assert.match(secondOutcome.summary, /Working state \(deterministic/);
+  assert.match(secondOutcome.summary, /src\/payment\.ts/);
+  assert.match(secondOutcome.summary, /run_check\(unit\)/);
+
+  const afterWrite = compactTranscript([
+    ...secondOutcome.messages,
+    { role: "assistant", content: null, toolCalls: [{ id: "w2", name: "write_file", arguments: JSON.stringify({ path: "src/other.ts", content: "export {};\n" }) }] },
+    { role: "tool", toolCallId: "w2", content: "Wrote src/other.ts." },
+    { role: "assistant", content: "Done." },
+  ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 900 });
+  assert.doesNotMatch(afterWrite.summary, /run_check\(unit\)/);
+  assert.match(afterWrite.summary, /src\/other\.ts/);
+});
+
+test("a passing check replaces an earlier failure in the working state", () => {
+  const outcome = compactTranscript([
+    { role: "system", content: "system" },
+    { role: "user", content: "Make the check pass" },
+    { role: "assistant", content: null, toolCalls: [{ id: "t1", name: "run_tests", arguments: JSON.stringify({ paths: ["test/a.test.ts"] }) }] },
+    { role: "tool", toolCallId: "t1", content: "exit 1\n1 failed" },
+    { role: "assistant", content: null, toolCalls: [{ id: "t2", name: "run_tests", arguments: JSON.stringify({ paths: ["test/a.test.ts"] }) }] },
+    { role: "tool", toolCallId: "t2", content: "exit 0\n0 failed" },
+    { role: "assistant", content: "Done." },
+  ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 900 });
+  assert.doesNotMatch(outcome.summary, /Failed checks:/);
+});
+
+test("working state is trimmed when summaryChars is tight", () => {
+  const outcome = compactTranscript([
+    { role: "system", content: "system" },
+    { role: "user", content: `Fix ${"the payment parser ".repeat(20)}` },
+    { role: "assistant", content: null, toolCalls: [{ id: "w1", name: "write_file", arguments: JSON.stringify({ path: `src/${"very-long-".repeat(10)}file.ts`, content: "x" }) }] },
+    { role: "tool", toolCallId: "w1", content: "Wrote." },
+    { role: "assistant", content: null, toolCalls: [{ id: "t1", name: "run_tests", arguments: JSON.stringify({ paths: ["test/a.test.ts"] }) }] },
+    { role: "tool", toolCallId: "t1", content: `exit 1\n${"failure ".repeat(80)}` },
+    { role: "assistant", content: "Done." },
+  ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 200 });
+  assert.ok(outcome.summary.length <= COMPACTION_PREAMBLE.length + 200 + 2);
+  assert.ok(outcome.summary.length > 0);
+});

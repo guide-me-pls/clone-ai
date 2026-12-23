@@ -6,6 +6,1182 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-17 — A timeout is a limit of the harness, not a wrong answer
+
+**Decision.** `bench:coding` keeps a timeout in the pass-rate denominator —
+removing it would let a slow run improve by shrinking what it is measured
+against — but a timeout stops being invisible. `summarize` reports
+`timeoutRate`; the run prints the time limit it used and how many trials hit
+it; and `compareCodingRuns` refuses to gate when either side has a timeout,
+naming the tasks, the limit and the count. The record stays readable and
+quotable as a signal.
+
+**Evidence.** The committed records already contain the confusion.
+`benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json`
+(DeepSeek, `high`, limit 120,000 ms) has one trial at **120,749 ms** recorded
+as `timeout`. `benchmark/results/coding/coding-breadth-baseline-2026-12-14.json`
+(limit 180,000 ms) has **3 timeouts of 50** with `p90Ms` 114,771, and its
+0.84 `pass@1` counts those three as unresolved, exactly like wrong code. A
+calibration of MiniMax-M4 at `max` effort on five tasks resolved 5 of 5 with a
+slowest trial of 85.8 s and 4.4–9.5 s per request, so the limit is not
+obviously too small — but five samples cannot bound a tail, and a trial 4 ms
+under the limit on one day is over it on another.
+
+**Alternatives rejected.** (a) Dropping timeouts from `evaluated`. A run that
+timed out half its tasks would look better because its denominator shrank.
+(b) Leaving it invisible and explaining it in prose. The number that gets
+quoted is `pass@1`; a 0.84 with three hidden timeouts reads as capability.
+(c) Refusing to write a record that contains a timeout. That throws away the
+evidence a later reader needs. (d) Raising the default limit. The limit is
+already in `protocol.timeoutMs` and a differing protocol is refused; what was
+missing is that the report never said which limit it used.
+
+**Cost and guards.** An existing baseline that contains a timeout can no
+longer gate a change: the owner has to raise the limit and rerun to get a
+gating baseline. That is intended — a timeout-limited baseline understates
+capability, so gating on it would hide exactly the thing a model change is
+supposed to show.
+
+**Reversal condition.** Reverse it if timeouts become the dominant failure
+mode and refusing to gate blocks all progress — then compare a timeout rate
+with its own threshold instead of refusing any timeout outright.
+
+## 2026-12-17 — A run record is comparable only with the same model and sampling
+
+**Decision.** `compatibilityReasons` refuses a baseline whose `model`,
+`effort`, `temperature` or `seed` differ from the run's, with the same exit 2
+the task-set rule already produces. A record that predates one of these fields
+is refused as a baseline rather than compared with a missing value. A new
+`--allow-different-model` flag on `bench:compare` and `bench:main` names the
+one intended use — measuring one model against another — and prints both
+models above the table, so a cross-model difference can never be read as a
+regression of the same system. `bench:coding` already refuses a differing
+protocol and keeps doing so.
+
+**Evidence.** `benchmark/compare.ts` and `benchmark/run-record.ts` checked
+`taskSetVersion`, `repeat` and the task ids only. The committed records under
+`benchmark/results/` carry a model per file — `deepseek/deepseek-v4.1-flash`
+in 20 of them, `my-provider/deepseek/deepseek-v4.1-flash` in 3, one
+`Qwen/Qwen3-0.6B`, one `anthropic/claude-sonnet-5-5` — and the same task set
+has been run on several of them. Comparing a record from one model with a
+record from another therefore returned a paired difference and a decision
+over two different systems, and the report printed both model ids in a line
+that reads like a provenance note rather than a warning. The owner's next
+evaluation model is `my-provider/minimax/MiniMax-M4` at `max` effort, so the
+first comparison this rule meets is exactly that one.
+
+**Alternatives rejected.** (a) Leaving the rule as it is and relying on the
+printed model line. A decision is an exit code, and a CI gate reads the exit
+code. (b) Refusing every differing model with no way out. Comparing two
+models is the point of a model change, and a rule with no escape gets
+disabled. (c) Hashing the model into `taskSetVersion`. The task set is a
+property of the tasks; folding the model in would make one model's record
+look like a different benchmark rather than the same one on another model.
+(d) Comparing only `model` and ignoring effort. `max` and `low` on the same
+model are different systems: `docs/engineering/optimizations.md` records
+`max` effort spending a whole completion ceiling on hidden reasoning.
+
+**Cost and guards.** A cross-model comparison now needs an explicit flag and
+its report says so. Records written before `effort`, `temperature` or `seed`
+existed cannot gate a change; they remain readable and quotable as signals.
+`bench:coding` is untouched: its `protocol differs` refusal is stricter than
+this rule and already covers the model.
+
+**Reversal condition.** Reverse it if a legitimate gating workflow needs a
+baseline from another model or another effort without the flag — for example
+a provider that silently changes the model behind one id, which would make
+the rule refuse every comparison rather than catch a real one.
+
+## 2026-12-17 — Computer-use batches several actions per call
+
+**Decision.** The `computer-use` helper accepts an `actions` array on a new
+`act` tool: each entry is one bounded action (`press`, `set_text`, `click`,
+`scroll`, `press_key`) executed in order against the same captured window, and
+the call returns one result per action plus a fresh snapshot at the end. Every
+action keeps the checks it has alone — the control must come from the current
+snapshot, the window must still be the captured one, secure and disabled
+controls are refused, and the user-input takeover guard runs before each write.
+The batch stops at the first failed action and reports which one failed and
+what the earlier actions already did. A batch is capped at 12 actions, and
+`act` is a write tool.
+
+**Evidence.** Measured on this Mac with Calculator in the foreground: a
+`2 + 3` flow takes 11 tool calls (5 presses, 6 snapshots) and 199 ms of tool
+time, and it reaches the right display. The tool time is not the cost; each
+tool call is one model round trip. On the same day, MiniMax-M4 at `max` effort
+spent 100–300 s on individual calls during real `doc_translate` replays on
+large prompts (79 of 551 calls over 30 s, 19 in the 100–300 s band, slowest
+279 s), so eleven round trips is the difference between a finished task and a
+deadline. A later calibration on five small `bench:coding` tasks measured
+4.4–9.5 s per request, so the tail follows the context size rather than being
+a fixed model latency.
+The helper already clears its references after every write, which forces the
+snapshot that makes the next action a separate round trip.
+
+**Alternatives rejected.** (a) Letting a model issue several tool calls in one
+round. The loop already executes a batch, but the helper invalidates every
+reference after one write, so the second call in the same round always fails.
+(b) Keeping references valid across writes. A stale reference would press a
+control that no longer exists, which is how a wrong button gets pressed.
+(c) Removing the snapshot from the result. The model would act blind on the
+next round; one trailing snapshot is what makes the batch safe to continue.
+(d) An unbounded batch. One mistaken plan would replay many actions before the
+model sees a result.
+
+**Cost and guardrails.** One call now performs several writes, so a wrong plan
+does more before the model can react; the 12-action cap and stop-at-first-
+failure bound that. The trailing snapshot makes each `act` result larger than a
+single action's. The takeover guard still runs before every action, so the
+user keeps priority inside a batch.
+
+**Reversal condition.** Remove `act` if a batch ever performs an action the
+user did not intend, if a stop-at-first-failure leaves the app in a state the
+model cannot recover from, or if the trailing snapshot makes results too large
+to be useful. Lower the cap before removing the per-action checks.
+
+## 2026-12-17 — Memory mining learns from real task outcomes, not evidence lists alone
+
+**Decision.** A task Run is mined for durable memory by default. A Run whose
+trigger names it as a probe — `repair-lane`, `benchmark`, `eval`, `evaluation`,
+`selfcheck`, `nightly-rsi` — is not. A trigger with no source is the runtime's
+own accepted work and is mined: the first shape was an allowlist
+(`desktop-client`, `main-agent`, `whatsapp`, `schedule`), which silently
+stopped mining runs the runtime accepts without a source. The miner receives
+the run's terminal answer, its verification verdict and summary, its recorded
+failure reason and category, and the owner's label when one exists, in
+addition to the evidence lines. Candidates continue to cite evidence ids; the
+added outcome lines are context, and a lesson that claims a failure still has
+to cite an evidence line that records one. The mining call uses the owner's
+configured reasoning effort.
+
+**Evidence.** The live clone home contained 39 terminal Runs and 12 mining
+requests. Task mining was off unless `CLONE_AI_MEMORY_MINING=all`, and every
+request that did run received only evidence summaries. The two surviving
+project candidates were static file inventories; the one promoted lesson
+repeated its task. The same journal already held the final answers,
+verification summaries, failure reasons, and owner labels that distinguish a
+real task that worked from one that merely listed files. No recent real
+project task produced a candidate about how the work was done or verified.
+
+**Alternatives rejected.** (a) Keep task mining opt-in. The tasks that matter
+most are exactly the ones whose lessons never get mined. (b) Mine every Run
+including benchmarks. A benchmark's synthetic objective would become durable
+memory about work the owner never did. (c) Let candidates cite outcome lines
+instead of evidence ids. The existing promotion gate verifies cited evidence
+against the run; a second citation kind would weaken that check. (d) Have the
+miner infer success from an answer's wording. The verification verdict and the
+owner label are the recorded truth.
+
+**Cost and guardrails.** One model call runs per terminal real Run. Outcome
+lines are bounded, and a candidate still needs at least one existing evidence
+id. A failed run's lesson still has to cite an evidence line that records a
+failure, and a candidate that only restates the task is still refused. Owner
+approval remains the only path to durable memory.
+
+**Reversal condition.** Turn real-task mining off again if it floods the review
+list with candidates that repeat their task, if benchmark Runs start producing
+candidates, or if the added outcome context makes lessons cite failures they
+did not observe. Add the offending source to the probe list before dropping
+the outcome context.
+
+## 2026-12-17 — The Main Agent reads its MCP servers through the owner's own declarations
+
+**Decision.** A Main Agent turn connects to the same `mcp.json` the worker
+uses, and offers exactly the tools the owner declared there **as `read`** —
+nothing else. A turn has no step, so it has no write scopes and no network
+grant: a tool declared `write`, `network` or `external` (which includes every
+undeclared tool) is not offered to the Main Agent at all, and executing stays
+with a Kernel step. Every offered tool is reached through the worker's
+`McpClient` and the `mcpToolSpecs` adapter, so the turn inherits the worker's
+gate: a server must be `enabled`, a tool that names a path is checked per call
+against the protected locations, and output is sanitized and framed as
+observed data. The Main Agent's `McpHost` is not used by the turn; it stays
+the probe used by the installer. A turn with no `mcp.json`, with every server
+disabled, or with no declared read tool offers no MCP tool and its tool table
+is byte-for-byte what it was before.
+
+**Evidence.** `runNativeMainAgentTurn` accepts `mcpServers` and builds an
+`McpHost`, but no production caller passes the option: `run-main-query.ts`
+passes skill roots and never MCP, and the only reference to `mcpServers`
+outside the runtime is a benchmark test. The owner-enabled servers on this
+machine declare 41 tools across four servers, 23 of them `read` — the
+inspection surface a Main Agent turn cannot see today. `McpHost` exposes every
+tool a server lists, including undeclared ones and the `agent-exec` command
+catalog, so routing the turn through it would have handed the Main Agent a
+write tool it must not hold.
+
+**Alternatives rejected.** (a) Give the Main Agent every tool a server lists.
+The server's own `tools/list` is not authority — a server would declare itself
+harmless. (b) Build a second Main-Agent-only MCP client. Two clients means two
+sets of gate rules that can drift. (c) Offer the declared `write` and
+`network` tools too, so the Main Agent can click, press and run catalog
+commands itself. A turn has no step scopes, no network grant and no
+verification; `agent-exec.run_command` and the computer-use write tools are a
+step's work under the Kernel. (d) Wait for a tool-search layer first. The
+declarations already bound the table; search only changes how many schemas are
+sent per request.
+
+**Cost and guardrails.** Each turn starts one child process per enabled
+server and closes it when the turn ends, whatever path the turn took. A
+server that fails to start contributes no tool and is reported, never thrown.
+A tool whose declared path field yields no readable value is refused per call,
+as it is for a worker. The offered tools are read tools, so they may run
+concurrently with the Main Agent's own read tools.
+
+**Reversal condition.** Remove this if a Main Agent MCP call ever performs an
+effect the owner did not declare as a `read` in `mcp.json`, if the per-turn
+child processes outlive a cancelled turn, or if connecting four servers
+measurably delays the first model call of a turn. Narrow the table further —
+rather than removing it — if a declared read tool proves too broad for
+conversation.
+
+## 2026-12-17 — Owner hooks run as commands with an exit-code contract, and can only narrow
+
+**Decision.** A `hooks.json` in the clone home configures two events,
+`PreToolUse` and `PostToolUse`, each entry naming a command. A hook runs with
+the tool name and its arguments as JSON on standard input, in a minimal
+environment, with its own timeout. `PreToolUse` may block: exit code 2 with a
+reason on standard error refuses the call, and the reason is returned to the
+model as the tool result so the turn continues. Any other non-zero exit, a
+timeout, or malformed output is recorded and does not change the decision. A
+hook cannot allow a call the loop's authorization refused, and cannot widen
+an input beyond what the model sent. `PostToolUse` is telemetry: it sees the
+result and cannot turn a successful tool into a failure. With no `hooks.json`
+the turn passes no hooks and behaves exactly as before.
+
+**Evidence.** `AgentHooks` and `decideTool` already implement this shape —
+`deny` beats `ask` beats `allow`, `updatedInput` from the last allowing
+source wins — and `test/agent-loop.test.ts` proves a hook can rewrite input,
+deny, and observe a result. No caller passes `hooks`: a search for `hooks:`
+across `src/` returns only the loop's own definition and the worker tests. The
+`agent-exec` server already runs owner-named commands with `spawn`, an argv
+array, a minimal environment and no shell, which is the contract reused here.
+
+**Alternatives rejected.** (a) In-process hooks. A hook is owner code; it
+must not share the daemon's address space or credentials. (b) A shell
+command line. A shell turns the hook's own configuration into an injection
+surface. (c) Events beyond tool calls. Start with the two the loop already
+defines; a stop or compaction event earns its own decision. (d) Letting a
+hook return an allow that overrides authorization. The Kernel's gate is the
+authority; a hook that can lift it is a second authority.
+
+**Cost and guardrails.** A hook adds latency to every tool call it matches,
+bounded by its timeout. A hook that blocks repeatedly can stop a turn's
+progress, so the block reason is what the model reads. Hook output is capped
+and never carries credentials: the environment is the minimal set, not the
+daemon's.
+
+**Reversal condition.** Remove `hooks.json` if a hook is ever able to allow a
+call the gate refused, if a hook's output reaches the model as instructions
+rather than as a tool result, or if hook latency becomes a measurable share of
+a turn. Drop `PostToolUse` first if only one event has to go.
+
+## 2026-12-17 — A follow-up sent to a running turn is queued into it, not refused
+
+**Decision.** While a conversation's turn is running, a message sent to that
+conversation is appended to a per-turn input queue instead of being refused
+with 409. The loop drains the queue before each model call and appends each
+drained message as a user message, so a follow-up reaches the model at the
+next round boundary. A queued message is marked as the owner's own words, not
+as an instruction from a tool result. The queue is bounded and in memory: it
+belongs to a live turn, and a daemon restart loses the turn and the queue
+together. When no turn is running, nothing changes: the message starts a turn.
+The existing 409 for a duplicate turn id, a hidden conversation, and a
+non-stream retry of a finished turn stay as they are.
+
+**Evidence.** `withMainAgentLock` fails closed and the companion answers 409
+`The Main Agent is already answering another request in this conversation.`
+for a second prompt in the same conversation, and the desktop refuses to send
+at all (`这个任务仍在处理中`) when its own stream is live. The loop already
+re-reads the transcript before every model call, so a queue has a natural
+drain point between rounds. A long turn with no way to correct it is the
+failure this closes: the owner sees the agent work for minutes on an
+assumption they already changed.
+
+**Alternatives rejected.** (a) Keep the 409 and let the owner wait. It is the
+behavior that makes a running turn uncorrectable. (b) Abort the running turn
+and start a new one. The first turn may already have dispatched a Run; aborting
+it loses work and leaves the Run's outcome to recovery. (c) Persist the queue.
+A persisted message would outlive the only turn that could consume it.
+(d) Deliver queued text as a system message. A system message is the
+developer's voice; the follow-up is the owner's.
+
+**Cost and guardrails.** A queued message changes a turn's direction after it
+started, so the turn's reply may not match its first request; the turn record
+carries the queued text so the audit shows it. The queue is bounded, so a
+client that keeps sending cannot grow a turn without limit. A turn already
+inside a tool call receives the message at the next round, not mid-call.
+
+**Reversal condition.** Remove the queue if a queued message ever reaches the
+model as anything other than the owner's own words, if a turn's record cannot
+show what was queued into it, or if queued messages make a turn's result
+ambiguous to the verification that follows it. Revert to the 409 before
+allowing a queued message to mutate a dispatched Run.
+
+## 2026-12-17 — A worker can open a local image, under the attachment validator
+
+**Decision.** The worker's built-in tool table gains `view_image`: it reads
+one image file by path and returns it as an image part on the tool result, so
+the model sees the picture. The bytes pass the same validator the owner's
+attachments pass — a supported signature (PNG, JPEG, GIF, WebP), the
+attachment size ceiling, and a declared type that matches the bytes — and the
+path passes the step's gate exactly like `read_file`. The tool is a read: a
+read-only step may use it, and it never writes.
+
+**Evidence.** The loop already forwards `result.images` as content parts on
+the tool message and the worker's client already serializes them, but no
+built-in tool populates `images`: the only source is an MCP screenshot. A
+worker that renders a page or draws a chart can write the file and cannot look
+at it. The attachment validator is one function, `parseAttachments`, and
+refuses a wrong signature, a non-base64 payload and an oversized image.
+
+**Alternatives rejected.** (a) Let `read_file` return image bytes. Its
+contract is text and documents; a binary result there is what the binary check
+exists to refuse. (b) A separate validator with a looser ceiling. Two
+validators means an image that one accepts and the other refuses. (c) Return
+the image as a data URL in the text. The loop carries images as content parts;
+text would spend the result budget on base64.
+
+**Cost and guardrails.** An image costs context tokens in every later request
+of the step, which is why the result budget keeps images out of its character
+count and the tool returns one image per call.
+
+**Reversal condition.** Remove `view_image` if an image it returns is ever
+one the attachment validator would refuse, if the path gate can be bypassed
+through it, or if images measurably crowd a step's transcript.
+
+## 2026-12-17 — A conversation can be forked from a completed turn
+
+**Decision.** A completed turn can be forked into a new conversation that
+inherits the turns up to and including it. The fork copies the ledger rows
+into the new conversation id with their original timestamps, so history order
+is preserved, and it records a `conversation.forked` event naming the source
+conversation, the turn, and the new conversation. Only completed turns with a
+visible reply can be forked: a started, failed or interrupted turn has no
+settled content to inherit. Forking never copies the source conversation's
+runs, memories or prompt lock.
+
+**Evidence.** No file under `src/` mentions a fork. The ledger is already
+conversation-scoped and append-only, and `buildHistory` reads exactly the rows
+of one conversation, so a copied prefix is a complete conversation. The
+alternative the owner has today is retyping context into a new conversation.
+
+**Alternatives rejected.** (a) Fork by copying the model transcript. The
+ledger is the conversation record; a second record would drift. (b) Let the
+model fork. A conversation boundary is an owner decision. (c) Copy the
+forked conversation's runs too. A Run belongs to the work that was asked for;
+the fork is a new line of work from the same context.
+
+**Cost and guardrails.** The ledger file grows by the copied rows. A forked
+conversation's history is a copy, so a later correction in the source does not
+reach the fork — which is what a fork means.
+
+**Reversal condition.** Remove forking if a fork ever carries a run, a
+memory or a lock from its source, if the copied rows cannot be distinguished
+from the source's in the audit, or if forks are used to bypass the
+conversation lock.
+
+## 2026-12-22 — Deterministic working state survives repeated compaction
+
+**Decision.** When deterministic compaction drops history that contains file
+changes or cleared/failed checks, the summary starts with a bounded working
+state block: the latest user goal, the most recently changed files, and the
+latest failed check per tool/target. The block is extracted from assistant
+tool calls and tool results, carries over from an earlier compaction summary,
+and is given a reserved share of `summaryChars` before excerpts are filled.
+No model call is added. Rejected alternatives: (a) add a second model call to
+write a summary (cost, latency and non-determinism); (b) rely only on
+400-character excerpts (files and check outcomes are not guaranteed to
+survive a second or third compaction); (c) keep every write/check message
+verbatim (defeats the context budget).
+
+**Evidence.** `compactTranscript` currently preserves the first system
+message, the newest user goal when it is in the dropped span, and bounded
+excerpts. Once a compaction summary is itself dropped on a later compaction,
+its file and check facts are only an excerpt; the transcript has no durable
+record of `write_file`/`edit_file` targets or failed `run_tests`/`run_check`
+results. The regression eval builds a transcript with a write and a failed
+check, compacts it twice, and requires the working state to remain present
+without exceeding `summaryChars`; the test fails before this change.
+
+**Trade-off and guardrails.** The state block is deterministic, bounded and
+secondary to actual evidence; it can become stale if code changes after a
+failed check, so a later file write clears that failure. It never replaces
+the verbatim tail, the raw ledger or the Kernel verifier, and it is omitted
+when there are no changed files or failed checks (preserving existing
+compaction output for ordinary text-only history). When `summaryChars` is
+tight, the state block is trimmed before excerpts are dropped.
+
+**Reversal condition.** Remove or reduce the state block if a paired
+long-context evaluation shows lower answer quality, if the block crowds out
+important recent excerpts under realistic windows, or if the model ignores
+the structured lines. If a provider-native structured compact summary becomes
+available, delegate the state there and keep only the deterministic fallback.
+
+## 2026-12-22 — Workers load bounded workspace instructions and root documentation
+
+**Decision.** Before a native Worker starts, the Kernel loads the workspace's
+project instructions (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`,
+`CLAUDE.local.md`, `.claude/rules/*.md`) with an 8 KiB budget and reads a
+4 KiB excerpt of the root `README.md` (or `README.txt` / `README` when no
+Markdown file exists). The instructions are placed in the Worker's system
+context with their existing provenance header; the README excerpt is labelled
+as background project documentation that may be stale and must be verified
+against code. Both are bounded, symlink-checked, skipped when absent, and
+never fail a Worker when unreadable. Rejected alternatives: (a) rely on the
+Main Agent to copy repository rules into every `workerBrief` (it misses rules
+and consumes brief budget); (b) tell Workers to search for docs unprompted
+(the failing trace never opened the README, and extra searches cost rounds);
+(c) inject the entire root README or every nested document (unbounded token
+cost and noisy context).
+
+**Evidence.** The breadth run `b889693` failed
+`form-required-fields` with `values[field]` even though the fixture's root
+`README.md` states that form values are own properties and prototype
+properties are outside the schema; the recorded Worker tool trace never read
+that README. `loadProjectInstructions` had production callers only in the
+Main Agent prompt and the source-delivery brief, not in `NativeAgentWorker`,
+so ordinary Workers never receive the repository rules that Codex and Claude
+Code subagents inherit. On 2026-12-22, three paired repeated tasks (three
+trials each) moved from **5/9** on parent `62afb87` to **9/9** on `a4f5fd5`:
+`form-required-fields` 0/3 to 3/3, `evidence-paths` 2/3 to 3/3, and the
+root-document-free control `worker-control-report` stayed 3/3. The paired
+twelve-task run also moved 22/24 to 23/24 with roughly 1.6% more tokens,
+while a single fifty-task run moved 48/50 to 49/50 with one unrelated
+stochastic control failure and therefore failed the strict paired quality
+gate. Treat this as development-set evidence for a bounded context contract,
+not as a sealed-holdout claim that every semantics failure is fixed.
+
+**Trade-off and guardrails.** The context adds at most 12 KiB before
+formatting (roughly 3k tokens in the worst case) to a Worker's first prompt,
+with smaller normal-case README additions. It is read once per execution,
+not once per model round. `CLONE_AI_PROJECT_INSTRUCTIONS=0` still disables
+the instruction layer. README text is explicitly background context and does
+not override the brief or the Kernel gate. Paths are resolved with
+`realTarget`, must remain inside the workspace, and must be regular files.
+
+**Reversal condition.** Reverse or further bound this if a paired,
+same-protocol evaluation shows no quality gain while increasing Worker tokens
+or latency beyond the agreed budget, if large repository instructions crowd
+out task constraints, or if untrusted workspace documentation routinely
+overrides the owner's brief. If a repository-level documentation index
+replaces root excerpts, remove the README reader and keep only the
+instruction layer.
+
+## 2026-12-22 — No unconditional post-write review round for every Worker
+
+**Decision.** Do not add an unconditional extra model review round to every
+Worker that writes a file. Keep the existing post-write review only for
+source-review steps (`reviewSourceChange`) and configured named checks, and
+use the bounded workspace context from the entry above as the general
+context fix instead. The rejected implementation asked every writing Worker
+to map each requirement to a boundary trace before answering.
+
+**Evidence.** We evaluated three arms on the same twelve breadth tasks,
+two repeats each, with the same model, seed, temperature, image and limits:
+parent `62afb87` resolved **22/24** (`497,510` tokens, `158` requests);
+workspace-context-only resolved **23/24** (`505,531` tokens, `157`
+requests); context plus the unconditional review resolved **24/24**
+(`608,814` tokens, `166` requests). The extra review added **22.4% tokens**
+and roughly **40% median latency** while its only additional resolved task
+was one `evidence-paths` sample whose sibling failed under context-only and
+passed under the combined arm; the `form-required-fields` gain was already
+present with context alone. The sample is too small to claim a cross-family
+quality effect, and the cost was consistently higher. The full candidate
+suite (`1816` tests) passed before the ablation decision, so the revert is
+about measured value, not a test failure.
+
+**Cost and guardrails.** This decision keeps the existing `beforeFinish`
+logic unchanged, preserving source-review and named-check behavior and
+avoiding one extra model call on ordinary Workers. It is intentionally
+conservative: a future review mechanism must be gated by structured evidence
+or a deterministic check instead of running on every write.
+
+**Reversal condition.** Reintroduce a post-write review only when a paired,
+repeatable evaluation shows a gain in at least two capability families (or
+on a sealed holdout) that exceeds its token and latency cost, or when a
+deterministic executable check is available. The prior experiment remains
+recorded here as a negative result; do not add a prose-only review without
+new evidence.
+
+## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
+
+**Decision.** When `GET /api/mentions/snapshot` fails binary extraction because the desktop document helper used for scanned-PDF OCR or legacy `.doc` is unavailable, return HTTP 415 with `{ error: <existing clear message>, code: "document-helper-unavailable" }` instead of a code-less 415. `extractBinaryDocuments` now carries an optional structured failure code (`DOCUMENT_HELPER_UNAVAILABLE_CODE`), raised as a typed error when `resolveDocumentTool()` finds no helper or when spawning the configured helper fails with `ENOENT`. The desktop API client preserves the response body's `code` and HTTP `status` on the thrown error, and `attachMentionSnapshot` shows a dedicated bilingual notice (new `mention-document-helper-unavailable` ZH/EN string) while leaving the inserted `@path` token in the composer and adding no attachment chip. Other extraction failures keep their existing 415 behavior without a code. Rejected alternatives: (a) raw generic 415 with only the helper message; (b) reading or attaching raw PDF/.doc bytes as a fallback; (c) attempting a server-side OCR fallback or adding a native dependency; (d) returning 200 with empty text.
+
+**Evidence.** Regression test `test/companion-control-plane.test.ts` (with `CLONE_AI_DOCUMENT_TOOL` unset) requests `test/fixtures/scanned.pdf.b64` and `sample.doc.b64` snapshots: before the change the snapshot returned HTTP 415 with `error` only and `code === undefined`; after the change both return 415 with `code: "document-helper-unavailable"`, while normal text and `.docx` snapshots still succeed with 200 and `notes.bin` still returns 415 without a code. `test/document-extract.test.ts` covers the structured code for both modes; `test/ui-interaction-contract.test.ts` checks the dedicated notice and `api()` preserving `code`/`status`. Merged full suite: **1808/1808** pass; typecheck, test lint (220 files clean) and gate pass.
+
+**Cost and guardrails.** No new dependency, no raw-byte fallback and no new filesystem or network path. The snapshot still refuses files over 10 MB and keeps the existing character limits; the structured code is additive and appears only on helper-unavailable failures. The UI message regex is limited to the canonical helper message so older daemons that emit only the raw 415 message still get the specific notice.
+
+**Reversal condition.** Remove or replace this fallback if document extraction moves into the server without a desktop-helper dependency, or if a shared structured error-code contract is adopted for all snapshot failures; if older daemons can no longer appear, drop the UI message regex and rely on the structured `code` alone.
+
+## 2026-12-21 — The workbench exposes commands read-only, without execution authority
+
+**Decision.** Add authenticated `GET /api/workbench/commands` and a fourth workbench tab `命令` that display the owner's `agent-exec.json` allowlist and recent journal command/test tool activity. The endpoint never executes commands and returns no execution control; the browser UI holds no execution authority. Rejected alternatives: (a) reusing the agent-exec MCP tools from the browser — that would grant the web UI execution authority and bypass the worker step-risk boundary; (b) a separate command-history file — duplicates the journal and drifts from the real audit trail; (c) showing only the allowlist without recent activity — the owner could not tell whether a command actually ran, under which run, or how it finished.
+
+**Evidence.** Before this change the workbench had only files, git changes and run traces; the allowlist lived only in `<dataDirectory>/agent-exec.json` (parsed by `loadAgentExecConfig` in `src/mcp/agent-exec-server.ts`) and command tool calls lived only in journal `agent.tool_started`/`agent.tool_completed` events. The new focused contract tests fail on base `224a4db` (API route returned 404; the commands tab was absent) and pass after implementation (focused API 1/1, full companion control-plane file **42/42**; full UI interaction contract file **20/20**). The real-browser navigation check now also opens the `命令` tab via arrow keys and audits 45 text nodes there with 0 violations.
+
+**Cost and guardrails.** The endpoint sits behind the existing companion bearer authorization gate (anonymous request returns 401). It reads the parsed allowlist only when the config `workspace` canonically matches the companion workspace; missing, unreadable, invalid or foreign-workspace configs return `available:false` with a short reason that omits the filesystem path (recent activity is still returned). The allowlist is capped at 50 entries and displayed strings are truncated (name 80, command/cwd 300, summary 240 characters). Recent activity is limited to command/test tools (`run_command`, `run_tests`, `exec_command`, including MCP-qualified names), newest 20 by journal sequence, and only run ids with a `run.created` event in this workspace's journal. The UI escapes every rendered value and offers copy-only actions.
+
+**Reversal condition.** Reverse if the owner needs to start or stop commands from the workbench (that would require a separately gated execution API with explicit approval), if command metadata must be hidden from the local companion UI for confidentiality, or if allowlists move out of `agent-exec.json` / the journal stops recording tool events.
+
+## 2026-12-21 — Cross-view navigation journey and extra axe-style rules gate the desktop shell
+
+**Decision.** Extend `scripts/desktop-browser-check.mjs` with a `navigation-journey` check that drives real UI transitions with pointer clicks, keyboard shortcuts and typed input: from the initial seeded task view open Settings (`Ctrl+,`) and the 审计与轨迹 tab, switch to 运行记录, select the seeded `run-browser` audit entry, open its trace, audit the audit detail in light and dark themes; switch to dark through the command palette; use the command palette to jump to the seeded `main-agent-conversation`; switch the workbench tabs 文件/变更/轨迹/命令 with a click and arrow keys; return to the composer. Every modal/workbench state is cleaned up in `finally` blocks. Also extend `accessibilityAuditExpression` with deterministic axe-style rules: visible `ul`/`ol` children must be `li`/`script`/`template`; `aria-current` must be one of `page|step|location|date|time|true|false`; every `[tabindex]` must be an integer; roles used by the shell must carry required state (`checkbox`/`switch` → `aria-checked`, `combobox` → `aria-expanded`, `slider` → `aria-valuenow`); and no two visible landmarks may share the same role and accessible name. Rejected alternatives: (a) adding Playwright or axe-core as a dependency; (b) jsdom-only tests; (c) hardcoding new test ids in `app.js`/`index.html`; (d) skipping the seeded conversation.
+
+**Evidence.** Before the change the harness passed **20/20** checks with 6 screenshots. After the change and merge it passes **21/21** checks with **10** screenshots in about 8–12 s on Chrome/159; the new check audits **135** text nodes on the light audit detail, **134** on the dark audit detail, **32** on the dark conversation view and **33** on the light conversation view with 0 violations, plus the `命令` tab (45 nodes) after merge. Visiting these views exposed genuine contrast defects fixed minimally in CSS: `.session-meta` `#9c9c9c` on the light sidebar (now `var(--muted)`); the audit stage badge white on `--au-mute: #8791a1` (now `#667085`); the selected audit chip white on the dark accent (now `var(--accent-ink)`); unstyled `<button class="au-row">` using dark `ButtonFace` `#6b6b6b` (now transparent with reset typography); and the sticky `.log-entry-head` staying `#fff` in dark mode (now `var(--surface)` / `var(--line)`). The check waits 220 ms after theme switches because the selected session row has a 140 ms background transition.
+
+**Cost and guardrails.** No provider calls; one harness run takes about 8–12 s and adds four screenshots. The new rules are deterministic DOM/computed-style scans with bounded violation lists; the audit runs on real views in both themes; cleanup restores closed modals, closed workbench and light theme even on failure. The navigation check depends on the seeded `run-browser` run, the seeded `main-agent-conversation` turn and existing element ids; renaming them requires updating the selectors. No new npm dependency; `app.js`/`index.html` were not changed by this step.
+
+**Reversal condition.** Replace this with axe-core and/or Playwright if a browser test dependency is accepted or the shell grows beyond this rule subset; extend the check when new routes/modals/workbench tabs are added; drop or update selectors if the seeded session ids or stable data attributes change.
+
+## 2026-12-21 — File mention search scans the tool's full 1,000-match ceiling
+
+**Decision.** Raise the `find_files` scan behind `GET /api/mentions` from 200 to 1,000 matches per root (the tool's maximum), keeping the in-memory case-insensitive substring filter and the existing 30-candidate response and 12-item menu caps. Rejected alternatives: (a) an in-memory or on-disk index of every workspace file — a new cache and invalidation channel; (b) a new substring parameter on the `find_files` Kernel tool — changes the model-facing tool schema and MCP contract; (c) an unbounded walk — violates the bounded-search guardrail.
+
+**Evidence.** `find_files` stops at `maxResults` matches in walk order, and `/api/mentions` asked for `pattern: "**/*", maxResults: 200` before filtering by the query. This repository has 1,057 non-ignored files, so a mention query only inspected roughly the first fifth of the tree (files sorted after the two-hundredth match could never appear). The regression test seeds 260 files before a target in the same directory and asserts `q=targetthing` finds `bulk/zzzz-TargetThing.ts`.
+
+**Cost and guardrails.** The search stays read-only through existing roots: `find_files` is still bounded at 1,000 matches and the walk at 20,000 visited entries, generated and protected directories are skipped as before, and the response/menu caps stay at 30/12. A debounced query now walks more entries per keystroke; on very large trees the 20,000-entry walk ceiling still applies.
+
+**Reversal condition.** Replace this with a real file index if owners need much faster search across very large repositories, or lower the ceiling if mention-menu latency on huge trees becomes noticeable; extend the scan cap only by changing `find_files`' own ceiling.
+
+## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
+
+**Decision.** Add `GET /api/runs/:id/diff`: collect candidate file paths from the run's `agent.tool_started` events for write/edit/patch/create/delete/move/rename tools (parsing the JSON `inputSummary`) and from `evidence.recorded` locators, resolve them inside the workspace with canonical-path and forbidden-path checks (at most 20), match them against `git_status --porcelain` paths (including repository-subdirectory suffixes), and return bounded working-tree and staged `git_diff` patches (40,000 characters per file) plus an untracked flag. A non-git workspace returns `available: false` with the git message. The workbench trace viewer fetches this when opening a run and renders collapsible per-file diffs above the timeline.
+
+**Evidence.** The workbench `变更` tab shows the whole repository, so it cannot attribute a change to a specific run; the risk of showing the whole repository under each run is misattributing the owner's own edits. The journal already records write-tool arguments as JSON summaries and artifact locators, and the git tools are already read-only and bounded, so per-run attribution can be derived without new write or storage paths. Assumption: write-tool paths plus evidence locators cover the files a run changed in the common case.
+
+**Alternatives rejected.** (a) Snapshotting the whole workspace per run — heavy storage and unnecessary for a read-only review. (b) Showing the repository-wide diff under every run — attributes unrelated owner edits to the run. (c) Parsing file paths out of the model's prose — untrusted. (d) Reusing workspace checkpoints — checkpoints exist for interrupted-work recovery, not per-run diffs, and changing their contract would add risk.
+
+**Cost and guardrails.** Only workspace-contained, non-forbidden candidates (max 20) are inspected; diffs come from the existing read-only `git_diff` tool and are clipped at 40,000 characters per section; untracked files are flagged without reading their content; the endpoint is authenticated and performs no writes.
+
+**Reversal condition.** If the runtime journals an authoritative per-run changed-file list or per-run snapshots, read from that instead of reconstructing from tool calls and evidence; extend path extraction if new file-writing tools or adapter-specific argument names appear.
+
+## 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
+
+**Decision.** Extend `npm run browser:e2e` with a shared accessibility audit (document language and title, focusable content inside `aria-hidden`, heading order, button types, nested interactive elements, `aria-expanded`/`aria-pressed`/`aria-selected` value validity, option/listbox ownership, tablist/tab/tabpanel wiring, dialog and nav names, and visible-text contrast against the nearest opaque background at 4.5:1, or 3:1 for large text) and run it over the initial page, every workbench tab and all eight settings sections in both light and dark themes. Add pixel assertions to the screenshots (dominant-colour checks for the dark canvas and sidebar, the light canvas, the workbench surface, the mobile canvas and the long-conversation canvas; dark-versus-light mean delta and brightness bounds) plus optional `--write-baseline` / `--baseline` pixel-diff mode with a 1.5 mean-level and 4% changed-pixel budget. Fix every issue the audit found by moving raw greys and light surfaces onto the semantic tokens.
+
+**Evidence.** Before the fix the light audit flagged twelve visible text elements on the initial page alone — `composer-hint` at 2.03:1, `brand-caption` at 2.64:1, `session-count` at 2.25:1, `welcome-eyebrow` at 2.85:1 — and dozens across the settings panels (memory, safety, situation, mobile). In dark mode the settings header and content surfaces were still `#fff` while their text followed the dark theme, so the dialog heading measured 1.13:1; the `新请求` shortcut badge measured 1.95:1 on the light-green accent, and mobile status cards and primary buttons kept hardcoded light backgrounds. After moving raw colours onto tokens (`--qw-text-tertiary` light `#626a62`, dark `#96a094`, surfaces via `--surface-raised` / `--qw-success-soft` / `--qw-accent-contrast`) the audit reports **0** violations (531 light / 588 dark text nodes at introduction; 700 light / 799 dark once the seeded task view was added), `npm run browser:e2e` passes **20/20** checks, and the optional baseline compare measured 0.00 mean diff on four screenshots and 0.66 on dark (0.1% changed).
+
+**Alternatives rejected.** (a) Adding Playwright or axe-core as a dependency — no new dependencies for this work; the shell-sized rule set and contrast scan cover the audited surfaces. (b) Committing pixel baselines for CI — fonts and antialiasing differ across macOS and Linux, so exact screenshot diffs are machine-specific; deterministic dominant-colour assertions run in CI while `--baseline` serves local visual regression. (c) Fixing only token values — raw grey literals bypassed the token layer and stayed below contrast, so the component rules were mapped to tokens too. (d) Inverting colours for dark mode — per-surface token fixes keep the warm-paper/moss hierarchy intact.
+
+**Cost and guardrails.** The audit adds about three seconds to the harness (roughly 6.5 seconds total), makes no provider calls, and stores baselines under `.clone-ai/` rather than in git. Dominant-colour assertions require at least 50% of the sampled region to share the colour and allow an explicit tolerance, so text and gradients do not make them brittle; the contrast scan approximates blended/gradient backgrounds with the nearest opaque `backgroundColor`, which is sufficient for flat surfaces and documented as an approximation.
+
+**Reversal condition.** Replace the hand-rolled audit with axe-core if the repository accepts the dependency or the component surface grows beyond the rule set; drop the optional baseline mode if screenshots become byte-stable across the shared CI image.
+
+## 2026-12-21 — Long conversations have a server and browser performance budget
+
+**Decision.** Add a `long-conversation-budget` check to `npm run browser:e2e`: seed an isolated Companion home with 220 completed main-conversation turns (160 older than the 60-turn pane cap), assert `GET /api/sessions/main-agent-conversation` returns 60 turns with `turnsOmitted: 160` within 1 second, then measure full browser load and switching away and back, requiring the 60 entries to render within 6 s and 4 s respectively, total DOM nodes below 40,000, and no horizontal overflow. The measured milliseconds and node count are written to `report.json` and a screenshot is saved.
+
+**Evidence.** `/api/sessions/:id` caps the visible log at 60 turns (`TURN_LOG_LIMIT`) but each turn may carry up to 20,000 characters of input and reply (`TURN_LOG_TEXT_LIMIT`), so a long thread is the worst case for ledger parsing, markdown rendering and DOM construction. The ledger is read in full on every dashboard refresh and every session poll, so an accidental removal of the cap or a per-poll full re-render would otherwise ship unnoticed. Assumption: a 220-turn ledger with realistic Chinese markdown replies represents a long owner thread.
+
+**Alternatives rejected.** (a) A Node-only timing test of `buildMainAgentConversation` misses markdown parsing, DOM construction and layout. (b) A `richText` microbenchmark misses the fetch, selection and render chain. (c) Seeding thousands of turns into the existing 17 UI checks would change every baseline and blur failures. (d) Tight CI-only millisecond assertions tuned on one machine would be flaky; generous ceilings plus recorded numbers make regressions visible without false alarms.
+
+**Cost and guardrails.** The check uses a separate temp data directory, workspace and server, leaves the existing UI checks on the empty thread, adds one screenshot and about a second locally, and asserts the hard caps (60 entries, omitted count) before timings so a missing cap fails independently of machine speed.
+
+**Reversal condition.** Replace the absolute budgets with relative regression thresholds if the suite moves to a shared browser grid where absolute timings are not comparable across machines.
+
+## 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
+
+**Decision.** Add a toggleable right-side workbench with three read-only tabs: `文件` lists the same bounded workspace/learned-root paths as `@` mentions and opens a snapshot through `GET /api/mentions/snapshot`; `变更` calls a new `GET /api/workbench/changes` that wraps the existing read-only `git_status`, `git_diff` (working tree and staged) and `git_log` tools with a 60,000-character cap per section; `轨迹` lists the 20 most recent runs from a new `GET /api/workbench/traces` and opens the existing `/api/runs/:id/trace`. Above 1080px the panel is a third grid column; below it is an overlay drawer with a backdrop. The toggle exposes `aria-expanded`, the tabs use arrow-key navigation, and Escape or the close button closes the panel and restores focus.
+
+**Evidence.** Codex and Claude Code Desktop keep workspace context beside the conversation, while Clone AI currently hides file content behind the mention menu, git state behind model tool calls, and run traces inside the settings audit dialog. The Companion API already exposes read-only mention roots, snapshots, git tools and run traces, so the gap is presentation and wiring rather than new authority. Assumption: owners inspecting a running task want the file, diff and trace without leaving the thread.
+
+**Alternatives rejected.** (a) Moving the audit page into the conversation. That duplicates the settings modal and still separates file content from the thread. (b) A terminal or editable editor. Editing needs write scopes and conflict handling; this slice stays read-only and reuses validated reads. (c) A new filesystem channel. The workbench calls the mention endpoints and their protected-path, root and 1 MB rules. (d) Streaming live terminal output. A refreshable git snapshot is enough to inspect changes and avoids new process ownership.
+
+**Cost and guardrails.** File views only read inside `readSearchRoots` and keep snapshot limits; git commands run without a shell with `--no-optional-locks`, `--no-pager`, `--no-textconv` and `--no-ext-diff`, and responses clip each section at 60,000 characters with a truncation flag; the trace list hides deleted runs and conversations; the workbench adds one small authenticated read route pair and no new write path.
+
+**Reversal condition.** Replace the workbench with a separate workspace window if owners need editing, terminals or multi-file search; remove a tab if it duplicates the settings audit page without being used.
+
+## 2026-12-21 — Desktop browser checks run against the served shell
+
+**Decision.** Add a repeatable `npm run browser:e2e` script that starts an isolated Companion server, drives the served desktop page in headless Chrome through the DevTools Protocol, asserts 17 behaviors (mount, unique ids, accessible names, landmarks, slash commands, light/dark contrast, mention snapshot, command palette, settings Tab containment, workbench, mobile layout, console cleanliness), and writes `report.json`, `report.txt` and four PNG screenshots to `.clone-ai/browser-check`. CI runs it with `CLONE_AI_CHROME_NO_SANDBOX=1`; when no Chrome or Chromium exists it writes a skipped report and exits 0. Fix the two regressions the first runs found: Companion omitted the four new stylesheets from its asset table and auth allow-list, and the mobile composer squeezed option labels while the notice covered the hint.
+
+**Evidence.** Earlier browser checks loaded the UI from a static file server, so they never exercised Companion's hardcoded asset list. The served page had no `tokens.css`, `dark-theme.css`, `command-palette.css` or `slash-menu.css`: custom properties computed to the empty string and the shell rendered unstyled. After routing and allowing the files, the first passing run still showed a mobile screenshot with `模型`/`强度` wrapped vertically and the notice over the hint. Before the fixes four contrast checks failed with empty tokens and the mobile assertions failed; after them the check passes 17/17 with four screenshots, 0 console errors, dark `theme-color=#151814`, and contrast lows of 8.64 (dark) and 5.87 (light). A later CI focus-trap failure exposed that a background gateway poll re-rendered the Agent settings panel and dropped focus to the body; `renderAgentPage` now restores the focused control and five consecutive browser runs pass. `npm test` passes 1794/1794 at the first step, 1797/1797 after the workbench check and 1798/1798 with the focus-restoration contract.
+
+**Alternatives rejected.** (a) Adding Playwright or Puppeteer as a dependency. The repository forbids new dependencies for this work and raw CDP is sufficient for one page. (b) Keeping static-server checks. They cannot catch server asset wiring or auth allow-lists. (c) Asserting only source strings. Those assertions missed this regression for several commits. (d) Hard-failing CI when Chrome is absent. A loud skipped report is honest without blocking environments that have no browser.
+
+**Cost and guardrails.** A local run takes about 2–3 seconds, uses temporary profile, workspace and data directories, makes no provider request, writes only under the chosen output directory, and leaves no browser or server process behind. Chrome is discovered from `CLONE_AI_CHROME`, platform paths, then `PATH`; `CLONE_AI_CHROME_NO_SANDBOX=1` is only needed in restricted CI.
+
+**Reversal condition.** Replace the CDP harness with a maintained browser test framework if the suite grows to multi-page journeys, or drop the CI step if headless Chrome proves unstable on the runner image.
+
+## 2026-12-21 — Mentioned text files attach a bounded content snapshot
+
+**Decision.** When the owner selects an `@` mention, keep inserting the path token and also attach a frozen, bounded snapshot of that file as an ordinary document attachment through a read-only `GET /api/mentions/snapshot` endpoint. Only regular text files and PDF/.docx/.doc documents inside the current `readSearchRoots` set are read; other binaries, text files over 1 MB (PDF/Office over 10 MB), protected locations, traversal and symlink escapes attach nothing and keep the path token.
+
+**Evidence.** The mention entry deliberately left content out, so the model had to spend a `read_file` call and read whatever the file held later, not what the owner saw when mentioning it. Attachments already own text validation, the 50,000-character per-document and 100,000-character total caps, binary detection and removable chips. The previous mention trade-off's reversal condition named this exact step: if the Agent needs a frozen snapshot, turn it into a governed content attachment. PDF/.docx/.doc mentions reuse `extractBinaryDocuments` and return a `<name>.txt` attachment so the existing text validator accepts the extracted snapshot; a docx fixture snapshot extracts `Hello from a PDF fixture`. A real Chrome 159 headless check through the Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts`, Enter inserted `@src/features/MentionPicker.ts ` and one 35 B snapshot chip, and the notice read `已附加 src/features/MentionPicker.ts 的内容快照。`.
+
+**Alternatives rejected.** (a) Auto-calling `read_file` from the renderer. The renderer cannot read local paths and must not gain filesystem access. (b) Injecting text into the prompt server-side. That bypasses attachment validation and caps. (c) Attaching PDF or Office bytes as snapshots. Binary extraction belongs to the existing attachment pipeline; the path stays available for `read_file`. (d) A new search index. Reads stay per selection from the same roots.
+
+**Cost and guardrails.** The endpoint re-derives `readSearchRoots` on every request, canonicalizes root and target, refuses absolute paths, `..`, symlink escapes, protected roots and non-regular files, caps text reads at 1 MB and PDF/Office reads at 10 MB, truncates to `MAX_DOCUMENT_CHARACTERS` with a `truncated` flag, extracts PDF/.docx/.doc through the existing document extractor, and validates text through `parseAttachments`. The composer keeps the existing 20-attachment and 100,000-character budgets; duplicate mentions do not re-attach; a refused snapshot only announces why the path has no content.
+
+**Reversal condition.** Drop the automatic snapshot if owners find mention tokens unexpectedly consume context, or replace it with an explicit attach action beside the mention menu.
+
+## 2026-12-21 — Slash commands accept typed arguments with inline validation
+
+**Decision.** Parse a leading slash token into command plus optional arguments; add `/theme`, `/model`, `/effort` and `/search`; show argument candidates in the same composer menu; execute valid selections through the existing owner actions; reject extra arguments on no-argument commands in the menu without submitting them; keep an absolute path such as `/Users/...` as ordinary text unless its token names a known command.
+
+**Evidence.** `slashQuery` returned `undefined` on whitespace, so `/model gpt-5` and `/theme dark` closed the menu and were sent to the model as user text. The composer already had model/effort selects, `saveComposerChoice`, `writeTurnChoice`, `applyTheme` and the command palette; only the input parser and argument presentation were missing. A real browser pass confirmed `/theme dar` shows `/theme dark`, Enter switches the theme and clears the draft, and `/dark extra` keeps the draft open with `/dark 不接受参数。`.
+
+**Alternatives rejected.** (a) A server-side slash parser. It would duplicate UI authority and add latency to local actions. (b) Accepting any arguments without validation. A typo would silently set the wrong model or effort. (c) Treating every leading slash as a command. That breaks real absolute paths in prompts. (d) Building a second settings dialog for arguments. Existing selects and turn-choice storage are the authority.
+
+**Cost and guardrails.** Only a leading `/token` is parsed; only `/search` accepts freeform text; `/model` falls back to the typed value only while the model catalog is empty; `/effort` and `/theme` validate against known values; invalid arguments keep the draft and announce the error. Unknown `/path` tokens remain normal messages.
+
+**Reversal condition.** Restrict typed arguments back to the command palette if they need multi-step state, or if a real owner prompt begins with a known command word plus text that should be sent to the model.
+
+## 2026-12-21 — File mentions list workspace paths through a bounded read-only API
+
+**Decision.** Add `GET /api/mentions?q=` backed by the existing bounded `readSearchRoots` and `find_files` walk, returning at most 30 workspace-relative candidates; show a debounced composer `@` menu; insert a path token on Enter/Tab without reading file contents; return a workspace-relative insertion value when the root is the active workspace and an absolute path for learned roots.
+
+**Evidence.** Composer discovery covered slash commands but not workspace files, unlike Codex's `@` completion. The renderer cannot read local paths directly and `read_file` already resolves workspace-relative paths and learned-root paths, so a list endpoint plus path insertion adds discovery without a second content channel. A real Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts` and Enter inserted `@src/features/MentionPicker.ts `.
+
+**Alternatives rejected.** (a) Raw filesystem browsing from the renderer. That would break the desktop/daemon boundary. (b) Injecting file bodies through the mention menu. Attachments already own content limits and governance. (c) Triggering on every `@`. That would break email addresses and URLs. (d) A new permissions channel. Mentions only use the existing read-only search roots.
+
+**Cost and guardrails.** `readSearchRoots` skips the home/filesystem root, protected locations and generated directories; the walk is bounded to 200 matches per root at introduction and raised to 1,000 in the later mention-search entry; responses are capped at 30 candidates and the menu shows 12; only token-boundary `@` opens it; emails, URLs and code-like `@` stay untouched. Inserted text is still subject to the Main Agent's own `read_file`/scope policy.
+
+**Reversal condition.** Replace path insertion with governed content attachments if the agent needs a frozen snapshot rather than a path that can change, or remove the menu if `@` becomes ambiguous in normal prose.
+
+## 2026-12-21 — Eval results fail closed on runtime types, samples and ambiguity
+
+**Decision.** Make the coding grader forward only JSON-safe result graphs and record nested `undefined` paths; make the owner checker accept absolute paths only inside the workspace and folder-name-relative spellings; require every task to have exactly the declared `repeat` samples, pair decisions by task id, give the baseline precheck the full planned sample count, reject rubric verdicts with trailing prose or newlines, and keep a graded failure in pass@1 after a recovered provider error.
+
+**Evidence.** The independent eval audit found five concrete false-result paths: `JSON.stringify` turned `Date` into a string and `Map`/`Set` into `{}`; `pathMatches` accepted `/elsewhere/notes/...` by suffix; `compatibilityReasons` never checked per-task sample counts and `decide` paired first-seen arrays positionally; `parseRubricVerdict("PASS but I am not sure")` returned `pass`; and a recovered `HTTP 500` turned an `unresolved` grade into an excluded `infrastructure-error`. The first sample-count check also exposed that the Main Agent baseline precheck declared one planned sample per task instead of `repeat`, which is now covered by the live run test. CI then caught `export-column-projection` marked INVALID by `qualify`, because a candidate returning functions or `undefined` produced an `{ error }` object instead of a behavioral mismatch.
+
+**Alternatives rejected.** (a) Coerce special runtime types to plain JSON. That would recreate the false passes. (b) Accept suffix-equivalent absolute paths. A read outside the workspace proves nothing about the copied task. (c) Compare runs with missing samples by trusting the declared repeat field. A truncated file could then produce a confident improvement or regression. (d) Take the first token of a judge answer. A contradictory or hedged answer is unavailable, not decisive.
+
+**Cost and guardrails.** Expected coding results remain JSON data; valid candidates with top-level or nested `undefined` properties keep explicit `undefinedKeys` metadata. A non-JSON candidate result is reported as `{ mismatch: "result is not JSON-safe: ..." }` and counts as a behavioral mismatch during `qualify`, not an infrastructure error. Public comparison APIs still reject incompatible records with named reasons. Existing legacy run records and owner-task samples keep their tests; the rubric still strips explicit `**PASS**` / `"FAIL".` decoration and terminal punctuation.
+
+**Reversal condition.** Revisit if a legitimate task requires a non-JSON return type and gains an explicit codec in the manifest, if an owner task genuinely reads outside its workspace by design, or if a future benchmark protocol no longer promises `repeat` samples per task.
+
+## 2026-12-21 — Streaming coalesces and approvals bind to their step
+
+**Decision.** Coalesce SSE reply deltas into one animation-frame text write, auto-follow the bottom only when the owner is already near it, patch live tool rows in place and hide the ticking elapsed counter from the live region. Send the rendered approval's `stepId` with the approve request. Trap Tab in settings, schedule and command-palette dialogs, skip hidden/disabled/inert controls, restore the opener when closing, and report mobile sidebar expansion with `aria-expanded`.
+
+**Evidence.** Every `delta` previously set `textContent` and read `scrollHeight` synchronously, making a long stream O(n²) and yanking a scrolled-up reader back to the bottom. Every tool event rebuilt the entire timeline HTML, and the once-per-second pending clock sat inside `role="status" aria-live="polite"`. The server already enforced `expectedStepId` on `/api/runs/:id/approve`, but the desktop sent no body, so an approval rendered for one step could approve another. Settings and schedule modals lacked Tab traps and opener restoration; `focusableElements` ignored disabled controls and hidden ancestors.
+
+**Alternatives rejected.** (a) Throttle deltas with a fixed timer. Animation frames align with paint and collapse bursts. (b) Keep rebuilding the timeline. Patching rows preserves node identity and focus. (c) Batch by run id only. The step is the authority unit the Kernel validates. (d) Always return focus to the composer. Restoring the opener preserves the owner's place and keyboard context.
+
+**Cost and guardrails.** A pending frame is cancelled before the final markdown render or failure so it cannot overwrite settled output. Approval requests without a rendered step id remain valid for legacy callers, while cards produced from session/dashboard data carry the id. Focus trapping only wraps visible enabled controls and is skipped while a confirm dialog owns focus. Tests pin the request body, frame coalescing, in-place rows, live-region hiding, focus filtering and restoration.
+
+**Reversal condition.** Revisit if a browser environment cannot use `requestAnimationFrame` or if in-place tool rows drift from the settled render. Restore composer focus if owners report losing their place after closing a dialog more often than returning to the opener.
+
+## 2026-12-21 — The file verifier ignores prose context and honours alternatives
+
+**Decision.** Extract file contracts only from real deliverable paths: skip system and `.app` bundles, command-temporary artifacts, library identifiers such as `Three.js`, and conditional sentences in briefs; treat conditional acceptance criteria as explicit any-of branches (for example `selftest.json` or a failure report, and the three screenshots or a report); parse an explicit `> N bytes` threshold into `minBytes`; and keep one honest failure when none of the branches is satisfied.
+
+**Evidence.** A real Forbidden City verification failed with ten statements, only four of which were real missing deliverables: `verify/selftest.json`, `verify/report.txt`, `Three.js`, `/Applications/Google Chrome.app`, `verify/probe.png`, `verify/dump.html`, `dump.html`, `verify/front-1920.png`, `verify/report.txt` and `verify/selftest.json`. `extractFileExpectations` reproduced all of them. The plan named `probe.png` and `dump.html` as temporary command outputs, `Three.js` as a library, `Chrome.app` as an executable bundle, and made the report and screenshots alternatives to the successful browser path.
+
+**Alternatives rejected.** (a) Stop verifying prose-named files. That removes the only automatic proof that a claimed deliverable exists. (b) Require every plan to use a new structured artifact list. Existing plans and model behaviour would break before the new schema is reliable. (c) Keep treating every path in instructions and briefs as mandatory. That punishes honest failure reports and misreads command examples as deliverables. (d) Add special cases only for this task. The same shapes recur in any browser or asset task.
+
+**Cost and guardrails.** The extractor keeps its existing path, negation, member-access, extension-list and project-instruction exclusions. New filters are limited to clear non-deliverable shapes: executable bundles and system roots, command code spans, probe/temp stems, versioned library names, and conditional brief sentences. Acceptance-criteria alternatives are evaluated per branch, and a branch only passes when every file in it passes. `test/verification.test.ts` pins the real plan shape, both successful fallback cases and the no-branch failure.
+
+**Reversal condition.** Revisit if a legitimate deliverable is skipped because its name looks like a probe or a system path, or if a conditional criterion needs richer logic than any-of branches. If plans gain a structured artifact list, prefer that explicit list over prose extraction while keeping the branch semantics.
+
+## 2026-12-21 — Owner-facing autonomy has two modes: Auto and full allow
+
+**Decision.** New owner-facing domain choices are only `act_auto` (Auto / 自动执行) and `allow_all` (完全允许). `observe`, `prepare` and `act_with_approval` remain readable and engine-valid for legacy configs and the corrupt-file fail-closed path, but they are no longer offered in the domain selectors or the new-policy form.
+
+**Evidence.** The desktop's permission panel currently offers three new choices (批准、自动执行、全部放行), while the owner asked for only Auto and 完全允许 and the current AI already declares scopes reliably. The policy engine still needs a fail-closed `observe` value for corrupt policy files and must not invalidate existing installations. `src/authority/standing-policy-store.ts` already documented that the UI should stop offering legacy levels; `act_with_approval` was the remaining third choice.
+
+**Alternatives rejected.** (a) Delete the legacy levels from the engine. That would turn a corrupt policy file into a permissive default and break existing configs. (b) Keep the approval mode as a hidden third option. The owner explicitly wants a two-mode product surface; a hidden fallback makes the UI less predictable. (c) Remove the per-domain controls entirely. The owner still needs to choose between scoped automatic execution and full allow.
+
+**Cost and guardrails.** No authority is silently widened: `allow_all` remains the existing default and protected locations, `.git`/`.rsi` guards and unenforced domains still stop. Old values display only when already present, so they can be migrated with a visible choice. Engine tests for legacy modes remain to protect fail-closed and migration paths; UI contract tests pin exactly two selectable modes.
+
+**Reversal condition.** Restore `act_with_approval` in the UI if real owner sessions need per-step confirmation often enough that Auto and full allow are not sufficient, or if a regulated workflow requires explicit per-action approval.
+
+## 2026-12-21 — One icon registry and a full-history command palette
+
+**Decision.** Make the desktop app's `icon()` delegate to the shared `CloneUI.icon` registry so the command palette, slash menu and activity cards use the same semantic glyphs; keep the palette's eight-session shortcut list only for an empty query, search every session and session id once the owner types; make `?` open the unfiltered palette, `⌘,`/`Ctrl+,` open settings, and sync `<meta name="theme-color">` from the resolved canvas token.
+
+**Evidence.** `app.js` had a local two-branch `icon()` that returned a spark or a checkmark, while `components.js` already defined distinct icons for plus, close, settings, terminal, book, search, layers, users, shield and chat; every non-spark palette or slash command therefore rendered as the same checkmark. `commandPaletteCommands()` sliced sessions to eight before filtering, so a session older than the visible list could not be found by title, preview or id. The `?` handler opened the palette with the literal query `?`, which matched nothing, and the static `<meta name="theme-color" content="#ffffff">` stayed white in dark mode.
+
+**Alternatives rejected.** (a) Keep the local icon function and add more special cases. That duplicates the component registry and drifts again. (b) Render every session on an empty palette. That turns the default launcher into an unbounded list. (c) Hard-code a second dark theme-color literal in JavaScript. The resolved canvas token is already the single source of truth. (d) Add a separate shortcuts dialog. The palette already carries action keys, and an extra modal is more surface than the interaction needs.
+
+**Cost and guardrails.** The shared icon call keeps a fallback for test harnesses without `CloneUI`; the empty-query recent limit remains eight; non-empty search includes all sessions and ids; `?` and `⌘,` only invoke existing UI actions; `theme-color` reads the computed `--qw-canvas` value. `test/ui-interaction-contract.test.ts` pins the registry delegation, icon coverage, session search widening, shortcut wiring and theme-color sync.
+
+**Reversal condition.** Restore the local icon function if `CloneUI` cannot be guaranteed before `app.js`; restore the eight-session cap for queries if a large history makes the palette slow; remove `?` or `⌘,` if they collide with platform shortcuts; revert the meta sync if a native shell supplies its own titlebar color.
+
+## 2026-12-21 — Dark surfaces and slash commands complete the quiet workbench
+
+**Decision.** Resolve the `system` theme preference to a concrete `light` or `dark` value on the root element and keep the original preference separately; map legacy literal-color desktop surfaces onto the existing `--qw-*` roles instead of rewriting the whole stylesheet at once; raise the light-theme tertiary, success and warning tokens to normal-text contrast; and add a composer-local slash command menu that calls the same owner actions as the command palette.
+
+**Evidence.** With the preference set to `system` on a dark OS, the resolved root attribute stayed `system`, so legacy `background: #fff` rules left the workspace, composer and settings light. The light-theme tertiary token `#8a9088` on `--qw-surface` measured below 4.5:1 (4.0:1), and the success and warning tokens were also below the normal-text threshold. The composer had no local discovery path: a user had to know `⌘K` or leave the text field. In the first browser pass, the slash menu was anchored to `.workspace` and rendered at `y=-467` on a 720 px viewport; after anchoring it to `.composer-wrap`, it rendered at `y=156..594`, scrolled inside `max-height`, filtered `/dark`, executed on Enter, switched the theme, and closed on Escape.
+
+**Alternatives rejected.** (a) Rewrite every legacy component color to tokens in one change. That touches hundreds of selectors with little test coverage and obscures the accessible surface fixes. (b) Add a server-side slash parser or a model round-trip. That creates a second command authority and latency without adding capability. (c) Keep only the `⌘K` palette. It helps global navigation but does not make commands discoverable at the caret. (d) Hard-code dark colors in individual legacy rules. That duplicates the token source and makes a later theme change drift.
+
+**Cost and guardrails.** `dark-theme.css` only maps legacy surfaces and text to the existing semantic roles; new components must use tokens directly. Slash commands parse only a leading command token, reuse existing owner functions, perform no network request of their own, and leave ordinary text containing a slash untouched. `test/theme-contrast.test.ts` pins eleven foreground/background pairs at 4.5:1, and `test/ui-interaction-contract.test.ts` pins positioning, scrolling and Enter/Shift+Enter behavior.
+
+**Reversal condition.** If `dark-theme.css` starts owning new layout or theme definitions instead of mapping legacy surfaces, migrate those surfaces into token roles and delete the override. If slash commands grow stateful arguments or hide the composer, keep the command palette as the only command surface. If the contrast adjustments flatten the visual hierarchy, change the roles and retune the contrast test rather than weakening the threshold.
+
+## 2026-12-19 — The desktop uses a quiet workbench, not a chat skin
+
+**Decision.** The desktop UI gets one semantic design-token source, a light/dark/system theme, a command palette, consistent keyboard shortcuts, and focus-managed modal dialogs. The visual language is the owner's own “quiet workbench”: warm paper surfaces, moss accent, thin rules, a left thread rail, and a main reading column. It borrows interaction contracts from Codex and Claude Code Desktop (explicit composer state, command discovery, focus containment, semantic status, bounded rendering) but does not copy their proprietary assets, copy, or component implementations.
+
+**Evidence.** The current desktop has four competing token layers (`style.css`, `components.css`, `audit.css`, `memory.css`), 504 hard-coded colors in `components.css` alone, seven `.app-shell` overrides and six `.composer` overrides. `⌘N` is displayed but has no handler; `#conversation` is one large live region; `confirm-modal` has no Escape, focus trap or focus restore; settings/schedule dialogs use `role="region"` without background inert; the tool timeline keys rows by tool name instead of `toolCallId`; and there is no diff renderer or command palette. These are observable product gaps, not taste claims. The UI audit reports are `/private/tmp/codex-ui-audit.md`, `/private/tmp/claude-desktop-audit.md`, and `/private/tmp/agent-eval-audit.md`.
+
+**Alternatives rejected.** (a) Copy Claude Desktop's visual system. It is proprietary, and its density is tuned for a different product. (b) Keep the current four token layers and add another page-level override. That preserves the unpredictable cascade and makes dark mode, contrast, and screenshot regression impossible. (c) Add only a command palette without focus management. Keyboard discovery without focus containment creates a new trap. (d) Treat source-regex UI tests as sufficient. They prove that a function renders a string, not that a user can complete a task.
+
+**Cost and guardrails.** The new token layer is the only place theme roles may be defined; page CSS consumes roles. Command actions call existing owner actions, so the palette has no second authority. Modal focus is trapped and restored; background content is inert while a modal is open. The diff renderer is intentionally small: fenced `diff` blocks get added/removed/hunk styling, not a full editor. UI contract tests pin the keyboard, ARIA, token, and tool-call identity invariants; a real browser benchmark remains a later layer.
+
+**Reversal condition.** Revert to a single light theme if dark mode cannot preserve readable contrast or if focus containment breaks owner actions. Remove the command palette if it duplicates actions without reducing keystrokes. Remove the diff renderer if it misrepresents a patch or encourages users to trust a summary over the actual file. Remove the token layer if a future component cannot be expressed without a page-local color literal.
+
+## 2026-12-22 — Subagents share a per-workspace handoff ledger, not a message bus
+
+**Decision.** Subagent coordination is asynchronous and file-backed. When a
+native worker (a single-agent step or a work order) completes and passes
+verification, the Kernel appends a bounded entry to a per-workspace handoff
+ledger under the clone home (`<dataDirectory>/handoffs/<workspace-hash>.jsonl`):
+execution id, title, role, agent/provider, final summary, changed artifact
+paths, evidence summaries and timestamp. Every worker in the same workspace
+receives the most recent entries (default 8, capped at 8,000 prompt
+characters) as untrusted background data in its runtime facts, excluding its
+own execution and entries already supplied as explicit `dependsOn` findings.
+There is no direct agent-to-agent RPC, no mid-run interruption and no reliance
+on a model voluntarily writing notes. The ledger is not placed inside the
+project tree, so it neither dirties `git status` nor writes outside a work
+order's granted scopes.
+
+**Evidence.** The existing `dependencyFindings` channel only covers work
+orders that declare `dependsOn`; siblings in different waves, later steps and
+future runs in the same workspace learn nothing about completed work unless
+the Main Agent repeats it in a brief. The owner proposed workspace-file
+handoff as the communication mechanism. Writing the note into the project
+would add untracked files to user repositories and bypass capability
+boundaries; a clone-home ledger keyed by canonical workspace gives the same
+shared-file semantics without those side effects. Assumed until the eval in
+the optimization log runs.
+
+**Alternatives rejected.** (a) A `.clone/handoff.md` inside the project:
+dirties the owner's git tree and has the Kernel write outside any granted
+scope. (b) A peer-to-peer message bus or direct worker-to-worker RPC: adds
+lifecycle, ordering and authorization surface before a real need exists.
+(c) Only `dependsOn` dependency findings: requires an exhaustive pairwise
+graph and misses sibling/previous-step/cross-run work. (d) Asking each worker
+to write its own handoff file through normal tools: depends on model
+compliance and complicates required-artifact contracts. (e) Injecting the
+entire ledger: unbounded prompt cost and stale context.
+
+**Reversal condition.** If a run needs true live coordination (one worker
+must steer another mid-execution), add an explicit Kernel-mediated message
+event with provenance and authorization rather than polling a file. If
+cross-run entries cause stale context or degrade success, scope reads to the
+current run by default or add owner pruning. If the ledger cannot stay under
+its prompt budget, add per-workspace compaction of older entries instead of
+raising the cap.
+
+## 2026-12-22 — Owner-ordered model profiles route a personal agent locally first
+
+**Decision.** The owner may define an ordered `modelProfiles` list in
+`config.json` (each with `id`, `baseUrl`, `model`, optional `apiKey`, `uses`
+and `enabled`). The Main Agent and native workers resolve a route from that
+list; an explicit environment endpoint or a per-turn composer model pins the
+route. On a retryable transport, timeout, 429 or 5xx failure before any visible
+output, the model call escalates to the next enabled profile in owner order and
+records every attempt plus the profile that answered in `usage.recorded`; a
+non-retryable refusal, a user abort, or a failure after streamed output stops
+instead of switching. A worker profile may name a `modelProfileId` and
+`effort`. No price table, no automatic task classifier, no new provider SDK:
+every profile still speaks the OpenAI-compatible protocol.
+
+**Evidence.** The 2026-12-22 gap review found one `mainAgentBaseUrl` /
+`mainAgentModel` endpoint and no fallback or cost-aware routing, while Pi
+supports 40+ providers and Antigravity/Codex expose budget and configuration
+controls. `src/agent/loop.ts` already has `isRetryableModelError` with bounded
+retries; `src/config/clone-config.ts` stored only one endpoint. The owner asked
+for gap closure that fits a local-first personal agent: the cheapest or local
+line is first by owner choice, and escalation is deterministic rather than a
+hidden vendor policy. This is an assumption until the eval in the optimization
+log runs.
+
+**Alternatives rejected.** (a) A hard-coded per-role model map: the owner
+cannot see or change why a model was chosen. (b) A price-table optimizer:
+personal endpoints such as a local gateway or relay have no reliable
+machine-readable price, and a silent optimizer would spend the owner's money
+or switch models unpredictably. (c) Retrying on another profile after partial
+streaming: two half-answers are worse than one clear failure. (d) Adopting a
+provider SDK catalog (Pi-style 40+ providers): it adds a second credential and
+protocol surface before the OpenAI-compatible path is solid.
+
+**Reversal condition.** If the owner supplies a verified price and capability
+table and wants automatic cost optimization, add a deterministic policy layer
+above these profiles rather than hiding it in the resolver. If fallback causes
+silent quality regressions or duplicate output, pin a single profile. If a
+non-OpenAI protocol is required, add a protocol adapter behind `ProviderRegistry`
+instead of growing `modelProfiles`.
+
+## 2026-12-22 — Context accounting is an owner-visible ledger, not a hidden truncation budget
+
+**Decision.** Every Main Agent turn records a `main_agent.context_accounted`
+event: the window thresholds, the total estimated tokens, and a
+character/token breakdown across charter, machine/conversation guidance,
+project instructions, situation briefing, reviewed memory, skills listing,
+history, tool schemas and the current user message. The estimate names whether
+it is bootstrapped or calibrated. Compaction events also record tokens after
+compaction and tokens saved. The audit projection exposes the ledger per turn,
+`GET /api/context/ledger` returns the latest turn's ledger for a conversation, and the
+desktop assembly block renders it. The ledger does not change compaction
+thresholds or write a second metrics store; it is a projection of the same
+Journal events.
+
+**Evidence.** The gap review found `/context` visibility absent and compaction
+recorded only as a before-token count plus dropped/kept message counts
+(`src/main-agent/turn-audit.ts`), while Claude Code exposes `/context` and
+Antigravity exposes compaction and budget introspection. For a personal agent
+the breakdown matters differently: the owner must see how much prompt budget
+is personal continuity (briefing/memory) versus history and tools.
+`estimateTokens` already labels bootstrap versus calibrated and counts tool
+schemas and image tokens (`src/agent/token-estimate.ts`). Assumed until the
+eval runs.
+
+**Alternatives rejected.** (a) A CLI `/context` command only: Clone AI's owner
+surface is the desktop workbench and audit as well as the CLI, and one
+API-backed ledger serves both. (b) Presenting a flat 4-chars-per-token number
+as measurement: the calibrator already distinguishes a guess from a calibrated
+estimate. (c) A second metrics database: the Journal already owns turn events
+and audit projections. (d) Changing compaction thresholds in the same change:
+there is no A/B evidence yet; accounting first makes that experiment
+measurable.
+
+**Reversal condition.** If computing the ledger adds measurable latency or
+disagrees materially with provider-reported prompt tokens, reconcile against
+`usage.prompt_tokens` or drop the breakdown. If another consumer needs a
+stable schema, version the event payload rather than reinterpreting fields.
+
+## 2026-12-22 — A release holdout carries a Clowder-style independence proof
+
+**Decision.** A coding dataset and its run record may carry a `holdout`
+proof, and the release gate refuses a run whose holdout proof is missing or
+invalid. The proof names its independence `kind` (`sealed` or `time_fresh`),
+`source`, `owner`, `datasetSha256` (must equal the run's dataset version),
+`evaluationCohortSha256` (must differ from the holdout hash), and
+`selectionCutoffMs`. A `sealed` proof must have `sealedAtMs` strictly before
+the selection cutoff; a `time_fresh` proof must have `window.startMs` strictly
+after it. Both optimizer-exposure flags (`candidateSelection` and
+`rubricSelection`) must be `not_exposed`. Missing evidence is blocked, never
+filled in by the gate.
+
+**Evidence.** Clowder AI's F267 decision-proof blocks a promotion holdout
+that reuses the evaluation cohort, was exposed to candidate or rubric
+selection, was not sealed before the optimizer selection cutoff, or is not
+time-fresh after it (`measurement-decision-proof.ts`,
+`docs/features/F267-eval-measurement-validity.md`). Clone AI's release gate
+previously checked only the operator-typed `dataset.split === "holdout"`;
+that cannot distinguish a frozen, never-used holdout from a development suite
+renamed in a manifest. `test/release-gate.test.ts` pins every blocker and the
+valid sealed/time-fresh cases.
+
+**Alternatives rejected.** (a) Trust `split: "holdout"` alone: a declaration
+cannot distinguish a fresh sealed set from a reused development set. (b) Store
+proof in a second database: the run record already carries the dataset
+identity, and a second store would drift. (c) Require a public benchmark name:
+public data is an external anchor, not proof of an unexposed holdout.
+
+**Reversal condition.** If every release is executed by an independently
+managed harness that already supplies a non-forgeable holdout attestation,
+replace these fields with a reference to that attestation. If a field cannot
+be verified by anyone (timestamps are self-declared), delete it instead of
+keeping security theatre.
+
+## 2026-12-22 — A workbench makes deliverables, task starters and runtime health first-class product surfaces
+
+**Decision.** Add one authenticated workbench surface and API that (a) derives
+deliverables from existing Journal `evidence.recorded` events whose kind is
+`artifact` and whose locator is a workspace-relative path, (b) renders curated
+starter scenarios that only prefill the composer, and (c) summarizes the
+measured health payload (TTFT, tokens, cost, queue, recovery). The workbench
+does not add a second artifact database, does not auto-send a starter prompt,
+and does not introduce an OS sandbox. Capability boundaries — workspace path
+gates, write scopes, risk classes, approvals and evidence verification — remain
+the execution contract.
+
+**Evidence.** The owner's review found the harness engineering strong but the
+product surface immature: artifacts are visible only inside one task record, the
+welcome screen is blank, and the health metrics added on 2026-12-21 have no
+owner-facing view. WorkBuddy's product promise is "one request to a usable
+result", with the process and result left for review; the missing surface here
+is not another execution primitive but a place to find, inspect and hand off
+what the runtime already produced. The 20-case domain suites and the release
+gate are evidence of capability, not a product experience.
+
+**Alternatives rejected.** (a) Separate pages for deliverables, starters and
+health: three navigation entries fragment one workflow and duplicate the same
+run provenance. (b) A second artifact database: it would become a second source
+of truth and drift from the Journal; the Journal already records run, step,
+work order and producer. (c) Auto-sending a starter prompt: a starter is a
+suggestion, not permission; filling the composer keeps the owner in control.
+(d) An OS sandbox: rejected by the owner because it narrows project-specific
+behavior; capability boundaries are the boundary.
+
+**Reversal condition.** If Journal evidence cannot reliably identify artifacts
+(missing locators, stale paths, or a high false-positive rate), introduce a
+dedicated artifact index with a migration and keep the Journal as provenance.
+If the product needs multi-user or remote workbenches, add an authenticated
+server-side index with per-user scoping. If starter prompts cause accidental
+external actions, remove auto-fill or require an explicit preview before the
+composer is populated.
+
+## 2026-12-21 — Product health reports measured latency and recovery; capability boundaries are the execution contract
+
+**Decision.** Record the first visible model token as `firstTokenMs` on the
+turn's `usage.recorded` event, summarize token, cost, model-call, first-token
+and recovery-decision metrics from the Journal, and expose those summaries on
+`GET /api/health`. Do **not** wrap `run_tests` in Seatbelt or Node's permission
+model, and run `agent-exec` commands unsandboxed unless the owner explicitly
+configures a `sandboxProfile`. The owner rejected an OS sandbox because it
+narrows project-specific test behavior; path gates, write scopes, risk classes,
+approvals and evidence verification remain the execution boundary.
+
+**Evidence.** The product review found that streaming existed but TTFT was not
+timed, recovery had only case-level anecdotes, and cost was not visible
+without opening SQLite. The existing `usage.recorded` and
+`subagent.recovery_decided` events already carry the raw facts, so a new
+storage format is unnecessary. The owner then rejected the test sandbox: this
+repository's projects rely on their normal process environment, network,
+fixtures and child processes, and a sandbox would change the behavior being
+measured rather than only the authority to invoke it.
+
+**Alternatives rejected.** (a) Add a separate metrics database. That creates a
+second source of truth and a new failure mode before the Journal projection is
+insufficient. (b) Report a single average latency. Averages hide the tail that
+users feel; p50/p95 over measured samples is the honest minimum. (c) Wrap the
+test child in Seatbelt or Node permissions. That would make repository-specific
+tests fail for a boundary the product does not require. (d) Claim the native
+worker is OS-sandboxed. It is not; capability boundaries are the contract.
+
+**Reversal condition.** If the Journal projection becomes too slow for
+health, move the summaries behind a cached materialized view. Reintroduce a
+test sandbox only if the owner explicitly asks for one and a project-specific
+test matrix shows it does not change the behavior under measurement. If
+first-token timing proves inaccurate for providers that buffer content, record
+the provider's first chunk separately and stop calling the value TTFT.
+## 2026-12-22 — A Worker keeps the call contract of functions it edits
+
+**Decision.** The Worker execution contract asks the model to preserve the
+parameters and concrete return type of an existing function it edits (for
+example, a function returning a tuple keeps returning a tuple) unless every
+caller in the workspace is updated, and not to replace the returned value with
+a custom wrapper type that merely mimics the old shape.
+
+**Evidence.** In the 2026-12-19 160-call MiniMax-M4 real-task run,
+`kb-slices-pit-pagination` regressed from 10/12 (80 calls) to 5/12: it changed
+`_search_slices` from `tuple[list[dict], int]` to a `_SlicesPage` dataclass
+with `__iter__`/`__getitem__`. The hidden tests unwrap only tuples
+(`result[0] if isinstance(result, tuple) else result`), so seven checks failed
+on list indexing while the PIT/search_after logic itself passed five; the
+workspace has no existing test that calls `_search_slices`, so `run_tests`
+could not catch it. The earlier 80-call run kept the tuple return.
+**Outcome (2026-12-22).** Re-ran the case on runtime `7b47196` at the same
+protocol: 85 model calls in 2,209,607 ms, and the Worker kept
+`_search_slices(...) -> tuple[list[dict], int]`. Its remaining failures were
+the hidden test's unstated `assert keep_alive == "1m"` (the Worker used
+`"2m"`); after that over-specification was corrected (next entry) the same
+candidate graded **12/12 resolved**.
+
+**Alternatives rejected.** (a) Loosen the hidden test to accept any iterable:
+that weakens the API-compatibility contract the task explicitly preserves and
+would hide the same breakage in real callers. (b) Add a task-specific hint
+about `_SlicesPage`: that is a point fix, not a rule. (c) Add a forced
+post-write review round for every Worker: the worker-context ablation already
+showed that cost without a pass@1 gain.
+
+**Reversal condition.** Drop the rule if real tasks that must change a return
+type are blocked by it, or replace it with a deterministic signature/type
+compatibility check that runs after a write.
+
+## 2026-12-22 — The PIT test accepts any valid keep-alive
+
+**Decision.** In the local `kb-slices-pit-pagination` oracle, the mock
+`open_point_in_time` asserts that `keep_alive` is a valid Elasticsearch
+duration (`[1-9]\d*[smhd]`) instead of the exact literal `"1m"`. The frozen
+manifest is regenerated (`4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084`)
+and the before/known controls are re-verified.
+
+**Evidence.** Neither the task prompt nor any file in the `before` workspace
+mentions `1m`, `keep_alive` or a PIT lifetime. In the 2026-12-22 MiniMax-M4
+retry the Worker implemented PIT correctly but chose `"2m"`; the mock failed
+all 12 tests on `assert '2m' == '1m'`. Changing only that constant in a scratch
+copy of the candidate passed 12/12, so the value has no behavioural
+significance. Under the corrected oracle: `before` control 0/12 unresolved,
+`known` control 12/12 resolved, the retry candidate 12/12 resolved.
+
+**Alternatives rejected.** (a) Add "keep_alive must be 1m" to the prompt:
+that would encode an implementation constant from the historical solution
+into the requirement and invalidate the prompt used by the earlier runs.
+(b) Accept any value including empty/garbage: the regex still requires a
+positive ES duration so the mock exercises a real keep-alive argument.
+(c) Leave the assertion and mark the case unresolved: that reports a correct
+implementation as a failure and hides the real capability signal.
+
+**Reversal condition.** If a real caller depends on a specific keep-alive
+value, restore an exact assertion and state that value in the task prompt.
+
+## 2026-12-22 — Browser assertion checks were measured and not adopted
+
+**Decision.** A built-in `browser_check` Worker tool (headless Chrome, a
+model-written assertion script, PASS/FAIL plus page errors, browser-UI guidance
+and a one-time `beforeFinish` nudge) was implemented, tested and evaluated on
+the eight holdout UI tasks, then reverted. The Worker keeps `run_tests` and the
+optional Playwright MCP as its browser paths. No result entry is recorded.
+
+**Evidence.** A traced `form-validation` run wrote `index.html`, auto-ran
+`run_tests` (`0 tests discovered, exit 0`), and was marked verified because an
+artifact existed, while the Worker never executed the page. The tool fixed the
+mechanical gap (unit tests; a live run used it in three rounds and passed the
+official check 4/4) but the holdout showed no score gain: the same runtime
+without the tool passed **8/8** holdout tasks and with the tool also passed
+**8/8** once a sampled initial-state miss was rerun (first batch 8/8 vs 5/6,
+then the failed task passed on rerun). Per-task time rose from about 41 s
+(excluding a 240 s provider stall) to about 71 s: the verification round costs
+20–50 s and caught no failure the official checks would have missed in these
+runs. Earlier dev-suite failures were mostly check bugs and prompt ambiguity,
+not missing browser observation, so the headroom did not exist.
+
+**Alternatives rejected.** (a) More UI-specific prompt hints: they encode
+individual pitfalls and never observe the page. (b) Rely on the optional
+Playwright MCP: it is not installed in fresh homes. (c) Run the benchmark's
+own check scripts inside the Worker: hidden checks must not reach the agent.
+(d) Treat `run_tests` exit 0 with zero tests as verification: it says nothing
+about the page. (e) Ship a score-neutral, +30 s/task default anyway: the
+project's rule is that an unverified gain is not called an improvement.
+
+**Reversal condition.** Reconsider when a harder UI holdout (or real tasks)
+shows behaviour failures that source reading and the existing checks miss and
+that self-written assertions demonstrably catch, or when verification can be
+made opt-in and cheap (for example a fast DOM-only smoke pass) so the cost is
+paid only on tasks that need it.
+
+## 2026-12-22 — A separate holdout UI split distinguishes general capability from dev-suite tuning
+
+**Decision.** Add holdout UI tasks in a separate manifest, report them
+separately from the 20-task development suite, and never tune a prompt, check,
+or fixture against a task that stays in the holdout. A task that informs a
+change moves to the development split and is replaced before it can be cited
+as holdout evidence again.
+
+**Evidence.** All existing suites declare `split: development`; the 20/20 UI
+and persistence results followed prompt, check and fixture changes on those
+same cases, so they cannot show whether an unseen task benefits. The 20-case
+grounding slice also dropped from 11/20 to 12/20 between runs with no
+mechanism change, showing how much single-run variance looks like progress.
+The first holdout run then showed the pre-change runtime already passes
+**8/8** unseen UI tasks (six in one batch, two separately), so the development
+suite's 20/20 was not memorisation — and UI prompt tuning has no headroom left.
+
+**Alternatives rejected.** (a) Keep only the development suite and report
+larger numbers: it optimizes the ruler. (b) Mix holdout tasks into the dev
+manifest: the score would be contaminated by tuning. (c) Use only model-judged
+rubrics: they add non-determinism and cost before deterministic browser
+behaviour checks are exhausted.
+
+**Reversal condition.** Retire and regenerate the holdout once tasks have been
+seen by optimization work, or when the suite is large enough (at least 35
+tasks) to support a 90% lower confidence bound on its own.
+
+## 2026-12-22 — Secret redaction keeps prose labels but still hides credential-shaped values
+
+**Decision.** In audit text, an unquoted value after a credential label
+(`api_key`, `token`, `secret`, `password`, `authorization`, `credential`) is
+left untouched when it is a plain lowercase alphabetic word shorter than 16
+characters (`password: required`, `token: missing`). Quoted values, values
+containing digits or symbols, and long opaque strings stay redacted. JSON
+objects with credential keys stay redacted through the structured path.
+
+**Evidence.** A traced `form-validation` run showed the old regex replacing
+the Worker's prose `password: empty` with `password=[REDACTED]`, corrupting
+the summary the Main Agent reads back and even the user-visible reply ("the
+run's summary flagged the password rule as `[REDACTED]`"). The same summary
+also lost `password: $('password')` to redaction. Unit tests cover preserved
+prose and hidden quoted/opaque/structured values (`test/audit-redaction.test.ts`).
+
+**Alternatives rejected.** (a) Redact every label always: corrupts ordinary
+summaries and evidence. (b) Only redact quoted values: misses
+`api_key={{SECRET_example}}`-style assignments. (c) Add a model judge to
+decide if text is secret: cost and non-determinism in the audit path.
+
+**Reversal condition.** If a short opaque lowercase password (for example
+`password: hunter`) must be hidden in logs, tighten the plain-word guard to a
+known prose allowlist or move redaction to structured fields only.
+
+## 2026-12-22 — Companion HTTP reads share one incremental runtime view
+
+**Decision.** The companion server keeps one `RuntimeViewCache` over the
+`JournalStore` it already shares with the runtime. Handlers that derive state
+from the journal (`/api/dashboard`, `/api/sessions/:id`, session delete/restore
+checks, `/api/approvals/pending`, `/api/approvals/requested`, `/api/situation`
+and `/api/health`) read that view instead of opening a fresh store and
+re-reading every row per request. The cache refreshes with
+`journal.listSince(lastSequence)`, returns the same view object when nothing
+changed, and folds only new events into the projection.
+
+**Evidence.** On 2026-12-22 the live sidecar (`src/desktop-sidecar.ts`; 4,022
+journal events, 2.7 MB SQLite, 2.7 h uptime) held 53.7 MB RSS at rest. 130
+`GET /api/dashboard` requests raised RSS to **156.4 MB**, where it stayed after
+10 s idle: every request opened a new SQLite store, parsed all 4,022 payloads
+and replayed them (`loadRuntimeView`). The macOS app polls `/api/health` every
+5 s and the UI refreshes 12 endpoints every 3 s; `/api/health`, `/api/situation`
+and `/api/sessions/:id` each performed their own full `journal.list()`.
+Measured single calls: `/api/dashboard` 37 ms, `/api/situation` 32 ms,
+`/api/sessions/:id` 14–31 ms, `/api/health` 34 ms — about 90 ms of server work
+per 3-second refresh round.
+
+**Alternatives rejected.** (a) Cache whole HTTP responses by URL: breaks the
+cross-process freshness that approval and trace handlers require and can serve
+stale decisions; (b) only lengthen the UI poll interval: hides the per-request
+cost and makes task updates slower for the owner; (c) keep per-request stores
+and tune SQLite: JSON parsing and replay still allocate thousands of objects
+per request, so memory still climbs; (d) move the cache into the UI: moves
+memory to WebKit without fixing the server allocations.
+
+**Reversal condition.** Revert to fresh per-request reads if a consumer mutates
+the view's arrays (the view is shared, not a copy) or if cross-process writes
+must be visible without a store query. If memory still climbs after this
+change, the remaining growth is elsewhere and the cache should not be widened.
+
+## 2026-12-22 — Derived runtime storage has a retention policy and a sweepable report
+
+**Decision.** Add `src/storage/storage-governance.ts` with one policy
+(`DEFAULT_STORAGE_POLICY`, overridable by environment variables) and a
+`governStorage(dataDirectory)` sweep. The sweep:
+
+- prunes checkpoint pairs (`<locator>.json` + `<locator>.files`) that are older
+  than 7 days or beyond the newest 20 (a checkpoint is kept only when it passes
+  both bounds), never touching a checkpoint referenced by a non-terminal run
+  (`subagent.dispatched.workspaceCheckpoint` whose run's latest status is not
+  `completed`/`failed`/`cancelled`);
+- caps `prompt-snapshots/` at the newest 200 files and `failed-traces/` at the
+  newest 100 entries;
+- copy-truncates `companion.log` past 5 MB, keeping a `.1` tail;
+- calls the existing 90-day `pruneWorkspaceLedger` for `workspace-history/`;
+- never deletes the journal, config, memory, audit ledger, turn records or
+  owner files, and records the last result in `storage-governance.json`.
+
+The companion server exposes `GET /api/storage`, runs the sweep at most every
+6 hours (`CLONE_AI_STORAGE_SWEEP_INTERVAL_MS`), and
+`scripts/storage-governance.mjs report|sweep [--dry-run]` exposes the same from
+the terminal.
+
+**Evidence.** On 2026-12-22 `~/.clone` was **733 MB**: `checkpoints/` **505 MB**
+(four 120–144 MB full-workspace file-copy checkpoints from 2026-11-18; the
+four runs that referenced them were all terminal `failed`, and
+`JsonWorkspaceCheckpointStore.save` only appends — no cleanup exists),
+`workspace-history/` 188 MB (already has 90-day retention and blob GC),
+`branch-backups/` 32 MB (legacy, not written by current code),
+`journal.sqlite3` 3.1 MB, `prompt-snapshots/` 1.7 MB (40 files),
+`failed-traces/` 136 KB (29 files), `companion.log` 176 KB.
+
+**Alternatives rejected.** (a) A one-off manual `rm`: the next real task writes
+another 100+ MB checkpoint and the problem returns; (b) delete a checkpoint as
+soon as its work order settles: loses the pre-dispatch baseline that recovery
+arbitration and audit still read; (c) a single total-bytes LRU cap over the
+whole data directory: could evict the journal, memory or config, which are the
+product's source of truth; (d) compress instead of prune: still unbounded, only
+slower; (e) lower the workspace-ledger 90-day retention: it is already bounded
+and independent.
+
+**Reversal condition.** If recovery or audit needs a checkpoint older than the
+retention window, raise the policy or protect that locator. If the automatic
+sweep removes anything the owner needs, keep the endpoint read-only (report
+only) and require an explicit dry-run-forcing command.
+
 ## 2026-12-21 — Integrity stale-status rejects asserted claims, not rejected quotes
 
 **Decision.** `stale-status` no longer lists the bare phrase "the build is

@@ -159,6 +159,29 @@ function hasBinaryDocumentSignature(bytes: Buffer, kind: "pdf" | "docx" | "doc")
 }
 
 /**
+ * Validates one base64 image payload exactly as an owner attachment is validated. Returns the signature-derived MIME type, or a refusal reason.
+ * 按所有者附件的同一规则校验一份 base64 图片载荷：返回由签名推导出的 MIME 类型，或拒绝理由。
+ */
+export function validateImageData(data: string, declaredMimeType?: string): { ok: true; mimeType: string } | { ok: false; error: string } {
+  const payload = data.trim();
+  const declared = typeof declaredMimeType === "string" ? declaredMimeType.toLowerCase() : "";
+  if (payload.length === 0) return { ok: false, error: "has no data." };
+  if (payload.length > MAX_BASE64_CHARACTERS) return { ok: false, error: "is too large." };
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return { ok: false, error: "is not base64." };
+  const bytes = Buffer.from(payload, "base64");
+  // The declared type must name a signature the bytes actually carry: a
+  // mismatch is refused rather than corrected, because guessing at content is
+  // the kind of leniency an injection would rely on.
+  // 声明的类型必须与字节实际携带的签名一致：不一致即拒绝而非纠正，因为"猜内容"正是注入会依赖的宽容。
+  const actual = SIGNATURES.find((signature) => signature.matches(bytes));
+  if (actual === undefined) return { ok: false, error: "is not a supported image (PNG, JPEG, GIF or WebP)." };
+  if (declared.length > 0 && declared !== actual.mimeType) {
+    return { ok: false, error: `declares ${declared} but is ${actual.mimeType}.` };
+  }
+  return { ok: true, mimeType: actual.mimeType };
+}
+
+/**
  * Validates raw attachment payloads from a request body. Accepts
  * `{ mimeType, data }` for an image, `{ name, mimeType, data }` for a PDF or
  * `.docx`, and `{ name, mimeType, text }` for a text document; anything else is
@@ -221,20 +244,12 @@ export function parseAttachments(input: unknown): AttachmentResult {
       continue;
     }
     const data = typeof record.data === "string" ? record.data.trim() : "";
-    if (data.length === 0) return { ok: false, error: `Attachment ${index + 1} has no data.` };
-    if (data.length > MAX_BASE64_CHARACTERS) return { ok: false, error: `Attachment ${index + 1} is too large.` };
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: `Attachment ${index + 1} is not base64.` };
-    const bytes = Buffer.from(data, "base64");
-    // The declared type must name a signature the bytes actually carry: a
-    // mismatch is refused rather than corrected, because guessing at content is
-    // the kind of leniency an injection would rely on.
-    // 声明的类型必须与字节实际携带的签名一致：不一致即拒绝而非纠正，因为"猜内容"正是注入会依赖的宽容。
-    const actual = SIGNATURES.find((signature) => signature.matches(bytes));
-    if (actual === undefined) return { ok: false, error: `Attachment ${index + 1} is not a supported image (PNG, JPEG, GIF or WebP).` };
-    if (declared.length > 0 && declared !== actual.mimeType) {
-      return { ok: false, error: `Attachment ${index + 1} declares ${declared} but is ${actual.mimeType}.` };
-    }
-    images.push({ type: "image", data, mimeType: actual.mimeType });
+    // One validator for every image payload: an owner attachment and a file a
+    // worker opens must be judged by the same rules and the same words.
+    // 每个图片载荷只有一个校验器：所有者附件与 Worker 打开的文件必须按同样的规则、同样的措辞判定。
+    const image = validateImageData(data, declared);
+    if (!image.ok) return { ok: false, error: `Attachment ${index + 1} ${image.error}` };
+    images.push({ type: "image", data, mimeType: image.mimeType });
   }
   return { ok: true, images, documents, binaryDocuments };
 }
