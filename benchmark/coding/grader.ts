@@ -40,7 +40,9 @@ export function evaluateOutcome(expected: Expected, observed: unknown): Omit<Che
   if (isDeepStrictEqual(observed, expected)) return { passed: true };
   const detail = typeof observed === "object" && observed !== null && "error" in observed && typeof observed.error === "string"
     ? observed.error.slice(0, 120)
-    : "result differs from expected behavior";
+    : typeof observed === "object" && observed !== null && "mismatch" in observed && typeof observed.mismatch === "string"
+      ? observed.mismatch.slice(0, 120)
+      : "result differs from expected behavior";
   return { passed: false, detail };
 }
 
@@ -147,8 +149,10 @@ export async function qualify(grader: Grader, task: CodingTask): Promise<Qualifi
     const reference = await grader.grade(task, task.reference);
     const empty = await grader.grade(task, {});
     const negative = task.negative === undefined ? undefined : await grader.grade(task, task.negative);
+    const behavioralMismatch = (detail: string | undefined): boolean =>
+      detail === "result differs from expected behavior" || detail?.startsWith("result is not JSON-safe:") === true;
     const ready = reference.passed
-      && empty.checks.every((check) => check.group === "pass-to-pass" ? check.passed : check.detail === "result differs from expected behavior")
+      && empty.checks.every((check) => check.group === "pass-to-pass" ? check.passed : behavioralMismatch(check.detail))
       && (negative === undefined || negative.checks.some((check) => check.group === "fail-to-pass" && !check.passed));
     return { taskId: task.id, ready, reference, empty, ...(negative === undefined ? {} : { negative }) };
   } catch (error: unknown) {

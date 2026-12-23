@@ -9,6 +9,559 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
+
+- **目标 / 假设：** 超时不能被读成错误的答案。`pass@1` 把超时的 trial 与未解决的 trial 算成同一种失败，于是慢模型看起来像差模型，受上限约束的运行回答不了"这个模型是不是更好"——只能回答"它是不是比上限慢"。
+- **取舍：** [超时是 harness 的上限，不是错误的答案](../architecture/trade-offs.zh-CN.md#2026-12-17--超时是-harness-的上限不是错误的答案)。
+- **变更：** `benchmark/coding/run.ts` 仍把超时计入通过率的分母——移出会让慢跑因为分母变小而显得更好——但把它报告出来：`summarize` 新增 `timeoutRate`，运行打印 `time limit <ms>, timeouts <n>/<attempted>`，有 trial 撞线时再打印一行 `Timeout-limited`；`requireComplete` 在任一侧存在超时时拒绝比较，并点名任务、attempt 与上限。`test/benchmark-coding.test.ts` 覆盖超时率、两个方向的拒绝，以及重复协议下的 attempt 标签。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts` —— **11 个全部通过**（变更前 10 例）。`npm run typecheck` 通过。在已提交的真实记录上：`coding-run-2026-12-14T02-57-49-574Z.json`（9 个 trial 里 1 个超时，上限 120,000 ms）现在被拒绝，消息为 `1 of 9 trials hit the 120000 ms limit (batch-import-conflicts#2)`；50 题的广度汇总记录里有 3 个超时（上限 180,000 ms），其原始运行一旦参与比较就不能再作门禁。
+- **Benchmark run：** 对 `my-provider/minimax/MiniMax-M4` `max` 强度的标定，五道开发题、各一个 trial、`--timeout-ms 600000`：`slugify-lowercase` 40.1 秒 / 7 次请求，`batch-import-conflicts` 85.8 秒 / 9，`invoice-schema-migration` 40.2 秒 / 6，`async-provider-fallback` 47.9 秒 / 11，`dependency-order-cycles` 53.3 秒 / 6；5/5 解决，最慢 85.8 秒，单次请求 4.4–9.5 秒，共 174,761 tokens。记录：`benchmark/results/coding/coding-m4-max-calibration-2026-12-17T08-08-56.json` 与 `...-08-10-03.json`（`dirty: true`，仅作信号）。命令：`CLONE_AI_MAIN_EFFORT=max CLONE_AI_NATIVE_REASONING_EFFORT=max CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 npm run bench:coding -- run --dataset benchmark/coding/manifest.json --only ... --model my-provider/minimax/MiniMax-M4 --repeat 1 --timeout-ms 600000 --max-calls 24 --max-completion-tokens 4096 --allow-dirty`。computer-use 取舍条目里记录的 100–300 秒单次调用没有在这里复现；所有者随后改用 DeepSeek V4.1 做实际基线，因此没有 M4 基线被门禁。**变更后的 DeepSeek V4.1 基线：** 开发集 20 题——20/20 解决，0 超时，412,076 tokens，中位 21.0 秒，p90 29.2 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-25-47-167Z.json`（commit `4f97d57`，工作树干净）；广度 50 题——49/50 解决（`form-required-fields` 未通过独立检查），0 超时，1,135,241 tokens，中位 21.7 秒，p90 33.3 秒，记录 `benchmark/results/coding/coding-run-2026-12-17T08-34-43-205Z.json`（commit `5283dc9`，工作树干净）。两次都使用 `--model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 --timeout-ms 240000 --max-calls 24 --max-completion-tokens 4096`，强度 `high`、温度 0、种子 20261214。此前的广度基线（42/50，180,000 ms）不可比较：协议因时限不同而不同，且它含 3 个超时。
+- **执行链路：** 阅读 `summarize`、`requireComplete` 与两份含超时的已提交记录；用两种语言写下取舍条目；实现超时率、打印的上限与拒绝规则；补测试；跑 typecheck 与 coding 套件，一次通过；除夹具外还在真实 20 题记录上验证了拒绝。未使用子 Agent，所有者把评测模型切回 DeepSeek 之前有一轮付费的 M4 标定。
+- **优点：** 超时现在在被引用的数字里、在运行输出里、在比较门禁里都可见，且拒绝消息点名任务、attempt 与上限。分母没有改变，因此历史 `pass@1` 仍可比较。
+- **缺点 / 下次：** 所有含超时的既有基线都失去门禁资格，所有者必须用足够高的时限重跑出零超时的基线。标定只有五道题，不是全集，尾部仍未测量。
+- **推翻条件：** 如果超时成为主要失败模式、拒绝门禁阻塞了一切进展，就推翻它——改为用超时率自身的阈值来比较，而不是一概拒绝任何超时。
+
+### 2026-12-17 —— 运行记录只与同一模型、同一采样可比
+
+- **目标 / 假设：** 作为变更门禁的比较必须测的是本系统，而不是两个模型。兼容性规则只检查任务集、重复次数与任务 id，因此一个模型的记录与另一个模型的记录比较，会在两套不同的系统上给出配对差与判定——而所有者下一个评测模型是 `max` 强度的 `my-provider/minimax/MiniMax-M4`，这使它恰好成为这条规则遇到的第一次比较。
+- **取舍：** [运行记录只与同一模型、同一采样可比](../architecture/trade-offs.zh-CN.md#2026-12-17--运行记录只与同一模型同一采样可比)。
+- **变更：** `benchmark/run-record.ts` 拒绝 `model`、`effort`、`temperature` 或 `seed` 与本次运行不同的基线，也拒绝缺少其中某个字段的旧基线，而不是拿缺失值与已知值比较。`benchmark/compare.ts`、`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 接受 `--allow-different-model`：它比较两个模型，在表格上方打印两者的模型与采样，退出码为 0 而不是回退门禁。`benchmark/main-agent.ts` 与 `benchmark/owner/run.ts` 现在把计划中的采样参数写进用来核对基线的记录，因此强度不同会在第一个样本花费模型调用之前就被拒绝。`benchmark/coding/run.ts` 把 `protocol.sampling` 带进 `asRunRecord`，使它自身更严的 `protocol differs` 拒绝与共享规则不再在"哪份文件缺字段"上互相矛盾。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-compare.test.ts test/benchmark-run-record.test.ts test/benchmark-owner-run.test.ts test/benchmark-owner-checks.test.ts test/benchmark-stats.test.ts test/benchmark-model-env.test.ts test/benchmark-coding.test.ts` —— **73 个全部通过**。变更前同一命令通过 69 个：变更后 `test/benchmark-coding.test.ts` 的两个用例与两个兼容性用例失败，原因是 `asRunRecord` 丢掉了协议里的采样参数，而测试夹具也没有采样字段。`npm run typecheck` 通过。`npm run gate` 通过，`baseline unchanged`。在已提交的真实记录上：把 `main-agent-2026-12-02T07-38-20-225Z.json` 与一份改名为 `max` 强度 `my-provider/minimax/MiniMax-M4` 的副本比较，会以退出码 2 被拒绝，并同时点名模型与强度；加上 `--allow-different-model` 后退出码为 0，并在表格之前打印跨模型说明。两份早于采样字段的旧记录被拒绝作为基线。`compareCodingRuns` 仍以 `protocol differs` 拒绝换了模型的比较，说明更严的 coding 路径没有被削弱。
+- **Benchmark run：** 无。本变更是确定性契约变更，没有调用模型，也没有对任何任务集计分。
+- **执行链路：** 阅读兼容性规则、三个运行器的基线核对与 coding 比较；从已提交记录确认同一任务集确实在多个模型上跑过；用两种语言写下取舍条目；实现规则、开关与两处缺失的采样通路；跑 benchmark 测试，暴露出 `asRunRecord` 丢掉了 `protocol.sampling`、测试夹具也没有采样字段；两处都修好后重跑到 73 个全过。除夹具外，还在真实已提交记录上验证过。未使用子 Agent，无付费模型调用，一轮修正。
+- **优点：** 跨模型的差不会再被读成本系统的回退，且拒绝发生在第一个样本之前，因此不兼容的基线不会花费任何模型调用。开关保留了唯一的正当用途——测量一个模型对另一个模型——并在报告里写明。coding 路径更严的协议检查未被触碰。
+- **缺点 / 下次：** 在采样字段出现之前写下的记录不能再作为变更门禁；它们仍可读取、仍可作为信号引用。开关是覆盖四个字段的单一开关，因此"模型不同且温度不同"的跨模型比较与"只有模型不同"用的是同一个开关；更细的开关需要先有存在的理由。
+- **推翻条件：** 如果某个正当的门禁流程需要在没有开关的情况下使用另一个模型或另一个强度的基线——例如某个 Provider 在同一个 id 背后悄悄更换模型，那会让这条规则拒绝每一次比较，而不是抓住真实的那一次——就推翻它。
+
+### 2026-12-17 —— computer-use 一次调用批量执行多个动作
+
+- **目标 / 假设：** 桌面任务不该为每次点击花一次模型往返。在本机以计算器为前台实测，`2 + 3` 流程需要 11 次工具调用（5 次 press、6 次 snapshot）、工具耗时 199 毫秒，并得到正确显示：成本不在工具耗时，而在往返次数。同一天，MiniMax-M4 在 `max` 强度下于真实 `doc_translate` 的长提示词回放中单次调用耗时 100–300 秒（551 次调用中 79 次超过 30 秒、19 次落在 100–300 秒区间、最慢 279 秒），因此 11 次往返就是“任务完成”与“撞期限”的差别。之后在五个小型 `bench:coding` 任务上的校准测得每次请求 4.4–9.5 秒，因此这条长尾取决于上下文大小，而非固定的模型延迟。
+- **取舍：** [computer-use 一次调用批量执行多个动作](../architecture/trade-offs.zh-CN.md#2026-12-17--computer-use-一次调用批量执行多个动作)。
+- **变更：** 在 `apps/desktop/macos/computer-use.swift` 新增 `act` 工具。它接受 `actions` 数组，按顺序针对调用方已捕获的引用执行每个有界动作（`press`、`set_text`、`click`、`scroll`、`press_key`），并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查——已捕获窗口的身份、secure 与禁用控件的拒绝、每次写入前的用户输入让位守卫。批次在第一个失败处停止，并报告失败下标、消息以及已经执行过的动作。批次上限 12 个动作。安装器把 `act` 声明为写工具，`acceptanceGuidance` 告诉 Worker 在序列已知时优先使用它，两份使用文档都已说明。服务版本升到 0.3.0。
+- **Eval：** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` 通过 5/6；那一个失败是本沙箱的 `listen EPERM`，在未改动的检出上同样失败。`npm run typecheck` 与 `npm run lint:tests`（216 个文件）通过。对真实桌面（计算器在前台）的实测：`2 + 3` 流程现在只需 **2 次工具调用**（一次 snapshot、一次 `act`），工具耗时 151 毫秒，`requested: 5, completed: 5`，显示为 `5`——此前是 11 次。守卫已在真实环境验证：第二个引用无效的批次返回 `completed: 1, failedIndex: 1` 并报告已执行的动作；未知动作名被拒绝；13 个动作在任何动作执行前被拒绝；空批次被拒绝；用户活跃时发出的批次被让位守卫拒绝。
+- **Benchmark run：** 无。该测量是单个应用上的单次真实桌面流程，不是计分任务集；冻结的 `doc_translate` 与 `knowledge_base` 回放中没有任何任务使用 computer-use。
+- **执行链路：** 先测量既有的单动作流程，阅读辅助程序与 Agent 循环，确认循环已支持每轮执行多个工具调用，写下取舍条目，然后实现批次。第一版在真实环境失败：批次自己捕获快照，生成了新引用，而调用方传的是上一次快照的引用，于是每个动作都落空。曾尝试放宽窗口校验，随后撤回而非保留，改为让批次像单个动作一样作用于调用方已捕获的引用。第二次真实运行被让位守卫拒绝，因为在测试进程内部激活窗口被计为用户输入；把激活作为独立步骤后得到通过的测量。辅助程序已重新编译进 `dist/Clone AI.app` 并重签名。
+- **优点：** 一次调用现在覆盖一个已知序列，逐动作检查与让位守卫保持不变。部分执行是可见的：结果说明哪个动作失败、已经做了什么。上限与“首个失败即停”限制了错误计划。
+- **缺点 / 下次：** 末尾快照使每次 `act` 的结果比单个动作更大。测量只覆盖一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。测试期间桌面焦点不稳定（其他应用正在使用），导致真实运行时断时续。
+- **推翻条件：** 如果批次曾执行所有者未打算的动作、如果“首个失败即停”让应用停在模型无法恢复的状态，或如果末尾快照让结果大到无用，就移除 `act`。应先降低上限，再考虑移除逐动作检查。
+
+### 2026-12-17 —— 记忆提炼从真实任务结局学习
+
+- **目标 / 假设：** 所有者的记忆库应当沉淀他们真正做过的工作的教训。生效 clone home 中有 48 个终态 Run、14 条提炼请求，却只提升了 3 条记忆，存活的候选还是静态文件清单——提炼器只看到证据行，而目录列表与通过验证的修复在那种形状下没有区别。提炼还是显式开启（`CLONE_AI_MEMORY_MINING=all`），因此教训最重要的那些任务恰恰从未被提炼。
+- **取舍：** [记忆提炼从真实任务结局学习，而不只看证据列表](../architecture/trade-offs.zh-CN.md#2026-12-17--记忆提炼从真实任务结局学习而不只看证据列表)。
+- **变更：** 新增 `src/memory/task-outcome.ts`，从 Journal 重建已结束 Run 的结局：步骤的最终答复、验证结论与摘要、已记录的失败原因与归一化分类，以及所有者判定。`MemoryPipeline` 通过 Task 的 `triggerId` 把每个 Run 连到它的触发（触发事件不带 Run id），在 `processJob` 中重建结局上下文，并拒绝触发表明是探针来源（`repair-lane`、`benchmark`、`eval`、`evaluation`、`selfcheck`、`nightly-rsi`）的 Run。`miningPrompt` 把结局渲染为明确不可引用的上下文行；候选仍只引用 Evidence id。`runtime-factory.ts` 让任务提炼默认开启（`off` 仍可关闭），并把所有者配置的 `mainAgentEffort` 传给提炼调用。测试：`test/task-outcome-memory.test.ts`（10 例）。
+- **Eval：** `node --experimental-strip-types --test test/task-outcome-memory.test.ts test/agent-memory-worker.test.ts test/memory-pipeline-concurrency.test.ts test/conversation-memory.test.ts test/memory-governance.test.ts test/memory-hygiene.test.ts test/runtime.test.ts test/golden-path.test.ts test/memory-candidate-quality.test.ts` 通过 **75/75**。`npm run gate` 通过，memory 32 例一致性 100%。`npm run lint:tests` 报告 216 个文件干净。本检出完整 `npm test`：1762 个测试，1588 通过，174 失败；同一提交干净 `git archive HEAD` 检出上的同一命令：1752 个测试，1579 通过，173 失败。失败集合完全一致，只多出一个变异测试——它读取 `.clone-ai/external/workspace-bench-runs/` 下已删除的一次性产物（`ENOENT`）；共有的 173 个失败是沙箱限制（`EPERM listen`、文件 watcher 无事件）。两个计数都在本沙箱内测得，此处套件无法完整通过。
+- **Benchmark run：** 无。本变更是确定性契约与接线变更，由测试与回归门禁覆盖；新 Prompt 的在线提炼质量尚未对照所有者标签测量。
+- **执行链路：** 阅读既有记忆模块、当天早些时候写好的取舍条目与 Journal 事件形状；写下结局模块，接好流水线与工厂，并写十个测试。第一次运行失败两例，原因是触发事件不带 Run id、白名单永远匹配不上；修复方式是通过 Task 关联触发。第二次运行暴露出两个既有测试的真实回归：白名单同时拒绝了 Runtime 在不带 `source` 时接受的 Run，于是把规则反转为拒绝已知探针来源。取舍条目已改为与实现边界一致。未使用子 Agent，无付费模型调用，除两次修正外无重试。
+- **优点：** 提炼器现在能区分“通过验证的工作”与“只是碰了文件的工作”，引用闸门保持不变。真实工作的提炼默认开启，探针仍被排除。触发边界写成拒绝清单，因此新的面向所有者的来源无需改代码即可被提炼。
+- **缺点 / 下次：** 结局行是有上限的文本而非结构化事实，过长的最终答复会被裁剪。新 Prompt 是否真的产出更好的候选尚未测量——下一步是 `npm run bench:memory-lesson` 与一次带标签的真实运行。完全没有触发的 Run 被当作真实工作，这是有意的选择，不是证明。
+- **推翻条件：** 如果真实任务提炼用复述任务的候选淹没审核列表、benchmark Run 开始产出候选，或新增的结局上下文让教训引用未观察到的失败，就重新关闭真实任务提炼。应先把出问题的来源加入探针清单，再考虑去掉结局上下文。
+
+### 2026-12-17 —— 主 Agent 的 MCP 读取面
+
+- **目标 / 假设：** 主 Agent 回合应看到所有者声明的 MCP 检视工具，但不能获得写入、网络或外部副作用工具。回合没有步骤 Scope，因此只有声明为 `read` 的工具能越过边界。
+- **取舍：** [主 Agent 通过所有者自己的声明读取 MCP 服务器](../architecture/trade-offs.zh-CN.md#2026-12-17--主-agent-通过所有者自己的声明读取-mcp-服务器)。
+- **变更：** `src/main-agent/native-runtime.ts` 现在用 Worker 的 `loadMcpConfigSync`、`enabledServers`、`McpClient` 与 `mcpToolSpecs` 读取 `<cloneHome>/mcp.json`，把工具表过滤到 `risk === "read"`，在声明点名路径时应用 Worker 的受保护路径闸门，把输出包裹为不可信 MCP 观察，并在回合 `finally` 中关闭客户端。`test/mcp.test.ts` 增加真实 stdio 服务器，证明读工具会被提供、声明为写的工具不会。
+- **Eval：** `node --experimental-strip-types --test test/mcp.test.ts` 通过 **16/16**。完整套件通过 **1,821/1,821**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的契约与进程生命周期 eval。
+- **执行链路：** 检查 Worker 的 MCP 路径与主 Agent 未使用的 `McpHost`，先写取舍，再用 Worker 客户端替换死选项，加入只读过滤与路径闸门，最后用真实子进程 MCP 测试验证。无需重试。
+- **优点：** 主 Agent 能检视所有者开启的 MCP 来源，而不需要第二套权威或可写服务器面。启动失败的服务器不贡献工具，也不能活过回合。
+- **缺点 / 下次：** 每个回合会为每个已开启服务器启动一个子进程。若已声明的读 Schema 占请求比例变大，可能需要工具搜索层。
+- **推翻条件：** 若主 Agent 的 MCP 调用产生未声明为 `read` 的效果、子进程活过被取消的回合，或连接四个服务器可测量地拖慢首次模型调用，则移除本条。
+
+### 2026-12-17 —— 所有者命令 Hook
+
+- **目标 / 假设：** 所有者应能在工具调用前后运行策略与遥测代码，而不共享守护进程地址空间，也不能放宽 Kernel 的拒绝。
+- **取舍：** [所有者 Hook 以命令方式运行、遵守退出码契约，且只能收紧](../architecture/trade-offs.zh-CN.md#2026-12-17--所有者-hook-以命令方式运行遵守退出码契约且只能收紧)。
+- **变更：** 新增 `src/agent/command-hooks.ts` 与 `test/command-hooks.test.ts`。`hooks.json` 用 argv 数组、最小环境与有界超时声明 `PreToolUse` 与 `PostToolUse` 命令。退出码 2 以 stderr 拒绝；退出码 0 可返回 `updatedInput` 或拒绝决定；其他失败被记录但不改变决定；后置 Hook 不能把成功工具变成失败。主 Agent 运行时与原生 Worker 都向共享循环传入加载后的 Hook；循环暴露对话 id，并在轮次边界排空排队输入。
+- **Eval：** `node --experimental-strip-types --test test/command-hooks.test.ts` 通过 **13/13**；`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 是确定性的进程、超时与决定契约覆盖。
+- **执行链路：** 复用 `agent-exec` 的 spawn/最小环境契约，先写取舍，实现加载器与组合 Hook，接入两个循环调用点，再覆盖拒绝、改写、超时、畸形输出、匹配器选择与后置遥测。
+- **优点：** Hook 是所有者代码但不继承所有者凭据；Kernel 仍是唯一能放行调用的权威。坏 Hook 可见，却不会让每次工具调用都失败。
+- **缺点 / 下次：** Hook 会增加最多一个超时的延迟。目前只支持工具调用事件；停止与压缩事件需要各自的决定。
+- **推翻条件：** 若 Hook 能放行闸门拒绝的调用、Hook 输出作为指令而非工具结果到达模型，或 Hook 延迟成为回合中可测量的一部分，则移除 `hooks.json`。
+
+### 2026-12-17 —— 引导运行中的回合，而不是拒绝
+
+- **目标 / 假设：** 回合运行期间发送的所有者纠正应在下一个模型边界到达，而不是被 409 丢掉，或等回合已经押定假设之后才到。
+- **取舍：** [发给运行中回合的跟进被排入其中，而不是被拒绝](../architecture/trade-offs.zh-CN.md#2026-12-17--发给运行中回合的跟进被排入其中而不是被拒绝)。
+- **变更：** 新增 `src/main-agent/turn-input-queue.ts` 与 `src/main-agent/active-turn-input.ts`，在共享循环加入 `drainQueuedInput` 与 `conversationId`，为每个原生主 Agent 回合注册有界内存队列，并把排空文本写入回合台账与 `main_agent.input_queued` Journal 事件。Companion 暴露 `POST /api/main-agent/queue`，流式路由排入纯文本跟进，桌面输入框把跟进发给活动回合而不是拒绝。最终回答生成期间到达的跟进会获得额外一个模型边界。
+- **Eval：** `test/turn-input-queue.test.ts` 通过 **12/12**，`test/active-turn-input.test.ts` 通过 **6/6**，`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 确定性覆盖队列上限、对话隔离、排空时机与最终回答引导。
+- **执行链路：** 检查 Companion 与桌面的既有 409 路径，先写取舍，实现有界队列与活动登记表，加入循环排空点，接入 API 与 UI，再补最终回答边界测试，因为否则没有后续工具调用时队列会被丢掉。
+- **优点：** 长回合现在可以在不中止已派发工作的情况下被纠正。排队文本明确是所有者原话，并保持可审计。
+- **缺点 / 下次：** 附件仍要等下一回合；排队文本可能在回合开始后改变方向。队列属于活回合，因此未实现跨进程引导。
+- **推翻条件：** 若排队消息以所有者原话之外的任何身份到达模型、回合记录无法显示排入内容，或排队消息使验证含糊，则移除队列。
+
+### 2026-12-17 —— Worker 的 view_image
+
+- **目标 / 假设：** 渲染页面或绘制图表的 Worker 应能通过与所有者图片相同的附件校验器查看结果。
+- **取舍：** [Worker 可以打开本地图片，且走附件校验器](../architecture/trade-offs.zh-CN.md#2026-12-17--worker-可以打开本地图片且走附件校验器)。
+- **变更：** 新增 `src/workers/view-image-tool.ts` 与 `test/view-image-tool.test.ts`，从 `src/main-agent/attachments.ts` 导出 `validateImageData`，并把 `view_image` 加入 Worker 内建文件工具。该工具是 `read`，返回一个图片内容片段，拒绝不支持的签名、超限图片与非普通文件。
+- **Eval：** `test/view-image-tool.test.ts` 通过 **10/10**；`test/mcp.test.ts` 通过 **16/16**；`test/worker-evidence-contract.test.ts` 现在期望包含 `view_image` 的只读工具表。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 使用真实 PNG、JPEG、GIF 与 WebP 字节及共享附件校验器。
+- **执行链路：** 检查循环既有图片片段支持与附件解析器，先写取舍，抽出共享校验器，加入工具并接入 Worker 工厂，再跑聚焦图片与 MCP 套件。
+- **优点：** Worker 无需第二套校验器或 base64 文本结果即可检视视觉输出。路径闸门与 `read_file` 相同。
+- **缺点 / 下次：** 图片会在步骤之后的每次请求中消耗上下文 token，因此每次调用只返回一张图。
+- **推翻条件：** 若它返回的图片曾是附件校验器会拒绝的、路径闸门可被绕过，或图片可测量地挤占步骤对话记录，则移除 `view_image`。
+
+### 2026-12-17 —— 从已完成回合分叉对话
+
+- **目标 / 假设：** 所有者应能在一个已定型回合处分叉对话，而不必重打上下文，也不复制 Run、记忆或锁。
+- **取舍：** [对话可以从一个已完成回合分叉](../architecture/trade-offs.zh-CN.md#2026-12-17--对话可以从一个已完成回合分叉)。
+- **变更：** 新增 `src/main-agent/conversation-fork.ts` 与 `test/conversation-fork.test.ts`，加入 `conversation.forked` Journal 事件，暴露 `POST /api/conversations/:id/fork`，并在已完成回合卡片加入“从这里分叉”。分叉只复制到所选回合为止、带可见回复的已完成行，保留时间戳与台账顺序；Journal 失败时报告错误但不丢弃已复制历史。
+- **Eval：** `test/conversation-fork.test.ts` 通过 **14/14**；Companion API 测试覆盖成功分叉与未完成回合冲突。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **Benchmark run：** 未运行 Provider benchmark；eval 是确定性的台账与 API 覆盖。
+- **执行链路：** 检查对话台账与会话路由，先写取舍，实现复制与 Journal 事件，加入 API 与 UI 动作，再测试来源隔离、非法 id、未完成回合、缺失回复与 Journal 失败。
+- **优点：** 新对话从同一份已定型上下文开始，可以分道扬镳而不修改来源。Run 与锁刻意不继承。
+- **缺点 / 下次：** 台账会因复制行而增长；来源之后的更正不会到达分叉。
+- **推翻条件：** 若分叉携带来源的 Run、记忆或锁，复制行在审计中无法区分，或分叉被用来绕过对话锁，则移除分叉。
+
+### 2026-12-22 —— 压缩保留确定性工作状态
+
+- **目标 / 假设：** 不增加模型调用，在多次压缩后仍保留模型需要的执行事实。此前的压缩保留首条 system、被丢片段里的最新用户目标和有界摘录，但上一份压缩摘要本身可能在后续压缩中被再次摘录或丢弃，从而丢失修改过的文件与失败检查。
+- **取舍：** [确定性工作状态跨多次压缩保留](../architecture/trade-offs.zh-CN.md#2026-12-22--确定性工作状态跨多次压缩保留)。
+- **变更：** `src/main-agent/context-window.ts` 从 assistant 的 `write_file`/`edit_file`/`apply_patch` 调用与测试类工具结果（`run_tests`、`run_check`、`run_command` 等）确定性提取有界 `Working state` 块：最新目标、修改文件与最新失败检查。该块可从上一份压缩摘要继承；后续写入会让更早的失败失效；纯文本历史不输出该块；先在 `workingStateChars` 内裁剪状态，再把剩余 `summaryChars` 留给摘录。`test/context-window.test.ts` 新增四个回归用例。无模型调用、工具权限或新增依赖。
+- **Eval：** 四个新用例在实现前失败（摘要没有 `Working state` 行，第二次压缩嵌套旧的 preamble），实现后通过：`test/context-window.test.ts` **15/15**；相邻回归/覆盖文件 **38/38**；完整套件 **1818/1818**；`npm run typecheck`、`npm run gate`、`npm run lint:tests`（221 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 在 macOS arm64 Node `v26.8.1` 上运行 `CLONE_AI_BENCH_MAIN_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 npm run bench:long`，`seededTurns=24`、`historyChars=4000`，无采样参数，1 次模型调用，`11,680` tokens，墙钟约 2.6 秒。五项检查全部通过（`summaryPresent`、`summaryHasNeedle`、`newestTurnVerbatim`、`replyHasNeedle`、`noError`），回复 `"BLUE-FALCON"`。结果文件 [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)。这是回归冒烟：该夹具没有工具调用，工作状态提取不产生块；真正的实现前后区分由四个确定性回归用例提供。
+- **执行链路：** 先写双语取舍与四个失败用例，确认失败原因符合预期，再实现确定性提取与预算适配，运行聚焦与完整套件，最后跑一次真实长上下文基准。一次通过，无 Provider 错误或重试，成本为一次 11,680 tokens 请求。
+- **优点：** 工作状态可确定性穿过第二次压缩，后续写入或通过检查会清掉过期失败，JSON 字段有界可解析，普通纯文本压缩输出保持不变。
+- **缺点 / 下次：** 提取器依赖本地写入/检查工具名与保守输出模式，自定义工具或特殊措辞可能漏掉；真实基准尚未覆盖携带工具调用的压缩场景，下次应增加带失败检查与重试的合成或真实长上下文用例。
+- **推翻条件：** 若配对的长上下文评测显示回答质量下降、块在现实窗口下挤掉重要近期摘录，或模型忽略这些结构化行，则移除或缩减该块。若 Provider 原生结构化压缩摘要可用，则把状态交给原生摘要并只保留确定性回退。
+
+### 2026-12-22 —— Worker 接收有界的工作区指令与根目录文档
+
+- **目标 / 假设：** 让普通派发的 Worker 获得主 Agent 与 source-delivery 简报已有的有界仓库上下文。看不到 `AGENTS.md` 或根 `README.md` 的 Worker 可能满足本地简报却漏掉工作区契约，`form-required-fields` 就是这样失败的。假设是有界上下文注入能改善携带规格的任务，同时不增加模型回合或新权限。
+- **取舍：** [Worker 加载有界的工作区指令与根目录文档](../architecture/trade-offs.zh-CN.md#2026-12-22--worker-加载有界的工作区指令与根目录文档)。
+- **变更：** 新增 `src/workers/workspace-context.ts`，通过既有 `loadProjectInstructions` 路径按 8 KiB 预算加载项目指令，并读取工作区内普通文件 `README.md` / `README.txt` / `README` 的 4 KiB 摘录（经 `realTarget` 解析）。`NativeAgentWorker` 每次执行把带标签的上下文追加到系统提示词一次；`CLONE_AI_PROJECT_INSTRUCTIONS=0` 仍关闭指令层。新增 `test/worker-workspace-context.test.ts` 与 `test/native-agent-worker.test.ts` 中的集成断言。此前强制复核回合的实验另行记录并已撤销。
+- **Eval：** 聚焦 `test/worker-workspace-context.test.ts` + `test/native-agent-worker.test.ts` + `test/worker-brief.test.ts`：**51/51** 通过；移除复核后的完整套件通过 **1814/1814**。确定性契约覆盖规则与 README 注入、字节截断、README 回退、指向工作区外的符号链接拒绝、指令开关、空或缺失工作区。开发集运行：十二题 ×2 中父提交 `62afb87` 为 **22/24**（`497,510` tokens、`158` 次请求），仅上下文组为 **23/24**（`505,531` tokens、`157` 次请求；因消融在最终提交前运行，是脏 worktree 探索数据）；完整 50 题单次广度中干净父提交为 **48/50**（`1,141,414` tokens、`359` 次请求），`a4f5fd5` 为 **49/50**（`1,071,960` tokens、`340` 次请求），配对差 **+2.0 pp**（95% 区间 **-4.0 至 +10.0**，`NO_CHANGE`），有 1 个通过率回退（`worker-control-report`，其 fixture 没有根目录文档），严格质量门禁 **失败**、效率门禁 **失败**。三任务配对重复（`form-required-fields`、`evidence-paths`、`worker-control-report`，各 3 次）中，干净父提交 **5/9** 对 `a4f5fd5` **9/9**：`form-required-fields` 0/3 → 3/3，`evidence-paths` 2/3 → 3/3，无根文档对照 `worker-control-report` 保持 3/3；配对差 **+44.4 pp**（95% 区间 **0.0 至 +100.0**），质量 **PASS**，效率 **FAIL**。这是开发集证据，不是密封留出集结果；因此刻意未写入 `optimization-results.md`。
+- **Benchmark run：** 所有运行均使用 macOS arm64（M5 Pro，18 核，24 GB 内存，Node `v26.8.1`），本地 Docker 镜像 `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d`，本地 Magpie 端点 `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，Main/Worker 强度 `high`，temperature `0`，种子 `20261214`，数据集 `clone-coding-breadth` 版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，限制 `180000` ms / `24` 次调用 / `4096` 输出 token。
+  - **完整广度（50 题，repeat 1，并发 4）：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+      --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+      --repeat 1 --concurrency 4 --timeout-ms 180000 --max-calls 24 \
+      --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+    父提交原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab4628962460f12d7393ffdb593a23fbcfea915a3a796195fce2b5e18777b`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-20-11-282Z.json` SHA-256 `c666c280154a38771f5a10e96b62a97302ea647592e305d9274c621e1aff9d36`；提交摘要 [`coding-breadth-context-2026-12-22.json`](../../benchmark/results/coding/coding-breadth-context-2026-12-22.json)。候选 pass@1 **0.98**，0 超时/基础设施错误，中位 `21,801` ms，p90 `39,273` ms。
+  - **三任务配对重复（repeat 3，并发 3）：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+      --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+      --only form-required-fields,evidence-paths,worker-control-report \
+      --repeat 3 --concurrency 3 --timeout-ms 180000 --max-calls 24 \
+      --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+    父提交原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-30-42-368Z.json` SHA-256 `c02578ada039d88405b655c207206b085306223efa037e57513830b00a4dc1bf`；候选原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-34-26-673Z.json` SHA-256 `d4730cfe11c825519b920a379fa083a0ab4317e7428d7fbf5a43666f7ef2cdeb`；提交摘要 [`coding-context-repeat-2026-12-22.json`](../../benchmark/results/coding/coding-context-repeat-2026-12-22.json)。父提交中位 `25,149` ms、p90 `87,273` ms、`290,990` tokens、`77` 次请求；候选中位 `30,168` ms、p90 `66,335` ms、`283,510` tokens、`80` 次请求。
+  - **十二题探索对照（repeat 2，并发 4）：** 见下方负结果条目与 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)；仅上下文组在脏消融 worktree 中运行，不作为正式门禁。
+- **执行链路：** 三个只读子 Agent 分别审计 harness、eval 方法和 Node 探针工具安全性（在没有 OS 隔离时不安全）。主 Agent 在动手前写双语取舍，实现上下文加载与确定性测试，运行完整套件，再做配对消融、完整 50 题运行与三任务 ×3 重复。第一笔提交 `98d1ce2` 还包含无条件复核回合；消融显示其成本后，`a4f5fd5` 移除它并只保留上下文加载。各运行耗时约 8 分钟（50 题）、每个重复组约 3–4 分钟，实验合计约 260 万 Provider tokens；没有使用付费外部服务。
+- **优点：** 低成本、有边界的上下文传播，不新增依赖或写入权限；确定性契约清晰；三任务重复显示两个携带 README 的能力类别改善，而无根文档对照保持不变。拆分提交使被否决的复核机制仍可从历史恢复。
+- **缺点 / 下次：** 完整 50 题单次运行的配对质量门禁因一个随机对照失败未通过，三任务重复样本量太小，置信区间很宽。仅根目录文档无法自动覆盖 `docs/` 下的规格，除非 Worker 主动读取。下次应先在更大的配对重复或密封留出集上验证，再将该改动提升到成果文件；只有当具体失败证明需要时才扩展文档发现。
+- **推翻条件：** 若同协议配对评测没有质量收益，却让 Worker token 或延迟超过约定预算；若大型仓库指令挤掉任务约束；或若不可信的工作区文档频繁覆盖所有者简报，则撤销或进一步收紧。若仓库级文档索引取代根目录摘录，则移除 README 读取器，只保留指令层。
+
+### 2026-12-22 —— 强制写后复核回合经消融否决
+
+- **目标 / 假设：** 每次成功写入文件后增加一个通用复核回合，可能让 Worker 发现单次完成漏掉的边界与语义错误，尤其是在没有批准检查时。
+- **取舍：** [不给每个 Worker 强加通用写后复核回合](../architecture/trade-offs.zh-CN.md#2026-12-22--不给每个-worker-强加通用写后复核回合)。
+- **变更：** 在 `98d1ce2` 的 `src/workers/native-agent-worker.ts` 中实现一次性 `beforeFinish` 提示，覆盖缺失/存在但为假、包含/排除边界、排序、重复项、畸形输入和保留行为等边界检查；同一提交加入普通写入 Worker 与只读对照的测试。消融显示成本不划算，因此 `a4f5fd5` 移除复核回调及相应测试；取舍条目作为负结果保留，`optimization-results.md` 不新增条目。
+- **Eval：** 十二题 ×2 比较三组：父提交 `62afb87` **22/24**（`497,510` tokens、`158` 次请求）；仅上下文 **23/24**（`505,531` tokens、`157` 次请求；探索性脏树）；上下文加复核 `98d1ce2` **24/24**（`608,814` tokens、`166` 次请求）。复核组相对父提交增加 **22.4% tokens**，相对仅上下文增加 **20.4%**；它只改变了一个 `evidence-paths` 样本，而仅上下文组在该题相关对照有波动，未建立跨类别收益。包含复核时完整套件通过 **1816/1816**；移除后聚焦套件通过 **51/51**，移除后的完整套件通过 **1814/1814**。
+- **Benchmark run：** 机器、端点、模型、强度、temperature、种子、镜像、数据集版本与限制同上一条。
+  ```sh
+  CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+  CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+  npm run bench:coding -- run --dataset benchmark/coding/breadth/manifest.json \
+    --endpoint http://127.0.0.1:3425 --model my-provider/deepseek/deepseek-v4.1-flash \
+    --only form-required-fields,threshold-buckets,evidence-paths,plan-dependency-waves,test-shard-plan,filter-calendars,bundle-discount,draft-revision-merge,settle-resource-reservations,resolve-template-variables,import-record-locations,json-record-import \
+    --repeat 2 --concurrency 4 --timeout-ms 180000 --max-calls 24 \
+    --max-completion-tokens 4096 \
+    --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+  ```
+  基线原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-02-29-796Z.json` SHA-256 `5a3d910cbeb3cbae8e1ab172c52c23d1c95b1e90bb2a5f661433bb1f76e693a1`；复核组原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-06-54-340Z.json` SHA-256 `1a59b6cdd21ac1bd405557a5b655ba2bc176c74075433e10652f1c11e2e34495`；仅上下文原始报告 `.clone-ai/benchmark/coding/coding-run-2026-12-22T02-13-28-721Z.json` SHA-256 `7316698b3c60aafb04927f880d6b6c78328bca9829fbd57049c4e4e899130446`；提交摘要 [`coding-context-ablation-2026-12-22.json`](../../benchmark/results/coding/coding-context-ablation-2026-12-22.json)。
+- **执行链路：** 在上下文加载之后实现复核并运行完整套件，再做三组配对消融，比较中位数、token 和逐任务结果，最后撤销复核并保留仅上下文机制。被否决组额外约 10.3 万 tokens，24 次试验臂墙钟比父提交多约 1.5 分钟；无 Provider 错误或重试。
+- **优点：** 消融阻止了一个看似合理但昂贵的纯提示机制进入主干；被否决的设计与数字仍可复现。
+- **缺点 / 下次：** 复核只是纯文本，不能提供确定性证据；只有两次重复，单个 `evidence-paths` 样本差异不足以定论。未来复核机制应由命名检查或结构化探针把关，并在能力类别留出集上评估。
+- **推翻条件：** 只有当配对且可重复的评测至少在两个能力类别（或密封留出集）上显示收益明显高于 token 与延迟成本，或出现确定性可执行检查时，才重新引入写后复核。此前的实验作为负结果保留在这里；不要在没有新证据的情况下重新加入纯文本复核。
+
+### 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
+
+- **目标 / 假设：** 用诚实、显式的结构化回退收尾"仅图片 PDF 与 `.doc` 提及提取依赖桌面文档助手"的缺口，而不是原始通用 415。结构化 `code` 与专用 UI 提示应告知所有者：路径已插入，但扫描版 PDF/`.doc` 文本提取需要桌面助手，同时不附加原始字节或空快照。
+- **取舍：** [文件提及快照以结构化代码报告缺少文档助手](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及快照以结构化代码报告缺少文档助手)。
+- **变更：** `src/main-agent/document-extract.ts` 新增 `DOCUMENT_HELPER_UNAVAILABLE_CODE`、缺少助手或 spawn `ENOENT` 时抛出的类型化 `DocumentHelperUnavailableError`，以及失败 `BinaryExtractionResult` 上的可选 `code`。`src/companion-server.ts` 仅在 `GET /api/mentions/snapshot` 透传该代码。`apps/desktop/ui/app.js` 在 `api()` 保留 `code`/`status`，并让 `attachMentionSnapshot` 遇到该代码或规范助手消息时显示专用提示，保持路径 token 与附件列表不变。`src/desktop/ui-locale.ts` 新增双语 `mention-document-helper-unavailable` 文案。测试：`test/companion-control-plane.test.ts`、`test/document-extract.test.ts`、`test/ui-interaction-contract.test.ts`，以及 `benchmark/gate/test-lint-allow.json` 行号更新。
+- **Eval：** 改动前新断言失败（`actual undefined, expected "document-helper-unavailable"`，415 仅有 `error`）；改动后聚焦快照测试通过；合并后 `test/companion-control-plane.test.ts` **42/42** 通过；分支上文档/UI 聚焦套件 **88/88** 通过；合并后完整套件 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过；普通文本与 `.docx` 快照仍以 200 成功，`notes.bin` 仍为不带代码的 415。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API 与 UI 契约回归 eval。
+- **执行链路：** 委派给隔离子 Agent（Darwin），worktree `/private/tmp/parity-gaps/doc-fallback`。子 Agent 先补失败回归，再实现类型化错误与代码透传、在 `api()` 保留 `code`/`status`、添加双语提示与 VM 测试，运行聚焦/完整套件与门禁，提交 `bf80e02` 并提供双语文档块；主 Agent cherry-pick 为 `df1b760`，仅解决共享 test-lint 白名单行号。未产生 Provider 成本。
+- **优点：** 明确的机器可读回退（`code: "document-helper-unavailable"`），不含原始字节或空快照的变通；其他快照失败保持既有状态码与载荷；UI 把助手不可用与通用失败区分开，同时保留路径 token 与附件预算。
+- **缺点 / 下次：** UI 为了兼容旧版 Daemon 仍在结构化代码之外保留消息正则，其他快照失败也还没有共享错误码枚举；由于没有桌面助手，真实 OCR/`.doc` 成功路径未重跑。
+- **推翻条件：** 若文档提取迁移到服务端且不再依赖桌面助手，或所有快照失败改用共享的结构化错误码契约，则移除或替换此回退；若旧版 Daemon 不再可能出现，则去掉 UI 消息正则，只依赖结构化 `code`。
+
+### 2026-12-21 —— 工作台只读命令标签页与白名单 API
+
+- **目标 / 假设：** 通过在只读工作台中展示所有者白名单命令与最近命令/测试活动，补齐"只读终端/命令面板"缺口，同时不授予 UI 任何执行权限。
+- **取舍：** [工作台以只读方式展示命令，不授予执行权限](../architecture/trade-offs.zh-CN.md#2026-12-21--工作台以只读方式展示命令不授予执行权限)。
+- **变更：** `src/companion-server.ts` 新增需鉴权的 `GET /api/workbench/commands`，返回 `{ available, reason, commands, recent }`：命令来自 `<dataDirectory>/agent-exec.json`（`loadAgentExecConfig`/`agentExecConfigPath`），校验规范化工作区匹配，限制 50 条并截断字符串；最近活动配对 Journal 中 `run_command`/`run_tests`/`exec_command`（含 MCP 限定名）的 `agent.tool_started`/`agent.tool_completed`，按序号取最新 20 条，仅限本工作区 `run.created` Run id。`apps/desktop/ui/index.html`、`app.js` 与 `workbench.css` 增加第四个 `命令` 标签页、`loadWorkbenchCommands`/`renderWorkbenchCommands`、转义、仅复制按钮、空/不可用状态、刷新接线与 `--qw-*` token 样式。测试扩展 `test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts`。
+- **Eval：** 改动前（基线 `224a4db`）聚焦 API 测试失败 `404 !== 200`，聚焦 UI 测试因缺少标签/接线失败。改动后聚焦 API 1/1、聚焦 UI 2/2；完整 companion control-plane **42/42**；完整 UI interaction contract **20/20**；合并后完整套件 **1808/1808**，类型检查、门禁、测试 lint（220 个文件干净）与双语文档 **2/2** 通过；合并后的真实浏览器 `navigation-journey` 检查用方向键打开 `命令` 标签并在其中审计 **45** 个文本节点，0 违规。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API 与 UI 契约测试 eval。
+- **执行链路：** 委派给隔离子 Agent（Ptolemy），worktree `/private/tmp/parity-gaps/terminal`。子 Agent 定位白名单加载器，先写失败 API/UI 测试，实现只读端点与第四标签，修正重复辅助函数与类型窄化错误，平移两处 test-lint 白名单行号，运行聚焦套件/类型检查/lint，提交 `a19463b` 并写双语文档块；主 Agent cherry-pick 为 `003ffc7`（仅解决共享白名单冲突），并扩展浏览器导航检查审计新标签。未产生 Provider 成本。
+- **优点：** 通过既有只读来源补上只读命令可见性；单一鉴权处理器；无新依赖、无执行路径、响应有界、工作区收束、UI 全量转义；浏览器 harness 现在在暗色下覆盖新标签。
+- **缺点 / 下次：** 最近活动只包含带 `run.created` id 的 Run 级 Journal 事件；白名单未按 `mcp.json` 启用状态过滤；按设计未加入执行或交互式终端。
+- **推翻条件：** 若所有者需要从工作台启动或停止命令（需另行设计带显式审批的执行接口），若命令元数据需对本地 companion UI 保密，或若白名单迁出 `agent-exec.json` / Journal 不再记录工具事件，则应推翻。
+
+### 2026-12-21 —— 在浏览器 harness 中加入跨视图导航旅程与更多 axe 风格规则
+
+- **目标 / 假设：** 通过在无头 Chrome 中驱动真实点击、键盘快捷键与主题/视图切换，补上剩余的多页面/跨路由 E2E 与 axe 级审计缺口，同时保持既有浏览器检查及其契约不变。
+- **取舍：** [跨视图导航旅程与更多 axe 风格规则为桌面外壳设闸](../architecture/trade-offs.zh-CN.md#2026-12-21--跨视图导航旅程与更多-axe-风格规则为桌面外壳设闸)。
+- **变更：** `scripts/desktop-browser-check.mjs` 为 `main-agent-conversation` 预置一条回合记录，新增 CDP 指针辅助 `clickSelector`，在 `accessibilityAuditExpression` 增加五条确定性规则（`list`、`aria-current`、`tabindex`、`aria-required-attr`、`landmark-unique`），对比度诊断补充解析后的背景色，并新增带 `finally` 清理的 `navigation-journey` 检查；合并后的 harness 还会走查第四个 `命令` 标签并审计它。`apps/desktop/ui/audit.css` 修复审计详情对比度（`--au-mute` 改为 `#667085`、选中芯片改为 `var(--accent-ink)`、重置 `.au-row` 按钮样式）；`apps/desktop/ui/components.css` 修复 `.session-meta` 为 `var(--muted)`、粘性 `.log-entry-head` 为 `var(--surface)` / `var(--line)`。
+- **Eval：** 变更前通过 **20/20** 项检查、6 张截图；合并后通过 **21/21** 项检查、**10** 张截图，0 可访问性违规、0 运行时错误；新检查审计亮色审计详情 **135**、暗色 **134**、暗色对话 **32**、亮色对话 **33**、命令标签 **45** 个文本节点，记录 3 条轨迹项与 1 条日志记录，通过点击与方向键切换文件/变更/轨迹/命令标签并返回输入框。`node --check` 通过，`npm run lint:tests` 220 个文件干净，`npm run typecheck` 通过，`npm run gate` PASS，合并后 `npm test` **1808/1808**，辅助测试 **6/6**。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的真实浏览器、单元与 lint eval。
+- **执行链路：** 委派给隔离子 Agent（Lagrange），worktree `/private/tmp/parity-gaps/e2e`。子 Agent 阅读 harness 与 UI 钩子，加入点击辅助、五条规则与旅程检查，多轮运行 harness 并修复 `audit.css`/`components.css` 中真实的亮暗对比度缺陷，运行完整套件/门禁，提交 `f470859` 并提供双语文档块；主 Agent cherry-pick 为 `4e52741`，并在合并命令标签工作后追加其审计。未产生 Provider 成本。
+- **优点：** 真实覆盖设置、审计详情、命令面板、对话与全部四个工作台标签之间的指针/键盘/焦点流转；审计四种新视图/主题组合与命令标签；发现并修复真实对比度缺陷且不改 `app.js`/`index.html`；保留既有检查 id；`finally` 清理避免级联失败。
+- **缺点 / 下次：** 可访问性审计仍是手写 axe 风格子集而非完整 axe-core；旅程依赖预置夹具 id 与 data 属性；220 ms 过渡等待基于时间；命令面板主题动作后焦点留在隐藏输入框（已规避未修改）；新视图截图未做像素基线。
+- **推翻条件：** 若接受浏览器测试依赖或外壳超出该规则子集，则用 axe-core 和/或 Playwright 替换；新增路由/弹层/工作台标签时扩展检查；预置会话 id 或稳定 data 属性变化时更新或移除选择器。
+
+### 2026-12-21 —— 重复广度试验区分偶然波动与确定性缺口
+
+- **目标 / 假设：** 对单次五十题广度运行中未通过的两题（`form-required-fields`、`threshold-buckets`）各重跑三次，判断每个缺口是确定性推理缺口还是采样波动。
+- **取舍：** [冻结二十道不同类型的代码题和实测目标](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)。无代码改动；在提交 `224a4db` 上测量同一冻结协议。
+- **变更：** 无代码改动。重复试验在干净 worktree 的提交 `224a4db`（`dirty: false`）上运行；提交摘要为 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+- **Eval：** 6 次试验（2 题 × repeat 3）：**5/6 通过**（合并 pass@1 0.833）。`form-required-fields` 通过 **2/3**（第 1 次仍失败 `own-field`——继承的 `Object.prototype.constructor` 被当成存在，与首次失败一致）；`threshold-buckets` 通过 **3/3**（此前单次失败属采样波动）。43 次模型请求、127,548 token、墙钟 72.7 秒、中位数 20.7 秒、p90 32.1 秒，0 超时/基础设施/Provider 错误。
+- **Benchmark run：**
+  - **命令：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash \
+      --dataset benchmark/coding/breadth/manifest.json \
+      --only form-required-fields,threshold-buckets --repeat 3 --concurrency 2 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+  - **Provider / 模型 / 强度：** 本地 Magpie 网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 与 native worker 强度 `high`，temperature 0，种子 20261214。
+  - **数据集 / 切分 / 版本 / 任务 id：** `clone-coding-breadth`，development，`c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`；任务 `form-required-fields`、`threshold-buckets`；`repeat: 3`，并发 2。
+  - **评分参数：** 与五十题运行相同的可执行检查与单次上限（180,000 ms、24 次调用、4,096 输出 token）；评分镜像 `sha256:a267362a…`（`linux/arm64`），agentVersion `11edb49f…`，evaluatorVersion `906b1387…`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro，18 核，24 GB），本地 Docker；墙钟 72.7 秒。
+  - **结果文件：** 原始 `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263686f83963ce009982802158caa0c2ba33ca76cf07cfbd7cc68db08d3`；提交摘要 [`benchmark/results/coding/coding-breadth-repeat-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json)。
+  - **指标 / 前后对比：** `form-required-fields` 单次广度 0/1 → 本次 2/3（仍有一次失败 `own-field`）；`threshold-buckets` 0/1 → 3/3（属于波动而非系统性缺口）。
+- **执行链路：** 为此任务启动了子 Agent，但其沙箱无法访问 Docker socket（`unix:///Users/qihoo/.docker/run/docker.sock` 权限拒绝），因此按指示停止；主 Agent 在干净 worktree `/private/tmp/parity-gaps/bench` 用提权会话运行上面的精确命令，检查六次试验并保存原始报告与摘要。测量本身未改动代码或文档；按网关列出的 DeepSeek V4.1 Flash 价格 token 成本至多约 $0.08。
+- **优点：** 区分了确定性推理缺口（`own-field` 需要 `Object.hasOwn`）与普通采样波动（`threshold-buckets`）；重复运行给出每题 3 次观察而不是凭单次猜测。
+- **缺点 / 下次：** 每题三次仍是小样本；未尝试用提示或 Agent 改动修复继承属性行为，因为那会在没有通用规则的情况下过拟合冻结基准。
+- **推翻条件：** 当模型、强度或数据集版本变化时重跑；只能通过带配对前后 eval 的通用 Agent 改进解决 `own-field`，而不是针对单题的提示微调。
+
+### 2026-12-21 —— 文件提及搜索扫描到 1,000 匹配上限
+
+- **目标 / 假设：** 让 `@` 提及与工作台文件筛选搜索整个普通仓库，而不是只扫描 `find_files` 的前 200 条匹配。
+- **取舍：** [文件提及搜索扫描到工具 1,000 匹配上限](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及搜索扫描到工具-1000-匹配上限)。
+- **变更：** `src/companion-server.ts` 把 `GET /api/mentions` 内的 `find_files` 扫描从每根 200 条提高到 1,000 条匹配（工具上限），保留大小写不敏感的内存过滤与 30 候选/12 项菜单上限；`test/companion-control-plane.test.ts` 在同一目录先写入 260 个文件再放目标文件，断言 `q=targetthing` 能找到 `bulk/zzzz-TargetThing.ts`。
+- **Eval：** Companion API 套件通过 **41/41**；新回归断言能找到目标（遍历顺序第 263 个匹配），旧的 200 条扫描无法到达；仓库本身有 1,057 个未忽略文件；完整套件通过 **1804/1804**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API 回归 eval。
+- **执行链路：** 复查工作区文件界面时，主 Agent 发现 `/api/mentions` 在内存中过滤 200 条 `find_files` 结果，并确认仓库有 1,057 个文件。它写了取舍，把上限提到工具最大值，补 260 文件回归，更新较早提及条目的约束描述，并运行聚焦与完整套件。未产生 Provider 成本。
+- **优点：** 提及与工作台搜索现在覆盖整个普通仓库（直至 20,000 条目遍历上限）；不引入索引、缓存或面向模型的工具改动；既有响应与菜单上限保持界面有界。
+- **缺点 / 下次：** 每次防抖查询仍会遍历目录树直到 1,000 个匹配或 20,000 个访问条目，因此超大仓库仍受上限约束且可能较慢；没有文件名索引或模糊排序。
+- **推翻条件：** 若所有者需要在超大仓库上获得快得多的搜索，则改用真正的文件索引；若超大目录树上的提及菜单延迟明显，则降低上限；提高扫描上限必须同时修改 `find_files` 自身上限。
+
+### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 五十题广度基准
+
+- **目标 / 假设：** 作为二十题运行的后续，用真实 Provider 测量该分支在五十道广度编码场景上的覆盖，并如实记录未通过的题目。
+- **取舍：** [冻结二十道不同类型的代码题和实测目标](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)。广度集采用同一套可执行检查协议；本次运行未决定新的行为。
+- **变更：** 本步无代码改动。运行在干净树上测量提交 `b889693`（`dirty: false`）。
+- **Eval：** 本次运行本身；全部 50 题资格验证 READY，50 次实时试验均完成评分。
+- **Benchmark run：**
+  - **命令：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d \
+      --dataset benchmark/coding/breadth/manifest.json
+    ```
+  - **Provider / 模型 / 强度：** 本地 Magpie 网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 与 native worker 强度 `high`，temperature 0，种子 20261214。
+  - **数据集 / 切分 / 版本 / 任务 id：** `clone-coding-breadth`，development，`c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`；`benchmark/coding/breadth/manifest.json` 中的五十个任务，每任务一次试验，并发 4。
+  - **评分参数：** 可执行的 fail-to-pass 与 pass-to-pass 检查；单次试验上限 180,000 ms、24 次模型调用、4,096 输出 token；pass@1 取逐任务通过率均值；试验级 Wilson 区间 z = 1.95996；评分镜像 `sha256:a267362a…`（`linux/arm64`），agentVersion `11edb49f…`，evaluatorVersion `906b1387…`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro，18 核，24 GB），本地 Docker；试验耗时包含网关延迟；总墙钟 478.0 秒（7 分 58 秒）。
+  - **结果文件：** 原始 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab4628962460f12d7393ffdb593a23fbcfea915a3a796195fce2b5e18777b`；提交的摘要 [`benchmark/results/coding/coding-breadth-summary-2026-12-21.json`](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json)。
+  - **指标：** 提交 `b8896937ddf14523b6c03cd0b9489c05616acb97`，complete，尝试 50 / 评估 50 / **通过 48**，未通过 2、超时 0、基础设施错误 0、Provider 错误 0，pass@1 **0.96**，Wilson 95% **86.5%–98.9%**，中位数 **19.4 s**，p90 **33.5 s**，**359** 次模型请求，**1,141,414** token。未通过：`form-required-fields`（`own-field`）与 `threshold-buckets`（`exclusive-assignment`、`equal-boundaries`）。
+  - **前后对比：** 2026-12-14 广度历史基线 `cfbac2b` 在数据集版本 `40cc6b6e…` 上为 42/50（84%），701 次请求、3,897,276 token、中位数 54.1 秒。数据集与 Agent/评估器版本都不同，因此只作描述性对比：通过 +6、请求 −48.8%、token −70.7%、中位数耗时 −64.2%。按网关列出的 DeepSeek V4.1 Flash 价格，token 成本至多约 $0.68（全部按 completion 计的上界；未记录精确账单）。
+- **执行链路：** 二十题运行记录后，主 Agent 在后台用同一协议运行广度清单；50 题全部通过资格验证、50 次试验完成评分，无重试、超时、Provider 或基础设施错误。检查了两道未通过题以确认是真实结果不匹配而非基础设施故障，并把不含补丁的公开摘要保存到 `benchmark/results/coding/`。
+- **优点：** 用真实 Provider 广覆盖五十道编码场景；分支通过 48/50 且零基础设施失败；两道未通过题连同失败检查项被点名，后续工作可以直接从证据出发。
+- **缺点 / 下次：** 每任务单次试验，没有同协议且同数据集的配对基线用于效率门禁，也未重跑两道未通过题来区分波动与系统性缺口；成本为界估计而非账单。
+- **推翻条件：** 当模型、强度、数据集版本、评分镜像或基准协议变化时重跑并重记；在声称效率收益前，先用同数据集版本的配对运行解决两道未通过题。
+
+### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 二十题基准
+
+- **目标 / 假设：** 在关闭 PR 前用真实 Provider 在冻结的二十题编码套件上验证 personal-agent 分支，确认 UI、eval 与工作台改动没有影响运行时编码路径。
+- **取舍：** [冻结二十道不同类型的代码题和实测目标](../architecture/trade-offs.zh-CN.md#2026-12-14--冻结二十道不同类型的代码题和实测目标)。本次没有决定新的行为；这是既有协议下的一次证据记录。
+- **变更：** 本步无代码改动。运行在干净树上测量提交 `c2c7199`（`dirty: false`），此前确定性检查全部通过。
+- **Eval：** 本次运行本身；资格验证 20/20 READY（见原始报告 `qualifications`），全部实时试验均完成评分。
+- **Benchmark run：**
+  - **命令：**
+    ```sh
+    CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_BENCH_SEED=20261214 \
+    CLONE_AI_MAIN_EFFORT=high CLONE_AI_NATIVE_REASONING_EFFORT=high \
+    npm run bench:coding -- run --endpoint http://127.0.0.1:3425 \
+      --model my-provider/deepseek/deepseek-v4.1-flash --repeat 1 --concurrency 4 \
+      --timeout-ms 180000 --max-calls 24 --max-completion-tokens 4096 \
+      --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
+    ```
+  - **Provider / 模型 / 强度：** 本地 Magpie 网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 与 native worker 强度 `high`，temperature 0，种子 20261214。
+  - **数据集 / 切分 / 版本 / 任务 id：** `clone-coding`，development，`07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`；`benchmark/coding/manifest.json` 中的二十个任务（`slugify-lowercase` … `immutable-map-updates`），每任务一次试验，并发 4。
+  - **评分参数：** 可执行的 fail-to-pass 与 pass-to-pass 检查；单次试验上限 180,000 ms、24 次模型调用、4,096 输出 token；pass@1 取逐任务通过率均值；试验级 Wilson 区间 z = 1.95996；评分镜像 `sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d`（`linux/arm64`），agentVersion `11edb49f…`，evaluatorVersion `906b1387…`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro，18 核，24 GB），本地 Docker；试验耗时包含网关延迟；总墙钟 173.2 秒。
+  - **结果文件：** 原始 `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382e0dbff9795427cc0b82a6a39b2ecac4b974f5fdd885308196b29cf04`；提交的摘要 [`benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json`](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json)。
+  - **指标：** 提交 `c2c7199108b7e58dd0b955c1f8272fd44bb0b5cc`，complete，尝试 20 / 评估 20 / **通过 20**，未通过 0、超时 0、基础设施错误 0、Provider 错误 0，pass@1 **1.0**，Wilson 95% **83.9%–100%**，中位数 **18.5 s**，p90 **32.5 s**，**130** 次模型请求，**481,035** token。
+  - **前后对比：** 2026-12-14 历史基线 `b033375` 通过 19/20（95.0%），280 次请求、1,669,217 token，中位数 49.6 s、p90 95.0 s、7 分 33 秒。Agent 与评估器版本不同，因此这是描述性对比而非同协议配对门禁：通过 +1、请求 −53.6%、token −71.2%、中位数耗时 −62.6%。按网关列出的 DeepSeek V4.1 Flash 价格，481,035 token 至多约 $0.29（全部按 completion 计的上界；未记录精确账单）。
+- **执行链路：** 确定性套件通过后，主 Agent 先用一次极小 chat completion 验证网关，再在后台运行上面的标准二十题命令；运行完成，无重试、无 Provider 错误。检查了原始报告的 git 干净状态与协议字段，并把不含补丁的公开摘要保存到 `benchmark/results/coding/`。
+- **优点：** 该分支在冻结开发集上经真实 Provider 端到端运行；20 次试验全部通过，无基础设施或 Provider 错误；确认编码路径仍满足 95% pass@1 目标。
+- **缺点 / 下次：** 本次每任务仅一次试验，且没有同协议的配对基线或重复样本，因此单独不能证明相对历史基线的效率提升；广度集单独运行（见上一条）。
+- **推翻条件：** 当模型、强度、评分镜像或基准协议变化时重跑并重记；在同协议配对基线与候选运行出现之前，历史对比只作描述。
+
+### 2026-12-21 —— 运行 diff 把 Journal 证据与写入调用映射到当前 git 变更
+
+- **目标 / 假设：** 让某个 Run 的轨迹直接显示该 Run 写过的文件及其当前 git 补丁，而不是让所有者从整仓 diff 或工具调用行里猜。
+- **取舍：** [运行 diff 把 Journal 证据与写入调用映射到当前 git 变更](../architecture/trade-offs.zh-CN.md#2026-12-21--运行-diff-把-journal-证据与写入调用映射到当前-git-变更)。
+- **变更：** `src/companion-server.ts` 新增鉴权 `GET /api/runs/:id/diff`，从写入类 `agent.tool_started` 的 JSON 摘要与 `evidence.recorded` locator 收集候选，经规范化与受保护路径校验限定在工作区内（最多 20 个），匹配 `git_status --porcelain` 路径（含子目录后缀），工作区与暂存区补丁各截断至 40,000 字符，并规范化掉 `(no output)` 与 `--stat` 头；`apps/desktop/ui/index.html`、`apps/desktop/ui/app.js`、`apps/desktop/ui/workbench.css` 新增 `#workbench-trace-diff` 与 `renderWorkbenchRunDiff`，以可折叠逐文件 diff 渲染。在 `scripts/desktop-browser-check.mjs` 中把工作区变成真实 git 仓库并预置一条已完成写入 Run，还暴露并修复了任务视图的标题层级（证据里的 `h5` 改为 `h2.activity-subheading`）与剩余亮/暗对比度问题（`clone-text`、`trace-row b`、`evidence-row code`、`activity-card h5`、`message.clone .message-heading b`、`trace-sequence`）。`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 钉住端点与渲染器。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **20/20** 项检查、**6** 张截图，耗时 10.3 秒：工作台变更标签显示真实 `MentionPicker.ts` 改动，轨迹标签加载预置 Run 并渲染 `本次运行的改动（1）` 与 `diff --git` 补丁，审计覆盖亮色 **700**、暗色 **799** 个文本节点且 0 违规；Companion API 套件 **41/41**；聚焦 UI 套件 **75/75**；浏览器脚本辅助套件 **6/6**；完整套件通过 **1804/1804**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API、UI 契约与真实浏览器 eval。
+- **执行链路：** 剩余差距复盘提出工作台单次运行 diff。主 Agent 写取舍，实现端点与轨迹 diff 渲染器，补 API 与 VM 测试，然后把浏览器 harness 的工作区改成真实 git 仓库并预置写入 Run；首轮浏览器运行发现空态等待条件错误、`h1 → h5` 标题跳跃与多处任务视图暗色对比度失败，分别用语义 token 与证据 `h2` 子标题修复，截图复核又发现 `(no output)` 暂存块与 `--stat` 头，由服务端规范化修复。未产生 Provider 成本。
+- **优点：** 某个 Run 的轨迹现在无需混入无关所有者修改即可回答“这次运行改了哪些文件、怎么改的”；候选限定在工作区且有界；未跟踪文件只打标记不暴露正文；预置 Run 让浏览器审计在亮暗两套主题下覆盖真实任务视图。
+- **缺点 / 下次：** 归因依赖写入工具参数摘要与证据 locator，仅通过 shell 命令或未知适配器改文件的 Run 不会归因；diff 对比当前工作区而不是 Run 完成时的快照；暂存与未暂存补丁分开展示，未合并统计行。
+- **推翻条件：** 若 Runtime 开始记录权威的逐 Run 改动文件列表或逐 Run 快照，则改为直接读取；若出现新的写文件工具或适配器特有参数名，则扩展路径提取。
+
+### 2026-12-21 —— 可访问性与截图像素检查为桌面外壳设闸
+
+- **目标 / 假设：** 让对比度、ARIA 接线与渲染像素成为每个设置分区、工作台标签和主题的通过/失败条件，并修复审计暴露出的真实低对比文本与暗色表面遗漏。
+- **取舍：** [可访问性与截图像素检查为桌面外壳设闸](../architecture/trade-offs.zh-CN.md#2026-12-21--可访问性与截图像素检查为桌面外壳设闸)。
+- **变更：** `scripts/desktop-browser-check.mjs` 新增 `accessibilityAuditExpression`（含嵌套交互、ARIA 状态取值与 option/listbox 规则）、`settings-sections` 与 `a11y-dark` 检查、`decodePng`、`dominantColor`、`imageDifference`、`averageBrightness`、截图检查中的像素断言以及可选 `--write-baseline` / `--baseline` 对比；`scripts/desktop-browser-check.d.mts` 与 `test/desktop-browser-check.test.ts` 声明并钉住这些辅助函数。UI 修复把浅色 `--qw-text-tertiary` 调到 `#626a62`、暗色调到 `#96a094`，把 `components.css`、`style.css`、`memory.css` 中原生灰蓝色替换为语义 token，把设置头部/内容、状态卡、移动端主按钮与运行提示映射到 token，补上暗色 `新请求` kbd 样式，并让主按钮使用 `--qw-accent-contrast`。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 6.5 秒内通过 **20/20** 项检查，初始页、工作台与设置全部 8 个分区在引入时亮色 **531**、暗色 **588** 个文本节点上 **0** 可访问性违规（加入预置任务视图后为亮色 **700** / 暗色 **799**），截图全部带像素断言（暗色画布 rgb(20,23,19)、侧栏 rgb(26,29,25)、亮度 25.3；亮色画布 rgb(255,255,255)、亮度 249.7、亮暗平均差 226.7；工作台面板 rgb(255,254,250)）；先 `--write-baseline` 再 `--baseline` 测得四张截图均值差 0.00、暗色 0.66（0.1% 像素）；浏览器脚本辅助套件 **6/6**；Companion API 套件 **40/40**；完整套件在该步通过 **1802/1802**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的可访问性、像素与契约 eval。
+- **执行链路：** 剩余差距复盘点名 axe 级别审计与截图回归。主 Agent 写临时 CDP 探针，先在亮色、再在暗色下扫描初始页、全部设置分区与工作台标签，分多轮修复 token 与组件对比度直到两套主题均零违规，然后把审计与 PNG 辅助函数接入 harness，加入像素断言与基线模式，本地实测基线的写入与对比，最后运行完整套件。未产生 Provider 成本。
+- **优点：** 暗色设置此前是浅底浅字（标题对比度 1.13），现已可读；`新请求` 快捷键徽章与移动端主按钮在暗色下不再失败；浅色提示与说明在全外壳升到 4.5:1 以上；两套主题的回归现在都会让 `npm run browser:e2e` 失败；截图既有 CI 中的确定性颜色断言，也有本地可选像素对比。
+- **缺点 / 下次：** 手写规则集窄于完整 axe-core（不含 live region 播报、`main` 之外的 landmark 唯一性、表单错误关联）；对比度用最近不透明背景近似渐变；基线依赖机器且不提交。
+- **推翻条件：** 若仓库接受该依赖或组件表面超出规则集覆盖，则用 axe-core 替换手写审计；若截图在共享 CI 镜像上达到字节级稳定，则移除可选基线模式。
+
+### 2026-12-21 —— 长对话拥有服务端与浏览器性能预算
+
+- **目标 / 假设：** 通过在真实浏览器 harness 中测量预置的 220 回合线程，守护 60 回合对话面板，防止台账读取无界增长或渲染退化为二次复杂度。
+- **取舍：** [长对话拥有服务端与浏览器性能预算](../architecture/trade-offs.zh-CN.md#2026-12-21--长对话拥有服务端与浏览器性能预算)。
+- **变更：** `scripts/desktop-browser-check.mjs` 导出 `longConversationTurns()` 并新增 `long-conversation-budget` 检查：独立的临时 Companion 主目录写入 220 个已完成的主对话回合（带真实中文 Markdown 回复）；检查断言 API 返回 60 个回合且 `turnsOmitted: 160`，测量服务端、首次加载与切回耗时，DOM 节点上限 40,000，要求无横向溢出，并保存 `desktop-long-conversation.png`。`test/desktop-browser-check.test.ts` 钉住台账夹具，`test/companion-control-plane.test.ts` 钉住 60 回合上限与最新回合顺序。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 通过 **18/18** 项检查，5 张截图：220 回合会话 API **18–27ms**（可见 60、省略 160）、首次整页加载 **113–116ms**、切走再切回 **103–110ms**、**4,445** 个 DOM 节点、横向溢出 **0px**；Companion API 套件 **40/40**；浏览器脚本辅助套件 **4/4**；完整套件通过 **1800/1800**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的服务端与真实浏览器性能 eval。
+- **执行链路：** 剩余差距复盘点名长对话性能。主 Agent 写取舍，加入台账夹具与隔离的长对话服务检查，补 60 回合上限测试，发现首张截图有淡出的启动标记后改为等待启动过渡结束再截图，随后运行 harness 与完整套件。未产生 Provider 成本。
+- **优点：** 上限、省略计数与真实渲染路径一并测量；预算对共享 CI runner 足够宽松，同时把实际耗时写入 `report.json`；长线程使用隔离主目录，既有 17 项 UI 检查仍面对空对话。
+- **缺点 / 下次：** 预置回复是合成的，短于每回合 20,000 字符上限；测量覆盖加载与切换，不含向已很长线程继续流式追加；绝对预算在更慢 runner 上可能需要校准。
+- **推翻条件：** 若套件迁移到绝对计时不可比共享浏览器网格，则改用相对基线的回归阈值。
+
+### 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
+
+- **目标 / 假设：** 给所有者提供 Codex/Claude 风格的工作区上下文：受边界约束的文件与快照、只读 git 变更与最近运行轨迹，且不离开对话、不新增写权限。
+- **取舍：** [右侧工作台把文件、变更与轨迹放在对话旁边](../architecture/trade-offs.zh-CN.md#2026-12-21--右侧工作台把文件变更与轨迹放在对话旁边)。
+- **变更：** `apps/desktop/ui/index.html` 增加顶栏 `工作台` 开关、三标签面板与遮罩；`apps/desktop/ui/workbench.css` 在 1080px 以上为第四列网格、以下为覆盖抽屉；`apps/desktop/ui/app.js` 新增 `setWorkbenchOpen`、`selectWorkbenchTab`、`loadWorkbenchFiles`、`openWorkbenchFile`、`loadWorkbenchChanges`、`renderWorkbenchChanges`、`loadWorkbenchTrace`、`openWorkbenchTrace`、标签方向键、Escape/焦点恢复与命令面板入口；`src/companion-server.ts` 新增 `GET /api/workbench/changes` 与 `GET /api/workbench/traces` 并提供 `workbench.css`；`src/companion-auth.ts` 放行新样式表；`test/companion-control-plane.test.ts`、`test/ui-interaction-contract.test.ts` 与 `scripts/desktop-browser-check.mjs` 覆盖 API、标签契约与真实浏览器流程。
+- **Eval：** Companion API 套件通过 **39/39**；聚焦 UI 套件通过 **74/74**；`npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，四张截图与 0 控制台错误（列出 2 个文件、渲染 `MentionPicker.ts` 快照、变更标签显示非 git 工作区提示、轨迹标签可加载、Escape 恢复焦点；移动端视口下工作台以抽屉打开并由遮罩关闭）；完整套件通过 **1798/1798**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API、UI 契约与真实浏览器 eval。
+- **执行链路：** 差距复盘确认文件/diff/轨迹的读取能力都已存在于 Companion API。主 Agent 写取舍，加入两个读取端点与资源接线，构建面板标记、样式与状态/渲染函数，补 API 与 VM 测试，在 Chrome CDP 检查里加入工作台走查与截图，修正一个会匹配加载占位文本的等待条件，最后运行完整套件。未产生 Provider 成本。
+- **优点：** 不离开对话即可查看文件、git 变更与运行轨迹；文件沿用提及根目录、受保护路径拒绝与快照限制；git 保持只读且截断；宽屏列与移动端抽屉都通过真实浏览器检查；Escape 与标签方向键与外壳其余部分一致。
+- **缺点 / 下次：** 面板只读——没有编辑器、终端或实时 diff 流；文件列表受提及 API 的 30 条上限限制；变更标签显示整仓输出而非单次运行 diff。
+- **推翻条件：** 若所有者需要编辑、终端或多文件搜索，则用独立工作区窗口替换该工作台；若某个标签与设置审计页重复且无人使用，则移除它。
+
+### 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
+
+- **目标 / 假设：** 让浏览器验证可重复，并指向 Companion 真正提供的页面，使缺失资源、无名控件、对比度失败、焦点泄漏与移动端布局回归由命令失败暴露，而不是停留在报告里。
+- **取舍：** [桌面浏览器检查针对真实服务页面运行](../architecture/trade-offs.zh-CN.md#2026-12-21--桌面浏览器检查针对真实服务页面运行)。
+- **变更：** `scripts/desktop-browser-check.mjs`（附 `.d.mts`）启动临时 Companion 服务，以 `--remote-debugging-port=0` 启动无头 Chrome，经 DevTools Protocol 驱动页面，执行 17 项检查并写出 `report.json`、`report.txt` 与四张 PNG 截图。`src/companion-server.ts` 与 `src/companion-auth.ts` 现在提供并放行 `tokens.css`、`dark-theme.css`、`command-palette.css` 与 `slash-menu.css`；`apps/desktop/ui/components.css` 让移动端 composer 选项标签保持单行并把通知移到输入框上方；`apps/desktop/ui/app.js` 在后台网关轮询触发 `renderAgentPage` 重渲染后恢复焦点；`package.json` 新增 `browser:e2e`；`.github/workflows/ci.yml` 以 `CLONE_AI_CHROME_NO_SANDBOX=1` 运行它；`test/companion-control-plane.test.ts`、`test/desktop-browser-check.test.ts` 与 `test/ui-interaction-contract.test.ts` 钉住资源服务、辅助函数与焦点恢复。
+- **Eval：** `npm run browser:e2e -- --out .clone-ai/browser-check` 在 2.5 秒内通过 **17/17** 项检查，暗色对比度最低 **8.64**、亮色最低 **5.87**，暗色 `theme-color=#151814`，0 控制台错误与四张截图；外壳检查还要求每个 ARIA id 引用可解析、没有正数 `tabindex`、图片有 alt，移动端检查会打开工作台抽屉并通过遮罩关闭；Companion API 套件在该提交通过 **37/37**；浏览器脚本辅助套件通过 **3/3**；完整套件在该提交通过 **1794/1794**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。资源修复前，四项对比度检查因 token 为空失败，移动端截图显示 `模型`/`强度` 标签换行。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的真实浏览器 eval 加 Node 测试。
+- **执行链路：** 在真实 Companion 预览上验证提及快照时发现页面没有样式；主 Agent 写 CDP 探针，找到硬编码资源表与鉴权白名单遗漏，修复两处，构建完整检查脚本，修复它暴露的移动端 composer 与通知样式，补单测与 CI 步骤，最后运行完整套件。随后一次 CI 在 `settings-focus-trap` 第一次 Tab 后失败；复现表明后台网关轮询重渲染 `#agent-page` 会把焦点丢到 body，`renderAgentPage` 现在通过恢复聚焦控件避免该问题，连续五次浏览器检查全部通过。本地使用 Chrome 159；未产生 Provider 成本。
+- **优点：** 验证现在针对真实服务的页面；新资源只在 HTML 接线却漏在服务端或鉴权清单的回归由免 token 资源请求测试钉住；四张截图提供可检查的记录；无浏览器环境以跳过报告诚实退出。
+- **缺点 / 下次：** 套件覆盖单页与每种形态一个视口；截图只保存而不做像素对比；Chrome 发现依赖平台路径与 `PATH`；本次 PR 运行前尚未本地观察 Linux CI 行为。
+- **推翻条件：** 若套件扩展到多页面流程，改用维护中的浏览器测试框架；若无头 Chrome 在 runner 镜像上不稳定，则移除 CI 步骤。
+
+### 2026-12-21 —— 提及的文本文件附带受边界约束的快照
+
+- **目标 / 假设：** 让 Codex/Claude 风格的 `@file` 提及把文件当前正文作为普通文档附件携带，模型既不需要多一次 `read_file` 往返，也不会稍后读到不同版本。
+- **取舍：** [提及的文本文件附带受边界约束的内容快照](../architecture/trade-offs.zh-CN.md#2026-12-21--提及的文本文件附带受边界约束的内容快照)。
+- **变更：** `src/companion-server.ts` 新增鉴权 `GET /api/mentions/snapshot?root=&path=`，重新推导 `readSearchRoots`，规范化根与目标，拒绝绝对路径、`..`、符号链接逃逸、受保护位置、非普通文件与超限文件（文本 1 MB、PDF/Office 10 MB），文本上限为 `MAX_DOCUMENT_CHARACTERS`，并通过 `extractBinaryDocuments` 将 PDF/.docx/.doc 提取为 `<name>.txt`，再经 `parseAttachments` 校验；`apps/desktop/ui/app.js` 新增 `attachMentionSnapshot`、待处理路径去重与附件/文档预算检查，并由 `selectMention` 调用；`src/desktop/ui-locale.ts` 新增双语提示；`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 覆盖 API 与输入框行为。
+- **Eval：** Companion API 套件在首个提交通过 **36/36**；聚焦 UI 套件通过 **72/72**；完整套件在该提交通过 **1790/1790**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Chrome 159 无头检查经 Companion 预览确认：`@Mention` 列出 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts `，出现 `MentionPicker.ts 35 B` chip，提示为 `已附加 src/features/MentionPicker.ts 的内容快照。`。二进制快照扩展增加 docx 夹具断言（`sample.docx.txt` 提取出 `Hello from a PDF fixture`）；在工作台与扩展之后 Companion 套件通过 **39/39**、完整套件通过 **1798/1798**。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API/UI 契约 eval 加真实浏览器交互检查。
+- **执行链路：** 剩余差距清单把提及内容快照列为路径插入后的下一步。主 Agent 写取舍，加入快照路由与输入框接线，补 API 与 VM 测试，更新测试 lint 允许清单行号，运行聚焦与完整套件，再用 Chrome DevTools Protocol 验证实时预览。未产生 Provider 成本。
+- **优点：** `@file` 对文本与 PDF/.docx/.doc 现在都表现为冻结附件；所有者发送前能看到并移除 chip；既有根目录、保护、校验与预算规则仍是唯一权威；快照被拒时仍留下可用路径 token。
+- **缺点 / 下次：** 图片型 PDF 与 `.doc` 提取仍需要桌面文档助手；其他二进制文件仍只附加路径；快照会先把大小上限内文件整份读入内存再截断；除既有 chip 大小外没有单独 token 成本提示。
+- **推翻条件：** 若所有者认为提及 token 意外消耗上下文，则移除自动快照；或在提及菜单旁改为显式的附加动作。
+
+### 2026-12-21 —— 斜杠命令接受类型化参数并内联校验
+
+- **目标 / 假设：** 让所有者不离开键盘即可在输入框配置模型、推理强度、主题与搜索，同时无效参数绝不变成发给模型的提示。
+- **取舍：** [斜杠命令接受类型化参数并内联校验](../architecture/trade-offs.zh-CN.md#2026-12-21--斜杠命令接受类型化参数并内联校验)。
+- **变更：** `apps/desktop/ui/app.js` 新增 `parseSlashInput`、带参数的新 `slashCommands`、`slashArgumentItems` 与 `/theme`、`/model`、`/effort`、自由文本 `/search` 的错误状态渲染；合法选择复用 `saveComposerChoice`、`applyTheme` 与 `openCommandPalette`。`apps/desktop/ui/slash-menu.css` 增加参数错误样式；`test/ui-interaction-contract.test.ts` 覆盖解析、过滤、校验与执行。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/ui-syntax.test.ts` 通过 **71/71**；`node --experimental-strip-types --test test/companion-control-plane.test.ts` 通过 **35/35**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实浏览器检查确认 `/theme dar` 展示 `/theme dark`，Enter 切换主题并清空草稿，`/dark extra` 保留草稿并显示 `/dark 不接受参数。`，`/Users/qihoo/file` 仍为普通文本。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与真实浏览器交互 eval。
+- **执行链路：** 功能审计指出 `slashQuery` 遇空白关闭的问题。主 Agent 实现 token/参数解析、候选过滤、校验与错误拦截，补 VM 测试，再用静态浏览器验证。未产生 Provider 成本。
+- **优点：** 模型/强度/主题/搜索可从输入框键盘访问；拼写错误被内联拦截；既有所有者动作仍是唯一权威；绝对路径继续作为普通文本工作。
+- **缺点 / 下次：** `/model` 依赖已加载的模型目录；目录为空时按输入接受并显示提示。参数目前是单步模型，而非多词持久解析器。
+- **推翻条件：** 若类型化参数需要多步状态，或真实提示以已知命令词加应发给模型的文本开头，则退回只保留命令面板。
+
+### 2026-12-21 —— 文件提及通过有界只读 API 列出工作区路径
+
+- **目标 / 假设：** 为输入框提供 Codex 风格的文件发现，而不引入第二条内容或权限通道。
+- **取舍：** [文件提及通过有界只读 API 列出工作区路径](../architecture/trade-offs.zh-CN.md#2026-12-21--文件提及通过有界只读-api-列出工作区路径)。
+- **变更：** `src/companion-server.ts` 新增 `GET /api/mentions?q=`，基于 `readSearchRoots` 与 `runTool("find_files")`；`apps/desktop/ui/app.js` 新增 token 边界 `mentionQueryAt`、`insertMention`、防抖查询、键盘导航与路径插入；`apps/desktop/ui/index.html` 新增 mention listbox 与 aria-controls；`test/companion-control-plane.test.ts` 与 `test/ui-interaction-contract.test.ts` 覆盖 API 边界与输入框插入。
+- **Eval：** Companion API 套件通过 **35/35**；聚焦 UI 套件通过 **71/71**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。真实 Companion 预览确认 `@Mention` 返回 `src/features/MentionPicker.ts`，Enter 插入 `@src/features/MentionPicker.ts `，同时忽略邮箱与 URL。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 API/UI eval 与真实浏览器/Companion 检查。
+- **执行链路：** 功能审计指出缺少 `@` 组合输入。主 Agent 复用既有有界搜索实现，加入 API、输入框菜单与边界解析，运行聚焦与完整测试，并用临时 Companion 服务验证真实预览。未产生 Provider 成本。
+- **优点：** 可从光标处发现工作区文件；生成目录与受保护根继续被排除；工作区用相对路径、已学习根用绝对路径，使 `read_file` 能解析；没有新的正文通道。
+- **缺点 / 下次：** 引入时接口每根最多遍历 200 项并在内存中过滤（后续条目已提高到 1,000），尚未为超大仓库建索引；内容快照在后续条目中补上。
+- **推翻条件：** 若 Agent 需要冻结快照，改为受治理的内容附件；若 `@` 在正常散文中产生歧义，则移除该菜单。
+
+### 2026-12-21 —— Eval 结果对运行时类型、样本数与歧义 fail closed
+
+- **目标 / 假设：** 让基准分数与判定在每次重跑中测的是同一件事：不被 JSON 强制转换骗过，不匹配工作区之外的读取，不按记录顺序配对，不让缺样本产生自信结论，也不把含糊的裁判散文当决定性判定。
+- **取舍：** [Eval 结果对运行时类型、样本数与歧义 fail closed](../architecture/trade-offs.zh-CN.md#2026-12-21--eval-结果对运行时类型样本数与歧义-fail-closed)。
+- **变更：** `benchmark/coding/invoke.mjs` 导出 `normalizeOutcome`，把非 JSON 安全候选值写成 `{ mismatch: "result is not JSON-safe: ..." }` 并记录嵌套 `undefined` 路径（`benchmark/coding/invoke.d.mts` 提供类型）；`benchmark/coding/grader.ts` 在 `qualify` 中把该不匹配计为行为失败，而不是基础设施错误；`benchmark/owner/checks.ts` 只规范匹配工作区内绝对路径；`benchmark/run-record.ts` 校验正整数 repeat 与逐任务样本数；`benchmark/stats.ts` 按任务 id 配对；`benchmark/main-agent.ts` 向基线预检提交每任务 `repeat` 个计划样本；`src/eval/grader-rubric.ts` 要求整段文本只有一个判定词；`benchmark/coding/run.ts` 在已恢复 Provider 错误后仍把评分失败留在 pass@1。测试扩展在 `test/benchmark-coding.test.ts`、`test/benchmark-owner-checks.test.ts`、`test/benchmark-run-record.test.ts`、`test/benchmark-compare.test.ts`、`test/benchmark-stats.test.ts` 与 `test/grader-calibration.test.ts`。
+- **Eval：** `node --experimental-strip-types --test test/benchmark-coding.test.ts test/benchmark-owner-checks.test.ts test/benchmark-run-record.test.ts test/benchmark-compare.test.ts test/benchmark-stats.test.ts test/grader-calibration.test.ts` 通过 **81/81**；`npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json` 报告 **50/50 READY**；完整套件通过 **1788/1788**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。修复前，`Date` 返回值可能匹配 ISO 字符串，`/elsewhere/notes/...` 会匹配工作区文件，1 个样本的截断记录可与 `repeat: 10` 比较，`PASS but I am not sure` 被解析为 `pass`，已恢复的 `HTTP 500` 会把失败成绩排除出分母。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的验证器、评分器与统计 eval。新的样本数规则还暴露并修复了 `benchmark/main-agent.ts` 的预检记录，由实时假端点基线测试覆盖。
+- **执行链路：** 三个并行只读审计 Agent 分别检查 UI、eval 与功能缺口。eval 审计给出五条带文件与行号证据的缺陷；主 Agent 写取舍、实现五项修复、补回归测试，随后运行聚焦 eval 与完整套件。随后 CI 首次运行在 `qualify` 中把 `export-column-projection` 标为 INVALID；主 Agent 本地复现，把非 JSON 结果改为行为不匹配，补回归测试并重跑完整套件。未产生 Provider 成本。
+- **优点：** Eval 失败现在 fail closed；合法 JSON 结果与旧记录仍能通过；基线预检在调用模型前拦住畸形基线；`decide` 对记录顺序不敏感。
+- **缺点 / 下次：** 编码器拒绝非 JSON 值而非编码它们；若未来任务确实返回 `Date` 或 `Map`，需要 manifest 显式契约。样本数校验只在 `repeat` 存在且有效时执行，以兼容旧记录。
+- **推翻条件：** 若合法 coding 任务需要 manifest 中的类型编码器、某个所有者任务按设计读取工作区外，或后续协议不再承诺每任务 `repeat` 个样本，则重新评估。
+
+### 2026-12-21 —— 流式更新合并，审批绑定到步骤
+
+- **目标 / 假设：** 让长回复流保持顺滑、停止 live region 噪音、保留所有者滚动位置、阻止过期审批卡片批准另一步，并让键盘焦点留在弹窗内。
+- **取舍：** [流式更新合并，审批绑定到步骤](../architecture/trade-offs.zh-CN.md#2026-12-21--流式更新合并审批绑定到步骤)。
+- **变更：** `apps/desktop/ui/app.js` 把 SSE 增量合并为每 `requestAnimationFrame` 一次文本写入，只在接近底部时自动跟随，按 `toolCallId` 原地更新实时工具行而不是重建时间线，把每秒变化的计时器移出 live region，在审批卡片上渲染 `data-step-id` 并向 `/api/runs/:id/approve` 发送 `{ stepId }`，为设置/定时/命令面板拦截 Tab，过滤禁用/隐藏/inert 控件，恢复弹窗打开者焦点，并报告移动端侧栏展开状态。`apps/desktop/ui/index.html` 为菜单按钮加入 `aria-controls`/`aria-expanded`；`test/ui-interaction-contract.test.ts` 与 `test/ui-structure.test.ts` 钉住这些行为。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/ui-syntax.test.ts` 通过 **69/69**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。审批 VM 测试证明请求 body 带有 `{ stepId: "step-1" }`；焦点 helper VM 测试排除禁用/隐藏控件并把 Tab 环绕到第一个控件。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与 Node VM eval。
+- **执行链路：** UI 审计报告指出逐 token 布局成本、时间线重建、live region 时钟、审批缺少步骤关联与焦点隔离不完整。主 Agent 写取舍、实现改动，修正测试假 DOM 缺口与既有 UI 调用检查器的 `cancelAnimationFrame` 全局白名单，然后运行聚焦与完整套件。未产生 Provider 成本。
+- **优点：** 流式工作按绘制而非按 token 计；向上翻阅的所有者不会被拉回底部；审批请求执行服务端的步骤校验；弹窗保持焦点并在关闭后恢复；移动端侧栏状态可访问。
+- **缺点 / 下次：** RAF 行为由源码契约而非真实 DOM 性能轨迹固定；浏览器级帧预算与长对话 E2E 仍待补。工具时间线更新时仍重写单个变化行的内部 HTML。
+- **推翻条件：** 若目标浏览器无法使用动画帧、原地行与落定渲染发生漂移，或恢复打开者比聚焦输入框体验更差，则重新评估。
+
+### 2026-12-21 —— 文件验证忽略说明性产物并接受替代分支
+
+- **目标 / 假设：** 让失败验证只点名真实缺失的交付物，而不是探针、库、应用包或条件验收标准中未走的分支。
+- **取舍：** [文件验证器忽略说明性上下文并接受条件分支](../architecture/trade-offs.zh-CN.md#2026-12-21--文件验证器忽略说明性上下文并接受条件分支)。
+- **变更：** `src/core/verification.ts` 新增 `FileRequirement` 任一分支语义、系统/应用包、命令代码段、临时 probe/dump、带版本库名与简报条件句过滤；支持中文顿号枚举；解析显式「大于 N 字节」阈值；让 `EvidenceVerifier` 按分支验收。`test/verification.test.ts` 新增浏览器计划夹具，覆盖真实故宫形态与全部回退结果。
+- **Eval：** `node --experimental-strip-types --test test/verification.test.ts test/regression/verifier-real-plan.test.ts test/regression/fa36a720-directory-and-spaced-path.test.ts test/regression/verification-failure-messages.test.ts` 通过 **36/36**；完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。对真实记录的故宫计划，抽取从 16 条噪音路径降到 11 条真实路径，验证现在只报告两条条件替代分支，不再是十条误报/误导失败。
+- **Benchmark run：** 未运行 Provider benchmark；这是针对真实记录计划的确定性验证器 eval。
+- **执行链路：** 所有者提供了失败文本；读取 Journal 序列 3518，`extractFileExpectations` 复现十条误报，同时三个并行审计后台继续。主 Agent 实现分组与过滤，第一轮发现缺少顿号支持与裸文件名前瞻截断后修正，最后运行定向与完整套件。未产生 Provider 成本。
+- **优点：** 诚实失败报告可通过；大于阈值的三张截图会被检查；库名与可执行包不再阻塞浏览器任务；真实交付物缺失仍以清晰分支信息失败。
+- **缺点 / 下次：** 过滤是启发式，命名异常的合法交付物可能被跳过；超出任一分支的嵌套条件仍靠散文表达。
+- **推翻条件：** 若合法交付物被过滤、条件标准需要更丰富的逻辑，或计划获得结构化产物列表，则重新评估。
+
+### 2026-12-21 —— 所有者权限提供两档：Auto 与完全允许
+
+- **目标 / 假设：** 按所有者要求把面向所有者的权限模型收敛为两档，同时保留旧配置迁移与损坏文件 fail-closed。
+- **取舍：** [所有者权限只保留 Auto 与完全允许两档](../architecture/trade-offs.zh-CN.md#2026-12-21--所有者权限只保留-auto-与完全允许两档)。
+- **变更：** `apps/desktop/ui/app.js` 在域与策略选择器中只提供 `act_auto`（Auto）与 `allow_all`（完全允许）；`act_with_approval` 与 `observe`/`prepare` 一起成为只在已配置时显示的旧值。`apps/desktop/ui/index.html` 与 `src/desktop/ui-locale.ts` 更新中英文文案；`src/authority/standing-policy-store.ts` 记录两档新模式并保留引擎对旧值/fail-closed 的支持。`test/ui-interaction-contract.test.ts` 钉住两个可见选项与旧值迁移选择。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/authority.test.ts` 在权限改动后通过 **73/73**；合并后的完整套件通过 **1784/1784**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与双语文档 **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 与策略引擎 eval。
+- **执行链路：** 所有者只要求 Auto 与完全允许；主 Agent 检查 UI 档位阶梯，为 fail-closed 兼容保留旧引擎路径，把审批档移到旧值列表，更新文案并新增选择器迁移测试。未产生 Provider 成本。
+- **优点：** 新界面更简单且符合所有者用语；既有 `observe`/`prepare`/`act_with_approval` 配置仍可读取与迁移；损坏的 `policies.json` 仍 fail closed。
+- **缺点 / 下次：** 引擎仍保留旧档位及测试；待没有配置使用后可迁移删除。UI 显示中文「完全允许」而代码仍保留 `allow_all` 兼容值。
+- **推翻条件：** 若真实会话经常需要逐步骤确认，导致 Auto 与完全允许不够用，或受监管流程要求显式逐动作批准，则在 UI 恢复 `act_with_approval`。
+
+### 2026-12-21 —— 单一图标注册表与完整历史命令面板
+
+- **目标 / 假设：** 让命令面板、斜杠菜单与活动卡片共用一套语义图标源；空查询时保持面板紧凑，但输入后能搜到更早的会话；让对外展示的快捷键与主题元数据符合现实。
+- **取舍：** [单一图标注册表与完整历史命令面板](../architecture/trade-offs.zh-CN.md#2026-12-21--单一图标注册表与完整历史命令面板)。
+- **变更：** `apps/desktop/ui/app.js` 让 `icon()` 委托给 `CloneUI.icon`；命令面板空查询仍只显示八个最近会话，输入后按标题、预览与 id 搜索全部会话；新增 `filterCommandPaletteItems()`；把 `⌘,`/`Ctrl+,` 接到设置、让 `?` 打开未过滤面板、给设置动作补上快捷键标签；从计算后的 `--qw-canvas` 同步 `<meta name="theme-color">`。扩展 `test/ui-interaction-contract.test.ts`，加入注册表覆盖、面板搜索、快捷键与主题色测试。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/theme-contrast.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` 通过 **74/74**。完整套件通过 **1776/1776**；`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与 `test/bilingual-documentation.test.ts` **2/2** 通过。真实浏览器检查确认 `?` 以空查询打开面板并显示 **8 种不同图标**，斜杠菜单显示 **7 种不同图标**，`⌘,` 打开设置，暗色模式下 `theme-color` 更新为与 `--qw-canvas` 一致的 `#151814`。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的契约与真实浏览器交互 eval。
+- **执行链路：** UI 审计发现本地两分支 `icon()` 回退和过滤前只取八个会话的问题。主 Agent 先写取舍，再切换到共享注册表、在保留空查询上限的同时扩展查询搜索、修正快捷键目标、加入主题色同步与测试。首次类型检查暴露的只是测试类型不匹配，在不改变运行时行为的前提下修正；浏览器检查使用新的预览端口以避免旧脚本缓存。未产生 Provider 成本。
+- **优点：** 命令与斜杠界面现在显示各自图标，而不是重复对勾；12 个会话的夹具证明近期会话数量仍受限，同时第十一个较旧会话可按 id 与标题搜到；快捷键落到真实界面；主题元数据跟随 token 源。
+- **缺点 / 下次：** 搜索仍是子串匹配而非模糊排序，浏览器检查使用静态预览而非真实 daemon 数据。带已填充会话列表的真实浏览器 E2E，以及 axe 与截图回归仍待补。
+- **推翻条件：** 若无法保证 `app.js` 之前加载 `CloneUI`，恢复本地图标函数；若较大历史使非空查询变慢，也恢复八条会话上限；若 `?` 或 `⌘,` 与平台快捷键冲突则移除；若原生壳自行提供标题栏颜色则撤回 meta 同步。
+
+### 2026-12-21 —— 真实暗色表面、对比度与输入框斜杠命令
+
+- **目标 / 假设：** 让静默工作台的主题真正覆盖所有桌面表面，让语义文字角色保持正文对比度，并在输入框光标处暴露既有所有者动作，而不制造第二套命令权威。
+- **取舍：** [暗色表面与斜杠命令补全静默工作台](../architecture/trade-offs.zh-CN.md#2026-12-21--暗色表面与斜杠命令补全静默工作台)。
+- **变更：** `apps/desktop/ui/app.js` 把 `system` 解析为具体的 `data-theme`、在 `data-theme-preference` 保留偏好，并加入输入框斜杠命令菜单（`/new`、`/stop`、`/dark`、`/light`、`/system`、`/settings`、`/audit`、`/memory`、`/help`），处理过滤、选择、Enter、Shift+Enter、Escape 与点击外部关闭。`apps/desktop/ui/dark-theme.css` 把旧字面色值表面映射到 `--qw-*` 角色；`apps/desktop/ui/slash-menu.css` 把菜单锚定到 `.composer-wrap` 并在有界高度内滚动；`apps/desktop/ui/tokens.css` 提高亮色次级文字、成功与警告的对比度；`apps/desktop/ui/index.html` 加载新样式与 listbox 标记。新增 `test/theme-contrast.test.ts`，扩展 `test/ui-interaction-contract.test.ts`。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/theme-contrast.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` 通过 **71/71**。`test/theme-contrast.test.ts` 验证 11 组亮/暗前景背景达到 4.5:1。完整套件通过 **1773/1773**；`npm run typecheck`、`npm run gate`、`npm run lint:tests`（219 个文件干净）与 `test/bilingual-documentation.test.ts` **2/2** 通过。1280×720 视口的真实浏览器检查确认菜单位于 `y=156..594` 且内部可滚动，`/dark` + Enter 将 body/composer 切换为 `rgb(21, 24, 20)` / `rgb(36, 41, 35)`，方向键与 Escape 行为正常。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的契约、对比度与真实浏览器交互 eval。
+- **执行链路：** 前序 UI 审计指出 token 已存在但旧字面表面在暗色下仍胜出。主 Agent 检查级联与主题设置，发现解析后的主题仍为 `system`，于是加入暗色覆盖与对比度断言，随后加入斜杠菜单。首次浏览器检查暴露了旧脚本缓存与菜单跑出屏幕两个问题；更换新的预览端口并锚定到 `.composer-wrap` 后修复。未产生模型或 Provider 成本。
+- **优点：** 暗色现在有真实表面处理，而不是被级联覆盖的 token；对比度有确定性回归门禁；斜杠命令复用同一套所有者动作；菜单保持在视口内并支持键盘选择。
+- **缺点 / 下次：** 暗色覆盖仍是对旧选择器的过渡映射，浏览器检查为手动而非入库 E2E。斜杠命令尚未支持参数、文件 mention 或模糊匹配。axe、截图回归与长对话渲染预算仍待补。
+- **推翻条件：** 当旧表面直接使用 token 角色后删除覆盖；若斜杠命令变得有状态或遮挡输入框，只保留命令面板；通过调整角色与对比度测试解决，而不是降低 4.5:1 阈值。
+
+### 2026-12-19 —— 静默工作台：单源 token、命令面板、焦点与 diff
+
+- **目标 / 假设：** 桌面端应像成熟的 Agent 工作台，而不是聊天皮肤：一套语义视觉系统、可发现的键盘动作、可预测的焦点、真实的工具时间线，以及可审查的 diff。
+- **取舍：** [桌面端采用“静默工作台”，而不是聊天皮肤](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤)。
+- **变更：** 新增 `apps/desktop/ui/tokens.css` 作为唯一语义 token 源，支持亮色/暗色/跟随系统；新增 `command-palette.css` 与 `⌘K`/`Ctrl+K` 命令面板，覆盖既有所有者动作；加入 `⌘N`/`Ctrl+N` 新请求；移除整个对话区的 live region，改为 pending/tool 行的聚焦状态播报；加入模态焦点陷阱、背景 inert 与焦点恢复；加入 fenced `diff` 渲染器；实时工具行改用 `toolCallId` 为键；新增 `test/ui-interaction-contract.test.ts`。四个并行 Worker 的审计报告在 `/private/tmp/codex-ui-audit.md`、`/private/tmp/claude-desktop-audit.md`、`/private/tmp/agent-eval-audit.md` 与当前 UI 盘点报告。
+- **Eval：** `node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/ui-structure.test.ts test/desktop-shell.test.ts test/native-main-agent.test.ts` 通过 **68/68**。完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与 `test/bilingual-documentation.test.ts` **2/2** 通过。
+- **Benchmark run：** 未运行 Provider benchmark；这是确定性的 UI 契约与源码/渲染 eval。真实浏览器截图、axe 与性能 benchmark 是下一层。
+- **执行链路：** 四个只读子 Agent 分别审计 Codex UI、Claude Desktop UI、当前 Clone AI UI 与 agent eval。主 Agent 先写取舍，再实现 token/主题层、命令面板、键盘/焦点契约、diff 渲染器、工具调用身份与 UI 契约测试，最后先跑聚焦测试再跑完整套件。
+- **优点：** 桌面端现在有单一外观来源、可发现的键盘路径、模态焦点隔离、稳定的工具时间线与可审查的 diff 面。UI eval 不再只是“渲染函数返回了字符串”；它钉住键盘、ARIA、token 与身份契约。
+- **缺点 / 下次：** 命令面板仍是客户端动作，尚未包含 slash 命令或文件 mention。diff 渲染器刻意很小，不替代完整编辑器。真实浏览器 E2E、截图回归、axe 与长对话性能预算仍缺失。
+- **推翻条件：** 若暗色对比度或焦点隔离破坏所有者动作，则退回单一亮色主题。若命令面板没有减少击键，则移除。若 diff 渲染器误报补丁，则移除。若组件无法在不写页面局部颜色字面量的情况下表达，则移除 token 层。
+
+### 2026-12-22 —— 子 Agent 通过每工作区交接账本共享已完成工作
+
+- **目标 / 假设：** 以符合个人 Agent 的方式补齐子 Agent 通信：Worker 完成并通过验证后，同一工作区里的其他 Worker 应当知道改了什么，而不需要嘈杂的消息总线。一个有界的每工作区账本（clone home 下的共享文件，作为不可信背景数据注入）提供跨同级步骤与未来 Run 的异步交接，同时保持 Kernel 是唯一写入者。
+- **取舍：** [子 Agent 共享每个工作区的交接账本，而不是消息总线](../architecture/trade-offs.zh-CN.md#2026-12-22--子-agent-共享每个工作区的交接账本而不是消息总线)。
+- **变更：** 新增 `src/core/workspace-handoff.ts`（`appendWorkspaceHandoff`、`readWorkspaceHandoff`、`renderWorkspaceHandoff`、按规范工作区哈希文件、摘要/证据/变更文件有界、容忍截断行、串行追加）。`src/core/runtime.ts` 增加 `handoffDirectory`，把最新 8 条读入 `ExecutionAssignment.workspaceHandoff`（排除自身与显式 `dependsOn` 条目），并在单 Agent 步骤或工作单验证通过后追加完成记录；`src/core/runtime-factory.ts` 把 `handoffDirectory` 指向 `<dataDirectory>/handoffs`；`src/workers/native-agent-worker.ts` 在简报与旧模板两条路径渲染账本，限制为 8,000 字符；`src/core/contracts.ts` 新增 `WorkspaceHandoffView`。
+- **评估：** `node --experimental-strip-types --test test/workspace-handoff.test.ts test/worker-brief.test.ts test/work-order.test.ts test/parallel-verification.test.ts test/worker-evidence-contract.test.ts test/query-workflow.test.ts test/project-workspace-tools.test.ts test/runtime.test.ts test/unimported-modules.test.ts test/bilingual-documentation.test.ts` → **81/81**；完整 `npm test`（回环测试在沙箱外）→ **1853/1853**；`npm run typecheck`、`npm run lint:tests`（229 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——确定性 Adapter 与单元测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读现有 `dependencyEvidence` / `dependencyFindings` 流程、`ExecutionAssignment`、Runtime 子 Agent 波次、验证/修复派发、Worker 提示词构造及工作区清洁约束。选择 clone-home 中按规范工作区索引的文件，而不是项目树内文件，因为测试与用户仓库需要干净 git 树，且 Kernel 写入必须留在授权 Scope 内。实现账本、Runtime 注入/追加、提示词渲染及测试。第一次测试发现两处问题：有界渲染没有为省略说明预留空间；符号链接临时工作区下的绝对产物路径没有相对化。通过预留 80 字符并规范化绝对 locator 修复。最终聚焦 81/81，完整 1853/1853。
+- **优点：** 后续子 Agent（包括并行验证/修复波次与同一工作区的未来 Run）无需成对 `dependsOn` 或模型自写笔记，就能看到谁做了什么、改了哪些文件、有哪些证据。账本每工作区一个所有者拥有的文件，有界、脱敏，且不会弄脏项目。`dependsOn` 发现保持不重复。
+- **缺点 / 下次：** 注入发生在 Worker 启动时，没有运行中途实时协调（已运行的 Worker 要到下一步/下一个 Run 才看到同级稍后的条目）；跨 Run 条目可能变旧。账本还没有面向所有者的查看或清理命令，也还没有实跑多 Run 收益测量。下一步：在工作台/审计暴露它，增加所有者清理，并用配对任务集评估跨 Run 注入是帮助还是损害成功率。
+- **推翻条件：** 如果某次 Run 需要实时协调，增加经 Kernel 中转的消息事件而不是轮询文件；如果跨 Run 条目降低成功率，把读取限定在当前 Run；如果账本超出提示词预算，压缩更旧条目而不是提高上限。
+
+### 2026-12-22 —— 按所有者顺序的模型 Profile 与 Worker 路由补齐单端点差距
+
+- **目标 / 假设：** 以符合本地优先个人 Agent 的方式补上 Provider 广度与成本路由差距：所有者按本地/便宜到最强列出 OpenAI 兼容 Profile，Main Agent 与原生 Worker 按该顺序尝试；任何可见输出之前的可重试失败升级到下一个 Profile，并记录每次尝试。Worker 可以选择 Profile 与 effort，不引入第二套 Provider SDK，也不引入隐藏价格表。
+- **取舍：** [按所有者顺序排列的模型 Profile，让个人 Agent 本地优先升级](../architecture/trade-offs.zh-CN.md#2026-12-22--按所有者顺序排列的模型-profile让个人-agent-本地优先升级)。
+- **变更：** `src/config/clone-config.ts` 新增 `ModelProfile`、`normalizeModelProfiles` 与 `validateModelProfiles`（有序列表、最多 24 个、本地 0600 配置）；`src/workers/model-routing.ts` 新增 `resolveMainAgentEndpoints`、`resolveWorkerEndpoints`、`FallbackAgentModel` 与 `isRouteRetryableError`；Main Agent 在任何流式输出之前按顺序尝试端点，显式输入框模型或环境端点会钉住路由，并在 `usage.recorded` 记录 `modelId`、`modelProfileId` 与 `routeAttempts`。`src/workers/native-worker-factory.ts` 使用共享回退模型并接受 `modelProfileId` / `effort`；`src/config/worker-settings.ts`、`src/workers/provider-catalog.ts`、`src/workers/configured-worker-registry.ts` 与 `PATCH /api/settings/agents/:id` 传递这些覆盖。`PATCH /api/config` 接受 `modelProfiles`；`publicConfig` 剥掉每个 Profile 的 `apiKey` 并暴露 `hasApiKey`。`src/main-agent/conversation-router.ts` 使用第一个 main Profile。
+- **评估：** `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**；完整 `npm test`（回环测试在沙箱外）→ **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——使用桩 `fetch` 的确定性测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读单端点配置、原生运行时、Worker 工厂、Provider Registry、设置 API 与对话路由。加入配置类型/校验、路由模块、Main Agent 选择与尝试记录、Worker 回退与覆盖、API 脱敏及路由测试。第一次 typecheck 因可选 URL 未被收窄而失败；第一次测试发现 Main Agent 的 `chat()` 错误缺少 HTTP 状态（补上 `status`），另有一条期望写错了 Worker Profile 的所有者顺序。后续测试发现没有 UI 增量接收方时，流式部分输出后仍会被重试；现在包装器始终观察增量、把失败标为 `partialOutput`，并由循环的重试判定拒绝。最终聚焦运行 239/239，完整套件 1850/1850。
+- **优点：** 所有者可以把本地网关排第一、更强或付费端点排第二；升级是确定性且可见的，不是厂商启发式。按 Worker 选择 Profile/effort 提供有界的成本选择，而无需第二套协议。凭据保持只写；每次尝试（包括失败）都进入 usage 与审计。
+- **缺点 / 下次：** 只支持 OpenAI 兼容 Profile；还没有价格表或自动任务分类器，也没有实测多 Profile 的成本/质量。桌面设置页还没有 Profile 编辑器（编辑 `config.json` 或经过校验的 PATCH API）。未知 `modelProfileId` 在运行时回退，而不是在设置时拒绝。辅助调用方仍读取单端点（第一个 main Profile）。下一步：实跑一次本地→远程升级，记录每次尝试的首字/成本，并决定 Profile 优先级是否需要按对话覆盖。
+- **推翻条件：** 如果所有者能提供经过核验的价格与能力表并希望自动优化成本，在 Profile 之上增加确定性策略层。如果 fallback 带来静默质量回退或重复输出，就把路由钉在单一 Profile。如果需要非 OpenAI 协议，在 `ProviderRegistry` 后增加协议 Adapter，而不是扩张 `modelProfiles`。
+
+### 2026-12-22 —— 上下文账本暴露个人 Agent 的提示词预算去向
+
+- **目标 / 假设：** 在不改变压缩阈值的前提下补齐 `/context` 可见性：记录每个回合上下文的组成（charter、项目指令、情境简报、记忆、技能、其他系统提示、历史、工具、用户消息），标注引导估算还是标定估算，并记录压缩后 token 与节省 token。所有者可以看到提示词预算里有多少是个人连续性，多少是历史与工具 Schema。
+- **取舍：** [上下文账本对所有者可见，而不是隐藏的截断预算](../architecture/trade-offs.zh-CN.md#2026-12-22--上下文账本对所有者可见而不是隐藏的截断预算)。
+- **变更：** 新增 `src/main-agent/context-accounting.ts`（`accountContext`、区块、引导比例、图片成本）；`src/main-agent/turn-audit.ts` 增加 `recordContextAccounting` 以及压缩上的 `estimatedTokensAfter` / `savedTokens`；`src/core/contracts.ts` 新增 `main_agent.context_accounted`；`src/audit/turn-audit.ts` 投影 `context`；`src/main-agent/prompt.ts` 把推送的记忆正文暴露为 `memoryContext`；`src/main-agent/native-runtime.ts` 记录账本与压缩节省。`src/companion-server.ts` 新增 `GET /api/context/ledger`（原有 `/api/context` 对话上下文视图保持不变）；`apps/desktop/ui/audit.js` 渲染账本、升级链与压缩前后 token 数字，`apps/desktop/ui/audit.css` 补样式。`test/context-accounting.test.ts` 与 `test/companion-config-api.test.ts` 覆盖纯记账、回合落盘、压缩节省与端点。
+- **评估：** `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**；完整 `npm test`（回环测试在沙箱外）→ **1850/1850**；`npm run typecheck`、`npm run lint:tests`（228 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——使用桩 `fetch` 的确定性测试；没有 Provider 或模型调用。
+- **执行链路：** 阅读提示词编译器、token 估算器、回合审计投影、桌面审计块与已有 `/api/context` 路由。加入记账与事件后写集成测试。第一次完整套件暴露 `/api/context` 已经是对话上下文视图：新路由改名为 `/api/context/ledger`，既有路由契约保持不变。第一次压缩集成测试在压缩前就被 17k 阻断：20 回合加工具 Schema 超过阈值；夹具提升到 100 回合并使用 92k 窗口，使其越过 `compactAt` 并压缩到阈值之下。后续模型路由补充了无 UI 接收方时流式部分输出不重试的测试，聚焦套件达到 239/239、完整套件 1850/1850。
+- **优点：** 所有者能看到提示词里个人状态/记忆的占比、历史与工具 Schema 成本，以及压缩是否真的节省了 token。只有计数进入 Journal；提示词正文留在快照文件。没有第二套指标库，也没有改阈值。
+- **缺点 / 下次：** 账本是回合初始估算（第一次 Provider 响应前为引导值），不是逐轮轨迹，也尚未在实跑中与 `usage.prompt_tokens` 对账。压缩仍没有 on/off A/B 测量。桌面视图列出数字与百分比，还没有图表。下一步：用 Provider 用量对账估算，并做压缩 on/off 配对评估。
+- **推翻条件：** 如果计算账本带来可测延迟，或与 Provider 报告的 prompt token 明显不符，就对账或删掉拆分。如果另一个消费者需要稳定 Schema，给事件载荷升版本，而不是重新解释字段。
+
+### 2026-12-22 —— 发布门禁校验 Clowder 式 holdout 证明
+
+- **目标 / 假设：** 让发布 holdout 证明自己的独立性，而不是只信 `split: "holdout"` 标签：拒绝缺少证明、复用 evaluation cohort、暴露给 candidate/rubric selection、在 selection cutoff 之后才封存，以及 time-fresh 窗口开始过早。
+- **取舍：** [发布 holdout 必须携带 Clowder 式的独立性证明](../architecture/trade-offs.zh-CN.md#2026-12-22--发布-holdout-必须携带-clowder-式的独立性证明)。
+- **变更：** `src/eval/release-gate.ts` 新增 `HoldoutProof`、`parseHoldoutProof` 与证明阻断项（dataset 哈希等于 run 的 dataset 版本、evaluation cohort 不同、optimizer exposure 为 `not_exposed`、`sealedAtMs < selectionCutoffMs`、time-fresh `window.startMs > selectionCutoffMs`）。`benchmark/coding/dataset.ts` 解析可选的 manifest `holdout`，拒绝开发集携带证明，并要求哈希等于计算出的 dataset 版本；`benchmark/coding/run.ts` 将其写入 run 记录。新增 `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`（20 道 JS/TS 题、20 个不同仓库、冻结 SHA-256 与 sealed 证明）及中英文 README、`test/holdout-manifest.test.ts`，扩展 `test/release-gate.test.ts`，并更新 release-gate/coding 文档。
+- **评估：** `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**；完整 `npm test` → **1833/1833**（回环测试在沙箱外运行）；`npm run typecheck`、`npm run lint:tests`（226 文件）与 `npm run gate` 通过（基线未变）。
+- **Benchmark run：** 无——确定性门禁与 manifest 测试；没有 Provider 或模型调用。
+- **执行链路：** 读取 Clowder AI F267 的 `measurement-decision-proof.ts` 条件，加入证明解析与阻断项，更新 dataset 加载与 run 记录，从 `SWE-bench-Live/MultiLang` 修订 `53ffb1204a2772b1715ebd04c73b1eb90fdcf070` 选出 holdout 切片（10 TS + 10 JS，最新且互不重复仓库，F2P 1–20、P2P ≤4,000），计算规范 dataset SHA-256 与 evaluation-cohort SHA-256，并补测试。
+- **优点：** 改名的开发集、复用或暴露的题集不能仅凭声明通过发布门禁；证明字段与 Clowder F267 语义一致；holdout 切片小、MIT 许可、哈希固定。
+- **缺点 / 下次：** 证明字段是自报的，门禁无法独立核验时间戳或来源声明；20 道 SWE-bench-Live 题是仓库级镜像（x86_64），Clone AI 本地 coding runner 还需要 SWE-bench/Harbor 适配层才能产出 `CodingRun`；该切片尚未实跑。
+- **推翻条件：** 如果独立 harness 提供不可伪造的 holdout attestation，就把字段换成对该 attestation 的引用；删掉无人能核验的字段，而不是保留安全表演。
+
+### 2026-12-22 —— 工作台让成果、任务起点与运行状态成为一等产品面
+
+- **目标 / 假设：** 运行时已经能规划、执行与验证工作，但面向所有者的产品面停在任务记录里：产物埋在一次 Run 中，欢迎页空白，实测健康没有界面。一个建立在 Journal 证据、精选起点与投影健康之上的工作台，应当让执行之后的回路可用，同时不新增第二套事实来源或 OS 沙箱。
+- **取舍：** [工作台让成果、任务起点与运行状态成为一等产品面](../architecture/trade-offs.zh-CN.md#2026-12-22--工作台让成果任务起点与运行状态成为一等产品面)。
+- **变更：** 新增 `src/product/deliverables.ts`（artifact 派生、写 Scope 授权、拒绝根/家目录、符号链接/硬链接安全的有界预览、列表投影移除绝对路径）、`src/product/starter-scenarios.ts`（六个双语、带安全边界的起点，只填充输入框）与 `src/product/health-view.ts`（实测健康投影）。`src/companion-server.ts` 增加认证的 `GET /api/workbench` 与 `GET /api/workbench/deliverables/:id/preview`，复用同一份健康载荷，从数据目录与检出目录两处读取就绪记录，并且只返回投影后的健康视图。桌面壳增加工作台侧栏入口、三页签弹窗、欢迎页起点、键盘/焦点处理，并链接到已有的审批/复核/问题/定时/手机通道界面。
+- **评估：** `node --experimental-strip-types --test test/product-deliverables.test.ts test/product-starter-scenarios.test.ts test/product-health-view.test.ts` → **13/13**；`node --experimental-strip-types --test test/product-workbench-api.test.ts`（回环）→ **3/3**；`node --experimental-strip-types --test test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-only-ui.test.ts` → **57/57**；`node --experimental-strip-types --test test/unimported-modules.test.ts` → **1/1**；`node --check apps/desktop/ui/app.js` 与 `npm run typecheck` 通过。
+- **Benchmark run：** 无——确定性产品面与安全测试；没有 Provider 或模型调用。
+- **执行链路：** 三个只读子 Agent 并行审计安全、产品面与测试/文档合规。主 Agent 实现共享模块与界面，然后落实安全评审：拒绝 `/` 与家目录工作区，要求产出步骤的 `files` 写 Scope（`sourceWorkspace` 只收窄项目范围），预览使用 `realpath` 加 `O_NOFOLLOW`、inode 身份与 `nlink === 1`，拒绝受保护根下的 inode，列表/健康投影移除绝对路径，拒绝畸形 ID，并且不返回原始健康/就绪载荷。最终验收还让发布门禁证明 qualifications、trials 与 summary 描述的是同一次运行。第一版 UI 有重复的 `formatBytes` 与过期的 `renderWelcomeStarters` 测试桩；最终聚焦运行前都已修复。
+- **优点：** 所有者现在能在一个地方找到产物、检查来源、在 Finder 中显示或复制路径、从安全场景开始，并看到实测健康事实。工作台仍是 Journal 证据之上的投影；它不创建第二套成果存储，也不新增执行能力。
+- **缺点 / 下次：** 列表仍是第一页投影（默认 50，API 支持 `limit`/`offset`，但 UI 尚未分页）；Office 文档只有元数据/显示，没有内联预览；原生壳没有打开文件动作；多用户与远程工作台仍不在范围内。公开的 `/api/health` 与 `/` token 暴露是既有 Companion 认证边界，本次未改。
+- **推翻条件：** 见取舍条目。如果 Journal 证据无法可靠识别产物，引入带迁移的专用成果索引；如果产品需要多用户或远程工作台，增加认证的服务端隔离；如果起点提示导致意外外部动作，移除自动填充或要求显式预览。
+
 ### 2026-12-22 —— Worker 调用契约规则与 PIT 测试修正解决最后一道真实任务回放题
 
 - **目标 / 假设：** 160 次调用的 MiniMax-M4 回放中 `kb-slices-pit-pagination` 退化（10/12 → 5/12），因为 Worker 用自定义 `_SlicesPage` 包装替换了 `_search_slices` 的 `(hits, total)` 元组。一个通用的执行契约规则（“修改已有函数时保持具体返回类型，除非更新所有调用方”）应能在不加逐题提示的情况下稳定私有返回契约。

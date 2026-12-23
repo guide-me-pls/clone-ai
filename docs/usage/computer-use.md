@@ -13,6 +13,15 @@ and temporary screen highlights. `highlight` is a click-through overlay and
 never takes the mouse. A write action is refused while you moved the mouse or
 typed within the last 300 ms; frontmost and allowlist checks still apply.
 
+`act` runs several actions in one call: each entry names a bounded action
+(`press`, `set_text`, `click`, `scroll`, `press_key`) and its arguments, the
+batch runs in order against the last snapshot, and the result carries one
+entry per action plus a fresh snapshot. Every action keeps the checks it has
+alone, the batch stops at the first failure and says which action failed and
+what the earlier ones already did, and at most 12 actions run per call. Use it
+when the sequence is already known: one call is one model round, while one
+call per action spends a round on each.
+
 From the repository root, build the helper and preview the MCP configuration.
 
 ```sh

@@ -30,6 +30,7 @@ const server = {
     { name: "scroll", risk: "write", description: 'Scroll at a snapshot ref or the window center. Args: {"ref"?: string, "deltaX"?: number, "deltaY"?: number}.' },
     { name: "press_key", risk: "write", description: 'Press a bounded key or cmd+a/cmd+c/cmd+v with {"key": string, "modifiers"?: string[]}.' },
     { name: "highlight", risk: "read", description: 'Draw a temporary on-screen highlight around a ref or normalized rectangle. It never intercepts your mouse.' },
+    { name: "act", risk: "write", description: 'Run several actions in order against the last snapshot and return one result per action plus a fresh snapshot. Args: {"actions": [{"name": "press"|"set_text"|"click"|"scroll"|"press_key", ...}]}. At most 12 actions; the batch stops at the first failure.' },
   ],
 };
 const merged = mergeMcpConfig(await readJsonFile(path), server);

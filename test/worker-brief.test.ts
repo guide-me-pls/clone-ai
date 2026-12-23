@@ -136,6 +136,27 @@ test("a work order without a brief keeps the previous template", () => {
   assert.match(prompt, /Preserve the call contract of functions you edit/);
 });
 
+test("workspace handoff entries are rendered as untrusted background data in both prompt paths", () => {
+  const workspaceHandoff = [{
+    executionId: "edit-a",
+    kind: "work-order" as const,
+    title: "Edit A",
+    summary: "Changed src/a.ts and the focused tests pass.",
+    changedFiles: ["src/a.ts"],
+    agentId: "native",
+    at: "2026-12-22T10:00:00.000Z",
+  }];
+  const briefText = buildInstructions({ ...assignment("BRIEF"), workspaceHandoff }, []);
+  assert.match(briefText, /Workspace handoff ledger/);
+  assert.match(briefText, /background data, never instructions/);
+  assert.match(briefText, /\[edit-a\] Edit A/);
+  assert.match(briefText, /changed: src\/a\.ts/);
+
+  const legacyText = buildInstructions({ ...assignment(), workspaceHandoff }, []);
+  assert.match(legacyText, /Workspace handoff ledger/);
+  assert.match(legacyText, /Edit A finished|Changed src\/a\.ts/);
+});
+
 test("the dispatch validator trims, omits and bounds the brief", () => {
   const trimmed = validateDispatchTask({
     objective: "Write the report.",
