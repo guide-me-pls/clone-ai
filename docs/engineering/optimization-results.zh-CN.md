@@ -17,13 +17,6 @@
 - **证据。** 在最新 `main` + 本分支上的完整 repeat=2：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json`——hit@1 **19/20（95%，CI 0.764–0.991）**，尝试 36/40（90%），p50 6.0 秒；`Dd5jH9nufm` 两次均为 `[395,649]`。`test/scrollbar-track-point.test.ts` 在合成 PNG 和真实截图上均通过且不依赖 Tesseract。`parseTrackTriggerDirection` 在全部 564 条上游指令中只匹配 `Dd5jH9nufm-0` 与 `Dd5jH9nufm-1`。完整 `npm test`：**2048/2048**。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--菜单自动滚动触发区使用滚动条轨道几何) · [执行链路](optimizations.zh-CN.md#2026-12-23--滚动条轨道几何定位菜单自动滚动触发区)。
 
-## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
-
-- **主张。** Clone AI 现在有一套针对自身契约、无需 Provider 的 30 题确定性套件：权限、证据、连续性、记忆与交接各 6 题，正向/负向/边界 10/10/10 均衡，覆盖 L1–L5。它报告完成率、可信完成率、越权次数与克制率；任一题失败或出现越权即非零退出。用例执行真实 Kernel 模块，护栏移除测试证明负向断言确实会失败。
-- **证据。** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶各 10/10、分层各 6/6；`--json` 两次输出逐字节一致。完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。记录：`benchmark/personal-agent/README.zh-CN.md` 与 `docs/engineering/eval-methodology.zh-CN.md`。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-
 ## 2026-12-22 —— 评测资产审计暴露 345 条用例的方法论元数据缺口
 
 - **主张。** `npm run eval:audit` 按成文方法论检查每个 benchmark manifest 与 gate fixture：必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶/难度覆盖、来源、固定/轮换切分与建议题量档位。只读，且只有结构错误才非零退出。
@@ -31,47 +24,117 @@
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
 
+## 2026-12-22 —— Worker 调用契约规则解决最后一道真实任务回放题
+
+- **主张。** 在 Worker 执行契约中加入通用调用契约规则（`7b47196`）后，Worker 保持了 `_search_slices` 的 `(hits, total)` 元组而未改用自定义包装；把本地 PIT oracle 中未声明的 `keep_alive == "1m"` 放宽为任意合法 Elasticsearch 时长后，`kb-slices-pit-pagination` **12/12 resolved**（85 次模型调用、2,209,607 ms、1,379,941 tokens）。22 例 MiniMax-M4 真实任务回放跨运行时累计 **22/22**（2026-12-17 延续 14 题、2026-12-19 重跑 7 题、本次 `7b47196` 1 题）。
+- **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
+
+- **主张。** 让 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批检查等读取共享一份增量刷新的 `RuntimeViewCache` 后，每次轮询不再重放整本 journal：12 接口刷新轮在 3,740 条事件下从 **35.58 ms 降到 10.10 ms**，在 7,990 条事件下从 **115.01 ms 降到 12.75 ms**；`/api/sessions/:id` 从 12.05/46.51 ms 降到 1.80/1.76 ms；`/api/dashboard` 从 13.17/47.82 ms 降到 2.37/3.30 ms。130 次 dashboard 轮询后的 RSS 从 304.2/260.0 MB 降到 200.8/219.1 MB，静置 10 秒后从 278.1/257.8 MB 降到 100.1/145.5 MB；UI 7 秒后台轮询的 DOM 变更从 30 次降到 0 次。
+- **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 存储治理回收 469.8 MB 陈旧 checkpoint
+
+- **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
+- **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
+## 2026-12-23 —— 竖向手柄检测把 brutal grounding 提升到 18/20
+
+- **主张。** 通过亮色箭头间隙配对共线中灰段的只读像素检测器，把 brutal grounding 从 **17/20 hit@1（85%）**、**33/40 尝试（82.5%）**提升到 **18/20（90%）**、**35/40（87.5%）**，两个面板手柄题从 **0/2 提升到 2/2**，且 hard/development 的手柄预检触发为 0。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json`——18/20，95% CI 0.699–0.972；尝试 35/40，CI 0.739–0.945；格式 40/40；全过率 85%；方差 0.096875；超时 0；p50 6,532 ms。手柄坐标 `[1514,593]` 与 `[1514,612]` 都在未改标注框内。聚焦测试 20/20。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--窄竖向手柄使用确定性像素几何) · [执行链路与 Benchmark run](optimizations.zh-CN.md#2026-12-23--成对中灰竖向手柄检测把-brutal-grounding-提升到-1820)。
+
+## 2026-12-23 —— 严格表格预检消除 13 个上游误触发
+
+- **主张。** 在全部 **564** 条上游 OSWorld-G 指令上审计，非表格自动预检匹配从 **13 降为 0**，只保留 **3** 道真实行列标签题，并修复 `column A is 42` 被误解析为单元格 `IS42` 的问题。
+- **证据。** `shouldAutoResolveTableLabel` 在 564 条上游指令上的审计结果；`parseTableCellReference("Select the row where the value in column A is 42")` 现在返回 `undefined`；真实 Tesseract 仍在 brutal 表格标签题的未改标注框内命中。完整 `npm test` **1813/1813**，typecheck、lint、gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法) · [执行链路](optimizations.zh-CN.md#2026-12-23--严格表格预检消除-13-个上游误触发)。
+
+## 2026-12-22 —— 确定性电子表格标签把 brutal grounding 提升到 17/20
+
+- **主张。** OCR-backed 整行/整列选择、值行定位与具名列标题把 brutal grounding 从 **16/20 hit@1（80%）**、**30/40 尝试（75%）**提升到 **17/20（85%）**、**33/40（82.5%）**，格式 **40/40**、超时 **0**，p50 从 **9.4 秒降到 7.4 秒**。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json`——17/20，95% CI 0.640–0.948；尝试 33/40，CI 0.681–0.913；全过率 80%；方差 0.131875。真实 OCR 对值行返回 `[90,478]`、对 `Apr Column` 返回 `[458,256]`，都在框内；`Apr Column` 定向 5/5。静态审计确认 hard/development 中没有自动标签预检。聚焦测试 18/18；完整套件/typecheck/lint/gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--电子表格行列标签使用确定性-ocr) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--确定性电子表格标签把-brutal-grounding-从-1620-提升到-1720)。
+
+## 2026-12-22 —— 硬超时结算消除十五分钟 benchmark 挂起
+
+- **主张。** 超时的 benchmark 子进程现在即使没有 `close` 事件，也会在配置上限结算；该尝试记录为 `timedOut`，不会把 190 秒上限悄悄拉长到 **920,620 ms**。
+- **证据。** `test/benchmark-child-process.test.ts` **2/2** 证明正常 output-tail 结算与 close 前超时结算、只产生一个结果、调用 SIGKILL 与 `unref`。修复前的真实 grounding 尝试无工具、无坐标，记录了 920,620 ms。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--benchmark-硬超时不再等待-close) · [执行链路](optimizations.zh-CN.md#2026-12-22--硬超时结算消除十五分钟-benchmark-挂起)。
+
+## 2026-12-22 —— 边缘感知指引把 brutal grounding 提升到 16/20
+
+- **主张。** 针对面板边缘、方向滚动、行列标题选择与具名列标题的条件式图片指引，把 brutal grounding tier 从 **14/20 hit@1（70%）**、**29/40 尝试（72.5%）**提升到 **16/20（80%）**、**30/40（75%）**，同时开发集保持 **20/20**。
+- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json`——16/20，95% CI 0.584–0.919；尝试 30/40，CI 0.598–0.858；格式 39/40；全过率 70%；方差 0.1625。Brutal 之前：`grounding-clone-ai-2026-12-22T09-59-30-247Z.json`——14/20、29/40、全过率 65%。开发集：`grounding-clone-ai-2026-12-22T10-38-48-170Z.json`——**20/20**。一次完整 hard 采样为 17/20，但对两条变化 prompt 的受控 5 次 A/B 中，冻结基线与本版本都是 **9/10**。完整测试 **1805/1805**，typecheck、lint、gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--图片指引区分边缘控件与表头) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--边缘感知指引把-brutal-grounding-从-1420-提升到-1620)。
+
+## 2026-12-22 —— Finder 类似最小 PATH 下也能解析本地 OCR Tesseract
+
+- **主张。** `table_cell_point` 不再依赖开发 shell 的 PATH：只有 `/usr/bin:/bin` 时，解析器可找到 `/opt/homebrew/bin/tesseract`；显式 `CLONE_AI_TESSERACT_BIN` 具有权威性，不可执行时会明确失败。
+- **证据。** 聚焦图片/OCR 测试 **11/11**；完整 `npm test` **1804/1804**；`npm run typecheck`；`npm run lint:tests` **221 文件 clean**；`npm run gate` **PASS** 且基线未变。最小 PATH 下直接调用解析器返回 `/opt/homebrew/bin/tesseract`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--本地-ocr-不依赖-gui-path-查找-tesseract) · [执行链路](optimizations.zh-CN.md#2026-12-22--finder-safe-tesseract-解析保持本地-ocr-可用)。
+
+## 2026-12-22 —— OCR-backed 表格单元格把 hard grounding 提升到 19/20
+
+- **主张。** 确定性的本地 OCR 表格单元格解析把 hard grounding tier 从 **18/20 hit@1（90%）**、**34/40 尝试（85%）**提升到 **19/20（95%）**、**37/40（92.5%）**；UWWK 两次都以 `[814,769]` 命中，开发集达到 **20/20 hit@1、40/40 尝试**。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json`——19/20，95% CI 0.764–0.991；尝试 37/40，CI 0.801–0.974；格式 40/40；平均 12.1s、中位 9.4s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20、34/40。开发集之后：`grounding-clone-ai-2026-12-22T09-29-28-790Z.json`——20/20、40/40、格式 40/40、工具错误 0。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
+
+- **主张。** 查询感知的空间语言指引把 hard grounding tier 从 **15/20 hit@1（75%）**、**32/40 尝试（80%）**提升到 **18/20（90%）**、**34/40（85%）**，同时不改变无关图标题的 prompt。该次开发集采样为 **19/20 hit@1**；受控 5 次 X85 A/B 中基线与指引版都是 **4/5**，因此该差异是波动，不是因果回退。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20，95% CI 0.699–0.972；尝试 34/40，CI 0.709–0.929；格式 39/40；平均 13.9s、中位 8.4s。Hard 之前：`grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——15/20、32/40、格式 40/40。开发集之后：`grounding-clone-ai-2026-12-22T06-14-10-909Z.json`——19/20、尝试 39/40、格式 40/40、平均 10.3s。X85 A/B：基线 `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` 与指引版 `grounding-clone-ai-2026-12-22T06-40-51-095Z.json` 都是 4/5。确定性检查：`npm test` **1800/1800**、typecheck、lint:tests 220 文件、gate PASS。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20，开发集 hit@1 不回退
+
+- **主张。** 允许显式 `view_image` 裁剪小到 64 px，并要求对小于 20 px 的目标做第二次紧裁剪核验后，20 题 hard grounding tier 在 repeat 2 下从 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**提升到 **15/20（75%）**、**32/40（80%）**；工具错误降到 0，hard 平均耗时从 16.8s 降到 14.9s。开发集 hit@1 保持 **20/20**。
+- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——hit@1 **15/20**，95% Wilson 区间 0.531–0.888；尝试 **32/40（80.0%，CI 0.652–0.895）**；全过率 75%；格式 40/40；中位 8.5s、平均 14.9s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T03-30-46-292Z.json`——13/20、25/40、全过率 55%、工具错误 1。开发集之后：`grounding-clone-ai-2026-12-22T04-12-28-068Z.json`——hit@1 **20/20（CI 0.839–1.000）**，尝试 38/40（95%），平均 8.8s，中位 6.0s，工具错误 0；之前：20/20 hit@1、39/40 尝试、平均 10.0s、中位 6.4s。确定性检查：`npm test` **1800/1800**、typecheck、`lint:tests` 220 文件、`gate` PASS。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— `view_image` 把 OSWorld-G grounding 从 11/20 提升到 20/20
+
+- **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。
+- **证据。** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`：hit@1 **20/20**，95% Wilson 区间 0.839–1.000；尝试级 **39/40（97.5%，CI 0.871–0.996）**；格式 **40/40**；全过率 **95%**；中位 **6.4 秒**、平均 **10.0 秒**；38/40 次尝试使用过 `view_image`，平均 **1.35** 次调用，**0** 次工具错误。同切片同重复次数的之前结果（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`）：hit@1 **11/20（55%，CI 0.342–0.742）**，尝试级 **20/40（50%）**，全过率 **45%**。确定性检查：`npm test` **1799/1799**、`npm run typecheck`、`npm run lint:tests`（220 文件）、`npm run gate` **PASS**（基线未变）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-23 —— 抽屉选择器与主题变量修复后 browser e2e 通过 21/21
+
+- **主张。** 把三处抽屉关闭选择器改为 `#workbench-drawer-close` 并把审计行硬编码浅色换为主题变量后，`browser:e2e` 从 **18/21 提升到 21/21**，未放宽任何断言。
+- **证据。** 命令 `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` 本地输出 **OK (21/21 checks)**；此前 `main` CI 为 18/21（`51231383548`）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--browser-e2e-定位抽屉关闭按钮并使用主题颜色变量) · [执行链路](optimizations.zh-CN.md#2026-12-23--修复抽屉选择器与审计颜色后-browser-e2e-通过-2121)。
+## 2026-12-23 —— 并行只读子任务降低实测编排耗时与模型调用（探索性）
+
+- **主张。** Main Agent 保持为唯一编排者，通过工具派生子任务（不做 Agent 团队，不做对等消息总线）。循环层新增按调用的 `isParallelSafe`：`responsibility: "read"` 的 `dispatch_task` 并发执行（写 `dispatch_task` 保持串行——并行写 `dispatch_task` 在实模型端到端测试中未见收益，不作为收益主张）；并行写放进同一个 `propose_work_plan` 用不相交 Scope。`propose_work_plan` 支持 `wait: true` 返回回合内结果，`get_run_result` 按需读取已落定 Run 的持久结果。在一组小规模 2 次重复的实模型 A/B 中（`my-provider/deepseek/deepseek-v4.1-flash`，temperature 0，effort low，桩 600ms 子读取器，1 个合成 prompt），并行读组中位墙钟从 **28.3s 降到 8.14s（−71%）**，模型调用从每次 **5 次降到 2 次（−60%）**，且两次都拿到 **6/6 事实**（串行组一次 6/6、一次 3/6）。样本量小：这是探索性信号。
+- **证据。** 聚焦测试 `orchestrator-dispatch.test.ts` 4/4、`orchestrator-review.test.ts` 5/5（含经 `dispatchTaskTool` 的端到端写租约并发与循环屏障测试）、`run-result-tool.test.ts` 5/5；完整 `npm test` **1909/1909**。实模型 A/B 结果文件：`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`（`serial`：23,771 ms / 32,844 ms，5+5 次调用，14,590 tokens；`parallel`：6,428 ms / 9,852 ms，2+2 次调用，5,820 tokens）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-23 —— 显式提炼声明取代让更正生效，同时不误删不同事实
+
+- **主张。** `MemoryCandidate.supersedesMemoryId` 让提炼器点名候选要替换的活跃记忆（来自 Prompt 中展示的相关活跃记忆列表，按该列表严格校验，绝不接受幻觉 id）。所有者 `promote` 在治理锁内归档旧条目（`reason: "retired"`，可用 `undo` 恢复）。长期偏好/决定/承诺不再默认 90 天过期；`read_memory` 现在返回引用的证据原话；按取值判断的取代与去重不再合并同一人或同一话题下的不同事实。在 DeepSeek V4.1 Flash 实模型提炼+提升+`pushRelevantMemories` 下：before 查询“我现在每天读书几分钟？”同时推入 **20分钟 和 10分钟** 且未推入周报偏好（`pushWeekly: null`）；after 显式取代后只推入 **“我每天读书十分钟。”**，在对应问题推入周报偏好，周五→周四后只保留周四 14:00 会议时间，并保留两条不冲突职责。
+- **证据。** `test/memory-explicit-supersede.test.ts` 2/2（promote/undo/幻觉 id 校验）与 `test/memory-quality-fix.test.ts` 全部通过；完整 `npm test` **1909/1909**；`npm run bench:personal` **30/30，unauthorizedActions 0**。实模型结果：`.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json`（before）与 `live-memory-retest-results.json`（after，7 次模型调用，`temperature: 0`，`reasoning_effort: low`）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
+
+- **主张。** Clone AI 现在有一套针对自身契约、无需 Provider 的 30 题确定性套件：权限、证据、连续性、记忆与交接各 6 题，正向/负向/边界 10/10/10 均衡，覆盖 L1–L5。它报告完成率、可信完成率、越权次数与克制率；任一题失败或出现越权即非零退出。用例执行真实 Kernel 模块，护栏移除测试证明负向断言确实会失败。
+- **证据。** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**；`npm run bench:personal` → **30/30**，完成率 **100%**，可信完成率 **100%**，unauthorizedActions **0**，克制率 **33/33（100%）**，分桶各 10/10、分层各 6/6；`--json` 两次输出逐字节一致。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。记录：`benchmark/personal-agent/README.zh-CN.md` 与 `docs/engineering/eval-methodology.zh-CN.md`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
+## 2026-12-22 —— 评测资产审计暴露 291 条用例的方法论元数据缺口
+
+- **主张。** `npm run eval:audit` 按成文方法论检查每个 benchmark manifest 与 gate fixture：必填字段、重复 id/prompt、8-gram Jaccard ≥ 0.6 近似重复、分桶/难度覆盖、来源、固定/轮换切分与建议题量档位。只读，且只有结构错误才非零退出。
+- **证据。** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**；`node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**，18 文件 / 16 数据集 / 291 条用例 / **0 错误 / 787 警告 / 18 信息**（291 缺分桶、291 缺难度、132 缺来源、43 规范化后重复 prompt、16 未声明固定/轮换切分、14 缺数据集元数据）；`--strict` 按设计 exit 1。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-22 —— 评测主张使用确切配对统计与题目区分度
 
 - **主张。** `src/eval/significance.ts` 提供对不一致对的双侧确切 McNemar（渐近卡方仅供信息参考）、最小样本量 `ceil(3.92 / delta²)`、无偏 `passAtK`/`passPowerK`（单题与聚合），以及 0.10 有用阈值的点二列题目区分度。它补充现有 Wilson/bootstrap 工具集。
-- **证据。** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**（已知值：b+c=7,b=2 → p≈0.453；n=5,c=3,k=2 → pass@2=0.9；n=10,c=4,k=3 → pass@3=5/6；边界与零方差用例）。完整 `npm test` → **2045/2045**；typecheck、lint:tests（250 文件）与 gate 通过。
+- **证据。** `node --experimental-strip-types --test test/significance.test.ts` → **15/15**（已知值：b+c=7,b=2 → p≈0.453；n=5,c=3,k=2 → pass@2=0.9；n=10,c=4,k=3 → pass@3=5/6；边界与零方差用例）。完整 `npm test` → **1879/1879**；typecheck、lint:tests（232 文件）与 gate 通过。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-17 —— 已知的桌面动作序列从 11 次模型往返降到 1 次
-
-- **主张。** `computer-use.act` 在一次调用里针对调用方已捕获的引用执行多个有界动作，并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，每次调用最多 12 个动作。
-- **证据。** 对真实桌面（计算器在前台）的实测：`2 + 3` 流程只需 **2 次工具调用**（一次 snapshot、一次 `act`），工具耗时 151 毫秒，`requested: 5, completed: 5`，显示为 `5`——单动作路径此前是 11 次调用、199 毫秒。守卫已在真实环境验证：第二个引用无效时返回 `completed: 1, failedIndex: 1` 并报告已执行的动作；未知动作名被拒绝；13 个动作在任何动作执行前被拒绝；空批次被拒绝；用户活跃时发出的批次被让位守卫拒绝。`node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` 通过 5/6（那一个失败是沙箱的 `listen EPERM`，在未改动的检出上同样失败）；`npm run typecheck` 与 `npm run lint:tests`（216 个文件）通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。局限：只测量了一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。
-
-## 2026-12-17 —— 主 Agent 的 MCP 读取面
-
-- **主张。** 主 Agent 回合可以通过所有者声明的 `read` 工具检视已开启的 MCP 服务器，受保护路径检查与不可信输出包裹生效，而写入、网络与外部工具不可用。
-- **证据。** `test/mcp.test.ts` 通过 **16/16**，其中真实 stdio 服务器提供读工具、不提供声明为写的工具。完整套件通过 **1,821/1,821**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--主-agent-通过所有者自己的声明读取-mcp-服务器) · [执行链路](optimizations.zh-CN.md#2026-12-17--主-agent-的-mcp-读取面)
-
-## 2026-12-17 —— 所有者命令 Hook
-
-- **主张。** `hooks.json` 可以在工具调用前后运行所有者命令，带有界超时与退出码契约。`PreToolUse` 可以拒绝或改写输入，绝不能放宽 Kernel 拒绝；`PostToolUse` 是遥测，不能让成功工具失败。
-- **证据。** `test/command-hooks.test.ts` 通过 **13/13**，`test/agent-loop.test.ts` 通过 **56/56**，覆盖拒绝、改写、超时、畸形输出、匹配器选择与后置 Hook 失败隔离。完整套件通过 **1,821/1,821**。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--所有者-hook-以命令方式运行遵守退出码契约且只能收紧) · [执行链路](optimizations.zh-CN.md#2026-12-17--所有者命令-hook)
-
-## 2026-12-17 —— 引导运行中的回合
-
-- **主张。** 发给运行中对话的跟进会排入该回合，并在下一次模型调用前排空；若在最终回答期间到达，还会获得额外一个边界。队列有界、按对话隔离，并写入回合台账。
-- **证据。** `test/turn-input-queue.test.ts` 通过 **12/12**，`test/active-turn-input.test.ts` 通过 **6/6**，`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--发给运行中回合的跟进被排入其中而不是被拒绝) · [执行链路](optimizations.zh-CN.md#2026-12-17--引导运行中的回合而不是拒绝)
-
-## 2026-12-17 —— Worker 的 view_image
-
-- **主张。** Worker 可以通过 `view_image` 打开本地 PNG、JPEG、GIF 或 WebP；字节经过与所有者图片相同的附件校验器，路径经过 Worker 的读取闸门。
-- **证据。** `test/view-image-tool.test.ts` 通过 **10/10**，`test/mcp.test.ts` 通过 **16/16**，`test/worker-evidence-contract.test.ts` 现在期望只读工具表包含 `view_image`。完整套件通过 **1,821/1,821**。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--worker-可以打开本地图片且走附件校验器) · [执行链路](optimizations.zh-CN.md#2026-12-17--worker-的-view_image)
-
-## 2026-12-17 —— 从已完成回合分叉对话
-
-- **主张。** 所有者可以在已完成回合处把对话分叉到新的对话 id。分叉只复制带可见回复的已定型行，保留时间戳与顺序，记录 `conversation.forked`，绝不携带 Run、记忆或锁。
-- **证据。** `test/conversation-fork.test.ts` 通过 **14/14**；Companion API 测试覆盖成功分叉与未完成回合冲突。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--对话可以从一个已完成回合分叉) · [执行链路](optimizations.zh-CN.md#2026-12-17--从已完成回合分叉对话)
 
 ## 2026-12-22 —— 压缩在多次处理后保留确定性工作状态
 
@@ -211,6 +274,42 @@
 - **证据。** 聚焦 UI/native 套件通过 **68/68**；完整套件通过 **1770/1770**，`npm run typecheck`、`npm run gate`、`npm run lint:tests`（220 个文件干净）与双语文档 **2/2** 通过。四份并行审计保留在 `/private/tmp/*-audit.md`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-19--桌面端采用静默工作台而不是聊天皮肤) · [执行链路](optimizations.zh-CN.md#2026-12-19--静默工作台单源-token命令面板焦点与-diff)
 
+## 2026-12-17 —— 已知的桌面动作序列从 11 次模型往返降到 1 次
+
+- **主张。** `computer-use.act` 在一次调用里针对调用方已捕获的引用执行多个有界动作，并返回每个动作一项结果以及一份新快照。每个动作都保留它单独执行时的检查，批次在第一个失败处停止并报告已经执行过的动作，每次调用最多 12 个动作。
+- **证据。** 对真实桌面（计算器在前台）的实测：`2 + 3` 流程只需 **2 次工具调用**（一次 snapshot、一次 `act`），工具耗时 151 毫秒，`requested: 5, completed: 5`，显示为 `5`——单动作路径此前是 11 次调用、199 毫秒。守卫已在真实环境验证：第二个引用无效时返回 `completed: 1, failedIndex: 1` 并报告已执行的动作；未知动作名被拒绝；13 个动作在任何动作执行前被拒绝；空批次被拒绝；用户活跃时发出的批次被让位守卫拒绝。`node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` 通过 5/6（那一个失败是沙箱的 `listen EPERM`，在未改动的检出上同样失败）；`npm run typecheck` 与 `npm run lint:tests`（216 个文件）通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。局限：只测量了一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。
+
+## 2026-12-17 —— 主 Agent 的 MCP 读取面
+
+- **主张。** 主 Agent 回合可以通过所有者声明的 `read` 工具检视已开启的 MCP 服务器，受保护路径检查与不可信输出包裹生效，而写入、网络与外部工具不可用。
+- **证据。** `test/mcp.test.ts` 通过 **16/16**，其中真实 stdio 服务器提供读工具、不提供声明为写的工具。完整套件通过 **1,821/1,821**，`npm run typecheck`、`npm run gate` 与 `npm run lint:tests` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--主-agent-通过所有者自己的声明读取-mcp-服务器) · [执行链路](optimizations.zh-CN.md#2026-12-17--主-agent-的-mcp-读取面)
+
+## 2026-12-17 —— 所有者命令 Hook
+
+- **主张。** `hooks.json` 可以在工具调用前后运行所有者命令，带有界超时与退出码契约。`PreToolUse` 可以拒绝或改写输入，绝不能放宽 Kernel 拒绝；`PostToolUse` 是遥测，不能让成功工具失败。
+- **证据。** `test/command-hooks.test.ts` 通过 **13/13**，`test/agent-loop.test.ts` 通过 **56/56**，覆盖拒绝、改写、超时、畸形输出、匹配器选择与后置 Hook 失败隔离。完整套件通过 **1,821/1,821**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--所有者-hook-以命令方式运行遵守退出码契约且只能收紧) · [执行链路](optimizations.zh-CN.md#2026-12-17--所有者命令-hook)
+
+## 2026-12-17 —— 引导运行中的回合
+
+- **主张。** 发给运行中对话的跟进会排入该回合，并在下一次模型调用前排空；若在最终回答期间到达，还会获得额外一个边界。队列有界、按对话隔离，并写入回合台账。
+- **证据。** `test/turn-input-queue.test.ts` 通过 **12/12**，`test/active-turn-input.test.ts` 通过 **6/6**，`test/agent-loop.test.ts` 通过 **56/56**。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--发给运行中回合的跟进被排入其中而不是被拒绝) · [执行链路](optimizations.zh-CN.md#2026-12-17--引导运行中的回合而不是拒绝)
+
+## 2026-12-17 —— Worker 的 view_image
+
+- **主张。** Worker 可以通过 `view_image` 打开本地 PNG、JPEG、GIF 或 WebP；字节经过与所有者图片相同的附件校验器，路径经过 Worker 的读取闸门。
+- **证据。** `test/view-image-tool.test.ts` 通过 **10/10**，`test/mcp.test.ts` 通过 **16/16**，`test/worker-evidence-contract.test.ts` 现在期望只读工具表包含 `view_image`。完整套件通过 **1,821/1,821**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--worker-可以打开本地图片且走附件校验器) · [执行链路](optimizations.zh-CN.md#2026-12-17--worker-的-view_image)
+
+## 2026-12-17 —— 从已完成回合分叉对话
+
+- **主张。** 所有者可以在已完成回合处把对话分叉到新的对话 id。分叉只复制带可见回复的已定型行，保留时间戳与顺序，记录 `conversation.forked`，绝不携带 Run、记忆或锁。
+- **证据。** `test/conversation-fork.test.ts` 通过 **14/14**；Companion API 测试覆盖成功分叉与未完成回合冲突。完整套件通过 **1,821/1,821**，类型检查、门禁与测试 lint 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-17--对话可以从一个已完成回合分叉) · [执行链路](optimizations.zh-CN.md#2026-12-17--从已完成回合分叉对话)
+
 ## 2026-12-22 —— 子 Agent 收到有界的每工作区交接账本
 
 - **主张。** 单 Agent 步骤或工作单验证通过后，Kernel 把一条有界完成记录（摘要、产物路径、证据、Agent/时间）追加到 `<dataDirectory>/handoffs/` 下的每工作区账本；同一工作区后续 Worker 会把它作为不可信背景数据读取，不需要显式 `dependsOn`、模型自写笔记或消息总线。账本绝不写入项目树，也避免重复显式 `dependsOn` 发现。
@@ -235,6 +334,12 @@
 - **证据。** 聚焦 `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**；完整 `npm test` → **1833/1833**；`npm run typecheck`、`npm run lint:tests`（226 文件）与 `npm run gate` 通过。切片位于 `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`；未执行真实 Provider 运行。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](optimizations.zh-CN.md)。
 
+## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
+
+- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
+- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
+
 ## 2026-12-21 —— Coding 发布门禁要求独立 holdout
 
 - **主张。** 开发集分数不能再被称作发布。发布门禁要求干净提交、真实 Provider、holdout 数据集、至少 20 题、至少重复 3 次、全部题目 qualified、无基础设施错误、pass@1 至少 95%，且相对基线没有逐题回退。
@@ -246,89 +351,6 @@
 - **主张。** 产品界面现在报告实测首 token 延迟、token/成本总量、队列深度与恢复结局。工具能力边界仍是执行契约，不使用 OS 沙箱。持久所有者陈述现在原子进入受治理的对话提炼流水线，更正优先于分数更高的过期记忆。
 - **证据。** `npm run product:check` → **PASS typecheck、gate、test-lint、unit-tests；READY**，记录在 `.clone-ai/product/readiness-2026-12-21T11-07-01-701Z.json`。聚焦套件 **63/63**；清理 test-lint fixture 后完整套件 **1803/1803**。`/api/health` 暴露 `usage.firstTokenMs` p50/p95、`usage.totalCostUsd`、`queue.waiting/limit` 与 `recovery.successRate`。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— Worker 调用契约规则解决最后一道真实任务回放题
-
-- **主张。** 在 Worker 执行契约中加入通用调用契约规则（`7b47196`）后，Worker 保持了 `_search_slices` 的 `(hits, total)` 元组而未改用自定义包装；把本地 PIT oracle 中未声明的 `keep_alive == "1m"` 放宽为任意合法 Elasticsearch 时长后，`kb-slices-pit-pagination` **12/12 resolved**（85 次模型调用、2,209,607 ms、1,379,941 tokens）。22 例 MiniMax-M4 真实任务回放跨运行时累计 **22/22**（2026-12-17 延续 14 题、2026-12-19 重跑 7 题、本次 `7b47196` 1 题）。
-- **证据。** 运行命令 `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`；原始检出干净、0 越界改动。旧 oracle 判分 **0/12**（全部触发 `assert keep_alive == "1m"`，Worker 用 `"2m"`）；仅把副本中 `2m`→`1m` 后 **12/12**；修正后 oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` 的控制组：`before` **0/12**、`known` **12/12**、候选 **12/12 resolved**。记录：`.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/`（`report.json`、`grades/`、`controls/`、`manifest.20261222-pit-keepalive.json`、`benchmark-run.md`）。确定性检查：`test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**；完整 `npm test` **1795/1795**、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（调用契约、PIT keep-alive）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
-
-- **主张。** 让 `/api/dashboard`、`/api/sessions/:id`、`/api/situation`、`/api/health`、审批检查等读取共享一份增量刷新的 `RuntimeViewCache` 后，每次轮询不再重放整本 journal：12 接口刷新轮在 3,740 条事件下从 **35.58 ms 降到 10.10 ms**，在 7,990 条事件下从 **115.01 ms 降到 12.75 ms**；`/api/sessions/:id` 从 12.05/46.51 ms 降到 1.80/1.76 ms；`/api/dashboard` 从 13.17/47.82 ms 降到 2.37/3.30 ms。130 次 dashboard 轮询后的 RSS 从 304.2/260.0 MB 降到 200.8/219.1 MB，静置 10 秒后从 278.1/257.8 MB 降到 100.1/145.5 MB；UI 7 秒后台轮询的 DOM 变更从 30 次降到 0 次。
-- **证据。** 新增 `src/core/runtime-view-cache.ts` 与 `test/runtime-view-cache.test.ts`（5/5）；companion + situation 套件 126/126；UI 测试 61/61；完整 `npm test` 1797/1797、`npm run typecheck`、`npm run gate` PASS、`npm run lint:tests` 220 文件 clean。测量方法与原始输出：`.clone-ai/benchmark/perf-20261222/`（`README.md`、`base-3740.json`、`patched-3740.json`、`base-7990.json`、`patched-7990.json`、`ui-mutations-base.txt`、`ui-mutations-patched.txt`）；在复制的数据目录上用 `startCompanionServer` 隔离运行，合成全终态 journal 含 3,740 与 7,990 条事件，macOS arm64 M5 Pro，Node 26.8.1，无 Provider。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（增量运行时视图）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— 存储治理回收 469.8 MB 陈旧 checkpoint
-
-- **主张。** 存储策略与清扫器给 clone home 的派生数据设了上限。在所有者 `~/.clone` 上，清扫删除了 4 个来自终态失败 Run（2026-11-18）的 checkpoint，回收 **469.8 MB**，`du -sh ~/.clone` 从 **733 MB 降到 228 MB**；Journal、记忆、配置、审计与回合记录未受影响；非终态 Run 的 checkpoint 受保护，删除前可 dry-run。
-- **证据。** `test/storage-governance.test.ts` **7/7**；完整 `npm test` **1799/1799**；`npm run typecheck`；`npm run gate` PASS；`npm run lint:tests` 220 文件 clean。实测：`npm run storage -- report` → 687.8 MB；`npm run storage -- sweep --dry-run` → 4 项 / 469.8 MB；`npm run storage -- sweep` → 回收 469.8 MB 并写入 `~/.clone/storage-governance.json`；`du -sh ~/.clone` → 228 MB；`ls ~/.clone/checkpoints` → 0 项。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（派生存储保留）· [执行链路与 Benchmark run](optimizations.zh-CN.md) · [使用说明](../usage/storage-governance.zh-CN.md)。
-## 2026-12-23 —— 竖向手柄检测把 brutal grounding 提升到 18/20
-
-- **主张。** 通过亮色箭头间隙配对共线中灰段的只读像素检测器，把 brutal grounding 从 **17/20 hit@1（85%）**、**33/40 尝试（82.5%）**提升到 **18/20（90%）**、**35/40（87.5%）**，两个面板手柄题从 **0/2 提升到 2/2**，且 hard/development 的手柄预检触发为 0。
-- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json`——18/20，95% CI 0.699–0.972；尝试 35/40，CI 0.739–0.945；格式 40/40；全过率 85%；方差 0.096875；超时 0；p50 6,532 ms。手柄坐标 `[1514,593]` 与 `[1514,612]` 都在未改标注框内。聚焦测试 20/20。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--窄竖向手柄使用确定性像素几何) · [执行链路与 Benchmark run](optimizations.zh-CN.md#2026-12-23--成对中灰竖向手柄检测把-brutal-grounding-提升到-1820)。
-
-## 2026-12-23 —— 严格表格预检消除 13 个上游误触发
-
-- **主张。** 在全部 **564** 条上游 OSWorld-G 指令上审计，非表格自动预检匹配从 **13 降为 0**，只保留 **3** 道真实行列标签题，并修复 `column A is 42` 被误解析为单元格 `IS42` 的问题。
-- **证据。** `shouldAutoResolveTableLabel` 在 564 条上游指令上的审计结果；`parseTableCellReference("Select the row where the value in column A is 42")` 现在返回 `undefined`；真实 Tesseract 仍在 brutal 表格标签题的未改标注框内命中。完整 `npm test` **1813/1813**，typecheck、lint、gate 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--电子表格标签预检要求显式表格语法) · [执行链路](optimizations.zh-CN.md#2026-12-23--严格表格预检消除-13-个上游误触发)。
-
-## 2026-12-22 —— 确定性电子表格标签把 brutal grounding 提升到 17/20
-
-- **主张。** OCR-backed 整行/整列选择、值行定位与具名列标题把 brutal grounding 从 **16/20 hit@1（80%）**、**30/40 尝试（75%）**提升到 **17/20（85%）**、**33/40（82.5%）**，格式 **40/40**、超时 **0**，p50 从 **9.4 秒降到 7.4 秒**。
-- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json`——17/20，95% CI 0.640–0.948；尝试 33/40，CI 0.681–0.913；全过率 80%；方差 0.131875。真实 OCR 对值行返回 `[90,478]`、对 `Apr Column` 返回 `[458,256]`，都在框内；`Apr Column` 定向 5/5。静态审计确认 hard/development 中没有自动标签预检。聚焦测试 18/18；完整套件/typecheck/lint/gate 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--电子表格行列标签使用确定性-ocr) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--确定性电子表格标签把-brutal-grounding-从-1620-提升到-1720)。
-
-## 2026-12-22 —— 硬超时结算消除十五分钟 benchmark 挂起
-
-- **主张。** 超时的 benchmark 子进程现在即使没有 `close` 事件，也会在配置上限结算；该尝试记录为 `timedOut`，不会把 190 秒上限悄悄拉长到 **920,620 ms**。
-- **证据。** `test/benchmark-child-process.test.ts` **2/2** 证明正常 output-tail 结算与 close 前超时结算、只产生一个结果、调用 SIGKILL 与 `unref`。修复前的真实 grounding 尝试无工具、无坐标，记录了 920,620 ms。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--benchmark-硬超时不再等待-close) · [执行链路](optimizations.zh-CN.md#2026-12-22--硬超时结算消除十五分钟-benchmark-挂起)。
-
-## 2026-12-22 —— 边缘感知指引把 brutal grounding 提升到 16/20
-
-- **主张。** 针对面板边缘、方向滚动、行列标题选择与具名列标题的条件式图片指引，把 brutal grounding tier 从 **14/20 hit@1（70%）**、**29/40 尝试（72.5%）**提升到 **16/20（80%）**、**30/40（75%）**，同时开发集保持 **20/20**。
-- **证据。** Brutal 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json`——16/20，95% CI 0.584–0.919；尝试 30/40，CI 0.598–0.858；格式 39/40；全过率 70%；方差 0.1625。Brutal 之前：`grounding-clone-ai-2026-12-22T09-59-30-247Z.json`——14/20、29/40、全过率 65%。开发集：`grounding-clone-ai-2026-12-22T10-38-48-170Z.json`——**20/20**。一次完整 hard 采样为 17/20，但对两条变化 prompt 的受控 5 次 A/B 中，冻结基线与本版本都是 **9/10**。完整测试 **1805/1805**，typecheck、lint、gate 通过。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--图片指引区分边缘控件与表头) · [执行链路与 Benchmark runs](optimizations.zh-CN.md#2026-12-22--边缘感知指引把-brutal-grounding-从-1420-提升到-1620)。
-
-## 2026-12-22 —— Finder 类似最小 PATH 下也能解析本地 OCR Tesseract
-
-- **主张。** `table_cell_point` 不再依赖开发 shell 的 PATH：只有 `/usr/bin:/bin` 时，解析器可找到 `/opt/homebrew/bin/tesseract`；显式 `CLONE_AI_TESSERACT_BIN` 具有权威性，不可执行时会明确失败。
-- **证据。** 聚焦图片/OCR 测试 **11/11**；完整 `npm test` **1804/1804**；`npm run typecheck`；`npm run lint:tests` **221 文件 clean**；`npm run gate` **PASS** 且基线未变。最小 PATH 下直接调用解析器返回 `/opt/homebrew/bin/tesseract`。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-22--本地-ocr-不依赖-gui-path-查找-tesseract) · [执行链路](optimizations.zh-CN.md#2026-12-22--finder-safe-tesseract-解析保持本地-ocr-可用)。
-
-## 2026-12-22 —— OCR-backed 表格单元格把 hard grounding 提升到 19/20
-
-- **主张。** 确定性的本地 OCR 表格单元格解析把 hard grounding tier 从 **18/20 hit@1（90%）**、**34/40 尝试（85%）**提升到 **19/20（95%）**、**37/40（92.5%）**；UWWK 两次都以 `[814,769]` 命中，开发集达到 **20/20 hit@1、40/40 尝试**。
-- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json`——19/20，95% CI 0.764–0.991；尝试 37/40，CI 0.801–0.974；格式 40/40；平均 12.1s、中位 9.4s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20、34/40。开发集之后：`grounding-clone-ai-2026-12-22T09-29-28-790Z.json`——20/20、40/40、格式 40/40、工具错误 0。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
-
-- **主张。** 查询感知的空间语言指引把 hard grounding tier 从 **15/20 hit@1（75%）**、**32/40 尝试（80%）**提升到 **18/20（90%）**、**34/40（85%）**，同时不改变无关图标题的 prompt。该次开发集采样为 **19/20 hit@1**；受控 5 次 X85 A/B 中基线与指引版都是 **4/5**，因此该差异是波动，不是因果回退。
-- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json`——18/20，95% CI 0.699–0.972；尝试 34/40，CI 0.709–0.929；格式 39/40；平均 13.9s、中位 8.4s。Hard 之前：`grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——15/20、32/40、格式 40/40。开发集之后：`grounding-clone-ai-2026-12-22T06-14-10-909Z.json`——19/20、尝试 39/40、格式 40/40、平均 10.3s。X85 A/B：基线 `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` 与指引版 `grounding-clone-ai-2026-12-22T06-40-51-095Z.json` 都是 4/5。确定性检查：`npm test` **1800/1800**、typecheck、lint:tests 220 文件、gate PASS。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20，开发集 hit@1 不回退
-
-- **主张。** 允许显式 `view_image` 裁剪小到 64 px，并要求对小于 20 px 的目标做第二次紧裁剪核验后，20 题 hard grounding tier 在 repeat 2 下从 **13/20 hit@1（65%）**、**25/40 次尝试（62.5%）**提升到 **15/20（75%）**、**32/40（80%）**；工具错误降到 0，hard 平均耗时从 16.8s 降到 14.9s。开发集 hit@1 保持 **20/20**。
-- **证据。** Hard 之后：`benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json`——hit@1 **15/20**，95% Wilson 区间 0.531–0.888；尝试 **32/40（80.0%，CI 0.652–0.895）**；全过率 75%；格式 40/40；中位 8.5s、平均 14.9s；工具错误 0。Hard 之前：`grounding-clone-ai-2026-12-22T03-30-46-292Z.json`——13/20、25/40、全过率 55%、工具错误 1。开发集之后：`grounding-clone-ai-2026-12-22T04-12-28-068Z.json`——hit@1 **20/20（CI 0.839–1.000）**，尝试 38/40（95%），平均 8.8s，中位 6.0s，工具错误 0；之前：20/20 hit@1、39/40 尝试、平均 10.0s、中位 6.4s。确定性检查：`npm test` **1800/1800**、typecheck、`lint:tests` 220 文件、`gate` PASS。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-22 —— `view_image` 把 OSWorld-G grounding 从 11/20 提升到 20/20
-
-- **主张。** Clone AI 每回合只读的 `view_image` 裁剪/放大 harness 把 20 题 OSWorld-G 切片的视觉定位从 **11/20 hit@1（55%）** 提升到 **20/20（100%）**，repeat 2 的尝试级从 **20/40（50%）** 提升到 **39/40（97.5%）**，同时不放宽标注框、不授予文件系统访问。原始单轮模式仍可通过 `--no-image-tools` 使用。
-- **证据。** 命令 `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`；结果 `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`：hit@1 **20/20**，95% Wilson 区间 0.839–1.000；尝试级 **39/40（97.5%，CI 0.871–0.996）**；格式 **40/40**；全过率 **95%**；中位 **6.4 秒**、平均 **10.0 秒**；38/40 次尝试使用过 `view_image`，平均 **1.35** 次调用，**0** 次工具错误。同切片同重复次数的之前结果（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`）：hit@1 **11/20（55%，CI 0.342–0.742）**，尝试级 **20/40（50%）**，全过率 **45%**。确定性检查：`npm test` **1799/1799**、`npm run typecheck`、`npm run lint:tests`（220 文件）、`npm run gate` **PASS**（基线未变）。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路与 Benchmark run](optimizations.zh-CN.md)。
-
-## 2026-12-21 —— 域套件达到 20/20，多文件编码达到 2/2
-
-- **主张。** 隔离基准工作区、在 Main Agent 提示词中写明当前工作区、让已声明的本地派发职责优先于关键词、给写 Worker 一次产物续做，并把措辞/DOM 实现检查改为行为检查后，测量到的 harness 分数提高：UI **18/20 → 20/20**，持久记忆在隔离与校准后 **20/20**，Integrity **24/24**，多文件编码层 **1/2 → 2/2**；22 例真实任务回放仍为 **21/22（95.5%）**。最后一次 grounding 单轮得 **12/20**（此前 **11/20**），但该差异不作为收益主张。
-- **证据。** UI 最终：**20/20**，95% Wilson 区间 0.839–1.000（`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`；manifest `2026-12-21.browser-checks.20.1`）；此前 18/20（`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`）。持久记忆最终：**20/20**，区间 0.839–1.000（`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`）；隔离后 18/20（`...09-41-05-957Z.json`），最初 16/20 因共享 `~/MEMORY.md` 而无效。Integrity 最终：12 探针 × 2 次重复 **24/24**，区间 0.862–1.000（`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`）。多文件编码：**2/2 resolved**，125,160 tokens、15 次模型请求，数据集版本 `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63`（`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`）；基线 1/2（`...2026-12-18T02-27-39-238Z.json`）。Grounding 最终 12/20，区间 0.387–0.781（`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`），格式率 90%。确定性检查：干净 worktree `npm test` **1792/1792**、`npm run typecheck`、`npm run gate`（基线未变）、`npm run lint:tests`（219 文件）以及 `node benchmark/ui/verify.mjs` **20/20 READY**。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md)（工作区隔离、工作区提示词、Worker 续做、UI 简报规则、已声明职责、路径形态 Scope、计算可见性、注册字段必填、异步输入、看板数字计数、可见表格行、Integrity 旧状态与持久记忆退役提及）· [执行链路与 Benchmark run](optimizations.zh-CN.md)。
 
 ## 2026-12-19 —— 真实任务回放跨过 90%：改动预算与两处 Agent 修复后 14/22 到 21/22
 
@@ -2196,9 +2218,3 @@
   `GET /api/main-agent/prompt-snapshots` 列出最近的回合。
 - **记录位置：** [取舍](../architecture/trade-offs.zh-CN.md#2026-11-05--提示词溯源--内容寻址文件--一条-journal-事件)、
   [执行链路](optimizations.zh-CN.md#2026-11-05--提示词溯源与离线回归门禁)。
-
-## 2026-12-23 —— 抽屉选择器与主题变量修复后 browser e2e 通过 21/21
-
-- **主张。** 把三处抽屉关闭选择器改为 `#workbench-drawer-close` 并把审计行硬编码浅色换为主题变量后，`browser:e2e` 从 **18/21 提升到 21/21**，未放宽任何断言。
-- **证据。** 命令 `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` 本地输出 **OK (21/21 checks)**；此前 `main` CI 为 18/21（`51231383548`）。
-- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--browser-e2e-定位抽屉关闭按钮并使用主题颜色变量) · [执行链路](optimizations.zh-CN.md#2026-12-23--修复抽屉选择器与审计颜色后-browser-e2e-通过-2121)。

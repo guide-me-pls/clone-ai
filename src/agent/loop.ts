@@ -66,6 +66,15 @@ export interface AgentToolSpec {
    * 安全工具可以彼此并发。非安全工具等待所有在途工具，并让后续工具等它。
    */
   parallelSafe?: boolean;
+  /**
+   * Per-call safety check for tools whose safety depends on arguments, e.g.
+   * `dispatch_task` where `responsibility: "read"` is parallel-safe and
+   * `responsibility: "write"` is not unless the caller handles write leases.
+   * Overrides `parallelSafe` when present.
+   * 按调用参数判定并行安全：例如 `dispatch_task` 在 `responsibility: "read"` 时可并发，
+   * `responsibility: "write"` 在调用方接管写租约前不可并发。存在时优先于 `parallelSafe`。
+   */
+  isParallelSafe?: (args: Record<string, unknown>) => boolean;
   run(
     args: Record<string, unknown>,
     context: { toolCallId: string; signal: AbortSignal },
@@ -1057,7 +1066,16 @@ function appendSyntheticResults(messages: AgentMessage[], calls: AgentToolCall[]
 }
 
 function isSafe(tools: AgentToolSpec[], call: AgentToolCall): boolean {
-  return tools.find((tool) => tool.name === call.name)?.parallelSafe === true;
+  const tool = tools.find((candidate) => candidate.name === call.name);
+  if (tool === undefined) return false;
+  if (tool.isParallelSafe !== undefined) {
+    try {
+      return tool.isParallelSafe(parseArguments(call.arguments)) === true;
+    } catch {
+      return false;
+    }
+  }
+  return tool.parallelSafe === true;
 }
 
 /**

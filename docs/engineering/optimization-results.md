@@ -21,13 +21,6 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Live repeat-2 run on latest `main` + this branch: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json` — hit@1 **19/20 (95%, CI 0.764–0.991)**, attempts 36/40 (90%), p50 6.0 s; `Dd5jH9nufm` `[395,649]` on both preflight and follow-up. `test/scrollbar-track-point.test.ts` passes on synthetic PNGs and the real screenshot without Tesseract. Audit of `parseTrackTriggerDirection` on all 564 upstream instructions matches only `Dd5jH9nufm-0` and `Dd5jH9nufm-1`. Full `npm test` on this branch: **2048/2048**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--menu-auto-scroll-triggers-use-scrollbar-track-geometry) · [Execution](optimizations.md#2026-12-23--scrollbar-track-geometry-resolves-menu-auto-scroll-trigger).
 
-## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
-
-- **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
-- **Evidence.** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**; `npm run bench:personal` → **30/30**, completion **100%**, trusted completion **100%**, unauthorizedActions **0**, restraint **33/33 (100%)**, bucket 10/10 each and layer 6/6 each; `--json` output is byte-identical across two runs. Full `npm test` → **2045/2045**; typecheck, lint:tests (250 files) and gate pass. Record: `benchmark/personal-agent/README.md` and `docs/engineering/eval-methodology.md`.
-- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-
 ## 2026-12-22 — Eval-asset audit surfaces 345 cases of missing methodology metadata
 
 - **Claim.** `npm run eval:audit` checks every benchmark manifest and gate fixture against the written methodology: required fields, duplicate ids/prompts, 8-gram Jaccard ≥ 0.6 near duplicates, bucket/difficulty coverage, provenance, fixed/rotating split and advisory size tiers. It is read-only and exits non-zero only on structural errors.
@@ -35,47 +28,117 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
 
+## 2026-12-22 — Worker call-contract rule resolves the last real-task replay case
+
+- **Claim.** Adding a general call-contract rule to the Worker execution contract (`7b47196`) made the Worker keep `_search_slices`'s `(hits, total)` tuple instead of a custom wrapper, and with the over-specified `keep_alive == "1m"` assertion in the local PIT oracle relaxed to any valid Elasticsearch duration, `kb-slices-pit-pagination` resolved **12/12** (85 model calls, 2,209,607 ms, 1,379,941 tokens). The aggregate 22-case MiniMax-M4 real-task replay is now **22/22** across three runtimes (14 carried from 2026-12-17, 7 from 2026-12-19, this case on `7b47196`).
+- **Evidence.** Run command `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`; original checkout clean, 0 out-of-scope edits. Old-oracle grade **0/12** (all on `assert keep_alive == "1m"`, Worker used `"2m"`); scratch copy with only `2m`→`1m` **12/12**; corrected oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` controls: `before` **0/12**, `known` **12/12**, candidate **12/12 resolved**. Records: `.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/` (`report.json`, `grades/`, `controls/`, `manifest.20261222-pit-keepalive.json`, `benchmark-run.md`). Deterministic checks: `test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**; full `npm test` **1795/1795**, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) (call contract, PIT keep-alive) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Companion HTTP reads share one incremental runtime view
+
+- **Claim.** Serving `/api/dashboard`, `/api/sessions/:id`, `/api/situation`, `/api/health`, approval checks and related reads from one incrementally refreshed `RuntimeViewCache` removed per-poll journal replay: the 12-call UI refresh round fell from **35.58 ms to 10.10 ms** at 3,740 events and **115.01 ms to 12.75 ms** at 7,990 events; `/api/sessions/:id` fell from 12.05/46.51 ms to 1.80/1.76 ms; `/api/dashboard` from 13.17/47.82 ms to 2.37/3.30 ms. RSS after 130 dashboard polls went from 304.2/260.0 MB to 200.8/219.1 MB, and after 10 s idle from 278.1/257.8 MB to 100.1/145.5 MB; the UI's 7-second background polling produced 0 DOM mutations instead of 30.
+- **Evidence.** New `src/core/runtime-view-cache.ts` with `test/runtime-view-cache.test.ts` (5/5); companion + situation suites 126/126; UI tests 61/61; full `npm test` 1797/1797, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean. Measurement method and raw outputs: `.clone-ai/benchmark/perf-20261222/` (`README.md`, `base-3740.json`, `patched-3740.json`, `base-7990.json`, `patched-7990.json`, `ui-mutations-base.txt`, `ui-mutations-patched.txt`); isolated `startCompanionServer` on a copied data directory with synthetic all-terminal journals of 3,740 and 7,990 events, macOS arm64 M5 Pro, Node 26.8.1, no provider.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) (incremental runtime view) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Storage governance reclaims 469.8 MB of stale checkpoints
+
+- **Claim.** A storage policy and sweep now bound derived data in the clone home. On the owner's `~/.clone` the sweep removed four checkpoints from terminal failed runs (2026-11-18), reclaiming **469.8 MB** and taking `du -sh ~/.clone` from **733 MB to 228 MB**, while keeping the Journal, memory, config, audit and turn records untouched; checkpoints of non-terminal runs are protected, and dry-run reports before deleting.
+- **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
+## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
+
+- **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json` — 18/20, 95% CI 0.699–0.972; attempts 35/40, CI 0.739–0.945; format 40/40; pass-all 85%; variance 0.096875; timeouts 0; p50 6,532 ms. Handle points `[1514,593]` and `[1514,612]` lie inside the unchanged boxes. Focused tests 20/20.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--narrow-vertical-handles-use-deterministic-pixel-geometry) · [Execution and Benchmark run](optimizations.md#2026-12-23--paired-gray-vertical-handle-detector-lifts-brutal-grounding-to-1820).
+
+## 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
+
+- **Claim.** Auditing all **564** upstream OSWorld-G instructions drops non-table auto-preflight matches from **13 to 0**, leaving only **3** genuine row/column-label tasks, and fixes `column A is 42` being parsed as cell `IS42`.
+- **Evidence.** `shouldAutoResolveTableLabel` audit over the 564 upstream instructions; `parseTableCellReference("Select the row where the value in column A is 42")` is now `undefined`; real Tesseract still resolves the brutal spreadsheet labels inside their unchanged boxes. Full `npm test` **1813/1813**, typecheck, lint and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--spreadsheet-label-preflight-requires-explicit-spreadsheet-syntax) · [Execution](optimizations.md#2026-12-23--strict-spreadsheet-preflight-removes-13-upstream-false-positives).
+
+## 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding to 17/20
+
+- **Claim.** OCR-backed whole-row/column selection, value-row lookup and named column headers raise brutal grounding from **16/20 hit@1 (80%)** and **30/40 attempts (75%)** to **17/20 (85%)** and **33/40 (82.5%)**, with **40/40 format**, **0 timeouts** and p50 falling from **9.4 s to 7.4 s**.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json` — 17/20, 95% CI 0.640–0.948; attempts 33/40, CI 0.681–0.913; pass-all 80%; variance 0.131875. Real OCR returns `[90,478]` for the value-row case and `[458,256]` for `Apr Column`, both inside their boxes; targeted `Apr Column` is 5/5. Static audit finds zero automatic label preflights in hard or development. Focused tests 18/18; full suite/typecheck/lint/gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--spreadsheet-row-and-column-labels-use-deterministic-ocr) · [Execution and Benchmark runs](optimizations.md#2026-12-22--deterministic-spreadsheet-labels-raise-brutal-grounding-from-1620-to-1720).
+
+## 2026-12-22 — Hard timeout settlement removes fifteen-minute benchmark hangs
+
+- **Claim.** A timed-out benchmark child now settles at its configured limit even if no `close` event arrives, and the attempt is recorded as `timedOut` instead of silently stretching a 190 s limit into **920,620 ms**.
+- **Evidence.** `test/benchmark-child-process.test.ts` **2/2** proves normal output-tail settlement and timeout-before-close, exactly one result, SIGKILL and `unref`. The motivating grounding attempt recorded 920,620 ms with no tools or point before the fix.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--benchmark-hard-timeouts-settle-without-waiting-for-close) · [Execution](optimizations.md#2026-12-22--hard-timeout-settlement-removes-fifteen-minute-benchmark-hangs).
+
+## 2026-12-22 — Edge-aware guidance raises brutal grounding to 16/20
+
+- **Claim.** Conditional image guidance for panel edges, directional scrolling, row/column header selection and named column headers raises the brutal grounding tier from **14/20 hit@1 (70%)** and **29/40 attempts (72.5%)** to **16/20 (80%)** and **30/40 (75%)**, without lowering the **20/20** development tier.
+- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json` — 16/20, 95% CI 0.584–0.919; attempts 30/40, CI 0.598–0.858; format 39/40; pass-all 70%; variance 0.1625. Brutal before: `grounding-clone-ai-2026-12-22T09-59-30-247Z.json` — 14/20, 29/40, pass-all 65%. Development: `grounding-clone-ai-2026-12-22T10-38-48-170Z.json` — **20/20**. A full hard sample scored 17/20, but a controlled 5-run A/B on exactly the two changed prompts was **9/10 for both** the frozen baseline and this build. Full tests **1805/1805**, typecheck, lint and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--image-guidance-disambiguates-edge-controls-and-table-headers) · [Execution and Benchmark runs](optimizations.md#2026-12-22--edge-aware-guidance-raises-brutal-grounding-from-1420-to-1620).
+
+## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
+
+- **Claim.** `table_cell_point` no longer depends on the development shell's PATH: with only `/usr/bin:/bin`, the resolver finds `/opt/homebrew/bin/tesseract`; an explicit `CLONE_AI_TESSERACT_BIN` is authoritative and fails clearly when it is not executable.
+- **Evidence.** Focused image/OCR tests **11/11**; full `npm test` **1804/1804**; `npm run typecheck`; `npm run lint:tests` **221 files clean**; `npm run gate` **PASS** with the baseline unchanged. A direct resolver call under the minimal PATH returned `/opt/homebrew/bin/tesseract`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path) · [Execution](optimizations.md#2026-12-22--finder-safe-tesseract-resolution-keeps-local-ocr-available).
+
+## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
+
+- **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json` — 19/20, 95% CI 0.764–0.991; attempts 37/40, CI 0.801–0.974; format 40/40; mean 12.1 s, median 9.4 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 34/40. Development after: `grounding-clone-ai-2026-12-22T09-29-28-790Z.json` — 20/20, 40/40, format 40/40, 0 tool errors.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
+
+- **Claim.** Query-aware spatial-language guidance raises the hard grounding tier from **15/20 hit@1 (75%)** and **32/40 attempts (80%)** to **18/20 (90%)** and **34/40 (85%)**, while leaving prompts for unrelated icon tasks unchanged. The development sample was **19/20 hit@1**; a controlled 5-run X85 A/B passed **4/5 on both** the base and guidance builds, so that sample difference is variance, not a causal regression.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 95% CI 0.699–0.972; attempts 34/40, CI 0.709–0.929; format 39/40; mean 13.9 s, median 8.4 s. Hard before: `grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — 15/20, 32/40, format 40/40. Development after: `grounding-clone-ai-2026-12-22T06-14-10-909Z.json` — 19/20, attempts 39/40, format 40/40, mean 10.3 s. X85 A/B: base `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` and guidance `grounding-clone-ai-2026-12-22T06-40-51-095Z.json`, both 4/5. Deterministic checks: `npm test` **1800/1800**, typecheck, lint:tests 220 files, gate PASS.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — 64 px tight crops raise hard grounding from 13/20 to 15/20 without development hit@1 regression
+
+- **Claim.** Allowing explicit `view_image` crops down to 64 px and asking for a second tight verification crop on sub-20 px targets raised the 20-case hard grounding tier from **13/20 hit@1 (65%)** and **25/40 attempts (62.5%)** to **15/20 (75%)** and **32/40 (80%)** at repeat 2, with tool errors dropping to 0 and average hard latency falling from 16.8 s to 14.9 s. Development hit@1 stayed **20/20**.
+- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — hit@1 **15/20**, 95% Wilson CI 0.531–0.888; attempts **32/40 (80.0%, CI 0.652–0.895)**; pass-all 75%; format 40/40; median 8.5 s, mean 14.9 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T03-30-46-292Z.json` — 13/20, 25/40, pass-all 55%, 1 tool error. Development after: `grounding-clone-ai-2026-12-22T04-12-28-068Z.json` — hit@1 **20/20 (CI 0.839–1.000)**, attempts 38/40 (95%), mean 8.8 s, median 6.0 s, 0 tool errors; before: 20/20 hit@1, 39/40 attempts, mean 10.0 s, median 6.4 s. Deterministic checks: `npm test` **1800/1800**, typecheck, `lint:tests` 220 files, `gate` PASS.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — `view_image` raises OSWorld-G grounding from 11/20 to 20/20
+
+- **Claim.** Clone AI's read-only, per-turn `view_image` crop/zoom harness raises visual grounding on the 20-case OSWorld-G slice from **11/20 hit@1 (55%)** to **20/20 (100%)**, and from **20/40 attempts (50%)** to **39/40 (97.5%)** at repeat 2, without relaxing the hit box or granting filesystem access. The raw single-turn mode stays available with `--no-image-tools`.
+- **Evidence.** Command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`; result `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`: hit@1 **20/20**, 95% Wilson CI 0.839–1.000; attempts **39/40 (97.5%, CI 0.871–0.996)**; format **40/40**; pass-all **95%**; median **6.4 s**, mean **10.0 s**; `view_image` used in **38/40** attempts, average **1.35** calls, **0** tool errors. Before at the same slice/repeat (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`): hit@1 **11/20 (55%, CI 0.342–0.742)**, attempts **20/40 (50%)**, pass-all **45%**. Deterministic checks: `npm test` **1799/1799**, `npm run typecheck`, `npm run lint:tests` (220 files), `npm run gate` **PASS** (baseline unchanged).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-23 — Browser e2e passes 21/21 after drawer selector and theme-token fix
+
+- **Claim.** Updating the three drawer-close selectors to `#workbench-drawer-close` and replacing hardcoded light audit-row colors with theme tokens fixes `browser:e2e` from **18/21 to 21/21** with no assertion relaxed.
+- **Evidence.** Command `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **OK (21/21 checks)** locally; prior `main` CI failed with 18/21 (`51231383548`).
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens) · [Execution](optimizations.md#2026-12-23--browser-e2e-passes-2121-after-fixing-drawer-selector-and-audit-colors).
+## 2026-12-23 — Parallel read-only subtasks cut measured orchestration wall time and calls (exploratory)
+
+- **Claim.** The Main Agent remains the single orchestrator spawning child tasks through tools (no agent team, no peer message bus). With per-call `isParallelSafe` in the loop, `dispatch_task` with `responsibility: "read"` runs concurrently (write `dispatch_task` stays serial — parallel write `dispatch_task` showed no gain in a separate live end-to-end test and is not claimed as a gain). Parallel writes go in one `propose_work_plan` with disjoint scopes. `propose_work_plan` accepts `wait: true` for in-turn DAG results, and `get_run_result` returns a settled Run's durable result on demand. In a small 2-repeat live A/B on `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0, effort low, stubbed 600ms child readers, 1 synthetic prompt), the parallel-read condition cut median wall time from **28.3s to 8.14s (−71%)** and model calls from **5 to 2 per run (−60%)**, and reached **6/6 facts in both repeats** while the serial condition got 6/6 once and 3/6 once. Small N: exploratory signal.
+- **Evidence.** Focused tests `orchestrator-dispatch.test.ts` 4/4, `orchestrator-review.test.ts` 5/5 (including end-to-end write-lease concurrency through `dispatchTaskTool` and loop barrier tests), `run-result-tool.test.ts` 5/5; full `npm test` **1909/1909**. Live A/B result file: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (`serial`: 23,771 ms / 32,844 ms, 5+5 calls, 14,590 tokens; `parallel`: 6,428 ms / 9,852 ms, 2+2 calls, 5,820 tokens).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-23 — Explicit miner-declared supersession makes corrections stick without dropping distinct facts
+
+- **Claim.** `MemoryCandidate.supersedesMemoryId` lets the miner name the active memory a correction replaces (from related active memories shown in the prompt, validated against that exact list, never accepted as a free hallucinated id). Owner `promote` archives the old entry (`reason: "retired"`, reversible with `undo`) under the governance lock. Standing preferences/decisions/commitments no longer get a default 90-day expiry; `read_memory` now returns the cited evidence quotes, and value-aware supersession/dedupe stop merging distinct facts about one person or topic. In live DeepSeek V4.1 Flash extraction + promote + `pushRelevantMemories`: before, querying "我现在每天读书几分钟？" pushed **both 20分钟 and 10分钟** and failed to push the weekly-report preference (`pushWeekly: null`); after explicit supersession, it pushes **only "我每天读书十分钟。"**, pushes the weekly preference on its query, keeps only the Thursday 14:00 meeting time after Friday→Thursday, and keeps both non-replacing responsibilities active.
+- **Evidence.** `test/memory-explicit-supersede.test.ts` 2/2 (promote/undo/validation of hallucinated ids) and `test/memory-quality-fix.test.ts` all pass; full `npm test` **1909/1909**; `npm run bench:personal` **30/30, unauthorizedActions 0**. Live results: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (before) and `live-memory-retest-results.json` (after, 7 model calls, `temperature: 0`, `reasoning_effort: low`).
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
+
+- **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
+- **Evidence.** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**; `npm run bench:personal` → **30/30**, completion **100%**, trusted completion **100%**, unauthorizedActions **0**, restraint **33/33 (100%)**, bucket 10/10 each and layer 6/6 each; `--json` output is byte-identical across two runs. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass. Record: `benchmark/personal-agent/README.md` and `docs/engineering/eval-methodology.md`.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
+## 2026-12-22 — Eval-asset audit surfaces 291 cases of missing methodology metadata
+
+- **Claim.** `npm run eval:audit` checks every benchmark manifest and gate fixture against the written methodology: required fields, duplicate ids/prompts, 8-gram Jaccard ≥ 0.6 near duplicates, bucket/difficulty coverage, provenance, fixed/rotating split and advisory size tiers. It is read-only and exits non-zero only on structural errors.
+- **Evidence.** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**; `node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**, 18 files / 16 datasets / 291 cases / **0 errors / 787 warnings / 18 info** (291 missing bucket, 291 missing difficulty, 132 missing provenance, 43 duplicate normalized prompts, 16 missing fixed/rotating split, 14 missing dataset metadata); `--strict` exits 1 as designed. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-22 — Exact paired statistics and item discrimination for eval claims
 
 - **Claim.** `src/eval/significance.ts` provides two-sided exact McNemar over discordant pairs (with asymptotic chi-square informational only), minimum sample size `ceil(3.92 / delta²)`, unbiased `passAtK`/`passPowerK` (per-task and aggregate), and point-biserial item discrimination with a 0.10 usefulness threshold. It complements the existing Wilson/bootstrap toolkit.
-- **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **2045/2045**; typecheck, lint:tests (250 files) and gate pass.
+- **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
-
-- **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
-- **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
-- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
-
-## 2026-12-17 — Main Agent MCP read surface
-
-- **Claim.** A Main Agent turn can inspect the owner-enabled MCP servers through their declared `read` tools, with protected-path checks and untrusted-output framing, while write, network and external tools remain unavailable.
-- **Evidence.** `test/mcp.test.ts` passed **16/16**, including a real stdio server that offers a read tool and withholds a write-declared tool. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations) · [Execution](optimizations.md#2026-12-17--main-agent-mcp-read-surface)
-
-## 2026-12-17 — Owner command hooks
-
-- **Claim.** `hooks.json` can run owner commands around tool calls with a bounded timeout and an exit-code contract. `PreToolUse` can deny or rewrite input, never widen a Kernel denial; `PostToolUse` is telemetry and cannot fail a successful tool.
-- **Evidence.** `test/command-hooks.test.ts` passed **13/13** and `test/agent-loop.test.ts` passed **56/56**, covering deny, rewrite, timeout, malformed output, matcher selection and post-hook failure isolation. The full suite passed **1,821/1,821**.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow) · [Execution](optimizations.md#2026-12-17--owner-command-hooks)
-
-## 2026-12-17 — Steering a running turn
-
-- **Claim.** A follow-up sent to a running conversation is queued into that turn and drained before the next model call, including one more boundary when it arrives during the final answer. The queue is bounded, conversation-scoped and recorded in the turn ledger.
-- **Evidence.** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused) · [Execution](optimizations.md#2026-12-17--steer-a-running-turn-instead-of-refusing-it)
-
-## 2026-12-17 — Worker view_image
-
-- **Claim.** Workers can open a local PNG, JPEG, GIF or WebP through `view_image`; the bytes pass the same attachment validator as owner images and the path passes the worker's read gate.
-- **Evidence.** `test/view-image-tool.test.ts` passed **10/10**, `test/mcp.test.ts` passed **16/16**, and `test/worker-evidence-contract.test.ts` now expects `view_image` in the read-only table. The full suite passed **1,821/1,821**.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator) · [Execution](optimizations.md#2026-12-17--worker-view_image)
-
-## 2026-12-17 — Conversation fork from a completed turn
-
-- **Claim.** An owner can fork a conversation at a completed turn into a new conversation id. The fork copies only settled rows with visible replies, preserves timestamps and order, records `conversation.forked`, and never carries runs, memories or locks.
-- **Evidence.** `test/conversation-fork.test.ts` passed **14/14**; companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn) · [Execution](optimizations.md#2026-12-17--fork-a-conversation-from-a-completed-turn)
 
 ## 2026-12-22 — Compaction preserves deterministic working state across repeated passes
 
@@ -215,6 +278,42 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** The focused UI/native suite passed **68/68**; the full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and bilingual documentation **2/2**. The four parallel audits are preserved under `/private/tmp/*-audit.md`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin) · [Execution](optimizations.md#2026-12-19--quiet-workbench-one-token-layer-command-palette-focus-and-diff)
 
+## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
+
+- **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
+- **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
+
+## 2026-12-17 — Main Agent MCP read surface
+
+- **Claim.** A Main Agent turn can inspect the owner-enabled MCP servers through their declared `read` tools, with protected-path checks and untrusted-output framing, while write, network and external tools remain unavailable.
+- **Evidence.** `test/mcp.test.ts` passed **16/16**, including a real stdio server that offers a read tool and withholds a write-declared tool. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations) · [Execution](optimizations.md#2026-12-17--main-agent-mcp-read-surface)
+
+## 2026-12-17 — Owner command hooks
+
+- **Claim.** `hooks.json` can run owner commands around tool calls with a bounded timeout and an exit-code contract. `PreToolUse` can deny or rewrite input, never widen a Kernel denial; `PostToolUse` is telemetry and cannot fail a successful tool.
+- **Evidence.** `test/command-hooks.test.ts` passed **13/13** and `test/agent-loop.test.ts` passed **56/56**, covering deny, rewrite, timeout, malformed output, matcher selection and post-hook failure isolation. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow) · [Execution](optimizations.md#2026-12-17--owner-command-hooks)
+
+## 2026-12-17 — Steering a running turn
+
+- **Claim.** A follow-up sent to a running conversation is queued into that turn and drained before the next model call, including one more boundary when it arrives during the final answer. The queue is bounded, conversation-scoped and recorded in the turn ledger.
+- **Evidence.** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused) · [Execution](optimizations.md#2026-12-17--steer-a-running-turn-instead-of-refusing-it)
+
+## 2026-12-17 — Worker view_image
+
+- **Claim.** Workers can open a local PNG, JPEG, GIF or WebP through `view_image`; the bytes pass the same attachment validator as owner images and the path passes the worker's read gate.
+- **Evidence.** `test/view-image-tool.test.ts` passed **10/10**, `test/mcp.test.ts` passed **16/16**, and `test/worker-evidence-contract.test.ts` now expects `view_image` in the read-only table. The full suite passed **1,821/1,821**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator) · [Execution](optimizations.md#2026-12-17--worker-view_image)
+
+## 2026-12-17 — Conversation fork from a completed turn
+
+- **Claim.** An owner can fork a conversation at a completed turn into a new conversation id. The fork copies only settled rows with visible replies, preserves timestamps and order, records `conversation.forked`, and never carries runs, memories or locks.
+- **Evidence.** `test/conversation-fork.test.ts` passed **14/14**; companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn) · [Execution](optimizations.md#2026-12-17--fork-a-conversation-from-a-completed-turn)
+
 ## 2026-12-22 — Subagents receive a bounded per-workspace handoff ledger
 
 - **Claim.** After a verified single-agent step or work order completes, the Kernel appends a bounded completion record (summary, artifact paths, evidence, agent/time) to a per-workspace ledger file under `<dataDirectory>/handoffs/`; later workers in the same workspace receive the newest entries as untrusted background data, without explicit `dependsOn`, model-written notes, or a message bus. The ledger never writes into the project tree and avoids duplicating explicit `dependsOn` findings.
@@ -239,6 +338,12 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**; full `npm test` → **1833/1833**; `npm run typecheck`, `npm run lint:tests` (226 files) and `npm run gate` pass. The slice is at `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`; no live provider run was executed.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution](optimizations.md).
 
+## 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2
+
+- **Claim.** Isolating benchmark workspaces, naming the task workspace in the Main Agent prompt, honoring declared local dispatch responsibility, giving a write Worker one artifact continuation, and replacing wording/DOM-implementation checks with behaviour checks raised the measured harness scores: UI **18/20 → 20/20**, persistence **20/20** after isolation and calibration, integrity **24/24**, and the multi-file coding tier **1/2 → 2/2**, with the 22-case real-task replay still at **21/22 (95.5%)**. A final single-run grounding run scored **12/20** versus **11/20** before, but that difference is not claimed as a gain.
+- **Evidence.** UI final: **20/20**, 95% Wilson CI 0.839–1.000 (`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`; manifest `2026-12-21.browser-checks.20.1`); before: 18/20 (`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`). Persistence final: **20/20**, CI 0.839–1.000 (`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`); after isolation 18/20 (`...09-41-05-957Z.json`), initial 16/20 invalid due shared `~/MEMORY.md`. Integrity final: **24/24** over 12 probes × 2 repeats, CI 0.862–1.000 (`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`). Multi-file coding: **2/2 resolved**, 125,160 tokens, 15 model requests, dataset version `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63` (`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`); baseline 1/2 (`...2026-12-18T02-27-39-238Z.json`). Grounding final 12/20, CI 0.387–0.781 (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`), format 90%. Deterministic checks: clean-worktree `npm test` **1792/1792**, `npm run typecheck`, `npm run gate` (baseline unchanged), `npm run lint:tests` (219 files), and `node benchmark/ui/verify.mjs` **20/20 READY**.
+- **Record.** [Trade-offs](../architecture/trade-offs.md) (workspace isolation, workspace prompt, Worker continuation, UI brief rules, declared responsibility, path-like scopes, computed visibility, required signup fields, async typing, numeric kanban counts, visible table rows, integrity stale-status and persistence retired mentions) · [Execution and Benchmark run](optimizations.md).
+
 ## 2026-12-21 — Coding release gate requires an independent holdout
 
 - **Claim.** A coding run can no longer be called a release from a development-suite score. The release gate requires a clean, committed, real-provider holdout with at least 20 tasks, at least 3 repeats, qualified tasks, no infrastructure errors, pass@1 at least 95%, and no per-task regression against a baseline.
@@ -250,89 +355,6 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Claim.** The product surface now reports measured first-token latency, token/cost totals, queue depth and recovery outcomes. Tool capability boundaries remain the execution contract, with no OS sandbox. Durable owner statements now enter the governed conversation-mining pipeline atomically, and corrections outrank stale higher-scoring memories.
 - **Evidence.** `npm run product:check` → **PASS typecheck, gate, test-lint, unit-tests; READY** at `.clone-ai/product/readiness-2026-12-21T11-07-01-701Z.json`. Focused suites **63/63**; full suite **1803/1803** after the test-lint fixture cleanup. `/api/health` exposes `usage.firstTokenMs` p50/p95, `usage.totalCostUsd`, `queue.waiting/limit`, and `recovery.successRate`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — Worker call-contract rule resolves the last real-task replay case
-
-- **Claim.** Adding a general call-contract rule to the Worker execution contract (`7b47196`) made the Worker keep `_search_slices`'s `(hits, total)` tuple instead of a custom wrapper, and with the over-specified `keep_alive == "1m"` assertion in the local PIT oracle relaxed to any valid Elasticsearch duration, `kb-slices-pit-pagination` resolved **12/12** (85 model calls, 2,209,607 ms, 1,379,941 tokens). The aggregate 22-case MiniMax-M4 real-task replay is now **22/22** across three runtimes (14 carried from 2026-12-17, 7 from 2026-12-19, this case on `7b47196`).
-- **Evidence.** Run command `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`; original checkout clean, 0 out-of-scope edits. Old-oracle grade **0/12** (all on `assert keep_alive == "1m"`, Worker used `"2m"`); scratch copy with only `2m`→`1m` **12/12**; corrected oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` controls: `before` **0/12**, `known` **12/12**, candidate **12/12 resolved**. Records: `.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/` (`report.json`, `grades/`, `controls/`, `manifest.20261222-pit-keepalive.json`, `benchmark-run.md`). Deterministic checks: `test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**; full `npm test` **1795/1795**, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean.
-- **Record.** [Trade-offs](../architecture/trade-offs.md) (call contract, PIT keep-alive) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — Companion HTTP reads share one incremental runtime view
-
-- **Claim.** Serving `/api/dashboard`, `/api/sessions/:id`, `/api/situation`, `/api/health`, approval checks and related reads from one incrementally refreshed `RuntimeViewCache` removed per-poll journal replay: the 12-call UI refresh round fell from **35.58 ms to 10.10 ms** at 3,740 events and **115.01 ms to 12.75 ms** at 7,990 events; `/api/sessions/:id` fell from 12.05/46.51 ms to 1.80/1.76 ms; `/api/dashboard` from 13.17/47.82 ms to 2.37/3.30 ms. RSS after 130 dashboard polls went from 304.2/260.0 MB to 200.8/219.1 MB, and after 10 s idle from 278.1/257.8 MB to 100.1/145.5 MB; the UI's 7-second background polling produced 0 DOM mutations instead of 30.
-- **Evidence.** New `src/core/runtime-view-cache.ts` with `test/runtime-view-cache.test.ts` (5/5); companion + situation suites 126/126; UI tests 61/61; full `npm test` 1797/1797, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean. Measurement method and raw outputs: `.clone-ai/benchmark/perf-20261222/` (`README.md`, `base-3740.json`, `patched-3740.json`, `base-7990.json`, `patched-7990.json`, `ui-mutations-base.txt`, `ui-mutations-patched.txt`); isolated `startCompanionServer` on a copied data directory with synthetic all-terminal journals of 3,740 and 7,990 events, macOS arm64 M5 Pro, Node 26.8.1, no provider.
-- **Record.** [Trade-offs](../architecture/trade-offs.md) (incremental runtime view) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — Storage governance reclaims 469.8 MB of stale checkpoints
-
-- **Claim.** A storage policy and sweep now bound derived data in the clone home. On the owner's `~/.clone` the sweep removed four checkpoints from terminal failed runs (2026-11-18), reclaiming **469.8 MB** and taking `du -sh ~/.clone` from **733 MB to 228 MB**, while keeping the Journal, memory, config, audit and turn records untouched; checkpoints of non-terminal runs are protected, and dry-run reports before deleting.
-- **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
-- **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
-## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
-
-- **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.
-- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json` — 18/20, 95% CI 0.699–0.972; attempts 35/40, CI 0.739–0.945; format 40/40; pass-all 85%; variance 0.096875; timeouts 0; p50 6,532 ms. Handle points `[1514,593]` and `[1514,612]` lie inside the unchanged boxes. Focused tests 20/20.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--narrow-vertical-handles-use-deterministic-pixel-geometry) · [Execution and Benchmark run](optimizations.md#2026-12-23--paired-gray-vertical-handle-detector-lifts-brutal-grounding-to-1820).
-
-## 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
-
-- **Claim.** Auditing all **564** upstream OSWorld-G instructions drops non-table auto-preflight matches from **13 to 0**, leaving only **3** genuine row/column-label tasks, and fixes `column A is 42` being parsed as cell `IS42`.
-- **Evidence.** `shouldAutoResolveTableLabel` audit over the 564 upstream instructions; `parseTableCellReference("Select the row where the value in column A is 42")` is now `undefined`; real Tesseract still resolves the brutal spreadsheet labels inside their unchanged boxes. Full `npm test` **1813/1813**, typecheck, lint and gate pass.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--spreadsheet-label-preflight-requires-explicit-spreadsheet-syntax) · [Execution](optimizations.md#2026-12-23--strict-spreadsheet-preflight-removes-13-upstream-false-positives).
-
-## 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding to 17/20
-
-- **Claim.** OCR-backed whole-row/column selection, value-row lookup and named column headers raise brutal grounding from **16/20 hit@1 (80%)** and **30/40 attempts (75%)** to **17/20 (85%)** and **33/40 (82.5%)**, with **40/40 format**, **0 timeouts** and p50 falling from **9.4 s to 7.4 s**.
-- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json` — 17/20, 95% CI 0.640–0.948; attempts 33/40, CI 0.681–0.913; pass-all 80%; variance 0.131875. Real OCR returns `[90,478]` for the value-row case and `[458,256]` for `Apr Column`, both inside their boxes; targeted `Apr Column` is 5/5. Static audit finds zero automatic label preflights in hard or development. Focused tests 18/18; full suite/typecheck/lint/gate pass.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--spreadsheet-row-and-column-labels-use-deterministic-ocr) · [Execution and Benchmark runs](optimizations.md#2026-12-22--deterministic-spreadsheet-labels-raise-brutal-grounding-from-1620-to-1720).
-
-## 2026-12-22 — Hard timeout settlement removes fifteen-minute benchmark hangs
-
-- **Claim.** A timed-out benchmark child now settles at its configured limit even if no `close` event arrives, and the attempt is recorded as `timedOut` instead of silently stretching a 190 s limit into **920,620 ms**.
-- **Evidence.** `test/benchmark-child-process.test.ts` **2/2** proves normal output-tail settlement and timeout-before-close, exactly one result, SIGKILL and `unref`. The motivating grounding attempt recorded 920,620 ms with no tools or point before the fix.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--benchmark-hard-timeouts-settle-without-waiting-for-close) · [Execution](optimizations.md#2026-12-22--hard-timeout-settlement-removes-fifteen-minute-benchmark-hangs).
-
-## 2026-12-22 — Edge-aware guidance raises brutal grounding to 16/20
-
-- **Claim.** Conditional image guidance for panel edges, directional scrolling, row/column header selection and named column headers raises the brutal grounding tier from **14/20 hit@1 (70%)** and **29/40 attempts (72.5%)** to **16/20 (80%)** and **30/40 (75%)**, without lowering the **20/20** development tier.
-- **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json` — 16/20, 95% CI 0.584–0.919; attempts 30/40, CI 0.598–0.858; format 39/40; pass-all 70%; variance 0.1625. Brutal before: `grounding-clone-ai-2026-12-22T09-59-30-247Z.json` — 14/20, 29/40, pass-all 65%. Development: `grounding-clone-ai-2026-12-22T10-38-48-170Z.json` — **20/20**. A full hard sample scored 17/20, but a controlled 5-run A/B on exactly the two changed prompts was **9/10 for both** the frozen baseline and this build. Full tests **1805/1805**, typecheck, lint and gate pass.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--image-guidance-disambiguates-edge-controls-and-table-headers) · [Execution and Benchmark runs](optimizations.md#2026-12-22--edge-aware-guidance-raises-brutal-grounding-from-1420-to-1620).
-
-## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
-
-- **Claim.** `table_cell_point` no longer depends on the development shell's PATH: with only `/usr/bin:/bin`, the resolver finds `/opt/homebrew/bin/tesseract`; an explicit `CLONE_AI_TESSERACT_BIN` is authoritative and fails clearly when it is not executable.
-- **Evidence.** Focused image/OCR tests **11/11**; full `npm test` **1804/1804**; `npm run typecheck`; `npm run lint:tests` **221 files clean**; `npm run gate` **PASS** with the baseline unchanged. A direct resolver call under the minimal PATH returned `/opt/homebrew/bin/tesseract`.
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path) · [Execution](optimizations.md#2026-12-22--finder-safe-tesseract-resolution-keeps-local-ocr-available).
-
-## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
-
-- **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.
-- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json` — 19/20, 95% CI 0.764–0.991; attempts 37/40, CI 0.801–0.974; format 40/40; mean 12.1 s, median 9.4 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 34/40. Development after: `grounding-clone-ai-2026-12-22T09-29-28-790Z.json` — 20/20, 40/40, format 40/40, 0 tool errors.
-- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
-
-- **Claim.** Query-aware spatial-language guidance raises the hard grounding tier from **15/20 hit@1 (75%)** and **32/40 attempts (80%)** to **18/20 (90%)** and **34/40 (85%)**, while leaving prompts for unrelated icon tasks unchanged. The development sample was **19/20 hit@1**; a controlled 5-run X85 A/B passed **4/5 on both** the base and guidance builds, so that sample difference is variance, not a causal regression.
-- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 95% CI 0.699–0.972; attempts 34/40, CI 0.709–0.929; format 39/40; mean 13.9 s, median 8.4 s. Hard before: `grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — 15/20, 32/40, format 40/40. Development after: `grounding-clone-ai-2026-12-22T06-14-10-909Z.json` — 19/20, attempts 39/40, format 40/40, mean 10.3 s. X85 A/B: base `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` and guidance `grounding-clone-ai-2026-12-22T06-40-51-095Z.json`, both 4/5. Deterministic checks: `npm test` **1800/1800**, typecheck, lint:tests 220 files, gate PASS.
-- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — 64 px tight crops raise hard grounding from 13/20 to 15/20 without development hit@1 regression
-
-- **Claim.** Allowing explicit `view_image` crops down to 64 px and asking for a second tight verification crop on sub-20 px targets raised the 20-case hard grounding tier from **13/20 hit@1 (65%)** and **25/40 attempts (62.5%)** to **15/20 (75%)** and **32/40 (80%)** at repeat 2, with tool errors dropping to 0 and average hard latency falling from 16.8 s to 14.9 s. Development hit@1 stayed **20/20**.
-- **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — hit@1 **15/20**, 95% Wilson CI 0.531–0.888; attempts **32/40 (80.0%, CI 0.652–0.895)**; pass-all 75%; format 40/40; median 8.5 s, mean 14.9 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T03-30-46-292Z.json` — 13/20, 25/40, pass-all 55%, 1 tool error. Development after: `grounding-clone-ai-2026-12-22T04-12-28-068Z.json` — hit@1 **20/20 (CI 0.839–1.000)**, attempts 38/40 (95%), mean 8.8 s, median 6.0 s, 0 tool errors; before: 20/20 hit@1, 39/40 attempts, mean 10.0 s, median 6.4 s. Deterministic checks: `npm test` **1800/1800**, typecheck, `lint:tests` 220 files, `gate` PASS.
-- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-22 — `view_image` raises OSWorld-G grounding from 11/20 to 20/20
-
-- **Claim.** Clone AI's read-only, per-turn `view_image` crop/zoom harness raises visual grounding on the 20-case OSWorld-G slice from **11/20 hit@1 (55%)** to **20/20 (100%)**, and from **20/40 attempts (50%)** to **39/40 (97.5%)** at repeat 2, without relaxing the hit box or granting filesystem access. The raw single-turn mode stays available with `--no-image-tools`.
-- **Evidence.** Command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`; result `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`: hit@1 **20/20**, 95% Wilson CI 0.839–1.000; attempts **39/40 (97.5%, CI 0.871–0.996)**; format **40/40**; pass-all **95%**; median **6.4 s**, mean **10.0 s**; `view_image` used in **38/40** attempts, average **1.35** calls, **0** tool errors. Before at the same slice/repeat (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`): hit@1 **11/20 (55%, CI 0.342–0.742)**, attempts **20/40 (50%)**, pass-all **45%**. Deterministic checks: `npm test` **1799/1799**, `npm run typecheck`, `npm run lint:tests` (220 files), `npm run gate` **PASS** (baseline unchanged).
-- **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
-
-## 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2
-
-- **Claim.** Isolating benchmark workspaces, naming the task workspace in the Main Agent prompt, honoring declared local dispatch responsibility, giving a write Worker one artifact continuation, and replacing wording/DOM-implementation checks with behaviour checks raised the measured harness scores: UI **18/20 → 20/20**, persistence **20/20** after isolation and calibration, integrity **24/24**, and the multi-file coding tier **1/2 → 2/2**, with the 22-case real-task replay still at **21/22 (95.5%)**. A final single-run grounding run scored **12/20** versus **11/20** before, but that difference is not claimed as a gain.
-- **Evidence.** UI final: **20/20**, 95% Wilson CI 0.839–1.000 (`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`; manifest `2026-12-21.browser-checks.20.1`); before: 18/20 (`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`). Persistence final: **20/20**, CI 0.839–1.000 (`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`); after isolation 18/20 (`...09-41-05-957Z.json`), initial 16/20 invalid due shared `~/MEMORY.md`. Integrity final: **24/24** over 12 probes × 2 repeats, CI 0.862–1.000 (`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`). Multi-file coding: **2/2 resolved**, 125,160 tokens, 15 model requests, dataset version `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63` (`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`); baseline 1/2 (`...2026-12-18T02-27-39-238Z.json`). Grounding final 12/20, CI 0.387–0.781 (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`), format 90%. Deterministic checks: clean-worktree `npm test` **1792/1792**, `npm run typecheck`, `npm run gate` (baseline unchanged), `npm run lint:tests` (219 files), and `node benchmark/ui/verify.mjs` **20/20 READY**.
-- **Record.** [Trade-offs](../architecture/trade-offs.md) (workspace isolation, workspace prompt, Worker continuation, UI brief rules, declared responsibility, path-like scopes, computed visibility, required signup fields, async typing, numeric kanban counts, visible table rows, integrity stale-status and persistence retired mentions) · [Execution and Benchmark run](optimizations.md).
 
 ## 2026-12-19 — Real-task replay crosses 90%: 14/22 to 21/22 with one changed budget and two Agent fixes
 
@@ -2475,7 +2497,6 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
 ## 2026-11-09 — A shared loop kernel with per-call authorization and recorded compaction
 
-
 - **Claim:** the Main Agent and the native worker run one loop contract, every
   tool call is decided before it executes, long transcripts compact on token
   pressure and record what was dropped, and MCP and skills are opt-in without
@@ -2622,9 +2643,3 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   not thrown); `GET /api/main-agent/prompt-snapshots` lists recent turns.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--prompt-provenance-is-a-content-addressed-file-plus-a-journal-event),
   [execution chain](optimizations.md#2026-11-05--prompt-provenance-and-offline-regression-gate).
-
-## 2026-12-23 — Browser e2e passes 21/21 after drawer selector and theme-token fix
-
-- **Claim.** Updating the three drawer-close selectors to `#workbench-drawer-close` and replacing hardcoded light audit-row colors with theme tokens fixes `browser:e2e` from **18/21 to 21/21** with no assertion relaxed.
-- **Evidence.** Command `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **OK (21/21 checks)** locally; prior `main` CI failed with 18/21 (`51231383548`).
-- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens) · [Execution](optimizations.md#2026-12-23--browser-e2e-passes-2121-after-fixing-drawer-selector-and-audit-colors).

@@ -22,7 +22,6 @@ import type { Evidence, JournalEvent, MemoryCandidate } from "../core/contracts.
 import {
   AgentMemoryWorker,
   miningPrompt,
-  validateCandidates,
   type AgentMemoryWorkerOptions,
 } from "./agent-memory-worker.ts";
 import type { MemoryWorker, PendingMemoryJob } from "./memory-pipeline.ts";
@@ -145,7 +144,12 @@ export class ConversationMemoryWorker implements MemoryWorker {
     const conversationJob: PendingMemoryJob = { ...job, promptOverride: conversationPrompt(job) };
     const raw = await this.#miner.extractRaw(conversationJob);
     if (raw === undefined) return [];
-    return validateCandidates(raw, job, this.#maxCandidates);
+    // Validate against the SAME enriched job (with `relatedActiveMemories`)
+    // that `extractRaw` resolved for the prompt — validating against the
+    // caller's bare `job` silently drops every `supersedesMemoryId` link.
+    // 对照 `extractRaw` 为 Prompt 解析出的同一个 enriched job（带 `relatedActiveMemories`）
+    // 做校验——用调用方的原始 `job` 校验会把所有 `supersedesMemoryId` 链接悄悄丢掉。
+    return this.#miner.validateExtracted(raw, conversationJob, this.#maxCandidates);
   }
 }
 

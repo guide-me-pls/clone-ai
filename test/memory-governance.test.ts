@@ -86,11 +86,67 @@ test("promote writes the markdown file, the sqlite row, and the journal event", 
   // 正文文件真实存在且可读。
   const file = await import("node:fs/promises").then((fs) => fs.readFile(join(directory, "memory", `${entry.id}.md`), "utf8"));
   assert.match(file, /发布前必须完成风险评审/);
-  // The summary is the first body line; content carries provenance only. The
-  // file used to repeat the same sentence in both fields.
-  // 摘要是正文首行；正文只携带来源。此前两个字段会把同一句话各写一遍。
+  // The summary is the first body line; content carries the evidence quote and
+  // provenance, and never repeats the summary sentence itself.
+  // 摘要是正文首行；正文携带证据原话与来源，且不重复摘要那句话本身。
   assert.equal(file.split("发布前必须完成风险评审").length - 1, 1);
   assert.match(file, /Source: evidence:ev-1/);
+});
+
+test("promote stores the cited evidence quotes in content and redacts PII unless secret", async (t) => {
+  const { governance, journal } = await setup(t);
+  await journal.append({
+    type: "evidence.recorded",
+    runId: "run-1",
+    payload: {
+      id: "ev-quote",
+      runId: "run-1",
+      stepId: "s1",
+      producedBy: "worker",
+      kind: "observation",
+      summary: "我打算每天读书二十分钟，联系方式 13812345678",
+      createdAt: new Date().toISOString(),
+    } satisfies Evidence,
+  });
+  await journal.append({
+    type: "memory.candidate.proposed",
+    runId: "run-1",
+    payload: candidate("c-quote", { type: "commitment", summary: "每天读书二十分钟", sourceEvidenceIds: ["ev-quote"] }),
+  });
+  const nonSecret = await governance.promote((await governance.pendingCandidates())[0]!);
+  assert.match(nonSecret.content, /我打算每天读书二十分钟/);
+  assert.doesNotMatch(nonSecret.content, /13812345678/);
+  assert.match(nonSecret.content, /Source: evidence:ev-quote/);
+  assert.match((await governance.read(nonSecret.id))?.content ?? "", /我打算每天读书二十分钟/);
+  const readBack = await governance.read(nonSecret.id);
+  assert.match(readBack?.content ?? "", /我打算每天读书二十分钟/);
+
+  await journal.append({
+    type: "evidence.recorded",
+    runId: "run-1",
+    payload: {
+      id: "ev-secret",
+      runId: "run-1",
+      stepId: "s1",
+      producedBy: "worker",
+      kind: "observation",
+      summary: "备用密钥 token=abc123456789secret 放在保险柜",
+      createdAt: new Date().toISOString(),
+    } satisfies Evidence,
+  });
+  await journal.append({
+    type: "memory.candidate.proposed",
+    runId: "run-1",
+    payload: candidate("c-secret", {
+      type: "fact",
+      summary: "备用密钥存放在保险柜",
+      sensitivity: "secret",
+      sourceEvidenceIds: ["ev-secret"],
+    }),
+  });
+  const secret = await governance.promote((await governance.pendingCandidates())[0]!);
+  assert.equal(secret.sensitivity, "secret");
+  assert.match(secret.content, /abc123456789secret/);
 });
 
 test("promote refuses a candidate that matches an active memory", async (t) => {
@@ -319,18 +375,38 @@ test("an empty memory body stays editable after it is normalized", async (t) => 
   assert.equal(updated.summary, "更新后的摘要");
 });
 
-test("a promoted candidate without an expiry gets the 90 day default, the miner's own expiry wins", async (t) => {
+test("only fact and procedure promotions get the 90 day default expiry, and an explicit expiry wins", async (t) => {
   const { governance, journal } = await setup(t);
-  await journalEvidence(journal, ["ev-1"]);
+  const types = ["fact", "procedure", "preference", "decision", "commitment"] as const;
+  await journalEvidence(journal, types.map((_, index) => `ev-${index}`));
   const soon = new Date(Date.now() + 5 * 86_400_000).toISOString();
-  await journal.append({ type: "memory.candidate.proposed", runId: "run-1", payload: candidate("c-1") });
-  await journal.append({ type: "memory.candidate.proposed", runId: "run-1", payload: candidate("c-2", { summary: "临时约定：本周五之前冻结发布分支", expiresAt: soon }) });
-  const [first, second] = await governance.pendingCandidates();
-  const defaulted = await governance.promote(first!);
-  const explicit = await governance.promote(second!);
-  const days = (Date.parse(defaulted.expiresAt!) - Date.now()) / 86_400_000;
-  assert.ok(days > 89.9 && days <= 90, `expected about 90 days, got ${days}`);
-  assert.equal(explicit.expiresAt, soon);
+  for (const [index, type] of types.entries()) {
+    await journal.append({
+      type: "memory.candidate.proposed",
+      runId: "run-1",
+      payload: candidate(`c-${type}`, {
+        type,
+        summary: `${type} 默认过期测试条目 ${index}`,
+        sourceEvidenceIds: [`ev-${index}`],
+      }),
+    });
+  }
+  await journal.append({
+    type: "memory.candidate.proposed",
+    runId: "run-1",
+    payload: candidate("c-explicit", { summary: "临时约定：本周五之前冻结发布分支", expiresAt: soon }),
+  });
+  for (const pending of await governance.pendingCandidates()) {
+    const entry = await governance.promote(pending);
+    if (entry.summary.startsWith("临时约定")) {
+      assert.equal(entry.expiresAt, soon);
+    } else if (entry.type === "fact" || entry.type === "procedure") {
+      const days = (Date.parse(entry.expiresAt!) - Date.now()) / 86_400_000;
+      assert.ok(days > 89.9 && days <= 90, `expected about 90 days for ${entry.type}, got ${days}`);
+    } else {
+      assert.equal(entry.expiresAt, undefined, `${entry.type} must not get a default 90-day expiry`);
+    }
+  }
 });
 
 test("archiveIdle archives memories unused for 90 days and spares recalled ones", async (t) => {
