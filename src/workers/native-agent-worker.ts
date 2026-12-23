@@ -475,6 +475,17 @@ export class NativeAgentWorker implements RuntimeAdapter {
               run: async (input, context) => {
                 const result = await base(input, context);
                 if (result.isError === true) return result;
+                // Editing a non-code file (documentation, text, images) is not a
+                // code change, so automatic run_tests is skipped for it; writing a
+                // markdown file must not trigger an unscoped pytest run.
+                // 编辑非代码文件（文档、文本、图片）不是代码变更，因此跳过自动 run_tests；
+                // 写入 Markdown 文件不得触发全仓的 pytest。
+                const writtenPath = typeof input.path === "string" ? input.path : "";
+                if (/\.(md|markdown|txt|png|jpg|pdf)$/i.test(writtenPath)) {
+                  testsRunSinceWrite = true;
+                  testsPrompted = false;
+                  return result;
+                }
                 // The Kernel runs the workspace's tests itself after every
                 // successful write and hands the output back with the write
                 // result, so verification does not depend on the model
