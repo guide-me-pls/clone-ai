@@ -706,8 +706,8 @@ export async function recallMemoriesWithMeta(
     if (endpoint !== undefined || options.rerankComplete !== undefined) {
       const timeoutMs = endpoint?.timeoutMs ?? 15_000;
       const basePoolLimit = speakerFilter.length > 0 ? Math.max(DEFAULT_RERANK_POOL_SIZE, 60) : DEFAULT_RERANK_POOL_SIZE;
-      // Over-fetch BEFORE filtering by speaker: in a two-person conversation the
-      // other speaker may dominate top lexical hits, starving the asked speaker.
+      // Over-fetch BEFORE filtering by speaker: in a two-person conversation the（检索候选处理说明）
+      // other speaker may dominate top lexical hits, starving the asked speaker.（检索候选处理说明）
       // 在按说话人过滤之前先超额取池：双人对话里另一方常占满词法前排，导致目标说话人被挤没。
       const fetchLimit = speakerFilter.length > 0 ? Math.min(120, basePoolLimit * 3) : basePoolLimit;
 
@@ -726,8 +726,8 @@ export async function recallMemoriesWithMeta(
         });
         poolSize = mergedPool.length;
         if (applied && poolHasAnchor(ordered.slice(0, Math.min(ordered.length, Math.max(3, Math.min(limit, 6)))), mergedPool)) {
-          // Fill remaining slots with unranked pool items in pool order as insurance
-          // for indirect background evidence the model under-selected (measured +all-hit on LongMemEval).
+          // Fill remaining slots with unranked pool items in pool order as insurance（检索候选处理说明）
+          // for indirect background evidence the model under-selected (measured +all-hit on LongMemEval).（检索候选处理说明）
           // 用未选中的池内条目按原顺序补足坑位，防止模型漏选间接背景证据。
           const byId = new Map(mergedPool.map((m) => [m.memory.id, m]));
           const seenOrder = new Set<string>();
@@ -748,9 +748,9 @@ export async function recallMemoriesWithMeta(
         }
         // Model rerank failed anchor floor: fall through to strict lexical recall. 模型重排未过硬锚点下限：落入下方严格词法召回。
       } else {
-        // Multi-sub-query path: one pool per ACTUAL sub-query (never synthesize a
-        // concatenated mega-query whose origin would steal queries[0]'s label or
-        // drop the 4th sub-query). Rerank once over the union, then round-robin.
+        // Multi-sub-query path: one pool per ACTUAL sub-query (never synthesize a（检索候选处理说明）
+        // concatenated mega-query whose origin would steal queries[0]'s label or（检索候选处理说明）
+        // drop the 4th sub-query). Rerank once over the union, then round-robin.（检索候选处理说明）
         // 多子查询路径：按每个真实子查询各自建池（绝不造拼接大查询桶抢走 queries[0] 标签或漏掉第 4 个子查询）。
         // 对合并去重池只做一次重排，随后按各子查询候选池轮转公平选取，确保每组都拿到自己真实的命中。
         const subPools: RecallMatch[][] = await Promise.all(queries.map(async (subQuery) => {
@@ -793,7 +793,7 @@ export async function recallMemoriesWithMeta(
           const outGroups: RecallMatch[][] = queries.map(() => []);
           const emitted = new Set<string>();
           let total = 0;
-          // First pass: fill up to perGroupLimit round-robin (up to 1 each in round 1 so every sub-query is represented).
+          // First pass: fill up to perGroupLimit round-robin (up to 1 each in round 1 so every sub-query is represented).（检索候选处理说明）
           for (let round = 0; round < perGroupLimit && total < totalCap; round += 1) {
             for (let gi = 0; gi < perGroupOrdered.length && total < totalCap; gi += 1) {
               if (outGroups[gi]!.length >= perGroupLimit) continue;
@@ -804,11 +804,11 @@ export async function recallMemoriesWithMeta(
               total += 1;
             }
           }
-          // Second pass: any remaining budget fills in model-ranked global order without duplicating lines.
+          // Second pass: any remaining budget fills in model-ranked global order without duplicating lines.（检索候选处理说明）
           for (const m of orderedById.values()) {
             if (total >= totalCap) break;
             if (emitted.has(m.memory.id)) continue;
-            // Attach surplus hits to the sub-query pool they belong to with fewest items, otherwise last group.
+            // Attach surplus hits to the sub-query pool they belong to with fewest items, otherwise last group.（检索候选处理说明）
             let targetGi = 0;
             let minLen = Infinity;
             for (let gi = 0; gi < subPools.length; gi += 1) {
@@ -843,8 +843,8 @@ export async function recallMemoriesWithMeta(
     return { text: await renderSingle(matches), semanticRequested: wantSemantic, semanticApplied: false, poolSize };
   }
 
-  // Multi-sub-query fan-out (strict lexical path): preserve per-group headers
-  // and dedupe ids across groups without repeating one memory twice.
+  // Multi-sub-query fan-out (strict lexical path): preserve per-group headers（检索候选处理说明）
+  // and dedupe ids across groups without repeating one memory twice.（检索候选处理说明）
   // 多子查询并发召回（严格词法路径）：保留分组标题、跨组去重不重复展示同一条记忆。
   const perGroup = Math.min(8, Math.max(4, Math.ceil(limit / 2)));
   const totalCap = Math.max(14, limit);
