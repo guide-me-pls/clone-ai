@@ -220,7 +220,8 @@ export async function selectWithModelRerank<T extends RerankCandidateLike>(
   const lines = eligible.map((c, i) => {
     const date = formatRecallDateTag(c.memory.createdAt) || "";
     const speaker = c.memory.speaker && c.memory.speaker !== "owner" ? c.memory.speaker : "owner";
-    const body = (c.memory.content?.trim() || c.memory.summary).replace(/\s+/g, " ");
+    const raw = (c.memory.content?.trim() || c.memory.summary).replace(/\s+/g, " ");
+    const body = raw.length <= 360 ? raw : `${raw.slice(0, 260)} … ${raw.slice(-95)}`;
     return `[${i + 1}] (speaker: ${speaker}) ${date} ${body}`.replace(/\s{2,}/g, " ");
   });
   const userPrompt = `Question: ${queryText}\n\nCandidates (1-${eligible.length}):\n${lines.join("\n")}`;
