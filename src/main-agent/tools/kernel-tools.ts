@@ -705,63 +705,127 @@ export async function recallMemoriesWithMeta(
       : await resolveRerankEndpoint(dataDirectory);
     if (endpoint !== undefined || options.rerankComplete !== undefined) {
       const timeoutMs = endpoint?.timeoutMs ?? 15_000;
-      const poolLimit = speakerFilter.length > 0 ? Math.max(DEFAULT_RERANK_POOL_SIZE, 60) : DEFAULT_RERANK_POOL_SIZE;
-      const poolQueries = [...new Set([queries.join(" "), ...queries])].slice(0, 3);
-      const groupPools = await Promise.all(poolQueries.map(async (q) => {
-        const source = new GovernedMemorySource(dataDirectory, poolLimit, undefined, true, DEFAULT_RERANK_POOL_MIN_RATIO);
-        const raw = await source.recall(q, runId);
-        return speakerFilter.length === 0 ? raw : raw.filter((m) => matchSpeakerFilter(m.memory, speakerFilter));
-      }));
-      const mergedPool: RecallMatch[] = [];
-      const poolOrigin = new Map<string, number>();
-      for (let gi = 0; gi < groupPools.length; gi += 1) {
-        for (const m of groupPools[gi]!) {
-          if (!poolOrigin.has(m.memory.id)) {
-            poolOrigin.set(m.memory.id, gi);
-            mergedPool.push(m);
+      const basePoolLimit = speakerFilter.length > 0 ? Math.max(DEFAULT_RERANK_POOL_SIZE, 60) : DEFAULT_RERANK_POOL_SIZE;
+      // Over-fetch BEFORE filtering by speaker: in a two-person conversation the
+      // other speaker may dominate top lexical hits, starving the asked speaker.
+      // 在按说话人过滤之前先超额取池：双人对话里另一方常占满词法前排，导致目标说话人被挤没。
+      const fetchLimit = speakerFilter.length > 0 ? Math.min(120, basePoolLimit * 3) : basePoolLimit;
+
+      if (queries.length === 1) {
+        const source = new GovernedMemorySource(dataDirectory, fetchLimit, undefined, true, DEFAULT_RERANK_POOL_MIN_RATIO);
+        const rawPool = await source.recall(queries[0]!, runId);
+        const mergedPool = speakerFilter.length === 0 ? rawPool : rawPool.filter((m) => matchSpeakerFilter(m.memory, speakerFilter));
+        const { ordered, applied } = await selectWithModelRerank(queries[0]!, mergedPool, {
+          ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
+          timeoutMs,
+          complete: options.rerankComplete ?? (async (p) => completeRerankPrompt(p, {
+            baseUrl: endpoint!.baseUrl,
+            ...(endpoint!.apiKey === undefined ? {} : { apiKey: endpoint!.apiKey }),
+            timeoutMs,
+          })),
+        });
+        poolSize = mergedPool.length;
+        if (applied && poolHasAnchor(ordered.slice(0, Math.min(ordered.length, Math.max(3, Math.min(limit, 6)))), mergedPool)) {
+          // Fill remaining slots with unranked pool items in pool order as insurance
+          // for indirect background evidence the model under-selected (measured +all-hit on LongMemEval).
+          // 用未选中的池内条目按原顺序补足坑位，防止模型漏选间接背景证据。
+          const byId = new Map(mergedPool.map((m) => [m.memory.id, m]));
+          const seenOrder = new Set<string>();
+          const top: RecallMatch[] = [];
+          for (const m of ordered) {
+            if (seenOrder.has(m.memory.id)) continue;
+            seenOrder.add(m.memory.id);
+            top.push(byId.get(m.memory.id) ?? m);
+          }
+          for (const m of mergedPool) {
+            if (top.length >= limit) break;
+            if (!seenOrder.has(m.memory.id)) { seenOrder.add(m.memory.id); top.push(m); }
+          }
+          const finalTop = top.slice(0, limit);
+          if (finalTop.length > 0) {
+            return { text: await renderSingle(finalTop), semanticRequested: true, semanticApplied: true, poolSize };
           }
         }
-      }
-      const { ordered, picked, applied } = await selectWithModelRerank(queries.join(" | "), mergedPool, {
-        ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
-        timeoutMs,
-        complete: options.rerankComplete ?? (async (p) => completeRerankPrompt(p, {
-          baseUrl: endpoint!.baseUrl,
-          ...(endpoint!.apiKey === undefined ? {} : { apiKey: endpoint!.apiKey }),
+        // Model rerank failed anchor floor: fall through to strict lexical recall. 模型重排未过硬锚点下限：落入下方严格词法召回。
+      } else {
+        // Multi-sub-query path: one pool per ACTUAL sub-query (never synthesize a
+        // concatenated mega-query whose origin would steal queries[0]'s label or
+        // drop the 4th sub-query). Rerank once over the union, then round-robin.
+        // 多子查询路径：按每个真实子查询各自建池（绝不造拼接大查询桶抢走 queries[0] 标签或漏掉第 4 个子查询）。
+        // 对合并去重池只做一次重排，随后按各子查询候选池轮转公平选取，确保每组都拿到自己真实的命中。
+        const subPools: RecallMatch[][] = await Promise.all(queries.map(async (subQuery) => {
+          const source = new GovernedMemorySource(dataDirectory, fetchLimit, undefined, true, DEFAULT_RERANK_POOL_MIN_RATIO);
+          const raw = await source.recall(subQuery, runId);
+          return speakerFilter.length === 0 ? raw : raw.filter((m) => matchSpeakerFilter(m.memory, speakerFilter));
+        }));
+        const mergedPool: RecallMatch[] = [];
+        const seenPool = new Set<string>();
+        const bestScoreById = new Map<string, RecallMatch>();
+        for (const sp of subPools) {
+          for (const m of sp) {
+            if (!seenPool.has(m.memory.id)) {
+              seenPool.add(m.memory.id);
+              mergedPool.push(m);
+              bestScoreById.set(m.memory.id, m);
+            }
+          }
+        }
+        // Feed score-sorted union to reranker (max 80) so strong anchors come first. 把按分数排序的并集（最多 80 条）交给重排器，让强锚点排在前面。
+        const rerankPool = [...mergedPool].sort((a, b) => b.score - a.score).slice(0, 80);
+        const { ordered, applied } = await selectWithModelRerank(queries.join(" | "), rerankPool, {
+          ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
           timeoutMs,
-        })),
-      });
-      poolSize = mergedPool.length;
-      if (applied && poolHasAnchor(picked.slice(0, Math.min(picked.length, Math.max(3, Math.min(limit, 6)))), mergedPool)) {
-        // Return only model-picked items (capped at limit), NOT unranked pool
-        // leftovers, so low-relevance tail items never pad out the list.
-        // 只返回模型明确选中的条目（上限 limit），绝不拿未选中的低相关候选凑满坑位。
-        // Fill remaining slots up to limit with unranked pool items in pool order
-        // as insurance for indirect/background evidence the model under-selected.
-        // Measured: pure select-only dropped LongMemEval all-evidence hit 83.53% -> 70.59%.
-        // 剩余坑位用原池未选中项按原顺序补足到 limit，作为模型漏选间接背景证据时的兜底保险。
-        // 实测：只给精选会把 LongMemEval 全证据命中率从 83.53% 砍到 70.59%。
-        const top = ordered.slice(0, limit);
-        if (top.length > 0) {
-          if (queries.length === 1) {
-            return { text: await renderSingle(top), semanticRequested: true, semanticApplied: true, poolSize };
+          complete: options.rerankComplete ?? (async (p) => completeRerankPrompt(p, {
+            baseUrl: endpoint!.baseUrl,
+            ...(endpoint!.apiKey === undefined ? {} : { apiKey: endpoint!.apiKey }),
+            timeoutMs,
+          })),
+        });
+        poolSize = mergedPool.length;
+        if (applied) {
+          const orderedById = new Map(ordered.map((m) => [m.memory.id, bestScoreById.get(m.memory.id) ?? m]));
+          const perGroupOrdered: RecallMatch[][] = subPools.map((sp) => {
+            const ids = new Set(sp.map((m) => m.memory.id));
+            return ordered.filter((m) => ids.has(m.memory.id)).map((m) => orderedById.get(m.memory.id) ?? m);
+          });
+          const perGroupLimit = Math.min(8, Math.max(4, Math.ceil(limit / Math.max(2, queries.length - 1))));
+          const totalCap = Math.max(14, limit);
+          const outGroups: RecallMatch[][] = queries.map(() => []);
+          const emitted = new Set<string>();
+          let total = 0;
+          // First pass: fill up to perGroupLimit round-robin (up to 1 each in round 1 so every sub-query is represented).
+          for (let round = 0; round < perGroupLimit && total < totalCap; round += 1) {
+            for (let gi = 0; gi < perGroupOrdered.length && total < totalCap; gi += 1) {
+              if (outGroups[gi]!.length >= perGroupLimit) continue;
+              const candidate = perGroupOrdered[gi]![round];
+              if (candidate === undefined || emitted.has(candidate.memory.id)) continue;
+              emitted.add(candidate.memory.id);
+              outGroups[gi]!.push(candidate);
+              total += 1;
+            }
           }
-          const companions = await loadCompanionLines(dataDirectory, top.slice(0, 1));
-          const seenOut = new Set<string>();
-          const byGroup = new Map<string, string[]>();
-          for (const m of top) {
-            if (seenOut.has(m.memory.id)) continue;
-            seenOut.add(m.memory.id);
-            const origin = poolOrigin.get(m.memory.id) ?? 0;
-            const sub = poolQueries[origin] && queries.includes(poolQueries[origin]!) ? poolQueries[origin]! : queries[0]!;
-            if (!byGroup.has(sub)) byGroup.set(sub, []);
-            byGroup.get(sub)!.push(renderWithDate(m, companions));
+          // Second pass: any remaining budget fills in model-ranked global order without duplicating lines.
+          for (const m of orderedById.values()) {
+            if (total >= totalCap) break;
+            if (emitted.has(m.memory.id)) continue;
+            // Attach surplus hits to the sub-query pool they belong to with fewest items, otherwise last group.
+            let targetGi = 0;
+            let minLen = Infinity;
+            for (let gi = 0; gi < subPools.length; gi += 1) {
+              if (subPools[gi]!.some((sp) => sp.memory.id === m.memory.id)) {
+                if (outGroups[gi]!.length < minLen) { minLen = outGroups[gi]!.length; targetGi = gi; }
+              }
+            }
+            emitted.add(m.memory.id);
+            outGroups[targetGi]!.push(m);
+            total += 1;
           }
+          const companions = await loadCompanionLines(dataDirectory, [...outGroups.flat()].slice(0, 2));
           return {
             text: [
-              ...queries.map((sub) => {
-                const lines = byGroup.get(sub) ?? [];
-                return [`Results for "${sub}":`, ...(lines.length > 0 ? lines : ["(no additional new matches; see other groups)"])].join("\n");
+              ...queries.map((sub, gi) => {
+                const ms = outGroups[gi]!;
+                return [`Results for "${sub}":`, ...(ms.length > 0 ? ms.map((m) => renderWithDate(m, companions)) : ["(no new matches)"])].join("\n");
               }),
               "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours.",
             ].join("\n"),
@@ -769,9 +833,6 @@ export async function recallMemoriesWithMeta(
           };
         }
       }
-      // Model rerank failed, selected nothing relevant, or fell below the anchor
-      // floor: fall through to strict lexical recall (0.2 floor preserved).
-      // 模型重排失败、未选中有效条目或未过硬锚点下限：落入下方严格词法召回（保留 0.2 下限）。
     }
   }
 
