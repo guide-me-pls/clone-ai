@@ -5,6 +5,40 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-23 — recall_memory 引入模型辅助语义召回：宽词法候选池 + 受校验的模型重排，对比纯词法与纯向量方案
+
+**决定（实现前写明的待验证假设）。**
+验证让显式工具 `recall_memory` 支持**模型辅助语义召回**，服务于所有者的 Personal Digital Twin（单一 Main Agent Loop 通过工具派生/调用能力；不建对等 Agent 消息总线；不改默认推送的隐私契约）：
+1. **保留纯词法打分作为确定性兜底与候选生成器，但不再让它独自决定最终排序。** `MdMemoryStore.recall` 是稀疏词法 TF/IDF + bigram 打分，带 `0.2` 命中下限和前 N 截断，无法把问题里的 *"bought / hobbies / promote / recommended"* 对应到原话里的 *"Just got some new shoes"*、*"my mom had a passion for cooking"*、*"teamed up with a local artist"*；多子查询 fan-out 还叠加每组配额（`perGroup` 4–8）和默认 8 条上限的挤压。
+2. **候选方案 A —— 宽词法候选池 + 模型重排（只选真实条目，绝不让模型生成事实）。** 显式 `recall_memory` 调用先过度召回候选池（如 40–64 条，通过较低 `minRatio` 下限如 0.06 加词形/查询扩展保证池里有货），把紧凑编号候选（`[n] id speaker [YYYY-MM-DD Weekday] content`）交给一次无工具模型调用（`response_format: json_object` + 严格超时如 8–12 秒），**只返回模型选中且在候选集里真实存在的记忆条目**（校验 id，剔除幻觉 id，未排序候选按原顺序补在末尾作兜底）。超时、网络/HTTP 错误、JSON 解析失败、端点未配置或显式传 `semantic: "off"` 时，干净退回纯词法 top-N——召回绝不会因为模型失败而失败。`secret` 记忆绝不进入模型提示词；`speaker` 过滤与 `knownAt`/治理状态过滤在提示前与重排后双重执行。
+3. **候选方案 B —— 零模型调用的确定性配套修复，单独测并与 A 联合测：**
+   - 召回与推送日期标签加入**星期**（`[YYYY-MM-DD Mon]`），使周一 session 里的 *"last weekend"* 不会误解成当天；
+   - 修正 `recallMemories` 多子查询挤压：先跨组去重，再按轮询补齐到 `totalCap = limit`，避免某个子查询的金标准命中在第 5 名被 `perGroup=4` 砍掉；显式默认条数是否从 8 提到 12 由数据决定；
+   - 修正 `read_source_context` 邻句可读性与 `loadCompanionLines` 截断（每邻句 170 字、只给前 2 个且 score≥0.45 的命中附加邻句），以及紧凑文本格式，让 *"all you need is a gamepad and a sense of timing"* 这类下一句答案不被冗余 JSON 字段和邻句排序淹没。
+4. **隐私与默认推送契约不变。** `pushRelevantMemories` 默认仍只推 `summary`（`attachSourceSnippets` 显式 opt-in 不变）、默认推送仍零模型调用；模型重排**只在显式工具调用 `recall_memory` 内触发**，绝不悄悄加到每回合上下文推送里。端点解析顺序：`CLONE_AI_RECALL_RERANK_*` / `CLONE_AI_NATIVE_*` 环境变量，其次持久化主端点（`readPersistedMainAgentEndpoint`），并支持独立重排模型覆盖（主回答模型较大时可用便宜的 Kimi Flash / DeepSeek Flash 做重排）。
+
+**证据（变更前实测）。**
+- 代码核查：`MdMemoryStore.recall`（`src/memory/md-memory-store.ts:522`）既无向量嵌入也无 LLM，纯稀疏词法余弦/占比，`minRatio = 0.2`；`recallMemories`（`kernel-tools.ts`）实例化 `GovernedMemorySource` 时未传 `minRatio`，因此上一轮取舍文档里写的“长问题自适应降到 0.1”在生产代码里从未生效。
+- 218 题分层样本离线错题归因（`r4base-ds`：DS 可答题语义 69.14% / cat-5 85.71%；`after-r4-ds`：67.28% / 91.07%）：约 50 道可答错题中 **约 27 道调了工具仍缺证据**，约 21 道 gold 文本进过上下文但仍答错。漏证据的 27 题中 17 题仅靠放宽词法参数（`maxResults: 24` + 换说法）离线就能找回，而约 10/27 题与 gold 原话几乎没有词面重叠（如查询 `bought items` 对原话 `Just got some new shoes, too!`；`mother's hobbies` 对 `my mom had a big passion for cooking`）——这是词法检索的结构性盲区，前提是候选池前 40 里有答案，LLM 选择就能补位。
+- 逐题工具轨迹实证：`conv-47-q147`（答案 `gamepad and timing` 在 `read_source_context` 的 `after` 项里，模型只抄了 `source` 行 `"practice a little first"`）；`conv-47-q66`（周一 `2022-11-07` 的 session 原话说 `last weekend`，日期标签无星期，模型直接答成 `2022-11-07` 而非 11 月 5–6 日）。
+
+**否决的备选方案。**
+- **纯向量嵌入召回作为唯一检索器。** 不作为唯一路径：引入新的嵌入模型依赖/本地下载与索引迁移，且在精确人名、否定、cat-5 陷阱上并不天然更强，也缺少可校准的拒答依据；宽词法池 + 语义重排不依赖嵌入基础设施就能拿到语义匹配，同时保留精确词法兜底。
+- **让 LLM 直接生成一段自然语言答案/总结充当召回输出（不给原始证据行）。** 否决：模型改写会丢失原话关键词（实测纯盲事实提炼 judge 涨但官方 Porter F1 从 43.6% 掉到 36.85%），且可能幻觉。这里模型输出只能是**真实库存条目的选择序号**。
+- **把 LLM 重排默认加到每回合推送（`pushRelevantMemories`），或改掉推送只给摘要的默认行为。** 否决：给每个回合白加 1–3 秒与 token，并触碰 `test/memory-speaker-snippets.test.ts` 锁定的隐私边界。
+- **只靠提示词喊话（“务必多查几次”“仔细看邻句”）而不改检索/工具。** 否决：前几轮严格核实版 Charter 让 DS 时延 +85%、token +26%，F1 反降。
+
+**推翻条件。**
+- 若在 8 段未调参留出会话上，配对端到端评测未显示可信收益（目标：可答题语义 judge 准确率配对 McNemar `p < 0.10` 为正，且官方词干 F1 下降不超过 1.0pp，cat-5 拒答准确率下降不超过 2pp），则**不默认开启**模型重排。若 judge 涨而官方 F1 掉 >1.5pp，只允许作为显式 opt-in 参数（`mode: "semantic"` 或工具参数），并在文档中如实标为“混合/非默认结论”。
+- 方案 B 中任一子改动若在单独或联合配对评测中出现 McNemar `p < 0.10` 回退，或 cat-5 拒答掉 >2pp，单独撤回该子项。
+- 超时 + 词法兜底永久保留：若 benchmark 轨迹中重排 p95 时延 >12s 或失败率 >5%，自动禁用模型重排。
+
+**Benchmark run 协议（完整命令与路径记录在 optimizations 日志）。**
+- 仪表：`benchmark/memory-public/live/qa-benchmark.ts`，仅增加可选抽样参数（如扩大分层样本量、固定种子），绝不替换生产工具实现或用评测专用 shim 覆盖默认参数。
+- 数据集：固定 LoCoMo `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`（CC BY-NC 4.0；归档进仓库的 JSON 只存聚合指标、题号 ID 与判词布尔值，绝不包含 LoCoMo 原话或题目文本）。
+- 答题模型：`my-provider/deepseek/deepseek-v4.1-flash`（`effort=medium`，`temperature=0`）。跨家族裁判：DeepSeek 答题用 `my-provider/openai/gpt-6.2-sol`（`temperature=0`；本地 Magpie 未勾选 Qwen3.8-Max；绝不用 GPT 自评 GPT，GPT 答题交叉验证改用 `gemini-4-neon` 或 `kimi-k3.2-flash` 裁判）。
+- 机器与运行时：Mac arm64（Apple Silicon）、Node v26.8.1、`--experimental-strip-types`、本机 Magpie 网关 `http://127.0.0.1:3425`、并发 8–12、本地时区 Asia/Shanghai（session 日期按 UTC 正午构造）。已知网关 MoE 在 temperature=0 下有 ±3–5pp 运行间波动，用大留出集样本量 + 同一仪表背靠背跑的逐题配对 McNemar 精确检验来缓解。
+
 ## 2026-12-23 —— 记忆问答正确率：先把测量仪器偏差与真实 Harness 缺陷分开，再做优化
 
 **决定。**

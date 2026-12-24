@@ -190,7 +190,11 @@ export function createRng(seed: number): () => number {
 }
 
 /** Builds the stratified question manifest and per-conversation turn tables from verified LoCoMo data. 从已校验的 LoCoMo 数据生成分层题目清单与各会话原话索引表。 */
-export function buildStratifiedManifest(raw: any[], seed = 20261223): { seed: number; questionCount: number; questions: any[]; convData: Record<string, any> } {
+export function buildStratifiedManifest(
+  raw: any[],
+  seed = 20261223,
+  quotas?: { devPerConv?: Record<number, number>; holdoutPerConv?: Record<number, number> },
+): { seed: number; questionCount: number; questions: any[]; convData: Record<string, any> } {
   const rand = createRng(seed);
   const shuffle = (list: any[]): any[] => {
     const arr = [...list];
@@ -218,8 +222,8 @@ export function buildStratifiedManifest(raw: any[], seed = 20261223): { seed: nu
       }
     }
   };
-  addSplit("dev", [6, 7], { 4: 8, 1: 6, 2: 8, 5: 8 });
-  addSplit("holdout", [0, 1, 2, 3, 4, 5, 8, 9], { 4: 5, 1: 3, 2: 5, 3: 2, 5: 5 });
+  addSplit("dev", [6, 7], quotas?.devPerConv ?? { 4: 8, 1: 6, 2: 8, 5: 8 });
+  addSplit("holdout", [0, 1, 2, 3, 4, 5, 8, 9], quotas?.holdoutPerConv ?? { 4: 5, 1: 3, 2: 5, 3: 2, 5: 5 });
 
   const convData: Record<string, any> = {};
   for (let ci = 0; ci < raw.length; ci += 1) {
@@ -313,6 +317,7 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
     judgeModel = "my-provider/qwen/qwen3.8-max",
     effort = "medium", maxRounds = 8, maxToolCalls = 14,
     concurrency = 8, split = "all", resumeOnly = false,
+    devQuotas, holdoutQuotas, seed = 20261223,
   } = options;
   const base = process.env.CLONE_AI_LIVE_BASE_URL ?? "http://127.0.0.1:3425";
   if (resolve(model).length === 0) throw new Error("model required");
@@ -322,7 +327,11 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
   const bytes = readFileSync(dataPath);
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (digest !== LOCOMO_SHA256) throw new Error(`LoCoMo sha256 mismatch: ${digest}`);
-  const manifest = buildStratifiedManifest(JSON.parse(bytes.toString("utf8")));
+  const manifest = buildStratifiedManifest(
+    JSON.parse(bytes.toString("utf8")),
+    seed,
+    devQuotas !== undefined || holdoutQuotas !== undefined ? { devPerConv: devQuotas, holdoutPerConv: holdoutQuotas } : undefined,
+  );
   mkdirSync(outDir, { recursive: true });
 
   const { kernelToolDefinitions } = await import(pathToFileURL(join(root, "src/main-agent/tools/kernel-tools.ts")).href);
@@ -398,6 +407,7 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
         const journal: any = createJournalStore(dir);
         const usage: Record<string, number> = { modelCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
         const trace: string[] = [];
+        const toolTrace: Array<{ tool: string; args: Record<string, unknown>; chars: number; semanticApplied?: boolean }> = [];
         try {
           let pushText = "";
           try {
@@ -415,6 +425,11 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
               const res = await tool.execute(`tc-${trace.length}`, toolArgs);
               const text = (res.content ?? []).map((c: any) => c.text ?? "").join("\n");
               trace.push(text);
+              const det = (res.details ?? {}) as { semanticApplied?: boolean };
+              toolTrace.push({
+                tool: String(tool.name), args: toolArgs, chars: text.length,
+                ...(typeof det.semanticApplied === "boolean" ? { semanticApplied: det.semanticApplied } : {}),
+              });
               return { content: text, isError: res.details?.isError === true };
             },
           }));
