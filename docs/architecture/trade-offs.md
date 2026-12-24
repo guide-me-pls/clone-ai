@@ -6,6 +6,24 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-24 — Deterministic relative-time resolution on recalled memory lines (zero model calls)
+
+**Decision.**
+Add a pure local date resolver (`src/memory/relative-time.ts`) that detects explicit relative time expressions in English (`yesterday`, `today`, `tomorrow`, `the day before yesterday`, `the day after tomorrow`, `last/this past <weekday>`, `next <weekday>`, `last/this/next weekend`, `last/this/next week`, `last/next month`, `N days/weeks/months/years ago`, `in N days/weeks/months`) and Chinese (`昨天/前天/今天/明天/后天`, `上周[一二三四五六日天]`, `下周[一二三四五六日天]`, `上周/下周`, `上个月/下个月`, `N 天/周/星期/个月/年前`, `N 天/周/星期/个月/年后`) against each memory's **occurrence date** (`entry.createdAt` calendar day, resolved in UTC so machine timezone never shifts it), and appends compact resolved annotations on recall lines when a relative phrase is present — e.g. `[2022-09-14] Wed … (time ref "Last Monday" = 2022-09-12)` or for weekends a Sat–Sun range `2022-11-05..2022-11-06`. Month arithmetic clamps day-of-month to the target month's actual days (e.g. Jan 31 `next month` → Feb 28/29, never Mar 3). The original text is never rewritten — the annotation is additive and bracketed as derived arithmetic so the model can verify against the quoted line. Apply this on explicit `recall_memory` outputs (both semantic and lexical modes) and test push display separately; do not touch Journal evidence or stored `createdAt`.
+
+**Evidence.**
+Offline inspection of `r4base-ds` / `before` (`qa-benchmark.ts` 366-question run, cross-family judge `gpt-6.2-sol`) errors where gold evidence was already in context (`evidenceFullCoverage: true`, 34 wrong answers in Before):
+- `conv-42-q39`: Q `When did Nate attend a cooking show?`, reference `The Monday before 14 September, 2022` (Sept 12), model answered `September 5, 2022 (he called it "Last Monday," said on 2022-09-14)` — pure 7-day weekday arithmetic slip (−7 days too early).
+- `conv-47-q66`: session on Monday `2022-11-07` with `"last weekend"` — model answered `2022-11-07` instead of the weekend Nov 5–6.
+- Multiple duration items where start/end timestamps are present in different lines (Jul 22 started chess + Nov 5 won tournament) and the model either abstains or computes the wrong span.
+
+**Alternatives declined.**
+- Prompt-only instruction to compute weekday offsets carefully. Declined: LLMs are unreliable at 7-day weekday modular arithmetic without external tools; deterministic code is exact, instant, and free.
+- Replacing relative words in the stored text. Declined: mutating quotes breaks verbatim matching, auditability, and faithfulness; additive annotations preserve both original text and computed date.
+
+**Reversal condition.**
+Remove the annotation if (a) unit tests find wrong resolution on weekday/month boundaries, (b) paired benchmark cat-2 accuracy drops by >1pp with McNemar p < 0.10, or (c) any golden/contract test fails due to output format.
+
 ## 2026-12-24 — Model-assisted semantic recall in recall_memory: wide lexical pool + validated model rerank vs pure lexical and embedding-only alternatives
 
 **Decision (hypothesis under test, before implementation).**

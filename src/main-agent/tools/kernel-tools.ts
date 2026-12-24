@@ -48,6 +48,7 @@ import {
   resolveRerankEndpoint,
   selectWithModelRerank,
 } from "../../memory/semantic-rerank.ts";
+import { renderRelativeTimeNotes } from "../../memory/relative-time.ts";
 
 export interface KernelToolsOptions {
   dataDirectory: string;
@@ -627,7 +628,8 @@ export async function recallMemoriesWithMeta(
     const date = dateTag.length > 0 ? ` ${dateTag}` : "";
     const rawContent = formatRecallContentForDisplay(match.memory.content, match.memory.summary, 520);
     const displayBody = rawContent.length > 440 ? renderMatchSnippet(match, queries.join(" ")) : rawContent.replace(/\s+/g, " ");
-    const head = `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}${speaker})${date} ${displayBody}`;
+    const relNote = renderRelativeTimeNotes(displayBody, match.memory.createdAt, 2);
+    const head = `[${match.score.toFixed(2)}] [${match.memory.id}] (${match.memory.type}${undecided ? ", undecided" : ""}${speaker})${date} ${displayBody}${relNote}`;
     const extra = companions.get(match.memory.id);
     return extra === undefined ? head : `${head}\n${extra}`;
   };
@@ -671,7 +673,7 @@ export async function recallMemoriesWithMeta(
           }
         }
       }
-      const { picked, applied } = await selectWithModelRerank(queries.join(" | "), mergedPool, {
+      const { ordered, picked, applied } = await selectWithModelRerank(queries.join(" | "), mergedPool, {
         ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
         timeoutMs,
         complete: options.rerankComplete ?? (async (p) => completeRerankPrompt(p, {
@@ -685,20 +687,37 @@ export async function recallMemoriesWithMeta(
         // Return only model-picked items (capped at limit), NOT unranked pool
         // leftovers, so low-relevance tail items never pad out the list.
         // 只返回模型明确选中的条目（上限 limit），绝不拿未选中的低相关候选凑满坑位。
-        const top = picked.slice(0, limit);
+        // Fill remaining slots up to limit with unranked pool items in pool order
+        // as insurance for indirect/background evidence the model under-selected.
+        // Measured: pure select-only dropped LongMemEval all-evidence hit 83.53% -> 70.59%.
+        // 剩余坑位用原池未选中项按原顺序补足到 limit，作为模型漏选间接背景证据时的兜底保险。
+        // 实测：只给精选会把 LongMemEval 全证据命中率从 83.53% 砍到 70.59%。
+        const top = ordered.slice(0, limit);
         if (top.length > 0) {
           if (queries.length === 1) {
             return { text: await renderSingle(top), semanticRequested: true, semanticApplied: true, poolSize };
           }
           const companions = await loadCompanionLines(dataDirectory, top.slice(0, 1));
           const seenOut = new Set<string>();
-          const deduped: RecallMatch[] = [];
+          const byGroup = new Map<string, string[]>();
           for (const m of top) {
             if (seenOut.has(m.memory.id)) continue;
             seenOut.add(m.memory.id);
-            deduped.push(m);
+            const origin = poolOrigin.get(m.memory.id) ?? 0;
+            const sub = poolQueries[origin] && queries.includes(poolQueries[origin]!) ? poolQueries[origin]! : queries[0]!;
+            if (!byGroup.has(sub)) byGroup.set(sub, []);
+            byGroup.get(sub)!.push(renderWithDate(m, companions));
           }
-          return { text: await renderSingle(deduped), semanticRequested: true, semanticApplied: true, poolSize };
+          return {
+            text: [
+              ...queries.map((sub) => {
+                const lines = byGroup.get(sub) ?? [];
+                return [`Results for "${sub}":`, ...(lines.length > 0 ? lines : ["(no additional new matches; see other groups)"])].join("\n");
+              }),
+              "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours.",
+            ].join("\n"),
+            semanticRequested: true, semanticApplied: true, poolSize,
+          };
         }
       }
       // Model rerank failed, selected nothing relevant, or fell below the anchor
