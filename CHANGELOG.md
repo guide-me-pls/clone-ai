@@ -14,14 +14,20 @@ fast reranker model (defaulting to local Magpie `kimi-k3.2-flash` when reachable
 `CLONE_AI_RECALL_RERANK_MODEL` / `CLONE_AI_NATIVE_*` or persisted main config) to select the most
 relevant real memories. The model only returns candidate indices — output lines are rendered strictly
 from stored entries, never model-generated text, and secret memories are never sent to the reranker.
-On timeout, HTTP/parse failure, or an unconfigured endpoint it falls back cleanly to strict lexical
-recall (`minRatio` 0.2, keeping adversarial abstention intact); `mode: "lexical"` or
+Model picks are placed first and unselected pool candidates fill any remaining slots up to `maxResults`
+(so indirect background evidence is not dropped); if the top picks all lack a basic lexical anchor
+(pool score `< 0.15`), or on timeout/HTTP/parse failure/unconfigured endpoint, it falls back cleanly to
+strict lexical recall (`minRatio` 0.2, keeping adversarial abstention intact); `mode: "lexical"` or
 `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` disables semantic rerank explicitly. Per-candidate prompt text is
 capped at 360 characters to bound token cost on long memories, and Kimi requests send `temperature: 1`
 (required by the Kimi gateway). Default turn push (`pushRelevantMemories`) remains summary-only and
 model-free. Also fixed an adjacent-context bug in `recall_memory` that filtered out `source` before
 taking `.slice(0, 2)`, which dropped every `after` turn; companion snippets now show 1 preceding and 2
-following turns with `prev`/`next` tags, and recall date tags append the weekday (`[YYYY-MM-DD] Mon`).
+following turns tagged `[prev by <speaker>]` / `[next by <speaker>]` so other speakers' words are never
+confused with the target speaker's own statement, and recall date tags append the weekday
+(`[YYYY-MM-DD] Mon`). A deterministic local resolver (`src/memory/relative-time.ts`) also appends
+exact calendar annotations (`(time ref: "last weekend"=YYYY-MM-DD..YYYY-MM-DD)`) for English and
+Chinese relative time phrases relative to each memory's occurrence date, with month-end clamping.
 `benchmark/memory-public/live/qa-benchmark.ts` adds optional stratified quota flags, seed override, and
 semantic rerank counters.
 
@@ -30,12 +36,16 @@ semantic rerank counters.
 显式 `recall_memory` 默认启用模型辅助语义重排：内部先取宽候选池（每查询 40 条、`minRatio` 0.06 加词法变形扩展），
 再交给轻量重排模型（本机 Magpie 可达时默认 `kimi-k3.2-flash`，可通过 `CLONE_AI_RECALL_RERANK_MODEL`、
 `CLONE_AI_NATIVE_*` 或持久化主端点覆盖）挑选最相关的**真实记忆条目**。模型只返回候选序号，展示给主 Agent 的每一行
-都严格来自库中原文、绝不经过模型改写，且 `secret` 记忆绝不进入重排提示词。遇到超时、HTTP/解析失败或未配置端点，
+都严格来自库中原文、绝不经过模型改写，且 `secret` 记忆绝不进入重排提示词。模型选中的条目排最前，不足 `maxResults` 的坑位用原候选池未选中项按序补足
+（保留间接背景证据）；若模型前排选择全部缺少基本词法锚点（池内分 `< 0.15`），或遇到超时、HTTP/解析失败、未配置端点，
 自动退回严格词法召回（保持 0.2 重叠下限，保护对抗拒答）；也可用 `mode: "lexical"` 或环境变量
 `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` 显式关闭。单条候选送入重排前截断在 360 字符内以控制长记忆 token 开销；
 对 Kimi 网关显式发送 `temperature: 1`（其网关强制要求）。默认回合推送 `pushRelevantMemories` 仍然只推摘要且不调用模型。
-同时修复了 `recall_memory` 附加邻句时先过滤掉 `source` 再取前两条导致所有 `after` 后句被丢弃的 Bug：现在展示源句前 1 句、
-后 2 句并标注 `prev`/`next`；召回行日期标签补上星期（`[YYYY-MM-DD] Mon`）。`benchmark/memory-public/live/qa-benchmark.ts`
+同时修复了 `recall_memory` 附加邻句时先过滤掉 `source` 再取前两条导致所有 `after` 后句被丢弃的 Bug：现在只对第 1 名命中展示源句前 1 句、后 2 句，
+并标注 `[prev by <speaker>]` / `[next by <speaker>]`（剥除重复的 speaker 前缀），防止把别人的话误归到目标人物头上；
+召回行日期标签补上星期（`[YYYY-MM-DD] Mon`）。新增确定性本地解析器 `src/memory/relative-time.ts`，
+按记忆发生日期为中英文相对时间短语附加精确日历注解（如 `(time ref: "last weekend"=YYYY-MM-DD..YYYY-MM-DD)`），
+月份加减自动做月末天数夹紧，绝不改写原话。`benchmark/memory-public/live/qa-benchmark.ts`
 新增可选分层配额、种子覆盖参数与语义重排生效次数统计。
 
 ### 2026-12-23 — Memory QA correctness: dates, bounded source readback and multi-query recall

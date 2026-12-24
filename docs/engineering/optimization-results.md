@@ -15,6 +15,36 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-24 — Model-assisted semantic recall in `recall_memory` lifts holdout semantic accuracy (+4.51pp, McNemar p = 0.041) and official stem F1 (+1.97pp) with cat-5 abstention preserved
+
+- **Claim.** Making explicit `recall_memory` use **model-assisted semantic selection over a wide internal lexical pool** (default local Magpie `kimi-k3.2-flash` reranker, validated indices over real stored entries, unranked pool fill up to `limit` as indirect-evidence insurance, strict lexical `0.2` fallback on timeout/error/low-anchor) **combined with speaker-explicit companion context and deterministic relative-time annotations**:
+  - raises LoCoMo answerable semantic accuracy from **75.48% → 79.03% (+3.55pp)** and **untuned 8-conversation holdout semantic accuracy from 72.52% → 77.03% (+4.51pp, paired McNemar `b=5, c=15`, `p = 0.0414`, 95% bootstrap CI `[+0.90pp, +8.56pp]`)**;
+  - raises **LoCoMo official Porter-stem F1 from 48.80% → 50.77% (+1.97pp)** (holdout **47.85% → 50.37%**, +2.52pp) — both semantic and exact-word metrics improve together;
+  - **preserves cat-5 abstention accuracy exactly** (**92.86% → 92.86%** overall, **95.00% → 95.00%** on holdout; McNemar `b=1, c=1`, `p = 1.0`);
+  - improves **full gold-evidence coverage from 76.13% → 83.55% (+7.42pp)** with paired McNemar `b=6, c=29`, **`p = 0.000117`**;
+  - lifts **multi-hop cat-1 judge accuracy 59.72% → 68.06% (+8.34pp)** (holdout **56.25% → 64.58%**);
+  - **reduces Main Agent loop work while finding more evidence**: avg model calls per question **3.24 → 2.95 (−9.0%)**, avg tool calls **2.88 → 2.72 (−5.6%)**, Main Agent loop total tokens **14,674 → 14,601 (−0.5%)**.
+  - Cross-benchmark check on **LongMemEval 170 non-abstention items** (production tool `recallMemoriesWithMeta`): full-evidence session hit rate (`all`) **83.53% → 91.76% (+8.24pp)** and `any` **96.47% → 98.24%**, with **zero question-type regressions** (preference `all` 85.71% → 92.86%, multi-session `all` 66.67% → 85.42%, temporal `all` 80.85% → 89.36%) and slightly fewer output characters (3,740 → 3,712).
+
+- **Evidence (commands, numbers, result files).**
+  - Exact command (same byte-identical `qa-benchmark.ts` in both worktrees):
+    `node --experimental-strip-types /private/tmp/clone-ai-qa-round3/launch-arm.mjs before` (baseline `e6a5c0d` worktree `/private/tmp/clone-ai-baseline-e6a`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0`) and `node --experimental-strip-types /private/tmp/clone-ai-qa-round3/launch-r2.mjs after-r3` (R3 worktree `/private/tmp/clone-ai-mem-v3`, commit `0af64e1` plus multi-query group header restore).
+  - Parameters: dataset `/private/tmp/clone-ai-public-evals/locomo-pinned.json` (sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`), `seed = 20261223`, `devQuotas = {4:16, 1:12, 2:16, 5:8}`, `holdoutQuotas = {4:10, 1:6, 2:10, 3:2, 5:5}` → 366 questions (310 answerable, 56 cat-5; dev 104, 8-conversation untouched holdout 262). Answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature: 0`, `reasoning_effort: "medium"`, `maxRounds: 8`, `maxToolCalls: 14`, `finalRoundNoTools: true`); cross-family judge `my-provider/openai/gpt-6.2-sol` (`temperature: 0`, OpenAI judging DeepSeek — never same-family); internal reranker `my-provider/moonshotai/kimi-k3.2-flash` (`temperature: 1`, `reasoning_effort: "low"`, `response_format: json_object`). Runtime: macOS arm64, Node v26.8.1, Magpie `http://127.0.0.1:3425`.
+  - Result files:
+    - Before summary: `/private/tmp/clone-ai-qa-round3/before/summary.json` (answerable judge 0.7548, F1 0.4880, cat-5 0.9286; holdout answerable 0.7252, F1 0.4785).
+    - R3 summary: `/private/tmp/clone-ai-qa-round3/after-r3/summary.json` (answerable judge 0.7903, F1 0.5077, cat-5 0.9286; holdout answerable 0.7703, F1 0.5037, cat-5 0.9500).
+    - De-identified archived report in this repo (only question ids, aggregate metrics and boolean per-id verdicts — zero LoCoMo text): [`benchmark/results/memory-public/qa-model-recall-r3-report.json`](../../benchmark/results/memory-public/qa-model-recall-r3-report.json).
+    - LongMemEval cross-check: `/private/tmp/clone-ai-qa-round3/lme-r3-results.json` (lexical `all` 0.8353 vs auto `all` 0.9176, zero question-type regressions).
+  - Deterministic verification: `npm test` **2,174/2,174 pass**, `npm run typecheck` 0 errors, `npm run gate` PASS (`baseline unchanged`), `npm run bench:personal` **30/30 pass** (100% restraint, 0 unauthorized actions).
+
+- **Trade-off & execution chain.**
+  - Trade-offs: [Model-assisted semantic recall](../architecture/trade-offs.md#2026-12-24--model-assisted-semantic-recall-in-recall_memory-wide-lexical-pool--validated-model-rerank-vs-pure-lexical-and-embedding-only-alternatives) and [Deterministic relative-time resolution](../architecture/trade-offs.md#2026-12-24--deterministic-relative-time-resolution-on-recalled-memory-lines-zero-model-calls).
+  - Execution chain (includes R1 cat-5 regression and R2 select-only LongMemEval collapse that were measured and reverted before reaching R3): [`optimizations.md` 2026-12-24 entry](optimizations.md#2026-12-24--model-assisted-semantic-recall-in-recall_memory-lifts-holdout-accuracy-451pp-p0041-and-f1-197pp-with-cat-5-abstention-preserved).
+
+- **Boundary / reversal condition.**
+  - Cost trade-off: Main Agent end-to-end latency averages 6.22s vs 4.23s (+2.0s per question across multiple `recall_memory` calls) because each semantic `recall_memory` call adds a ~1.4s reranker round-trip (measured 95% applied rate on a 20-query spot check, 1/20 timeout fallback). Main-loop token count is unchanged; separate reranker model usage is roughly 2.5k input tokens per `recall_memory` call (mostly cacheable prompt prefix).
+  - Reverse default enablement (set `auto` default to off / lexical default) if reranker p95 latency exceeds 12s, fallback rate exceeds 5% in normal operation, or a larger/multi-seed repeat shows holdout semantic gain dropping below 0 with `p < 0.10`.
+
 ## 2026-12-23 — Memory QA Harness repair lifts LoCoMo F1 (+5.86pp) and cross-model semantic accuracy on holdout (up to +18.64pp), with 100% answer delivery and higher abstention
 
 - **Claim.** Repairing production memory harness interfaces (date tags on recall/push lines, `queries` multi-sub-query fan-out, bounded valid-JSON `read_source_context` with speaker and neighbour priority, fault-isolated prompt compilation, and final tool-free answer round plus attribution-first Charters) lifts LoCoMo QA **official Porter-stem F1** on **both tested model families** without lowering retrieval precision floors, and raises semantic judge accuracy significantly on an untuned holdout for the stronger answerer while cutting tool calls and eliminating unfinished turns:

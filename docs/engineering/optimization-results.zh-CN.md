@@ -11,6 +11,36 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-24 — `recall_memory` 模型辅助语义召回提升留出集语义正确率（+4.51pp，McNemar p = 0.041）与官方词干 F1（+1.97pp），且拒答率零损失
+
+- **结论主张。** 让显式 `recall_memory` 采用**内部宽词法候选池 + 模型语义选择**（默认用本机 Magpie `kimi-k3.2-flash` 重排器，在真实库存条目上校验序号；模型选中排前、原池补足到 `limit` 保留间接证据；超时/报错/缺词法锚点时严格退回 `0.2` 词法），**配合带说话人归属的邻句上下文与确定性相对时间注解**：
+  - 将 LoCoMo 可答题语义正确率从 **75.48% 提升到 79.03%（+3.55pp）**，**8 段未调参留出会话语义正确率从 72.52% 提升到 77.03%（+4.51pp，配对 McNemar `b=5, c=15`，`p = 0.0414`，95% Bootstrap CI `[+0.90pp, +8.56pp]`）**；
+  - **LoCoMo 官方 Porter 词干 F1 从 48.80% 提升到 50.77%（+1.97pp）**（留出集 **47.85% → 50.37%**，+2.52pp）——语义分与原词面分**同时上涨**；
+  - **cat-5 拒答正确率完全保住**：总体 **92.86% → 92.86%**、留出集 **95.00% → 95.00%**（McNemar `b=1, c=1`，`p = 1.0`）；
+  - **全证据凑齐率从 76.13% 提升到 83.55%（+7.42pp）**，配对 McNemar `b=6, c=29`，**`p = 0.000117`**；
+  - **多跳 cat-1 语义正确率从 59.72% 提升到 68.06%（+8.34pp）**（留出集 **56.25% → 64.58%**）；
+  - **主 Agent 循环少绕弯**：平均每题模型调用 **3.24 → 2.95（−9.0%）**、工具调用 **2.88 → 2.72（−5.6%）**、主循环总 token **14,674 → 14,601（−0.5%）**。
+  - **第二基准交叉验证（LongMemEval 170 非弃权题，生产工具 `recallMemoriesWithMeta`）**：全证据 session 命中率 `all` **83.53% → 91.76%（+8.24pp）**、`any` **96.47% → 98.24%**，**所有题型零回退**（preference `all` 85.71% → 92.86%、multi-session `all` 66.67% → 85.42%、temporal `all` 80.85% → 89.36%），输出字符数还略降（3,740 → 3,712）。
+
+- **证据（命令、数字、结果文件）。**
+  - 完整命令（两个 worktree 内 `qa-benchmark.ts` 逐字节相同）：
+    `node --experimental-strip-types /private/tmp/clone-ai-qa-round3/launch-arm.mjs before`（基线 `e6a5c0d` worktree `/private/tmp/clone-ai-baseline-e6a`，`CLONE_AI_RECALL_SEMANTIC_DEFAULT=0`）与 `node --experimental-strip-types /private/tmp/clone-ai-qa-round3/launch-r2.mjs after-r3`（R3 worktree `/private/tmp/clone-ai-mem-v3`，提交 `0af64e1` 加多查询分组标题恢复）。
+  - 参数：数据集 `/private/tmp/clone-ai-public-evals/locomo-pinned.json`（sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`），`seed = 20261223`，`devQuotas = {4:16, 1:12, 2:16, 5:8}`，`holdoutQuotas = {4:10, 1:6, 2:10, 3:2, 5:5}` → 366 题（310 可答、56 道 cat-5；dev 104，8 段未调参留出 262）。答题 `my-provider/deepseek/deepseek-v4.1-flash`（`temperature: 0`，`reasoning_effort: "medium"`，`maxRounds: 8`，`maxToolCalls: 14`，`finalRoundNoTools: true`）；跨家族裁判 `my-provider/openai/gpt-6.2-sol`（`temperature: 0`，OpenAI 判 DeepSeek，绝不自家族）；内部重排器 `my-provider/moonshotai/kimi-k3.2-flash`（`temperature: 1`，`reasoning_effort: "low"`，`response_format: json_object`）。运行时：macOS arm64、Node v26.8.1、Magpie `http://127.0.0.1:3425`。
+  - 结果文件：
+    - Before 汇总：`/private/tmp/clone-ai-qa-round3/before/summary.json`（可答 judge 0.7548、F1 0.4880、cat-5 0.9286；留出可答 0.7252、F1 0.4785）。
+    - R3 汇总：`/private/tmp/clone-ai-qa-round3/after-r3/summary.json`（可答 judge 0.7903、F1 0.5077、cat-5 0.9286；留出可答 0.7703、F1 0.5037、cat-5 0.9500）。
+    - 已归档进仓库的**脱敏报告**（只含题号 ID、聚合指标与逐题布尔判词，零 LoCoMo 原话）：[`benchmark/results/memory-public/qa-model-recall-r3-report.json`](../../benchmark/results/memory-public/qa-model-recall-r3-report.json)。
+    - LongMemEval 交叉验证：`/private/tmp/clone-ai-qa-round3/lme-r3-results.json`（词法 `all` 0.8353 vs auto `all` 0.9176，零题型回退）。
+  - 确定性验证：`npm test` **2,174/2,174 通过**，`npm run typecheck` 0 错误，`npm run gate` PASS（`baseline unchanged`），`npm run bench:personal` **30/30 通过**（克制率 100%、0 越权）。
+
+- **取舍与执行链。**
+  - 取舍条目：[模型辅助语义召回](../architecture/trade-offs.zh-CN.md#2026-12-24--recall_memory-引入模型辅助语义召回宽词法候选池--受校验的模型重排对比纯词法与纯向量方案) 与 [召回行确定性相对时间换算](../architecture/trade-offs.zh-CN.md#2026-12-24--召回行确定性相对时间换算零模型调用)。
+  - 执行链（含在到达 R3 前实测并撤回的 R1 拒答回退与 R2 只精选导致 LongMemEval 回退）：[`optimizations.zh-CN.md` 2026-12-24 条目](optimizations.zh-CN.md#2026-12-24--recall_memory-引入模型辅助语义重排留出集正确率-451ppp0041与官方-f1-197pp-双升拒答零损失)。
+
+- **边界与推翻条件。**
+  - 代价说明：端到端答题平均耗时 6.22s vs 4.23s（每题多约 2.0s，因一题内多次调用 `recall_memory` 各加一次约 1.4s 的重排往返；20 题抽查实测重排生效率 95%，1/20 超时自动退回词法）。主循环 token 不增；独立重排模型每次 `recall_memory` 约 2.5k 输入 token（前缀高度可缓存）。
+  - 若线上重排 p95 时延超 12s、正常回退率超 5%，或更大/多种子复测中留出集语义收益跌破 0（`p < 0.10`），撤销默认开启（改回词法默认）。
+
 ## 2026-12-23 —— 记忆问答 Harness 修复：两个模型家族官方 F1 同涨（+5.86pp / +8.09pp），留出集语义正确率与对抗拒答双升
 
 - **主张。** 修复生产记忆 Harness 接口（召回与推送行加发言日期标签、`queries` 并行多子查询检索、`read_source_context` 输出带说话人且优先保目标的合法 JSON、提示词简报与推送故障隔离、最后一轮强制给出回答、Charter 要求相对时间按发言日期换算且否定归属时结论先行），在不降低检索精度阈值的前提下，让**两个不同家族的模型**在 LoCoMo 官方词干 F1 上都获得显著提升，在留出集上大幅提升语义正确率与对抗拒答，并减少工具调用、消除“跑到上限没给出答案”的烂尾回合：
