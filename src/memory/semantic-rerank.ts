@@ -155,12 +155,22 @@ export async function resolveRerankEndpoint(
   dataDirectory: string,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<{ baseUrl: string; model: string; apiKey?: string; timeoutMs: number; temperature: number } | undefined> {
+  const localMagpieDefault = "http://127.0.0.1:3425";
   const envBase = environment.CLONE_AI_RECALL_RERANK_BASE_URL?.trim() || environment.MAGPIE_GATEWAY_URL?.trim();
   const envModel = environment.CLONE_AI_RECALL_RERANK_MODEL?.trim();
   const native = readNativeMainAgentEndpoint(environment);
   const persisted = await readPersistedMainAgentEndpoint(dataDirectory);
-  const baseUrl = envBase || native.endpoint?.baseUrl || persisted.baseUrl;
-  const model = envModel || native.endpoint?.model || persisted.model;
+  const configuredBase = envBase || native.endpoint?.baseUrl || persisted.baseUrl;
+  const baseUrl = (configuredBase ?? localMagpieDefault).replace(/\/+$/, "");
+  let model = envModel || native.endpoint?.model || persisted.model;
+  if (model === undefined && (baseUrl === localMagpieDefault || baseUrl === "http://localhost:3425")) {
+    try {
+      const probe = await fetch(`${baseUrl}/v1/models`, { signal: AbortSignal.timeout(1500) });
+      if (probe.ok) model = "my-provider/moonshotai/kimi-k3.2-flash";
+    } catch {
+      return undefined;
+    }
+  }
   if (baseUrl === undefined || model === undefined) return undefined;
   const apiKey = environment.CLONE_AI_RECALL_RERANK_API_KEY ?? native.endpoint?.apiKey ?? persisted.apiKey;
   const rawTimeout = Number(environment.CLONE_AI_RECALL_RERANK_TIMEOUT_MS ?? DEFAULT_RERANK_TIMEOUT_MS);
