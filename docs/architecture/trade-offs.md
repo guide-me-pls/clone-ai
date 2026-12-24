@@ -6,6 +6,24 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-24 — Round 11: pair default window prefetch with cheap lexical tool fallback (decouple context injection from expensive tool-internal rerank)
+
+**Decision (written before launching Round 11).**
+Test pairing **turn-start window prefetch** (which proved effective on its own) with **cheap lexical `recall_memory` by default** (tool-internal model rerank only when explicitly requested via `mode: "semantic"`). This evaluates **E1** = `CLONE_AI_WINDOW_PREFETCH=1` + `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` on the exact same `seed=20261225` 542 questions and compares it head-to-head against three **already-completed** arms on the identical question IDs and judge (`M0` pure `main` lexical; `D1` model-rerank tool chain without prefetch; `D2` model-rerank tool chain with default prefetch).
+
+**Evidence justifying this test (measured on identical 542-question manifest `seed=20261225`, strict single-item judge `gpt-6.2-sol`, `unjudged=0`):**
+- `M0` (pure `main` HEAD `1b83b60`, pure lexical `recall_memory` tools, **0 rerank model calls**): answerable **80.74%**, holdout **81.15%**, F1 **51.54%**, cat-5 **90.00%**, evidenceFullCoverage **76.0%**, tools **2.51**, tokens **13,073** (all main loop), wall time **4,133 ms**.
+- `D1` (R3 `auto` model-rerank tool chain, prefetch OFF): answerable **80.52% (−0.22pp vs M0, p=1.0)**, holdout **80.60%** (−0.55pp, p=0.86), tools 2.40, combined tokens **19,609 (+50% vs M0)** (main 13,695 + rerank 5,913), wall time **6,303 ms (+52% vs M0)**. Tool-internal model reranking **on top of summary push** is therefore pure overhead unless combined with better context packaging.
+- `D2` (R3 `auto` tool chain + turn-start window prefetch ON): answerable **84.20% (+3.46pp vs M0, gains=36/losses=20, p=0.044)**, cat-4 **90.22% vs 83.70% (+6.52pp, p=0.0169)**, cat-5 **91.25%**, evidenceFullCoverage **88.3%**, tools 1.71, combined tokens **20,944** (main 12,445 + rerank 8,499 — of which ~2,586 is *extra* rerank tokens over D1's prefetch-free baseline, partly from extra tool reranks and prefetch), wall time **6,553 ms**.
+- Hypothesis: D2's gains come from **prefetched coherent windows**, while D2's remaining cost comes from **tool-internal `auto` reranks on the residual 1.71 `recall_memory` calls/question**. Setting `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` (keeping window prefetch on) should preserve D2's accuracy while removing tool-internal rerank cost and latency.
+
+**Decision rules (binding before seeing E1 results).**
+- Ship **E1 configuration as default** (i.e. default window prefetch ON and `recallMemories` `auto` default off for rerank → default `lexical` unless `mode: "semantic"` explicitly passed, or controlled cleanly via a default-off constant) ONLY IF:
+  - E1 answerable accuracy is **not worse than D2 by more than 1.0pp** (`D2 - E1 <= 1.0pp` on all-answerable, paired McNemar negative side not significant at p<0.05), AND E1 beats M0 on answerable accuracy with **McNemar p < 0.05** (or holdout McNemar p < 0.10 and all-answerable p<0.05);
+  - AND **combined tokens** (main + rerank) drop by **>=20% vs D2** AND **total wall time** drops by **>=15% vs D2** (paired bootstrap 95% CI upper bound < 0 for wall time reduction vs D2);
+  - AND cat-5 abstention does not drop by more than **2pp vs D2**.
+- If E1 passes, `DEFAULT_WINDOW_PREFETCH_ENABLED` stays `true` and `recall_memory` default mode switches from tool-rerank to cheap lexical (explicit `mode: "semantic"` still invokes LLM rerank), trading expensive per-call tool reranking for high-quality turn-start context. Otherwise keep R10 default (`D2`).
+
 ## 2026-12-24 — Round 10 pre-registered confirmation of window prefetch default (larger fresh-seed sample, prefetch-only contrast)
 
 **Post-measurement outcome (2026-12-24, Round 10 — ALL GATES PASSED, default promoted to ON).** Two unforced production arms, sole difference `CLONE_AI_WINDOW_PREFETCH` (`0` vs `1`), fresh seed `20261225`, 542 questions/arm (`unjudged=0`, strict single-item judge `gpt-6.2-sol`), worktree `/private/tmp/clone-ai-prefetch-r7` (code identical to `db949eb`):
