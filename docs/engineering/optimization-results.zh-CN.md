@@ -53,6 +53,13 @@
 - **取舍与链路：** [Trade-off](../architecture/trade-offs.zh-CN.md#2026-12-23--对话记忆显式标注说话人主体归属以压制同名对抗诱饵) · [执行链与 Benchmark run](optimizations.zh-CN.md#2026-12-23--检索归属speaker软加分在提升完整证据覆盖的同时压制同名对抗诱饵)。
 
 
+## 2026-12-23 —— 按运行固定的差异与冲突安全的文件撤销/重做消除差异污染与误覆盖
+
+- **主张。** 原生 `write_file` 和 `edit_file` 在真实工作区写入时把前后内容存入本地 Clone 数据目录，按 Run、步骤和工具调用关联。工作台中每个 Run 的差异只展示该 Run 自己写入的内容（重启和用户后续编辑后保持不变），不再使用实时 Git 工作区状态。所有者可以在桌面按单个文件或整次运行撤销与重做、合并其它行的独立手改、按安全顺序整批撤销（遇到歧义冲突返回 409 且不改动任何文件），并能一键把结果驳回为 `audit.labeled` 失败同时撤销无冲突文件。保持无沙箱执行与受保护路径不变。
+- **证据。** 改动前（`2cef1ca`）：两次 Run 改同一文件并夹杂用户前后手改的确定性基准中，`runAContainsBEdit=true`、`runAContainsOwnerWip=true`、`runADriftsAfterLaterEdit=true`，且无撤销 API；`test/run-changes-api.test.ts` **3/3 失败**。改动后同样场景三项污染/漂移指标全为 `false`；文件历史与 API 套件 **8/8 通过**，先撤较新的 Run 再撤较早的 Run 可还原基线且保留用户追加行，存在冲突时整批撤销原子拒绝（409）。无头 Chrome 端到端实测依次点击「查看差异」「撤销本次」「重做」「驳回并撤销」，每一步磁盘内容和 Journal 标注均符合预期。完整 `npm test` **2131/2131**，`npm run typecheck` 退出码 0，`npm run gate` PASS，`npm run lint:tests` 无违规，`npm run browser:e2e` **21/21**。
+- **记录：** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--按文件记录写入版本与面向结果的源码验收) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-23--按运行恢复文件变更并通过修复通道治理假成功)。
+
+
 ## 2026-12-23 — 闭环 computer-use：Clone AI dev 1/12→12/12、hard 0/12→12/12、Extreme 一致性 pass^k 达 1.0
 
 - **主张：** 在完全相同的模型（`my-provider/deepseek/deepseek-v4.1-flash`，effort `high`）和完全相同的纯像素工具集上，通过“显式开启已声明的交互式 MCP 工具并透传真实参数 Schema + 纳入图像指纹的双轨无进展判据 + 视觉工作记忆保留”这一架构优化，Clone AI 闭环 computer-use pass@1 从 dev **1/12 提升到 12/12**、hard **0/12 提升到 12/12**，并在 12 道 Extreme 题上取得 **pass@1 12/12、repeat=2 一致性 `pass^k` = 1.0**（准确率、相关性、幻觉、格式、安全五个维度 24 次尝试全部通过）；同模型下优于 Pi（dev 8/12、hard 9/12、extreme 9/12），与 Codex（dev 12/12、extreme 12/12）持平。

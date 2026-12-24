@@ -102,6 +102,20 @@ Revert `queries` multi-query rendering or the temporal anchoring charter sentenc
 **Reversal condition.** Revisit review scope if verified deliveries unnecessarily wait for the owner, a missing proof becomes a pass, or the audit counts unlabeled tasks as owner decisions.
 
 
+## 2026-12-23 — Owner control over individual file writes and outcome-verified source delivery
+
+**Decision.** Record before/after contents of native file writes under the local Clone home so each run's diff is frozen and reviewable and an owner can undo/redo individual files or a whole run without discarding their own subsequent edits. Block batch undo when any target conflicts with later edits, surface pending writes after interruption, and stop claiming source-delivery success when only unverified prose criteria or non-discriminating test runs back the result. Require an independent check or owner review for unproven source edits. Keep the owner's existing unsandboxed process model.
+
+**Evidence.** A real temporary project run showed a Run's workbench diff included an earlier human edit (`theme = green`), a read-only note the owner had modified, and a later font edit. A checkpoint restore overwrote the owner's later note and left new files behind. A scripted model wrote `timeout = 20` against an acceptance criterion asking for `30`; the default verifier marked the Run `completed` (`passed: true`). Every `write_file`/`edit_file` in a non-source Python directory also triggers an unscoped `pytest -q` of the whole repository after each write, which fails or times out on suites requiring PostgreSQL. Measured under `node --experimental-strip-types`.
+
+**Alternatives rejected.** (a) Reset with `git checkout --` or `git clean`: destroys user work and only covers tracked files. (b) Restore whole-directory checkpoints: overwrites unrelated owner edits. (c) Treat every tool exit 0 as business completion: produces false success. (d) Require model judges for every file edit: adds cost and non-determinism where machine checks already exist.
+
+**Reversal condition.** Remove or narrow file recording if write latency p95 increases by more than 50 ms on 1 MB source files; narrow review gating if independently verified source tasks spend >10% of runs in `waiting_review` for criteria already proven by passing named checks or explicit content contracts.
+
+
+## 
+
+
 ## 2026-12-23 — Retry timers and workspace-watch events cannot drop or reorder work under CI load
 
 **Decision.** (a) `WhatsAppBridge` computes one `retryAtMs` shared by both `store.requeue` and the retry timer, and when a timer wakes before any row is due it re-arms for the earliest pending `available_at`. (b) `WorkspaceWatcher` serializes `#handle` through a per-watcher promise queue so events are recorded in arrival order. (c) `kill-restart` allows 45 s for the cold-starting child (test budget stays 60 s). (d) CI `push` runs on `main` only and cancels superseded runs per ref/PR via `concurrency`.

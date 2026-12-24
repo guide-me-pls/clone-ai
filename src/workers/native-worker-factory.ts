@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { normalizeModelProfiles, type ModelProfile } from "../config/clone-config.ts";
+import { writeTrackedFile } from "../core/file-history.ts";
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
 import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
 import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
@@ -167,7 +168,14 @@ function runPytest(
   limit: number,
 ): Promise<{ exitCode: number; output: string }> {
   return new Promise((resolvePromise) => {
-    const child = spawn("python3", ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
+    // Prefer the project's virtualenv interpreter when it exists, because a global
+    // `python3` usually lacks the project's test dependencies.
+    // 当项目虚拟环境解释器存在时优先使用它，因为全局 `python3` 通常缺少项目的测试依赖。
+    const venvPython = process.platform === "win32"
+      ? join(workspace, ".venv", "Scripts", "python.exe")
+      : join(workspace, ".venv", "bin", "python");
+    const pythonBin = existsSync(venvPython) ? venvPython : "python3";
+    const child = spawn(pythonBin, ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH ?? "",
@@ -383,17 +391,17 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
       risk: "write",
       pathOf: (input) => String(input.path ?? ""),
-      run: async (call, { workspace, maxTextChars }) => {
-        const { access, mkdir, writeFile } = await import("node:fs/promises");
-        const { dirname } = await import("node:path");
+      run: async (call, context) => {
+        const { workspace, maxTextChars } = context;
+        const { access, readFile } = await import("node:fs/promises");
         const target = resolveInWorkspace(workspace, String(call.input.path));
         // Replacing an existing file wholesale is how a one-line fix becomes a
         // fragment: an 8 KB app.js and a 36 KB audit.js both came from this in
         // 2026-11-06. A change to an existing file must name the excerpt.
         // 整文件替换已有文件，正是一行修复变成片段的路径：2026-11-06 出现过 8 KB 的 app.js 与
         // 36 KB 的 audit.js。修改已有文件必须指明被替换的片段。
-        const exists = writeFileMode === "refuse-existing" && await access(target).then(() => true, () => false);
-        if (exists) {
+        const exists = await access(target).then(() => true, () => false);
+        if (exists && writeFileMode === "refuse-existing") {
           return { output: `Error: ${String(call.input.path)} already exists; use edit_file with an exact old_text excerpt to change it.`, isError: true };
         }
         // Even outside the repair lane, refuse to replace a file whose content
@@ -401,9 +409,9 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         // 即使在修复通道之外，也拒绝替换一个模型不可能完整看过的文件：窗口读取不等于文件本身。
         const incoming = String(call.input.content ?? "");
         let previous = "";
-        if (await access(target).then(() => true, () => false)) {
-          previous = await (await import("node:fs/promises")).readFile(target, "utf8").catch(() => "");
-          if (maxTextChars !== undefined && previous === incoming) {
+        if (exists) {
+          previous = await readFile(target, "utf8");
+          if (previous === incoming) {
             return { output: `No change to ${String(call.input.path)}.`, changed: false };
           }
           const looksLikeFragment = previous.length > incoming.length * 1.5 && previous.length - incoming.length > 2_000;
@@ -415,9 +423,8 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
             };
           }
         }
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, incoming, "utf8");
-        return { output: `Wrote ${String(call.input.path)}.`, ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(previous, incoming) }) };
+        await writeTrackedFile(context, target, exists ? previous : undefined, incoming);
+        return { output: `Wrote ${String(call.input.path)}.`, changed: true, ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(previous, incoming) }) };
       },
     },
     {
@@ -426,8 +433,9 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       parameters: { type: "object", properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" } }, required: ["path", "old_text", "new_text"] },
       risk: "write",
       pathOf: (input) => String(input.path ?? ""),
-      run: async (call, { workspace, maxTextChars }) => {
-        const { readFile, writeFile } = await import("node:fs/promises");
+      run: async (call, context) => {
+        const { workspace, maxTextChars } = context;
+        const { readFile } = await import("node:fs/promises");
         const target = resolveInWorkspace(workspace, String(call.input.path));
         const oldText = String(call.input.old_text ?? "");
         const newText = String(call.input.new_text ?? "");
@@ -448,7 +456,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           return { output: `Error: old_text occurs more than once; include more surrounding text.${candidates}`, isError: true };
         }
         const next = source.slice(0, first) + newText + source.slice(first + oldText.length);
-        if (maxTextChars !== undefined && next === source) return { output: `No change to ${String(call.input.path)}.`, changed: false };
+        if (next === source) return { output: `No change to ${String(call.input.path)}.`, changed: false };
         // A one-line fix must not replace the file with a fragment. The guard is
         // deliberately blunt: an edit that removes most of the file is a
         // rewrite mistake, not an edit.
@@ -460,9 +468,10 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
             isError: true,
           };
         }
-        await writeFile(target, next, "utf8");
+        await writeTrackedFile(context, target, source, next);
         return {
           output: `Edited ${String(call.input.path)} (${oldText.length} -> ${newText.length} characters).`,
+          changed: true,
           ...(maxTextChars === undefined ? {} : { changeExcerpt: sourceEditExcerpt(oldText, newText) }),
         };
       },

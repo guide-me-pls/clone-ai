@@ -165,6 +165,28 @@ computer-use 工具支持通过 `mcp.json` 中的 `directMainAgent: true`（安�
 以及取消链路、Swift 安全自检等离线测试。
 
 
+### Per-run file change tracking, safe undo/redo, and verified source delivery
+
+Native `write_file` and `edit_file` calls on live owner workspaces now record their before and after contents in the local Clone home (`file-history/changes.sqlite3`, outside protected worker paths). Each Run's workbench diff is frozen to what that Run actually wrote, so earlier uncommitted owner edits, read-only files touched by the owner, or edits from other runs no longer mix in. Completed, failed and cancelled Runs show a file-change card with per-file and per-run undo and redo, a conflict pre-check that blocks batch undo without touching any file when a later edit overlaps an Agent edit, merging of independent non-overlapping owner edits, and a "reject and undo" action that records an owner `audit.labeled` fail verdict and reverts the Run's non-conflicting files. Undo uses atomic file replacement so hard links never propagate writes outside the workspace, and unsupported snapshots (files over 32 MiB, symlinks) are reported explicitly rather than silently skipped.
+
+Three defects fixed through Clone AI's own gated repair lane are merged:
+- `run_tests` now runs pytest with the project's `.venv` interpreter when present (branch `rsi/auto-fix-20261223T0803`), instead of global `python3` that lacks project dependencies.
+- Editing `.md` documentation no longer triggers an unscoped workspace test run after every write (branch `rsi/auto-fix-20261223T0804`).
+- When a step carries an `Approved check`, the Worker is refused permission to edit test files so it cannot write its own weaker passing tests (branch `rsi/auto-fix-20261223T0812`).
+- `proposeSourceDelivery` defaults to the installed `Approved check: test` when one is configured (branch `rsi/auto-fix-20261223T0841`), instead of the prose placeholder `"Deliver the requested source edit."`.
+
+
+### 按运行记录文件变更、安全撤销/重做与经核验的源码交付
+
+原生 `write_file` 和 `edit_file` 在用户的真实工作区写入时，会把修改前后的文件内容记录到本地 Clone 数据目录（`file-history/changes.sqlite3`，避开 Worker 受保护路径）。每个 Run 在工作台中的差异固定为该 Run 实际写入的内容，不再混入运行前未提交的用户改动、仅被读取的笔记或其它 Run 的改动。已完成、失败和已取消的 Run 会展示文件改动卡片，支持按文件或按整次运行撤销与重做；若撤销目标与后续手工修改重叠，预检会阻止整批操作而不改动任何文件；互不重叠的独立手改会被保留合并。新增「驳回并撤销」动作，记录所有者的 `audit.labeled` 失败标注（进入误通过统计与失败轨迹）并撤销无冲突文件。撤销采用原子替换写入，不会通过硬链接改写外部文件；超出快照上限（如超过 32 MiB）或特殊文件会明确标注不可一键撤销，而不是悄悄漏掉。
+
+三个缺陷由 Clone AI 自己的带闸门修复通道产出并合入：
+- `run_tests` 在项目存在 `.venv` 时使用其解释器运行 pytest（分支 `rsi/auto-fix-20261223T0803`），不再使用缺少项目依赖的全局 `python3`。
+- 编辑 `.md` 文档不再在每次写入后触发全仓测试（分支 `rsi/auto-fix-20261223T0804`）。
+- `proposeSourceDelivery` 在已安装 `test` 检查时默认挂载 `Approved check: test`（分支 `rsi/auto-fix-20261223T0841`），不再使用 `"Deliver the requested source edit."` 纯文字占位标准。
+- 步骤带有 `Approved check` 时，Worker 修改测试文件会被直接拒绝，防止自己写一份更弱的测试让自己通过（分支 `rsi/auto-fix-20261223T0812`）。
+
+
 ### Closed-loop computer-use benchmark and opt-in interactive MCP tools for the Main Agent
 
 Added `benchmark/computer-use`, a closed-loop pixel computer-use benchmark

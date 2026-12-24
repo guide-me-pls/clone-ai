@@ -86,7 +86,7 @@ const SENSITIVE_BASENAMES = new Set([
 ]);
 const SENSITIVE_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".gpg", ".asc"]);
 
-function isSensitivePath(path: string): boolean {
+export function isSensitivePath(path: string): boolean {
   const base = basename(path).toLowerCase();
   if (SENSITIVE_BASENAMES.has(base)) return true;
   if (SENSITIVE_EXTENSIONS.has(extname(base))) return true;

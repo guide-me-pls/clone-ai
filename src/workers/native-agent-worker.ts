@@ -30,6 +30,7 @@ import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, R
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
+import type { FileWriteContext } from "../core/file-history.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
@@ -70,7 +71,7 @@ export interface NativeToolSpec {
   integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
   pathOf?: (input: Record<string, unknown>) => string | undefined;
-  run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number }) => Promise<{
+  run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number; history?: FileWriteContext }) => Promise<{
     output: string;
     /** Whether a file write actually changed content, if reported by the tool. 工具报告文件内容是否实际变化。 */
     changed?: boolean;
@@ -331,6 +332,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // 工作单还可以进一步收窄：可写准备步骤里的只读工单不得继承步骤的写工具，否则工单的风险
     // 等级就只是一个没有执行力的标签。
     const effectiveRisk = input.workOrder?.risk ?? input.step.risk;
+    const history = this.#config.dataDirectory && effectiveRisk === "reversible_write" && !input.workspaceWritable && !input.workspaceIsolation
+      ? { dataDirectory: this.#config.dataDirectory, runId: input.run.id, stepId: input.step.id, workOrderId: input.workOrder?.id }
+      : undefined;
     const stepAllows = (risk: NativeToolRisk): boolean => {
       if (effectiveRisk === "read_only") return risk === "read";
       if (effectiveRisk === "reversible_write") return risk === "read" || risk === "write";
@@ -457,7 +461,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         const result = await runAgentLoop({
           model: this.#config.createClient(),
           tools: offered.map((tool) => {
-            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, sourceRoot === undefined ? undefined : (input, outcome) => {
+            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
               sourceWriteOccurred = true;
               passingChecks.clear();
               if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
@@ -475,6 +479,17 @@ export class NativeAgentWorker implements RuntimeAdapter {
               run: async (input, context) => {
                 const result = await base(input, context);
                 if (result.isError === true) return result;
+                // Editing a non-code file (documentation, text, images) is not a
+                // code change, so automatic run_tests is skipped for it; writing a
+                // markdown file must not trigger an unscoped pytest run.
+                // 编辑非代码文件（文档、文本、图片）不是代码变更，因此跳过自动 run_tests；
+                // 写入 Markdown 文件不得触发全仓的 pytest。
+                const writtenPath = typeof input.path === "string" ? input.path : "";
+                if (/\.(md|markdown|txt|png|jpg|pdf)$/i.test(writtenPath)) {
+                  testsRunSinceWrite = true;
+                  testsPrompted = false;
+                  return result;
+                }
                 // The Kernel runs the workspace's tests itself after every
                 // successful write and hands the output back with the write
                 // result, so verification does not depend on the model
@@ -588,6 +603,24 @@ export class NativeAgentWorker implements RuntimeAdapter {
             }
             if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {
               return { behavior: "deny" as const, reason: `${path} is repair evidence and is read-only.` };
+            }
+            // While a named approved check grades the step, a write to a test file would let
+            // the worker weaken the very tests that decide whether the check passes. Refuse it
+            // only when the tool names a path, because `run_check` has no path and must stay allowed.
+            // 当已命名的批准检查为步骤评分时，写入测试文件会让 Worker 削弱决定检查是否通过的
+            // 测试本身。只有当工具点名了路径时才拒绝，因为 `run_check` 没有路径且必须保持放行。
+            if (checks !== undefined && checks.names.length > 0 && path !== undefined
+              && (tool.risk === "write" || tool.name === "write_file" || tool.name === "edit_file")) {
+              const target = resolve(workspace, scopedPath ?? path);
+              const relativeTarget = relative(sourceRoot ?? workspace, target);
+              const segments = relativeTarget.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+              const name = basename(target);
+              const isTestPath = segments.some((segment) => segment === "tests" || segment === "test")
+                || /^(?:test_[^/\\]+|[^/\\]+_test)\.py$/i.test(name)
+                || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name);
+              if (isTestPath) {
+                return { behavior: "deny" as const, reason: "Approved check is active: do not modify test files to make the check pass. Fix the production code instead." };
+              }
             }
             const decision = decideTool({
               risk: tool.risk,
@@ -774,6 +807,7 @@ function agentTool(
   produced: Map<string, { kind: "artifact" | "observation"; summary: string; locator: string }>,
   missingInputs: Set<string>,
   namedInputs: ReadonlySet<string>,
+  history: Omit<FileWriteContext, "toolCallId"> | undefined,
   sourceWrite?: (input: Record<string, unknown>, outcome: Awaited<ReturnType<NativeToolSpec["run"]>>) => void,
 ): AgentToolSpec {
   return {
@@ -781,8 +815,12 @@ function agentTool(
     description: tool.description,
     ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
     parallelSafe: tool.risk === "read",
-    run: async (input, { signal }) => {
-      const outcome = await tool.run({ name: tool.name, input }, { workspace, signal, ...(sourceWrite === undefined ? {} : { maxTextChars: 12_000 }) });
+    run: async (input, { signal, toolCallId }) => {
+      const outcome = await tool.run({ name: tool.name, input }, {
+        workspace, signal,
+        ...(history && tool.risk === "write" ? { history: { ...history, toolCallId } } : {}),
+        ...(sourceWrite === undefined ? {} : { maxTextChars: 12_000 }),
+      });
       if (outcome.isError !== true && tool.pathOf !== undefined) {
         const path = tool.pathOf(input);
         // A later successful read or write proves that an earlier absence no
