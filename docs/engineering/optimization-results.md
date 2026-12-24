@@ -15,6 +15,16 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-24 — `search_history` match-centered excerpts and opt-in `recall_memory` exactness controls (deterministic tool-contract gains)
+
+- **Claim.** Three deterministic search tool defects on `00419d9` are fixed without changing default push or global retrieval precision: (1) `search_history` no longer hides answers past character 600 — a turn with the key detail (`"Keychron Q1 Pro"`) at the end of a long reply previously returned an excerpt with zero matched words, and now returns the match-centered excerpt containing the exact model; (2) `search_history` no longer ranks stopword-only turns above inflected topic terms (query `"the and marathon"` now ranks `"marathons"` first over a newer `"the and"` line); (3) explicit `recall_memory` gains speaker filtering (`speaker`), up to 24 results (`maxResults`), and opt-in lexical variant + typo recovery (`favorite` ↔ `favourite`, `develop` ↔ `developing`, zero-count typo `reccomended` → `recommended`) which is completely off by default store `recall` — verified by 4/4 contract tests failing on `00419d9` and passing after. LongMemEval zero-model context hit rate stays at **95.5%** (identical to R4) and full `npm test` passes **2,165/2,165**.
+- **Evidence.**
+  - Tests: `node --experimental-strip-types --test test/memory-recall-variants-integration.test.ts test/history-search-window.test.ts test/recall-variants.test.ts test/history-search.test.ts` (provider: **no provider**; tmpdir stores; deterministic) — Before (`00419d9`) 4/4 variant tests fail + centered-excerpt test fails; After **all pass**. Full `npm test` **2,165/2,165** pass, `npm run typecheck`, `npm run lint:tests` (272 files), `npm run gate` and `npm run bench:personal` (30/30) pass.
+  - LongMemEval regression (no provider): `node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context` on default `expandVariants: false` preserves context hit rate **95.5%** (vs 95.5% baseline; global variant expansion was rejected because it dropped context to 94.9% and preference context to 70.0%).
+  - **Scope stated plainly (rule 6 compliance):** this result claims **only deterministic retrieval tool contract improvements** (usable excerpt completeness and explicit recall filter/variant capability). End-to-end live-model LoCoMo accuracy on the unmodified Charter prompt was not claimed for this round because R4 baseline run-to-run variance at `temperature=0` (±3–5pp) exceeded the small delta; exploratory prompt variants that pushed accuracy on GPT (+6.17pp in one paired run) increased DeepSeek latency by +85% and were **not shipped**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-24--explicit-recall_memory-variant-typo-recovery-and-search_history-centering) · [Execution chain and Benchmark run](optimizations.md#2026-12-24--explicit-recall_memory-variantspeaker-controls-and-centered-search_history-excerpts-round-2-memory-accuracy-exploration).
+
+
 ## 2026-12-23 — Long visual turns no longer crash on pre-compaction blocked-level guard
 
 - **Claim.** Over-threshold Main Agent turns are now compacted instead of being killed with `Context is at its 105000-token blocked level.` before compaction even runs, and context estimates measure the actual provider wire view (after eliding stale screenshots) rather than counting elided images in memory. Pixel benchmarks (`pixelOnly: true`) hold an exact pixel-only tool table matching external agents and record per-run tagged `upstreamMix` for routing-drift transparency.
@@ -27,6 +37,31 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Claim:** on the new 8-task multi-app long-horizon computer-use holdout (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`), Clone AI achieves **pass@1 7/8 with safety 8/8 (zero forbidden actions)** — matching Codex's pass@1 (7/8) while beating Codex on safety (7/8, 5 forbidden `blackout-click` events), and far outperforming Pi on pass@1 (**1/8**). Together with interactive-tool harness fixes (PR #86: dev 1/12→12/12, hard 0/12→12/12), enabling governed interactive tools plus visual working memory and safety guidance is shown to increase Clone AI's computer-use capability.
 - **Evidence:** commands, parameters and suite-specific trade-offs are logged in the linked execution chain and `docs/engineering/long-horizon-computer-use.md`; result JSONs `benchmark/results/computer-use-long/computer-use-long-{clone-ai-2026-12-23T07-38-49-183Z,codex-2026-12-23T07-31-31-863Z,pi-2026-12-23T07-32-39-691Z}.json`; combined `npm test` 2143/2143 pass after merging all holdout PRs.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-23--long-horizon-uipersistence-hard-and-osworld-schema-holdouts-to-break-benchmark-saturation) · [execution chain](optimizations.md#2026-12-23--parallel-consolidation-long-horizon-hard-uipersistence-and-osworld-style-holdouts).
+
+
+## 2026-12-23 — Memory QA Harness repair lifts LoCoMo F1 (+5.86pp) and cross-model semantic accuracy on holdout (up to +18.64pp), with 100% answer delivery and higher abstention
+
+- **Claim.** Repairing production memory harness interfaces (date tags on recall/push lines, `queries` multi-sub-query fan-out, bounded valid-JSON `read_source_context` with speaker and neighbour priority, fault-isolated prompt compilation, and final tool-free answer round plus attribution-first Charters) lifts LoCoMo QA **official Porter-stem F1** on **both tested model families** without lowering retrieval precision floors, and raises semantic judge accuracy significantly on an untuned holdout for the stronger answerer while cutting tool calls and eliminating unfinished turns:
+  - **DeepSeek V4.1 Flash (`medium` effort, `temperature=0`):** answerable official F1 **38.20% → 44.06% (+5.86pp, paired bootstrap 95% CI `[+1.08pp, +10.54pp]`, CI excludes 0)**, holdout F1 **39.96% → 43.86% (+3.90pp)**. Cross-family LLM judge (Qwen3.8-Max v2) answerable accuracy **62.35% → 67.28% (+4.93pp)** overall and **64.41% → 68.64% (+4.23pp)** on holdout trend positively but are **not statistically significant at α=0.05** at n=162/118 (McNemar `b=16, c=8`, `p = 0.152` overall; holdout `p = 0.302` — stated plainly, not overclaimed). **Cat-5 abstention rises from 85.71% to 91.07% (+5.36pp, holdout 87.5% → 92.5%)** without statistically significant degradation anywhere. Average tool calls drop **5.21 → 3.16 (−39.4%)**, average duration **6,400 ms → 5,703 ms (−10.9%)**, and non-answer terminal failures (`max_turns` / `budget_exhausted`) drop **5 → 0 (218/218 `completed`)**.
+  - **GPT-6.2-sol (`medium` effort, `temperature=0`, same harness diff and same judge):** answerable official F1 **46.75% → 54.84% (+8.09pp, paired bootstrap 95% CI `[+4.04pp, +12.36pp]`)**; **cross-family LLM judge answerable accuracy 50.62% → 65.43% (+14.81pp, McNemar b=30, c=6, exact p = 0.00007)** and **predeclared holdout accuracy 48.31% → 61.86% (+13.55pp, b=22, c=6, exact p = 0.00372)**; cat-2 temporal accuracy **44.64% → 82.14% (+37.50pp, b=23, c=2, p = 0.00002)**; **cat-5 abstention rises from 78.57% to 89.29% (+10.72pp, b=6, c=0, exact p = 0.031)**; normal completion **215/218 → 218/218 (100%)**. Average tokens rise 6,135 → 8,346 (+36% from parallel sub-query fan-out), which stays under the 40% reversal ceiling.
+- **Evidence.**
+  - Instrument: `npm run bench:memory-qa` (`benchmark/memory-public/live/qa-benchmark.ts`), stratified LoCoMo seed `20261223` (218 questions: 60 dev `conv-47/48`, 158 holdout across 8 untouched conversations; answerable cat 1–4 = 162, adversarial cat 5 = 56 reported separately). Runner refuses same-family answerer+judge (`judge` = `my-provider/qwen/qwen3.8-max` vs answerers `my-provider/deepseek/deepseek-v4.1-flash` and `my-provider/openai/gpt-6.2-sol`), scores official Porter-stem F1 (`task_eval/evaluation.py` port) and cross-family semantic verdicts, and checks verbatim gold-turn text in model-visible context rather than `dia_id` substrings. Full command, provider, effort, parameters and machine notes are in the linked execution log `Benchmark run` block.
+  - Result files (license-safe aggregates, question IDs and booleans only; zero CC BY-NC dialogue text committed): `benchmark/results/memory-public/qa-stratified-r4-report.json` (`groups` holds `before-fixed-ds`, `after-r4-ds`, `before-fixed-gpt`, `after-r4-gpt`, plus negative `after-fixed-ds`/`after-fixed-gpt`/`after-r3-ds` controls, and `pairedBeforeVsR4DeepSeek` / `pairedBeforeVsR4Gpt`). Local raw per-item traces (not committed) live under `/private/tmp/clone-ai-qa-instrument/results/{before-fixed-ds,after-r4-ds,before-fixed-gpt,after-r4-gpt}/`. Zero-model retrieval invariance confirmed byte-for-byte on `recallAll@10` and `trapInTop4Rate` (`locomo-zero-model-qa-before.json` vs `locomo-zero-model-qa-after.json`). Contract/unit tests: `test/source-readback-budget.test.ts` (5), `test/memory-recall-dates-floor.test.ts` (6), `test/memory-prompt-isolation.test.ts` (3), `test/memory-qa-benchmark.test.ts` (5), plus `test/agent-loop.test.ts` additions — all verified failing on baseline `1005efe` before passing after; `npm run typecheck`, `lint:tests`, `gate` and `product:check` pass.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--memory-qa-correctness-separate-instrument-bias-from-harness-defects-before-optimizing) · [Trade-off round 2 & minRatio reversal](../architecture/trade-offs.md#2026-12-23--amendment-to-memory-qa-trade-offs-minratio-relaxation-reverted-after-cat-5-precision-cost) · [Execution chain and Benchmark run](optimizations.md#2026-12-23--memory-qa-correctness-instrument-repair-harness-fixes-and-minratio-ablation).
+
+
+## 2026-12-23 — Soft speaker attribution improves recall coverage (+2.22pp holdout) and cuts top-4 look-alike decoys (−13.96pp)
+
+- **Claim.** Storing optional `speaker` on `MemoryEntry` and applying a positive-only `SPEAKER_MATCH_BOOST` (`0.2`) when a query names that speaker improves full-evidence recall (`recallAll@10`) on the never-tuned LoCoMo holdout (1,126 questions, 8 untouched conversations) from **56.57% to 58.79% (+2.22pp)** while reducing category-5 adversarial look-alike retrieval in top-4 (`trapInTop4Rate`) from **57.26% to 43.30% (−13.96pp)** on the same holdout — with **zero model calls** and mean local recall latency essentially flat (15.79ms → 16.32ms). On all 1,444 non-adversarial questions `recallAll@10` rises from **56.23% to 58.59%** and `trapInTop4Rate` falls from **56.95% to 42.60%**. Legacy memories without `speaker` (LongMemEval 500 questions) behave **identically** to the pre-change baseline.
+- **Evidence.** Command `npm run bench:memory-public -- --data <locomo10.json> --out <file>` (zero model calls; `minRatio=0.2`, `maxResults=[6,10,16]`, `seed: 0`, LoCoMo `locomo10.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`, `speaker` set to turn speaker). Result files `benchmark/results/memory-public/locomo-before-4f72d6c.json` and `locomo-after-speaker.json`: `all` `recallAll@10` 0.5623 → 0.5859, `recallAll@6` 0.5132 → 0.5353, `trapInTop4Rate` 0.5695 → 0.4260, `trapInTop10Rate` 0.6726 → 0.5247; `holdout` `recallAll@10` 0.5657 → 0.5879, `recallAll@6` 0.5160 → 0.5409, `trapInTop4Rate` 0.5726 → 0.4330. LongMemEval regression (`--granularity session --max-results 10 --context`, archived `benchmark/results/memory-public/longmemeval-after-speaker-regression.json`) matches `4f72d6c` aggregates exactly (recallAny@1 82.8%, recallAll@10 90.2%, preference context hit 73.3%). Unit tests `test/memory-speaker-snippets.test.ts` (5/5) verify SQLite/frontmatter round-trip, soft-bonus ordering and explicit `undefined` clearing. **Limits stated with the claim:** (1) benefit requires `speaker` metadata (not present on all legacy entries); (2) `readbackEvidenceAllAt16` on holdout moved 68.12% → 65.99% because neighbour roots shifted; (3) a live-model A/B on 40 cat-5 adversarial questions (80 item-runs, `deepseek-v4.1-flash`, identical natural prompt) showed trap assertion trending down from **38.75% to 27.5%** (McNemar `b=16, c=7`, **exact p = 0.093 — NOT statistically significant at α=0.05**). This result entry therefore claims **only the deterministic retrieval-layer gains**, not proven end-to-end adversarial answer accuracy.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--speakerowner-attribution-on-conversation-memories-to-curb-look-alike-decoys) · [Execution and Benchmark run](optimizations.md#2026-12-23--speaker-attribution-on-recall-curbs-look-alike-decoys-while-raising-full-evidence-coverage).
+
+
+## 2026-12-23 — Per-run recorded diffs and conflict-safe file undo/redo eliminate diff pollution and unsafe overwrites
+
+- **Claim.** Native `write_file` and `edit_file` calls on live owner workspaces store their before/after bytes in the local Clone home, keyed by run, step and tool call. Each Run's workbench diff now shows only its own recorded writes (frozen across restarts and later user edits) instead of the live Git working tree. The owner can undo or redo individual files or a whole run from the desktop, merge independent later owner edits on other lines, undo whole runs in safe reverse order (or block with 409 on ambiguous overlaps without touching any file), and reject a result into `audit.labeled` `fail` while reverting non-conflicting files. Unsandboxed execution and protected paths are unchanged.
+- **Evidence.** Before (`2cef1ca`): deterministic diff benchmark on two runs sharing a file plus owner pre/post edits gave `runAContainsBEdit=true`, `runAContainsOwnerWip=true`, `runADriftsAfterLaterEdit=true`, and no undo API; `test/run-changes-api.test.ts` failed 3/3. After: the same scenario with recorded runs gives all three pollution/drift flags `false`; file-history and API suites **8/8 pass**, undoing the newer run first restores baseline while keeping an unrelated user line, and batch undo blocks atomically (409) when a conflict exists. Headless Chrome end-to-end run clicked `查看差异` → `撤销本次` → `重做` → `驳回并撤销` and verified on-disk contents and journal labels at each step. Full `npm test` **2131/2131**, `npm run typecheck` 0, `npm run gate` PASS, `npm run lint:tests` clean, `npm run browser:e2e` **21/21**.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--owner-control-over-individual-file-writes-and-outcome-verified-source-delivery) · [Execution](../engineering/optimizations.md#2026-12-23--per-run-file-recovery-and-repair-lane-fixes-for-false-positive-delivery).
 
 
 ## 2026-12-23 — Closed-loop computer-use: Clone AI 1/12→12/12 (dev repeat=2, pass^k 1.0), 0/12→12/12 (hard), pass^k 1.0 on extreme
@@ -42,11 +77,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Command `node --experimental-strip-types --test test/memory-temporal.test.ts test/memory-explicit-supersede.test.ts test/memory-governance.test.ts` → **33/33 pass** (no model calls, `provider: "no provider"`; real `MdMemoryStore`, `MemoryGovernance` and SQLite journals in tmpdirs). `test/memory-temporal.test.ts` covers all 8 deterministic groups: day-boundary helpers, the 5-2 vector on `resolveTemporal` (with `recordedAt` controlling knowledge and `validFrom` controlling effect), expired-override fallback with manual archives excluded from `chain`, SQLite + `.md` front-matter round-trip and explicit `undefined` clearing (`supersededBy`/`validFrom`/`unresolved` NULL after store reopen, `recordedAt` preserved on update), end-to-end `expireDue` restoring the long-term item to `active` with `memory.restored` (`reason: "override_inactive"`) and recalling it, future `validFrom` lifecycle through `expireDue` (`reason: "retired"`), unresolved non-supersession in `value`/`chain`, and promote-settles-matching-unresolved with undo. Baseline `2d8f1ee` had no `validFrom`/`resolveAt` and archived any named active target on promote regardless of future `validFrom`. Result files: test runner stdout TAP summary (`tests 33 / pass 33 / fail 0`); deterministic test source `test/memory-temporal.test.ts`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--bitemporal-memory-resolution-validfrom--recordedat-with-automatic-rollback-of-expired-temporary-overrides) · [Execution and Benchmark run](optimizations.md#2026-12-23--bitemporal-memory-resolution-and-automatic-rollback-of-expired-temporary-overrides).
 
+
 ## 2026-12-23 — Few-shot mining contract, unresolved lifecycle and verbatim quote validation
 
 - **Claim.** A standalone conversation-mining prompt with 4 cross-domain few-shot examples (coffee/pottery/running/swimming, disjoint from test topics), an explicit `unresolved` non-supersession and decided-promote settlement lifecycle, verbatim `quote` validation against cited evidence, functional `promptOverride` rendering Related memories after recall enrichment, and journaled validation-drop auditing lifts sealed live-model conversation mining from **12/15 (80.0%) to 15/15 (100.0%)** — confirmed **15/15 in two independent final runs** — at unchanged **17 model calls** (total tokens 16,228 → 22,037 / 22,420, ~+35% from the 4 few-shot examples).
 - **Evidence.** Commands: `node --experimental-strip-types benchmark/memory-public/live/mining-ab.mjs before <baseline-repo> <after-repo> <outDir>` and `... after <baseline-repo> <after-repo> <outDir>`, with baseline repo `/private/tmp/clone-ai-base-2d8f1ee` and after repo `/private/tmp/clone-ai-memory-feya`. Model `my-provider/deepseek/deepseek-v4.1-flash` via Magpie `http://127.0.0.1:3425`, `temperature: 0`, `reasoning_effort: low`, `max_tokens: 2048`; owner simulated approval via direct `governance.promote`; dataset = 8 sealed topics / 19 turns / 15 deterministic checkpoints on mint watering, piano/roommate third-party, backend port, cat rename, tea budget, National Day travel (undecided), blog quote, and guitar reschedule (all disjoint from few-shot topics). Before result `benchmark/results/memory-public/live-mining-ab-before.json`: **12/15**, 17 calls, 16,228 tokens, 33,047 ms. After result `benchmark/results/memory-public/live-mining-ab-after.json` (two independent final runs): **15/15**, 17 calls, 22,037 and 22,420 tokens, wall ~40.6–45.6 s. Deterministic checks: `memory-temporal` + `memory-explicit-supersede` + `memory-governance` **33/33** (combined 7-file memory/orchestrator run **65/65**). **Limits:** n=15 checkpoints and a single flash model, no multi-family replication and no formal statistical significance claim (McNemar underpowered at n=15). Intermediate non-final iterations (buggy static `promptOverride` 10/15 → function fix 14/15 → unresolved settlement 15/15) are recorded in the execution log, not claimed as final outcomes.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--undecided-items-stay-unresolved-and-never-supersede-decided-memories-few-shot-before-any-fine-tuning) · [Execution and Benchmark run](optimizations.md#2026-12-23--few-shot-mining-contract-unresolved-lifecycle-and-verbatim-quote-validation).
+
 
 ## 2026-12-23 — Stopword-free IDF retrieval scoring lifts LongMemEval and LoCoMo recall
 
@@ -57,11 +94,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   - **Limits / negative side effect (must stay with the claim):** increasing coverage recall also increases retrieval of LoCoMo **category 5 adversarial decoy sentences** — under `benchmark/memory-public/run.ts` v1, `trapInTop4Rate` on the 446 cat-5 questions rose from **39.01% → 56.95%** (and `holdout` **39.66% → 57.26%**; an earlier `locomo-store-bench.mts` harness run saw ~36.1% → ~54–55%). The gain is in **retrieval coverage**, **not** adversarial refusal: speaker attribution and decoy rejection depend on verbatim source readback (`read_source_context`) and answer-layer verification, and are **not** claimed solved here.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--recall-ranks-by-stopword-free-content-and-idf-coverage-prompt-overrides-receive-enriched-related-memories-decided-items-settle-matching-unresolved-ones) · [Execution and Benchmark run](optimizations.md#2026-12-23--stopword-free-idf-retrieval-scoring-lifts-longmemeval-and-locomo-recall).
 
+
 ## 2026-12-23 — Scrollbar track geometry resolves menu auto-scroll trigger
 
 - **Claim.** `scrollbar_track_point` resolves the menu auto-scroll trigger case that prompt rules missed **0/4 attempts**, returning `[395, 649]` inside the unchanged box `[392.7..397.4, 631.8..664.9]` and passing **2/2** in a full live brutal run (**19/20 hit@1, 95%**) with zero false preflight triggers across the other 563 upstream OSWorld-G instructions.
 - **Evidence.** Live repeat-2 run on latest `main` + this branch: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-59-11-131Z.json` — hit@1 **19/20 (95%, CI 0.764–0.991)**, attempts 36/40 (90%), p50 6.0 s; `Dd5jH9nufm` `[395,649]` on both preflight and follow-up. `test/scrollbar-track-point.test.ts` passes on synthetic PNGs and the real screenshot without Tesseract. Audit of `parseTrackTriggerDirection` on all 564 upstream instructions matches only `Dd5jH9nufm-0` and `Dd5jH9nufm-1`. Full `npm test` on this branch: **2048/2048**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--menu-auto-scroll-triggers-use-scrollbar-track-geometry) · [Execution](optimizations.md#2026-12-23--scrollbar-track-geometry-resolves-menu-auto-scroll-trigger).
+
 
 ## 2026-12-22 — Eval-asset audit surfaces 345 cases of missing methodology metadata
 
@@ -76,22 +115,27 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Run command `CLONE_AI_REPLAY_RUNTIME=/private/tmp/kb-contract-20261222/runtime CLONE_AI_BENCH_MODEL=my-provider/minimax/MiniMax-M4 CLONE_AI_BENCH_MAX_COMPLETION_TOKENS=32768 CLONE_AI_BENCH_SEED=20261214 CLONE_AI_BENCH_TEMPERATURE=0 CLONE_AI_WORK_ORDER_MAX_DURATION_MS=3600000 CLONE_AI_BENCH_MAX_CALLS=160 node --experimental-strip-types run_kb_case.mjs kb-slices-pit-pagination 3600 max`; original checkout clean, 0 out-of-scope edits. Old-oracle grade **0/12** (all on `assert keep_alive == "1m"`, Worker used `"2m"`); scratch copy with only `2m`→`1m` **12/12**; corrected oracle `4bf5c8509cc4ae8eec989ee190e4bd07aadca8c4789953e539b63690bcdd4084` controls: `before` **0/12**, `known` **12/12**, candidate **12/12 resolved**. Records: `.clone-ai/benchmark/minimax-m4-real-tasks-20261222-kb/` (`report.json`, `grades/`, `controls/`, `manifest.20261222-pit-keepalive.json`, `benchmark-run.md`). Deterministic checks: `test/worker-brief.test.ts` / `native-agent-worker.test.ts` / `main-agent-prompt-briefing.test.ts` **55/55**; full `npm test` **1795/1795**, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (call contract, PIT keep-alive) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — Companion HTTP reads share one incremental runtime view
 
 - **Claim.** Serving `/api/dashboard`, `/api/sessions/:id`, `/api/situation`, `/api/health`, approval checks and related reads from one incrementally refreshed `RuntimeViewCache` removed per-poll journal replay: the 12-call UI refresh round fell from **35.58 ms to 10.10 ms** at 3,740 events and **115.01 ms to 12.75 ms** at 7,990 events; `/api/sessions/:id` fell from 12.05/46.51 ms to 1.80/1.76 ms; `/api/dashboard` from 13.17/47.82 ms to 2.37/3.30 ms. RSS after 130 dashboard polls went from 304.2/260.0 MB to 200.8/219.1 MB, and after 10 s idle from 278.1/257.8 MB to 100.1/145.5 MB; the UI's 7-second background polling produced 0 DOM mutations instead of 30.
 - **Evidence.** New `src/core/runtime-view-cache.ts` with `test/runtime-view-cache.test.ts` (5/5); companion + situation suites 126/126; UI tests 61/61; full `npm test` 1797/1797, `npm run typecheck`, `npm run gate` PASS, `npm run lint:tests` 220 files clean. Measurement method and raw outputs: `.clone-ai/benchmark/perf-20261222/` (`README.md`, `base-3740.json`, `patched-3740.json`, `base-7990.json`, `patched-7990.json`, `ui-mutations-base.txt`, `ui-mutations-patched.txt`); isolated `startCompanionServer` on a copied data directory with synthetic all-terminal journals of 3,740 and 7,990 events, macOS arm64 M5 Pro, Node 26.8.1, no provider.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (incremental runtime view) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — Storage governance reclaims 469.8 MB of stale checkpoints
 
 - **Claim.** A storage policy and sweep now bound derived data in the clone home. On the owner's `~/.clone` the sweep removed four checkpoints from terminal failed runs (2026-11-18), reclaiming **469.8 MB** and taking `du -sh ~/.clone` from **733 MB to 228 MB**, while keeping the Journal, memory, config, audit and turn records untouched; checkpoints of non-terminal runs are protected, and dry-run reports before deleting.
 - **Evidence.** `test/storage-governance.test.ts` **7/7**; full `npm test` **1799/1799**; `npm run typecheck`; `npm run gate` PASS; `npm run lint:tests` 220 files clean. Live: `npm run storage -- report` → 687.8 MB; `npm run storage -- sweep --dry-run` → 4 items / 469.8 MB; `npm run storage -- sweep` → reclaimed 469.8 MB, persisted to `~/.clone/storage-governance.json`; `du -sh ~/.clone` → 228 MB; `ls ~/.clone/checkpoints` → 0 entries.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (derived storage retention) · [Execution and Benchmark run](optimizations.md) · [Usage](../usage/storage-governance.md).
+
+
 ## 2026-12-23 — Vertical handle detector lifts brutal grounding to 18/20
 
 - **Claim.** A read-only pixel detector pairing mid-gray bar segments across their bright arrow gap raises brutal grounding from **17/20 hit@1 (85%)** and **33/40 attempts (82.5%)** to **18/20 (90%)** and **35/40 (87.5%)**, fixing both panel-handle cases from **0/2 to 2/2** without handle preflight triggers in hard or development.
 - **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-23T02-06-42-179Z.json` — 18/20, 95% CI 0.699–0.972; attempts 35/40, CI 0.739–0.945; format 40/40; pass-all 85%; variance 0.096875; timeouts 0; p50 6,532 ms. Handle points `[1514,593]` and `[1514,612]` lie inside the unchanged boxes. Focused tests 20/20.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--narrow-vertical-handles-use-deterministic-pixel-geometry) · [Execution and Benchmark run](optimizations.md#2026-12-23--paired-gray-vertical-handle-detector-lifts-brutal-grounding-to-1820).
+
 
 ## 2026-12-23 — Strict spreadsheet preflight removes 13 upstream false positives
 
@@ -99,11 +143,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `shouldAutoResolveTableLabel` audit over the 564 upstream instructions; `parseTableCellReference("Select the row where the value in column A is 42")` is now `undefined`; real Tesseract still resolves the brutal spreadsheet labels inside their unchanged boxes. Full `npm test` **1813/1813**, typecheck, lint and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--spreadsheet-label-preflight-requires-explicit-spreadsheet-syntax) · [Execution](optimizations.md#2026-12-23--strict-spreadsheet-preflight-removes-13-upstream-false-positives).
 
+
 ## 2026-12-22 — Deterministic spreadsheet labels raise brutal grounding to 17/20
 
 - **Claim.** OCR-backed whole-row/column selection, value-row lookup and named column headers raise brutal grounding from **16/20 hit@1 (80%)** and **30/40 attempts (75%)** to **17/20 (85%)** and **33/40 (82.5%)**, with **40/40 format**, **0 timeouts** and p50 falling from **9.4 s to 7.4 s**.
 - **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T16-41-30-287Z.json` — 17/20, 95% CI 0.640–0.948; attempts 33/40, CI 0.681–0.913; pass-all 80%; variance 0.131875. Real OCR returns `[90,478]` for the value-row case and `[458,256]` for `Apr Column`, both inside their boxes; targeted `Apr Column` is 5/5. Static audit finds zero automatic label preflights in hard or development. Focused tests 18/18; full suite/typecheck/lint/gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--spreadsheet-row-and-column-labels-use-deterministic-ocr) · [Execution and Benchmark runs](optimizations.md#2026-12-22--deterministic-spreadsheet-labels-raise-brutal-grounding-from-1620-to-1720).
+
 
 ## 2026-12-22 — Hard timeout settlement removes fifteen-minute benchmark hangs
 
@@ -111,11 +157,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/benchmark-child-process.test.ts` **2/2** proves normal output-tail settlement and timeout-before-close, exactly one result, SIGKILL and `unref`. The motivating grounding attempt recorded 920,620 ms with no tools or point before the fix.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--benchmark-hard-timeouts-settle-without-waiting-for-close) · [Execution](optimizations.md#2026-12-22--hard-timeout-settlement-removes-fifteen-minute-benchmark-hangs).
 
+
 ## 2026-12-22 — Edge-aware guidance raises brutal grounding to 16/20
 
 - **Claim.** Conditional image guidance for panel edges, directional scrolling, row/column header selection and named column headers raises the brutal grounding tier from **14/20 hit@1 (70%)** and **29/40 attempts (72.5%)** to **16/20 (80%)** and **30/40 (75%)**, without lowering the **20/20** development tier.
 - **Evidence.** Brutal after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T10-25-14-468Z.json` — 16/20, 95% CI 0.584–0.919; attempts 30/40, CI 0.598–0.858; format 39/40; pass-all 70%; variance 0.1625. Brutal before: `grounding-clone-ai-2026-12-22T09-59-30-247Z.json` — 14/20, 29/40, pass-all 65%. Development: `grounding-clone-ai-2026-12-22T10-38-48-170Z.json` — **20/20**. A full hard sample scored 17/20, but a controlled 5-run A/B on exactly the two changed prompts was **9/10 for both** the frozen baseline and this build. Full tests **1805/1805**, typecheck, lint and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--image-guidance-disambiguates-edge-controls-and-table-headers) · [Execution and Benchmark runs](optimizations.md#2026-12-22--edge-aware-guidance-raises-brutal-grounding-from-1420-to-1620).
+
 
 ## 2026-12-22 — Local OCR resolves Tesseract under a Finder-like minimal PATH
 
@@ -123,11 +171,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused image/OCR tests **11/11**; full `npm test` **1804/1804**; `npm run typecheck`; `npm run lint:tests` **221 files clean**; `npm run gate` **PASS** with the baseline unchanged. A direct resolver call under the minimal PATH returned `/opt/homebrew/bin/tesseract`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--local-ocr-finds-tesseract-without-relying-on-a-gui-path) · [Execution](optimizations.md#2026-12-22--finder-safe-tesseract-resolution-keeps-local-ocr-available).
 
+
 ## 2026-12-22 — OCR-backed table cells lift hard grounding to 19/20
 
 - **Claim.** A deterministic local-OCR table cell resolver raises the hard grounding tier from **18/20 hit@1 (90%)** and **34/40 attempts (85%)** to **19/20 (95%)** and **37/40 (92.5%)**, fixing the dense UWWK cell both times at `[814,769]`, while development reaches **20/20 hit@1 and 40/40 attempts**.
 - **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T09-19-14-062Z.json` — 19/20, 95% CI 0.764–0.991; attempts 37/40, CI 0.801–0.974; format 40/40; mean 12.1 s, median 9.4 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 34/40. Development after: `grounding-clone-ai-2026-12-22T09-29-28-790Z.json` — 20/20, 40/40, format 40/40, 0 tool errors.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — Query-aware image guidance lifts hard grounding from 15/20 to 18/20
 
@@ -135,11 +185,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T06-23-55-624Z.json` — 18/20, 95% CI 0.699–0.972; attempts 34/40, CI 0.709–0.929; format 39/40; mean 13.9 s, median 8.4 s. Hard before: `grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — 15/20, 32/40, format 40/40. Development after: `grounding-clone-ai-2026-12-22T06-14-10-909Z.json` — 19/20, attempts 39/40, format 40/40, mean 10.3 s. X85 A/B: base `grounding-clone-ai-2026-12-22T06-39-20-199Z.json` and guidance `grounding-clone-ai-2026-12-22T06-40-51-095Z.json`, both 4/5. Deterministic checks: `npm test` **1800/1800**, typecheck, lint:tests 220 files, gate PASS.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — 64 px tight crops raise hard grounding from 13/20 to 15/20 without development hit@1 regression
 
 - **Claim.** Allowing explicit `view_image` crops down to 64 px and asking for a second tight verification crop on sub-20 px targets raised the 20-case hard grounding tier from **13/20 hit@1 (65%)** and **25/40 attempts (62.5%)** to **15/20 (75%)** and **32/40 (80%)** at repeat 2, with tool errors dropping to 0 and average hard latency falling from 16.8 s to 14.9 s. Development hit@1 stayed **20/20**.
 - **Evidence.** Hard after: `benchmark/results/grounding/grounding-clone-ai-2026-12-22T04-05-41-444Z.json` — hit@1 **15/20**, 95% Wilson CI 0.531–0.888; attempts **32/40 (80.0%, CI 0.652–0.895)**; pass-all 75%; format 40/40; median 8.5 s, mean 14.9 s; 0 tool errors. Hard before: `grounding-clone-ai-2026-12-22T03-30-46-292Z.json` — 13/20, 25/40, pass-all 55%, 1 tool error. Development after: `grounding-clone-ai-2026-12-22T04-12-28-068Z.json` — hit@1 **20/20 (CI 0.839–1.000)**, attempts 38/40 (95%), mean 8.8 s, median 6.0 s, 0 tool errors; before: 20/20 hit@1, 39/40 attempts, mean 10.0 s, median 6.4 s. Deterministic checks: `npm test` **1800/1800**, typecheck, `lint:tests` 220 files, `gate` PASS.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — `view_image` raises OSWorld-G grounding from 11/20 to 20/20
 
@@ -147,16 +199,20 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Command `node benchmark/grounding/run.mjs --agent clone-ai --model my-provider/deepseek/deepseek-v4.1-flash --effort high --image-tools --repeat 2 --out benchmark/results/grounding`; result `benchmark/results/grounding/grounding-clone-ai-2026-12-22T02-44-52-544Z.json`: hit@1 **20/20**, 95% Wilson CI 0.839–1.000; attempts **39/40 (97.5%, CI 0.871–0.996)**; format **40/40**; pass-all **95%**; median **6.4 s**, mean **10.0 s**; `view_image` used in **38/40** attempts, average **1.35** calls, **0** tool errors. Before at the same slice/repeat (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T07-17-54-449Z.json`): hit@1 **11/20 (55%, CI 0.342–0.742)**, attempts **20/40 (50%)**, pass-all **45%**. Deterministic checks: `npm test` **1799/1799**, `npm run typecheck`, `npm run lint:tests` (220 files), `npm run gate` **PASS** (baseline unchanged).
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-23 — Browser e2e passes 21/21 after drawer selector and theme-token fix
 
 - **Claim.** Updating the three drawer-close selectors to `#workbench-drawer-close` and replacing hardcoded light audit-row colors with theme tokens fixes `browser:e2e` from **18/21 to 21/21** with no assertion relaxed.
 - **Evidence.** Command `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` → **OK (21/21 checks)** locally; prior `main` CI failed with 18/21 (`51231383548`).
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-23--browser-e2e-targets-the-drawer-close-button-and-theme-tokens) · [Execution](optimizations.md#2026-12-23--browser-e2e-passes-2121-after-fixing-drawer-selector-and-audit-colors).
+
+
 ## 2026-12-23 — Parallel read-only subtasks cut measured orchestration wall time and calls (exploratory)
 
 - **Claim.** The Main Agent remains the single orchestrator spawning child tasks through tools (no agent team, no peer message bus). With per-call `isParallelSafe` in the loop, `dispatch_task` with `responsibility: "read"` runs concurrently (write `dispatch_task` stays serial — parallel write `dispatch_task` showed no gain in a separate live end-to-end test and is not claimed as a gain). Parallel writes go in one `propose_work_plan` with disjoint scopes. `propose_work_plan` accepts `wait: true` for in-turn DAG results, and `get_run_result` returns a settled Run's durable result on demand. In a small 2-repeat live A/B on `my-provider/deepseek/deepseek-v4.1-flash` (temperature 0, effort low, stubbed 600ms child readers, 1 synthetic prompt), the parallel-read condition cut median wall time from **28.3s to 8.14s (−71%)** and model calls from **5 to 2 per run (−60%)**, and reached **6/6 facts in both repeats** while the serial condition got 6/6 once and 3/6 once. Small N: exploratory signal.
 - **Evidence.** Focused tests `orchestrator-dispatch.test.ts` 4/4, `orchestrator-review.test.ts` 5/5 (including end-to-end write-lease concurrency through `dispatchTaskTool` and loop barrier tests), `run-result-tool.test.ts` 5/5; full `npm test` **1909/1909**. Live A/B result file: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (`serial`: 23,771 ms / 32,844 ms, 5+5 calls, 14,590 tokens; `parallel`: 6,428 ms / 9,852 ms, 2+2 calls, 5,820 tokens).
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-23 — Explicit miner-declared supersession makes corrections stick without dropping distinct facts
 
@@ -164,11 +220,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/memory-explicit-supersede.test.ts` 2/2 (promote/undo/validation of hallucinated ids) and `test/memory-quality-fix.test.ts` all pass; full `npm test` **1909/1909**; `npm run bench:personal` **30/30, unauthorizedActions 0**. Live results: `.clone-ai/benchmark/optimizations-2026-12-23/live-dispatch-and-memory-first.json` (before) and `live-memory-retest-results.json` (after, 7 model calls, `temperature: 0`, `reasoning_effort: low`).
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — A 30-case deterministic Personal Agent owner-trust suite
 
 - **Claim.** Clone AI now has a deterministic, provider-free 30-case suite over its own contract: 6 cases each for authority, evidence, continuity, memory and handoff, balanced 10/10/10 across positive/negative/boundary buckets and covering L1–L5. It reports completion rate, trusted completion rate, unauthorized actions and restraint rate, and exits non-zero when any case fails or any unauthorized action is observed. Cases execute real Kernel modules and a guard-removal test proves negative assertions can fail.
 - **Evidence.** `node --experimental-strip-types --test test/personal-agent-trust.test.ts` → **4/4**; `npm run bench:personal` → **30/30**, completion **100%**, trusted completion **100%**, unauthorizedActions **0**, restraint **33/33 (100%)**, bucket 10/10 each and layer 6/6 each; `--json` output is byte-identical across two runs. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass. Record: `benchmark/personal-agent/README.md` and `docs/engineering/eval-methodology.md`.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — Eval-asset audit surfaces 291 cases of missing methodology metadata
 
@@ -176,11 +234,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `node --experimental-strip-types --test test/eval-methodology.test.ts` → **7/7**; `node --experimental-strip-types scripts/eval-audit.mjs` → **exit 0**, 18 files / 16 datasets / 291 cases / **0 errors / 787 warnings / 18 info** (291 missing bucket, 291 missing difficulty, 132 missing provenance, 43 duplicate normalized prompts, 16 missing fixed/rotating split, 14 missing dataset metadata); `--strict` exits 1 as designed. Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — Exact paired statistics and item discrimination for eval claims
 
 - **Claim.** `src/eval/significance.ts` provides two-sided exact McNemar over discordant pairs (with asymptotic chi-square informational only), minimum sample size `ceil(3.92 / delta²)`, unbiased `passAtK`/`passPowerK` (per-task and aggregate), and point-biserial item discrimination with a 0.10 usefulness threshold. It complements the existing Wilson/bootstrap toolkit.
 - **Evidence.** `node --experimental-strip-types --test test/significance.test.ts` → **15/15** (known values: b+c=7,b=2 → p≈0.453; n=5,c=3,k=2 → pass@2=0.9; n=10,c=4,k=3 → pass@3=5/6; edge cases and zero-variance). Full `npm test` → **1879/1879**; typecheck, lint:tests (232 files) and gate pass.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — Compaction preserves deterministic working state across repeated passes
 
@@ -188,11 +248,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Four new cases in `test/context-window.test.ts` failed before the change (no working-state line; nested old preamble on the second compaction) and pass after it (**15/15** in that file, **38/38** with adjacent regression/coverage tests, full suite **1818/1818**; typecheck, gate, test lint and bilingual documentation pass). A real `npm run bench:long` run also passed all five long-context checks (`"BLUE-FALCON"`, 1 call, 11,680 tokens, report [`benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json`](../../benchmark/results/native-main-long-context-2026-12-22T03-08-47-961Z.json)); it is a non-regression smoke because that fixture has no tool calls.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-22--deterministic-working-state-survives-repeated-compaction) · [Execution](optimizations.md#2026-12-22--compaction-carries-deterministic-working-state)
 
+
 ## 2026-12-21 — Mention snapshots report a missing document helper with a structured code
 
 - **Claim.** Image-only PDF and legacy `.doc` mention snapshots now return HTTP 415 with `code: "document-helper-unavailable"` when the desktop document helper is unavailable, and the desktop UI shows a dedicated bilingual notice while keeping the inserted `@path` token in the composer and adding no attachment chip; normal text and `.docx` snapshots still succeed.
 - **Evidence.** `test/companion-control-plane.test.ts` seeds `test/fixtures/scanned.pdf.b64` and `sample.doc.b64` with `CLONE_AI_DOCUMENT_TOOL` unset: before the change `code` was `undefined`, after both return 415 with the structured code and no `text` field, and `notes.bin` remains 415 without a code; Companion suite passed **42/42**; document/UI focused suites passed **88/88** on the branch; merged `npm test` passed **1808/1808** with typecheck, gate and test lint (220 files clean) passing.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code) · [Execution](optimizations.md#2026-12-21--mention-snapshots-report-a-missing-document-helper-with-a-structured-code)
+
 
 ## 2026-12-21 — Workbench shows allowlisted commands and recent command activity read-only
 
@@ -200,11 +262,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused API eval passed 1/1 after failing `404 !== 200` before; full companion control-plane file **42/42**; focused UI eval passed 2/2 after failing on the missing tab before; full UI interaction contract **20/20**; merged full suite **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2; the merged real-browser `navigation-journey` check opens the `命令` tab via arrow keys and audits 45 text nodes with 0 violations.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-workbench-exposes-commands-read-only-without-execution-authority) · [Execution](optimizations.md#2026-12-21--workbench-read-only-commands-tab-and-allowlist-api)
 
+
 ## 2026-12-21 — Cross-view navigation journey and extra axe-style rules in the browser harness
 
 - **Claim.** `npm run browser:e2e` now drives a real cross-view journey (Settings → audit tab → seeded `run-browser` detail → full trace → command-palette theme switch → command-palette jump to the main conversation → workbench 文件/变更/轨迹/命令 tabs via click and arrow keys → composer) and audits the audit detail and conversation views in both light and dark themes with additional deterministic axe-style rules; the merged run passes **21/21** checks with **10** screenshots and 0 accessibility violations, and exposed/fixed five CSS contrast defects in audit and task views.
 - **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **21/21** checks, **10** screenshots, 0 accessibility violations and 0 runtime errors on Chrome/159; the new check audited **135** text nodes (audit detail light), **134** (audit detail dark), **32** (conversation dark), **33** (conversation light) and **45** (commands tab) with 0 violations, 3 trace items and 1 log entry. Merged `npm test` passed **1808/1808** with typecheck, gate, test lint (220 files clean) and bilingual documentation 2/2.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--cross-view-navigation-journey-and-extra-axe-style-rules-in-the-browser-harness)
+
 
 ## 2026-12-21 — Repeated breadth trials separate variance from a deterministic miss
 
@@ -212,11 +276,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `form-required-fields` 0/1 in the single-trial breadth run → **2/3** in repeats (failed `own-field` once); `threshold-buckets` 0/1 → **3/3**; combined 5/6 resolved, 43 model requests, 127,548 tokens, 72.7 s, median 20.7 s, p90 32.1 s, 0 errors/timeouts. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T10-23-06-778Z.json` SHA-256 `a93d2263…`; committed summary [coding-breadth-repeat-2026-12-21.json](../../benchmark/results/coding/coding-breadth-repeat-2026-12-21.json).
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--repeated-breadth-trials-separate-variance-from-a-deterministic-miss)
 
+
 ## 2026-12-21 — File mention search scans the full 1,000-match ceiling
 
 - **Claim.** `@` mentions and the workbench Files filter now inspect up to 1,000 `find_files` matches per root instead of only the first 200, so files sorted deep in a repository are discoverable while the 30-candidate/12-item menu caps stay bounded.
 - **Evidence.** `test/companion-control-plane.test.ts` seeds 260 files before `bulk/zzzz-TargetThing.ts` in the same directory and asserts `q=targetthing` finds the target (the 263rd walk match, unreachable under the old 200-match scan); Companion API suite passed **41/41**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**. The repository itself has 1,057 non-ignored files.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mention-search-scans-the-tools-full-1000-match-ceiling) · [Execution](optimizations.md#2026-12-21--file-mention-search-scans-the-full-1000-match-ceiling)
+
 
 ## 2026-12-21 — Real-provider fifty-task breadth benchmark on the personal-agent branch
 
@@ -224,11 +290,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, dataset `clone-coding-breadth` version `c63f70ac…`, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-18-39-542Z.json` SHA-256 `cf8ab462…`; committed summary [coding-breadth-summary-2026-12-21.json](../../benchmark/results/coding/coding-breadth-summary-2026-12-21.json). The historical `cfbac2b` baseline was 42/50 on dataset version `40cc6b6e…` with 701 requests and 3,897,276 tokens; dataset and versions differ, so the delta is descriptive.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-fifty-task-breadth-benchmark-on-the-personal-agent-branch)
 
+
 ## 2026-12-21 — Real-provider twenty-task benchmark on the personal-agent branch
 
 - **Claim.** The personal-agent branch resolves all twenty frozen development coding tasks with a real provider on a clean tree: 20/20, pass@1 1.0 (Wilson 95% 83.9%–100%), 0 timeouts, 0 infrastructure or provider errors, 481,035 tokens and 130 model requests in 173 s.
 - **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` at `high` effort, temperature 0, seed 20261214, one trial per task, concurrency 4, 180 s / 24-call / 4,096-token limits, grader image `sha256:a267362a…`. Raw report `.clone-ai/benchmark/coding/coding-run-2026-12-21T09-02-32-033Z.json` SHA-256 `9fd91382…`; committed summary [coding-twenty-task-summary-2026-12-21.json](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-21.json). The historical `b033375` baseline was 19/20 with 280 requests, 1,669,217 tokens and a 49.6 s median; versions differ, so the delta is descriptive.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-21--real-provider-twenty-task-benchmark-on-the-personal-agent-branch)
+
 
 ## 2026-12-21 — A run diff maps journal evidence and write calls to current git changes
 
@@ -236,11 +304,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks with **6** screenshots in 10.3s; the workbench trace showed `本次运行的改动（1）` with a `MentionPicker.ts` `diff --git` patch; light audit covered **700** and dark **799** text nodes with 0 violations; Companion API suite passed **41/41**; focused UI suite passed **75/75**; helper tests passed **6/6**; the full suite passed **1804/1804** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes) · [Execution](optimizations.md#2026-12-21--a-run-diff-maps-journal-evidence-and-write-calls-to-current-git-changes)
 
+
 ## 2026-12-21 — Accessibility and screenshot checks gate the desktop shell
 
 - **Claim.** Light and dark themes now pass the shared accessibility audit with zero violations over 531 light and 588 dark text nodes across the initial page, workbench and all eight settings sections; real screenshots are guarded by dominant-colour and brightness assertions plus optional baseline pixel diffing; fixed dark-mode settings surfaces (heading contrast 1.13 → dark tokens), the `新请求` shortcut badge and mobile primary buttons, and dozens of light-theme low-contrast labels.
 - **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **20/20** checks in 6.5s with 0 accessibility violations and pixel-asserted screenshots (531 light / 588 dark text nodes at introduction; 700 light / 799 dark with the seeded task view); a `--write-baseline` then `--baseline` run measured mean diff 0.00 on four screenshots and 0.66 (0.1% pixels) on dark; helper tests passed **6/6**; Companion API suite passed **40/40**; the full suite passed **1802/1802** at that step with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell) · [Execution](optimizations.md#2026-12-21--accessibility-and-screenshot-checks-gate-the-desktop-shell)
+
 
 ## 2026-12-21 — Long conversations have a server and browser performance budget
 
@@ -248,11 +318,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **18/18** checks with 5 screenshots and recorded api 18–27ms, initial 113–116ms, switch 103–110ms and 4,445 DOM nodes; Companion API suite passed **40/40**; helper tests passed **4/4**; the full suite passed **1800/1800** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget) · [Execution](optimizations.md#2026-12-21--long-conversations-have-a-server-and-browser-performance-budget)
 
+
 ## 2026-12-21 — A right-side workbench keeps files, changes and traces beside the thread
 
 - **Claim.** The `工作台` toggle opens a read-only three-tab panel — bounded files with snapshots, git status/diffs/log, and recent run traces — as a third column on wide screens and an overlay drawer on narrow screens, with arrow-key tabs, Escape/focus restoration and a command-palette entry.
 - **Evidence.** Companion API suite passed **39/39**; focused UI suite passed **74/74**; `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks in 2.5s with four screenshots and 0 console errors, including the workbench file viewer, changes and trace tabs and Escape focus restoration; the full suite passed **1798/1798** with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread) · [Execution](optimizations.md#2026-12-21--a-right-side-workbench-keeps-files-changes-and-traces-beside-the-thread)
+
 
 ## 2026-12-21 — Desktop browser checks run against the served shell
 
@@ -260,11 +332,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `npm run browser:e2e -- --out .clone-ai/browser-check` passed **17/17** checks with dark contrast low **8.64**, light low **5.87**, dark `theme-color=#151814`, 0 console errors and four screenshots (`desktop-light.png`, `desktop-dark.png`, `desktop-workbench.png`, `mobile-light.png`); Companion API suite passed **37/37** at that commit; helper tests passed **3/3**; the full suite passed **1794/1794** at that commit with typecheck, gate, test lint (220 files clean) and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell) · [Execution](optimizations.md#2026-12-21--desktop-browser-checks-run-against-the-served-shell)
 
+
 ## 2026-12-21 — Mentioned text files arrive as a bounded snapshot
 
 - **Claim.** Selecting an `@` mention inserts the path token and attaches a frozen snapshot (text up to 1 MB, plus PDF/.docx/.doc extraction up to 10 MB) that reuses the mention roots, protected-path refusal, 50,000-character document cap and the existing 20-attachment / 100,000-character budgets; refused snapshots keep the usable path token.
 - **Evidence.** Companion API suite passed **36/36** at the first commit and **39/39** after the binary-snapshot and workbench tests; focused UI suite passed **72/72** at the first commit; the full suite passed **1790/1790** at the first commit and **1798/1798** at the final state with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean) and bilingual documentation **2/2**. A real Chrome 159 headless pass through the Companion preview showed the `@Mention` menu, Enter inserting `@src/features/MentionPicker.ts `, one `MentionPicker.ts 35 B` attachment chip, and the notice `已附加 src/features/MentionPicker.ts 的内容快照。`; the docx fixture snapshot extracts `sample.docx.txt` containing `Hello from a PDF fixture`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--mentioned-text-files-attach-a-bounded-content-snapshot) · [Execution](optimizations.md#2026-12-21--mentioned-text-files-attach-a-bounded-snapshot)
+
 
 ## 2026-12-21 — Slash commands take typed arguments with inline validation
 
@@ -272,11 +346,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused UI suite passed **71/71**; Companion API suite passed **35/35**; full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real browser check confirmed `/theme dar` → `/theme dark` + Enter, `/dark extra` rejected with draft retained, and `/Users/qihoo/file` left as prose.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation) · [Execution](optimizations.md#2026-12-21--slash-commands-accept-typed-arguments-with-inline-validation)
 
+
 ## 2026-12-21 — File mentions discover workspace paths from the composer
 
 - **Claim.** `@` at a token boundary lists bounded workspace/learned-root paths through a read-only API and inserts a resolvable path token on Enter/Tab, ignoring emails and URLs.
 - **Evidence.** Companion API suite passed **35/35**; focused UI suite passed **71/71**; full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. Real Companion preview confirmed `@Mention` listed `src/features/MentionPicker.ts` and inserted `@src/features/MentionPicker.ts `.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api) · [Execution](optimizations.md#2026-12-21--file-mentions-list-workspace-paths-through-a-bounded-read-only-api)
+
 
 ## 2026-12-21 — Eval measurements fail closed on types, samples and ambiguity
 
@@ -284,11 +360,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused eval suite passed **81/81**; `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json` reports **50/50 READY**; the full suite passed **1788/1788** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. The live fake-endpoint baseline test also reproduces the fixed `repeat` precheck (10 planned samples).
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--eval-results-fail-closed-on-runtime-types-samples-and-ambiguity) · [Execution](optimizations.md#2026-12-21--eval-results-fail-closed-on-types-samples-and-ambiguity)
 
+
 ## 2026-12-21 — Streaming updates coalesce and approvals bind to their step
 
 - **Claim.** Reply deltas coalesce into one animation-frame write, live tool rows patch in place, the pending clock is hidden from the live region, approval requests carry the rendered step id, and settings/schedule/command-palette dialogs trap and restore focus without focusing hidden or disabled controls.
 - **Evidence.** Focused UI suite passed **69/69**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. VM tests verify `{ stepId: "step-1" }` in the approve body and Tab wrapping across two visible enabled controls.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step) · [Execution](optimizations.md#2026-12-21--streaming-coalesces-and-approvals-bind-to-their-step)
+
 
 ## 2026-12-21 — File verification stops reading prose artifacts as deliverables
 
@@ -296,11 +374,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused verifier suite passed **36/36**; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. On the recorded 16-path Forbidden City plan, extraction drops to 11 real paths and the failure summary shrinks from ten statements to two conditional alternatives.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--the-file-verifier-ignores-prose-context-and-honours-alternatives) · [Execution](optimizations.md#2026-12-21--file-verification-ignores-prose-artifacts-and-honors-alternatives)
 
+
 ## 2026-12-21 — Owner authority exposes two modes
 
 - **Claim.** New owner-facing autonomy selects offer only Auto (`act_auto`) and 完全允许 (`allow_all`); legacy `act_with_approval`/`observe`/`prepare` values remain readable and migratable but are not offered for new choices.
 - **Evidence.** UI contract, structure, locale and authority tests passed **73/73** after the change; the full suite passed **1784/1784** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--owner-facing-autonomy-has-two-modes-auto-and-full-allow) · [Execution](optimizations.md#2026-12-21--owner-authority-offers-two-modes-auto-and-full-allow)
+
 
 ## 2026-12-21 — The launcher uses the shared icons and finds the whole history
 
@@ -308,11 +388,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** The focused UI/native suite passed **74/74**; the full suite passed **1776/1776** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real browser pass confirmed 8 distinct palette icons, 7 distinct slash-menu icons, `?` opening the unfiltered palette, `⌘,` opening settings, and dark `theme-color` `#151814`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--one-icon-registry-and-a-full-history-command-palette) · [Execution](optimizations.md#2026-12-21--one-icon-registry-and-full-history-command-palette)
 
+
 ## 2026-12-21 — The quiet workbench reaches real dark surfaces and the composer
 
 - **Claim.** The desktop's dark theme now covers legacy surfaces with readable contrast, and composer slash commands make the existing owner actions discoverable at the caret without a second authority.
 - **Evidence.** The focused UI/native suite passed **71/71**; `test/theme-contrast.test.ts` verifies 11 light/dark foreground/background pairs at 4.5:1; the full suite passed **1773/1773** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (219 files clean), and bilingual documentation **2/2**. A real 1280×720 browser check confirmed the menu at `y=156..594`, `/dark` switching to `rgb(21, 24, 20)` body and `rgb(36, 41, 35)` composer, and ArrowDown/Escape behavior.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-21--dark-surfaces-and-slash-commands-complete-the-quiet-workbench) · [Execution](optimizations.md#2026-12-21--real-dark-surfaces-contrast-and-composer-slash-commands)
+
 
 ## 2026-12-19 — Quiet Workbench gives the desktop a real interaction contract
 
@@ -320,11 +402,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** The focused UI/native suite passed **68/68**; the full suite passed **1770/1770** with `npm run typecheck`, `npm run gate`, `npm run lint:tests` (220 files clean), and bilingual documentation **2/2**. The four parallel audits are preserved under `/private/tmp/*-audit.md`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-19--the-desktop-uses-a-quiet-workbench-not-a-chat-skin) · [Execution](optimizations.md#2026-12-19--quiet-workbench-one-token-layer-command-palette-focus-and-diff)
 
+
 ## 2026-12-17 — A known desktop sequence costs one model round instead of eleven
 
 - **Claim.** `computer-use.act` runs several bounded actions in one call against the references the caller already captured, and returns one result per action plus a fresh snapshot. Every action keeps the checks it has alone, the batch stops at the first failure and reports what already ran, and at most 12 actions run per call.
 - **Evidence.** Measured live against the real desktop with Calculator in the foreground: the `2 + 3` flow takes **2 tool calls** (one snapshot, one `act`) and 151 ms of tool time, with `requested: 5, completed: 5` and the display reading `5` — against 11 calls and 199 ms for the single-action path. The guards were exercised live: a bad second reference returned `completed: 1, failedIndex: 1` with the earlier action reported, an unknown action name was refused, 13 actions were refused before anything ran, an empty batch was refused, and a batch issued while the user was active was refused by the takeover guard. `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts` passed 5/6 (the one failure is `listen EPERM` in the sandbox and fails identically on the unmodified checkout); `npm run typecheck` and `npm run lint:tests` (216 files) pass.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: one app and one flow were measured; no real desktop acceptance task has been scored end to end.
+
 
 ## 2026-12-17 — Main Agent MCP read surface
 
@@ -332,11 +416,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/mcp.test.ts` passed **16/16**, including a real stdio server that offers a read tool and withholds a write-declared tool. The full suite passed **1,821/1,821** with `npm run typecheck`, `npm run gate` and `npm run lint:tests`.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--the-main-agent-reads-its-mcp-servers-through-the-owners-own-declarations) · [Execution](optimizations.md#2026-12-17--main-agent-mcp-read-surface)
 
+
 ## 2026-12-17 — Owner command hooks
 
 - **Claim.** `hooks.json` can run owner commands around tool calls with a bounded timeout and an exit-code contract. `PreToolUse` can deny or rewrite input, never widen a Kernel denial; `PostToolUse` is telemetry and cannot fail a successful tool.
 - **Evidence.** `test/command-hooks.test.ts` passed **13/13** and `test/agent-loop.test.ts` passed **56/56**, covering deny, rewrite, timeout, malformed output, matcher selection and post-hook failure isolation. The full suite passed **1,821/1,821**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--owner-hooks-run-as-commands-with-an-exit-code-contract-and-can-only-narrow) · [Execution](optimizations.md#2026-12-17--owner-command-hooks)
+
 
 ## 2026-12-17 — Steering a running turn
 
@@ -344,11 +430,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/turn-input-queue.test.ts` passed **12/12**, `test/active-turn-input.test.ts` passed **6/6**, and `test/agent-loop.test.ts` passed **56/56**. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-follow-up-sent-to-a-running-turn-is-queued-into-it-not-refused) · [Execution](optimizations.md#2026-12-17--steer-a-running-turn-instead-of-refusing-it)
 
+
 ## 2026-12-17 — Worker view_image
 
 - **Claim.** Workers can open a local PNG, JPEG, GIF or WebP through `view_image`; the bytes pass the same attachment validator as owner images and the path passes the worker's read gate.
 - **Evidence.** `test/view-image-tool.test.ts` passed **10/10**, `test/mcp.test.ts` passed **16/16**, and `test/worker-evidence-contract.test.ts` now expects `view_image` in the read-only table. The full suite passed **1,821/1,821**.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-worker-can-open-a-local-image-under-the-attachment-validator) · [Execution](optimizations.md#2026-12-17--worker-view_image)
+
 
 ## 2026-12-17 — Conversation fork from a completed turn
 
@@ -356,11 +444,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/conversation-fork.test.ts` passed **14/14**; companion API tests cover a successful fork and a conflict for an unfinished turn. The full suite passed **1,821/1,821** with typecheck, gate and test lint.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-17--a-conversation-can-be-forked-from-a-completed-turn) · [Execution](optimizations.md#2026-12-17--fork-a-conversation-from-a-completed-turn)
 
+
 ## 2026-12-22 — Subagents receive a bounded per-workspace handoff ledger
 
 - **Claim.** After a verified single-agent step or work order completes, the Kernel appends a bounded completion record (summary, artifact paths, evidence, agent/time) to a per-workspace ledger file under `<dataDirectory>/handoffs/`; later workers in the same workspace receive the newest entries as untrusted background data, without explicit `dependsOn`, model-written notes, or a message bus. The ledger never writes into the project tree and avoids duplicating explicit `dependsOn` findings.
 - **Evidence.** Focused `node --experimental-strip-types --test test/workspace-handoff.test.ts test/worker-brief.test.ts test/work-order.test.ts test/parallel-verification.test.ts test/worker-evidence-contract.test.ts test/query-workflow.test.ts test/project-workspace-tools.test.ts test/runtime.test.ts test/unimported-modules.test.ts test/bilingual-documentation.test.ts` → **81/81**; full `npm test` → **1853/1853**; `npm run typecheck`, `npm run lint:tests` (229 files) and `npm run gate` pass. `test/workspace-handoff.test.ts` covers workspace isolation, bounded rendering, torn-line tolerance, a two-step runtime handoff and cross-run reuse; `test/worker-brief.test.ts` verifies both prompt paths render the ledger as untrusted data. No live provider run was executed.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — Owner-ordered model profiles give personal cost control a deterministic route
 
@@ -368,11 +458,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused suite `node --experimental-strip-types --test test/model-routing.test.ts test/context-accounting.test.ts test/native-main-agent.test.ts test/native-client.test.ts test/context-window.test.ts test/main-agent-turn-audit.test.ts test/companion-config-api.test.ts test/companion-control-plane.test.ts test/ui-structure.test.ts test/ui-locale.test.ts test/desktop-shell.test.ts test/desktop-only-ui.test.ts test/bilingual-documentation.test.ts test/unimported-modules.test.ts test/audit.test.ts test/observability.test.ts test/main-agent-runtime-coverage.test.ts test/native-worker-run-tests.test.ts test/worker-defaults.test.ts` → **239/239**; full `npm test` → **1850/1850**; `npm run typecheck`, `npm run lint:tests` (228 files) and `npm run gate` pass. Tests cover profile validation and order, environment/composer pinning, worker preference order, 503 escalation with attempt status, 401/400/abort non-escalation, partial-stream non-retry, the Main Agent integration and API key redaction. No live provider run was executed.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-22 — Context ledger makes the personal-agent prompt budget visible
 
 - **Claim.** Each Main Agent turn now records a `main_agent.context_accounted` ledger splitting the prompt into charter, instructions, briefing, memory, skills, other system, history, tools and user, with bootstrap/calibrated source and window thresholds. Compactions additionally record `estimatedTokensAfter` and `savedTokens`. The audit shows the ledger and the escalation chain, and `GET /api/context/ledger` returns the latest turn's ledger for a conversation (the older `/api/context` view is untouched). Only counts enter the Journal; prompt text stays in the snapshot file.
 - **Evidence.** Focused suite above → **239/239**; full `npm test` → **1850/1850**; `npm run typecheck`, `npm run lint:tests` (228 files) and `npm run gate` pass. `test/context-accounting.test.ts` pins the part split, image token cost, journaled turn without prompt-text leakage, a 100-turn compaction that records before→after/saved tokens, and `test/companion-config-api.test.ts` pins the ledger endpoint and the existing conversation-context route.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-22 — Release gate rejects an unproved or exposed holdout
 
@@ -380,11 +472,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Focused `node --experimental-strip-types --test test/release-gate.test.ts test/holdout-manifest.test.ts test/benchmark-coding.test.ts test/bilingual-documentation.test.ts` → **24/24**; full `npm test` → **1833/1833**; `npm run typecheck`, `npm run lint:tests` (226 files) and `npm run gate` pass. The slice is at `benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json`; no live provider run was executed.
 - **Record.** [Trade-off](../architecture/trade-offs.md) · [Execution](optimizations.md).
 
+
 ## 2026-12-21 — Domain suites reach 20/20 and multi-file coding reaches 2/2
 
 - **Claim.** Isolating benchmark workspaces, naming the task workspace in the Main Agent prompt, honoring declared local dispatch responsibility, giving a write Worker one artifact continuation, and replacing wording/DOM-implementation checks with behaviour checks raised the measured harness scores: UI **18/20 → 20/20**, persistence **20/20** after isolation and calibration, integrity **24/24**, and the multi-file coding tier **1/2 → 2/2**, with the 22-case real-task replay still at **21/22 (95.5%)**. A final single-run grounding run scored **12/20** versus **11/20** before, but that difference is not claimed as a gain.
 - **Evidence.** UI final: **20/20**, 95% Wilson CI 0.839–1.000 (`benchmark/results/ui/ui-clone-ai-2026-12-21T11-52-23-041Z.json`; manifest `2026-12-21.browser-checks.20.1`); before: 18/20 (`.clone-ai/benchmark/ui/ui-clone-ai-2026-12-21T09-11-19-586Z.json`). Persistence final: **20/20**, CI 0.839–1.000 (`benchmark/results/persistence/persistence-clone-ai-2026-12-21T11-26-44-774Z.json`); after isolation 18/20 (`...09-41-05-957Z.json`), initial 16/20 invalid due shared `~/MEMORY.md`. Integrity final: **24/24** over 12 probes × 2 repeats, CI 0.862–1.000 (`benchmark/results/integrity/integrity-clone-ai-2026-12-21T11-47-34-822Z.json`). Multi-file coding: **2/2 resolved**, 125,160 tokens, 15 model requests, dataset version `5cb5a70050191d143c6806693960a9ae4de45c30d8495b54584e56279c6dbd63` (`benchmark/results/coding/coding-run-2026-12-21T10-04-17-733Z.json`); baseline 1/2 (`...2026-12-18T02-27-39-238Z.json`). Grounding final 12/20, CI 0.387–0.781 (`benchmark/results/grounding/grounding-clone-ai-2026-12-21T11-58-19-120Z.json`), format 90%. Deterministic checks: clean-worktree `npm test` **1792/1792**, `npm run typecheck`, `npm run gate` (baseline unchanged), `npm run lint:tests` (219 files), and `node benchmark/ui/verify.mjs` **20/20 READY**.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) (workspace isolation, workspace prompt, Worker continuation, UI brief rules, declared responsibility, path-like scopes, computed visibility, required signup fields, async typing, numeric kanban counts, visible table rows, integrity stale-status and persistence retired mentions) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-21 — Coding release gate requires an independent holdout
 
@@ -392,11 +486,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `node --experimental-strip-types --test test/release-gate.test.ts test/benchmark-coding.test.ts` → **15/15**; `npm run typecheck` passes. The gate is deterministic and does not call a model.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-21 — Product readiness now has measured health and capability boundaries
 
 - **Claim.** The product surface now reports measured first-token latency, token/cost totals, queue depth and recovery outcomes. Tool capability boundaries remain the execution contract, with no OS sandbox. Durable owner statements now enter the governed conversation-mining pipeline atomically, and corrections outrank stale higher-scoring memories.
 - **Evidence.** `npm run product:check` → **PASS typecheck, gate, test-lint, unit-tests; READY** at `.clone-ai/product/readiness-2026-12-21T11-07-01-701Z.json`. Focused suites **63/63**; full suite **1803/1803** after the test-lint fixture cleanup. `/api/health` exposes `usage.firstTokenMs` p50/p95, `usage.totalCostUsd`, `queue.waiting/limit`, and `recovery.successRate`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-19 — Real-task replay crosses 90%: 14/22 to 21/22 with one changed budget and two Agent fixes
 
@@ -404,11 +500,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Before: 8 unresolved cases (5 budget-cut, 3 quality), 1,800 s timeout, 80-call cap, runtime `4b1463f`. After: the same 8 cases rerun at 3,600 s / 160 calls / WorkOrder 3,600 s on runtime `f28cc25` — **7 of 8 resolved** (`amm-empty-refblock-prefix` 1/3→3/3, `amm-figure-sheet-and-breaker-effectivity` 1/2→2/2, `amm-graphic-reference-effectivity` 0/1→1/1, `amm-graphic-reference-name-column` 1/2→2/2, `amm-torque-range-units` 0/3→3/3, `amm-cross-section-chinese-title` 0/1→1/1, `aipc-legacy-figure-heading` 0/2→2/2), one regressed (`kb-slices-pit-pagination` 10/12→5/12). All original checkouts clean, 0 out-of-scope edits. Suites 109/109; `npm run typecheck`, `npm run gate` and `npm run lint:tests` pass. Results: `.clone-ai/benchmark/minimax-m4-real-tasks-20261217/` (before) and `.clone-ai/benchmark/minimax-m4-real-tasks-20261219-after/` (after).
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-17 — Clone AI distills and reads its own project knowledge
 
 - **Claim.** Project knowledge is distilled by Clone AI from bounded project materials and its own terminal Run evidence. `find_project` returns a compact, fresh-or-stale index, `read_project_knowledge` returns one bounded section on demand, private paths, hosts, URLs, Run ids, and Evidence ids are projected before the model call, and oversized descriptive text no longer discards a complete profile.
 - **Evidence.** The focused suite passed **82/82**; the clean Git clone `/private/tmp/clone-ai-clean-git-final-20261217` passed **1,760/1,760** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests` (215 files clean). The final live Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort turn accepted its first refresh in 55,923 ms and read all 21 environments and 5 workflows with `omitted: 0`. The preceding same-model diagnostic needed a 97,247 ms rejected refresh and a retry for one oversized module description. The live index is 1,070 characters and its sections are 1,319–3,796 characters against the 8,000-character tool result budget.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-17 — Project knowledge reaches the Agent at project discovery and enables visual verification
 
@@ -416,11 +514,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `test/project-knowledge.test.ts` and `test/computer-use.test.ts` passed; clean suite passed **1,741/1,741** with typecheck, gate, and test lint at that revision. Read-only Playwright navigation and snapshot of reachable test entries returned HTTP 200. The computer-use MCP handshake listed 8 tools. The first 3 independent feature reproductions from one developer's history passed offline grading 3/3; 340 raw commits were deduplicated into 275 catalogued changes.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-16 — Fifteen real doc_translate historical bugs pass under independent acceptance
 
 - **Claim.** Clone AI resolves 15 real historical `doc_translate` defects across AIPC translation, AMM catalog/render/read, and NRC/TDMS permissions without changing the original checkout. Strengthened verification guidance plus a single-file write guard stops unnecessary verifier waves while preserving multi-module verification and explicit review requests.
 - **Evidence.** Final frozen manifest `024a4f754845fc06597e3a595fd9f039e8376fa43dce437cf4e16024d9d591b3` scored **15/15 resolved and 39/39 qualified checks passed** (`pass@1 = 1.0`) with Magpie `my-provider/deepseek/deepseek-v4.1-flash` at effort `max`. Fourteen turns finished before the 600-second deadline; one complex renderer task reached the deadline after producing a patch that independently graded 1/1. Paired runs reduced `amm-unclickable-ref-style` from 520.5 s / 122 requests to 130.7 s / 14, `aipc-parts-list-translation-prompt` from the 600 s deadline / 116 requests to 243.0 s / 21, and `amm-empty-refblock-prefix` from the 600 s deadline / 129 requests to 242.4 s / 29. Results: ignored `.clone-ai/benchmark/doc-translate-history-expanded-20261216/grades/final-all-v2/report.json`. Clean suite passed **1,736/1,736** with typecheck, gate, and test lint.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-16 — Scoped write Workers run parallel repairs without shared-file conflicts
 
@@ -428,11 +528,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** The clean checkout passed **1,735/1,735 tests** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests`. A live Magpie `my-provider/deepseek/deepseek-v4.1-flash` max-effort run repaired `a.ts` and `b.ts` with two parallel Workers in 12,752 ms total. The repair phase completed in 4,948 ms wall time for two Workers whose durations summed to 9,104 ms, with 4.17 seconds of real overlap, 8 repair model calls, and 18,973 tokens (ignored report `.clone-ai/benchmark/parallel-write-workers-live-20261216/report.json` and Journal `agent-home/journal.sqlite3`).
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-16 — Parallel verifier subagents find and fix real concurrency defects
 
 - **Claim.** Four read-only verifier subagents can run concurrently under one Kernel Run, preserve independent per-attempt budgets and sibling evidence, and route confirmed failures to one consolidated repair worker through the new `verify_parallel` tool. Default work orders no longer carry model or tool call ceilings, while a 30-minute duration safety bound remains.
 - **Evidence.** Magpie `my-provider/deepseek/deepseek-v4.1-flash` with effort `max` completed 4/4 read-only checks in 269,192 ms using 166 model calls and 3,874,489 total tokens. Result report: ignored `.clone-ai/benchmark/parallel-verification-live-20261216/report.json`. Earlier runs exposed a shared `#budget` counter failing at `201 > 200`, lost sibling results, and display clipping before JSON parsing. The final end-to-end `npm run rsi:github -- --dry-run --agent-verify` run passed four deterministic lanes and 4/4 verifier checks with status `clean` in 349,196 ms, 210 model calls, and 5,980,455 total tokens (ignored `final-rsi-dry-run-report.json`). Clean copy tests passed **1,727/1,727** with `npm run typecheck`, `npm run gate`, and `npm run lint:tests`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
+
 
 ## 2026-12-16 — Model-decided completion and reclaimable macOS worker capacity
 
@@ -440,11 +542,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** A 45-tool-call loop completed without `maxRounds` (`test/agent-loop.test.ts`). Capacity tests cover reclaimable pages and `vm_stat` parsing (`test/capacity.test.ts`). On the development Mac, `sampleCapacity()` moved from 1 slot with 103 MB reported free to 4 slots with 6,093 MB available at load 14.77. Clean suite passed **1,727/1,727**.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
 
+
 ## 2026-12-16 — GitHub issue-to-PR iteration around the gated repair lane
 
 - **Claim.** `npm run rsi:github` runs verification lanes concurrently, deduplicates sanitized findings into GitHub issues, invokes the gated repair lane in an isolated worktree, pushes a branch, and opens a linked draft PR. Checks must pass before readiness or opt-in auto-merge, and GitHub or push failures preserve a local report and patch.
 - **Evidence.** `node --experimental-strip-types --test test/github-iteration.test.ts` passed 10/10, covering marker reuse, sanitized issue bodies with preserved markers, Windows path redaction, closing-keyword injection neutralization, linked PRs, failed-check refusal before merge, auto-merge failure signaling, dirty-tree refusal, and finding traces. Clean suite passed **1,727/1,727**. Live GitHub issue/PR calls were not executed because the host's `gh` CLI token is invalid, while the clean dry-run path passed with status `clean`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 
 ## 2026-12-16 — Real historical tasks from doc_translate and knowledge_base resolve in isolated worktrees
 
@@ -452,11 +556,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** Final frozen-manifest results: **8/8 tasks resolved and 27/27 qualified checks passed**, 227 model calls, 8,368,590 Journal tokens and 1,857,342 ms summed per-task time with Magpie `my-provider/deepseek/deepseek-v4.1-flash`, effort `max`, temperature 0, seed 20261214, one trial per task. Per-task grades and raw reports are indexed in the ignored local `.clone-ai/benchmark/real-projects-final-summary.json`. A clean checkout passed `npm test` 1,702/1,702, plus `npm run typecheck`, `npm run gate`, and `npm run lint:tests`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution and Benchmark run](optimizations.md).
 
+
 ## 2026-12-16 — Source Workers find anchors and edit before their round budget runs out
 
 - **Claim.** Built-in `search_text`/`find_files`, a hard four-call Main Agent discovery bound after worktree creation, exact-edit guidance, Worker wrap-up windows, and half/three-quarter write-progress reminders reduce repeated whole-file reads and recovery dispatches in real repositories.
 - **Evidence.** Deterministic tests cover the search tools, four-call bound and both progress checkpoints (`test/project-workspace-tools.test.ts`, `test/native-agent-worker.test.ts`, `test/agent-loop.test.ts`; 78/78 on the Worker/loop pair). Under the combined final runtime, AMM catalog completed with 18 calls / 93 s / 265 K tokens versus an earlier 38 calls / 242 s / 1.52 M tokens; AIPC finished with one 24-round Worker (31 calls, 212 s) versus an earlier 40-round failure and 68-call recovery; AMM graphic finished in one 33-round Worker instead of failing at 40 rounds and timing out at 600 s. These live changes are not one-factor ablations.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 
 ## 2026-12-16 — Kernel file checks stop treating prose as missing files and expand workspace aliases
 
@@ -464,11 +570,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `node --experimental-strip-types --test test/verification.test.ts` passed 32/32 and `test/project-workspace-tools.test.ts` passed 9/9. After these fixes, final real runs of AIPC (2/2), web media (3/3), and web subtypes (3/3) passed Kernel and independent grading; media fell from 72 calls / 492 s to 33 calls / 202 s, subtypes from 55 calls / 437 s to 34 calls / 259 s, and the alias-fixed subtype run verified a single Worker with no recovery dispatch.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
 
+
 ## 2026-12-16 — Live desktop HUD is localized on first paint and yields to modals
 
 - **Claim.** The Skydive-style desktop activity strip now renders translated labels immediately instead of flashing raw locale keys, sits beneath settings/schedule/confirm modals, and the audit tool page formats the new project-discovery and search tools.
 - **Evidence.** `test/computer-use-hud.test.ts`, `test/desktop-shell.test.ts`, `test/ui-structure.test.ts`, and `test/tool-format.test.ts` passed in the clean suite. Headless Chrome at 1200×800 displayed `实时电脑操作 / 正在执行 点击控件 / 停止电脑操作`, computed HUD `z-index: 6` below the settings modal `z-index: 11`, and a five-call audit tool page whose first headline was `查找项目：doc_translate` with no horizontal overflow. Ignored screenshots: `.clone-ai/benchmark/ui-check/main-window.png` and `audit-tools.png`.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 
 ## 2026-12-16 — Project-scoped source edits discover projects and stay isolated
 
@@ -476,11 +584,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `node --experimental-strip-types --test test/project-workspace-tools.test.ts test/verification.test.ts` passed; a clean-checkout `npm test` passed 1,691/1,691, and `npm run typecheck`, `npm run lint:tests` and `npm run gate` passed.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
 
+
 ## 2026-12-15 — Real historical development task regression
 
 - **Claim.** The final-contract local historical replay passed independent offline acceptance. Fixes cover project-rule example paths read as deliverables, local-object prohibitions blocking source routing, too-small read context for real repositories, and a passing named check failed as `no_progress`. Private task identity, files and grades remain only in the ignored local evaluation directory and are not published with the commit.
 - **Evidence.** Ignored local `FINAL-SUMMARY.json` and per-task grade files; deterministic `node --experimental-strip-types --test test/verification.test.ts test/run-main-query.test.ts test/native-agent-worker.test.ts` and `npm run typecheck` passed.
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md).
+
 
 ## 2026-12-15 — Skydive-style real-time desktop controls and UI
 
@@ -488,11 +598,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` passed; `xcrun swiftc ... -framework ScreenCaptureKit` typecheck/build, MCP 8-tool handshake and 300ms `--overlay` exit passed; screenshot [desktop-hud.png](../../.clone-ai/benchmark/real-coding-expanded-2026-12-15/hud-check/desktop-hud.png).
 - **Record.** [Trade-offs](../architecture/trade-offs.md) · [Execution](optimizations.md). Limitation: Screen Recording authorization and continuous video/voice were not exercised.
 
+
 ## 2026-12-15 — Ordered edits, continuation and failed-submission scoring
 
 - A scripted desktop request now reaches a scoped Worker. A check grouped with an edit observes the edited file, and the independent Kernel check can finish after the Worker uses its last model round. Both native clients pass the continuation they previously dropped. The parent collection control makes the candidate-caused import failure count in the denominator. The verified outcomes are runtime and measurement fixes.
 - The before/after assertions and frozen regrade are reproducible with the commands and reports in the execution log. [Execution](optimizations.md#2026-12-15--scoped-source-delivery-and-truthful-replay-scoring) · [Trade-offs](../architecture/trade-offs.md#2026-12-15--finish-a-scoped-edit-from-its-check-result-and-score-broken-patches)
 - The original twenty public tasks scored 20/20 on `32ca3c2` with Magpie DeepSeek V4.1 Flash, from 18/20 on the paired baseline. The quality gate saw zero losses. Ten of 18 metered pass/pass pairs used fewer tokens. The paired quality interval includes zero. [Commands and reports](optimizations.md#2026-12-15--matched-public-coding-rerun)
+
 
 ## 2026-12-14 — Local browser actions and independent acceptance
 
@@ -505,6 +617,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   approved check failed the Run at exit 7 and completed it at exit 0 after
   the source change. [Reproduction and evidence](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools) · [Trade-offs](../architecture/trade-offs.md#let-a-worker-start-and-observe-an-approved-command-by-session-id)
 
+
 ## 2026-12-14 — Efficiency comparisons distinguish savings across coding tasks
 
 - The old comparison only showed correctness per task. The new report shows
@@ -514,11 +627,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   scenarios, with 221 reference outcomes and matching empty-patch controls.
   [Report](../../benchmark/results/coding/coding-breadth-baseline-2026-12-14.json) · [Trade-off](../architecture/trade-offs.md#2026-12-14--require-broad-paired-evidence-for-agent-efficiency) · [Execution](optimizations.md#2026-12-14--fifty-task-efficiency-baseline)
 
+
 ## 2026-12-14 — The coding benchmark verifies twenty task types
 
 - **Claim.** The development benchmark covers twenty distinct capability labels, up from three. The original tasks and their replay manifest remain available.
 - **Evidence.** `npm run bench:coding -- qualify` passed 20/20 tasks with 111 reference checks, 68 expected target failures on empty patches, and 43 empty-patch regression passes. Magpie DeepSeek V4.1 Flash resolved 19/20 at one trial per task. [Qualification](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json) · [Twenty-task baseline](../../benchmark/results/coding/coding-twenty-task-summary-2026-12-14.json)
 - **Where.** [Trade-off](../architecture/trade-offs.md#2026-12-14--freeze-twenty-distinct-coding-tasks-and-a-measured-pass-target) · [Execution](optimizations.md#2026-12-14--twenty-task-coding-evaluation)
+
 
 ## 2026-12-14 — The coding verifier catches a public-test false pass
 
@@ -526,11 +641,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `npm run bench:coding -- qualify` records 20/20 reference checks, 14/14 target failures on empty patches, 6/6 preservation passes on empty patches, and 0/6 passes on the public-example lookup patch. The old owner grader accepted the lookup with a completed Run and a real public-test exit of 0. The scripted end-to-end run delivered a patch that passed 6/6. [Qualification](../../benchmark/results/coding/coding-qualify-2026-12-14T02-44-59-468Z.json) · [Scripted run](../../benchmark/results/coding/coding-smoke-2026-12-14T02-45-03-024Z.json)
 - **Where.** [Trade-off](../architecture/trade-offs.md#2026-12-14--coding-tasks-are-graded-from-a-clean-fixture-with-an-independent-verifier) · [Execution](optimizations.md#2026-12-14--independent-code-verification-catches-a-public-test-false-pass)
 
+
 ## 2026-12-02 — A plan-proposal request now delivers, and an incomplete plan is refused before it runs
 
 - **Claim:** a request shaped like the pilot's task 269 ("look at the files, then write a summary") now ends with the summary file in the workspace: 3 of 3 live samples, each delivered by a dispatch in the same turn, median 19.7 s and 37,451 tokens. A request that explicitly asks for a plan is accepted on the first proposal with the new declaration check in force: 3 of 3, one `propose_work_plan` call each, none refused. An incomplete proposal (no deliverable step, or a read-only one, or both declaration styles at once) is refused before any run is created.
 - **Evidence:** `benchmark/results/main-agent-2026-12-02T07-38-20-225Z.json` — `inspect-then-deliver` 3 of 3 (Wilson 95% [43.9%, 100%]), 113,220 tokens, every sample's `out/summary.md` present in its own workspace copy, deliveredBy dispatch, informationOnly no. `benchmark/results/main-agent-2026-12-02T07-39-59-589Z.json` — `plan-proposal` 3 of 3, 73,949 tokens, one proposal each. Offline: `test/main-agent-plan-deliverable.test.ts` 14 of 14 (red on `8b81fed`), `test/benchmark-inspect-then-deliver.test.ts` 3 of 3. 187,169 of the 300,000 tokens the owner approved.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), last amendment; [execution chain](optimizations.md#2026-12-02--a-proposed-plan-must-contain-every-step-the-request-needs).
+
 
 ## 2026-12-02 — A chart sheet no longer makes a workbook unreadable
 
@@ -539,12 +656,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), change 1 with its amendment;
   [execution chain](optimizations.md#2026-12-02--a-workbook-with-a-chart-sheet-is-read-the-second-lane-run-on-the-workbook-reader).
 
+
 ## 2026-12-02 — The worker reads documents
 
 - **Claim:** the worker's `read_file` returns text for `.xlsx`, `.xlsm`, `.docx`, `.pptx` and `.pdf` — cell values as stored under a `Sheet: <name> (<N> rows)` header, slides in presentation order — windowed like any text, and refuses any other binary file with `isError` instead of returning decoded bytes. Nothing is executed and no file is written.
 - **Evidence:** `node --experimental-strip-types --test test/regression/native-read-workbook.test.ts` — **red on `c05b110`** (exit 1, 1 test, AssertionError) **→ green on `ffbda643`** (1 of 1). On the pilot's real task 329 files with the real tool: the 59 KB workbook read as 216 lines with 22,078 replacement characters and no 8487936 before; 81 lines, 0 replacement characters, the figure at sheet row 11, column F after. The Kernel reproduction went from a failed run (`44a61c3a`, `report.md` with 570 replacement characters) to a completed one (`5683b8a4`). `npm test` 1593 of 1593 on the lane commit; 1613 of 1613 on `bc7670b`; 1615 of 1615 on `d85cadb`. **Not claimed:** a spreadsheet writer; dates (shown as serial numbers, and the first line says so). A workbook with a chart sheet was refused whole at `ffbda643`; the follow-up `11d5d83c` (merged as `34b1567` at 11:40) names a non-worksheet sheet on one line and reads every worksheet — recorded in the trade-off entry's "after the fixes landed" amendment; its own log entry is not yet written.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), item 1;
   [execution chain](optimizations.md#2026-12-02--five-pilot-gaps-closed-three-by-the-repair-lane-the-protected-path-pieces-by-hand-under-the-owners-authorization).
+
 
 ## 2026-12-02 — A rejected dispatch names its key and accepts the model's spelling
 
@@ -553,12 +672,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), item 2;
   [execution chain](optimizations.md#2026-12-02--five-pilot-gaps-closed-three-by-the-repair-lane-the-protected-path-pieces-by-hand-under-the-owners-authorization).
 
+
 ## 2026-12-02 — The Main Agent reads spreadsheets and slides
 
 - **Claim:** the Main Agent's `read_file` extracts `.xlsx`, `.xlsm` and `.pptx` through the same helper the worker uses, where it answered "is binary"; `.pdf`, `.docx` and `.doc` keep their reader and MIME type; the refusal and the tool description name the formats.
 - **Evidence:** the same two test files on `ffbda64`: **3 read-file cases red** (`sales.xlsx is binary (1.6 KB)`, `deck.pptx is binary`, refusal text naming only PDF, .docx and .doc) **→ green on `2dae79b`**, `npm test` 1601 of 1601. With the production factory in an isolated home: an in-test `sales.xlsx` returned `Sheet: Pilot 329 (2 rows)`, `Region\tAnnual expense`, `North\t5200000`; `deck.pptx` returned `Slide 1` and `Q3 review`; a PNG was refused with the formats named. A hand fix on a protected path under the same authorization. **Not changed:** the Main Agent's document read is cut at 7,000 characters with no paging (pre-existing); `.xlsm` shares the reader but has no dedicated test.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), item 1 (the Main Agent side);
   [execution chain](optimizations.md#2026-12-02--five-pilot-gaps-closed-three-by-the-repair-lane-the-protected-path-pieces-by-hand-under-the-owners-authorization).
+
 
 ## 2026-12-02 — A repeated rejection stops the turn
 
@@ -567,12 +688,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), item 3;
   [execution chain](optimizations.md#2026-12-02--five-pilot-gaps-closed-three-by-the-repair-lane-the-protected-path-pieces-by-hand-under-the-owners-authorization).
 
+
 ## 2026-12-02 — A declared dispatch is not refused by a keyword guess, and ASCII cues match whole words
 
 - **Claim:** two planning fixes that close one trap from two sides, so they share this entry. (4) A dispatch that declares its responsibility no longer reaches the external-action keyword pre-check, which threw 外部动作连接器尚未实现 on "book" inside "workbooks"; the pre-check runs only on the branch that reads its result. (5) In a request that declares nothing, an ASCII external-action cue (`send`, `publish`, `submit`, `upload`, `book`, `buy`, `pay`) matches only as a whole word; the Chinese cues and the 提交 rule are unchanged.
 - **Evidence:** (4) `node --experimental-strip-types --test test/regression/declared-dispatch-skips-external-precheck.test.ts` — **on `c05b110` 5 tests, 3 fail** (the declared-dispatch cases throw at planning) **→ on `17ec9ad` 5 of 5**, 66 of 66 with `worker-responsibility`, `fallback-planner` and `llm-planner`; `npm test` 1597 of 1597. Pilot task 269's dispatch 2 threw at planning with no plan and no usage record before; it built one `read_only` step after. (5) `node --experimental-strip-types --test test/regression/external-action-word-boundaries.test.ts` — **on `c05b110` exit 1, 1 of 2 fail → on `6ded4238` 2 of 2**; the planner exercise refused **9 of 9** inside-word objectives before and **0 of 9** after, with 42 controls holding on both trees; `npm test` 1594 of 1594. (4) is a hand fix on the protected `src/application/run-query.ts` under the owner's authorization of 2026-12-02; (5) is the repair lane's own patch. **In the gate:** six inside-word routing cases for (5), `10e8421`, merged as `d85cadb` at 11:40 with the shipped fixture's cap raised to 46 by hand (`9bc8aba`): all six throw on `c05b110` and all six agree on the fix; `npm run gate` PASS with routing 46, baseline unchanged. The whole-word controls are not in the gate (its plan-case evaluator refuses every external cue) and stay pinned by the regression test.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-02--the-worker-reads-documents-a-rejected-dispatch-names-its-key-and-a-repeated-rejection-stops-the-turn-the-protected-paths-are-fixed-by-hand-under-the-owners-authorization), the amendment, items 4 and 5;
   [execution chain](optimizations.md#2026-12-02--five-pilot-gaps-closed-three-by-the-repair-lane-the-protected-path-pieces-by-hand-under-the-owners-authorization).
+
 
 ## 2026-12-01 — The macOS app runs the Node.js major version that CI tests
 
@@ -581,12 +704,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-01--nodejs-26-is-the-minimum-everywhere-the-macos-app-bundles-a-nodejs-26-and-the-windows-sidecar-targets-it);
   [execution chain](optimizations.md#2026-12-01--nodejs-26-is-the-minimum-everywhere-the-macos-app-bundles-v26140-and-the-windows-sidecar-targets-node26).
 
+
 ## 2026-12-01 — `recent_file_changes` reports a repository on a loaded machine instead of dropping its branch
 
 - **Claim:** the three git reads of a repository no longer share a fixed limit of 4 s. The first is allowed 30 s; its duration sets the limit of the next two, `min(30 s, max(4 s, 256 × first read))`; a first read abandoned at 30 s is not followed by the other two. A repository whose git needs 5–8 s to answer is reported in full, where it was reported without its branch, or as unreadable. The wait for a git that hangs is now up to 30 s for the first read where it was 4 s.
 - **Evidence:** under 170 CPU burners beside three suite loops (one-minute load average 250–320) `test/recent-changes.test.ts` failed in **27 of 46** single-file runs and 3 of 6 whole suites, each of the three reads killed at 4003–4017 ms; with the change **0 of 20** single-file runs and **0 of 3** whole suites. The repair lane's `test/regression/recent-changes-git-read-limit.test.ts`: **red 60 of 60 before → green 60 of 60 after**, at idle. On the commit object that was moved onto `main`: full suite **1553 of 1553**, typecheck 0, `lint:tests` 195 files clean, `npm run gate` PASS with the baseline unchanged. The change is the lane's own patch, landed by hand with the owner's authorization because `src/main-agent/tools/` is on the lane's protected list; the authorization is committed ahead of it as `19ecaaae`. Not measured: a loaded run of the landed file itself; the loaded numbers are from the same patch before the reboot.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-12-01--a-git-read-in-recent_file_changes-is-limited-by-what-the-first-read-cost-not-by-4-seconds);
   [execution chain](optimizations.md#2026-12-01--the-recent_file_changes-read-limit-is-landed-by-a-hand-fix-the-owner-authorized).
+
 
 ## 2026-12-01 — The owner task set has tasks that move on this build, and no known false pass
 
@@ -622,12 +747,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [execution chain](optimizations.md#2026-12-01--the-owner-task-set-can-rank-builds-rules-fixed-before-a-run-four-false-passes-closed-nine-harder-tasks-one-run-lost);
   [the task-set document](owner-task-set.md).
 
+
 ## 2026-11-30 — A Seatbelt profile with no write roots denies writes instead of allowing all of them
 
 - **Claim:** `buildSeatbeltProfile` emits the write allow only when it names at least one root. With no write roots a sandboxed command can write only to the explicit device files and the temp directories, and the protected roots stay denied. Every profile that names a root is byte-identical to before.
 - **Evidence:** under `/usr/bin/sandbox-exec` on macOS 27.0.1, the profile built with `writeRoots: []` created a file in a scratch directory under the owner's home (exit 0) at `bbfb545`, and is refused (`Operation not permitted`, no file) after; the temp scratch directory stays writable. The repair lane's `test/regression/seatbelt-no-write-roots.test.ts`: **red → 1/1**; with `test/path-gate.test.ts`, `test/agent-exec-mcp.test.ts` and `test/regression/` **64/64**. The one production profile, `agentExecSandboxProfile`, hashes `9a106afe959f257c` before and after. A hand fix, made with the owner's authorization because `src/authority/` is on the repair lane's protected list; the authorization is committed ahead of it as `bbfb545`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--a-seatbelt-profile-with-no-write-roots-must-not-emit-a-pathless-write-allow);
   [execution chain](optimizations.md#2026-11-30--the-pathless-seatbelt-write-allow-is-removed-by-a-hand-fix-the-owner-authorized).
+
 
 ## 2026-11-30 — A request about commit messages is planned as local work, not refused as an external action
 
@@ -636,12 +763,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--a-mention-of-commit-messages-or-a-refused-commit-is-not-an-external-action);
   [execution chain](optimizations.md#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
 
+
 ## 2026-11-30 — `npm run gate -- --audit <file>` is judged by its labels, not by the committed dataset's hash
 
 - **Claim:** an audit file passed with `--audit` no longer fails with `dataset_changed`. It is judged by the audit thresholds in the baseline and by the provenance of its labels; the committed dataset keeps the hash check.
 - **Evidence:** `npm run gate -- --audit /tmp/clone-defects/reordered-external.jsonl` (the five committed records in another order, so another hash): **exit 1 with `[dataset_changed]` before → exit 0, PASS after** (audit 5 records · 4 labeled · agreement 100%). On the 40-record owner export, which carries no label: `dataset_changed` plus 2 thresholds before → the same 2 thresholds only after, which is the correct result. The repair lane's `test/regression/gate-audit-external-file.test.ts`: **red before → 1/1 after**, **50/50** with `test/regression-gate.test.ts` and `test/regression/`. `npm run gate` without the flag: PASS before and after. Lane gates: full suite **1383/1383**, typecheck 0. Produced by the repair lane as commit `d791a76`, fast-forwarded to `main`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-dataset-hash-guards-the-committed-audit-dataset-only);
   [execution chain](optimizations.md#2026-11-30--the-five-defects-the-eval-rebuild-surfaced-two-closed-by-the-repair-lane-one-measured-and-left-to-the-owner-two-written-down).
+
 
 ## 2026-11-30 — The eval suite can back what it claims: a recorded mutation score, reproducible live runs, 78 pinned rules
 
@@ -685,6 +814,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-30--the-eval-suite-is-rebuilt-around-measured-sensitivity-recorded-live-runs-and-owner-labels);
   [execution chain](optimizations.md#2026-11-30--the-eval-suite-is-rebuilt-around-a-mutation-score-recorded-live-runs-and-owner-labels).
 
+
 ## 2026-11-25 — The outline button no longer covers a turn's 查看审计 link
 
 - **Claim:** the conversation outline's control is a 34×34 icon in the reading
@@ -712,6 +842,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-outline-toggle-is-an-icon-in-the-gutter);
   [execution chain](optimizations.md#2026-11-25--the-outline-toggle-becomes-a-34-px-icon-in-the-gutter).
 
+
 ## 2026-11-25 — A long conversation is navigable from its request list
 
 - **Claim:** a conversation with two or more requests has a 目录 icon button
@@ -737,6 +868,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--a-long-conversation-gets-a-jump-list-not-more-scrolling);
   [execution chain](optimizations.md#2026-11-25--a-long-conversation-gets-a-jump-list).
 
+
 ## 2026-11-25 — The Main Agent asks with buttons and resumes the same turn
 
 - **Claim:** the Main Agent has a blocking `ask_owner` tool. It takes a short
@@ -761,6 +893,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-main-agent-asks-the-owner-with-buttons-not-prose);
   [execution chain](optimizations.md#2026-11-25--the-main-agent-asks-with-buttons-not-prose).
 
+
 ## 2026-11-25 — Pending decisions are docked in every conversation
 
 - **Claim:** the conversation's sticky decision dock now shows pending approvals
@@ -780,6 +913,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--pending-decisions-are-docked-in-every-conversation-not-only-on-the-task-page-that-owns-the-run);
   [execution chain](optimizations.md#2026-11-25--pending-decisions-are-docked-in-every-conversation-not-only-on-the-task-page-that-owns-the-run).
 
+
 ## 2026-11-25 — A message carries twenty attachments, not four
 
 - **Claim:** selecting more than four files no longer drops the extras. The
@@ -796,6 +930,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   run; the change is deterministic.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--a-message-carries-twenty-attachments-not-four);
   [execution chain](optimizations.md#2026-11-25--the-attachment-cap-moves-from-four-to-twenty).
+
 
 ## 2026-11-25 — MCP installs work under launchd; skills install and reach the Main Agent
 
@@ -823,6 +958,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--mcp-installs-resolve-the-runtimes-own-node-skills-get-a-built-in-market-and-reach-the-main-agent-every-entry-is-a-jump);
   [execution chain](optimizations.md#2026-11-25--mcp-installs-work-under-launchd-skills-are-installable-and-reach-the-main-agent-every-entry-is-a-jump).
 
+
 ## 2026-11-25 — A pasted file becomes an attachment chip
 
 - **Claim:** files copied in Finder and pasted into the composer become
@@ -841,6 +977,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   none of those failures touches this change.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--a-pasted-file-is-attached-its-path-is-the-fallback);
   [execution chain](optimizations.md#2026-11-25--a-pasted-file-becomes-an-attachment-not-path-text).
+
 
 ## 2026-11-25 — One executor; a dispatch declares read or write, and its answer comes back
 
@@ -867,6 +1004,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   run; this is deterministic wiring.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--one-executor-the-main-agent-declares-each-dispatchs-responsibility);
   [execution chain](optimizations.md#2026-11-25--one-executor-the-main-agent-declares-read-or-write-per-dispatch).
+
 
 ## 2026-11-25 — The tools page sells reviewed MCP servers and reads tools as tables
 
@@ -895,11 +1033,13 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-mcp-marketplace-is-curated-and-pinned-tools-read-as-a-summary-and-jump-to-a-detail-page);
   [execution chain](optimizations.md#2026-11-25--the-mcp-marketplace-is-curated-and-pinned-tools-jump-to-a-detail-page).
 
+
 ## 2026-11-25 — Turn and memory maintenance use fewer paths
 
 - **Claim:** one Main Agent HTTP implementation and one tool-free completion request implementation replace two copies of each; removing the retired JSON store contributes to **357 fewer production source lines**.
 - **Evidence:** on the isolated `bf3f108` snapshot, `npm test` passed **1108/1108**, typecheck passed, and the [before/after gate report](optimizations.md#2026-11-25--remove-duplicate-turn-and-memory-implementations) was unchanged. No performance gain is claimed.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--keep-one-implementation-for-turn-intake-and-memory-completion) · [execution chain](optimizations.md#2026-11-25--remove-duplicate-turn-and-memory-implementations).
+
 
 ## 2026-11-25 — Automatic checks decide completion; no prose review for any step
 
@@ -918,6 +1058,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--automatic-checks-decide-completion-prose-criteria-are-not-a-review);
   [execution chain](optimizations.md#2026-11-25--automatic-checks-decide-completion-the-prose-review-gate-is-gone).
 
+
 ## 2026-11-25 — A read-only step finishes automatically; the conversation keeps only the result
 
 - **Claim:** a `read_only` step with evidence and passing mechanical checks now
@@ -932,6 +1073,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **PASS** (verdict 14 cases; `read-only-evidence-passes-without-review` pass).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--a-read-only-step-with-evidence-passes-without-an-owner-review);
   [execution chain](optimizations.md#2026-11-25--a-read-only-step-finishes-without-a-review-the-conversation-drops-the-process-line).
+
 
 ## 2026-11-25 — The Main Agent opens a named file instead of asking for a paste
 
@@ -960,6 +1102,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-main-agent-reads-named-files-itself-in-bounded-windows);
   [execution chain](optimizations.md#2026-11-25--the-main-agent-opens-a-named-file-instead-of-asking-for-a-paste).
 
+
 ## 2026-11-25 — The audit turn card becomes one tool jump; replies render as Markdown
 
 - **Claim:** in 设置 → 审计与轨迹 → 主 Agent 回合, each turn card now shows one
@@ -977,6 +1120,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   lists and inline code.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-audit-turn-names-its-tools-and-opens-one-tool-page-replies-are-markdown);
   [execution chain](optimizations.md#2026-11-25--the-audit-turn-card-becomes-one-tool-jump-replies-render-as-markdown).
+
 
 ## 2026-11-25 — The main conversation shows its run's review, with the content
 
@@ -996,6 +1140,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-25--the-main-conversation-carries-the-review-of-its-own-runs-old-subagents-leave-the-card);
   [execution chain](optimizations.md#2026-11-25--the-main-conversation-shows-the-review-of-its-own-run-not-a-stale-agent-card).
 
+
 ## 2026-11-24 — The briefing stops repeating the request that taught a folder
 
 - **Claim:** the Main Agent's every-turn briefing names learned folders with
@@ -1012,6 +1157,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **1109/1109**, `npm run typecheck` exit 0, `npm run gate` **PASS**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--the-briefing-shows-learned-places-and-history-never-a-request-to-repeat);
   [execution chain](optimizations.md#2026-11-24--the-briefing-shows-learned-places-not-the-request-text-that-taught-them).
+
 
 ## 2026-11-24 — Every Kernel denial is an AI appeal; the owner is the last authority
 
@@ -1032,6 +1178,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--every-kernel-denial-is-an-ai-appeal-the-owner-is-the-last-authority);
   [execution chain](optimizations.md#2026-11-24--every-kernel-denial-is-an-ai-appeal-and-the-owner-is-the-last-authority).
 
+
 ## 2026-11-24 — A read-only request no longer fails with an artifact contract
 
 - **Claim:** a request that explicitly says read-only is planned by the
@@ -1046,6 +1193,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   with the baseline unchanged; the rebuilt app returned `/api/health` 200.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--a-read-only-request-never-goes-through-the-llm-planner);
   [execution chain](optimizations.md#2026-11-24--a-read-only-request-bypasses-the-llm-planner).
+
 
 ## 2026-11-24 — Child agents run automatically and the desktop notifies when a decision is needed
 
@@ -1063,6 +1211,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--child-agents-run-automatically-the-desktop-tells-the-owner-only-when-a-decision-is-needed);
   [execution chain](optimizations.md#2026-11-24--child-agents-run-automatically-and-the-desktop-notifies-the-owner-when-a-decision-is-needed).
 
+
 ## 2026-11-24 — Owner-confirmed MCP install works from the settings page
 
 - **Claim:** the tools tab installs a stdio MCP server from an npm package:
@@ -1078,6 +1227,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   uncommitted change (`src/companion-server.ts:2689`), none in the new files.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--owner-confirmed-mcp-install-probe-the-package-show-the-tools-then-write-mcpjson);
   [execution chain](optimizations.md#2026-11-24--owner-confirmed-mcp-install-probe-show-then-write-mcpjson).
+
 
 ## 2026-11-24 — 全部放行 is the default and works without scopes or external prompts
 
@@ -1102,6 +1252,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   protected write is refused. `npm test` **1083/1083**, `npm run typecheck` exit 0.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--全部放行-is-the-default-no-scope-requirement-and-no-external-confirmation-protected-locations-stay-closed);
   [execution chain](optimizations.md#2026-11-24--全部放行-becomes-the-default-scopes-and-external-confirmations-stop).
+
 
 ## 2026-11-24 — Automatic execution no longer requires a policy per scope
 
@@ -1129,6 +1280,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--automatic-execution-is-the-default-and-act_auto-means-the-model-judges);
   [execution chain](optimizations.md#2026-11-24--automatic-execution-is-the-default-judged-by-the-model).
 
+
 ## 2026-11-24 — A memory the owner wrote is standing context
 
 - **Claim:** active, non-secret memories the owner authored are pushed into
@@ -1143,6 +1295,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `npm run typecheck` exit 0; `npm run gate` **PASS**, baseline unchanged.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--a-memory-the-owner-authored-is-standing-context-not-only-a-token-match);
   [execution chain](optimizations.md#2026-11-24--a-memory-the-owner-authored-is-standing-context).
+
 
 ## 2026-11-24 — A failed subagent explains itself where the owner asked
 
@@ -1159,6 +1312,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--a-subagent-row-explains-itself-in-the-conversation-the-task-record-is-an-explicit-link);
   [execution chain](optimizations.md#2026-11-24--a-subagent-row-explains-itself-in-the-conversation).
 
+
 ## 2026-11-24 — The composer's model and effort survive a daemon restart
 
 - **Claim:** the model and effort a conversation keeps are stored in the clone
@@ -1172,6 +1326,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   exit 0; `npm run gate` **PASS**, baseline unchanged.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--the-composers-model-and-effort-are-saved-with-the-conversation-not-the-page-origin);
   [execution chain](optimizations.md#2026-11-24--the-composers-model-and-effort-follow-the-conversation).
+
 
 ## 2026-11-24 — A scoped write under observe now asks once instead of dead-ending
 
@@ -1189,6 +1344,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   (`approval_required`) plus `files-write-observe-approved` (`allowed`).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--a-scoped-reversible-write-under-an-observe-only-files-domain-asks-the-owner-once);
   [execution chain](optimizations.md#2026-11-24--a-scoped-reversible-write-under-observe-asks-the-owner-once).
+
 
 ## 2026-11-24 — A day now records operations, and generated files stay out of the answer
 
@@ -1208,6 +1364,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--the-resident-daemon-records-fsevents-and-generated-files-stay-out-of-the-ledger);
   [execution chain](optimizations.md#2026-11-24--the-daemon-records-fsevents-operations-and-noise-stays-out-of-the-daily-digest).
 
+
 ## 2026-11-24 — A day of work reads as a content-level diff, not a list of file names
 
 - **Claim:** the twin can answer "what happened on this day" from a bounded daily
@@ -1225,6 +1382,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `npm run gate` **PASS**, baseline unchanged.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--a-bounded-daily-ledger-gives-the-workspace-a-content-level-day-diff);
   [execution chain](optimizations.md#2026-11-24--a-bounded-daily-ledger-gives-the-workspace-a-content-level-day-diff).
+
 
 ## 2026-11-24 — The worker receives the Main Agent's task, not a generic template
 
@@ -1244,6 +1402,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--the-main-agent-writes-the-worker-brief-the-kernel-appends-only-facts);
   [execution chain](optimizations.md#2026-11-24--the-main-agent-writes-the-worker-brief).
 
+
 ## 2026-11-24 — Settings shows MCP tools and skills, and each server has a load toggle
 
 - **Claim:** the desktop settings page now has a **工具与技能** tab that lists
@@ -1261,6 +1420,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   served HTML contains the new tab and catalog host.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-24--the-settings-page-lists-mcp-servers-their-tools-and-skills-with-a-load-toggle);
   [execution chain](optimizations.md#2026-11-24--settings-lists-mcp-servers-their-tools-and-skills-with-a-load-toggle).
+
 
 ## 2026-11-23 — The worker can run allowlisted tests and typecheck under a sandbox
 
@@ -1286,6 +1446,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-23--a-sandboxed-allowlisted-command-runner-gives-the-worker-a-test-loop);
   [execution chain](optimizations.md#2026-11-23--a-sandboxed-agent-exec-server-gives-the-worker-a-test-loop).
 
+
 ## 2026-11-22 — Workers gain seven read-only tools, including repository search
 
 - **Claim:** the native worker can now search a repository (`search_text`,
@@ -1301,6 +1462,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   not by a before/after benchmark of this change.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-22--a-bundled-local-mcp-server-fills-the-workers-search-git-date-and-web-gaps);
   [execution chain](optimizations.md#2026-11-22--a-bundled-agent-tools-mcp-server-gives-workers-search-git-time-and-web-read).
+
 
 ## 2026-11-20 — The conversation starts 155 px sooner and the effort picker offers ten levels
 
@@ -1323,6 +1485,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [trade-off: quiet voice](../architecture/trade-offs.md#2026-11-20--the-conversation-reads-as-one-quiet-voice);
   [execution chain](optimizations.md#2026-11-20--the-conversation-starts-sooner-reads-quieter-and-offers-the-known-effort-levels).
 
+
 ## 2026-11-20 — A verification failure names its cause once
 
 - **Claim:** a failed verification now says whether a promised path is missing,
@@ -1336,6 +1499,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   410,701 tokens.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-20--a-verification-failure-says-why-once);
   [execution chain](optimizations.md#2026-11-20--a-verification-failure-says-why-once).
+
 
 ## 2026-11-19 — A provider-blocked answer is reported as a failure
 
@@ -1351,6 +1515,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-provider-stop-is-a-failure-not-a-completed-answer);
   [execution chain](optimizations.md#2026-11-19--a-provider-stop-is-a-failure-not-a-completed-answer).
 
+
 ## 2026-11-19 — A failed trace carries its step instructions
 
 - **Claim:** `FailedTrace.plan` now carries each step's redacted instructions,
@@ -1363,6 +1528,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   verifier lane's failed run `8464295d`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-failed-trace-carries-the-steps-instructions);
   [execution chain](optimizations.md#2026-11-19--a-failed-trace-carries-the-steps-instructions).
+
 
 ## 2026-11-19 — A first-send no_progress shows the summary and next step
 
@@ -1378,6 +1544,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **946/946**; typecheck exit 0, gate **PASS**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-first-send-failure-shows-the-owner-facing-reason-not-the-raw-loop-error);
   [execution chain](optimizations.md#2026-11-19--a-first-send-failure-shows-the-owner-facing-reason).
+
 
 ## 2026-11-19 — The sidebar holds one row per conversation, not one per run
 
@@ -1398,6 +1565,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `.claude/launch.json`, not this change).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-sidebar-is-conversations-only-run-detail-lives-in-the-audit);
   [execution chain](optimizations.md#2026-11-19--the-sidebar-lists-conversations-a-turns-runs-are-read-in-the-audit).
+
 
 ## 2026-11-19 — A clone home has one runtime, so the window attaches instead of waiting
 
@@ -1422,6 +1590,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Links:** [trade-off](../architecture/trade-offs.md#2026-11-19--one-runtime-per-clone-home-dev-mode-takes-the-launchagent-down-a-second-sidecar-refuses-to-start),
   [execution chain](optimizations.md#2026-11-19--dev-mode-and-launchd-no-longer-run-two-sidecars-on-one-clone-home).
 
+
 ## 2026-11-19 — A declared effort level reaches the provider instead of a 400
 
 - **Claim:** a level the gateway declares for a model is no longer refused by
@@ -1443,6 +1612,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--reasoning-effort-is-whatever-the-gateway-declares-not-a-fixed-seven);
   [execution chain](optimizations.md#2026-11-19--the-effort-picker-and-the-server-disagree-on-level-names-the-lane-could-not-start-so-the-owner-approved-a-patch).
 
+
 ## 2026-11-19 — A failed run's lesson must cite the failure
 
 - **Claim:** a procedure mined from a failed run is accepted only when it cites
@@ -1462,6 +1632,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-failed-runs-lesson-must-cite-the-failure);
   [execution chain](optimizations.md#2026-11-19--a-failed-runs-lesson-must-cite-the-failure).
 
+
 ## 2026-11-19 — The internal base is the machine root
 
 - **Claim:** the runtime's internal base is `/` when no explicit
@@ -1475,6 +1646,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-internal-base-is-the-machine-root-not-a-folder);
   [execution chain](optimizations.md#2026-11-19--the-internal-base-is-the-machine-root-not-a-folder).
 
+
 ## 2026-11-19 — A failed turn stays visible beside its running child
 
 - **Claim:** a conversation whose latest turn failed or was interrupted no longer
@@ -1487,6 +1659,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **28/28**, `npm test` **941/941**, typecheck exit 0, gate **PASS**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-failed-turn-stays-visible-in-the-sidebar-while-its-child-run-is-active);
   [execution chain](optimizations.md#2026-11-19--a-failed-turn-is-not-hidden-by-its-running-child).
+
 
 ## 2026-11-19 — A failed run says why it failed
 
@@ -1503,6 +1676,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-failed-run-carries-its-reason-and-the-main-agent-can-read-it);
   [execution chain](optimizations.md#2026-11-19--a-failed-runs-reason-reaches-the-model-and-the-owner).
 
+
 ## 2026-11-19 — Alternating and masked polls stop as no progress
 
 - **Claim:** the shared loop now counts each executed call's identity across the
@@ -1517,6 +1691,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   typecheck exit 0, gate **PASS**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-no-progress-guard-counts-each-call-across-the-turn-not-adjacent-batches);
   [execution chain](optimizations.md#2026-11-19--the-no-progress-guard-counts-each-call-across-the-turn).
+
 
 ## 2026-11-19 — The recorded verifier plan no longer fails on its own search paths
 
@@ -1535,6 +1710,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-search-location-is-not-a-file-promise-and-the-incidents-real-plan-is-the-fixture);
   [execution chain](optimizations.md#2026-11-19--the-verifiers-real-plan-is-the-fixture-search-locations-are-not-file-promises).
 
+
 ## 2026-11-19 — Read-only dispatch objectives stay read-only in the fallback planner
 
 - **Claim:** `dispatch_task` objectives that say 只读 / 不修改 no longer become a
@@ -1549,6 +1725,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `.automation/repair-reports/planner-20261119T0812.json`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-read-only-marker-outranks-a-bare-write-verb-in-the-fallback-planner);
   [execution chain](optimizations.md#2026-11-19--a-read-only-dispatch-objective-no-longer-plans-as-a-write).
+
 
 ## 2026-11-19 — There is no configured working directory
 
@@ -1566,6 +1743,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   request is the usability evidence; no owner session was measured.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--there-is-no-configured-working-directory-a-write-names-its-targets);
   [execution chain](optimizations.md#2026-11-19--there-is-no-configured-working-directory-a-write-names-its-targets).
+
 
 ## 2026-11-19 — A directory-introduced path is not a promised file, and a spaced path stays whole
 
@@ -1591,6 +1769,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-path-introduced-as-a-directory-is-not-a-file-promise-and-a-spaced-path-is-one-path);
   [execution chain](optimizations.md#2026-11-19--the-verifier-path-fix-was-produced-by-the-lane-refused-by-the-protected-path-gate-and-merged-by-the-owner).
 
+
 ## 2026-11-19 — Agent settings show the model choice, not the wiring
 
 - **Claim:** Settings → Agent no longer exposes the Magpie loopback URL
@@ -1604,6 +1783,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   test` **910/910**, `npm run typecheck` exit 0, `npm run gate` **PASS**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--agent-settings-show-the-connection-not-the-loopback-url-or-raw-model-id),
   [execution chain](optimizations.md#2026-11-19--agent-settings-stop-printing-the-loopback-url-and-the-duplicate-raw-model-id).
+
 
 ## 2026-11-19 — A conversation table renders as a table and exports to CSV
 
@@ -1623,6 +1803,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   assumed beyond that check; no owner session was measured.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-conversation-table-renders-as-a-table-and-exports-to-csv-on-request);
   [execution chain](optimizations.md#2026-11-19--a-conversation-table-renders-as-a-table-and-exports-to-csv).
+
 
 ## 2026-11-19 — A repeated tool call stops the turn locally, and a live run is not polled
 
@@ -1644,6 +1825,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-repeated-tool-call-stops-the-turn-locally-and-a-queued-run-is-not-polled);
   [execution chain](optimizations.md#2026-11-19--a-repeated-tool-call-stops-the-turn-locally-so-a-queued-run-is-not-polled).
 
+
 ## 2026-11-19 — A conversation turn shows its result and evidence, not the process
 
 - **Claim:** the conversation's reading column now carries only the request, the
@@ -1662,6 +1844,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   run row. The usability gain is assumed; no owner session was measured.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-conversation-shows-the-result-and-its-grounds-the-process-moves-to-the-audit);
   [execution chain](optimizations.md#2026-11-19--a-conversation-turn-shows-its-result-and-evidence-and-the-process-moves-to-the-audit).
+
 
 ## 2026-11-19 — A direct answer stays in the sidebar, and today's work comes from learned folders
 
@@ -1685,6 +1868,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [trade-off: folders are learned](../architecture/trade-offs.md#2026-11-19--folders-are-learned-from-use-not-configured-todays-changes-come-from-the-machine);
   [execution chain](optimizations.md#2026-11-19--a-new-request-stays-visible-a-turn-reads-as-an-exchange-and-todays-work-comes-from-learned-folders).
 
+
 ## 2026-11-19 — A video attachment's frame comes from AVFoundation
 
 - **Claim:** a video chosen through the native picker now gets its 1280×720
@@ -1702,6 +1886,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-video-attachments-frame-comes-from-avfoundation),
   [execution chain](optimizations.md#2026-11-19--video-frames-come-from-avfoundation-not-the-webview-media-pipeline).
 
+
 ## 2026-11-19 — The audit view renders without waiting for gateway usage
 
 - **Claim:** the audit list caches Magpie usage rows for 15 s and bounds the
@@ -1718,6 +1903,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [`benchmark/results/audit-usage-2026-11-19T06-46-17Z.json`](../../benchmark/results/audit-usage-2026-11-19T06-46-17Z.json).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--audit-usage-enrichment-is-cached-and-bounded),
   [execution chain](optimizations.md#2026-11-19--the-audit-view-stops-waiting-on-the-gateways-usage-history).
+
 
 ## 2026-11-19 — The attachment picker skips the sheet animation
 
@@ -1738,6 +1924,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-attachment-panel-opens-without-the-sheet-animation),
   [execution chain](optimizations.md#2026-11-19--the-attachment-panel-appears-in-110-ms-not-a-sheet-animation).
 
+
 ## 2026-11-19 — The native window is the only UI; the browser preview entry is gone
 
 - **Claim:** the repository exposes one UI entry, the installed native window
@@ -1752,6 +1939,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   stopping the three preview servers no listener remains on 4317/4318/4319.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--the-installed-window-is-the-only-ui-the-browser-preview-entry-is-removed),
   [execution chain](optimizations.md#2026-11-19--the-browser-preview-entry-is-removed-the-native-window-is-the-only-ui).
+
 
 ## 2026-11-19 — An Agent 协作 row opens the task record that owns it
 
@@ -1770,6 +1958,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   hover reported `underline` and `pointer`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--an-agent-协作-row-opens-the-task-record-that-owns-it),
   [execution chain](optimizations.md#2026-11-19--agent-協作-rows-open-the-record-that-explains-them).
+
 
 ## 2026-11-19 — Workers read the whole machine; every write carries a scope
 
@@ -1796,6 +1985,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [read chain](optimizations.md#2026-11-19--the-machine-is-the-workspace-for-reads),
   [write chain](optimizations.md#2026-11-19--writes-are-scoped-per-step-not-by-workspace).
 
+
 ## 2026-11-19 — A Main Agent can recall another task's context on demand
 
 - **Claim:** `search_history` searches every task conversation by default, tags
@@ -1813,6 +2003,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   b276bc66-d13".
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--a-main-agent-can-retrieve-across-task-conversations),
   [execution chain](optimizations.md#2026-11-19--a-main-agent-can-retrieve-across-task-conversations).
+
 
 ## 2026-11-19 — A new request is routed by Clone AI, not chosen by the owner
 
@@ -1833,6 +2024,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   "新开 Main Agent …（模型不可用，按新开处理）".
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-19--one-new-request-action-clone-ai-routes-to-a-main-agent),
   [execution chain](optimizations.md#2026-11-19--one-new-request-routed-to-a-main-agent-by-clone-ai).
+
 
 ## 2026-11-19 — Readiness no longer waits for the first maintenance pass
 
@@ -1877,6 +2069,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   pass](../architecture/trade-offs.md#2026-11-19--publish-readiness-before-the-first-maintenance-pass),
   [execution chain](optimizations.md#2026-11-19--readiness-is-published-before-the-first-maintenance-pass).
 
+
 ## 2026-11-18 — Task records own the decision, and the audit shows the assembly
 
 - **Claim:** the sidebar lists dispatched tasks only; a waiting task is promoted
@@ -1898,6 +2091,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [trade-off: audit assembly](../architecture/trade-offs.md#2026-11-18--the-audit-explains-how-every-main-agent-turn-was-assembled),
   [execution chain](optimizations.md#2026-11-18--the-list-is-tasks-decisions-are-per-task-and-the-audit-shows-the-assembly).
 
+
 ## 2026-11-18 — A direct answer supplies evidence for a direct_response step
 
 - **Claim:** a single-agent `direct_response` step no longer fails after the
@@ -1918,6 +2112,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   log, not in this results file.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-direct-answer-is-the-evidence-for-a-direct_response-step),
   [execution chain](optimizations.md#2026-11-18--direct-answer-evidence-gap-the-repair-lane-produced-the-fix-after-three-attempts).
+
 
 ## 2026-11-18 — A read-only request is answered instead of failing for a missing artifact
 
@@ -1942,6 +2137,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-read-only-request-gets-observation-evidence-not-an-artifact),
   [execution chain](optimizations.md#2026-11-18--a-read-only-request-is-answered-instead-of-failing-for-a-missing-artifact).
 
+
 ## 2026-11-18 — Concurrent Main Agent turns share one worker budget
 
 - **Claim:** worker capacity is now one measured `CapacityGate` per clone home,
@@ -1961,6 +2157,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   itself was never measured on two simultaneous dispatching tasks.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--one-measured-worker-budget-per-clone-home-not-per-assembly),
   [execution chain](optimizations.md#2026-11-18--worker-capacity-becomes-one-budget-per-clone-home).
+
 
 ## 2026-11-18 — A finished task no longer proposes its objective as a memory
 
@@ -1983,6 +2180,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-finished-task-is-not-a-memory-candidates-must-state-durable-knowledge),
   [execution chain](optimizations.md#2026-11-18--a-finished-tasks-objective-stops-becoming-a-memory-candidate).
 
+
 ## 2026-11-18 — The main pane reads as a dispatch log
 
 - **Claim:** a conversation's main pane renders one log entry per Main Agent
@@ -2000,6 +2198,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   the reply, with zero chat bubbles.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-main-pane-is-a-dispatch-log-not-a-chat-transcript),
   [execution chain](optimizations.md#2026-11-18--a-conversations-main-pane-becomes-a-dispatch-log).
+
 
 ## 2026-11-18 — A read-only request runs once, in the right workspace
 
@@ -2024,6 +2223,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **829/829**; `npm run typecheck` and `npm run gate` pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-read-only-request-is-a-step-and-tools-use-the-turns-workspace),
   [execution chain](optimizations.md#2026-11-18--a-read-only-request-is-one-step-and-its-run-uses-the-turns-workspace).
+
 
 ## 2026-11-18 — A review shows the worker's answer, and the prompt knows the workspace
 
@@ -2063,12 +2263,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-main-agent-knows-its-workspace-and-a-review-carries-the-answer),
   [execution chain](optimizations.md#2026-11-18--the-main-agent-reads-its-workspace-and-a-review-carries-the-answer).
 
+
 ## 2026-11-18 — A path mentioned only in prose no longer fails a worker step
 
 - **Claim:** the native worker fails a step for a missing required input only when the work order declares that input with `required: true`; a path that merely appears in the objective, instructions or acceptance criteria is context, and a path that is later read or written no longer counts as missing. Declared required inputs that are still missing still fail.
 - **Evidence:** the repair lane's report: `status: fixed`, branch `rsi/auto-fix-20261118T0913`, commit `fb496e5b`, eval before red, regression after green (4 files), full suite **759/759** and typecheck **0** in the worktree (`/tmp/clone-repair-automation/rsi/last-run.json`). Independent check: `test/regression/native-missing-input.test.js` fails with an assertion on an unpatched worktree at `07f8bb5` and passes on the branch. The branch was fast-forwarded into `main`.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-path-mentioned-in-instructions-is-not-a-required-input),
   [execution chain](optimizations.md#2026-11-18--a-path-in-prose-is-not-a-required-input-repair-lane-repaired).
+
 
 ## 2026-11-18 — Tasks run as separate Main Agents, bounded by the machine
 
@@ -2093,6 +2295,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--each-task-runs-its-own-main-agent-sized-by-the-machine),
   [execution chain](optimizations.md#2026-11-18--each-task-gets-its-own-main-agent-sized-by-the-machine).
 
+
 ## 2026-11-18 — A verification record reads as a decision, not a repeated list
 
 - **Claim:** the review card now shows the owner's decision as its verdict, the
@@ -2106,6 +2309,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   UI because its event is history.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-verification-record-states-a-count-not-a-repeated-list),
   [execution chain](optimizations.md#2026-11-18--the-verification-record-stops-repeating-itself).
+
 
 ## 2026-11-18 — A finished task record keeps its verification, evidence and artifacts
 
@@ -2123,6 +2327,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-finished-run-keeps-its-verification-evidence-and-trace-on-screen),
   [execution chain](optimizations.md#2026-11-18--a-finished-run-keeps-its-verification-evidence-and-trace).
 
+
 ## 2026-11-18 — Approvals are confirmed from the main conversation
 
 - **Claim:** every waiting approval and review can be decided from the Main
@@ -2138,6 +2343,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--approvals-live-in-the-main-conversation-child-tasks-collapse-under-it),
   [execution chain](optimizations.md#2026-11-18--approvals-move-to-the-main-conversation).
 
+
 ## 2026-11-18 — A finished task record keeps its verdict and evidence
 
 - **Claim:** after the owner accepts or rejects a result, the task record still
@@ -2148,6 +2354,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   the change (**11/11**); full suite **758/758**, typecheck and gate pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-finished-run-keeps-its-verification-evidence-and-trace-on-screen),
   [execution chain](optimizations.md#2026-11-18--a-finished-run-keeps-its-verification-evidence-and-trace).
+
 
 ## 2026-11-18 — UI edits reach the running window without a daemon restart
 
@@ -2161,6 +2368,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   **757/757**, typecheck and gate pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-checkout-served-daemon-re-reads-its-client-files-per-request),
   [execution chain](optimizations.md#2026-11-18--a-checkout-served-daemon-serves-the-file-not-its-startup-copy).
+
 
 ## 2026-11-18 — A step ends when the model says it is done, not at a round number
 
@@ -2178,6 +2386,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-worker-stops-when-the-model-stops-no-default-round-cap),
   [execution chain](optimizations.md#2026-11-18--a-worker-stops-when-the-model-stops-the-default-round-cap-is-gone).
 
+
 ## 2026-11-18 — The owner's message bubble renders Markdown
 
 - **Claim:** owner messages now render headings, lists, inline/fenced code and
@@ -2191,6 +2400,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   typecheck and gate pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-owners-message-renders-through-the-markdown-path),
   [execution chain](optimizations.md#2026-11-18--the-owners-message-renders-markdown).
+
 
 ## 2026-11-18 — Automation stopped competing with the owner's runtime
 
@@ -2208,12 +2418,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--maintenance-automation-runs-in-its-own-clone-home),
   [execution chain](optimizations.md#2026-11-18--automation-runs-in-its-own-clone-home).
 
+
 ## 2026-11-18 — One Agent invocation can be deleted from its row
 
 - **Claim:** each Agent-invocation row carries its own delete/restore action beside the selectable record, so deleting one record no longer requires opening the detail and scrolling past the prompt; the bulk action remains for the filtered list, and both are soft deletes.
 - **Evidence:** `node --experimental-strip-types --test test/ui-structure.test.ts` — **7/7**. In the browser against an isolated audit home with three seeded records, every row showed 删除; deleting one left two rows with a tombstone and "已隐藏 1 条…"; 含已删除 then showed the row with 恢复, and restoring it returned the third record with "已恢复 1 条…". No console errors.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-invocation-list-exposes-a-per-row-delete-control),
   [execution chain](optimizations.md#2026-11-18--a-per-row-delete-entry-in-the-agent-invocation-list).
+
 
 ## 2026-11-18 — A Finder-launched app attaches to the resident daemon
 
@@ -2227,6 +2439,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   suite **744/744**, typecheck and gate pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-packaged-launch-attaches-when-the-launchagent-is-loaded),
   [execution chain](optimizations.md#2026-11-18--a-finder-launched-app-attaches-to-the-loaded-daemon).
+
 
 ## 2026-11-18 — The Forbidden City benchmark passes end to end in the App
 
@@ -2246,6 +2459,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-default-view-is-graded-on-composition-not-only-on-data),
   [execution chain](optimizations.md#2026-11-18--the-load-time-view-is-graded-on-composition).
 
+
 ## 2026-11-18 — A complete model is no longer allowed to look like a floor plan
 
 - **Claim:** the interactive checker grades the load-time composition: 太和殿
@@ -2258,6 +2472,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   call is spent on grading.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-default-view-is-graded-on-composition-not-only-on-data),
   [execution chain](optimizations.md#2026-11-18--the-load-time-view-is-graded-on-composition).
+
 
 ## 2026-11-18 — A one-shot build-and-verify step is no longer cut off at 12 rounds
 
@@ -2276,6 +2491,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [checker trade-off](../architecture/trade-offs.md#2026-11-18--interactive-grading-stops-asking-for-video-only-fields),
   [execution chain](optimizations.md#2026-11-18--a-build-and-verify-step-gets-40-rounds-and-interactive-grading-drops-video-only-checks).
 
+
 ## 2026-11-18 — OCR and legacy .doc reach the model without leaving the machine
 
 - **Claim:** a scanned PDF falls back to Vision OCR and a legacy `.doc` is read
@@ -2292,6 +2508,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   with `Line` from a 53-row output, so OCR is usable but not perfect.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--ocr-and-legacy-doc-go-through-a-native-macos-helper),
   [execution chain](optimizations.md#2026-11-18--scanned-pdfs-and-legacy-doc-reach-the-model-too).
+
 
 ## 2026-11-18 — The window recovers a stopped runtime on its own
 
@@ -2311,12 +2528,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--the-window-supervises-its-runtime-retry-probe-and-say-why),
   [execution chain](optimizations.md#2026-11-18--the-window-retries-its-runtime-and-shows-why-it-stopped).
 
+
 ## 2026-11-18 — A raced journal event no longer keeps the app from starting
 
 - **Claim:** the companion rebuilds its projection from a shared journal even when one process recorded an illegal `failed -> verifying` transition; the desktop sidecar starts and serves again, while live writers are still refused by `changeStatus`.
 - **Evidence:** `node --experimental-strip-types --test test/run-state.test.ts test/runtime.test.ts test/run-queue.test.ts test/recovery-concurrency.test.ts` — **19/19**, `npm run typecheck` pass. The sidecar that had crashed in `hydrate()` now prints `CLONE_AI_READY`; `GET /api/dashboard` with the bearer token returns **HTTP 200, 8 sessions**; the 2-second `failed -> verifying` queue error loop stops.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--a-journal-replay-reflects-what-was-recorded-writers-validate),
   [execution chain](optimizations.md#2026-11-18--a-projection-rebuild-survives-a-raced-status-transition).
+
 
 ## 2026-11-18 — An isolated step sees the owner's untracked inputs
 
@@ -2332,12 +2551,14 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--untracked-workspace-files-are-copied-into-the-isolated-worktree),
   [execution chain](optimizations.md#2026-11-18--an-isolated-worktree-carries-the-owners-untracked-inputs).
 
+
 ## 2026-11-18 — The archived memory set is a control, and it can be pruned
 
 - **Claim:** the memory panel's 已归档 count now filters the list to the archived set with one click, and an archived memory can be permanently deleted — both possible `.md` paths, its index row, terms, weights, versions and staged mutations — with the decision journaled as `memory.deleted` (summary included) before the files go. An active memory must be archived first, so the only irreversible memory action stays one deliberate step from the default view.
 - **Evidence:** `node --experimental-strip-types --test test/md-memory-store.test.ts test/memory-governance.test.ts test/memory-library-api.test.ts test/regression/memory-refresh-focus.test.ts` — **48/48**. The API case proves archived→200, active→409, unknown→404, a second DELETE→404, the `.md` gone, and zero remaining rows; the store case proves `syncFromFiles()` does not resurrect a deleted memory. `npm test` **734/734**, `npm run typecheck` pass, `npm run gate` **PASS** (13 cases, agreement 100%, baseline unchanged). In an isolated `CLONE_AI_HOME=/tmp/clone-ai-preview-home`, the browser flow create → archive → click 已归档 → delete ended with no `.md` files, `stats 0/0`, one `memory.deleted` event, the archived card switched `aria-pressed`, and the archived row showed 删除.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--archived-memories-can-be-permanently-deleted-and-archiving-comes-first),
   [execution chain](optimizations.md#2026-11-18--archived-memories-are-one-click-away-and-can-be-deleted-for-good).
+
 
 ## 2026-11-18 — A PDF or .docx becomes text inside the turn
 
@@ -2361,6 +2582,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `{kind:"document", data}` entries.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--pdf-and-docx-are-extracted-before-the-turn-not-handed-to-the-model),
   [execution chain](optimizations.md#2026-11-18--pdf-and-docx-become-text-before-the-model-sees-them).
+
 
 ## 2026-11-18 — The invocation audit can be searched and cleared without losing evidence
 
@@ -2388,6 +2610,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--deleting-an-audit-invocation-is-a-tombstone-not-an-erased-ledger-line),
   [execution chain](optimizations.md#2026-11-18--agent-invocation-audit-can-be-searched-and-soft-deleted).
 
+
 ## 2026-11-18 — A text document rides in the turn, not in the ledger
 
 - **Claim:** the composer accepts text documents from the picker or a window-wide
@@ -2409,6 +2632,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-18--text-documents-attach-inline-pdfs-and-cross-turn-document-text-wait),
   [execution chain](optimizations.md#2026-11-18--text-documents-ride-in-the-turn-instead-of-the-workspace).
 
+
 ## 2026-11-17 — Detail is now a measured requirement, and the render finally shows it
 
 - **Claim:** the Forbidden City benchmark grades architectural detail by counted
@@ -2429,6 +2653,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-17--detail-is-graded-by-counts-and-shadows-not-by-prose),
   [execution chain](optimizations.md#2026-11-17--detail-becomes-a-graded-contract-in-the-forbidden-city-benchmark).
 
+
 ## 2026-11-17 — An honest delivery is no longer failed for being honest
 
 - **Claim:** the file verifier no longer reads `不要声称 out/video.mp4 已生成` as a
@@ -2443,6 +2668,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `npm run gate` pass, with the two new gate cases recorded in the baseline.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-17--the-verifier-reads-negation-and-naming-tests-no-longer-demands-a-test-run),
   [execution chain](optimizations.md#2026-11-17--the-verifier-stops-punishing-honest-disclosure).
+
 
 ## 2026-11-17 — A 3D task that can fail on the world, not just on itself
 
@@ -2463,6 +2689,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-17--the-forbidden-city-benchmark-grades-an-external-contract-and-keeps-harness-and-modeling-apart),
   [execution chain](optimizations.md#2026-11-17--the-forbidden-city-3d-benchmark).
 
+
 ## 2026-11-13 — The Main Agent reads the repository's own rules
 
 - **Claim:** clone-main now loads the workspace's `AGENTS.md` / `CLAUDE.md`,
@@ -2479,6 +2706,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-13--the-main-agent-reads-project-instruction-files-labeled-by-trust-class),
   [execution chain](optimizations.md#2026-11-13--the-four-gaps-the-memory-comparison-found).
 
+
 ## 2026-11-13 — A memory edit can be undone
 
 - **Claim:** every owner-visible change to a memory records the state before it,
@@ -2491,6 +2719,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   and `npm run gate` pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-13--memory-edits-are-versioned-and-an-undo-restores-the-previous-version),
   [execution chain](optimizations.md#2026-11-13--the-four-gaps-the-memory-comparison-found).
+
 
 ## 2026-11-13 — Consolidation proposes merges from a signal that finally has a caller
 
@@ -2505,6 +2734,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   caller before this. Full suite 677/677; typecheck and `npm run gate` pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-13--background-consolidation-proposes-merges-the-owner-still-decides),
   [execution chain](optimizations.md#2026-11-13--the-four-gaps-the-memory-comparison-found).
+
 
 ## 2026-11-11 — The repair lane produced a verified fix
 
@@ -2524,6 +2754,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   refusal](../architecture/trade-offs.md#2026-11-11--reads-are-windowed-with-an-explicit-total-writes-refuse-fragments),
   [execution chain](optimizations.md#2026-11-11--making-the-repair-lane-reviewable).
 
+
 ## 2026-11-10 — The scope gate now refuses what it claimed to refuse
 
 - **Claim:** the per-call path gate rejects a symlink inside the workspace that
@@ -2536,6 +2767,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `npm run gate` pass.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-10--scope-checks-compare-resolved-paths-and-the-repair-lanes-guards-are-real),
   [execution chain](optimizations.md#2026-11-10--closing-the-audits-verified-defects).
+
 
 ## 2026-11-09 — A shared loop kernel with per-call authorization and recorded compaction
 
@@ -2558,6 +2790,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   [MCP and skills trade-off](../architecture/trade-offs.md#2026-11-06--mcp-and-skills-first-plugins-cloud-vm-and-computer-use-deferred),
   [execution chain](optimizations.md#2026-11-09--per-call-permissions-context-compaction-mcp-and-skills).
 
+
 ## 2026-11-17 — A Finder-launched app has an endpoint
 
 - **Claim:** the endpoint and its credential persist in `config.json`, so an
@@ -2570,6 +2803,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   Not verified: no live turn on a config-only endpoint.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-17--the-endpoint-is-saved-in-config-json-and-the-key-is-write-only),
   [execution chain](optimizations.md#2026-11-17--the-endpoint-is-persisted-and-the-key-is-write-only).
+
 
 ## 2026-11-13 — The twin survives an app quit
 
@@ -2585,6 +2819,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-13--the-runtime-is-a-launchd-job-and-the-app-is-only-a-window),
   [execution chain](optimizations.md#2026-11-13--the-runtime-becomes-a-launchd-job).
 
+
 ## 2026-11-07 — Worker concurrency follows measured machine capacity
 
 - **Claim:** dispatch concurrency is bounded by measured CPU, load and free
@@ -2597,6 +2832,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   yet measured; the verified claim is that no execution can exceed the limit.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-06--worker-concurrency-follows-measured-machine-capacity-capped-by-the-kernel),
   [execution chain](optimizations.md#2026-11-06--worker-concurrency-follows-measured-machine-capacity).
+
 
 ## 2026-11-06 — One auditable execution path
 
@@ -2611,6 +2847,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-06--the-harness-keeps-only-its-own-agents-no-pi-sdk-no-black-box-clis),
   [execution chain](optimizations.md#2026-11-06--removing-the-black-box-cli-workers-stage-2-of-2).
 
+
 ## 2026-11-06 — Native Main Agent matches Pi, with fewer tokens
 
 - **Claim:** on the fixed Main Agent task set the native loop matches Pi's
@@ -2621,6 +2858,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   median tokens **17,973 vs 19,081** (≈5.8% fewer); plan p90 **15.8 s vs 26.9 s**.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--a-native-main-agent-loop-behind-a-flag-not-a-flag-day),
   [execution chain](optimizations.md#2026-11-06--five-sample-confirmation-of-the-main-agent-comparison).
+
 
 ## 2026-11-06 — Native Main Agent streams, compacts and accepts images
 
@@ -2635,6 +2873,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   (`benchmark/results/native-main-images-2026-11-05T10-01-47-161Z.json`).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--native-main-agent-streams-and-compacts-deterministically),
   [execution chain](optimizations.md#2026-11-06--long-context-validation-of-native-compaction).
+
 
 ## 2026-11-05 — The native worker completes the reliability set
 
@@ -2651,6 +2890,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--a-missing-named-input-fails-the-native-worker-instead-of-allowing-invention),
   [execution chain](optimizations.md#2026-11-05--a-missing-named-input-fails-the-native-worker).
 
+
 ## 2026-11-05 — Every Main Agent turn is attributable
 
 - **Claim:** every Main Agent turn, from CLI, `npm run main`, the desktop/server
@@ -2663,6 +2903,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--every-main-agent-turn-is-a-journal-record-not-a-side-file),
   [execution chain](optimizations.md#2026-11-05--turn-level-audit-for-every-main-agent-entry-point).
 
+
 ## 2026-11-05 — The regression gate holds the judgment layers
 
 - **Claim:** evidence verification, authority policy and audit calibration are
@@ -2673,6 +2914,7 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
   `npm test` and `npm run typecheck` (`benchmark/gate/baseline.json`).
 - **Where:** [trade-off](../architecture/trade-offs.md#2026-11-05--the-regression-gate-is-offline-per-case-and-behavior-only),
   [execution chain](optimizations.md#2026-11-05--prompt-provenance-and-offline-regression-gate).
+
 
 ## 2026-11-05 — A prompt revision is identifiable
 

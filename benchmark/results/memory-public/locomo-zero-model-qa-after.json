@@ -1,0 +1,96 @@
+{
+  "benchmark": "locomo-public-retrieval-and-readback",
+  "version": 1,
+  "dataset": {
+    "name": "locomo10",
+    "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+    "sourceUrl": "https://raw.githubusercontent.com/snap-research/locomo/3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376/data/locomo10.json",
+    "license": "CC BY-NC 4.0 (Attribution-NonCommercial 4.0 International; upstream content is fetched and verified at runtime, never redistributed in this MIT repository)",
+    "localFile": "/private/tmp/clone-ai-public-evals/locomo-pinned.json"
+  },
+  "provider": "no provider",
+  "params": {
+    "granularity": "turn",
+    "maxResults": [
+      6,
+      10,
+      16
+    ],
+    "minRatio": 0.2,
+    "readbackNeighbors": 1,
+    "readbackMaxItems": 24,
+    "seed": 0
+  },
+  "metrics": {
+    "all": {
+      "questions": 1444,
+      "recallAllAt6": 0.5353,
+      "recallAllAt10": 0.5859,
+      "recallAllAt16": 0.6233,
+      "recallAt6": 0.5889,
+      "recallAt10": 0.6424,
+      "recallAt16": 0.6823,
+      "readbackEvidenceAllAt16": 0.6669,
+      "readbackEvidenceRecallAt16": 0.7263,
+      "adversarialCat5": {
+        "questions": 446,
+        "trapInTop4Rate": 0.426,
+        "trapInTop10Rate": 0.5247
+      }
+    },
+    "dev": {
+      "questions": 318,
+      "recallAllAt6": 0.5157,
+      "recallAllAt10": 0.5786,
+      "recallAllAt16": 0.6415,
+      "recallAt6": 0.5839,
+      "recallAt10": 0.6482,
+      "recallAt16": 0.6986,
+      "readbackEvidenceAllAt16": 0.6918,
+      "readbackEvidenceRecallAt16": 0.747,
+      "adversarialCat5": {
+        "questions": 88,
+        "trapInTop4Rate": 0.3977,
+        "trapInTop10Rate": 0.5
+      }
+    },
+    "holdout": {
+      "questions": 1126,
+      "recallAllAt6": 0.5409,
+      "recallAllAt10": 0.5879,
+      "recallAllAt16": 0.6181,
+      "recallAt6": 0.5903,
+      "recallAt10": 0.6407,
+      "recallAt16": 0.6777,
+      "readbackEvidenceAllAt16": 0.6599,
+      "readbackEvidenceRecallAt16": 0.7204,
+      "adversarialCat5": {
+        "questions": 358,
+        "trapInTop4Rate": 0.433,
+        "trapInTop10Rate": 0.5307
+      }
+    },
+    "feyaSix": {
+      "questions": 6,
+      "recallAllAt6": 0.3333,
+      "recallAllAt10": 0.3333,
+      "recallAllAt16": 0.5,
+      "recallAt6": 0.4444,
+      "recallAt10": 0.4444,
+      "recallAt16": 0.6111,
+      "readbackEvidenceAllAt16": 0.6667,
+      "readbackEvidenceRecallAt16": 0.6667,
+      "adversarialCat5": {
+        "questions": 0,
+        "trapInTop4Rate": 0,
+        "trapInTop10Rate": 0
+      }
+    },
+    "recallLatencyMs": {
+      "count": 1986,
+      "mean": 28.87,
+      "p50": 26.02,
+      "p95": 52.22
+    }
+  }
+}

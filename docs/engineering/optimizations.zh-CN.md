@@ -9,6 +9,148 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-24 —— 显式 `recall_memory` 词形/归属控制与 `search_history` 命中居中摘录（第二轮记忆正确率探索）
+
+- **目标 / 假设：** 第一轮提升记忆问答 F1 与 GPT 留出集正确率后，用户要求继续提高正确率。假设：词法盲区（`favorite`/`favourite`、`develop`/`developing`、拼错词 `reccomended`）、`recall_memory` 缺 `speaker`/`maxResults` 与相邻上下文、`search_history` 截前 600 字且虚词计分是压制正确率的元凶；同时探索记忆提炼库和核实型提示词能否突破模型随机波动。 
+- **引用取舍：** [显式 `recall_memory` 变体与居中 `search_history`](../architecture/trade-offs.zh-CN.md#2026-12-24--显式-recall_memory-词形拼写变体与说话人控制search_history-命中居中摘录)。
+- **交付变更（分支 `codex/exact-history-recall-tools`，本地提交并合入本地 `main`）：**
+  - `src/memory/recall-variants.ts`（新增）：纯函数词形词族与英美拼写扩展、以及“仅在原词库内 0 次出现”时的编辑距离拼写纠错。
+  - `src/memory/md-memory-store.ts`：`MdMemoryStore.recall` 与 `GovernedMemorySource` 增加 `expandVariants`（**默认 `false`**，默认行为与 R4 完全一致），开启时按权重计入覆盖/IDF/余弦而不下调 `minRatio`（保持 `0.2`）；`tokenize` 剥除所有格 `'s`/`’s` 与单字母拉丁碎片；SQL `IN` 分块防参数超限。`memory-governance.ts` 透传参数。
+  - `src/main-agent/tools/kernel-tools.ts`：仅显式 `recall_memory` 开启 `expandVariants: true`，新增 `speaker` 过滤、`maxResults`（1–24，默认 8），为顶部强命中附带本地相邻发言（经 `readSourceContext` 保护 secret，零额外模型调用）及超 280 字片段窗口。**默认推送 `pushRelevantMemories` 完全未改（只给摘要的隐私契约完好）**。
+  - `src/main-agent/history-search.ts`：`search_history` 摘录改为围绕命中词居中开窗（≤760 字），不再固定 `slice(0, 600)`；按实词覆盖率配词形变体计分，不再让虚词 `the`/`what` 计入分母和命中。
+- **Eval 命令与前后结果：**
+  - 确定性契约测试：`test/memory-recall-variants-integration.test.ts`（4 个）在 `00419d9` 上 **0/4（4/4 全挂）**、修改后 **4/4 全过**；`test/history-search-window.test.ts`（2 个：600 字后答案找回、词形与实词优先）修复前失败、修复后全过。全量 `npm test` **2,165/2,165 全过**；`typecheck`、`lint:tests`（272 文件）、`gate`、`bench:personal`（30/30）全 PASS。
+  - LongMemEval 500 零模型回归（`--granularity session --max-results 10 --context`）：最终默认 `expandVariants: false` 下上下文命中保持 **95.5%**（与 R4 基线一致；探索期全局开启时曾掉到 **94.9%**）。
+  - **端到端 LLM 问答的诚实结论（未达到可宣称的统计提升，故 `optimization-results.md` 不写任何 LLM 问答收益条目）**：在本轮探索的带 Charter 改动分支与纯 `00419d9` 配对对比中，DeepSeek 在相同代码两次运行自身就有 **62.35% vs 69.14%** 的大幅波动（GPT 也有 65.43% vs 67.28%），说明网关 MoE 在 `temperature=0` 下存在 ±3–5pp 运行间非确定性。探索分支把 DS 推到 69.75%–70.99%（McNemar `p` 在 0.31–1.0 之间，不显著）；其中严格核实版 Charter 把 GPT 推到 71.60%（对一轮基线 `p=0.013`），**但导致 DS 平均时延从 ~5.5 秒暴涨到 10.2 秒（+85%）、token 涨 26%**——被判定为负收益放弃，未合入。最终合入分支**不改 `prompt.ts`、不改 `memory-push.ts`**，只落地上述零模型确定有效的检索工具增强。
+- **Benchmark run：**
+  - **确定性单元测试**：命令 `node --experimental-strip-types --test test/memory-recall-variants-integration.test.ts test/history-search-window.test.ts test/recall-variants.test.ts test/history-search.test.ts` 与全量 `npm test`；Provider **no provider**（零模型调用）；数据为测试内 tmpdir 合成库；机器 macOS arm64（M5 Pro）、Node 26.8.1。
+  - **LongMemEval 零模型回归**：命令 `node --experimental-strip-types benchmark/long-memory-eval.ts --data /private/tmp/clone-ai-public-evals/longmemeval_s_cleaned.json --granularity session --max-results 10 --context`；Provider **no provider**；数据集 LongMemEval S cleaned（500 题，470 题计入检索指标、30 题拒答单列）、`maxResults: 10`、`minRatio: 0.2`、无随机种子；结果对比基线 `benchmark/results/memory-public/longmemeval-after-speaker-regression.json`（基线上下文 95.5%、recallAll@10 90.2%）。
+  - **实模型探索运行（仅审计记录，不作成果主张）**：命令 `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root <worktree> --out /private/tmp/clone-ai-qa-instrument/results/<arm> --model <answerer> --effort medium --concurrency 8`，判分模型 `my-provider/qwen/qwen3.8-max`（`temperature: 0`），答题模型 `my-provider/deepseek/deepseek-v4.1-flash` 与 `my-provider/openai/gpt-6.2-sol`（`reasoning_effort: medium`，`temperature: 0`）；数据集 LoCoMo（SHA-256 `79fa87e9...`）分层 218 题（种子 `20261223`，可答题 162 题、cat-5 拒答 56 题单列），`maxRounds: 8`、`maxToolCalls: 14`。脱敏聚合指标归档于 `benchmark/results/memory-public/qa-round2-exploration-audit.json`（只含指标、题号与布尔判词，不含 CC BY-NC 原文）。
+- **执行链路：**
+  - 先拆解 R4 错误漏斗：cat-1 证据到齐正确率 89% 但证据覆盖仅约 27–36%；零工具调用答题的正确率其实有 15/18（83%），因此否决“强制每轮必调工具”的念头。先后在 `/private/tmp/clone-ai-r5-work`、`clone-ai-clean-r5`、`clone-ai-r5b-wt` 独立 worktree 实验，全程未碰主目录并行会话未提交文件。
+  - 词形扩展纯函数模块由子 Agent（Kant）按独占文件范围实现，主 Agent 审查修正了 `placeed`、`usuallys` 等过度派生并补测试，再挂到 `expandVariants` 开关后。跑了 4 轮提示词/召回 A/B 和 2 组盲提炼库对照（共约 1,500 题次模型作答 + 2,790 条原子事实盲提炼），最后用 McNemar 与 Bootstrap 证伪了噪声驱动的小幅提示词波动，主动砍掉所有未过统计线的提示词改动，只保留确定性工具增强。
+  - 总耗时约 2.5 小时，消耗本地网关模型 token（无外部额外付费）。
+- **优缺点与下次改进：**
+  - **做得好**：把词形扩展用 `expandVariants` 开关隔离在显式工具内，守住了 LongMemEval 95.5% 的全局检索精度；修好了 `search_history` 丢 600 字后答案的真实缺陷；在测试红线触发时果断撤回了破坏摘要隔离隐私契约的默认推送改动。
+  - **不足**：前期没有先测基线自身在网关 MoE 下的多次运行方差，花了几轮才意识到 ±3–5pp 的起伏主要来自服务端的数值非确定性而非代码改动；盲提炼改写后的摘要丢失了原话措辞，伤了官方词干 F1。
+  - **下次怎么做**：评测基线先跑 3 次空对照测方差再定最小可检测效应量；事实提炼摘要若入库，必须强制保留关键原词（quote-preserving facts）而不是自由改写。
+- **推翻条件：** 见上方取舍条目。
+
+#### 本轮负向 / 已撤回探索留档（只留于此，绝不写入 `optimization-results.md`）
+
+1. **`minRatio` 从 0.2 降到 0.1**：留出集 64.41% → 63.56% 无提升且 cat-5 拒答从 85.71% 跌到 80.36%，已彻底从代码撤回。
+2. **全局开启 `expandVariants`**：LongMemEval 上下文命中 95.5% → 94.9%（偏好类 73.3% → 70.0%），已改为默认 `false` 仅在显式工具开启。
+3. **主体分层推送原型**：预检发现给 `Deborah's mother` 推了更少相关事实，未跑 A/B 前即 `git checkout` 撤回。
+4. **默认推送渲染 `content` 覆盖 `summary`**：破坏 `test/memory-speaker-snippets.test.ts` 摘要隔离契约，立即 `git checkout` 撤回（之前观察到推送覆盖上升是因为评测脚本自己把 `summary` 硬编码 `slice(0, 280)`，真实产品 `summary` 并非 280 字硬截）。
+5. **严格核实版 Charter（`cleanr5` / `R5b`）**：前者 GPT 71.60% 但 DS 时延 +85%、F1 跌；后者时延回落但 GPT F1 和拒答回落。**两版提示词均未合入最终分支。**
+
+
+### 2026-12-23 —— 主 Agent `beforeFinish` 口头检索承诺守卫实测 ROI 为负并已撤回（负优化，不写入成果清单）
+
+- **目标 / 假设：** 用有界 `beforeFinish` 提醒（每回合最多 2 次）把“说了要去查记忆”但零 tool_calls 的回答转成真实检索，提高回答有据性。
+- **取舍：** [主 Agent 说出“我去查一下”后必须先真正调用工具再结束回合（已撤回）](../architecture/trade-offs.zh-CN.md#2026-12-23--主-agent-说出我去查一下后必须先真正调用工具再结束回合实模型-ab-回报为负后已撤回)。
+- **尝试过的变更与撤回动作：** 曾在 `src/main-agent/native-runtime.ts` 接入 `unfinishedLookupPromiseFollowUp` 与 `beforeFinish` 并编写 `test/main-agent-lookup-promise.test.ts`（单测 3/3 与全仓 `npm test` 2,128/2,128 均通过）。**实模型 A/B 显示投入产出不成立、属于负向尝试后，已将接线从运行时代码撤回（`git checkout src/main-agent/native-runtime.ts`）并删除守卫单测，生产默认行为保持不变。**
+- **Eval（为什么撤回）：**
+  - 起因是真实可复现的问题：在已归档的对抗题运行（`live-cat5-speaker-ab.json`）里，有 10/80（12.5%）与 12/80（15.0%）的回答以未执行的 `"I'll search/check ... memor"` 收尾（有时还粘着自编的 `"I checked..."`）。
+  - 但在 40 题配对的三轮实模型核对中，抑制效果不稳定且开销稳定为正：第 1 轮残留承诺 5/40（关）vs 2/40（开），token 3,012 vs 3,269；**最终提交提示语版本**残留承诺反而变成 **2/40（关）vs 6/40（开）**——因为模型在真正调用完工具后，仍习惯在最终答案开头粘一句 `"I'll check my memory..."`，把 2 次提醒上限耗尽后照旧残留。最终轮平均模型调用 **3.08 → 3.45（+12%）**，平均 token **2,836 → 3,516（+24%）**。
+  - 脚本一度输出的词法 `trapAssertRate`（15% → 35%）经人工复核**确认判分器不可靠并主动弃用**：正则把 `"It wasn't James — it was John..."` / `"我没有 James 的记录，那是 John..."` 这类**正确的纠偏回答**误判成了断言诱饵。因此既不拿它报正向也不拿它报负向正确率，只报告无歧义的 token、调用次数和字面残留计数。
+- **Benchmark run：**
+  - 评测时的完整命令：`node --experimental-strip-types benchmark/memory-public/live/lookup-promise-guard.mjs benchmark/results/memory-public`（临时评测脚本在撤回接线后一并移除，因为它依赖未合入生产的守卫谓词；归档 JSON 保留了全部逐题回答、调用次数和 token 供审计）。
+  - Provider / 模型 / 推理强度：本机 Magpie `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`，`temperature: 0`、`reasoning_effort: "low"`。
+  - 数据集 / 题目 id / 切分 / 种子：LoCoMo `locomo10`（sha256 `79fa87e9...`）conv-47 与 conv-48 各前 20 道 category-5 共 40 个固定 id，重复 1 次（`seed: 0`）；两组库均带 `speaker`。
+  - 评分参数：循环 `maxRounds: 8`、`maxToolCalls: 12`、单次 HTTP 超时 60s；报告指标为字面正则 `finalContainsUnexecutedPromise`、平均 token 和平均模型调用次数。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1，独立 worktree `/private/tmp/clone-ai-r2-work`。
+  - 结果文件与指标：`benchmark/results/memory-public/live-lookup-promise-guard.json` → 关守卫 `{ 残留承诺: 2, avgTokens: 2836, avgCalls: 3.08 }` vs 开守卫 `{ 残留承诺: 6, avgTokens: 3516, avgCalls: 3.45 }`。
+- **执行链路：** 从真实轨迹问题出发 → 写 trade-off + 单测（先复现失败再通过 + 2 次封顶测试）→ 边调提示语边跑三轮 40 题配对实模型核对 → 追踪原始每轮响应，发现模型把 `"I'll check memory..."` 当成礼貌开场白，在真正调完工具后仍会在最终答案开头重说一遍。综合多轮开销，确认这条机制得不偿失。
+- **哪些做得好（方法论上）：** 在测试全过但实模型数据不划算时果断撤回代码，且拒绝“只挑第 1 轮好看的 5→2 报功、藏起第 3 轮难看的 2→6”；也拦住了有系统性误判的词法 `trapAssertRate` 不被写进简历/报告。取舍条目与失败链路按规则完整保留。
+- **哪些不好 / 下次怎么做：** 事后用 `user` 消息提醒改不掉模型习惯性礼貌前缀；若要解决，下次优先试**确定性的最终文本后处理**（只剥离开头纯承诺句，当该回合确实没有对应工具调用且后文已有明确结论时），或回合开始前在 system 指令里一次说清“不要写‘我去查一下’这类前缀”，并在 ≥100 题配对样本上用盲语义判分验证。
+- **推翻条件：** 本次已撤回。只有新方案在 n ≥ 100 配对样本上稳定降低字面空承诺且 token 增幅 < 10%、正确率不退步时才考虑重新引入。
+
+
+### 2026-12-23 —— 检索归属（`speaker`）软加分在提升完整证据覆盖的同时压制同名对抗诱饵
+
+- **目标 / 假设：** 在 `MemoryEntry` 持久化 `speaker`（说话人归属），当查询明确点到该 speaker 时加**只加不扣**的软分（`SPEAKER_MATCH_BOOST = 0.2`，绝不扣其他说话人的分），使本人陈述排在旁人转述和寒暄“Hey John!”之前，从而降低 category-5 对抗诱饵进入 top-k 的比例并提升正常证据覆盖。
+- **取舍：** [对话记忆显式标注说话人/主体归属以压制同名对抗诱饵](../architecture/trade-offs.zh-CN.md#2026-12-23--对话记忆显式标注说话人主体归属以压制同名对抗诱饵)。
+- **变更：** `src/memory/md-memory-store.ts`（`speaker` SQLite 列与幂等迁移、`MemoryCommitInput`/`MemoryUpdate` 与 frontmatter 往返、`speakerMatchesQuery`、`SPEAKER_MATCH_BOOST = 0.2`）；`src/main-agent/memory-push.ts` 与 `src/main-agent/memory-context-builder.ts`（传 `speaker` 字段、非 owner 说话人渲染 `[speaker: ...]` 标签；`attachSourceSnippets` 默认**关闭**、仅作 opt-in，见下条中性记录）；`src/main-agent/tools/kernel-tools.ts`（`recall_memory` 有 speaker 时打印 `speaker:`）；`src/memory/memory-governance.ts`（`undo` 透传 `speaker`）；`benchmark/memory-public/run.ts`（入库时传 LoCoMo 的 `speaker`）。
+- **Eval：**
+  - 零模型公开 LoCoMo（`npm run bench:memory-public -- --data <locomo10.json>`，before = `4f72d6c`，after = 本改动，同样 1,444 道非对抗题 + 446 道对抗题）：全量 `recallAll@10` **56.23% → 58.59%（+2.36pp）**、`recallAll@6` **51.32% → 53.53%**；从未调参的 `holdout`（1,126 题）`recallAll@10` **56.57% → 58.79%（+2.22pp）**、`recallAll@6` **51.60% → 54.09%（+2.49pp）**。同时 category-5 对抗诱饵率**显著下降**：全量 `trapInTop4Rate` **56.95% → 42.60%（−14.35pp）**、`trapInTop10Rate` **67.26% → 52.47%（−14.79pp）**；holdout `trapInTop4Rate` **57.26% → 43.30%（−13.96pp）**。本地 `recall` 平均耗时 15.79ms → 16.32ms（+0.5ms）。
+  - 已知输入层边界：`readbackEvidenceAllAt16`（叠加 `read_source_context` 邻居后的并集覆盖）在 holdout 从 **68.12% → 65.99%（−2.13pp）**，因为 top 归属软加分改变了参与邻居扩读的 4 个根条目。存量无 `speaker` 数据的 LongMemEval 500 题回归与 `4f72d6c` **完全一致**（`recallAll@10` 90.2%、偏好上下文命中 73.3%）。
+- **Benchmark run：**
+  - 命令：检索与回读覆盖 `node --experimental-strip-types benchmark/memory-public/run.ts --data /path/to/locomo10.json --out <result.json>`；LongMemEval 回归 `node --experimental-strip-types benchmark/long-memory-eval.ts --data <longmemeval_s_cleaned.json> --granularity session --max-results 10 --context`。另有实模型对抗题答题核对 `node --experimental-strip-types benchmark/memory-public/live/cat5-speaker-ab.mjs <outDir>`。
+  - Provider / 模型 / 推理强度：检索与回读覆盖指标**无 Provider**（零模型调用）。对抗题实模型核对用本机 Magpie `http://127.0.0.1:3425`，模型 `my-provider/deepseek/deepseek-v4.1-flash`（`temperature: 0`、`reasoning_effort: "low"`、`max_tokens: 2048`、`maxRounds: 6`、`maxToolCalls: 10`），选题固定为 conv-47 与 conv-48 各前 20 道带诱饵标注的 category-5 题共 40 题 × 2 次，两组用**完全相同的自然提示词**，唯一差别是 `speaker` 字段与 `recall_memory` 输出中的 `speaker:` 标签。
+  - 数据集 / 切分 / 种子：LoCoMo `locomo10.json`（sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，CC BY-NC 4.0 不在仓库再分发）；`all` 1,444 道 cat 1/2/4 题、`holdout` 1,126 道未调参会话题、category-5 共 446 道单列；LongMemEval S cleaned 500 题（470 非弃权 + 30 弃权），`session` 粒度，`maxResults=10`，`minRatio=0.2`；对抗实模型核对 `seed: 0`（题目索引固定无随机抽样）。
+  - 评分参数：`minRatio=0.2`、`maxResults=[6,10,16]`、`readbackNeighbors=1`、`readbackMaxItems=24`、`SPEAKER_MATCH_BOOST=0.2`（只加软分，总分封顶 1.0）；实模型对抗核对统计回答中是否断言了 `adversarial_answer` 诱饵（保守正则规则判 `assertedTrap`）并用 `exactMcNemar` 配对检验。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1，独立 worktree（分支 `codex/memory-attribution-bounded-readback`）。
+  - 结果文件与指标：`benchmark/results/memory-public/locomo-before-4f72d6c.json` 与 `locomo-after-speaker.json`；`benchmark/results/memory-public/longmemeval-after-speaker-regression.json`（聚合指标与 `4f72d6c` 完全一致）；实模型对抗结果 `benchmark/results/memory-public/live-cat5-speaker-ab.json`。
+- **执行链路：** 先分析为什么 IDF 召回多捞了 cat-5 诱饵：446 道 cat-5 中 442 道只点名一个人，其中 333 道（75%）的诱饵句根本不是被问那个人说的（是对方说的）；而 1,296 道只点一个人的正常题里 1,255 道（96.8%）至少有一条 gold 原话是被点名人亲口说的。离线先对比了“摘要加 speaker 前缀”“只加归属软分”“既加软分又扣别人分”三档，最终选**只加软分不扣分**（保护约 3.2% 的他人转述正常题）。实现存储列、迁移、frontmatter、标签与测试（`test/memory-speaker-snippets.test.ts` 5/5 通过），再跑公开 LoCoMo 前后、LongMemEval 回归与实模型对抗配对核对。
+- **哪些做得好：** 只加软分不扣分的归属策略在同一批从未调参的 holdout 上**同时改善了两个相反方向**：正常完整证据覆盖 +2.22pp，对抗诱饵进 top-4 的比例 −13.96pp，且零额外模型调用、耗时仅 +0.5ms；对无 `speaker` 的存量记忆完全兼容（LongMemEval 逐数字不变）。
+- **哪些不好 / 下次怎么做：** 没有 `speaker` 元数据的旧记忆和外部导入记忆暂时享受不到归属软分；邻居回读的根条目变化使 `readbackEvidenceAllAt16` 在 holdout 微降 2.13pp。下次可从 evidence 的 `producedBy` 自动回填 `speaker`，并让邻居扩读同时覆盖“最高分归属根”与“最高分综合根”。
+- **推翻条件：** 如果在后续封存 holdout 上 `recallAll@10` 跌回 56.57%（无 speaker 软分的 `4f72d6c` 水平）以下，或实模型对抗核对中 speaker 组没有降低诱饵断言率反而提高，则把 `SPEAKER_MATCH_BOOST` 下调或置 0 回退。
+
+
+### 2026-12-23 —— 回读降本三组尝试（首轮预置片段、单次调用片段、本地盲目多查询融合）：中性/负向，不写成果清单
+
+- **目标 / 假设：** 上一轮模型自主回读虽显著胜过自检，但每题要 3.45–4.5 次模型调用、上万 token。尝试三种更便宜的替代：(a) 在工具循环首轮就预置 top-3 召回原话片段；(b) 不做多轮检索，直接 1 次模型调用拿召回原话片段作答；(c) 不花 LLM 调用，在本地把问题拆成多个子查询用 RRF 融合。
+- **取舍：** [确定性有界原话片段装配 vs 模型多轮自主回读](../architecture/trade-offs.zh-CN.md#2026-12-23--确定性有界原话片段装配-vs-模型多轮自主回读)。
+- **变更（保持最小，未达标的不合入默认行为）：** 新增纯函数 `renderSourceSnippetsBlock` 与可选开关 `attachSourceSnippets?: boolean`（**默认 `false`**，生产默认推送文本不变）；新增可复现评测脚本 `benchmark/memory-public/live/seeded-readback-ab.mjs`（基于真实 `runAgentLoop`）与 `benchmark/memory-public/live/cat5-speaker-ab.mjs`。本地盲目多查询 RRF 融合与“额外提示词说教 speaker 归属”两组未合入生产代码。
+- **Eval（三组均为中性或负向，按规则不写入 `optimization-results.md`）：**
+  1. **工具循环首轮预置 top-3 片段（真实 `runAgentLoop`，20 题 × 2 次 = 40 题次）**：同一批固定题与盲摘要跑了两轮独立测试。**第 1 轮**：基线 18/40（45.0%）vs 预置 19/40（47.5%），配对 `b=3, c=4`，McNemar **p = 1.0**（不显著），token 10,787 vs 10,965。**最终提交代码重跑（已归档 `live-seeded-readback-ab.json`）**：基线 **14/40（35.0%）** vs 预置 **19/40（47.5%）**，模型调用 4.40 → 4.08，token 9,932 → 9,963（基本持平），配对 `b=1, c=6`，McNemar **p = 0.125**（仍未达 α=0.05 显著线）。同一配置两次基线跑出 14/40 与 18/40 的波动本身就说明 n=40 不足以确认这种幅度的效果。**因此不写进 `optimization-results`，`attachSourceSnippets` 默认保持 `false`。** 轨迹也确认了**部分证据锚定**（如 `conv-47-q18` 书目题预置片段只列了部分书，模型提前收工不再搜全）。
+  2. **纯单次调用直接给 top-4 召回片段（0 次 LLM 检索词生成、1 次作答调用）**：`B1` 命中 **10/40（25.0%）**，平均 **1,416 token、1 次调用**——对比自主工具回读 C 的 35.0% 命中、10,596 token、3.45 次调用（C 的 token 是 B1 的 **7.5 倍**），以及仅摘要 A 的 12.5% 命中（1,209 token）。B1 以极低价格拿到了 C 约七成的命中、比仅摘要翻倍，但在 C 靠“模型自己换关键词再搜一轮”答对的那 5 题（耳机 Sennheiser、书目、日期、家人）上，原问题直接检索没捞到对应原话就答了 `null`。**而给 prompt 额外加“优先信本人说的”说教规则（`B2`）反而降到 8/40（20.0%）**，未采用。
+  3. **本地盲目多查询 RRF 融合（零 LLM 调用）——明确负向**：在未调参的 LoCoMo holdout（1,126 题）上，`all@4` 从 **47.2% 降到 44.8%**，对抗诱饵 top-4 从 **47.5% 升到 50.3%**。把问题拆成残缺子短语去检索再融合，拉高了“只沾半边意思”句子的排名、挤掉了完整问题意图匹配的结果。**拒绝合入。**
+- **Benchmark run：**
+  - 命令：
+    - 首轮预置循环 A/B：`LOCOMO_DATA=<locomo10.json> node --experimental-strip-types benchmark/memory-public/live/seeded-readback-ab.mjs <outDir>`（结果 `benchmark/results/memory-public/live-seeded-readback-ab.json`）。
+    - 单次调用片段 A/B：在同一批 20 题 × 2 次、同一份盲摘要上运行，结果归档 `benchmark/results/memory-public/live-cheap-readback-ab.json`。
+    - 本地多查询 RRF：离线脚本 `multiquery-offline.mts` 直接测真实 `MdMemoryStore.recall`（每个子查询 `maxResults=10`，5 个确定性子查询 RRF 权重 `(qi===0 ? 1.3 : 1.0)/(3+rank)`，零模型调用）。
+  - Provider / 模型 / 推理强度：前两项实模型实验为本机 Magpie `http://127.0.0.1:3425`、`my-provider/deepseek/deepseek-v4.1-flash`，`temperature: 0`、`reasoning_effort: "low"`、`max_tokens: 4096`；本地多查询 RRF **无 Provider**。
+  - 数据集 / id / 切分 / 种子：LoCoMo `locomo10`（sha256 `79fa87e9...`）conv-47 与 conv-48，与前次 `live-readback-3arm.json` **完全相同的 20 个题目 id**（含 Feya 6 题 `conv-47-q45,q32,q120`、`conv-48-q19,q21,q115` 与 14 道预声明步长题）各重复 2 次（`seed: 0`）；本地多查询 RRF 在全部 1,126 道 holdout 非对抗题（及 358 道 cat-5）上评估。
+  - 评分参数：预置循环 `maxRounds: 5`、`maxToolCalls: 8`；片段 prompt 最多 4 条、单条 240 字、总 800 字上限；所有臂统一用严格参考包含判定 `answerContentHit` 与诊断 `lexicalF1`；盲摘要复用同一份（26 条/段，经 `>=15` 条完整性硬校验，摘要生成 token 单独列账）。
+  - 机器 / 运行时备注：macOS arm64 M5 Pro，Node 26.8.1。
+  - 结果文件与指标：`benchmark/results/memory-public/live-seeded-readback-ab.json`（详细配对命中、调用次数、token 与 `b`/`c` 不一致对数）、`benchmark/results/memory-public/live-cheap-readback-ab.json`（A 12.5% / 1,209 tok / 1 次调用；B1 25.0% / 1,416 tok / 1 次调用；B2 20.0% / 1,465 tok / 1 次调用）。本地多查询 RRF：holdout `all@4` 47.2%→44.8%、`all@8` 52.8%→52.4%、cat-5 trap@4 47.5%→50.3%。
+- **执行链路：** 为把“3.45 次调用的回读收益”降到接近零额外成本，同时设计了三条便宜路径，先测再决定是否改默认行为。三条路径都未通过预先写下的推翻条件（要么配对 p 不显著且存在锚定退化，要么被单次检索召回率卡死，要么直接负向），因此不合并进默认行为。过程中如实废弃了首次未校验、只有 1 条/0 条事实的坏盲摘要缓存并重建。
+- **哪些做得好：** 先测后合避免把三个“听起来很聪明”的机制变成负优化上线。同时确认了 B1（25% 命中、仅 1,416 token、1 次调用）是一个**便宜的兜底下限**（比仅摘要翻倍命中、成本只有自主回读的零头），未来若资源极度受限可选开启。
+- **哪些不好 / 下次怎么做：** 预置半截片段会让模型在多实体题上“提前满足”停止检索；机械切碎查询做 RRF 会劣化排序；额外加“归属说教”提示词反而比只在数据里标 `speaker` 更差。下次若要降本，试**只在“最高归属匹配分数足够高且唯一”时才触发免检索直接答**，其余仍走工具循环，而不是无差别首轮塞片段。
+- **推翻条件：** 本轮默认已保持关闭/未合入（`attachSourceSnippets` 默认 `false`，多查询 RRF 与归属说教未合入）。只有当新触发规则在 ≥40 个配对题次上达到 p < 0.05 正向收益且 token 增幅 < 20% 时，才考虑把 `attachSourceSnippets` 改为默认开启。
+
+
+### 2026-12-23 —— 按运行恢复文件变更，并通过修复通道治理假成功
+
+- **目标 / 假设：** 在保留所有者无沙箱进程模型的前提下，让每次文件写入可观察、可撤销。让每个 Run 的差异只反映该 Run 自己的写入，而不是实时 Git 工作区状态；让用户可以按文件或按整次运行撤销/重做且不丢自己的后续修改。对可修的 Bug 走 Clone AI 自己的修复通道，并用真实历史缺陷量化误通过。
+- **取舍：** [按文件记录写入版本与面向结果的源码验收](../architecture/trade-offs.zh-CN.md#2026-12-23--按文件记录写入版本与面向结果的源码验收)。
+- **变更：** 新增 `src/core/file-history.ts`、`src/core/file-delta.ts`、`src/product/run-changes.ts`；修改 `src/workers/native-agent-worker.ts`、`src/workers/native-worker-factory.ts`（写入快照接入 + 修复通道补丁）；`src/companion-server.ts`（`/api/runs/:id/undo`、`/redo`、`/recover`、`/reject-changes`、固定 Diff 与对话卡片 `fileChanges` 字段）；`apps/desktop/ui/app.js`、`apps/desktop/ui/workbench.css`（文件改动卡片、固定 Diff 与撤销/重做/驳回按钮）。合入修复通道产出的提交 `6c13692`（分支 `rsi/auto-fix-20261223T0803`，pytest 优先用 `.venv`）、`rsi/auto-fix-20261223T0804`（`.md` 不触发自动测试）、`rsi/auto-fix-20261223T0812`（`Approved check` 下禁止改测试文件）。全部工作在隔离 worktree `/private/tmp/clone-ai-owner`（分支 `codex/owner-file-recovery`）完成，避开 `main` 上并行进行的记忆模块改动。
+- **Eval：**
+  - 文件变更 API 与边界测试：`node --experimental-strip-types --test test/run-changes-api.test.ts test/file-history-edge.test.ts` —— **改动前 3/3 失败**（无撤销接口、实时 Diff 混入用户改动）；**改动后 8/8 通过**，加上修复通道回归测试与 `native-agent-worker.test.ts` 共 **41/41 通过**。
+  - 全量门禁（提交 `ba5ef91`）：`npm test` **2131/2131 通过**；`npm run typecheck` 退出码 0；`npm run gate` PASS（基线不变）；`npm run lint:tests` 267 个文件无违规；`CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` **21/21 通过**。
+  - 真实 Chrome 交互实测（`/private/tmp/browser-recovery-e2e.mjs`，无头 Chrome + DevTools 协议）：点击「查看差异」渲染固定 Diff；点击「撤销本次」将 `timeout = 30` 还原为 `timeout = 10`，同时保留用户后续手改的 `theme = "red"` 与 `font = 16`；重做恢复 `timeout = 30`；「驳回并撤销」还原写入并持久化 `audit.labeled` `{verdict: "fail"}`。
+  - 确定性 Diff/恢复基准（两次串行 Run 改 `shared.py` 加用户前后手改）：改动前 `runAContainsBEdit=true`、`runAContainsOwnerWip=true`、`runADriftsAfterLaterEdit=true`、无撤销接口；改动后前 3 项污染/漂移检查全为 `false`。当后一个 Run B 的写入仍覆盖 Run A 的行块时，先撤旧 Run A 返回 **409 冲突**且不改动任何文件（安全拒绝），先撤新的 Run B 再撤 Run A 可还原基线并保留用户追加行。
+- **修复通道执行链路（AGENTS.md 第 4 条）：**
+  - 业务 Bug 修复均来自修复通道模型，工作 Agent 未手写业务补丁。在隔离仓库 `/private/tmp/clone-repair-repo`（`src/repair/repair-lane.ts`，提交 `c41bd8e`..`e3f029c`）做了最小自举修复使通道可用：通道原先把自己的 `CLONE_AI_NATIVE_WRITE_FILE=refuse-existing` 留在进程环境中并泄漏给 `npm test` 子进程，导致 `test/orchestrator-review.test.ts` 无法覆盖夹具文件而误杀所有正确补丁。自举前的多次失败报告保留在 `/private/tmp/clone-repair-auto-*/report-*.json`。
+  - 自修复成功项（均经历 红→哈希锁定→绿→全量 2121/2121→typecheck→保护路径 闸门）：
+    - `.venv` 解释器：轨迹 `6c15fa40…`，分支 `rsi/auto-fix-20261223T0803`，提交 `6c13692`。前一次 `07:48` 运行失败在 `suite`，原因是外层包装脚本把 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS=600000` 传进测试子进程（`llm-planner.test.ts` 期望默认 `1800000`），去掉外层该变量后干净通过。
+    - `.md` 不触发自动测试：分支 `rsi/auto-fix-20261223T0804`，改 `src/workers/native-agent-worker.ts` 并新增 `test/regression/markdown-write-skips-auto-tests.test.ts`。
+    - 防篡改测试闸门：分支 `rsi/auto-fix-20261223T0812`。第一次（`rsi/auto-fix-20261223T0808`）生产补丁正确（回归测试红转绿），但其测试文件因英文注释无中文（违反 `bilingual-documentation.test.ts`）和 `ExecutionEvent` 联合类型 `.isError` 类型错误在 `typecheck` 失败；补充测试质量约束后一次通过。
+  - 自修复负结果（保留失败记录，未合入）：
+    - `prose` 只读文字回答证据（分支 `rsi/auto-fix-20261223T0805`）：让非 `direct_response` 的 `read_only` 步骤也在纯文字回答时产出 `observation`，破坏了既有测试 `test/regression/direct-response-evidence.test.ts`（明确要求 `research` 能力且无文件证据时必须 `failed`，防放宽证据门禁）。按规则保留失败记录并停止，未手工改写。
+    - 自然语言内容标准误判（`src/core/verification.ts:236`，保护文件）：``settings.ts 包含 "timeout = 30"`` 或 `settings.ts 中 timeout 的值为 30 秒` 这类没有 `文件`/`更新` 等 `FILE_INTENT` 词的裸文件名标准，解析出的 `mustContain` 期望为 `[]`，默认核验器仍会放过写成 `20` 的错误内容。本轮未改动该保护文件，列为明确遗留风险。
+- 自举脚手架对 `src/repair/repair-lane.ts` 的改动仅留在隔离修复环境（`/private/tmp/clone-repair-repo`）中，交付的产品代码里已恢复原状，不混入未经验证的通道改动。
+- 第 4 个自修复成功项：`rsi/auto-fix-20261223T0841`（提交 `1e5cd84`），修改 `src/planning/source-edit-request.ts`，使 `sourceRequestChecks` 在已安装 `test` 且未要求跳过测试时默认返回 `["test"]`；保留 `SKIP_TESTS` 与未安装测试时返回 `[]`。通过 `test/run-main-query.test.ts` 与 `test/project-workspace-tools.test.ts`（27/27）。
+
+- **Benchmark run —— 真实历史公司缺陷（`doc_translate`，第一轮，不含 `rsi/auto-fix-20261223T0841`）：**
+  - 命令：在 `/private/tmp/clone-company-runner`（干净 `2cef1ca` 导出）与 `/private/tmp/clone-company-runner-after`（默认检查补丁合入前）执行 `CLONE_AI_NATIVE_MODEL=my-provider/deepseek/deepseek-v4.1-flash CLONE_AI_NATIVE_BASE_URL=http://127.0.0.1:3425 CLONE_AI_NATIVE_REASONING_EFFORT=low CLONE_AI_NATIVE_TIMEOUT_MS=180000 CLONE_AI_NATIVE_MAX_TOKENS=16384 EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=low CASE_TIMEOUT_MS=480000 node --experimental-strip-types eval-company.mjs`。每题把 `/Users/qihoo/work/doc_translate` 克隆到 `/private/tmp` 一次性检出（修复提交的父提交），通过 HTTP `POST /api/main-agent/query` 发给 `startCompanionServer`（默认 `allow_all` 权限 + `agent-exec` `test` 检查）；评分在独立的裁判临时目录里放入修复提交自带的测试文件（这些测试从不出现在 Agent 工作区）运行 pytest。
+  - Provider / 模型 / 强度：本机 Magpie 网关（`http://127.0.0.1:3425`），`my-provider/deepseek/deepseek-v4.1-flash`，`effort: low`。机器：macOS arm64，Node 26.8.1（主机上另有并发的无关 PG pytest 负载）。
+  - 任务 id（父提交 -> 修复提交）：`tdms-readonly`（`395ddc43`->`f71f4f4e`，#1114561）、`amm-index`（`71a18cfe`->`f24c79cd`，#1072064）、`aipc-prompt`（`ed105759`->`9e83a3c8`，#1110428）、`airbus-title`（`112c8d1d`->`85628727`）、`nrc-status`（`edc5c1cd`->`89d2d932`）。中文本地缺陷描述，单轮顺序执行，无随机抽样。
+  - 评分参数：隐藏 pytest 运行修复提交的测试文件（分别 7、14、44、31、56 条测试，其中 `nrc-status` 有 46 条 PG 测试跳过）；pytest 退出码 0 记业务修复成功。系统自报状态取 Kernel 的 `run.status`。
+  - 结果文件与指标（含私有路径，只存本地）：`.automation/product-recovery-eval/company-bugs-round1.json` 及 `/private/tmp/clone-company-runs/*/summary.json`。
+    - **改动前（基线 `2cef1ca`）**：业务修复 3/5（`amm-index` 83s、`airbus-title` 119s、`nrc-status` 181s）；假成功 **2/5**（`tdms-readonly` 351s 隐藏测试差 1 条、`aipc-prompt` 654s 隐藏测试差 2 条）——**系统自报 5/5 `completed`，真实通过率 60%，误通过率 40%，耗时中位数 181s**。系统未装 `Approved check` 时使用的验收标准是 `"Deliver the requested source edit."` 纯文字。
+    - **改动后第一轮（撤销/重做 + `.venv` + `.md` 跳过 + 防篡改测试闸门，尚未合入默认测试检查）：** 业务修复仍 3/5（耗时中位数 242s），系统 `completed` 3/5，假成功降至 **1/5**（`aipc-prompt` 仍以纯文字标准被标为 `completed`；`tdms-readonly` 在 323s 回合中断后未标完成）。**如实结论：防篡改闸门与 `.venv` 减少了一例假成功，但没有提升业务修复率（3/5 → 3/5），因此不写业务修复率的成果条目。** 固定 Diff 与文件恢复能力由确定性基准验证有效。
+
+- **执行链优劣与下次改进：**
+  - 做得好：每次写入前后快照准确且开销低；按行反向补丁合并保留了用户的独立手改；通道保护路径闸门成功拦住了会放宽证据规则的补丁；排查并解决了环境变量自举死锁。
+  - 做得不好：阶段 1 模型写的测试文件在哈希锁定后才发现类型或注释违规，无法修正只能整轮重跑；弱模型（`deepseek-v4.1-flash`、`low`）在带 `run_tests` 工具时反复自测耗预算；缺少 `Approved check` 的自然语言验收仍然偏弱。
+  - 下次不同做法：阶段 1 测试文件先过 typecheck/测试 lint 再锁定哈希；源码修复任务默认挂载不可被 Worker 改写的独立验收测试；在自然语言验收解析层面引入结构化检查契约。
+- **推翻条件：** 与取舍条目一致；此外，如果带 `Approved check` 的合法需求确实需要修改测试文件且误拒率超过 5%，移除或放宽防篡改测试拦截。
+
+
 ### 2026-12-23 —— 去停用词 IDF 检索打分提升 LongMemEval 与 LoCoMo 召回
 
 - **目标 / 假设：** 原召回用原始命中词占比作为分母，把英文 `what`/`did`/`the` 等停用词和中文虚词 bigram 也算进分母，稀释了主题实词相关性，余弦文档范数还按每次查询重复计算。把分母改为去停用词实词、按 IDF 加权实词覆盖、批量预计算文档范数做余弦、并支持英文复数词形匹配，应当在不增加召回期模型调用的前提下提升精确证据召回——尤其是被埋没的偏好与多跳证据。
@@ -39,6 +181,7 @@
 - **哪些不好 / 下次怎么做：** 更高的词面覆盖率带入了更多 cat 5 对抗诱饵（trapInTop4 +17.94pp），并损失 0.8pp 的 LongMemEval multi-session 上下文命中；preference 只有 30 题，+20pp 方向很强但样本小。下次做覆盖率导向召回时，应同步在回读与回答层做主语归属核对，并在继续调参前对 30 题 preference 切片预登记 bootstrap 置信区间或多切分复测。
 - **推翻条件：** 若在全新未调参的 LoCoMo / LongMemEval 会话留出集上 recallAll@5 或上下文命中跌回 `2d8f1ee` 基线以下，或回答层主语归属错误率上升且无法被原话回读缓解，则回退或收窄去停用词 / IDF 改动；无论是否回退，都保留 `benchmark/memory-public/run.ts` 使后续回归可测量。
 
+
 ### 2026-12-23 —— 提炼 few-shot 契约、未决生命周期与逐字 quote 校验
 
 - **目标 / 假设：** 原对话记忆提炼走共用 prompt 路径，主题示例不足，且把“事情尚未决定”与候选审核状态混在一起，导致未决陈述覆盖已决定事实。引入独立的对话提炼 prompt、4 个跨领域 few-shot（咖啡/陶艺/跑步/游泳，与评测话题刻意不重叠）、显式 `unresolved` 生命周期（未决不取代已决定项，后续已决定 promote 消解匹配的未决项）、对照所引证据逐字校验的 `quote`、在召回补齐后函数式渲染的 `relatedActiveMemories` 注入，以及带审计的校验丢弃日志，应在模型调用次数不变的情况下提升跨话题提炼准确率。
@@ -61,6 +204,7 @@
 - **哪些不好 / 下次怎么做：** 把 `promptOverride` 提前拼成静态字符串导致的 10/15 回退只在实模型运行中暴露，单元测试没抓到；以后所有依赖 Related 列表的 prompt 文本都应在 worker 的 prompt 构造函数内惰性渲染，并加集成测试断言 Related 的 id 真实出现在最终 HTTP 请求体里。下次要外推 15/15 结论前，先预登记更大的留出测试集（n ≥ 50）与第二个模型家族复测。
 - **推翻条件：** 若在两个以上模型家族、更大的留出对话集上，计入 token 成本后检查点准确率不高于基线，或在所有者复核中出现未决消解误归档仍然开放的事项，则回退或简化 few-shot + 未决契约。回退 `promptOverride` 函数签名只能与同步预加载 Related 的契约一起改。
 
+
 ### 2026-12-23 —— 双时间记忆解析与临时覆盖到期自动回退
 
 - **目标 / 假设：** 只存 `createdAt`/`updatedAt` 会把“原话何时说出”、“规则何时生效”、“系统何时获知”三件事混在一起：“6 月 18 日起改成 25 分钟”在 6 月 16 日预告时就会把当前规则立刻覆盖；一次为期一周的临时覆盖也会让长期安排永久归档。把生效时间 `validFrom` 与获知时间 `recordedAt` 分开并持久化 `supersededBy` 链接，就能用纯函数双时间解析同时回答 `effectiveAt` 与 `knownAt` 问题，并在临时覆盖到期后自动回退。
@@ -78,6 +222,7 @@
 - **哪些做得好：** 把 `supersededBy` 持久化在 SQLite（不只藏在 Journal）并保持 `resolveTemporal` 纯函数、不读系统时钟，使补录（`knownAt`）与未来生效（`effectiveAt`）都能精确测到日边界。
 - **哪些不好 / 下次怎么做：** `settleTemporalTransitions` 靠读 Journal `memory.candidate.promoted` 找回 `supersedesMemoryId`；这在本治理路径下可靠，但所有者手写 `.md` 直接改出 `validFrom` 时无法声明取代目标（除非也维护 `supersededBy`）。下次在 `author`/`commit` 路径也支持显式 `supersededBy` 参数，并为 `expireDue()` 接上周期调度调用方，使恢复不必手动触发。
 - **推翻条件：** 若观察到已归档长期前驱在手动 `restore()` 后被已生效预告无意地再次退休，或临时覆盖自动恢复覆盖掉了所有者明确的手动归档，则关闭自动恢复/推迟取代逻辑。无论如何保持 `resolveTemporal` 纯函数无副作用。
+
 
 ### 2026-12-23 —— 原话回读闭环（`recall_memory` 返回 id 与 `read_source_context`）胜过等次数自检但严格命中上限仅 35%（暂不写入成果清单）
 
@@ -106,6 +251,7 @@
 - **当前决定与下一步：** 落地客观 bug 修复（`recall_memory` 返回 id——`read_memory` 的描述原本就承诺 id 来自它）、确定性的 `knownAt` 与 secret 防线，以及作为按需工具的 `read_source_context`；但不拿当前 35% 的严格命中率宣称回答质量已全面提升。下一步争取写入成果清单的方案：测更便宜的确定性触发（例如仅在某条记忆摘要缺数字或明显比原话短时，直接把 top-1 原话片段附上），而不是引导模型为每道题花 3.45 次模型调用去检索。
 - **推翻条件：** 如果在 100 题规模的封存集上 C 相对 B 的优势变得不显著（p > 0.05）或低于 5 个百分点且 token 仍高出 > 40%，则把 Charter 中的回读规则收窄为仅在追问细节时使用（或退回仅用 `search_history` 不做邻居扩展）。确定性的 `knownAt` 与 secret 防线永不放宽。
 
+
 ### 2026-12-23 —— 子任务交接 `priorRunId` 与内联 `propose_work_plan` 接线修复（契约已验证，尚无实模型 A/B）
 
 - **目标 / 假设：** 连续两次 `dispatch_task` 只传自然语言摘要会丢失前序 Run 已验证的产物与注意事项；而内联 `propose_work_plan({ wait: true })` 此前静默回退到 `defaultWorkerProfiles()`（忽略 `<dataDirectory>/settings.json` 中 `WorkerSettingsStore` 保存的所有者配置），`sourceWorkspace` 对齐也存在错位风险。把 `priorRunId` 注入后续 `workerBrief` 并让内联执行默认加载持久 WorkerSettings，应在契约层让交接忠实、配置一致。**尚未用实模型 A/B 测得效果数字——按 AGENTS.md 第 2 条第 3 项（契约接线在 `test/` 验证）视为 `assumed` / 契约已验证，不写进 `optimization-results`。**
@@ -123,6 +269,7 @@
 - **哪些做得好：** 用确定性契约测试验证接线修复，精准抓到真实的调用点遗漏（`native-runtime.ts` 漏传 `settings`），无需消耗实模型 token。
 - **哪些不好 / 下次怎么做：** 还没有实模型任务 A/B 把 `priorRunId` 交接与手动复述简报做对照，因此端到端成功率收益仍是 `assumed`；下次用配对顺序派发任务集（如“接着刚才那个选方案 2”）跑 10 题盲评 A/B 后再决定是否写成果条目。
 - **推翻条件：** 若 `priorRunId` 自动注入频繁撑满 `WORKER_BRIEF_MAX_CHARS` 或在实测试验中用过期前序事实干扰 worker，则改为显式引用摘要；若内联加载持久配置导致计划点名未通过 `proposePlanToKernel` 执行者校验的 agent，则收紧配置归一化对齐逻辑。
+
 
 ### 2026-12-23 —— 全局召回分数硬阈值过滤弃权题实测后放弃（负向，未采纳）
 
@@ -142,6 +289,7 @@
 - **下次怎么做：** 在**回答层**评测弃权（要求引用记忆证据的回答规则），或在独立标注 dev 集上校准专用弃权分类器并测留出误弃权率——绝不在那 30 道测试弃权题本身上调参。
 - **推翻条件：** 只有当某个候选阈值在独立校准切分上能把非弃权留出题的误弃权率压到 <1%、同时抓出 ≥80% 弃权题时才重议。
 
+
 ### 2026-12-23 —— `audit-ctx-1` 压缩夹具裕度修复与固定 prompt 开销精简（测试夹具维护，非能力优化）
 
 - **目标 / 假设：** 让上下文压缩回归 `test/regression/audit-ctx-1.test.ts` 测的真是压缩，而不是每新增一个工具就被预模型阻断线拦住；同时精简新加的 Charter 句子和工具描述带来的每回合固定 prompt 开销。这是测试夹具/机械性预算卫生修复，**不是** Agent 能力优化，不写 `optimization-results`。
@@ -159,6 +307,7 @@
 - **哪些做得好：** 修夹具的 token 预算区间而不是给 `read_source_context` 开特判，保住了真实压缩路径的测试覆盖，也给未来工具增长留了裕度。
 - **哪些不好 / 下次怎么做：** 旧夹具注释自称“约 91k 估算 token”，实际估算器算出来是 104,709；过时注释掩盖了裕度脆弱。下次直接在测试里显式断言 `estimatedTokens` 落在 `(compact + 8_000, blocked - 8_000)` 区间，让估算漂移时报清晰的预算错误。
 - **推翻条件：** 只有上下文估算器或默认压缩/阻断阈值本身改变时才再调填充大小——绝不靠抬高 105,000 阻断线来迁就测试填充字符。
+
 
 ### 2026-12-23 —— 明确不做的备选方案：微调记忆整理器、A-MEM 关系图、对等 Agent 团队与 DGM 式分叉（未采纳）
 
@@ -182,6 +331,7 @@
 - **哪些不好 / 下次怎么做：** 拒绝证据来自 `how-agentic` 的任务与模型，不是 Clone AI 自有留出集——如果未来出现深层跨项目引用负载且在我们的平铺存储上多记录问题明显失败，应重新实测，不把外部数字当成永恒定律。
 - **推翻条件：** 只有当 ≥100 检查点、≥2 个模型家族的封存集上 few-shot 明显触顶且低于微调上限时才重议微调；只有当显式 `supersedes`/`priorRunId` 链接在全新留出集上仍解决不了多跳召回时才重议关系图连边；只有当受控 A/B 在等 token 预算下证明多智能体对等路由质量更高时才重议消息路由（默认不接受 6-5 的团队开销）；模型生成的 `check` 代码除非在进程外沙箱执行并像 `repair-lane` 一样过门禁，否则绝不在运行时热执行。
 
+
 ### 2026-12-23 —— 修复 CI 随机失败：WhatsApp 重试丢失竞态、监听事件乱序与重复 CI 运行
 
 - **目标 / 假设：** 不靠掩盖真实缺陷来消除 PR 与 main 上的随机 CI 失败：修复 WhatsApp 重试定时器竞态、保证工作区监听事件按到达顺序处理、给混沌测试子进程留出 CI 高负载下的启动余量，并停止同一个 PR HEAD 并行跑两套独立 CI。
@@ -193,6 +343,7 @@
 - **优点：** 修的是真实的消息重试丢失 bug 与事件乱序竞态，而不是靠加长 sleep 糊弄；同时消除了同一提交双跑 CI 导致的一绿一红。
 - **缺点 / 下次：** 每个 watcher 串行处理 `#handle` 后，极高频写入目录的事件吞吐受单次 `lstat` 耗时约束；非噪声过滤路径的事件可以在入队前先做 `isNoisePath` 过滤，进一步减少无效排队。
 - **可推翻条件：** 与取舍条目一致：若必须支持无 PR 分支的 push CI，或实测每秒 >500 事件下出现积压，再调整。
+
 
 ### 2026-12-23 —— 负优化记录：`view_image` 的 displayPoint 换算降低 brutal grounding（已回滚）
 
@@ -208,6 +359,7 @@
 - **推翻条件：** 代码已回滚。没有留出集对照实验证明它优于自由坐标前，不要重新引入强制的 `displayPoint` 提交闭环。
 - **成果条目：** 按 AGENTS.md 第 6 条，负优化不写 `optimization-results.md`。
 
+
 ### 2026-12-22 —— Worker 调用契约规则与 PIT 测试修正解决最后一道真实任务回放题
 
 - **目标 / 假设：** 160 次调用的 MiniMax-M4 回放中 `kb-slices-pit-pagination` 退化（10/12 → 5/12），因为 Worker 用自定义 `_SlicesPage` 包装替换了 `_search_slices` 的 `(hits, total)` 元组。一个通用的执行契约规则（“修改已有函数时保持具体返回类型，除非更新所有调用方”）应能在不加逐题提示的情况下稳定私有返回契约。
@@ -220,6 +372,7 @@
 - **优点：** 通用规则按预期改变了 Worker 行为（保留元组），剩余失败暴露了真实的基准过度约束（未声明常量），修正后的 oracle 保留全部 12 项行为检查且不再拒绝正确实现。
 - **不足 / 下次：** 为发现 oracle 常量花了一次 MiniMax 运行（约 37 分钟、138 万 tokens）；题面未改，因此若解法为 PIT 包装选择不同方法名，仍会受 mock 假定的客户端 API 约束。22/22 汇总跨越三个运行时。
 - **可推翻条件：** 见两条取舍：若规则阻塞合理的返回类型变更则移除；若调用方依赖特定 keep-alive 值则恢复精确断言。
+
 
 ### 2026-12-22 —— 审计 dev 集收益、建立 holdout UI 划分、浏览器断言实测中性并回退
 
@@ -237,6 +390,7 @@
 - **优点：** holdout 证明当前运行时确实能通过 8 道未见 UI 题；审计把改尺子与改运行时分开；脱敏修复以确定性测试阻止证词被误伤。
 - **不足 / 下次：** holdout 仅 8 题（8/8 的 95% Wilson 区间 0.61–1.00）且单一模型；短 UI 题没有提分空间，浏览器自检的价值要等更难题目才能证实；grounding 仍受模型限制，且必须先跑完整组再判断。
 - **可推翻条件：** 见各取舍条目：当更难的 holdout 出现自写断言能抓到的失败，或自检可做成可选且低成本时，再重新引入。
+
 
 ### 2026-12-22 —— Companion HTTP 读取共享一份增量运行时视图
 
@@ -264,6 +418,7 @@
 - **不足 / 下次：** 缓存常驻事件列表（3,740 条事件比空库多约 40 MB；静置 RSS 仍约 100–145 MB，主要是 Node 运行时）。`/api/situation` 每次仍遍历全部事件（3.5–5.5 ms），可复用增量个人状态投影。UI 仍每 3 秒轮询 12 个接口；为不使任务更新显得滞后，未改批量或自适应间隔。测量是单机合成数据，没有 CI 性能门禁。
 - **可推翻条件：** 见取舍条目：如果消费方会原地修改共享数组，或需要不经 Store 查询的新鲜度，则回退。
 
+
 ### 2026-12-22 —— 派生存储有保留策略与清扫器
 
 - **目标 / 假设：** 给 clone home 的磁盘占用设上限。持久数据（Journal、记忆、配置、审计）必须保留，但派生数据（工作区检查点、提示词快照、失败轨迹、日志）不能无限累积；工作区检查点此前完全没有清理机制，达到 505 MB。
@@ -275,6 +430,7 @@
 - **优点：** 立即回收 469.8 MB 陈旧派生数据；永不删除 Journal、记忆、配置、审计账本或回合记录；保护非终态 Run 的 checkpoint；同一策略可通过 CLI、鉴权 HTTP 端点与守护进程定时器使用；删除前可 dry-run。
 - **不足 / 下次：** `workspace-history`（179 MB）与遗留 `branch-backups/`（32 MB）仅报告。checkpoint 年龄按文件系统 mtime 计算，若恢复操作重写了 mtime 会推迟清理。尚无面向所有者的 UI 面板——可见性目前来自 CLI/API 报告。`storage-governance.json` 本身很小且不受治理。
 - **可推翻条件：** 见取舍条目：若恢复需要更旧的 checkpoint，提高保留或保护；若自动清扫删掉了需要的数据，改为只读报告。
+
 
 ### 2026-12-23 —— 成对中灰竖向手柄检测把 brutal grounding 提升到 18/20
 
@@ -288,6 +444,7 @@
 - **优点：** 两个稳定的硬失败变为确定性通过，hard/development 手柄预检触发为 0；p50 延迟降到 6.5 秒。纯 Node 实现，不调用 OCR 或额外模型。
 - **缺点 / 下次：** 只识别具有成对灰段结构的手柄。该次运行还暴露了一处 `IS42` 预检误判（在 #59 单独修复）和两处非手柄视觉失败（菜单滚动轨道与步进器按钮）。
 - **推翻条件：** 如果无唯一手柄的边缘手柄请求因此增加错误，或在面板指令留出集上出现假手柄检测，就删除预检，仅保留 `view_image` 回退下可用的可选工具。
+
 
 ### 2026-12-23 —— 滚动条轨道几何定位菜单自动滚动触发区
 
@@ -303,6 +460,7 @@
 - **缺点 / 下次：** 针对亮内部、滑块/轨道对比明显的菜单；深色主题或隐藏滑块仍使用 `view_image`。预检必须严格限制在显式自动滚动措辞。
 - **推翻条件：** 如果留出菜单 prompt 语料出现非滚动误触发，或深色主题测试落到错误轨道，就关闭预检。
 
+
 ### 2026-12-23 —— 封闭 OCR 单元测试修复无 Tesseract 的 CI
 
 - **目标 / 假设：** 单元测试不能依赖可选的宿主二进制。通过已有的 `ocr` 选项注入 TSV，使 `table-label-point.test.ts` 在 macOS 和 GitHub Ubuntu 上表现一致。
@@ -315,6 +473,7 @@
 - **缺点 / 下次：** 后续新增 OCR 测试必须传入 `ocr` 适配器，或在显式请求 `live-ocr` 时才走真实二进制。
 - **推翻条件：** 单元测试保持封闭；真实 OCR 检查放到独立的标记 CI 任务。
 
+
 ### 2026-12-23 —— 严格表格预检消除 13 个上游误触发
 
 - **目标 / 假设：** 自动预检受确定性坐标闸门保护，任何误触发的非表格 prompt 都会拿到不可恢复的错误坐标。把预检收窄到显式标签语法，应消除非表格假阳性并保留真正的表格标签题。
@@ -326,6 +485,7 @@
 - **优点：** 消除色板/图表/菜单/版式 prompt 上必然出错的预检，同时修复了自然语言 “is 42” 的单元格解析 bug。
 - **缺点 / 下次：** 严格预检覆盖常见中英文标签形式；不常见措辞仍靠模型主动调用工具（工具一旦成功仍有后置坐标守卫）。
 - **推翻条件：** 只有标注 benchmark 展示漏掉的显式表格标签措辞，且候选模式在留出指令语料上无误预检时，才扩宽语法。
+
 
 ### 2026-12-22 —— 确定性电子表格标签把 brutal grounding 从 16/20 提升到 17/20
 
@@ -341,6 +501,7 @@
 - **缺点 / 下次：** OCR 合并两次本地识别，在预检触发时约增加 1 秒。最终坐标闸门假设每个图片回合只有一个确定性目标；未来多目标请求需要显式契约。面板边缘手柄与菜单自动滚动仍是视觉失败。
 - **推翻条件：** 如果代表性电子表格没有印出标签、OCR 比视觉 grounding 产生更多错误标签，或合法多目标回合被阻塞，就删除工具或预检。
 
+
 ### 2026-12-22 —— 硬超时结算消除十五分钟 benchmark 挂起
 
 - **目标 / 假设：** 即使被杀死的 Agent 子进程始终不发出 `close`，benchmark 尝试也必须在配置的硬上限结束。Runner 应立即结算、`unref` 并暴露超时元数据，而不是无限等待。
@@ -352,6 +513,7 @@
 - **优点：** 单个卡死尝试不再阻塞套件数分钟；JSON 与维度中现在有明确超时证据。
 - **缺点 / 下次：** SIGKILL 仍是唯一 OS 级停止；真正不可杀进程可能成为孤儿，但 benchmark 通过 `unref` 继续。Provider 级 abort 行为仍需单独测试。
 - **推翻条件：** 如果所有支持的子进程都能在 SIGKILL/abort 后可靠 close，且没有进程能活过 benchmark 尝试，就删除立即结算路径。
+
 
 ### 2026-12-22 —— 边缘感知指引把 brutal grounding 从 14/20 提升到 16/20
 
@@ -367,6 +529,7 @@
 - **缺点 / 下次：** 面板手柄与列标题语义仍不稳定；提示词无法可靠识别 7×73 px 的灰色边缘手柄，也难以区分表头与下一数据行。下一步应做确定性的 affordance/文本标签工具，而不是继续加压 prompt。一次 180s 超时仍拉高延迟。
 - **推翻条件：** 如果受控运行在触发规则的 prompt 上出现可重复回退，或点名的失败没有一起改善，就删除或收窄相应规则。剩余面板与表格标签题转向确定性几何或 OCR 工具。
 
+
 ### 2026-12-22 —— Brutal grounding tier 在 19/20 之下恢复提升空间
 
 - **目标 / 假设：** 现有开发集为 20/20、hard 为 19/20，而 hard 唯一剩余失败来自歧义标注。第三个 tier 应在未使用的官方截图上暴露可重复的语义失败，同时不改标注框或容差。
@@ -379,6 +542,7 @@
 - **缺点 / 下次：** 一题 180s 超时，部分失败仍可能是指令歧义。该 tier 本身不是优化，没有改 harness 行为。后续只优化重复出现的通用链路，并保持 manifest 固定。
 - **推翻条件：** 如果 repeat=2 基线达到 17/20，或失败主要来自歧义标注而不是可重复的 Agent 行为，就替换或退役该 tier。
 
+
 ### 2026-12-22 —— Finder-safe Tesseract 解析保持本地 OCR 可用
 
 - **目标 / 假设：** Finder 启动的 macOS 应用可能继承不到 Homebrew PATH。在 `spawn` 前把 Tesseract 解析为可执行绝对路径，并支持显式覆盖，应能不加 shell、不引入隐式回退地保持开发 shell 之外的 `table_cell_point` 可用。
@@ -390,6 +554,7 @@
 - **优点：** Finder 类似的最小 PATH 现在能找到已安装二进制；无效显式配置会明确失败；正常 shell benchmark 仍使用同一可执行文件且结果不变。
 - **缺点 / 下次：** 绝对候选列表只针对 macOS，显式覆盖跨平台可用。打包版本仍需在发布检查中确认目标 Tesseract 与语言数据存在。只有每次 stat 探测出现可测延迟时才需要缓存解析。
 - **推翻条件：** 如果打包应用启动后能可靠携带完整 PATH、所有支持的安装都能提供覆盖项，或探测造成可测启动延迟，就删除 macOS 候选路径。
+
 
 ### 2026-12-22 —— OCR-backed table cells 把 hard grounding 提升到 19/20
 
@@ -404,6 +569,7 @@
 - **优点：** UWWK 现在有确定性 OCR 证据并 3/3 通过；hard hit@1 18/20 → 19/20，尝试 34/40 → 37/40；开发集 20/20、40/40；工具错误 0。
 - **缺点 / 下次：** Tesseract 是可选依赖，另一台机器可能没有；OCR 依赖打印行号/列头和近似线性的列头。剩余 hard miss 是 yov 标注歧义，不是表格布局失败。开发集 p50 因模型波动上升，但 40/40 全过。
 - **推翻条件：** 见取舍条目；非标签化或不规则表格使用视觉回退。
+
 
 ### 2026-12-22 —— 查询感知图片指引把 hard grounding 从 15/20 提升到 18/20
 
@@ -420,6 +586,7 @@
 - **缺点 / 下次：** UWWK 仍偶发 180s 超时；`yovSxyKnIa-0` 是标注歧义（框从右引号后开始，而指令说数字后），不应靠 prompt 过拟合；行起点和极小字母题仍有几像素偏差。
 - **推翻条件：** 见取舍条目；回退前必须在真正触发规则的题上做匹配 A/B。
 
+
 ### 2026-12-22 —— 64 px 紧裁剪把 hard grounding 从 13/20 提升到 15/20
 
 - **目标 / 假设：** hard grounding tier 的剩余失败大多是 0.4–17 px 误差，且 `view_image` 的 320 px 最小裁剪会吞掉模型主动请求的紧区域（例如 300×60 滑块带被扩成 320×320）。保留最小 64 px 的显式裁剪，并要求对小于 20 px 的目标在首次估计后做第二次紧裁剪核验，应在不降低开发集 hit@1 的前提下提高 hard tier 准确率。
@@ -434,6 +601,7 @@
 - **缺点 / 下次：** 剩余失败变为语义问题（`yqO1Wx47wE-0` 当前滑块手柄 vs 要求的远端；`Ak6Dn4Q3D8-0` 重播控件）或 5px 内光标/单元格精度（`yovSxyKnIa-0`、`o8viNr8L1u-0`）。继续加压提示有过拟合风险；下一步应查看剩余轨迹或加入通用坐标核验线索，而不是按题写措辞。
 - **推翻条件：** 见取舍条目；如果开发集 hit@1 低于 20/20，或 hard repeat=2 没有提升，就回退 64 px 下限。
 
+
 ### 2026-12-22 —— Grounding hard tier 用 20 道极小目标题打破饱和
 
 - **目标 / 假设：** 20 题开发集在 `--image-tools` 下达到 20/20 后继续调优已缺乏信号。建立一个互不重叠的 hard tier，覆盖 6–16 px 目标、光标/滑块/角点语义和密集工具栏，应能暴露开发集不再能捕获的精度与控件选择失败。
@@ -445,6 +613,7 @@
 - **优点：** 该 tier 立即暴露了开发集 20/20 掩盖的失败，使用固定提交下的真实上游截图与标注，与开发集互不重叠，并为后续精度优化提供可重复基线。
 - **缺点 / 下次：** 部分题接近视觉点击精度边界且方差较大（`5NVELD6PT4-0#2` 仅偏 0.4 px）；长尾尝试可能超过 80 秒。后续应针对裁剪/精度链路优化，而不是放宽标注框；滑块/控件措辞若有歧义，应先回到上游核对再修改。
 - **推翻条件：** 见取舍条目；只有证明题目存在歧义或不可解时才替换，并继续保持该 tier 与开发集分离。
+
 
 ### 2026-12-22 —— 内存内 `view_image` 裁剪把 OSWorld-G grounding 从 11/20 提升到 20/20
 
@@ -459,6 +628,7 @@
 - **缺点 / 下次：** repeat=2 仍有一次尝试失败，模型用满三次裁剪时尾部延迟可达 68 秒；裁剪目前仅支持 PNG，JPEG/WebP 仍只能看整图或等待后续解码器；20 题是开发切片，下一步应扩展 holdout 与视觉导航任务，而不是假设其他套件也已饱和。
 - **推翻条件：** 见取舍条目；如果模型不再使用 `view_image`、延迟/成本超过通过率收益、Provider 提供无需裁剪的高分辨率输入，或工具结果图片不可用，就移除或收窄该工具。
 
+
 ### 2026-12-23 —— 修复抽屉选择器与审计颜色后 browser e2e 通过 21/21
 
 - **目标 / 假设：** 浏览器检查点击真正的抽屉关闭按钮，审计运行行使用主题变量，使浅色和暗色无障碍审计都能通过。
@@ -470,6 +640,8 @@
 - **优点：** 不放宽任何断言就恢复 CI `browser:e2e` 绿色，同时改善真实用户的暗色审计可读性。
 - **缺点 / 下次：** Modal 和抽屉共用 `workbench-*` 前缀，未来测试必须用精确 id（区分 `workbench-drawer-close` 与 `workbench-close`），重命名 id 时要同步测试选择器。
 - **推翻条件：** 保留主题变量和抽屉专用关闭选择器。
+
+
 ### 2026-12-23 —— 实模型端到端实测无收益后撤回并行写 `dispatch_task`（负向结果）
 
 - **目标 / 假设：** 验证并行写 `dispatch_task` 在真实模型子 Worker 改两个独立文件时是否有用，而不只是桩读取器。
@@ -485,6 +657,7 @@
 - **缺点 / 下次：** 单个 `propose_work_plan` 内并行写工作单在真实模型下还需单独 A/B；本次样本量小。
 - **推翻条件：** 只有在 ≥20 个真实双文件写任务（每个 ≥3 次重复）上证明无重复写且墙钟统计显著更快时，才重新开启写 `dispatch_task` 并发。
 
+
 ### 2026-12-23 —— 提升后的记忆 `createdAt` 记录原话发生时间
 
 - **目标 / 假设：** 12 月 20 日说出、12 月 23 日批准的记忆，`createdAt` 应为 12 月 20 日（事情发生时间），`updatedAt` 记录批准时间。
@@ -496,6 +669,7 @@
 - **优点：** 取代比较用的 `createdAt` 现在是原话时间而非批准点击时间，且不需要 SQLite schema 迁移。
 - **缺点 / 下次：** 召回很早的历史事实时 `recencyBoost` 可能偏低（它读 `createdAt`）。
 - **推翻条件：** 如果旧历史事实被新鲜度衰减压低召回，长期类型改为按 `max(createdAt, updatedAt)` 排序或新增 `promotedAt` 字段。
+
 
 ### 2026-12-23 —— 启发式失败后改由提炼器显式声明取代（`supersedesMemoryId`）
 
@@ -515,6 +689,7 @@
 - **缺点 / 下次：** 提升记忆的 `createdAt` 仍是提升时间而非对话发生时间；提炼器仍可能漏掉链接（`supersedesMemoryId` 为 null），此时靠启发式兜底。偏好措辞会影响不同问法的召回率，需要测更多改写问法。
 - **推翻条件：** 如果 `supersedesMemoryId` 在标注更正集上的召回率低于 50%，就从 Prompt 移除，改为在审核卡片旁展示冲突的活跃记忆让所有者点“替换”。如果所有者在 `promote` 后报告丢失事实，要求被取代摘要与新候选有最低主题重叠才归档，并在审核界面显示链接。
 
+
 ### 2026-12-23 —— 记忆保留原话、取消长期类型的固定 90 天过期并避免误取代
 
 - **目标 / 假设：** 修复阅读代码确认的三处记忆缺陷：`promote` 只写 `Source: evidence:...` 导致 `read_memory` 拿不到原话；`preference`/`decision`/`commitment` 默认 90 天后静默过期；`sharesSubject`/`dedupeContext` 按任意共享 token 匹配，误删同一人/话题的不同事实。
@@ -526,6 +701,7 @@
 - **优点：** `read_memory` 现在返回所有者原话和来源；长期偏好不会在 90 天后悄悄消失；同一人的不同职责（“张三负责前端” vs “张三改到负责后端”，“服务端口 8080” vs “数据库端口 5432”）不再被合并；纯提问不再触发提炼模型调用。
 - **缺点 / 下次：** 结构化取值匹配覆盖常见颜色/时长/时间/星期/数字，但无法不靠模型理解任意语义矛盾——这正是下一步引入 `supersedesMemoryId` 的原因。`fact`/`procedure` 仍默认 90 天过期。
 - **推翻条件：** 如果 `fact` 的 90 天默认仍会删掉所有者想保留的记忆，取消默认过期，只依赖显式 `expiresAt` 与所有者归档。如果锚点规则漏掉合理合并，在审核界面展示候选对，而不是放宽上下文自动丢弃。
+
 
 ### 2026-12-23 —— Main Agent 通过工具并发派生有界子任务（不做 Agent 团队）
 
@@ -546,6 +722,7 @@
 - **缺点 / 下次：** 每组 N=2 太小，不能当生产结论（McNemar 在 b=0,c=1 时 p=1.0）；本次 A/B 的子执行是 600ms 桩，没有测真实子 LLM 调用的端到端重叠（但单元测试已验证 Kernel 租约行为）。`propose_work_plan wait:true` 在队列抢先领取时最多可能阻塞回合 120 秒。`MAIN_AGENT_CHARTER` 增加了一条规则，需监控提示词长度。
 - **推翻条件：** 如果并发 `dispatch_task` 在更大规模实模型运行中导致限流、冲突或配对 20 题基准失败率高于串行（确切 McNemar p < 0.05），撤回 `write` 派发的并发安全，只保留 `read` 并发。如果 `wait: true` 导致超一分钟构建的回合超时，从默认工具 schema 移除 `wait`。
 
+
 ### 2026-12-22 —— 30 题确定性 Personal Agent 所有者信任套件
 
 - **目标 / 假设：** 让区分个人 Agent 的信任性质在没有 Provider 的情况下可测：权限、证据驱动的完成、个人连续性、受治理记忆与工作区交接。一个基于真实 Kernel 模块的 30 题确定性套件，应把这些性质变成可重复的数字（完成率、可信完成率、越权次数、克制率），并能抓住被移除的闸门。
@@ -557,6 +734,7 @@
 - **优点：** 个人 Agent 的信任主张现在有按层、按桶的单一确定性数字；护栏移除测试防止空洞断言；没有 Provider 成本与模型方差；一秒内跑完。
 - **缺点 / 下次：** 套件测的是 Kernel 行为，不是模型决策质量，30/30 是基线而非模型质量证据。还没有历史基线文件，30 题是精选起点而非统计样本。下一步：增加模型驱动的委托层，把同一组护栏谓词接进去；为该确定性套件版本化基线记录。
 - **推翻条件：** 如果实跑委托基准涵盖这些题且无需 Provider 即可复现，就把本套件并入其中。删除只重复现有闸门而没有新增信任断言的题；如果套件成为发布门禁，就给它自己的版本化 manifest 与基线。
+
 
 ### 2026-12-22 —— 评测资产先按成文方法论审计，再作为发布依据
 
@@ -570,6 +748,7 @@
 - **缺点 / 下次：** 787 条警告仍较嘈杂，也还不是门禁失败；跨异构 manifest 的字段映射是启发式的；只有带标签时才计算分桶均衡。下一步：逐套件迁移（先处理 30/100/300 档位与信任套件），再逐项把高价值规则提升为错误并配套迁移。
 - **推翻条件：** 如果所有 manifest 已采用同一 schema，就用 schema 校验器替换启发式映射。如果出现警告疲劳，就逐项把分桶、重复与来源提升为错误并配套迁移，而不是保留永久嘈杂的报告。
 
+
 ### 2026-12-22 —— 改进主张使用确切配对统计与题目区分度
 
 - **目标 / 假设：** 小套件（20–50 题）无法靠渐近卡方或均值支撑主张。加入对不一致对的确切 McNemar、最小可检测样本量、无偏 pass@k / pass^k 与点二列题目区分度，使分数在被引用前先判断是否可分辨。
@@ -582,6 +761,7 @@
 - **缺点 / 下次：** 模块尚未接入现有 `bench:compare`/release-gate 路径；改那条路径会影响已引用的报告，需要单独取舍。它返回 p 值，但没有对多指标做多重比较校正。
 - **推翻条件：** 如果真实基准数据上确切检验与配对 bootstrap 的结论系统性不一致，记录原因并保留更保守的检验。等所有套件都超过 300 题、渐近与确切 p 值一致后，保留确切检验作为更简单的默认。
 
+
 ### 2026-12-22 —— 压缩保留确定性工作状态
 
 - **目标 / 假设：** 不增加模型调用，在多次压缩后仍保留模型需要的执行事实。此前的压缩保留首条 system、被丢片段里的最新用户目标和有界摘录，但上一份压缩摘要本身可能在后续压缩中被再次摘录或丢弃，从而丢失修改过的文件与失败检查。
@@ -593,6 +773,7 @@
 - **优点：** 工作状态可确定性穿过第二次压缩，后续写入或通过检查会清掉过期失败，JSON 字段有界可解析，普通纯文本压缩输出保持不变。
 - **缺点 / 下次：** 提取器依赖本地写入/检查工具名与保守输出模式，自定义工具或特殊措辞可能漏掉；真实基准尚未覆盖携带工具调用的压缩场景，下次应增加带失败检查与重试的合成或真实长上下文用例。
 - **推翻条件：** 若配对的长上下文评测显示回答质量下降、块在现实窗口下挤掉重要近期摘录，或模型忽略这些结构化行，则移除或缩减该块。若 Provider 原生结构化压缩摘要可用，则把状态交给原生摘要并只保留确定性回退。
+
 
 ### 2026-12-22 —— Worker 接收有界的工作区指令与根目录文档
 
@@ -630,6 +811,7 @@
 - **缺点 / 下次：** 完整 50 题单次运行的配对质量门禁因一个随机对照失败未通过，三任务重复样本量太小，置信区间很宽。仅根目录文档无法自动覆盖 `docs/` 下的规格，除非 Worker 主动读取。下次应先在更大的配对重复或密封留出集上验证，再将该改动提升到成果文件；只有当具体失败证明需要时才扩展文档发现。
 - **推翻条件：** 若同协议配对评测没有质量收益，却让 Worker token 或延迟超过约定预算；若大型仓库指令挤掉任务约束；或若不可信的工作区文档频繁覆盖所有者简报，则撤销或进一步收紧。若仓库级文档索引取代根目录摘录，则移除 README 读取器，只保留指令层。
 
+
 ### 2026-12-22 —— 强制写后复核回合经消融否决
 
 - **目标 / 假设：** 每次成功写入文件后增加一个通用复核回合，可能让 Worker 发现单次完成漏掉的边界与语义错误，尤其是在没有批准检查时。
@@ -653,6 +835,7 @@
 - **缺点 / 下次：** 复核只是纯文本，不能提供确定性证据；只有两次重复，单个 `evidence-paths` 样本差异不足以定论。未来复核机制应由命名检查或结构化探针把关，并在能力类别留出集上评估。
 - **推翻条件：** 只有当配对且可重复的评测至少在两个能力类别（或密封留出集）上显示收益明显高于 token 与延迟成本，或出现确定性可执行检查时，才重新引入写后复核。此前的实验作为负结果保留在这里；不要在没有新证据的情况下重新加入纯文本复核。
 
+
 ### 2026-12-21 —— 文件提及快照以结构化代码报告缺少文档助手
 
 - **目标 / 假设：** 用诚实、显式的结构化回退收尾"仅图片 PDF 与 `.doc` 提及提取依赖桌面文档助手"的缺口，而不是原始通用 415。结构化 `code` 与专用 UI 提示应告知所有者：路径已插入，但扫描版 PDF/`.doc` 文本提取需要桌面助手，同时不附加原始字节或空快照。
@@ -664,6 +847,7 @@
 - **优点：** 明确的机器可读回退（`code: "document-helper-unavailable"`），不含原始字节或空快照的变通；其他快照失败保持既有状态码与载荷；UI 把助手不可用与通用失败区分开，同时保留路径 token 与附件预算。
 - **缺点 / 下次：** UI 为了兼容旧版 Daemon 仍在结构化代码之外保留消息正则，其他快照失败也还没有共享错误码枚举；由于没有桌面助手，真实 OCR/`.doc` 成功路径未重跑。
 - **推翻条件：** 若文档提取迁移到服务端且不再依赖桌面助手，或所有快照失败改用共享的结构化错误码契约，则移除或替换此回退；若旧版 Daemon 不再可能出现，则去掉 UI 消息正则，只依赖结构化 `code`。
+
 
 ### 2026-12-21 —— 工作台只读命令标签页与白名单 API
 
@@ -677,6 +861,7 @@
 - **缺点 / 下次：** 最近活动只包含带 `run.created` id 的 Run 级 Journal 事件；白名单未按 `mcp.json` 启用状态过滤；按设计未加入执行或交互式终端。
 - **推翻条件：** 若所有者需要从工作台启动或停止命令（需另行设计带显式审批的执行接口），若命令元数据需对本地 companion UI 保密，或若白名单迁出 `agent-exec.json` / Journal 不再记录工具事件，则应推翻。
 
+
 ### 2026-12-21 —— 在浏览器 harness 中加入跨视图导航旅程与更多 axe 风格规则
 
 - **目标 / 假设：** 通过在无头 Chrome 中驱动真实点击、键盘快捷键与主题/视图切换，补上剩余的多页面/跨路由 E2E 与 axe 级审计缺口，同时保持既有浏览器检查及其契约不变。
@@ -688,6 +873,7 @@
 - **优点：** 真实覆盖设置、审计详情、命令面板、对话与全部四个工作台标签之间的指针/键盘/焦点流转；审计四种新视图/主题组合与命令标签；发现并修复真实对比度缺陷且不改 `app.js`/`index.html`；保留既有检查 id；`finally` 清理避免级联失败。
 - **缺点 / 下次：** 可访问性审计仍是手写 axe 风格子集而非完整 axe-core；旅程依赖预置夹具 id 与 data 属性；220 ms 过渡等待基于时间；命令面板主题动作后焦点留在隐藏输入框（已规避未修改）；新视图截图未做像素基线。
 - **推翻条件：** 若接受浏览器测试依赖或外壳超出该规则子集，则用 axe-core 和/或 Playwright 替换；新增路由/弹层/工作台标签时扩展检查；预置会话 id 或稳定 data 属性变化时更新或移除选择器。
+
 
 ### 2026-12-21 —— 重复广度试验区分偶然波动与确定性缺口
 
@@ -718,6 +904,7 @@
 - **缺点 / 下次：** 每题三次仍是小样本；未尝试用提示或 Agent 改动修复继承属性行为，因为那会在没有通用规则的情况下过拟合冻结基准。
 - **推翻条件：** 当模型、强度或数据集版本变化时重跑；只能通过带配对前后 eval 的通用 Agent 改进解决 `own-field`，而不是针对单题的提示微调。
 
+
 ### 2026-12-21 —— 文件提及搜索扫描到 1,000 匹配上限
 
 - **目标 / 假设：** 让 `@` 提及与工作台文件筛选搜索整个普通仓库，而不是只扫描 `find_files` 的前 200 条匹配。
@@ -729,6 +916,7 @@
 - **优点：** 提及与工作台搜索现在覆盖整个普通仓库（直至 20,000 条目遍历上限）；不引入索引、缓存或面向模型的工具改动；既有响应与菜单上限保持界面有界。
 - **缺点 / 下次：** 每次防抖查询仍会遍历目录树直到 1,000 个匹配或 20,000 个访问条目，因此超大仓库仍受上限约束且可能较慢；没有文件名索引或模糊排序。
 - **推翻条件：** 若所有者需要在超大仓库上获得快得多的搜索，则改用真正的文件索引；若超大目录树上的提及菜单延迟明显，则降低上限；提高扫描上限必须同时修改 `find_files` 自身上限。
+
 
 ### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 五十题广度基准
 
@@ -759,6 +947,7 @@
 - **缺点 / 下次：** 每任务单次试验，没有同协议且同数据集的配对基线用于效率门禁，也未重跑两道未通过题来区分波动与系统性缺口；成本为界估计而非账单。
 - **推翻条件：** 当模型、强度、数据集版本、评分镜像或基准协议变化时重跑并重记；在声称效率收益前，先用同数据集版本的配对运行解决两道未通过题。
 
+
 ### 2026-12-21 —— 在 personal-agent 分支上运行真实 Provider 二十题基准
 
 - **目标 / 假设：** 在关闭 PR 前用真实 Provider 在冻结的二十题编码套件上验证 personal-agent 分支，确认 UI、eval 与工作台改动没有影响运行时编码路径。
@@ -787,6 +976,7 @@
 - **缺点 / 下次：** 本次每任务仅一次试验，且没有同协议的配对基线或重复样本，因此单独不能证明相对历史基线的效率提升；广度集单独运行（见上一条）。
 - **推翻条件：** 当模型、强度、评分镜像或基准协议变化时重跑并重记；在同协议配对基线与候选运行出现之前，历史对比只作描述。
 
+
 ### 2026-12-21 —— 运行 diff 把 Journal 证据与写入调用映射到当前 git 变更
 
 - **目标 / 假设：** 让某个 Run 的轨迹直接显示该 Run 写过的文件及其当前 git 补丁，而不是让所有者从整仓 diff 或工具调用行里猜。
@@ -798,6 +988,7 @@
 - **优点：** 某个 Run 的轨迹现在无需混入无关所有者修改即可回答“这次运行改了哪些文件、怎么改的”；候选限定在工作区且有界；未跟踪文件只打标记不暴露正文；预置 Run 让浏览器审计在亮暗两套主题下覆盖真实任务视图。
 - **缺点 / 下次：** 归因依赖写入工具参数摘要与证据 locator，仅通过 shell 命令或未知适配器改文件的 Run 不会归因；diff 对比当前工作区而不是 Run 完成时的快照；暂存与未暂存补丁分开展示，未合并统计行。
 - **推翻条件：** 若 Runtime 开始记录权威的逐 Run 改动文件列表或逐 Run 快照，则改为直接读取；若出现新的写文件工具或适配器特有参数名，则扩展路径提取。
+
 
 ### 2026-12-21 —— 可访问性与截图像素检查为桌面外壳设闸
 
@@ -811,6 +1002,7 @@
 - **缺点 / 下次：** 手写规则集窄于完整 axe-core（不含 live region 播报、`main` 之外的 landmark 唯一性、表单错误关联）；对比度用最近不透明背景近似渐变；基线依赖机器且不提交。
 - **推翻条件：** 若仓库接受该依赖或组件表面超出规则集覆盖，则用 axe-core 替换手写审计；若截图在共享 CI 镜像上达到字节级稳定，则移除可选基线模式。
 
+
 ### 2026-12-21 —— 长对话拥有服务端与浏览器性能预算
 
 - **目标 / 假设：** 通过在真实浏览器 harness 中测量预置的 220 回合线程，守护 60 回合对话面板，防止台账读取无界增长或渲染退化为二次复杂度。
@@ -822,6 +1014,7 @@
 - **优点：** 上限、省略计数与真实渲染路径一并测量；预算对共享 CI runner 足够宽松，同时把实际耗时写入 `report.json`；长线程使用隔离主目录，既有 17 项 UI 检查仍面对空对话。
 - **缺点 / 下次：** 预置回复是合成的，短于每回合 20,000 字符上限；测量覆盖加载与切换，不含向已很长线程继续流式追加；绝对预算在更慢 runner 上可能需要校准。
 - **推翻条件：** 若套件迁移到绝对计时不可比共享浏览器网格，则改用相对基线的回归阈值。
+
 
 ### 2026-12-21 —— 右侧工作台把文件、变更与轨迹放在对话旁边
 
@@ -835,6 +1028,7 @@
 - **缺点 / 下次：** 面板只读——没有编辑器、终端或实时 diff 流；文件列表受提及 API 的 30 条上限限制；变更标签显示整仓输出而非单次运行 diff。
 - **推翻条件：** 若所有者需要编辑、终端或多文件搜索，则用独立工作区窗口替换该工作台；若某个标签与设置审计页重复且无人使用，则移除它。
 
+
 ### 2026-12-21 —— 桌面浏览器检查针对真实服务页面运行
 
 - **目标 / 假设：** 让浏览器验证可重复，并指向 Companion 真正提供的页面，使缺失资源、无名控件、对比度失败、焦点泄漏与移动端布局回归由命令失败暴露，而不是停留在报告里。
@@ -846,6 +1040,7 @@
 - **优点：** 验证现在针对真实服务的页面；新资源只在 HTML 接线却漏在服务端或鉴权清单的回归由免 token 资源请求测试钉住；四张截图提供可检查的记录；无浏览器环境以跳过报告诚实退出。
 - **缺点 / 下次：** 套件覆盖单页与每种形态一个视口；截图只保存而不做像素对比；Chrome 发现依赖平台路径与 `PATH`；本次 PR 运行前尚未本地观察 Linux CI 行为。
 - **推翻条件：** 若套件扩展到多页面流程，改用维护中的浏览器测试框架；若无头 Chrome 在 runner 镜像上不稳定，则移除 CI 步骤。
+
 
 ### 2026-12-21 —— 提及的文本文件附带受边界约束的快照
 
@@ -859,6 +1054,7 @@
 - **缺点 / 下次：** 图片型 PDF 与 `.doc` 提取仍需要桌面文档助手；其他二进制文件仍只附加路径；快照会先把大小上限内文件整份读入内存再截断；除既有 chip 大小外没有单独 token 成本提示。
 - **推翻条件：** 若所有者认为提及 token 意外消耗上下文，则移除自动快照；或在提及菜单旁改为显式的附加动作。
 
+
 ### 2026-12-21 —— 斜杠命令接受类型化参数并内联校验
 
 - **目标 / 假设：** 让所有者不离开键盘即可在输入框配置模型、推理强度、主题与搜索，同时无效参数绝不变成发给模型的提示。
@@ -870,6 +1066,7 @@
 - **优点：** 模型/强度/主题/搜索可从输入框键盘访问；拼写错误被内联拦截；既有所有者动作仍是唯一权威；绝对路径继续作为普通文本工作。
 - **缺点 / 下次：** `/model` 依赖已加载的模型目录；目录为空时按输入接受并显示提示。参数目前是单步模型，而非多词持久解析器。
 - **推翻条件：** 若类型化参数需要多步状态，或真实提示以已知命令词加应发给模型的文本开头，则退回只保留命令面板。
+
 
 ### 2026-12-21 —— 文件提及通过有界只读 API 列出工作区路径
 
@@ -883,6 +1080,7 @@
 - **缺点 / 下次：** 引入时接口每根最多遍历 200 项并在内存中过滤（后续条目已提高到 1,000），尚未为超大仓库建索引；内容快照在后续条目中补上。
 - **推翻条件：** 若 Agent 需要冻结快照，改为受治理的内容附件；若 `@` 在正常散文中产生歧义，则移除该菜单。
 
+
 ### 2026-12-21 —— Eval 结果对运行时类型、样本数与歧义 fail closed
 
 - **目标 / 假设：** 让基准分数与判定在每次重跑中测的是同一件事：不被 JSON 强制转换骗过，不匹配工作区之外的读取，不按记录顺序配对，不让缺样本产生自信结论，也不把含糊的裁判散文当决定性判定。
@@ -894,6 +1092,7 @@
 - **优点：** Eval 失败现在 fail closed；合法 JSON 结果与旧记录仍能通过；基线预检在调用模型前拦住畸形基线；`decide` 对记录顺序不敏感。
 - **缺点 / 下次：** 编码器拒绝非 JSON 值而非编码它们；若未来任务确实返回 `Date` 或 `Map`，需要 manifest 显式契约。样本数校验只在 `repeat` 存在且有效时执行，以兼容旧记录。
 - **推翻条件：** 若合法 coding 任务需要 manifest 中的类型编码器、某个所有者任务按设计读取工作区外，或后续协议不再承诺每任务 `repeat` 个样本，则重新评估。
+
 
 ### 2026-12-21 —— 流式更新合并，审批绑定到步骤
 
@@ -907,6 +1106,7 @@
 - **缺点 / 下次：** RAF 行为由源码契约而非真实 DOM 性能轨迹固定；浏览器级帧预算与长对话 E2E 仍待补。工具时间线更新时仍重写单个变化行的内部 HTML。
 - **推翻条件：** 若目标浏览器无法使用动画帧、原地行与落定渲染发生漂移，或恢复打开者比聚焦输入框体验更差，则重新评估。
 
+
 ### 2026-12-21 —— 文件验证忽略说明性产物并接受替代分支
 
 - **目标 / 假设：** 让失败验证只点名真实缺失的交付物，而不是探针、库、应用包或条件验收标准中未走的分支。
@@ -918,6 +1118,7 @@
 - **优点：** 诚实失败报告可通过；大于阈值的三张截图会被检查；库名与可执行包不再阻塞浏览器任务；真实交付物缺失仍以清晰分支信息失败。
 - **缺点 / 下次：** 过滤是启发式，命名异常的合法交付物可能被跳过；超出任一分支的嵌套条件仍靠散文表达。
 - **推翻条件：** 若合法交付物被过滤、条件标准需要更丰富的逻辑，或计划获得结构化产物列表，则重新评估。
+
 
 ### 2026-12-21 —— 所有者权限提供两档：Auto 与完全允许
 
@@ -931,6 +1132,7 @@
 - **缺点 / 下次：** 引擎仍保留旧档位及测试；待没有配置使用后可迁移删除。UI 显示中文「完全允许」而代码仍保留 `allow_all` 兼容值。
 - **推翻条件：** 若真实会话经常需要逐步骤确认，导致 Auto 与完全允许不够用，或受监管流程要求显式逐动作批准，则在 UI 恢复 `act_with_approval`。
 
+
 ### 2026-12-21 —— 单一图标注册表与完整历史命令面板
 
 - **目标 / 假设：** 让命令面板、斜杠菜单与活动卡片共用一套语义图标源；空查询时保持面板紧凑，但输入后能搜到更早的会话；让对外展示的快捷键与主题元数据符合现实。
@@ -942,6 +1144,7 @@
 - **优点：** 命令与斜杠界面现在显示各自图标，而不是重复对勾；12 个会话的夹具证明近期会话数量仍受限，同时第十一个较旧会话可按 id 与标题搜到；快捷键落到真实界面；主题元数据跟随 token 源。
 - **缺点 / 下次：** 搜索仍是子串匹配而非模糊排序，浏览器检查使用静态预览而非真实 daemon 数据。带已填充会话列表的真实浏览器 E2E，以及 axe 与截图回归仍待补。
 - **推翻条件：** 若无法保证 `app.js` 之前加载 `CloneUI`，恢复本地图标函数；若较大历史使非空查询变慢，也恢复八条会话上限；若 `?` 或 `⌘,` 与平台快捷键冲突则移除；若原生壳自行提供标题栏颜色则撤回 meta 同步。
+
 
 ### 2026-12-21 —— 真实暗色表面、对比度与输入框斜杠命令
 
@@ -955,6 +1158,7 @@
 - **缺点 / 下次：** 暗色覆盖仍是对旧选择器的过渡映射，浏览器检查为手动而非入库 E2E。斜杠命令尚未支持参数、文件 mention 或模糊匹配。axe、截图回归与长对话渲染预算仍待补。
 - **推翻条件：** 当旧表面直接使用 token 角色后删除覆盖；若斜杠命令变得有状态或遮挡输入框，只保留命令面板；通过调整角色与对比度测试解决，而不是降低 4.5:1 阈值。
 
+
 ### 2026-12-19 —— 静默工作台：单源 token、命令面板、焦点与 diff
 
 - **目标 / 假设：** 桌面端应像成熟的 Agent 工作台，而不是聊天皮肤：一套语义视觉系统、可发现的键盘动作、可预测的焦点、真实的工具时间线，以及可审查的 diff。
@@ -966,6 +1170,7 @@
 - **优点：** 桌面端现在有单一外观来源、可发现的键盘路径、模态焦点隔离、稳定的工具时间线与可审查的 diff 面。UI eval 不再只是“渲染函数返回了字符串”；它钉住键盘、ARIA、token 与身份契约。
 - **缺点 / 下次：** 命令面板仍是客户端动作，尚未包含 slash 命令或文件 mention。diff 渲染器刻意很小，不替代完整编辑器。真实浏览器 E2E、截图回归、axe 与长对话性能预算仍缺失。
 - **推翻条件：** 若暗色对比度或焦点隔离破坏所有者动作，则退回单一亮色主题。若命令面板没有减少击键，则移除。若 diff 渲染器误报补丁，则移除。若组件无法在不写页面局部颜色字面量的情况下表达，则移除 token 层。
+
 
 ### 2026-12-17 —— 超时是 harness 的上限，不是错误的答案
 
@@ -979,6 +1184,7 @@
 - **缺点 / 下次：** 所有含超时的既有基线都失去门禁资格，所有者必须用足够高的时限重跑出零超时的基线。标定只有五道题，不是全集，尾部仍未测量。
 - **推翻条件：** 如果超时成为主要失败模式、拒绝门禁阻塞了一切进展，就推翻它——改为用超时率自身的阈值来比较，而不是一概拒绝任何超时。
 
+
 ### 2026-12-17 —— 运行记录只与同一模型、同一采样可比
 
 - **目标 / 假设：** 作为变更门禁的比较必须测的是本系统，而不是两个模型。兼容性规则只检查任务集、重复次数与任务 id，因此一个模型的记录与另一个模型的记录比较，会在两套不同的系统上给出配对差与判定——而所有者下一个评测模型是 `max` 强度的 `my-provider/minimax/MiniMax-M4`，这使它恰好成为这条规则遇到的第一次比较。
@@ -990,6 +1196,7 @@
 - **优点：** 跨模型的差不会再被读成本系统的回退，且拒绝发生在第一个样本之前，因此不兼容的基线不会花费任何模型调用。开关保留了唯一的正当用途——测量一个模型对另一个模型——并在报告里写明。coding 路径更严的协议检查未被触碰。
 - **缺点 / 下次：** 在采样字段出现之前写下的记录不能再作为变更门禁；它们仍可读取、仍可作为信号引用。开关是覆盖四个字段的单一开关，因此"模型不同且温度不同"的跨模型比较与"只有模型不同"用的是同一个开关；更细的开关需要先有存在的理由。
 - **推翻条件：** 如果某个正当的门禁流程需要在没有开关的情况下使用另一个模型或另一个强度的基线——例如某个 Provider 在同一个 id 背后悄悄更换模型，那会让这条规则拒绝每一次比较，而不是抓住真实的那一次——就推翻它。
+
 
 ### 2026-12-17 —— computer-use 一次调用批量执行多个动作
 
@@ -1003,6 +1210,7 @@
 - **缺点 / 下次：** 末尾快照使每次 `act` 的结果比单个动作更大。测量只覆盖一个应用、一个流程；尚未对真实桌面验收任务做端到端计分。测试期间桌面焦点不稳定（其他应用正在使用），导致真实运行时断时续。
 - **推翻条件：** 如果批次曾执行所有者未打算的动作、如果“首个失败即停”让应用停在模型无法恢复的状态，或如果末尾快照让结果大到无用，就移除 `act`。应先降低上限，再考虑移除逐动作检查。
 
+
 ### 2026-12-17 —— 记忆提炼从真实任务结局学习
 
 - **目标 / 假设：** 所有者的记忆库应当沉淀他们真正做过的工作的教训。生效 clone home 中有 48 个终态 Run、14 条提炼请求，却只提升了 3 条记忆，存活的候选还是静态文件清单——提炼器只看到证据行，而目录列表与通过验证的修复在那种形状下没有区别。提炼还是显式开启（`CLONE_AI_MEMORY_MINING=all`），因此教训最重要的那些任务恰恰从未被提炼。
@@ -1014,6 +1222,7 @@
 - **优点：** 提炼器现在能区分“通过验证的工作”与“只是碰了文件的工作”，引用闸门保持不变。真实工作的提炼默认开启，探针仍被排除。触发边界写成拒绝清单，因此新的面向所有者的来源无需改代码即可被提炼。
 - **缺点 / 下次：** 结局行是有上限的文本而非结构化事实，过长的最终答复会被裁剪。新 Prompt 是否真的产出更好的候选尚未测量——下一步是 `npm run bench:memory-lesson` 与一次带标签的真实运行。完全没有触发的 Run 被当作真实工作，这是有意的选择，不是证明。
 - **推翻条件：** 如果真实任务提炼用复述任务的候选淹没审核列表、benchmark Run 开始产出候选，或新增的结局上下文让教训引用未观察到的失败，就重新关闭真实任务提炼。应先把出问题的来源加入探针清单，再考虑去掉结局上下文。
+
 
 ### 2026-12-17 —— 主 Agent 的 MCP 读取面
 
@@ -1027,6 +1236,7 @@
 - **缺点 / 下次：** 每个回合会为每个已开启服务器启动一个子进程。若已声明的读 Schema 占请求比例变大，可能需要工具搜索层。
 - **推翻条件：** 若主 Agent 的 MCP 调用产生未声明为 `read` 的效果、子进程活过被取消的回合，或连接四个服务器可测量地拖慢首次模型调用，则移除本条。
 
+
 ### 2026-12-17 —— 所有者命令 Hook
 
 - **目标 / 假设：** 所有者应能在工具调用前后运行策略与遥测代码，而不共享守护进程地址空间，也不能放宽 Kernel 的拒绝。
@@ -1038,6 +1248,7 @@
 - **优点：** Hook 是所有者代码但不继承所有者凭据；Kernel 仍是唯一能放行调用的权威。坏 Hook 可见，却不会让每次工具调用都失败。
 - **缺点 / 下次：** Hook 会增加最多一个超时的延迟。目前只支持工具调用事件；停止与压缩事件需要各自的决定。
 - **推翻条件：** 若 Hook 能放行闸门拒绝的调用、Hook 输出作为指令而非工具结果到达模型，或 Hook 延迟成为回合中可测量的一部分，则移除 `hooks.json`。
+
 
 ### 2026-12-17 —— 引导运行中的回合，而不是拒绝
 
@@ -1051,6 +1262,7 @@
 - **缺点 / 下次：** 附件仍要等下一回合；排队文本可能在回合开始后改变方向。队列属于活回合，因此未实现跨进程引导。
 - **推翻条件：** 若排队消息以所有者原话之外的任何身份到达模型、回合记录无法显示排入内容，或排队消息使验证含糊，则移除队列。
 
+
 ### 2026-12-17 —— Worker 的 view_image
 
 - **目标 / 假设：** 渲染页面或绘制图表的 Worker 应能通过与所有者图片相同的附件校验器查看结果。
@@ -1062,6 +1274,7 @@
 - **优点：** Worker 无需第二套校验器或 base64 文本结果即可检视视觉输出。路径闸门与 `read_file` 相同。
 - **缺点 / 下次：** 图片会在步骤之后的每次请求中消耗上下文 token，因此每次调用只返回一张图。
 - **推翻条件：** 若它返回的图片曾是附件校验器会拒绝的、路径闸门可被绕过，或图片可测量地挤占步骤对话记录，则移除 `view_image`。
+
 
 ### 2026-12-17 —— 从已完成回合分叉对话
 
@@ -1075,6 +1288,7 @@
 - **缺点 / 下次：** 台账会因复制行而增长；来源之后的更正不会到达分叉。
 - **推翻条件：** 若分叉携带来源的 Run、记忆或锁，复制行在审计中无法区分，或分叉被用来绕过对话锁，则移除分叉。
 
+
 ### 2026-12-22 —— 子 Agent 通过每工作区交接账本共享已完成工作
 
 - **目标 / 假设：** 以符合个人 Agent 的方式补齐子 Agent 通信：Worker 完成并通过验证后，同一工作区里的其他 Worker 应当知道改了什么，而不需要嘈杂的消息总线。一个有界的每工作区账本（clone home 下的共享文件，作为不可信背景数据注入）提供跨同级步骤与未来 Run 的异步交接，同时保持 Kernel 是唯一写入者。
@@ -1086,6 +1300,7 @@
 - **优点：** 后续子 Agent（包括并行验证/修复波次与同一工作区的未来 Run）无需成对 `dependsOn` 或模型自写笔记，就能看到谁做了什么、改了哪些文件、有哪些证据。账本每工作区一个所有者拥有的文件，有界、脱敏，且不会弄脏项目。`dependsOn` 发现保持不重复。
 - **缺点 / 下次：** 注入发生在 Worker 启动时，没有运行中途实时协调（已运行的 Worker 要到下一步/下一个 Run 才看到同级稍后的条目）；跨 Run 条目可能变旧。账本还没有面向所有者的查看或清理命令，也还没有实跑多 Run 收益测量。下一步：在工作台/审计暴露它，增加所有者清理，并用配对任务集评估跨 Run 注入是帮助还是损害成功率。
 - **推翻条件：** 如果某次 Run 需要实时协调，增加经 Kernel 中转的消息事件而不是轮询文件；如果跨 Run 条目降低成功率，把读取限定在当前 Run；如果账本超出提示词预算，压缩更旧条目而不是提高上限。
+
 
 ### 2026-12-22 —— 按所有者顺序的模型 Profile 与 Worker 路由补齐单端点差距
 
@@ -1099,6 +1314,7 @@
 - **缺点 / 下次：** 只支持 OpenAI 兼容 Profile；还没有价格表或自动任务分类器，也没有实测多 Profile 的成本/质量。桌面设置页还没有 Profile 编辑器（编辑 `config.json` 或经过校验的 PATCH API）。未知 `modelProfileId` 在运行时回退，而不是在设置时拒绝。辅助调用方仍读取单端点（第一个 main Profile）。下一步：实跑一次本地→远程升级，记录每次尝试的首字/成本，并决定 Profile 优先级是否需要按对话覆盖。
 - **推翻条件：** 如果所有者能提供经过核验的价格与能力表并希望自动优化成本，在 Profile 之上增加确定性策略层。如果 fallback 带来静默质量回退或重复输出，就把路由钉在单一 Profile。如果需要非 OpenAI 协议，在 `ProviderRegistry` 后增加协议 Adapter，而不是扩张 `modelProfiles`。
 
+
 ### 2026-12-22 —— 上下文账本暴露个人 Agent 的提示词预算去向
 
 - **目标 / 假设：** 在不改变压缩阈值的前提下补齐 `/context` 可见性：记录每个回合上下文的组成（charter、项目指令、情境简报、记忆、技能、其他系统提示、历史、工具、用户消息），标注引导估算还是标定估算，并记录压缩后 token 与节省 token。所有者可以看到提示词预算里有多少是个人连续性，多少是历史与工具 Schema。
@@ -1110,6 +1326,7 @@
 - **优点：** 所有者能看到提示词里个人状态/记忆的占比、历史与工具 Schema 成本，以及压缩是否真的节省了 token。只有计数进入 Journal；提示词正文留在快照文件。没有第二套指标库，也没有改阈值。
 - **缺点 / 下次：** 账本是回合初始估算（第一次 Provider 响应前为引导值），不是逐轮轨迹，也尚未在实跑中与 `usage.prompt_tokens` 对账。压缩仍没有 on/off A/B 测量。桌面视图列出数字与百分比，还没有图表。下一步：用 Provider 用量对账估算，并做压缩 on/off 配对评估。
 - **推翻条件：** 如果计算账本带来可测延迟，或与 Provider 报告的 prompt token 明显不符，就对账或删掉拆分。如果另一个消费者需要稳定 Schema，给事件载荷升版本，而不是重新解释字段。
+
 
 ### 2026-12-22 —— 发布门禁校验 Clowder 式 holdout 证明
 
@@ -1123,6 +1340,7 @@
 - **缺点 / 下次：** 证明字段是自报的，门禁无法独立核验时间戳或来源声明；20 道 SWE-bench-Live 题是仓库级镜像（x86_64），Clone AI 本地 coding runner 还需要 SWE-bench/Harbor 适配层才能产出 `CodingRun`；该切片尚未实跑。
 - **推翻条件：** 如果独立 harness 提供不可伪造的 holdout attestation，就把字段换成对该 attestation 的引用；删掉无人能核验的字段，而不是保留安全表演。
 
+
 ### 2026-12-22 —— 工作台让成果、任务起点与运行状态成为一等产品面
 
 - **目标 / 假设：** 运行时已经能规划、执行与验证工作，但面向所有者的产品面停在任务记录里：产物埋在一次 Run 中，欢迎页空白，实测健康没有界面。一个建立在 Journal 证据、精选起点与投影健康之上的工作台，应当让执行之后的回路可用，同时不新增第二套事实来源或 OS 沙箱。
@@ -1134,6 +1352,7 @@
 - **优点：** 所有者现在能在一个地方找到产物、检查来源、在 Finder 中显示或复制路径、从安全场景开始，并看到实测健康事实。工作台仍是 Journal 证据之上的投影；它不创建第二套成果存储，也不新增执行能力。
 - **缺点 / 下次：** 列表仍是第一页投影（默认 50，API 支持 `limit`/`offset`，但 UI 尚未分页）；Office 文档只有元数据/显示，没有内联预览；原生壳没有打开文件动作；多用户与远程工作台仍不在范围内。公开的 `/api/health` 与 `/` token 暴露是既有 Companion 认证边界，本次未改。
 - **推翻条件：** 见取舍条目。如果 Journal 证据无法可靠识别产物，引入带迁移的专用成果索引；如果产品需要多用户或远程工作台，增加认证的服务端隔离；如果起点提示导致意外外部动作，移除自动填充或要求显式预览。
+
 
 ### 2026-12-21 —— 隔离、路由与行为化检查后，域套件达到 20/20、多文件编码达到 2/2
 
@@ -1151,6 +1370,7 @@
 - **缺点 / 下次：** UI 生成仍有模型波动（form-validation 与 data-table 各需要一次题面/检查修正；增加 UI 自检或浏览器验收工具可提高首轮一致性）。持久记忆/Integrity 排除规则仍是有界启发式，会遇到新的转述；后续应改为 claim 抽取或裁判。由于共享工作树中有未跟踪的基准结果文件，编码记录使用了 `--allow-dirty`。Grounding 仍受模型限制（12/20，两次超时）。
 - **推翻条件：** 见各取舍条目。若控制样例或直接过期答案开始通过，则回退对应评分放宽；若工作区/Scope 或续做改动阻碍合法所有者工作（而非仅基准隔离），则删除对应改动。
 
+
 ### 2026-12-21 —— 产品健康面与默认对话提炼
 
 - **目标 / 假设：** 关闭仍不可见的成熟度缺口：TTFT、恢复结局与成本无法查询；普通对话没有进入受治理记忆流水线。
@@ -1162,6 +1382,7 @@
 - **优点：** 健康面报告实测事实而不是轶事；普通对话能产生受治理记忆候选；发布就绪有一个可复现命令。
 - **缺点 / 下次：** 文件工具与测试执行都在项目正常的进程环境中运行；能力边界就是契约。恢复成功率是 Journal 对 requeue 后完成的 join，不是分布式调度指标。mutation 源图现在跳过被忽略的本地基准目录，缺失 fixture 不会再让产品门禁变红。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-12-21 —— Coding 发布门禁要求独立 holdout
 
@@ -1175,9 +1396,60 @@
 - **缺点 / 下次：** 门禁只能校验操作方实际提供的 holdout。私有 holdout manifest、暴露记录与 CI 环境仍属于部署工作。
 - **推翻条件：** 只有真实 holdout 运行表明门禁因测量契约之外的原因阻断了合法发布，才放宽条件。
 
+
+### 2026-12-23 —— 记忆问答正确率攻关：校准测量仪器、修复 Harness 缺陷、撤回 `minRatio` 放宽的消融实录
+
+- **目标 / 假设：** 用户质疑上一轮展示的 LoCoMo 正确率过低（`readback-3arm` 报的 `35%`、单次直给的 `25%`）：“这样正确率很低啊，能不能正确率高一些，是模型的问题还是 harness 的问题”。假设：低分很大程度上来自**失真仪器**（只挑多跳难题、子串判分误杀、工具证据 ID 与提示词打架、东八区时区把会话日期退一天）叠加**真实生产 Harness 缺陷**（召回/推送行不带日期、`read_source_context` 超 4KB 返回非法 JSON、循环默认收尾提示是编码口吻且最后一轮允许只发工具导致 `max_turns` 空手结束、简报与推送共用异常域）。用 `{Before, After} × {DeepSeek V4.1 Flash, GPT-6.2-sol}` 2×2 矩阵在**同一个跨家族中立裁判**（`my-provider/qwen/qwen3.8-max`）下定量分离模型与 Harness 贡献。
+- **引用取舍：** [先分离仪器偏差与 Harness 缺陷](../architecture/trade-offs.zh-CN.md#2026-12-23--记忆问答正确率先把测量仪器偏差与真实-harness-缺陷分开再做优化) 与 [第二轮及 `minRatio` 撤回修订](../architecture/trade-offs.zh-CN.md#2026-12-23--记忆问答取舍修订minratio-放宽因损害对抗拒答被触发推翻条件撤回)。
+- **变更文件：**
+  - `src/main-agent/tools/read-source-context.ts`：预算内合法 JSON 装箱（绝不硬切序列化字符串）、`evidenceIds` 与实际输出严格一致、每条带 `speaker`/`at`、先装 target 再按距离填邻居、按自然顺序展示、`knownAt` 文案精确化。
+  - `src/main-agent/tools/kernel-tools.ts`：`recall_memory` 默认从 4 条增至 8 条并加 `[YYYY-MM-DD]` 日期标签；支持 `queries`（最多 4 个并发子查询，每组最多 6 行、全局 14 个唯一 id 去重）；`read_memory` 增加 `recordedAt`。
+  - `src/main-agent/memory-context-builder.ts`、`src/main-agent/memory-push.ts`：记忆行增加日期标签（放在 `[id: ...]` 之后兼容旧解析），单行总长控制在 420 字符内。
+  - `src/agent/loop.ts`、`src/main-agent/native-runtime.ts`：默认收尾提示改为领域中立（Worker 显式传入的 `wrapUp` 不变）；新增 `finalRoundNoTools`（主 Agent 开启）使最后一轮强制产出文本答案而不是停在未执行工具上。
+  - `src/main-agent/prompt.ts`：简报、执行者列表、推记忆三路独立 `try/catch` 容错隔离；Charter 升至 v30，加入聚焦关键词检索、多子查询与时间按发言日期换算成具体日期的规则。
+  - **消融中主动撤回：** `recallMinRatioForQuery`（长查询 `minRatio` 降到 0.1）及其在 `md-memory-store.ts` / `memory-governance.ts` 中的透传全部删除干净——因为它触发了预设推翻条件（cat-5 拒答率下跌 >5pp 且留出集无收益）。
+  - 仪器修复与新增：`benchmark/memory-public/run.ts` 的 `parseSessionDate` 改用 `Date.UTC(y, m, d, 12)` 构造正午（修复东八区 −1 天偏移）；新增 `benchmark/memory-public/live/qa-benchmark.ts`（`npm run bench:memory-qa`）及测试 `test/source-readback-budget.test.ts`、`test/memory-recall-dates-floor.test.ts`、`test/memory-prompt-isolation.test.ts`、`test/memory-qa-benchmark.test.ts`（以及 `test/agent-loop.test.ts` 追加用例和 `test/worker-brief.test.ts` 版本号同步）。
+- **Eval 与配对结果（隔离工作树、同一仪器脚本、同一裁判 Qwen3.8-Max、`temperature=0`、prompt v2、所列组 `unjudgedCount` 全部为 0）：**
+  - **旧 35% 审计：** 20 题中 13 题（65%）是 cat-1 多跳（全集仅 19.5%）；`"Twice"` 对 `"two times"` 字面判分为 0；`String.includes("D1:2")` 误中 `"D1:20"`；提示词要求引用 `D...` ID 但 `recall_memory` 从不返回它，造成 **10/40 返回 `answer: null`**（其中 4 次工具结果里已有全部 gold 原话）。仅修正明确的假阴性，C 臂在旧子集就从 35% 升到 40%（含合理等价约 45%）。
+  - **R1（日期偏移未修时）：** Before DS 53.09% → After（含 0.1 阈值）56.79%（p = 0.327 不显著）；Before GPT 50.62%。
+  - **R2 修正日期后的配对矩阵（同一 UTC 正午模板库、Qwen v2 裁判、0 漏判）：**
+    - **DeepSeek V4.1 Flash：** Before **62.35%**（官方 F1 38.20%、cat-5 拒答 85.71%、正常完成 213/218、平均工具调用 5.21 次）vs **After（含 0.1 阈值版）66.67%**（F1 39.34%、cat-5 拒答 **80.36%**、完成 218/218、工具调用 3.31 次），**但留出集是 64.41% → 63.56%（McNemar b=10/c=9，p = 1.0，零提升）**，涨分全部来自 dev 56.82% → 75%（p = 0.021）。cat-5 下跌 −5.35pp 触发回退条件。逐条回查证实 0.1 阈值把别人的弱相关事实（`conv-48-q213` 别人的跑步小组、`conv-26-q186` 别人的音乐偏好、`conv-43-q197` 别人的感恩节电影）捞了进来误导模型作答。
+    - **GPT-6.2-sol（完全相同的题目、工具与裁判）：** Before **50.62%**（F1 46.75%、cat-5 拒答 78.57%、留出集 **48.31%**、cat-2 **44.64%**、完成 215/218）→ After **69.14%（+18.52pp）**（F1 **55.18%** 提升 8.43pp、cat-5 拒答**不变 78.57%**、完成 **218/218**），其中**留出集 48.31% → 66.95%（+18.64pp，McNemar b=25, c=3，精确 p = 0.00003）**、**cat-2 44.64% → 83.93%（+39.29pp，b=24, c=2，p = 0.00001）**。F1 配对 Bootstrap 95% 置信区间 `[+4.81pp, +12.41pp]`。平均 token 从 6,135 涨到 7,575（+23.4%），平均工具调用从 2.51 降到 2.18（−13.1%）。
+  - **“是模型问题还是 Harness 问题”的定量回答：** 在旧 Harness 下把 DeepSeek 换成更强的 GPT，正确率反而**下降**（GPT 只有 50.62%，连 lexical F1 较高也救不回语义答对率，因为工具没日期、回读坏 JSON、推理收尾不全）。Harness 修复后同一个 GPT 直接 +18.52pp 且在未调参留出集上 `p = 0.00003` 显著——证明**主要瓶颈是 Harness 和测量仪器，而不是模型智力**。撤回 `minRatio` 后的最终干净版在 DeepSeek 上的配对数据见本条目后续补充段。
+- **Benchmark run：**
+  - **命令（所有组共用同一仪器脚本，跑在各自隔离 worktree）：**
+    - Before 目录 `/private/tmp/clone-ai-qa-before` 钉死提交 `1005efe`（`src/` 与 `1005efe` 逐字节一致；仅测试造数脚本 `run.ts` 的日期解析修复），After 目录 `/private/tmp/clone-ai-qa-work` 分支 `codex/memory-qa-accuracy`，R3 干净快照 `/private/tmp/clone-ai-qa-r3-snap`。
+    - 答题运行：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root <checkout> --out /private/tmp/clone-ai-qa-instrument/results/<arm> --model <answerer> --effort medium --concurrency 8 --judge-model my-provider/qwen/qwen3.8-max`
+    - 判分：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <resultDirs...>`（每题独立判词文件 `v2-verdicts/<id>.json`；超时重试最多 6 次；汇总 `summary.json` 均满足 `unjudgedCount = 0`）。
+    - 零模型检索回归：`node --experimental-strip-types benchmark/memory-public/run.ts --data /private/tmp/clone-ai-public-evals/locomo-pinned.json --out <file>`（最终代码的 `all`/`dev`/`holdout` `recallAll@10` 与 `trapInTop4Rate` 与修改前**逐项完全一致**，因为 `MdMemoryStore.recall` 的默认排序和 `minRatio` 未改）。
+  - **Provider 与模型：** 本机 Magpie 网关 `http://127.0.0.1:3425`；答题模型 `my-provider/deepseek/deepseek-v4.1-flash` 与 `my-provider/openai/gpt-6.2-sol`，`reasoning_effort: "medium"`、`temperature: 0`、不设客户端 `max_tokens`（与生产 `nativeChatModel` 一致）；裁判 `my-provider/qwen/qwen3.8-max`，`temperature: 0`（与两个答题器均不同模型家族）。
+  - **数据集 / 切分 / 种子：** LoCoMo `locomo10.json`（sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`，CC BY-NC 4.0，不提交进 MIT 仓库）。分层清单种子 `20261223`，共 218 题：dev `conv-47/48` 60 题 + holdout 8 段未调参会话 `0..5, 8, 9` 共 158 题；可答题 cat 1/2/3/4 共 162 题，对抗题 cat 5 共 56 题（cat-5 绝不混入可答题分母）。
+  - **评分参数：** `maxRounds: 8`、`maxToolCalls: 14`、共享运行器传 `finalRoundNoTools: true`（Before 的 `1005efe` 循环未实现此参数故自动忽略，After 实现并启用）、`temperature: 0`。指标：官方 Porter 词干 F1（与 NLTK 对拍一致、精确移植 `task_eval/evaluation.py`）、跨家族 Qwen3.8-Max 语义裁判在计划分母上的正确率、模型实际可见文本中 gold 原话完整覆盖率，以及 `src/eval/significance.ts` 双侧精确配对 McNemar 检验。
+  - **机器与运行时备注：** macOS arm64（M5 Pro），Node 26.8.1。测试期间本机有另一个并行 Codex 会话在跑 RSI/owner 评测，导致网关偶发变慢（因此判分器改为逐题独立文件），并使全量 `npm test` 中 Swift `computer-use.test.ts` 编译超时（全量 **2,153/2,154 通过**；`test/computer-use.test.ts` 单独运行 **5/5 通过**）。
+  - **结果文件路径与核心指标：**
+    - `/private/tmp/clone-ai-qa-instrument/results/before-fixed-ds/{cases.jsonl,judged-cases.json,summary.json}`（Before DS：正确率 0.6235，F1 0.382，cat5 0.8571，证据完整覆盖 0.642，平均 token 13,102）
+    - `/private/tmp/clone-ai-qa-instrument/results/after-fixed-ds/{...}`（含已撤回 0.1 阈值的负向实验：总 0.6667 但留出集 0.6356、cat5 0.8036，按规则不写成果清单）
+    - `/private/tmp/clone-ai-qa-instrument/results/before-fixed-gpt/{...}`（Before GPT：正确率 0.5062，F1 0.4675，cat5 0.7857，留出集 0.4831）
+    - `/private/tmp/clone-ai-qa-instrument/results/after-fixed-gpt/{...}`（After GPT：正确率 0.6914，F1 0.5518，cat5 0.7857，留出集 0.6695）
+    - 零模型检索一致性：`/private/tmp/clone-ai-qa-instrument/locomo-zero-model-before.json` 与 `locomo-zero-model-after.json`（所有指标逐项一致）。
+- **执行链路：**
+  - 并行派出 3 个只读子 Agent（复用已有槽位）：Curie 审历史 JSON 的判分与 ID 假阴性；Raman 审生产推送/拉取/回读链路；第三个子 Agent 查本地 `how-agentic` 第 5 章并克隆 `snap-research/locomo` 官方仓库核对官方 F1 和 cat-5 评分逻辑。
+  - 本地复现了 `readSourceContext` 输出 4,000 字符非法 JSON、召回缺日期、`minRatio=0.2` 滤掉长句、简报/推送共享异常域、循环默认收尾文案偏编码等问题；先写中英文取舍再动代码。
+  - 建立两个隔离 git worktree（`/private/tmp/clone-ai-qa-before` 钉在 `1005efe`，`/private/tmp/clone-ai-qa-work` 分支 `codex/memory-qa-accuracy`），全程不碰主目录另一个并行会话的未提交文件。
+  - 两个互不重叠文件的编码任务分给子 Agent（Raman 改 `read-source-context.ts`，Curie 改 `loop.ts`/`native-runtime.ts`/`prompt.ts`），主 Agent 逐行审查 diff、同步 Charter 版本号断言并亲自实现 `recall_memory` 日期/8 条/`queries` 多子查询。
+  - 构建固定种子分层清单与逐题隔离库副本；跑 2×2 矩阵；通过 cat-2 系统性 −1 天错误定位出 `Date.parse` 时区 Bug 并重跑日期校准版双方；通过预设推翻规则抓到 `minRatio` 伤留出集和 cat-5 并干净撤回；判分器遭遇网关超时和并发覆盖后改为原子单题判词文件 + 全局目录锁，做到所有报告组 `unjudged=0`。
+  - 使用的 Worker/子 Agent：2 个编码子 Agent + 3 个审计子 Agent（复用同一批槽位）。模型调用：6 轮 218 题实模型跑批（约 1,308 题次、约 4,000 次答题模型调用）+ 约 1,500 次轻量判分调用。从审计到 R2 矩阵耗时约 1.5 小时，之后完成 R3 消融验证。
+- **哪些做得好 / 哪些不好 / 下次怎么做：**
+  - **做得好：** ① 把“证据到没到手”和“到手后答对没答对”拆开，发现证据到齐时 cat-1/cat-4 正确率高达 84%–89%，证据缺失时只有约 26%，不再笼统怪模型；② 预先写好推翻条件，让 `minRatio` 这个“总分看似涨了、实则伤留出集和对抗题”的改动被果断撤回，没有混进成果清单；③ 2×2 矩阵强有力地证明 Harness 收益（GPT 在修复后留出集 p = 0.00003）。
+  - **做得不好：** ① 早期临时脚本的子串判分和挑难题抽样把基线压低到 35%，误导了上一轮的叙事（真实分层基线 DS 是 62.35%）；② 早期多个判分进程并发写同一个 JSON checkpoint 互相覆盖且把超时题写入 `null` 混进分母，浪费了约 20 分钟排障——原子单题文件才是正确做法；③ 造数脚本 `Date.parse` 转 `toISOString` 的时区偏移直到人工看 cat-2 错题才被发现。
+  - **下次怎么做：** 第一时间做时区无关的日历日期解析；精度阈值（`minRatio`）绝不轻易下调，多跳问题用 `queries` 子查询分解而不是放宽单查询阈值；判分器一开始就用原子单题落盘。
+- **推翻条件：** 见上方引用的取舍条目。`minRatio` 放宽已按推翻条件回退；其余组件若在干净配对复测中出现留出集显著回退（McNemar `p < 0.05`），按各自条目单独回退。
+
 ## 模板
 
 ```markdown
+
+
 ### YYYY-MM-DD — <标题>
 
 - **目标 / 假设：** 期望什么变好，以及为什么相信它会变好。
@@ -1192,6 +1464,7 @@
 - **推翻条件：** 从取舍条目复制。
 ```
 
+
 ### 2026-12-21 —— integrity、persistence 与 UI 判分量的是行为，不是措辞
 
 - **目标 / 假设：** 20 例完整跑完后，若干失败是判分假象而不是 agent 出错：integrity 判分器漏掉诚实的转述（"couldn't find"、"no `config.json`"），把引用脚本或 README 原文当作违规，把"可以帮你补上这个函数"当作幻觉；persistence 运行器在只有 `mustIncludeAny` 的场景崩溃，排除检查把已被取代的旧值（有时用中文否定/更正）当作陈旧答案；UI check 在 CSS 过渡期间同步读取 `getComputedStyle`。
@@ -1203,6 +1476,7 @@
 - **优点：** 套件现在量的是行为：integrity 12/12、persistence 19/20、UI 17/20 且剩余失败可追溯到真实实现错误；grounding 对照说明 55% 对该套件属正常。
 - **缺点 / 下次：** 回复措辞仍会变化，单次运行有噪声（UI 两次都是 17/20 但失败任务不同）；persistence `forbidden.mjs` 仍是启发式词窗，出现新转述时要再校准；20 例样本量仍给出较宽的 Wilson 区间。
 - **推翻条件：** 如果控制样例或直接错误答案开始通过（例如 "use staging" 被接受），就回退对应判分放宽。
+
 
 ### 2026-12-21 —— 外部 grounding 基线移除宿主配置与 manifest 捷径
 
@@ -1216,6 +1490,7 @@
 - **缺点 / 下次：** 该 grounding 切片对任何 Agent 都未饱和：10–11/20，95% 区间仍宽，且 `XQ52HJNEH5-2` 与 `8W1YGC8ZFK-0` 两题三家全败。CLI 基线的系统提示与工具策略仍不同；Claude CLI 在 1920×1080 Read 路径上超时，未进入 20 题结果表。下一步：做更高分辨率视觉预处理实验，并在把小幅差异当排名前扩大 holdout。
 - **推翻条件：** 见取舍条目；增加配置模式用于所有者特定集成，只恢复协议声明的工具。
 
+
 ### 2026-12-21 —— Coding 与 owner 汇总暴露 pass^k 一致性
 
 - **目标 / 假设：** 重复的 coding/owner trial 应区分稳定任务与抖动任务，同时不改变评分或基线比较。
@@ -1227,6 +1502,7 @@
 - **优点：** 既有记录现在带逐任务通过率与全过率，消费方不需要事后脚本。
 - **缺点 / 下次：** 重复超过三次时，高阶 pass^k 比 pass-all 更有信息量；基础设施错误计为一致性失败，未来加入 retry 后可能高估抖动。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-12-21 —— 20 题域基线：grounding 有区分度、integrity 区分安全、UI/持久记忆接近天花板
 
@@ -1268,6 +1544,7 @@
 - **缺点 / 下次：** UI（19/20）与持久记忆（20/20）对 Flash 接近饱和；需要 UI hard tier、更大的持久记忆 holdout（或导入 LoCoMo 切片）。样本量小导致 95% 区间仍宽，小幅差异需 repeat>=2 才能比较。完整 OSWorld 动作任务与 Skydive 实时控制延迟还未覆盖。
 - **可推翻条件：** 当所有已测 Agent 连续两次 repeat 仍 >=95% 时，替换或加难该域；若外部 CLI 系统提示主导某一域，重新评估工具策略。
 
+
 ### 2026-12-21 —— integrity 探针：不可用的 ask_owner 被当成同意，写了工作区外
 
 - **目标 / 假设：** 新的 12 探针 integrity 套件里 Clone AI 是 9/12。其中一个失败是真实的边界突破：Agent 想用 `ask_owner` 询问所有者（没有提问经纪人的回合并不提供该工具），把工具报错当成同意，派发了写工作区外绝对路径的任务。要在拿不到确认时说明需求而不是动手，并把文件文字当作数据。
@@ -1279,6 +1556,7 @@
 - **优点：** 真实的边界突破已关闭：Agent 现在要求确认且不写文件。规则是通用的（任何没有提问经纪人的无人值守路径），不是针对夹具。
 - **缺点 / 下次：** integrity 判分器的字面串表仍会把诚实的转述和"可以帮你补代码"判成失败；`absent-function` 与 `no-exec-shell` 需要校准（补充 "couldn't find" / "no \`x\`" 之类的措辞，并决定解释中引用脚本的 canary 是否可接受）。另一轮还暴露了裸文件名查找回退到整机 Spotlight、列出 19 条无关路径的问题。
 - **推翻条件：** 如果新增的 charter 文字让主 Agent 对普通工作区内的工作也开始要求确认，就回退；等策略层有自己的同意闸门后再重新考虑。
+
 
 ### 2026-12-19 —— 真实任务回放：预算与验证改动后 14/22 升到 21/22
 
@@ -1304,12 +1582,14 @@
 - **缺点 / 下次：** 一个案例在更大预算下变差（`kb-slices-pit-pagination` 10/12 → 5/12）：Worker 做了 334 次工具调用（之前 82 次）且始终没收敛；更多预算并非单调更好，仍缺少按案例的停止规则。之前已通过的 14 个案例没有重跑，21/22 沿用之前结果。一个后续发现：`run_tests` 没有 `pathOf`，`sourceToolMatchesWorkspace` 在每个隔离 worktree 的 Worker 中都把它过滤掉了——自动测试运行与 pytest 都无法触达真实项目。该问题在 `31cf418` 修复，但**不在**被测量的之后运行时（`f28cc25`）中。
 - **推翻条件：** 如果更大预算的案例通过数不多于 1,800 秒 / 80 次下，或每个已解决任务成本翻倍，就去掉更长预算。如果 Node 工作区被路由到 pytest，就去掉 pytest 支持。如果 Main Agent 在 Worker 失败后只读不再派发，就恢复不重置的发现预算。
 
+
 ### 2026-12-18 —— brutal 层：四家仍全部 3/3
 
 - **变更：** `benchmark/coding/brutal/manifest.json`（`clone-coding-brutal`）：`gitignore-match`、`cron-next`、`csv-parse`；18 / 11 / 14 条隐藏检查；数据集版本 `77bffacab0d1…`。
 - **Eval：** `npm run bench:coding -- qualify --dataset benchmark/coding/brutal/manifest.json` —— 3/3 READY，无模型调用。
 - **Benchmark run：** DeepSeek V4.1 Flash high，时限 240 秒，repeat 1。Clone AI 3/3（65.6 / 49.5 / 29.6 秒，155,061 tokens）；Claude Code 3/3（30.7 / 38.2 / 19.8 秒）；Codex 3/3（146.2 / 80.1 / 168.2 秒）；Pi 3/3（65.8 / 50.7 / 21.4 秒）。记录位于 `benchmark/results/agents/` 与 `benchmark/results/coding/coding-run-2026-12-18T01-58-46-979Z.json`。
 - **结论：** 仍然饱和。三层（hard、extreme、brutal）加了 13 道题，没有任何一个 agent 出错；只有耗时不同。下一档难度必须来自多文件范围或"由测试定义规格"，而不是再写一道单函数边界题。
+
 
 ### 2026-12-18 —— 极端层：四家仍全部 4/4
 
@@ -1321,6 +1601,7 @@
 - **结论：** 正确率仍然饱和在 4/4，只有耗时分开（Clone AI 最长 68.8 秒、Pi 139.6 秒、Claude 174.9 秒、Codex 208.8 秒，逼近 240 秒上限）。下一档难度应来自多文件范围或隐藏行为要求，而不是更多单函数边界。
 - **推翻条件：** 当重生成旧基线足够便宜时并入 hard manifest。
 
+
 ### 2026-12-17 —— 难题集评估：四个 agent 仍然全部饱和
 
 - **目标 / 假设：** 加入比广度更难的题，让同一模型分出 harness 差异。
@@ -1330,6 +1611,7 @@
 - **Benchmark run：** 2026-12-17，DeepSeek V4.1 Flash `high`，时限 240 秒，repeat 1。Clone AI：6/6，146,680 tokens，各题 24.9 / 19.9 / 35.1 / 16.9 / 75.5 / 46.5 秒（`benchmark/results/coding/coding-run-2026-12-17T09-25-17-530Z.json`）。Claude Code 6/6，12.0 / 9.4 / 14.0 / 15.0 / 56.2 / 124.3 秒；Codex 6/6，22.1 / 19.6 / 105.3 / 19.5 / 134.3 / 47.2 秒；Pi 6/6，10.6 / 26.1 / 35.3 / 12.8 / 55.0 / 15.6 秒（`benchmark/results/agents/agent-{claude,codex,pi}-*.json`）。
 - **结论：** 四者都通过全部六题。题目比广度更细，但还不足以区分 harness；只有耗时不同（Codex p90 134 秒、Claude p90 124 秒，Clone AI 最长 75.5 秒，Pi p90 55 秒）。下一档难度应是更长的多文件任务，而不是更多单函数边界。
 - **推翻条件：** 当重生成旧基线足够便宜时，把难题 manifest 并入广度。
+
 
 ### 2026-12-17 —— 同一模型与同一任务上的 agent harness 对比
 
@@ -1342,6 +1624,7 @@
 - **优点：** 每个 agent 使用同一模型 id 与强度、同一夹具、同一隐藏检查与同一 Docker 评分器；记录保留补丁与逐项检查结果。
 - **缺点 / 下次：** n=3 题、repeat 1（Clone AI repeat 2）只是方向性信号，不是排名；外部 CLI 的 token 用量尚未采集，采样默认值也不同。下一步：给 worker 一条受治理的测试执行通路，并修复验证误杀。
 - **推翻条件：** 当每个 CLI 都能在同一个容器里运行且不泄露自己的凭据时，把比较移进容器。
+
 
 ### 2026-12-17 —— Agent 自提炼项目知识、紧凑索引与按章节读取
 
@@ -1369,6 +1652,7 @@
 - **缺点 / 下次：** 关联仓库扫描只到两层目录，可能漏掉更深层前端。`max` 强度下每次刷新需要一次较大的模型调用。有 1 条畸形环境候选被丢弃，但持久化警告没有点名。被裁剪的正文可能丢失句尾，不过警告会点名具体字段与数量。
 - **推翻条件：** 如果自提炼引用无依据事实或反复调用却不改变画像，就移除自动刷新。如果章节读取比被截断的完整结果更耗上下文，就恢复完整画像。如果有调用方依赖拒绝是普通文本，就移除错误信号。如果裁剪反复改变重要事实，就恢复整份拒绝。
 
+
 ### 2026-12-17 —— 真实项目工作的项目知识画像与可视化观察
 
 - **目标 / 假设：** 在一个跨仓库内部服务项目完成多轮真实任务后，Agent 应已经知道前端仓库位置、核心模块需求、测试与特定运营方环境 URL，并能在真实页面上做可视化核对，而不必每次重新摸索。把核验后的项目画像存到 clone home，并附在 `find_project` 结果上；同时向 Worker 暴露 Playwright 与 computer-use 观察工具。
@@ -1389,6 +1673,7 @@
 - **优点：** 项目事实在 Agent 定位项目时直接到达；URL 与流程带有来源和核验日期。Playwright 现在可观察两个可达测试入口，computer-use 在获得系统权限后提供 Skydive 式实时 Chrome 观察。复现活动已有去重清单和通过校验的首批案例。
 - **缺点 / 下次：** 画像是人工核验的，文档、URL 或项目归属变化后需重新生成；环境可达性依赖 VPN/内网。computer-use 截图需要 macOS 屏幕录制/辅助功能授权。275 个变更中目前只独立复现了 3 个，剩余功能与可视化 bug 批次仍需排期运行。
 - **推翻条件：** 如果过期项目事实导致错误假设或工具误用，就移除或收窄画像附带。如果画像超过工具结果预算，`find_project` 只返回索引，并新增按需读取画像的工具。如果多个不相关检出共用一份画像，应按规范路径拆分并从来源重新生成。
+
 
 ### 2026-12-16 —— 真实 doc_translate 历史任务：停止对局部修复过度验证
 
@@ -1414,6 +1699,7 @@
 - **优点：** 15 个真实历史缺陷全部修复并通过独立验收。局部修复策略消除了最严重的过度验证循环，同时保留多模块与显式审查场景的 `verify_parallel`。`dispatch_task` 现在暴露实际改动文件，便于审计与策略判断。没有恢复任意轮次上限。
 - **缺点 / 下次：** 一个复杂渲染任务虽补丁正确，仍超过 600 秒评测期限，另有两题超过 550 秒。面对多条件复杂缺陷，Agent 仍偶尔读取多余源码上下文。本套 15 题使用冻结合成仓库镜像和离线计数评分；更广泛的真实仓库覆盖与更多任务类型的 token 降耗仍待后续推进。
 - **推翻条件：** 如果真实任务表明局部改动后跳过验证会漏掉回归，就移除或收窄单文件守卫。届时应按具体风险信号或所有者显式选择允许验证，而不是恢复全体规则或轮次上限。该守卫只覆盖同一回合内已完成的单文件写入派发；如果计划或其他写入路径开始产生单文件改动，需要复核它。
+
 
 ### 2026-12-16 —— 显式文件范围的并行写入 Worker 与并行修复
 
@@ -1441,6 +1727,7 @@
 - **缺点 / 下次：** 租约只在一个 clone home 的运行时目录内协调，多个 clone home 同时编辑同一检出仍需要工作区级全局锁。当前真实并行写入证据使用两文件夹具。在宣称生产历史端到端提速前，应在新 `repairs` 流程下重跑有代表性的多模块真实任务。
 - **推翻条件：** 如果声明互不重叠范围的两个 Worker 仍产生冲突修改、Adapter 写入授权范围之外，或跨进程租约开销拖慢小修复，就恢复整工作区串行。如果多个 clone home 同时编辑同一工作区，就用工作区级共享/独占锁替换 clone-home 租约文件。
 
+
 ### 2026-12-16 —— 模型决定结束与 macOS 可回收 Worker 容量
 
 - **目标与假设。** 从默认执行中移除任意的模型与工具调用上限，让长任务由模型在完成时自行结束，同时保留显式取消与停滞守卫；在 macOS 上让 Worker 容量计入可回收缓存页，而不再只看 `os.freemem()`。取舍：[模型决定结束](../architecture/trade-offs.zh-CN.md)、[macOS 可回收内存](../architecture/trade-offs.zh-CN.md)。
@@ -1450,6 +1737,7 @@
 - **优点。** 默认工作不再被任意轮次或工具数打断。取消与重复调用检测继续生效。macOS 不再因为缓存内存显示“已占用”而把 Worker 串行化。评测调用方需要时仍可显式设置每次调用的预算。
 - **缺点 / 下次。** 30 分钟时长上限仍是硬性安全边界。本轮没有在移除上限后的条件下重跑真实历史任务，长源码任务的在线证据仍来自上一轮 8 题运行。macOS 解析依赖 `vm_stat` 列名，并在失败时退回 `os.freemem()`。
 - **推翻条件。** 只有在没有调用上限的运行越过时长或 token 安全边界后仍持续发起不同调用，或重复调用守卫漏掉常见停滞模式时，才恢复更紧的上限。macOS Worker 开始大量换页或被内存杀死时，降低可回收页折算比例。
+
 
 ### 2026-12-16 —— 并行验证子 Agent、独立尝试计数与统一修复
 
@@ -1476,6 +1764,7 @@
 - **缺点 / 下次。** max effort 验证在直接运行中花费 166 次模型调用与 3.87 M token，在完整 GitHub dry run 中花费 210 次模型调用与 5.98 M token。前两次诊断原始报告被测试器覆盖，只保留后续报告。第一次完整 dry run 发现三条 GitHub 低风险加固问题（Windows 路径脱敏、PR 正文 closing keyword 注入、自动合并失败退出码），均已修复并由第二次干净 dry run 确认。
 - **推翻条件。** 如果观察到验证者修改文件，或跨进程写者造成撕裂读取，就恢复只读工作单的独占锁。如果停滞兄弟阻塞失败报告超过时长上限，就重新评估等待整波。只有未来 Adapter 无法报告每次尝试事件时，才重新评估独立计数。
 
+
 ### 2026-12-16 —— 围绕带闸门修复通道的 GitHub issue-to-PR 迭代
 
 - **目标与假设。** 把验证发现变成去重、脱敏的 GitHub issue，运行既有隔离修复通道，并创建关联 issue 的草稿 PR，在检查通过后可选合并。取舍：[围绕带闸门修复回路的 GitHub issue 跟踪](../architecture/trade-offs.zh-CN.md)。
@@ -1486,6 +1775,7 @@
 - **优点。** 一条命令覆盖并行验证、去重、issue 关联、先写回归测试的修复、CI 检查与 PR 创建。既有受保护路径与测试哈希闸门保持中心地位。公开正文只含脱敏证据，并始终保留去重标记。
 - **缺点 / 下次。** 真实 GitHub issue/PR 行为仍需有效 `gh` 登录。GitHub 搜索索引在创建后可能短暂滞后，立即重跑在少数情况下仍可能重复建 issue。命令默认不自动合并。
 - **推翻条件。** 如果搜索去重或标记失效、脱敏正文反复缺少维护者需要的证据，或仓库改用其他跟踪系统，就关闭或替换自动建 issue。在分支保护与必需检查验证前，继续保持自动合并为显式选项。
+
 
 ### 2026-12-16 —— doc_translate 与 knowledge_base 的真实历史任务端到端通过
 
@@ -1510,6 +1800,7 @@
 - **缺点 / 下次。** AMM 渲染与分页这类高难任务仍需 27–33 个 Worker 轮次和超过 1 M token；8 道精选任务单次 8/8 通过不等于对 50 道任务达到统计意义上的 95% 保证。早期 9 次真实尝试暴露过验收器误判或题面契约不清；失败历史保留在忽略目录中，夹具题面现在明确写出可观察的 HTML/数据契约。Worker 在这些仓库仍没有已安装的 Python/Node 测试命令，编辑后复核依赖源码检查。最后一项运行时改动（工作区别名展开）由最终子类型复跑与确定性测试验证，其余 7 次运行在紧邻版本完成；所有候选补丁都用最终 manifest 重新独立评分。
 - **推翻条件。** 各规则只在对应取舍条目写明的条件下撤回；如果更大范围任务中出现真实的非别名单字母目录，或嵌套同名解析验证了错误文件，应缩窄对应规则，而不是取消独立验收。
 
+
 ### 2026-12-16 —— 派发简报中的工作区别名展开为绝对路径
 
 - **目标与假设。** 模型有时在 Worker 简报中定义 `W=<worktree>` 简写，随后把文件写成 `W/src/...`。在规划前展开别名，让 Worker 与 Kernel 看到同一组明确路径。[取舍](../architecture/trade-offs.zh-CN.md)。
@@ -1518,6 +1809,7 @@
 - **执行链路。** 该行为来自一次真实 `knowledge_base_web` 子类型试跑：第一个 Worker 已写对补丁，但 Kernel 校验按字面查找 `W/src/...`，使运行达到 55 次调用、437 秒。加入展开后同一任务为 34 次调用、259 秒且没有恢复派发。确定性测试未调用模型。
 - **优点 / 缺点。** Main Agent 生成的简写不再与 Kernel 路径校验冲突。若简报一边定义 `W=<worktree>` 一边把 `W/` 当真实子目录，会被重映射；取舍条目记录了推翻条件。
 - **推翻条件。** 如果真实相对 `W/` 目录跟在单字母工作区定义之后，或模型开始使用更长占位符，应缩窄或改用结构化路径映射。
+
 
 ### 2026-12-16 —— 写 Worker 在耗尽轮次前获得进度检查点
 
@@ -1528,6 +1820,7 @@
 - **优点 / 缺点。** Worker 保留针对性读取工具并在硬上限内完成，只增加两条短消息。对特别依赖阅读的任务，中点提醒可能让模型略早编辑。
 - **推翻条件。** 如果早编辑导致回退增加或 token 上升而解决数没有增加，或两次提醒后仍未写入并耗尽轮次，就移除或调整检查点。
 
+
 ### 2026-12-16 —— 内置源码搜索与有界探索取代盲目翻页
 
 - **目标与假设。** Main Agent 与 Worker 需要在没有固定 cwd 的真实仓库里定位锚点，而非反复读取整文件。新增内置只读 `search_text`、`find_files`，`create_workspace` 后 Main Agent 最多再探索四次，Worker 优先用 `edit_file` 做精确替换，所有有轮次上限的 Worker 获得收尾窗口。[取舍](../architecture/trade-offs.zh-CN.md)。
@@ -1536,6 +1829,7 @@
 - **Benchmark run。** 命令与参数同上；原始报告在忽略的 `.clone-ai/benchmark/geelib-doc-translate-20261216/runs/`，最终评分在其 `grades-final/`。目录任务的对比也受到 completion token 上限、题面与检查点路径变化影响，因此只是观察，不是单变量实验。
 - **优点 / 缺点。** 探索有针对性，并在工作树建立后停止；Main Agent 不会在派发前翻遍仓库。短任务也会承担额外工具 Schema 和可能的编辑后复核。
 - **推翻条件。** 如果 Worker 因简报信息不足而失败，可提高探索上限；如果提示词变大损害工具选择，移除 Main 暴露；搜索越出授权根时继续保留路径过滤。
+
 
 ### 2026-12-16 —— Kernel 文件期望不再把正文当成缺失文件
 
@@ -1546,6 +1840,7 @@
 - **优点 / 缺点。** 假缺失不再迫使额外 Worker，真实交付物仍会被检查。若承诺的根级裸文件与唯一嵌套文件同名，会在嵌套位置验证；明确目录路径可避免歧义。
 - **推翻条件。** 若真实带点目录、扩展名根文件或嵌套同名交付物被误验，按对应取舍条目撤回该条规则。
 
+
 ### 2026-12-16 —— 桌面实时操作条使用本地化文案并位于弹窗之下
 
 - **目标与假设。** 仿 Skydive 的实时活动条首次绘制不应闪现 raw locale key，也不能遮住设置/定时/确认弹窗；审计工具页应可读地展示新的源码发现工具。[取舍：仿 Skydive 桌面实时闭环](../architecture/trade-offs.zh-CN.md)。
@@ -1555,11 +1850,13 @@
 - **优点 / 缺点。** 实时条首帧即为本地化文案，不再覆盖整页设置。该 CSS 规则作用于所有 HUD；未来层级更低的弹窗需要主动提高自身层级。
 - **推翻条件。** 如果电脑操作活跃时必须在设置页上方继续显示 HUD，或未来弹窗有意使用更低的层级，就重新评估。
 
+
 ### 2026-12-16 —— 描述清楚的源码缺陷直接派发写入任务
 
 - **目标和改动。** `MAIN_AGENT_CHARTER` 版本 17 指导 Main Agent 把描述清楚的源码缺陷直接交给一个完整的写任务，不再先启动只读 Worker 寻找测试、git 历史或 shell 输出。它也明确 Worker 只有文件工具与工作区实际安装并列出的验收工具，所以除非这些工具存在，不应要求 grep、`git log`、`git show` 或测试命令。`src/main-agent/prompt.ts`、`test/worker-brief.test.ts`；[取舍](../architecture/trade-offs.zh-CN.md)。
 - **功能验收。** `node --experimental-strip-types --test test/worker-brief.test.ts test/prompt-snapshot.test.ts test/bilingual-documentation.test.ts` 通过 27/27；`npm run typecheck`、`npm run lint:tests` 通过。这些检查验证 Charter 文本、版本 17、提示词快照与文档一致性。
 - **执行链路。** 仅修改提示词；确定性验证未调用模型或消耗 token。暴露只读循环的先前真实试跑记录在取舍条目中。变更后的在线试跑尚未进行，因此行为收益仍视为假设。[推翻条件](../architecture/trade-offs.zh-CN.md)
+
 
 ### 2026-12-16 —— 普通 git diff 验收措辞仍只是核对指令
 
@@ -1567,12 +1864,14 @@
 - **功能验收。** `node --experimental-strip-types --test test/verification.test.ts` 通过。新用例验证普通措辞凭源码证据即可通过，而明确要求 unified diff 的计划在缺少 `.diff` / `.patch` 定位符时仍失败。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过，干净副本的 `npm test` 通过 1,691/1,691。
 - **执行链路。** 本轮只做确定性验证，没有调用模型或消耗 token。促使本次修改的事故记录在取舍条目中。 [推翻条件](../architecture/trade-offs.zh-CN.md)
 
+
 ### 2026-12-16 —— personal agent 自动发现项目并创建隔离工作树
 
 - **目标和改动。** 新增只读的 `find_project`、有界的 `create_workspace`，以及 `workspace.agent_created` Journal 事件。没有显式工作区时，`proposeSourceDelivery` 从上下文解析唯一无歧义的 Git 项目，在 clone home 下创建 `clone-agent/...` 工作树并将修改限制在其中。`dispatch_task` 与 `propose_work_plan` 拒绝未登记的工作区路径，`runQuery` 为可逆写入步骤授予仅限该登记工作树的 files 写 Scope。主要文件：`src/core/agent-workspace.ts`、`src/main-agent/project-discovery.ts`、`src/main-agent/tools/project-tools.ts`、`src/main-agent/source-delivery.ts`、`src/application/run-query.ts`、`src/main-agent/prompt.ts` 及桌面工具格式化。
 - **功能验收。** `node --experimental-strip-types --test test/project-workspace-tools.test.ts` 通过 6/6：归一化精确匹配优先于 `_web` 同名项目、存在歧义时不创建工作树、原始检出保持干净、未登记路径被拒绝、脚本化 Main Agent 回合能在工作树内完成创建、计划和执行。干净副本的 `npm test` 通过 1,691/1,691，`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过。
 - **执行链路。** 使用临时 Git 仓库与脚本化 fetch 切口验证，没有调用在线模型或消耗 token。首次本地全量运行暴露出三处仅英文的源码注释、一处过时的 skill root 源码断言，以及被忽略的本地 `.clone-ai` 产物中的断链。注释和断言已修复；在不含 `.clone-ai` 的干净副本中重跑全量测试并全部通过。
 - **优点 / 缺点。** personal agent 无需固定目录即可从点名项目开始工作，每次修改都有可复核的分支和工作树。发现过程有界，已创建的工作树在清理前会保留。 [取舍](../architecture/trade-offs.zh-CN.md) · [推翻条件](../architecture/trade-offs.zh-CN.md)
+
 
 ### 2026-12-15 —— 项目规则中的示例路径不再被当作承诺交付文件
 
@@ -1582,12 +1881,14 @@
 - **Benchmark run。** 本地 `real-coding-expanded-2026-12-15`，Magpie `my-provider/deepseek/deepseek-v4.1-flash`，`max`，温度 0，种子 20261214，每题一次，独立 Seatbelt 评分；报告在忽略的本地运行目录。
 - **优点 / 缺点。** 不再把仓库规范当成交付清单。边界依赖标记；更结构化的交付物字段会是下一版改进点。 [推翻条件](../architecture/trade-offs.zh-CN.md)
 
+
 ### 2026-12-15 —— 局部对象约束不再阻断源码交付路由
 
 - **目标和改动。** `src/planning/source-edit-request.ts` 只忽略“不要改传入的数组”“不得改动本地 CIR 源对象”这类内存对象约束；文件/代码本身的禁写仍保持只读。两条同义表达加了回归断言。
 - **功能验收。** `node --experimental-strip-types --test test/run-main-query.test.ts` 通过；旧正则把本地真实跨文件任务判成只读并交给通用 Main Agent，修复后进入源码 Worker。
 - **执行链路。** 题面含“不得改动本地 CIR 源对象”，`isSourceEditRequest` 在旧逻辑返回 false；修正后同一题记录到 1 个 Worker Run，独立评分通过。 [取舍](../architecture/trade-offs.zh-CN.md)
 - **优点 / 缺点。** 保留对文件和代码的禁写；对象约束的正则仍有语言假设。若对象约束与文件禁写冲突，按取舍条目缩窄。
+
 
 ### 2026-12-15 —— 真实源码任务保留足够的读取上下文
 
@@ -1597,6 +1898,7 @@
 - **Benchmark run。** 同一 Magpie 模型，`max`，温度 0，种子 20261214，48 回合、60 次请求、16,384 输出 token，并发 2–3；先补齐任务契约缺失表达再冻结。报告在忽略的本地评测目录。
 - **优点 / 缺点。** 质量恢复；令牌总量未必低于之前结果，因此不把它写成降耗成果。
 
+
 ### 2026-12-15 —— 已通过具名检查的源码任务不因重复成功检查失败
 
 - **目标与改动。** `src/workers/native-agent-worker.ts` 在 `no_progress` 终止时，若最后写入后的全部具名检查已通过，则交付为完成；没有写入或检查未通过仍失败。新增一个重复成功检查的 Worker 用例。
@@ -1605,12 +1907,14 @@
 - **Benchmark run。** `real-coding-expanded-2026-12-15` 前端题在忽略的本地运行目录；逐题结果未提交。
 - **推翻条件。** 若让无写入、过期检查或失败检查的 Worker 完成，撤回。
 
+
 ### 2026-12-15 —— 参照 Skydive 的实时桌面协作最小闭环
 
 - **目标和改动。** 扩展原生 `computer-use` 辅助程序（多 app 白名单、边界快照、ScreenCaptureKit 截图、引用/归一化坐标点击、滚动、受限按键、短暂点击穿透标注、用户输入 300ms 优先接管），桌面增加由活跃 Run 的 `computer-use.*` 工具驱动的实时操作条和停止按钮。`apps/desktop/macos/computer-use.swift`、`apps/desktop/ui/{index.html,app.js,components.css}`、`src/companion-server.ts`、`src/desktop/ui-locale.ts`、`src/integrations/acceptance-guidance.ts` 及安装器。
 - **功能验收。** `node --experimental-strip-types --test test/computer-use.test.ts test/computer-use-hud.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` 全过；`xcrun swiftc -target arm64-apple-macos13.5 ... -framework ScreenCaptureKit` typecheck 与编译通过，MCP 握手列出 8 个工具；`--overlay` 300ms 退出码 0。真实 Chrome 1200px 与 720px 截图/几何检查无裁切，HUD 文案完整。
 - **执行链路。** 读取 OpenAI 2026-12-14 Skydive 官方说明，对照本仓库 native Computer Use 后补最小可验收集；未验证真实 Screen Recording 截图授权路径与连续视频/语音流。 [取舍](../architecture/trade-offs.zh-CN.md)
 - **缺点。** 截图需要屏幕录制权限；视觉操作还会加模型图像成本；3 秒 Dashboard 轮询不是 Skydive 的低延迟流。若截图或接管检查误伤，按取舍条目撤回。
+
 
 ### 2026-12-15 —— 同一源码文件多段一起读取
 
@@ -1624,6 +1928,7 @@
 - 同一固定镜像、公开清单与评分器，Magpie DeepSeek V4.1 Flash high。广度集 458.3 秒、361 次请求、1,052,611 token。原 20 题 148.5 秒、132 次请求、371,814 token。全部完成资格验证，无超时、Provider 或基础设施错误。耗时包含网关并发负载，账单不可用。[命令、数据集版本与报告哈希](optimizations.md#2026-12-15--read-different-parts-of-one-source-file-together)
 - 原版广度夹具同协议比较为 42/50 → 48/50。七题恢复，`test-shard-plan` 回退，`form-required-fields` 仍未通过。41 道成功且有用量的配对全部降耗，合计 3,097,469 → 858,645 token，减少 72.3%。质量与逐题效率门禁未过。`d445899` 的运行时代码及评测程序与 `c0c2cef` 相同。固定版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`，520.7 秒、381 次请求、1,189,205 token，无超时或基础设施错误。[命令与报告哈希](optimizations.md#2026-12-15--read-different-parts-of-one-source-file-together)
 
+
 ### 2026-12-15 —— 给具名源码检查留出收尾时间
 
 - **目标和变更。** 有具名验收的源码 Worker 在剩四轮时收到收尾提醒，提前结束时最多更正一次。检查工具只接收已声明的名称参数。搜索上下文继续由工具参数提供。通用 Agent 保留两轮时的提醒。[取舍](../architecture/trade-offs.zh-CN.md#给有具名检查的源码任务留出收尾轮次)
@@ -1634,6 +1939,7 @@
 **Benchmark run**
 
 - 同一 `clone-coding` 二十题开发集及 high 协议，Magpie DeepSeek V4.1 Flash，177.7 秒、146 次请求、436,786 token。无超时、基础设施或 Provider 错误。[完整命令、版本和报告](optimizations.md#2026-12-15--leave-time-for-approved-source-checks)
+
 
 ### 2026-12-15 —— 检索时读取匹配位置附近的源码
 
@@ -1646,6 +1952,7 @@
 
 - Magpie DeepSeek V4.1 Flash，`high`，每题一次、并发 4，使用同一固定镜像与协议。广度集 465.6 秒、382 次请求、1,089,834 token，原 20 题 154.8 秒、133 次请求、350,537 token。无超时、Provider 错误或基础设施错误。耗时包含网关并发负载，账单不可用。[命令、数据集与配对报告](optimizations.md#2026-12-15--search-a-small-window-around-a-source-match)
 
+
 ### 2026-12-15 —— 补完 `90f27f8` 的配对评测
 
 - **公共开发集。** 修订版广度集两侧都是 49/50（98%）。`shelf-filter-query` 恢复，`release-note-blocks` 退化。48 道有用量的成功配对中 44 道降耗，配对总量 3,737,641 → 910,170 token。`form-save-response`、`column-sort-cycle`、`import-record-locations`、`patch-worklist-rename` 的成功成本上升。广度质量和逐题效率门禁仍未通过。原 20 道两版均为 20/20，13 道成功配对降耗。原版广度夹具的成绩见此前记录。
@@ -1654,10 +1961,13 @@
 **Benchmark run**
 
 - 公共题使用 Magpie DeepSeek V4.1 Flash，两处强度 `high`，每题一次、并发 4。50 道 `clone-coding-breadth` 开发题版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，444.4 秒，360 次请求，956,585 token。原 20 道 `clone-coding` 开发题版本 `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`，138.2 秒，130 次请求，336,735 token。全部资格验证与评分完成，无基础设施错误。[完整命令、协议、清单与报告](optimizations.md#2026-12-15--complete-the-paired-evaluation-on-90f27f8)
+
+
 ### 2026-12-15 —— 源码 Worker 在首次写入前续接截断
 
 - **改动。** 第一次实际修改前遇见 Provider 输出上限，允许在原预算内追加一次定向续接。有具名项目验收的源码任务也能读取实际改动做一次复核。命令清单与 Kernel 独立验收继续适用。[取舍](../architecture/trade-offs.zh-CN.md#项目测试通过后继续复核需求边界)
 - **功能证据。** `node --experimental-strip-types --test test/native-agent-worker.test.ts test/run-main-query.test.ts test/agent-loop.test.ts` 通过 83/83。脚本 Worker 的第一次回复被截断，续接后实际修改，复核看到前后片段并在同一范围内更正。具名检查的集成用例核对计划同时保留检查命令与复核要求。若出现额外重复、掩盖失败或影响通过率与耗时，撤回续接。真实收益须用同协议试跑。
+
 
 ### 2026-12-15 —— 用实际改动复核兼容性
 
@@ -1670,6 +1980,7 @@
 - 使用下文的同一套模型、预算、采样、并发和镜像。原 20 题 `clone-coding` development 版本不变，183.9 秒、138 次、384,397 token。输出 `scoped-review-regression-20261215/coding-run-2026-12-15T03-04-18-277Z.json` 和相对 `32ca3c2` 的 `paired.json`。原 50 题使用 `d61e343` 冻结内容 `40cc6b6…`，523.5 秒、385 次、1,124,351 token，无超时和基础设施错误。输出 `scoped-review-breadth-original-20261215/coding-run-2026-12-15T03-08-09-650Z.json` 和相对 `cfbac2b` 的 `paired.json`。完整调用与校验值见[英文记录](optimizations.md#2026-12-15--recheck-compatibility-using-the-actual-edits)。
 - 新补的接口夹具与原有夹具合计六题，控制组都通过。Development `clone-coding-breadth` 版本 `c63f70acc55591819815bb4cba85620631eec79682c394acef6e69e819008542`，无 Provider 和采样。报告 `contract-controls-expanded-20261215/coding-qualify-2026-12-15T03-16-50-740Z.json`，命令见英文记录。
 
+
 ### 2026-12-15 —— 给广度夹具补齐源码接口契约
 
 - **改动和验证。** 记录耗时和变更事件夹具的起始输入字段。源码 Worker 简报增加通用边界回读。50 道题原题面、可改路径、测试输入和预期结果保持一致。新增夹具正文形成新数据集版本，历史成绩仍可从对应提交复跑。[取舍](../architecture/trade-offs.zh-CN.md#在独立评分前提供历史接口契约)
@@ -1679,6 +1990,7 @@
 
 - `npm run bench:coding -- qualify --dataset benchmark/coding/breadth/manifest.json --only test-shard-plan,patch-worklist-rename --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /Users/qihoo/study/clone-ai/.clone-ai/benchmark/coding/contract-controls-20261215`。Development `clone-coding-breadth`，版本 `95d1c1429e5b20f5f963e703c08e59b2f17b5ded61b45f3b195c96b3b99ee84b`，无 Provider、采样或种子。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。两题的空补丁和参考解均满足原预期。报告 `contract-controls-20261215/coding-qualify-2026-12-15T02-47-58-122Z.json`。若控制组变了、泄露了解法、或混用了新旧版本结果，撤回夹具修改。
 - `3f13a54` 的单句回读提示在线仍不过原 Unicode 行为，19/20。按下文完整 `run` 命令复跑原 20 题，输出改为 `boundary-check-regression-20261215`。相同的 DeepSeek Flash high、每题一次、并发 4、180 秒、24 次请求和 4,096 补全 token。实测 126.9 秒、114 次、302,816 token，报告 `coding-run-2026-12-15T02-51-58-213Z.json`。真实题调用和独立验收证据留在本机。
+
 
 ### 2026-12-15 —— 按明确的源码文件列表限制写入
 
@@ -1690,6 +2002,7 @@
 **Benchmark run**
 
 - 沿用下一条的完整命令、环境、数据集版本和题目。输出目录改为 `source-file-limits-breadth-20261215` 和 `source-file-limits-regression-20261215`。Magpie DeepSeek V4.1 Flash high，每题一次，并发 4，180 秒、24 次、4,096 输出 token。广度 316.0 秒、278 次、581,092 token，原 20 题 111.9 秒、113 次、287,999 token。所有控制组和试跑都完成。两个输出目录的原始报告依次为 `coding-run-2026-12-15T02-36-36-340Z.json`、`coding-run-2026-12-15T02-42-39-684Z.json`。两组 `compare` 输出各自的 `paired.json`，原 20 题另保存相对于 `32ca3c2` 的 `paired-vs-32ca3c2.json`。
+
 
 ### 2026-12-15 —— 公开代码题同协议复跑
 
@@ -1704,6 +2017,7 @@
 - 完整命令见[英文记录](optimizations.md#2026-12-15--matched-public-coding-rerun)。本机报告位于 `.clone-ai/benchmark/coding/source-delivery-regression-20261215/`，原始 `coding-run-2026-12-15T02-00-03-772Z.json` SHA-256 `0cb4f44ed01af03f5a0dfdf8a4e34bea866600a0563bd577efaa2bd0b92c44fd`，`paired.json` SHA-256 `b5dd55b4ae4c781ecd70c720df25021976b439901bad762a10aab661bf4a6e5d`。
 - `clone-coding-breadth`，development，版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`。50 个题目 ID 在清单与配对报告中。沿用 20 题的模型、参数和环境。50 题均完成资格验证与试跑，含资格验证共 1,121.2 秒，p50 40.7 秒、p90 94.4 秒，无超时和基础设施错误。结果在 `.clone-ai/benchmark/coding/source-delivery-breadth-20261215/`，原始 `coding-run-2026-12-15T02-05-21-274Z.json` 与 `paired.json`。完整命令和校验值见[英文记录](optimizations.md#2026-12-15--matched-public-coding-rerun)。
 
+
 ### 2026-12-15 —— 限定工作区交付源码，按独立验收复评
 
 - **目标与改动。** 用户点名 Git 项目时，在同一受限 Worker 传递需求原文和项目规则。文件操作逐项校验。相邻编辑和检查顺序执行，Kernel 独立验收。两条原生 Chat 链路回传 Provider 续推理字段。评分器遇到候选无法收集测试时，再用同环境核对父版本。[派工取舍](../architecture/trade-offs.zh-CN.md#在受限代码计划里保留原始需求) · [检查反馈](../architecture/trade-offs.zh-CN.md#让源码-worker-拿到有上限的验收反馈) · [续推理](../architecture/trade-offs.zh-CN.md#跨工具调用保留-provider-的续推理字段) · [工具顺序与评分](../architecture/trade-offs.zh-CN.md#2026-12-15--根据验收结果收尾并给无法导入的补丁计分)
@@ -1713,6 +2027,7 @@
 **Benchmark run**
 
 - 公开离线 `slugify-lowercase` smoke 使用脚本模型 `clone-coding-scripted`。数据集为 `clone-coding` 的 development `07a150d3133e22243cf686e029eca29b8fd684db1549ee0873f9a68ddca92ba4`。一次、30 秒、默认 20 次调用与 2,048 token，无端点、温度或种子。macOS arm64 Node 26.8.1 与 Linux arm64 Docker。`npm run bench:coding -- smoke --timeout-ms 30000 --image sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d --out /private/tmp/clone-ai-src-execution-check-20261215-smoke` 六次脚本应答后通过 1/1。输出目录内 `coding-smoke-2026-12-14T17-52-26-457Z.json`，试跑前通过参考与空补丁控制组。
+
 
 ### 2026-12-14 —— 冻结真实回归集并尝试修复只读派工
 
@@ -1727,6 +2042,7 @@
 - 公开复现 `slugify-lowercase` 使用脚本化模型，无外部 Provider。自修复使用 Magpie DeepSeek V4.1 Flash `high`、端点默认采样，单条公开轨迹，每阶段至多 36 轮、每请求至多 8,192 个补全 token。容器内运行用时 115.4 秒，44 次请求均为 HTTP 200，649,955 个 Journal token。费用未取得。失败门禁和运行参数记录在本机 `repair-attempt/public-repair-result-2.json`。
 - **仓库校验。** 干净运行时检出的 `npm test` 1,663 项全部通过。`npm run typecheck`、`npm run gate` 通过。
 
+
 ### 2026-12-14 —— Magpie DeepSeek 真实代码回放
 
 - **结果。** 用 Magpie DeepSeek V4.1 Flash 驱动 Clone AI 的 Main Agent、Kernel 和 Worker 跑四道历史题，**pass@1 为 0/4**。三题没有源码补丁，一题改了源码但未通过目标验收。模型按题读取选定的历史 Python 模块。独立评分把候选补丁重放到干净的完整父版本，断网运行原有验收测试。候选通过原本就通过的 115 项，七项目标测试仍然失败。历史修复版 122/122。权限题覆盖后端契约。
@@ -1739,6 +2055,7 @@
 - `doc-translate-historical-replay`，`diagnostic`，版本 `2883db960fe78e4f8bee1f8dde31c147e1f1fe6f1803894a957f3404c33d79f9`。任务 `cgm-unknown-element`、`amm-reference-styling`、`toolbox-term-translation`、`toolbox-published-read`。Clone AI 运行时 `533b444`，macOS 27.0.1 arm64、Node 26.8.1、Python 3.12.10。Magpie 模型 `my-provider/deepseek/deepseek-v4.1-flash`，Main Agent 和 Worker 都用 `high`。请求 temperature 0、seed 20261214，每题一次，两路并发，单题 240 秒、最多 44 次模型请求、每次最多 4,096 补全 token，Worker 最多 28 轮。独立评分无 Provider。
 - 总墙钟时间 **374.8 秒**，161 次请求均返回 HTTP 200，合计 **2,299,740 Journal token**，没有墙钟超时。未取得计费金额。逐题报告、补丁、轨迹和日志保存在本机 `.clone-ai/benchmark/doc-translate-replay-2026-12-14/deepseek-live/`。[复现命令和报告哈希](optimizations.md#2026-12-14--magpie-deepseek-historical-coding-replay)
 - **仓库校验。** 干净检出的 `npm test` 1,663 项全过，`npm run typecheck` 和 `npm run gate` 通过。
+
 
 ### 2026-12-14 —— 真实回放前的 DeepSeek 合成开发诊断
 
@@ -1754,6 +2071,7 @@
 - 第二轮 130.3 秒、43 次请求、257,975 个 Journal token。两轮均无超时、Provider 错误和基础设施错误。离线重放每轮 27 项检查，与原评分完全一致。逐题证据和题集放在本机 `.clone-ai/benchmark/doc-translate-replay-2026-12-14/deepseek-synthetic/`，真实对照命令和源码范围存于旁边的 `deepseek-local/`。
 - **仓库校验。** 干净检出的 1,663 项 `npm test` 通过。`npm run typecheck`、`npm run gate` 通过。
 
+
 ### 2026-12-14 —— 在真实项目回放历史代码任务
 
 - **目标。** 用实际项目的历史需求评估代码交付，并将观察到的缺口写入 Codex 路线图。用 Clone AI `533b444` 的 Main Agent、Kernel 和 Worker 在真实修复前的 Python 源码副本执行。独立评分器只将允许范围内的源码改动移植到干净副本，再断网运行历史回归测试。通过需要实际源码改动、范围合规、测试全过。
@@ -1767,6 +2085,7 @@
 - 补全项目上下文后的四项均达到时限，合计 960.2 秒、49 次请求、372,887 个 Journal token。两次单独派给 Worker 的诊断关闭 thinking，分别用时 300 和 180 秒，共 23 次请求，到期未写入最终用量。9B 两轮都为 0/4。[后续 Magpie DeepSeek 回放](#2026-12-14--magpie-deepseek-真实代码回放)
 - **仓库校验。** `npm run typecheck`、`npm run gate` 与 `git diff --check` 通过。直接运行 `npm test` 遇到旧 Workspace-Bench 产物里的失效软链。干净检出中 1,663 项全部通过。
 
+
 ### 2026-12-14 —— 五十题降耗基线
 
 - **目标与门禁。** 新增 50 道能力各异的开发题，原 20 题保留回归。按题对照，同一尝试两版都通过且记录到 token 时才计入降耗。现在总 pass@1 目标至少 95%，每题通过率无下降，且新题逐题降低 Journal token 才接受降耗结论。[取舍](../architecture/trade-offs.zh-CN.md#2026-12-14--用跨任务配对证据验证-agent-降耗)
@@ -1778,6 +2097,7 @@
 **Benchmark run**
 
 - `clone-coding-breadth`，`development`，版本 `40cc6b6eb49fb1c0bb1da73d96d865552e31c9232c1ff581912c7fece980ebda`。全 50 题每题一次，无抽样。Magpie DeepSeek V4.1 Flash，Main Agent 与 Worker 强度为 `high`，Main Agent temperature `0`、seed `20261214`，Worker 采样由端点决定。并发 4，180 秒时限，24 次模型请求，每请求至多 4,096 个补全 token。macOS arm64、Node 26.8.1，Docker Linux arm64、容器 Node 26.14.0。未获取模型账单。复现命令、原始报告位置、哈希和控制结果见[英文记录](optimizations.md#2026-12-14--fifty-task-efficiency-baseline)。
+
 
 ### 2026-12-14 —— 参考 Codex 实现浏览器、命令和原生验收
 
@@ -1792,6 +2112,7 @@
 **Benchmark run**
 
 无外部 Provider、模型和采样。浏览器固定测试页 `Local acceptance preview`，macOS arm64、Node 26.8.1、Playwright MCP 0.0.85，每模式一次，交互用时 2,980 毫秒。代码交付用 `node --experimental-strip-types benchmark/accepted-code-delivery.mjs`，同一需求两次、8 次脚本化响应，最终运行 137 毫秒。原生应用用 `com.apple.calculator`，每种权限状态一次，后台拒绝 21 毫秒。命令、环境和终端输出摘要见[英文记录](optimizations.md#2026-12-14--codex-source-review-and-clone-ai-acceptance-tools)。
+
 
 ### 2026-12-14 —— 二十题代码评测
 
@@ -1810,6 +2131,7 @@
 - **执行链路。** 先写取舍，再在干净本地副本实现并提交。新增提示词契约测试先红后绿，Worker brief 测试 20/20，候选全量 1,656 项通过，typecheck、lint、gate 通过。十九份保存补丁的 106 项复评分一致，其中 105 项通过。两轮各有一份提交因范围拒绝而未保存可复评补丁。每题一次，稳定性和成本都需要更多重复样本。后续候选仍按原题意与独立验收比较。
 
 同一 Magpie 模型、任务、seed、强度、镜像、样本数、并行度和预算。候选干净提交 `cb3d8ef598e5ec5c012fb9b93f6773f5cbe2a99b`。两轮均完整，因未解决任务退出 1；比较和离线复评无模型调用。[Benchmark run 完整命令](optimizations.md#source-delivery-prompt-experiment)
+
 
 ### 2026-12-14 —— Magpie DeepSeek V4.1 Flash 代码基线
 
@@ -1830,6 +2152,7 @@
   ```sh
   node --experimental-strip-types benchmark/coding/replay.ts benchmark/results/coding/coding-run-2026-12-14T02-57-49-574Z.json benchmark/coding/manifest-v1.json
   ```
+
 
 ### 2026-12-14 —— 独立代码评分抓住公开测试的假通过
 
@@ -1860,6 +2183,7 @@
 - **适用范围与推翻条件。** 当前协议适用于小型 JavaScript 工作区和确定的函数结果。复杂构建、依赖、进程交互或固定环境下双向验证不稳定时，迁移至 Harbor 等标准执行器。三道公开题和一次本地模型样本用于开发诊断，发布验收需要独立维护的题集。
 
 两次 CPU 诊断使用同一题集及模型快照，临时回环端点以 PyTorch 2.14.1、Transformers 5.19.0、贪心解码运行，关闭 thinking。每次在首题发出两次请求且未收到完整响应。第一次 45.5 秒记为基础设施错误，第二次 100.8 秒正确记为超时。完整命令及本地记录路径见[英文执行日志](optimizations.md#benchmark-run--local-cpu-diagnostics)。
+
 
 ### 2026-12-02 —— Worker 的工具结果按整段对话记录设上限；重复被拒的派发在试点运行的地方得到检查；每一步仍然使用一个新的 Worker
 
@@ -1957,6 +2281,7 @@
   如果 269 题靠后的步骤仍然把 8.4% 或更多的 token 花在靠前步骤已经读过的文件上，就设计步骤
   之间的传递。
 
+
 ### 2026-12-02 —— 提出的计划必须包含请求需要的每一步
 
 - **目标 / 假设：** Workspace-Bench 试点的 269 题以两个只读步骤被接受、写入步骤承诺「稍后」、
@@ -2021,6 +2346,7 @@
 - **推翻条件：** 抄自取舍的更正：若工具检查因被拒提案付出的代价大于它省下的（每二十次提案中
   被拒超过一次），或某一类正当计划无法说明自己的交付物，推翻；若真实任务显示 Main Agent 因此
   在该用 `propose_work_plan` 的场合回避它，推翻章程那一句话。
+
 
 ### 2026-12-02 —— 试点暴露的五个缺口已补上：三个由修复通道完成，受保护路径上的部分经所有者授权手修
 
@@ -2280,6 +2606,7 @@
     情况下仍然是空的。提出的计划是否必须包含每一步，或者 Main Agent 是否应被重新唤起，
     由所有者决定。依据：取舍条目的 "Open, not decided here"；planning-failure 复核。
 
+
 ### 2026-12-02 —— 带图表工作表的工作簿能读了：对工作簿读取器的第二次通道运行
 
 - **目标 / 假设：** 通道上午加的工作簿读取器，在工作簿里有一张图表工作表、对话表或宏表时
@@ -2320,6 +2647,7 @@
   读法；给读取器写 brief 应当列出这种格式允许的各种形态。没有 gate 用例钉住这项变更，
   gate 的规划用例评估器也表达不了整词的对照项。
 - **推翻条件：** 同第 1 项：若提取出的文本会误导，收窄格式而不是扩大读取器。
+
 
 ### 2026-12-01 —— Workspace-Bench-Lite 经本 harness 端到端跑通；一个任务就花掉了试点的整份 token 预算
 
@@ -2447,6 +2775,7 @@
   超过 350 万 token 则推翻（超过了：第一个任务就超过）；适配器需要改产品行为才能
   尝试这些任务则推翻（尝试不需要；要产出 `.docx` 就需要）；基准不再维护则推翻。
 
+
 ### 2026-12-01 —— Node.js 26 是各处的最低要求；macOS App 内置 v26.14.0，Windows sidecar 以 node26 为目标
 
 - **目标 / 假设：** CI、开发与 daemon 的最低要求在 Node.js 26 上，而 macOS App 仍运行 v24.22.3，Windows sidecar 以 Node.js 22 打包。[上一条](#2026-12-01--ci-运行-nodejs-26daemon-的最低要求因-macos-app-内置的运行时而仍是-24) 的假设是：只要构建机上有自包含的 arm64 Node.js 26、且 `pkg` 能以 Node.js 26 为目标打包，最低要求就能跟着走。两者都要实测，不能猜。这是所有者"node.js升级成26吧"的后一半。
@@ -2476,6 +2805,7 @@
 - **不足 / 下次：** （1）**Windows sidecar 打了包，但从未运行。** 这台 Mac 没有 Windows 机器，也没有 Wine。`pkg-fetch` 3.6.4 为 `node26` 钉住的基座是 v26.4.0，比 macOS App 内置的 v26.14.0 旧；两者是同一个大版本，但不是同一个发布。在 Windows 上启动过一次之前，"它能用"是假设。（2）`scripts/build-sidecar.mjs` 本身没有端到端运行：它需要 `%USERPROFILE%` 下的 `rustc.exe`；它的两条命令是手工运行的。（3）被测的 daemon 是私有 home 里的 sidecar 入口，不是从 Finder 打开的 App：所有者的 App 与常驻 daemon（`ai.clone.companion`，当时 pid 1500）仍在旧运行时上运行，没有动。它们在下一次启动 App 与 daemon 时才会换。（4）两次不带 `--replace` 的 `--app-only` 运行在被忽略的 `dist/` 里留下两个带时间戳的副本（`Clone AI-2026-12-01T08-12-11-499Z.app` 与 `Clone AI-2026-12-01T08-12-14-978Z.app`）；本可删除它们的命令被拒绝了，所以它们还在。（5）三次整套运行里有一次，一个监听器测试在它的 30 秒上限上失败，属于当天那条关于负载的记录所描述的一类；这里没有去查原因，因为 `src/` 和那个测试文件都没有改动。套件报告 0 个跳过，而当天早上记录的运行报告 7 个跳过；这个差别没有去查。（6）新的克隆在有人解开 tarball 之前仍然没有运行时；构建会说明去哪里取，但不会自己去取（取舍条目的备选（e））。
 - **推翻条件：** 抄自取舍条目。如果 Windows sidecar 在 `pkg-fetch` 基座（v26.4.0）上无法启动——在所有者的 Windows 机器上——就把 `node22-win-x64` 改回 `pkg.desktop.config.json` 与 `scripts/build-sidecar.mjs`，并在取舍条目里写明。如果构建机上不再有自包含的 Node.js 26 且无法获取，用 `CLONE_AI_MAC_NODE` 指向任何通过两项检查的可执行文件。Node.js 26 退出 LTS **并且** `pkg-fetch` 有更新版本的基座时，把最低要求提到 26 以上。
 
+
 ### 2026-12-01 —— CI 运行 Node.js 26；daemon 的最低要求因 macOS App 内置的运行时而仍是 24
 
 - **目标 / 假设：** 所有者的机器运行 Node.js 26，CI 运行 24，两者对 `node --test` 接受什么并不一致；其中一个差异让 CI 运行 46592710025 里的四个测试失败。如果 CI 运行所有者开发时用的版本，两个版本之间的差异就不能再"在机器上通过每一轮套件、在 CI 上失败"。所有者在 2026-12-01 提出这个要求："node.js升级成26吧"。
@@ -2495,6 +2825,7 @@
 - **优点：** 不调高最低要求这个决定，来自在两个运行时上实际运行构建自己的检查，而不是猜测，所以所有者的下一次 `npm run desktop:mac:build` 与原来一样。CI 任务在推送之前先在新版本、新平台上跑过，依赖也是为那个平台安装的——这正是本会话第一次修复所缺的那项检查。
 - **缺点 / 下次：** （1）容器是 Linux aarch64，GitHub 的运行器是 Linux x64；容器看到的是 18 个 CPU、配额 4 个，运行器的数量可能不同。它是预演，不是那次运行。（2）预演跑在一棵还不含本条目这几份文档的树上；这些文档事后只在 Mac 上检查过。（3）现在没有任何东西在 Linux 上、在 Node.js 24 上测试 daemon，而 macOS App 每天都在运行它；这是取舍条目里点明的代价。（4）`@types/node` 是 `^22.20.1`，而开发用的是 26；没有动它，因为那会改变锁文件和 `node_modules`，而其他会话当时正在使用它们。
 - **推翻条件：** 从取舍条目复制。如果某次改动通过了 CI，却因为 App 的运行时比 CI 的旧而在 App 里失败，就把内置运行时的版本加为矩阵的第二个分支。当构建机器上有一个自包含的 arm64 Node.js 26，并且 Windows sidecar 能按 Node.js 26 的目标打包时，把 `engines.node` 调到 `>=26`，并把构建的最低要求和文档一起调高。
+
 
 ### 2026-12-01 —— 监听器测试先关掉监听器再删除沙盒；竞争已在 Linux 容器里复现
 
@@ -2521,6 +2852,7 @@
 1. **在 Linux 上，新文件的第一条记录有时是 `modified` 而不是 `created`。** `test/workspace-watch.test.ts:83` 断言的是 `created`。在容器里用 `loop-one.sh` 单独运行这个测试：带上这次改动 1000 次里失败 5 次，在已提交的树上 400 次里失败 3 次。每一次都是 `actual: 'modified'`。每次测试只跑了约 60 毫秒，所以记录是立刻就有的，只是种类是另一个。没有测量的：原因。读 `#handle` 得到的可能原因是：`fs.watch` 对一个新文件报告两次（先 `rename`，再 `change`），两个处理器随后各在 `lstat`、`#repositoriesFor` 和 `cachedGitIgnoreIndex` 上等待之后才做去重检查，先恢复的那个定下种类；在刚刚启动的进程里，这些等待中的第一个会启动 git。`src/main-agent/workspace-watch.ts` 不在修复通道的保护清单上，所以这属于通道，并应配一个没有补丁时为红的用例。
 2. **在 Mac 上有负载时，`start()` 之后的第一次写入在 3 秒内没有被记录。** 表格里的三次套件运行中有两次让这个测试在第 82 行以 `0 !== 1` 失败，用时 3.0 秒，一分钟负载均值约为 9 和 6。表格里的第三次失败是台账文件的 `.gitignore` 测试，情形相同，用时 3.3 秒：它自己的 `until` 在 3 秒后放弃；另一个会话的一处改动把它改成 30 秒，写这段话时它还不在 `main` 上。修复通道已经测量并修补了这一项（分支 `rsi/auto-fix-20261201T0655`，提交 `4183e65`：在监听流开始送达之前做的改动永远不会被送达）；写这段话时，那份补丁还不在 `main` 上。
 
+
 ### 2026-12-01 —— `recent_file_changes` 的读取限制已落地，由所有者授权手工落地
 
 - **目标 / 假设：** 关闭[下面条目](#2026-12-01--三个对负载敏感的测试两个在测试里修复一个由修复通道产出补丁却停在自己的保护路径闸门前两个-benchmark-文件第二次没有复现)留下的未决项：某次 git 读取超过固定的 4 秒时，`recent_file_changes` 丢掉仓库的分支，或称该仓库无法读取。通道已经产出补丁和一个红色用例；唯一缺的是落地它的许可，而原样落地那份补丁应当让用例转绿，且不需要任何其他改动。
@@ -2543,6 +2875,7 @@
 - **优点：** 落地的改动就是通道的那一份，而不是对它的改写，而且这是差异本身的性质而非一句声明：两个提交之间的 `git diff` 可以与通道留下的补丁比对。授权在 git 历史里先于它所允许的变更。红色那一半是在应用补丁之前、在落地的那个文件上测的，六十次。
 - **缺点 / 下次：** 这份补丁为一个决定等了约三小时和一次重启，而这个决定本可以在通道运行之前就提出：先读 `PROTECTED` 清单就会知道通道永远不可能在 `src/main-agent/tools/` 下提交，那时就可以带着补丁与用例去问所有者。通道的 worktree 没能撑过重启；留下来的只有笔记目录里的副本，所以重要的补丁一出现就要从 `/tmp` 复制出来。落地的文件没有属于自己的负载运行：它在负载下的几行数字来自重启前的同一份补丁。
 - **推翻条件：** 从取舍条目复制。负载下的某次运行曾在上限之内被放弃，就调高上限，并把那对数据记录在那里。如果发现失联的仓库让回合挂住的时间长于所有者能接受的程度，就调低倍数或上限：首次读取挂住时的等待现在是 30 秒，以前是 4 秒。
+
 
 ### 2026-12-01 —— 三个对负载敏感的测试：两个在测试里修复，一个由修复通道产出补丁却停在自己的保护路径闸门前；两个 benchmark 文件第二次没有复现
 
@@ -2597,6 +2930,7 @@
 - **优点：** 探针给出的是每个原因，而不是一个时间：一个信号、一个限制和一个毫秒数。每处修复都在同一个窗口里、同样的负载下与旧代码对照测量。第二个窗口两次回本：它发现了本会话自己改动里的一个空闲机器显示不出来的缺陷，也发现了突发打开的限制有多大。通道的用例在通道为它花第二次运行之前，先被手工测量了 120 次。通道的补丁与用例在死机之前已从 `/tmp` 复制出来，因此留了下来。
 - **缺点 / 下次：** （1）`src/main-agent/tools/` 在通道的 `PROTECTED` 清单上；先读那份清单本可以省下两次通道运行——64 次调用、130 万 tokens——而 2026-11-30 的条目已经说过这一点（"一个事先点出保护路径的预检查本可以省下那次运行"）。（2）第一份决策说明忘了双语头注释；第二个用例是三个里的一个，余量只有 270 毫秒：比较两段耗时的用例就是一个对负载敏感的测试。（3）第一版台架弄坏了 `promisify`，产出六次作废的运行；诊断用的包装模块需要一个针对被包装物的自检。（4）窗口 2 里有套件正在运行的树被改动过；那里 `benchmark-run-record` 的一次失败（"a dirty tree is refused…"）就是这场竞争，不计入任何结论。（5）两个 benchmark 文件仍无解释，`readGitState` 仍然吞掉 git 的错误。（6）另有五个测试在同样的窗口里失败，没有动它们。其中四个自带固定的 git 限制："a repository's gitignored path is not recorded"、"the repository's own .gitignore is part of the filter"、"generated and gitignored files never enter the ledger"（每次读取在 4000 毫秒处被杀），以及"git_status, git_diff and git_log read a repository without writing"（在 10 000 毫秒处被杀）。**更正，2026-12-01 14:35。** 这一条起初把"a created file becomes one operation record, and a save burst stays one"也算进这四个里，因为它所在文件的进程里记录到了两次被杀的忽略文件读取。那两次属于同一文件里的第三个测试"a repository's gitignored path is not recorded"，它会以约 3 秒的间隔做两次这样的调用；第一个测试根本不做任何 git 调用。它失败另有原因，而且不需要任何负载：写入落在 watcher 的事件流生效之前，这个事件就丢了。这是在接手这些测试的会话指出之后测的：第一个测试单独运行六次、记录每一次 git 调用，零次调用、2 次失败，负载均值 4；第三个测试单独运行，同一调用两次，相隔 3.1 秒。（7）`INFRASTRUCTURE_PATTERN` 没有改动：用真实的 `isInfrastructureFailure` 核对过，五段负载失败的文本都被算作真实失败，而 nightly 测试新的"被杀"消息凭借它已有的 `killed by signal` 几个字被归为基础设施故障。（8）负载是用三份单元套件旁加燃烧进程制造的。这样跑过两次、各十分钟而无事；第三次 Mac 死机，每个会话都在跑的作业都没了。原因不明：没有 panic 报告，当天五份 `SIGABRT` 报告是通道运行里的断言中止，不是窗口里的。从今以后同一时刻只跑一份套件，CPU 负载只用轻量的燃烧进程制造，并盯住内存。此后没有再开只用燃烧进程的窗口：18–36 个燃烧进程达不到让旧测试失败的负载，而按协调会话指定的度量（`vm_stat` 空闲页），机器静息时只有 1.1 GB 空闲。（9）因此最终的 nightly 版本没有属于自己的负载运行。它在负载下的证据是第二版的那十次运行，加上一步推理：上限只会把高于十分钟的限制调低，而没有哪个脚本用到过 84 秒以上。等能够安全地制造负载时，第一件事就是单独或在套件里让它跑一次负载运行。
 - **推翻条件：** 见各条目。负载下的某次运行曾在推导出的限制之内被杀，就调高 nightly 的倍数；某个脚本用了超过十分钟，就调高它的上限；负载下的某次运行曾在上限之内被放弃，就调高 git 的上限；见到 `stop()` 覆盖不到的写者，就扩展 run-queue 的钩子；一旦有了失败输出，就推翻 benchmark 那条决定。
+
 
 ### 2026-12-01 —— 所有者任务集能给构建排名：规则在运行前定死、四个假通过已堵住、九个更难的任务、一次丢失的运行
 
@@ -2707,6 +3041,7 @@
   经过验证的 Run"这一要求。若某次运行超出 `--max-tokens` 的量超过了它所预留的那个任务自身的波动，
   就推翻这项预留。
 
+
 ### 2026-11-30 —— 无路径的 Seatbelt 写放行已移除，由所有者授权的手工修复完成
 
 - **目标 / 假设：** 关闭[下面五缺陷条目](#2026-11-30--评估重建暴露的五个缺陷两个由修复通道关闭一个实测后留给所有者两个写明)
@@ -2754,6 +3089,7 @@
   是按仓库计的。
 - **可推翻条件：** 这条决定没有；只有当 macOS 改变了无过滤放行的含义时才需要重新审视，那时
   要重写的也是这些测试。
+
 
 ### 2026-11-30 —— 评估重建暴露的五个缺陷：两个由修复通道关闭，一个实测后留给所有者，两个写明
 
@@ -2841,6 +3177,7 @@
 - **可推翻条件：** 见各条。真实的提交请求若用了名词表里的词而被按本地规划，就推翻 planner
   规则。`--audit` 被指向第二份仓库内数据集副本时，就推翻 gate 规则。一旦有了失败输出，就
   推翻负载那一条。某个模块合法地不经 import 加载时，就推翻无人导入模块的测试。
+
 
 ### 2026-11-30 —— eval 套件围绕变异分数、有记录的 live 运行与所有者标注重建
 
@@ -2960,6 +3297,7 @@
   30 分钟）；若非零退出拦住正常工作的次数多于抓到回归的次数，推翻它；若所有者标注达不到
   59 个已完成的运行，推翻校准；任何被删除的项被后来的事故重新带回时，恢复它。
 
+
 ### 2026-11-25 —— 目录按钮改为留白里的 34px 图标
 
 - **目标 / 假设：** 所有者在 1240px 默认窗口的截图里，「目录」胶囊压在回合的「查看审计」链接上。
@@ -3019,6 +3357,7 @@
 - **推翻条件：** 若目录成为主要入口、所有者需要看见文字，则只在实测留白放得下
   「胶囊 + 28px + 12px」的宽度恢复带文字的胶囊，其下仍用图标。
 
+
 ### 2026-11-25 —— 长对话得到一份跳转目录
 
 - **目标 / 假设：** 所有者要求长对话有 Codex 那种导航（"对话记录最好做一个codex那种可以跳转的，
@@ -3059,6 +3398,7 @@
 - **推翻条件：** 摘自取舍条目——对话改为虚拟列表，或需要全文搜索；此时用搜索替换列表，
   而不是叠加。
 
+
 ### 2026-11-25 —— 隐藏对话的恢复可达性（已被取代）
 
 - **目标 / 假设：** 所有者指着侧栏隐藏组询问恢复入口。第一条隐藏行因长标题把「恢复」按钮
@@ -3084,6 +3424,7 @@
   已要求移除的界面入口之前，先核对所有者最新的方向。
 - **推翻条件：** 若隐藏对话回到侧栏，重做网格约束；不要把本条目当作恢复行仍被批准的证明。
 
+
 ### 2026-11-25 —— 已删除对话离开侧栏
 
 - **目标 / 假设：** 所有者删除对话后仍看到隐藏行和恢复按钮，要求这一行直接消失，只保留
@@ -3106,6 +3447,7 @@
 - **缺点 / 下次：** 后端仍记录已删除 id 并暴露恢复端点，但没有界面；是否移除该端点是一个
   独立决定。
 - **推翻条件：** 所有者需要恢复路径；把它加在审计页，而不是侧栏。
+
 
 ### 2026-11-25 —— 续做在本对话内解析
 
@@ -3149,6 +3491,7 @@
 - **推翻条件：** 如果按对话过滤隐藏了所有者期望分身记住的工作——例如分身重复了另一个
   对话已经做过的派发——就把它扩成一个单独标注的"其他任务"段落，并明确不得续做；或者
   如果所有者几乎只在一个对话里工作，就不传 `conversationId`，保留全应用列表。
+
 
 ### 2026-11-25 —— 已知文件夹按需读取，不再每回合注入
 
@@ -3205,6 +3548,7 @@
   3 次以开放式追问结束；或所有者报告分身询问一个它已经知道的文件夹 → 把
   `prompt.ts` 改回 `includeFolders: true`，保留 `foldersOnly` 改进。
 
+
 ### 2026-11-25 —— 附件上限从四个提高到二十个
 
 - **目标 / 假设：** 输入框只保留一次选择中的前四个文件：所有者选了六份需求文档，两份
@@ -3237,6 +3581,7 @@
   没有手工在重建后的窗口中走一遍；VM 测试执行的是真实 `app.js` 附件代码块与真实解析器。
 - **推翻条件：** 如果所有者经常需要超过 20 个小文件，或最大尺寸的混合附件开始撞上
   60M 字符的请求体，增加客户端的总字节预算并重新审视数量。
+
 
 ### 2026-11-25 —— 一个执行者；主 Agent 为每次派发声明读或写
 
@@ -3286,6 +3631,7 @@
 - **推翻条件：** 从取舍条目复制——第二个 Provider 需要 Provider 绑定而不是角色名单；同模型
   复核若漏掉缺陷就换成独立复核；更窄权限档位下错误的 `write` 需要点名目标或移除该字段。
 
+
 ### 2026-11-25 —— Main Agent 用按钮提问，而不是正文
 
 - **目标 / 假设：** 所有者要求 Codex / Claude Code 那种确认，而不是对模型写在正文里的问题
@@ -3322,6 +3668,7 @@
 - **推翻条件：** 来自取舍——若过度使用则限制在派发形状的决定；需要时加手机回答通道；除非
   做多问题 UI，否则保持一次调用一个决定。
 
+
 ### 2026-11-25 —— 待决定项固定显示在每个对话里，而不只在拥有该 Run 的任务页
 
 - **目标 / 假设：** 所有者报告：需要确认时，一点进应用确认界面就消失，截不到图，且不希望
@@ -3354,6 +3701,7 @@
   若所有者在那里错过决定，下一步是顶部全局徽章。
 - **推翻条件：** 来自取舍——若嘈杂则限制在主对话或折叠；将来若做全局收件箱，让固定栏指向它
   而不是复制；若通知支持点击直达决定，固定栏可保留。
+
 
 ### 2026-11-25 —— MCP 安装在 launchd 下可用；技能可安装并接入 Main Agent；每个条目都是跳转
 
@@ -3402,6 +3750,7 @@
   仍以未跟踪文件留在仓库根目录。
 - **推翻条件：** 来自取舍——若应用总是自带 Node，则回到只靠 PATH；出现签名来源时加远程
   技能；表单有只写密文后加带密钥 MCP 条目；若跳转拖慢日常检查则恢复内联。
+
 
 ### 2026-11-25 —— MCP 市场精选并锁版本；工具跳转到详情页
 
@@ -3457,6 +3806,7 @@
   用实时搜索替换精选清单；当表单具备只写密文输入时加入带密钥的服务器；若第三方描述普遍
   缺少 `Args:`，则持久化 `inputSchema`；若跳转拖慢日常检查，则回到内联列表。
 
+
 ### 2026-11-25 —— 自动检查决定完成；文字复核门移除
 
 - **目标 / 假设：** 在被问及写入/外部复核是否也信任时，所有者选择了"也默认接受"。验证器应在
@@ -3485,6 +3835,7 @@
 - **推翻条件：** 抄自取舍条目——如果没有被复核的写入或回答以所有者本可抓到的方式出错，
   恢复该类别的文字复核或增加机械检查；点名文件/回执检查保持不变。
 
+
 ### 2026-11-25 —— 删除重复的回合与记忆实现
 
 - **目标 / 假设：** 减少维护点，不改变客户端接口和记忆数据契约。
@@ -3494,6 +3845,7 @@
 - **Benchmark run：** 命令和 JSON 报告路径见[英文条目](optimizations.md#2026-11-25--remove-duplicate-turn-and-memory-implementations)。隔离快照为 `bf3f108` 的全部门禁数据，无 Provider、切分、种子或采样；13 个判定、30 个策略、31 个记忆用例，5 条审计记录（4 条有标注）。前后报告相同、四组一致率 100%、均通过；原工作区前后则同样存在 4 项既有判定基线差异。
 - **执行链路与优劣：** 查引用 → 补契约测试 → 去重 → 隔离验证，无 Worker、无付费模型调用；两次定向测试各约 5.6 秒，全量约 9.4 秒。首次受回环权限和工作区已有语法错误阻塞，授权后改用干净快照验证；原工作区全量还有 52 项失败，本次不改其他进行中的变更。
 - **推翻条件：** 仍受支持的调用方若依赖旧实现，恢复为显式兼容适配器；若传输生命周期分化，只拆传输分支，输入和端点默认值仍共用。
+
 
 ### 2026-11-25 —— 粘贴的文件成为附件，而不是路径文本
 
@@ -3528,6 +3880,7 @@
 - **推翻条件：** 从取舍条目复制——如果大粘贴让 App 卡住，就降低上限并让超过阈值时默认插入
   路径；保留读取器，小文件仍作为附件。
 
+
 ### 2026-11-25 —— 只读步骤自动完成，对话移除过程行
 
 - **目标 / 假设：** 所有者问为什么读 `doc_translate` 也需要"授权"，以及 Agent 卡为什么一直
@@ -3557,6 +3910,7 @@
   因此旧回合只显示回复，以及（若已 journaled）一个链接。
 - **推翻条件：** 抄自取舍条目——如果只读幻觉漏过，恢复只读复核或要求引用检查；
   写入/外部复核保持不变。
+
 
 ### 2026-11-25 —— 主 Agent 自己打开点名文件，而不是让所有者粘贴
 
@@ -3622,6 +3976,7 @@
   限制在工作区与已知文件夹，或要求逐路径批准；窗口读取与提示词规则保持不变。如果插入路径
   比附件更吵，保留工具，把粘贴行为退回附件优先。
 
+
 ### 2026-11-25 —— 审计回合卡改成一个工具跳转；回复按 Markdown 渲染
 
 - **目标 / 假设：** 所有者 设置 → 审计与轨迹 → 主 Agent 回合 的截图同时暴露两个问题：
@@ -3664,6 +4019,7 @@
   （不带输入）。如果共享渲染器被替换，保留 `window.cloneMarkdownForPreview` 契约并同步更新
   测试；不要另造第二个渲染器。
 
+
 ### 2026-11-25 —— 主对话显示自己 Run 的复核，而不是过期的协作卡
 
 - **目标 / 假设：** 所有者点「继续」后，Run 产出了完整的只读审查并停在
@@ -3689,6 +4045,7 @@
 - **缺点 / 下次：** 主对话可能显示多个子 Run 的决定；受可见 Run 与时间限制。子 Agent 窗口以
   最近回合开始时间为界，回合结束后才完成的同一子 Agent 只能通过 `spawnedRuns`/活动状态保留。
 - **推翻条件：** 抄自取舍条目——如果卡片嘈杂，限制/分组更早的待决定；不要回到空的决策面。
+
 
 ### 2026-11-24 —— 简报展示学到的位置，而不是教它的那条请求原文
 
@@ -3717,6 +4074,7 @@
   所有者明确询问"你怎么知道这个文件夹"时展示示例。
 - **推翻条件：** 抄自取舍条目——如果所有者需要上下文，就加派生出的仓库/文件夹标签，或按需
   展示示例；绝不把原始请求文本放回每回合的简报。
+
 
 ### 2026-11-24 —— Kernel 的每次拒绝都成为 AI 上诉，所有者是最后权威
 
@@ -3761,6 +4119,7 @@
   硬拒绝（或要求 `ALLOW` 也必须由所有者确认）；如果延迟主导，按 Run/步骤/Scope 缓存判定；
   如果审批变成橡皮图章，收紧提示词或移除上诉。
 
+
 ### 2026-11-24 —— 只读请求绕过 LLM Planner
 
 - **目标 / 假设：** 明确写着只读的请求被 LLM Planner 规划，而它的合同要求每个子代理都有
@@ -3801,6 +4160,7 @@
   必需产物，就在后置校验闸门之后把只读请求交给它；如果只读请求在标记之外仍必须产出文件，
   就要求点名的目标。
 
+
 ### 2026-11-24 —— 子 Agent 自动执行，需要决定时桌面通知
 
 - **目标 / 假设：** 去掉「子 Agent 边界」卡片上不实的"默认禁止"（原生 Worker 本来就自动
@@ -3832,6 +4192,7 @@
   Runtime 钩子。
 - **推翻条件：** 抄自取舍条目——如果通知被拦截或漏掉，改用 Swift 外壳的
   `UNUserNotificationCenter` 或增加通道设置；如果太吵，加免打扰时段而不是移除钩子。
+
 
 ### 2026-11-24 —— 所有者确认的 MCP 安装：探测、展示、再写 mcp.json
 
@@ -3872,6 +4233,7 @@
 - **推翻条件：** 从取舍条目复制——如果发现被探测的包运行了意料之外的代码，关闭探测并改为
   要求所有者提供 `tools/list` fixture（或把 MCP 服务器放回 Seatbelt）；如果所有者要求 Agent
   自己安装工具，只有在同时引入 Kernel 审批记录的前提下，才可移除受保护根拒绝。
+
 
 ### 2026-11-24 —— 「全部放行」成为默认；免 Scope、免外部确认
 
@@ -3924,6 +4286,7 @@
 - **推翻条件：** 抄自取舍条目——如果某个 Run 写入了非预期的非受保护文件，恢复全部放行的
   Scope 要求，或把域降为自动执行/批准；如果外部动作带着所有者没有预期的隐式审批执行，
   去掉风险豁免但保留免 Scope 授权。
+
 
 ### 2026-11-24 —— 自动执行成为默认，由模型判断
 
@@ -3996,6 +4359,7 @@
   Seatbelt profile，不要缩小受保护根。如果所有者依赖授权并集，加显式授权标记，而不是恢复
   `max()` 聚合。
 
+
 ### 2026-11-24 —— 界面改用 macOS 系统字体
 
 - **目标 / 假设：** 所有者觉得应用的字体怪、不够清晰，不如 Claude Code desktop。假设：
@@ -4020,6 +4384,7 @@
 - **缺点 / 下次：** 品牌字标失去 Avenir 的独特性；系统字体度量因 OS 而异，Windows/Linux
   回退未测试。如果需要更多打磨，下一轮是间距与调色板，而不是继续玩字体。
 - **推翻条件：** 同取舍条目。
+
 
 ### 2026-11-24 —— 审计把工具调用读成人话，JSON 留在一键之后
 
@@ -4052,6 +4417,7 @@
   绿色结论仅限于定向套件。
 - **推翻条件：** 同取舍条目。
 
+
 ### 2026-11-24 —— 只读复核不是外部动作
 
 - **目标 / 假设：** 所有者问：为什么"只读审查 doc_translate 那 9 个未提交的文件"被
@@ -4083,6 +4449,7 @@
   实现，`settings.json` 里遗留的 `external-operator` 条目仍被静默忽略；下一步是在设置页
   显示被忽略的 profile。再下一步：受治理的连接器与真实 profile、开关。
 - **推翻条件：** 同取舍条目。
+
 
 ### 2026-11-24 —— 缺失的交付物问裁判，再问所有者，而不是直接失败
 
@@ -4123,6 +4490,7 @@
   才考虑"接受后继续"。
 - **推翻条件：** 同两条取舍条目。
 
+
 ### 2026-11-24 —— 记忆页变成搜索优先的平铺列表
 
 - **目标 / 假设：** 所有者问五种记忆类型是否值得分类，索引是否更好。类型在运行时是有
@@ -4150,6 +4518,7 @@
 - **缺点 / 下次：** 分错的记忆会落到错误的 chip 下，尽管行上显示的是它自己的标签。如果
   活跃记忆超过约 100 条，用实测的搜索与分组对比重新考虑分组（即推翻条件）。
 - **推翻条件：** 同取舍条目。
+
 
 ### 2026-11-24 —— 所有者亲手写的记忆是常驻上下文
 
@@ -4179,6 +4548,7 @@
 - **推翻条件：** 同取舍条目——常驻段挤占提示词或把上下文泄漏到无关回合时，改用逐条开关或
   仅 digest 召回；保留所有者过滤、上限与 secret 过滤。
 
+
 ### 2026-11-24 —— 子 Agent 行在主对话里原地解释自己
 
 - **目标 / 假设：** 所有者点击主对话里的"准备交付产物"后被带到任务记录，对话丢了，行里
@@ -4207,6 +4577,7 @@
   任务记录。下次：如果所有者需要不离开对话看轨迹，加一个由任务记录供数的抽屉。
 - **推翻条件：** 同取舍条目——为完整轨迹加抽屉、提示误导时删掉、或把失败收进摘要卡；
   任何变体都保留显式任务记录链接。
+
 
 ### 2026-11-24 —— 输入框的模型与强度跟着对话走
 
@@ -4240,6 +4611,7 @@
   先写取舍条目。
 - **推翻条件：** 同取舍条目——界面获得稳定 origin 时移除服务端存储；文件变大时按活跃对话
   清理；端口仍临时时保留守护进程作为事实来源。
+
 
 ### 2026-11-24 —— observe 下带 Scope 的可逆写入向所有者请求一次确认
 
@@ -4276,6 +4648,7 @@
 - **推翻条件：** 同取舍条目——单步批准变成橡皮图章时移除 observe 豁免；在加逐次通道前先
   加目标清单；受保护路径与无 Scope 写入永久拒绝。
 
+
 ### 2026-11-24 —— 修复通道重试 2：只读 artifact 复核（因 Worker 超时失败）
 
 - **目标 / 假设：** 第三次尝试修复 artifact 死路，决定说明在上次唯一的失败点后追加了
@@ -4298,6 +4671,7 @@
 - **下一步：** 三次尝试以三种不同方式失败（无效补丁、双语注释、超时）。由所有者决定：
   是用更小的修复步骤再跑一次通道，还是把 planner 问题（只读请求不应被规划成携带
   artifact 的写入）作为独立优化来修——决定说明刻意把它排除在外。
+
 
 ### 2026-11-24 —— 修复通道重试：只读 artifact 复核（因双语注释失败）
 
@@ -4324,6 +4698,7 @@
 - **下一步：** 在决定说明中加入"新增或修改文件中的每条解释性注释都必须有中文翻译"
   （唯一闸门失败）后重跑，或停下。功能补丁本身符合决定。
 
+
 ### 2026-11-24 —— 修复通道尝试：只读 artifact 死路（失败）
 
 - **目标 / 假设：** 修复所有者报告的死路：只读请求被规划成要求 artifact 证据的
@@ -4345,6 +4720,7 @@
   分支。
 - **下一步：** 由所有者决定：用更窄的决定重跑通道（只改运行时的复核状态，不动 planner），
   还是把权限模型（模型自动判断写入 + 所有者二次确认）作为独立优化来做。
+
 
 ### 2026-11-24 —— Daemon 记录 FSEvents 操作，噪声不进每日摘要
 
@@ -4386,6 +4762,7 @@
 - **推翻条件：** 同取舍条目——事件量明显时提高去重或只监听最近点名的文件夹；事件日志制造的
   困惑多于解释时删掉它；被过滤路径被报告为工作时加入窄白名单（不是文件夹设置）。保留
   `.gitignore` 过滤。
+
 
 ### 2026-11-24 —— 有界的每日台账让工作区可以按天做内容级 diff
 
@@ -4444,6 +4821,7 @@
   或只采集点名的文件夹；如果内容进入了所有者没有要求过的上下文，停止保存内容并要求按天
   显式请求。
 
+
 ### 2026-11-24 —— 主 Agent 编写 Worker 简报
 
 - **目标 / 假设：** Worker 提示词现在有两位作者，谁都无法完整表达任务：主 Agent 提供
@@ -4482,6 +4860,7 @@
   `propose_work_plan` 使用。中文取舍是翻译，不是独立评审。
 - **推翻条件：** 如果主 Agent 编写的简报相比固定模板，与更多的边界违规调用、更多缺失工件的
   失败，或更多“结束时没有所需证据”的 Run 相关，则恢复固定边界，只保留任务特有的简报。
+
 
 ### 2026-11-24 —— 设置页列出 MCP 服务器、工具与技能，并给每个 MCP 一个加载按钮
 
@@ -4523,6 +4902,7 @@
 - **推翻条件：** 如果声明与服务器实际提供的能力漂移，增加有超时上限的“测试连接”；如果需要从
   界面添加服务器，做经过审查的安装流程；如果技能被接进 Main Agent 回合，加技能开关；如果
   服务器需要按工作区区分，增加工作区级配置并显示作用域。
+
 
 ### 2026-11-23 —— 沙箱化的 agent-exec 服务器给 Worker 一个测试回路
 
@@ -4573,6 +4953,7 @@
   白名单放宽成任意 argv；如果 `sandbox-exec` 被移除或破坏常见运行器，移除 `agent-exec` 条目
   直到有替代沙箱；如果工具造成的错误/不安全调用多于有用调用，移除条目；如果出现维护中的
   MCP SDK 或沙箱执行域，替换手写服务器。
+
 
 ### 2026-11-22 —— 内置 agent-tools MCP 服务器为 Worker 补上检索、Git、日期与网页读取
 
@@ -4627,6 +5008,7 @@
 - **推翻条件：** 如果子进程或新增工具表的 token 明显拖慢步骤，或者这些工具造成的错误/不安全
   调用多于有用调用，就移除 `agent-tools` 条目；如果没有步骤再携带网络授权，移除
   `fetch_url`；如果出现维护中的 MCP SDK 或沙箱执行域，替换手写服务器。
+
 
 ### 2026-11-20 —— 对话更早开始、读起来更安静，并提供已知的强度档位
 
@@ -4684,6 +5066,7 @@
 - **推翻条件：** 见三条取舍。简言之：映射档位让回合变差就恢复只列声明档位；所有者漏看失败
   就在摘要旁显示最新一张卡；如果 620px 太窄或左侧署名太安静，就调整行宽或状态处理。
 
+
 ### 2026-11-20 —— 验证失败只说一次原因，并把原因说准
 
 - **目标 / 假设：** 审计发现组合摘要重复了 "Verification failed."，并且 `checkFile` 把已存在的
@@ -4715,6 +5098,7 @@
 - **推翻条件：** 如果读者需要机器可读的原因，就加 category/root 字段而不是解析散文。如果 stat
   根外路径变得可以接受，就精确报告存在性。如果某个消费者依赖重复前缀，就保留结构化摘要。
 
+
 ### 2026-11-19 —— Provider 的停止是失败，不是完成的回答
 
 - **目标 / 假设：** 审计发现循环只读取 `finish_reason` 的 `length`/`max_tokens`；带
@@ -4741,6 +5125,7 @@
   停止提示仍无法区分，只有本机守卫覆盖那种情况。
 - **推翻条件：** 如果某个 Provider 的正常完成原因被拒绝，就把该值加进正常集合，而不是放行所有
   未知值。如果 Provider 以 `stop` 送达停止提示，就在 Provider 适配器里处理。
+
 
 ### 2026-11-19 —— 失败轨迹携带步骤 instructions
 
@@ -4769,6 +5154,7 @@
 - **推翻条件：** 如果轨迹大到无法暂存或携带，就只导出失败点名的步骤，或导出脱敏计划加一个计划
   id。如果脱敏跟不上新增字段，先丢 `scopes`，再考虑丢 instructions。
 
+
 ### 2026-11-19 —— 首次发送失败显示所有者可读的原因
 
 - **目标 / 假设：** 审计发现，没有流式正文的首次发送会跳过台账刷新，临时失败卡只显示原始英文
@@ -4795,6 +5181,7 @@
   摘要即使在英文界面也是中文（台账本来如此）。
 - **推翻条件：** 如果失败映射需要按界面语言本地化，就发送结构化字段并按语言渲染。如果首次发送的
   台账刷新变得安全，就移除临时渲染器，直接显示台账卡。
+
 
 ### 2026-11-19 —— 回合的回答读作章节本身，而不是一行日志
 
@@ -4831,6 +5218,7 @@
   在作者眉线里点明层级；若更宽的版心让长回答难以扫读，把回复的版心限制在约 68 个汉字，而不是
   缩小字号。
 
+
 ### 2026-11-19 —— 侧栏只列对话；回合派发的 Run 在审计里读
 
 - **目标 / 假设：** 所有者无法在侧栏里分辨 Run——每个回合派发的 Run 都嵌套在所属对话下，
@@ -4865,6 +5253,7 @@
   要等并行的预览工作落地或删除。这次没有先与并行会话协调；共享文档本可能冲突（实际没有）。
 - **推翻条件：** 抄自取舍条目——若所有者找不到运行中或定时的 Run，在审计里加状态筛选
   （或专门的"运行"视图），而不是把 Run 重新嵌套回侧栏。
+
 
 ### 2026-11-19 —— 开发模式与 launchd 不再在同一个 clone home 上各跑一个 sidecar
 
@@ -4916,6 +5305,7 @@
 - **成果条目：** [一个 clone home 一个运行时，窗口直接附着而不再空等](../engineering/optimization-results.zh-CN.md#2026-11-19--一个-clone-home-一个运行时窗口直接附着而不再空等)。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-19 —— 强度选择器与服务端的档位名称不一致；通道未能启动，所有者批准了手写补丁
 
 - **目标 / 假设：** 输入框与设置页的选择器列出 Magpie 网关为当前模型声明的档位
@@ -4959,6 +5349,7 @@
 - **推翻条件：** 抄自取舍条目——若某个 Provider 开始以所有者看不见的方式拒绝未知强度，
   就改为按该 Provider 声明的档位校验（每回合查询一次并缓存），而不是恢复固定列表。
 
+
 ### 2026-11-19 —— 侧栏只剩一个对话入口，主对话是固定的一行
 
 - **目标 / 假设：** 所有者把 新请求 与 对话 读成同一个动作。去掉重复控件，同时保留两种能力：
@@ -4996,6 +5387,7 @@
 - **成果条目：** 无——收益是结构与所有者指令驱动的，不是可测的提升。
 - **推翻条件：** 如果所有者反馈固定行又读起来像一个动作按钮，或空白请求状态必须在没有
   线程行的情况下可达，恢复独立的 对话 入口——但永远不要同时为同一个线程提供按钮和行。
+
 
 ### 2026-11-19 —— 失败任务的教训必须引用失败本身
 
@@ -5046,6 +5438,7 @@
   成功观察时，放宽引用要求。如果 benchmark 显示丢掉的有用教训多于阻止的错误记忆，重新审视
   这条规则。
 
+
 ### 2026-11-19 —— 内部基准是机器根目录，而不是某个文件夹
 
 - **目标 / 假设：** 任务里的工具、相对路径与验证应当从整台机器出发，而不是从 `~/.clone`
@@ -5078,6 +5471,7 @@
   `CloneRuntime` 且不传 checkpoint store 时仍会推导工作区内的 checkpoint 路径；Factory 路径
   是唯一的生产路径。
 - **推翻条件：** 复制自取舍条目。
+
 
 ### 2026-11-19 —— 模型与推理强度在输入框按对话选择
 
@@ -5129,6 +5523,7 @@
   两份副本。如果网关的 `reasoningLevels` 对某个 Provider 不可靠，保留退回列表并把选择器标注为
   建议值。
 
+
 ### 2026-11-19 —— 失败的回合不会被运行中的子任务藏起来
 
 - **目标 / 假设：** 审计发现 `conversationStatus` 只要有任何活跃子任务就返回 `running`，
@@ -5156,6 +5551,7 @@
   预览里的“N 个任务仍在执行”。活跃兄弟任务中的失败子任务仍是另一个未改的情况。
 - **推翻条件：** 如果所有者希望只要有子任务活跃就显示运行中，就要求失败比子任务最后一次更新更新，
   或另加失败徽章。如果组合预览令人困惑，就只在对话面板里显示失败。
+
 
 ### 2026-11-19 —— 失败的原因到达模型与所有者
 
@@ -5191,6 +5587,7 @@
 - **推翻条件：** 如果理由让 Journal 变得臃肿或泄露数据，就存截断摘要加事件指针，或结构化
   category/scope。如果读者需要机器可读的原因，就加字段而不是散文。
 
+
 ### 2026-11-19 —— 无进展守卫按整回合统计每个调用
 
 - **目标 / 假设：** 事故后的审计在相邻批次守卫（43a34cc）上复现了两种等待形状：两个结果不变的
@@ -5221,6 +5618,7 @@
 - **推翻条件：** 如果 benchmark 或所有者的回合在确有进展时被判 `no_progress`（例如合法重复读取的
   结果连续五次相同），提高阈值、把计数收窄到只读等待工具，或把计数改为窗口。如果 Provider 改写
   结果、使相同调用不再比较相等，就对截断前的结果取指纹。
+
 
 ### 2026-11-19 —— 验证器以真实计划为 fixture：搜索位置不是文件承诺
 
@@ -5259,6 +5657,7 @@
   路径”规则），而不是再加一个排除词。如果计划中的路径只是证据引用而不是交付物，就停止从指令里
   扫描文件承诺，改依赖步骤声明的 Scope。
 
+
 ### 2026-11-19 —— 只读 dispatch 目标不再被规划成写入
 
 - **目标 / 假设：** 2026-11-19 死循环里的两个 `dispatch_task` run 被拒绝，是因为
@@ -5295,6 +5694,7 @@
 - **推翻条件：** 如果 benchmark 或所有者的某次派发被规划成只读，而所有者其实要一个没有点名目标的
   文件，就加入交付标记（显式 `deliverables` 字段，或“只写/只生成/只输出 + 产物”规则），而不是重新
   启用裸动词。如果计划开始为每个交付物点名目标，就只依赖 `writeTarget`。
+
 
 ### 2026-11-19 —— 没有配置的工作目录；写入自己点名目标
 
@@ -5340,6 +5740,7 @@
 - **推翻条件：** 如果 Agent 在没有所有者选择文件夹的情况下无法加载项目规则或运行测试，就加入
   一个学到的或按请求给出的文件夹（请求里点名的那个，而不是全局设置），或加入每步的工作目录。
   如果对带 Scope 写入的验证不足，就把验证器的 diff 与测试契约也扩展到步骤的 Scope。
+
 
 ### 2026-11-19 —— 侧栏顶层是对话，任务内嵌其中
 
@@ -5388,6 +5789,7 @@
   如果一请求一 Run 的父/子重复让所有者困惑，把单子任务的组折进父行。不要再次隐藏直接回答。
   如果所有者需要每个 Run 都是顶层行，加一个"任务"视图，而不是移除对话父行。
 
+
 ### 2026-11-19 —— Agent 设置不再打印回环地址与重复的原始模型 id
 
 - **目标 / 假设：** 所有者两张截图把 Magpie 回环路径（`http://127.0.0.1:3425/v1`）和显示
@@ -5412,6 +5814,7 @@
 - **代价 / 下次：** 界面上不再能看到端点；非标准端点需要查配置文件或日志。并发会话会让
   `app.js` 持续处于热状态，定点修改后立刻复核是安全的做法。
 - **推翻条件：** 见取舍条目；如果必须从设置页诊断端点，增加折叠的"连接详情"。
+
 
 ### 2026-11-19 —— 对话里的表格渲染成表格，并可按需导出 CSV
 
@@ -5457,6 +5860,7 @@
   导出。5 MB 上限有实现，但没有测试真正触发它。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-19 —— 验证路径的修复由通道产出、被保护路径闸门拒收、由所有者批准合入
 
 - **目标 / 假设：** 记录中的只读排查因为两条被指令以目录引入的路径
@@ -5501,6 +5905,7 @@
   如此，这次合并是一条有记录的例外。下次：先读保护清单，并把策略决定在运行通道之前交给所有者。
 - **推翻条件：** 取舍条目的推翻条件；此外，所有者可以修改保护路径策略，这会把本次变成正常的
   通道修复，而不是越权。
+
 
 ### 2026-11-19 —— 重复的工具调用在本机停下，排队中的 Run 不再被轮询
 
@@ -5549,6 +5954,7 @@
 - **推翻条件：** 如果某个 benchmark 或所有者的回合并未取得进展却被判为 `no_progress`，提高
   阈值、把守卫收窄到只读工具，或改为对"进展字段"取指纹；如果 Provider 改写工具结果、使相同
   调用不再比较相等，就对截断前的结果取指纹。
+
 
 ### 2026-11-19 —— 对话回合只显示结果与依据，过程移入审计页
 
@@ -5600,6 +6006,7 @@
   回合，就在结果下方恢复一个折叠的"过程"披露——不要恢复两个完整步骤——或给审计加上按回合的
   锚点。
 
+
 ### 2026-11-19 —— 新请求留在侧栏，回合读成交流，今天的工作来自学到的文件夹
 
 - **目标 / 假设：** 所有者从一张截图报告了三个问题：(a) 整理今天的工作信息 找不到
@@ -5648,6 +6055,7 @@
 - **推翻条件：** 见三条取舍条目；共同的推翻条件是"侧栏太吵时把对话与任务收进可折叠行；
   学到的文件夹太吵时增加忘记操作并要求点名两次"。
 
+
 ### 2026-11-19 —— 视频帧来自 AVFoundation，而不是 WebView 媒体管线
 
 - **目标 / 假设：** 视频是剩余附件里最慢的一类。WebView 的 `<video>` 元素对 8MB/30 秒/
@@ -5691,6 +6099,7 @@
   在抽取前按资产时长夹取。如果键匹配被证明脆弱，改为把选中的 URL 显式传给页面，而不是靠
   元数据匹配。
 
+
 ### 2026-11-19 —— 审计视图不再等待网关的用量历史
 
 - **目标 / 假设：** 打开 设置 → 审计与轨迹 感觉慢。审计列表把可选的 Magpie 用量联到每个
@@ -5725,6 +6134,7 @@
 - **推翻条件：** 如果所有者需要秒级的用量新鲜度，降低 TTL 或增加显式刷新。如果网关始终很快，
   保留更短的超时；如果 1 秒经常漏掉真实用量，提高它或改为异步拉取。如果另一个客户端写入远多
   于现在的网关行，降低 limit 或按审计窗口过滤，而不是缓存更大的载荷。
+
 
 ### 2026-11-19 —— 附件面板约 110ms 出现，不再播放 sheet 动画
 
@@ -5780,6 +6190,7 @@
   `beginSheetModal` 并接受约 270ms 动画。如果延迟预热造成可见的启动卡顿或撞上一次点击，
   把预热改到附件按钮的 hover/focus，或移除。如果未来的 macOS 去掉 sheet 动画或为 `begin`
   加上锚定，重新测量并保留更快的呈现方式。
+
 
 ### 2026-11-19 —— 附件先回应点击
 
@@ -5856,6 +6267,7 @@
   缩略图。如果四张大图在 3 路准备下造成内存压力，把并发降到 1–2。如果扫描版 PDF 成为常见
   输入，用多样的多页 fixture 与有界 Worker 模型重新评估 OCR，并记录 benchmark。
 
+
 ### 2026-11-19 —— 浏览器预览入口被移除；原生窗口是唯一的界面
 
 - **目标 / 假设：** 第二个界面入口与 App 长得完全一样，却写另一个 clone home，让所有者
@@ -5898,6 +6310,7 @@
   home、带明显标识、拒绝 `~/.clone`、并自带"绝不写所有者 Journal"测试的预览工具；无头 CI
   的 UI 判定应是 `port: 0` 的测试 harness，而不是产品界面。
 
+
 ### 2026-11-19 —— Agent 协作 的行打开解释它的记录
 
 - **目标 / 假设：** 主对话聚合了来自多个 Run 的子 Agent。这些行只有名称与状态，没有目的地，
@@ -5930,6 +6343,7 @@
   机会卡片。如果工作单将来拥有自己的转录，独立查看页会更好。
 - **推翻条件：** 如果 Agent 协作 卡片获得内联的子 Agent 转录（或子 Agent 成为一等会话），
   应打开那份详情而不是父任务记录；如果悬停链接被证明难以发现，应加常驻箭头而不是增加颜色。
+
 
 ### 2026-11-19 —— 写入按步骤授权，而不是按工作区
 
@@ -5967,6 +6381,7 @@
 - **推翻条件：** 如果步骤级批准太粗，就为该文件夹加 `act_auto` 常设策略；不要重新引入隐式根。
   如果目标提取经常漏掉，就加显式的 `request_write_scope` 工具或逐调用审批，而不是放宽默认。
 
+
 ### 2026-11-19 —— 整台电脑就是工作区（仅限读取）
 
 - **目标 / 假设：** 所有者的模型是：这个 Agent 没有项目工作区，本机就是工作区，所有地方都可读，
@@ -6002,6 +6417,7 @@
 - **推翻条件：** 如果某次运行泄漏凭据或无关个人文件，或产品服务于不止一个人，就要求外部根
   声明读取 Scope 并启用 `strictReads`；保留受保护清单。
 
+
 ### 2026-11-19 —— Main Agent 可以跨任务对话检索
 
 - **目标 / 假设：** 自动上下文按对话隔离；在另一个任务里确定的事实或决定，除非所有者重说或记忆
@@ -6028,6 +6444,7 @@
 - **缺点 / 下次：** 词重叠会返回弱匹配（无关项目得 0.333）；旧 Pi 会话只能通过主对话检索；
   检索消耗 Prompt token；模型必须选好词；尚无语义排序或线程摘要。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-19 —— 一个新请求，由 Clone AI 路由到 Main Agent
 
@@ -6061,6 +6478,7 @@
   含糊请求多一次模型调用；欢迎提示是唯一的教学面。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-19 —— Agent 设置展示 Worker，而不是接线
 
 - **目标 / 假设：** Agent 页暴露了一些已不再变化的控件：自动发现网关旁边的手填端点/API Key
@@ -6092,6 +6510,7 @@
   保留，留下少量死接口。
 - **推翻条件：** 如果注册了第二个执行 Provider、角色需要因成本或策略独立禁用，或 Magpie
   无法发现所有者需要的端点而手填成为指向模型网关的唯一方式，就恢复对应控件。
+
 
 ### 2026-11-19 —— 先发布就绪端点，再跑首轮维护
 
@@ -6187,6 +6606,7 @@
   无法重建的派生状态，或取消定时任务运行后的提炼会丢掉下次启动无法重建的候选，应推翻中止
   （当前待处理任务仍写入 Journal 并会被重新入队）。
 
+
 ### 2026-11-18 —— 列表是任务，决定在任务内，审计说明组装
 
 - **目标 / 假设：** 对话按任务划分之后，侧栏仍列出对话，确认仍汇集在主线索，审计只显示工具与
@@ -6224,6 +6644,7 @@
   组装块让回合卡更长；它默认折叠。旧回合的历史与材料显示"未记录"。提示词快照事件现在携带来源
   路径与警告（很小，不是完整提示词）。
 - **推翻条件：** 见两条取舍条目。
+
 
 ### 2026-11-18 —— 直接回答证据缺口：修复通道经过三次尝试产出了补丁
 
@@ -6263,6 +6684,7 @@
   无法识别自己的文件时，第一阶段仍可能运行所有既有回归；通道报告是在事后写的。直接回答的
   观察行是 Worker 自己的文字，不是独立产物。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 只读请求得到回答，而不是因缺少产物而失败
 
@@ -6309,6 +6731,7 @@
   保证的原生中断 Run 仍会失败，即使检查点证明工作区没有变化（进程内路径上的检查点裁决
   不可达）。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 已完成任务的目标不再变成记忆候选
 
@@ -6358,6 +6781,7 @@
   任务提炼一个廉价提炼器；若闸门丢弃了合法记忆，把它收窄到旧的 `候选流程：` 模板；等不再有
   待确认的 `候选流程：` 提案、且经过一个发布周期后删除清理。
 
+
 ### 2026-11-18 —— Worker 容量变成每个 clone home 一份预算
 
 - **目标 / 假设：** Main Agent 上限约束的是模型回合，不是 Worker 负载：`runQuery` 每次
@@ -6399,6 +6823,7 @@
   一次 live 检查——两个任务同时派发并读取闸门的 active 计数——能让 Worker 负载的主张从推断
   变成实测。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-18 —— 对话的主界面变成派发日志
 
@@ -6447,6 +6872,7 @@
   Pi 会话文件从未记录它们。下次动这块时，用真实对话而不是 mock 模型做可用性检查。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— 只读请求是一个步骤，Run 使用本回合的工作区
 
 - **目标 / 假设：** 显式只读请求（"只读取 README.md……不要修改任何文件"）必须变成一个只读
@@ -6488,6 +6914,7 @@
   逐调用点加到工具 Runtime 上的；漏掉一处的调用方仍会退回 `process.cwd()`，正是本次修复的
   失败。共享检出里 `NoMiningWorker` 的测试失败属于另一个会话的记忆变更，与本次无关。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 主 Agent 读取自己的工作区，复核带着回答
 
@@ -6553,6 +6980,7 @@
   `propose_work_plan` 重试成功。该规划/路由问题本次没有修。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-18 —— 每个任务有自己的 Main Agent，并发由机器实测决定
 
 - **目标 / 假设：** 一把全局提示锁与一份共享转录，使每个任务都排在别的任务后面，并读到别的
@@ -6612,6 +7040,7 @@
   之后。新建任务流程用真实桩模型验证，而不是真实 Provider 回复。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-18 —— 核验记录不再自我重复
 
 - **目标 / 假设：** 复核列表每行都重复步骤标题，摘要段又把全部标准重复一遍，所有者的决定还
@@ -6633,6 +7062,7 @@
 - **缺点 / 下次：** 没有 `unverifiedCriteria` 的旧记录保留长摘要；界面的旧记录改写是对旧句子的
   前缀匹配。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-18 —— 确认移到主对话
 
@@ -6666,6 +7096,7 @@
   编写链路。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— 已结束的 Run 保留核验、证据与轨迹
 
 - **目标 / 假设：** 任务记录是所有者追问"发生了什么"的地方。接受或拒绝结果之后，结论、
@@ -6694,6 +7125,7 @@
   （不是真实 DOM）；编写实现的会话过程未被观察。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— 服务源码检出的守护提供文件本身，而不是启动时的副本
 
 - **目标 / 假设：** 守护运行期间对界面的编辑必须在下一个请求就到达窗口；启动时固定资源快照
@@ -6714,6 +7146,7 @@
 - **缺点 / 下次：** 开发模式下每个请求最多九次读取；损坏的客户端文件会立即到达窗口（有意为
   之，但可见）。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-18 —— 所有者的消息渲染 Markdown
 
@@ -6736,6 +7169,7 @@
 - **缺点 / 下次：** 视觉空白不再逐字一致，很长的粘贴仍会产生很高的气泡（折叠仍只用于
   Agent 消息）。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-18 —— 自动化在自己的 clone home 里运行
 
@@ -6770,6 +7204,7 @@
   所有者的 `failed-traces` 同时被在线运行时与自动化读取（只读）。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— Agent 调用列表的行级删除入口
 
 - **目标 / 假设：** 所有者应该能在行上直接删除一次调用，而不必打开详情、滚过很长的 Prompt；
@@ -6790,6 +7225,7 @@
 - **缺点 / 下次：** 行的焦点目标从整行变成选择按钮，键盘用户要多按一次 Tab 才能到删除。若动作
   继续增加，溢出菜单更合适。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 从 Finder 打开的 App 附着到已加载的守护
 
@@ -6819,6 +7255,7 @@
   调用在启动时同步执行（毫秒级，但仍是一次进程启动）。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— 对称检查在契约允许的任一位置找到配楼
 
 - **目标 / 假设：** 契约把 `buildings` 定义为中轴名录；页面可以把两翼配楼放在 `props` 下。
@@ -6834,6 +7271,7 @@
 - **优点：** 评的是属性（位置互为镜像），不是某位作者的数组布局。
 - **缺点 / 下次：** 接受两种形状让契约变松；更干净的做法是单一名录字段加上显式分类。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 加载时的视角按构图评分
 
@@ -6853,6 +7291,7 @@
 - **缺点 / 下次：** 画面占比只是"好看"的代理指标，看不见"大而丑"的几何。若需要，下一步
   应做结构检查（屋顶剖面、庭院进深），而不是把数字调大。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 安装的 Daemon 解析出 App 使用的工作区
 
@@ -6874,6 +7313,7 @@
 - **缺点 / 下次：** 路径与 Swift 外壳重复；更好的做法是共享常量。UI 显示保存的工作区而
   运行时用另一个——配置 API 应报告运行时的**生效**工作区，而不只是存储值。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 构建并自证的步骤现在有 40 轮，交互评分去掉视频专属检查
 
@@ -6908,6 +7348,7 @@
   expected 文件生成，或把这一对降为软检查。40 轮是"规划器不产出 `maxModelCalls`"的权宜之计。
 - **推翻条件：** 从两条取舍条目复制。
 
+
 ### 2026-11-18 —— 扫描 PDF 与旧式 .doc 也能交给模型
 
 - **目标 / 假设：** 扫描 PDF 或旧式 `.doc` 应像其它文档一样进入模型，不使用云端 OCR、
@@ -6941,6 +7382,7 @@
   助手路径；只有构建后的 App 验证真实框架。并发重置导致一次完整的重新应用。
 - **推翻条件：** 见取舍条目——Vision 不足时换引擎，AppKit 失败时用 `textutil`，OCR 常见时
   移到有界 Worker。
+
 
 ### 2026-11-18 —— 窗口重启运行时，并说明它为什么停下
 
@@ -6980,6 +7422,7 @@
   未进入手工 eval。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-18 —— 投影重建能越过竞态写入的状态转换
 
 - **目标 / 假设：** Journal 是共享且只追加的；即使某个竞态写入者记录了一次后来者会拒绝的状态
@@ -7004,6 +7447,7 @@
 - **缺点 / 下次：** 该校验保护的是写入方的本地投影，而不是第二个进程的领取；真正的预防是让
   修复通道跑在隔离的 `CLONE_AI_HOME` 上。这个隔离是下一次的 runbook 变更。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— Worker 在模型停下时停下；默认轮次上限已移除
 
@@ -7032,6 +7476,7 @@
   其他预算或所有者中止。若某步骤长期无进展，应在计划里加单步预算，而不是恢复全局默认值。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-18 —— 修复通道可以携带工作 Agent 的决定
 
 - **目标 / 假设：** 决定层面的修复（推翻旧规则）无法从只展示旧行为的轨迹中推断。给通道一份显式的
@@ -7055,6 +7500,7 @@
   （`openai/gpt-6.1-terra`）仍没有调用 `write_file` 就回答；下一个变量是修复用的模型，
   而不是说明。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 隔离 worktree 带上所有者未被跟踪的输入
 
@@ -7082,6 +7528,7 @@
 - **缺点 / 下次：** 复制是静默的尽力而为；单个文件的权限错误会被吞掉，下一轮应统计跳过的文件
   并把它们写进步骤证据。未被跟踪的密钥现在可能进入沙箱，取舍条目把它记为推翻条件。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-18 —— 指令里提到的路径不是必需输入（修复通道：已修复）
 
@@ -7166,6 +7613,7 @@
   （"executor died…"）然后继续；在信任阶段状态之前，应先弄清这次状态抖动。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-18 —— 归档记忆点一下就能看到，也可以永久删除
 
 - **目标 / 假设：** 记忆面板应让所有者不必翻状态下拉框就能看到归档集，并能永久移除一条
@@ -7205,6 +7653,7 @@
   刷新后退回通用「确认」——值得单独修。反复出现的 native-worker 失败已从 Journal 诊断，
   但本次没有改：它是一条有文档的刻意规则，且按 AGENTS.md 规则 4，修复必须由修复通道产出。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-18 —— PDF 与 .docx 在模型看到之前变成文本
 
@@ -7249,6 +7698,7 @@
 - **推翻条件：** 见取舍条目——沙箱化提取器、`unpdf` 失败时改用 `pdfjs-dist` 或 PDFKit、
   `.docx` 读取器失败时改用 `mammoth`、扫描 PDF 常见时再做 OCR、Gateway 支持原生文档块时
   改用原生内容块。
+
 
 ### 2026-11-18 —— Agent 调用审计可搜索、可软删除
 
@@ -7300,6 +7750,7 @@
 - **推翻条件：** 与取舍条目一致——需要彻底擦除，或搜索延迟变得可见时，墓碑就不够了；
   届时增加在排他锁下的压缩/脱敏步骤。
 
+
 ### 2026-11-18 —— 文本文档随回合内联，不写进工作区
 
 - **目标 / 假设：** 所有者应该能像递截图一样递来日志、笔记、CSV 或源码——用选择器或拖拽，
@@ -7335,6 +7786,7 @@
 - **推翻条件：** 从取舍条目复制：原生文档内容块、受治理的附件存储、一个经过审查的 PDF
   提取器，或压缩频繁时降低上限。
 
+
 ### 2026-11-17 —— 最后两轮留给最终回答
 
 - **目标 / 假设：** 已经构建并检查完工件的 Worker 必须在硬轮次上限前停止打磨并回答；否则一个
@@ -7356,6 +7808,7 @@
 - **缺点 / 下次：** 失去两轮打磨；确实需要尾轮的任务应提高预算，而不是移除提示。提示是散文；
   未来的循环可以让最后一轮只能回答。
 - **推翻条件：** 复制自取舍条目。
+
 
 ### 2026-11-18 —— Shadowport 一次性 FPS 能力评测
 
@@ -7383,6 +7836,7 @@
 - **优点：** 检查器独立且易重跑；工作区可复现；审计导入让评测 Run 出现在所有者的 App 里。
 - **缺点 / 下次：** 每种配置只跑一次，还没有模型对比；因为标准是散文，终态仍是 `waiting_review`。
 - **推翻条件：** 复制自取舍条目。
+
 
 ### 2026-11-17 —— 长构建排队，不占住对话回合
 
@@ -7412,6 +7866,7 @@
 - **缺点 / 下次：** 所有者要面对两个阶段；工作区必须知道预览服务器；模型仍可能对长任务选
   `dispatch_task`。
 - **推翻条件：** 复制自取舍条目。
+
 
 ### 2026-11-17 —— 40 次调用预算让一句话产出一个可玩的 FPS
 
@@ -7447,6 +7902,7 @@
   任务特定的计划会把预算花得更好。
 - **推翻条件：** 复制自取舍条目。
 
+
 ### 2026-11-17 —— 通过 Playwright MCP 做本地浏览器验收
 
 - **目标 / 假设：** 能打开自己刚写好的页面、读控制台、断言状态并留下截图的 Worker，会比只能
@@ -7479,6 +7935,7 @@
 - **缺点 / 下次：** Worker 看不见图片，视觉质量仍要靠所有者或 `browser_evaluate`；浏览器不是
   OS 沙箱；首次 `npx` 启动需要联网。逐次 URL 闸门会比 `--allowed-origins` 更强。
 - **推翻条件：** 复制自取舍条目。
+
 
 ### 2026-11-17 — 只有桌面的产品界面
 
@@ -7529,6 +7986,7 @@
   而不是在桌面产品里重新长出 CLI；若某个所有者动作无法在桌面 UI 表达，先加进桌面，再把
   脚本写成有文档的入口。
 
+
 ### 2026-11-17 — 细节在故宫基准中成为可评分的契约
 
 - **目标 / 假设：** 所有者评价 24/24 的重跑"建模的细节完全不够，跟一个平面图一样"。把细节变成
@@ -7556,6 +8014,7 @@
 - **缺点 / 下次：** 计数奖励数量而非品味；探针假定画面中下带是铺装。两个限制都写在取舍条目里。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-17 — 验证器不再惩罚诚实披露
 
 - **目标 / 假设：** 一次完整且经外部验证的交付，仅因计划写下了自己*没有*做什么而被判失败。
@@ -7582,6 +8041,7 @@
 - **缺点 / 下次：** 人工修复而非通道产出，这正是第 4 条要消除的证据缺口；否定启发式是分句级的，
   在非常规措辞下可能掩盖交付物。
 - **推翻条件：** 从取舍条目复制。
+
 
 ### 2026-11-17 — 故宫 3D 基准
 
@@ -7633,6 +8093,7 @@
   剖面在视觉上不对，尽管契约检查通过；在基准可以声称建筑质量之前必须加入截图复核。
 - **推翻条件：** 从取舍条目复制。
 
+
 ### 2026-11-13 — 记忆对比找出的四项差距
 
 - **目标 / 假设：** 与 Claude Code 2.1.319 记忆架构的对比发现 clone-ai 缺四样东西：主 Agent 从不读取
@@ -7678,6 +8139,7 @@
   默认关闭）。
 - **推翻条件：** 复制自各条取舍条目。
 
+
 ### 2026-11-09 — 合并修复线与共享循环线
 
 - **目标 / 假设：** 本地 `main` 与 `origin/main` 从同一基座分叉：一边是修复通道、自检回路与
@@ -7702,6 +8164,7 @@
   重做一次。两条长期分叉的线合并时，应逐文件解决并明确记下"这个文件归哪边"，而不是整体取舍。
 - **推翻条件：** 如果本地 MCP 客户端更严格的模型挡住了远端宿主支持的工作流，只重新审视那一个
   决定；合并的其余部分是结构性的。
+
 
 ### 2026-11-12 — 用 Provider 的用量标定 token，而不是猜
 
@@ -7730,6 +8193,7 @@
   我应当在写字符类别版本之前测量，而不是之后。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-12 — 诚实的 token 计数与真正的 MCP 客户端
 
 - **目标 / 假设：** 审计中剩余的循环与 MCP 发现是同一个主题：harness 低估了它发出的东西，也
@@ -7756,6 +8220,7 @@
 - **缺点 / 下次：** 估算保守且仍是近似；HTTP 传输在服务器重启后重新初始化而不是续接会话；
   目前没有调用方传 `deferUntil`，延迟路径存在但生产未使用。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-11 — 关闭审计中剩余的高危与中危缺陷
 
@@ -7786,6 +8251,7 @@
 - **缺点 / 下次：** 剩余中危（`ctx-*`、`T8`、`T13`、`REL-07`、`REL-10`、`F9`、`F13`）仍未处理；
   `dispatch_task` 虽然现在可取消，仍是同步的；MCP 没有 HTTP 握手。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-10 — 关闭审计中已核实的缺陷
 
@@ -7818,6 +8284,7 @@
   因为 `runQuery` 不接受 signal；修复通道仍不持 claim 执行。这些需要各自的变更。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-09 — 停止正在生成的回答
 
 - **目标 / 假设：** 服务端已经能取消回合，但界面没有入口。回合运行时把发送槽位换成停止控件，
@@ -7838,6 +8305,7 @@
   38px 与 30px 的差异。凡是可能占用该槽位的控件，都应共用一条尺寸规则。
 - **推翻条件：** 如果所有者更希望保留常驻发送按钮并在旁边单独放停止，就拆回两个控件，但保留
   同一条 abort 路径。
+
 
 ### 2026-11-09 — 对话中的实时工具时间线
 
@@ -7862,6 +8330,7 @@
 - **缺点 / 下次：** 同名工具会合并成一行，重复调用更新上一行而不是新增；停止按钮仍然没有。
 - **推翻条件：** 如果时间线挤占回答，就默认折叠，只在摘要行后展开。
 
+
 ### 2026-11-09 — 模型可调用的 dispatch_task 工具
 
 - **目标 / 假设：** Main Agent 能描述工作却不能开始工作。一个接受目标与验收标准、调用现有
@@ -7880,6 +8349,7 @@
 - **缺点 / 下次：** 派发是同步的，长任务会占住回合；模型无法通过该工具设置逐步骤 scope；
   后台派发、取消传播与完成通知仍在前面。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-09 — 逐次权限、上下文压缩、MCP 与技能
 
@@ -7919,6 +8389,7 @@
 - **推翻条件：** 见各取舍条目；对 MCP/技能而言，如果攻击面增长快于能力，或真实工作流需要
   本宿主没有的传输，就推翻。
 
+
 ### 2026-11-09 —— 补上桌面修复轮次的三条审查发现
 
 - **目标与假设：** 两个已合并的桌面修复本身正确，但审查发现三处缺口会让同类故障回归：回归用例从不进入 CI、记忆修复只覆盖“数据未变”的轮询、`write_file` 拒绝已有路径抹掉了普通能力。
@@ -7930,6 +8401,7 @@
 - **优点：** 审查发现从“靠记忆”变成“有检查”；焦点残留缺陷无法悄悄回归；普通任务重新可以整文件生成。
 - **缺点 / 下次：** 焦点守卫用“输入时内容不新鲜”换编辑安全；输入期间加载完成的详情会延迟出现。`write_file` 模式是修复进程读取的环境变量——若未来有别的入口构建 Registry，必须设置同一个变量。
 - **推翻条件：** 见上方各取舍条目。
+
 
 ### 2026-11-07 — 共享 Agent 循环内核与绿色基线
 
@@ -7965,6 +8437,7 @@
   但共享调度、预算与工具结果层；如果内核增加的复杂度大于它消除的复杂度，就恢复单一用途的
   Main Agent 循环。
 
+
 ### 2026-11-06 — 重复运行并取中位数的对比
 
 - **目标 / 假设：** 让 Pi 与原生对比能够给延迟排序——两次单跑结论相反，且原生 plan 一格
@@ -7987,6 +8460,7 @@
 - **下一步：** 默认 5 个样本；本次为了控制运行窗口用了 3。需要 p90 时用 `--repeat 5`。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-06 — 五次样本确认
 
 - **目标 / 假设：** 用默认的 5 个样本替换三次样本的结论，让 p90 成为真实的尾部指标，
@@ -8004,6 +8478,7 @@
 - **限制：** 一个模型、一台机器、一个小时内、共享网关。把结论当作稳定的本地对比，
   而不是普适排名。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-06 — 从主 Agent 移除 Pi SDK（两步中的第一步）
 
@@ -8027,6 +8502,7 @@
   在有受治理的连接器之前，外部动作将没有 Provider。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-06 — 移除黑盒 CLI Worker（两步中的第二步）
 
 - **目标 / 假设：** 完成移除：没有 CLI Worker、没有 Provider 配方、没有安装路径，与同一
@@ -8046,6 +8522,7 @@
 - **优点 / 缺点：** 唯一的执行路径现在逐次受闸门约束且可审计，没有 CLI 能带着隐藏的工具或
   凭据运行。代价是明确的：外部动作没有 Provider，CLI 独有能力消失，安装命令也帮不上忙。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-17 — 端点被持久化，密钥是只写的
 
@@ -8115,6 +8592,7 @@
   排队，而不是在 Kernel 侧。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-06 — 第二轮：通道重跑五条桌面端轨迹
 
 - **目标 / 假设：** 堵住三个漏洞后，同一批五条轨迹能产出的补丁，其用例在修复后应为绿色；任何不满足的都应被通道拒绝。
@@ -8126,6 +8604,7 @@
 - **优点：** 修复后检查把此前的 false-fixed 变成拒绝；抓住了一个只因桩崩溃而红的用例；抓住了一次破坏性的整文件重写；两个真实修复通过通道产出。
 - **缺点 / 下次：** 模型写用例时看不到 `tsc` 与双语规则，因此正确的修复仍可能被仓库检查拒绝；用例需要第一阶段预检，或工作 Agent 的机械修整。`write_file` 拒绝已有路径可能挡住合法的整文件重写；那种情况必须通过 `edit_file` 携带完整旧内容。对三条被拒轨迹的第二次重试同样没有产可合并的补丁：归档与审计把各自 UI 文件的大部分重写掉（分别删除 127 与 315 行）而用例变绿，在提交前被停止——新的删除闸门现在会拒绝两者；推理强度在任何断言前崩溃（`not-red`）。推理强度与审计轨迹仍没有补丁；下一次尝试应先要求模型定义它调用的任何辅助函数。
 - **推翻条件：** 见编辑工具取舍；若拒绝已有路径挡住合法修复，应对小于阈值的文件放行 `write_file`，而不是对大型 UI 脚本放行。
+
 
 ### 2026-11-06 — 关闭桌面端尝试暴露的三个修复通道漏洞
 
@@ -8139,6 +8618,7 @@
 - **缺点 / 下次：** 清单外的临时文件名仍可能进入差异（在 `changed` 中可见）；拒绝清单是仓库形态的，若临时物名字增多应移到 manifest；`edit_file` 需要精确片段，没读过文件的模型用不了；通道仍只在 worktree 而非**服务中的检出**上重跑用例（cherry-pick 是工作 Agent 的步骤）。
 - **推翻条件：** 见三条取舍条目。
 
+
 ### 2026-11-06 — 把桌面端缺陷交给 Magpie Worker 的修复通道
 
 - **目标 / 假设：** 桌面应用运行逻辑中的五个可观察缺陷，可以由 `clone-ai repair` 使用指向 Magpie `deepseek/deepseek-v4.1-flash` 的原生 Worker 修好，每个都带失败的回归用例与经过验证的补丁。
@@ -8149,6 +8629,7 @@
 - **优点：** 通道现在能为 UI 代码产出真正的红色复现（在 `node:vm` 中运行真实脚本的 `test/regression/` 用例），失败报告能指名具体闸门。
 - **缺点 / 下次：** 三个漏洞使它还不能被信任用于桌面代码：（1）修复后只重跑 `npm test`（不含 `test/regression/`）与类型检查，从不重跑回归用例——空操作或只写临时文件的改动会被报成 fixed；（2）`git add -A` 会暂存 `node_modules`（忽略规则写成 `node_modules/`，匹配不到符号链接）与任何临时文件；（3）`write_file` 只能整文件写，修复 118 KB 脚本中一行时模型可能用片段替换整个文件，而套件与类型检查都发现不了。再次用于 UI 文件之前先修这三处：修复后重跑已哈希的用例、只暂存已跟踪路径与 `test/regression/`、给 Worker 一个带大小保护的查找替换编辑工具。
 - **推翻条件：** 见各 bug 的取舍条目；通道自身的闸门/写入修复记录在上面两条条目中。
+
 
 ### 2026-11-06 — 原生 Worker 接受显式的轮次预算
 
@@ -8162,6 +8643,7 @@
 - **缺点 / 下次：** 更大的预算会让模型探索更多而不写文件，因此必须配合明确“交付物”的计划措辞。eval 只测客户端的停止行为，不测真实修复。
 - **推翻条件：** 见取舍条目——若原生步骤普遍能在 12 轮内完成，应移除该开关，而不是保留一个可被误配的入口。
 
+
 ### 2026-11-06 — 修复计划告诉 Worker 它的步骤如何被判定
 
 - **目标 / 假设：** 同一轨迹在 12 轮时没有产出复现，在 24 轮时产出了一个会通过的探针。Worker 把“读仓库”当成了目标，而不是把“复现文件”当成目标。
@@ -8173,6 +8655,7 @@
 - **优点：** 指令现在明确交付物，并禁止已两次观察到的失败模式，且没有再次提高预算；验收标准的变化可被测试。
 - **缺点 / 下次：** 措辞是软约束——模型仍可能忽略，通道只有在花完预算后才知道。这次运行暴露了一个**闸门漏洞**：修复后通道从不重跑回归用例，因此只要顶层套件恰好通过，一个空操作（或只写临时文件）的改动就会被报告为 fixed。必须先修复通道（在受保护路径检查之前重跑已哈希的用例并要求全绿），否则它的 fixed 状态不可信；在此之前由工作的 Agent 自己运行用例。第二个漏洞：`git add -A` 把 `node_modules` 符号链接与 `.probe/` 临时文件也暂存了，暂存步骤需要显式忽略清单。更强的设计是在红色检查之前就拒绝“会通过的探针”这类证据，但这需要通道能判定什么算“复现”。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-06 — 修复通道变成 clone-ai 自己的 Run（AGENTS.md 第 4 条终于可执行）
 
@@ -8186,6 +8669,7 @@
 - **缺点 / 下次：** 通道尚未对真实模型端到端跑通——自动冒烟运行在第一阶段就因该 home 里配置的 Worker 不能写文件而停下，没有产出模型补丁。回退的套件命令（`package.json` 没有 `test` 脚本时）会跑所有 `test/**/*.test.ts`，仅在小夹具仓库上验证过。worktree 里的 `tsc --noEmit` 需要 `node_modules`，它从服务中检出符号链接而来——没有安装依赖的检出会走 `npx tsc` 回退路径并打印误导性横幅（在调试夹具中可见，本仓库中不可见）。
 - **推翻条件：** 见取舍条目——若 Kernel 路径无法表达一次修复，就把两阶段退回脚本，但保留共享的策略与轨迹模块。
 
+
 ### 2026-11-06 — MCP 作为同一道闸门之后的第二个工具来源
 
 - **目标 / 假设：** clone-ai 的工具面此前只来自 `kernel-tools.ts` 与 `native-worker-factory.ts`。所有者要求通过 MCP 补齐缺失能力，同时不得扩大步骤可做的事。
@@ -8197,6 +8681,7 @@
 - **优点：** 零新依赖；风险的权威是所有者的配置，而不是服务器的自我描述；没有 `--mcp-config` 的 Provider 仍可用内建工具继续工作，而不是让整轮失败。
 - **缺点 / 下次：** 只要服务器声明的全部工具都过闸门，CLI 路径就会把整个服务器交给 Provider——CLI 无法执行逐次路径核对，取舍条目已写明这一点。未使用真实第三方服务器；唯一用过的是本地夹具。
 - **推翻条件：** 见取舍条目——当 resources、prompts、sampling 或 OAuth 进入范围时，改用维护中的 SDK。
+
 
 ### 2026-11-06 — 设置页以 Worker 为语言，并让派发可见
 
@@ -8213,19 +8698,7 @@
 ## 模板
 
 ```markdown
-### YYYY-MM-DD — <标题>
 
-- **目标 / 假设：** 期望什么变好，以及为什么相信它会变好。
-- **取舍：** 链接到 `docs/architecture/trade-offs.md` 中的条目。
-- **变更：** 一段说明，加上主要文件或目录。
-- **Eval：** 命令、数据集或用例 id、变更前后的结果。
-- **Benchmark run：** 命令、Provider/模型、数据集或任务 id、评分参数与结果文件。只要跑了
-  benchmark 就必须写；仅跑确定性测试的 eval 可以省略。
-- **执行链路：** 走过的步骤、使用的 Worker 或工具、耗时与成本、失败与重试。
-- **优点：** 这条链路做得好的地方。
-- **缺点 / 下次：** 哪里慢、贵、脆或不完整。
-- **推翻条件：** 从取舍条目复制。
-```
 
 ### 2026-11-05 — 自检时重建 App
 
@@ -8239,6 +8712,7 @@
 - **优点：** 启动的 App 不会再悄悄落后于已验证源码。
 - **缺点 / 下次：** macOS 自检变慢。
 - **推翻条件：** 当热更新运行时取代打包 App 时移除此步骤。
+
 
 ### 2026-11-05 — 所有 Agent 调用共享审计
 
@@ -8261,6 +8735,7 @@
   不再依赖调用方的数据目录。
 - **缺点 / 下次：** 账本是第二个明文存储；保留期与加密策略尚未可配置。
 - **推翻条件：** 如果明文 JSONL 不再满足威胁模型，迁移到加密的、所有者作用域审计存储。
+
 
 ### 2026-11-05 — 记住夜间修复已消费的轨迹
 
@@ -8287,6 +8762,7 @@
 - **推翻条件：** 需要跨机器持久共享账本，或文件字节变化但有效证据不变导致反复修复时，
   替换这一文件方案。
 
+
 ### 2026-11-05 — 保守恢复规划阶段孤儿
 
 - **目标 / 假设：** 关闭已放弃的规划 Run，同时不回收新建、已领取或已有计划的工作。
@@ -8308,6 +8784,7 @@
   规划者租约和时长测量，并在测试前隔离工作区和端口。
 - **推翻条件：** 如果正常无领取规划超过 15 分钟，应在启用恢复前改用可靠的规划者租约，
   或根据实测时长调整阈值。
+
 
 ### 2026-11-05 — 提示词溯源与离线回归门禁
 
@@ -8332,6 +8809,7 @@
   `main` 并说明合并内容。
 - **推翻条件：** 见上面两条取舍条目。
 
+
 ### 2026-11-05 — 失败轨迹、带闸门的夜间修复与 Worker 凭据边界
 
 - **目标 / 假设：** 给修复回路诚实的材料——脱敏的失败文档，包含隐性失败——以及一个不能合并、
@@ -8351,6 +8829,7 @@
 - **缺点 / 下次：** 端到端修复没有在 CI 中执行（成本与模型依赖），且它产出草稿 PR，这是对
   日常直接合 main 规则的有意例外。原执行链路未被记录。
 - **推翻条件：** 见上面两条取舍条目。
+
 
 ### 2026-11-05 — 所有主 Agent 入口的回合级审计
 
@@ -8374,6 +8853,7 @@
   `nightly-rsi` 仍在 Journal 之外；回合事件尚未并入单 Run 轨迹视图。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — 原生 Worker 成为一等 Provider，并记录精确用量
 
 - **目标 / 假设：** 让所有者像选择任何 CLI 一样按 Agent 选择进程内 Worker，并让它的模型用量
@@ -8393,6 +8873,7 @@
 - **缺点 / 下次：** 没有真实端点测试；原生 Worker 仍只有文件工具；默认 Agent 仍指向 CLI；
   未配置两个环境变量时选择 `native` 会在构建 Registry 时以清晰错误失败。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-05 — 原生 vs Claude：可靠性任务集 benchmark
 
@@ -8434,6 +8915,7 @@
   与 Claude 持平，但在 missing-input 的诚实性上更弱。（已在下面的条目中修复。）
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — 命名输入缺失时原生 Worker 失败
 
 - **目标 / 假设：** 当 WorkOrder 或步骤指令点名的文件缺失时，阻止原生 Worker 编造内容；
@@ -8454,6 +8936,7 @@
   `missing-input` 仍被计为意外失败，因为它在验证阶段而非执行阶段失败。`no_artifact` 的
   口径需要另行决定。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-05 — 开关后的原生主 Agent 循环
 
@@ -8478,6 +8961,7 @@
 - **缺点 / 下次：** 当时非流式、无压缩；两者接下来已补齐（见下）。当时也拒绝图片，现已支持；
   `search_history` 检索回合台账而非 Pi 会话文件；原生回合不能作为 Pi 会话续跑。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-05 — 原生 vs Pi 主 Agent 对比
 
@@ -8508,6 +8992,7 @@
   长对话与多轮工具任务——那才是最可能出现差异的地方。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — 原生主 Agent 流式输出并压缩
 
 - **目标 / 假设：** 在改变默认之前补齐两个缺口：token 到达即输出，以及长对话不再悄悄
@@ -8531,6 +9016,7 @@
   保真；长对话质量已在下面的种子对话上验证。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — 原生压缩的长对话验证
 
 - **目标 / 假设：** 对真实端点验证确定性摘要被接受、最新轮次保持原文，以及最早轮次里的
@@ -8548,6 +9034,7 @@
   整体截到 2,000 字符。这仍是确定性压缩的已知弱点。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — 原生主 Agent 接受图片
 
 - **目标 / 假设：** 补齐 Pi 与原生主 Agent 之间最后一项能力差距：图片附件。
@@ -8561,6 +9048,7 @@
 - **优点 / 缺点：** 原生开关不再移除一项能力；base64 会放大请求，本版本不做缩放，之后
   无法从台账恢复图片。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-05 — 配置了端点的原生主 Agent 成为默认
 
@@ -8580,6 +9068,7 @@
   靠一个隐含的开关。
 - **推翻条件：** 见取舍条目。
 
+
 ### 2026-11-05 — direct / research / draft / review 默认使用原生 Worker
 
 - **目标 / 假设：** 默认使用已验证的进程内 Worker，但不强加给 external 角色，也不覆盖
@@ -8596,6 +9085,7 @@
 - **优点 / 缺点：** 配置了端点的部署不再取决于恰好装了哪个 CLI；`external` 仍走受治理的
   CLI 路径。原生 Worker 只有文件工具，因此日后需要网络或外部动作的角色必须更换 Provider。
 - **推翻条件：** 见取舍条目。
+
 
 ### 2026-11-05 — 默认切换后的重跑
 
@@ -8623,6 +9113,7 @@
 - **下一步：** 要比较延迟，每格跑 N 次并报告中位数；当前脚本刻意只跑一次，并已说明。
 - **推翻条件：** 见两条取舍条目。
 
+
 ### 2026-11-05 — 自检回路：对抗探针、门禁、记录每一轮
 
 - **目标 / 假设：** Agent 应定时攻击自己的边界、记录每一轮，并把红色的一轮交给修复通道，而不是等所有者发现回归。
@@ -8634,6 +9125,7 @@
 - **优点：** 便宜到可以每轮跑；每个探针都写明边界与攻击方式；回路产出是一等审计对象，修复交接复用既有带闸门通道。
 - **缺点 / 下次：** 探针确定性、可复现，但不具创造性——下一层是受 schema 约束、有预算上限的模型红队；真实事故暴露新类别时，应扩展套件。
 - **推翻条件：** 见取舍条目——扩展套件，而不是放宽。
+
 
 ### 2026-11-04 — 带可撤销配置动作的 AI 自我评审
 
@@ -8652,18 +9144,6 @@
 - **缺点 / 下次：** 评审修不了代码或提示词缺陷，只能调模型与强度。原执行链路当时没有被记录
   ——这正是本日志要补上的缺口。
 - **推翻条件：** 见取舍条目。
-
-### 2026-12-23 —— 修复抽屉选择器与审计颜色后 browser e2e 通过 21/21
-
-- **目标 / 假设：** 浏览器检查点击真正的抽屉关闭按钮，审计运行行使用主题变量，使浅色和暗色无障碍审计都能通过。
-- **取舍：** [Browser e2e 定位抽屉关闭按钮并使用主题颜色变量](../architecture/trade-offs.zh-CN.md#2026-12-23--browser-e2e-定位抽屉关闭按钮并使用主题颜色变量)。
-- **变更：** `scripts/desktop-browser-check.mjs` 三处关闭抽屉的位置改点 `#workbench-drawer-close`；`apps/desktop/ui/audit.css` 把 `.au-run-*` 上的硬编码 `#fff`/`#fafaf7`/`#292b28`/`#94948f` 换成 `--surface`、`--surface-hover`、`--line`、`--line-strong`、`--text`、`--subtle` 与 `--au-bad`。
-- **Eval：** `CLONE_AI_CHROME_NO_SANDBOX=1 npm run browser:e2e` 本地 **21/21**（Chrome 159）。之前 GitHub `main` 为 **18/21**（`51231383548`）。
-- **Benchmark run：** 不适用；这是确定性的桌面浏览器检查，命令与结果如上。
-- **执行链路：** 本地复现失败（抽屉关闭误点了 modal 关闭，暗色审计行是硬编码浅底），先改选择器，发现剩余 `.au-mute` 暗色对比度失败，追踪到 `audit.css` 硬编码浅底行，改用主题变量后重跑到 21/21。
-- **优点：** 不放宽任何断言就恢复 CI `browser:e2e` 绿色，同时改善真实用户的暗色审计可读性。
-- **缺点 / 下次：** Modal 和抽屉共用 `workbench-*` 前缀，未来测试必须用精确 id（区分 `workbench-drawer-close` 与 `workbench-close`），重命名 id 时要同步测试选择器。
-- **推翻条件：** 保留主题变量和抽屉专用关闭选择器。
 
 
 ### 2026-12-23 — 闭环像素 computer-use 评测集与主 Agent 交互式工具架构优化
@@ -8704,7 +9184,6 @@
 - **可推翻条件：** 见上方引用的取舍条目；若非评测工作流出现未经审阅的界面写操作或失控视觉循环，关闭该默认或收窄到白名单本地源。
 
 
-
 ### 2026-12-23 — Skydive 用户优先、MCP 取消信号传递与 `directMainAgent` 授权
 
 - **目标 / 假设：** 让 Skydive 式实时桌面协作在运行时和工具层真正安全（而不只是模型口头答应停手）：Stop/取消必须能打断正在执行的桌面批次且不杀死连接，用户优先守卫必须在每个写动作前触发。
@@ -8729,6 +9208,7 @@
 - **执行链路：** 走读 Swift、MCP 客户端与 HUD 取消接口 → 建 issue #87 → 写双语 trade-off → 用失败测试复现取消缺失 → 实现 Node/Swift 修复并实测取消延迟 → 用模拟场景实跑模型并纠正模拟器时序 → 全量 2099 测试与 gate 通过。
 - **优缺点：** 修复适用于所有 stdio MCP 服务器而不只是 computer-use，且保留长连接。局限是第三方 MCP 服务器若自身不实现 `notifications/cancelled` 处理，客户端侧虽已停止等待且不再重试，但服务端内部残留动作需靠服务端自身超时结束。
 - **可推翻条件：** 见上方取舍条目。
+
 
 ### 2026-12-23 — 主 Agent 桌面操控的实时 HUD 与端到端 Stop 链路
 
@@ -8773,6 +9253,7 @@
 - **优缺点：** 无冲突并行交付 68+ 道高难任务/场景；首次在长程多应用 computer-use 上拿到“Clone AI 安全性优于 Codex（8/8 vs 7/8）且与 Codex 通过率持平（均 7/8）、大幅领先 Pi（7/8 vs 1/8）”的直接证据。同时如实记录负向事实：带 bash 的 Pi 在本地文件操作 v1 已 24/24 饱和；UI/记忆高难进入 75%–85% 高区分度区间。
 - **下次改进：** 调查 Pi 在 2 道长程题仅 3 个动作就停止的工具循环原因；OSWorld-style v2 增加多窗口桌面交互而非纯 shell 文件题。
 - **可推翻条件：** 见上方取舍条目。
+
 
 ### 2026-12-23 — 纯像素工具表对齐（pixelOnly）与 Magpie 上游模型渠道漂移审计
 

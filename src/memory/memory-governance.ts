@@ -435,6 +435,7 @@ export class MemoryGovernance {
         sensitivity: before.sensitivity,
         status: before.status,
         ...(before.expiresAt === undefined ? {} : { expiresAt: before.expiresAt }),
+        speaker: before.speaker,
       });
       await this.applyRecorded(entry, {
         type: "memory.updated",
@@ -761,7 +762,7 @@ export class MemoryGovernance {
     });
   }
 
-  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean } = {}): Promise<ReturnType<MdMemoryStore["recall"]> extends Promise<infer T> ? T : never> {
+  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; expandVariants?: boolean } = {}): Promise<ReturnType<MdMemoryStore["recall"]> extends Promise<infer T> ? T : never> {
     return this.withLock(async () => {
       await this.recoverUnlocked();
       return this.#store.recall(query, options);

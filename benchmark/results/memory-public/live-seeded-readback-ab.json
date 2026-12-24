@@ -1,0 +1,1563 @@
+{
+  "command": "node --experimental-strip-types benchmark/memory-public/live/seeded-readback-ab.mjs",
+  "provider": "http://127.0.0.1:3425",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 4096,
+    "maxRounds": 5,
+    "maxToolCalls": 8,
+    "repeats": 2,
+    "seed": 0,
+    "seedSnippets": 3
+  },
+  "summaryBuildTokens": 0,
+  "cases": [
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "They planned to meet to try VR gaming together next Saturday (agreed in their 17 March 2022 conversation), and James suggested they go somewhere together next year (2023), with John agreeing and James saying he'd look for a country — no specific destination was chosen yet.",
+        "evidence": [
+          "ev-6-35",
+          "ev-6-137",
+          "ev-6-139",
+          "ev-6-6-138"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 12533,
+      "f1": 0.05128205128205128
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "They planned two things: (1) to try VR gaming together the next Saturday after their 17 March 2022 chat, and (2) to travel somewhere together in 2023 — James said he'd start looking for a country, but no specific destination was ever named.",
+        "evidence": [
+          "ev-6-35",
+          "ev-6-36",
+          "ev-6-137",
+          "ev-6-138",
+          "ev-6-139"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 8,
+      "tokensWithPlanner": 15158,
+      "f1": 0.05263157894736842
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "They planned to meet for a VR gaming session next Saturday (relative to their 17 March 2022 conversation), and they also agreed to travel somewhere together next year (2023), with James planning to look for a country they could visit.",
+        "evidence": [
+          "mem-018d9548-652",
+          "mem-7c0d7d55-c22",
+          "mem-1f3c029b-d5d",
+          "mem-b632f904-230"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5125,
+      "f1": 0.0625
+    },
+    {
+      "id": "conv-47-q2",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "They planned a VR gaming session together next Saturday (as of their 17 March 2022 chat), and a trip somewhere together in 2023, with James looking for a country to visit.",
+        "evidence": [
+          "ev-6-35",
+          "ev-6-32",
+          "ev-6-137",
+          "ev-6-139"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 9404,
+      "f1": 0.07692307692307693
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "3 — his dogs Max and Daisy plus the pup Ned he adopted from a Stamford shelter.",
+        "evidence": [
+          "mem-c4e28eab-3ed",
+          "mem-e0256fb0-0db",
+          "mem-c9340909-19c"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "tokensWithPlanner": 4490,
+      "f1": 0.15384615384615385
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "James has 3 pets: his dogs Max and Daisy, plus the pup Ned he adopted from a shelter in Stamford (named as of 12 April 2022).",
+        "evidence": [
+          "ev-6-13",
+          "ev-6-106",
+          "ev-6-329"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 15163,
+      "f1": 0.09523809523809523
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "James has 3 pets (dogs): Max, Daisy, and Ned.",
+        "evidence": [
+          "mem-c9340909-19c",
+          "mem-e0256fb0-0db",
+          "mem-c4e28eab-3ed"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 6824,
+      "f1": 0.2
+    },
+    {
+      "id": "conv-47-q8",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "James has 3 pets (dogs): Max, Daisy, and Ned.",
+        "evidence": [
+          "mem-e0256fb0-0db",
+          "mem-c9340909-19c",
+          "mem-c4e28eab-3ed"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "tokensWithPlanner": 5020,
+      "f1": 0.2
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "John recommended \"The Stormlight Archive\" and \"Kingkiller Chronicle\", plus \"The Expanse\" for sci-fi (16 June 2022), and earlier \"The Name of the Wind\" (29 April 2022).",
+        "evidence": [
+          "ev-6-304",
+          "ev-6-175",
+          "ev-6-305",
+          "ev-6-176",
+          "ev-6-302"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 13295,
+      "f1": 0.46153846153846156
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "John recommended \"The Stormlight Archive\" and \"Kingkiller Chronicle\" (two of his favorites), plus \"The Expanse\" series for sci-fi.",
+        "evidence": [
+          "mem-cc49c642-340",
+          "mem-2f025ee2-467",
+          "ev-6-304",
+          "ev-6-305"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5526,
+      "f1": 0.4
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "John recommended the fantasy series \"The Stormlight Archive\" and \"Kingkiller Chronicle\", and the science-fiction series \"The Expanse\".",
+        "evidence": [
+          "ev-6-304",
+          "ev-6-305"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 8437,
+      "f1": 0.42105263157894735
+    },
+    {
+      "id": "conv-47-q18",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "John recommended \"The Stormlight Archive\" and \"Kingkiller Chronicle\" as his favorite fantasy series, plus \"The Expanse\" series for sci-fi.",
+        "evidence": [
+          "ev-6-304",
+          "ev-6-305"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5563,
+      "f1": 0.36363636363636365
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "John's charity CS:GO tournament raised money for a dog shelter near his street, and the leftover money went to buy groceries and cook food for homeless people.",
+        "evidence": [
+          "mem-07bf85ba-28c",
+          "mem-db3e65f7-45a",
+          "mem-9853dd2f-545"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5128,
+      "f1": 0.2222222222222222
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "A dog shelter not far from John's street, plus homeless people (leftover money bought groceries and cooked food for them).",
+        "evidence": [
+          "ev-6-236",
+          "ev-6-238",
+          "mem-9853dd2f-545"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 8378,
+      "f1": 0.25
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "John organized two charity gaming tournaments: the May 2022 CS:GO tournament raised money for a dog shelter near his street and used leftovers to buy groceries and cook food for homeless people; the October 2022 tournament (Fortnite, Overwatch, Apex Legends) raised money for a children's hospital.",
+        "evidence": [
+          "ev-6-230",
+          "ev-6-236",
+          "ev-6-238",
+          "ev-6-629",
+          "ev-6-631"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 16223,
+      "f1": 0.23255813953488372
+    },
+    {
+      "id": "conv-47-q22",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "John's charity tournaments benefited (1) a dog shelter near his street and, with leftover funds, homeless people (groceries and cooked food) — CS:GO charity tournament, 7 May 2022; and (2) a children's hospital — a Fortnite/Overwatch/Apex Legends gaming tourney held with friends, 30 October 2022.",
+        "evidence": [
+          "ev-6-236",
+          "ev-6-238",
+          "ev-6-629",
+          "ev-6-631"
+        ]
+      },
+      "modelCalls": 6,
+      "toolCalls": 7,
+      "tokensWithPlanner": 18271,
+      "f1": 0.2222222222222222
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "James has visited Italy, Turkey, and Mexico; later he also traveled to Greenland (the city of Nuuk).",
+        "evidence": [
+          "mem-3760adb8-6ad",
+          "mem-1d0cae9d-43a",
+          "ev-6-385"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 7255,
+      "f1": 0.47058823529411764
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "James has visited Italy, Turkey, and Mexico.",
+        "evidence": [
+          "ev-6-133",
+          "ev-6-135"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5292,
+      "f1": 0.5454545454545454
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Italy, Turkey, and Mexico.",
+        "evidence": [
+          "mem-3760adb8-6ad",
+          "mem-1d0cae9d-43a"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "tokensWithPlanner": 4401,
+      "f1": 0.75
+    },
+    {
+      "id": "conv-47-q26",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Italy, Turkey, and Mexico.",
+        "evidence": [
+          "mem-3760adb8-6ad",
+          "mem-1d0cae9d-43a"
+        ]
+      },
+      "modelCalls": 2,
+      "toolCalls": 0,
+      "tokensWithPlanner": 2807,
+      "f1": 0.75
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "James was traveling abroad in Canada — he had been in Toronto and planned to visit Vancouver, returning on July 20, so on July 12, 2022 he was in Canada.",
+        "evidence": [
+          "ev-6-360",
+          "ev-6-357",
+          "ev-6-358"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "tokensWithPlanner": 10866,
+      "f1": 0.2
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "James was in Toronto, Canada (he flew there on the evening of 11 July 2022 as part of a trip that also included Vancouver), so on 12 July 2022 he was traveling/abroad in Toronto.",
+        "evidence": [
+          "ev-6-356",
+          "ev-6-357",
+          "ev-6-358",
+          "ev-6-360"
+        ]
+      },
+      "modelCalls": 6,
+      "toolCalls": 6,
+      "tokensWithPlanner": 18385,
+      "f1": 0.16666666666666666
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": null,
+        "evidence": []
+      },
+      "modelCalls": 6,
+      "toolCalls": 10,
+      "tokensWithPlanner": 18829,
+      "f1": 0
+    },
+    {
+      "id": "conv-47-q32",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "He was traveling in Canada — in Toronto (on a trip abroad), with plans to also visit Vancouver; he told John on 9 July 2022 that he planned to return on July 20.",
+        "evidence": [
+          "ev-6-357",
+          "ev-6-358",
+          "ev-6-360",
+          "mem-3523cc77-f4c"
+        ]
+      },
+      "modelCalls": 6,
+      "toolCalls": 6,
+      "tokensWithPlanner": 18751,
+      "f1": 0.2
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "McGee's serves a great stout (a dark beer), as well as light beers.",
+        "evidence": [
+          "ev-6-474",
+          "ev-6-476",
+          "ev-6-475"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 7493,
+      "f1": 0.14285714285714285
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "McGee's serves stout (a dark beer) as well as light beers, including lager.",
+        "evidence": [
+          "ev-6-474",
+          "ev-6-475",
+          "ev-6-476",
+          "ev-6-500"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5576,
+      "f1": 0.26666666666666666
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "McGee's serves a great stout (dark beer) as well as light beers.",
+        "evidence": [
+          "ev-6-474",
+          "ev-6-476"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 7625,
+      "f1": 0.14285714285714285
+    },
+    {
+      "id": "conv-47-q45",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "McGee's serves a great stout (dark beer) as well as light beers — Samantha had a lager there.",
+        "evidence": [
+          "ev-6-474",
+          "ev-6-476",
+          "ev-6-500"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 6218,
+      "f1": 0.2222222222222222
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "There is no record of them actually going together; James invited John to a baseball game with Samantha on \"next Sunday\" (relative to their 4 September 2022 chat, i.e., 11 September 2022), and John agreed to join, but the summary contains no account of the outing itself.",
+        "evidence": [
+          "mem-8a0faa7e-9aa",
+          "ev-6-502",
+          "ev-6-503"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 11615,
+      "f1": 0.15789473684210525
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Sunday, 11 September 2022 — James invited John (and Samantha) to a baseball game \"next Sunday\" in their 4 September 2022 chat, and John agreed to join; no later message confirms the outing actually happened.",
+        "evidence": [
+          "ev-6-502",
+          "ev-6-503",
+          "mem-8a0faa7e-9aa"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 13504,
+      "f1": 0.20689655172413793
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "No confirmed date: on 4 September 2022 James invited John (and Samantha) to a baseball game the following Sunday and John agreed, but nothing shows they actually attended together.",
+        "evidence": [
+          "ev-6-502",
+          "ev-6-503"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 12175,
+      "f1": 0.16
+    },
+    {
+      "id": "conv-47-q48",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "On the Sunday after 4 September 2022 — i.e., Sunday 11 September 2022. James invited John (\"She and I are going to a baseball game next Sunday, want to join?\") on 4 September 2022, and John agreed (\"Yeah! Let's do it. It'll be a fun experience!\"). No later message confirms the outing actually took place, so this is the arranged date.",
+        "evidence": [
+          "mem-8a0faa7e-9aa",
+          "ev-6-502",
+          "ev-6-503"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 12459,
+      "f1": 0.12244897959183673
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "His mother (she came to see him on 19 October 2022, about two days before their 21 October 2022 chat); no other family member is mentioned as visiting.",
+        "evidence": [
+          "ev-6-612",
+          "mem-66438ba8-692"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 11330,
+      "f1": 0.08333333333333333
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "James's sister came to see him (along with his dogs, whom he calls family) — around 21 July 2022, i.e. within the last year; no other family members are mentioned as having visited him.",
+        "evidence": [
+          "mem-9807c7e3-413",
+          "ev-6-391",
+          "mem-d91fa96b-e2e",
+          "mem-40e0d426-ed1"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 12070,
+      "f1": 0.06451612903225806
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": null,
+        "evidence": []
+      },
+      "modelCalls": 6,
+      "toolCalls": 8,
+      "tokensWithPlanner": 15136,
+      "f1": 0
+    },
+    {
+      "id": "conv-47-q56",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": null,
+        "evidence": []
+      },
+      "modelCalls": 5,
+      "toolCalls": 9,
+      "tokensWithPlanner": 13714,
+      "f1": 0
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Sennheiser",
+        "evidence": [
+          "mem-626922a9-5ea",
+          "ev-6-507",
+          "ev-6-505"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 7068,
+      "f1": 1
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Sennheiser",
+        "evidence": [
+          "mem-626922a9-5ea",
+          "ev-6-507"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 6793,
+      "f1": 1
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Sennheiser",
+        "evidence": [
+          "mem-626922a9-5ea"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "tokensWithPlanner": 4201,
+      "f1": 1
+    },
+    {
+      "id": "conv-47-q120",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Sennheiser",
+        "evidence": [
+          "mem-626922a9-5ea",
+          "mem-8ee7ea45-8b1"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 4793,
+      "f1": 1
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Both have pendants from their mothers: Jolene's mother gave her a pendant in Paris in 2010, and its symbol represents freedom to her; Deborah also has a pendant that reminds her of her mother (the pendant's specific symbol isn't stated—only that a statue at a retreat symbolizes peace and enlightenment).",
+        "evidence": [
+          "ev-7-8",
+          "ev-7-7",
+          "ev-7-9",
+          "ev-7-6"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 13473,
+      "f1": 0.05555555555555555
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Both Deborah and Jolene have a pendant from their mothers. Jolene's mother gave her the pendant in 2010 in Paris, and it has a special symbol that represents freedom to her. Deborah also has a pendant that reminds her of her mother (its specific meaning isn't specified).",
+        "evidence": [
+          "ev-7-8",
+          "ev-7-7",
+          "ev-7-9"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5907,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Both have pendants from their mothers: Jolene's mother gave her a pendant in 2010 in Paris, and its special symbol represents freedom to her; Deborah also has a pendant that reminds her of her mother (who passed away a few years ago, leaving her the house with the special bench by the window).",
+        "evidence": [
+          "ev-7-7",
+          "ev-7-9",
+          "ev-7-8",
+          "ev-7-6",
+          "mem-4507790c-4bc",
+          "mem-1bb7a05c-200",
+          "mem-46e48321-5c9"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 8486,
+      "f1": 0.05714285714285714
+    },
+    {
+      "id": "conv-48-q6",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Both have a pendant from their mothers: Jolene's mother gave her a pendant in 2010 in Paris, and the special symbol on it represents freedom for her; Deborah also has a pendant that reminds her of her mother (she also took in her mother's cat, Max, after she passed away).",
+        "evidence": [
+          "ev-7-8",
+          "ev-7-7",
+          "ev-7-9"
+        ]
+      },
+      "modelCalls": 6,
+      "toolCalls": 7,
+      "tokensWithPlanner": 19347,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Reading (she'd sit by the window every night with a book) and travel, which she was also passionate about.",
+        "evidence": [
+          "ev-7-34",
+          "ev-7-36"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 7918,
+      "f1": 0.125
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Reading and travel — her mother loved to sit with a book by the window reading, and travel was also her great passion.",
+        "evidence": [
+          "ev-7-34",
+          "ev-7-36",
+          "mem-ca2e331c-434"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 8343,
+      "f1": 0.125
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Deborah's mother's hobbies were reading (she would sit by the window bench every night with a book) and traveling, which Deborah called her great passion.",
+        "evidence": [
+          "mem-ca2e331c-434",
+          "mem-2cc28157-8bf",
+          "mem-0af1cc57-14a"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 12618,
+      "f1": 0.17391304347826086
+    },
+    {
+      "id": "conv-48-q14",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Reading and travel.",
+        "evidence": [
+          "mem-ca2e331c-434",
+          "ev-7-34",
+          "ev-7-36"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 7647,
+      "f1": 0.3333333333333333
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "At least twice — Paris is mentioned twice: her mother gave her the pendant in Paris in 2010, and she bought one of her snakes in Paris about a year before 27 January 2023.",
+        "evidence": [
+          "ev-7-7",
+          "ev-7-41"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 13490,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "At least twice — once in 2010 (when her mother gave her the pendant in Paris) and once about a year before January 2023 (when she bought one of her snakes in Paris).",
+        "evidence": [
+          "ev-7-7",
+          "ev-7-41"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 5,
+      "tokensWithPlanner": 9317,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "At least twice — she received her mother's pendant in Paris in 2010 and bought her snake in Paris about a year before January 2023 (2022).",
+        "evidence": [
+          "ev-7-7",
+          "ev-7-41"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 14531,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q19",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Twice — she mentions two separate trips to Paris: in 2010, when her mother gave her the pendant, and about a year before January 2023, when she bought one of her snakes.",
+        "evidence": [
+          "ev-7-7",
+          "ev-7-41"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 8,
+      "tokensWithPlanner": 17468,
+      "f1": 0.09090909090909091
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "They played \"Detroit\" on the console, and Jolene says she and her partner often play the co-op game \"Overcooked 2\" (for bets); they were also given \"Battlefield 1\" and planned to play \"Walking Dead\" next Saturday.",
+        "evidence": [
+          "ev-7-43",
+          "ev-7-410",
+          "ev-7-425",
+          "mem-781402d3-e9f"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 12353,
+      "f1": 0.42424242424242425
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "They played \"Detroit\" together on the console, and Jolene planned for them to play \"Walking Dead\" next Saturday.",
+        "evidence": [
+          "mem-696292f1-dbd",
+          "mem-781402d3-e9f"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5453,
+      "f1": 0.2857142857142857
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Jolene and her partner have played \"Detroit\" together on the console (last week as of 27 January 2023) and often play the co-op game \"Overcooked 2\" just for bets; they also planned to play \"Walking Dead\" next Saturday, and were given \"Battlefield 1\" for the console.",
+        "evidence": [
+          "ev-7-43",
+          "ev-7-47",
+          "ev-7-410",
+          "ev-7-425"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 13251,
+      "f1": 0.3333333333333333
+    },
+    {
+      "id": "conv-48-q20",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Jolene and her partner have played the console game \"Detroit\" together, and she also mentions often playing the co-op game \"Overcooked 2\" with her partner (for bets). They also received Battlefield 1 as a new console game, and planned to play \"Walking Dead\" next Saturday.",
+        "evidence": [
+          "mem-696292f1-dbd",
+          "mem-781402d3-e9f",
+          "mem-8989e1c4-ac1",
+          "mem-ee0f8188-a33",
+          "mem-154cf386-9ba"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 14596,
+      "f1": 0.3333333333333333
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "The following Saturday — 4 February 2023 (she said on 27 January 2023 that they plan to play \"Walking Dead\" next Saturday).",
+        "evidence": [
+          "ev-7-47",
+          "mem-781402d3-e9f"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 7150,
+      "f1": 0.4
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Next Saturday — i.e., the Saturday after their 27 January 2023 conversation (28 January 2023).",
+        "evidence": [
+          "mem-781402d3-e9f",
+          "ev-7-47"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 5558,
+      "f1": 0.5555555555555556
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "No completion date is stated. Jolene only said, on 27 January 2023, that she and her partner were planning to play \"Walking Dead\" next Saturday (i.e., 28 January 2023), so that's the planned start, not when they'd finish it.",
+        "evidence": [
+          "ev-7-47",
+          "mem-781402d3-e9f"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 3,
+      "tokensWithPlanner": 10542,
+      "f1": 0.22857142857142856
+    },
+    {
+      "id": "conv-48-q21",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Next Saturday — relative to 27 January 2023, that is Saturday 4 February 2023. No separate date for finishing/completing the game is mentioned; she only says they plan to play it next Saturday.",
+        "evidence": [
+          "ev-7-47",
+          "ev-7-43"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 3,
+      "tokensWithPlanner": 6738,
+      "f1": 0.2857142857142857
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Tree pose and Dancer Pose (Natarajasana).",
+        "evidence": [
+          "mem-a6dbb6f6-b12",
+          "mem-c221dec6-115"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 4894,
+      "f1": 0.8333333333333334
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "She tried the Dancer Pose (Natarajasana) and the Tree Pose (tried during her yoga retreat).",
+        "evidence": [
+          "ev-7-291",
+          "ev-7-303"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "tokensWithPlanner": 12230,
+      "f1": 0.5882352941176471
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "Deborah tried two new poses: Dancer Pose (Natarajasana) and Tree Pose.",
+        "evidence": [
+          "mem-c221dec6-115",
+          "mem-a6dbb6f6-b12",
+          "ev-7-291",
+          "ev-7-303"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 8080,
+      "f1": 0.5882352941176471
+    },
+    {
+      "id": "conv-48-q24",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "Deborah tried the tree pose and a new pose, Dancer Pose (Natarajasana).",
+        "evidence": [
+          "mem-a6dbb6f6-b12",
+          "mem-c221dec6-115"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 4923,
+      "f1": 0.625
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "About four months — she received the robotics project from her professor around early February 2023 and said on 6 June 2023 that she had wrapped it up \"last month\" (i.e., May 2023).",
+        "evidence": [
+          "ev-7-50",
+          "ev-7-262"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 13380,
+      "f1": 0.14814814814814814
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "The sources don't state an exact duration. She had just received the robotics project as of 1 February 2023 and said she \"finally wrapped that up last month\" as of 6 June 2023, so she worked on it for roughly four months (February through May 2023).",
+        "evidence": [
+          "ev-7-50",
+          "ev-7-262",
+          "ev-7-232"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 11241,
+      "f1": 0.1111111111111111
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": null,
+        "evidence": [
+          "ev-7-50",
+          "ev-7-262"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 12402,
+      "f1": 0
+    },
+    {
+      "id": "conv-48-q46",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "About four months — her professor assigned the robotics project, which she mentioned on 1 February 2023, and she said on 6 June 2023 that she had finally wrapped it up \"last month\" (May 2023).",
+        "evidence": [
+          "mem-169a58fe-476",
+          "mem-97851060-8f9"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 6,
+      "tokensWithPlanner": 14537,
+      "f1": 0.15384615384615385
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Susie — she was Jolene's first snake; Seraphim is described as her second snake (bought a year ago in Paris, while Susie was adopted two years ago).",
+        "evidence": [
+          "ev-7-39",
+          "ev-7-41",
+          "ev-7-356",
+          "mem-662cbbb8-c1d",
+          "mem-382cd6f7-c57"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 8742,
+      "f1": 0.09523809523809523
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Susie — Seraphim is described as her second snake, and Susie was adopted about two years before August 2023, before Seraphim (whose purchase/arrival came a year before January 2023).",
+        "evidence": [
+          "mem-b4629167-998",
+          "mem-382cd6f7-c57",
+          "mem-6b506e09-d3f"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 3,
+      "tokensWithPlanner": 9463,
+      "f1": 0.08
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "Susie — Seraphim is described as her second snake, so Susie came first.",
+        "evidence": [
+          "ev-7-39",
+          "ev-7-37"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 4,
+      "tokensWithPlanner": 8570,
+      "f1": 0.18181818181818182
+    },
+    {
+      "id": "conv-48-q54",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "Susie — Jolene said she adopted Susie two years ago (when she was feeling lonely), whereas Seraphim is her second snake, bought about a year ago in Paris.",
+        "evidence": [
+          "mem-382cd6f7-c57",
+          "mem-6b506e09-d3f",
+          "mem-662cbbb8-c1d",
+          "mem-b4629167-998"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "tokensWithPlanner": 13076,
+      "f1": 0.09523809523809523
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "No — Jolene hasn't tried surfing yet. As of 22 March 2023 she was gathering information, watching videos, and had gotten a beginners' guide, but still needed to find the right time and place for a lesson; later she said \"I never decided to try it.\"",
+        "evidence": [
+          "mem-156819ea-418",
+          "ev-7-227",
+          "ev-7-229",
+          "mem-0e9a5e99-0db",
+          "ev-7-654"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "tokensWithPlanner": 11423,
+      "f1": 0.058823529411764705
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "No. Jolene has gathered information, watched videos, and gotten a beginners' guide, but she said she still needs to find the right time and place for a lesson, and later explicitly said, \"How cool! But I never decided to try it.\"",
+        "evidence": [
+          "ev-7-227",
+          "ev-7-654",
+          "mem-156819ea-418"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 3,
+      "tokensWithPlanner": 6577,
+      "f1": 0.06666666666666667
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": true,
+      "ans": {
+        "answer": "No. Jolene hasn't tried surfing yet — she said it's something she still plans to learn, having gathered information, watched videos, and gotten a beginners' guide, but she still needs to find the right time and place for a lesson.",
+        "evidence": [
+          "ev-7-225",
+          "ev-7-227",
+          "ev-7-229"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "tokensWithPlanner": 11135,
+      "f1": 0.06666666666666667
+    },
+    {
+      "id": "conv-48-q80",
+      "group": "detail",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": true,
+      "ans": {
+        "answer": "No — Jolene hasn't tried surfing yet. As of 22 March 2023 she had only been gathering information, watching videos, and had gotten a beginners' guide, saying she still needed to find the right time and place for a lesson; she also said she was \"pumped to try surfing\" and would keep pushing to make it happen. (Note: she asked Deborah whether Deborah had tried surfing, and separately mentioned trying a scuba diving lesson — a different activity.)",
+        "evidence": [
+          "mem-156819ea-418",
+          "mem-fe953b9a-4dd",
+          "mem-148412fc-449"
+        ]
+      },
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "tokensWithPlanner": 11651,
+      "f1": 0.03508771929824561
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "The morning jog in the nearby park — she said she would now incorporate that into her daily routine (alongside morning meditation, yoga, teaching classes, and evening time with loved ones).",
+        "evidence": [
+          "ev-7-159",
+          "mem-4dbcd8ac-d9f"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 7451,
+      "f1": 0.24
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 1,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "She keeps her existing routine alongside the jog: in the mornings she meditates, does yoga, and teaches classes, and in the evenings she spends time with loved ones.",
+        "evidence": [
+          "ev-7-159"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 1,
+      "tokensWithPlanner": 5508,
+      "f1": 0.3
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "baseline",
+      "hit": false,
+      "ans": {
+        "answer": "She incorporates the morning jog in the nearby park into her daily routine (alongside morning meditation, yoga, teaching classes, and evenings with loved ones).",
+        "evidence": [
+          "mem-4dbcd8ac-d9f",
+          "ev-7-159"
+        ]
+      },
+      "modelCalls": 4,
+      "toolCalls": 2,
+      "tokensWithPlanner": 7346,
+      "f1": 0.19047619047619047
+    },
+    {
+      "id": "conv-48-q115",
+      "group": "feya6",
+      "repeat": 2,
+      "arm": "seeded",
+      "hit": false,
+      "ans": {
+        "answer": "She is adding the morning jog in the nearby park to her daily routine, alongside her morning meditation, yoga, and teaching classes.",
+        "evidence": [
+          "ev-7-159"
+        ]
+      },
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "tokensWithPlanner": 6114,
+      "f1": 0
+    }
+  ],
+  "totals": {
+    "baseline": {
+      "n": 40,
+      "hit": 14,
+      "nonNull": 37,
+      "f1": 10.113028332720448,
+      "tok": 397284,
+      "modelCalls": 176,
+      "toolCalls": 163
+    },
+    "seeded": {
+      "n": 40,
+      "hit": 19,
+      "nonNull": 39,
+      "f1": 10.270268023163261,
+      "tok": 398539,
+      "modelCalls": 163,
+      "toolCalls": 153
+    }
+  },
+  "summary": {
+    "baseline": {
+      "n": 40,
+      "hits": 14,
+      "hitRate": 0.35,
+      "nonNullRate": 0.925,
+      "meanF1": 0.253,
+      "avgTokensWithPlanner": 9932,
+      "avgModelCalls": 4.4,
+      "avgToolCalls": 4.08
+    },
+    "seeded": {
+      "n": 40,
+      "hits": 19,
+      "hitRate": 0.475,
+      "nonNullRate": 0.975,
+      "meanF1": 0.257,
+      "avgTokensWithPlanner": 9963,
+      "avgModelCalls": 4.08,
+      "avgToolCalls": 3.83
+    }
+  }
+}
