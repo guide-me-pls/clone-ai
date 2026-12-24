@@ -9,6 +9,43 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-24 —— 第 11–12 轮：将上下文注入与工具内重排解耦——正式落地“预注入默认开 + 工具默认词法（`mode: "semantic"` 显式重排）”
+
+- **目标与假设。** 在完全相同的 542 题上对照纯 `main`（`1b83b60`，`M0`）审计第 10 轮结果时发现：`recall_memory` **工具内部**的 `auto` LLM 重排每题多花约 5,900 重排 token、慢 +52%，相对纯词法工具却没有带来正确率提升（`D1` 80.52% 对 `M0` 80.74%）。真正的收益来自预注入的连贯窗口原话。R11–R12 验证把 LLM 语义工作集中到**一次回合开头的上下文构建**，工具补查默认回归快而确定的词法（显式 `mode: "semantic"` 或 `"auto"` 仍可开启重排）。
+- **取舍条目：** [第 11 轮](../architecture/trade-offs.zh-CN.md) 与 [第 12 轮](../architecture/trade-offs.zh-CN.md)（均在实现前写好）。
+- **变更与文件。**
+  - `src/main-agent/tools/kernel-tools.ts`：调用方未传 `mode` 时默认 `options.mode ?? "lexical"`（原为 `"auto"`）；Schema 的 `mode` 说明更新为 `lexical (default)`（快速确定性词法），`semantic`/`auto` 为额外耗时的模型重排。Bug A/B 的修复逻辑在显式重排模式与 speaker 过滤逻辑中继续生效。
+  - `src/main-agent/prompt.ts`：保持 `DEFAULT_WINDOW_PREFETCH_ENABLED = true`（R10 门禁已通过）。
+  - `test/memory-recall-multisubquery.test.ts`：重排分组测试显式传 `mode: "semantic"`；新增单测断言不传 `mode` 时**零次**重排模型调用、显式 `mode: "semantic"` 恰好一次。
+  - `benchmark/memory-public/live/qa-benchmark.ts`：对 `semantic-rerank.ts` 的导入改为存在时才加载，使纯 `main` 快照可在同一评测仪器下测量。
+- **执行链。**
+  - 基线 `M0`：在纯 `main` worktree `/private/tmp/clone-ai-main-pure`（`1b83b60`，`src/` 完全未改）上测量。过程中一次直接在该 worktree 跑 `qa-benchmark.ts` 因 `main` 没有 `semantic-rerank.ts` 报 `ERR_MODULE_NOT_FOUND`；改为从整合分支加载统一仪器、`root` 指向纯 `main` 并对 tracker 做可选导入后干净解决。
+  - E1 通过环境变量覆盖测量；F1 在修改 `src/` 之后以**真实出厂默认（零环境覆盖）**测量。
+  - 提交前验证：`npm run typecheck` 0 错误；`npm test` **2,240/2,240 通过**；`npm run gate` PASS（`baseline unchanged`）；`npm run bench:personal` 30/30 通过；`npm run lint:tests` 干净（291 个测试文件）。
+
+#### Benchmark run —— R11–R12 终局对照矩阵（同一 542 题、`seed=20261225`、严格单题判词）
+- **完整命令：**
+  - `M0`（纯 `main`）：`node --experimental-strip-types /private/tmp/clone-ai-main-m0/run-m0-v2.mjs`（`root: "/private/tmp/clone-ai-main-pure"`、`seed: 20261225`、`devQuotas: {4:20,1:10,2:18,5:12}`、`holdoutQuotas: {4:18,1:11,2:15,3:2,5:7}`、`concurrency: 12`、`maxRounds: 8`、`maxToolCalls: 14`、`split: "all"`）。
+  - `E1`（R11 环境覆盖）：`node --experimental-strip-types /private/tmp/clone-ai-r11-e1/run.mjs`（参数同上，`root` 指向整合 worktree，环境 `CLONE_AI_WINDOW_PREFETCH=1`、`CLONE_AI_RECALL_SEMANTIC_DEFAULT=0`）。
+  - `F1`（最终出厂默认）：`node --experimental-strip-types /private/tmp/clone-ai-r12-f1/run.mjs`（参数同上，删除 `CLONE_AI_WINDOW_PREFETCH`、`CLONE_AI_RECALL_SEMANTIC_DEFAULT`、`CLONE_AI_FORCE_RECALL_MODE`、`CLONE_AI_ANSWER_DISCIPLINE`——纯出厂默认）。
+  - `D1`、`D2` 取自同日同机早些时候以相同参数（concurrency 6）运行的 R10 数据（`/private/tmp/clone-ai-prefetch-r10/`）。
+- **Provider/模型/判分/机器：** 答题 `my-provider/deepseek/deepseek-v4.1-flash`（`temperature=0`、`effort=medium`）；预注入重排 `my-provider/moonshotai/kimi-k3.2-flash`（`temperature=1`、`reasoning_effort=low`；D1/D2 的工具内重排也是该模型）；判词 `my-provider/openai/gpt-6.2-sol`（`temperature=0`，每请求 1 题，所有臂 `unjudged=0`）。数据集 `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`（CC BY-NC 4.0），`seed=20261225`，542 题（dev 120、holdout 422；462 可答、80 cat-5）。官方 Porter F1 + 语义判词。macOS arm64（M5 Pro 24GB），Node v26.8.1。
+- **完整前后对照表（M0 = 纯 `main` 基线，F1 = 最终出厂默认）：**
+
+| 实验臂 | 全体可答 | 留出可答 | F1（可答） | cat-5 拒答 | cat-4 | 证据覆盖率 | 工具次数 | 主循环 token | 重排 token | 合计 token | 总耗时 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| M0 纯 `main` | 80.74% | 81.15% | 51.54% | 90.00% | 83.70% | 76.0% | 2.51 | 13,073 | 0 | 13,073 | 4,133 |
+| D1 仅工具 `auto` 重排 | 80.52% | 80.60% | 53.88% | 91.25% | 85.33% | 83.3% | 2.40 | 13,695 | 5,913 | 19,609 | 6,303 |
+| D2 `auto` 工具 + 预注入 | 84.20% | 84.15% | 52.51% | 91.25% | 90.22% | 88.3% | 1.71 | 12,445 | 8,499 | 20,944 | 6,553 |
+| E1 词法工具 + 预注入（环境） | 83.55% | 83.61% | 51.59% | 92.50% | 90.76% | 86.8% | 1.73 | 12,543 | 3,729 | 16,272 | 4,549 |
+| **F1 最终出厂默认** | **84.42%** | **83.88%** | **54.29%** | **93.75%** | **89.67%** | **85.7%** | **1.90** | **12,958** | **3,781** | **16,739** | **4,826** |
+
+- **配对统计（McNemar 精确检验 + Bootstrap 95% CI）：**
+  - **F1 对 M0（最终默认 vs 纯 `main`）：** 全体可答 **+3.68pp（独对 30 / 独错 13，p=0.0137）**；留出 **+2.73pp（21/11，p=0.110）**；F1 **+2.75pp**；cat-4 **+5.98pp（p=0.0266）**；cat-5 **+3.75pp（p=0.45）**；含重排总 token **+28.03%**（CI [+20.7%, +35.8%]）；总耗时 **+16.78%**（+0.69s，CI [+11.3%, +22.4%]）。
+  - **F1 对 D2（保留预注入、去掉工具内重排）：** 全体可答 **+0.22pp（p=1.0，非劣）**；总 token **−20.08%**（CI [−24.4%, −15.4%]）；总时延 **−26.35%**（CI [−29.7%, −22.7%]）；cat-5 **+2.50pp**。
+  - **F1 对 E1（代码默认值 vs 环境变量切换值）：** 全体可答 **+0.87pp（p=0.63，非劣）**，证明代码默认值与 Schema 文案行为与 E1 一致。
+- **结果文件：** `/private/tmp/clone-ai-main-m0/M0-MainRaw/summary.json`、`/private/tmp/clone-ai-prefetch-r10/D2-PrefetchON/summary.json`、`/private/tmp/clone-ai-r11-e1/E1-PrefetchPlusLexicalTool/summary.json`、`/private/tmp/clone-ai-r12-f1/F1-FinalDefault/summary.json`。脱敏归档矩阵：[`benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json`](../../../benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json)（脚本核验 **0 条 LoCoMo 原文**）。
+
 ### 2026-12-24 —— 第 10 轮预注册确认：回合开头窗口预注入全部门禁通过，正式转为默认开启
 
 - **目标与假设。** 在更大规模的新种子样本（`seed=20261225`）上确认 R9 的带护栏标签窗口预注入（非穷举 + 核对说话人标签，两臂均已含 R9 Bug A/B 修复、共用原封不动的 `ANSWER_CONTRACT_OPEN`）相比无预注入生产基线能真实提升留出正确率，且守住拒答与成本预算。唯一变量为 `CLONE_AI_WINDOW_PREFETCH`（`0` 对 `1`）。

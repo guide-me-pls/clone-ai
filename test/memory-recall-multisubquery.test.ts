@@ -40,6 +40,7 @@ test("4 sub-queries each get their own candidate pool and group label (never dro
     }
 
     const out = await recallMemoriesWithMeta(dir, ["alpha trail", "bravo orchid", "charlie telescope", "delta violin"], "ms-4q", {
+      mode: "semantic",
       maxResults: 8,
       rerankComplete: async (p) => {
         seenByReranker.push(p.user);
@@ -93,6 +94,7 @@ test("speaker filter over-fetches wide pool before filtering so target speaker i
 
     let poolSentToModel = 0;
     const out = await recallMemoriesWithMeta(dir, "recipe cooking food", "ms-sp", {
+      mode: "semantic",
       speaker: "Melanie",
       maxResults: 8,
       rerankComplete: async (p) => {
@@ -107,4 +109,29 @@ test("speaker filter over-fetches wide pool before filtering so target speaker i
   } finally {
     await store.close();
   }
+});
+
+test("recall_memory defaults to lexical when mode is omitted (no rerank model call), while semantic opts in", async (t) => {
+  pinEnv(t, { CLONE_AI_FORCE_RECALL_MODE: undefined, CLONE_AI_RECALL_SEMANTIC_DEFAULT: undefined });
+  const dir = await tempDir(t);
+  const store = new MdMemoryStore({ dataDirectory: dir });
+  try {
+    await store.commit({
+      summary: "Caroline likes hiking", content: "Caroline likes hiking in the mountains",
+      type: "fact", confidence: "high", sensitivity: "public", sourceRunId: "r-def", speaker: "Caroline",
+      occurredAt: "2023-05-01T12:00:00.000Z",
+    });
+  } finally {
+    await store.close();
+  }
+  let rerankCalls = 0;
+  const fakeRerank = async () => { rerankCalls += 1; return '{"ranked":[1]}'; };
+  const dflt = await recallMemoriesWithMeta(dir, "Caroline hiking", "ms-def-1", { rerankComplete: fakeRerank });
+  assert.equal(rerankCalls, 0, "default recall must not invoke rerank model when mode is omitted");
+  assert.equal(dflt.semanticApplied, false);
+  assert.ok(dflt.text.includes("Caroline likes hiking"));
+
+  const sem = await recallMemoriesWithMeta(dir, "Caroline hiking", "ms-def-2", { mode: "semantic", rerankComplete: fakeRerank });
+  assert.equal(rerankCalls, 1, "explicit semantic mode invokes the rerank model");
+  assert.ok(sem.semanticRequested);
 });

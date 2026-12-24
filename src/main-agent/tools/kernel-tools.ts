@@ -620,7 +620,7 @@ export async function recallMemoriesWithMeta(
   const overFetch = speakerFilter.length > 0 ? Math.min(80, Math.max(limit * 4, 32)) : Math.max(limit, 16);
   const forcedEnv = process.env.CLONE_AI_FORCE_RECALL_MODE;
   const hardWindow = forcedEnv === "window" || forcedEnv === "window_plain" || (forcedEnv === undefined && process.env.CLONE_AI_WINDOW_RECALL === "1");
-  const mode = (options.mode as string) === "window" ? "window" : (forcedEnv === "lexical" || forcedEnv === "semantic" || forcedEnv === "auto" ? forcedEnv : options.mode ?? "auto");
+  const mode = (options.mode as string) === "window" ? "window" : (forcedEnv === "lexical" || forcedEnv === "semantic" || forcedEnv === "auto" ? forcedEnv : options.mode ?? "lexical");
   const globalDefaultOff = process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "0" || process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "false";
   const wantSemantic = (mode as string) !== "window" && (mode === "semantic" || (mode === "auto" && !globalDefaultOff));
 
@@ -1319,7 +1319,7 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
     parameters: Type.Object({
       query: Type.Optional(Type.String({ description: "Natural question or focused keywords; semantic paraphrases are matched." })),
       queries: Type.Optional(Type.Array(Type.String({ description: "One focused phrase or sub-question per part." }), { minItems: 1, maxItems: 4, description: "2-4 focused sub-queries for multi-part questions; merged and deduplicated." })),
-      mode: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("semantic"), Type.Literal("lexical")], { description: "auto (default): semantic model rerank with lexical fallback; lexical: keyword-only; semantic: try model rerank and note fallback." })),
+      mode: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("semantic"), Type.Literal("lexical")], { description: "lexical (default): fast deterministic keyword recall; semantic: model rerank over a wide pool with lexical fallback (slower, costs extra model tokens); auto: same as semantic." })),
       maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 24, description: "Maximum distinct memory lines to return (default 8; use 16-20 for broad list questions)." })),
       speaker: Type.Optional(Type.String({ description: "Optional speaker name to keep only statements made by that speaker (e.g. 'James')." })),
       runId: Type.Optional(Type.String({ description: "Run id for audit; defaults to main-agent." })),

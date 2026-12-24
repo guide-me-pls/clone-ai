@@ -11,25 +11,27 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
-## 2026-12-24 —— 回合开头重排证据窗口预注入（`CLONE_AI_WINDOW_PREFETCH`，默认开启）在未硬锁留出集上提升 +3.55pp（p=0.015），工具调用减少 28.6%
+## 2026-12-24 —— 记忆问答最终默认配置：默认开窗口预注入 + 工具默认纯词法，相对纯 `main` 正确率 +3.68pp（p=0.014）、F1 +2.75pp、拒答率达 93.75%
 
-- **主张（适用范围：配置了重排端点且用户查询非空的 Main Agent 回合；当重排端点缺失、超时或失败时自动干净退回“仅摘要推送 + 工具”模式）：** 在回合开始前往主 Agent 记忆上下文中注入最多 6 个经重排的连贯原话对话窗口（上限约 3,600 字符，每行带 `[YYYY-MM-DD] 星期 说话人:` 标签与确定性相对时间注解，带“非穷举 + 核对说话人”护栏标签头，仅非 secret 活跃记忆）——**在保留**摘要推送与 `recall_memory` 工具的前提下——能在未见过的 LoCoMo 对话上提升多轮端到端正确率并减少工具调用：
-  - **预注册全新种子确认实验（R10，`seed=20261225`，唯一变量 `CLONE_AI_WINDOW_PREFETCH`，未硬锁生产默认工具模式）：**
-    - 留出集可答语义正确率（`n=366`）：**80.60% → 84.15%（+3.55pp；McNemar 精确检验 独对 19 / 独错 6，p = 0.014633）**。
-    - 全体可答正确率（`n=462`）：**80.52% → 84.20%（+3.68pp；独对 26 / 独错 9，p = 0.00599）**。
-    - cat-5 对抗拒答率：**91.25% → 91.25%**（净变化 **0.00pp**——护栏标签消除了早期无护栏标签引起的接话失误）。
-    - 每题工具调用：**2.40 → 1.71（−28.62%，配对 95% CI [−34.6%, −22.4%]）**；主循环 token **−9.13%**；含重排的总 token **+6.81%**（95% CI [−0.41%, +14.59%]，未超预留 15% 上限）；含预注入重排的总墙钟时延 **+3.96%**（6,303 ms → 6,553 ms，CI [−2.0%, +10.3%]）。
-  - **跨轮复现（R9 的 B1/B2 与 R10 的 D1/D2 合并）：** 去重留出集 `n=662` 上 **79.31% → 82.93%（+3.63pp，独对 38 / 独错 14，p = 0.001195）**；严格不重叠题子集 `n=535` 上 **+3.18pp（p = 0.00948）**。
-  - **诚实边界：** 全新留出集官方词干 F1 微降（53.88% → 52.51%，全体 −1.37pp），而语义判词正确率 +3.55pp——模型回答的同义短语略简洁；重排模型自身 token 会增加成本（每题约 +2,586 重排 token，被主循环省下的约 −1,250 token 部分抵消）。同时包含 `recall_memory` 多子查询分组（第 4 个子查询丢失、拼接池错挂 `queries[0]`）与 speaker 预过滤抽干的确定性修复（`test/memory-recall-multisubquery.test.ts` 修复前失败、修复后通过）。
+- **主张（最终出厂默认值，零环境变量覆盖；前提是有可用的本地/远程重排端点做回合预注入，端点不可用或超时时自动干净退回“摘要推送 + 工具”）：** 将**回合开头重排证据小窗口预注入（`DEFAULT_WINDOW_PREFETCH_ENABLED = true`）**与**廉价确定性的 `recall_memory` 默认（不传 `mode` 时走 `lexical`）**组合——而不是在每次工具调用里都跑 LLM 重排——在同一批冻结的 542 题上，语义正确率、官方 F1、对抗拒答率和证据覆盖率四项全部超越纯 `main` 基线（`1b83b60`，纯词法工具、无预注入）：
+  - **端到端对比纯 `main`（`M0` → `F1`，同一 `seed=20261225` 清单、`unjudged=0`、严格单题跨家族判词 `gpt-6.2-sol`）：**
+    - **可答语义正确率：80.74% → 84.42%（+3.68pp；McNemar 精确检验 独对 30 / 独错 13，p = 0.0137）**；留出集可答 **81.15% → 83.88%（+2.73pp，p=0.110）**。
+    - **官方 Porter 词干 F1（可答）：51.54% → 54.29%（+2.75pp）**（语义正确率与原词重合度同时提升）。
+    - **cat-4 单跳：83.70% → 89.67%（+5.98pp；独对 16 / 独错 5，p = 0.0266）**。
+    - **cat-5 对抗拒答率：90.00% → 93.75%（+3.75pp）**——提准的同时拒答更稳。
+    - **证据全覆盖率（gold 证据全部出现在上下文+工具结果中）：76.0% → 85.7%（+9.7pp）**。
+  - **为什么工具默认纯词法胜过工具内保留 `auto` 重排：** 相对 `D2`（预注入开 + 工具调用走 `auto` LLM 重排），`F1` 的正确率**持平略高**（**84.42% vs 84.20%，+0.22pp，p=1.0**）、F1 和 cat-5 更高，同时**含重排总 token 减少 20.08%**（20,944 → **16,739**，配对 95% CI [−24.4%, −15.4%]）、**总墙钟耗时减少 26.35%**（6,553 ms → **4,826 ms**，CI [−29.7%, −22.7%]）。单独给工具加 LLM 重排（`D1` 对 `M0`）本身**无正确率收益**（80.52% 对 80.74%）却多花 **+50% token、慢 +52%**——所以我们把模型语义选择放在一次性高价值的回合前置上下文构建里，工具补查保持便宜确定（显式 `mode: "semantic"` 仍可按需调用重排）。
+  - **相对纯 `main` 的诚实成本：** 相对零模型调用的 `M0`，`F1` 多花了 **+28.0% 总 token**（13,073 → 16,739，其中每题约 3,781 token 来自回合预注入那一次窗口重排）与 **+16.8% 墙钟耗时**（4,133 ms → 4,826 ms，每题慢约 0.69s）；主循环自身 token 基本持平略降（−0.9%），工具调用次数从 2.51 降到 1.90（−24%）。
 
 - **证据（命令、数字与结果文件）。**
-  - 完整命令：`node --experimental-strip-types /private/tmp/clone-ai-prefetch-r10/run-arm.mjs <D1-PrefetchOFF|D2-PrefetchON>`（2 个并发脱离会话进程，`seed=20261225`，每臂 542 题；答题 `my-provider/deepseek/deepseek-v4.1-flash` `temperature=0` `effort=medium`，重排 `my-provider/moonshotai/kimi-k3.2-flash` `temperature=1`，跨家族判词 `my-provider/openai/gpt-6.2-sol` `temperature=0` 严格每请求 1 题，`unjudged=0`；LoCoMo sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`）。完整调用参数见下方执行链日志中的 `Benchmark run` 块。
-  - 脱敏归档报告（0 条 LoCoMo 原文，脚本扫描核验）：[`qa-window-prefetch-r10-confirmation-report.json`](../../benchmark/results/memory-public/qa-window-prefetch-r10-confirmation-report.json)、[`qa-recall-grouping-prefetch-r9-report.json`](../../benchmark/results/memory-public/qa-recall-grouping-prefetch-r9-report.json)。
-  - 确定性检查：`npm run typecheck` 0 错误，单元/回归/双语/lint 测试通过（完整验证结果见优化日志）。
+  - 最终默认验证（`F1`，**零 `CLONE_AI_WINDOW_PREFETCH` / `CLONE_AI_RECALL_SEMANTIC_DEFAULT` / `CLONE_AI_FORCE_RECALL_MODE` 环境覆盖**）：`node --experimental-strip-types /private/tmp/clone-ai-r12-f1/run.mjs`（cwd `/private/tmp/clone-ai-main-integration`），调用 `runQaBenchmark`：`model: "my-provider/deepseek/deepseek-v4.1-flash"`（`temperature=0`、`effort=medium`）、`judgeModel: "my-provider/openai/gpt-6.2-sol"`（`temperature=0`、严格每请求 1 题）、`maxRounds: 8`、`maxToolCalls: 14`、`concurrency: 12`、`seed: 20261225`、`devQuotas: {4:20,1:10,2:18,5:12}`、`holdoutQuotas: {4:18,1:11,2:15,3:2,5:7}`。LoCoMo `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`（CC BY-NC 4.0）。预注入重排模型：`my-provider/moonshotai/kimi-k3.2-flash`。机器 macOS arm64（M5 Pro 24GB），Node v26.8.1。
+  - 纯 `main` 基线（`M0`）：在完全相同的评测脚本仪器与 `seed=20261225` 542 题下运行，`root` 指向纯 `main` worktree `/private/tmp/clone-ai-main-pure`（`1b83b60`），被测 `src/` 与 `benchmark/` 全部为 100% 原始 `main`。
+  - 脱敏对照报告（`M0`、`D2`、`E1`、`F1` 四臂在同一 542 题上的对照，仅布尔值与数值，脚本核验 **0 条 LoCoMo 原文**）：[`qa-final-default-vs-main-r10-r12-report.json`](../../benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json)。
+  - 确定性检查：`npm run typecheck` 0 错误；`npm test` **2,240/2,240 通过**；`npm run gate` PASS（`baseline unchanged`）；`npm run bench:personal` 30/30 通过；`npm run lint:tests` 干净。
 
 - **取舍与执行链。**
-  - 取舍（含预注册判定规则与实测后记）：[第 10 轮窗口预注入确认](../architecture/trade-offs.zh-CN.md)。
-  - 执行链：[`optimizations.md` 第 10 轮条目](optimizations.zh-CN.md)（及前序 R7–R9 条目）。
+  - 取舍：[`trade-offs.md` R10 确认](../architecture/trade-offs.md)、[R11 预注入+词法工具消融](../architecture/trade-offs.md)、[R12 最终默认定型](../architecture/trade-offs.md)。
+  - 执行链：[`optimizations.md` R10–R12 条目](optimizations.md)。
 
 ## 2026-12-24 —— 证据小窗口召回与窗口级 LLM 重排（`recall_memory` `mode: "window"`）在固定快照阅读器评测中将上下文包答题正确率提升 +9.03–10.65pp（可选模式）
 

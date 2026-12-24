@@ -12,6 +12,43 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-24 — Round 11–12: decouple context injection from tool-internal reranking — ship prefetch default ON + lexical tool default (`mode: "semantic"` opt-in)
+
+- **Goal / hypothesis.** Audit of Round 10 against **pure `main` (`1b83b60`, `M0`)** on the exact same 542 questions showed that `auto` LLM rerank *inside* `recall_memory` adds ~5,900 rerank tokens/question and +52% latency with zero accuracy gain over pure lexical tools (`D1` 80.52% vs `M0` 80.74%). The gains came from prefetched coherent windows. R11–R12 tested moving LLM semantic work to **one turn-start context build** and keeping `recall_memory` fast/deterministic by default (explicit `mode: "semantic"` or `"auto"` still available).
+- **Trade-off entries:** [Round 11](../architecture/trade-offs.md) and [Round 12](../architecture/trade-offs.md) (both committed/written before implementation).
+- **Changes & files.**
+  - `src/main-agent/tools/kernel-tools.ts`: default `options.mode ?? "lexical"` when caller omits `mode` (was `"auto"`); Schema `mode` description updated (`lexical (default)`: fast deterministic keyword recall; `semantic`/`auto`: model rerank with extra cost). Deterministic Bug A/B fixes remain active in explicit rerank modes and speaker filtering logic.
+  - `src/main-agent/prompt.ts`: `DEFAULT_WINDOW_PREFETCH_ENABLED = true` (from R10 gate).
+  - `test/memory-recall-multisubquery.test.ts`: existing rerank-grouping tests pass `mode: "semantic"` explicitly; new test asserts omitted `mode` makes **zero** rerank model calls and explicit `mode: "semantic"` makes exactly one.
+  - `benchmark/memory-public/live/qa-benchmark.ts`: optional import of `semantic-rerank.ts` so pre-rerank baseline snapshots (`main`) can run under the exact same instrument.
+- **Execution chain.**
+  - Baseline `M0`: pure `main` worktree `/private/tmp/clone-ai-main-pure` (`1b83b60`, untouched `src/`) evaluated with the shared instrument (`root` pointed to pure `main`; script guarded optional `semantic-rerank.ts` import). Note: a first attempt to run `qa-benchmark.ts` inside `/private/tmp/clone-ai-main-pure` failed with `ERR_MODULE_NOT_FOUND` because `main` has no `semantic-rerank.ts`; fixed cleanly by running the instrument from the integration branch with `root` pointing to pure `main` and guarding the tracker import.
+  - E1 evaluated via env override (`WINDOW_PREFETCH=1`, `RECALL_SEMANTIC_DEFAULT=0`); F1 evaluated via **actual production defaults** (zero override) after changing `src/`.
+  - Verification before final commit: `npm run typecheck` 0 errors; `npm test` **2,240/2,240 pass**; `npm run gate` PASS (`baseline unchanged`); `npm run bench:personal` 30/30 pass; `npm run lint:tests` clean (291 test files).
+
+#### Benchmark run — R11–R12 final matrix (identical 542 questions, `seed=20261225`, strict single-item judge)
+- **Commands:**
+  - `M0` (pure `main`): `node --experimental-strip-types /private/tmp/clone-ai-main-m0/run-m0-v2.mjs` (`root: "/private/tmp/clone-ai-main-pure"`, `seed: 20261225`, `devQuotas: {4:20,1:10,2:18,5:12}`, `holdoutQuotas: {4:18,1:11,2:15,3:2,5:7}`, `concurrency: 12`, `maxRounds: 8`, `maxToolCalls: 14`, `split: "all"`).
+  - `E1` (R11 env override): `node --experimental-strip-types /private/tmp/clone-ai-r11-e1/run.mjs` (same params, `root: "/private/tmp/clone-ai-main-integration"`, env `CLONE_AI_WINDOW_PREFETCH=1`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT=0`).
+  - `F1` (shipped default): `node --experimental-strip-types /private/tmp/clone-ai-r12-f1/run.mjs` (same params, `root: "/private/tmp/clone-ai-main-integration"`, deletes `CLONE_AI_WINDOW_PREFETCH`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT`, `CLONE_AI_FORCE_RECALL_MODE`, `CLONE_AI_ANSWER_DISCIPLINE` — pure production defaults).
+  - `D1` and `D2` reused from R10 identical-parameter runs (`/private/tmp/clone-ai-prefetch-r10/`, run at concurrency 6 earlier the same day on the same machine).
+- **Provider/models/scoring/machine:** answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature=0`, `effort=medium`); prefetch reranker `my-provider/moonshotai/kimi-k3.2-flash` (`temperature=1`, `reasoning_effort=low`; tool reranker in D1/D2 same model); judge `my-provider/openai/gpt-6.2-sol` (`temperature=0`, one question per request, `unjudged=0` in all arms). Dataset `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4` (CC BY-NC 4.0), `seed=20261225`, 542 questions (dev 120, holdout 422; 462 answerable, 80 cat-5). Official Porter F1 + semantic judge. macOS arm64 (M5 Pro 24GB), Node v26.8.1.
+- **Complete before/after matrix (M0 = pure main baseline, F1 = final shipped default):**
+
+| Arm | All ANS | Holdout ANS | F1 (ANS) | cat-5 | cat-4 | Evidence cov | Tools | Main tok | Rerank tok | Combined tok | Total wall ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| M0 Pure `main` | 80.74% | 81.15% | 51.54% | 90.00% | 83.70% | 76.0% | 2.51 | 13,073 | 0 | 13,073 | 4,133 |
+| D1 `auto` tool rerank only | 80.52% | 80.60% | 53.88% | 91.25% | 85.33% | 83.3% | 2.40 | 13,695 | 5,913 | 19,609 | 6,303 |
+| D2 `auto` tools + prefetch | 84.20% | 84.15% | 52.51% | 91.25% | 90.22% | 88.3% | 1.71 | 12,445 | 8,499 | 20,944 | 6,553 |
+| E1 Lexical tools + prefetch (env) | 83.55% | 83.61% | 51.59% | 92.50% | 90.76% | 86.8% | 1.73 | 12,543 | 3,729 | 16,272 | 4,549 |
+| **F1 Final shipped default** | **84.42%** | **83.88%** | **54.29%** | **93.75%** | **89.67%** | **85.7%** | **1.90** | **12,958** | **3,781** | **16,739** | **4,826** |
+
+- **Paired statistics (McNemar exact + Bootstrap 95% CI):**
+  - **F1 vs M0 (final vs pure main):** all answerable **+3.68pp (gains=30, losses=13, p=0.0137)**; holdout **+2.73pp (gains=21, losses=11, p=0.110)**; F1 **+2.75pp**; cat-4 **+5.98pp (p=0.0266)**; cat-5 **+3.75pp (p=0.45)**; combined tokens **+28.03%** (CI [+20.7%, +35.8%]); wall time **+16.78%** (+0.69s, CI [+11.3%, +22.4%]).
+  - **F1 vs D2 (removing tool-internal rerank while keeping prefetch):** all answerable **+0.22pp (p=1.0, non-inferior)**; combined tokens **−20.08%** (CI [−24.4%, −15.4%]); wall time **−26.35%** (CI [−29.7%, −22.7%]); cat-5 **+2.50pp**.
+  - **F1 vs E1 (shipped code default vs env-switched):** all answerable **+0.87pp (p=0.63, non-inferior)**; confirms default code path and schema text behave identically to E1 within noise.
+- **Result files:** `/private/tmp/clone-ai-main-m0/M0-MainRaw/summary.json`, `/private/tmp/clone-ai-prefetch-r10/D2-PrefetchON/summary.json`, `/private/tmp/clone-ai-r11-e1/E1-PrefetchPlusLexicalTool/summary.json`, `/private/tmp/clone-ai-r12-f1/F1-FinalDefault/summary.json`. Archived de-identified matrix: [`benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json`](../../../benchmark/results/memory-public/qa-final-default-vs-main-r10-r12-report.json) (script-verified **0 LoCoMo verbatim strings**).
+
 ### 2026-12-24 — Round 10 pre-registered confirmation: turn-start window prefetch passes all default-ON gates and is promoted to default
 
 - **Goal / hypothesis.** Confirm on a fresh larger sample (`seed=20261225`) that R9's labelled window prefetch (non-exhaustive + speaker guard label, R9 Bug A/B fixes present in both arms, `ANSWER_CONTRACT_OPEN` unchanged) causally improves holdout QA accuracy over production without prefetch, with cat-5 and token budgets respected. Sole variable: `CLONE_AI_WINDOW_PREFETCH` (`0` vs `1`).
