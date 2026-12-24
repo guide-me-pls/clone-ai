@@ -6,6 +6,26 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### Pixel-only tool parity and upstream model routing audit for benchmarks
+
+Pure pixel computer-use benchmarks now pass `pixelOnly` to the Main Agent so
+Clone AI holds **only** the MCP screen tools (plus `view_image` for attachments),
+matching the pixel-only tool tables of Codex and Pi in comparisons (previously
+Clone AI could call `search_history`/`read_file` during GUI tasks). Benchmark
+result JSONs in `computer-use` and `computer-use-long` now record `pixelOnly`
+and `upstreamMix` (which Magpie `served` backends actually served the run, read
+strictly from timestamps and labels in `usage.jsonl` without content) so
+before/after comparisons can flag upstream model routing drift.
+
+### 评测中的纯像素工具表对齐与上游模型渠道审计
+
+纯像素 computer-use 评测现在向主 Agent 传入 `pixelOnly`，使 Clone AI 只持有
+MCP 屏幕工具（外加附件的 `view_image`），与对比中的 Codex 和 Pi 保持完全一致的
+纯像素工具表（此前 Clone AI 在界面任务中也能调用 `search_history`/`read_file`）。
+`computer-use` 与 `computer-use-long` 的结果 JSON 现在记录 `pixelOnly` 和
+`upstreamMix`（从 `usage.jsonl` 中只读取时间戳与渠道标签、绝不读取正文，统计实际
+服务本次运行的上游渠道分布），便于在前后对比中识别上游模型渠道漂移造成的干扰。
+
 ### Expanded holdout suites and live desktop HUD Stop
 
 Added four independent benchmark suites: `benchmark/computer-use-long` (8

@@ -49,6 +49,10 @@ export interface MainAgentQueryOptions {
   imageTools?: boolean;
   /** Opt-in for Main Agent to call declared non-external MCP write/network tools. 主 Agent 调用已声明非 external MCP 写/网络工具的显式开关。 */
   mcpWriteTools?: boolean;
+  /** Restrict tool table to screen MCP tools (+ view_image) for pixel benchmarks. 纯像素基准专用：仅开放屏幕工具。 */
+  pixelOnly?: boolean;
+  /** Optional attribution tag sent as User-Agent to the gateway (benchmark only). 基准归因用网关 User-Agent 标签。 */
+  requestTag?: string;
   /**
    * Text documents the owner attached to this turn. Their bodies reach the
    * model in this turn only; the ledger keeps a manifest, not the contents.
@@ -182,6 +186,8 @@ export async function runMainAgentQuery(
           ...(options.images === undefined ? {} : { images: options.images }),
           ...(options.imageTools === undefined ? {} : { imageTools: options.imageTools }),
           ...(options.mcpWriteTools === undefined ? {} : { mcpWriteTools: options.mcpWriteTools }),
+          ...(options.pixelOnly === undefined ? {} : { pixelOnly: options.pixelOnly }),
+          ...(options.requestTag === undefined ? {} : { requestTag: options.requestTag }),
           ...(options.documents === undefined ? {} : { documents: options.documents }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(options.onToolEvent === undefined ? {} : { onToolEvent: options.onToolEvent }),

@@ -26,6 +26,8 @@ const tracePath = flag("trace");
 const mcpConfigPath = flag("mcp-config");
 const imageToolsEnabled = !args.includes("--no-image-tools");
 const mcpWriteTools = args.includes("--mcp-write-tools");
+const pixelOnly = args.includes("--pixel-only");
+const requestTag = flag("request-tag");
 const imagePaths = flagAll("image");
 if (workspace === undefined || prompt === undefined || model === undefined) {
   console.error("usage: run-task.ts --workspace DIR --prompt TEXT --model ID [--effort high] [--home DIR] [--timeout-ms N] [--image FILE]... [--no-image-tools] [--trace FILE]");
@@ -82,6 +84,8 @@ try {
     },
     ...(imageToolsEnabled ? {} : { imageTools: false }),
     ...(mcpWriteTools ? { mcpWriteTools: true } : {}),
+    ...(pixelOnly ? { pixelOnly: true } : {}),
+    ...(requestTag !== undefined ? { requestTag } : {}),
     ...(images.length > 0 ? { images } : {}),
   });
   if (result.reply) process.stdout.write(result.reply);

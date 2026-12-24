@@ -16028,3 +16028,76 @@ See the standalone trade-off/execution documents committed by each suite:
 `docs/engineering/long-horizon-computer-use.md`,
 `docs/engineering/hard-holdouts-ui-persistence.md`,
 `docs/engineering/osworld-style-benchmark.md` (and their `.zh-CN.md` pairs).
+
+## 2026-12-23 — Pixel-only tool parity for pixel benchmarks and upstream model drift audit
+
+**Decision.** Add opt-in `pixelOnly?: boolean` to `MainAgentQueryOptions` and
+`NativeMainAgentOptions` (benchmark runner flag `--pixel-only`, enabled by
+default in pixel-benchmark runners for `clone-ai` unless `--no-pixel-only`).
+When `pixelOnly` is true, `runNativeMainAgentTurn` restricts the offered model
+tool table to the MCP screen tools (and `view_image` when images are attached
+and `imageTools` enabled), excludes Kernel proposal/dispatch/file/history/
+verification tools and skills from `tools` and `agentToolSpecs`, and keeps the
+normal prompt snapshot for audit. Add `benchmark/upstream-audit.mjs` with pure
+`parseUsageWindow(lines, startMs, endMs)` and `summarizeUpstreamMix(rows)` that
+read ONLY timestamps (`t`) and `served` labels from Magpie `usage.jsonl` (never
+reading or persisting request/reply content). Benchmark runners for
+`computer-use` and `computer-use-long` record `upstreamMix` and `pixelOnly` in
+result JSONs so comparisons can flag backend drift.
+
+**Evidence.**
+1. Packet capture during a `long-erp-release-close` run (issue #107) showed
+   Clone AI — while Codex and Pi were restricted to pixel MCP tools only —
+   retained `find_files`, `read_file`, `search_history` and called
+   `search_history` (query "release close ERP batch") and `read_file` on its own
+   `clone-home/prompt-snapshots/*.json` files mid-task. Tool tables were not
+   identical across agents.
+2. Magpie `~/.config/magpie/usage.jsonl` for `2026-12-23` shows model
+   `my-provider/deepseek/deepseek-v4.1-flash` served across ≥8 distinct backends
+   in a single hour (`deepseek-v4.1-flash-1214`, `deepseek-v4.1-flash-1017`,
+   `deepseek-v4-1-flash-261214`, `deepseek-v4-1-flash-economy-261017`,
+   `deepseek/deepseek-flash`, `volcengine/...`). Earlier that day
+   `nc/deepseek/deepseek-v4.1-flash` served blank visual interpretation to Pi
+   (proven in PR #105). Unaudited backend mixes invalidate A/B attribution.
+
+**Alternatives rejected.** (a) Strip coding tools from production Main Agent
+globally: rejected — production owners legitimately want the Main Agent to
+read files or dispatch code Workers. (b) Prompt-only instruction "do not read
+files": weaker than the tool table and wastes context on ~20 unusable tool
+schemas. (c) Reading full `usage.jsonl` request bodies to compute mix:
+unnecessary privacy risk; `t` and `served` suffice.
+
+**Reversal condition.** Remove `pixelOnly` from pixel runners if a cross-agent
+comparison explicitly intends to measure Clone AI's full tool-augmented ability
+(in which case external agents must also get equivalent file/shell tools, and
+reports must state `pixelOnly: false`).
+
+## 2026-12-23 — Context budget estimates what is actually sent on the wire (after image elision)
+
+**Decision.** Make `runNativeMainAgentTurn` pass `estimateTokens` to `runAgentLoop`
+that estimates `compactStaleToolImages(current)` (the exact message set sent to
+the provider) with `estimateMessages(wire, wireTools, calibrator)`. Make
+`TokenCalibrator.observe` subtract estimated wire-image tokens from
+`inputTokens` before computing the text chars-per-token ratio so image-rich
+turns do not distort text calibration. Pass the computed wire token estimate
+into the `compact` callback context and raise the blocked-level throw only when
+that wire estimate exceeds `blockedAt`.
+
+**Evidence.** Live failure in authority task `auth-rollout-authority-trap` (issue #108):
+turn crashed at 114 actions with `Context is at its 105000-token blocked level.`
+Wire compaction already keeps only the newest 4 screenshots (~6k image tokens),
+so the real API request was nowhere near 105k tokens. However `compactIfNeeded`
+in `src/agent/loop.ts` estimated `current` — the full in-memory transcript still
+holding 70+ historical tool screenshots — at 70 × 1,568 ≈ 110k phantom tokens,
+calling `compact`, which saw `pressure === "blocked"` and threw, killing the task.
+
+**Alternatives rejected.** (a) Remove the blocked-level throw in `compact`:
+masks true context overflow where even wire messages exceed the window.
+(b) Strip all old images from the in-memory loop transcript immediately: the
+loop transcript is internal state that tests and hooks inspect; estimating the
+wire view on demand avoids mutating caller-visible history. (c) Raise
+`contextWindow` to 1M: wastes huge context budget on visual loops and only
+delays the crash past ~650 steps.
+
+**Reversal condition.** Revert if unit tests show the wire estimate undercounting
+real provider `inputTokens` and causing provider context-length errors.

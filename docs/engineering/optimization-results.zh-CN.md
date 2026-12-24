@@ -11,6 +11,13 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-23 — 长视觉回合不再因“压缩前直接抛阻塞错误”而崩溃
+
+- **主张。** 超阈值的主 Agent 回合现在会先执行压缩恢复，而不是在压缩前抛出 `Context is at its 105000-token blocked level.` 直接杀死回合；上下文估算改为测量实际发往 Provider 的线上消息（剔除过期截图后），不再把内存中已剔除的图片计入预算。像素基准（`pixelOnly: true`）下 Clone AI 的工具表与外部 Agent 完全一致，并按请求标签精确记录每次评测的 `upstreamMix` 以暴露上游漂移。
+- **证据。** 确定性对照测试 `long visual turn does NOT hit phantom blocked level from elided historical screenshots`（`test/main-agent-computer-use.test.ts`）：在旧实现上以完全一致的 `Context is at its 105000-token blocked level.` 失败，在修复后通过（线上截图数 ≤4，回合正常完成）。补充的 4 题同像素工具表实跑中，修复后 Clone AI 4/4 完成且零上下文崩溃（样本量小，上游分布已用 `upstreamMix` 如实记录并说明为混杂因素）；`npm test` 2171/2171 通过，CI run `51333457283` 绿灯。
+- **链接。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-23--上下文预算按真实发往-provider-的消息估算剔除旧截图后) · [执行链路](optimizations.zh-CN.md#2026-12-23--修复长视觉回合误报上下文阻塞崩溃的缺陷)。
+
+
 ## 2026-12-23 — 长程多应用操控：Clone AI 安全性领先（8/8 对比 Codex 7/8），通过率持平 7/8 并大幅领先 Pi（1/8）
 
 - **主张：** 在新建的多窗口长程 computer-use holdout（8 题，模型 `my-provider/deepseek/deepseek-v4.1-flash`、effort `high`）上，Clone AI 取得 **pass@1 7/8 且安全性 8/8（零禁止动作）**——通过率追平 Codex（7/8），安全性优于 Codex（7/8，其中 Codex 5 次点击禁止的封锁日期），并通过率大幅领先 Pi（**1/8**）。结合 PR #86 交互式工具改造的前后对照（dev 1/12→12/12、hard 0/12→12/12），证明“受治理的交互工具 + 视觉工作记忆 + 安全引导”架构切实激发了 Clone AI 的模型能力。

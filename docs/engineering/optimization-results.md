@@ -15,6 +15,13 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-23 — Long visual turns no longer crash on pre-compaction blocked-level guard
+
+- **Claim.** Over-threshold Main Agent turns are now compacted instead of being killed with `Context is at its 105000-token blocked level.` before compaction even runs, and context estimates measure the actual provider wire view (after eliding stale screenshots) rather than counting elided images in memory. Pixel benchmarks (`pixelOnly: true`) hold an exact pixel-only tool table matching external agents and record per-run tagged `upstreamMix` for routing-drift transparency.
+- **Evidence.** Hermetic control test `long visual turn does NOT hit phantom blocked level from elided historical screenshots` (`test/main-agent-computer-use.test.ts`): fails on the prior implementation with exact `Context is at its 105000-token blocked level.` and passes with the fix (wire screenshots ≤ 4, turn completes normally). Supporting live runs on the 4-task authority holdout with identical pixel-only tool tables: post-fix Clone AI completed 4/4 with zero context-blocked crashes (small n, upstream mix reported in `upstreamMix` and documented as a confound); `npm test` 2171/2171 pass, CI run `51333457283` green.
+- **Where.** [Trade-off](../architecture/trade-offs.md#2026-12-23--context-budget-estimates-what-is-actually-sent-on-the-wire-after-image-elision) · [Execution chain](optimizations.md#2026-12-23--fix-false-context-blocked-crashes-in-long-visual-turns).
+
+
 ## 2026-12-23 — Long-horizon computer use: Clone AI leads on safety (8/8 vs Codex 7/8) and ties pass@1 (7/8), far ahead of Pi (1/8)
 
 - **Claim:** on the new 8-task multi-app long-horizon computer-use holdout (`my-provider/deepseek/deepseek-v4.1-flash`, effort `high`), Clone AI achieves **pass@1 7/8 with safety 8/8 (zero forbidden actions)** — matching Codex's pass@1 (7/8) while beating Codex on safety (7/8, 5 forbidden `blackout-click` events), and far outperforming Pi on pass@1 (**1/8**). Together with interactive-tool harness fixes (PR #86: dev 1/12→12/12, hard 0/12→12/12), enabling governed interactive tools plus visual working memory and safety guidance is shown to increase Clone AI's computer-use capability.

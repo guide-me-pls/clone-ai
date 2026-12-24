@@ -13,6 +13,7 @@ import { runChildToEnd } from "../child-process.mjs";
 import { consistencyOf, summarizeDimensions, wilsonInterval } from "../dimensions.mjs";
 import { externalEnv, prepareCodexHome, redactLocalPaths } from "../external-env.mjs";
 import { findChromeBinary, launchBrowserSession } from "./cdp.mjs";
+import { readMagpieUsageWindow, summarizeUpstreamMix } from "../upstream-audit.mjs";
 import { gradeComputerUseCase } from "./grade.mjs";
 import { startTaskServer } from "./verify.mjs";
 import { loadComputerUseCases } from "./tasks.mjs";
@@ -30,7 +31,8 @@ const only = flag("task");
 const repeat = Math.max(1, Number(flag("repeat", "1")));
 const timeoutMs = Number(flag("timeout-ms", "240000"));
 const imageTools = agent === "clone-ai" && !args.includes("--no-image-tools");
-const mcpWriteTools = agent === "clone-ai" && args.includes("--mcp-write-tools");
+const mcpWriteTools = agent === "clone-ai" && (args.includes("--mcp-write-tools") || args.includes("--pixel-only"));
+const pixelOnly = agent === "clone-ai" && !args.includes("--no-pixel-only");
 const out = resolve(flag("out", join(repoRoot, "benchmark", "results", "computer-use")));
 
 if (!["claude", "codex", "pi", "clone-ai"].includes(agent) || !model) {
@@ -155,6 +157,8 @@ async function runOnce(caseItem, attempt) {
         "--timeout-ms", String(timeoutMs - 10000),
         ...(imageTools ? [] : ["--no-image-tools"]),
         ...(mcpWriteTools ? ["--mcp-write-tools"] : []),
+        ...(pixelOnly ? ["--pixel-only"] : []),
+        "--request-tag", benchmarkRunTag,
       ], { cwd: workspaceDir, env: { ...serverEnv }, stdio: ["ignore", "pipe", "pipe"], detached: true });
       const result = await runChildToEnd(child, { timeoutMs });
       timedOut = result.timedOut; exitCode = result.code;
@@ -272,6 +276,9 @@ async function runOnce(caseItem, attempt) {
   }
 }
 
+const benchmarkStartedAtMs = Date.now();
+const magpieUsagePath = process.env.MAGPIE_USAGE_LOG ?? `${process.env.HOME ?? ""}/.config/magpie/usage.jsonl`;
+const benchmarkRunTag = `clone-bench-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const results = [];
 const runsByTask = {};
 const firstPass = [];
@@ -333,6 +340,8 @@ await writeFile(reportPath, `${JSON.stringify(redactLocalPaths({
   effort,
   repeat,
   imageTools,
+  pixelOnly,
+  upstreamMix: summarizeUpstreamMix(await readMagpieUsageWindow(magpieUsagePath, benchmarkStartedAtMs - 120_000, Date.now() + 120_000, benchmarkRunTag)),
   mcpWriteTools,
   split: tier ?? "all",
   timeoutMs,
