@@ -6,6 +6,28 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-24 — Exact lexical variants and speaker controls on explicit recall_memory, centered search_history excerpts
+
+**Decision.**
+1. **Explicit-only lexical variant and typo recovery in `recall_memory` (`expandVariants` on `MdMemoryStore.recall`, default `false`):** add `src/memory/recall-variants.ts` for inflection-family variants (`develop` ↔ `developing`/`developed`), explicit US/UK spelling pairs (`favorite` ↔ `favourite`, `organize` ↔ `organise`, plus safe `ize`/`ise` suffixes — no blind `or`→`our` so `world` stays `world`), and **zero-count-only spelling correction** (only when a Latin content word length >= 5 has **0 occurrences in `memory_terms`**, find up to 2 terms sharing its first 3 characters within edit distance 1 (len ≤7) or 2 (len ≥8), given lower match weight 0.5). Enabled only on explicit `recall_memory` calls (`recallMemories` passes `expandVariants: true` via `GovernedMemorySource`). Default store `recall`, Worker memory packets and `pushRelevantMemories` keep `expandVariants: false`, preserving global ranking and context precision.
+2. **`tokenize` possessive normalization:** strip English possessive `'s`/`’s` and skip 1-letter Latin tokens before tokenizing (`"Deborah's mother's hobbies"` previously yielded `'s'`). Applied identically at indexing and query time.
+3. **`recall_memory` `speaker` filter, `maxResults` and adjacent-turn context (`kernel-tools.ts`):** optional `speaker` (post-filters matches over-fetched 4× internally) and `maxResults` (default 8, 1–24). For top 2 single-query matches with score >= 0.45 (and only the single strongest match for multi-`queries` fan-out), attach up to 2 adjacent dialogue turns loaded locally via `readSourceContext({ neighbors: 1 })` (secret-guarded, zero model calls, ≤700 chars per block), and render bounded match-relevant source text when the match lies beyond the 280-char summary. **Default push (`pushRelevantMemories`) is untouched** and continues to render summaries only (`attachSourceSnippets` remains opt-in for push). `MdMemoryStore` global `minRatio` stays `0.2`.
+4. **`search_history` centered excerpts and substantive scoring (`history-search.ts`):** excerpts are centered on matched word positions (up to ~760 chars, labelled with the `user`/`reply` break) instead of `slice(0, 600)` from the turn start; scoring uses substantive-term coverage with variant weights (1.0 exact, 0.9 US/UK, 0.8 inflection) so stopword-only turns (`the`) never outrank topical matches.
+
+**Evidence.**
+- Reproduction on `00419d9`: `searchOwnerHistory` on a 900-char turn whose answer (`"The exact keyboard model you bought was the Keychron Q1 Pro in navy blue"`) sits at the end of `reply` returned an excerpt containing **none** of the matched words (`test/history-search-window.test.ts` fails before fix); a newer turn containing only `"the and or but"` scored higher than an older turn with `"marathons"` for query `"the and marathon"`.
+- `store.recall("favourite")` on an existing memory containing `"favorite"` (or `"James favorite game"` against `"my favourite game called Apex Legends"`) failed to surface the target line in top-5 because `englishMorphVariants` only adds/strips `s`/`ies`; typo `"reccomended"` returned 0 results; `recall_memory` had no `speaker` or `maxResults` parameters. Tests `test/memory-recall-variants-integration.test.ts` (4 tests) **fail 4/4 on `00419d9` and pass 4/4 after**.
+- **Why expansion is explicit-only (measured regression avoided):** during iteration, turning `expandVariants` on globally on LongMemEval 500 dropped context hit rate from **95.5% to 94.9%** (single-session-preference **73.3% → 70.0%**). With `expandVariants` defaulting to `false` (enabled only for explicit `recall_memory` tool calls), global retrieval behavior is preserved.
+
+**Alternatives declined.**
+- Enabling `expandVariants` globally by default. Declined: measured −3.3pp preference-context regression on LongMemEval.
+- Relaxing global `minRatio` from 0.2 to 0.1 (tested earlier in R2): dropped cat-5 abstention (85.71% → 80.36%) with no holdout gain and was rejected.
+- Changing default push to render `content` instead of `summary`. Declined: violates the summary-isolation privacy contract (`test/memory-speaker-snippets.test.ts`).
+
+**Reversal condition.**
+Revert `expandVariants` or `speaker`/`maxResults` additions if explicit `recall_memory` tool contract tests regress, or if enabling them for callers causes cat-5 trap retrieval to rise in explicit tool search benchmarks; revert `search_history` scoring/window change if any existing `test/history-search.test.ts` assertion fails or excerpts exceed the 800-char bound. Never revert possessive `'s` removal (tokenizer bug).
+
+
 ## 2026-12-23 — Memory QA correctness: separate instrument bias from harness defects before optimizing
 
 **Decision.**

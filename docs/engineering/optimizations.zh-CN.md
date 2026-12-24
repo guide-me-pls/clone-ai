@@ -9,6 +9,42 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-24 —— 显式 `recall_memory` 词形/归属控制与 `search_history` 命中居中摘录（第二轮记忆正确率探索）
+
+- **目标 / 假设：** 第一轮提升记忆问答 F1 与 GPT 留出集正确率后，用户要求继续提高正确率。假设：词法盲区（`favorite`/`favourite`、`develop`/`developing`、拼错词 `reccomended`）、`recall_memory` 缺 `speaker`/`maxResults` 与相邻上下文、`search_history` 截前 600 字且虚词计分是压制正确率的元凶；同时探索记忆提炼库和核实型提示词能否突破模型随机波动。 
+- **引用取舍：** [显式 `recall_memory` 变体与居中 `search_history`](../architecture/trade-offs.zh-CN.md#2026-12-24--显式-recall_memory-词形拼写变体与说话人控制search_history-命中居中摘录)。
+- **交付变更（分支 `codex/exact-history-recall-tools`，本地提交并合入本地 `main`）：**
+  - `src/memory/recall-variants.ts`（新增）：纯函数词形词族与英美拼写扩展、以及“仅在原词库内 0 次出现”时的编辑距离拼写纠错。
+  - `src/memory/md-memory-store.ts`：`MdMemoryStore.recall` 与 `GovernedMemorySource` 增加 `expandVariants`（**默认 `false`**，默认行为与 R4 完全一致），开启时按权重计入覆盖/IDF/余弦而不下调 `minRatio`（保持 `0.2`）；`tokenize` 剥除所有格 `'s`/`’s` 与单字母拉丁碎片；SQL `IN` 分块防参数超限。`memory-governance.ts` 透传参数。
+  - `src/main-agent/tools/kernel-tools.ts`：仅显式 `recall_memory` 开启 `expandVariants: true`，新增 `speaker` 过滤、`maxResults`（1–24，默认 8），为顶部强命中附带本地相邻发言（经 `readSourceContext` 保护 secret，零额外模型调用）及超 280 字片段窗口。**默认推送 `pushRelevantMemories` 完全未改（只给摘要的隐私契约完好）**。
+  - `src/main-agent/history-search.ts`：`search_history` 摘录改为围绕命中词居中开窗（≤760 字），不再固定 `slice(0, 600)`；按实词覆盖率配词形变体计分，不再让虚词 `the`/`what` 计入分母和命中。
+- **Eval 命令与前后结果：**
+  - 确定性契约测试：`test/memory-recall-variants-integration.test.ts`（4 个）在 `00419d9` 上 **0/4（4/4 全挂）**、修改后 **4/4 全过**；`test/history-search-window.test.ts`（2 个：600 字后答案找回、词形与实词优先）修复前失败、修复后全过。全量 `npm test` **2,165/2,165 全过**；`typecheck`、`lint:tests`（272 文件）、`gate`、`bench:personal`（30/30）全 PASS。
+  - LongMemEval 500 零模型回归（`--granularity session --max-results 10 --context`）：最终默认 `expandVariants: false` 下上下文命中保持 **95.5%**（与 R4 基线一致；探索期全局开启时曾掉到 **94.9%**）。
+  - **端到端 LLM 问答的诚实结论（未达到可宣称的统计提升，故 `optimization-results.md` 不写任何 LLM 问答收益条目）**：在本轮探索的带 Charter 改动分支与纯 `00419d9` 配对对比中，DeepSeek 在相同代码两次运行自身就有 **62.35% vs 69.14%** 的大幅波动（GPT 也有 65.43% vs 67.28%），说明网关 MoE 在 `temperature=0` 下存在 ±3–5pp 运行间非确定性。探索分支把 DS 推到 69.75%–70.99%（McNemar `p` 在 0.31–1.0 之间，不显著）；其中严格核实版 Charter 把 GPT 推到 71.60%（对一轮基线 `p=0.013`），**但导致 DS 平均时延从 ~5.5 秒暴涨到 10.2 秒（+85%）、token 涨 26%**——被判定为负收益放弃，未合入。最终合入分支**不改 `prompt.ts`、不改 `memory-push.ts`**，只落地上述零模型确定有效的检索工具增强。
+- **Benchmark run：**
+  - **确定性单元测试**：命令 `node --experimental-strip-types --test test/memory-recall-variants-integration.test.ts test/history-search-window.test.ts test/recall-variants.test.ts test/history-search.test.ts` 与全量 `npm test`；Provider **no provider**（零模型调用）；数据为测试内 tmpdir 合成库；机器 macOS arm64（M5 Pro）、Node 26.8.1。
+  - **LongMemEval 零模型回归**：命令 `node --experimental-strip-types benchmark/long-memory-eval.ts --data /private/tmp/clone-ai-public-evals/longmemeval_s_cleaned.json --granularity session --max-results 10 --context`；Provider **no provider**；数据集 LongMemEval S cleaned（500 题，470 题计入检索指标、30 题拒答单列）、`maxResults: 10`、`minRatio: 0.2`、无随机种子；结果对比基线 `benchmark/results/memory-public/longmemeval-after-speaker-regression.json`（基线上下文 95.5%、recallAll@10 90.2%）。
+  - **实模型探索运行（仅审计记录，不作成果主张）**：命令 `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root <worktree> --out /private/tmp/clone-ai-qa-instrument/results/<arm> --model <answerer> --effort medium --concurrency 8`，判分模型 `my-provider/qwen/qwen3.8-max`（`temperature: 0`），答题模型 `my-provider/deepseek/deepseek-v4.1-flash` 与 `my-provider/openai/gpt-6.2-sol`（`reasoning_effort: medium`，`temperature: 0`）；数据集 LoCoMo（SHA-256 `79fa87e9...`）分层 218 题（种子 `20261223`，可答题 162 题、cat-5 拒答 56 题单列），`maxRounds: 8`、`maxToolCalls: 14`。脱敏聚合指标归档于 `benchmark/results/memory-public/qa-round2-exploration-audit.json`（只含指标、题号与布尔判词，不含 CC BY-NC 原文）。
+- **执行链路：**
+  - 先拆解 R4 错误漏斗：cat-1 证据到齐正确率 89% 但证据覆盖仅约 27–36%；零工具调用答题的正确率其实有 15/18（83%），因此否决“强制每轮必调工具”的念头。先后在 `/private/tmp/clone-ai-r5-work`、`clone-ai-clean-r5`、`clone-ai-r5b-wt` 独立 worktree 实验，全程未碰主目录并行会话未提交文件。
+  - 词形扩展纯函数模块由子 Agent（Kant）按独占文件范围实现，主 Agent 审查修正了 `placeed`、`usuallys` 等过度派生并补测试，再挂到 `expandVariants` 开关后。跑了 4 轮提示词/召回 A/B 和 2 组盲提炼库对照（共约 1,500 题次模型作答 + 2,790 条原子事实盲提炼），最后用 McNemar 与 Bootstrap 证伪了噪声驱动的小幅提示词波动，主动砍掉所有未过统计线的提示词改动，只保留确定性工具增强。
+  - 总耗时约 2.5 小时，消耗本地网关模型 token（无外部额外付费）。
+- **优缺点与下次改进：**
+  - **做得好**：把词形扩展用 `expandVariants` 开关隔离在显式工具内，守住了 LongMemEval 95.5% 的全局检索精度；修好了 `search_history` 丢 600 字后答案的真实缺陷；在测试红线触发时果断撤回了破坏摘要隔离隐私契约的默认推送改动。
+  - **不足**：前期没有先测基线自身在网关 MoE 下的多次运行方差，花了几轮才意识到 ±3–5pp 的起伏主要来自服务端的数值非确定性而非代码改动；盲提炼改写后的摘要丢失了原话措辞，伤了官方词干 F1。
+  - **下次怎么做**：评测基线先跑 3 次空对照测方差再定最小可检测效应量；事实提炼摘要若入库，必须强制保留关键原词（quote-preserving facts）而不是自由改写。
+- **推翻条件：** 见上方取舍条目。
+
+#### 本轮负向 / 已撤回探索留档（只留于此，绝不写入 `optimization-results.md`）
+
+1. **`minRatio` 从 0.2 降到 0.1**：留出集 64.41% → 63.56% 无提升且 cat-5 拒答从 85.71% 跌到 80.36%，已彻底从代码撤回。
+2. **全局开启 `expandVariants`**：LongMemEval 上下文命中 95.5% → 94.9%（偏好类 73.3% → 70.0%），已改为默认 `false` 仅在显式工具开启。
+3. **主体分层推送原型**：预检发现给 `Deborah's mother` 推了更少相关事实，未跑 A/B 前即 `git checkout` 撤回。
+4. **默认推送渲染 `content` 覆盖 `summary`**：破坏 `test/memory-speaker-snippets.test.ts` 摘要隔离契约，立即 `git checkout` 撤回（之前观察到推送覆盖上升是因为评测脚本自己把 `summary` 硬编码 `slice(0, 280)`，真实产品 `summary` 并非 280 字硬截）。
+5. **严格核实版 Charter（`cleanr5` / `R5b`）**：前者 GPT 71.60% 但 DS 时延 +85%、F1 跌；后者时延回落但 GPT F1 和拒答回落。**两版提示词均未合入最终分支。**
+
+
 ### 2026-12-23 —— 主 Agent `beforeFinish` 口头检索承诺守卫实测 ROI 为负并已撤回（负优化，不写入成果清单）
 
 - **目标 / 假设：** 用有界 `beforeFinish` 提醒（每回合最多 2 次）把“说了要去查记忆”但零 tool_calls 的回答转成真实检索，提高回答有据性。
