@@ -147,7 +147,7 @@ export function buildEvidenceWindows(
     // 剔除已被更高分窗口覆盖的原话，保证最终窗口之间绝不重复句子。
     const freshTurns = turns.filter((t) => !coveredTurnIds.has(t.turnId));
     if (freshTurns.length === 0) continue;
-    const render = (ts: readonly WindowTurn[]): string => ts.map((t) => `[${t.dateTag}] ${t.speaker}: ${t.text}`).join("\n");
+    const render = (ts: readonly WindowTurn[]): string => ts.map((t) => `${t.dateTag.startsWith("[") ? t.dateTag : `[${t.dateTag}]`} ${t.speaker}: ${t.text}`).join("\n");
     let used = freshTurns;
     let text = render(used);
     while (text.length > maxChars && used.length > 1) {
