@@ -12,6 +12,44 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-24 — Round 9: multi-sub-query grouping & speaker-pool deterministic fixes (kept), labelled prefetch (near-threshold positive, sent to R10 confirmation), concise contract (rejected)
+
+- **Goal / hypothesis.** R8 showed prefetch without guardrails reduces cat-5 abstention and misleads multi-hop models into premature closure, while verbose contract v1 destroyed official F1. R9 tested: (1) deterministic `recall_memory` multi-sub-query & speaker pool fixes alone; (2) a non-exhaustive + speaker-attribution guard label on prefetched windows; (3) a concise answer contract that preserves `ANSWER_CONTRACT_OPEN` verbatim plus 4 format/guard lines; and combinations.
+- **Trade-off entry:** [Round 9 trade-off](../architecture/trade-offs.md) (written before code; includes R8 post-measurement outcome).
+- **Changes & files.**
+  - `src/main-agent/tools/kernel-tools.ts` (`recallMemoriesWithMeta`): for `queries.length > 1`, builds one candidate pool per actual sub-query (max 4, never synthesizes a concatenated mega-pool), runs one joint model rerank over score-sorted deduplicated union (top 80), then fills slots round-robin per sub-query (deduping lines) up to `max(14, limit)`. For `speakerFilter`, over-fetches `min(120, poolLimit*3)` before filtering by speaker. Single-query `auto` rerank logic unchanged in behavior (over-fetched only when speaker filter present).
+  - `src/main-agent/prompt.ts`: updated opt-in prefetch header label to explicitly say *non-exhaustive first pass*, encourage `recall_memory` on multi-part/list questions, and require speaker-match verification so nearby topics do not license premise acceptance. `DEFAULT_WINDOW_PREFETCH_ENABLED` still `false`.
+  - `benchmark/memory-public/live/qa-benchmark.ts`: added `ANSWER_CONTRACT_CONCISE` selected by `CLONE_AI_ANSWER_DISCIPLINE=concise` (evaluation-only).
+  - `test/memory-recall-multisubquery.test.ts`: 2 deterministic regression tests. Verified to **fail on pre-fix code** (delta memory mislabelled inside `alpha trail` group; 0 Melanie candidates out of 75 John distractors), and **pass after fix**.
+- **Execution chain & failures.**
+  - Tools: main agent direct editing with Python scripts + `node --experimental-strip-types --test`, `npm run typecheck`, `test-lint.test.ts`, `bilingual-documentation.test.ts`.
+  - Process correction recorded honestly: the first draft of the regression tests passed on unfixed code because assertions only checked global `.includes()` and group header presence; they were tightened to check inside specific `Results for "<sub>":` sections and re-verified to **fail before fix, pass after fix**.
+  - Patch composition slip: an `old_start..index()` slice stopped at an inner `if (queries.length === 1)` leaving leftover lines and a missing brace; caught immediately by `npm run typecheck` + unit test run (`SyntaxError`), fixed cleanly, and all 15 recall/window tests passed before commit (`d880f08`).
+  - Wall time: implementation + tests ~25 min; 4-arm live run ~27 min (`/private/tmp/clone-ai-prefetch-r9/`), all 1,720 judge verdicts complete (`unjudged=0`).
+
+#### Benchmark run — R9 (unforced production defaults, 4 arms × 430 questions)
+- **Exact command:** 4 concurrent detached processes running `node --experimental-strip-types /private/tmp/clone-ai-prefetch-r9/run-arm.mjs <B1-BugFixOnly|B2-LabelledPrefetch|B3-ConciseContract|B4-Both>` (cwd `/private/tmp/clone-ai-prefetch-r7`, commit `d880f08`, code hash later unchanged by comment-only commit `db949eb`).
+  - Common env: no `CLONE_AI_FORCE_RECALL_MODE` (unforced production tool mode), `CLONE_AI_SINGLE_ITEM_JUDGE=1`, `CLONE_AI_RECALL_RERANK_MODEL=my-provider/moonshotai/kimi-k3.2-flash`.
+  - `B1`: `CLONE_AI_WINDOW_PREFETCH=0`. `B2`: `CLONE_AI_WINDOW_PREFETCH=1`. `B3`: `CLONE_AI_WINDOW_PREFETCH=0`, `CLONE_AI_ANSWER_DISCIPLINE=concise`. `B4`: `CLONE_AI_WINDOW_PREFETCH=1`, `CLONE_AI_ANSWER_DISCIPLINE=concise`.
+  - Call params: `runQaBenchmark` with `model: "my-provider/deepseek/deepseek-v4.1-flash"`, `judgeModel: "my-provider/openai/gpt-6.2-sol"`, `effort: "medium"`, `maxRounds: 8`, `maxToolCalls: 14`, `concurrency: 4`, `split: "all"`, `devQuotas {4:14,1:8,2:14,5:8}`, `holdoutQuotas {4:14,1:9,2:13,3:2,5:5}`, `seed` default `20261223`.
+- **Provider/models/scoring/machine:** answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature=0`, `effort=medium`); reranker `my-provider/moonshotai/kimi-k3.2-flash` (`temperature=1`, `reasoning_effort=low`); judge `my-provider/openai/gpt-6.2-sol` (`temperature=0`, one item per request). Dataset `locomo-pinned.json` sha256 `79fa87e9...`, 430 questions (374 answerable, 56 cat-5). Official Porter stem F1 + semantic judge. macOS arm64 (M5 Pro 24GB), Node v26.8.1.
+- **Before/after metrics:**
+
+| Arm | Holdout ANS | All ANS | F1 | cat-5 | Tools | Main tok | Rerank tok | Comb tok | Wall ms |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 BugFix only | 76.82% | 77.54% | 49.45% | 91.07% | 2.53 | 14,203 | 6,112 | 20,315 | 6,809 |
+| B2 Labelled Prefetch | 80.13% | 80.48% | 47.47% | 91.07% | 1.70 | 12,784 | 8,614 | 21,397 | 6,808 |
+| B3 Concise Contract | 72.85% | 75.40% | 54.52% | 89.29% | 2.59 | 16,356 | 6,673 | 23,030 | 7,506 |
+| B4 Both | 78.81% | 79.68% | 54.86% | 92.86% | 1.90 | 14,923 | 9,105 | 24,028 | 7,366 |
+
+  - Paired McNemar (recomputed with explicit loops after catching a Python comprehension-closure bug in the quick stats script that printed wrong gain/loss counts):
+    - B2 vs B1: holdout +3.31pp (18 gains / 8 losses, **p=0.0755**); all answerable +2.94pp (19/8, **p=0.0522**); cat-5 0.00pp (2/2, p=1.0); F1 −1.98pp; combined tokens +5.33%; wall time −0.02%.
+    - B3 vs B1: holdout **−3.97pp (10 gains / 22 losses, p=0.0501)** — negative; F1 +5.07pp; combined tokens +13.36%.
+    - B4 vs B1: holdout +1.99pp (19/13, p=0.377), F1 +5.41pp, combined tokens +18.28% (fails <=15% cost gate).
+    - B1 vs R8 C1 (cross-round reference): holdout −0.66pp (p=0.83), cat-5 91.07% vs 91.07%.
+- **Result archive:** [`benchmark/results/memory-public/qa-recall-grouping-prefetch-r9-report.json`](../../../benchmark/results/memory-public/qa-recall-grouping-prefetch-r9-report.json) (0 LoCoMo verbatim strings; verified by script scan). Raw `/private/tmp/clone-ai-prefetch-r9/<arm>/summary.json`.
+- **Decision:** Bug A/B deterministic fixes retained (unit-verified logic bugs fixed, zero regression). Concise answer contract rejected and kept default-off. Labelled prefetch held at `DEFAULT_WINDOW_PREFETCH_ENABLED = false` pending pre-registered R10 confirmation. **No `optimization-results.md` entry for R9** (concise contract negative; prefetch not yet p<0.05 on pre-registered gate; bug fixes neutral E2E).
+
 ### 2026-12-24 — Window prefetch, LLM rerank isolation & answer-contract rounds R7–R8: R3 `auto` rerank proven effective under hard lock; prefetch is a cost/latency win, not yet an accuracy default (kept opt-in)
 
 - **Goal / hypothesis.**

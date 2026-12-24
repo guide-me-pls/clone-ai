@@ -16,6 +16,44 @@
     - **GPT-6.2-sol**（`after-r4-gpt` 对 `before-fixed-gpt`）：官方 F1 **46.75% → 54.84%（+8.09pp，95% CI [+4.04pp, +12.36pp]）**；裁判正确率 **50.62% → 65.43%（+14.81pp，b=30/c=6，p = 0.00007）**、**留出集 48.31% → 61.86%（+13.55pp，b=22/c=6，p = 0.00372）**；cat-2 **44.64% → 82.14%（b=23/c=2，p = 0.00002）**；cat-5 拒答 **78.57% → 89.29%（+10.72pp，b=6/c=0，p = 0.031）**；正常完成 **218/218**；平均工具调用 **2.29**（原 2.51）；平均 token **8,346**（原 6,135）；平均耗时 **6,651 ms**（原 6,362 ms）。
     - 对应 `Benchmark run` 补充命令：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root /private/tmp/clone-ai-qa-r4-snap --out /private/tmp/clone-ai-qa-instrument/results/after-r4-{ds,gpt} --model <my-provider/deepseek/deepseek-v4.1-flash|my-provider/openai/gpt-6.2-sol> --effort medium --concurrency 8`，随后执行 `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <outDir>`（各组目录 `unjudgedCount` 均为 0）。合规聚合结果归档于 `benchmark/results/memory-public/qa-stratified-r4-report.json`。R4 的正向部分已写入 `optimization-results.md`；`minRatio` 与 R3 负向实验按规则 6 不写入成果条目。
 
+### 2026-12-24 —— 第 9 轮：多子查询分组与 speaker 池确定性修复（保留）、带护栏标签的预注入（接近阈值正向，转 R10 确认）、简洁契约（否决）
+
+- **目标与假设。** R8 表明无护栏预注入会压低 cat-5 拒答并诱导多跳提前收工，而啰嗦契约毁掉 F1。R9 检验：(1) 单独做 `recall_memory` 多子查询与 speaker 池的确定性修复；(2) 给预注入窗口包加上“非穷举初筛 + 核对说话人”标签护栏；(3) 在原契约基础上追加简洁格式与归属规则；(4) 组合效果。
+- **取舍条目：** [第 9 轮取舍](../architecture/trade-offs.zh-CN.md)（实现前写就，含 R8 实测后记）。
+- **变更与文件。**
+  - `src/main-agent/tools/kernel-tools.ts`（`recallMemoriesWithMeta`）：`queries.length > 1` 时按真实子查询各自建候选池（最多 4 个，不造拼接大池桶），合并去重后按分数排序取前 80 条交给模型**只重排一次**，再按子查询轮转公平分配坑位（跨组去重）至 `max(14, limit)`。有 `speakerFilter` 时先多捞 `min(120, poolLimit*3)` 再按说话人过滤。单查询 `auto` 重排逻辑保持不变（仅 speaker 过滤时超量取池）。
+  - `src/main-agent/prompt.ts`：预注入块标签改为明确“首轮非穷举初筛”、多跳/列表题建议用 `recall_memory` 补查、核对说话人一致才作答。`DEFAULT_WINDOW_PREFETCH_ENABLED` 仍为 `false`。
+  - `benchmark/memory-public/live/qa-benchmark.ts`：新增评测专用的 `ANSWER_CONTRACT_CONCISE`（`CLONE_AI_ANSWER_DISCIPLINE=concise`）。
+  - `test/memory-recall-multisubquery.test.ts`：2 个确定性回归测试。**已验证在修复前失败**（delta 记忆被错挂进 `alpha trail` 分组；75 个 John 干扰项下 Melanie 候选为 0），**修复后通过**。
+- **执行链路与失败记录（诚实留痕）。**
+  - 工具：主 Agent 直接用 Python 脚本改代码，`node --experimental-strip-types --test`、`npm run typecheck`、`test-lint.test.ts` 与 `bilingual-documentation.test.ts` 校验。
+  - 测试一度不够严：第一版断言只查全文 `.includes()`，在旧代码上没挂；收紧为按 `Results for "<sub>":` 段落内检查分组归属后，成功复现“修复前失败、修复后通过”。
+  - 补丁拼接失误：Python `index()` 切到了块内层同名 `if (queries.length === 1)`，留下残行和缺失右花括号，`typecheck` 与单测立刻报 `SyntaxError` 抓到，清理残段补齐括号后 15 个相关测试全过再提交（`d880f08`）。
+  - 耗时：编码与测试约 25 分钟；4 臂实跑约 27 分钟（`/private/tmp/clone-ai-prefetch-r9/`），1,720 条判词全部完成（`unjudged=0`）。
+
+#### Benchmark run —— R9（未硬锁真实生产默认，4 臂 × 430 题）
+- **完整命令：** 4 个并发脱离会话进程执行 `node --experimental-strip-types /private/tmp/clone-ai-prefetch-r9/run-arm.mjs <B1-BugFixOnly|B2-LabelledPrefetch|B3-ConciseContract|B4-Both>`（cwd `/private/tmp/clone-ai-prefetch-r7`，commit `d880f08`，后续 `db949eb` 仅改注释不影响运行行为）。
+  - 公共环境变量：不设 `CLONE_AI_FORCE_RECALL_MODE`、`CLONE_AI_SINGLE_ITEM_JUDGE=1`、`CLONE_AI_RECALL_RERANK_MODEL=my-provider/moonshotai/kimi-k3.2-flash`。
+  - 各臂：`B1` `WINDOW_PREFETCH=0`；`B2` `WINDOW_PREFETCH=1`；`B3` `WINDOW_PREFETCH=0` 且 `ANSWER_DISCIPLINE=concise`；`B4` `WINDOW_PREFETCH=1` 且 `ANSWER_DISCIPLINE=concise`。
+  - 调用参数：`model: "my-provider/deepseek/deepseek-v4.1-flash"`、`judgeModel: "my-provider/openai/gpt-6.2-sol"`、`effort: "medium"`、`maxRounds: 8`、`maxToolCalls: 14`、`concurrency: 4`、`split: "all"`、`devQuotas {4:14,1:8,2:14,5:8}`、`holdoutQuotas {4:14,1:9,2:13,3:2,5:5}`、默认 `seed=20261223`。
+- **Provider/模型/判分/机器：** 答题 `my-provider/deepseek/deepseek-v4.1-flash`（`temperature=0`、`effort=medium`）；重排 `my-provider/moonshotai/kimi-k3.2-flash`（`temperature=1`）；判词 `my-provider/openai/gpt-6.2-sol`（`temperature=0`，每请求 1 题）。LoCoMo `locomo-pinned.json` sha256 `79fa87e9...`，430 题（374 可答 + 56 cat-5）。官方 Porter F1 + 语义判词双报告。macOS arm64（M5 Pro 24GB），Node v26.8.1。
+- **前后对比指标：**
+
+| 实验臂 | 留出可答 | 全体可答 | F1 | cat-5 | 工具 | 主循环 token | 重排 token | 合计 token | 墙钟 ms |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 仅 Bug 修复 | 76.82% | 77.54% | 49.45% | 91.07% | 2.53 | 14,203 | 6,112 | 20,315 | 6,809 |
+| B2 新标签预注入 | 80.13% | 80.48% | 47.47% | 91.07% | 1.70 | 12,784 | 8,614 | 21,397 | 6,808 |
+| B3 简洁契约 | 72.85% | 75.40% | 54.52% | 89.29% | 2.59 | 16,356 | 6,673 | 23,030 | 7,506 |
+| B4 预注入+契约 | 78.81% | 79.68% | 54.86% | 92.86% | 1.90 | 14,923 | 9,105 | 24,028 | 7,366 |
+
+  - 配对 McNemar（修正快速统计脚本中列表推导闭包误引用导致的错误计数后，用显式循环重算）：
+    - B2 对 B1：留出 **+3.31pp（独对 18 / 独错 8，p=0.0755）**；全体 **+2.94pp（19/8，p=0.0522）**；cat-5 0.00pp（2/2，p=1.0）；F1 −1.98pp；合计 token +5.33%；总时延 −0.02%。
+    - B3 对 B1：留出 **−3.97pp（10/22，p=0.0501）**——负向；F1 +5.07pp；合计 token +13.36%。
+    - B4 对 B1：留出 +1.99pp（19/13，p=0.377），合计 token +18.28%（超 15% 成本门禁）。
+    - B1 对 R8 C1（跨轮参照）：留出 −0.66pp（p=0.83），cat-5 91.07% 对 91.07%。
+- **结果归档：** [`benchmark/results/memory-public/qa-recall-grouping-prefetch-r9-report.json`](../../../benchmark/results/memory-public/qa-recall-grouping-prefetch-r9-report.json)（脚本扫描 0 条 LoCoMo 原文泄漏）。原始数据在 `/private/tmp/clone-ai-prefetch-r9/<arm>/summary.json`。
+- **决策：** Bug A/B 确定性修复保留（修掉确凿逻辑 Bug 且零回退）；简洁契约否决并维持默认关闭；带护栏预注入维持 `DEFAULT_WINDOW_PREFETCH_ENABLED = false` 待 R10 独立确认。**R9 不写 `optimization-results.md`**（按规则 6）。
+
 ### 2026-12-24 —— 窗口预注入、LLM 重排硬锁隔离与答案契约第 7–8 轮：硬锁下证实 R3 `auto` 重排有效；预注入是降本提速利器，但暂不作为默认提准手段（保持 opt-in）
 
 - **目标与假设。**
