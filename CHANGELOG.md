@@ -6,6 +6,38 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-24 — Model-assisted semantic recall in recall_memory and companion-turn context fix
+
+Explicit `recall_memory` now defaults to model-assisted semantic reranking: it builds a wide internal
+candidate pool (40 memories per query, `minRatio` 0.06 with lexical variant expansion) and asks a
+fast reranker model (defaulting to local Magpie `kimi-k3.2-flash` when reachable, overridable via
+`CLONE_AI_RECALL_RERANK_MODEL` / `CLONE_AI_NATIVE_*` or persisted main config) to select the most
+relevant real memories. The model only returns candidate indices — output lines are rendered strictly
+from stored entries, never model-generated text, and secret memories are never sent to the reranker.
+On timeout, HTTP/parse failure, or an unconfigured endpoint it falls back cleanly to strict lexical
+recall (`minRatio` 0.2, keeping adversarial abstention intact); `mode: "lexical"` or
+`CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` disables semantic rerank explicitly. Per-candidate prompt text is
+capped at 360 characters to bound token cost on long memories, and Kimi requests send `temperature: 1`
+(required by the Kimi gateway). Default turn push (`pushRelevantMemories`) remains summary-only and
+model-free. Also fixed an adjacent-context bug in `recall_memory` that filtered out `source` before
+taking `.slice(0, 2)`, which dropped every `after` turn; companion snippets now show 1 preceding and 2
+following turns with `prev`/`next` tags, and recall date tags append the weekday (`[YYYY-MM-DD] Mon`).
+`benchmark/memory-public/live/qa-benchmark.ts` adds optional stratified quota flags, seed override, and
+semantic rerank counters.
+
+### 2026-12-24 — recall_memory 支持模型辅助语义重排，修复召回邻句只给前句的 Bug
+
+显式 `recall_memory` 默认启用模型辅助语义重排：内部先取宽候选池（每查询 40 条、`minRatio` 0.06 加词法变形扩展），
+再交给轻量重排模型（本机 Magpie 可达时默认 `kimi-k3.2-flash`，可通过 `CLONE_AI_RECALL_RERANK_MODEL`、
+`CLONE_AI_NATIVE_*` 或持久化主端点覆盖）挑选最相关的**真实记忆条目**。模型只返回候选序号，展示给主 Agent 的每一行
+都严格来自库中原文、绝不经过模型改写，且 `secret` 记忆绝不进入重排提示词。遇到超时、HTTP/解析失败或未配置端点，
+自动退回严格词法召回（保持 0.2 重叠下限，保护对抗拒答）；也可用 `mode: "lexical"` 或环境变量
+`CLONE_AI_RECALL_SEMANTIC_DEFAULT=0` 显式关闭。单条候选送入重排前截断在 360 字符内以控制长记忆 token 开销；
+对 Kimi 网关显式发送 `temperature: 1`（其网关强制要求）。默认回合推送 `pushRelevantMemories` 仍然只推摘要且不调用模型。
+同时修复了 `recall_memory` 附加邻句时先过滤掉 `source` 再取前两条导致所有 `after` 后句被丢弃的 Bug：现在展示源句前 1 句、
+后 2 句并标注 `prev`/`next`；召回行日期标签补上星期（`[YYYY-MM-DD] Mon`）。`benchmark/memory-public/live/qa-benchmark.ts`
+新增可选分层配额、种子覆盖参数与语义重排生效次数统计。
+
 ### 2026-12-23 — Memory QA correctness: dates, bounded source readback and multi-query recall
 
 `recall_memory` and pushed memory lines now carry compact `[YYYY-MM-DD]` date tags (so relative time

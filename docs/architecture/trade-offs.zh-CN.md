@@ -5,7 +5,7 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
-## 2026-12-23 — recall_memory 引入模型辅助语义召回：宽词法候选池 + 受校验的模型重排，对比纯词法与纯向量方案
+## 2026-12-24 — recall_memory 引入模型辅助语义召回：宽词法候选池 + 受校验的模型重排，对比纯词法与纯向量方案
 
 **决定（实现前写明的待验证假设）。**
 验证让显式工具 `recall_memory` 支持**模型辅助语义召回**，服务于所有者的 Personal Digital Twin（单一 Main Agent Loop 通过工具派生/调用能力；不建对等 Agent 消息总线；不改默认推送的隐私契约）：
@@ -16,6 +16,10 @@
    - 修正 `recallMemories` 多子查询挤压：先跨组去重，再按轮询补齐到 `totalCap = limit`，避免某个子查询的金标准命中在第 5 名被 `perGroup=4` 砍掉；显式默认条数是否从 8 提到 12 由数据决定；
    - 修正 `read_source_context` 邻句可读性与 `loadCompanionLines` 截断（每邻句 170 字、只给前 2 个且 score≥0.45 的命中附加邻句），以及紧凑文本格式，让 *"all you need is a gamepad and a sense of timing"* 这类下一句答案不被冗余 JSON 字段和邻句排序淹没。
 4. **隐私与默认推送契约不变。** `pushRelevantMemories` 默认仍只推 `summary`（`attachSourceSnippets` 显式 opt-in 不变）、默认推送仍零模型调用；模型重排**只在显式工具调用 `recall_memory` 内触发**，绝不悄悄加到每回合上下文推送里。端点解析顺序：`CLONE_AI_RECALL_RERANK_*` / `CLONE_AI_NATIVE_*` 环境变量，其次持久化主端点（`readPersistedMainAgentEndpoint`），并支持独立重排模型覆盖（主回答模型较大时可用便宜的 Kimi Flash / DeepSeek Flash 做重排）。
+
+**动手前的离线预实验数据（2026-12-23/24 子 Agent 并行完成）：**
+- **Curie 宽池 + 重排离线实验**（300 题分层严格配对，seed 20261223；另对 `locomo-pinned.json` sha256 `79fa87e9...` 全量 1,536 道可答题跑零模型基线与上限）：纯词法 top-8 recall@8 = **0.619**、full-hit@8 = **0.563**、Top-1 命中 **42.7%**。宽池（minRatio 0.06 + expandVariants，40 候选）的 recall 上限为 **0.769**，但只用词法给宽池 top-8 只有 **0.622**（不做语义选择就没有收益）。模型重排（`reasoning_effort: low`、JSON 输出 `{"ranked":[...]}`）下：**Kimi K3.2 Flash recall@8 = 0.759（+14.0pp），full-hit@8 = 0.687（+12.3pp，追平宽池 40 条上限），Top-1 = 73.0%，MRR = 0.773**；cat-1 recall@8 **0.326 → 0.508**、cat-2 **0.675 → 0.833**、cat-4 **0.732 → 0.854**。DeepSeek V4.1 Flash 重排 recall@8 接近（0.755），但时延与成本差很多：p50 **5.89s vs Kimi 1.14s**、平均输出 **886 vs 61 tokens**、20s 超时率 23% vs 3.3%。把词法前 4 钉在模型前（Hybrid）会让 Top-1 跌回 43.3%，因此采用纯模型排序。**网关硬约束**：Magpie 上 Kimi K3.2 Flash 传 `temperature: 0` 会报 HTTP 400（`only 1 is allowed`），所以 Kimi 显式设 `temperature: 1`。
+- **Raman LongMemEval 200 题离线检索实验**（零 LLM 调用）：单纯把 `minRatio` 降到 0.1/0.06 而不重排，前 8 名完全不变（`any@8` 96.47% → 96.47%），却在弃权题上多塞约 7 条弱干扰项（平均返回数 7.9 → 14.9）——证明**宽池必须只作为重排器内部候选池，绝不能直接展示**。该切片上生产 `recallMemories` 在 `mode: "lexical"` 下实测 `any@8` 96.47% / `all@8` 83.53%。
 
 **证据（变更前实测）。**
 - 代码核查：`MdMemoryStore.recall`（`src/memory/md-memory-store.ts:522`）既无向量嵌入也无 LLM，纯稀疏词法余弦/占比，`minRatio = 0.2`；`recallMemories`（`kernel-tools.ts`）实例化 `GovernedMemorySource` 时未传 `minRatio`，因此上一轮取舍文档里写的“长问题自适应降到 0.1”在生产代码里从未生效。

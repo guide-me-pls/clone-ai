@@ -504,6 +504,20 @@ function matchSpeakerFilter(entry: { speaker?: string; summary: string }, speake
 
 type RecallMatch = Awaited<ReturnType<GovernedMemorySource["recall"]>>[number];
 
+/**
+ * A semantic result is trusted over strict lexical only when at least one of the
+ * model's top picks also has meaningful lexical overlap with the query (original
+ * pool score >= 0.15). This prevents purely tangential associations on heavily
+ * diluted questions from bypassing abstention.
+ * 只有当模型选中的靠前条目里至少有一条具备基本词法相关性（原池分 >= 0.15）时，才采信语义重排，
+ * 防止在高度稀释的问题上靠牵强联想绕过拒答。
+ */
+function poolHasAnchor(picks: readonly RecallMatch[], pool: readonly RecallMatch[]): boolean {
+  if (picks.length === 0) return false;
+  const poolScores = new Map(pool.map((m) => [m.memory.id, m.score]));
+  return picks.some((m) => (poolScores.get(m.memory.id) ?? 0) >= 0.15);
+}
+
 export interface RecallMemoriesOptions {
   maxResults?: number;
   speaker?: string;
@@ -531,7 +545,7 @@ async function loadCompanionLines(
   topMatches: readonly RecallMatch[],
 ): Promise<ReadonlyMap<string, string>> {
   const out = new Map<string, string>();
-  const eligible = topMatches.filter((m) => m.score >= 0.45 && m.memory.sensitivity !== "secret").slice(0, 2);
+  const eligible = topMatches.filter((m) => m.score >= 0.45 && m.memory.sensitivity !== "secret").slice(0, 1);
   const loaded = await Promise.all(eligible.map(async (m) => {
     try {
       const rb = await readSourceContext({ dataDirectory, memoryId: m.memory.id, neighbors: 2 });
@@ -545,11 +559,17 @@ async function loadCompanionLines(
         ...items.slice(srcIdx + 1, srcIdx + 3).map((it) => ({ ...it, tag: "next" })),
       ].filter((it) => typeof it.text === "string");
       if (neighbours.length === 0) return undefined;
+      const cleanSpeaker = (sp: string | undefined): string => (typeof sp === "string" && sp.trim().length > 0 ? sp.trim() : "speaker");
+      const stripSp = (txt: string, sp: string): string => {
+        const clean = txt.replace(/\s+/g, " ").trim();
+        const prefix = `${sp}:`;
+        return clean.toLowerCase().startsWith(prefix.toLowerCase()) ? clean.slice(prefix.length).trim() : clean;
+      };
       const lines = neighbours.map((it) => {
-        const sp = typeof it.speaker === "string" && it.speaker.length > 0 ? `${it.speaker}: ` : "";
-        return `  · [${it.tag}] ${sp}${String(it.text).replace(/\s+/g, " ").slice(0, 200)}`;
+        const sp = cleanSpeaker(it.speaker);
+        return `  · [${it.tag} by ${sp}] ${stripSp(String(it.text), sp).slice(0, 200)}`;
       });
-      const block = ["  Adjacent turns (around this line; answers may be in next turns):", ...lines].join("\n");
+      const block = ["  Adjacent turns (surrounding context; attribute each fact ONLY to the speaker named on that line):", ...lines].join("\n");
       return block.length <= 900 ? block : undefined;
     } catch {
       return undefined;
@@ -651,7 +671,7 @@ export async function recallMemoriesWithMeta(
           }
         }
       }
-      const { ordered, applied } = await selectWithModelRerank(queries.join(" | "), mergedPool, {
+      const { picked, applied } = await selectWithModelRerank(queries.join(" | "), mergedPool, {
         ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
         timeoutMs,
         complete: options.rerankComplete ?? (async (p) => completeRerankPrompt(p, {
@@ -661,30 +681,29 @@ export async function recallMemoriesWithMeta(
         })),
       });
       poolSize = mergedPool.length;
-      if (applied) {
-        const top = ordered.slice(0, limit);
-        if (queries.length === 1) {
-          return { text: await renderSingle(top), semanticRequested: true, semanticApplied: true, poolSize };
+      if (applied && poolHasAnchor(picked.slice(0, Math.min(picked.length, Math.max(3, Math.min(limit, 6)))), mergedPool)) {
+        // Return only model-picked items (capped at limit), NOT unranked pool
+        // leftovers, so low-relevance tail items never pad out the list.
+        // 只返回模型明确选中的条目（上限 limit），绝不拿未选中的低相关候选凑满坑位。
+        const top = picked.slice(0, limit);
+        if (top.length > 0) {
+          if (queries.length === 1) {
+            return { text: await renderSingle(top), semanticRequested: true, semanticApplied: true, poolSize };
+          }
+          const companions = await loadCompanionLines(dataDirectory, top.slice(0, 1));
+          const seenOut = new Set<string>();
+          const deduped: RecallMatch[] = [];
+          for (const m of top) {
+            if (seenOut.has(m.memory.id)) continue;
+            seenOut.add(m.memory.id);
+            deduped.push(m);
+          }
+          return { text: await renderSingle(deduped), semanticRequested: true, semanticApplied: true, poolSize };
         }
-        const companions = await loadCompanionLines(dataDirectory, top.slice(0, 2));
-        const groupsOut = new Map<string, string[]>();
-        for (const m of top) {
-          const origin = poolOrigin.get(m.memory.id) ?? 0;
-          const sub = poolQueries[origin] ?? queries[0]!;
-          if (!groupsOut.has(sub)) groupsOut.set(sub, []);
-          groupsOut.get(sub)!.push(renderWithDate(m, companions));
-        }
-        return {
-          text: [
-            ...[...groupsOut.entries()].map(([sub, lines]) => [`Results for "${sub}":`, ...lines].join("\n")),
-            "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours.",
-          ].join("\n"),
-          semanticRequested: true, semanticApplied: true, poolSize,
-        };
       }
-      // Model rerank failed or timed out: fall through to strict lexical recall
-      // (keeps the 0.2 floor for adversarial questions) and record applied=false.
-      // 模型重排失败或超时：落入下方严格词法召回（保留 0.2 下限防对抗干扰），并记录 applied=false。
+      // Model rerank failed, selected nothing relevant, or fell below the anchor
+      // floor: fall through to strict lexical recall (0.2 floor preserved).
+      // 模型重排失败、未选中有效条目或未过硬锚点下限：落入下方严格词法召回（保留 0.2 下限）。
     }
   }
 

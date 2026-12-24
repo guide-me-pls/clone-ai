@@ -93,7 +93,7 @@ export interface RerankCompletionOptions {
   timeoutMs?: number;
 }
 
-const RERANK_SYSTEM_PROMPT = "You are a retrieval reranker for long-term personal memory. Select and rank ALL candidates that are relevant to answering the question: include indirect paraphrases, related events, people or things mentioned, and background facts that provide context. Do not invent ids. Rank the most directly relevant and evidence-bearing items first. Return ONLY a JSON object: {\"ranked\": [<integer indices>]}, using the 1-based candidate numbers ordered most relevant first.";
+const RERANK_SYSTEM_PROMPT = "You are a retrieval reranker for long-term personal memory. Select and rank candidates that are relevant to answering the question: include indirect paraphrases, related events, and background facts. Speaker attribution matters: when the question asks what a specific person did, said, bought or likes, strongly prefer lines spoken BY that person, and only include other speakers' lines if they clearly describe that person's action or directly answer the question (do not include unrelated stories about other people just because a keyword overlaps). Do not invent ids. Rank the most directly relevant, correctly-attributed items first. Return ONLY a JSON object: {\"ranked\": [<integer indices>]}, using the 1-based candidate numbers ordered most relevant first.";
 
 /**
  * Default completion against the configured endpoint (env first, persisted config
@@ -214,9 +214,9 @@ export async function selectWithModelRerank<T extends RerankCandidateLike>(
   queryText: string,
   candidates: readonly T[],
   options: RerankCompletionOptions = {},
-): Promise<{ ordered: T[]; applied: boolean }> {
+): Promise<{ ordered: T[]; picked: T[]; applied: boolean }> {
   const eligible = candidates.filter((c) => c.memory.sensitivity !== "secret" && c.memory.status === "active");
-  if (eligible.length === 0) return { ordered: [], applied: false };
+  if (eligible.length === 0) return { ordered: [], picked: [], applied: false };
   const lines = eligible.map((c, i) => {
     const date = formatRecallDateTag(c.memory.createdAt) || "";
     const speaker = c.memory.speaker && c.memory.speaker !== "owner" ? c.memory.speaker : "owner";
@@ -240,14 +240,15 @@ export async function selectWithModelRerank<T extends RerankCandidateLike>(
       if (timer !== undefined) clearTimeout(timer);
     });
     const indices = parseRerankIndices(raw, eligible.length);
-    if (indices.length === 0) return { ordered: [...eligible], applied: false };
+    if (indices.length === 0) return { ordered: [...eligible], picked: [], applied: false };
     const picked = new Set(indices);
     const rest = eligible.map((_, i) => i).filter((i) => !picked.has(i));
     return {
       ordered: [...indices.map((i) => eligible[i]!), ...rest.map((i) => eligible[i]!)],
+      picked: indices.map((i) => eligible[i]!),
       applied: true,
     };
   } catch {
-    return { ordered: [...eligible], applied: false };
+    return { ordered: [...eligible], picked: [], applied: false };
   }
 }
