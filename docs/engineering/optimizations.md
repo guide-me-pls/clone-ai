@@ -12,6 +12,58 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-24 — Window prefetch, LLM rerank isolation & answer-contract rounds R7–R8: R3 `auto` rerank proven effective under hard lock; prefetch is a cost/latency win, not yet an accuracy default (kept opt-in)
+
+- **Goal / hypothesis.**
+  - R7: inject a turn-start **reranked evidence-window bundle** (`buildWindowPrefetchBundle`) into user context to remove first-query blind search and test whether window-level LLM reranking + prefetch beats pure lexical and R3 `auto` rerank.
+  - R8: fix two instrumentation omissions found by audit (turn timer `t0` started *after* prefetch rerank; rerank model token usage was never counted), wire window prefetch into **production** `compileMainAgentPrompt` (opt-in `CLONE_AI_WINDOW_PREFETCH`), and run **unforced production-mode** ablations separating prefetch from answer-contract wording changes.
+- **Trade-off entries:** [Round 7 turn-start prefetch](../architecture/trade-offs.md) and [Round 8 product wiring & answer discipline](../architecture/trade-offs.md) (written before implementation). Round 8's `Reversal condition` explicitly gated `DEFAULT_WINDOW_PREFETCH_ENABLED`.
+- **Changes & files.**
+  - `src/memory/window-recall.ts`: `buildWindowPrefetchBundle` (opt-in, non-secret active anchors only, <=6 windows / <=3,600 chars); `buildEvidenceWindows` now appends `renderRelativeTimeNotes` per line and trims non-source turns first when over char budget (source evidence turn never dropped merely for sitting late in a window).
+  - `src/memory/semantic-rerank.ts`: `completeRerankPromptWithUsage` + `AsyncLocalStorage` scope `runWithRerankUsageTracking(acc, fn)` so all nested rerank calls (prefetch + tool-internal) report provider `usage` tokens into a per-turn accumulator without altering `completeRerankPrompt` signatures.
+  - `src/main-agent/prompt.ts`: `compileMainAgentPrompt` optionally runs window prefetch (`windowPrefetchEnabled(env)`, default `false`) in its own `try/catch` (fault-isolated from `pushRelevantMemories` and briefing), appends the bundle to `memoryContext`, exposes `windowPrefetch` / `windowPrefetchMs`. Default `pushRelevantMemories` remains summary-only.
+  - `src/main-agent/native-runtime.ts`: wraps prompt compilation and `runAgentLoop` in `runWithRerankUsageTracking`, records separate `rerankModelCalls` / `rerankTotalTokens` on `usage.recorded` (leaving main model `totalTokens` semantics unchanged). Removed never-validated `CLONE_AI_RECALL_FIRST_WINDOW` toggle.
+  - `benchmark/memory-public/live/qa-benchmark.ts`: calls **production `compileMainAgentPrompt`** (instead of a benchmark-only prefetch shim) so prefetch injection is tested through the exact production path; `t0` starts before context compilation; records `rerankUsage`, `avgRerankTokens`, `avgCombinedTokens`, `medianDurationMs`, and compact `toolTrace`.
+  - Tests: `test/memory-window-prefetch.test.ts` (updated: window relative-time & source-turn preservation, `compileMainAgentPrompt` wiring/privacy/fault isolation, rerank usage tracker isolation).
+- **Execution chain & cost.**
+  - Tools/sub-agents: main agent only (no child workers spawned for code edits); `node --experimental-strip-types` evaluation processes in detached sessions (`subprocess.Popen(..., start_new_session=True)`), paired McNemar exact + 10,000-resample bootstrap CI via Python scripts.
+  - Duration: R7 ~38 min wall time for 4x430 answers + 1,720 single-item judge calls (4 concurrent arms x concurrency 4); R8 ~26 min wall time. Approximate model cost: ~1,720 answer runs x ~19k combined tokens ~= 33M total tokens per 4-arm round (DeepSeek Flash + Kimi Flash rerank; judge `gpt-6.2-sol` low-token verdicts ~1.3M total tokens).
+  - Failures & retries: R7 had 1 `budget_exhausted` in P0; single-item judge retries (up to 12 sweeps, size 1 when `CLONE_AI_SINGLE_ITEM_JUDGE=1`) drove `unjudged=0` in all 4 R7 arms and all 4 R8 arms. No code reruns needed after launch (frozen worktree commit `22557f7` for R8).
+  - What worked: hard-locking mode (`CLONE_AI_FORCE_RECALL_MODE`) eliminated tool-schema self-selection contamination and proved R3 `auto` rerank's +4.8–5.6pp gain; full rerank usage tracking revealed rerank itself costs **~5,406 extra tokens/question** in baseline production.
+  - What did not work: turn-start prefetch without guardrails did not improve accuracy over production `auto` baseline and slightly lowered cat-5 abstention (-3.57pp, not statistically significant on its own, p=0.625, but failed the pre-declared <=2pp non-degradation gate); verbose contract v1 caused parenthetical answer padding (F1 -10.79pp).
+
+#### Benchmark run — R7 (hard-locked 4-arm comparison, 430 questions/arm)
+- **Exact command:** `node --experimental-strip-types /private/tmp/clone-ai-prefetch-exp/run-arm.mjs <P0-Lexical|P1-R3-Auto|P2-Window-Prefetch|P3-Prefetch-Plus-WindowTools>` (4 concurrent detached child processes, cwd `/private/tmp/clone-ai-prefetch-r7`, commit `dc9b8c3`). Each sets `CLONE_AI_SINGLE_ITEM_JUDGE=1` and `CLONE_AI_FORCE_RECALL_MODE` (`lexical` / `auto` / `auto`+`CLONE_AI_WINDOW_PREFETCH=1` / `window`+`CLONE_AI_WINDOW_PREFETCH=1`); calls `runQaBenchmark` with `devQuotas {4:14,1:8,2:14,5:8}`, `holdoutQuotas {4:14,1:9,2:13,3:2,5:5}`, `maxRounds: 8`, `maxToolCalls: 14`, `concurrency: 4`.
+- **Provider/models:** answerer `my-provider/deepseek/deepseek-v4.1-flash` (`temperature=0`, `effort=medium`); reranker (resolved via local Magpie probe at `http://127.0.0.1:3425`) `my-provider/moonshotai/kimi-k3.2-flash` (`temperature=1`, `reasoning_effort=low`); judge `my-provider/openai/gpt-6.2-sol` (`temperature=0`, **one question per request**, `unjudged=0`).
+- **Dataset/seed/scoring:** `locomo-pinned.json` sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`, `seed=20261223`, 430 questions (dev 88 / holdout 342; 374 answerable, 56 cat-5). Official Porter stem F1 + semantic judge. Machine: macOS arm64 (M5 Pro 24GB), Node v26.8.1.
+- **Results (loop-only duration, excludes prefetch rerank):**
+  - P0 Lexical: holdout **72.52%**, all answerable **74.06%**, F1 **48.70%**, cat-5 **91.07%**, tools **2.71**, main tokens **14,926**, loop duration **4,926 ms**.
+  - P1 R3 `auto`: holdout **78.15%** (+5.63pp vs P0, **p=0.0023**), all **78.88%** (+4.81pp, **p=0.0051**), F1 **50.77%**, cat-5 **91.07%**, tools **2.60**, main tokens **13,998**, loop duration **7,412 ms**.
+  - P2 Window Prefetch: holdout **77.81%** (+5.30pp vs P0, **p=0.0070**; -0.33pp vs P1, p=1.0), all **78.61%**, F1 **49.68%**, cat-5 **91.07%**, tools **1.47**, main tokens **11,163**, loop-only duration **5,479 ms**.
+  - P3 Prefetch + window tool: holdout **78.15%**, all **79.68%**, F1 **47.58%**, cat-5 **89.29%**, tools **1.43**.
+- **Result paths:** `/private/tmp/clone-ai-prefetch-exp/<arm>/summary.json`, `judged-cases.json` (not in git due to LoCoMo CC BY-NC 4.0 verbatim text; see R8 de-identified archive below).
+
+#### Benchmark run — R8 (unforced production default, fixed accounting, 4 arms, 430 questions/arm)
+- **Exact command:** `node --experimental-strip-types /private/tmp/clone-ai-prefetch-r8/run-arm.mjs <C1-Baseline|C2-PurePrefetch|C3-ContractOnly|C4-PrefetchAndContract>` (4 concurrent detached child processes, cwd `/private/tmp/clone-ai-prefetch-r7`, commit `22557f7`). No `CLONE_AI_FORCE_RECALL_MODE` set (model picks tool args itself, default mode `auto`). `CLONE_AI_SINGLE_ITEM_JUDGE=1`, `CLONE_AI_RECALL_RERANK_MODEL=my-provider/moonshotai/kimi-k3.2-flash`. Env flags:
+  - `C1-Baseline`: `CLONE_AI_WINDOW_PREFETCH=0`, no `CLONE_AI_ANSWER_DISCIPLINE`.
+  - `C2-PurePrefetch`: `CLONE_AI_WINDOW_PREFETCH=1`, no `CLONE_AI_ANSWER_DISCIPLINE`.
+  - `C3-ContractOnly`: `CLONE_AI_WINDOW_PREFETCH=0`, `CLONE_AI_ANSWER_DISCIPLINE=1`.
+  - `C4-PrefetchAndContract`: `CLONE_AI_WINDOW_PREFETCH=1`, `CLONE_AI_ANSWER_DISCIPLINE=1`.
+- **Provider/models, dataset, scoring, machine:** identical to R7 (`deepseek-v4.1-flash` answerer `temperature=0` `effort=medium`; `kimi-k3.2-flash` reranker; `gpt-6.2-sol` strict single-item judge `temperature=0`; LoCoMo pinned sha256 `79fa87e9...`, `seed=20261223`, 430 questions, 374 answerable + 56 cat-5; macOS arm64, Node v26.8.1). Stats script `/private/tmp/clone-ai-prefetch-r8/stats-r8.py`.
+- **Metrics (before C1 -> after comparisons):**
+
+| Arm | Holdout ANS | All ANS | F1 (answerable) | cat-5 abstain | Tools | Main-loop tok | Rerank tok | Combined tok | Total wall ms |
+|---|---|---|---|---|---|---|---|---|---|
+| C1 Baseline | 77.48% | 78.34% | 50.38% | 91.07% | 2.52 | 13,962 | 5,406 | 19,368 | 6,719 |
+| C2 Pure Prefetch | 77.81% | 78.61% | 49.93% | 87.50% | 1.39 | 10,486 | 7,353 | 17,839 | 5,956 |
+| C3 Contract Only | 79.47% | 80.48% | 39.59% | 91.07% | 1.92 | 11,353 | 4,522 | 15,875 | 5,842 |
+| C4 Prefetch+Contract | 79.14% | 80.21% | 39.38% | 91.07% | 0.70 | 7,230 | 5,808 | 13,038 | 5,053 |
+
+  - Paired McNemar (C2 vs C1): holdout +0.33pp (gains 17, losses 16 reversed: C2 right & C1 wrong = 16, C2 wrong & C1 right = 17, p=1.0); cat-5 −3.57pp (3 losses, 1 gain, p=0.625).
+  - Paired Bootstrap 95% CI vs C1: C2 wall time **−11.35% [−17.95%, −4.55%]**, tool calls **−45.07% [−51.38%, −38.50%]** (significant efficiency gain); C4 combined tokens **−32.68% [−38.16%, −26.67%]** and wall time **−24.79% [−30.18%, −18.80%]**.
+- **De-identified result archive:** [`benchmark/results/memory-public/qa-window-prefetch-r8-report.json`](../../../benchmark/results/memory-public/qa-window-prefetch-r8-report.json) (IDs + verdict booleans + F1 + timing/token numbers only; verified **0 verbatim LoCoMo strings**). Raw run dirs `/private/tmp/clone-ai-prefetch-r8/<arm>/summary.json`.
+- **Reversal condition / decision:** `DEFAULT_WINDOW_PREFETCH_ENABLED` remains `false` (opt-in); verbose `ANSWER_DISCIPLINE_OPEN` kept opt-in (`CLONE_AI_ANSWER_DISCIPLINE=1`), never default. **No `optimization-results.md` entry** for R7/R8 (per Rule 6). R9 builds on these findings with concise format-preserving contract and deterministic multi-query fixes.
+
 ### 2026-12-24 — Evidence-window retrieval & window-level LLM reranking: retrieval-layer win verified by fixed-snapshot reader eval, multi-round loop neutral (kept opt-in)
 
 - **Goal / hypothesis.** Owner instructed *"你来做实验"* following the Oracle diagnosis that single-sentence memory cards strip context (full context hits 92% on cat-4, isolated gold sentences score only 75.81%) while unstructured full text hurts temporal/abstention questions. Hypothesis: expanding lexical anchor memories into **coherent 3–5 turn dialogue windows with per-line `[YYYY-MM-DD Weekday] Speaker:` headers**, merging overlapping windows without repeating utterances, and **reranking whole windows with an LLM** yields better context delivery and higher QA accuracy.

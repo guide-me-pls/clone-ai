@@ -6,6 +6,23 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-24 — Round 10 pre-registered confirmation of window prefetch default (larger fresh-seed sample, prefetch-only contrast)
+
+**Decision (written before launching Round 10).**
+Run a **2-arm clean confirmation** to test whether the labelled turn-start window prefetch (R9 label + Bug A/B fixes, `CLONE_AI_WINDOW_PREFETCH=1`) can be promoted from opt-in (`DEFAULT_WINDOW_PREFETCH_ENABLED = false`) to **default ON** for the Main Agent. Only **one variable differs** between the two arms: `CLONE_AI_WINDOW_PREFETCH` (`0` vs `1`). Both arms run on the exact same new-seed manifest with Bug A/B fixes active in both, `ANSWER_CONTRACT_OPEN` unchanged in both, unforced production tool mode, identical `kimi-k3.2-flash` reranker and strict single-item judge `gpt-6.2-sol`.
+
+**Evidence motivating this specific confirmation (not p-hacking):**
+- In R9 (same-window paired run, n=430, unforced production), the labelled prefetch arm `B2` beat `B1` on holdout answerable by **+3.31pp** (242 vs 232 correct; **18 gains / 8 losses**, McNemar p=0.0755) and all answerable by **+2.94pp** (**19 gains / 8 losses**, p=0.052), with **zero cat-5 degradation** (91.07% both, 2 gains / 2 losses) and **zero total wall-time increase** (6,808 ms vs 6,809 ms).
+- R9 pre-declared threshold was `p < 0.05` on that single 430-question draw; B2 missed `p=0.05` (p=0.0755) while showing a consistent positive direction on cat-1 (+5.68pp) and cat-4 (+5.00pp). Rather than cherry-picking on the same 430 questions, we test on a **new, larger fresh-seed manifest (`seed = 20261225`, ~706 questions: dev quotas `{4:20,1:10,2:18,5:12}` per dev conv, holdout quotas `{4:18,1:11,2:15,3:2,5:7}` per holdout conv — ~712 planned, capped by availability)** with higher statistical power.
+
+**Decision rule (binding before seeing results).**
+Report both the **fresh R10 holdout alone** and the **combined R9+R10 paired holdout** (only non-overlapping union of question IDs to avoid double-counting any overlapping IDs!). `DEFAULT_WINDOW_PREFETCH_ENABLED` becomes **`true` (default ON)** if and only if:
+- On **fresh R10 holdout answerable questions alone**: `D2` vs `D1` shows a positive accuracy gain (`>= +2.5pp` with **McNemar exact p < 0.10**, OR `>= +2.0pp` with **McNemar p < 0.05**), AND **cat-5 abstention drop <= 2pp** (with no statistically significant cat-5 decline at p < 0.10), AND **combined tokens (main loop + rerank) increase <= 15%** (or wall time decreases while accuracy gains), AND
+- On the **combined deduplicated R9+R10 holdout union**: `D2` vs `D1` is **positive (>= +2.0pp) with McNemar p < 0.05** in the combined test (using Fisher's combined probability or exact discordant-pair sum on deduplicated IDs).
+
+If these pass: set `DEFAULT_WINDOW_PREFETCH_ENABLED = true` in `src/main-agent/prompt.ts`, update unit tests to lock default ON (while `CLONE_AI_WINDOW_PREFETCH=0` still disables cleanly), write `optimization-results.md` entry (Rule 6 satisfied), and keep `CLONE_AI_WINDOW_PREFETCH=0` / per-call opt-out documented.
+If these do NOT pass: keep `DEFAULT_WINDOW_PREFETCH_ENABLED = false`, record honest negative/mixed result in trade-offs and optimizations logs, and **do NOT write `optimization-results.md`**.
+
 ## 2026-12-24 — Round 9: labelled prefetch guard + concise format-preserving contract + multi-query rerank grouping & speaker-pool fixes
 
 **Decision (written before implementing Round 9 changes).**
