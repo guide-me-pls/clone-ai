@@ -25,7 +25,7 @@ test("4 sub-queries each get their own candidate pool and group label (never dro
   const store = new MdMemoryStore({ dataDirectory: dir });
   const seenByReranker: string[] = [];
   try {
-    // Create one distinct memory for each of 4 sub-queries, with disjoint keywords.
+    // Seed 4 disjoint memories, one per sub-query. 预置 4 条关键词互不重叠的记忆，每个子查询对应一条。
     const facts = [
       { tag: "alpha", text: "Zelda alpha trail map" },
       { tag: "bravo", text: "Bravo orchid gardening" },
@@ -43,7 +43,7 @@ test("4 sub-queries each get their own candidate pool and group label (never dro
       maxResults: 8,
       rerankComplete: async (p) => {
         seenByReranker.push(p.user);
-        // Model selects ONLY the delta violin item (which lives in sub-query 4's pool).
+        // Reranker picks only the 4th sub-query item to expose misgrouping. 重排器只选中第 4 个子查询的条目，以检验分组是否错位。
         const promptText = p.user;
         const m = promptText.match(/\[(\d+)\][^\n]*Delta violin concerto/);
         const idx = m ? Number(m[1]) : 1;
@@ -73,7 +73,7 @@ test("speaker filter over-fetches wide pool before filtering so target speaker i
   const dir = await tempDir(t);
   const store = new MdMemoryStore({ dataDirectory: dir });
   try {
-    // 75 high-score distractors (more than the 60 pool cap before speaker filtering) from John with keyword "recipe cooking food", plus 3 from Melanie with same keyword.
+    // 75 high-score distractors (more than the 60 pool cap before speaker filtering) from John with keyword "recipe cooking food", plus 3 from Melanie with same keyword.（测试场景构造）
     for (let i = 0; i < 75; i += 1) {
       await store.commit({
         summary: `recipe cooking food tips number ${i} from John kitchen`,
@@ -97,7 +97,7 @@ test("speaker filter over-fetches wide pool before filtering so target speaker i
       maxResults: 8,
       rerankComplete: async (p) => {
         poolSentToModel = (p.user.match(/^\[\d+\]/gm) ?? []).length;
-        // Pick all candidates offered (all should be Melanie's).
+        // Select all candidates offered to the reranker. 选中传给重排器的全部候选。
         const idxs = Array.from({ length: poolSentToModel }, (_, i) => i + 1);
         return JSON.stringify({ ranked: idxs });
       },

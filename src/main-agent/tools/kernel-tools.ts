@@ -726,8 +726,8 @@ export async function recallMemoriesWithMeta(
         });
         poolSize = mergedPool.length;
         if (applied && poolHasAnchor(ordered.slice(0, Math.min(ordered.length, Math.max(3, Math.min(limit, 6)))), mergedPool)) {
-          // Fill remaining slots with unranked pool items in pool order as insurance（检索候选处理说明）
-          // for indirect background evidence the model under-selected (measured +all-hit on LongMemEval).（检索候选处理说明）
+          // Fill remaining slots from unranked pool items as insurance（检索候选处理说明）
+          // for indirect background evidence.（补齐模型可能漏选的间接背景证据）（检索候选处理说明）
           // 用未选中的池内条目按原顺序补足坑位，防止模型漏选间接背景证据。
           const byId = new Map(mergedPool.map((m) => [m.memory.id, m]));
           const seenOrder = new Set<string>();
@@ -770,7 +770,7 @@ export async function recallMemoriesWithMeta(
             }
           }
         }
-        // Feed score-sorted union to reranker (max 80) so strong anchors come first. 把按分数排序的并集（最多 80 条）交给重排器，让强锚点排在前面。
+        // Feed score-sorted union to reranker (max 80). 把按分数排序的并集（最多 80 条）交给重排器，让强锚点排在前面。
         const rerankPool = [...mergedPool].sort((a, b) => b.score - a.score).slice(0, 80);
         const { ordered, applied } = await selectWithModelRerank(queries.join(" | "), rerankPool, {
           ...(endpoint?.model !== undefined && endpoint.model.length > 0 ? { model: endpoint.model } : {}),
@@ -793,7 +793,7 @@ export async function recallMemoriesWithMeta(
           const outGroups: RecallMatch[][] = queries.map(() => []);
           const emitted = new Set<string>();
           let total = 0;
-          // First pass: fill up to perGroupLimit round-robin (up to 1 each in round 1 so every sub-query is represented).（检索候选处理说明）
+          // Round-robin fill per sub-query so every sub-query gets representation. 第一轮按轮转方式给每个子查询分配坑位，保证每个子查询都被代表。
           for (let round = 0; round < perGroupLimit && total < totalCap; round += 1) {
             for (let gi = 0; gi < perGroupOrdered.length && total < totalCap; gi += 1) {
               if (outGroups[gi]!.length >= perGroupLimit) continue;
@@ -804,11 +804,11 @@ export async function recallMemoriesWithMeta(
               total += 1;
             }
           }
-          // Second pass: any remaining budget fills in model-ranked global order without duplicating lines.（检索候选处理说明）
+          // Fill remaining budget in model-ranked order without duplicates. 剩余坑位按模型重排的全局顺序补齐，且不重复同一行记忆。
           for (const m of orderedById.values()) {
             if (total >= totalCap) break;
             if (emitted.has(m.memory.id)) continue;
-            // Attach surplus hits to the sub-query pool they belong to with fewest items, otherwise last group.（检索候选处理说明）
+            // Assign surplus hit to its least-filled matching sub-query. 把剩余命中挂到它所属且当前条数最少的子查询分组下。
             let targetGi = 0;
             let minLen = Infinity;
             for (let gi = 0; gi < subPools.length; gi += 1) {
