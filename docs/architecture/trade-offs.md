@@ -24,6 +24,33 @@ Offline inspection of `r4base-ds` / `before` (`qa-benchmark.ts` 366-question run
 **Reversal condition.**
 Remove the annotation if (a) unit tests find wrong resolution on weekday/month boundaries, (b) paired benchmark cat-2 accuracy drops by >1pp with McNemar p < 0.10, or (c) any golden/contract test fails due to output format.
 
+## 2026-12-24 — Evidence-window retrieval and window-level LLM reranking (`CLONE_AI_WINDOW_RECALL=1`)
+
+**Decision.**
+Move the unit of candidate construction and LLM reranking from **isolated single-sentence memory cards** to **coherent evidence windows** (mini-episodes). Pipeline (opt-in via `CLONE_AI_WINDOW_RECALL=1` during gating, with mode hard-lock supported):
+1. **Anchor retrieval**: retrieve wide lexical pool (top 30–40, `minRatio` 0.1) from `MdMemoryStore` (active non-secret entries only; each entry carries `sourceEvidenceIds` pointing into the Journal).
+2. **Window expansion**: for each anchor memory, locate its source evidence turn(s) in the same session via a single batch journal read (`readNeighboursBatch`, enforcing `secret` and `knownAt` boundaries) and build a **compact 3–4 turn evidence window**: the anchor's source turn(s) verbatim, surrounded by up to `prev=1, next=2` neighbouring turns from the same session, **each line rendered with speaker name and exact calendar date tag** `[YYYY-MM-DD Weekday] Speaker: ...`. Deduplicate overlapping windows (if two anchors fall within the same window, merge them into one window keeping the stronger lexical score and widening coverage so both anchors' turns are included, up to 6 lines per window).
+3. **Window-level LLM rerank**: send up to `N_win` candidate windows (default 24; each window ≤650 chars with explicit `Speaker:` prefixes on every turn) to `kimi-k3.2-flash` to rank/select windows that together answer the question, with strict instruction that **each turn's fact belongs ONLY to its labelled speaker**. Keep `poolHasAnchor` lexical-anchor protection and 12s timeout; on failure fall back to window order.
+4. **Serving format**: render each selected window as one contiguous quoted exchange block under its anchor `[id]` (verbatim turns, never model-rewritten), deduplicated across windows by `evidenceId` so no utterance is repeated twice in one response; preserve the trailing `"Pass an id to read_memory..."` hint. Cap total rendered text at ~3,800 chars to bound tokens.
+5. Default turn push (`pushRelevantMemories`) remains summary-only and unchanged.
+
+**Evidence (from Round LLM-rerank diagnostics, all under single-item isolated judging).**
+- Full conversation context without retrieval reaches **92.0% on single-hop cat-4** vs **83.9%** with current lexical recall — showing surrounding context resolves coreference/continuity that single-sentence cards lose.
+- However, full conversation context drops temporal cat-2 to **80.4%** (vs **86.6%** with per-line `[date] weekday` tags) and cat-5 abstention to **80.36%** (vs **87.5%**).
+- Oracle injection of *isolated* gold evidence turns (no neighbours) scores only **75.81%** (cat-2 **76.8%**), proving isolated sentences are insufficient.
+- Offline LLM reranking on isolated sentences (even with query expansion, dev f@8 67.74%→76.25%) yielded only **+1.29pp non-significant E2E** (p=0.64) at +36.5% tokens and +75% latency.
+- Hypothesis: **windows combine the contextual completeness of full conversations (for cat-4) with explicit date+speaker headers per line (for cat-2/cat-5), while reranking coherent units prevents the "half-sentence / wrong-speaker" fragmentation.** Target budget: ≤3,800 chars per recall (similar to current 1.4k–3.7k char tool outputs) and rerank prompt ≤18k chars (~4.5k tokens).
+
+**Alternatives declined.**
+- Reranking isolated sentences with richer clues (tested in previous rounds, non-significant E2E).
+- Top-6 whole-session blocks (tested naive session retrieval: 66.13% accuracy — session blocks of 30+ turns are too noisy).
+
+**Reversal condition.**
+Keep default `CLONE_AI_WINDOW_RECALL=0` unless, on the frozen 8-conversation holdout (`n=222` answerable + holdout cat-5, judged strictly **one item per request** with cross-family `gpt-6.2-sol`) in same-window paired runs:
+(a) window recall beats pure lexical holdout accuracy by **>=3pp with McNemar p < 0.05**, OR
+(b) beats legacy R3 LLM rerank by **>=3pp on holdout (p < 0.10)** with higher absolute accuracy than lexical and non-negative cat-5 change (cat-5 drop <=2pp);
+AND cat-5 overall abstention does not drop >2pp vs pure lexical, and average rendered characters stay within budget (≤4,500 chars) and total (main+rerank) tokens do not increase >20% over R3 without a significant accuracy win.
+
 ## 2026-12-24 — Model-assisted semantic recall in recall_memory: wide lexical pool + validated model rerank vs pure lexical and embedding-only alternatives
 
 **Decision (hypothesis under test, before implementation).**

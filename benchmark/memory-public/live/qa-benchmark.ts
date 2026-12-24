@@ -509,8 +509,8 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
         try {
           const res = await fetch(`${base}/v1/chat/completions`, {
             method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ model: judgeModel, messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(payload) }], temperature: 0, max_tokens: 4096, stream: false }),
-            signal: AbortSignal.timeout(120000),
+            body: JSON.stringify({ model: judgeModel, messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(payload) }], temperature: 0, max_tokens: singleItemJudge ? 2048 : 4096, stream: false }),
+            signal: AbortSignal.timeout(singleItemJudge ? 60000 : 120000),
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const txt = (await res.json()).choices?.[0]?.message?.content ?? "";
@@ -530,10 +530,11 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
         await new Promise((r) => setTimeout(r, 1500 * attempt));
       }
     };
-    for (let sweep = 1; sweep <= 8; sweep += 1) {
+    const singleItemJudge = process.env.CLONE_AI_SINGLE_ITEM_JUDGE === "1";
+    for (let sweep = 1; sweep <= 12; sweep += 1) {
       const pending = ordered.filter((it) => judged[it.id]?.judgeCorrect !== true && judged[it.id]?.judgeCorrect !== false);
       if (pending.length === 0) break;
-      const size = sweep <= 2 ? 8 : sweep <= 4 ? 4 : 1;
+      const size = singleItemJudge ? 1 : (sweep <= 2 ? 8 : sweep <= 4 ? 4 : 1);
       const batches: any[][] = [];
       for (let i = 0; i < pending.length; i += size) batches.push(pending.slice(i, i + size));
       let cursor = 0;

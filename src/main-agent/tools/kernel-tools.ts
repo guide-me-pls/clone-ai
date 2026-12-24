@@ -49,6 +49,7 @@ import {
   selectWithModelRerank,
 } from "../../memory/semantic-rerank.ts";
 import { renderRelativeTimeNotes } from "../../memory/relative-time.ts";
+import { runWindowRecall } from "../../memory/window-recall.ts";
 
 export interface KernelToolsOptions {
   dataDirectory: string;
@@ -617,9 +618,11 @@ export async function recallMemoriesWithMeta(
   const limit = Math.min(24, Math.max(1, Math.floor(options.maxResults ?? 8)));
   const speakerFilter = options.speaker?.trim() ?? "";
   const overFetch = speakerFilter.length > 0 ? Math.min(80, Math.max(limit * 4, 32)) : Math.max(limit, 16);
-  const mode = options.mode ?? "auto";
+  const forcedEnv = process.env.CLONE_AI_FORCE_RECALL_MODE;
+  const hardWindow = forcedEnv === "window" || forcedEnv === "window_plain" || (forcedEnv === undefined && process.env.CLONE_AI_WINDOW_RECALL === "1");
+  const mode = (options.mode as string) === "window" ? "window" : (forcedEnv === "lexical" || forcedEnv === "semantic" || forcedEnv === "auto" ? forcedEnv : options.mode ?? "auto");
   const globalDefaultOff = process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "0" || process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "false";
-  const wantSemantic = mode === "semantic" || (mode === "auto" && !globalDefaultOff);
+  const wantSemantic = (mode as string) !== "window" && (mode === "semantic" || (mode === "auto" && !globalDefaultOff));
 
   const renderWithDate = (match: RecallMatch, companions: ReadonlyMap<string, string>): string => {
     const undecided = (match.memory as { unresolved?: boolean }).unresolved === true;
@@ -649,6 +652,52 @@ export async function recallMemoriesWithMeta(
       "Pass an id to read_memory for full content or to read_source_context for source quotes and neighbours.",
     ].join("\n");
   };
+
+  if ((mode as string) === "window" || hardWindow) {
+        // Lexical wide anchor pool (reuses default strict precision for gate)
+    // 词法宽锚点池（锚点从宽取，窗口扩展后再由 LLM 精排）。
+    // 词法宽锚点池（锚点从宽取，窗口扩展后再精排）。
+    const anchorSource = new GovernedMemorySource(dataDirectory, 30, undefined, true, 0.08);
+    const anchorRaw = await anchorSource.recall(queries.join(" "), runId);
+    const anchorMatches = speakerFilter.length === 0 ? anchorRaw : anchorRaw.filter((m) => matchSpeakerFilter(m.memory, speakerFilter));
+    if (anchorMatches.length === 0) {
+      return { text: speakerFilter.length > 0 ? `No matching memories from ${speakerFilter}.` : "No matching memories.", semanticRequested: true, semanticApplied: false, poolSize: 0 };
+    }
+    const endpoint = await resolveRerankEndpoint(dataDirectory);
+    const winRes = await runWindowRecall(dataDirectory, queries.join(" "), anchorMatches, {
+      rerank: process.env.CLONE_AI_WINDOW_NO_RERANK === "1" || forcedEnv === "window_plain" ? false : true,
+      prev: Number(process.env.CLONE_AI_WINDOW_PREV ?? "1") || 1,
+      next: Number(process.env.CLONE_AI_WINDOW_NEXT ?? "2") || 2,
+      maxSendWindows: Number(process.env.CLONE_AI_WINDOW_SEND ?? "20") || 20,
+      maxWindowsOut: limit,
+      maxCharsOut: 3_800,
+      ...(endpoint !== undefined ? { timeoutMs: Math.max(8_000, endpoint.timeoutMs) } : {}),
+      complete: async (prompt) => {
+        if (options.rerankComplete !== undefined) return options.rerankComplete({ ...prompt, temperature: endpoint?.temperature ?? 1 });
+        if (endpoint === undefined) return "";
+        return completeRerankPrompt({ ...prompt, ...(endpoint.model !== undefined ? { model: endpoint.model } : {}), temperature: endpoint.temperature }, {
+          baseUrl: endpoint.baseUrl,
+          ...(endpoint.apiKey === undefined ? {} : { apiKey: endpoint.apiKey }),
+          timeoutMs: Math.max(8_000, endpoint.timeoutMs),
+        });
+      },
+    });
+    poolSize = winRes.poolWindows;
+    if (winRes.selected.length === 0) {
+      return { text: "No matching memories.", semanticRequested: true, semanticApplied: winRes.applied, poolSize };
+    }
+    const blocks = winRes.selected.map((w) => {
+      const head = `[${w.score.toFixed(2)}] [${w.primaryMemoryId}] (evidence window, ${w.turns.length} turns)`;
+      return `${head}\n${w.textForRerank}`;
+    });
+    return {
+      text: [
+        ...blocks,
+        "Pass a memory id to read_memory for full content or read_source_context for more surrounding turns. (Attribute each statement only to its labelled speaker.)",
+      ].join("\n"),
+      semanticRequested: true, semanticApplied: winRes.applied, poolSize,
+    };
+  }
 
   if (wantSemantic) {
     const endpoint = options.rerankComplete !== undefined
