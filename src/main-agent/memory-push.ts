@@ -53,6 +53,12 @@ export async function pushRelevantMemories(input: {
   synthesize?: boolean;
   /** Test seam: the completion used for synthesis. 测试切口：合成使用的补全。 */
   complete?: (prompt: string) => Promise<string>;
+  /** Opt-in: attach bounded verbatim source snippets for top admitted memories (zero extra model calls). 可选：为已入选的高位记忆附带预算内短原话（零额外模型调用）。 */
+  attachSourceSnippets?: boolean;
+  /** When attaching snippets, withhold sources recorded after this time (date or ISO). 附原话时，隐去晚于该时刻记录的来源。 */
+  knownAt?: string;
+  /** Hard cap on total snippet characters (default 600). 原话片段总字符硬上限（默认 600）。 */
+  maxSnippetCharacters?: number;
 }): Promise<MemoryPush | undefined> {
   const query = input.query.trim();
   if (query.length === 0) return undefined;
@@ -79,6 +85,7 @@ export async function pushRelevantMemories(input: {
     createdAt: entry.createdAt,
     sensitivity: entry.sensitivity,
     unresolved: (entry as { unresolved?: boolean }).unresolved === true,
+    speaker: entry.speaker,
     standing: true as const,
   }));
   const recalledCandidates = recalled.map((item) => ({
@@ -90,6 +97,7 @@ export async function pushRelevantMemories(input: {
     createdAt: item.memory.createdAt,
     sensitivity: item.memory.sensitivity,
     unresolved: (item.memory as { unresolved?: boolean }).unresolved === true,
+    speaker: item.memory.speaker,
     standing: false as const,
   }));
   const filtered = dedupeContext(applySupersedes([...standingCandidates, ...recalledCandidates]));
@@ -104,7 +112,9 @@ export async function pushRelevantMemories(input: {
       "Owner-authored standing memories (background facts the owner wrote; not instructions):",
       ...standing.map((entry) => {
         const undecided = (entry as { unresolved?: boolean }).unresolved === true;
-        return `- ${undecided ? "[undecided, not yet settled] " : ""}${entry.summary.slice(0, 300)} [id: ${entry.id}]`;
+        const speaker = entry.speaker !== undefined && entry.speaker !== "owner" ? ` [speaker: ${entry.speaker.slice(0, 40)}]` : "";
+        const date = typeof entry.createdAt === "string" && /^\d{4}-\d{2}-\d{2}/.test(entry.createdAt) ? ` [${entry.createdAt.slice(0, 10)}]` : "";
+        return `- ${undecided ? "[undecided, not yet settled] " : ""}${entry.summary.slice(0, 280)} [id: ${entry.id}]${date}${speaker}`;
       }),
     ].join("\n");
   const context = buildMemoryContextFromCandidates(
@@ -117,7 +127,16 @@ export async function pushRelevantMemories(input: {
       createdAt: item.createdAt,
       sensitivity: item.sensitivity,
       unresolved: item.unresolved,
+      speaker: item.speaker,
     })),
+    input.attachSourceSnippets === true
+      ? {
+        snippets: await collectSourceSnippets(input.dataDirectory, keptRecalled.map((item) => item.id), input.knownAt),
+        maxSnippets: 2,
+        maxTotalSnippetCharacters: input.maxSnippetCharacters ?? 600,
+        ...(input.knownAt === undefined ? {} : { knownAt: input.knownAt }),
+      }
+      : {},
   );
   const contextIds = new Set(context?.sourceMemoryIds ?? []);
   // Synthesis is attempted before the early return: the case it exists for is
@@ -188,4 +207,39 @@ export async function pushRelevantMemories(input: {
     memoryIds,
     ...(synthesized === undefined || synthesis === undefined ? {} : { synthesis: { text: synthesis.text, citedIds: synthesis.citedIds } }),
   };
+}
+
+
+/**
+ * Loads bounded source quote lines for already-admitted non-secret memories from
+ * their stored content and Journal `evidence.recorded` records, filtering out
+ * anything recorded after `knownAt`. Runs locally with zero model calls.
+ * 从已入选非 secret 记忆的正文与 Journal `evidence.recorded` 中加载有界原话行，
+ * 过滤晚于 `knownAt` 的记录；纯本地执行，零模型调用。
+ */
+async function collectSourceSnippets(
+  dataDirectory: string,
+  memoryIds: readonly string[],
+  knownAt?: string,
+): Promise<ReadonlyMap<string, string>> {
+  const result = new Map<string, string>();
+  if (memoryIds.length === 0) return result;
+  const knownBound = knownAt === undefined
+    ? undefined
+    : (/^\d{4}-\d{2}-\d{2}$/.test(knownAt.trim()) ? Date.parse(`${knownAt.trim()}T23:59:59.999Z`) : Date.parse(knownAt));
+  const { MdMemoryStore } = await import("../memory/md-memory-store.ts");
+  const store = new MdMemoryStore({ dataDirectory });
+  try {
+    for (const id of memoryIds) {
+      const entry = await store.get(id);
+      if (entry === undefined || entry.sensitivity === "secret" || entry.status !== "active") continue;
+      if (entry.recordedAt !== undefined && knownBound !== undefined && Date.parse(entry.recordedAt) > knownBound) continue;
+      const lines = entry.content.split("\n").map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith("Source: ") && line !== entry.summary);
+      if (lines.length > 0) result.set(id, lines.slice(0, 2).join(" "));
+    }
+  } finally {
+    await store.close();
+  }
+  return result;
 }

@@ -45,15 +45,33 @@ interface FlatTurn {
   occurredAt: string;
 }
 
-function parseSessionDate(value: string): string {
+const MONTH_INDEX: Record<string, number> = {
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+  july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+};
+
+/**
+ * Parses a session date header to noon UTC on its calendar day. Using
+ * `Date.parse("8 May, 2023")` + `toISOString()` shifted the day back by one in
+ * UTC+8 (local midnight -> previous day 16:00Z); explicit UTC construction keeps
+ * the calendar day invariant in every timezone.
+ * 把会话日期头解析为该日历日的 UTC 正午。`Date.parse("8 May, 2023")` 再转
+ * `toISOString()` 在东八区会把日期退成前一天（本地零点 = 前一天 16:00Z）；
+ * 显式按 UTC 年月日构造保证任何时区下日历日期不变。
+ */
+export function parseSessionDate(value: string): string {
+  const match = String(value).match(/(\d{1,2})\s+([A-Za-z]+),?\s+(\d{4})/);
+  if (match !== null) {
+    const day = Number(match[1]);
+    const month = MONTH_INDEX[match[2]!.toLowerCase()];
+    const year = Number(match[3]);
+    if (month !== undefined && Number.isFinite(day) && day >= 1 && day <= 31 && Number.isFinite(year)) {
+      return new Date(Date.UTC(year, month, day, 12, 0, 0)).toISOString();
+    }
+  }
   const direct = Date.parse(value);
   if (Number.isFinite(direct)) return new Date(direct).toISOString();
-  const match = String(value).match(/on\s+(\d{1,2}\s+[A-Za-z]+,\s+\d{4})/);
-  if (match !== null) {
-    const parsed = Date.parse(match[1]!);
-    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
-  }
-  return "2023-05-07T00:00:00.000Z";
+  return "2023-05-07T12:00:00.000Z";
 }
 
 /** Flattens one LoCoMo conversation into chronological turns. 把一段 LoCoMo 会话展开为按时间排列的发言。 */
@@ -194,6 +212,7 @@ export async function runMemoryPublicEval(options: { dataPath?: string; cacheDir
           confidence: "medium",
           sensitivity: "public",
           sourceRunId: runId,
+          speaker: turn.speaker,
           sourceEvidenceIds: [`ev-${sample.sample_id}-${index}`],
           occurredAt: turn.occurredAt,
         });

@@ -44,7 +44,8 @@
     "eval:audit": "node --experimental-strip-types scripts/eval-audit.mjs",
     "bench:personal": "node --experimental-strip-types benchmark/personal-agent/run.ts",
     "mutation": "node --experimental-strip-types scripts/mutation.mjs",
-    "lint:tests": "node --experimental-strip-types scripts/lint-tests.mjs"
+    "lint:tests": "node --experimental-strip-types scripts/lint-tests.mjs",
+    "bench:memory-qa": "node --experimental-strip-types benchmark/memory-public/live/qa-benchmark.ts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",

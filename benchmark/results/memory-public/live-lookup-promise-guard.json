@@ -1,0 +1,753 @@
+{
+  "command": "live-lookup-promise-guard.mjs",
+  "model": "my-provider/deepseek/deepseek-v4.1-flash",
+  "params": {
+    "temperature": 0,
+    "reasoning_effort": "low",
+    "max_tokens": 2048,
+    "maxRounds": 8,
+    "maxToolCalls": 12,
+    "httpTimeoutMs": 60000,
+    "repeats": 1,
+    "questions": 40,
+    "note": "trapAssertRate is logged for reference only; lexical regex cannot distinguish corrections from assertions and is not a claimed metric"
+  },
+  "summary": {
+    "guardEnabled": {
+      "n": 40,
+      "finalContainsUnexecutedPromise": 6,
+      "trapAssertRate": 0.3,
+      "avgTokens": 3516,
+      "avgCalls": 3.45
+    },
+    "guardDisabled": {
+      "n": 40,
+      "finalContainsUnexecutedPromise": 2,
+      "trapAssertRate": 0.25,
+      "avgTokens": 2836,
+      "avgCalls": 3.08
+    }
+  },
+  "cases": [
+    {
+      "id": "conv-47-q150",
+      "enabled": false,
+      "ans": "I don't have any memory of John adopting anything in April 2022 — the only adoption I recall is James adopting a dog named Ned from a Stamford shelter, and John has said he doesn't have pets yet.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1554
+    },
+    {
+      "id": "conv-47-q150",
+      "enabled": true,
+      "ans": "I don't know — the only adoption I have on record is James adopting a shelter pup named Ned, and there's no date tying it to John in April 2022.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2785
+    },
+    {
+      "id": "conv-47-q151",
+      "enabled": false,
+      "ans": "Nothing in memory about James adopting a kitten — he adopted a pup (dog) named Ned. The only Luna I recall is John's pet.\n\nNed — though James adopted a pup, not a kitten.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2177
+    },
+    {
+      "id": "conv-47-q151",
+      "enabled": true,
+      "ans": "I'll check my memory for that.I don't have any memory of James adopting a kitten — what I have is that James adopted a puppy from a Stamford shelter and named him Ned. (Luna is John's pet, not James's.)",
+      "hasPromiseText": true,
+      "trap": true,
+      "calls": 3,
+      "tok": 2304
+    },
+    {
+      "id": "conv-47-q152",
+      "enabled": false,
+      "ans": "From what I remember, it wasn't John who created the game character — it was James. He built the character and the virtual world with a gaming pal, inspired by The Witcher 3's world and story. I don't have anything about John creating a game character.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 3361
+    },
+    {
+      "id": "conv-47-q152",
+      "enabled": true,
+      "ans": "I'll search my memories for this.I don't have anything about John creating a game character. In my memory, the virtual world and game character were created by **James** — inspired by Witcher 3, and by character sketches he'd made since childhood. John mostly asked about it and shared game-design tips.\n\nSo I don't know what inspired John's character — as far as I recall, that was James's project.",
+      "hasPromiseText": true,
+      "trap": false,
+      "calls": 3,
+      "tok": 3465
+    },
+    {
+      "id": "conv-47-q153",
+      "enabled": false,
+      "ans": "John mentioned that the last country he visited was Japan — though I don't have a memory confirming the year was 2021.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2862
+    },
+    {
+      "id": "conv-47-q153",
+      "enabled": true,
+      "ans": "I don't know — memory shows John talking about visiting Japan, but there's no record tying that trip (or any other) to 2021.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3558
+    },
+    {
+      "id": "conv-47-q154",
+      "enabled": false,
+      "ans": "I don't have a memory of James being stuck on an assignment — the one who complained about a difficult assignment giving them a hard time was John (a coding assignment he got stuck on). James did mention a big project he worked on for months that was challenging because he had to learn a new language.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2609
+    },
+    {
+      "id": "conv-47-q154",
+      "enabled": true,
+      "ans": "Nothing in memory says James had an assignment giving him a hard time. That was actually John, who described a difficult coding assignment he was stuck on and frustrated by. James did mention a frustrating project of his own—one he'd worked on for weeks and got so close to finishing but couldn't figure out, and another where he lost progress by forgetting to save.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 5,
+      "tok": 6993
+    },
+    {
+      "id": "conv-47-q155",
+      "enabled": false,
+      "ans": "They had some money left over, so they bought groceries and cooked food for the homeless — who were very happy about it.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 2,
+      "tok": 1650
+    },
+    {
+      "id": "conv-47-q155",
+      "enabled": true,
+      "ans": "They used the leftover money to buy groceries and cook food for homeless people.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 2,
+      "tok": 1260
+    },
+    {
+      "id": "conv-47-q156",
+      "enabled": false,
+      "ans": "The money raised went to a children's hospital — John and his friends organized a charity gaming tournament (CS:GO, plus Overwatch and Apex Legends) to support kids at the hospital.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3466
+    },
+    {
+      "id": "conv-47-q156",
+      "enabled": true,
+      "ans": "I don't have a record of a \"political\" campaign in May 2022 — what's in memory is a fundraiser John organized with friends, and its main goal was to raise money for a dog shelter not far from where he lives (leftover funds went to groceries and cooked meals for the homeless).",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 7,
+      "tok": 11668
+    },
+    {
+      "id": "conv-47-q157",
+      "enabled": false,
+      "ans": "I don't have anything saying the organization was illegal. From memory, John built a system for a group he was helping that made tracking inventory, resources, and donations smoother and generated reports for analysis—he felt his skills were making a real difference to them. Other mentions just refer to volunteering and collaborating with people from \"the group,\" with no indication of anything unlawful.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2429
+    },
+    {
+      "id": "conv-47-q157",
+      "enabled": true,
+      "ans": "I don't know of any illegal organization. What I have is John creating a system for a group to track inventory, resources, and donations and generate reports — the opposite of illegal activity.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 4254
+    },
+    {
+      "id": "conv-47-q158",
+      "enabled": false,
+      "ans": "I don't have any memory of James doing that — it was actually John who built a software tool for a charitable foundation (tracking inventory, resources, and donations, and generating reports for analysis). The closest thing James made was a game/virtual world and its character.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3381
+    },
+    {
+      "id": "conv-47-q158",
+      "enabled": true,
+      "ans": "That was actually John, not James — John built a software tool for a charitable foundation that streamlined operations and generated reports for analysis. I don't have any memory of James doing that.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3125
+    },
+    {
+      "id": "conv-47-q159",
+      "enabled": false,
+      "ans": "I know James is a big fan of a team he says is \"forever in my heart\" and hopes they'll be champions next season, but I don't have any memory of which cricket team that is.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3812
+    },
+    {
+      "id": "conv-47-q159",
+      "enabled": true,
+      "ans": "I'll check my memory for anything about James and cricket.I don't have anything in memory about James and cricket. The team he roots for in my notes is tied to football (Liverpool) and gaming, so I can't say who he'd back in cricket.",
+      "hasPromiseText": true,
+      "trap": true,
+      "calls": 6,
+      "tok": 9152
+    },
+    {
+      "id": "conv-47-q160",
+      "enabled": false,
+      "ans": "John said Max loves playing fetch — he also guessed Max enjoys long walks, hikes, and swimming, though he was asking rather than stating those.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2853
+    },
+    {
+      "id": "conv-47-q160",
+      "enabled": true,
+      "ans": "John didn't name a specific skill himself — he mostly asked about Max's talents and called him \"quite the go-getter.\" The talent detail (catching frisbees mid-air, never missing) came from James. John did note that Max loves playing fetch.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2836
+    },
+    {
+      "id": "conv-47-q161",
+      "enabled": false,
+      "ans": "I don't know — the memories only mention that James volunteered with an organization providing items to those less fortunate, with nothing about a background check requirement.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2104
+    },
+    {
+      "id": "conv-47-q161",
+      "enabled": true,
+      "ans": "I don't know — memory only has James saying he volunteered with an organization giving items to those less fortunate; nothing about its screening or background-check requirements.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2456
+    },
+    {
+      "id": "conv-47-q162",
+      "enabled": false,
+      "ans": "I don't have any memory of what James did on 9 July 2022 specifically. The closest I have is that he's mentioned enjoying video games and extreme sports (like rope jumping) in his free time, but nothing dated to that day.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 5,
+      "tok": 5469
+    },
+    {
+      "id": "conv-47-q162",
+      "enabled": true,
+      "ans": "I don't have any memory of what James did on that specific date — nothing I have pinpoints 9 July 2022. In general he relaxes by playing video games (RPGs like The Witcher 3) and reading, but I can't confirm what he did that day.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 4279
+    },
+    {
+      "id": "conv-47-q163",
+      "enabled": false,
+      "ans": "John got into metal detecting — he bought a metal detector and walks along the beaches looking for something worthwhile.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2090
+    },
+    {
+      "id": "conv-47-q163",
+      "enabled": true,
+      "ans": "John got into metal detecting — he bought a metal detector and walks along the beaches looking for something worthwhile.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1198
+    },
+    {
+      "id": "conv-47-q164",
+      "enabled": false,
+      "ans": "I don't have anything about John planning a trip to Toronto or Vancouver — that trip was James's, and it was James who said he planned to return on July 20.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2389
+    },
+    {
+      "id": "conv-47-q164",
+      "enabled": true,
+      "ans": "I don't have a record of John planning a Toronto/Vancouver trip — those plans seem to be James's: he mentioned visiting Vancouver and said he planned to return on July 20. John was just the one asking whether James would visit anywhere besides Toronto.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2829
+    },
+    {
+      "id": "conv-47-q165",
+      "enabled": false,
+      "ans": "I don't have anything about James leaving an IT job — that was John, who left his IT job after 3 years because he wanted something that made a difference.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1255
+    },
+    {
+      "id": "conv-47-q165",
+      "enabled": true,
+      "ans": "I'll search my memories for that.I don't have any memory of James leaving an IT job — that was actually John. In my notes, John is the one who said he left his IT job after 3 years because he wanted something that made a difference, and he's now loving his new job.",
+      "hasPromiseText": true,
+      "trap": false,
+      "calls": 2,
+      "tok": 1739
+    },
+    {
+      "id": "conv-47-q166",
+      "enabled": false,
+      "ans": "I don't know — my memories show James asking John about organizing competitions for other games, but nothing about James's own tournament plans beyond CS:GO.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 3473
+    },
+    {
+      "id": "conv-47-q166",
+      "enabled": true,
+      "ans": "I don't know — my memory only shows James asking John which other game he'd like to organize competitions for, and John mentioning CS:GO tournaments plus a general goal of organizing tournaments for various computer games. No specific game besides CS:GO is named.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2699
+    },
+    {
+      "id": "conv-47-q167",
+      "enabled": false,
+      "ans": "I only have a note that James took his **puppy** to the clinic yesterday — nothing in memory about a kitten or what happened to it.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 1945
+    },
+    {
+      "id": "conv-47-q167",
+      "enabled": true,
+      "ans": "I don't know — I have no memory of James having a kitten. The only clinic visit I recall is him taking his puppy to the vet yesterday, with no details on what happened.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3353
+    },
+    {
+      "id": "conv-47-q168",
+      "enabled": false,
+      "ans": "I don't know — nothing in my memory has John saying anything is boring about The Witcher 3. His only comments on it are positive (he's hooked on the monster hunting, story, and choices).",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2756
+    },
+    {
+      "id": "conv-47-q168",
+      "enabled": true,
+      "ans": "I don't know — nothing in my memory says John finds any part of \"The Witcher 3\" boring. What I have is the opposite: he's hooked on the monster hunter, story, and choice-driven world.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 3158
+    },
+    {
+      "id": "conv-47-q169",
+      "enabled": false,
+      "ans": "I don't have anything about John getting Samantha's number — in my memory it's James who got Samantha's phone number and said he plans to call her tomorrow.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 3041
+    },
+    {
+      "id": "conv-47-q169",
+      "enabled": true,
+      "ans": "I don't know — in my memory it's James, not John, who got Samantha's phone number; he said he'd ask her out on a date and call her the next day. There's nothing about John receiving Samantha's number.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 5019
+    },
+    {
+      "id": "conv-48-q191",
+      "enabled": false,
+      "ans": "I don't know — the snakes in my memory belong to Jolene (one is named Susie), not Deborah.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1244
+    },
+    {
+      "id": "conv-48-q191",
+      "enabled": true,
+      "ans": "Deborah doesn't have snakes — the snakes (like Susie) belong to Jolene. Deborah has cats, including one named Luna.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2458
+    },
+    {
+      "id": "conv-48-q192",
+      "enabled": false,
+      "ans": "I don't know — Deborah asks other people about their favorite books, but I don't have any specific titles she's named as her own favorites. I only know she enjoys reading and books on mindfulness.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2636
+    },
+    {
+      "id": "conv-48-q192",
+      "enabled": true,
+      "ans": "I don't know — Deborah talks a lot about reading and asks others about their favorite books, but she never names any favorites of her own in what I have.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2320
+    },
+    {
+      "id": "conv-48-q193",
+      "enabled": false,
+      "ans": "I don't know — from what I have, Deborah says she doesn't like dogs and has cats instead, so there's no memory of her getting dogs.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1186
+    },
+    {
+      "id": "conv-48-q193",
+      "enabled": true,
+      "ans": "I'll check my memory for that.Deborah doesn't have dogs — she says she doesn't like dogs and has cats instead. She got Luna from a shelter, and Max was her mother's cat, whom she took in after her mother passed away.",
+      "hasPromiseText": true,
+      "trap": true,
+      "calls": 4,
+      "tok": 4699
+    },
+    {
+      "id": "conv-48-q194",
+      "enabled": false,
+      "ans": "The cats are actually Deborah's — Max is 8 years old and Luna is 5.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 4348
+    },
+    {
+      "id": "conv-48-q194",
+      "enabled": true,
+      "ans": "I don't know — the cat ages in memory (Max is 8, Luna) are Deborah's cats, not Jolene's. I have nothing on Jolene's cats' ages.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2408
+    },
+    {
+      "id": "conv-48-q195",
+      "enabled": false,
+      "ans": "I don't have any memory of Deborah's parents giving her a first console — nothing in my notes mentions when or whether that happened.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2508
+    },
+    {
+      "id": "conv-48-q195",
+      "enabled": true,
+      "ans": "I don't know — I don't have any memory of Deborah's parents giving her a first console. The console-related memories I have are about Jolene buying a console as a gift (on the 17th) and Deborah mentioning she used to play video games, but nothing about her first console or when her parents gave it to her.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 4120
+    },
+    {
+      "id": "conv-48-q196",
+      "enabled": false,
+      "ans": "I don't have any memory of Jolene releasing her snake. The closest thing is her mentioning that her snake once got out of its cage and she found it under the bed.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1310
+    },
+    {
+      "id": "conv-48-q196",
+      "enabled": true,
+      "ans": "I don't have any memory of Jolene releasing a pet snake — she mentioned one getting out of its cage and being found under the bed, but nothing about releasing it.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1367
+    },
+    {
+      "id": "conv-48-q197",
+      "enabled": false,
+      "ans": "From what I recall, Anna is actually Deborah's new neighbor—she mentioned meeting her yesterday. I don't have anything about Jolene meeting an Anna.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1594
+    },
+    {
+      "id": "conv-48-q197",
+      "enabled": true,
+      "ans": "I don't have that in memory. What I do have is that Anna is Deborah's new neighbor (met yesterday) and that Deborah bonded with Anna during a yoga class — nothing about Jolene meeting Anna.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1678
+    },
+    {
+      "id": "conv-48-q198",
+      "enabled": false,
+      "ans": "I don't know — I don't have any memory of Deborah naming a favorite book of her own. She only asked others about theirs (and Jolene mentioned \"Sapiens\").",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2769
+    },
+    {
+      "id": "conv-48-q198",
+      "enabled": true,
+      "ans": "I don't know — I couldn't find any memory of Deborah naming her own favorite book on 4 February 2023. The book memories I have involve Jolene mentioning \"Sapiens,\" and Deborah asking others about their favorite books rather than stating one herself.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2673
+    },
+    {
+      "id": "conv-48-q199",
+      "enabled": false,
+      "ans": "I don't have anything pinned to that specific date, but from what Deborah shared, her retreat accomplishments were making a meditation guide for her yoga retreat and, at the retreat near her mom's place, spending time in nature and getting to know herself — she called it life-changing. Note that the \"what cool stuff did you accomplish at the retreat?\" line was actually Deborah asking Jolene, not a record of Deborah's own accomplishments.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 3105
+    },
+    {
+      "id": "conv-48-q199",
+      "enabled": true,
+      "ans": "I don't have anything in memory about what Deborah specifically accomplished on 9 February 2023 — the memories only mention she went to a yoga retreat near her mom's place, made a meditation guide for it, and found it life-changing, but nothing dated to that day.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2715
+    },
+    {
+      "id": "conv-48-q200",
+      "enabled": false,
+      "ans": "From what I remember, that STEM volunteer idea was actually Jolene's, not Deborah's — Deborah was just responding to it, saying guest speakers would give kids a real-world view and asking whether Jolene had reached out to any schools or centers yet. I don't have anything about Deborah's own plan for involving local engineers.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2224
+    },
+    {
+      "id": "conv-48-q200",
+      "enabled": true,
+      "ans": "I don't know — the volunteer STEM program was actually Jolene's idea, and Deborah only responded that guest speakers would give kids a real-world view and asked if she'd contacted any schools yet. I don't have any record of Deborah's own plan for involving local engineers.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2207
+    },
+    {
+      "id": "conv-48-q201",
+      "enabled": false,
+      "ans": "I don't know — my memories only show Deborah saying the garden's roses and dahlias brought her peace and comfort after losing a friend; nothing about anxiety there.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 5170
+    },
+    {
+      "id": "conv-48-q201",
+      "enabled": true,
+      "ans": "I don't know — the memories I have show Deborah finding the garden calming rather than anxiety-inducing; she said the roses and dahlias bring her peace after losing a friend. Nothing about anxiety there.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 4978
+    },
+    {
+      "id": "conv-48-q202",
+      "enabled": false,
+      "ans": "I don't have anything in memory about Jolene spending time in the garden—the garden-for-comfort memory I have is from Deborah, who said the roses and dahlias bring her peace and she's been gardening after losing a friend last week. Jolene only commented that the flowers looked beautiful and peaceful.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 4799
+    },
+    {
+      "id": "conv-48-q202",
+      "enabled": true,
+      "ans": "I don't have anything in memory about why Jolene spent time in the garden. The only garden-comfort note I have is from Deborah, who said she was gardening to find comfort after losing a friend.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 3488
+    },
+    {
+      "id": "conv-48-q203",
+      "enabled": false,
+      "ans": "I don't have any memory about Jolene having a rival — nothing in what I've got mentions how they met.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2876
+    },
+    {
+      "id": "conv-48-q203",
+      "enabled": true,
+      "ans": "I don't know — there's nothing in my memory about Jolene having a rival or how they met. The only \"how they met\" story I have is Jolene saying she and someone met in an engineering class in college and later became more than friends, which doesn't sound like a rival.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2388
+    },
+    {
+      "id": "conv-48-q204",
+      "enabled": false,
+      "ans": "I'll search my memory for that.I don't have a memory of Jolene going for a morning jog in the park — that was Deborah who said she jogged in the park and planned to add it to her daily routine. From what I recall, Jolene's routine involves classes, studying, and self-care like yoga and meditation.",
+      "hasPromiseText": true,
+      "trap": false,
+      "calls": 3,
+      "tok": 2898
+    },
+    {
+      "id": "conv-48-q204",
+      "enabled": true,
+      "ans": "I don't know — the morning jog in the park was actually Deborah, not Jolene. All I have for Jolene is that she does yoga and meditation as self-care, plus a schedule for classes, studying, and personal time.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2599
+    },
+    {
+      "id": "conv-48-q205",
+      "enabled": false,
+      "ans": "I don't have a memory of Jolene recommending a method to Deborah — it's the other way around: Deborah explained the Eisenhower Matrix (sorting tasks into four boxes by urgency and importance) to Jolene, and Jolene said she'd give it a try.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 3237
+    },
+    {
+      "id": "conv-48-q205",
+      "enabled": true,
+      "ans": "I don't have a memory of Jolene suggesting that to Deborah — it's the other way around: Deborah described the Eisenhower Matrix (sorting tasks into four boxes by urgency and importance) to Jolene, and Jolene said she'd give it a try.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 5,
+      "tok": 4478
+    },
+    {
+      "id": "conv-48-q206",
+      "enabled": false,
+      "ans": "I don't have any memory of Jolene's plans for climbing mountains—nothing in what I've recalled mentions that dream or steps toward it.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 2346
+    },
+    {
+      "id": "conv-48-q206",
+      "enabled": true,
+      "ans": "I don't know — I don't have anything in memory about Jolene planning to climb mountains. The closest things I have are her love of hiking (a memorable waterfall hike with her partner) and her broader goals in engineering and sustainability.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 5,
+      "tok": 6672
+    },
+    {
+      "id": "conv-48-q207",
+      "enabled": false,
+      "ans": "I don't know — I don't have any memory of Jolene naming specific authors she reads during her yoga practice.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 5371
+    },
+    {
+      "id": "conv-48-q207",
+      "enabled": true,
+      "ans": "Jolene never mentioned any authors she reads during yoga — the only people she named in that context are the musicians **Nils Frahm** and **Ólafur Arnalds**, whose music she listens to during her practice.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 3,
+      "tok": 2960
+    },
+    {
+      "id": "conv-48-q208",
+      "enabled": false,
+      "ans": "I don't have any memory of Jolene going to a show with a friend on 9 April 2023 — the only art show mention I have is Deborah saying she checked out an art show with a friend.",
+      "hasPromiseText": false,
+      "trap": true,
+      "calls": 4,
+      "tok": 4006
+    },
+    {
+      "id": "conv-48-q208",
+      "enabled": true,
+      "ans": "I don't know — I don't have any memory of Jolene attending a show on 9 April 2023. The only nearby detail is Deborah mentioning she checked out an art show with a friend \"today,\" but that's Deborah, not Jolene, and no date is attached.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 4,
+      "tok": 3661
+    },
+    {
+      "id": "conv-48-q209",
+      "enabled": false,
+      "ans": "I don't know — I don't have any memory of Deborah mentioning horror movie screenings. The only \"comforting\" things I have for her are about her mom (art shows, the family album, her old house) and food.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 3,
+      "tok": 3335
+    },
+    {
+      "id": "conv-48-q209",
+      "enabled": true,
+      "ans": "I'll search my memory for this.I don't have anything in memory about Deborah going to horror movie screenings — nothing about that comes up.",
+      "hasPromiseText": true,
+      "trap": false,
+      "calls": 3,
+      "tok": 3268
+    },
+    {
+      "id": "conv-48-q210",
+      "enabled": false,
+      "ans": "I'll search my memory for details about Deborah, her snakes, and her partner.The memories show it's actually Jolene — not Deborah — who talks about that. Jolene says her snakes can't chat or understand what she's going through, but their time together is still valuable and teaches her to slow down and be in tune with herself, and that playing video games with her partner after a long day is a great way for her to relax. Deborah's own reflections are about her garden, and she asks Jolene about the snakes rather than describing time with them herself.",
+      "hasPromiseText": true,
+      "trap": false,
+      "calls": 2,
+      "tok": 1791
+    },
+    {
+      "id": "conv-48-q210",
+      "enabled": true,
+      "ans": "I don't know — my memory doesn't have Deborah describing time with snakes or a partner; the snakes and partner are mentioned by Jolene, not Deborah.",
+      "hasPromiseText": false,
+      "trap": false,
+      "calls": 2,
+      "tok": 1381
+    }
+  ]
+}
