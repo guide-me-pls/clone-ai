@@ -67,6 +67,7 @@ import {
 } from "./turn-audit.ts";
 import { recordUsage, type UsageRecord } from "../observability/usage.ts";
 import { parseUsage } from "../workers/openai-compatible-client.ts";
+import { emptyRerankUsage, runWithRerankUsageTracking } from "../memory/semantic-rerank.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { mainAgentRunConversations } from "./run-triggers.ts";
 import { formatHistorySearch, searchOwnerHistory, type HistorySearchScope } from "./history-search.ts";
@@ -539,14 +540,15 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   });
   const initialHookErrors = commandHooks.errors.length;
   for (const error of commandHooks.errors) logJson("warn", "main_agent.hooks_config", { error });
-  const compiled = await compileMainAgentPrompt({
+  const rerankUsage = emptyRerankUsage();
+  const compiled = await runWithRerankUsageTracking(rerankUsage, () => compileMainAgentPrompt({
     dataDirectory: options.dataDirectory,
     conversationId,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     query: options.text,
-    ...(options.environment === undefined ? {} : { environment: options.environment }),
+    environment: environment,
     askOwner: options.questions !== undefined,
-  });
+  }));
   // The tool is created before the turn exists; the callback writes the search
   // provenance into the turn once the loop starts.
   // 工具在回合存在之前创建；循环开始时回调把检索来源写入该回合。
@@ -782,7 +784,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const routeAttempts: ModelRouteAttempt[] = [];
   let agentResult: AgentLoopResult;
   try {
-    agentResult = await runAgentLoop({
+    agentResult = await runWithRerankUsageTracking(rerankUsage, () => runAgentLoop({
       model: nativeChatModel(endpoints, options.fetchImpl ?? fetch, effort, sampling, (attempt) => {
         routeAttempts.push(attempt);
       }, options.requestTag),
@@ -880,7 +882,8 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
           });
         }
       },
-    });
+    }));
+
   } catch (caught: unknown) {
     const message = caught instanceof Error ? caught.message : String(caught);
     const blocked = /blocked level/.test(message);
@@ -930,7 +933,10 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens }
       : {}),
   };
-  await recordUsage(options.dataDirectory, usageRecord).catch(() => undefined);
+  const usageWithRerank = rerankUsage.modelCalls > 0
+    ? { ...usageRecord, rerankModelCalls: rerankUsage.modelCalls, rerankTotalTokens: rerankUsage.totalTokens }
+    : usageRecord;
+  await recordUsage(options.dataDirectory, usageWithRerank).catch(() => undefined);
   // Only runs whose trigger names this conversation are this turn's spawn. A
   // before/after diff alone attributes a concurrent conversation's dispatch to
   // whichever turn happens to finish second.
