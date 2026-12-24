@@ -438,7 +438,10 @@ export async function runQaBenchmark(options: Record<string, any>): Promise<Reco
           const t0 = Date.now();
           const rerankUsage = { modelCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
           const { compileMainAgentPrompt } = await import(pathToFileURL(join(root, "src/main-agent/prompt.ts")).href);
-          const { runWithRerankUsageTracking } = await import(pathToFileURL(join(root, "src/memory/semantic-rerank.ts")).href);
+          const hasRerankModule = existsSync(join(root, "src/memory/semantic-rerank.ts"));
+          const runWithRerankUsageTracking = hasRerankModule
+            ? (await import(pathToFileURL(join(root, "src/memory/semantic-rerank.ts")).href)).runWithRerankUsageTracking
+            : (_acc: unknown, fn: () => Promise<unknown>) => fn();
           const runBody = async () => {
           const compiled = await compileMainAgentPrompt({
             dataDirectory: dir,
