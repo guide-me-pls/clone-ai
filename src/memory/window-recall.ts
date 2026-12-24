@@ -6,6 +6,7 @@
  * 再交由 LLM 按窗口做相关性排序。绝不改写原话，严格由底层过滤 secret 与 knownAt 边界。
  */
 import { formatRecallDateTag } from "./semantic-rerank.ts";
+import { renderRelativeTimeNotes } from "./relative-time.ts";
 import { readSessionWindowsBatch } from "../main-agent/tools/read-source-context.ts";
 
 export interface WindowTurn {
@@ -147,11 +148,28 @@ export function buildEvidenceWindows(
     // 剔除已被更高分窗口覆盖的原话，保证最终窗口之间绝不重复句子。
     const freshTurns = turns.filter((t) => !coveredTurnIds.has(t.turnId));
     if (freshTurns.length === 0) continue;
-    const render = (ts: readonly WindowTurn[]): string => ts.map((t) => `${t.dateTag.startsWith("[") ? t.dateTag : `[${t.dateTag}]`} ${t.speaker}: ${t.text}`).join("\n");
+    const renderLine = (t: WindowTurn): string => {
+      const tag = t.dateTag.startsWith("[") ? t.dateTag : `[${t.dateTag}]`;
+      return `${tag} ${t.speaker}: ${t.text}${renderRelativeTimeNotes(t.text, t.at, 2)}`;
+    };
+    const render = (ts: readonly WindowTurn[]): string => ts.map(renderLine).join("\n");
+    // Trim non-source padding turns first when over budget so the anchor's own
+    // evidence sentence is never dropped merely for sitting late in a window.
+    // 超预算时优先裁掉非源句的前后铺垫，绝不只因证据源句排在后半段就把它砍掉。
     let used = freshTurns;
     let text = render(used);
     while (text.length > maxChars && used.length > 1) {
-      used = used.slice(0, used.length - 1);
+      let dropIdx = -1;
+      for (let i = used.length - 1; i >= 0; i -= 1) {
+        if (!used[i]!.isSource) { dropIdx = i; break; }
+      }
+      if (dropIdx === -1) {
+        for (let i = 0; i < used.length; i += 1) {
+          if (!used[i]!.isSource) { dropIdx = i; break; }
+        }
+      }
+      if (dropIdx === -1) used = used.slice(0, -1);
+      else used = [...used.slice(0, dropIdx), ...used.slice(dropIdx + 1)];
       text = render(used);
     }
     const primary = m.primaryId;

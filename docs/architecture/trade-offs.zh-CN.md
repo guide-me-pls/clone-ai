@@ -5,6 +5,49 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-24 —— 窗口预注入正式接入产品、端到端全口径计时/token 核算与有据回答纪律
+
+**决定（在本轮产品/代码修改之前写下）。**
+1. **把 `memoryWindowPrefetch` 正式接入生产 `compileMainAgentPrompt` / `runNativeMainAgentTurn`，由 `CLONE_AI_WINDOW_PREFETCH` 控制。**
+   - 预注入包（`buildWindowPrefetchBundle`：带精确日期/说话人的重排对话小窗口，上限约 3,600 字符、最多 6 窗）追加到本回合记忆块中，**与 `pushRelevantMemories` 严格分离**（默认只推摘要的契约与 `test/memory-speaker-snippets.test.ts` 隐私锁保持不变）。
+   - 故障隔离（`try/catch`：重排端点慢或挂掉绝不拖垮本回合的简报、记忆摘要或工具循环），不含 secret（窗口扩展前过滤 `sensitivity !== "secret"`、`status === "active"`，`readSessionWindowsBatch` 内再次过滤）。
+   - **默认开启还是仅显式可选的门禁**：除非在**不做模式硬锁的真实生产默认**（由模型自己选 `auto`/`lexical`，不设 `CLONE_AI_FORCE_RECALL_MODE`）确认实验里通过下述预留门禁，否则默认保持 `0`（opt-in）。
+   - 删除从未跑过端到端基准的 `CLONE_AI_RECALL_FIRST_WINDOW` 实验开关及其测试（AGENTS.md：不保留未验证开关）。
+2. **修正 `qa-benchmark.ts` 与生产遥测中的成本/时延核算，不隐藏任何开销：**
+   - `t0` 移到 `buildWindowPrefetchBundle` **之前**，使 `durationMs` = 完整回合墙钟耗时（预注入 + 循环 + 工具），而不只是循环耗时。
+   - 新增 `completeRerankPromptWithUsage`（保留原 `completeRerankPrompt` 返回 string 向后兼容），捕获 Provider 返回的 `usage`（`prompt_tokens`、`completion_tokens`、`total_tokens`），通过注入包装函数累计进每题 `rerankUsage`（`rerankPromptTokens`、`rerankCompletionTokens`、`rerankTotalTokens`、`rerankModelCalls`），并记录 `prefetchMs`、`recallToolOutputChars`。同时报告 `avgMainLoopTokens` 与 `avgTotalTokensIncludingRerank` 以及 `avgTotalTurnMs`。
+3. **零模型调用的确定性上下文修复（作为一组干净变更对比基线，组件有单测）：**
+   - 对证据小窗口的**每一行日期标签**应用 `renderRelativeTimeNotes`（`window-recall.ts`）——此前只有单条 `recall_memory` 有 `"Last Sunday"` / `"two weekends later"` 解析注解，窗口里反而没有。
+4. **收紧 `qa-benchmark.ts` 的答案契约（`ANSWER_CONTRACT_OPEN`，由 `CLONE_AI_ANSWER_DISCIPLINE` 开启）以减少已观测失败模式，同时不放松对抗题拒答：**
+   - 第 7 轮分解（430 题）：P2/P3 下 **cat-4 单跳“缺证据而错”降为 0**，但 **43–45 道可答题（占可答题 11.5–12.0pp）在全部标准证据都已在上下文中的情况下仍答错**。
+   - 逐条阅读这 45 条失败轨迹归纳出三类：
+     - *上下文明明能推出答案却拒答（12 例）*：看到了开始时间（7月22日开始下棋）+ 获奖事件，或看到“多放蔬菜”的食谱请求，仍答 `"Not mentioned in the conversation"`——因为契约里 `"Only if the conversation truly contains no answer"` 被模型过度泛化成“必须一句话逐字写出”。
+     - *列表/计数题的幻觉凑数（cat-1/cat-4）*：把 `chess, Fortnite` 塞进 John 新玩的电子游戏，把 `gaming chair, keyboard` 塞进买了/翻新了什么装备，两场车展答成 `Three`。
+     - *时间/归属锚定错误*：把说话日期（`2023-11-21`）当成脚踝受伤日期；把说话人张冠李戴（Caroline 说“散步和正念”，问的是 Jolene；Joanna 说“写一整部电影”，问的是 Nate）。
+
+**证据（第 7 轮实测，硬锁模式，严格单题 `gpt-6.2-sol` 判词，每臂 n=430，374 可答 / 56 对抗）：**
+- P0 纯词法（`lexical` 锁）：留出可答 **72.52%**，全体可答 **74.06%**，F1 48.70%，cat-5 **91.07%**，工具 2.71 次，仅循环耗时 4.93s，主循环 token 14,926。
+- P1 R3 `auto`（`auto` 锁）：留出可答 **78.15%（较 P0 +5.63pp，p=0.0023）**，全体 **78.88%（+4.81pp，p=0.0051）**，F1 **50.77%（+2.06pp）**——证明剔除对照组污染后**模型重排本身端到端确实有效**。代价：循环内耗时 **7.41s**（含工具内重排时间，未含重排模型 token）。
+- P2 窗口预注入（`auto` 锁 + 预注入）：留出 **77.81%（较 P0 +5.30pp，p=0.0070；较 P1 -0.33pp，p=1.0）**，cat-5 **91.07%**（无下降），工具 **1.47 次（较 P0 -46%，较 P1 -43%）**，主循环 token **11,163（较 P0 -25%，较 P1 -20%）**。仅循环耗时 5.48s **漏算了预注入重排时间**（计时 Bug）。
+- P3 预注入 + `window` 工具锁：留出 **78.15%**，cat-1 **65.9% 对 P0 52.3%（+13.64pp，p=0.012）**，但 cat-5 **89.29%**（-1.79pp）、F1 47.58%（较 P1 -3.19pp）——假设：窗口工具输出缺相对时间注解，且额外原话行诱发多跳脑补。
+
+**否决的备选方案。**
+- 关掉 `recall_memory` 的 R3 `auto` 重排、只靠回合预注入：否决——P1 与 P2 正确率打平，且 P2 仍平均调用 `recall_memory` 1.47 次补查；全局默认改 `lexical` 未测过，可能丢掉多跳追问检索。
+- 还没测总时延和总 token（含重排模型 token）就把窗口预注入默认打开：否决——违反 AGENTS.md 诚实原则和我们自己写的推翻条件。
+- 放松对抗题拒答口径去冲可答正确率（“只要沾边就猜一个”）：否决——会砸掉 cat-5（对抗不存在问题）并制造自信的张冠李戴。保留严格“绝不把别人说的话/经历安到被问的人头上”，只把“上下文能推出来却拒答”修掉。
+
+**推翻条件（第 8 轮确认实验预注册）。**
+在冻结的同一批 430 题（dev 88 / holdout 342；374 可答、56 cat-5，seed 20261223，`locomo-pinned.json` sha256 `79fa87e9...`）上跑**真实生产默认模式（不做 `CLONE_AI_FORCE_RECALL_MODE` 硬锁，模型像真实产品一样自选工具参数；工具与生产 `kernelToolDefinitions` 完全一致）**，全程严格单题跨家族判词 `gpt-6.2-sol`，concurrency 4，同一窗口并行跑 4 臂：
+- **C0**：纯词法召回硬锁（仅作下限参照，诊断用）。
+- **C1**：真实生产基线（`CLONE_AI_WINDOW_PREFETCH=0`，`CLONE_AI_RECALL_SEMANTIC_DEFAULT` 不设，走生产 `auto` 默认），原答案契约。
+- **C2**：真实生产 + 窗口预注入开（`CLONE_AI_WINDOW_PREFETCH=1`）+ 窗口行相对时间注解 + 新答案纪律（`CLONE_AI_ANSWER_DISCIPLINE=1`）。
+- **C3**（剥离对照臂）：真实生产基线（`CLONE_AI_WINDOW_PREFETCH=0`）+ 新答案纪律（`CLONE_AI_ANSWER_DISCIPLINE=1`）+ 窗口行相对时间注解（把提示词/时间注解收益与预注入收益剥离开，绝不把答案契约的收益算到预注入头上！）。
+
+只有同时满足下列条件才把 `CLONE_AI_WINDOW_PREFETCH` 改为**默认开启**：
+- **C2 对 C1**：留出集可答判词正确率提升 **>=3pp 且 McNemar 精确检验 p < 0.05**，cat-5 拒答率下降 **<=2pp**，**含重排模型 token 在内的总 token** 增幅 **<=15%**，**含预注入重排的回合总墙钟时延**增幅不超过 10%（或下降）；
+- 且 **C2 不低于 C3**（差值 > -1.5pp，p > 0.25），证明预注入本身有贡献，而不只是答案契约的功劳。
+若收益主要由答案契约本身（C3）贡献、预注入无额外贡献，则只上线答案契约与时间注解修复，窗口预注入保持 **opt-in（默认关闭）**。负向/混合结果只记入 `trade-offs.md` 与 `optimizations.md`（除非最终上线的默认配置通过门禁，否则不写 `optimization-results.md`）。
+
 ## 2026-12-24 —— 证据小窗口检索与窗口级 LLM 重排
 
 **实测结果（2026-12-24）。** 在单题独立判词下测了两种口径：(1) **固定检索快照 + 单轮阅读器**——明确通过（`window_rr` 对纯词法：DeepSeek +9.03pp p=0.00001、GPT +10.65pp p<0.000001，两者留出集均 +9.91pp；纯窗口上加 LLM 重排单独贡献 +5.48pp，p=0.00049）。(2) **多轮自由 Agent Loop**——证据覆盖率提升（76.1%→82.3%）、拒答率升至 92.86%，但留出集正确率未过预留门禁（`W3` 留出 72.97% vs R3 `W1` 76.13%，p=0.25），原因是多轮工具轨迹方差掩盖了检索层收益。按推翻条件与保守默认原则，**`mode: "window"` 作为显式可选模式提供，`CLONE_AI_WINDOW_RECALL` 默认关闭**。

@@ -6,6 +6,49 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-24 — Product wiring of window prefetch, honest end-to-end cost accounting, and evidence-backed answer discipline
+
+**Decision (written before implementing this round's product/code changes).**
+1. **Wire `memoryWindowPrefetch` into production `compileMainAgentPrompt` / `runNativeMainAgentTurn`, controlled by `CLONE_AI_WINDOW_PREFETCH`.**
+   - The bundle (`buildWindowPrefetchBundle`, reranked dialogue windows with exact date/speaker on every turn, max ~3,600 chars, max 6 windows) is appended to the memory block passed into the turn, kept **strictly separate** from `pushRelevantMemories` (whose default summary-only contract and `test/memory-speaker-snippets.test.ts` privacy lock remain unchanged).
+   - Fault-isolated (`try/catch`: a slow or failing rerank endpoint never breaks the turn's briefing, memory summaries or tool loop), secret-free (`sensitivity !== "secret"`, `status === "active"` filtered before window expansion and again in `readSessionWindowsBatch`).
+   - **Gate for default ON vs opt-in:** default stays `0` (opt-in) unless a confirmation run using **unforced production `mode` defaults** (the model picks `auto`/`lexical`/whatever it chooses, no `CLONE_AI_FORCE_RECALL_MODE` lock) shows pre-registered gains below.
+   - Remove the never-benchmarked `CLONE_AI_RECALL_FIRST_WINDOW` experiment flag and its test (AGENTS.md: do not carry unvalidated toggles).
+2. **Fix cost/latency accounting in `qa-benchmark.ts` and production telemetry so nothing is hidden:**
+   - `t0` starts **before** `buildWindowPrefetchBundle`, so `durationMs` = full turn wall time (prefetch + loop + tools), not just loop time.
+   - Add `completeRerankPromptWithUsage` (keeping `completeRerankPrompt` returning string for backward compatibility) that captures provider `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`) and accumulates rerank tokens per `AsyncLocalStorage` scope or injected completion wrapper into `rerankUsage` (`rerankPromptTokens`, `rerankCompletionTokens`, `rerankTotalTokens`, `rerankModelCalls`, `prefetchMs`, `recallToolOutputChars`). Report both `avgMainLoopTokens` and `avgTotalTokensIncludingRerank` and `avgTotalTurnMs`.
+3. **Zero-model deterministic context fixes (evaluated as one clean bundle against baseline, components unit-tested):**
+   - Apply `renderRelativeTimeNotes` to the date tag of **every line in evidence windows** (`window-recall.ts`), not only `recall_memory` single lines — windows currently lack resolved `"Last Sunday"` / `"two weekends later"` annotations that single-line recall already has.
+4. **Answer-contract discipline in `qa-benchmark.ts` (`ANSWER_CONTRACT_OPEN`) to cut the observed failure modes without relaxing adversarial abstention:**
+   - Round-7 decomposition on 430 questions: **cat-4 single-hop missing-evidence errors dropped to 0** under P2/P3, while **43–45 answerable questions (11.5–12.0pp of ceiling) failed with all gold evidence already in context**.
+   - Observed failure clusters from reading every one of those 45 traces:
+     - *Over-abstention despite derivable facts in context (12 cases)*: model sees start date (`July 22` started chess) + end event (`won tournament`) or `"add more vegetables"` recipe request and still answers `"Not mentioned in the conversation"` because the contract says `"Only if the conversation truly contains no answer"`, which the model over-generalizes to "not stated verbatim in one sentence".
+     - *Hallucinated/unsupported padding on list/count questions (cat-1/cat-4)*: adds `chess, Fortnite` to John's new video games, adds `gaming chair, keyboard, gaming PC` to equipment bought/refurbished, answers `Three` car shows when two distinct ones appear.
+     - *Premise/date anchoring errors*: copying utterance date (`2023-11-21`) as event date (`When did John get an ankle injury`), confusing speaker attribution (`Caroline` said `"go for walks and stay mindful"`, question asks what `Jolene` practices; `Joanna` said `"write a whole movie"`, question asks `Nate`; `"my friends... accident"` vs `son`).
+
+**Evidence (measured in Round 7, hard-locked, single-item `gpt-6.2-sol` judging, n=430 per arm, 374 answerable / 56 cat-5):**
+- P0 pure lexical (`lexical` lock): holdout answerable **72.52%**, all answerable **74.06%**, F1 48.70%, cat-5 **91.07%**, tools 2.71, loop-only duration 4.93s, main-loop tokens 14,926.
+- P1 R3 `auto` (`auto` lock): holdout answerable **78.15% (+5.63pp vs P0, p=0.0023)**, all **78.88% (+4.81pp, p=0.0051)**, F1 **50.77% (+2.06pp)** — proves model-assisted rerank *itself* works E2E once control-group contamination is removed. Cost: loop duration **7.41s** (+50% vs P0), includes tool-internal rerank time but still excludes rerank model tokens.
+- P2 Window Prefetch (`auto` lock + prefetch): holdout **77.81% (+5.30pp vs P0, p=0.0070; -0.33pp vs P1, p=1.0)**, cat-5 **91.07%** (no drop), tools **1.47 (-46% vs P0, -43% vs P1)**, main-loop tokens **11,163 (-25% vs P0, -20% vs P1)**. Loop-only duration 5.48s **excluded** prefetch rerank time (instrumentation bug).
+- P3 Prefetch + `window` tool lock: holdout **78.15%**, cat-1 **65.9% vs 52.3% P0 (+13.64pp, p=0.012)**, but cat-5 **89.29%** (-1.79pp) and F1 47.58% (-1.12pp vs P0, -3.19pp vs P1) — hypothesis: window tool outputs lack resolved relative-time notes and extra verbatim lines tempt multi-query hallucination.
+
+**Alternatives declined.**
+- Turning off R3 `auto` rerank on `recall_memory` and relying solely on turn-start prefetch (P2 without P1 parity on accuracy): declined — P1 and P2 are tied on accuracy, and P2 still calls `recall_memory` ~1.47 times per question; making tool default `lexical` globally was not tested and would risk losing multi-part follow-up retrieval.
+- Enabling window prefetch as default ON immediately before measuring total latency and total tokens (including rerank tokens): declined — violates AGENTS.md honesty and our own reversal condition.
+- Loosening cat-5 / abstention instructions to chase more answers ("always guess if anything looks related"): declined — would tank cat-5 (adversarial not-mentioned questions) and produce confident wrong attributions. Keep strict `"Never attribute another speaker's words or experiences to the person asked about"`, and keep `"say Not mentioned ONLY when no evidence in context supports an answer OR when the question's specific asked subject did not do/say/experience it"`.
+
+**Reversal condition (pre-registered for Round 8 confirmation).**
+Run **unforced production mode** (no `CLONE_AI_FORCE_RECALL_MODE` lock, model chooses tool args as in real product; only `qa-benchmark.ts` tools wired identically to production `kernelToolDefinitions`) on the same frozen 430 questions (dev 88 / holdout 342; 374 answerable, 56 cat-5, seed 20261223, `locomo-pinned.json` sha256 `79fa87e9...`), strictly one-item-per-request cross-family judge `gpt-6.2-sol`, concurrency 4, parallel arms in one window:
+- **C0**: pure lexical recall hard lock (sanity floor reference; diagnostic only).
+- **C1**: unforced production baseline (`CLONE_AI_WINDOW_PREFETCH=0`, `CLONE_AI_RECALL_SEMANTIC_DEFAULT` unset so production `auto` default applies), existing answer contract.
+- **C2**: unforced production + window prefetch ON (`CLONE_AI_WINDOW_PREFETCH=1`) + relative-time notes on window lines + updated answer contract (`CLONE_AI_ANSWER_DISCIPLINE=1`).
+- **C3** (isolation arm): unforced production baseline (`CLONE_AI_WINDOW_PREFETCH=0`) + updated answer contract (`CLONE_AI_ANSWER_DISCIPLINE=1`) + relative-time window notes (isolates prompt/time-note gain from prefetch gain so we don't credit prefetch for answer-contract gains!).
+
+Enable `CLONE_AI_WINDOW_PREFETCH` **default ON** only if:
+- **C2 vs C1**: holdout answerable judge accuracy improves by **>=3pp with McNemar exact p < 0.05**, cat-5 abstention drops by **<=2pp** (and p < 0.10 if negative), **total tokens including rerank model tokens** increase by **<=15%**, and **total turn wall time (including prefetch rerank)** does not increase by >10% (or decreases);
+- AND **C2 >= C3** on holdout (difference > -1.5pp, p > 0.25), proving prefetch itself contributes and not just the prompt/contract edit.
+If the contract edit alone (C3) carries the gain while prefetch adds nothing, ship the contract/time-note fix and keep prefetch **opt-in**. Record negative/mixed results in `trade-offs.md` and `optimizations.md` only (no `optimization-results.md` entry unless the shipped default passes its gate).
+
 ## 2026-12-24 — Turn-start window prefetch bundle (`CLONE_AI_WINDOW_PREFETCH=1`) to eliminate first-query blind search
 
 **Decision.**

@@ -10,6 +10,7 @@
  * 输出按池内序号严格校验，每一行渲染都来自库中真实条目，因此语义匹配不会编造事实。
  * 任何失败、超时或未配置端点都干净退回严格词法召回结果。
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import { readNativeMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 
@@ -95,6 +96,39 @@ export interface RerankCompletionOptions {
 
 const RERANK_SYSTEM_PROMPT = "You are a retrieval reranker for long-term personal memory. Select and rank candidates that are relevant to answering the question: include indirect paraphrases, related events, and background facts. Speaker attribution matters: when the question asks what a specific person did, said, bought or likes, strongly prefer lines spoken BY that person, and only include other speakers' lines if they clearly describe that person's action or directly answer the question (do not include unrelated stories about other people just because a keyword overlaps). Do not invent ids. Rank the most directly relevant, correctly-attributed items first. Return ONLY a JSON object: {\"ranked\": [<integer indices>]}, using the 1-based candidate numbers ordered most relevant first.";
 
+/** Token usage reported by a rerank completion call. 重排补全调用返回的 token 用量。 */
+export interface RerankUsage {
+  modelCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+/** Zeroed accumulator for rerank token usage. 重排 token 用量的零值累加器。 */
+export function emptyRerankUsage(): RerankUsage {
+  return { modelCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+}
+
+/** Result of a rerank completion that also carries provider token usage. 携带 Provider token 用量的重排补全结果。 */
+export interface RerankCompletionResult {
+  text: string;
+  usage?: RerankUsage;
+}
+
+const rerankUsageScope = new AsyncLocalStorage<RerankUsage>();
+
+/**
+ * Runs `fn` with an active rerank token-usage accumulator. Every nested
+ * `completeRerankPromptWithUsage` call (turn-start prefetch, tool-internal
+ * semantic/window rerank, retries on 200 responses) adds its provider token
+ * usage into `acc` automatically.
+ * 在 `fn` 作用域内启用重排 token 用量累加器：内部所有嵌套重排调用（回合预注入、工具内重排）
+ * 都会把 Provider 上报的 token 用量自动计入 `acc`。
+ */
+export function runWithRerankUsageTracking<T>(acc: RerankUsage, fn: () => Promise<T>): Promise<T> {
+  return rerankUsageScope.run(acc, fn);
+}
+
 /**
  * Default completion against the configured endpoint (env first, persisted config
  * as fallback). Never passes a custom `temperature` when omitted for unknown
@@ -105,6 +139,18 @@ export async function completeRerankPrompt(
   prompt: { system: string; user: string; model?: string; temperature: number },
   options: { baseUrl?: string; apiKey?: string; timeoutMs?: number } = {},
 ): Promise<string> {
+  return (await completeRerankPromptWithUsage(prompt, options)).text;
+}
+
+/**
+ * Same as `completeRerankPrompt` but also returns the provider's token usage
+ * so benchmarks and runtime accounting can include rerank cost honestly.
+ * 与 `completeRerankPrompt` 相同，但额外返回 Provider 上报的 token 用量，便于如实核算重排成本。
+ */
+export async function completeRerankPromptWithUsage(
+  prompt: { system: string; user: string; model?: string; temperature: number },
+  options: { baseUrl?: string; apiKey?: string; timeoutMs?: number } = {},
+): Promise<RerankCompletionResult> {
   const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
   if (baseUrl.length === 0) throw new Error("rerank baseUrl is not configured");
   const model = prompt.model ?? "";
@@ -135,8 +181,22 @@ export async function completeRerankPrompt(
       });
       if (res.status === 400 && attempt === 0) continue;
       if (!res.ok) throw new Error(`rerank endpoint HTTP ${res.status}`);
-      const body = await res.json() as { choices?: Array<{ message?: { content?: string | null } }> };
-      return body.choices?.[0]?.message?.content ?? "";
+      const body = await res.json() as {
+        choices?: Array<{ message?: { content?: string | null } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
+      const promptTokens = Math.max(0, Math.round(body.usage?.prompt_tokens ?? 0));
+      const completionTokens = Math.max(0, Math.round(body.usage?.completion_tokens ?? 0));
+      const totalTokens = Math.max(0, Math.round(body.usage?.total_tokens ?? (promptTokens + completionTokens)));
+      const usage: RerankUsage = { modelCalls: 1, promptTokens, completionTokens, totalTokens };
+      const active = rerankUsageScope.getStore();
+      if (active !== undefined) {
+        active.modelCalls += usage.modelCalls;
+        active.promptTokens += usage.promptTokens;
+        active.completionTokens += usage.completionTokens;
+        active.totalTokens += usage.totalTokens;
+      }
+      return { text: body.choices?.[0]?.message?.content ?? "", usage };
     }
     throw new Error("rerank endpoint rejected request");
   } finally {
