@@ -89,6 +89,8 @@ test("compileMainAgentPrompt wires window prefetch into memoryContext when enabl
   assert.equal(windowPrefetchEnabled(process.env), false);
   pinEnv(t, { CLONE_AI_WINDOW_PREFETCH: "1" });
   assert.equal(windowPrefetchEnabled(process.env), true);
+  pinEnv(t, { CLONE_AI_WINDOW_PREFETCH: undefined });
+  assert.equal(windowPrefetchEnabled(process.env), true, "default window prefetch is ON after passing R10 pre-registered gate");
 
   let called = 0;
   const fakeBuild = async () => {
@@ -100,10 +102,16 @@ test("compileMainAgentPrompt wires window prefetch into memoryContext when enabl
   assert.equal(called, 0);
 
   const on = await compileMainAgentPrompt({ dataDirectory: dir, query: "hiking", environment: { ...process.env, CLONE_AI_WINDOW_PREFETCH: "1" }, windowPrefetchBuild: fakeBuild });
+  const defaultOn = await compileMainAgentPrompt({
+    dataDirectory: dir, query: "hiking",
+    environment: (() => { const e = { ...process.env }; delete e.CLONE_AI_WINDOW_PREFETCH; return e; })(),
+    windowPrefetchBuild: fakeBuild,
+  });
+  assert.ok(defaultOn.windowPrefetch?.includes("exact verbatim evidence line"), "prefetch runs by default when env flag is unset");
   assert.ok(on.windowPrefetch?.includes("exact verbatim evidence line"));
   assert.ok(on.systemPrompt.includes("exact verbatim evidence line"), "systemPrompt carries the prefetched window block");
   assert.ok(on.memoryContext?.includes("exact verbatim evidence line"));
-  assert.equal(called, 1);
+  assert.equal(called, 2);
 
   const failing = await compileMainAgentPrompt({
     dataDirectory: dir, query: "hiking", environment: { ...process.env, CLONE_AI_WINDOW_PREFETCH: "1" },

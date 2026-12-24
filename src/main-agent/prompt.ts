@@ -200,7 +200,27 @@ export function windowPrefetchEnabled(environment: NodeJS.ProcessEnv = process.e
 }
 
 /** Default for turn-start window prefetch (updated only after pre-registered confirmation gates pass). 窗口预注入默认值（仅在预注册确认门禁通过后修改）。 */
-export const DEFAULT_WINDOW_PREFETCH_ENABLED = false;
+export const DEFAULT_WINDOW_PREFETCH_ENABLED = true;
+
+/**
+ * Resolves whether window prefetch should run for this `compileMainAgentPrompt`
+ * call. Default is ON (`DEFAULT_WINDOW_PREFETCH_ENABLED`), `CLONE_AI_WINDOW_PREFETCH`
+ * overrides explicitly. To keep unrelated unit tests hermetic (no surprise
+ * network calls to a local reranker gateway), Node's test runner
+ * (`NODE_TEST_CONTEXT`) skips auto-invocation unless a `windowPrefetchBuild`
+ * test seam is explicitly injected.
+ * 决定本次 `compileMainAgentPrompt` 是否运行窗口预注入：默认开启（`DEFAULT_WINDOW_PREFETCH_ENABLED`），
+ * 环境变量 `CLONE_AI_WINDOW_PREFETCH` 显式覆盖。为保证无关单元测试隔离（不意外访问本地重排网关），
+ * Node 测试运行器（`NODE_TEST_CONTEXT`）下除非显式注入 `windowPrefetchBuild` 测试接缝，否则不自动联网执行。
+ */
+export function shouldRunWindowPrefetch(
+  environment: NodeJS.ProcessEnv = process.env,
+  hasInjectedBuilder = false,
+): boolean {
+  if (!windowPrefetchEnabled(environment)) return false;
+  if (!hasInjectedBuilder && process.env.NODE_TEST_CONTEXT !== undefined) return false;
+  return true;
+}
 
 export async function compileMainAgentPrompt(options: {
   dataDirectory: string;
@@ -321,7 +341,7 @@ export async function compileMainAgentPrompt(options: {
     // from summary push so a slow reranker never drops summaries or briefing.
     // 回合开头原话窗口预注入显式开启且与摘要推送故障隔离：重排慢或失败绝不丢掉摘要或简报。
     const prefetchQuery = options.query?.trim();
-    if (prefetchQuery && windowPrefetchEnabled(options.environment ?? process.env)) {
+    if (prefetchQuery && shouldRunWindowPrefetch(options.environment ?? process.env, options.windowPrefetchBuild !== undefined)) {
       try {
         const builder = options.windowPrefetchBuild ?? ((dir: string, q: string, opts: { maxChars: number; maxWindows: number }) => buildWindowPrefetchBundle(dir, q, opts));
         const t0 = Date.now();
