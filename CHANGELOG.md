@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-24 — Consolidate verified memory, recovery and benchmark branches into main
+
+Lands the remaining verified local branches and PR #109 together on `main`: explicit `recall_memory` lexical variants / speaker and result-count controls / centered `search_history` excerpts, per-run recorded diff with undo / redo / reject-and-undo in API and workbench, `.venv` pytest interpreter selection, Markdown auto-test skip, Approved-check test tamper guard, and default test-check attachment for source edits. Also removes stray `>>>>>>> origin/main` leftovers and duplicate `## Template` blocks left by earlier merge resolutions.
+
+### 2026-12-24 — 合并记忆、文件恢复与评测分支到 main 并清理历史合并残留
+
+将剩余已验证的本地分支与 PR #109 统一合入 `main`：`recall_memory` 显式词形/拼写变体、说话人与条数过滤和 `search_history` 命中居中摘录；按 Run 记录的差异视图与工作台撤销 / 重做 / 驳回并撤销；`.venv` 的 pytest 解释器选择、Markdown 跳过自动测试、Approved check 下防篡改既有测试，以及源码修改默认挂载测试检查。同时清理早前合并遗留的 `>>>>>>> origin/main` 标记和重复的 `## Template` 块。
+
 ### 2026-12-24 — `search_history` centered excerpts and explicit `recall_memory` filters & variants
 
 `search_history` now returns excerpts centered on your search words (previously it cut off everything after character 600, hiding answers in longer replies) and ranks by meaningful terms rather than common words like "the". `recall_memory` now supports filtering by `speaker` and returning up to 24 results (`maxResults`) for list questions, handles inflections, US/UK spelling and close typos when a word is absent from the index, and attaches brief adjacent turns for top matches. Default pushed memories still show summaries only (unchanged privacy boundary) and default retrieval ranking is unchanged.
