@@ -24,7 +24,10 @@ Offline inspection of `r4base-ds` / `before` (`qa-benchmark.ts` 366-question run
 **Reversal condition.**
 Remove the annotation if (a) unit tests find wrong resolution on weekday/month boundaries, (b) paired benchmark cat-2 accuracy drops by >1pp with McNemar p < 0.10, or (c) any golden/contract test fails due to output format.
 
-## 2026-12-24 — Evidence-window retrieval and window-level LLM reranking (`CLONE_AI_WINDOW_RECALL=1`)
+## 2026-12-24 — Evidence-window retrieval and window-level LLM reranking
+
+**Post-measurement outcome (2026-12-24).** Two eval modes measured with single-item judging: (1) **Fixed-retrieval 1-shot reader** — passed decisively (`window_rr` vs `lexical`: +9.03pp DeepSeek p=0.00001, +10.65pp GPT p<0.000001, holdout +9.91pp on both; pure LLM window rerank alone +5.48pp p=0.00049 over plain windows). (2) **Multi-round Agent Loop** — evidenceFullCoverage improved (76.1%→82.3%) and cat-5 improved to 92.86%, but answerable holdout did not clear the pre-declared gate (`W3` holdout 72.97% vs R3 `W1` 76.13%, p=0.25) due to multi-round tool trajectory variance. Per reversal condition and default-conservative policy, **`mode: "window"` ships as opt-in only (`CLONE_AI_WINDOW_RECALL` defaults off)**.
+ (`CLONE_AI_WINDOW_RECALL=1`)
 
 **Decision.**
 Move the unit of candidate construction and LLM reranking from **isolated single-sentence memory cards** to **coherent evidence windows** (mini-episodes). Pipeline (opt-in via `CLONE_AI_WINDOW_RECALL=1` during gating, with mode hard-lock supported):

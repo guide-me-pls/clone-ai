@@ -15,6 +15,28 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-24 — Evidence-window recall with window-level LLM reranking (`recall_memory` `mode: "window"`) lifts context-bundle QA accuracy by +9.03–10.65pp on fixed-snapshot reader eval (opt-in mode)
+
+- **Claim (strictly scoped to the opt-in `mode: "window"` tool output and its use as a context bundle for a reader, NOT a change to default `auto` multi-round recall).** Expanding lexical anchors into deduplicated 3–5 turn dialogue windows with per-line `[YYYY-MM-DD Weekday] Speaker:` headers and reranking **whole windows** with the LLM reranker produces substantially higher-value context bundles than single-sentence cards:
+  - **Fixed-retrieval 1-shot reader eval (identical retrieved snapshot per question, single non-tool completion, single-item isolated cross-family judge `gpt-6.2-sol`):**
+    - `window_rr` vs `lexical` (DeepSeek reader): answerable accuracy **69.35% vs 60.32% (+9.03pp, McNemar loses=6/gains=34, p = 0.00001)**; holdout **+9.91pp (loses=4/gains=26, p = 0.00006)**; official F1 **39.67% vs 30.11%**.
+    - `window_rr` vs `lexical` (GPT-6.2-sol reader): **70.65% vs 60.00% (+10.65pp, loses=5/gains=38, p < 0.000001)**; holdout **+9.91pp (p = 0.00011)**; F1 **54.87% vs 48.51%**.
+    - **Pure LLM window reranking contribution (isolating reranking on identical window construction)**: `window_rr` vs `window_plain` (GPT reader) = **+5.48pp (loses=3/gains=20, p = 0.00049)** and holdout **+6.31pp (p = 0.00258)**. Pure window formatting without LLM rerank (`window_plain` vs `lexical`) also wins **+5.16pp (p = 0.00249)** on GPT reader.
+  - **Honest boundary in free multi-round Agent Loop (not claimed as a proven default-loop QA gain):** in multi-round Loop runs on the same 366-question single-item-judged manifest, plain windows raise evidence coverage (`evidenceFullCoverage` **76.1% → 82.3%**) and `window_rr` achieves the highest cat-5 abstention (**92.86%** vs 89.29%), but multi-round tool-use variance prevents a statistically significant QA-accuracy gain over R3 (`window_rr` 76.13% vs R3 77.10%, p=0.72). Therefore `mode: "window"` ships **opt-in only** (default `auto` unchanged), ideal for callers/workers that consume a single high-quality memory context bundle (e.g. curated worker brief packets, precomputed context summaries, or explicit model tool calls).
+
+- **Evidence (commands, numbers, result files).**
+  - Retrieval snapshot generation & 1-shot reader command: `node --experimental-strip-types /tmp/fixed-retrieval-reader.mjs all` (snapshots frozen in `/private/tmp/clone-ai-win-exp/fixed-retrieval-snapshots.json`; reader `temperature=0`, `reasoning_effort="medium"`, one non-tool completion per question; judge `my-provider/openai/gpt-6.2-sol` `temperature=0`, **one question per request**, `unjudged=0`).
+  - Multi-round Loop command (4 arms same-window, hard-locked `CLONE_AI_FORCE_RECALL_MODE`): `node --experimental-strip-types /private/tmp/clone-ai-win-exp/run-arm.mjs <W0-Lexical|W1-R3-LLMRerank|W2-WinPlain|W3-WinLLMRerank>` (`deepseek-v4.1-flash` answerer, `gpt-6.2-sol` single-item judge, LoCoMo pinned sha256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`, `seed=20261223`, 366 questions).
+  - De-identified archived report (aggregate metrics and per-id boolean verdicts only, zero dataset text): [`benchmark/results/memory-public/qa-window-recall-rerank-report.json`](../../benchmark/results/memory-public/qa-window-recall-rerank-report.json).
+  - Deterministic checks: `npm run typecheck` 0 errors, window/bilingual/lint unit tests pass, `npm run gate` PASS (`baseline unchanged`), `npm run bench:personal` 30/30 pass.
+
+- **Trade-off & execution chain.**
+  - Trade-off (with post-measurement note): [Evidence-window retrieval and window-level LLM reranking](../architecture/trade-offs.md).
+  - Execution chain (both Loop and fixed-snapshot modes, parameter choices and negative results): [`optimizations.md` 2026-12-24 window recall entry](optimizations.md).
+
+- **Reversal conditions.**
+  - Keep `CLONE_AI_WINDOW_RECALL` off by default unless a multi-round Loop evaluation using hard mode lock and single-item judging shows holdout QA gain over `auto` with McNemar p<0.05. Revert `mode: "window"` opt-in output format if any caller test fails on `secret` filtering or cross-window utterance deduplication.
+
 ## 2026-12-24 — Model-assisted semantic recall in `recall_memory` lifts holdout semantic accuracy (+4.51pp, McNemar p = 0.041) and official stem F1 (+1.97pp) with cat-5 abstention preserved
 
 - **Claim.** Making explicit `recall_memory` use **model-assisted semantic selection over a wide internal lexical pool** (default local Magpie `kimi-k3.2-flash` reranker, validated indices over real stored entries, unranked pool fill up to `limit` as indirect-evidence insurance, strict lexical `0.2` fallback on timeout/error/low-anchor) **combined with speaker-explicit companion context and deterministic relative-time annotations**:

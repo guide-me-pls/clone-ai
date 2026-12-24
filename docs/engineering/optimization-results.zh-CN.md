@@ -11,6 +11,28 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-24 —— 证据小窗口召回与窗口级 LLM 重排（`recall_memory` `mode: "window"`）在固定快照阅读器评测中将上下文包答题正确率提升 +9.03–10.65pp（可选模式）
+
+- **结论主张（严格限定在可选 `mode: "window"` 工具输出作为上下文包供模型阅读的口径，不宣称改变默认 `auto` 多轮召回表现）。** 将词法锚点扩展为去重的 3–5 句对话窗口（每行带 `[YYYY-MM-DD 星期] 说话人:` 标签），并用 LLM 重排器**按窗口整体重排精选**，产出的上下文包质量远高于单句卡片：
+  - **固定检索快照 + 单轮阅读器评测（每个问题检索结果固定一致、单次无工具作答、跨家族判词 `gpt-6.2-sol` 严格一题一判）：**
+    - 窗口+LLM 重排 vs 纯词法（DeepSeek 阅读器）：可答正确率 **69.35% vs 60.32%（+9.03pp，McNemar loses=6/gains=34，p = 0.00001）**，留出集 **+9.91pp（p = 0.00006）**，官方 F1 **39.67% vs 30.11%**。
+    - 窗口+LLM 重排 vs 纯词法（GPT-6.2-sol 阅读器）：**70.65% vs 60.00%（+10.65pp，loses=5/gains=38，p < 0.000001）**，留出集 **+9.91pp（p = 0.00011）**，F1 **54.87% vs 48.51%**。
+    - **LLM 窗口重排的独立贡献（在相同窗口构建上只切重排开关）**：`window_rr` vs 纯窗口不重排（GPT 阅读器）= **+5.48pp（loses=3/gains=20，p = 0.00049）**，留出集 **+6.31pp（p = 0.00258）**。纯窗口不加 LLM 重排相对纯词法也显著为正（GPT 阅读器 +5.16pp，p=0.00249）。
+  - **在多轮自由 Agent Loop 中的诚实边界（不宣称默认多轮循环正确率提升）：** 同一 366 题单判多轮 Loop 中，纯窗口把证据完整覆盖率从 **76.1% 提升到 82.3%**、窗口+重排把 cat-5 拒答推到最高的 **92.86%**，但受模型多轮调用工具的轨迹方差影响，端到端正确率未显著超过 R3（76.13% vs 77.10%，p=0.72）。因此 `mode: "window"` **默认关闭、显式可选**，最适合“一次性消费高质量记忆上下文包”的调用方（如给子任务的简报上下文包、上下文预取汇总、主模型显式调用）。
+
+- **证据（命令、数字、结果文件）。**
+  - 检索快照生成与单轮阅读器命令：`node --experimental-strip-types /tmp/fixed-retrieval-reader.mjs all`（快照冻结于 `/private/tmp/clone-ai-win-exp/fixed-retrieval-snapshots.json`；阅读器 `temperature=0`、effort=`medium`、单次无工具作答；判词 `gpt-6.2-sol` `temperature=0`、**严格一请求一题**、`unjudged=0`）。
+  - 多轮 Loop 命令（4 臂同窗、硬锁模式）：`node --experimental-strip-types /private/tmp/clone-ai-win-exp/run-arm.mjs <W0-Lexical|W1-R3-LLMRerank|W2-WinPlain|W3-WinLLMRerank>`（`deepseek-v4.1-flash` 答题、`gpt-6.2-sol` 单题判词，LoCoMo pinned sha256 `79fa87e9…`、`seed=20261223`、366 题）。
+  - 仓库内脱敏报告（仅聚合指标与题号布尔判词，零数据集原文）：[`benchmark/results/memory-public/qa-window-recall-rerank-report.json`](../../benchmark/results/memory-public/qa-window-recall-rerank-report.json)。
+  - 确定性检查：`npm run typecheck` 0 错误，窗口/双语/lint 单测全过，`npm run gate` PASS（`baseline unchanged`），`npm run bench:personal` 30/30 通过。
+
+- **取舍与执行链。**
+  - 取舍条目（含实测后记）：[证据小窗口检索与窗口级 LLM 重排](../architecture/trade-offs.zh-CN.md)。
+  - 执行链（多轮与固定快照两种口径全部数字与负结果）：[`optimizations.zh-CN.md` 2026-12-24 窗口召回条目](optimizations.zh-CN.md)。
+
+- **推翻条件。**
+  - 默认 `CLONE_AI_WINDOW_RECALL` 继续保持关闭，除非未来在硬锁模式与单题独立判词的多轮 Loop 评测中拿到留出集 McNemar p<0.05 的正收益。若窗口输出在调用测试中违反 `secret` 过滤或跨窗去重契约，立即撤回该模式。
+
 ## 2026-12-24 — `recall_memory` 模型辅助语义召回提升留出集语义正确率（+4.51pp，McNemar p = 0.041）与官方词干 F1（+1.97pp），且拒答率零损失
 
 - **结论主张。** 让显式 `recall_memory` 采用**内部宽词法候选池 + 模型语义选择**（默认用本机 Magpie `kimi-k3.2-flash` 重排器，在真实库存条目上校验序号；模型选中排前、原池补足到 `limit` 保留间接证据；超时/报错/缺词法锚点时严格退回 `0.2` 词法），**配合带说话人归属的邻句上下文与确定性相对时间注解**：

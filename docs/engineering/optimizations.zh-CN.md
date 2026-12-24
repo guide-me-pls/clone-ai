@@ -16,6 +16,56 @@
     - **GPT-6.2-sol**（`after-r4-gpt` 对 `before-fixed-gpt`）：官方 F1 **46.75% → 54.84%（+8.09pp，95% CI [+4.04pp, +12.36pp]）**；裁判正确率 **50.62% → 65.43%（+14.81pp，b=30/c=6，p = 0.00007）**、**留出集 48.31% → 61.86%（+13.55pp，b=22/c=6，p = 0.00372）**；cat-2 **44.64% → 82.14%（b=23/c=2，p = 0.00002）**；cat-5 拒答 **78.57% → 89.29%（+10.72pp，b=6/c=0，p = 0.031）**；正常完成 **218/218**；平均工具调用 **2.29**（原 2.51）；平均 token **8,346**（原 6,135）；平均耗时 **6,651 ms**（原 6,362 ms）。
     - 对应 `Benchmark run` 补充命令：`node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/run-qa.mjs --root /private/tmp/clone-ai-qa-r4-snap --out /private/tmp/clone-ai-qa-instrument/results/after-r4-{ds,gpt} --model <my-provider/deepseek/deepseek-v4.1-flash|my-provider/openai/gpt-6.2-sol> --effort medium --concurrency 8`，随后执行 `node --experimental-strip-types /private/tmp/clone-ai-qa-instrument/atomic-judge.mjs my-provider/qwen/qwen3.8-max <outDir>`（各组目录 `unjudgedCount` 均为 0）。合规聚合结果归档于 `benchmark/results/memory-public/qa-stratified-r4-report.json`。R4 的正向部分已写入 `optimization-results.md`；`minRatio` 与 R3 负向实验按规则 6 不写入成果条目。
 
+### 2026-12-24 —— 证据小窗口检索与窗口级 LLM 重排：固定检索阅读器验证出检索层显著收益，多轮循环默认保持关闭
+
+- **目标与假设。** 用户指示 *"你来做实验"*，承接上一轮 Oracle 诊断（全量上下文单跳 92%，孤立证据裸句只有 75.81%，单句切卡丢上下文、纯全文丢时间标签）。假设：把词法锚点扩展为**带每行 `[日期 星期] 说话人:` 标签的连贯 3–5 句对话窗口**，合并重叠窗口不重复原话，再**用 LLM 对整个窗口重排精选**，能同时提升上下文完整度与可读性。
+- **引用取舍条目**：[证据小窗口检索与窗口级 LLM 重排](../architecture/trade-offs.zh-CN.md)（代码实现前已写）。
+
+- **变更文件与内容。**
+  - 新增 `src/memory/window-recall.ts`：`buildEvidenceWindows`（合并重叠/相邻会话区间，单窗 ≤5 句；按相关性排序后剔除已被高分窗口覆盖的句子，**确保最终展示的窗口之间绝不重复同一句原话**；剥除重复 speaker 前缀，统一渲染为 `[YYYY-MM-DD] 星期 说话人: 原话`）；`runWindowRecall`（窗口级 LLM 重排，提示词明确要求“不同窗口覆盖多跳不同部分、严格按行内标注说话人归属”，12s 超时、3,800 字符预算，失败回退词法窗口序）；`parseWindowRerankOutput`。
+  - `src/main-agent/tools/read-source-context.ts`：新增 `readSessionWindowsBatch`（单次打开 Journal 和 Store 处理最多 40 个锚点，内存中按会话分组自然排序，切出每个锚点前后 `radius=4` 的连续原话切片并精确标记 `isSource`，严格屏蔽 `secret` 与 `knownAt` 之后记录的证据）。
+  - `src/main-agent/tools/kernel-tools.ts`：新增可选 `mode: "window"` 与部署开关 `CLONE_AI_WINDOW_RECALL=1`（窗口+LLM 重排）、`CLONE_AI_FORCE_RECALL_MODE=window | window_plain`（硬锁模式，模型自传 `mode` 不能覆盖）。默认 `auto`/`lexical` 行为完全不变。
+  - `benchmark/memory-public/live/qa-benchmark.ts`：原生支持 `CLONE_AI_SINGLE_ITEM_JUDGE=1`（强制一请求一题判词）。
+  - 测试：`test/memory-window-recall.test.ts`（解析器合法空选、重叠合并与跨窗去重、日期标签与说话人前缀、`secret` 零泄漏、默认推送仍是摘要）。
+
+- **Benchmark run A（多轮 Agent Loop 端到端：4 臂同窗、硬锁模式、原生单题独立判词）**
+  - 完整命令：通过 Python `subprocess.Popen` 同时启动 `node --experimental-strip-types /private/tmp/clone-ai-win-exp/run-arm.mjs <W0-Lexical|W1-R3-LLMRerank|W2-WinPlain|W3-WinLLMRerank>`（cwd `/private/tmp/clone-ai-win-rerank`）。各子进程设置 `CLONE_AI_SINGLE_ITEM_JUDGE=1` 和对应 `CLONE_AI_FORCE_RECALL_MODE`（`lexical` / `auto` / `window_plain` / `window`），调用 `runQaBenchmark`：`dataPath=/private/tmp/clone-ai-public-evals/locomo-pinned.json`、`model=my-provider/deepseek/deepseek-v4.1-flash`（`temperature=0`、`reasoning_effort=medium`、`maxRounds=8`、`maxToolCalls=14`）、`judgeModel=my-provider/openai/gpt-6.2-sol`（`temperature=0`、单题判）、`concurrency=5`、`seed=20261223`、配额同标准 366 题切分。
+  - 重排模型（仅 W1 与 W3）：`my-provider/moonshotai/kimi-k3.2-flash`（`temperature=1`）。机器：macOS arm64 M5 Pro 24GB、Node v26.8.1。四臂漏判 `unjudged` 均为 **0**。
+  - 指标：
+    - `W0-Lexical`（纯词法）：可答 **73.55%**（留出 **70.72%**），F1 **47.62%**，cat-5 **89.29%**，证据完整覆盖率 **76.1%**。
+    - `W1-R3-LLMRerank`（旧 R3 重排）：可答 **77.10%**（留出 **76.13%**），F1 **51.30%**，cat-5 **89.29%**，覆盖率 **81.0%**。
+    - `W2-WinPlain`（纯窗口、不加 LLM 重排）：可答 **75.48%**（留出 **73.87%**），cat-5 **89.29%**，**证据完整覆盖率 82.3%（四臂最高）**、cat-4 **86.6%**（四臂最高）。配对 vs W0：全量 +1.94pp（p=0.377）、留出 +3.15pp（p=0.189）。
+    - `W3-WinLLMRerank`（窗口 + LLM 窗口重排）：可答 **76.13%**（dev **84.1%** / 留出 **72.97%**），F1 **49.21%**，**cat-5 拒答 92.86%（全场最高，+3.57pp）**。配对 vs W0 纯词法 +2.58pp（p=0.200 不显著）；配对 vs W1 旧 R3 −0.97pp（p=0.72）；配对 vs W2 纯窗口 +0.65pp（p=0.86）。
+  - 解读：多轮循环里模型自由决定何时调工具、调几个关键词，轨迹方差极大（同为纯词法硬锁，W0 这批跑出 73.55%，历史同配置跑出 77.10%），且“证据已在上下文却答错”每臂仍有 37–44 道，把检索层覆盖率提升（76.1%→82.3%）带来的收益稀释了。
+
+- **Benchmark run B（固定检索快照 + 单轮阅读器：剥离多轮轨迹噪音，精确测量检索表示本身的价值）**
+  - 方法：对 366 题的每一种检索方式**只计算一次检索结果**并冻结缓存到 `/private/tmp/clone-ai-win-exp/fixed-retrieval-snapshots.json`（`lexical` 走 `recallMemoriesWithMeta(mode:"lexical")`，`auto` 走 R3 默认语义重排，`window_plain` 走 `runWindowRecall(rerank:false, prev:1, next:2, maxWindowsOut:8, maxCharsOut:3800)`，`window_rr` 走同样参数 `rerank:true` 由 `kimi-k3.2-flash` 对窗口重排）。随后每个阅读器臂把**完全相同的字符串**喂给模型做**单次无工具补全**（`temperature=0`、`reasoning_effort="medium"`，同一份简洁回答提示词），再用 `gpt-6.2-sol`（`temperature=0`）一题一判，全部 366/366 判完零漏判。
+  - 完整命令：`node --experimental-strip-types /tmp/fixed-retrieval-reader.mjs all`（脚本用 `runReader` 分别跑 `deepseek/deepseek-v4.1-flash` 与 `openai/gpt-6.2-sol` 两组阅读器）。
+  - **结果（固定上下文下，输入证据质量的影响被清晰放大出来）：**
+    - **DeepSeek 阅读器**：
+      - 纯词法快照：可答 **60.32%**（留出 58.11%），F1 30.11%，多跳 cat-1 仅 **26.4%**（单次词法给 8 句根本不够多跳题用！）。
+      - R3 重排快照：可答 **69.03%**（留出 **69.82%**），F1 35.69%，cat-1 **44.4%**（配对 vs 词法 **+8.71pp，loses=10/gains=37，p=0.00010**；留出 **+11.71pp，p=0.00002**）。
+      - 纯窗口快照：可答 **64.84%**，cat-4 **81.3%**，cat-5 **91.07%**。
+      - **窗口 + LLM 重排快照**：可答 **69.35%**，**F1 39.67%**（最高），cat-4 **85.7%**，cat-1 **44.4%**，平均阅读 token **1,053**（最省）。**配对 vs 纯词法：全量 +9.03pp（loses=6/gains=34，p=0.00001）、留出 +9.91pp（loses=4/gains=26，p=0.00006）——统计极显著！** 与 R3 重排相比可答打平（+0.32pp，p=1.0），F1 更高。
+    - **GPT-6.2-sol 强阅读器（交叉模型验证）**：
+      - 纯词法快照：可答 **60.00%**（留出 58.56%），F1 **48.51%**，cat-1 **23.6%**。
+      - 纯窗口快照：**65.16%**（留出 62.16%），F1 **53.28%**，cat-5 **91.07%**，cat-1 **34.7%**，cat-4 **81.3%**。**配对 vs 纯词法：+5.16pp（loses=5/gains=21，p=0.00249）——显著为正**。
+      - **窗口 + LLM 重排快照**：可答 **70.65%**（留出 **68.47%**），F1 **54.87%**，cat-1 **43.1%**，cat-2 **78.6%**，cat-4 **83.0%**，cat-5 85.71%。**配对 vs 纯词法：全量 +10.65pp（loses=5/gains=38，p<0.000001）、留出 +9.91pp（loses=5/gains=27，p=0.00011）！** 更重要的是**配对 vs 纯窗口快照（把“窗口化”和“LLM 窗口重排”拆开）**：**LLM 窗口重排单独贡献全量 +5.48pp（loses=3/gains=20，p=0.00049）、留出 +6.31pp（p=0.00258）——纯 LLM 窗口重排的增量收益独立且极显著！**
+  - 结果文件：`/private/tmp/clone-ai-win-exp/fixed-*/judged-simple.json` 与仓库内脱敏报告 [`benchmark/results/memory-public/qa-window-recall-rerank-report.json`](../../benchmark/results/memory-public/qa-window-recall-rerank-report.json)（已用脚本扫描 **0 数据集原文**）。
+
+- **为什么固定快照阅读器大涨 +10pp，多轮自由 Loop 却只涨 1–2pp？（核心架构启示）**
+  - **多轮自由循环把检索增益吃掉了**：GPT 阅读器在只给一次词法检索时有 23.6% 的多跳题做对；而主 Agent 自己拿着工具乱查时，常常第一次查得不准就开始换词乱翻，或者看了第一条片段就急着交卷，把“上游一次把上下文喂准”的优势消耗掉了。
+  - **与你的产品形态如何结合**：不改你坚持的“单一 Main Agent Loop 派生工具/子任务”架构、也不动默认推送隐私契约。窗口重排最契合的两个落地位置：
+    1. 作为一个显式工具模式保留给主模型与调用方（`recall_memory` 的 `mode: "window"`，已在代码中实现且默认不改变 `auto`）；
+    2. 用于**子任务/预取上下文包（worker brief memory packet）或单轮兜底生成**：需要一次性把完整、去重、带时间/归属的上下文喂给执行者或做关键回忆汇总时，窗口+LLM 重排经实测是最强表示（比单句纯词法高 +10.65pp）。
+  - 默认 `recall_memory`（`mode: "auto"`）保持 R3 行为不变（因在自由多轮 Loop 中未过预留的留出集 p<0.05 门禁），按 AGENTS.md 规则诚实记录两种模式口径。
+
+- **执行链、失败与修复记录。**
+  - 在独立 worktree `/private/tmp/clone-ai-win-rerank`（分支 `codex/memory-window-rerank`，基于 R3 `9f9eecf`）开发，主工作区未动。
+  - 离线预筛（私有库拷贝）确认未重排纯窗口单跳证据覆盖即达 **85.5%**（孤句卡片约 65%）。
+  - 过程中自查修复 3 处工具问题：① 离线脚本误把 Journal locator 的 `#N` 当作会话内序号（实为全局序号）导致映射错位，改为直接由 `readSessionWindowsBatch` 按会话切片真实下标切窗；② 临时脚本预加载循环漏 `close()` 句柄引发 `database is locked`，修正句柄关闭并改用私有拷贝库；③ 渲染时 `dateTag` 双层方括号 `[[2023-06-27]]`，已修正并有单测断言。
+  - 门禁：`npm run typecheck` 0 错误，`gate` PASS（`baseline unchanged`），`bench:personal` 30/30 全过，窗口与双语/未引用文件/lint 测试全部通过。
+
 ### 2026-12-24 — recall_memory 引入模型辅助语义重排：留出集正确率 +4.51pp（p=0.041）与官方 F1 +1.97pp 双升，拒答零损失
 
 - **目标与假设：** 用户提出 *"recall_memory 是用模型召回还是用向量模型召回的，怎么会匹配不到呢，我感觉要不就用模型召回吧"*。核实基线：`recall_memory` **既不用向量嵌入也不用 LLM**，纯 SQLite 词法打分（`MdMemoryStore.recall`，`minRatio` 0.2 重叠下限）加 `recallMemories` 分组截断。假设：让 LLM 从内部宽词法候选池中**“选择”真实记忆 id**，能补上同义改写盲区（`bought` 对 `got shoes`、`mother's hobbies` 对 `mom had a passion for`）且不产生幻觉。遵守所有者产品约束：单一 Main Agent Loop 通过工具调用能力（不建 Agent 间总线）、记忆是主线、不做 OS 沙箱、不改默认推送只给摘要的契约。

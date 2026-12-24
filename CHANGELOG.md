@@ -6,6 +6,14 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-24 — Evidence-window retrieval and window-level LLM reranking (`mode: "window"`, opt-in)
+
+Added an opt-in evidence-window recall path (`recall_memory` `mode: "window"`, `CLONE_AI_WINDOW_RECALL=1`, or hard lock `CLONE_AI_FORCE_RECALL_MODE=window | window_plain`) that expands lexical anchors into coherent multi-turn dialogue windows with per-line `[YYYY-MM-DD] Weekday Speaker:` headers, merges overlapping windows so no utterance repeats, and reranks whole windows with the LLM reranker. Added `readSessionWindowsBatch` (single-pass journal read, strict `secret` and `knownAt` filtering) and native single-item judge mode `CLONE_AI_SINGLE_ITEM_JUDGE=1` in `qa-benchmark.ts`. Fixed double-bracket date formatting in window headers. Evaluation on frozen LoCoMo holdout with single-item isolated judging showed: in **fixed-retrieval 1-shot reader** eval, window+LLM reranking beats pure lexical by **+9.03pp (p=0.00001)** on DeepSeek and **+10.65pp (p<0.000001)** on GPT-6.2-sol (holdout +9.91pp on both), with LLM window reranking alone adding **+5.48pp (p=0.00049)** over unranked windows; in **multi-round Agent Loop**, window recall increases evidence coverage (76.1%→82.3% for plain windows, cat-5 92.86% for window+rerank) but does not yield a statistically significant QA accuracy gain over R3 due to multi-round tool variance — so default `auto` recall is unchanged and window recall remains opt-in.
+
+### 2026-12-24 —— 证据小窗口检索与窗口级 LLM 重排（`mode: "window"`，默认关闭可选开启）
+
+新增可选的证据小窗口召回路径（`recall_memory` 的 `mode: "window"`、`CLONE_AI_WINDOW_RECALL=1` 或硬锁 `CLONE_AI_FORCE_RECALL_MODE=window | window_plain`）：把词法锚点扩展为连贯的多句对话窗口，每行带 `[YYYY-MM-DD] 星期 说话人:` 标签，合并重叠区间且保证跨窗口不重复原话，再交给 LLM 对窗口整体重排精选。新增 `readSessionWindowsBatch`（单次读取 Journal、严格过滤 `secret` 与 `knownAt`）和评测脚本的原生单题独立判词开关 `CLONE_AI_SINGLE_ITEM_JUDGE=1`。冻结留出集单题独立判词实测：在**固定检索结果 + 单轮阅读器**评测中，窗口+LLM 重排相对纯词法提升 **+9.03pp（DeepSeek，p=0.00001）** 和 **+10.65pp（GPT-6.2-sol，p<0.000001）**，单拆 LLM 窗口重排本身也带来 **+5.48pp（p=0.00049）** 的独立显著增益；在**多轮自由 Agent Loop** 中窗口检索提升了证据覆盖率（76.1%→82.3%，重排窗拒答率 92.86%），但受多轮工具轨迹方差影响未显著提升端到端正确率——因此默认 `auto` 召回行为保持不变，窗口召回作为显式可选模式提供。
+
 ### 2026-12-24 — Model-assisted semantic recall in recall_memory and companion-turn context fix
 
 Explicit `recall_memory` now defaults to model-assisted semantic reranking: it builds a wide internal
