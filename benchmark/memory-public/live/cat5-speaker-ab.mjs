@@ -18,7 +18,9 @@ const { exactMcNemar } = await import(`${ROOT}src/eval/significance.ts`);
 
 const BASE = "http://127.0.0.1:3425";
 const MODEL = "my-provider/deepseek/deepseek-v4.1-flash";
-const raw = JSON.parse(await readFile(process.env.LOCOMO_DATA ?? "/private/tmp/clone-ai-public-evals/locomo-pinned.json", "utf8"));
+// Pass LOCOMO_DATA=/path/to/locomo10.json (CC BY-NC, not committed to the repo).
+// 通过 LOCOMO_DATA=/path/to/locomo10.json 指定数据（CC BY-NC，不入库）。
+const raw = JSON.parse(await readFile(process.env.LOCOMO_DATA ?? `${ROOT}benchmark/memory-public/data/locomo10.json`, "utf8"));
 const outDir = process.argv[2] ?? `${ROOT}benchmark/results/memory-public`;
 await mkdir(outDir, { recursive: true });
 

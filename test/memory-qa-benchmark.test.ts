@@ -3,7 +3,7 @@
  * 针对分层 LoCoMo 问答评测仪器本身的零模型单元测试（确保测量工具不自嗨）。
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
@@ -39,23 +39,68 @@ test("locomoOfficialScore distinguishes partial F1 from semantic judge and abste
   assert.equal(locomoOfficialScore("He adopted a pup", "a pup", 5), 0);
 });
 
-test("stratified manifest covers cat 4 single-hop heavily and keeps holdout disjoint from dev", async () => {
-  const raw = JSON.parse(await readFile(process.env.LOCOMO_DATA ?? "/private/tmp/clone-ai-public-evals/locomo-pinned.json", "utf8"));
+function syntheticLocomo(): any[] {
+  // Inline synthetic LoCoMo-shaped fixture (no CC BY-NC data in repo, runs on CI).
+  // 内联合成的 LoCoMo 结构样例（仓库不含 CC BY-NC 源数据，CI 上可直接运行）。
+  const out: any[] = [];
+  for (let ci = 0; ci < 10; ci += 1) {
+    const conversation: Record<string, unknown> = {};
+    for (let s = 1; s <= 12; s += 1) {
+      const day = String(s).padStart(2, "0");
+      conversation[`session_${s}`] = [
+        { dia_id: `D${ci}:${s}:1`, speaker: "Caroline", text: `Session ${s} on day ${day} Caroline discussed hiking.` },
+        { dia_id: `D${ci}:${s}:2`, speaker: "Melanie", text: `Session ${s} reply about hiking gear number ${s}.` },
+      ];
+      conversation[`session_${s}_date_time`] = `1:56 pm on ${day} May, 2023`;
+    }
+    const qa: any[] = [];
+    const quotas: Record<number, number> = { 1: 8, 2: 10, 3: 6, 4: 12, 5: 10 };
+    for (const [catStr, count] of Object.entries(quotas)) {
+      const cat = Number(catStr);
+      for (let qi = 0; qi < count; qi += 1) {
+        qa.push({
+          question: `Cat ${cat} question ${ci}-${qi}?`,
+          answer: cat === 5 ? null : `answer-${ci}-${cat}-${qi}`,
+          category: cat,
+          evidence: [`D${ci}:1:1`],
+        });
+      }
+    }
+    out.push({ sample_id: `conv-${ci}`, conversation, qa });
+  }
+  return out;
+}
+
+function assertStratifiedContract(raw: any[], expectedCount: number): void {
   const manifest = buildStratifiedManifest(raw, 20261223);
-  assert.equal(manifest.questions.length, 218);
+  assert.equal(manifest.questions.length, expectedCount);
   const again = buildStratifiedManifest(raw, 20261223);
   assert.deepEqual(manifest.questions.map((q) => q.id), again.questions.map((q) => q.id), "fixed seed reproduces exact ids");
   const ids = new Set(manifest.questions.map((q) => q.id));
-  assert.equal(ids.size, 218, "no duplicate question ids");
+  assert.equal(ids.size, expectedCount, "no duplicate question ids");
   const devConvIds = new Set(manifest.questions.filter((q) => q.split === "dev").map((q) => q.ci));
   const holdConvIds = new Set(manifest.questions.filter((q) => q.split === "holdout").map((q) => q.ci));
   assert.deepEqual([...devConvIds].sort(), [6, 7]);
   for (const c of holdConvIds) assert.equal(devConvIds.has(c), false, "holdout conversations never overlap dev");
-  // Session dates span distinct real dates and locators carry their session key. 会话日期跨多个真实日期，locator 带有会话标识。
   const conv6 = manifest.convData["6"];
   const dates = new Set(conv6.turns.map((t: { isoDate: string }) => t.isoDate));
   assert.ok(dates.size >= 10, "conversation spans multiple distinct session dates");
-  assert.ok(conv6.turns.every((t: any) => t.session.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.isoDate)));
+  assert.ok(conv6.turns.every((t: { session: string; isoDate: string }) => t.session.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.isoDate)));
+}
+
+test("stratified manifest covers cat 4 single-hop heavily and keeps holdout disjoint from dev", async () => {
+  // Always run on the inline synthetic fixture (CI-safe); also verify against real
+  // LoCoMo when LOCOMO_DATA points to a local file.
+  // 始终在内联合成样例上运行（CI 可跑）；若设置了 LOCOMO_DATA 指向本地真实数据则额外校验真实数据。
+  // Synthetic fixture meets every per-conv quota cap (220 total); real LoCoMo
+  // misses 2 items below quota (218 observed on locomo10).
+  // 合成样例满足所有单会话配额上限（共 220 条）；真实 LoCoMo 有两条配额不足（locomo10 实测 218 条）。
+  assertStratifiedContract(syntheticLocomo(), 220);
+  const dataPath = process.env.LOCOMO_DATA;
+  if (dataPath !== undefined && dataPath.trim() !== "") {
+    const raw = JSON.parse(await readFile(dataPath, "utf8")) as any[];
+    assertStratifiedContract(raw, 218);
+  }
 });
 
 test("exactMcNemar rejects tiny discordant-pair anecdotes", () => {

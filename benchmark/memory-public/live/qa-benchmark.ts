@@ -566,7 +566,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileUR
   };
   const summary = await runQaBenchmark({
     root: resolve(flag("root", defaultRoot)),
-    dataPath: resolve(flag("data", "/private/tmp/clone-ai-public-evals/locomo-pinned.json")),
+    dataPath: resolve(flag("data", process.env.LOCOMO_DATA ?? join(here, "data/locomo10.json"))),
     outDir: resolve(flag("out", join(here, "results/qa-benchmark"))),
     model: flag("model", "my-provider/deepseek/deepseek-v4.1-flash"),
     judgeModel: flag("judge-model", "my-provider/qwen/qwen3.8-max"),
