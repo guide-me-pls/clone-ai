@@ -584,6 +584,8 @@ async function loadCompanionLines(
   return out;
 }
 
+const firstWindowServedForRun = new Set<string>();
+
 export async function recallMemories(
   dataDirectory: string,
   queryOrQueries: string | readonly string[],
@@ -619,7 +621,16 @@ export async function recallMemoriesWithMeta(
   const speakerFilter = options.speaker?.trim() ?? "";
   const overFetch = speakerFilter.length > 0 ? Math.min(80, Math.max(limit * 4, 32)) : Math.max(limit, 16);
   const forcedEnv = process.env.CLONE_AI_FORCE_RECALL_MODE;
-  const hardWindow = forcedEnv === "window" || forcedEnv === "window_plain" || (forcedEnv === undefined && process.env.CLONE_AI_WINDOW_RECALL === "1");
+  const runKey = `${dataDirectory}|${runId}`;
+  let firstWindowForRun = false;
+  if (process.env.CLONE_AI_RECALL_FIRST_WINDOW === "1" && forcedEnv === undefined && options.mode !== "lexical") {
+    if (!firstWindowServedForRun.has(runKey)) {
+      firstWindowForRun = true;
+      firstWindowServedForRun.add(runKey);
+      if (firstWindowServedForRun.size > 2000) firstWindowServedForRun.clear();
+    }
+  }
+  const hardWindow = forcedEnv === "window" || forcedEnv === "window_plain" || firstWindowForRun || (forcedEnv === undefined && process.env.CLONE_AI_WINDOW_RECALL === "1");
   const mode = (options.mode as string) === "window" ? "window" : (forcedEnv === "lexical" || forcedEnv === "semantic" || forcedEnv === "auto" ? forcedEnv : options.mode ?? "auto");
   const globalDefaultOff = process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "0" || process.env.CLONE_AI_RECALL_SEMANTIC_DEFAULT === "false";
   const wantSemantic = (mode as string) !== "window" && (mode === "semantic" || (mode === "auto" && !globalDefaultOff));

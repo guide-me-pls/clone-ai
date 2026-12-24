@@ -286,3 +286,73 @@ export async function runWindowRecall(
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+
+export interface WindowPrefetchResult {
+  text: string;
+  windowCount: number;
+  memoryIds: string[];
+  rerankApplied: boolean;
+  elapsedMs: number;
+}
+
+/**
+ * Builds an opt-in turn-start verbatim evidence-window bundle via LLM window reranking.
+ * Separate from `pushRelevantMemories` (whose summary-only default stays untouched).
+ * Secret entries are excluded by anchor filtering and `readSessionWindowsBatch`.
+ * 构建可选的回合开头原话窗口上下文包（供宿主预注入显式调用），与默认只推摘要的推送完全分离。
+ */
+export async function buildWindowPrefetchBundle(
+  dataDirectory: string,
+  query: string,
+  options: {
+    maxWindows?: number;
+    maxChars?: number;
+    timeoutMs?: number;
+    rerankComplete?: (prompt: { system: string; user: string; model?: string; temperature: number }) => Promise<string>;
+  } = {},
+): Promise<WindowPrefetchResult | undefined> {
+  const q = query.trim();
+  if (q.length === 0) return undefined;
+  const t0 = Date.now();
+  const { GovernedMemorySource } = await import("./md-memory-store.ts");
+  const { resolveRerankEndpoint, completeRerankPrompt } = await import("./semantic-rerank.ts");
+  const source = new GovernedMemorySource(dataDirectory, 28, undefined, true, 0.08);
+  const anchors = await source.recall(q, "prefetch");
+  const filtered = anchors.filter((m) => m.memory.sensitivity !== "secret" && m.memory.status === "active");
+  if (filtered.length === 0) return undefined;
+  const endpoint = await resolveRerankEndpoint(dataDirectory);
+  if (endpoint === undefined && options.rerankComplete === undefined) return undefined;
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const win = await runWindowRecall(dataDirectory, q, filtered, {
+    anchorPoolSize: 28,
+    prev: 1,
+    next: 2,
+    maxSendWindows: 20,
+    maxWindowsOut: options.maxWindows ?? 6,
+    maxCharsOut: options.maxChars ?? 3_600,
+    rerank: true,
+    timeoutMs,
+    complete: async (prompt) => {
+      if (options.rerankComplete !== undefined) {
+        return options.rerankComplete({ ...prompt, model: endpoint?.model ?? "kimi-k3.2-flash", temperature: endpoint?.temperature ?? 1 });
+      }
+      return completeRerankPrompt(
+        { ...prompt, model: endpoint!.model, temperature: endpoint!.temperature },
+        {
+          baseUrl: endpoint!.baseUrl,
+          ...(endpoint!.apiKey !== undefined ? { apiKey: endpoint!.apiKey } : {}),
+          timeoutMs,
+        },
+      );
+    },
+  });
+  if (win.selected.length === 0) return undefined;
+  const blocks = win.selected.map((w, i) => `Excerpt ${i + 1} (${w.turns.length} turns):\n${w.textForRerank}`);
+  return {
+    text: blocks.join("\n\n"),
+    windowCount: win.selected.length,
+    memoryIds: [...new Set(win.selected.flatMap((w) => w.anchorMemoryIds))],
+    rerankApplied: win.applied,
+    elapsedMs: Date.now() - t0,
+  };
+}
