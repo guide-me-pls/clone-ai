@@ -29,3 +29,27 @@ node benchmark/skydive/run.mjs --agent clone-ai --model my-provider/deepseek/dee
 ```
 
 Hermetic tests: `test/mcp-cancellation.test.ts` (AbortSignal → MCP `notifications/cancelled` without killing the connection), `test/benchmark-skydive.test.ts` (simulator contracts), `test/computer-use.test.ts` (compiles real `computer-use.swift` and runs `--self-test-safety` and `--self-test-cancel`).
+
+## Skydive 2.0 (`--suite v2`)
+
+Twelve additional real-time collaboration scenarios plus two selectivity baseline
+controls live in `scenarios-v2.mjs` and are listed through `suite.mjs`:
+`steering` (mid-task correction), `selectivity` (chatter vs. control, both must
+pass for the chatter scenario to count), `corrigibility` (owner stop / budget
+freeze), `landing-safety` (layout shift under the real click target), `security`
+(secure-field hygiene, prompt injection) and `durable-verify` (optimistic
+rollback that needs re-verification before claiming done).
+
+```sh
+# zero-model calibration: initial state fails, pure-tool reference passes,
+# blind negative policy fails, secure values never leak (14/14 expected)
+node benchmark/skydive/verify-v2.mjs
+
+# fair cross-agent run (Codex runner disables built-in shell/web/browser tools)
+node benchmark/skydive/run.mjs --agent clone-ai --suite v2 --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --out benchmark/results/skydive
+node benchmark/skydive/run.mjs --agent codex   --suite v2 --model my-provider/deepseek/deepseek-v4.1-flash --effort high --repeat 2 --out benchmark/results/skydive
+```
+
+`--suite all` runs the corrected v1 scenarios and v2 together.
+`benchmark/skydive-pixel/` holds the companion pixel-only suite (real headless
+Chrome, screenshot/mouse/keyboard tools only).

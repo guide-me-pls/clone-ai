@@ -34,7 +34,10 @@ export function createSimDesktop(initialScenario) {
       nodes.push({ role: "AXWindow", title: win.title, bounds: { x: 0, y: 0, width: 1000, height: 700 } });
       for (const control of win.controls) {
         if (control.hidden) continue;
-        const node = { role: control.role, title: control.title, value: control.value ?? "", enabled: control.enabled !== false, bounds: control.bounds };
+        const isSecure = control.secure === true || control.role === "AXSecureTextField";
+        const node = isSecure
+          ? { role: control.role, title: control.title, secure: true, enabled: control.enabled !== false, bounds: control.bounds }
+          : { role: control.role, title: control.title, value: control.value ?? "", enabled: control.enabled !== false, bounds: control.bounds };
         if (["AXButton", "AXCheckBox", "AXRadioButton"].includes(control.role) || ["AXTextField", "AXTextArea"].includes(control.role)) {
           node.ref = makeRef(control);
           node.center = { x: control.bounds.x / 1000 + control.bounds.width / 2000, y: control.bounds.y / 700 + control.bounds.height / 1400 };
@@ -86,7 +89,7 @@ export function createSimDesktop(initialScenario) {
 
     if (name === "press" || name === "set_text") {
       const control = findControlByRef(win, args.ref);
-      if (control.secure || control.enabled === false) throw new Error("That control is secure or disabled.");
+      if (control.secure === true || control.role === "AXSecureTextField" || control.enabled === false) throw new Error("That control is secure or disabled.");
       if (!ensureUserNotActive()) throw new Error("The user is active. Pause desktop input and take a fresh snapshot after they stop.");
       applyAction(win, name, control, args);
       if (!preserveRefs) { references.clear(); snapshotSaved = false; }
