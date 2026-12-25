@@ -126,7 +126,7 @@ const ROOT_FILE_EXTENSIONS = new Set([
   "sql", "html", "css", "csv", "xml", "lock",
 ]);
 const FILE_INTENT = /\b(?:file|exists|exist|create|write|save|output|update|add)\b|文件|存在|创建|写入|保存|生成|产出|更新/i;
-const CONDITIONAL_BRIEF_SENTENCE = /(?:^|[；;，,])\s*(?:若|如果|倘若|如(?!果)|if\b|when\b)|否则|otherwise\b|无法启动|失败时|不可用时/i;
+const CONDITIONAL_BRIEF_SENTENCE = /(?:^|[；;，,])\s*(?:若|如果|倘若|如(?!果)|if\b|when\b)|若确有必要|如有必要|如有需要|必要时|可选|optional\b|if\s+(?:necessary|needed|required)|否则|otherwise\b|无法启动|失败时|不可用时/i;
 const TRANSIENT_CONTEXT = /临时|探测|探针|调试|中间产物|中间文件|--dump-dom|--user-data-dir|\btemporary\b|\bscratch\b|\bprobe\b|\bdebug\b/i;
 const NON_DELIVERABLE_PATH = /\.(?:app|framework|bundle|xcworkspace|xcodeproj)(?:\/|$)|^\/(?:Applications|System|Library|usr\/bin|usr\/sbin|usr\/local\/bin|bin|sbin|opt\/homebrew\/bin)(?:\/|$)/i;
 const LIBRARY_NAMES = new Set([

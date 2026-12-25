@@ -95,3 +95,22 @@ test("a URL path followed by prose is not a filesystem promise", () => {
   assert.ok(paths.includes("services/text_translation_gateway.py"));
   assert.ok(!paths.some((path) => path.includes("normalization")), "the prose after /api/translate is not a path");
 });
+
+// Attempt 4 failed the manual_restart_guard run because its brief said an
+// extra test file could be written "若确有必要" (if truly necessary) and the
+// verifier read the optional path as a promised deliverable.
+// 第 4 次回放中 manual_restart_guard 运行被判失败：简报说“若确有必要”可再写一个测试文件，
+// 验证器把这个可选路径当成了承诺交付物。
+test("an optional file in a boundary sentence is not a promised file", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "把既有 services/manual_restart_guard.py 的 MEL 孤儿对账改为委托新的 services/restart_recovery.py，并同步更新 tests/test_manual_restart_failover.py 到新契约。",
+    workerBrief: "边界：只允许写 services/manual_restart_guard.py 与 tests/test_manual_restart_failover.py（若确有必要可再写 tests/test_manual_restart_guard.py 新测试文件，但不改其他源码）。不要修改 services/restart_recovery.py。",
+    acceptanceCriteria: ["services/manual_restart_guard.py delegates orphaned MEL rows to the unified restart recovery policy"],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(!paths.includes("tests/test_manual_restart_guard.py"), "the optional file is not a promised deliverable");
+  assert.ok(paths.includes("services/manual_restart_guard.py"), "the required file stays expected");
+});
