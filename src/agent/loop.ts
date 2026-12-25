@@ -465,7 +465,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     // same useless record every round.
     // 连续两次压缩都没有减少，说明仅最新一轮就超过窗口；以带类型的原因停止，而不是每轮记下同一条
     // 无用的记录。
-    const progressed = await compactIfNeeded(options, messages, round);
+    // A compaction replaces the transcript, so a call identical to one made
+    // before it is a legitimate re-read of content that was summarised away,
+    // not a stuck loop. The repeat counts start again from the new transcript.
+    // 压缩会替换转录，因此与压缩前相同的调用是对被摘要掉内容的合法重读，而不是卡死的循环。
+    // 重复计数从新转录重新开始。
+    const progressed = await compactIfNeeded(options, messages, round, () => callRepeats.clear());
     if (!progressed) {
       await emit(options, { type: "budget_exhausted", kind: "tokens", limit: options.compactThresholdTokens ?? 0 });
       stop("budget_exhausted", `Compaction cannot bring the transcript below ${options.compactThresholdTokens} tokens; the newest turn alone exceeds the window.`);
@@ -1378,7 +1383,12 @@ function safeDelta(sink: (delta: string) => void): (delta: string) => void {
   };
 }
 
-async function compactIfNeeded(options: AgentLoopOptions, messages: AgentMessage[], round: number): Promise<boolean> {
+async function compactIfNeeded(
+  options: AgentLoopOptions,
+  messages: AgentMessage[],
+  round: number,
+  afterCompaction?: () => void,
+): Promise<boolean> {
   if (options.compact === undefined || options.compactThresholdTokens === undefined) return true;
   const estimate = options.estimateTokens ?? ((current: AgentMessage[]) => estimateMessages(current, options.tools));
   const tokens = estimate(messages);
@@ -1386,6 +1396,7 @@ async function compactIfNeeded(options: AgentLoopOptions, messages: AgentMessage
   const before = messages.length;
   const next = await options.compact(messages, { round, estimatedTokens: tokens });
   messages.splice(0, messages.length, ...next);
+  afterCompaction?.();
   const after = estimate(messages);
   await emit(options, { type: "compaction", round, estimatedTokens: tokens, before, after: messages.length, afterTokens: after });
   // A compaction that removes no tokens is reported, not repeated forever: two

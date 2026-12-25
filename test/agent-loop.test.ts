@@ -744,6 +744,44 @@ test("a no-progress stop still asks for a final report when finalAnswerOnNoProgr
   assert.match(String(requests[5]?.messages.at(-1)?.content), /tools are no longer available/);
 });
 
+test("a compaction resets the repeated-call count so a re-read after summarising is not a loop", async () => {
+  // In the doc_translate replay the transcript was compacted four times; after
+  // the first one the user message was gone, the agent re-read TASK_SPEC.md,
+  // and the fifth identical read stopped the turn. A read after compaction is
+  // a re-read of summarised content, not a stuck loop.
+  // doc_translate 回放中转录被压缩了四次；第一次之后用户消息消失，Agent 重读 TASK_SPEC.md，
+  // 第五次相同读取停下了回合。压缩后的读取是对被摘要内容的合法重读，不是卡死的循环。
+  const requests: AgentModelRequest[] = [];
+  let compactions = 0;
+  let compacted = false;
+  const model = scriptedModel([
+    { content: null, toolCalls: [call("r1", "read", { path: "a" })] },
+    { content: null, toolCalls: [call("r2", "read", { path: "a" })] },
+    { content: null, toolCalls: [call("r3", "read", { path: "a" })] },
+    { content: null, toolCalls: [call("r4", "read", { path: "a" })] },
+    { content: null, toolCalls: [call("r5", "read", { path: "a" })] },
+    { content: "Done after re-reading.", toolCalls: [] },
+  ], requests);
+  const result = await runAgentLoop({
+    model,
+    tools: [tool("read", async () => ({ content: "same content" }), true)],
+    messages: [userMessage("finish the task")],
+    // Compaction fires once, after the third identical read.
+    // 压缩在第三次相同读取之后触发一次。
+    estimateTokens: () => (requests.length === 3 && !compacted ? 100 : 1),
+    compactThresholdTokens: 50,
+    compact: async (messages) => {
+      compactions += 1;
+      compacted = true;
+      return [messages[0]!, userMessage("summary of earlier reads")];
+    },
+  });
+  assert.equal(compactions, 1);
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.reply, "Done after re-reading.");
+  assert.equal(requests.length, 6, "the turn survives the fifth identical read after compaction");
+});
+
 test("a repeated call is warned at three, and a later answer completes", async () => {
   const requests: AgentModelRequest[] = [];
   const model = scriptedModel([

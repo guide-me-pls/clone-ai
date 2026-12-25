@@ -110,13 +110,16 @@ test("a dropped line that fills the summary limit exactly is still kept", () => 
   // 拒绝它会让被压缩的对话比预算要求的再多丢一行。
   // "- " + 97 characters = a 99-character line; two of them cost 100 + 100 = 200.
   // "- " 加 97 个字符 = 99 字符的一行；两行共占 100 + 100 = 200。
-  const line = (tag: string): AgentMessage => ({ role: "user", content: `${tag} ${"x".repeat(97 - tag.length - 1)}` });
+  // Assistant lines keep the fixture free of a user goal, so the working
+  // state block does not consume the excerpt budget under test.
+  // 用助手行使夹具不含用户目标，被测的摘录预算不会被工作状态块占用。
+  const line = (tag: string): AgentMessage => ({ role: "assistant", content: `${tag} ${"x".repeat(97 - tag.length - 1)}` });
   const outcome = compactTranscript([
     { role: "system", content: "sys" },
     line("OLDEST"),
     line("EXACT-FIT"),
     line("NEWEST-DROPPED"),
-    { role: "user", content: "current question" },
+    { role: "assistant", content: "current question" },
   ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 200 });
   assert.equal(outcome.droppedMessages, 3);
   assert.equal(outcome.keptMessages, 1);
@@ -234,4 +237,35 @@ test("working state is trimmed when summaryChars is tight", () => {
   ], { estimatedTokens: 100, keepTailTokens: 1, summaryChars: 200 });
   assert.ok(outcome.summary.length <= COMPACTION_PREAMBLE.length + 200 + 2);
   assert.ok(outcome.summary.length > 0);
+});
+
+// In the doc_translate replay the Main Agent only read files before the second
+// compaction. The first compaction kept the request as an excerpt line; the
+// second saw no user message and no writes, so the task statement vanished and
+// the agent said the instruction was unclear. The goal must survive repeated
+// compactions.
+// doc_translate 回放中，主 Agent 在第二次压缩前只做了读取。第一次压缩把请求保留为摘录行；
+// 第二次既没有用户消息也没有写入，任务说明因此消失，Agent 说指令不明确。目标必须在多次
+// 压缩后仍然保留。
+test("a repeated compaction without writes keeps the user's goal", () => {
+  const goal = "Refactor the manual runtime: read TASK_SPEC.md and implement AC-1 to AC-14.";
+  const first: AgentMessage[] = [
+    { role: "system", content: "system" },
+    { role: "user", content: goal },
+  ];
+  for (let index = 0; index < 20; index += 1) {
+    first.push({ role: "assistant", content: null, toolCalls: [{ id: `r${index}`, name: "read_file", arguments: JSON.stringify({ path: `src/file${index}.ts` }) }] });
+    first.push({ role: "tool", toolCallId: `r${index}`, content: `content ${index} ${"x".repeat(3_000)}` });
+  }
+  const firstOutcome = compactTranscript(first, { estimatedTokens: 80_000, summaryChars: 1_200 });
+  assert.match(firstOutcome.summary, /Goal: .*Refactor the manual runtime/);
+
+  const second: AgentMessage[] = [...firstOutcome.messages];
+  for (let index = 0; index < 20; index += 1) {
+    second.push({ role: "assistant", content: null, toolCalls: [{ id: `s${index}`, name: "read_file", arguments: JSON.stringify({ path: `src/more${index}.ts` }) }] });
+    second.push({ role: "tool", toolCallId: `s${index}`, content: `more ${index} ${"y".repeat(3_000)}` });
+  }
+  const secondOutcome = compactTranscript(second, { estimatedTokens: 80_000, summaryChars: 1_200 });
+  assert.match(secondOutcome.summary, /Working state \(deterministic/);
+  assert.match(secondOutcome.summary, /Goal: .*Refactor the manual runtime/);
 });
