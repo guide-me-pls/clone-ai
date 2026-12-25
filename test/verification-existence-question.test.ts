@@ -72,3 +72,26 @@ test("a path corrected to another location is not a promised file", () => {
   assert.ok(!paths.includes("services/airbus_amm_api.py"), "the corrected path is not a deliverable");
   assert.ok(paths.includes("services/airbus_amm_import.py"), "a real file named in the same list stays expected");
 });
+
+// Attempt 4 of the doc_translate replay failed a completed text-gateway run
+// because an acceptance criterion said "/api/translate normalization and no
+// hardcoded 10.236.167.96 fallback" and the verifier read that phrase as an
+// absolute filesystem path outside the workspace.
+// doc_translate 回放第 4 次中，一个已完成的文本网关运行被判失败：验收标准写着
+// "/api/translate normalization and no hardcoded 10.236.167.96 fallback"，
+// 验证器把这段短语当成了工作区之外的绝对文件路径。
+test("a URL path followed by prose is not a filesystem promise", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "新建统一文本翻译网关模块 services/text_translation_gateway.py 及其单元测试。",
+    acceptanceCriteria: [
+      "endpoint resolution order MANUAL_TRANSLATION_API_URL -> [translation].api_url -> [translation].api_text -> [translation].amm_api_url with /api/translate normalization and no hardcoded 10.236.167.96 fallback",
+      "services/text_translation_gateway.py exists and exports TextTranslationGateway",
+    ],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(paths.includes("services/text_translation_gateway.py"));
+  assert.ok(!paths.some((path) => path.includes("normalization")), "the prose after /api/translate is not a path");
+});

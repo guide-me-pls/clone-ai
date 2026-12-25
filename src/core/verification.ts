@@ -229,6 +229,11 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
         if (questionSpans.some(([spanStart, spanEnd]) => candidateStart >= spanStart && candidateEnd <= spanEnd)) continue;
         if (occupied.some(([start, end]) => candidateStart < end && candidateEnd > start)) continue;
         occupied.push([candidateStart, candidateEnd]);
+        // A real path with spaces is short ("Clone AI/out.md"); a long phrase
+        // that happens to end in a dotted token ("/api/translate normalization
+        // and no hardcoded 10.236.167.96") is prose, not a file path.
+        // 真正带空格的路径很短（"Clone AI/out.md"）；恰好以带点词结尾的长短语是散文，不是文件路径。
+        if (candidate.startsWith("/") && candidate.split(/\s+/).length > 3) continue;
         if (candidate.startsWith("..")) continue;
         if (!/^[A-Za-z0-9._/\\ -]+\.[A-Za-z0-9]{1,8}$/.test(candidate)) continue;
         const prefix = sentence.slice(0, candidateStart).replace(/[`"']$/, "");
