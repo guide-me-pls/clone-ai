@@ -202,6 +202,7 @@ export type AgentLoopEvent =
   | { type: "model_call_started"; round: number }
   | { type: "model_call_completed"; round: number; usage?: ModelUsage; toolCalls: number; firstTokenMs?: number }
   | { type: "compaction"; round: number; estimatedTokens: number; before: number; after: number; afterTokens?: number }
+  | { type: "steering_intercepted"; round: number; withheldToolCalls: number }
   | { type: "tool_started"; round: number; toolCallId: string; tool: string; arguments: string }
   | { type: "tool_decision"; round: number; toolCallId: string; tool: string; behavior: "allow" | "deny"; reason?: string }
   | {
@@ -241,6 +242,22 @@ export interface AgentToolResultBudget {
    * 不设置时，一条结果会留在本回合之后的每一次请求里。
    */
   transcriptChars?: number;
+  /**
+   * Monotonic, zero-model-call pruning of stale tool results in the current
+   * turn: once an older text result is replaced by a fixed stub naming its
+   * tool and arguments (or an old screenshot is removed), it never changes
+   * again, keeping subsequent prefixes byte-identical for KV-cache hits.
+   * 零模型调用的单调旧工具结果清理：一旦旧文本结果换成固定占位符或旧截图移除后不再变化，
+   * 后续前缀保持逐字一致，命中 KV Cache。
+   */
+  staleToolPrune?: {
+    /** Number of newest tool results kept verbatim text-wise. 保留最新多少条工具结果的文本不动。 */
+    keepRecent?: number;
+    /** Number of most recent tool-result images kept. 最多保留最近几张工具结果图片。 */
+    keepImages?: number;
+    /** Text results shorter than this are never stubbed. 短于该字符数的文本结果不替换。 */
+    minChars?: number;
+  };
 }
 
 export interface AgentLoopOptions {
@@ -354,6 +371,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   // 本回合每个已执行调用的身份及其出现次数。模型在两个相同轮询之间交替、或把轮询藏在会变化的
   // 读取旁边，仍然没有进展；相邻批次相等看不见这两种形状。
   const callRepeats = new Map<string, number>();
+  const prunedToolCallIds = new Set<string>();
   let lastImageFingerprint = "";
   let lastImageStreak = 0;
 
@@ -430,6 +448,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     // The transcript budget runs before every model call, so it bounds what
     // the model is about to see and not only the newest batch of results.
     // 对话记录预算在每次调用模型之前运行，因此它约束的是模型将要看到的内容，而不只是最新一组结果。
+    applyStaleToolPrune(messages, options.toolResultBudget?.staleToolPrune, tools, prunedToolCallIds, () => {});
     applyTranscriptResultBudget(messages, options.toolResultBudget?.transcriptChars);
 
     // Two consecutive compactions that remove nothing mean the newest turn alone
@@ -537,6 +556,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       await emit(options, { type: "budget_exhausted", kind: "tokens", limit: options.maxTotalTokens });
       stop("budget_exhausted", `The turn reached its ${options.maxTotalTokens}-token budget.`);
       break;
+    }
+
+    // Steering barrier: owner input that arrived while the model was generating
+    // takes effect BEFORE any of these tool calls run (never execute a superseded write).
+    // 转向闸：模型生成期间到达的所有者指令在任何工具执行之前生效（绝不执行已过期的写操作）。
+    if (options.drainQueuedInput !== undefined && !isAborted(options.signal)) {
+      const arrived = await options.drainQueuedInput();
+      const cleaned = arrived.filter((t) => t.trim().length > 0);
+      if (cleaned.length > 0) {
+        for (const call of response.toolCalls) {
+          appendSyntheticResults(messages, [call], "Tool call withheld (not executed): new owner instructions arrived while you were thinking. Read the owner's latest message below and decide what to do next.");
+        }
+        await emit(options, { type: "steering_intercepted", round, withheldToolCalls: response.toolCalls.length });
+        for (const text of cleaned) messages.push({ role: "user", content: text });
+        reply = "";
+        continue;
+      }
     }
 
     const batch = await executeToolBatch({
@@ -778,6 +814,97 @@ const KEPT_RESULT_CHARS = 200;
  * 裁剪在结果的头与尾之间写下的标记，以及它声明的工具输出中未显示的字符数。
  */
 const RESULT_MARKER = /\n\.\.\. \[(\d+) characters truncated\] \.\.\.\n/;
+
+/**
+ * Monotonically replaces stale tool text with fixed re-call stubs and removes
+ * old screenshots beyond `keepImages`. Messages that were already stubbed or
+ * stripped carry markers in `prunedToolCallIds` so they are NEVER rewritten
+ * again (byte-stable prefixes for KV cache). Never mutates input objects.
+ * 单调地把过期工具文本替换为固定可重查占位说明、移除多余旧截图：已经替换过的工具调用 id
+ * 记录在集合里绝不再改，保证前缀逐字稳定，且不修改入参原对象。
+ */
+function applyStaleToolPrune(
+  messages: AgentMessage[],
+  options: AgentToolResultBudget["staleToolPrune"] | undefined,
+  tools: readonly AgentToolSpec[],
+  prunedIds: Set<string>,
+  setRemovedImageIds: (ids: Set<string>) => void,
+): void {
+  if (options === undefined) return;
+  const keepRecent = Math.max(0, Math.floor(options.keepRecent ?? 4));
+  const keepImages = Math.max(0, Math.floor(options.keepImages ?? 2));
+  const minChars = Math.max(80, Math.floor(options.minChars ?? 600));
+  void tools;
+
+  const callById = new Map<string, { name: string; arguments: string }>();
+  for (const m of messages) {
+    if (m.role === "assistant") {
+      for (const c of m.toolCalls ?? []) callById.set(c.id, { name: c.name, arguments: c.arguments });
+    }
+  }
+
+  const toolIdx: number[] = [];
+  const imageToolIdx: number[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i]!;
+    if (m.role !== "tool") continue;
+    toolIdx.push(i);
+    if (Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")) imageToolIdx.push(i);
+  }
+
+  // Step 1 (runs first): drop screenshots older than keepImages once and never touch them again.
+  // 第一步（先执行）：移除早于 keepImages 的截图并记录 id，此后绝不再改这条消息。
+  const keepImageFrom = Math.max(0, imageToolIdx.length - keepImages);
+  const removedImageIds = new Set<string>();
+  for (let k = 0; k < imageToolIdx.length; k += 1) {
+    if (k >= keepImageFrom) break;
+    const idx = imageToolIdx[k]!;
+    const m = messages[idx]!;
+    if (m.role !== "tool" || !m.toolCallId || !Array.isArray(m.content)) continue;
+    if (!m.content.some((p) => p.type === "image_url")) continue;
+    removedImageIds.add(m.toolCallId);
+    if (prunedIds.has(m.toolCallId)) {
+      // Already a pure string stub with no images.
+      // 已是纯文本占位符，只去掉多余图片即可。
+      const txt = m.content.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : "")).join("\n");
+      messages[idx] = { ...m, content: txt };
+      continue;
+    }
+    const keptText = m.content
+      .filter((part) => part.type === "text")
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n");
+    const stripped = `${keptText.length > 0 ? keptText : "[Tool image result]"}\n[Screenshot removed; call tool again if current pixels are needed.]`;
+    messages[idx] = { ...m, content: stripped };
+  }
+
+  // Step 2: replace stale bulk text results with compact stubs. Once written,
+  // prunedIds ensures the stub string is never touched again (cache-stable).
+  // 第二步：把旧的大段工具文本替换为紧凑占位符；写入后凭 prunedIds 绝不再改动（缓存前缀稳定）。
+  const keepTextFrom = Math.max(0, toolIdx.length - keepRecent);
+  for (let k = 0; k < toolIdx.length; k += 1) {
+    if (k >= keepTextFrom) break;
+    const idx = toolIdx[k]!;
+    const m = messages[idx]!;
+    if (m.role !== "tool" || !m.toolCallId || prunedIds.has(m.toolCallId)) continue;
+    const rawText = Array.isArray(m.content)
+      ? m.content.filter((p) => p.type === "text").map((p) => (p.type === "text" ? p.text : "")).join("\n")
+      : (typeof m.content === "string" ? m.content : "");
+    // A stripped screenshot note carries no bulk text anymore; leave it alone.
+    // 已仅含截图移除说明的短消息无需再替换。
+    if (!removedImageIds.has(m.toolCallId) && rawText.length < minChars) continue;
+    if (removedImageIds.has(m.toolCallId) && rawText.length <= 120) continue;
+    if (rawText.startsWith("Refused:") || rawText.startsWith("Permission denied")) continue;
+    const call = callById.get(m.toolCallId);
+    const argsBrief = (call?.arguments ?? "").replace(/\s+/g, " ").slice(0, 160);
+    const origChars = removedImageIds.has(m.toolCallId) ? rawText.length + 2000 : rawText.length;
+    void origChars;
+    const stub = `[Cleared older tool result from ${call?.name ?? "tool"}(${argsBrief}); output omitted to save context. Call the tool again with these arguments if needed (original in turn ledger).]`;
+    prunedIds.add(m.toolCallId);
+    messages[idx] = { ...m, content: stub };
+  }
+  setRemovedImageIds(removedImageIds);
+}
 
 /**
  * Keep the tool-result text of the whole transcript within a budget by

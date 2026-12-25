@@ -852,7 +852,13 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
         for (const input of drained) await recordQueuedMainAgentInput(turn, input.text);
         return drained.map(formatQueuedInput);
       },
-      toolResultBudget: { perResultChars: 8_000, totalChars: 32_000 },
+      toolResultBudget: {
+        perResultChars: 8_000,
+        totalChars: 32_000,
+        ...(environment.CLONE_AI_STALE_TOOL_PRUNE === "1" || environment.CLONE_AI_STALE_TOOL_PRUNE === "true"
+          ? { staleToolPrune: { keepRecent: 4, keepImages: 2, minChars: 600 } }
+          : {}),
+      },
       onEvent: async (event) => {
         if (event.type === "tool_started") {
           if (/computer[-_.]use/i.test(event.tool)) noteActiveDesktopTool(options.dataDirectory, conversationId, event.tool);
