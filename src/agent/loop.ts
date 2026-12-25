@@ -289,6 +289,15 @@ export interface AgentLoopOptions {
    */
   finalRoundNoTools?: boolean;
   /**
+   * When true, a turn stopped by the repeated-call guard still gets one final
+   * no-tools model call asking for a best-effort report. A non-empty answer
+   * completes the turn; an empty one keeps the `no_progress` failure. Off by
+   * default so Workers keep the strict failure semantics.
+   * 为 true 时，被重复调用守卫停下的回合仍会做一次不带工具的最终模型调用，要求尽力汇报。
+   * 有非空答复则回合完成；空答复保留 `no_progress` 失败。默认关闭，Worker 保持严格失败语义。
+   */
+  finalAnswerOnNoProgress?: boolean;
+  /**
    * Optional per-round checkpoint. Return text to append as a system message.
    * 可选的逐轮检查点。返回文本时追加一条系统消息。
    */
@@ -622,10 +631,38 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       }
       if (repeated >= REPEAT_STOP_AT) {
         await emit(options, { type: "no_progress", tool: repeatedTool, repeats: repeated });
+        const noProgressError = `The agent called ${repeatedTool} ${repeated} times with the same result in this turn; `
+          + "the turn was stopped because it was making no progress.";
+        if (options.finalAnswerOnNoProgress === true && !isAborted(options.signal)) {
+          const finalMessages: AgentMessage[] = [...messages, {
+            role: "system",
+            content: "No progress: the same call kept returning the same result, so tools are no longer available. "
+              + "Give your best final answer to the user's request right now using the information already gathered. "
+              + "State what was completed, what failed, and what is still missing honestly instead of making a tool call.",
+          }];
+          try {
+            const finalResponse = await completeWithRetry(options, finalMessages, []);
+            usage.modelCalls += 1;
+            if (finalResponse.usage !== undefined) {
+              usage.inputTokens += finalResponse.usage.inputTokens ?? 0;
+              usage.outputTokens += finalResponse.usage.outputTokens ?? 0;
+              usage.totalTokens += finalResponse.usage.totalTokens ?? 0;
+            }
+            const finalText = finalResponse.content?.trim() ?? "";
+            if (finalText.length > 0) {
+              messages.push({ role: "assistant", content: finalResponse.content });
+              reply = finalResponse.content ?? finalText;
+              stop("completed");
+              break;
+            }
+          } catch {
+            // The final answer is best effort; the no-progress failure below is kept.
+            // 最终答复是尽力而为；失败时保留下面的 no_progress 失败。
+          }
+        }
         stop(
           "no_progress",
-          `The agent called ${repeatedTool} ${repeated} times with the same result in this turn; `
-            + "the turn was stopped because it was making no progress.",
+          noProgressError,
         );
         break;
       }

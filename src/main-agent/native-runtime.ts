@@ -793,6 +793,11 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       // rather than issuing one more tool call that ends as max_turns.
       // 有轮次上限时，把最后一次模型调用留给所有者作答，而不是再发一个导致 max_turns 的工具调用。
       finalRoundNoTools: true,
+      // A Main Agent turn stopped by the repeated-call guard still owes the
+      // owner a report of what it completed and what it did not; Workers keep
+      // the strict no-progress failure.
+      // 被重复调用守卫停下的主 Agent 回合仍应告诉所有者完成了什么、没完成什么；Worker 保持严格失败。
+      finalAnswerOnNoProgress: true,
       // Token-aware compaction is always on: the default window applies when a
       // caller does not name one, so no production surface can silently fall
       // back to the character budget and truncate without an audit record.

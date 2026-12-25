@@ -718,6 +718,32 @@ test("a repeated call with the same result stops as no progress", async () => {
   assert.match(result.error ?? "", /poll 5 times with the same/);
 });
 
+test("a no-progress stop still asks for a final report when finalAnswerOnNoProgress is on", async () => {
+  // The doc_translate refactor replay ended a 1 h 52 min turn with a 0-byte
+  // reply after the repeat guard fired. The Main Agent enables this option so
+  // the owner still receives what was completed and what was not.
+  // doc_translate 重构回放中，重复守卫触发后一个 1 小时 52 分钟的回合以 0 字节回复结束。
+  // 主 Agent 开启此选项，使所有者仍能收到完成了什么、没完成什么。
+  const responses: Scripted[] = Array.from({ length: 5 }, (_, index) => ({
+    content: "checking",
+    toolCalls: [call(`poll-${index}`, "poll", { runId: "run-1" })],
+  }));
+  responses.push({ content: "已写入 13 个文件；计划在第二步失败，剩余步骤未执行。", toolCalls: [] });
+  const requests: AgentModelRequest[] = [];
+  const result = await runAgentLoop({
+    model: scriptedModel(responses, requests),
+    tools: [tool("poll", async () => ({ content: "Run run-1: running" }), true)],
+    messages: [userMessage("finish the refactor")],
+    finalAnswerOnNoProgress: true,
+  });
+  assert.equal(result.terminalReason, "completed");
+  assert.equal(result.toolCalls, 5);
+  assert.equal(requests.length, 6, "one final no-tools request follows the fifth identical call");
+  assert.deepEqual(requests[5]?.tools, [], "the final request offers no tools");
+  assert.equal(result.reply, "已写入 13 个文件；计划在第二步失败，剩余步骤未执行。");
+  assert.match(String(requests[5]?.messages.at(-1)?.content), /tools are no longer available/);
+});
+
 test("a repeated call is warned at three, and a later answer completes", async () => {
   const requests: AgentModelRequest[] = [];
   const model = scriptedModel([
