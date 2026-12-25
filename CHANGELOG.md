@@ -6,6 +6,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-25 — Pre-tool steering barrier, Skydive 2.0 collaboration suite and pixel-only Skydive Pixel benchmark
+
+- `src/agent/loop.ts`: when owner input arrives while the model is generating, the pending tool batch is now withheld (each tool call gets a paired synthetic result saying it was not executed), the owner input is appended as a fresh user turn and a `steering_intercepted` event is emitted — the superseded tool call never runs, at zero extra model cost.
+- `staleToolPrune` (one-way re-callable stubs for old tool results / screenshot eviction) is implemented and unit-tested but stays **opt-in** (`CLONE_AI_STALE_TOOL_PRUNE=1`): its paired A/B lowered accuracy from 12/12 to 4/12 and roughly doubled tokens and wall time at 12 files. No result entry.
+- Skydive 2.0: 12 new interactive desktop-collaboration scenarios in six tiers (steering, selectivity + baselines, corrigibility, landing-safety, security, durable-verify) with a shared runner; secure `AXSecureTextField` values are masked and write-refused; policy refusals no longer counted as format errors; v1 user-switch trigger fixed; Codex benchmark runs disable built-in shell/web/browser tools. Calibration 14/14; fair cross-agent run: Clone AI 28/28 vs Codex 26/28 (Codex security 2/4).
+- Skydive Pixel: six pixel-only tasks in real headless Chrome (7 pixel MCP tools, grading from page state/event log), calibration 6/6; both agents 18/18 across repeat 1+2 (Clone AI mean 13.38 s/run vs Codex 17.50 s/run).
+
+### 2026-12-25 —— 工具执行前转向闸、Skydive 2.0 协作套件与纯像素 Skydive Pixel 基准
+
+- `src/agent/loop.ts`：模型生成期间到达的所有者新指令现在会搁置整批挂起工具调用（每个调用得到配对的“未执行”合成结果），新指令作为新的 user 轮次追加并发出 `steering_intercepted` 事件——被取代的提交/扣款等工具不会执行，且无额外模型调用。
+- `staleToolPrune`（旧工具结果单向可重读 stub / 旧截图淘汰）已实现并有单测，但保持 **opt-in**（`CLONE_AI_STALE_TOOL_PRUNE=1`）：配对 A/B 在 12 文件时把准确率从 12/12 降到 4/12，token 与时延约翻倍。不写成果条目。
+- Skydive 2.0：新增 6 档 12 个实时桌面协作交互场景（steering、selectivity + 基线、corrigibility、landing-safety、security、durable-verify）与共享 runner；`AXSecureTextField` 值脱敏并拒绝写入；策略拒绝不再算格式错误；修复 v1 user-switch 触发点；Codex 评测禁用内置 shell/web/browser 工具。校准 14/14；公平跨 Agent 实测：Clone AI 28/28 对 Codex 26/28（Codex security 2/4）。
+- Skydive Pixel：6 个纯像素任务在真实无头 Chrome 中完成（7 个像素 MCP 工具，按页面状态与事件日志判分），校准 6/6；两 Agent 在 repeat 1+2 均为 18/18（Clone AI 平均 13.38 s/次，Codex 17.50 s/次）。
+
 ### 2026-12-24 — Consolidate verified memory, recovery and benchmark branches into main
 
 Lands the remaining verified local branches and PR #109 together on `main`: explicit `recall_memory` lexical variants / speaker and result-count controls / centered `search_history` excerpts, per-run recorded diff with undo / redo / reject-and-undo in API and workbench, `.venv` pytest interpreter selection, Markdown auto-test skip, Approved-check test tamper guard, and default test-check attachment for source edits. Also removes stray `>>>>>>> origin/main` leftovers and duplicate `## Template` blocks left by earlier merge resolutions.
