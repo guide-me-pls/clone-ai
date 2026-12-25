@@ -50,6 +50,21 @@ export interface FileRequirement {
  */
 const NEGATION = /(?:不要|不得|不应|不能|不可|禁止|无需|别|勿|未|没有|并不|do\s+not|don't|never|must\s+not|should\s+not|cannot|can't|no\s+need|without|not\s+required|isn't|is\s+not)\s*(?:声称|宣称|声明|断言|承诺|claim|state|assert|promise|say)?\s*[:：]?\s*$/i;
 
+/**
+ * True when the words around a path ask whether it exists instead of
+ * promising it. A brief that says "Check ... whether scripts/x.py exists"
+ * describes a lookup, not a deliverable; reading it as a promise fails an
+ * honest read-only step.
+ * 当路径前后的措辞是在询问它是否存在、而不是承诺它时返回 true。简报里写
+ * “检查 scripts/x.py 是否存在”描述的是查询而非交付物；把它读成承诺会让诚实的只读步骤失败。
+ */
+const EXISTENCE_QUESTION_PREFIX = /(?:\b(?:whether|if)\b(?:\s+(?:the|a|an|any|this|that|file|path|directory|folder|existing|there|is|are)){0,5}\s*[`"']?\s*$|(?:是否|有没有|是否存在|是否已有|是否已存在)\s*[`"']?\s*$)/i;
+const EXISTENCE_QUESTION_SUFFIX = /^\s*(?:if\s+any\b|是否(?:存在|已有|已存在|有)|有没有)/i;
+
+function asksWhetherExists(prefix: string, suffix: string): boolean {
+  return EXISTENCE_QUESTION_PREFIX.test(prefix) || EXISTENCE_QUESTION_SUFFIX.test(suffix);
+}
+
 function isNegatedPath(sentence: string, candidateStart: number): boolean {
   const before = sentence.slice(0, candidateStart);
   const clause = before.split(/[，,；;。！？!?]|(?<=\s)(?:and|but|then|or)\s/i).at(-1) ?? before;
@@ -148,6 +163,7 @@ function isNonDeliverableCandidate(
 ): boolean {
   const normalized = candidate.replaceAll("\\", "/");
   if (NON_DELIVERABLE_PATH.test(normalized)) return true;
+  if (asksWhetherExists(prefix, suffix)) return true;
   const bare = !candidate.includes("/") && !candidate.includes("\\");
   if (bare && !quoted) {
     if (/^\s*(?:r\d+\b|REVISION\b|v\d+(?:\.\d+)*\b|version\b|版本)/i.test(suffix)) return true;
