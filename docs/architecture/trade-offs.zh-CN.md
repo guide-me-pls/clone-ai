@@ -5,12 +5,27 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-25 —— 压缩在多次压缩之间保留用户目标，并在压缩后重置重复守卫
+
+**决定。** 针对主 Agent 压缩路径的两处修改，由 doc_translate 回放第 3 次尝试暴露（14 分钟、四次压缩）：
+
+1. `src/main-agent/context-window.ts` 的 `extractWorkingState` 只要存在目标就返回工作状态，即使没有任何写入或检查；渲染出的块固定写入 `- Goal: …`（240 字符），下一次压缩由 `parsePriorWorkingState` 读回。
+2. `runAgentLoop` 在压缩替换转录后清空重复调用计数（`callRepeats`），使对被摘要掉内容的合法重读不被算作卡死的循环。
+
+**否决的备选。** (a) 只在摘录行里保留目标：第二次压缩会把摘录预算给最新行而淘汰它，且已没有 `user` 消息可找。(b) 不重置重复计数：压缩后的合法重读会到达第五次重复并停下回合（第 3 次尝试正是这样停下的）。(c) 提高重复阈值：只会推迟真正的循环，任务说明仍然丢失。
+
+**证据。** 第 3 次尝试 journal：`main_agent.context_compacted` 位于序号 2660（92,199 → 27,391 tokens，摘要含提示词）、2849、2976、3094（后三次摘要均无目标）；`read_file TASK_SPEC.md` 以相同参数出现 6 次；回合以 `no_progress` 结束，最终答复称“本轮用户的具体指令在压缩后的上下文中不明确”。确定性测试：`test/context-window.test.ts`（“a repeated compaction without writes keeps the user's goal”）与 `test/agent-loop.test.ts`（“a compaction resets the repeated-call count …”），回退修复时两者都失败。第 4 次尝试 journal：第一次压缩（86,660 → 18,700 tokens）的摘要已包含 `Goal:`。
+
+**推翻条件。** 若固定的目标行挤掉了真正重要的摘录，则撤销 (1)（该块上限 240 字符，且只在存在目标时出现）；若模型通过反复压缩并重读同一文件而不推进，则撤销 (2)。
+
+**顺序说明。** 本改动先于本条取舍写入实现（回放暴露问题时，其他修复的取舍条目已在仓库中）；条目记录的是事前本应写下的同一份证据与推翻条件。
+
 ## 2026-12-25 —— doc_translate 手册运行时重构回放暴露的长任务执行修复
 
 **决定。** 在 `deepseek/deepseek-v4.1-flash` effort `max` 回放 doc_translate 手册运行时重构（基线 `7c5f062`，参考 `62a8f6b`，395 文件 / +17,325 −9,820 行）的 1 小时 52 分钟里暴露的三个 harness 缺陷，在源头修复：
 
 1. **发现类工具遵守进程工作区边界。** `src/main-agent/tools/search-files.ts` 的 `search_text` / `find_files` 只认识家目录相对的 `forbiddenRoots()`，并把调用直接交给 `agent-tools-server.runTool`；因此当隔离回放启动器设置了 `restrictProcessWorkspace(work)` 时，对父目录的一次 `find_files` 列出了工作区之外的文件（journal 序号 9651）。`read_file` 本来就会拒绝。现在两个包装器在调用工具之前，对解析后的路径检查 `outsideProcessWorkspace()`，越界即拒绝。
-2. **存在性提问不是文件承诺。** 只读盘点 Worker `2b96c9f1` 被验证器判失败：`"scripts/ensure_manual_indexes.py" was promised but does not exist on disk`，原因是它的简报写着 "Check ... whether scripts/ensure_manual_indexes.py exists."，`extractFileRequirements` 把简报里的路径当成了交付物。`src/core/verification.ts` 现在把 "whether/if ... exists"、"check ... whether"、"是否存在/有没有/是否已有" 以及句尾的 "if any" 视为询问而非承诺。
+2. **存在性提问不是文件承诺。** 只读盘点 Worker `2b96c9f1` 被验证器判失败：`"scripts/ensure_manual_indexes.py" was promised but does not exist on disk`，原因是它的简报写着 "Check ... whether scripts/ensure_manual_indexes.py exists."，`extractFileRequirements` 把简报里的路径当成了交付物。`src/core/verification.ts` 现在把 "whether/if ... exists"、"check ... whether"、"是否存在/有没有/是否已有" 以及句尾的 "if any" 视为询问而非承诺。第 3–4 次回放把同一规则扩展（提交 `038f194`、`8d0558b`、`4681f31`）：`whether … exist` 分句内列出的路径、`X is in Y` 纠正、`X does not exist`，以及以带点词结尾的长散文短语（`/api/translate normalization and no hardcoded 10.236.167.96`）同样不算文件承诺。
 3. **无进展停止也要给所有者一个答复。** 内联计划失败后（三个 Worker 在 30 分钟上限被取消），主 Agent 反复对同一批文件调用 `read_file`，循环以 `no_progress` 停止且回复为 0 字节。`runAgentLoop` 新增 `finalAnswerOnNoProgress`（仅 `native-runtime.ts` 的主 Agent 开启）：重复守卫触发时照常发出 `no_progress`，随后做一次不带工具的最终模型调用，要求尽力汇报；有非空答复则回合以 `terminalReason: "completed"` 完成，空答复则保留旧的 `no_progress` 失败。Worker 保持严格失败语义，因为无进展的 Worker 不能把半成品步骤当作答案发布。
 
 **否决的备选。** (a) 让 `agent-tools-server.ts` 导入 `scope.ts`：该文件会被单独复制进 clone home，按设计只用内建模块。(b) 把简报里提到的所有路径都排除出文件期望：真正的交付物也会写在简报里；只排除存在性提问这种措辞。(c) 对所有停止原因都补最终答复（预算、取消、模型错误）：时长耗尽的回合已没有时间，被取消的回合是所有者主动停止。(d) 让 Worker 的无进展停止也算完成：Worker 的部分成果要对照步骤契约验证，而不是当作答复发布。(e) 提高重复阈值：循环在第三次已经警告过，模型没有改变做法。
