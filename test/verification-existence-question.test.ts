@@ -34,6 +34,18 @@ test("an existence question in Chinese is not a promised file", () => {
   assert.deepEqual(extractFileExpectations(step), []);
 });
 
+test("a list of paths inside a whether-exists question is not a set of promised files", () => {
+  const step: PlanStep = {
+    id: "read-only-lookup",
+    title: "只读查看并回答",
+    risk: "read_only",
+    instructions: "Inspect the workspace environment and report baseline facts.",
+    workerBrief: "5. Check whether directories scripts/ensure_manual_indexes.py, docs/changes/manual-runtime-refactor/, REFACTOR_REPORT.md exist.\nStop after reporting these facts.",
+    acceptanceCriteria: ["Report lists available tools and top-level manual runtime modules."],
+  };
+  assert.deepEqual(extractFileExpectations(step), []);
+});
+
 test("a real deliverable beside an existence question is still expected", () => {
   const step: PlanStep = {
     id: "write-report",

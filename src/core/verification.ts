@@ -58,11 +58,33 @@ const NEGATION = /(?:不要|不得|不应|不能|不可|禁止|无需|别|勿|�
  * 当路径前后的措辞是在询问它是否存在、而不是承诺它时返回 true。简报里写
  * “检查 scripts/x.py 是否存在”描述的是查询而非交付物；把它读成承诺会让诚实的只读步骤失败。
  */
-const EXISTENCE_QUESTION_PREFIX = /(?:\b(?:whether|if)\b(?:\s+(?:the|a|an|any|this|that|file|path|directory|folder|existing|there|is|are)){0,5}\s*[`"']?\s*$|(?:是否|有没有|是否存在|是否已有|是否已存在)\s*[`"']?\s*$)/i;
+const EXISTENCE_QUESTION_PREFIX = /(?:\b(?:whether|if)\b(?:\s+[\w/-]+){0,5}\s*[`"']?\s*$|(?:是否|有没有|是否存在|是否已有|是否已存在)\s*[`"']?\s*$)/i;
 const EXISTENCE_QUESTION_SUFFIX = /^\s*(?:if\s+any\b|是否(?:存在|已有|已存在|有)|有没有)/i;
 
 function asksWhetherExists(prefix: string, suffix: string): boolean {
   return EXISTENCE_QUESTION_PREFIX.test(prefix) || EXISTENCE_QUESTION_SUFFIX.test(suffix);
+}
+
+/**
+ * Character ranges of clauses that ask whether paths exist, such as
+ * "Check whether directories a.py, b/ and c.md exist." or "检查 a.py 是否存在".
+ * Paths inside such a range are lookup targets, not promised deliverables;
+ * reading them as promises fails an honest read-only step.
+ * 询问路径是否存在的分句区间，例如 "Check whether directories a.py, b/ and c.md exist."
+ * 或“检查 a.py 是否存在”。落在这种区间里的路径是查询对象，不是承诺交付物；把它们读成
+ * 承诺会让诚实的只读步骤失败。
+ */
+function existenceQuestionSpans(sentence: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const pattern of [
+    /\b(?:whether|if)\b[^\n]*?\b(?:exists?|exist|is\s+present|are\s+present)\b/gi,
+    /[^，,。！？；;\n]*?(?:是否|有没有)[^，,。！？；;\n]*?(?:存在|已有)/g,
+  ]) {
+    for (const match of sentence.matchAll(pattern)) {
+      spans.push([match.index, match.index + match[0].length]);
+    }
+  }
+  return spans;
 }
 
 function isNegatedPath(sentence: string, candidateStart: number): boolean {
@@ -186,6 +208,7 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
     const sentence = segment.text;
     sentenceId += 1;
     if (source !== "criteria" && CONDITIONAL_BRIEF_SENTENCE.test(sentence)) continue;
+    const questionSpans = existenceQuestionSpans(sentence);
     const absolute = /(?:^|[\s、:：,，;；(（`"'])(\/(?=[A-Za-z0-9._\\-])(?:[A-Za-z0-9._\\-]+(?:[ \t]+[A-Za-z0-9._\\-]+)*\/)*[A-Za-z0-9._\\-]*(?:[ \t]+[A-Za-z0-9._\\-]+)*?\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）`"':：;；。]|\.(?=\s|$)|$)/g;
     const quoted = /[`"']([^`"'\s]+)[`"']/g;
     const bare = /(?:^|[\s、:：（(])([A-Za-z0-9._/\\-]+\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）:：;；。]|\.(?=\s|$)|$)/g;
@@ -198,6 +221,7 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
         if (candidate === undefined) continue;
         const candidateStart = match.index + match[0].indexOf(candidate);
         const candidateEnd = candidateStart + candidate.length;
+        if (questionSpans.some(([spanStart, spanEnd]) => candidateStart >= spanStart && candidateEnd <= spanEnd)) continue;
         if (occupied.some(([start, end]) => candidateStart < end && candidateEnd > start)) continue;
         occupied.push([candidateStart, candidateEnd]);
         if (candidate.startsWith("..")) continue;
