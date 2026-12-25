@@ -5,6 +5,30 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-25 —— doc_translate 手册运行时重构回放暴露的长任务执行修复
+
+**决定。** 在 `deepseek/deepseek-v4.1-flash` effort `max` 回放 doc_translate 手册运行时重构（基线 `7c5f062`，参考 `62a8f6b`，395 文件 / +17,325 −9,820 行）的 1 小时 52 分钟里暴露的三个 harness 缺陷，在源头修复：
+
+1. **发现类工具遵守进程工作区边界。** `src/main-agent/tools/search-files.ts` 的 `search_text` / `find_files` 只认识家目录相对的 `forbiddenRoots()`，并把调用直接交给 `agent-tools-server.runTool`；因此当隔离回放启动器设置了 `restrictProcessWorkspace(work)` 时，对父目录的一次 `find_files` 列出了工作区之外的文件（journal 序号 9651）。`read_file` 本来就会拒绝。现在两个包装器在调用工具之前，对解析后的路径检查 `outsideProcessWorkspace()`，越界即拒绝。
+2. **存在性提问不是文件承诺。** 只读盘点 Worker `2b96c9f1` 被验证器判失败：`"scripts/ensure_manual_indexes.py" was promised but does not exist on disk`，原因是它的简报写着 "Check ... whether scripts/ensure_manual_indexes.py exists."，`extractFileRequirements` 把简报里的路径当成了交付物。`src/core/verification.ts` 现在把 "whether/if ... exists"、"check ... whether"、"是否存在/有没有/是否已有" 以及句尾的 "if any" 视为询问而非承诺。
+3. **无进展停止也要给所有者一个答复。** 内联计划失败后（三个 Worker 在 30 分钟上限被取消），主 Agent 反复对同一批文件调用 `read_file`，循环以 `no_progress` 停止且回复为 0 字节。`runAgentLoop` 新增 `finalAnswerOnNoProgress`（仅 `native-runtime.ts` 的主 Agent 开启）：重复守卫触发时照常发出 `no_progress`，随后做一次不带工具的最终模型调用，要求尽力汇报；有非空答复则回合以 `terminalReason: "completed"` 完成，空答复则保留旧的 `no_progress` 失败。Worker 保持严格失败语义，因为无进展的 Worker 不能把半成品步骤当作答案发布。
+
+**否决的备选。** (a) 让 `agent-tools-server.ts` 导入 `scope.ts`：该文件会被单独复制进 clone home，按设计只用内建模块。(b) 把简报里提到的所有路径都排除出文件期望：真正的交付物也会写在简报里；只排除存在性提问这种措辞。(c) 对所有停止原因都补最终答复（预算、取消、模型错误）：时长耗尽的回合已没有时间，被取消的回合是所有者主动停止。(d) 让 Worker 的无进展停止也算完成：Worker 的部分成果要对照步骤契约验证，而不是当作答复发布。(e) 提高重复阈值：循环在第三次已经警告过，模型没有改变做法。
+
+**证据。** 回放 journal `home/journal.sqlite3`：9,895 条事件、4,161 次工具调用、1,492 次模型调用（主 Agent 162、Worker 1,330）、80,922,695 tokens；回合 `turn-doctranslate-eval-2` 在 6,756,407 ms 失败，错误 `The agent called read_file 5 times with the same result ...`，`reply: ""`；序号 9651 的 `find_files` 以 `path: "/private/tmp/clone-ai-doctranslate-eval"` 返回了边界之外的文件；序号 3613 的 `verification.completed` 因存在性提问判 `2b96c9f1` 失败。确定性测试：`test/search-files-boundary.test.ts`、`test/verification-existence-question.test.ts`，以及 `test/agent-loop.test.ts` 中的 `finalAnswerOnNoProgress` 用例。
+
+**推翻条件。** (1) 若在设置了边界的进程中有正当的所有者请求需要越界发现（只有隔离启动器会设置边界），则撤销。(2) 若真实交付物只以 "whether X exists" 措辞出现而导致验证器漏检缺失交付物，则撤销。(3) 若多出的无工具调用让卡住的回合成本明显上升或产生误导性的 "completed" 答复，则撤销；该行为只是主 Agent 调用上的一个开关。
+
+## 2026-12-25 —— WorkOrder 时长上限从 30 分钟提高到 2 小时
+
+**决定。** `src/core/work-order-budget.ts` 的 `DEFAULT_WORK_ORDER_MAX_DURATION_MS` 从 30 分钟（1,800,000 ms）改为 120 分钟（7,200,000 ms）；`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 仍可覆盖。
+
+**否决的备选。** (a) 保持 30 分钟、只靠环境变量覆盖（2026-12-19 条目）：隔离回放用的是产品默认值，三个 Worker 运行（`ee57108e`、`e9ddf12d`、`b6be67e6`）都在编辑途中恰好 30 分钟被取消；所有者在 App 里跑多小时任务也会撞上同一堵墙，而且不知道这个变量。(b) 不设上限：失控 Worker 只能靠模型调用上限约束，而 max effort 模型可以把它拉长到数小时。(c) 步骤级 checkpoint/续跑：长期正确的答案，但比本轮改动大。
+
+**证据。** 回放第 2 次尝试：三个 Worker 运行在 1,800,000 ms 被取消时仍在编辑（`Agent execution failed: The turn was cancelled.`），已花 80.9M tokens、产出 13 个文件；2026-12-19 的回放（`docs/engineering/optimizations.md`）也记录了两个案例在 1,800 s 被取消时 Worker 仍在编辑。本次回放中三个被取消的 Worker 运行在 1,800 s 内分别做了 66、268、302 次模型调用（每次 6–27 s），说明多模块重构的单个步骤需要超过 30 分钟。
+
+**推翻条件。** 若 2 小时上限的案例解决数不多于 30 分钟、或每个已解决任务的成本翻倍、或失控 Worker 在没有任何文件写入的情况下烧满 2 小时，则退回 30 分钟（或 60 分钟）。
+
 ## 2026-12-25 —— 模型生成的短会话标题取代固定「主对话」与原始首条请求标题
 
 **决定。** 当一个对话至少有一条有回复的可用回合（completed，或有回复的 interrupted）后，向已配置的主 Agent 端点请求一句短标题（≤18 个汉字 / 32 个英文字符），存入 clone home 下的 `conversation-titles.json`。标题在后台生成——由 Dashboard 轮询或回合结束后触发即发即忘——绝不阻塞请求路径；同一对话在途去重；失败冷却 60 秒后重试；每再增加 4 个可用回合刷新一次。侧栏、顶栏和任务面包屑对每条对话（包括主对话）都显示该标题；固定「主对话」文案与 `session-kind-main` 眉题被移除（主对话固定置顶与无隐藏控件保留）。没有标题或调用失败时回退到旧的首条请求标题。请求不传 `max_tokens`：DeepSeek Flash 等推理模型会把小额度全部用在思考上并返回空 content；改用 15 秒超时约束。
