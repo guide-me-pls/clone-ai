@@ -3605,10 +3605,30 @@ function welcomeMarkup() {
 }
 /** Inline Markdown inside a table cell: the same escape-first path as a message. 表格单元格内的行内 Markdown：与消息相同的先转义路径。 */
 function mdInline(value) {
-  return escape(value)
-    .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
-    .replace(/`([^`\n]+)`/g, '<code class="md-inline">$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  // A literal <br> written in a cell is a line break inside that cell. 单元格里字面写出的 <br> 是该单元格内的换行。
+  return mdInlineText(value).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+}
+/**
+ * Escapes raw inline Markdown text and adds only the inline marks the renderer
+ * promises: code spans and bold. Code spans are masked before escaping so an
+ * asterisk pair inside `code` stays literal.
+ * 转义原始行内 Markdown 文本，只添加渲染器承诺的行内标记：行内代码与粗体。代码段在转义前
+ * 先被遮罩，因此 `code` 里的星号对保持字面。
+ */
+function mdInlineText(value) {
+  // Mask code spans with placeholders before the bold pass so a bold phrase may
+  // wrap inline code (`**run \`npm test\`**`) without its opening and closing
+  // asterisks landing in separate fragments. Asterisks inside code stay literal.
+  // 粗体处理前先用占位符遮住代码段，使粗体可以包住行内代码（`**run \`npm test\`**`），
+  // 不会让开头与结尾的星号落到两个分片里；代码内部的星号仍保持字面。
+  const codes = [];
+  const masked = String(value ?? "").replace(/`([^`\n]+)`/g, (match, code) => {
+    const index = codes.push(`<code class="md-inline">${escape(code)}</code>`) - 1;
+    return `%%MDCODE${index}%%`;
+  });
+  return escape(masked)
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/%%MDCODE(\d+)%%/g, (match, index) => codes[Number(index)] ?? "");
 }
 /**
  * Splits a GFM table row on unescaped pipes. A leading or trailing pipe is
@@ -3718,49 +3738,303 @@ function diffMarkup(code) {
     return `<span class="md-diff__line md-diff__line--${tone}">${escape(line) || " "}</span>`;
   }).join("")}</pre></div>`;
 }
-function richText(value) {
+/**
+ * Leading-space count of one line, used to tell nested content from siblings.
+ * 一行的前导空格数，用于区分嵌套内容与同级内容。
+ */
+function mdIndentOf(line) {
+  return /^\s*/.exec(String(line ?? ""))[0].length;
+}
+/**
+ * Recognises a bullet or numbered list marker. Returns its kind, indentation,
+ * ordinal and where its text starts, or null when the line is not a list item.
+ * 识别项目符号或编号列表标记，返回类型、缩进、序号与正文起点；该行不是列表项时返回 null。
+ */
+function mdListMarker(line) {
+  const text = String(line ?? "");
+  const unordered = /^(\s*)([-*+])(\s+)(.*)$/.exec(text);
+  if (unordered) {
+    const width = 1 + unordered[3].length;
+    return { ordered: false, indent: unordered[1].length, number: 1, contentIndent: unordered[1].length + width, text: unordered[4] };
+  }
+  const ordered = /^(\s*)(\d{1,9})([.)])(\s+)(.*)$/.exec(text);
+  if (ordered) {
+    const width = ordered[2].length + 1 + ordered[4].length;
+    return { ordered: true, indent: ordered[1].length, number: Number(ordered[2]), contentIndent: ordered[1].length + width, text: ordered[5] };
+  }
+  return null;
+}
+/**
+ * The block a single line opens, checked before a paragraph may swallow it.
+ * An empty string means the line is ordinary paragraph text.
+ * 单行开启的块类型，在段落吞并它之前检查。空字符串表示普通段落文本。
+ */
+function mdBlockKind(line) {
+  const text = String(line ?? "");
+  const trimmed = text.trim();
+  if (trimmed.startsWith("\u0000BLOCK") || trimmed.startsWith("\u0000TABLE")) return "placeholder";
+  if (/^\s{0,3}#{1,6}\s+/.test(text)) return "heading";
+  if (/^\s{0,3}>/.test(text)) return "quote";
+  if (/^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(text)) return "rule";
+  if (mdListMarker(text)) return "list";
+  return "";
+}
+/**
+ * Lifts fenced code blocks out of the source before block parsing. A fence that
+ * never closes — the streaming case — runs to the end of the text, so a partial
+ * answer shows its code block instead of raw backticks. The placeholder keeps
+ * the fence's indentation so a block nested in a list item stays inside that item.
+ * 在块解析之前把围栏代码块取出。始终未闭合的围栏（流式场景）一直延伸到文本末尾，半成品
+ * 回答因此显示代码块而非原始反引号。占位符保留围栏的缩进，嵌套在列表项里的代码块仍留在该项内。
+ */
+function extractMarkdownFences(source) {
+  const lines = String(source ?? "").split("\n");
   const blocks = [];
-  const source = String(value ?? "").replace(/\r\n?/g, "\n")
-    .replace(/```(\w*)\n?([\s\S]*?)```/g, (match, lang, code) => {
-      const body = String(lang).toLowerCase() === "diff"
-        ? diffMarkup(code)
-        : `<pre class="md-code"><code>${escape(code.replace(/^\n+|\n+$/g, ""))}</code></pre>`;
-      const index = blocks.push(`<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code>复制</button>${body}</div>`) - 1;
-      return `\n\u0000BLOCK${index}\u0000\n`;
-    });
-  // Tables leave the source before escaping; their generated markup is restored
-  // after the inline pass, so it is not escaped with the message text.
-  // 表格在转义之前离开源文本；生成的标记在行内渲染之后恢复，因此不会随消息正文一起被转义。
-  const extracted = extractMarkdownTables(source);
-  return escape(extracted.source)
-    .replace(/`([^`\n]+)`/g, '<code class="md-inline">$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-    .replace(/^#{1,4}\s+(.+)$/gm, '<div class="md-heading">$1</div>')
-    .replace(/^\s*[-*]\s+(.+)$/gm, '<div class="md-list-line"><span aria-hidden="true">•</span><span>$1</span></div>')
-    .replace(/^\s*(\d+)[.)]\s+(.+)$/gm, '<div class="md-list-line md-list-line--ordered"><span>$1.</span><span>$2</span></div>')
-    .replace(/^&gt;\s?(.+)$/gm, '<div class="md-quote">$1</div>')
+  const kept = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    const open = /^(\s*)(`{3,}|~{3,})\s*([\w.+#-]*)\s*$/.exec(line);
+    if (!open) { kept.push(line); index += 1; continue; }
+    const fence = open[2];
+    const body = [];
+    index += 1;
+    while (index < lines.length) {
+      const candidate = lines[index] ?? "";
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(candidate);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) { index += 1; break; }
+      body.push(candidate);
+      index += 1;
+    }
+    const code = body.join("\n").replace(/^\n+|\n+$/g, "");
+    const language = String(open[3] ?? "").toLowerCase();
+    const markup = language === "diff"
+      ? diffMarkup(code)
+      : `<pre class="md-code"><code>${escape(code)}</code></pre>`;
+    blocks.push(`<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code>复制</button>${markup}</div>`);
+    kept.push(`${open[1]}\u0000BLOCK${blocks.length - 1}\u0000`);
+  }
+  return { source: kept.join("\n"), blocks };
+}
+/**
+ * Parses Markdown lines into block nodes. Recursion is how a list item or a
+ * blockquote carries nested blocks without newline hacks.
+ * 把 Markdown 行解析成块节点。递归让列表项或引用承载嵌套块，不再靠换行符拼凑。
+ */
+function mdParseBlocks(lines) {
+  const nodes = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    if (line.trim() === "") { index += 1; continue; }
+    const kind = mdBlockKind(line);
+    if (kind === "placeholder") {
+      nodes.push({ type: "raw", html: line.trim() });
+      index += 1;
+      continue;
+    }
+    if (kind === "rule") {
+      nodes.push({ type: "rule" });
+      index += 1;
+      continue;
+    }
+    if (kind === "heading") {
+      const heading = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+      nodes.push({ type: "heading", level: Math.min(heading[1].length, 4), text: heading[2] });
+      index += 1;
+      continue;
+    }
+    if (kind === "quote") {
+      const inner = [];
+      while (index < lines.length) {
+        const quoted = /^\s{0,3}>\s?(.*)$/.exec(lines[index] ?? "");
+        if (!quoted) break;
+        inner.push(quoted[1]);
+        index += 1;
+      }
+      nodes.push({ type: "quote", blocks: mdParseBlocks(inner) });
+      continue;
+    }
+    if (kind === "list") {
+      const parsed = mdParseList(lines, index);
+      nodes.push(parsed.node);
+      index = parsed.next;
+      continue;
+    }
+    // Paragraph: ordinary lines up to a blank line or a line that opens a block.
+    // 段落：普通行一直收集到空行或开启新块的行为止。
+    const paragraph = [];
+    while (index < lines.length) {
+      const text = lines[index] ?? "";
+      if (text.trim() === "") break;
+      if (paragraph.length > 0 && mdBlockKind(text) !== "") break;
+      paragraph.push(text.trim());
+      index += 1;
+    }
+    nodes.push({ type: "paragraph", lines: paragraph });
+  }
+  return nodes;
+}
+/**
+ * Parses one list starting at `start`. Continuation lines — indented or lazy —
+ * stay inside their item, blank lines decide tight versus loose, and nested
+ * lists are parsed recursively from their own indentation.
+ * 从 `start` 开始解析一个列表。续行（缩进或懒惰续行）留在所属列表项内，空行决定紧凑还是
+ * 宽松，嵌套列表按自身缩进递归解析。
+ */
+function mdParseList(lines, start) {
+  const first = mdListMarker(lines[start]);
+  const baseIndent = first.indent;
+  const ordered = first.ordered;
+  const items = [];
+  let loose = false;
+  let cursor = start;
+  while (cursor < lines.length) {
+    const marker = mdListMarker(lines[cursor]);
+    if (!marker || marker.indent !== baseIndent || marker.ordered !== ordered) break;
+    const contentIndent = marker.contentIndent;
+    const content = [marker.text];
+    cursor += 1;
+    while (cursor < lines.length) {
+      const line = lines[cursor] ?? "";
+      if (line.trim() === "") {
+        let look = cursor;
+        while (look < lines.length && (lines[look] ?? "").trim() === "") look += 1;
+        if (look >= lines.length) { cursor = look; break; }
+        const following = lines[look] ?? "";
+        const sibling = mdListMarker(following);
+        if (sibling && sibling.indent === baseIndent && sibling.ordered === ordered) {
+          loose = true;
+          cursor = look;
+          break;
+        }
+        if (mdIndentOf(following) >= contentIndent) {
+          loose = true;
+          content.push("");
+          cursor = look;
+          continue;
+        }
+        cursor = look;
+        break;
+      }
+      const sibling = mdListMarker(line);
+      if (sibling && sibling.indent === baseIndent) break;
+      const indent = mdIndentOf(line);
+      if (indent >= contentIndent) {
+        content.push(line.slice(contentIndent));
+        cursor += 1;
+        continue;
+      }
+      if (indent > baseIndent) {
+        content.push(line.slice(indent));
+        cursor += 1;
+        continue;
+      }
+      if (mdBlockKind(line) === "") {
+        // Lazy continuation: a plain wrapped line belongs to this item. 懒惰续行：普通折行属于当前列表项。
+        content.push(line.trim());
+        cursor += 1;
+        continue;
+      }
+      break;
+    }
+    // Drop trailing blank lines from the item's content. 去掉列表项内容末尾的空行。
+    while (content.length > 1 && content[content.length - 1].trim() === "") content.pop();
+    items.push(content);
+  }
+  return { node: { type: "list", ordered, start: first.number, loose, items }, next: cursor };
+}
+/**
+ * Renders parsed blocks to HTML. Tight list items print their paragraphs inline
+ * so a compact list reads as compact; loose items keep paragraph spacing.
+ * 把解析后的块渲染成 HTML。紧凑列表项的段落内联输出，紧凑列表读起来仍然紧凑；宽松列表项
+ * 保留段落间距。
+ */
+function mdRenderBlocks(nodes, options) {
+  const inList = options?.inList === true;
+  const tight = options?.tight === true;
+  return nodes.map((node) => {
+    if (node.type === "raw") return node.html;
+    if (node.type === "rule") return '<hr class="md-rule">';
+    if (node.type === "heading") return `<h${node.level} class="md-heading">${mdInlineText(node.text)}</h${node.level}>`;
+    if (node.type === "paragraph") {
+      // A hard-wrapped list item reads as one flowing paragraph; a top-level
+      // paragraph keeps the author's line breaks as <br>.
+      // 折行的列表项读作一个流动段落；顶层段落保留作者的换行，输出为 <br>。
+      const inline = mdInlineText(node.lines.join(inList ? " " : "\n")).replace(/\n/g, "<br>");
+      return tight && inList ? inline : `<p>${inline}</p>`;
+    }
+    if (node.type === "quote") {
+      const inner = mdRenderBlocks(node.blocks, { inList: false, tight: false });
+      return inner ? `<blockquote class="md-quote">${inner}</blockquote>` : "";
+    }
+    if (node.type === "list") {
+      const tag = node.ordered ? "ol" : "ul";
+      const start = node.ordered && node.start !== 1 ? ` start="${node.start}"` : "";
+      const className = node.ordered ? "md-list md-list--ordered" : "md-list";
+      const items = node.items
+        .map((content) => `<li>${mdRenderBlocks(mdParseBlocks(content), { inList: true, tight: !node.loose })}</li>`)
+        .join("");
+      return `<${tag} class="${className}"${start}>${items}</${tag}>`;
+    }
+    return "";
+  }).join("");
+}
+/**
+ * Renders Markdown as semantic blocks — paragraphs, lists, headings, quotes,
+ * fenced code and tables — escaping every piece of raw text before any inline
+ * markup is added. Fenced code and tables leave the source first so their
+ * generated markup is restored after the text pass and never escaped with it.
+ * 把 Markdown 渲染成语义块——段落、列表、标题、引用、围栏代码与表格——所有原始文本在添加任何
+ * 行内标记之前先转义。围栏代码与表格先离开源文本，它们生成的标记在文本处理之后恢复，
+ * 不会随正文一起被转义。
+ */
+function richText(value) {
+  const fenced = extractMarkdownFences(String(value ?? "").replace(/\r\n?/g, "\n"));
+  const extracted = extractMarkdownTables(fenced.source);
+  const html = mdRenderBlocks(mdParseBlocks(extracted.source.split("\n")), { inList: false, tight: false });
+  return html
     .replace(/\u0000TABLE(\d+)\u0000/g, (match, index) => markdownTableMarkup(extracted.tables[Number(index)] ?? { alignments: [], header: [], rows: [] }))
-    .replace(/\n/g, "<br>")
-    // A block element already starts a new line, so a <br> next to it only adds an
-    // empty line: list items used to render double-spaced with the marker far from
-    // its text. 块级元素本身就会换行，紧邻的 <br> 只会多出一整行——列表项因此被拉开双倍行距，
-    // 圆点离正文很远。
-    .replace(/<br>(?=<div class="md-(?:heading|list-line|table-wrap|quote))/g, "")
-    .replace(/(<\/div>)<br>/g, "$1")
-    .replace(/\u0000BLOCK(\d+)\u0000/g, (match, index) => blocks[Number(index)] ?? "");
+    .replace(/\u0000BLOCK(\d+)\u0000/g, (match, index) => fenced.blocks[Number(index)] ?? "");
+}
+/**
+ * Closes an unfinished inline code or bold span at the end of a streaming line,
+ * but only when it already has text after its opening delimiter.
+ * 在流式行的末尾补全未写完的行内代码或粗体段，仅当开头分隔符之后已经有文字时。
+ */
+function mdCloseStreamingInline(line) {
+  let result = String(line ?? "");
+  if ((result.match(/`/g) ?? []).length % 2 === 1) {
+    const last = result.lastIndexOf("`");
+    if (last >= 0 && last < result.length - 1) result += "`";
+  }
+  if ((result.match(/\*\*/g) ?? []).length % 2 === 1) {
+    const last = result.lastIndexOf("**");
+    if (last >= 0 && last + 2 < result.length) result += "**";
+  }
+  return result;
 }
 /**
  * Streaming replies arrive a few tokens at a time. Render the partial text with
  * the same safe Markdown pass as the finished reply so bullets, bold text and
- * code blocks never flash as raw markup; an open fenced block is closed just
- * for display until its closing fence arrives.
+ * code blocks never flash as raw markup. An unclosed fence renders as a code
+ * block to the end of the text, and an unfinished bold or inline code span on
+ * the last line is closed just for display until its delimiter arrives.
  * 流式回复每次只到几个 token。用与完成回复相同的安全 Markdown 渲染处理半成品，这样列表、
- * 粗体与代码块不会先以原始标记闪现；未闭合的围栏块仅在显示时临时补齐，等真正的闭合围栏到达。
+ * 粗体与代码块不会先以原始标记闪现。未闭合的围栏会渲染为直到文本末尾的代码块，最后一行
+ * 尚未写完的粗体或行内代码仅在显示时临时补齐，等真正的分隔符到达。
  */
 function streamingRichText(value) {
-  const text = String(value ?? "");
-  const fences = (text.match(/^```/gm) ?? []).length;
-  return richText(fences % 2 === 1 ? `${text}\n\`\`\`` : text);
+  const lines = String(value ?? "").replace(/\r\n?/g, "\n").split("\n");
+  let openFence = "";
+  for (const line of lines) {
+    const fence = /^\s*(`{3,}|~{3,})\s*[\w.+#-]*\s*$/.exec(line);
+    if (!fence) continue;
+    if (openFence === "") openFence = fence[1];
+    else if (fence[1][0] === openFence[0] && fence[1].length >= openFence.length) openFence = "";
+  }
+  if (openFence === "" && lines.length > 0) lines[lines.length - 1] = mdCloseStreamingInline(lines[lines.length - 1] ?? "");
+  return richText(lines.join("\n"));
 }
 function messageMarkup(message) {
   const clone = message.role === "clone";

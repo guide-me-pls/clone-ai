@@ -717,9 +717,12 @@ function readFileSyncForTest(): string {
 test("the shell loads the neutral redesign stylesheet last and companion serves it without a token", async () => {
   const html = await read("index.html");
   const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="\.\/([^"]+)"/g)].map((match) => match[1]);
-  assert.equal(links.at(-1), "redesign.css", "redesign.css must be the last stylesheet");
+  assert.equal(links.at(-2), "redesign.css", "redesign.css must come just before markdown.css");
+  assert.equal(links.at(-1), "markdown.css", "markdown.css must be the last stylesheet so markdown typography wins");
   const auth = await readFile(join(process.cwd(), "src", "companion-auth.ts"), "utf8");
   assert.match(auth, /pathname === "\/redesign\.css"/);
+  assert.match(auth, /pathname === "\/markdown\.css"/);
   const server = await readFile(join(process.cwd(), "src", "companion-server.ts"), "utf8");
   assert.match(server, /url\.pathname === "\/redesign\.css"/);
+  assert.match(server, /url\.pathname === "\/markdown\.css"/);
 });

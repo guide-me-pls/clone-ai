@@ -6,6 +6,16 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-25 — Conversation Markdown rewrite and all-screen UI polish
+
+- `richText` now parses Markdown into semantic blocks (`<p>`, `<ul>/<ol><li>`, `<h1..h4>`, `<blockquote>`, `<pre>`), keeps wrapped list continuations inside their item, renders tight/loose lists cleanly, escapes all raw text, and supports bold wrapping inline code; `streamingRichText` uses the same renderer with an auto-closed open fence. New `apps/desktop/ui/markdown.css` (linked last; served through companion-server/auth) owns reading typography: paragraphs, hanging-indent lists with outside markers, headings, blockquotes, code blocks, tables, dark theme. Fixes owner-reported code-block blank gaps, ordered-list number/dot wrap and misaligned continuations.
+- `redesign.css` global polish pass across every screen: consistent spacing/radius rhythm, focus rings, stronger form borders, refined cards/approvals, welcome/empty states, composer, settings nav/sections, memory/tools/safety panels, audit views, command palette, schedules, workbench, dialogs/toasts, scrollbars, reduced motion; dark-mode contrast preserved (light lowest 5.17, dark lowest 7.36); e2e 21/21.
+
+### 2026-12-25 —— 对话 Markdown 重写与全场景 UI 打磨
+
+- `richText` 改为语义化块解析（`<p>`、`<ul>/<ol><li>`、`<h1..h4>`、`<blockquote>`、`<pre>`）：列表换行续行留在同一项内、紧凑/宽松列表正确分组、全部原文转义、支持粗体包裹行内代码；`streamingRichText` 使用同一渲染器并临时补齐未闭合代码围栏。新增 `apps/desktop/ui/markdown.css`（最后加载，经 companion-server/auth 提供）统一段落、悬挂缩进列表、标题、引用、代码块、表格与暗色主题，修掉截图里的代码块大空白、有序列表序号与点断行、续行不对齐。
+- `redesign.css` 全局打磨：统一间距/圆角节奏、焦点环、更清晰的表单边框、卡片/审批、欢迎/空态、输入框、设置导航与分区、记忆/工具/安全、审计、命令面板、定时、工作台、弹层/toast、滚动条、减少动效；亮暗对比度保持（亮最低 5.17、暗最低 7.36）；e2e 21/21。
+
 ### 2026-12-25 — Model-written short conversation titles
 
 - The sidebar, topbar and task breadcrumbs now show a model-generated short title for every conversation (including the main one) instead of the fixed “主对话” label / raw first-request text. Titles are stored in `conversation-titles.json` under the clone home, generated asynchronously via the configured Main Agent endpoint after a conversation has a reply (and refreshed every 4 further turns), with first-request fallback on failure or missing model. `src/main-agent/conversation-title.ts` + `companion-server.ts` + `app.js`; unit tests `test/conversation-title.test.ts`.

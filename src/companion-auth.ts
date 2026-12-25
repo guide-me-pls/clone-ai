@@ -164,6 +164,7 @@ export function isUnauthenticatedCompanionPath(method: string, pathname: string)
       || pathname === "/slash-menu.css"
       || pathname === "/workbench.css"
       || pathname === "/redesign.css"
+      || pathname === "/markdown.css"
     )
   ) return true;
   return false;

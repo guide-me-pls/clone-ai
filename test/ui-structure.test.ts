@@ -2179,12 +2179,155 @@ test("richText renders Markdown blockquotes and streaming closes an open code fe
     streamingRichText: (value: string) => string;
   };
   const quoted = helpers.richText("前文\n> 引用一行\n\n结束");
-  assert.match(quoted, /<div class="md-quote">引用一行<\/div>/);
+  // Blockquotes are a semantic <blockquote> block now, not a div row split by <br>.
+  // 引用现在是语义化的 <blockquote> 块，不再是靠 <br> 拆开的 div 行。
+  assert.match(quoted, /<blockquote class="md-quote"><p>引用一行<\/p><\/blockquote>/);
   assert.doesNotMatch(quoted, /&gt; 引用一行/);
   const partial = helpers.streamingRichText("```js\nconst a = 1;");
-  assert.match(partial, /<pre class="md-code">/);
+  assert.match(partial, /<pre class="md-code"><code>const a = 1;<\/code><\/pre>/);
   assert.match(app, /target\.innerHTML = streamingRichText\(reply\);/);
   const css = await read("redesign.css");
   assert.match(css, /\.md-quote\s*\{/);
   assert.match(css, /\.clone-text\.is-streaming::after\s*\{/);
+});
+
+test("richText keeps hard-wrapped list items inside one semantic list item", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const { richText } = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ richText })`) as {
+    richText: (value: string) => string;
+  };
+
+  // Indented and lazy continuation lines belong to the same item; the old
+  // line-by-line pass let them fall out to column zero. 缩进续行与懒惰续行都属于同一
+  // 列表项；旧的逐行渲染会让它们掉到第 0 列。
+  const wrapped = richText("1. 第一项\n   缩进续行\n普通续行\n2. 第二项");
+  assert.equal((wrapped.match(/<li>/g) ?? []).length, 2);
+  assert.match(wrapped, /<ol class="md-list md-list--ordered"><li>第一项 缩进续行 普通续行<\/li><li>第二项<\/li><\/ol>/);
+  assert.doesNotMatch(wrapped, /<br>/);
+  assert.doesNotMatch(wrapped, /md-list-line/);
+
+  // A nested list is parsed from its indentation instead of staying glued to
+  // the parent's text. 嵌套列表按缩进解析，而不是黏在父项正文后面。
+  const nested = richText("- 父项\n  - 子项A\n  - 子项B\n- 兄弟项");
+  assert.match(nested, /<ul class="md-list"><li>父项<ul class="md-list"><li>子项A<\/li><li>子项B<\/li><\/ul><\/li><li>兄弟项<\/li><\/ul>/);
+});
+
+test("richText renders tight and loose ordered lists as ol/li without raw ordinals", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const { richText } = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ richText })`) as {
+    richText: (value: string) => string;
+  };
+
+  // A tight list (no blank line between items) prints no paragraph wrappers.
+  // 紧凑列表（项间没有空行）不输出段落包装。
+  const tight = richText("1. 首项\n2. 次项");
+  assert.match(tight, /^<ol class="md-list md-list--ordered"><li>首项<\/li><li>次项<\/li><\/ol>$/);
+  assert.doesNotMatch(tight, /<p>/);
+
+  // A loose list keeps paragraph wrappers inside each item. 宽松列表在每个列表项内保留段落包装。
+  const loose = richText("1. 首项\n\n2. 次项");
+  assert.match(loose, /^<ol class="md-list md-list--ordered"><li><p>首项<\/p><\/li><li><p>次项<\/p><\/li><\/ol>$/);
+
+  // The ordinal comes from <ol>, never from a bare "2." text node that a narrow
+  // grid column could wrap onto its own line. 序号来自 <ol>，不再来自可能被窄网格列
+  // 挤到独立一行的裸 "2." 文本节点。
+  for (const html of [tight, loose]) {
+    assert.doesNotMatch(html, /md-list-line/);
+    assert.doesNotMatch(html, />\s*[12]\.\s*</);
+  }
+  const starting = richText("3. 第三\n4. 第四");
+  assert.match(starting, /<ol class="md-list md-list--ordered" start="3">/);
+});
+
+test("richText treats a fenced code block as one block with no blank-line storm", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const { richText } = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ richText })`) as {
+    richText: (value: string) => string;
+  };
+
+  // Code, the paragraphs around it and its copy button stay block siblings;
+  // no <br> padding appears between them. 代码块、前后段落与复制按钮都是相邻块，
+  // 它们之间不再出现 <br> 填充。
+  const fenced = richText("前文\n\n```js\nconst a = 1;\n```\n\n后文");
+  assert.match(fenced, /^<p>前文<\/p><div class="md-code-wrap"><button[^>]*data-copy-code>复制<\/button><pre class="md-code"><code>const a = 1;<\/code><\/pre><\/div><p>后文<\/p>$/);
+  assert.doesNotMatch(fenced, /<br>/);
+
+  // An unclosed fence still renders as code, so streaming never flashes backticks.
+  // 未闭合的围栏同样渲染为代码块，流式输出不会闪现原始反引号。
+  const partial = richText("```js\nconst a = 1;");
+  assert.match(partial, /<pre class="md-code"><code>const a = 1;<\/code><\/pre>/);
+  assert.doesNotMatch(partial, /```/);
+});
+
+test("richText escapes raw HTML in paragraphs, list items and quotes", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const { richText } = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ richText })`) as {
+    richText: (value: string) => string;
+  };
+  const html = richText("<img src=x onerror=alert(1)>\n\n- <script>alert(1)</script>\n\n> <b onmouseover=alert(1)>x</b>");
+  assert.doesNotMatch(html, /<img|<script|<b onmouseover/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /<li>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/li>/);
+  assert.match(html, /<blockquote class="md-quote"><p>&lt;b onmouseover=alert\(1\)&gt;x&lt;\/b&gt;<\/p><\/blockquote>/);
+});
+
+test("streamingRichText closes an unfinished bold or inline code span for display", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const { streamingRichText } = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ streamingRichText })`) as {
+    streamingRichText: (value: string) => string;
+  };
+  // A half-arrived bold or code span renders as formatted text instead of raw markers.
+  // 尚未到达完整的粗体或代码段直接显示为已格式化文本，而不是原始标记。
+  assert.match(streamingRichText("结论 **粗体"), /<p>结论 <b>粗体<\/b><\/p>/);
+  assert.match(streamingRichText("参数 `maxResults"), /<code class="md-inline">maxResults<\/code>/);
+  assert.match(streamingRichText("- 项目 **粗体"), /<ul class="md-list"><li>项目 <b>粗体<\/b><\/li><\/ul>/);
+});
+
+test("markdown.css owns one reading layout for the semantic Markdown blocks", async () => {
+  const css = await read("markdown.css");
+  // The stylesheet styles the semantic elements richText emits, not the removed
+  // div rows. 样式表服务于 richText 输出的语义元素，而不是已移除的 div 行。
+  assert.match(css, /--md-measure:\s*760px/);
+  assert.match(css, /\.md-list\s*\{/);
+  assert.match(css, /\.md-list\s*>\s*li::marker\s*\{/);
+  assert.match(css, /\.md-quote\s*\{/);
+  assert.match(css, /--md-code-bg:\s*#f7f8fa/);
+  assert.match(css, /html\[data-theme="dark"\]\s*\{[^}]*--md-code-bg:\s*#12151a/s);
+  assert.match(css, /\.md-code\s*\{[^}]*border-radius:\s*10px/s);
+  assert.match(css, /\.md-code\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.match(css, /\.md-code\s*\{[^}]*font-size:\s*12\.5px/s);
+  assert.match(css, /\.md-code\s*\{[^}]*background:\s*var\(--md-code-bg\)/s);
+  assert.match(css, /\.md-inline\s*\{/);
+  assert.match(css, /\.md-table-wrap\s*\{/);
+  // Only the two interface weights (500/600) are allowed in this file.
+  // 本文件只允许使用两档界面字重（500/600）。
+  const weights = [...css.matchAll(/font-weight:\s*(\d+)/g)].map((match) => Number(match[1]));
+  assert.ok(weights.length > 0, "markdown.css should declare explicit interface weights");
+  const unexpected = [...new Set(weights)].filter((weight) => weight !== 500 && weight !== 600);
+  assert.deepEqual(unexpected, [], `markdown.css uses weights outside 500/600: ${unexpected.join(", ")}`);
 });
