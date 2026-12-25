@@ -58,3 +58,17 @@ test("a real deliverable beside an existence question is still expected", () => 
   assert.ok(paths.includes("REFACTOR_REPORT.md"), "the deliverable stays a file expectation");
   assert.ok(!paths.includes("scripts/ensure_manual_indexes.py"), "the existence question is not a deliverable");
 });
+
+test("a path corrected to another location is not a promised file", () => {
+  const step: PlanStep = {
+    id: "read-only-lookup",
+    title: "只读查看并回答",
+    risk: "read_only",
+    instructions: "Map the Airbus AMM domain implementation and tests in this workspace.",
+    workerBrief: "Read these files in the workspace and produce a concise structured map: - services/airbus_amm_api.py is in api/airbus_amm_api.py; also services/airbus_amm_import.py, airbus_amm_worker.py.",
+    acceptanceCriteria: ["Structured map returned with exact file:line anchors."],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(!paths.includes("services/airbus_amm_api.py"), "the corrected path is not a deliverable");
+  assert.ok(paths.includes("services/airbus_amm_import.py"), "a real file named in the same list stays expected");
+});

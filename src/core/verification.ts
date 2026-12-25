@@ -186,6 +186,11 @@ function isNonDeliverableCandidate(
   const normalized = candidate.replaceAll("\\", "/");
   if (NON_DELIVERABLE_PATH.test(normalized)) return true;
   if (asksWhetherExists(prefix, suffix)) return true;
+  // "X is in Y" corrects a path rather than promising X exists, and "X does
+  // not exist" reports an absence rather than promising the file.
+  // “X is in Y”是在纠正路径，而不是承诺 X 存在；“X does not exist”是在报告缺失，而不是承诺该文件。
+  if (/^\s*(?:is|are)\s+(?:actually\s+|really\s+)?(?:in|at|under|inside|located)\b/i.test(suffix)) return true;
+  if (/^\s*(?:does\s+not|doesn't|do\s+not|don't)\s+exist\b/i.test(suffix)) return true;
   const bare = !candidate.includes("/") && !candidate.includes("\\");
   if (bare && !quoted) {
     if (/^\s*(?:r\d+\b|REVISION\b|v\d+(?:\.\d+)*\b|version\b|版本)/i.test(suffix)) return true;
