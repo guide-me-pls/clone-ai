@@ -13,6 +13,7 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 - `companion-server.ts` reads/serves `/redesign.css` and `companion-auth.ts` whitelists it as a public static asset.
 - New **twin-loop logo** (white + blue infinity with a centre node) replaces the old C-chevron mark and old green favicon: `apps/desktop/icon.svg`, `apps/desktop/src-tauri/icons/icon.icns` + PNG sizes, the inline favicon and the sidebar brand mark use it.
 - Eval: `npm run browser:e2e` 21/21 checks + 10 screenshots pass (contrast-dark lowest 7.36, contrast-light 5.17); UI/desktop/companion tests 146/146; `npm run typecheck` and `npm run lint:tests` pass; full `npm test` 2225/2226 (one pre-existing failure reproduced on base `1b83b60`).
+- Sidebar brand is now the text wordmark only (no logo icon); conversation adopts the Codex-style layout (borderless turn byline, plain assistant reading column, softer user bubble, lighter audit/fork actions); Markdown `>` blockquotes render visually; streaming replies render Markdown incrementally (unclosed code fence closes for display) with a slim caret; e2e colour probes updated to the neutral palette.
 
 ### 2026-12-25 —— 亮色优先的中性桌面 UI 改版
 
@@ -21,6 +22,7 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 - `companion-server.ts` 读取并提供 `/redesign.css`，`companion-auth.ts` 将其加入静态资源白名单。
 - 新 **双环 logo**（白+蓝无限符号，中心节点）替换旧的 C-箭头标记与旧绿色 favicon：`apps/desktop/icon.svg`、`apps/desktop/src-tauri/icons/icon.icns` 及各 PNG 尺寸、页面 favicon 与侧栏品牌标记均已更新。
 - 验证：`npm run browser:e2e` 21/21 检查 + 10 张截图通过（暗色对比度最低 7.36、亮色 5.17）；UI/桌面/companion 测试 146/146；`typecheck` 与 `lint:tests` 通过；全量 `npm test` 2225/2226（唯一失败在基线 `1b83b60` 同样复现）。
+- 侧栏品牌改为纯文字字标（去掉 logo 图标）；对话改为 Codex 风格（无横线署名、助手正文直排、更柔和用户气泡、更轻的审计/分叉操作）；Markdown `>` 引用块可视化；流式回复边到边渲染 Markdown（未闭合代码围栏临时补全）并带细光标；e2e 颜色探针同步到中性调色板。
 
 ### 2026-12-25 — Pre-tool steering barrier, Skydive 2.0 collaboration suite and pixel-only Skydive Pixel benchmark
 

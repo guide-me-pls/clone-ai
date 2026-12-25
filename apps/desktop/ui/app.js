@@ -3738,15 +3738,29 @@ function richText(value) {
     .replace(/^#{1,4}\s+(.+)$/gm, '<div class="md-heading">$1</div>')
     .replace(/^\s*[-*]\s+(.+)$/gm, '<div class="md-list-line"><span aria-hidden="true">•</span><span>$1</span></div>')
     .replace(/^\s*(\d+)[.)]\s+(.+)$/gm, '<div class="md-list-line md-list-line--ordered"><span>$1.</span><span>$2</span></div>')
+    .replace(/^&gt;\s?(.+)$/gm, '<div class="md-quote">$1</div>')
     .replace(/\u0000TABLE(\d+)\u0000/g, (match, index) => markdownTableMarkup(extracted.tables[Number(index)] ?? { alignments: [], header: [], rows: [] }))
     .replace(/\n/g, "<br>")
     // A block element already starts a new line, so a <br> next to it only adds an
     // empty line: list items used to render double-spaced with the marker far from
     // its text. 块级元素本身就会换行，紧邻的 <br> 只会多出一整行——列表项因此被拉开双倍行距，
     // 圆点离正文很远。
-    .replace(/<br>(?=<div class="md-(?:heading|list-line|table-wrap))/g, "")
+    .replace(/<br>(?=<div class="md-(?:heading|list-line|table-wrap|quote))/g, "")
     .replace(/(<\/div>)<br>/g, "$1")
     .replace(/\u0000BLOCK(\d+)\u0000/g, (match, index) => blocks[Number(index)] ?? "");
+}
+/**
+ * Streaming replies arrive a few tokens at a time. Render the partial text with
+ * the same safe Markdown pass as the finished reply so bullets, bold text and
+ * code blocks never flash as raw markup; an open fenced block is closed just
+ * for display until its closing fence arrives.
+ * 流式回复每次只到几个 token。用与完成回复相同的安全 Markdown 渲染处理半成品，这样列表、
+ * 粗体与代码块不会先以原始标记闪现；未闭合的围栏块仅在显示时临时补齐，等真正的闭合围栏到达。
+ */
+function streamingRichText(value) {
+  const text = String(value ?? "");
+  const fences = (text.match(/^```/gm) ?? []).length;
+  return richText(fences % 2 === 1 ? `${text}\n\`\`\`` : text);
 }
 function messageMarkup(message) {
   const clone = message.role === "clone";
@@ -5349,7 +5363,7 @@ async function createSession(query) { const button = $("submit"); button.disable
   const flushReplyFrame = () => {
     replyFrame = null;
     const follow = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= SCROLL_BOTTOM_THRESHOLD;
-    target.textContent = reply;
+    target.innerHTML = streamingRichText(reply);
     if (follow) viewport.scrollTop = viewport.scrollHeight;
     else updateScrollBottom();
   };
@@ -5489,10 +5503,11 @@ async function createSession(query) { const button = $("submit"); button.disable
     if (!result && stoppedByOwner) throw Object.assign(new Error("stopped"), { name: "AbortError" });
     cancelReplyFrame();
     state.drafts.delete(state.selectedId);
-    // Re-render the finished reply so links and code blocks are formatted; the
-    // streaming view stays plain text because partial markdown renders wrong.
-    // 回复完成后重新渲染，让链接与代码块获得格式；流式过程保持纯文本，因为不完整的
-    // Markdown 会渲染错乱。
+    // Render the finished reply once more so the final Markdown (including any
+    // fence or table completed by the last tokens) is exact; partial frames use
+    // the same safe pass through streamingRichText.
+    // 回复完成后用最终文本再渲染一次，确保最后 token 补齐的围栏或表格精确成形；流式帧
+    // 已通过 streamingRichText 走同一套安全渲染。
     const firstRun = result.newRuns?.[0];
     revealResponse();
     target.classList.remove("is-streaming");

@@ -2163,3 +2163,25 @@ test("the conversation outline toggle fits the reading column's gutter", async (
   assert.match(css, /\.workspace \{ container-type: inline-size; \}/);
   assert.match(css, /@container \(max-width: 884px\) \{\s*body:has\(#conversation-outline-toggle:not\(\[hidden\]\)\) \.log-basis-open \{ margin-right: 44px; \}/);
 });
+
+test("richText renders Markdown blockquotes and streaming closes an open code fence", async () => {
+  const app = await read("app.js");
+  const start = app.indexOf("function mdInline(");
+  const end = app.indexOf("function messageMarkup(", start);
+  assert.ok(start >= 0 && end > start, "richText helpers must sit before messageMarkup");
+  const escapeLine = app.match(/^const escape = .*$/m)?.[0];
+  assert.ok(escapeLine, "richText escapes through the shared helper");
+  const helpers = runInNewContext(`${escapeLine}\n${app.slice(start, end)}; ({ richText, streamingRichText })`) as {
+    richText: (value: string) => string;
+    streamingRichText: (value: string) => string;
+  };
+  const quoted = helpers.richText("前文\n> 引用一行\n\n结束");
+  assert.match(quoted, /<div class="md-quote">引用一行<\/div>/);
+  assert.doesNotMatch(quoted, /&gt; 引用一行/);
+  const partial = helpers.streamingRichText("```js\nconst a = 1;");
+  assert.match(partial, /<pre class="md-code">/);
+  assert.match(app, /target\.innerHTML = streamingRichText\(reply\);/);
+  const css = await read("redesign.css");
+  assert.match(css, /\.md-quote\s*\{/);
+  assert.match(css, /\.clone-text\.is-streaming::after\s*\{/);
+});
