@@ -6,6 +6,22 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-25 — Long-horizon harness fixes from the doc_translate refactor replay
+
+- `search_text` / `find_files` now refuse paths outside the process workspace boundary (`restrictProcessWorkspace`), closing a leak where the agent-tools server only knew home-relative protected roots.
+- Verification no longer reads "whether X exists" / "是否存在" / "if any" as a promise that the file exists, so read-only inventory steps are not failed for asking.
+- The Main Agent's no-progress stop now makes one final no-tools model call and returns the model's report (`finalAnswerOnNoProgress`) instead of a 0-byte failed turn; Workers keep the strict failure.
+- `DEFAULT_WORK_ORDER_MAX_DURATION_MS` rises from 30 minutes to 2 hours (still overridable via `CLONE_AI_WORK_ORDER_MAX_DURATION_MS`).
+- Recorded the doc_translate manual-runtime refactor replay case (attempt 2: 1 h 52 min, 80.9M tokens, 13 files, 0-byte reply) under `.clone-ai/benchmark/doc-translate-refactor-replay-20261225/`; new tests `test/search-files-boundary.test.ts`, `test/verification-existence-question.test.ts`.
+
+### 2026-12-25 —— doc_translate 重构回放暴露的长任务 harness 修复
+
+- `search_text` / `find_files` 现在拒绝进程工作区边界（`restrictProcessWorkspace`）之外的路径，补上 agent-tools 服务器只认识家目录受保护根导致的越界。
+- 验证器不再把 "whether X exists" / "是否存在" / "if any" 读成文件承诺，只读盘点步骤不会因为询问文件是否存在而被判失败。
+- 主 Agent 的无进展停止现在会做一次不带工具的最终模型调用并返回汇报（`finalAnswerOnNoProgress`），不再以 0 字节失败回合结束；Worker 保持严格失败。
+- `DEFAULT_WORK_ORDER_MAX_DURATION_MS` 从 30 分钟提高到 2 小时（仍可用 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 覆盖）。
+- 记录 doc_translate manual-runtime 重构回放 case（第 2 次：1 小时 52 分、80.9M tokens、13 个文件、0 字节回复）到 `.clone-ai/benchmark/doc-translate-refactor-replay-20261225/`；新增测试 `test/search-files-boundary.test.ts`、`test/verification-existence-question.test.ts`。
+
 ### 2026-12-25 — Conversation Markdown rewrite and all-screen UI polish
 
 - `richText` now parses Markdown into semantic blocks (`<p>`, `<ul>/<ol><li>`, `<h1..h4>`, `<blockquote>`, `<pre>`), keeps wrapped list continuations inside their item, renders tight/loose lists cleanly, escapes all raw text, and supports bold wrapping inline code; `streamingRichText` uses the same renderer with an auto-closed open fence. New `apps/desktop/ui/markdown.css` (linked last; served through companion-server/auth) owns reading typography: paragraphs, hanging-indent lists with outside markers, headings, blockquotes, code blocks, tables, dark theme. Fixes owner-reported code-block blank gaps, ordered-list number/dot wrap and misaligned continuations.

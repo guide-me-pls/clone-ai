@@ -43,3 +43,17 @@ completion can be compared.
 `grade --control before` 复现原失败，`grade --control known` 验证历史补丁。普通 `grade`
 将允许范围内的改动重放到干净父版本，使用 macOS Seatbelt 断网评分。每题通过需要真实 Python
 源码改动和全部验收测试通过。私有题面、项目源码及评分证据保存在本机忽略目录。
+
+## Long-horizon refactor replay: doc_translate manual-runtime (2026-12-25)
+
+A private `doc_translate` refactor (baseline `7c5f062`, reference `62a8f6b`:
+395 files, +17,325 / −9,820 lines, AC-1…AC-14) replayed as one Clone AI turn
+with `deepseek/deepseek-v4.1-flash` effort `max`. The case definition
+(`spec.json`, `TASK_SPEC.md`, `TASK_PROMPT.md`), the isolated launcher
+(`run/server.mjs`, `run/send.mjs`) and the attempt measurements live in the
+ignored local dataset
+`.clone-ai/benchmark/doc-translate-refactor-replay-20261225/`. Attempt 2
+(before the 2026-12-25 harness fixes) ran 1 h 52 min, spent 80.9M tokens,
+produced 13 files and ended with a 0-byte reply after three Worker runs were
+cancelled at the 30-minute WorkOrder ceiling. Attempt 3 (after the fixes, with
+the 2-hour ceiling) is recorded there as well.

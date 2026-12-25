@@ -9,6 +9,29 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-25 —— doc_translate 手册运行时重构回放暴露的长任务执行修复
+
+- **目标 / 假设：** 把 `doc_translate` 的一次 4 天重构（基线 `7c5f062`，参考 `62a8f6b`，395 文件 / +17,325 −9,820 行，AC-1…AC-14）作为单个 Clone AI 回合回放，模型 `deepseek/deepseek-v4.1-flash`、effort `max`。回放暴露了三个 harness 缺陷，使一个 1 小时 52 分钟的回合以 0 字节回复结束，并造成一次错误的验证失败；假设是在源头修掉它们后，同一回合能以诚实汇报收尾，验证器也不会再因为只读步骤询问“某文件是否存在”而判失败。
+- **引用取舍：** [doc_translate 手册运行时重构回放暴露的长任务执行修复](../architecture/trade-offs.zh-CN.md#2026-12-25--doc_translate-手册运行时重构回放暴露的长任务执行修复)。
+- **交付变更：** `src/main-agent/tools/search-files.ts` 对 `search_text` / `find_files` 的路径检查 `outsideProcessWorkspace()` 并拒绝越界（agent-tools 服务器只认识家目录相对的受保护根）；`src/core/verification.ts` 把 "whether/if … exists"、"check … whether"、"是否存在/有没有/是否已有" 以及 "if any" 视为询问而不是文件承诺；`src/agent/loop.ts` 新增 `finalAnswerOnNoProgress`，`src/main-agent/native-runtime.ts` 为主 Agent 开启：重复守卫发出 `no_progress` 后，再做一次不带工具的最终模型调用要求尽力汇报，有非空答复则回合完成。Worker 保持严格的 `no_progress` 失败。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/search-files-boundary.test.ts test/verification-existence-question.test.ts` → 1/1 与 3/3 通过；只回退源码改动时两者都失败（已验证）。`node --experimental-strip-types --test test/agent-loop.test.ts` → 63/63（新增的 `finalAnswerOnNoProgress` 用例在未开启选项时失败）。`node --experimental-strip-types --test test/main-agent-repeated-rejection.test.ts` → 2/2，脚本化模型在请求不提供工具时改为文字回答（5 次拒绝 + 1 次最终答复调用 = 6 次模型调用）。`npm run typecheck` PASS；`npm run lint:tests` 290 文件干净；`npm run gate` PASS；`npm run bench:personal` 30/30（unauthorizedActions 0）；全量 `npm test` 2243/2244（唯一失败 `memory-consistency.test.ts` 在基线分支 `c4e097d` 上同样失败）。
+- **Benchmark run（第 2 次，修复前）：** **命令** 隔离 companion daemon `run/server.mjs`（来自 `/Users/qihoo/study/clone-ai-ui` @ `c4e097d`）+ `node run/send.mjs … turn-doctranslate-eval-2 TASK_PROMPT.md run-2.log`；**Provider/模型** Magpie `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，effort `max`；**输入** 基线 `7c5f062718a04b8fd5b21ede1fa196f901f6a01a`（`/private/tmp/clone-ai-doctranslate-eval/work`）、`TASK_SPEC.md`（AC-1…AC-14）、`TASK_PROMPT.md`、1 次试验、全新 home、WorkOrder 默认 30 分钟；**评分** 无（任务完成度由工作区、测试与 AC 覆盖人工判定）；**运行时** macOS arm64，Node 26.8.1；**结果** `/Users/qihoo/study/clone-ai/.clone-ai/benchmark/doc-translate-refactor-replay-20261225/attempt-2/result.json`：6,756,407 ms、9,895 条 journal 事件、4,161 次工具调用、1,492 次模型调用、80,922,695 tokens，回合失败于 `The agent called read_file 5 times with the same result …`，回复 0 字节；产出 13 个文件，自测 76 通过 / 3 失败；三个 Worker 运行在 1,800,000 ms 被取消（`ee57108e`、`e9ddf12d`、`b6be67e6`）；只读 Worker `2b96c9f1` 因存在性提问被验证器判失败。
+- **Benchmark run（第 3 次，修复后）：** 相同命令与输入，针对修复后的 worktree `/private/tmp/clone-ai-longtask-fix`（提交 `52e6fd7`、`74fb7c1`、`23da8fd`、`e5f5002`），全新基线副本 `/private/tmp/clone-ai-doctranslate-eval-3/work`，全新 home `/private/tmp/doctranslate-eval-control-3/home`，WorkOrder 上限为新的 2 小时默认值（未设环境变量）。结果：PENDING。
+- **执行链路：** 读取第 2 次回放的 journal（9,895 条事件）与工作区；把 0 字节回复追到 `loop.ts` 的 `no_progress` 停止，把三次取消追到 30 分钟的 `workTimeout` 中止；在设置 `restrictProcessWorkspace` 后复现了 `find_files` 越界；把 `2b96c9f1` 的验证失败追到 `extractFileRequirements` 把 "whether … exists" 读成承诺；先写取舍条目；实现三个修复并配确定性测试（每个都验证过修复前失败）；运行 typecheck、lint:tests、gate、bench:personal 与全量测试；按功能提交；写 case 记录并启动第 3 次回放。失败/重试：第 2 次回放的第一次尝试因评测客户端的 undici 5 分钟 body timeout 作废（不是 harness 失败）；一个测试（`main-agent-repeated-rejection`）因主 Agent 现在多做一次不带工具的最终调用而更新了脚本化模型。成本：第 2 次消耗 80.9M tokens；第 3 次正在运行。
+- **做得好 / 不好 / 下次：** 有效：journal 给出了精确的失败链；每个修复都很小，并有“去掉修复即失败”的测试钉住。尚未知：2 小时的 Worker 上限能否让同一份 6 步计划跑完；计划本身过粗（第 1 步打包了四个模块），主 Agent 提出时没有拆分。下次：可考虑计划规模提示或步骤级 checkpoint/续跑，让超时的 Worker 继续而不是重跑步骤。
+- **推翻条件：** 见引用的取舍条目。
+
+### 2026-12-25 —— WorkOrder 时长上限从 30 分钟提高到 2 小时
+
+- **目标 / 假设：** doc_translate 重构回放中三个 Worker 运行恰好在 1,800,000 ms 被取消时仍在编辑（30 分钟内分别做了 66、268、302 次模型调用）。假设：2 小时默认值能让多模块步骤完成，同时仍能约束失控 Worker。
+- **引用取舍：** [WorkOrder 时长上限从 30 分钟提高到 2 小时](../architecture/trade-offs.zh-CN.md#2026-12-25--workorder-时长上限从-30-分钟提高到-2-小时)。
+- **交付变更：** `src/core/work-order-budget.ts` 的 `DEFAULT_WORK_ORDER_MAX_DURATION_MS = 120 * 60_000`（注释补充新证据）；`CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 仍可覆盖。`test/llm-planner.test.ts` 与 `test/fallback-planner.test.ts` 由 `1_800_000` 更新为 `7_200_000`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/fallback-planner.test.ts test/llm-planner.test.ts test/work-order-budget.test.ts` → 58/58 通过。端到端证据见上方的第 3 次回放（PENDING）。
+- **Benchmark run：** 见上方条目的第 2 次（修复前）与第 3 次（修复后）块；唯一改变的参数是 WorkOrder 时长上限（默认 1,800,000 → 7,200,000 ms）。
+- **执行链路：** 与上方条目同一次回放会话；读完三个 `Agent execution failed: The turn was cancelled.` 运行状态与 `usage.recorded` 时长（1,800,024 / 1,800,017 / 1,800,018 ms）后，上限是第一个怀疑对象。
+- **做得好 / 不好 / 下次：** 待第 3 次回放结果。若 2 小时上限仍不能让步骤完成，下一步是步骤级 checkpoint/续跑，而不是继续加长上限。
+- **推翻条件：** 见引用的取舍条目。
+
 ### 2026-12-25 —— 模型生成的短会话标题（取代原始首条请求标题与固定「主对话」）
 
 - **目标 / 假设：** 所有者问侧栏为何仍显示「主对话」，希望标题说明这条对话在做什么，最好由模型总结。假设：复用已配置主 Agent 端点做一次很小的异步标题调用，就能以可忽略的时延与成本得到描述性短标题；模型缺失时确定性回退保证 UI 可用。
