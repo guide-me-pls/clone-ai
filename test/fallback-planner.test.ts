@@ -202,7 +202,7 @@ test("a one-line modelling request goes to a worker, not a written answer", () =
  */
 const EXTERNAL_ROSTER = new Set(["worker", "external-operator"]);
 const READ_ONLY_STEP_INSTRUCTIONS = "\n\nThis is a read-only step: read only what the request needs, answer from that evidence, and do not write or modify any file.";
-const WORK_ORDER_BUDGET = { maxDurationMs: 1_800_000, maxAttempts: 2 };
+const WORK_ORDER_BUDGET = { maxDurationMs: 7_200_000, maxAttempts: 2 };
 const REQUEST_INPUT = { name: "request", description: "The owner's request and bounded plan-step instructions.", required: true };
 
 test("a direct request is one direct step, field by field", () => {
