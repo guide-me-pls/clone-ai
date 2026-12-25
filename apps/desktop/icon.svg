@@ -1,18 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="clone-ai">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Clone AI">
   <defs>
-    <linearGradient id="surface" x1="70" y1="58" x2="438" y2="456" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#172538"/>
-      <stop offset="1" stop-color="#0A111B"/>
+    <linearGradient id="bg" x1="56" y1="40" x2="456" y2="472" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#161E2E"/>
+      <stop offset="1" stop-color="#0A101C"/>
     </linearGradient>
-    <linearGradient id="signal" x1="142" y1="130" x2="366" y2="384" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#67E8F9"/>
-      <stop offset="1" stop-color="#A78BFA"/>
+    <linearGradient id="blue" x1="256" y1="168" x2="452" y2="344" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7DD3FC"/>
+      <stop offset="0.55" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#2563EB"/>
     </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.38" r="0.7">
+      <stop stop-color="#3B82F6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#surface)"/>
-  <rect x="55" y="55" width="402" height="402" rx="82" fill="none" stroke="#2B415B" stroke-width="4"/>
-  <path d="M349 150C323 124 290 111 255 111C177 111 114 175 114 256C114 337 177 401 255 401C292 401 325 387 349 362" fill="none" stroke="url(#signal)" stroke-linecap="round" stroke-width="42"/>
-  <path d="M278 178L340 256L278 334" fill="none" stroke="#E8FBFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="25"/>
-  <circle cx="156" cy="156" r="8" fill="#67E8F9"/>
-  <circle cx="156" cy="356" r="8" fill="#A78BFA"/>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
+  <rect x="10" y="10" width="492" height="492" rx="108" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4"/>
+  <path d="M256 256 C 236 218 210 186 174 174 C 132 160 94 180 82 220 C 68 266 96 316 142 326 C 186 336 230 308 256 256" fill="none" stroke="#F8FAFC" stroke-width="38" stroke-linecap="round"/>
+  <path d="M256 256 C 276 218 302 186 338 174 C 380 160 418 180 430 220 C 444 266 416 316 370 326 C 326 336 282 308 256 256" fill="none" stroke="url(#blue)" stroke-width="38" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="17" fill="#F8FAFC"/>
 </svg>
