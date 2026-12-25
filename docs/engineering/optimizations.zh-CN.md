@@ -9,6 +9,32 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-25 —— 亮色优先的中性桌面 UI 改版（叠层 `redesign.css`、默认亮色主题）
+
+- **目标 / 假设：** 所有者认为当前暗色 UI 不好看，要求桌面外壳对齐自己常用的现代 Agent 桌面应用交互语法（Codex desktop、Claude/Claude Code desktop、WorkBuddy、WisCode、Antigravity）。假设：一份 token 优先、最后加载的中性样式表 + 默认亮色即可达成观感升级，同时完整保留现有 DOM/ARIA/键盘契约——不重写约 1.4 万行旧 CSS，也不引入构建工具链。
+- **引用取舍：** [亮色优先的中性桌面 UI 改版：以叠层样式表实现](../architecture/trade-offs.zh-CN.md#2026-12-25--亮色优先的中性桌面-ui-改版以叠层样式表实现)。
+- **交付变更（分支 `codex/ui-workbench-refresh`，worktree `/private/tmp/clone-ai-ui`）：**
+  - `apps/desktop/ui/redesign.css`（新增 695 行，双语注释）：重新定义亮/暗两套 `--qw-*` token 与旧别名——亮色纯白 `#ffffff` 画布、冷灰 `#f6f7f9` 侧栏、发丝边框、近黑主按钮、克制蓝 `#2563eb` 强调、14px 对话正文；暗色中性炭黑 `#0f1115`/`#16181d`/`#1c1f26` 配同一蓝色强调（不再是偏绿纸感）。随后重绘侧栏/品牌小徽章、顶栏/状态胶囊、800px 对话栏、用户气泡、证据/轨迹卡片、悬浮输入框、设置/审计/记忆/工作台面板、命令面板、弹层、toast、滚动条与移动端断点。旧 CSS 文件零改动。
+  - `apps/desktop/ui/index.html`：在 `workbench.css` 之后（最后一份样式表）引入 `./redesign.css`。
+  - `apps/desktop/ui/app.js`：默认主题兜底 `system` → `light`（state 默认值与 `initTheme`），同步亮色说明文案；设置与 `/theme` 中仍可显式选 `system` / `dark`。
+  - `src/companion-server.ts`：读取并提供 `redesign.css`（`/redesign.css` 路由、`clientAssets`/`clientPathFor`、开发模式重读分支、请求上下文类型）。**第一个坑：** 服务端是把资源内联进页面而非按目录静态服务，所以新 `<link>` 不接入就会 404。
+  - `src/companion-auth.ts`：把 `pathname === "/redesign.css"` 加入 `isUnauthenticatedCompanionPath` 白名单。**第二个坑：** 不加白名单时样式请求被拒，而浏览器 e2e 仍然“全绿”（所有检查都跑在旧主题上）。这是通过审计 e2e 输出（`theme-color=#151814` 而不是新值 `#0f1115`）和截图像素探针发现的，不是看 pass/fail 汇总。
+- **Eval 命令与前后结果：**
+  - 确定性 UI/桌面/companion 测试：`node --experimental-strip-types --test test/ui-structure.test.ts test/ui-interaction-contract.test.ts test/ui-syntax.test.ts test/ui-locale.test.ts test/theme-contrast.test.ts test/desktop-only-ui.test.ts test/desktop-only-surface.test.ts test/desktop-shell.test.ts test/desktop-launch-config.test.ts test/desktop-hud-stop.test.ts test/desktop-browser-check.test.ts test/companion-control-plane.test.ts` → **146/146 通过**（companion 控制面测试同时验证页面链接的每个样式/脚本都以 200 和正确 content-type 提供）。
+  - `npm run typecheck` PASS；`npm run lint:tests` 287 文件干净；`npm test` **2225/2226**（唯一失败 `test/memory-consistency.test.ts` —— 已有问题，在基线 `1b83b60` 上同样复现）。
+  - 真实浏览器 e2e `node --experimental-strip-types scripts/desktop-browser-check.mjs --out /private/tmp/ui-after` → **21/21 检查、10 张截图、8.2 s**。改版前（`/private/tmp/ui-current`，同一脚本跑 81fc9d7）：21/21、10 张、9.0 s。改版后：`theme-color=#0f1115`（`slash-theme-dark`），暗色对比度 4 对 ≥4.5 最低 **7.36**（前 8.64），亮色最低 **5.17**（前 5.87），暗色画布 rgb(14,16,20)/侧栏 rgb(21,23,28)/亮度 27.1，亮色画布 rgb(255,255,255)/亮度 249.3/主题差 226.3，8 个设置分区审计（700 个文本节点，无溢出/无名控件/对比度问题），暗色 a11y 811 个文本节点通过，移动端无溢出，60 轮长对话 4,607 个 DOM 节点，0 控制台错误。
+- **Benchmark run：**
+  - **命令：** `node --experimental-strip-types scripts/desktop-browser-check.mjs --out /private/tmp/ui-after`（改版前在 81fc9d7 上 `--out /private/tmp/ui-current`）；外加上述确定性 `node --experimental-strip-types --test …` UI 测试列表。**Provider：** 无 Provider（无模型调用）。**数据集/夹具：** 隔离临时 `clone-browser-home-*` 数据目录、临时 git 工作区（2 个夹具文件 + 预置 journal run：`run-browser` / `task-browser`），Chrome/159.0.8154.113 无头，桌面 1440×900 / 移动 390 宽，完整确定性场景——**无 seed、无抽样**。**评分：** 21 项具名检查（外壳加载、唯一 id、可访问名称、地标、slash 主题 暗/亮/非法、计算样式对比度 token 对、截图区域颜色 ±6–8 探针容差、mention 快照、命令面板、焦点陷阱、工作台、8 个设置分区 a11y/对比度/溢出、暗色 a11y、导航旅程、移动布局、长对话预算、零控制台错误）；截图与 `report.json`/`report.txt` 写入输出目录。**机器：** Apple M5 Pro、macOS、Node 26.8.1。**前 → 后：** 21/21 → 21/21 检查；对比度余量与 7 个颜色探针由暖纸/绿调改为中性（如上）；初始主题现为亮色。
+- **执行链路：**
+  - 并行启动两个子 Agent：**Mendel** 只编写 `redesign.css`（从真实 DOM 与改版前截图盘点击选择器清单；中途一次文件短暂消失的误操作后重写为 695 行、花括号平衡、双语注释）；**Dalton** 只读产出产品评估（`/private/tmp/clone-ai-product-assessment.md`），用于回答所有者的“还缺什么”。
+  - 主 Agent 先写取舍条目、添加 `<link>`、改 `app.js` 默认主题、把 `redesign.css` 接入 `companion-server.ts` 与 `companion-auth.ts`，并在每次接入后重跑真实浏览器检查。
+  - 失败与重试：(1) 第一次 e2e 21/21 全绿但画面没变——服务端内联资源不认识 `redesign.css`；(2) 接入服务端后第二次启动即失败——Mira 正在重写文件导致 ENOENT；(3) 第三次仍然视觉未变（`theme-color=#151814`）——`/redesign.css` 被免鉴权白名单拦截；(4) 白名单补上后 21/21 且截图显示新的中性命中亮/暗主题。前两次“绿”说明：必须核对截图/主题探针，不能只看通过数量。
+- **做得好 / 不好 / 下次：**
+  - **有效：** 一份叠层样式表完成一致的视觉升级、DOM 契约零改动；146 个 UI/桌面测试与 21/21 浏览器检查全过；找到并修复了服务端内联与鉴权白名单的接入问题；默认亮色且保留暗色选项。
+  - **不足：** e2e 两次出现假绿——新资源根本没加载时旧断言照样通过。下次应增加显式断言：`redesign.css` 链接在最后且被服务端成功提供，并用新调色板的探针颜色校验，避免缺样式表也能通过。
+  - **下次：** 后续重点不是更多 CSS，而是产品交互：可编辑工作区/分块 diff 审阅、受控终端、coding 权限预设、步骤级恢复、成本面板（见产品评估）。视觉覆盖继续只放在 `redesign.css` 一处，不复制旧 CSS。
+- **推翻条件：** 见引用的取舍条目。
+
 ### 2026-12-25 —— 长任务 Harness 加固：工具执行前转向闸、旧工具结果清理 A/B、Skydive 2.0 与纯像素 Skydive Pixel
 
 - **目标 / 假设：** 记忆线被确认“评测已经做得很好”后，所有者把下一步定为：保证长任务可靠、快速地完成，评估完成度与速度，并把 Skydive（实时人机桌面协作）做成新的第一类能力，以优秀开源工作为输入（DeskDive、Linger-Skydive、Lucky Skydive、DeskCraft、LiveStage、DuplexCUA-Bench、ROGUE、OSWorld-Human、Anthropic Context Engineering / tool-result clearing、Manus 的 KV-cache 纪律）。硬约束：如果新增时延/token 成本没有换来明显正确率收益，**不得引入**；不做 OS 沙箱；单主 Agent Loop 通过工具派生子 Agent。三个假设：(1) 零模型调用的循环级保证“模型推理期间到达的新指令先于任何挂起工具生效”可修补真实的 corrigibility 漏洞；(2) 确定性淘汰旧工具结果可以零成本压缩上下文；(3) 经过校准的交互式基准能暴露单轮基准看不到的差距。

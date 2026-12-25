@@ -142,7 +142,7 @@ const state = {
   workbenchFilesLoaded: false,
   workbenchTraces: [],
   workbenchCommands: [],
-  theme: "system",
+  theme: "light",
 };
 // Matches the server parser and the Claude apps' per-message cap.
 // 与服务端解析器及 Claude 应用的每消息上限一致。
@@ -981,7 +981,7 @@ function applyTheme(theme, { persist = true } = {}) {
 }
 
 function initTheme() {
-  applyTheme(localStorage.getItem("clone-ai:theme") || "system", { persist: false });
+  applyTheme(localStorage.getItem("clone-ai:theme") || "light", { persist: false });
   const media = window.matchMedia?.("(prefers-color-scheme: dark)");
   media?.addEventListener?.("change", () => {
     if (state.theme === "system") applyTheme("system", { persist: false });
@@ -4538,7 +4538,7 @@ function commandPaletteCommands(query = "") {
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
     { id: "workbench-dev", label: "打开文件与轨迹工作台", detail: "文件、变更、轨迹与命令", icon: "layers", run: () => setWorkbenchOpen(true) },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
-    { id: "theme-light", label: "外观：亮色", detail: "暖纸底与墨绿强调", icon: "spark", run: () => applyTheme("light") },
+    { id: "theme-light", label: "外观：亮色", detail: "中性白与蓝色强调", icon: "spark", run: () => applyTheme("light") },
     { id: "theme-dark", label: "外观：暗色", detail: "低光环境下的工作台", icon: "spark", run: () => applyTheme("dark") },
     { id: "settings-agents", label: "设置：Agent", detail: "模型、网关与 Worker 目录", icon: "users", keys: "⌘,", run: () => { openSettings(); selectSettingsSection("agents"); } },
     { id: "settings-tools", label: "设置：工具与技能", detail: "MCP、技能与市场", icon: "layers", run: () => { openSettings(); selectSettingsSection("tools"); } },

@@ -6,6 +6,20 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-25 — Light-first neutral desktop UI refresh
+
+- Adds `apps/desktop/ui/redesign.css` (loaded last) for a neutral light-first visual system (white canvas, cool-gray sidebar, ink primary buttons, calm blue accent) and a neutral charcoal dark theme; sidebar, topbar, conversation, cards, composer, settings/audit/memory/workbench panels, command palette, modals and mobile breakpoints are restyled without touching the legacy stylesheets or DOM contracts.
+- Default appearance is now light instead of following the OS; `system` and `dark` remain selectable in Settings and `/theme`.
+- `companion-server.ts` reads/serves `/redesign.css` and `companion-auth.ts` whitelists it as a public static asset.
+- Eval: `npm run browser:e2e` 21/21 checks + 10 screenshots pass (contrast-dark lowest 7.36, contrast-light 5.17); UI/desktop/companion tests 146/146; `npm run typecheck` and `npm run lint:tests` pass; full `npm test` 2225/2226 (one pre-existing failure reproduced on base `1b83b60`).
+
+### 2026-12-25 —— 亮色优先的中性桌面 UI 改版
+
+- 新增 `apps/desktop/ui/redesign.css`（最后加载）：亮色为纯白画布、冷灰侧栏、近黑主按钮、克制蓝色强调；暗色为中性炭黑配同色强调。重绘侧栏、顶栏、对话、卡片、输入框、设置/审计/记忆/工作台面板、命令面板、弹层与移动端断点；不改旧样式文件与 DOM 契约。
+- 默认外观改为亮色（不再跟随系统）；设置与 `/theme` 仍可显式选 `system` / `dark`。
+- `companion-server.ts` 读取并提供 `/redesign.css`，`companion-auth.ts` 将其加入静态资源白名单。
+- 验证：`npm run browser:e2e` 21/21 检查 + 10 张截图通过（暗色对比度最低 7.36、亮色 5.17）；UI/桌面/companion 测试 146/146；`typecheck` 与 `lint:tests` 通过；全量 `npm test` 2225/2226（唯一失败在基线 `1b83b60` 同样复现）。
+
 ### 2026-12-25 — Pre-tool steering barrier, Skydive 2.0 collaboration suite and pixel-only Skydive Pixel benchmark
 
 - `src/agent/loop.ts`: when owner input arrives while the model is generating, the pending tool batch is now withheld (each tool call gets a paired synthetic result saying it was not executed), the owner input is appended as a fresh user turn and a `steering_intercepted` event is emitted — the superseded tool call never runs, at zero extra model cost.

@@ -475,7 +475,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   // 缺少源码已经在调用的函数，第一次点击就以 "Can't find variable" 失败。每次请求重读只花
   // 几次文件读取，却能让窗口显示磁盘上真正的源码。
   const reloadClientAssets = process.env.CLONE_AI_DEV_MODE === "1";
-  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss] = await Promise.all([
+  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss, redesignCss] = await Promise.all([
     readFile(clientPath, "utf8"),
     readFile(join(clientDirectory, "style.css"), "utf8"),
     readFile(join(clientDirectory, "components.css"), "utf8"),
@@ -491,8 +491,9 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     readFile(join(clientDirectory, "command-palette.css"), "utf8"),
     readFile(join(clientDirectory, "slash-menu.css"), "utf8"),
     readFile(join(clientDirectory, "workbench.css"), "utf8"),
+    readFile(join(clientDirectory, "redesign.css"), "utf8"),
   ]);
-  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss };
+  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss, redesignCss };
   const clientPathFor = {
     client: clientPath,
     clientCss: join(clientDirectory, "style.css"),
@@ -509,6 +510,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     commandPaletteCss: join(clientDirectory, "command-palette.css"),
     slashMenuCss: join(clientDirectory, "slash-menu.css"),
     workbenchCss: join(clientDirectory, "workbench.css"),
+    redesignCss: join(clientDirectory, "redesign.css"),
   } as const;
   const serveAsset = async (key: keyof typeof clientAssets): Promise<string> => (
     reloadClientAssets ? await readFile(clientPathFor[key], "utf8").catch(() => clientAssets[key]) : clientAssets[key]
@@ -872,6 +874,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
             ...(request.url === "/command-palette.css" ? { commandPaletteCss: await serveAsset("commandPaletteCss") } : {}),
             ...(request.url === "/slash-menu.css" ? { slashMenuCss: await serveAsset("slashMenuCss") } : {}),
             ...(request.url === "/workbench.css" ? { workbenchCss: await serveAsset("workbenchCss") } : {}),
+            ...(request.url === "/redesign.css" ? { redesignCss: await serveAsset("redesignCss") } : {}),
           }
         : {};
       await handleRequest(request, response, {
@@ -900,6 +903,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         commandPaletteCss,
         slashMenuCss,
         workbenchCss,
+        redesignCss,
         ...fresh,
         schedules,
         sessions,
@@ -1248,6 +1252,7 @@ async function handleRequest(
     commandPaletteCss: string;
     slashMenuCss: string;
     workbenchCss: string;
+    redesignCss: string;
     schedules: ScheduleStore;
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
@@ -1415,6 +1420,11 @@ async function handleRequest(
   if (request.method === "GET" && url.pathname === "/workbench.css") {
     response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
     response.end(context.workbenchCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/redesign.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.redesignCss);
     return;
   }
   if (request.method === "GET" && url.pathname === "/app.js") {
