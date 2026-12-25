@@ -6,6 +6,11 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-25 — Model-written short conversation titles
+
+- The sidebar, topbar and task breadcrumbs now show a model-generated short title for every conversation (including the main one) instead of the fixed “主对话” label / raw first-request text. Titles are stored in `conversation-titles.json` under the clone home, generated asynchronously via the configured Main Agent endpoint after a conversation has a reply (and refreshed every 4 further turns), with first-request fallback on failure or missing model. `src/main-agent/conversation-title.ts` + `companion-server.ts` + `app.js`; unit tests `test/conversation-title.test.ts`.
+- 侧栏、顶栏与任务面包屑现在为每条对话（包括主对话）显示模型生成的短标题，取代固定「主对话」标签/原始首条请求文本。标题存于 clone home 下的 `conversation-titles.json`，在有回复后通过已配置主 Agent 端点异步生成（每再 4 个回合刷新一次），失败或无模型时回退首条请求标题。
+
 ### 2026-12-25 — Light-first neutral desktop UI refresh
 
 - Adds `apps/desktop/ui/redesign.css` (loaded last) for a neutral light-first visual system (white canvas, cool-gray sidebar, ink primary buttons, calm blue accent) and a neutral charcoal dark theme; sidebar, topbar, conversation, cards, composer, settings/audit/memory/workbench panels, command palette, modals and mobile breakpoints are restyled without touching the legacy stylesheets or DOM contracts.

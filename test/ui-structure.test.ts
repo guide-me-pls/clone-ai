@@ -222,7 +222,7 @@ test("renderToolsCatalog shows MCP servers and skills as two jump lists", async 
   assert.match(summary.textContent, /1\/2/);
 });
 
-test("the main conversation is a pinned row with a fixed name and no hide control", async () => {
+test("the main conversation is a pinned row showing its own title and no hide control", async () => {
   const app = await read("app.js");
   const start = app.indexOf("function sessionMarkup");
   const end = app.indexOf("function renderSessions", start);
@@ -245,15 +245,18 @@ test("the main conversation is a pinned row with a fixed name and no hide contro
     },
   ) as (session: unknown, options?: unknown) => string;
 
-  // The pinned row names the owner's original thread with the chrome string,
-  // not the thread's churning content title, and it has no hide control.
-  // 固定行用框架文案命名所有者最初的线程，而不是会变化的线程内容标题；它没有隐藏控件。
+  // The pinned row shows the conversation's own title (the model-written short
+  // title when present, otherwise the first-request fallback) instead of a
+  // generic "主对话" label, and it has no hide control.
+  // 固定行显示这条对话自己的标题（有模型短标题时用它，否则回退到首条请求），不再用笼统的
+  // 「主对话」标签；它没有隐藏控件。
   const main = sessionMarkup(
-    { id: "main-agent-conversation", kind: "conversation", title: "旧的标题", preview: "", status: "completed" },
+    { id: "main-agent-conversation", kind: "conversation", title: "排查 Antigravity 登录问题", preview: "", status: "completed" },
     { main: true },
   );
   assert.match(main, /data-session="main-agent-conversation"/);
-  assert.match(main, />主对话</);
+  assert.match(main, />排查 Antigravity 登录问题</);
+  assert.doesNotMatch(main, />主对话</);
   assert.match(main, /此前的对话记录/);
   assert.doesNotMatch(main, /data-delete-session/);
 

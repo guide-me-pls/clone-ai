@@ -5,6 +5,16 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-25 —— 模型生成的短会话标题取代固定「主对话」与原始首条请求标题
+
+**决定。** 当一个对话至少有一条有回复的可用回合（completed，或有回复的 interrupted）后，向已配置的主 Agent 端点请求一句短标题（≤18 个汉字 / 32 个英文字符），存入 clone home 下的 `conversation-titles.json`。标题在后台生成——由 Dashboard 轮询或回合结束后触发即发即忘——绝不阻塞请求路径；同一对话在途去重；失败冷却 60 秒后重试；每再增加 4 个可用回合刷新一次。侧栏、顶栏和任务面包屑对每条对话（包括主对话）都显示该标题；固定「主对话」文案与 `session-kind-main` 眉题被移除（主对话固定置顶与无隐藏控件保留）。没有标题或调用失败时回退到旧的首条请求标题。请求不传 `max_tokens`：DeepSeek Flash 等推理模型会把小额度全部用在思考上并返回空 content；改用 15 秒超时约束。
+
+**否决的备选。** (a) 本地截断/启发式：无法把粘贴的日志收敛成主题，首条请求切片正是原来难看的地方。(b) 每回合都重新命名：无谓的模型调用与标题抖动。(c) 在发送 `done` 前同步等标题：增加回复延迟。(d) 单独配置“标题模型”：额外设置负担；复用主 Agent 端点。(e) 主对话继续强制显示「主对话」：固定文案说明不了线程在做什么。
+
+**证据。** 部署后真实 clone home：有回复的 8/8 条对话都获得标题，例如 `main-agent-conversation` →「改安装配置并排查登录跳转」、`conversation-b37e14ab…` →「核查记忆库条目冲突与过期并确认更正」、中断会话 →「排查 doc_translate 知识刷新蒸馏失败」；存储在 `~/.clone/conversation-titles.json`；单测 `test/conversation-title.test.ts` 5/5；Dashboard API 的 `sessions[].title` 返回已存标题；真实浏览器 e2e 21/21。
+
+**推翻条件。** 若标题调用造成可见请求时延、持续失败或生成误导性标题，则回退到首条请求标题（或恢复主对话固定文案）；该功能隔离在 `buildDashboard` 的 `storedTitles` 与 `scheduleConversationTitle` 调用点，删除即可恢复旧行为且不影响已存数据。
+
 ## 2026-12-25 —— 亮色优先的中性桌面 UI 改版：以叠层样式表实现
 
 **决定。** (1) 默认外观从“跟随系统”改为**亮色**（`applyTheme` 兜底由 `system` 改为 `light`；设置与 `/theme` 仍保留显式 `system` / `dark`）。所有者反馈暗黑系 UI 设计不好，而现有暗色是带绿色的 `#151814`/`#1b1f1a` 纸感主题。(2) 新增一份 `apps/desktop/ui/redesign.css`，在 `index.html` 中**最后加载**，覆盖两套主题的语义 `--qw-*` token 与关键组件表面：亮色为干净白画布、冷灰侧栏、发丝边框、近黑主按钮、克制的蓝色强调、系统无衬线字体、更小圆角与轻柔阴影；暗色为中性炭黑（`#0f1115`/`#16181d`）配同一蓝色强调。参照所有者点名的现代 Agent 桌面模式：Codex desktop、Claude/Claude Code desktop、WorkBuddy、WisCode、Antigravity。(3) 保留全部旧样式文件、DOM id、键盘快捷键、ARIA 契约与 `tokens.css`。

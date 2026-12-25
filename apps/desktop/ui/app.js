@@ -1113,11 +1113,12 @@ function mintConversationId() {
 const sessionTime = (session) => Date.parse(session.updatedAt) || 0;
 function sessionMarkup(session, options = {}) {
   const status = statusMeta(session.status);
-  // The main conversation has a fixed name and no hide control: its content
-  // title would churn every turn, and it is the one thread the sidebar always
-  // keeps. Every other conversation is named by its first request.
-  // 主对话使用固定名称且没有隐藏控件：内容标题会每回合变化，而且它是侧栏始终保留的唯一
-  // 线程。其他对话由第一个请求命名。
+  // Every conversation shows its own title — the model-written short title when
+  // one has been generated, otherwise the first request / legacy name. The main
+  // conversation is still pinned and has no hide control, but it is no longer
+  // forced to a generic "主对话" label.
+  // 每条对话显示自己的标题——有模型生成的短标题时用它，否则回退到首条请求/旧名称。主对话
+  // 仍然固定且没有隐藏控件，但不再被强制叫「主对话」。
   const main = options.main === true;
   const preview = plainPreview(session.preview);
   const metaText = options.context
@@ -1143,7 +1144,7 @@ function sessionMarkup(session, options = {}) {
   const deleteControl = main
     ? ""
     : `<button class="session-delete" type="button" data-delete-session="${escape(session.id)}" aria-label="${deleteLabel}">×</button>`;
-  const title = main ? t("session-group-main") : plainPreview(session.title);
+  const title = plainPreview(session.title) || (main ? t("session-group-main") : "对话");
   return `<div class="${classes}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${flag}</span><span class="session-meta">${escape(metaText)}</span></span></button>${deleteControl}</div>`;
 }
 function renderSessions(rawSessions) {
@@ -1167,7 +1168,6 @@ function renderSessions(rawSessions) {
   const byTime = (left, right) => sessionTime(right) - sessionTime(left);
   const waitingTasks = tasks.filter(needsOwner).sort(byTime);
   const parentLabel = (task) => {
-    if (task.parentId === MAIN_CONVERSATION_ID) return t("session-group-main");
     const parent = task.parentId === undefined ? undefined : conversationById.get(task.parentId);
     return parent ? shortName(plainPreview(parent.title), 24) : t("session-group-auto");
   };
@@ -4207,7 +4207,6 @@ function recalledMemoryMarkup(session) { const memories = session.recalledMemori
 function parentTitleOf(session) {
   const parentId = session.parentId ?? session.conversationId;
   if (typeof parentId !== "string" || parentId.length === 0) return "";
-  if (parentId === MAIN_CONVERSATION_ID) return t("session-group-main");
   const parent = (state.dashboard?.sessions || []).find((item) => item.id === parentId);
   return parent ? shortName(plainPreview(parent.title), 32) : "";
 }
@@ -4222,7 +4221,7 @@ function setTopbar(session) {
   } else {
     const status = statusMeta(session.status);
     if (session.kind === "conversation") {
-      kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+      kind = t("session-kind-conversation");
     } else {
       // A task record is one level below its conversation. The breadcrumb names
       // that level; a run with no conversation names the 定时/自动 group.

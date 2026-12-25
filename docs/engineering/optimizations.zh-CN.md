@@ -9,6 +9,17 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-25 —— 模型生成的短会话标题（取代原始首条请求标题与固定「主对话」）
+
+- **目标 / 假设：** 所有者问侧栏为何仍显示「主对话」，希望标题说明这条对话在做什么，最好由模型总结。假设：复用已配置主 Agent 端点做一次很小的异步标题调用，就能以可忽略的时延与成本得到描述性短标题；模型缺失时确定性回退保证 UI 可用。
+- **引用取舍：** [模型生成的短会话标题](../architecture/trade-offs.zh-CN.md#2026-12-25--模型生成的短会话标题取代固定主对话与原始首条请求标题)。
+- **交付变更：** 新增 `src/main-agent/conversation-title.ts`（原子存储 `conversation-titles.json`、`cleanConversationTitle` 单行清洗、`conversationTitlePrompt`（≤18 汉字/32 英文字符、当前标题提示、最近 5 个可用回合）、`generateConversationTitle`、在途/冷却去重的 `scheduleConversationTitle`、`refreshConversationTitle`）；`src/companion-server.ts` 在 `buildDashboard` 读取已存标题、`conversationRow` 优先使用、Dashboard 轮询时按对话安排后台生成、`/api/main-agent/stream` 回合落定后立刻刷新；`apps/desktop/ui/app.js` 不再在 `sessionMarkup`/`setTopbar`/`parentTitleOf`/`parentLabel` 强制「主对话」，统一显示 `session.title`；新增 `test/conversation-title.test.ts`，更新 `test/ui-structure.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/conversation-title.test.ts test/ui-structure.test.ts` → 61/61 通过；`npm run typecheck` PASS；`npm run lint:tests` 288 文件干净；真实浏览器 `node --experimental-strip-types scripts/desktop-browser-check.mjs --out /private/tmp/ui-v4` → 21/21 检查、10 张截图；真实 clone home `~/.clone/conversation-titles.json` → 有回复的 8/8 条对话均有标题，如 `main-agent-conversation` →「改安装配置并排查登录跳转」、`conversation-b37e14ab…` →「核查记忆库条目冲突与过期并确认更正」、中断会话 →「排查 doc_translate 知识刷新蒸馏失败」；`GET /api/dashboard` 的 `sessions[].title` 返回这些标题（改前：主对话固定显示「主对话」，其余为首条请求最多 80 字）。全量 `npm test` → 2232/2233（唯一失败仍是基线 `1b83b60` 可复现的 `memory-consistency`）。
+- **Benchmark run：** **命令** 同上单测与浏览器检查；实时探针为重启 `/Users/qihoo/study/clone-ai-ui` 的常驻 daemon 后读取 `~/.clone/conversation-titles.json` 与 `GET /api/dashboard`。**Provider/模型** `my-provider/deepseek/deepseek-v4.1-flash`（Magpie `http://127.0.0.1:3425` 的已持久化主 Agent 端点），`timeoutMs: 15000`，**不传 `max_tokens`**（实测 64/256 时 `content:null`、reasoning_tokens 64/256；不限时返回标题且 reasoning_tokens 239），未设 temperature。**数据** 真实 clone home `~/.clone`：`main-agent-turns.jsonl` 11 条对话/121 行（最新 2026-12-22），8 条有可用回复；无 seed/抽样。**评分** 单测断言 + 已存标题计数 + Dashboard API 标题一致；**运行时** Apple M5 Pro、macOS、Node 26.8.1。**结果** 8/8 标题；单次后台调用约 1.3–2.0s，未给用户请求增加时延。**前/后** 侧栏与顶栏：固定的「主对话」+首条请求截断 → 上述模型标题。
+- **执行链路：** 定位标题来源（`conversationRow`、`toMainAgentTurnSummary`、`sessionMarkup`、`setTopbar`、`parentTitleOf`），选择持久化短标题+异步生成；实现模块、接入服务端、移除前端的固定标签；写测试；首次实测未生成文件——DeepSeek Flash 把小 `max_tokens` 全部花在思考上导致 content 为空；检查网关原始响应（64/256/不限）后去掉上限，6/6 完成型对话获得标题；发现两条只有 interrupted 回合的对话被 completed-only 筛选排除，改为 interrupted-with-reply 后达 8/8。Worker：无（仅主 Agent）。失败/重试：推理模型的 max_tokens 耗尽；中断会话回退；每次改动后 `launchctl kickstart -k` 重启 daemon 并重开 App。
+- **做得好 / 不好 / 下次：** 有效：在既有端点上异步、即发即忘地生成标题，确定性兜底，真实 Dashboard 可读；不足：对推理模型限 `max_tokens` 会空回复。下次：若主 Agent 延迟敏感可单独配置便宜标题模型；如需手动重命名可加 UI（目前模型拥有标题）。
+- **推翻条件：** 见引用的取舍条目。
+
 ### 2026-12-25 —— 亮色优先的中性桌面 UI 改版（叠层 `redesign.css`、默认亮色主题）
 
 - **目标 / 假设：** 所有者认为当前暗色 UI 不好看，要求桌面外壳对齐自己常用的现代 Agent 桌面应用交互语法（Codex desktop、Claude/Claude Code desktop、WorkBuddy、WisCode、Antigravity）。假设：一份 token 优先、最后加载的中性样式表 + 默认亮色即可达成观感升级，同时完整保留现有 DOM/ARIA/键盘契约——不重写约 1.4 万行旧 CSS，也不引入构建工具链。
