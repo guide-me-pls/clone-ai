@@ -21,6 +21,7 @@ import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
 import { FallbackAgentModel, resolveWorkerEndpoints } from "./model-routing.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
+import { ambientWorkerEffortResolver } from "../autonomy/worker-budget-guard.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
 import { viewImageTool } from "./view-image-tool.ts";
 
@@ -713,6 +714,8 @@ export function createConfiguredNativeWorker(
     fallback?: { model?: string; baseUrl?: string; apiKey?: string };
     /** Pre-resolved tool list; when given, MCP is not loaded here. 已解析的工具表；给出时不再在此加载 MCP。 */
     tools?: readonly NativeToolSpec[];
+    /** Optional dynamic effort resolver per model call (adaptive escalation). 每次模型调用的动态强度解析器（自适应升级）。 */
+    effortResolver?: () => string | undefined;
   } = {},
 ): NativeAgentWorker | undefined {
   const config = readNativeWorkerEnvironment(environment, workspace);
@@ -762,6 +765,7 @@ function createWorker(
     /** Persisted endpoint from config.json, used when the environment is empty. 来自 config.json 的持久端点，环境为空时使用。 */
     fallback?: { model?: string; baseUrl?: string; apiKey?: string };
     tools?: readonly NativeToolSpec[];
+    effortResolver?: () => string | undefined;
   },
 ): NativeAgentWorker | undefined {
   const persisted = persistedRoute(options.dataDirectory);
@@ -788,6 +792,7 @@ function createWorker(
       baseUrl: endpoint.baseUrl,
       model: endpoint.model,
       ...(endpoint.apiKey === undefined ? {} : { apiKey: endpoint.apiKey }),
+      effortResolver: options.effortResolver ?? ambientWorkerEffortResolver,
       ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
       ...(effort === undefined ? {} : { reasoningEffort: effort }),
       timeoutMs: endpoint.timeoutMs ?? Number(environment.CLONE_AI_NATIVE_TIMEOUT_MS ?? 120_000),

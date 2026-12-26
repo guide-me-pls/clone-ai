@@ -404,3 +404,55 @@ body.workbench-dev-open .app-shell {
   .workbench-toggle { padding: 0 8px; }
   .workbench-toggle span { display: none; }
 }
+
+
+/* Budget-guarded unattended autonomy switch banner on the home top area.
+   主页顶部常驻的无人值守预算保护开关横幅（使用主题变量保证明暗对比度）。 */
+.autonomy-banner {
+  margin: 10px 18px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--qw-border, #dedbd2);
+  border-left: 4px solid var(--qw-text-tertiary, #626a62);
+  border-radius: 10px;
+  background: var(--qw-surface, #fffefa);
+  color: var(--qw-text, #20241f);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+.autonomy-banner[hidden] { display: none; }
+.autonomy-banner.is-on { border-left-color: var(--qw-accent, #2f6b4f); background: var(--qw-accent-soft, #e2eee7); }
+.autonomy-banner.is-warning { border-left-color: var(--qw-warning, #895617); background: var(--qw-warning-soft, #f8eedf); }
+.autonomy-banner.is-tripped { border-left-color: var(--qw-danger, #a84a43); border-color: var(--qw-danger, #a84a43); background: var(--qw-danger-soft, #f8e7e4); }
+.autonomy-banner-main { flex: 1 1 320px; min-width: 260px; }
+.autonomy-banner-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.autonomy-title { font-weight: 600; font-size: 14px; }
+.autonomy-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--qw-text-tertiary, #626a62); display: inline-block; }
+.autonomy-banner.is-on .autonomy-dot { background: var(--qw-accent, #2f6b4f); }
+.autonomy-banner.is-warning .autonomy-dot { background: var(--qw-warning, #895617); }
+.autonomy-banner.is-tripped .autonomy-dot { background: var(--qw-danger, #a84a43); }
+.autonomy-state-pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--qw-surface-hover, #f0eee7); color: var(--qw-text, #20241f); font-weight: 600; }
+.autonomy-banner-desc { margin: 4px 0 0; font-size: 12px; color: var(--qw-text-secondary, #5f665d); line-height: 1.5; }
+.autonomy-banner.is-tripped .autonomy-banner-desc { color: var(--qw-danger, #a84a43); font-weight: 600; }
+.autonomy-budget-meters { flex: 1 1 240px; min-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.autonomy-meter-row { display: flex; align-items: center; gap: 8px; }
+.autonomy-meter-label { font-size: 11.5px; color: var(--qw-text-secondary, #5f665d); min-width: 152px; font-variant-numeric: tabular-nums; }
+.autonomy-meter-track { flex: 1; height: 6px; border-radius: 4px; background: var(--qw-border, #dedbd2); overflow: hidden; min-width: 60px; }
+.autonomy-meter-fill { display: block; height: 100%; width: 0%; background: var(--qw-accent, #2f6b4f); transition: width 0.3s ease; }
+.autonomy-banner.is-warning .autonomy-meter-fill { background: var(--qw-warning, #895617); }
+.autonomy-banner.is-tripped .autonomy-meter-fill { background: var(--qw-danger, #a84a43); }
+.autonomy-banner-actions { display: flex; align-items: center; gap: 8px; }
+.autonomy-btn { font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 13px; border-radius: 7px; border: 1px solid var(--qw-border-strong, #c8c4b8); background: var(--qw-surface-raised, #ffffff); color: var(--qw-text, #20241f); cursor: pointer; }
+.autonomy-btn:hover { background: var(--qw-surface-hover, #f0eee7); }
+.autonomy-btn-primary { background: var(--qw-accent, #2f6b4f); border-color: var(--qw-accent, #2f6b4f); color: var(--qw-accent-contrast, #ffffff); }
+.autonomy-btn-primary:hover { background: var(--qw-accent-hover, #24563f); }
+.autonomy-banner.is-on .autonomy-btn-primary, .autonomy-banner.is-tripped .autonomy-btn-primary { background: var(--qw-danger, #a84a43); border-color: var(--qw-danger, #a84a43); color: #ffffff; }
+.autonomy-banner.is-on .autonomy-btn-primary:hover, .autonomy-banner.is-tripped .autonomy-btn-primary:hover { opacity: 0.92; }
+.autonomy-details { flex: 1 1 100%; border-top: 1px solid var(--qw-border, #dedbd2); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.autonomy-details[hidden] { display: none; }
+.autonomy-field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--qw-text-secondary, #5f665d); }
+.autonomy-field input { width: 110px; padding: 4px 7px; border-radius: 5px; border: 1px solid var(--qw-border-strong, #c8c4b8); background: var(--qw-surface-raised, #ffffff); color: var(--qw-text, #20241f); font: inherit; }
+.autonomy-check { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--qw-text, #20241f); cursor: pointer; }
+.autonomy-details-actions { display: flex; gap: 8px; margin-left: auto; }

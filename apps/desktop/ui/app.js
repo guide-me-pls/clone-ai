@@ -7036,3 +7036,202 @@ notifyDesktopNavigation("ready");
 // 工作台的刷新按钮执行显式重读。
 window.setTimeout(() => { if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); }, 0);
 if (location.protocol === "http:" || location.protocol === "https:") { void refresh({ preserveScroll: false }); state.refreshTimer = setInterval(() => { if (!document.hidden) { void refresh(); if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); } }, 3000); }
+
+// Unattended autonomy switch with budget hard ceilings and self-tripping shutoff.
+// 无人值守自治开关：带 Token / 费用硬预算上限与到额自动关闭保护。
+(() => {
+  const banner = $("autonomy-banner");
+  if (!banner) return;
+
+  const L = {
+    "zh-CN": {
+      off: "已关闭（默认安全）",
+      on: "无人值守运行中",
+      warning: "预算预警",
+      tripped: "已自动关闭（触发预算保护）",
+      turnOn: "开启无人值守",
+      turnOff: "立即关闭",
+      enableConfirm: "开启无人值守后：\n· 自动批准本地可逆代码修改（外部副作用与不可逆步骤仍由你确认）\n· 消耗受下方 Token / 费用硬预算上限保护，达到 100% 会自动关闭并停止自动任务\n· 绝不自动重启，关闭后需你手动重新开启\n\n确认开启？",
+      descOff: "开启后自动推进本地可逆任务；受 Token 与费用硬预算保护，到额自动关闭。外部操作与不可逆步骤仍需你确认。",
+      descOn: "正在自动批准本地可逆步骤并推进任务。预算达到 80% 暂停推理强度升级并预警，达到 100% 自动关闭并中止自动任务。",
+      descWarning: "预算消耗已达 80% 以上！已暂停自动推理强度升级；达到 100% 将立即自动关闭无人值守。可点击「立即关闭」手动停止。",
+      details: "预算设置",
+      hideDetails: "收起设置",
+      saved: "预算配置已保存",
+      savedReopen: "预算配置已保存并已开启新预算窗口",
+      unavailable: "当前守护进程未挂载自治接口",
+      fmtTokens: (n) => fmtTokens(n, true),
+    },
+    en: {
+      off: "Off (safe default)",
+      on: "Unattended running",
+      warning: "Budget warning",
+      tripped: "Auto shutoff by budget guard",
+      turnOn: "Enable unattended",
+      turnOff: "Turn off now",
+      enableConfirm: "Turning on unattended autonomy will:\n· Auto-approve local reversible edits, not external or irreversible steps; those still need you\n· Enforce hard Token and USD budget caps — hitting 100% auto-disables autonomy and stops auto tasks\n· Never re-enable itself; only you can turn it back on\n\nContinue?",
+      descOff: "Turn on to advance local reversible tasks automatically under hard Token and cost budgets. External and irreversible steps still need you.",
+      descOn: "Auto-approving local reversible steps. At 80% budget, effort escalation pauses; at 100%, autonomy turns itself off and cancels auto tasks.",
+      descWarning: "Budget usage is above 80%! Effort escalation is paused; hitting 100% will immediately auto-disable unattended mode. Click 'Turn off now' to stop manually.",
+      details: "Budget settings",
+      hideDetails: "Hide settings",
+      saved: "Budget settings saved",
+      savedReopen: "Budget settings saved with a fresh budget window",
+      unavailable: "Autonomy API not mounted",
+      fmtTokens: (n) => fmtTokens(n, false),
+    },
+  };
+
+  function fmtTokens(n, zh) {
+    if (zh) {
+      if (n >= 100000000) return (n / 100000000).toFixed(2) + "亿";
+      if (n >= 10000) return (n / 10000).toFixed(n >= 1000000 ? 0 : 1) + "万";
+      return String(Math.round(n));
+    }
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+    return String(Math.round(n));
+  }
+
+  const stateAuto = { supported: true, data: null, busy: false, detailsOpen: false, timer: null };
+
+  function langPack() {
+    const loc = state.strings && state.strings["new-session"] === "New request" ? "en" : "zh-CN";
+    return L[loc];
+  }
+
+  function renderAutonomy(data) {
+    if (!banner) return;
+    if (!data || typeof data.enabled !== "boolean") { banner.hidden = true; return; }
+    banner.hidden = false;
+    stateAuto.data = data;
+    const tAuto = langPack();
+    const budget = data.budget || {};
+    const cfg = data.config || {};
+    banner.classList.remove("is-on", "is-warning", "is-tripped");
+    if (data.enabled) banner.classList.add(budget.warning ? "is-warning" : "is-on");
+    else if (budget.tripped) banner.classList.add("is-tripped");
+
+    $("autonomy-state-pill").textContent = !data.enabled ? (budget.tripped ? tAuto.tripped : tAuto.off) : (budget.warning ? tAuto.warning : tAuto.on);
+    $("autonomy-banner-desc").textContent = budget.tripped
+      ? `已自动关闭无人值守：${budget.autoDisabledReason || "达到预算上限"}。重新开启将开启全新的预算窗口。`
+      : (!data.enabled ? tAuto.descOff : (budget.warning ? tAuto.descWarning : tAuto.descOn));
+
+    const tokPct = Math.min(100, Math.round((budget.tokenRatio || 0) * 100));
+    const costPct = Math.min(100, Math.round((budget.costRatio || 0) * 100));
+    $("autonomy-token-text").textContent = `${tAuto.fmtTokens(budget.usedTokens || 0)} / ${tAuto.fmtTokens(budget.maxTokens || 0)} (${tokPct}%)`;
+    $("autonomy-cost-text").textContent = `$${Number(budget.usedCostUsd || 0).toFixed(2)} / $${Number(budget.maxCostUsd || 0).toFixed(2)} (${costPct}%)`;
+    $("autonomy-token-fill").style.width = `${tokPct}%`;
+    $("autonomy-cost-fill").style.width = `${costPct}%`;
+    $("autonomy-token-bar").setAttribute("aria-valuenow", String(tokPct));
+    $("autonomy-cost-bar").setAttribute("aria-valuenow", String(costPct));
+
+    const mainBtn = $("autonomy-main-toggle");
+    mainBtn.textContent = data.enabled ? tAuto.turnOff : tAuto.turnOn;
+    mainBtn.setAttribute("aria-pressed", data.enabled ? "true" : "false");
+    mainBtn.disabled = stateAuto.busy;
+
+    $("autonomy-details-toggle").textContent = stateAuto.detailsOpen ? tAuto.hideDetails : tAuto.details;
+    $("autonomy-details-toggle").setAttribute("aria-expanded", stateAuto.detailsOpen ? "true" : "false");
+    $("autonomy-details-panel").hidden = !stateAuto.detailsOpen;
+    $("autonomy-reset-window").hidden = data.enabled;
+
+    if (document.activeElement !== $("autonomy-input-tokens")) $("autonomy-input-tokens").value = String(cfg.maxTokensPerWindow ?? budget.maxTokens ?? 5000000);
+    if (document.activeElement !== $("autonomy-input-cost")) $("autonomy-input-cost").value = String(cfg.maxCostUsdPerWindow ?? budget.maxCostUsd ?? 5);
+    if (document.activeElement !== $("autonomy-input-hours")) $("autonomy-input-hours").value = String(cfg.windowHours ?? 24);
+    $("autonomy-check-approve").checked = cfg.autoApproveReversible !== false;
+    $("autonomy-check-review").checked = cfg.autoAcceptReview === true;
+    $("autonomy-check-escalate").checked = cfg.adaptiveEscalation !== false;
+  }
+
+  async function refreshAutonomy() {
+    if (!stateAuto.supported) return;
+    try {
+      const data = await api("/api/autonomy");
+      window.__autonomyDebug = { ok: true, data: data.enabled, hasRender: typeof renderAutonomy };
+      renderAutonomy(data);
+    } catch (err) {
+      window.__autonomyDebug = { err: String(err && err.message || err), status: err && err.status };
+      if (err && err.status === 404) {
+        stateAuto.supported = false;
+        banner.hidden = true;
+        if (stateAuto.timer) clearInterval(stateAuto.timer);
+      }
+    }
+  }
+
+  $("autonomy-details-toggle").addEventListener("click", () => {
+    stateAuto.detailsOpen = !stateAuto.detailsOpen;
+    if (stateAuto.data) renderAutonomy(stateAuto.data);
+  });
+
+  $("autonomy-main-toggle").addEventListener("click", async () => {
+    if (stateAuto.busy || !stateAuto.data) return;
+    const turningOn = !stateAuto.data.enabled;
+    const tAuto = langPack();
+    if (turningOn && !window.confirm(tAuto.enableConfirm)) return;
+    stateAuto.busy = true;
+    renderAutonomy(stateAuto.data);
+    try {
+      const next = await api("/api/autonomy", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: turningOn }),
+      });
+      renderAutonomy(next);
+      announce(turningOn ? tAuto.on : tAuto.off, false);
+    } catch (err) {
+      announce(err.message || String(err), true);
+    } finally {
+      stateAuto.busy = false;
+      if (stateAuto.data) renderAutonomy(stateAuto.data);
+    }
+  });
+
+  $("autonomy-save-budget").addEventListener("click", async () => {
+    if (stateAuto.busy) return;
+    const tAuto = langPack();
+    const maxTokensPerWindow = Number($("autonomy-input-tokens").value);
+    const maxCostUsdPerWindow = Number($("autonomy-input-cost").value);
+    const windowHours = Number($("autonomy-input-hours").value);
+    stateAuto.busy = true;
+    try {
+      const next = await api("/api/autonomy", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          maxTokensPerWindow,
+          maxCostUsdPerWindow,
+          windowHours,
+          autoApproveReversible: $("autonomy-check-approve").checked,
+          autoAcceptReview: $("autonomy-check-review").checked,
+          adaptiveEscalation: $("autonomy-check-escalate").checked,
+        }),
+      });
+      renderAutonomy(next);
+      announce(tAuto.saved, false);
+    } catch (err) {
+      announce(err.message || String(err), true);
+    } finally {
+      stateAuto.busy = false;
+    }
+  });
+
+  $("autonomy-reset-window").addEventListener("click", async () => {
+    if (stateAuto.busy) return;
+    stateAuto.busy = true;
+    try {
+      const next = await api("/api/autonomy/reset-window", { method: "POST" });
+      renderAutonomy(next);
+      announce(langPack().savedReopen, false);
+    } catch (err) {
+      announce(err.message || String(err), true);
+    } finally {
+      stateAuto.busy = false;
+    }
+  });
+
+  stateAuto.timer = setInterval(refreshAutonomy, 3000);
+  stateAuto.timer.unref?.();
+  void refreshAutonomy();
+})();

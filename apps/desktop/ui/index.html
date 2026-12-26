@@ -40,6 +40,42 @@
         </header>
 
         <div class="skydive-hud" id="computer-use-hud" hidden role="status" aria-live="polite"></div>
+        <section class="autonomy-banner" id="autonomy-banner" aria-label="无人值守自治与预算保护" hidden>
+          <div class="autonomy-banner-main">
+            <div class="autonomy-banner-head">
+              <span class="autonomy-dot" id="autonomy-dot" aria-hidden="true"></span>
+              <strong class="autonomy-title" id="autonomy-title">无人值守自治</strong>
+              <span class="autonomy-state-pill" id="autonomy-state-pill">已关闭</span>
+            </div>
+            <p class="autonomy-banner-desc" id="autonomy-banner-desc">开启后自动推进本地可逆任务；受 Token 与费用预算硬保护，到额自动关闭。外部操作与不可逆步骤仍需你确认。</p>
+          </div>
+          <div class="autonomy-budget-meters" id="autonomy-budget-meters">
+            <div class="autonomy-meter-row">
+              <span class="autonomy-meter-label">Token <b id="autonomy-token-text">0 / 500万</b></span>
+              <div class="autonomy-meter-track" role="progressbar" id="autonomy-token-bar" aria-label="Token 预算使用比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="autonomy-token-fill" class="autonomy-meter-fill"></span></div>
+            </div>
+            <div class="autonomy-meter-row">
+              <span class="autonomy-meter-label">估算费用 <b id="autonomy-cost-text">$0.00 / $5.00</b></span>
+              <div class="autonomy-meter-track" role="progressbar" id="autonomy-cost-bar" aria-label="费用预算使用比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="autonomy-cost-fill" class="autonomy-meter-fill"></span></div>
+            </div>
+          </div>
+          <div class="autonomy-banner-actions">
+            <button type="button" class="autonomy-btn autonomy-btn-details" id="autonomy-details-toggle" aria-expanded="false" aria-controls="autonomy-details-panel">预算设置</button>
+            <button type="button" class="autonomy-btn autonomy-btn-primary" id="autonomy-main-toggle" aria-pressed="false">开启无人值守</button>
+          </div>
+          <div class="autonomy-details" id="autonomy-details-panel" hidden>
+            <label class="autonomy-field">窗口 Token 上限<input id="autonomy-input-tokens" type="number" min="10000" step="100000" value="5000000" /></label>
+            <label class="autonomy-field">窗口美元上限 ($)<input id="autonomy-input-cost" type="number" min="0.1" step="0.5" value="5" /></label>
+            <label class="autonomy-field">窗口时长 (小时)<input id="autonomy-input-hours" type="number" min="1" max="168" step="1" value="24" /></label>
+            <label class="autonomy-check"><input id="autonomy-check-approve" type="checkbox" checked /> 自动批准本地可逆修改（不含外部/不可逆）</label>
+            <label class="autonomy-check"><input id="autonomy-check-review" type="checkbox" /> 自动接受红绿自检已通过的复核</label>
+            <label class="autonomy-check"><input id="autonomy-check-escalate" type="checkbox" checked /> 卡壳且预算低于 80% 时自动升级推理强度</label>
+            <div class="autonomy-details-actions">
+              <button type="button" class="autonomy-btn autonomy-btn-primary" id="autonomy-save-budget">保存预算配置</button>
+              <button type="button" class="autonomy-btn" id="autonomy-reset-window" hidden>重置预算窗口</button>
+            </div>
+          </div>
+        </section>
         <div class="opportunity-strip" id="opportunity-strip" hidden aria-label="分身发现的机会" data-i18n="opportunities" data-i18n-attr="aria-label"></div>
         <section class="conversation" id="conversation" aria-label="对话内容" tabindex="-1"><div class="conversation-inner" id="conversation-inner"></div></section>
         <button class="scroll-bottom" id="scroll-bottom" type="button" data-i18n="scroll-bottom">回到底部</button>

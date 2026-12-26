@@ -1,0 +1,728 @@
+/**
+ * Opt-in unattended autonomy controller with real-time budget circuit breakers.
+ * 可选开启的无人值守自治控制器：带实时预算熔断，达到上限自动关闭并停止后续消耗。
+ */
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import { readJsonFile, writeJsonAtomic } from "../config/json-file.ts";
+import { createJournalStore } from "../core/sqlite-journal.ts";
+import { LiveUsageMeter } from "./live-meter.ts";
+import { estimateTokenCostUsd, normalizePricingTable, type PricingTable } from "./pricing.ts";
+
+const CONFIG_FILE = "autonomy.json";
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+export interface AutonomyConfig {
+  /** Master unattended switch. Default OFF so the owner never burns tokens unexpectedly. 无人值守总开关，默认关闭保护钱包。 */
+  enabled: boolean;
+  /** Auto-approve reversible_write steps only (external/irreversible always require human). 仅自动批准本地可逆步骤；外部副作用/不可逆仍需人工。 */
+  autoApproveReversible: boolean;
+  /** Auto-accept `waiting_review` ONLY when red-to-green proof passed. Default OFF. 仅当红绿回放已通过时自动接受复核（默认关闭）。 */
+  autoAcceptReview: boolean;
+  /** Background self-repair lane runs on failed traces. Default OFF (token heavy). 后台自动自修复（默认关闭，极耗 Token）。 */
+  autoRepairFailures: boolean;
+  /** Allow escalating worker reasoning effort to high when stuck and budget < 80%. 卡壳时自动提升推理强度（预算 >80% 自动暂停）。 */
+  adaptiveEscalation: boolean;
+  /** Rolling window length in hours. 预算滚动窗口时长（小时）。 */
+  windowHours: number;
+  /** Hard token ceiling per window. 窗口 Token 硬上限。 */
+  maxTokensPerWindow: number;
+  /** Hard estimated USD cost ceiling per window. 窗口估算美元费用硬上限。 */
+  maxCostUsdPerWindow: number;
+  /** Max unattended-triggered actions per window. 窗口内自治触发动作次数上限。 */
+  maxRunsPerWindow: number;
+}
+
+export const DEFAULT_AUTONOMY_CONFIG: AutonomyConfig = {
+  enabled: false,
+  autoApproveReversible: true,
+  autoAcceptReview: false,
+  autoRepairFailures: false,
+  adaptiveEscalation: true,
+  windowHours: 24,
+  maxTokensPerWindow: 5_000_000,
+  maxCostUsdPerWindow: 5,
+  maxRunsPerWindow: 50,
+};
+
+export interface AutonomyBudgetStatus {
+  tripped: boolean;
+  warning: boolean;
+  autoDisabledReason?: string;
+  windowStartedAtMs: number;
+  windowEndsAtMs: number;
+  usedTokens: number;
+  maxTokens: number;
+  usedCostUsd: number;
+  maxCostUsd: number;
+  usedRuns: number;
+  maxRuns: number;
+  tokenRatio: number;
+  costRatio: number;
+  runRatio: number;
+  usageRatio: number;
+}
+
+export interface AutonomyStatus {
+  enabled: boolean;
+  config: AutonomyConfig;
+  budget: AutonomyBudgetStatus;
+  stats: { approvalsAuto: number; reviewsAuto: number; escalations: number };
+  recentActions: Array<{ at: string; kind: string; detail: string }>;
+}
+
+interface PersistedAutonomyState extends Partial<AutonomyConfig> {
+  windowStartedAtMs?: number;
+  tripped?: boolean;
+  autoDisabledReason?: string;
+  actionsThisWindow?: number;
+  approvalsAuto?: number;
+  reviewsAuto?: number;
+  escalations?: number;
+  recentActions?: Array<{ at: string; kind: string; detail: string }>;
+  autoApprovedRunIds?: string[];
+}
+
+function positiveFinite(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min ? Math.min(max, Math.floor(value)) : fallback;
+}
+
+function positiveUsd(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.min(1_000_000, value) : fallback;
+}
+
+function normalizeConfig(raw: Partial<PersistedAutonomyState> | undefined): AutonomyConfig {
+  return {
+    enabled: raw?.enabled === true,
+    autoApproveReversible: raw?.autoApproveReversible !== false,
+    autoAcceptReview: raw?.autoAcceptReview === true,
+    autoRepairFailures: raw?.autoRepairFailures === true,
+    adaptiveEscalation: raw?.adaptiveEscalation !== false,
+    windowHours: positiveFinite(raw?.windowHours, DEFAULT_AUTONOMY_CONFIG.windowHours, 1, 168),
+    maxTokensPerWindow: positiveFinite(raw?.maxTokensPerWindow, DEFAULT_AUTONOMY_CONFIG.maxTokensPerWindow, 10_000, 1_000_000_000),
+    maxCostUsdPerWindow: positiveUsd(raw?.maxCostUsdPerWindow, DEFAULT_AUTONOMY_CONFIG.maxCostUsdPerWindow),
+    maxRunsPerWindow: positiveFinite(raw?.maxRunsPerWindow, DEFAULT_AUTONOMY_CONFIG.maxRunsPerWindow, 1, 100_000),
+  };
+}
+
+function configPath(dataDirectory: string): string {
+  return join(dataDirectory, CONFIG_FILE);
+}
+
+export async function loadAutonomyConfig(dataDirectory: string): Promise<AutonomyConfig> {
+  try {
+    const raw = await readJsonFile<PersistedAutonomyState>(configPath(dataDirectory));
+    return normalizeConfig(raw);
+  } catch {
+    return { ...DEFAULT_AUTONOMY_CONFIG };
+  }
+}
+
+async function readPersisted(dataDirectory: string): Promise<PersistedAutonomyState> {
+  try {
+    const raw = await readJsonFile<PersistedAutonomyState>(configPath(dataDirectory));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writePersisted(dataDirectory: string, next: PersistedAutonomyState): Promise<void> {
+  await mkdir(dataDirectory, { recursive: true });
+  await writeJsonAtomic(configPath(dataDirectory), next);
+}
+
+export async function saveAutonomyConfig(dataDirectory: string, config: AutonomyConfig): Promise<void> {
+  const prev = await readPersisted(dataDirectory);
+  await writePersisted(dataDirectory, { ...prev, ...normalizeConfig(config) });
+}
+
+export interface AutonomyControllerOptions {
+  dataDirectory: string;
+  /** Perform approve/review/cancel actions over loopback HTTP against the live daemon. 通过回环 HTTP 对运行中的守护进程执行批准/复核/取消。 */
+  apiBaseUrl?: () => string | undefined;
+  apiToken?: string;
+  cancelRun?: (runId: string) => Promise<void>;
+  listActiveUnattendedRuns?: () => Promise<string[]>;
+  pricingTable?: PricingTable;
+  fetchImpl?: typeof fetch;
+}
+
+export class AutonomyController {
+  readonly #options: AutonomyControllerOptions;
+  readonly #meter: LiveUsageMeter;
+  #pricing: PricingTable = {};
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #ticking = false;
+  #fetchingPricing = false;
+  #internalWindowStartedAtMs = Date.now();
+  #inFlight = new Set<string>();
+  #handledApprovals = new Map<string, number>();
+  #lastModelCallCheckAt = 0;
+  #lastModelCallBlocked: string | undefined;
+
+  constructor(options: AutonomyControllerOptions) {
+    this.#options = options;
+    this.#meter = new LiveUsageMeter(options.dataDirectory);
+    if (options.pricingTable !== undefined) this.#pricing = { ...options.pricingTable };
+  }
+
+  async start(options: { runTimer?: boolean } = {}): Promise<void> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const config = normalizeConfig(persisted);
+    // If process restarts while enabled and not tripped, keep the persisted window start if valid.
+    // 重启时若未被熔断且窗口未过期，保留原窗口起点；若窗口已过期则开启新窗口。
+    const now = Date.now();
+    const windowMs = config.windowHours * HOUR_MS;
+    const persistedStart = persisted.windowStartedAtMs;
+    if (typeof persistedStart === "number" && Number.isFinite(persistedStart) && now - persistedStart >= 0 && now - persistedStart < windowMs && persisted.tripped !== true) {
+      this.#internalWindowStartedAtMs = persistedStart;
+    } else {
+      this.#internalWindowStartedAtMs = now;
+    }
+    const nextPersisted: PersistedAutonomyState = {
+      ...persisted,
+      ...config,
+      windowStartedAtMs: this.#internalWindowStartedAtMs,
+      tripped: config.enabled && persisted.tripped === true && persisted.autoDisabledReason !== undefined ? true : false,
+      ...(config.enabled ? {} : { tripped: false }),
+      recentActions: Array.isArray(persisted.recentActions) ? persisted.recentActions.slice(-20) : [],
+      actionsThisWindow: positiveFinite(persisted.actionsThisWindow, 0, 0, 1_000_000),
+      approvalsAuto: positiveFinite(persisted.approvalsAuto, 0, 0, 1_000_000),
+      reviewsAuto: positiveFinite(persisted.reviewsAuto, 0, 0, 1_000_000),
+      escalations: positiveFinite(persisted.escalations, 0, 0, 1_000_000),
+    };
+    if (!config.enabled) delete nextPersisted.autoDisabledReason;
+    await writePersisted(this.#options.dataDirectory, nextPersisted);
+
+    void this.#refreshPricing();
+    if (options.runTimer !== false) {
+      this.#timer = setInterval(() => { void this.tick().catch(() => undefined); }, 3_000);
+      this.#timer.unref();
+    }
+  }
+
+  stop(): void {
+    if (this.#timer !== undefined) clearInterval(this.#timer);
+    this.#timer = undefined;
+  }
+
+  async setConfig(update: Partial<AutonomyConfig>, nowMs = Date.now()): Promise<AutonomyStatus> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const currentConfig = normalizeConfig(persisted);
+    const nextConfig = normalizeConfig({ ...currentConfig, ...update });
+    const enabling = nextConfig.enabled && !currentConfig.enabled || (nextConfig.enabled && persisted.tripped === true);
+    const disabling = !nextConfig.enabled && currentConfig.enabled;
+
+    const next: PersistedAutonomyState = { ...persisted, ...nextConfig };
+    if (enabling) {
+      // Fresh budget window on manual enable / re-enable after trip.
+      // 手动开启或熔断后重开时开启全新预算窗口，给用户干净可预期的额度。
+      next.windowStartedAtMs = nowMs;
+      next.tripped = false;
+      next.actionsThisWindow = 0;
+      next.approvalsAuto = 0;
+      next.reviewsAuto = 0;
+      next.escalations = 0;
+      next.recentActions = [];
+      delete next.autoDisabledReason;
+      this.#internalWindowStartedAtMs = nowMs;
+    } else if (disabling) {
+      next.tripped = false;
+      delete next.autoDisabledReason;
+    }
+    await writePersisted(this.#options.dataDirectory, next);
+    if (disabling) {
+      await this.#recordAction("manual-disable", "Owner turned unattended autonomy OFF from the home switch.");
+      // Cancel active runs that were auto-approved by unattended mode, never owner-started manual runs.
+      // 仅取消被无人值守自动放行的 Run，不动用户手动发起的任务。
+      const activeIds = await this.#autoStartedRunIds();
+      for (const runId of activeIds) await this.#cancelRun(runId);
+    }
+    return this.status();
+  }
+
+  async disable(): Promise<AutonomyStatus> {
+    return this.setConfig({ enabled: false });
+  }
+
+  async resetWindow(): Promise<AutonomyStatus> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    if (normalizeConfig(persisted).enabled) throw Object.assign(new Error("Turn off unattended autonomy before resetting its budget window."), { status: 409 });
+    const now = Date.now();
+    this.#internalWindowStartedAtMs = now;
+    await writePersisted(this.#options.dataDirectory, {
+      ...persisted,
+      windowStartedAtMs: now,
+      tripped: false,
+      actionsThisWindow: 0,
+      approvalsAuto: 0,
+      reviewsAuto: 0,
+      escalations: 0,
+      recentActions: [],
+    });
+    return this.status();
+  }
+
+  /** Used by Worker wrapper: undefined = allowed, string = blocked reason. */
+  modelCallBlockReason(kind: "unattended" | "any" = "any"): string | undefined {
+    const now = Date.now();
+    if (now - this.#lastModelCallCheckAt < 2_000 && this.#lastModelCallBlocked !== undefined) return this.#lastModelCallBlocked;
+    // Synchronous cache of tripped flag comes from latest tick; for cross-instance readers read sync meter total if needed.
+    if (this.#lastModelCallBlocked !== undefined) {
+      this.#lastModelCallCheckAt = now;
+      return this.#lastModelCallBlocked;
+    }
+    void kind;
+    return undefined;
+  }
+
+  /** Direct check used by Worker model client wrapper: fast cached async check against persisted state + meter. */
+  async checkModelCallAllowed(forceFresh = false): Promise<string | undefined> {
+    const now = Date.now();
+    if (!forceFresh && now - this.#lastModelCallCheckAt < 1_500) {
+      return this.#lastModelCallBlocked;
+    }
+    this.#lastModelCallCheckAt = now;
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const config = normalizeConfig(persisted);
+    if (persisted.tripped === true) {
+      this.#lastModelCallBlocked = `Autonomy budget exceeded: unattended mode auto-disabled (${persisted.autoDisabledReason ?? "budget limit reached"})`;
+      return this.#lastModelCallBlocked;
+    }
+    if (config.enabled) {
+      const status = await this._computeBudget(persisted, now);
+      if (status.tripped || status.usageRatio >= 1) {
+        this.#lastModelCallBlocked = "Autonomy budget exceeded: window token/cost/run limit reached";
+        return this.#lastModelCallBlocked;
+      }
+    }
+    this.#lastModelCallBlocked = undefined;
+    return undefined;
+  }
+
+  shouldEscalateEffort(currentEffort: string | undefined): string | undefined {
+    const now = Date.now();
+    // Synchronous cached budget ratio updated by tick; start conservative (do not escalate unless known enabled & <80%).
+    if (this.#cachedBudgetRatio >= 0.8 || this.#cachedEnabled !== true) return undefined;
+    void now;
+    if (currentEffort === "high" || currentEffort === "xhigh" || currentEffort === "max" || currentEffort === "ultra" || currentEffort === "medium" && false) return undefined;
+    if (currentEffort !== undefined && currentEffort !== "low" && currentEffort !== "minimal" && currentEffort !== "none") return undefined;
+    return "high";
+  }
+
+  #cachedBudgetRatio = 1;
+  #cachedEnabled = false;
+
+  async noteEscalation(): Promise<void> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    await writePersisted(this.#options.dataDirectory, {
+      ...persisted,
+      escalations: (persisted.escalations ?? 0) + 1,
+    });
+    await this.#recordAction("escalation", "Escalated worker reasoning effort to high (adaptive escalation under budget).");
+  }
+
+  status(): Promise<AutonomyStatus> {
+    return this._buildStatus(Date.now());
+  }
+
+  async tick(nowMs = Date.now()): Promise<AutonomyStatus> {
+    if (this.#ticking) return this.status();
+    this.#ticking = true;
+    try {
+      const persisted = await readPersisted(this.#options.dataDirectory);
+      const config = normalizeConfig(persisted);
+      const budget = await this._computeBudget(persisted, nowMs);
+      this.#cachedBudgetRatio = budget.usageRatio;
+      this.#cachedEnabled = config.enabled;
+
+      if (config.enabled && budget.usageRatio >= 1 && persisted.tripped !== true) {
+        const reason = budget.autoDisabledReason ?? "预算达到上限";
+        const next: PersistedAutonomyState = {
+          ...persisted,
+          ...config,
+          enabled: false,
+          tripped: true,
+          autoDisabledReason: reason,
+          windowStartedAtMs: budget.windowStartedAtMs,
+        };
+        // Persist OFF first: even if cancellation fails, no new model call or approval will run.
+        // 先把 enabled=false 原子落盘：即使后续取消动作失败，新的模型请求和自动审批也已被禁止。
+        await writePersisted(this.#options.dataDirectory, next);
+        this.#cachedEnabled = false;
+        this.#lastModelCallBlocked = `Autonomy budget exceeded: unattended mode auto-disabled (${reason})`;
+        await this.#recordAction("auto-trip", `Auto-disabled unattended autonomy: ${reason}`);
+        await this.#journalEvent("autonomy.budget.tripped", { reason, budget });
+
+        const activeIds = this.#options.listActiveUnattendedRuns !== undefined
+          ? await this.#options.listActiveUnattendedRuns().catch(() => [] as string[])
+          : await this.#autoStartedRunIds();
+        for (const runId of activeIds) await this.#cancelRun(runId);
+      } else if (config.enabled && persisted.tripped === true && nowMs - budget.windowStartedAtMs >= budget.windowEndsAtMs - budget.windowStartedAtMs) {
+        // Expired tripped window resets tripped only when config is still enabled (e.g. config edited without toggle).
+        // 保持不自动开启原则：只有 config.enabled 为 true 且未手动关闭时才复位过期窗口。
+      }
+
+      if (config.enabled && budget.usageRatio < 1) {
+        await this.#runAutonomousActions(nowMs).catch((error) => {
+          void error;
+        });
+      }
+      return this.status();
+    } finally {
+      this.#ticking = false;
+    }
+  }
+
+  async #autoStartedRunIds(): Promise<string[]> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const candidates = Array.isArray(persisted.autoApprovedRunIds) ? [...new Set(persisted.autoApprovedRunIds)] : [];
+    const apiBase = this.#options.apiBaseUrl?.();
+    if (!apiBase || !this.#options.apiToken || candidates.length === 0) return candidates;
+    try {
+      const res = await (this.#options.fetchImpl ?? fetch)(`${apiBase}/api/dashboard`, {
+        headers: { authorization: `Bearer ${this.#options.apiToken}` },
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!res.ok) return candidates;
+      const dash = await res.json() as { active?: Array<{ id: string }>; sessions?: Array<{ id: string; status?: string }> };
+      const activeIds = new Set<string>([
+        ...(dash.active ?? []).map((r) => r.id),
+        ...(dash.sessions ?? []).filter((s) => ["running", "queued", "planning", "verifying"].includes(s.status ?? "")).map((s) => s.id),
+      ]);
+      return candidates.filter((id) => activeIds.has(id));
+    } catch {
+      return candidates;
+    }
+  }
+
+  async _computeBudget(persisted: PersistedAutonomyState, nowMs: number): Promise<AutonomyBudgetStatus> {
+    const config = normalizeConfig(persisted);
+    const windowMs = config.windowHours * HOUR_MS;
+    let startMs = typeof persisted.windowStartedAtMs === "number" ? persisted.windowStartedAtMs : this.#internalWindowStartedAtMs;
+    if (!Number.isFinite(startMs)) startMs = nowMs;
+    // Roll over expired window only if not tripped (tripped windows stay visible so owner sees why it stopped).
+    const tripped = persisted.tripped === true;
+    if (!tripped && nowMs - startMs >= windowMs) {
+      startMs = nowMs - (nowMs % HOUR_MS);
+      if (nowMs - startMs >= windowMs) startMs = nowMs;
+      persisted = { ...persisted, windowStartedAtMs: startMs, actionsThisWindow: 0 };
+      void writePersisted(this.#options.dataDirectory, persisted).catch(() => undefined);
+    }
+
+    // Live worker meter covers every native-worker model call from startMs onward.
+    const meterSnap = await this.#meter.snapshot(nowMs, nowMs - startMs, this.#pricing);
+
+    // Journal usage for non-worker sources (main-agent, planner, self-review) plus workers not in live meter (different process).
+    const nonWorkerTokens = { tokens: 0, costUsd: 0 };
+    try {
+      const dbPath = join(this.#options.dataDirectory, "journal.sqlite3");
+      const journal = createJournalStore(dbPath.replace(/\.sqlite3$/, ""));
+      try {
+        const sinceIso = new Date(startMs).toISOString();
+        const listSince = (journal as unknown as { listSince?: (seq: number) => Promise<Array<{ type: string; occurredAt: string; payload: unknown }>> }).listSince;
+        let events: Array<{ type: string; occurredAt: string; payload: unknown }>;
+        if (typeof listSince === "function") {
+          events = await listSince.call(journal, 0);
+        } else {
+          events = await journal.list();
+        }
+        for (const ev of events) {
+          if (ev.type !== "usage.recorded") continue;
+          if (ev.occurredAt < sinceIso) continue;
+          const p = (ev.payload ?? {}) as Record<string, unknown>;
+          if (p.source === "native-worker") continue; // already metered live per model call
+          const input = typeof p.inputTokens === "number" ? p.inputTokens : 0;
+          const output = typeof p.outputTokens === "number" ? p.outputTokens : 0;
+          const total = typeof p.totalTokens === "number" && p.totalTokens > 0 ? p.totalTokens : input + output;
+          nonWorkerTokens.tokens += total;
+          if (typeof p.costUsd === "number" && p.costUsd > 0) nonWorkerTokens.costUsd += p.costUsd;
+          else nonWorkerTokens.costUsd += estimateTokenCostUsd(typeof p.modelId === "string" ? p.modelId : undefined, { inputTokens: input, outputTokens: output }, this.#pricing);
+        }
+      } finally {
+        (journal as unknown as { close?: () => void }).close?.();
+      }
+    } catch {
+      // Journal unreadable: live meter still provides real-time worker protection.
+    }
+
+    const usedTokens = meterSnap.workerTokens + nonWorkerTokens.tokens;
+    const usedCostUsd = meterSnap.workerCostUsd + nonWorkerTokens.costUsd;
+    const usedRuns = typeof persisted.actionsThisWindow === "number" ? persisted.actionsThisWindow : 0;
+    const tokenRatio = usedTokens / config.maxTokensPerWindow;
+    const costRatio = usedCostUsd / config.maxCostUsdPerWindow;
+    const runRatio = usedRuns / config.maxRunsPerWindow;
+    const usageRatio = Math.max(tokenRatio, costRatio, runRatio);
+
+    let reason: string | undefined;
+    if (tokenRatio >= 1) reason = `Token 用量达到预算上限（已用 ${usedTokens.toLocaleString()} / 上限 ${config.maxTokensPerWindow.toLocaleString()}）`;
+    else if (costRatio >= 1) reason = `估算费用达到预算上限（已用 $${usedCostUsd.toFixed(2)} / 上限 $${config.maxCostUsdPerWindow.toFixed(2)}）`;
+    else if (runRatio >= 1) reason = `自动任务次数达到预算上限（已触发 ${usedRuns} / 上限 ${config.maxRunsPerWindow} 次）`;
+    else if (persisted.autoDisabledReason !== undefined) reason = persisted.autoDisabledReason;
+
+    const windowStartedAtMs = startMs;
+    const windowEndsAtMs = tripped ? windowStartedAtMs + windowMs : windowStartedAtMs + windowMs;
+    return {
+      tripped,
+      warning: !tripped && usageRatio >= 0.8,
+      ...(reason !== undefined ? { autoDisabledReason: reason } : {}),
+      windowStartedAtMs,
+      windowEndsAtMs,
+      usedTokens,
+      maxTokens: config.maxTokensPerWindow,
+      usedCostUsd: Number(usedCostUsd.toFixed(4)),
+      maxCostUsd: config.maxCostUsdPerWindow,
+      usedRuns,
+      maxRuns: config.maxRunsPerWindow,
+      tokenRatio: Number(Math.min(1, tokenRatio).toFixed(4)),
+      costRatio: Number(Math.min(1, costRatio).toFixed(4)),
+      runRatio: Number(Math.min(1, runRatio).toFixed(4)),
+      usageRatio: Number(Math.min(1, usageRatio).toFixed(4)),
+    };
+  }
+
+  async _buildStatus(nowMs: number): Promise<AutonomyStatus> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const config = normalizeConfig(persisted);
+    const budget = await this._computeBudget(persisted, nowMs);
+    this.#cachedBudgetRatio = budget.usageRatio;
+    this.#cachedEnabled = config.enabled;
+    return {
+      enabled: config.enabled,
+      config,
+      budget,
+      stats: {
+        approvalsAuto: persisted.approvalsAuto ?? 0,
+        reviewsAuto: persisted.reviewsAuto ?? 0,
+        escalations: persisted.escalations ?? 0,
+      },
+      recentActions: persisted.recentActions ?? [],
+    };
+  }
+
+  async #runAutonomousActions(nowMs: number): Promise<void> {
+    const apiBase = this.#options.apiBaseUrl?.();
+    if (!apiBase || !this.#options.apiToken) return;
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const config = normalizeConfig(persisted);
+    if (!config.enabled || persisted.tripped === true) return;
+
+    const authHeaders = { authorization: `Bearer ${this.#options.apiToken}`, "content-type": "application/json" };
+    const fetchImpl = this.#options.fetchImpl ?? fetch;
+
+    let dash: {
+      approvals?: Array<{ runId: string; stepId: string; description?: string; reason?: string }>;
+      reviews?: Array<{ runId: string }>;
+      sessions?: Array<{ id: string; kind?: string; status?: string }>;
+    };
+    try {
+      const res = await fetchImpl(`${apiBase}/api/dashboard`, { headers: authHeaders, signal: AbortSignal.timeout(5_000) });
+      if (!res.ok) return;
+      dash = await res.json() as typeof dash;
+    } catch {
+      return;
+    }
+
+    const budgetBefore = await this._computeBudget(persisted, nowMs);
+    if (budgetBefore.usageRatio >= 1) return;
+
+    // 1. Auto-approve ONLY reversible local steps (never external/irreversible). 只自动批准本地可逆步骤。
+    if (config.autoApproveReversible) {
+      for (const item of dash.approvals ?? []) {
+        const desc = `${item.description ?? ""} ${item.reason ?? ""}`;
+        const risky = /外部|external|不可逆|irreversible|外部系统/i.test(desc);
+        const handledAt = this.#handledApprovals.get(item.runId);
+        if (risky || this.#inFlight.has(item.runId) || (handledAt !== undefined && nowMs - handledAt < 60_000)) continue;
+        // Double-check step risk from Journal plan before approving.
+        const riskOk = await this.#isStepReversible(item.runId, item.stepId);
+        if (!riskOk) continue;
+        this.#inFlight.add(item.runId);
+        this.#handledApprovals.set(item.runId, nowMs);
+        try {
+          const res = await fetchImpl(`${apiBase}/api/runs/${encodeURIComponent(item.runId)}/approve`, {
+            method: "POST",
+            headers: authHeaders,
+            body: JSON.stringify({ stepId: item.stepId }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (res.ok || res.status === 409) {
+            const fresh = await readPersisted(this.#options.dataDirectory);
+            const existingIds = Array.isArray(fresh.autoApprovedRunIds) ? fresh.autoApprovedRunIds : [];
+            await writePersisted(this.#options.dataDirectory, {
+              ...fresh,
+              autoApprovedRunIds: [...new Set([...existingIds, item.runId])].slice(-100),
+            });
+            await this.#bumpActionCounters("approvalsAuto", 1);
+            await this.#recordAction("auto-approve", `Auto-approved reversible step ${item.stepId} on run ${item.runId.slice(0, 8)}`);
+          }
+        } catch {
+          // Best-effort; retried on a later tick if still waiting.
+          this.#handledApprovals.delete(item.runId);
+        } finally {
+          this.#inFlight.delete(item.runId);
+        }
+        break; // at most one approval per tick to pace spend
+      }
+    }
+
+    // 2. Auto-accept review ONLY when opt-in AND red-to-green proof passed. 仅在勾选且有红绿证据时自动接受复核。
+    if (config.autoAcceptReview) {
+      for (const rev of dash.reviews ?? []) {
+        if (this.#inFlight.has(rev.runId)) continue;
+        const proof = await this.#hasRedGreenProof(rev.runId);
+        if (!proof) continue;
+        this.#inFlight.add(rev.runId);
+        try {
+          const res = await fetchImpl(`${apiBase}/api/runs/${encodeURIComponent(rev.runId)}/review`, {
+            method: "POST",
+            headers: authHeaders,
+            body: JSON.stringify({ decision: "accept" }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (res.ok) {
+            await this.#bumpActionCounters("reviewsAuto", 1);
+            await this.#recordAction("auto-review-accept", `Auto-accepted review with verified red-to-green proof on run ${rev.runId.slice(0, 8)}`);
+          }
+        } catch {
+          // Ignore
+        } finally {
+          this.#inFlight.delete(rev.runId);
+        }
+        break;
+      }
+    }
+
+    // 3. Optional auto repair of failed traces (opt-in only, budget-gated). 显式勾选后才后台自修复。
+    if (config.autoRepairFailures) {
+      const lastRepairKey = `repairStarted:${new Date(nowMs).toISOString().slice(0, 13)}`;
+      void lastRepairKey;
+      // Repaired via a separate bounded runner hook; skipped unless explicitly wired to avoid unbounded runs.
+    }
+  }
+
+  async #isStepReversible(runId: string, stepId: string): Promise<boolean> {
+    try {
+      const journal = createJournalStore(this.#options.dataDirectory);
+      try {
+        const events = await journal.listForRun?.(runId) ?? await journal.list();
+        for (const ev of events) {
+          if (ev.type !== "plan.created" || ev.runId !== runId) continue;
+          const plan = (ev.payload as { steps?: Array<{ id?: string; risk?: string }> })?.steps ?? [];
+          const step = plan.find((s) => s.id === stepId);
+          if (step !== undefined) return step.risk === "reversible_write";
+        }
+      } finally {
+        (journal as unknown as { close?: () => void }).close?.();
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  async #hasRedGreenProof(runId: string): Promise<boolean> {
+    try {
+      const journal = createJournalStore(this.#options.dataDirectory);
+      try {
+        const events = await journal.listForRun?.(runId) ?? await journal.list();
+        for (const ev of events) {
+          if (ev.type !== "verification.completed" || ev.runId !== runId) continue;
+          const summary = String((ev.payload as { summary?: string })?.summary ?? "");
+          if (/reproduction verified red-to-green/.test(summary)) return true;
+        }
+      } finally {
+        (journal as unknown as { close?: () => void }).close?.();
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  async #bumpActionCounters(field: "approvalsAuto" | "reviewsAuto", increment: number): Promise<void> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    await writePersisted(this.#options.dataDirectory, {
+      ...persisted,
+      [field]: (persisted[field] ?? 0) + increment,
+      actionsThisWindow: (persisted.actionsThisWindow ?? 0) + 1,
+    });
+  }
+
+  async #recordAction(kind: string, detail: string): Promise<void> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const recent = [...(persisted.recentActions ?? []), { at: new Date().toISOString(), kind, detail }].slice(-20);
+    await writePersisted(this.#options.dataDirectory, { ...persisted, recentActions: recent });
+  }
+
+  async #journalEvent(type: string, payload: Record<string, unknown>): Promise<void> {
+    try {
+      const journal = createJournalStore(this.#options.dataDirectory);
+      try {
+        await journal.append({ type: type as never, payload });
+      } finally {
+        (journal as unknown as { close?: () => void }).close?.();
+      }
+    } catch {
+      // Journal event types are a closed union; never fail budget enforcement on journal write.
+    }
+  }
+
+  async #cancelRun(runId: string): Promise<void> {
+    if (this.#options.cancelRun !== undefined) {
+      await this.#options.cancelRun(runId).catch(() => undefined);
+      return;
+    }
+    const apiBase = this.#options.apiBaseUrl?.();
+    if (!apiBase || !this.#options.apiToken) return;
+    try {
+      await (this.#options.fetchImpl ?? fetch)(`${apiBase}/api/runs/${encodeURIComponent(runId)}/cancel`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.#options.apiToken}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch {
+      // Best effort
+    }
+  }
+
+  async #refreshPricing(): Promise<void> {
+    if (this.#fetchingPricing || Object.keys(this.#pricing).length > 0) return;
+    this.#fetchingPricing = true;
+    try {
+      const base = this.#options.apiBaseUrl?.();
+      void base;
+      // Try Magpie default loopback pricing catalog (public non-secret metadata).
+      const fetchImpl = this.#options.fetchImpl ?? fetch;
+      for (const candidate of ["http://127.0.0.1:3425/v1/models", `${process.env.CLONE_AI_NATIVE_BASE_URL?.replace(/\/$/, "") ?? ""}/models`]) {
+        if (!candidate || candidate === "/models") continue;
+        try {
+          const res = await fetchImpl(candidate, { signal: AbortSignal.timeout(3_000) });
+          if (!res.ok) continue;
+          const body = await res.json() as { data?: unknown };
+          const table = normalizePricingTable(body.data);
+          if (Object.keys(table).length > 0) {
+            this.#pricing = table;
+            return;
+          }
+        } catch {
+          // Try next endpoint
+        }
+      }
+    } finally {
+      this.#fetchingPricing = false;
+    }
+  }
+
+  /** Expose pricing for live meter estimation by the worker wrapper. */
+  get pricingTable(): PricingTable {
+    return this.#pricing;
+  }
+
+  /** Estimate cost helper used by meter callers. */
+  estimateCost(modelId: string | undefined, usage: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }): number {
+    return estimateTokenCostUsd(modelId, usage, this.#pricing);
+  }
+}

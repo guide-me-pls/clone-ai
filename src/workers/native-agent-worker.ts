@@ -48,6 +48,13 @@ import {
 } from "../agent/loop.ts";
 import { systemPrompt, workerBriefOf } from "./native-worker-prompt.ts";
 import { loadWorkerWorkspaceContext } from "./workspace-context.ts";
+import {
+  AutonomyBudgetExceededError,
+  assertAutonomyBudgetAllowed,
+  wrapWorkerModelWithAutonomyGuard,
+  workerEffortStorage,
+} from "../autonomy/worker-budget-guard.ts";
+import { loadAutonomyConfig } from "../autonomy/autonomy-controller.ts";
 
 export type NativeToolRisk = "read" | "write" | "network" | "external";
 
@@ -687,8 +694,26 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && roundLimit !== undefined
           && roundLimit >= 10
           && offered.some((tool) => tool.risk === "write");
-        const result = await runAgentLoop({
-          model: this.#config.createClient(),
+        const autonomyHome = this.#config.dataDirectory;
+        const isUnattended = (input as unknown as { autonomyUnattended?: boolean }).autonomyUnattended === true;
+        let consecutiveReproFailures = 0;
+        let reproRedSinceMs = 0;
+        let lastNonTestSourceEditMs = Date.now();
+        let effortEscalated = false;
+        let nonTestEditCount = 0;
+        // Track source edits vs reproduction runs for budget-gated adaptive effort escalation.
+        // 跟踪非测试源码编辑与复现自检失败，用于预算门控的自适应推理强度升级判定。
+        let effortEscalatedDisabled = false;
+
+        const result = await workerEffortStorage.run({ currentEffort: () => (effortEscalated ? "high" : undefined) }, () => runAgentLoop({
+          model: autonomyHome !== undefined
+            ? wrapWorkerModelWithAutonomyGuard({
+                baseModel: this.#config.createClient(),
+                dataDirectory: autonomyHome,
+                sessionId,
+                isUnattended,
+              })
+            : this.#config.createClient(),
           tools: (() => {
             return offered.map((tool) => {
             let spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -957,7 +982,29 @@ export class NativeAgentWorker implements RuntimeAdapter {
           // budgets count real activity and the audit shows what happened.
           // 每次模型往返与每次工具调用都抵达 Kernel，使预算统计真实活动，审计也显示发生了什么。
           onEvent: (event) => {
-            if (event.type === "model_call_started") push({ type: "model_call" });
+            if (event.type === "model_call_started") {
+              push({ type: "model_call" });
+              // Budget-gated adaptive escalation: only upgrade effort when unattended & budget allows.
+              // 预算门控的自适应升级：仅在无人值守开启且预算充足时，才把后续模型请求升到 high。
+              if (!effortEscalated && !effortEscalatedDisabled && autonomyHome !== undefined) {
+                const triggerStuck = reproRedSinceMs > 0 && nonTestEditCount === 0 && Date.now() - reproRedSinceMs >= 90_000;
+                const triggerRepeatedFail = consecutiveReproFailures >= 2;
+                if (triggerStuck || triggerRepeatedFail) {
+                  const home = autonomyHome;
+                  void loadAutonomyConfig(home).then(async (cfg) => {
+                    if (!cfg.enabled || !cfg.adaptiveEscalation || effortEscalated) {
+                      effortEscalatedDisabled = !cfg.enabled || !cfg.adaptiveEscalation;
+                      return;
+                    }
+                    const { LiveUsageMeter } = await import("../autonomy/live-meter.ts");
+                    const snap = await new LiveUsageMeter(home).snapshot(Date.now(), cfg.windowHours * 3600_000, {});
+                    if (snap.workerTokens / cfg.maxTokensPerWindow >= 0.8) return;
+                    effortEscalated = true;
+                    push({ type: "progress", message: "Adaptive escalation: worker reasoning effort upgraded to high under budget guard." });
+                  }).catch(() => { effortEscalatedDisabled = true; });
+                }
+              }
+            }
             else if (event.type === "tool_started") {
               push({
                 type: "tool_started",
@@ -973,9 +1020,23 @@ export class NativeAgentWorker implements RuntimeAdapter {
               // write_file/edit_file 在包装器里已经跑过测试并记录了结果；在这里重置会
               // 覆盖那个结果，使 beforeFinish 误以为还没跑测试。
               if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
+              if (event.tool === "edit_file" || event.tool === "write_file") {
+                nonTestEditCount += 1;
+                lastNonTestSourceEditMs = Date.now();
+                void lastNonTestSourceEditMs;
+              }
+              if (event.tool === "verify_reproduction") {
+                if (event.isError === true) {
+                  consecutiveReproFailures += 1;
+                  if (reproRedSinceMs === 0) reproRedSinceMs = Date.now();
+                } else {
+                  consecutiveReproFailures = 0;
+                  reproRedSinceMs = 0;
+                }
+              }
             }
           },
-        });
+        }));
         const usage: ModelUsage = {
           ...result.usage,
           durationMs: Math.max(0, Date.now() - startedAt),
@@ -995,6 +1056,16 @@ export class NativeAgentWorker implements RuntimeAdapter {
         if (result.terminalReason === "budget_exhausted") {
           const message = result.error ?? "The native worker reached a budget limit.";
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: budgetSignature(message), detail: message }, usage });
+          return;
+        }
+        if (result.terminalReason === "model_error" && result.error?.startsWith("Autonomy budget exceeded:")) {
+          const message = result.error;
+          push({ type: "progress", message: redactMemoryPii(message).text });
+          push({
+            type: "failed",
+            message: redactMemoryPii(message).text,
+            report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "autonomy-budget-exceeded", detail: message },
+          });
           return;
         }
         if (result.terminalReason === "model_error" && !(verifiedDelivery && answerMissing)) {
@@ -1045,6 +1116,15 @@ export class NativeAgentWorker implements RuntimeAdapter {
         push({ type: "completed", summary: reply.length > 0 ? reply : "The native worker finished without a final message.", usage });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof AutonomyBudgetExceededError || message.startsWith("Autonomy budget exceeded:")) {
+          push({ type: "progress", message: redactMemoryPii(message).text });
+          push({
+            type: "failed",
+            message: redactMemoryPii(message).text,
+            report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "autonomy-budget-exceeded", detail: message },
+          });
+          return;
+        }
         const timedOut = controller.signal.aborted;
         push({
           type: "failed",
