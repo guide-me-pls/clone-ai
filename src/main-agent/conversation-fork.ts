@@ -18,7 +18,7 @@
  */
 import type { JournalStore } from "../core/journal.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
-import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./conversation.ts";
+import { conversationIdOf, parseConversationId } from "./conversation.ts";
 import { appendMainAgentTurnRecord, readMainAgentTurnRecords, type MainAgentTurnRecord } from "./turn-audit.ts";
 
 export interface ConversationForkResult {
@@ -48,9 +48,6 @@ export async function forkConversation(
 ): Promise<ConversationForkOutcome> {
   const parsed = parseConversationId(input.newConversationId);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  if (parsed.id === MAIN_AGENT_DEFAULT_CONVERSATION_ID) {
-    return { ok: false, error: "newConversationId must name a new conversation, not the main conversation." };
-  }
   const sourceConversationId = conversationIdOf(input.conversationId);
   if (parsed.id === sourceConversationId) {
     return { ok: false, error: `newConversationId must differ from the source conversation ${sourceConversationId}.` };
@@ -61,6 +58,9 @@ export async function forkConversation(
     records = await readMainAgentTurnRecords(dataDirectory);
   } catch (error: unknown) {
     return { ok: false, error: `the turn ledger could not be read: ${errorMessage(error)}` };
+  }
+  if (records.some((record) => conversationIdOf(record.conversationId) === parsed.id)) {
+    return { ok: false, error: `newConversationId must name a new conversation; ${parsed.id} already has turns.` };
   }
 
   // The index travels with each row so rows sharing a `startedAt` keep their

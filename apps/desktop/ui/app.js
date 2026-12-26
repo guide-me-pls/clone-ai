@@ -1336,16 +1336,10 @@ function mintConversationId() {
 const sessionTime = (session) => Date.parse(session.updatedAt) || 0;
 function sessionMarkup(session, options = {}) {
   const status = statusMeta(session.status);
-  // The main conversation has a fixed name and no hide control: its content
-  // title would churn every turn, and it is the one thread the sidebar always
-  // keeps. Every other conversation is named by its first request.
-  // 主对话使用固定名称且没有隐藏控件：内容标题会每回合变化，而且它是侧栏始终保留的唯一
-  // 线程。其他对话由第一个请求命名。
-  const main = options.main === true;
   const preview = plainPreview(session.preview);
   const metaText = options.context
     ? `${options.context} · ${preview || status.label}`
-    : main && !preview ? t("main-conversation-legacy") : preview || status.label;
+    : preview || status.label;
   // Waiting for the owner is a state, not a footnote: a task that needs a
   // decision says so in the row, not only in its preview text.
   // 等待所有者是一种状态，不是脚注：需要决定的任务在行内明说，而不只写在预览里。
@@ -1357,16 +1351,9 @@ function sessionMarkup(session, options = {}) {
   const needs = session.status === "waiting_approval" || session.status === "waiting_review";
   const conversation = session.kind === "conversation";
   const classes = `session-item${needs ? " is-attention" : ""}${conversation ? " is-conversation" : ""}`;
-  // A row is a conversation, except for the one task that needs the owner: it
-  // is promoted into 需要你处理 because a decision that is invisible is a
-  // decision missed. Everything else a turn dispatched is read in the audit.
-  // 行就是对话；唯一的例外是需要所有者决定的任务：它被提升到 需要你处理，因为看不见的
-  // 决定等于漏掉的决定。回合派发的其他东西都在审计里读。
   const deleteLabel = conversation ? "隐藏这个对话" : "隐藏这条任务";
-  const deleteControl = main
-    ? ""
-    : `<button class="session-delete" type="button" data-delete-session="${escape(session.id)}" aria-label="${deleteLabel}">×</button>`;
-  const title = main ? t("session-group-main") : plainPreview(session.title);
+  const deleteControl = `<button class="session-delete" type="button" data-delete-session="${escape(session.id)}" aria-label="${deleteLabel}">×</button>`;
+  const title = plainPreview(session.title);
   return `<div class="${classes}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${flag}</span><span class="session-meta">${escape(metaText)}</span></span></button>${deleteControl}</div>`;
 }
 function renderSessions(rawSessions) {
@@ -1375,31 +1362,26 @@ function renderSessions(rawSessions) {
   // sidebar into a process log, and two runs with similar titles were
   // indistinguishable. A task waiting for the owner is the one exception — it
   // is promoted into 需要你处理, because a decision that is invisible is a
-  // decision missed. The main conversation is the pinned first row rather than
-  // a second navigation control.
+  // decision missed. Every conversation is ordered by recency with no pinned row.
   // 侧栏只列对话，别的都不列。回合派发的 Run 在 设置 → 审计与轨迹 里读：把它们嵌套在这里
   // 会让侧栏变成过程日志，两条标题相近的 Run 无法区分。唯一例外是等待所有者决定的任务——
-  // 它被提升到 需要你处理，因为看不见的决定等于漏掉的决定。主对话是固定的第一行，而不是
-  // 第二个导航控件。
+  // 它被提升到 需要你处理，因为看不见的决定等于漏掉的决定。所有对话按最近活跃排序，没有固定行。
   const conversations = rawSessions.filter((session) => session.kind === "conversation");
-  const mainConversation = conversations.find((session) => session.id === MAIN_CONVERSATION_ID);
-  const otherConversations = conversations.filter((session) => session.id !== MAIN_CONVERSATION_ID);
   const tasks = rawSessions.filter((session) => session.kind !== "conversation");
   const conversationById = new Map(conversations.map((session) => [session.id, session]));
   const needsOwner = (session) => session.status === "waiting_approval" || session.status === "waiting_review";
   const byTime = (left, right) => sessionTime(right) - sessionTime(left);
   const waitingTasks = tasks.filter(needsOwner).sort(byTime);
   const parentLabel = (task) => {
-    if (task.parentId === MAIN_CONVERSATION_ID) return t("session-group-main");
     const parent = task.parentId === undefined ? undefined : conversationById.get(task.parentId);
     return parent ? shortName(plainPreview(parent.title), 24) : t("session-group-auto");
   };
-  const ordered = [...otherConversations].sort(byTime);
+  const ordered = [...conversations].sort(byTime);
   // Count what the owner can see: conversations plus the decisions waiting for
   // them. A dispatched run that needs nothing from the owner is not a row.
   // 计数是所有者能看到的东西：对话加上等待他决定的任务。不需要所有者做任何事的派发 Run
   // 不是一行。
-  const total = ordered.length + (mainConversation === undefined ? 0 : 1) + waitingTasks.length;
+  const total = ordered.length + waitingTasks.length;
   const signature = JSON.stringify([
     state.selectedId,
     rawSessions.map((session) => [
@@ -1417,10 +1399,9 @@ function renderSessions(rawSessions) {
   const todayKey = new Date().toDateString();
   const today = ordered.filter((session) => new Date(sessionTime(session)).toDateString() === todayKey);
   const earlier = ordered.filter((session) => new Date(sessionTime(session)).toDateString() !== todayKey);
-  const mainBlock = mainConversation === undefined ? "" : sessionMarkup(mainConversation, { main: true });
   const todayBlock = today.length ? `<div class="session-group">${t("today")}</div>${today.map((session) => sessionMarkup(session)).join("")}` : "";
   const earlierBlock = earlier.length ? `<div class="session-group">${t("earlier")}</div>${earlier.map((session) => sessionMarkup(session)).join("")}` : "";
-  $("session-list").innerHTML = `${waitingBlock}${mainBlock}${todayBlock}${earlierBlock}`;
+  $("session-list").innerHTML = `${waitingBlock}${todayBlock}${earlierBlock}`;
 }
 function renderSchedules(schedules, occurrences = [], reportDeliveries = [], reportError = false) {
   state.schedules = schedules;
@@ -4416,7 +4397,6 @@ function recalledMemoryMarkup(session) { const memories = session.recalledMemori
 function parentTitleOf(session) {
   const parentId = session.parentId ?? session.conversationId;
   if (typeof parentId !== "string" || parentId.length === 0) return "";
-  if (parentId === MAIN_CONVERSATION_ID) return t("session-group-main");
   const parent = (state.dashboard?.sessions || []).find((item) => item.id === parentId);
   return parent ? shortName(plainPreview(parent.title), 32) : "";
 }
@@ -4431,7 +4411,7 @@ function setTopbar(session) {
   } else {
     const status = statusMeta(session.status);
     if (session.kind === "conversation") {
-      kind = session.id === MAIN_CONVERSATION_ID ? t("session-kind-main") : t("session-kind-conversation");
+      kind = t("session-kind-conversation");
     } else {
       // A task record is one level below its conversation. The breadcrumb names
       // that level; a run with no conversation names the 定时/自动 group.
@@ -4556,12 +4536,9 @@ function dispatchSourceMarkup(session) {
   if (session.kind === "conversation") return "";
   const parentId = session.parentId ?? session.conversationId ?? session.dispatchedBy;
   if (typeof parentId !== "string" || parentId.length === 0) return "";
-  const main = parentId === MAIN_CONVERSATION_ID;
   const sessions = typeof state === "undefined" ? [] : (state.dashboard?.sessions || []);
   const parent = sessions.find((item) => item.id === parentId);
-  const label = main
-    ? "来自主对话"
-    : parent?.title
+  const label = parent?.title
       ? `来自对话「${shortName(plainPreview(parent.title), 24)}」`
       : `来自对话 ${parentId.replace(/^conversation-/, "").slice(0, 12)}…`;
   return `<div class="dispatch-source"><span>所属对话</span><button type="button" class="dispatch-source-open" data-open-conversation="${escape(parentId)}" title="${escape(parentId)}">${escape(label)}</button></div>`;
@@ -6385,10 +6362,6 @@ function confirmDialog(message, okLabel) {
   });
 }
 async function deleteSession(id) {
-  // The main conversation is the pinned entry to the owner's original thread;
-  // deleting it would remove the only way back to that thread.
-  // 主对话是所有者最初线程的固定入口；删除它会让侧栏失去回到该线程的唯一入口。
-  if (id === MAIN_CONVERSATION_ID) { announce("主对话始终保留在列表中。", true); return; }
   const session = (state.dashboard?.sessions || []).find((item) => item.id === id); const message = session?.kind === "conversation" ? `从列表删除这个对话？它的 ${session?.childCount || 0} 个任务会一起从列表移除。审计记录、记忆和备份会保留，但列表里不再显示。` : session?.parentId ? "从列表删除这条任务？审计记录会保留。" : "从列表删除这条任务？这不会删除本机审计日志、记忆或备份。"; if (!(await confirmDialog(message, "删除"))) return; try { await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }); state.scrollPositions.delete(id); state.openDisclosures.delete(id); state.disclosureScrollPositions.delete(id); if (state.selectedId === id) { state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); } await refresh({ preserveScroll: false }); announce("会话已从列表删除；审计记录仍然保留。"); } catch (error) { announce(error.message, true); } }
 async function forkConversationAtTurn(conversationId, turnId) {
   if (!conversationId || !turnId) return;
@@ -6988,8 +6961,13 @@ $("workbench-health-attention").addEventListener("click", (event) => {
   } else if (action === "mobile") {
     openMobileBinding();
   } else if (action === "main") {
-    state.composingNew = false;
-    void selectSession(MAIN_CONVERSATION_ID);
+    const questionConversation = state.dashboard?.questions?.[0]?.conversationId;
+    if (typeof questionConversation === "string" && questionConversation.length > 0) {
+      state.composingNew = false;
+      void selectSession(questionConversation);
+    } else {
+      void $("new-session").click();
+    }
   }
 });
 $("conversation-inner").addEventListener("click", (event) => {

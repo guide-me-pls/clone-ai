@@ -170,18 +170,18 @@ test("an invalid new conversation id and the source id itself are refused", asyn
   assert.equal((await forkedEvents(directory)).length, 0);
 });
 
-test("the main conversation cannot be used as the destination of a fork", async (t) => {
+test("an existing conversation id cannot be used as the destination of a fork", async (t) => {
   const directory = await tempDir(t);
-  await turn(directory, { id: "turn-1", reply: "回答一" });
+  await turn(directory, { id: "turn-1", reply: "回答一", conversationId: "conversation-existing" });
 
   const outcome = await forkConversation(directory, {
     conversationId: "conversation-source",
     turnId: "turn-1",
-    newConversationId: "main-agent-conversation",
+    newConversationId: "conversation-existing",
   });
   assert.equal(outcome.ok, false);
   if (!outcome.ok) assert.match(outcome.error, /new conversation/);
-  assert.equal((await rowsOf(directory, "main-agent-conversation")).length, 0);
+  assert.equal((await rowsOf(directory, "conversation-existing")).length, 1);
 });
 
 test("a completed turn without a visible reply is neither copied nor accepted as the fork point", async (t) => {

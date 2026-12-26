@@ -132,6 +132,10 @@ html[data-theme="dark"] .session:hover {
   background: var(--qw-surface-hover);
 }
 
+html[data-theme="dark"] .session-delete {
+  color: var(--qw-text-tertiary);
+}
+
 html[data-theme="dark"] .session[aria-current="true"] {
   border-color: color-mix(in srgb, var(--qw-accent) 38%, var(--qw-border));
   background: var(--qw-accent-soft);

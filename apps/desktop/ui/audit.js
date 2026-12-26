@@ -522,9 +522,7 @@
     // "这个任务怎么组装的"不是一个字段：它是对话、历史窗口、提示词材料、工具表与本回合派发的
     // Run。这个块把这些放在一处。
     const snapshot = turn.snapshot;
-    const conversation = turn.conversationId === "main-agent-conversation"
-      ? "主对话"
-      : turn.conversationId;
+    const conversation = turn.conversationId;
     const history = turn.historyMessages === undefined && turn.historyTurns === undefined
       ? "未记录"
       : `${num(turn.historyMessages ?? 0)} 条消息 · ${num(turn.historyTurns ?? 0)} 个已完成回合`;
@@ -572,7 +570,7 @@
     const searches = (turn.historySearches ?? []).map((search) => {
       const found = [...new Set(search.hits.map((hit) => hit.conversationId === turn.conversationId
         ? "本对话"
-        : hit.conversationId === "main-agent-conversation" ? "主对话" : `对话 ${hit.conversationId.replace(/^conversation-/, "").slice(0, 12)}`))].join("、");
+        : `对话 ${hit.conversationId.replace(/^conversation-/, "").slice(0, 12)}`))].join("、");
       return `<li><b>${esc(search.query)}</b> · ${search.scope === "conversation" ? "本对话" : "全部对话"} → ${num(search.hitCount)} 条${found ? ` · ${esc(found)}` : ""}</li>`;
     }).join("");
     return `<details class="au-assembly"><summary>任务组装 · ${num(runs.length)} 个 Run${searches ? ` · 检索 ${num((turn.historySearches ?? []).length)} 次` : ""}${material}</summary>

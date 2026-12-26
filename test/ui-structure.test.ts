@@ -222,7 +222,7 @@ test("renderToolsCatalog shows MCP servers and skills as two jump lists", async 
   assert.match(summary.textContent, /1\/2/);
 });
 
-test("the main conversation is a pinned row with a fixed name and no hide control", async () => {
+test("every conversation row uses its first title and a hide control with no special main row", async () => {
   const app = await read("app.js");
   const start = app.indexOf("function sessionMarkup");
   const end = app.indexOf("function renderSessions", start);
@@ -236,8 +236,6 @@ test("the main conversation is a pinned row with a fixed name and no hide contro
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
       plainPreview: (value: unknown) => String(value ?? ""),
       t: (key: string) => (({
-        "session-group-main": "主对话",
-        "main-conversation-legacy": "此前的对话记录",
         "session-flag-approval": "需你确认",
         "session-flag-review": "需你复核",
       } as Record<string, string>)[key] ?? key),
@@ -245,17 +243,16 @@ test("the main conversation is a pinned row with a fixed name and no hide contro
     },
   ) as (session: unknown, options?: unknown) => string;
 
-  // The pinned row names the owner's original thread with the chrome string,
-  // not the thread's churning content title, and it has no hide control.
-  // 固定行用框架文案命名所有者最初的线程，而不是会变化的线程内容标题；它没有隐藏控件。
+  // The legacy default id is rendered like any other conversation: its own
+  // title and a hide control, no special label.
+  // 默认旧 id 与其他对话一样渲染：显示自身标题并提供隐藏按钮，没有特殊标签。
   const main = sessionMarkup(
-    { id: "main-agent-conversation", kind: "conversation", title: "旧的标题", preview: "", status: "completed" },
-    { main: true },
+    { id: "main-agent-conversation", kind: "conversation", title: "最初的历史请求", preview: "核对完成", status: "completed" },
   );
   assert.match(main, /data-session="main-agent-conversation"/);
-  assert.match(main, />主对话</);
-  assert.match(main, /此前的对话记录/);
-  assert.doesNotMatch(main, /data-delete-session/);
+  assert.match(main, />最初的历史请求</);
+  assert.doesNotMatch(main, /主对话/);
+  assert.match(main, /data-delete-session="main-agent-conversation"/);
 
   // Every other conversation keeps its first-request title and its hide control.
   // 其他对话保留其首个请求标题与隐藏控件。
@@ -941,7 +938,7 @@ test("decisions are confirmed on the task record that owns the run", async () =>
   assert.doesNotMatch(app, /class="session-children"/);
   assert.doesNotMatch(app, /autoBlock/);
   assert.match(app, /session-group-needs/);
-  assert.match(app, /session-group-main/);
+  assert.doesNotMatch(app, /session-group-main/);
   assert.match(app, /session-flag-approval/);
   assert.match(app, /session-flag-review/);
   assert.match(app, /needs-you/);
@@ -952,14 +949,12 @@ test("decisions are confirmed on the task record that owns the run", async () =>
   assert.doesNotMatch(app, /taskCountLabel/);
   assert.match(app, /const records = sessions\.filter\(\(session\) => session\.kind !== "conversation"\)/);
   assert.doesNotMatch(index, /id="open-conversation"/);
-  // The sidebar has one talk entry: 新请求 starts a routed request, and the
-  // main conversation is the pinned first row of the same list. There is no
-  // second navigation button for it.
-  // 侧栏只有一个对话入口：新请求 发起经过路由的请求，主对话是同一列表中固定的第一行。
-  // 它没有第二个导航按钮。
+  // The sidebar has one talk entry (新请求) and lists all conversations by recency
+  // with no pinned main conversation.
+  // 侧栏只有一个对话入口（新请求），所有对话按最近活跃排列，没有固定主对话。
   assert.doesNotMatch(app, /\$\("open-conversation"\)/);
-  assert.match(app, /const mainConversation = conversations\.find\(\(session\) => session\.id === MAIN_CONVERSATION_ID\)/);
-  assert.match(app, /const otherConversations = conversations\.filter\(\(session\) => session\.id !== MAIN_CONVERSATION_ID\)/);
+  assert.doesNotMatch(app, /const mainConversation = conversations\.find/);
+  assert.doesNotMatch(app, /const otherConversations = conversations\.filter/);
   // There is no working-directory setting: the page and its script no longer
   // carry the picker, the reveal action or the restart notice.
   // 没有工作目录设置：页面与脚本都不再带有选择器、定位动作或重启提示。
@@ -1454,7 +1449,7 @@ test("a new request is routed, and a task record names its conversation", async 
   const markup = dispatchSourceMarkup({ id: "run-1", dispatchedBy: "conversation-abc" });
   assert.match(markup, /所属对话/);
   assert.match(markup, /data-open-conversation="conversation-abc"/);
-  assert.match(dispatchSourceMarkup({ id: "run-2", dispatchedBy: "main-agent-conversation" }), /来自主对话/);
+  assert.doesNotMatch(dispatchSourceMarkup({ id: "run-2", dispatchedBy: "main-agent-conversation" }), /来自主对话/);
   // A conversation view has no parent line, and a run with no parent has none either.
   // 对话视图没有所属对话行；没有父对话的 Run 也没有。
   assert.equal(dispatchSourceMarkup({ id: "conversation-a", kind: "conversation", dispatchedBy: "conversation-a" }), "");

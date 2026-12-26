@@ -277,7 +277,7 @@ test("a deleted conversation does not render alongside visible sessions", async 
   assert.equal(sidebar.count(), "1");
 });
 
-test("the main conversation is the pinned first row and dispatched runs are not rows", async () => {
+test("the legacy default conversation is an ordinary unpinned row and dispatched runs are not rows", async () => {
   const sidebar = createSidebar(renderSessionsSource);
   const at = new Date().toISOString();
   const main = {
@@ -298,10 +298,11 @@ test("the main conversation is the pinned first row and dispatched runs are not 
   await sidebar.renderSessions(sessions);
   const markup = sidebar.markup();
 
-  // The main conversation is one pinned row; the run it dispatched is read in
-  // the audit and is not a row here, nested or otherwise.
-  // 主对话是一行固定行；它派发的 Run 在审计里读，这里不是行——无论嵌套与否。
-  assert.match(markup, /data-test-session="main-agent-conversation" data-main="true"/);
+  // The legacy default conversation is one ordinary row without `main`; the
+  // run it dispatched is read in the audit and is not a row here.
+  // 默认旧对话是普通的一行（不带 main 标记）；它派发的 Run 在审计里读，不在这里成行。
+  assert.match(markup, /data-test-session="main-agent-conversation"/);
+  assert.doesNotMatch(markup, /data-main="true"/);
   assert.doesNotMatch(markup, /data-child-group=/);
   assert.doesNotMatch(markup, /session-children/);
   const occurrences = (id: string) => (markup.match(new RegExp(`data-test-session="${id}"`, "g")) ?? []).length;

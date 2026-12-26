@@ -4037,22 +4037,12 @@ async function buildDashboard(
     list.push(event);
     eventsByRun.set(event.runId, list);
   }
-  // A conversational turn is not a task. The Main Agent proposes a one-step
-  // direct_response plan for "hello", and showing that as its own session made
-  // every message spawn another conversation box. Those runs stay in the
-  // journal and the audit; the sidebar shows tasks.
-  // 对话不是任务。面对一句"你好"，Main Agent 会提案一个单步 direct_response 计划，把它显示成
-  // 独立会话，就使每条消息都裂变出一个新的对话框。这些 Run 仍留在 Journal 与审计里，
-  // 侧栏只显示任务。
+  // A conversational turn is not a task. Those runs stay in the journal and
+  // the audit; the sidebar shows conversations and dispatched tasks.
+  // 对话不是任务。这些 Run 留在 Journal 与审计里；侧栏展示对话与派发任务。
   const taskRuns = visibleRuns.filter((run) => !isConversationalRun(state, run));
-  // Every conversation is a row; the Runs its turns dispatched are its
-  // children. The row is the thread, so the owner reads one kind at the top
-  // level instead of a row that is a conversation or a task depending on
-  // whether this request dispatched work. The main conversation stays the
-  // fixed control surface and never becomes a row; its tasks are grouped under
-  // a non-row header by the UI.
-  // 每个对话都是行，回合派发的 Run 是它的子行。顶层只有一种行，所有者不必先判断这次请求
-  // 有没有派发工作。主对话仍是固定操作面，永不成行；它的任务由界面放在不可点击的分组标题下。
+  // Every conversation is a row; the Runs its turns dispatched are its children.
+  // 每个对话都是一行，回合派发的 Run 作为它的子行。
   const taskSessions: DashboardSession[] = taskRuns.map((run) => {
     const conversationId = derived.get(run.id);
     return {
@@ -4068,15 +4058,9 @@ async function buildDashboard(
     list.push(session);
     childrenByConversation.set(session.parentId, list);
   }
-  // The main conversation is a row like any other, pinned by the UI at the top
-  // of 最近: it is where the owner's original thread and the tasks it dispatched
-  // live. An empty main conversation is not a row — it would open the same
-  // welcome as 新请求 and recreate the duplication this merge removes. It
-  // appears once it has a turn, a dispatched task, or legacy history on disk,
-  // and stays hidden when the owner hid it.
-  // 主对话与其他对话一样是一行，由界面固定在 最近 顶部：所有者最初的线程与它派发的任务
-  // 都在这里。空的主对话不是一行——它与 新请求 打开同一个欢迎面，会重建本次合并要去掉的
-  // 重复。它有回合、派发过任务或磁盘上有旧历史时才出现；被所有者隐藏时保持隐藏。
+  // The default legacy thread (turns written without a conversationId) is an
+  // ordinary row titled by its first request; it is not pinned and can be hidden.
+  // 默认旧线索（未带 conversationId 的历史回合）只是以首请求命名的普通一行：不固定置顶，也可隐藏。
   const mainRecords = turns.filter((turn) => conversationIdOf(turn.conversationId) === MAIN_AGENT_SESSION_ID);
   const mainChildren = childrenByConversation.get(MAIN_AGENT_SESSION_ID) ?? [];
   const showMainRow = !deletedConversationIds.has(MAIN_AGENT_SESSION_ID)
@@ -4333,13 +4317,12 @@ function toMainAgentTurnSummary(
  * One row for every conversation, with the Runs it dispatched as children.
  *
  * The row's title is the first request, so the sidebar does not rename a thread
- * every turn; the preview and status follow the latest turn or child. The main
- * conversation is not built here: `buildDashboard` adds it as the pinned row.
+ * every turn; the preview and status follow the latest turn or child.
  * A hidden conversation stays hidden.
  * 每个对话一行，派发的 Run 作为子行。
  *
- * 标题取第一个请求，侧栏不会每回合重命名线索；预览与状态跟随最近的回合或子任务。主对话
- * 不在这里构建：由 `buildDashboard` 作为固定行补上。被隐藏的对话保持隐藏。
+ * 标题取第一个请求，侧栏不会每回合重命名线索；预览与状态跟随最近的回合或子任务。
+ * 被隐藏的对话保持隐藏。
  */
 function conversationRowsFromTurns(
   turns: readonly MainAgentTurnRecord[],
@@ -4370,16 +4353,7 @@ function conversationRowsFromTurns(
   ));
 }
 
-/**
- * One conversation row built from its ledger turns and dispatched children.
- * Every conversation uses it, the pinned main conversation included, so the
- * sidebar has one row shape rather than a special case for the owner's original
- * thread. An empty main conversation gets an empty preview; the UI names it and
- * supplies its own empty hint.
- * 一个由台账回合与派发子行构建的对话行。所有对话都用它，包括固定的主对话，因此侧栏
- * 只有一种行形态，而不是为所有者最初的线程准备特例。空的主对话得到空预览；界面负责
- * 命名它并给出空状态提示。
- */
+/** One conversation row built from its ledger turns and dispatched children. 由台账回合与派发子行构建的对话行。 */
 function conversationRow(
   conversationId: string,
   records: readonly MainAgentTurnRecord[],
@@ -4480,11 +4454,8 @@ function conversationPreview(
 
 /**
  * Cap root sessions, not rows: a conversation's children travel with it so a
- * slice cannot orphan a task. The main conversation is pinned — it is always
- * kept even when it falls outside the recent window, because it is the fixed
- * entry to the owner's original thread.
- * 按根会话截断，而不是按行：对话的子行随它一起保留，切片不会让任务失去父行。主对话是
- * 固定的：即使落在最近窗口之外也始终保留，因为它是所有者最初线程的固定入口。
+ * slice cannot orphan a task. Every root competes by recency.
+ * 按根会话截断，而不是按行：对话的子行随它一起保留，切片不会让任务失去父行。所有根会话按最近活跃排序。
  */
 function capSessionRows(sessions: readonly DashboardSession[], limit: number): DashboardSession[] {
   const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -4495,8 +4466,6 @@ function capSessionRows(sessions: readonly DashboardSession[], limit: number): D
   const orderedRoots = [...roots]
     .sort((left, right) => right.updatedAtMs - left.updatedAtMs);
   const keptRoots = orderedRoots.slice(0, limit);
-  const pinned = orderedRoots.find((session) => session.id === MAIN_AGENT_SESSION_ID);
-  if (pinned !== undefined && !keptRoots.includes(pinned)) keptRoots.push(pinned);
   const keptIds = new Set(keptRoots.map((session) => session.id));
   const children = sessions.filter((session) => {
     const parentId = session.parentId;
@@ -4767,33 +4736,25 @@ async function buildMainAgentConversation(
       })();
   // The sidebar row and this view must agree on the thread's current state.
   // The row aggregates the latest turn with the Runs' states; the pane uses the
-  // same rule and the first request as its stable name. The main conversation
-  // stays the control surface with its own turn status.
+  // same rule and the first request as its stable name for every conversation.
   // 侧栏行与本视图必须对线程的当前状态给出一致答案。行把最近回合与 Run 状态聚合；面板用同一
-  // 规则，并以第一个请求作为稳定名称。主对话仍是操作面，沿用自身回合状态。
-  if (!isMainConversation) {
-    const conversationRuns = visibleRuns.filter((run) => derived.get(run.id) === conversationId);
-    sessionSummary.status = conversationStatus(
-      turns.at(-1),
-      conversationRuns.map((run) => ({ status: run.status, updatedAtMs: Date.parse(run.updatedAt) })),
-    );
-    sessionSummary.childCount = conversationRuns.length;
-    sessionSummary.title = plainText(turns[0]?.text ?? sessionSummary.title).slice(0, 80) || sessionSummary.title;
-    const latestRunAt = conversationRuns.reduce((latest, run) => Math.max(latest, Date.parse(run.updatedAt) || 0), 0);
-    const updatedAtMs = Math.max(Date.parse(sessionSummary.updatedAt) || 0, latestRunAt);
-    sessionSummary.updatedAt = new Date(updatedAtMs).toISOString();
-  }
+  // 规则，并以第一个请求作为所有对话的稳定名称。
+  sessionSummary.status = conversationStatus(
+    turns.at(-1),
+    conversationRuns.map((run) => ({ status: run.status, updatedAtMs: Date.parse(run.updatedAt) })),
+  );
+  sessionSummary.childCount = conversationRuns.length;
+  sessionSummary.title = plainText(turns[0]?.text ?? sessionSummary.title).slice(0, 80) || sessionSummary.title;
+  const latestRunAt = conversationRuns.reduce((latest, run) => Math.max(latest, Date.parse(run.updatedAt) || 0), 0);
+  const updatedAtMs = Math.max(Date.parse(sessionSummary.updatedAt) || 0, latestRunAt);
+  sessionSummary.updatedAt = new Date(updatedAtMs).toISOString();
   const latestUser = [...history].reverse().find((message) => message.speaker === "user");
-  // The main conversation is the owner's control surface: every waiting run and
-  // every visible subagent is shown here, so a child task record is for reading,
-  // not for finding the decision. A task conversation lists only its own
-  // subagents; decisions stay central.
-  // 主对话是所有者的操作面：所有等待中的 Run 与可见 subagent 都在这里出现，子任务记录只用于
-  // 阅读，不再用来寻找决定。任务对话只列出自己的 subagent；决定仍集中在主对话。
-  // A decision that exists but is invisible is a decision missed. The main
-  // conversation carries its own runs' approvals and reviews, with the scopes,
-  // the refusal/judge reason and the last durable result.
-  // 存在但看不见的决定等于漏掉的决定。主对话承载自己 Run 的审批与复核，带 Scope、
+  // The default legacy thread also surfaces every waiting run so global
+  // decisions stay visible after unpinning it; other conversations list their own.
+  // 默认旧线索同时汇总所有等待中的 Run，使取消固定置顶后全局待决定事项仍然可见；其他对话列出自己的。
+  // A decision that exists but is invisible is a decision missed.
+  // 存在但看不见的决定等于漏掉的决定。
+  // 拒绝/裁判理由与最后一条持久结果。
   // 拒绝/裁判理由与最后一条持久结果。
   const approvals: SessionView["approvals"] = conversationRuns
     .filter((run) => run.status === "waiting_approval" && run.activeStepId !== undefined)

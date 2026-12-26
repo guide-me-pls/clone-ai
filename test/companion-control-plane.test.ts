@@ -1170,7 +1170,7 @@ test("each task has its own conversation and its own history", async (t) => {
   assert.ok(view.turns?.every((turn) => !turn.input.includes("写周报")));
 });
 
-test("the pinned main conversation survives the sidebar row cap", async (t) => {
+test("no conversation is pinned outside the sidebar row cap", async (t) => {
   const { url, token, dataDirectory } = await companion(t);
   const recent = new Date().toISOString();
   const old = "2020-01-01T00:00:00.000Z";
@@ -1199,12 +1199,11 @@ test("the pinned main conversation survives the sidebar row cap", async (t) => {
     sessions: Array<{ id: string }>;
   };
   const ids = dashboard.sessions.map((session) => session.id);
-  // The cap keeps the 40 newest roots; the main conversation is older than all
-  // of them and must still be there, or the fixed entry disappears on a busy
-  // home.
-  // 截断保留最新的 40 个根；主对话比它们都旧，仍必须在场，否则繁忙数据上固定入口会消失。
+  // The cap keeps the 40 newest roots; the legacy default id is older than all
+  // of them and competes by recency like any other conversation.
+  // 截断保留最新的 40 个根；旧默认 id 比它们都旧，与其他对话一样按最近活跃排序。
   assert.equal(ids.filter((id) => id.startsWith("conversation-")).length, 40);
-  assert.equal(ids.includes("main-agent-conversation"), true);
+  assert.equal(ids.includes("main-agent-conversation"), false);
 });
 
 test("the conversation log is bounded and counts the turns it omitted", async (t) => {
