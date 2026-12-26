@@ -49,11 +49,13 @@ import { appendMainAgentTurnRecord } from "../src/main-agent/turn-audit.ts";
 import { createConfiguredAgentRegistry } from "../src/workers/configured-worker-registry.ts";
 import { requiredBenchmarkModel } from "./model-env.ts";
 import { formatComparison, compareRecords } from "./compare.ts";
+import { captureEnvironmentEnvelope } from "./environment-envelope.ts";
 import {
   checkCompatible,
   loadRunRecord,
   promptHash,
   readGitState,
+  recordReliability,
   resultFileName,
   resultPath,
   RUN_RECORD_VERSION,
@@ -175,6 +177,16 @@ const GIT = await readGitState(repositoryDirectory);
 if (GIT.dirty && !ALLOW_DIRTY) {
   invalid(`the working tree has uncommitted changes at ${GIT.gitCommit}. Commit first, or pass --allow-dirty to record the run as dirty.`);
 }
+/** The environment envelope is captured once for the whole run. 环境包络为整次运行捕获一次。 */
+const ENVIRONMENT = await captureEnvironmentEnvelope({
+  model: MODEL,
+  endpoint: BASE_URL,
+  effort: SAMPLING.effort,
+  temperature: SAMPLING.temperature,
+  seed: SAMPLING.seed,
+  environment: process.env,
+  harness: GIT,
+});
 
 /**
  * A fixture outside the clone home: read_file refuses the clone home, so the
@@ -829,6 +841,7 @@ const BASELINE = await (async (): Promise<RunRecord | undefined> => {
       effort: SAMPLING.effort,
       temperature: SAMPLING.temperature,
       seed: SAMPLING.seed,
+      environment: ENVIRONMENT,
       taskSetVersion: TASK_SET_VERSION,
       repeat: REPEAT,
       tasks: selectedTasks,
@@ -897,6 +910,7 @@ for (const cell of cells) {
 const nativeRecords = records.filter((record) => record.runtime === "native");
 const nativePassed = nativeRecords.filter((record) => record.passed).length;
 const setInterval = wilson(nativePassed, nativeRecords.length);
+const reliability = recordReliability(nativeRecords, { k: REPEAT });
 const summary = {
   repeat: REPEAT,
   native: { passed: nativePassed, samples: nativeRecords.length },
@@ -905,6 +919,7 @@ const summary = {
   tokens: records.reduce((sum, record) => sum + record.totalTokens, 0),
   modelCalls: records.reduce((sum, record) => sum + record.modelCalls, 0),
   interval: { low: setInterval.low, high: setInterval.high },
+  reliability,
 };
 console.log(`\nSummary: native ${summary.native.passed}/${summary.native.samples} (${percent(setInterval.rate)}), Wilson 95% [${percent(setInterval.low)}, ${percent(setInterval.high)}]; tokens ${summary.tokens}; model calls ${summary.modelCalls}`);
 
@@ -939,6 +954,8 @@ const record: RunRecord = {
   nodeVersion: process.version,
   taskSetVersion: TASK_SET_VERSION,
   repeat: REPEAT,
+  environment: ENVIRONMENT,
+  reliability,
   ...(LABEL === undefined ? {} : { label: LABEL }),
   ...(BASELINE_PATH === undefined ? {} : { baseline: BASELINE_PATH }),
   promptHashes: PROMPT_HASHES,

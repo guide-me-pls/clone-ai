@@ -24,6 +24,8 @@ import { promisify } from "node:util";
 
 import { benchSamplingParameters } from "../src/main-agent/native-runtime.ts";
 import { normalizeEffort } from "../src/workers/effort.ts";
+import { environmentEnvelopeReasons, type EnvironmentEnvelope } from "./environment-envelope.ts";
+import { summarizeRecordReliability, type ReliabilityOptions, type ReliabilitySummary } from "./stats.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -91,6 +93,8 @@ export interface RunSummary {
   interval?: { low: number; high: number };
   /** Pass^k consistency over repeated trials of the same task. 同一任务重复 trial 的 pass^k 一致性。 */
   consistency?: ConsistencySummary;
+  /** Reliability statistics over repeated trials; absent in older records. 重复试验的可靠性统计；旧记录没有。 */
+  reliability?: ReliabilitySummary;
 }
 
 /** Per-task pass rates across repeats, and how many tasks passed every repeat. 重复中逐任务通过率，以及每次都通过的任务比例。 */
@@ -129,6 +133,10 @@ export interface RunRecord {
   baseline?: string;
   /** sha256 per task id. 以任务 id 为键的 sha256。 */
   promptHashes?: Record<string, string>;
+  /** Host, runtime, sampling and budget facts; absent in older records. 主机、运行时、采样与预算事实；旧记录没有。 */
+  environment?: EnvironmentEnvelope;
+  /** Reliability statistics over repeated trials; absent in older records. 重复试验的可靠性统计；旧记录没有。 */
+  reliability?: ReliabilitySummary;
   tasks: RunTask[];
   records: RunSample[];
   cells?: RunCell[];
@@ -319,6 +327,12 @@ export function compatibilityReasons(
       }
     }
   }
+  // The environment envelope is checked only when both files carry one, so
+  // records written before the envelope existed still compare. The harness
+  // commit is not a mismatch: baseline and run are expected to differ there.
+  // 只在两份文件都带环境包络时检查包络，因此包络出现之前写下的记录仍可比较。harness commit
+  // 不算不匹配：基线与运行本就应当在那里不同。
+  reasons.push(...environmentEnvelopeReasons(baseline.environment, run.environment, baselinePath, options));
   return reasons;
 }
 
@@ -356,6 +370,20 @@ export function taskRates(records: ReadonlyArray<{ taskId: string; passed: boole
     const entry = counts.get(taskId)!;
     return { taskId, passed: entry.passed, samples: entry.samples, rate: entry.samples === 0 ? 0 : entry.passed / entry.samples };
   });
+}
+
+/**
+ * Reliability of a record's samples, using the shared `summarizeReliability`
+ * over pass flags grouped by task id. Older records without stored
+ * `reliability` can be summarized the same way.
+ * 记录样本的可靠性，对按任务 id 分组的通过标志使用共享的 `summarizeReliability`。没有存储
+ * `reliability` 的旧记录也能以同样方式汇总。
+ */
+export function recordReliability(
+  records: ReadonlyArray<{ taskId: string; passed: boolean }>,
+  options: ReliabilityOptions = {},
+): ReliabilitySummary {
+  return summarizeRecordReliability(records, options);
 }
 
 /** The result file name for a run: the runner prefix and the finish time. 运行的结果文件名：运行器前缀加结束时间。 */

@@ -5,7 +5,8 @@ import { isDeepStrictEqual, parseArgs } from "node:util";
 
 import { compareRecords, formatComparison } from "../compare.ts";
 import { consistencyOf } from "../dimensions.mjs";
-import { gitRunner, promptHash, readGitState, resultFileName, samplingRecord, type RunRecord, type RunSample } from "../run-record.ts";
+import { captureEnvironmentEnvelope, type EnvironmentEnvelope } from "../environment-envelope.ts";
+import { gitRunner, promptHash, readGitState, recordReliability, resultFileName, samplingRecord, type RunRecord, type RunSample } from "../run-record.ts";
 import { median, percent, percentile, wilson } from "../stats.ts";
 import { evaluateReleaseGate, type HoldoutProof } from "../../src/eval/release-gate.ts";
 import { agentEnvironment, isolatedAgent, SCRIPTED_MODEL, type AgentOptions, type CodingAgent } from "./agent-container.ts";
@@ -87,6 +88,8 @@ export interface CodingRun {
   complete: boolean;
   dataset: DatasetRecord;
   git: { gitCommit: string; dirty: boolean };
+  /** Host, runtime, sampling and budget facts; absent in older coding records. 主机、运行时、采样与预算事实；旧编码记录没有。 */
+  environment?: EnvironmentEnvelope;
   protocol: Protocol;
   qualifications: Qualification[];
   trials: Trial[];
@@ -118,6 +121,9 @@ export function summarize(trials: Trial[]) {
     trials.filter((trial) => trial.taskId === id).map((trial) => trial.status === "resolved"),
   ])));
   const timedOut = trials.filter((trial) => trial.status === "timeout").length;
+  const reliability = recordReliability(
+    evaluated.map((trial) => ({ taskId: trial.taskId, passed: trial.status === "resolved" })),
+  );
   return {
     attempted: trials.length,
     evaluated: evaluated.length,
@@ -137,6 +143,7 @@ export function summarize(trials: Trial[]) {
     modelRequests: trials.reduce((sum, trial) => sum + trial.modelRequests, 0),
     tokens: trials.reduce((sum, trial) => sum + trial.tokens, 0),
     consistency,
+    reliability,
     byTask,
   };
 }
@@ -229,7 +236,14 @@ function asRunRecord(record: CodingRun): RunRecord {
     effort: record.protocol.sampling.effort,
     temperature: record.protocol.sampling.temperature,
     seed: record.protocol.sampling.seed,
-    taskSetVersion: record.dataset.version, tasks: [], records, summary: { repeat, native: { passed: record.summary.resolved, samples: records.length } },
+    ...(record.environment === undefined ? {} : { environment: record.environment }),
+    ...(record.summary.reliability === undefined ? {} : { reliability: record.summary.reliability }),
+    taskSetVersion: record.dataset.version, tasks: [], records,
+    summary: {
+      repeat,
+      native: { passed: record.summary.resolved, samples: records.length },
+      ...(record.summary.reliability === undefined ? {} : { reliability: record.summary.reliability }),
+    },
   };
 }
 
@@ -462,11 +476,25 @@ async function main(): Promise<number> {
   const git = await readGitState(repo);
   if (!git.dirty) git.dirty = (await gitRunner(["status", "--porcelain", "--untracked-files=normal", "--", "src", "benchmark", "package-lock.json"], repo)).trim() !== "";
   if (git.dirty && !scripted && !values["allow-dirty"]) throw new Error("commit the measured code or set --allow-dirty for an exploratory run");
+  const sampling = samplingRecord(options.environment);
+  const environment = await captureEnvironmentEnvelope({
+    model: options.model,
+    endpoint: options.endpoint,
+    effort: sampling.effort,
+    temperature: sampling.temperature,
+    seed: sampling.seed,
+    timeoutMs: options.timeoutMs,
+    maxTokens: options.maxCompletionTokens,
+    maxCalls: options.maxCalls,
+    environment: process.env,
+    harness: git,
+  });
   const agent = await isolatedAgent(repo, grader.identity, options);
   try {
     const record: CodingRun = {
       kind: "coding-run", format: 1, startedAt: started.toISOString(), complete: false, dataset: selection, git,
-      protocol: { provider: scripted ? "scripted" : "openai-compatible", agent: options, grader: grader.identity, agentVersion: agent.version, evaluatorVersion: digest(await readFile(new URL(import.meta.url))), sampling: samplingRecord(options.environment), repeat, concurrency },
+      environment,
+      protocol: { provider: scripted ? "scripted" : "openai-compatible", agent: options, grader: grader.identity, agentVersion: agent.version, evaluatorVersion: digest(await readFile(new URL(import.meta.url))), sampling, repeat, concurrency },
       qualifications: [], trials: [], summary: summarize([]),
     };
     await store(path, record);

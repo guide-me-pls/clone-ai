@@ -5,6 +5,7 @@
  * 基准报告用的小型统计工具。单独成模块，使中位数、百分位、区间与判定规则无需运行模型
  * 即可测试。
  */
+import { minSampleSize, passAtK, passPowerK } from "../src/eval/significance.ts";
 
 /** Arithmetic median; even-length inputs average the two middle values. 算术中位数；偶数长度取中间两个的平均。 */
 export function median(values: readonly number[]): number | null {
@@ -311,4 +312,180 @@ export function groupPassFlags(records: ReadonlyArray<{ taskId: string; passed: 
 /** Per-task pass rates in first-seen order. 按首次出现顺序给出各任务通过率。 */
 export function perTaskRates(records: ReadonlyArray<{ taskId: string; passed: boolean }>): number[] {
   return groupPassFlags(records).map((flags) => (flags.length === 0 ? 0 : flags.filter(Boolean).length / flags.length));
+}
+
+/**
+ * A power note for a comparison or a single run. The planning estimate uses
+ * the two-sided 0.05 / 80% normal approximation from `minSampleSize`:
+ * `ceil(3.92 / delta^2)`. The minimum detectable effect is its inverse at the
+ * current number of paired units (tasks), capped at 1 because a difference
+ * larger than 100% is impossible.
+ * 比较或单次运行的功效说明。规划估计使用 `minSampleSize` 的双侧 0.05 / 80% 正态近似：
+ * `ceil(3.92 / delta^2)`。最小可检测效应是它在当前配对单位（任务）数下的反函数，上限为 1，
+ * 因为超过 100% 的差异不可能存在。
+ */
+export interface PowerNote {
+  /** Paired units (tasks) the estimate is based on. 估计所依据的配对单位（任务）数。 */
+  units: number;
+  /** Smallest difference detectable at 80% power; null when there are no units. 80% 功效下可检测的最小差异；没有单位时为 null。 */
+  minimumDetectableEffect: number | null;
+  /** Absolute effect size the note judges, when one was supplied. 说明所判断的效应量绝对值（若提供）。 */
+  observedEffect: number | null;
+  /** Units `minSampleSize` requires for the observed effect; 0 for a zero effect; null when no effect was supplied or the effect is at least 1. 观测效应所需的单位数；效应为零时为 0；未提供效应或效应至少为 1 时为 null。 */
+  requiredSamples: number | null;
+  /** Whether the current units meet `requiredSamples`; null when no effect was supplied. 当前单位数是否满足 `requiredSamples`；未提供效应时为 null。 */
+  powered: boolean | null;
+  /** Human-readable note. 可读说明。 */
+  note: string;
+}
+
+/**
+ * Build the power note for `units` paired tasks, optionally judging an
+ * observed effect. A zero effect needs no power; an effect of 1 or more is
+ * outside `minSampleSize`'s domain (0 < delta < 1) and cannot be certified by
+ * the approximation, so it is reported as not powered.
+ * 为 `units` 个配对任务生成功效说明，可选地判断一个观测效应。零效应不需要功效；大于等于 1 的
+ * 效应超出 `minSampleSize` 的定义域（0 < delta < 1），近似无法认证，因此报告为功效不足。
+ */
+export function powerNote(units: number, observedEffect?: number): PowerNote {
+  const safeUnits = Number.isFinite(units) && units > 0 ? units : 0;
+  const minimumDetectableEffect = safeUnits === 0 ? null : Math.min(1, Math.sqrt(3.92 / safeUnits));
+  if (observedEffect === undefined) {
+    const note = safeUnits === 0
+      ? "no tasks: no effect can be detected"
+      : `with ${safeUnits} task(s), the minimum detectable effect at 80% power (two-sided 0.05) is ${percent(minimumDetectableEffect!)}; a 10-point difference needs ${minSampleSize(0.1)} task(s)`;
+    return { units: safeUnits, minimumDetectableEffect, observedEffect: null, requiredSamples: null, powered: null, note };
+  }
+  const effect = Math.abs(observedEffect);
+  if (!Number.isFinite(effect)) {
+    return {
+      units: safeUnits,
+      minimumDetectableEffect,
+      observedEffect: null,
+      requiredSamples: null,
+      powered: false,
+      note: "observed effect is not finite; power cannot be certified",
+    };
+  }
+  if (effect === 0) {
+    return {
+      units: safeUnits,
+      minimumDetectableEffect,
+      observedEffect: 0,
+      requiredSamples: 0,
+      powered: true,
+      note: "observed effect is zero; no change claim needs no power",
+    };
+  }
+  if (effect >= 1) {
+    return {
+      units: safeUnits,
+      minimumDetectableEffect,
+      observedEffect: effect,
+      requiredSamples: null,
+      powered: false,
+      note: `observed effect ${percent(effect)} is at the maximum; minSampleSize is undefined at delta >= 1, so ${safeUnits} task(s) cannot be certified as powered`,
+    };
+  }
+  const requiredSamples = minSampleSize(effect);
+  const powered = safeUnits >= requiredSamples;
+  const note = `observed effect ${percent(effect)} needs ${requiredSamples} task(s) at 80% power (two-sided 0.05); this comparison has ${safeUnits} task(s)${powered ? "" : `, so it is underpowered (minimum detectable effect ${minimumDetectableEffect === null ? "n/a" : percent(minimumDetectableEffect)})`}`;
+  return { units: safeUnits, minimumDetectableEffect, observedEffect: effect, requiredSamples, powered, note };
+}
+
+export interface ReliabilityOptions {
+  /** k for pass@k and pass^k; defaults to the largest sample count among tasks. 用于 pass@k 与 pass^k 的 k；默认为各任务中最大的样本数。 */
+  k?: number;
+  /** Bootstrap options for the set-level interval. 集合级区间的 bootstrap 选项。 */
+  bootstrap?: BootstrapOptions;
+  /** Optional target or observed effect for the power note. 功效说明可选的目标或观测效应。 */
+  targetEffect?: number;
+}
+
+/**
+ * Reliability of repeated trials over a task set: pass@1 (single-trial
+ * capability), pass@k (at least one of k trials passes) and pass^k (all k
+ * trials pass) from `src/eval/significance.ts`, the population variance of
+ * per-task pass rates, the pooled Wilson interval, the two-level bootstrap
+ * interval, and the minimum detectable effect / power note.
+ * 任务集上重复试验的可靠性：来自 `src/eval/significance.ts` 的 pass@1（单次试验能力）、
+ * pass@k（k 次中至少一次通过）与 pass^k（k 次全部通过）、各任务通过率的总体方差、合并
+ * Wilson 区间、两层 bootstrap 区间，以及最小可检测效应 / 功效说明。
+ */
+export interface ReliabilitySummary {
+  /** Tasks with at least one sample. 至少有一个样本的任务数。 */
+  tasks: number;
+  samples: number;
+  passed: number;
+  /** Pooled pass rate over all samples. 所有样本合并后的通过率。 */
+  passRate: number;
+  /** Equal-weight mean pass@1 across tasks; null when there are no tasks. 跨任务等权平均 pass@1；无任务时为 null。 */
+  passAt1: number | null;
+  /** The k used for pass@k and pass^k. pass@k 与 pass^k 使用的 k。 */
+  k: number;
+  /** Equal-weight mean pass@k across tasks; null when there are no tasks. 跨任务等权平均 pass@k；无任务时为 null。 */
+  passAtK: number | null;
+  /** Equal-weight mean pass^k across tasks; null when there are no tasks. 跨任务等权平均 pass^k；无任务时为 null。 */
+  passPowerK: number | null;
+  /** Population variance of per-task pass rates. 各任务通过率的总体方差。 */
+  variance: number;
+  /** Wilson 95% interval of the pooled pass rate. 合并通过率的 Wilson 95% 区间。 */
+  wilson: WilsonInterval;
+  /** Two-level bootstrap interval over tasks and samples. 任务与样本两层 bootstrap 区间。 */
+  bootstrap: BootstrapInterval;
+  /** Minimum detectable effect and power note. 最小可检测效应与功效说明。 */
+  power: PowerNote;
+}
+
+/**
+ * Summarize reliability over per-task pass flags. Empty tasks are ignored so
+ * a task with no sample cannot pretend to be a measured failure; with no
+ * tasks the rates are null and the intervals cover the whole unit range.
+ * 按各任务的通过标志汇总可靠性。空任务被忽略，使没有样本的任务不能假装是被测出的失败；
+ * 没有任务时比率为 null，区间覆盖整个单位范围。
+ */
+export function summarizeReliability(
+  tasks: ReadonlyArray<ReadonlyArray<boolean>>,
+  options: ReliabilityOptions = {},
+): ReliabilitySummary {
+  const present = tasks.filter((flags) => flags.length > 0);
+  const taskCount = present.length;
+  const samples = present.reduce((sum, flags) => sum + flags.length, 0);
+  const passed = present.reduce((sum, flags) => sum + flags.filter((flag) => flag === true).length, 0);
+  const maxSamples = present.reduce((max, flags) => Math.max(max, flags.length), 0);
+  const k = options.k ?? (maxSamples > 0 ? maxSamples : 1);
+  if (!Number.isInteger(k) || k < 1) throw new RangeError(`k must be a positive integer; got ${String(k)}`);
+  const counts = present.map((flags) => ({ n: flags.length, c: flags.filter((flag) => flag === true).length }));
+  const rates = counts.map(({ n, c }) => c / n);
+  const meanRate = taskCount === 0 ? 0 : rates.reduce((sum, rate) => sum + rate, 0) / taskCount;
+  const variance = taskCount === 0
+    ? 0
+    : rates.reduce((sum, rate) => sum + (rate - meanRate) ** 2, 0) / taskCount;
+  const mean = (values: readonly number[]): number | null => (values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length);
+  return {
+    tasks: taskCount,
+    samples,
+    passed,
+    passRate: samples === 0 ? 0 : passed / samples,
+    passAt1: mean(counts.map(({ n, c }) => passAtK(n, c, 1))),
+    k,
+    passAtK: mean(counts.map(({ n, c }) => passAtK(n, c, k))),
+    passPowerK: mean(counts.map(({ n, c }) => passPowerK(n, c, k))),
+    variance,
+    wilson: wilson(passed, samples),
+    bootstrap: bootstrapSetRate(present, options.bootstrap),
+    power: powerNote(taskCount, options.targetEffect),
+  };
+}
+
+/**
+ * Convenience wrapper over run records: group each task's pass flags in
+ * first-seen order and summarize them with `summarizeReliability`.
+ * 运行记录的便捷封装：按首次出现顺序分组各任务的通过标志，并用 `summarizeReliability` 汇总。
+ */
+export function summarizeRecordReliability(
+  records: ReadonlyArray<{ taskId: string; passed: boolean }>,
+  options: ReliabilityOptions = {},
+): ReliabilitySummary {
+  return summarizeReliability(groupPassFlags(records), options);
 }
