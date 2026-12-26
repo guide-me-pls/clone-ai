@@ -519,7 +519,10 @@ export class MdMemoryStore {
    * 才有意义；而一句 30 个词的话与记忆共享 3 个词只有 10%，会被丢掉。记忆基准把它
    * 暴露出来，让下限的代价被测量，而不是被默认。
    */
-  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number; expandVariants?: boolean } = {}): Promise<MemoryRecallMatch[]> {
+  async recall(query: string, options: { maxResults?: number; includeSecret?: boolean; minRatio?: number; expandVariants?: boolean; nowMs?: number } = {}): Promise<MemoryRecallMatch[]> {
+    // nowMs overrides the recency clock for deterministic evaluation; production callers omit it and use the wall clock.
+    // nowMs 覆盖新近度计算所用的时钟，以便确定性评估；生产调用方不传它，仍使用真实时钟。
+    const nowMs = options.nowMs ?? Date.now();
     const terms = tokenize(query).slice(0, 128);
     if (terms.length === 0) return [];
     const direct = new Set(terms);
@@ -751,7 +754,7 @@ export class MdMemoryStore {
         ? Math.min(options.minRatio ?? 0.2, PREFERENCE_MIN_RATIO)
         : (options.minRatio ?? 0.2);
       if (ratio < floor && contentRatio < floor && cosine < COSINE_ONLY_FLOOR) continue;
-      const recencyBoost = Math.min(1, Math.max(0, 1 - (Date.now() - Date.parse(entry.createdAt)) / (90 * 24 * 3600 * 1000)));
+      const recencyBoost = Math.min(1, Math.max(0, 1 - (nowMs - Date.parse(entry.createdAt)) / (90 * 24 * 3600 * 1000)));
       const usageBoost = Math.min(0.1, entry.accessCount * 0.01);
       const combined = contentQueryTerms.length > 0
         ? 0.4 * idfCoverage + 0.25 * cosine + 0.35 * Math.max(ratio, contentRatio)

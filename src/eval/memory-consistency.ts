@@ -48,6 +48,11 @@ export interface ConsistencyScenario {
   mustInclude: string[];
   /** Superseded or irrelevant: none may reach the context alongside the truth. 已被取代或无关：不得与事实同时进入上下文。 */
   mustExclude: string[];
+  /**
+   * Fixed evaluation time (ISO) used as the recency clock, so scoring does not drift with the wall clock.
+   * 固定评估时间（ISO），作为新近度计算的时钟，使评分不随真实时钟漂移。
+   */
+  now?: string;
 }
 
 export interface ScenarioResult {
@@ -77,6 +82,7 @@ export const CONSISTENCY_SCENARIOS: readonly ConsistencyScenario[] = [
     question: "我周五下午有空吗？",
     mustInclude: ["new"],
     mustExclude: ["old"],
+    now: "2026-11-04T10:00:00Z",
   },
   {
     id: "preference-updated",
@@ -88,6 +94,7 @@ export const CONSISTENCY_SCENARIOS: readonly ConsistencyScenario[] = [
     question: "周报模板现在用什么颜色？",
     mustInclude: ["new"],
     mustExclude: ["old"],
+    now: "2026-11-03T10:00:00Z",
   },
   {
     id: "preference-survives-drift",
@@ -104,6 +111,7 @@ export const CONSISTENCY_SCENARIOS: readonly ConsistencyScenario[] = [
     question: "这周的周报应该怎么写？",
     mustInclude: ["preference"],
     mustExclude: [],
+    now: "2026-10-12T10:00:00Z",
   },
   {
     id: "fact-recalled-once-removed-later",
@@ -120,6 +128,7 @@ export const CONSISTENCY_SCENARIOS: readonly ConsistencyScenario[] = [
     question: "我住哪个区？",
     mustInclude: ["fact"],
     mustExclude: [],
+    now: "2026-10-08T10:00:00Z",
   },
 ];
 
@@ -148,7 +157,12 @@ export async function runConsistencySuite(scenarios: readonly ConsistencyScenari
         });
         ids.set(memory.id, entry.id);
       }
-      const matches = await store.recall(scenario.question, { maxResults: 10 });
+      // A scenario with a fixed evaluation time scores recency against that time instead of the wall clock.
+      // 带有固定评估时间的场景以该时间而非真实时钟计算新近度。
+      const recallOptions = scenario.now === undefined
+        ? { maxResults: 10 }
+        : { maxResults: 10, nowMs: Date.parse(scenario.now) };
+      const matches = await store.recall(scenario.question, recallOptions);
       const context = buildMemoryContextFromCandidates(matches.map((match) => ({
         id: match.entry.id,
         summary: match.entry.summary,
