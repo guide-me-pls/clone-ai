@@ -6,6 +6,30 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-26 — Test-run contracts: optional test wording, capability questions, and pytest node ids
+
+**Decision.** Three false positives in the test-run contract are excluded:
+
+1. `mentionsTests` (`src/core/verifier-plugins.ts`) no longer treats a conditional or escapable test sentence as a mandatory test step. A sentence such as `若可运行测试，… 通过或在答复中说明失败原因与证据` (or `if runnable … or explain … in the reply`) asks for a run only when one is possible and accepts an explanation otherwise; demanding `kind: "test"` evidence turned an honest delivery into a failure.
+2. `extractTestCommand` no longer reads a bare `pytest` / `npm test` mention inside a capability question (`是否能运行 .venv/bin/python -m pytest`, `whether pytest is available`) as a named test command. An explicit `test command: …` or `Approved check` still counts.
+3. `run_tests` (`src/workers/native-worker-factory.ts`) gates a pytest node id (`tests/test_x.py::test_y`) by its file part and passes the node id to pytest intact. Previously `pathOf` returned the raw `path::node` string, the write-scope gate resolved it to the parent directory and refused it as `outside the step's granted write roots`, and the runner selection fell back to `node --test`.
+
+**Alternatives rejected.** (a) Emit `kind: "test"` evidence from `run_tests`: the native Worker evidence contract keeps test runs as observations (`test/native-worker-run-tests.test.ts` locks it), so a Worker cannot self-certify a test; (b) drop the test-evidence branch from `TestCommandVerifier`: it is the check that stops a plan saying "run the tests" from passing with no test run at all; (c) special-case the exact Chinese sentence: the next plan uses another conditional wording.
+
+**Evidence.** Attempt 6 journal (`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`): run `8a39e433` failed verification with `在本地完成请求: a test step needs test evidence with a locator` while its acceptance criterion read `若可运行测试，tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes 通过或在答复中说明失败原因与证据`; run `1f1c4fbd` (read-only) ended `waiting_review` with `只读查看并回答: test command is not independently authorized for execution` because its instructions asked `是否能运行 .venv/bin/python -m pytest`; the `8a39e433` Worker summary reports the node id call was refused with `outside the step's granted write roots`. Deterministic tests in `test/verification-optional-test.test.ts` and `test/native-worker-run-tests.test.ts` fail when the fixes are reverted.
+
+**Reversal condition.** Revert (1) if a step that only says "若可运行测试" is later expected to produce a test run regardless; revert (2) if a bare `pytest` inside an interrogative sentence is later meant to be executed; revert (3) if `run_tests` stops accepting pytest node ids or the write-scope gate starts resolving node ids itself.
+
+## 2026-12-26 — Automatic post-write test runs scope to the written test file and keep the failure summary
+
+**Decision.** (1) The automatic `run_tests` after a successful `write_file` / `edit_file` passes `paths: [writtenPath]` when the written file is itself a test file (under `tests/` or `test/`, `test_*.py`, `*.test.*` / `*.spec.*`), instead of always discovering the whole workspace; source-file writes keep the unscoped run. (2) A completed automatic run counts as "tests were run since the write" whether it passed or failed, so `beforeFinish` no longer repeats "Run the workspace's tests with run_tests now" after the output is already attached to the write result. (3) The Worker's pytest invocation adds `-p no:warnings` so the 8,000-character tail keeps `short test summary info` instead of a warnings summary.
+
+**Alternatives rejected.** (a) Keep the unscoped run and only raise the output cap: the cost is per write (205 automatic runs in attempt 6); (b) map a source file to its same-named test file: a heuristic that misses package-level tests and can hide a broken suite; (c) drop the automatic run entirely: `test/native-agent-worker.test.ts` ("a successful write runs the workspace's tests without asking the worker to run them again") pins that verification does not depend on the model choosing `run_tests`.
+
+**Evidence.** Attempt 6 journal: 205 automatic `run_tests` calls (`toolCallId` prefix `kernel-run-tests-`), all `isError: true`, while 28 model-chosen scoped `run_tests` calls passed; the `8a39e433` Worker summary reports the tail only showed `0 warnings in …` and `DeprecationWarning: builtin type swigvarlink` with no failure summary or failing test name. Deterministic tests in `test/native-worker-run-tests.test.ts` and `test/regression/auto-test-scope.test.ts` fail when the fixes are reverted.
+
+**Reversal condition.** Revert (1) if a test-file write can pass its own file while breaking a different test the same edit should have caught; revert (2) if Workers stop acting on a failing automatic run because nothing nudges them; revert (3) if a warnings summary is needed to diagnose a Worker's test failure.
+
 ## 2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation
 
 **Decision.** Keep `SFSpeechRecognizer` as the low-latency streaming preview,

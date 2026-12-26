@@ -9,6 +9,28 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
+
+- **目标 / 假设：** 第 6 次回放留下一个失败运行和一个 `waiting_review` 运行，原因都在测试运行措辞而不是工作缺失：`8a39e433` 的验收标准允许以说明代替，却因 `a test step needs test evidence with a locator` 失败；`1f1c4fbd` 的只读步骤只是询问能否运行 pytest，却因 `test command is not independently authorized for execution` 被挂起；`8a39e433` 的 Worker 无法运行 pytest 节点 ID，因为写 Scope 门禁拒绝了 `tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes`。假设：条件式测试句子与能力询问既不是强制测试运行，也不是具名命令；节点 ID 是文件加选择器。
+- **引用取舍：** [测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID](../architecture/trade-offs.zh-CN.md#2026-12-26--测试运行契约可选测试措辞能力询问与-pytest-节点-id)。
+- **交付变更：** `src/core/verifier-plugins.ts`：`mentionsTests` 跳过条件式/带退路的句子（`TEST_OPTIONAL_REQUEST`）；`extractTestCommand` 跳过能力询问、条件式条款与描述性说明，并且不按 `.` 切分句子；`src/workers/native-worker-factory.ts`：`run_tests.pathOf` 返回 `path::node` 的文件部分，`run` 按文件做包含检查并把 `${absoluteFile}::${node}` 交给 pytest。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/verification-optional-test.test.ts test/native-worker-run-tests.test.ts` → 9/9 通过；撤销 `src/` 后 7 个新测试中有 6 个失败（3 个既有 `run_tests` 测试仍通过）。`node --experimental-strip-types --test test/verification.test.ts test/native-agent-worker.test.ts test/verification-existence-question.test.ts test/regression/native-worker-test-gate.test.ts test/regression/venv-python-pytest.test.ts test/regression/run-tests-subprocess-boundary.test.ts` → 84/85，唯一失败（`the production Kernel grades the actual delivered code through the owner's catalog`）在未修改的 `main` 上同样失败。`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** **命令** `node --experimental-strip-types --test test/verification-optional-test.test.ts test/native-worker-run-tests.test.ts`；**Provider/模型** 无 Provider（确定性验证器与工具测试）；**数据集/输入** 第 6 次 journal（`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`）中的计划步骤 `8a39e433`（`local-delivery`）与 `1f1c4fbd`（`read-only-lookup`）原文，加上合成的 pytest 节点 ID 夹具；**切分/种子** 不适用；**判分** 逐测试通过/失败，无抽样；**运行时** Node v26.8.1、macOS arm64、系统 `python3` 的 pytest；**结果** 修复后 9/9，修复前 3/11（7 个新测试中 6 个修复前失败，混合的“普通运行请求”测试前后都通过）；本条未重新跑 doc_translate 回放。
+- **执行链路：** 读取第 6 次 journal（11 个 `plan.created` 事件，只有两个步骤提到 pytest/测试措辞，且都是误报），用 `mentionsTests`/`extractTestCommand`/`TestCommandVerifier` 复现，先写取舍条目，再实现三处修复与确定性测试，撤销 `src/` 确认新测试失败后恢复补丁，跑相关套件、typecheck 与 lint。
+- **做得好 / 不好 / 下次：** 有效：两类误报现在静默通过，节点 ID 能到达 pytest。不足：真正写“运行 pytest”的计划仍因生产环境从未配置 `approvedCommands` 而进入所有者复核——按设计未改；需要第 7 次回放确认端到端效果。
+- **推翻条件：** 见所引用的取舍条目。
+
+### 2026-12-26 —— 写后自动测试只跑刚写入的测试文件，并保留失败摘要
+
+- **目标 / 假设：** 第 6 次回放在写入后共跑了 205 次自动 `run_tests`，全部失败（`isError: true`），而且每次失败都会再次提醒 Worker 去跑测试；`8a39e433` 的 Worker 报告尾部只有警告，没有失败摘要。假设：写入的是测试文件时应只跑该文件；完成的自动运行应算“已跑过测试”；pytest 的警告块不应把摘要挤出 8,000 字符的尾部。
+- **引用取舍：** [写后自动测试只跑刚写入的测试文件，并保留失败摘要](../architecture/trade-offs.zh-CN.md#2026-12-26--写后自动测试只跑刚写入的测试文件并保留失败摘要)。
+- **交付变更：** `src/workers/native-agent-worker.ts`：`isTestFilePath` + `autoInput` 范围（写入测试文件时 `paths: [writtenPath]`），任何完成的自动运行后 `testsRanSinceWrite` 置真，写类工具的 observation 证据摘要改为 `observed` 而非 `wrote`；`src/workers/native-worker-factory.ts`：`runPytest` 增加 `-p no:warnings`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/regression/auto-test-scope.test.ts test/native-worker-run-tests.test.ts` → 7/7 通过；撤销 `src/` 后 `auto-test-scope` 的两个测试与两个新 `run_tests` 测试都失败。`test/native-agent-worker.test.ts`（“a successful write runs the workspace's tests without asking the worker to run them again”）与 `test/regression/markdown-write-skips-auto-tests.test.ts` 仍通过。
+- **Benchmark run：** **命令** `node --experimental-strip-types --test test/regression/auto-test-scope.test.ts test/native-worker-run-tests.test.ts`；**Provider/模型** 无 Provider；**数据集/输入** 第 6 次 journal 计数（205 次自动运行全部 `isError: true`；28 次模型自选带路径 `run_tests` 通过；`8a39e433` Worker 总结）加合成的 node/pytest 夹具；**切分/种子** 不适用；**判分** 逐测试通过/失败；**运行时** Node v26.8.1、macOS arm64、系统 `python3` 的 pytest；**结果** 修复后 7/7，修复前 3/7；尚未重新回放。
+- **执行链路：** 查询第 6 次 journal 的 `kernel-run-tests-` 工具事件与 Worker 总结，先写取舍条目，再实现范围、提醒逻辑与 pytest 参数及回归测试，撤销 `src/` 确认新测试失败后恢复补丁，跑相关套件、typecheck 与 lint。
+- **做得好 / 不好 / 下次：** 有效：写测试文件只跑该文件，失败的自动运行不再多出一轮模型调用。不足：写源码文件仍跑无范围的全套测试（有意不变）；`-p no:warnings` 只用一个小警告夹具钉住，尚未在 doc_translate 套件本身上验证。
+- **推翻条件：** 见所引用的取舍条目。
+
 ### 2026-12-26 —— 带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件承诺
 
 - **目标 / 假设：** 第 6 次回放中两个已完成的运行因验证器误判失败：`threading.Lock` 被读成 `.lock` 文件，`.limit/.offset` 被读成相对路径。假设：大写扩展名表示成员访问，以点开头的单词斜杠对是代码语法。

@@ -6,6 +6,24 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-26 — Long-horizon harness fixes from doc_translate attempts 4–6 (sleep-aware timeouts, leases, verifier false positives, test-run contracts)
+
+- Sleep-aware worker request timeout: `OpenAiCompatibleClient` replaces `AbortSignal.timeout` with `sleepAwareTimeout(ms)`, so a model request in flight across a machine sleep is not aborted on wake while a genuinely slow request still aborts at about `ms`.
+- Sleep-lapsed run leases: `CloneRuntime` keeps a process-wide `activeRunExecutions` registry and orphan recovery skips runs this process is still executing; a lapsed lease that nobody else took is re-claimed by the same owner in `executeClaimingRun` and `RunQueueConsumer`.
+- Verifier false positives from attempts 4–6: optional deliverables (`若确有必要` / `if necessary`) are not file promises; dotted code symbols (`threading.Lock`, `.limit/.offset`) are not files, so `threading.Lock` no longer reads as a `.lock` file.
+- Test-run contracts: conditional or escapable test sentences (`若可运行测试 … 或在答复中说明失败原因与证据`) and capability questions (`是否能运行 .venv/bin/python -m pytest`) no longer count as mandatory test runs or named commands; `run_tests` gates a pytest node id (`tests/test_x.py::test_y`) by its file part and passes the node id to pytest intact.
+- Automatic post-write test runs scope to the written test file, a completed automatic run counts as "tests were run" (no repeat nudge), observation evidence from `run_tests` is summarized as `observed`, and the Worker's pytest adds `-p no:warnings` so the failure summary stays in the 8,000-character tail.
+- New tests: `test/verification-optional-test.test.ts`, `test/regression/auto-test-scope.test.ts`, plus node-id and warnings cases in `test/native-worker-run-tests.test.ts`, the sleep test in `test/native-client.test.ts`, and the lease tests in `test/claim-fencing.test.ts`.
+
+### 2026-12-26 —— doc_translate 第 4–6 次回放暴露的长任务 harness 修复（休眠感知超时、租约、验证器误报、测试运行契约）
+
+- 休眠感知的 Worker 请求超时：`OpenAiCompatibleClient` 用 `sleepAwareTimeout(ms)` 取代 `AbortSignal.timeout`，跨机器休眠的模型请求不会在唤醒时被中止，真正缓慢的请求仍在约 `ms` 时中止。
+- 休眠期间失效的租约：`CloneRuntime` 维护进程级 `activeRunExecutions` 登记，孤儿恢复跳过本进程仍在执行的 Run；无人接手的失效租约由同一所有者在 `executeClaimingRun` 与 `RunQueueConsumer` 中重新领取。
+- 第 4–6 次回放的验证器误报：可选交付物（`若确有必要` / `if necessary`）不算文件承诺；带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件，`threading.Lock` 不再被读成 `.lock` 文件。
+- 测试运行契约：条件式或带退路的测试句子（`若可运行测试 … 或在答复中说明失败原因与证据`）与能力询问（`是否能运行 .venv/bin/python -m pytest`）不再算强制测试运行或具名命令；`run_tests` 按文件部分对 pytest 节点 ID（`tests/test_x.py::test_y`）过门禁，并把节点 ID 原样交给 pytest。
+- 写后自动测试只跑刚写入的测试文件；完成的自动运行算“已跑过测试”（不再重复提醒）；`run_tests` 的 observation 证据摘要改为 `observed`；Worker 的 pytest 加上 `-p no:warnings`，让失败摘要留在 8,000 字符的尾部。
+- 新增测试：`test/verification-optional-test.test.ts`、`test/regression/auto-test-scope.test.ts`，以及 `test/native-worker-run-tests.test.ts` 的节点 ID 与警告用例、`test/native-client.test.ts` 的休眠用例、`test/claim-fencing.test.ts` 的租约用例。
+
 ### 输入框语音输入 / Composer voice input
 
 - **原生 macOS 语音输入**：输入框新增麦克风按钮，使用 `AVAudioEngine` + `SFSpeechRecognizer` 实时转写并插入光标位置，保留原有草稿；再次点击结束，取消/错误恢复原草稿，Escape 取消，识别中拦截发送。首次使用请求麦克风与语音识别权限，无原生桥的浏览器预览隐藏按钮；本机没有离线语音资源时会提示使用 macOS 系统语音服务。Node 与 Clone AI API 不上传音频。

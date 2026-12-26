@@ -5,6 +5,30 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
+
+**决定。** 排除测试运行契约中的三类误报：
+
+1. `mentionsTests`（`src/core/verifier-plugins.ts`）不再把带条件或带退路的测试句子当成强制测试步骤。例如 `若可运行测试，… 通过或在答复中说明失败原因与证据`（或 `if runnable … or explain … in the reply`）只在测试可运行时要求运行，并接受以说明代替；向 Worker 索要 `kind: "test"` 证据会把一次诚实交付判成失败。
+2. `extractTestCommand` 不再把能力询问中的裸 `pytest` / `npm test` 提及（`是否能运行 .venv/bin/python -m pytest`、`whether pytest is available`）当成具名测试命令。显式 `test command: …` 与 `Approved check` 仍然有效。
+3. `run_tests`（`src/workers/native-worker-factory.ts`）按文件部分对 pytest 节点 ID（`tests/test_x.py::test_y`）做写 Scope 门禁，并把节点 ID 原样交给 pytest。此前 `pathOf` 返回整串 `path::node`，写 Scope 门禁把它解析到父目录并以 `outside the step's granted write roots` 拒绝，运行器选择也退回 `node --test`。
+
+**否决的备选。**（a）让 `run_tests` 产出 `kind: "test"` 证据：原生 Worker 的证据契约把测试运行保持为 observation（`test/native-worker-run-tests.test.ts` 已锁定），Worker 不能自证测试；(b) 从 `TestCommandVerifier` 去掉测试证据分支：它是阻止“跑测试”的计划在完全没跑测试时通过的唯一检查；(c) 只特判这句中文：下一份计划会换一种条件措辞。
+
+**证据。** 第 6 次 journal（`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`）：运行 `8a39e433` 验证失败于 `在本地完成请求: a test step needs test evidence with a locator`，其验收标准为 `若可运行测试，tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes 通过或在答复中说明失败原因与证据`；只读运行 `1f1c4fbd` 以 `waiting_review` 结束，理由是 `只读查看并回答: test command is not independently authorized for execution`，因为指令问的是 `是否能运行 .venv/bin/python -m pytest`；`8a39e433` 的 Worker 总结报告节点 ID 调用被以 `outside the step's granted write roots` 拒绝。`test/verification-optional-test.test.ts` 与 `test/native-worker-run-tests.test.ts` 中的确定性测试在撤销修复后会失败。
+
+**推翻条件。** 若只写“若可运行测试”的步骤以后必须无条件产出测试运行，则撤销 (1)；若疑问句中的裸 `pytest` 以后应当被执行，则撤销 (2)；若 `run_tests` 不再接受 pytest 节点 ID，或写 Scope 门禁自己开始解析节点 ID，则撤销 (3)。
+
+## 2026-12-26 —— 写后自动测试只跑刚写入的测试文件，并保留失败摘要
+
+**决定。**（1）`write_file` / `edit_file` 成功后的自动 `run_tests`，在写入文件本身就是测试文件（位于 `tests/` 或 `test/` 下、`test_*.py`、`*.test.*` / `*.spec.*`）时传入 `paths: [writtenPath]`，不再总是发现整个工作区；源码文件写入保持全量运行。（2）自动运行无论通过还是失败都算“写入后已跑过测试”，因此 `beforeFinish` 不再在输出已随写结果附上之后重复“Run the workspace's tests with run_tests now”。（3）Worker 的 pytest 调用加上 `-p no:warnings`，让 8,000 字符的尾部保留 `short test summary info` 而不是警告摘要。
+
+**否决的备选。**（a）保留全量运行、只提高输出上限：成本按每次写入计（第 6 次共 205 次自动运行）；(b) 把源码文件映射到同名测试文件：启发式会漏掉包级测试，还可能掩盖整套测试坏了；(c) 完全去掉自动运行：`test/native-agent-worker.test.ts`（“a successful write runs the workspace's tests without asking the worker to run them again”）钉住了验证不依赖模型主动调用 `run_tests`。
+
+**证据。** 第 6 次 journal：205 次自动 `run_tests`（`toolCallId` 前缀 `kernel-run-tests-`）全部 `isError: true`，而 28 次模型自选的带路径 `run_tests` 通过；`8a39e433` 的 Worker 总结报告尾部只有 `0 warnings in …` 与 `DeprecationWarning: builtin type swigvarlink`，没有失败摘要或失败用例名。`test/native-worker-run-tests.test.ts` 与 `test/regression/auto-test-scope.test.ts` 中的确定性测试在撤销修复后会失败。
+
+**推翻条件。** 若只跑刚写入的测试文件会漏掉同一次编辑本应发现的其它测试失败，则撤销 (1)；若没有提醒后 Worker 不再处理失败的自动运行，则撤销 (2)；若诊断 Worker 测试失败需要警告摘要，则撤销 (3)。
+
 ## 2026-12-26 —— macOS 语音输入加入本地高精度 Whisper 终稿
 
 **决定。** 保留 `SFSpeechRecognizer` 作为低延迟实时预览；本机装有 MLX
