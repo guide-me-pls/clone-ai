@@ -2,16 +2,16 @@ import { isAbsolute } from "node:path";
 
 import { canonicalPath } from "../authority/scope.ts";
 
-const NO_WRITE = /\b(?:read[- ]only|review only|report only|dry[- ]run|do not (?:edit|modify|change|write)|don['’]t (?:edit|modify|change|write)|without (?:editing|modifying|changing|writing))\b|只读|仅(?:做)?(?:审查|评审|检查|分析)|(?:不要|请勿|禁止|无需|不得)\s*(?:改|修改|编辑|写入)|不(?:修改|改动|写入)/iu;
+const NO_WRITE = /\b(?:read[- ]only|review only|report only|dry[- ]run|do not (?:edit|modify|change|write)|don['’]t (?:edit|modify|change|write)|without (?:editing|modifying|changing|writing))\b|只读(?:模式\s*(?:查看|审查|评审|检查|分析)|(?!(?:保护|权限|模式|状态)))|仅(?:做)?(?:审查|评审|检查|分析)|(?:不要|请勿|禁止|无需|不得)\s*(?:改|修改|编辑|写入)|不(?:修改|改动|写入)/iu;
 const QUESTION = /^(?:(?:please\s+)?(?:explain|describe|show\s+me\s+how|tell\s+me\s+how|plan|review|audit|inspect|suggest|what|why|how|should|would|is)\b|(?:can|could)\s+you\s+(?:explain|show|tell|review)\b|(?:请\s*|帮我\s*)?(?:解释|说明|讲一下|分析|审查|评审|设计|评估|检查|给出建议|列出|看一下(?:怎么|如何)|如何|怎么|为什么|是否))/iu;
 const MULTI_STAGE = /\b(?:before (?:editing|writing)|ask me (?:first|before)|wait for (?:my )?approval|return (?:a |the )?plan first)\b|(?:改(?:代码|动)?前|修改前)(?:先)?(?:问我|等我|确认)|等我(?:确认|批准)|先(?:给出|提交|写出)(?:一份)?(?:方案|计划)(?:再|等)/iu;
 const EXTERNAL_ACTION = /\b(?:git\s+(?:push|commit)|(?:deploy|publish|upload|send|merge)\s+(?:to\b|the\b|this\b|it\b|production\b))|(?:提交并推送|提交推送|推送(?:到|至|代码|分支)|部署(?:到|至|环境)|上线(?:到|至)|发布到|发给)/iu;
-const EXPLICIT_SOURCE_CHANGE = /\b(?:fix|repair|implement|refactor|update|edit|modify|change|patch)\s+(?:(?:the|this|that|our|existing|current|actual|local)\s+)*(?:source(?:\s+code)?|code|bug|regression|implementation|function|module|backend|frontend|parser)\b|\b(?:find|locate)\s*[,，]\s*(?:edit|fix|modify)\b|(?:修复|修改|更改|更新|交付|改动|重构|编辑|改)\s*(?:(?:实际|这个|当前|现有|本地)\s*)?(?:源代码|源码|代码|实现|函数|模块|后端|前端|缺陷|故障)|定位[、，,]\s*(?:修复|修改|编辑)/iu;
+const EXPLICIT_SOURCE_CHANGE = /\b(?:fix|repair|implement|refactor|update|edit|modify|change|patch)\s+(?:(?:the|this|that|our|existing|current|actual|local)\s+)*(?:source(?:\s+code)?|code|bug|regression|implementation|function|module|backend|frontend|parser)\b|\b(?:find|locate)\s*[,，]\s*(?:edit|fix|modify)\b|(?:修复|修改|更改|更新|交付|改动|重构|编辑|改)\s*(?:(?:实际|这个|当前|现有|本地)\s*)?(?:源代码|源码|代码|实现|函数|模块|后端|前端|缺陷|故障)|(?:修改|修复|改好|修好|改)\s*\p{Script=Han}{0,8}(?:源代码|源码|代码|接口|逻辑|服务|实现)|定位[、，,]\s*(?:修复|修改|编辑)/iu;
 const SOURCE_PATH = /(?:^|[\s`"'(（])(?:[\w.@~/-]+\.)?(?:[\w.@~/-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)(?=$|[\s`"')）.,，。;；:：])/iu;
 const EDIT_VERB = /\b(?:fix|edit|update|modify|refactor|change|patch|implement)\b|修改|编辑|修复|更新|更改|重构|实现/iu;
-const SKIP_TESTS = /\b(?:do not run|don['’]t run|skip|without running)\s+(?:the\s+)?tests?\b|(?:不(?:要|用)?|无需|跳过)\s*(?:运行|执行|跑)?\s*(?:回归)?测试/iu;
+const SKIP_TESTS = /\b(?:do not run|don['’]t run|skip|without running)\s+(?:the\s+)?tests?\b|(?:不(?:要|用)?|无需|(?<!不要\s*)跳过)\s*(?:运行|执行|跑)?\s*(?:回归)?测试/iu;
 const NAMED_CHECK = /(?:^|[\s`"“])Approved check:\s*([A-Za-z0-9][A-Za-z0-9:_-]{0,63})(?=$|[\s`"”'。。，,；;])/giu;
-const WORKSPACE_DECLARATION = /(?:^|[\s，。；])(?:(?:project|workspace) root(?:\s+is)?|working in|work in|根目录(?:是|为)|工作区(?:是|为|在)|项目在)\s*[:：]?\s*(`[^`\n]+`|"[^"\n]+"|(?:~\/|\/|[A-Za-z]:[\\/])[^\s，。；;]+)/giu;
+const WORKSPACE_DECLARATION = /(?:^|[\s，。；,;：:])(?:(?:project|workspace) root(?:\s+is)?|working in|work in|(?:项目根目录|项目目录|项目路径|代码目录|根目录)(?:是|为)|工作区(?:是|为|在)|项目在)\s*[:：]?\s*(`[^`\n]+`|"[^"\n]+"|(?:~\/|\/|[A-Za-z]:[\\/])[^\s，。；;]*)|(?:^|[\s，。；,;：:])(?:请\s*)?在\s*(`[^`\n]+`|"[^"\n]+"|(?:~\/|\/|[A-Za-z]:[\\/])[^\s，。；;]*)\s+(?=(?:这个)?项目[中里]|仓库|目录|文件夹)/giu;
 const LIMITED_EDIT = /(?:\b(?:limit|restrict|confine)\s+(?:(?:the|your)\s+)?(?:edits|changes|modifications)\s+to|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)|(?:只|仅)(?:能|准)?(?:修改|更改|编辑|改))\s*[:：]?\s*([\w.@~:/\\-]+(?:\s*(?:,|，|、|和|\band\b)\s*(?:(?:新建|创建|create\s+|add\s+)\s*)?[\w.@~:/\\-]+\.[\w-]+)*)/giu;
 const LIMITED_REFERENCE = /(?:只|仅)(?:修改|更改|编辑|改)(?:这个|该|此)(?:实现|源码|源代码)?文件|\b(?:only\s+(?:edit|modify|change)|(?:edit|modify|change)\s+only)\s+this\s+(?:source\s+)?file\b/iu;
 const EDIT_PATH = /^(?:[\w.@~:/\\-]+)\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|vue|svelte|sql|sh)$/iu;
@@ -79,9 +79,9 @@ export function requestsIsolatedWorkspace(text: string): boolean {
 /** Explicit absolute project roots in the owner's request. 用户请求明确给出的绝对项目路径。 */
 export function declaredSourceWorkspaces(text: string): string[] {
   return [...new Set([...text.matchAll(WORKSPACE_DECLARATION)].flatMap((match) => {
-    const declared = match[1]!;
+    const declared = (match[1] ?? match[2])!;
     const path = /^[`"]/.test(declared) ? declared.slice(1, -1) : declared.replace(/[.,]$/, "");
-    return isAbsolute(path) || path.startsWith("~/") ? [canonicalPath(path)] : [];
+    return isAbsolute(path) || path.startsWith("~/") || /^[A-Za-z]:[\\/]/.test(path) ? [canonicalPath(path)] : [];
   }))];
 }
 

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { loadAgentExecConfig } from "../mcp/agent-exec-server.ts";
 import { loadMcpConfig, MCP_CONFIG_FILE } from "../workers/mcp-client.ts";
-import { AGENT_EXEC_SERVER_ID, agentExecConfigPath } from "./agent-exec-mcp.ts";
+import { AGENT_EXEC_SERVER_ID, agentExecConfigPath, resolveWorkspaceCommands } from "./agent-exec-mcp.ts";
 import { BROWSER_MCP_SERVER_ID } from "./browser-mcp.ts";
 
 /** Only owner-enabled, declared acceptance tools enter the planner's brief. 规划说明只列所有者开启并声明的验收工具。 */
@@ -27,13 +27,13 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
   }
 
   const exec = servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
-  if (exec !== undefined && sameWorkspace(exec.cwd, workspacePath) && exec.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
+  if (exec?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
+    const names = (await workspaceCheckNames(dataDirectory, workspacePath)).slice(0, 10);
+    if (names.length > 0) {
+      guidance.push(`- Kernel acceptance can execute these named allowlisted checks: ${names.join(", ")}. Use Approved check: <name> as a complete acceptance criterion in a reversible_write step.`);
+    }
     const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
-    if (config !== undefined && config.commands.length > 0 && sameWorkspace(config.workspace, workspacePath)) {
-      const names = checkNames(config).slice(0, 10);
-      if (names.length > 0) {
-        guidance.push(`- Kernel acceptance can execute these named allowlisted checks: ${names.join(", ")}. Use Approved check: <name> as a complete acceptance criterion in a reversible_write step.`);
-      }
+    if (sameWorkspace(exec.cwd, workspacePath) && config !== undefined && config.commands.length > 0 && sameWorkspace(config.workspace, workspacePath)) {
       const operations = ["list_commands", "start_command", "poll_command", "stop_command"].filter((name) => exec.tools?.some((tool) => tool.name === name && tool.risk !== "external" && tool.risk !== undefined));
       guidance.push(`- Worker command checks: ${["run_command", ...operations].map((name) => `agent-exec.${name}`).join(", ")}. Run a named command from the owner catalog and inspect its exit status.`);
     }
@@ -59,13 +59,14 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
 export async function installedSandboxCheckNames(dataDirectory: string, workspacePath: string): Promise<string[]> {
   const { servers } = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const exec = servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
-  if (!sameWorkspace(exec?.cwd, workspacePath) || !exec?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) return [];
-  const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
-  return config === undefined || !sameWorkspace(config.workspace, workspacePath) ? [] : checkNames(config);
+  if (!exec?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) return [];
+  return workspaceCheckNames(dataDirectory, workspacePath);
 }
 
-function checkNames(config: NonNullable<ReturnType<typeof loadAgentExecConfig>["config"]>): string[] {
-  return config.commands.map((command) => command.name).filter((name) => /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/.test(name));
+async function workspaceCheckNames(dataDirectory: string, workspacePath: string): Promise<string[]> {
+  const catalog = await resolveWorkspaceCommands(dataDirectory, workspacePath);
+  const commands = catalog.kind === "explicit" ? catalog.config.commands : catalog.kind === "detected" ? catalog.commands : [];
+  return commands.map((command) => command.name).filter((name) => /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/.test(name));
 }
 
 function sameWorkspace(path: string | undefined, workspace: string): boolean {

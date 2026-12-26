@@ -10,6 +10,7 @@ import { StandingPolicyStore } from "../authority/standing-policy-store.ts";
 import { CloneRuntime } from "./runtime.ts";
 import { JsonWorkspaceCheckpointStore } from "./workspace-evidence.ts";
 import { createDefaultVerifier } from "./verification.ts";
+import { BugDeliveryVerifier } from "./bug-delivery-verifier.ts";
 import { DiffFileVerifier, type VerifyNamedCheck } from "./verifier-plugins.ts";
 import { MemoryPipeline } from "../memory/memory-pipeline.ts";
 import { AgentMemoryWorker } from "../memory/agent-memory-worker.ts";
@@ -276,7 +277,10 @@ export async function createRuntimeAssembly(options: RuntimeAssemblyOptions = {}
       policy,
       checkNamed,
       verifier: evidenceKinds === undefined
-        ? createDefaultVerifier({ workspacePath: paths.workspacePath, checkNamed })
+        ? new BugDeliveryVerifier(
+            createDefaultVerifier({ workspacePath: paths.workspacePath, checkNamed }),
+            { workspacePath: paths.workspacePath, dataDirectory: paths.dataDirectory },
+          )
         // Only the plugins a narrowed evidence set can satisfy: the test plugin
         // would otherwise demand evidence the worker is not allowed to record.
         // 只保留收窄后的证据集能满足的插件；否则测试插件会索要 Worker 不允许记录的证据。

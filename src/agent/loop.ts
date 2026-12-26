@@ -447,15 +447,40 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     rounds += 1;
     await emit(options, { type: "model_call_started", round });
     let response: AgentModelResponse;
+    const durationLimit = options.maxDurationMs;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    let deadlineError: Error | undefined;
     try {
-      response = await completeWithRetry(options, messages, finalRoundNoTools ? [] : tools);
+      const modelTools = finalRoundNoTools ? [] : tools;
+      if (durationLimit !== undefined && Number.isFinite(durationLimit) && durationLimit > 0) {
+        const remainingMs = durationLimit - (Date.now() - startedAt);
+        const deadline = new AbortController();
+        const signal = options.signal === undefined ? deadline.signal : AbortSignal.any([options.signal, deadline.signal]);
+        const error = new Error(`The turn exceeded its ${durationLimit}ms budget.`);
+        deadlineError = error;
+        if (remainingMs <= 0) throw error;
+        const expiry = new Promise<never>((_, reject) => {
+          deadlineTimer = setTimeout(() => {
+            reject(error);
+            deadline.abort(error);
+          }, remainingMs);
+        });
+        response = await Promise.race([completeWithRetry({ ...options, signal }, messages, modelTools), expiry]);
+      } else {
+        response = await completeWithRetry(options, messages, modelTools);
+      }
     } catch (error: unknown) {
       if (isAborted(options.signal)) {
         stop("aborted", "The turn was cancelled.");
+      } else if (deadlineError !== undefined && error === deadlineError) {
+        await emit(options, { type: "budget_exhausted", kind: "duration", limit: durationLimit! });
+        stop("budget_exhausted", deadlineError.message);
       } else {
         stop("model_error", error instanceof Error ? error.message : String(error));
       }
       break;
+    } finally {
+      clearTimeout(deadlineTimer);
     }
     usage.modelCalls += 1;
     if (response.usage !== undefined) {

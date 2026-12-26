@@ -13,9 +13,11 @@
  * 服务器条目、逐工具风险声明、命令检测启发式，以及所有者可选的 Seatbelt profile。
  */
 import { access, readFile } from "node:fs/promises";
-import { realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildSeatbeltProfile, sbString } from "../authority/seatbelt.ts";
@@ -95,29 +97,142 @@ export function agentExecServer(options: {
   };
 }
 
+type WorkspaceCommandCatalog =
+  | { kind: "explicit"; config: NonNullable<ReturnType<typeof loadAgentExecConfig>["config"]> }
+  | { kind: "detected"; commands: AgentExecCommand[] }
+  | { kind: "other-workspace" }
+  | { kind: "none" };
+
+export async function resolveWorkspaceCommands(dataDirectory: string, workspace: string): Promise<WorkspaceCommandCatalog> {
+  const canonical = realPath(workspace) ?? resolve(workspace);
+  const key = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
+  const projectPath = join(dataDirectory, "workspaces", key, AGENT_EXEC_CONFIG_FILE);
+  if (existsSync(projectPath)) {
+    const { config } = loadAgentExecConfig(projectPath);
+    if (config !== undefined && realPath(config.workspace) === canonical) return { kind: "explicit", config };
+  }
+
+  const { config } = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
+  if (config !== undefined && realPath(config.workspace) === canonical) return { kind: "explicit", config };
+
+  if (statSync(canonical, { throwIfNoEntry: false })?.isDirectory()
+    && canonical !== parse(canonical).root
+    && canonical !== (realPath(homedir()) ?? resolve(homedir()))
+    && [".git", "package.json", "pyproject.toml", "pytest.ini"].some((marker) => existsSync(join(canonical, marker)))) {
+    const detected = await detectAgentExecCommands(canonical).catch(() => []);
+    const commands = detected.filter((command) => SAFE_PACKAGE_SCRIPTS.some((name) => name === command.name));
+    if (commands.length > 0) return { kind: "detected", commands };
+  }
+  return config === undefined ? { kind: "none" } : { kind: "other-workspace" };
+}
+
+function realPath(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runApprovedCheck(dataDirectory: string, workspace: string, name: string, options: { output?: boolean; signal?: AbortSignal } = {}): Promise<ApprovedCheck> {
   const catalog = await loadMcpConfig(join(dataDirectory, MCP_CONFIG_FILE));
   const enabled = catalog.servers.find((server) => server.id === AGENT_EXEC_SERVER_ID && server.enabled);
   if (!enabled?.tools?.some((tool) => tool.name === "run_command" && tool.risk === "write")) {
     return { unavailable: "agent-exec must be installed and enabled for this workspace" };
   }
-  const load = loadAgentExecConfig(agentExecConfigPath(dataDirectory));
-  if (load.config === undefined) return { unavailable: "the owner command catalog is unreadable" };
-  try {
-    if (realpathSync(load.config.workspace) !== realpathSync(workspace)) return { unavailable: "the command catalog belongs to another workspace" };
-    if (options.output && (enabled.cwd === undefined || realpathSync(enabled.cwd) !== realpathSync(workspace))) {
-      return { unavailable: "the command integration belongs to another workspace" };
-    }
-  } catch {
-    return { unavailable: "the workspace is unavailable" };
+  const catalogForWorkspace = await resolveWorkspaceCommands(dataDirectory, workspace);
+  if (catalogForWorkspace.kind === "other-workspace") return { unavailable: "the command catalog belongs to another workspace" };
+  if (catalogForWorkspace.kind === "none") return { unavailable: "the command catalog is not configured for this workspace" };
+  if (catalogForWorkspace.kind === "detected") {
+    const command = catalogForWorkspace.commands.find((candidate) => candidate.name === name);
+    if (command === undefined) return { unavailable: "the command name is absent from the owner catalog" };
+    const { code, timedOut, output } = await runDetectedCommand(command, workspace, options.signal);
+    return {
+      passed: code === 0 && !timedOut,
+      detail: timedOut ? "timed out" : code === null ? "terminated before a normal exit" : `exited ${code}`,
+      ...(options.output ? { output: output.slice(-5_000) } : {}),
+    };
   }
-  if (!load.config.commands.some((command) => command.name === name)) return { unavailable: "the command name is absent from the owner catalog" };
-  const result = await runTool("run_command", { name }, { config: load.config, errors: [] }, undefined, options.signal);
+  const { config } = catalogForWorkspace;
+  if (!config.commands.some((command) => command.name === name)) return { unavailable: "the command name is absent from the owner catalog" };
+  const result = await runTool("run_command", { name }, { config, errors: [] }, undefined, options.signal);
   const execution = result.execution;
   if (execution === undefined || execution.status === "failed") return { unavailable: "the allowlisted command could not start" };
   const output = options.output ? { output: result.text.slice(-5_000) } : {};
   if (execution.status === "timed_out") return { passed: false, detail: "timed out", ...output };
   return { passed: execution.exitCode === 0, detail: execution.exitCode === null ? "terminated before a normal exit" : `exited ${execution.exitCode}`, ...output };
+}
+
+function runDetectedCommand(command: AgentExecCommand, workspace: string, signal?: AbortSignal): Promise<{ code: number | null; timedOut: boolean; output: string }> {
+  return new Promise((resolveResult) => {
+    if (signal?.aborted) {
+      resolveResult({ code: null, timedOut: false, output: "" });
+      return;
+    }
+    const [executable, ...args] = command.argv;
+    if (executable === undefined) {
+      resolveResult({ code: 127, timedOut: false, output: "" });
+      return;
+    }
+    const proxy = "http://127.0.0.1:9";
+    const noProxy = "127.0.0.1,localhost";
+    const child = spawn(executable, args, {
+      cwd: workspace,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        ENV: "local",
+        CI: "1",
+        PYTHONDONTWRITEBYTECODE: "1",
+        CLONE_AI_TEST_SUBPROCESS: "1",
+        HTTP_PROXY: proxy,
+        HTTPS_PROXY: proxy,
+        http_proxy: proxy,
+        https_proxy: proxy,
+        NO_PROXY: noProxy,
+        no_proxy: noProxy,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
+    let output = "";
+    let timedOut = false;
+    let finished = false;
+    const collect = (text: string): void => { output = (output + text).slice(-12_000); };
+    child.stdout.setEncoding("utf8").on("data", collect);
+    child.stderr.setEncoding("utf8").on("data", collect);
+
+    const kill = (): void => {
+      if (process.platform !== "win32" && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+          return;
+        } catch {
+          // Fall back to killing the direct child. 进程组终止失败时尝试终止直接子进程。
+        }
+      }
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, command.timeoutMs ?? 240_000);
+    const finish = (code: number | null): void => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", kill);
+      resolveResult({ code, timedOut, output });
+    };
+    child.once("close", finish);
+    child.once("error", (error) => {
+      collect(error.message);
+      finish(127);
+    });
+    signal?.addEventListener("abort", kill, { once: true });
+    if (signal?.aborted) kill();
+  });
 }
 
 /**
@@ -167,10 +282,22 @@ export async function detectAgentExecCommands(workspace: string): Promise<AgentE
       }
     }
   }
+  if (commands.some((command) => command.name === "test")) return commands;
+  const venvPosix = join(workspace, ".venv", "bin", "python");
+  const venvWin = join(workspace, ".venv", "Scripts", "python.exe");
+  const venvPath = process.platform === "win32" ? venvWin : venvPosix;
+  const venvPython = existsSync(venvPath) ? venvPath : undefined;
+  const pyCmd = venvPython ?? "python3";
+  if (venvPython !== undefined
+    || await exists(join(workspace, "pyproject.toml"))
+    || await exists(join(workspace, "pytest.ini"))
+    || await exists(join(workspace, "setup.cfg"))
+    || await exists(join(workspace, "requirements.txt"))
+    || await exists(join(workspace, "tests"))) {
+    commands.push({ name: "test", argv: [pyCmd, "-m", "pytest"], description: "Run the Python test suite." });
+  }
   if (commands.length > 0) return commands;
-  if (await exists(join(workspace, "pyproject.toml")) || await exists(join(workspace, "pytest.ini")) || await exists(join(workspace, "setup.cfg"))) {
-    commands.push({ name: "test", argv: ["python3", "-m", "pytest"], description: "Run the Python test suite." });
-  } else if (await exists(join(workspace, "go.mod"))) {
+  if (await exists(join(workspace, "go.mod"))) {
     commands.push({ name: "test", argv: ["go", "test", "./..."], description: "Run the Go test suite." });
   } else if (await exists(join(workspace, "Cargo.toml"))) {
     commands.push({ name: "test", argv: ["cargo", "test"], description: "Run the Rust test suite." });

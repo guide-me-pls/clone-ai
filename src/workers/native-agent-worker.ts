@@ -22,15 +22,18 @@
  * 与 SDK 无关的部分：本模块拥有执行循环的契约（事件、预算、取消、证据）。模型客户端是注入的，
  * 因此放行逻辑无需网络即可测试，接入新 Provider 只是写一个小适配器，而不是重写。
  */
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { ExecutionAssignment, ExecutionEvent, ModelUsage, RuntimeAdapter, RuntimeCapabilities } from "../core/contracts.ts";
 import type { FailureReport } from "../core/failure-analysis.ts";
 import { workOrderMaxDurationMs } from "../core/work-order-budget.ts";
 import { resolveGrants } from "../authority/path-gateway.ts";
-import type { FileWriteContext } from "../core/file-history.ts";
+import { FileHistory, type FileWriteContext } from "../core/file-history.ts";
 import { containsPath, realTarget } from "../authority/path-contains.ts";
 import { sanitizeObserved } from "../connectors/connector.ts";
 import { redactMemoryPii } from "../memory/memory-hygiene.ts";
@@ -115,6 +118,11 @@ export interface NativeAgentWorkerConfig {
 }
 
 const DEFAULT_NATIVE_WORK = ["research", "filesystem_read", "filesystem_write"] as const;
+
+// A source-write Worker must stop reading and start writing after this many
+// pre-write read calls; otherwise an uncapped task explores forever.
+// 源码写入 Worker 在写入前读取这么多次后必须停止读取并开始写入；否则无轮次上限的任务会无限探索。
+const PRE_WRITE_READ_BUDGET = 24;
 
 export type ToolDecision = { allowed: true } | { allowed: false; reason: string };
 
@@ -218,6 +226,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
     cancellation: true,
     approvalCallback: false,
     parallelAssignments: false,
+    retrySafeAfterInterruption: true,
   };
   readonly #config: NativeAgentWorkerConfig;
   /** Live executions by session id, so cancel() can stop the one the Kernel named. 按会话 id 记录在途执行，使 cancel() 能停掉 Kernel 指定的那一个。 */
@@ -277,6 +286,8 @@ export class NativeAgentWorker implements RuntimeAdapter {
       logJson("warn", "worker.hooks_config", { error });
     }
     const sourceRoot = input.step.sourceWorkspace;
+    // A refusal must be journalled once per identical reason. 每条相同的拒绝原因只记入 Journal 一次。
+    let lastDeniedReason = "";
     if (sourceRoot !== undefined && sourceRoot !== realTarget(workspace)) {
       yield { type: "failed", message: "The source delivery workspace does not match the execution workspace." };
       return;
@@ -352,6 +363,17 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const checks = sourceRoot !== undefined && effectiveRisk === "reversible_write" ? input.sourceChecks : undefined;
     const passingChecks = new Set<string>();
     let sourceWriteOccurred = false;
+    // True once verify_reproduction replayed red-to-green with every named
+    // check green on the current source; cleared by any later write.
+    // 一旦 verify_reproduction 在当前源码上完成红→绿回放且所有命名检查通过即为真；
+    // 之后的任何写入都会清除它。
+    let verifiedGreenOnce = false;
+    let greenStopPrompts = 0;
+    // Counts executed read calls made before the first write, and refused read
+    // attempts, so each refusal text stays unique and no_progress never fires.
+    // 统计首次写入前已执行的读取调用与被拒绝的读取尝试，使每次拒绝文本都唯一，从而不触发 no_progress。
+    let preWriteReadCalls = 0;
+    let preWriteBlockedAttempts = 0;
     const editExcerpts: string[] = [];
     const checkCalls = checks?.names.map((name) => `run_check({"name": ${JSON.stringify(name)}})`).join(", ");
     if (checks !== undefined) {
@@ -371,6 +393,203 @@ export class NativeAgentWorker implements RuntimeAdapter {
           return "unavailable" in result
             ? { isError: true, output: result.unavailable }
             : { isError: !result.passed, output: redactMemoryPii(`${name}: ${result.detail}\n${sanitizeObserved(result.output ?? "")}`).text.trimEnd() };
+        },
+      });
+    }
+    let lastVerifyFailure = "";
+    if (checks !== undefined) {
+      offered.push({
+        name: "verify_reproduction",
+        description: "Independently replay red-to-green: runs your NEW reproduction test files against the pre-edit source (must fail with an assertion) and the post-edit source (must pass), then runs the approved named checks. Call it right after writing your new reproduction test file and again after fixing production code, before finishing.",
+        parameters: { type: "object", properties: { name: { type: "string" } } },
+        risk: "read",
+        evidenceKind: "observation",
+        run: async (_call, ctx) => {
+          // Independent replay: the pre-edit tree is rebuilt from recorded
+          // snapshots in a temp copy, so the working tree is never touched.
+          // 独立回放：修复前的树由已记录的快照在临时副本中重建，绝不触碰工作树。
+          let tempBase: string | undefined;
+          try {
+            const root = (() => {
+              try { return realpathSync(sourceRoot ?? ctx.workspace); } catch { return resolve(ctx.workspace); }
+            })();
+            const checkLines: string[] = [];
+            let checksOk = true;
+            for (const name of checks.names) {
+              const result = await checks.run(name, ctx.signal ?? new AbortController().signal);
+              if ("unavailable" in result) {
+                checksOk = false;
+                checkLines.push(`${name}: unavailable (${result.unavailable})`);
+              } else {
+                if (!result.passed) checksOk = false;
+                checkLines.push(`${name}: ${result.passed ? "passed" : "failed"} (${result.detail})`);
+              }
+            }
+            type Restore = { rel: string; bytes: ReturnType<FileHistory["contents"]> };
+            const restores: Restore[] = [];
+            const newTests: string[] = [];
+            const dataDirectory = this.#config.dataDirectory;
+            if (dataDirectory !== undefined && FileHistory.exists(dataDirectory)) {
+              let store: FileHistory | undefined;
+              try {
+                store = new FileHistory(dataDirectory, true);
+                const done = store.records(input.run.id)
+                  .filter((record) => record.status === "done" && record.action === "write");
+                const groups = new Map<string, typeof done>();
+                for (const record of done) {
+                  let canonicalPath = resolve(record.path);
+                  try { canonicalPath = realpathSync(record.path); } catch { /* keep lexical path 保留字面路径 */ }
+                  const candidate = relative(root, canonicalPath);
+                  if (candidate.length === 0 || isAbsolute(candidate) || candidate.split(/[\\/]+/).includes("..")) continue;
+                  const list = groups.get(canonicalPath) ?? [];
+                  list.push(record);
+                  groups.set(canonicalPath, list);
+                }
+                for (const [canonicalPath, group] of groups) {
+                  const rel = relative(root, canonicalPath);
+                  const segments = rel.split(/[\\/]+/).filter((segment) => segment.length > 0);
+                  const name = basename(canonicalPath);
+                  const isTest = segments.some((segment) => segment === "tests" || segment === "test")
+                    || /^(?:test_[^/\\]+|[^/\\]+_test)\.py$/i.test(name)
+                    || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name);
+                    // Test files created by this Run are the reproduction; every
+                    // other recorded write is restored to its pre-edit bytes.
+                    // 本 Run 新建的测试文件就是复现；其他已记录写入一律还原为编辑前的字节。
+                    if (isTest) {
+                    if (group[0]!.beforeHash === null && existsSync(join(root, rel))) newTests.push(rel);
+                  } else {
+                    restores.push({ rel, bytes: store.contents(group[0]!.beforeHash) });
+                  }
+                }
+              } catch {
+                // No usable history store: report the named checks only. 历史库不可用：只报告命名检查。
+              } finally {
+                store?.close();
+              }
+            }
+            const newTestPaths = [...new Set(newTests)].sort().slice(0, 6);
+            const skipped = [".git", "node_modules", "__pycache__", ".pytest_cache", "dist", "build", ".venv"];
+            const runTestsIn = (dir: string, relTests: string[], limitMs: number): Promise<{ code: number | null; output: string }> => {
+              const python = relTests.some((rel) => rel.endsWith(".py"));
+              const venvPython = existsSync(join(root, ".venv/bin/python")) ? join(root, ".venv/bin/python") : "python3";
+              const args = python
+                ? ["-m", "pytest", "-q", "--tb=line", "-p", "no:cacheprovider", ...relTests]
+                : ["--experimental-strip-types", "--test", ...relTests];
+              // The env is an explicit map: the runner must not inherit this
+              // process' test context or proxies, and must not hang.
+              // 环境是显式映射：运行器不继承本进程的测试上下文或代理，也不得挂起。
+              return new Promise((done) => {
+                const child = spawn(python ? venvPython : process.execPath, args, {
+                  cwd: dir,
+                  detached: process.platform !== "win32",
+                  stdio: ["ignore", "pipe", "pipe"],
+                  env: {
+                    PATH: process.env.PATH ?? "",
+                    HOME: process.env.HOME ?? "",
+                    ENV: "local",
+                    PYTHONDONTWRITEBYTECODE: "1",
+                    CLONE_AI_TEST_SUBPROCESS: "1",
+                    HTTP_PROXY: "http://127.0.0.1:9",
+                    HTTPS_PROXY: "http://127.0.0.1:9",
+                    http_proxy: "http://127.0.0.1:9",
+                    https_proxy: "http://127.0.0.1:9",
+                    NO_PROXY: "127.0.0.1,localhost",
+                    no_proxy: "127.0.0.1,localhost",
+                  },
+                });
+                let output = "";
+                const append = (chunk: Buffer): void => { output = `${output}${chunk.toString("utf8")}`.slice(-12_000); };
+                child.stdout?.on("data", append);
+                child.stderr?.on("data", append);
+                let timedOut = false;
+                const timer = setTimeout(() => {
+                  timedOut = true;
+                  try { process.kill(-child.pid!, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+                }, limitMs);
+                child.on("error", (error) => {
+                  clearTimeout(timer);
+                  done({ code: 1, output: `${output}\n${String(error)}`.slice(-12_000) });
+                });
+                child.on("close", (code) => {
+                  clearTimeout(timer);
+                  done({ code: timedOut ? 1 : code, output: timedOut ? `${output}\nTimed out after ${limitMs}ms.`.slice(-12_000) : output });
+                });
+              });
+            };
+            let reproOk = false;
+            let preLine = "not run (no new reproduction test written yet)";
+            let postLine = "not run";
+            let beforeDetail = "";
+            let afterDetail = "";
+            if (newTestPaths.length > 0) {
+              tempBase = await mkdtemp(join(tmpdir(), "clone-verify-repro-"));
+              const beforeDir = join(tempBase, "before");
+              const afterDir = join(tempBase, "after");
+              const filter = (src: string): boolean => {
+                const rel = relative(root, src);
+                if (rel.length === 0) return true;
+                return !rel.split(/[\\/]+/).some((segment) => skipped.includes(segment));
+              };
+              await cp(root, beforeDir, { recursive: true, filter });
+              await cp(root, afterDir, { recursive: true, filter });
+              if (existsSync(join(root, ".venv"))) {
+                for (const dest of [beforeDir, afterDir]) {
+                  await symlink(join(root, ".venv"), join(dest, ".venv"), "dir").catch(() => undefined);
+                }
+              }
+              for (const item of restores) {
+                const dest = join(beforeDir, item.rel);
+                if (item.bytes === null) { await rm(dest, { force: true }); continue; }
+                await mkdir(dirname(dest), { recursive: true });
+                await writeFile(dest, item.bytes);
+              }
+              for (const rel of newTestPaths) {
+                const content = await readFile(join(root, rel)).catch(() => undefined);
+                if (content === undefined) continue;
+                for (const dest of [beforeDir, afterDir]) {
+                  await mkdir(dirname(join(dest, rel)), { recursive: true });
+                  await writeFile(join(dest, rel), content);
+                }
+              }
+              const beforeRes = await runTestsIn(beforeDir, newTestPaths, 60_000);
+              const afterRes = await runTestsIn(afterDir, newTestPaths, 60_000);
+              const python = newTestPaths.some((rel) => rel.endsWith(".py"));
+              const beforeFailedAssertion = beforeRes.code !== 0 && (python
+                ? /[1-9]\d* failed/.test(beforeRes.output)
+                  && !/SyntaxError|ImportError|ModuleNotFoundError|IndentationError/.test(beforeRes.output)
+                : /AssertionError|ERR_ASSERTION|failing assertion/i.test(beforeRes.output));
+              const afterPass = afterRes.code === 0;
+              reproOk = beforeFailedAssertion && afterPass;
+              preLine = beforeFailedAssertion
+                ? "FAILED WITH ASSERTION (expected red)"
+                : beforeRes.code === 0
+                  ? "PASSED (the test does NOT reproduce the bug: it fails to fail)"
+                  : "FAILED WITH NON-ASSERTION ERROR";
+              postLine = afterPass ? "PASSED" : "FAILED";
+              beforeDetail = beforeRes.output.slice(-1500);
+              afterDetail = afterRes.output.slice(-2000);
+            }
+            const allGreen = checksOk && reproOk;
+            const output = [
+              allGreen
+                ? `Red-to-green reproduction PASSED (pre-fix failed assertion, post-fix passed) on ${newTestPaths.join(", ")}. Approved checks: all passed.`
+                : "Red-to-green reproduction NOT verified: the pre-fix replay must fail with an assertion and the post-fix run must pass, with every approved check green.",
+              `Pre-fix replay: ${preLine}${beforeDetail.length === 0 ? "" : `\n${beforeDetail}`}`,
+              `Post-fix run: ${postLine}${afterDetail.length === 0 ? "" : `\n${afterDetail}`}`,
+              `Approved checks: ${checkLines.join("; ")}`,
+            ].join("\n");
+            lastVerifyFailure = allGreen ? "" : output.slice(0, 1500);
+            if (allGreen) {
+              verifiedGreenOnce = true;
+              for (const name of checks.names) passingChecks.add(name);
+            } else {
+              verifiedGreenOnce = false;
+            }
+            return { isError: !allGreen, output: redactMemoryPii(output).text.trimEnd() };
+          } finally {
+            // Cleanup always runs so a copy never outlives the call. 总是清理，使副本不残留。
+            if (tempBase !== undefined) await rm(tempBase, { recursive: true, force: true }).catch(() => undefined);
+          }
         },
       });
     }
@@ -427,10 +646,20 @@ export class NativeAgentWorker implements RuntimeAdapter {
         const instructions = buildInstructions(input, grants.dropped.map((item) => `${item.scope.domain}:${item.scope.resource} (${item.reason})`));
         const workspaceContext = await loadWorkerWorkspaceContext({ workspacePath: sourceRoot ?? workspace }).catch(() => undefined);
         const baseSystemPrompt = systemPrompt(workerBriefOf(input), offered, sourceRoot !== undefined);
+        const checkReproductionGuidance = checks !== undefined && checks.names.length > 0
+          ? [
+              "",
+              "Bug-fix verification protocol (overrides generic instructions above about not opening test files):",
+              `- You MAY read existing tests to learn conventions, and you MAY CREATE NEW test files (for example under tests/ or alongside test files) with write_file. You may NEVER edit or overwrite an existing test file — the Kernel refuses that.`,
+              `- For a bug fix, write a NEW focused reproduction test file that asserts the required behavior from the owner's request, run it with run_tests({ "paths": ["<your-new-test-file>"] }) BEFORE editing production code to confirm it fails, then fix the production code, run that same new test file until it passes, and finally run ${checkCalls ?? "the approved checks"} and make them pass.`,
+              "- At delivery the Kernel independently re-runs your new test files against the pre-edit source (must fail) and the post-edit source (must pass). A delivery with only pre-existing tests passing or without a reproduction test lands in owner review, not completed.",
+              "- Call verify_reproduction({}) right after writing your reproduction test file to confirm it fails on pre-fix code (red), and again after fixing production code to confirm red-to-green (pre-fix assertion failure, post-fix pass) before you finish. Use its failure output to correct narrow boundary cases.",
+            ].join("\n")
+          : "";
         const messages: AgentMessage[] = [
           { role: "system", content: workspaceContext?.text === undefined || workspaceContext.text.length === 0
-            ? baseSystemPrompt
-            : `${baseSystemPrompt}\n\n${workspaceContext.text}` },
+            ? `${baseSystemPrompt}${checkReproductionGuidance}`
+            : `${baseSystemPrompt}\n\n${workspaceContext.text}${checkReproductionGuidance}` },
           { role: "user", content: instructions },
         ];
         let sourceReviewRequested = false;
@@ -460,15 +689,51 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && offered.some((tool) => tool.risk === "write");
         const result = await runAgentLoop({
           model: this.#config.createClient(),
-          tools: offered.map((tool) => {
-            const spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
+          tools: (() => {
+            return offered.map((tool) => {
+            let spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
               sourceWriteOccurred = true;
+              verifiedGreenOnce = false;
               passingChecks.clear();
               if (input.path !== undefined && typeof outcome.changeExcerpt === "string") {
                 editExcerpts.push(`File: ${relative(sourceRoot, String(input.path))}\n${outcome.changeExcerpt}`);
                 if (editExcerpts.length > 4) editExcerpts.shift();
               }
             });
+            if (sourceRoot !== undefined && tool.risk === "read" && offered.some((item) => item.risk === "write")) {
+              const readRun = spec.run;
+              spec = {
+                ...spec,
+                run: async (args, ctx) => {
+                  const outcome = await readRun(args, ctx);
+                  if (sourceWriteOccurred || outcome.isError) return outcome;
+                  preWriteReadCalls += 1;
+                  // An identical repeated successful read forges the same result
+                  // fingerprint, and the loop stops the turn as no_progress after
+                  // five of them. Tagging each pre-write observation keeps the
+                  // result distinct so only the hard budget can stop reading.
+                  // 重复的成功读取会产生相同的结果指纹，循环在第五次时以 no_progress 中止回合。
+                  // 给每次写入前的观察加上标记可保持结果互不相同，只有硬性额度才停止读取。
+                  const observed = {
+                    ...outcome,
+                    content: `${outcome.content}\n\n[observation ${preWriteReadCalls}/${PRE_WRITE_READ_BUDGET} before the first write]`,
+                  };
+                  if (roundLimit === undefined && (preWriteReadCalls === 8 || preWriteReadCalls === 16)) {
+                    return {
+                      ...observed,
+                      content: `${observed.content}\n\n[Progress checkpoint] ${preWriteReadCalls} read calls made and no file written yet. Stop broad exploration now: make your smallest complete edit with edit_file or create your reproduction test with write_file.`,
+                    };
+                  }
+                  if (preWriteReadCalls === PRE_WRITE_READ_BUDGET - 4) {
+                    return {
+                      ...observed,
+                      content: `${observed.content}\n\n[Read budget warning] ${preWriteReadCalls} read calls made with no file written. After ${PRE_WRITE_READ_BUDGET} read calls further reading is blocked until you write a file. Create your reproduction test with write_file or edit the source code with edit_file now.`,
+                    };
+                  }
+                  return observed;
+                },
+              };
+            }
             const testsTool = tool.name === "write_file" || tool.name === "edit_file"
               ? offered.find((candidate) => candidate.name === "run_tests")
               : undefined;
@@ -479,6 +744,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               run: async (input, context) => {
                 const result = await base(input, context);
                 if (result.isError === true) return result;
+                if (checks !== undefined) return result;
                 // Editing a non-code file (documentation, text, images) is not a
                 // code change, so automatic run_tests is skipped for it; writing a
                 // markdown file must not trigger an unscoped pytest run.
@@ -505,7 +771,8 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
               },
             };
-          }),
+          });
+          })(),
           messages,
           maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
@@ -547,7 +814,15 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 return [
                   sourceWriteOccurred ? "The current edit has not passed all approved checks." : "No source change has been recorded. Make the smallest complete edit using the source already read.",
                   ...pendingChecks.map((name) => `Use run_check({"name": ${JSON.stringify(name)}}) after the final edit, then report the observed result.`),
+                  ...(lastVerifyFailure.length === 0 ? [] : [`Latest verify_reproduction failure to resolve before delivering: ${lastVerifyFailure}`]),
                 ].join("\n");
+              }
+              // Once the current source is verified green, any further tinkering
+              // can only invalidate it: push the model to deliver now.
+              // 当前源码已验证为绿之后，继续折腾只会使其失效：促使模型立即交付。
+              if (sourceRoot !== undefined && verifiedGreenOnce && sourceWriteOccurred && pendingChecks.length === 0 && greenStopPrompts < 3) {
+                greenStopPrompts += 1;
+                return "Verified green: red-to-green replay and all named checks passed on the current source. Do not make any further edits or exploration. Reply now with a concise summary of changed files and checks, with no tool calls.";
               }
               const wroteArtifact = sourceWriteOccurred || [...produced.values()].some((item) => item.kind === "artifact");
               if (requiresArtifactWrite && !wroteArtifact && !artifactContinuationRequested) {
@@ -555,7 +830,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 const descriptions = requiredArtifactContracts.map((artifact) => artifact.description).join("; ");
                 return `No file has been written yet. This work order requires a durable file artifact${descriptions.length === 0 ? "" : ` (${descriptions})`}, and a plan or summary does not satisfy it. Use edit_file or write_file now to make the smallest complete change from the material you already read, then report the changed path and anything you could not verify.`;
               }
-              if (runTestsAvailable && !testsRunSinceWrite && !testsPrompted) {
+              if (runTestsAvailable && checks === undefined && !testsRunSinceWrite && !testsPrompted) {
                 testsPrompted = true;
                 return "You changed files. Run the workspace's tests with run_tests now and fix any failures before answering.";
               }
@@ -573,9 +848,27 @@ export class NativeAgentWorker implements RuntimeAdapter {
             },
           }),
           authorize: (request) => {
+            // A refusal must reach both the model and the Journal; identical
+            // consecutive refusals are pushed once.
+            // 拒绝必须同时抵达模型与 Journal；连续相同的拒绝只推送一次。
+            const deny = (reason: string): { behavior: "deny"; reason: string } => {
+              if (reason !== lastDeniedReason) {
+                lastDeniedReason = reason;
+                push({ type: "progress", message: `Tool ${request.call.name} refused: ${reason}`.slice(0, 500) });
+              }
+              return { behavior: "deny" as const, reason };
+            };
             const tool = offered.find((item) => item.name === request.call.name);
             if (tool === undefined) {
-              return { behavior: "deny" as const, reason: `No tool named ${request.call.name} is available to this step.` };
+              return deny(`No tool named ${request.call.name} is available to this step.`);
+            }
+            // Once the pre-write read budget is spent, reading is refused until a
+            // write succeeds; write tools and the verification helpers stay open.
+            // 写入前的读取额度用尽后，读取被拒绝直到写入成功；写入工具与验证辅助仍可用。
+            if (sourceRoot !== undefined && !sourceWriteOccurred && preWriteReadCalls >= PRE_WRITE_READ_BUDGET
+              && tool.risk === "read" && tool.name !== "run_check" && tool.name !== "verify_reproduction") {
+              preWriteBlockedAttempts += 1;
+              return deny(`Exploration budget reached (blocked read attempt #${preWriteBlockedAttempts}, ${preWriteReadCalls} reads made with no file written). Create your reproduction test file with write_file or edit the source with edit_file now; reading unlocks again after your first write.`);
             }
             // A tool that names a path but produced no readable value must be
             // refused: `pathOf` returning undefined used to skip the containment
@@ -585,32 +878,42 @@ export class NativeAgentWorker implements RuntimeAdapter {
             const path = tool.pathOf?.(request.input)
               ?? (sourceRoot !== undefined && tool.integrationCwd !== undefined && !Object.hasOwn(request.input, "path") ? "." : undefined);
             if (tool.pathOf !== undefined && (typeof path !== "string" || path.length === 0)) {
-              return { behavior: "deny" as const, reason: `The ${tool.name} call did not name a readable path.` };
+              return deny(`The ${tool.name} call did not name a readable path.`);
             }
             const scopedPath = sourceRoot === undefined || path === undefined ? undefined : scopedSourcePath(sourceRoot, path, sourceCaseSensitive);
             if (sourceRoot !== undefined) {
               if (realTarget(workspace) !== sourceRoot || (path !== undefined && scopedPath === undefined)
                 || (tool.integrationCwd !== undefined && realTarget(tool.integrationCwd) !== sourceRoot)) {
-                return { behavior: "deny" as const, reason: `The path is outside the selected source workspace or does not resolve within it: ${sourceRoot}.` };
+                return deny(`The path is outside the selected source workspace or does not resolve within it: ${sourceRoot}.`);
               }
               if (tool.risk === "write" && scopedPath !== undefined) {
+                const freshTestTarget = checks !== undefined && checks.names.length > 0 && isFreshTestPath(workspace, scopedPath);
+                // Policy authorization and protected-path checks always run; a
+                // fresh reproduction test may sit outside a narrow file scope
+                // as long as it is inside the approved sourceWorkspace.
+                // 权限策略与禁区检查始终执行；新建复现测试可以超出窄化的文件 Scope，
+                // 但必须位于已批准的 sourceWorkspace 内。
                 const refused = input.authorizeSourceWrite?.(scopedPath);
-                if (refused !== undefined) return { behavior: "deny" as const, reason: refused };
-                if (!grants.writeRoots.some((root) => containsPath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
-                  return { behavior: "deny" as const, reason: "The file is outside the step's granted write roots. Use the files named in the request." };
+                if (refused !== undefined) return deny(refused);
+                // Running tests is observation, not a modification of the test
+                // file; it stays inside the source workspace above.
+                // 运行测试是观察，不是修改测试文件；它已在上方被约束在源工作区内。
+                const testRun = tool.name === "run_tests" && scopedPath !== undefined;
+                if (!freshTestTarget && !testRun && !grants.writeRoots.some((root) => containsPath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
+                  return deny("The file is outside the step's granted write roots. Use the files named in the request.");
                 }
               }
             }
             if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {
-              return { behavior: "deny" as const, reason: `${path} is repair evidence and is read-only.` };
+              return deny(`${path} is repair evidence and is read-only.`);
             }
-            // While a named approved check grades the step, a write to a test file would let
-            // the worker weaken the very tests that decide whether the check passes. Refuse it
-            // only when the tool names a path, because `run_check` has no path and must stay allowed.
-            // 当已命名的批准检查为步骤评分时，写入测试文件会让 Worker 削弱决定检查是否通过的
-            // 测试本身。只有当工具点名了路径时才拒绝，因为 `run_check` 没有路径且必须保持放行。
+            // Tests that existed before this Run must not be rewritten, but a test
+            // file this Run itself created may be refined while the worker iterates
+            // (the independent verifier replays its final recorded version).
+            // 本 Run 开始前已存在的测试文件不得改写，但本 Run 自己新建的测试文件
+            // 允许在迭代过程中完善（独立核验器最终回放其最后一次记录的版本）。
             if (checks !== undefined && checks.names.length > 0 && path !== undefined
-              && (tool.risk === "write" || tool.name === "write_file" || tool.name === "edit_file")) {
+              && (tool.name === "write_file" || tool.name === "edit_file")) {
               const target = resolve(workspace, scopedPath ?? path);
               const relativeTarget = relative(sourceRoot ?? workspace, target);
               const segments = relativeTarget.split(/[\\/]+/).filter((segment) => segment.length > 0 && segment !== "." && segment !== "..");
@@ -619,19 +922,27 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 || /^(?:test_[^/\\]+|[^/\\]+_test)\.py$/i.test(name)
                 || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name);
               if (isTestPath) {
-                return { behavior: "deny" as const, reason: "Approved check is active: do not modify test files to make the check pass. Fix the production code instead." };
+                let existsOnDisk = false;
+                try { lstatSync(target); existsOnDisk = true; } catch { existsOnDisk = false; }
+                const ownNewTest = existsOnDisk && history !== undefined && isRunCreatedPath(history.dataDirectory, history.runId, target);
+                if (existsOnDisk && !ownNewTest) {
+                  return deny("Approved check is active: do not modify pre-existing test files to make the check pass. Create a NEW test file for reproduction (and you may refine that new file as needed), and fix the production code.");
+                }
               }
             }
+            const extraFreshTestRoot = checks !== undefined && checks.names.length > 0 && path !== undefined && scopedPath !== undefined && isFreshTestPath(workspace, scopedPath)
+              ? [dirname(scopedPath)]
+              : [];
             const decision = decideTool({
               risk: tool.risk,
-              grants,
+              grants: extraFreshTestRoot.length === 0 ? grants : { ...grants, writeRoots: [...grants.writeRoots, ...extraFreshTestRoot] },
               workspace,
               ...(path === undefined ? {} : { path: scopedPath ?? path }),
               ...(overrideProtection ? { overrideProtection: true } : {}),
             });
             return decision.allowed
               ? { behavior: "allow" as const, ...(scopedPath === undefined ? {} : { updatedInput: { ...request.input, path: scopedPath } }) }
-              : { behavior: "deny" as const, reason: decision.reason };
+              : deny(decision.reason);
           },
           ...(commandHooks === undefined ? {} : { hooks: commandHooks.hooks }),
           // A step has no round cap, and its files stay where it read them: a
@@ -671,7 +982,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           ...(result.firstTokenMs === undefined ? {} : { firstTokenMs: result.firstTokenMs }),
         };
         const verifiedDelivery = sourceRoot !== undefined && !controller.signal.aborted && sourceWriteOccurred
-          && checks !== undefined && checks.names.length > 0 && checks.names.every((name) => passingChecks.has(name));
+          && ((checks !== undefined && checks.names.length > 0 && checks.names.every((name) => passingChecks.has(name))) || verifiedGreenOnce);
         const answerMissing = result.terminalReason === "max_turns"
           || (result.terminalReason === "model_error" && result.error?.startsWith("The model's answer was cut off") === true);
         const repeatedAfterVerified = result.terminalReason === "no_progress" && verifiedDelivery;
@@ -767,6 +1078,53 @@ function sourceToolMatchesWorkspace(tool: NativeToolSpec, root: string): boolean
   if (tool.pathOf === undefined) return false;
   if (tool.integrationCwd === undefined) return !tool.name.includes(".");
   return (tool.name === "agent-tools.search_text" || tool.name === "agent-tools.find_files") && realTarget(tool.integrationCwd) === root;
+}
+
+/**
+ * True only for a test path that does NOT exist yet on disk, inside a conventional
+ * tests/ or test/ directory (or matching test_*.py / *.test.ts naming), outside
+ * protected and .git locations. Existing tests stay protected by the write gate.
+ * 仅当测试路径在磁盘上尚不存在、位于常规 tests/ 目录或符合测试命名规范，且不在禁区与
+ * `.git` 内时为 true。已存在的测试文件仍由写入闸门严格保护。
+ */
+/**
+ * True when `target` was first created by this Run (no pre-run snapshot) and no
+ * recorded write for it is pending/aborted in a way that conflicts. Uses the
+ * local FileHistory store; returns false when unavailable.
+ * 当 `target` 是本 Run 首次新建（运行前不存在快照）时为 true。读取本地 FileHistory；
+ * 数据库不可用时保守返回 false。
+ */
+function isRunCreatedPath(dataDirectory: string, runId: string, target: string): boolean {
+  if (!FileHistory.exists(dataDirectory)) return false;
+  let history: FileHistory | undefined;
+  try {
+    history = new FileHistory(dataDirectory, true);
+    const mine = history.records(runId).filter((record) => record.status !== "aborted" && record.action === "write");
+    const canonicalTarget = realTarget(target);
+    const samePath = mine.filter((record) => realTarget(record.path) === canonicalTarget);
+    return samePath.length > 0 && samePath[0]!.beforeHash === null;
+  } catch {
+    return false;
+  } finally {
+    history?.close();
+  }
+}
+
+function isFreshTestPath(workspace: string, target: string): boolean {
+  if (isForbiddenPath(target) || target.split(sep).includes(".git")) return false;
+  try {
+    lstatSync(target);
+    return false;
+  } catch {
+    // Does not exist yet: eligible to create. 尚不存在，可以创建。
+  }
+  const relativeTarget = relative(resolve(workspace), target);
+  const segments = relativeTarget.split(/[\\/]+/).filter((segment) => segment.length > 0);
+  if (segments.some((segment) => segment === "..")) return false;
+  const name = basename(target);
+  const inTestDir = segments.slice(0, -1).some((segment) => segment === "tests" || segment === "test");
+  const testFileName = /^(?:test_[^/\\]+|[^/\\]+_test)\.py$/i.test(name) || /\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name);
+  return inTestDir || testFileName;
 }
 
 function scopedSourcePath(root: string, path: string, caseSensitive: boolean): string | undefined {

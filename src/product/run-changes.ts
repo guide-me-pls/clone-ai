@@ -101,8 +101,17 @@ function runState(events: JournalEvent[], runId: string) {
 export async function rejectRunAndUndo(
   journal: JournalStore, dataDirectory: string, runId: string, note?: string,
 ): Promise<{ labeled: boolean; undoneFiles: string[]; conflicts: Array<{ path: string; reason: string }> }> {
-  await labelRun(journal, runId, "fail", note?.trim() || "Owner rejected the delivered result");
+  // When a run is still waiting_review, labelRun alone leaves it non-mutable and
+  // would report success with zero undone files. Refuse clearly so the caller
+  // retries once the run has reached a terminal status.
+  // 当任务仍处于 `waiting_review` 时，仅打标签会让它保持不可修改状态，若直接返回会误报“已驳回撤销 0 个文件”。
+  // 这里明确拒绝并提示稍后重试，直到运行已进入终态后再打标签并撤销。
   const events = await (journal.listForRun?.(runId) ?? journal.list());
+  const beforeStatus = runState(events, runId).status;
+  if (beforeStatus === "waiting_review") {
+    throw new ChangeConflict("这次任务仍处于待复核状态，请先在工作台完成驳回（或将状态推进到终态）后再撤销文件。");
+  }
+  await labelRun(journal, runId, "fail", note?.trim() || "Owner rejected the delivered result");
   const undoneFiles: string[] = [];
   const conflicts: Array<{ path: string; reason: string }> = [];
   const diff = await recordedRunDiff(dataDirectory, runId, events);

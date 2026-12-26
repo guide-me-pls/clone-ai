@@ -10,7 +10,7 @@
  * 配置是显式的：没有 CLONE_AI_NATIVE_MODEL 时工厂返回 undefined，不猜任何 Provider。
  * 原生 Worker 是唯一执行者；能力边界在每次调用时执行。
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 import { normalizeModelProfiles, type ModelProfile } from "../config/clone-config.ts";
@@ -23,6 +23,42 @@ import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
 import { viewImageTool } from "./view-image-tool.ts";
+
+// Kill the whole detached process group so test grandchildren cannot outlive a timeout.
+// 杀死整个独立进程组，防止测试孙进程在超时后继续存活。
+function killTestProcessTree(child: ChildProcess): void {
+  try {
+    if (process.platform !== "win32" && child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+    else child.kill("SIGKILL");
+  } catch {
+    try { child.kill("SIGKILL"); } catch { /* Process already exited; 进程已退出。 */ }
+  }
+}
+
+/**
+ * Minimal environment for a test subprocess: no ambient credentials, a marker so
+ * the tests can tell they run under this runner, and a dead proxy unless the
+ * owner explicitly allows network access.
+ * 测试子进程的最小环境变量：不带环境里的凭据、带上标记，并且除非所有者显式允许网络访问，
+ * 否则使用一个不可用的代理。
+ */
+function testSubprocessEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "",
+    ...extra,
+    PYTHONDONTWRITEBYTECODE: "1",
+    CLONE_AI_TEST_SUBPROCESS: "1",
+    ...(process.env.CLONE_AI_TEST_ALLOW_NETWORK === "1" ? {} : {
+      HTTP_PROXY: "http://127.0.0.1:9",
+      HTTPS_PROXY: "http://127.0.0.1:9",
+      http_proxy: "http://127.0.0.1:9",
+      https_proxy: "http://127.0.0.1:9",
+      NO_PROXY: process.env.NO_PROXY ? `127.0.0.1,localhost,${process.env.NO_PROXY}` : "127.0.0.1,localhost",
+      no_proxy: process.env.no_proxy ? `127.0.0.1,localhost,${process.env.no_proxy}` : "127.0.0.1,localhost",
+    }),
+  };
+}
 
 export interface NativeWorkerEnvironment {
   /** Model id as the endpoint names it. 端点使用的模型 id。 */
@@ -76,6 +112,34 @@ export function readNativeWorkerEnvironment(environment: NodeJS.ProcessEnv = pro
 export type WriteFileMode = "overwrite" | "refuse-existing";
 
 /**
+ * Reject syntactically invalid Python source before it reaches disk.
+ * A single broken `write_file` left in tests/ (e.g. `import A if False else B`)
+ * breaks every full-suite pytest run even after the real code is fixed.
+ * 在写入磁盘前拒绝语法错误的 Python 代码。只要一个写坏的 `write_file` 留在 tests/ 里
+ * （例如 `import A if False else B`），即使业务代码修对了，全量 pytest 也会收集失败。
+ */
+async function pythonSyntaxIssue(filePath: string, content: string): Promise<string | undefined> {
+  if (!filePath.endsWith(".py")) return undefined;
+  const venvPython = process.platform === "win32"
+    ? join(process.cwd(), ".venv", "Scripts", "python.exe")
+    : "python3";
+  return await new Promise((resolvePromise) => {
+    const child = spawn(venvPython, ["-c", "import ast,sys; ast.parse(sys.stdin.read())"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
+    child.on("error", () => resolvePromise(undefined));
+    child.on("close", (code) => {
+      if (code === 0) return resolvePromise(undefined);
+      const summary = stderr.split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 300);
+      resolvePromise(`Error: Python syntax error in ${filePath}: ${summary}. Nothing was written; fix the code syntax and call again.`);
+    });
+    child.stdin.end(content, "utf8");
+  });
+}
+
+/**
  * Whether `write_file` may replace an existing file.
  *
  * The repair lane wants `refuse-existing`: a whole-file rewrite turned a
@@ -108,15 +172,16 @@ function runNodeTests(
   return new Promise((resolvePromise) => {
     const child = spawn(process.execPath, ["--test", ...targets], {
       cwd: workspace,
-      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "test" },
+      env: testSubprocessEnv({ NODE_ENV: "test" }),
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
     const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    const onAbort = (): void => { child.kill("SIGKILL"); };
+    const timer = setTimeout(() => killTestProcessTree(child), timeoutMs);
+    const onAbort = (): void => { killTestProcessTree(child); };
     signal?.addEventListener("abort", onAbort, { once: true });
     let settled = false;
     const finish = (exitCode: number, note?: string): void => {
@@ -177,23 +242,21 @@ function runPytest(
     const pythonBin = existsSync(venvPython) ? venvPython : "python3";
     const child = spawn(pythonBin, ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
       cwd: workspace,
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
+      env: testSubprocessEnv({
         // The repositories' test fixtures select their config through ENV; the
         // grader uses "local" and the same default keeps a worker closer to it.
         // 这些仓库的测试夹具通过 ENV 选择配置；判分器使用 "local"，同样的默认值让 worker 更接近它。
         ENV: process.env.ENV ?? "local",
-        PYTHONDONTWRITEBYTECODE: "1",
-      },
+      }),
+      detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
     const collect = (chunk: Buffer): void => { output = (output + chunk.toString("utf8")).slice(-limit); };
     child.stdout.on("data", collect);
     child.stderr.on("data", collect);
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-    const onAbort = (): void => { child.kill("SIGKILL"); };
+    const timer = setTimeout(() => killTestProcessTree(child), timeoutMs);
+    const onAbort = (): void => { killTestProcessTree(child); };
     signal?.addEventListener("abort", onAbort, { once: true });
     let settled = false;
     const finish = (exitCode: number, note?: string): void => {
@@ -409,6 +472,8 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         // the model cannot have seen whole: a windowed read is not the file.
         // 即使在修复通道之外，也拒绝替换一个模型不可能完整看过的文件：窗口读取不等于文件本身。
         const incoming = String(call.input.content ?? "");
+        const incomingSyntaxIssue = await pythonSyntaxIssue(target, incoming);
+        if (incomingSyntaxIssue !== undefined) return { output: incomingSyntaxIssue, isError: true };
         let previous = "";
         if (exists) {
           previous = await readFile(target, "utf8");
@@ -469,6 +534,8 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
             isError: true,
           };
         }
+        const nextSyntaxIssue = await pythonSyntaxIssue(target, next);
+        if (nextSyntaxIssue !== undefined) return { output: nextSyntaxIssue, isError: true };
         await writeTrackedFile(context, target, source, next);
         return {
           output: `Edited ${String(call.input.path)} (${oldText.length} -> ${newText.length} characters).`,
