@@ -12,6 +12,42 @@ it cost, and where the chain was weak. See [`AGENTS.md`](../../AGENTS.md).
 verified gain, and nothing for an optimization whose eval showed no gain. This
 file keeps every attempt, including the ones that did not work.
 
+### 2026-12-26 — Dotted code symbols (`threading.Lock`, `.limit/.offset`) are not file promises
+
+- **Goal / hypothesis:** Attempt 6 failed two completed runs on verifier false positives: `threading.Lock` read as a `.lock` file and `.limit/.offset` read as a relative path. Hypothesis: an uppercase extension marks a member access, and a slash pair of dot-prefixed words is code syntax.
+- **Trade-off:** [Dotted code symbols are not file promises](../architecture/trade-offs.md#2026-12-26--dotted-code-symbols-threadinglock-limitoffset-are-not-file-promises).
+- **What shipped:** `src/core/verification.ts` skips bare candidates whose raw extension contains an uppercase letter (`b829bd9`), and skips slash candidates whose every segment is a dot-prefixed word.
+- **Eval commands and before/after:** `node --experimental-strip-types --test test/verification-existence-question.test.ts test/verification.test.ts test/regression/fa36a720-directory-and-spaced-path.test.ts` → 43/43 pass; both new tests fail when the fix is reverted. `npm run typecheck`, `npm run lint:tests` pass.
+- **Benchmark run:** attempt 6 journal (`8a5946e1` at 04:33:06 UTC, `1d7dba72` at 11:12:37 UTC); follow-up run `f8cd46c9` re-verified `1d7dba72` and passed.
+- **Execution chain:** Read the attempt-6 verification failures, reproduced each with `extractFileExpectations`, added the two exclusions with deterministic tests, verified they fail on the old code, ran the verification suites and typecheck/lint, committed (`b829bd9` plus this commit), wrote the trade-off entry (order note inside it).
+- **What worked / what did not / next time:** Worked: the verifier no longer fails on these code-symbol phrasings. Did not: `services/toolbox/settings.py` (a criterion naming a file that does not exist in the baseline or the reference) is a real plan error, not a verifier bug; the `pytest` mention in a read-only step still leads to `waiting_review`.
+- **Reversal condition:** see the linked trade-off.
+
+
+### 2026-12-25 — A worker model-request timeout does not fire across a machine sleep
+
+- **Goal / hypothesis:** Attempt 5's `plan-docs` Worker (`c5303714`) failed with "The operation was aborted due to timeout" after the laptop slept with a model request in flight: `AbortSignal.timeout(120_000)` counts wall-clock time and fires on wake. Hypothesis: a timer that notices the wall-clock gap was a sleep can re-arm instead of aborting.
+- **Trade-off:** [A worker model-request timeout does not fire across a machine sleep](../architecture/trade-offs.md#2026-12-25--a-worker-model-request-timeout-does-not-fire-across-a-machine-sleep).
+- **What shipped:** `src/workers/openai-compatible-client.ts` `sleepAwareTimeout(ms)` replaces `AbortSignal.timeout`; the timer re-arms when `Date.now() - armedAt > ms + max(60 s, ms/2)` and otherwise aborts with a `TimeoutError`; disposed in `finally`.
+- **Eval commands and before/after:** `node --experimental-strip-types --test test/native-client.test.ts` → 15/15 pass; the new "a worker request timeout does not fire across a machine sleep" case fails with `AbortSignal.timeout` and passes with the helper. `npm run typecheck`, `npm run lint:tests`, `npm run gate` pass; full `npm test` 2252/2253 (the single failure is the pre-existing `memory-consistency.test.ts`).
+- **Benchmark run:** no new replay yet; the evidence is the attempt-5 journal (gaps of 25–38 minutes between model calls, failure at 18:08:49 UTC) and the macOS power log (clamshell sleep from 00:37 CST).
+- **Execution chain:** Read the attempt-5 failure, compared the journal timestamps with the power log, found `AbortSignal.timeout` in the worker client, implemented the sleep-aware timer, wrote a deterministic test with a mocked `Date.now` jump, verified it fails on the old code, ran the suite, wrote the trade-off entry (order note inside it), committed.
+- **What worked / what did not / next time:** Pending a replay on a machine that sleeps. Did not: the same wall-clock issue applies to the MCP client timeouts (`src/workers/mcp-client.ts`) and to the HTTP request timeout in other clients; they were not changed.
+- **Reversal condition:** see the linked trade-off.
+
+
+### 2026-12-25 — A lease that lapsed while the machine slept is reclaimed by the same owner
+
+- **Goal / hypothesis:** Attempt 4 of the doc_translate replay lost the `change-docs` run (`1373e776`) to orphan recovery after the Mac slept ~26 minutes and the 10-minute run lease expired. Hypothesis: a run this process is still executing is not orphaned, and a lapsed lease that nobody else took can be re-claimed by the same owner.
+- **Trade-off:** [A lease that lapsed while the machine slept is reclaimed by the same owner, and recovery leaves in-process runs alone](../architecture/trade-offs.md#2026-12-25--a-lease-that-lapsed-while-the-machine-slept-is-reclaimed-by-the-same-owner-and-recovery-leaves-in-process-runs-alone).
+- **What shipped:** `src/core/runtime.ts` process-wide `activeRunExecutions` registry (incremented in `withExecutionGuard`) and `recoverOrphanedRuns` skips runs active in this process; `src/application/run-query.ts` and `src/application/run-queue.ts` renew fallback: refresh the run, re-claim under the same owner when it is still `running`/`verifying`, abort otherwise (cancelled or stolen).
+- **Eval commands and before/after:** `node --experimental-strip-types --test test/claim-fencing.test.ts` → 18/18 pass; the two new tests fail when the fix is reverted; the existing "a consumer cancels its worker when lease renewal fails" now also refuses the re-claim, and "cross-runtime cancellation asks the active worker to stop" still passes. `npm run typecheck`, `npm run lint:tests`, `npm run gate` pass; full `npm test` 2251/2252 (the single failure is the pre-existing `memory-consistency.test.ts`).
+- **Benchmark run:** no new replay yet; the evidence is the attempt-4 journal (failure at 11:26:01 UTC) and the macOS power log (clamshell sleep 19:02:03 → 19:48:39 CST). A replay that sleeps is the natural next validation.
+- **Execution chain:** Read the attempt-4 failure reason, traced it to `recoverOrphanedRuns` plus `renewClaim` expiry, checked the macOS power log, implemented the registry and the renew fallback, updated the pinned renewal test and added two deterministic tests, ran the suite, wrote the trade-off entry (order note inside it), committed.
+- **What worked / what did not / next time:** Pending a live replay. Did not: a second process's recovery can still steal a run whose lease lapsed during a long sleep (the registry is per process); a longer lease or a sleep-aware clock would be needed for that.
+- **Reversal condition:** see the linked trade-off.
+
+
 ### 2026-12-26 — Local MLX Whisper high-accuracy final pass for macOS dictation
 
 - **Goal / hypothesis:** The owner reported inaccurate recognition after the continuous-listening fix ("识别不太准，继续优化吧"). Hypothesis: the legacy `SFSpeechRecognizer` is using the lower-accuracy system service on this Mac (`supportsOnDeviceRecognition=false`), so a local Whisper model on the complete utterance can improve accuracy without cloud audio upload while the existing recognizer remains the live preview/fallback.

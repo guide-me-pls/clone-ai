@@ -43,6 +43,44 @@ Worker 处理，临时文件在完成/取消/超时后删除。Worker 只加载�
 领域术语需要完整版 `large-v3` 或微调模型时用 `CLONE_AI_WHISPER_MODEL` 切换；若包体积/隐私
 政策禁止外部运行时模型资产，则移除 Python 缓存路径。
 
+## 2026-12-26 —— 带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件承诺
+
+**决定。** `src/core/verification.ts` 再排除两类误判：扩展名含大写字母的裸候选（`threading.Lock` 曾被读成 `.lock` 文件）是成员访问而不是文件；斜杠分隔且每一段都是以点开头的单词的候选（`.limit/.offset`、`.js/.ts`）是代码语法而不是相对路径。
+
+**否决的备选。** (a) 从 `ROOT_FILE_EXTENSIONS` 去掉 `lock`：`package-lock.json` 类与真实 `.lock` 文件仍是合法交付物。(b) 只特判这两个字符串：下一条验收标准会换用别的类或方法对。
+
+**证据。** 第 6 次 journal：运行 `8a5946e1` 于 04:33:06 UTC 因 `"threading.Lock" was promised but does not exist on disk` 验证失败；运行 `1d7dba72` 于 11:12:37 UTC 因 `".limit/.offset" was promised but does not exist on disk` 验证失败；两者都已完成工作，主 Agent 随后以复核运行 `f8cd46c9` 重新验证 `1d7dba72` 并通过。`test/verification-existence-question.test.ts` 的确定性测试（“a dotted class name is not a file promise”、“a slash-separated pair of dotted methods is code syntax, not a path”）在回退修复后失败。
+
+**推翻条件。** 若真实交付物以大写扩展名的 `Name.Ext` 或以点开头的斜杠对命名，而验证器不再发现其缺失，则撤销。
+
+
+## 2026-12-25 —— Worker 的模型请求超时不会跨机器休眠触发
+
+**决定。** `OpenAiCompatibleClient.complete`（`src/workers/openai-compatible-client.ts`）用 `sleepAwareTimeout(ms)` 取代 `AbortSignal.timeout(ms)`：定时器触发时比较 `Date.now()` 与布防时间；间隔大于 `ms + max(60 s, ms/2)` 意味着机器休眠过，于是重新布防一个完整间隔而不是中止。真正缓慢的请求会在约 `ms` 时触发，并照旧以 `TimeoutError` 中止。
+
+**否决的备选。** (a) 更长超时：休眠间隔没有上界。(b) 不设超时：挂起的 Provider 连接会让 Worker 卡满 2 小时的 WorkOrder 上限。(c) 超时后重试：重试循环已把 `TimeoutError` 视为可重试，但每次重试都要重发整段提示词，而且机器可能再次休眠；避免误超时更便宜。
+
+**证据。** 第 5 次 journal：`plan-docs` Worker（`c5303714`）在 104 分钟内做了 211 次模型调用，调用之间有 25–38 分钟的间隔（macOS 电源日志中的合盖休眠），随后于 18:08:49 UTC 以 `Agent execution failed: The operation was aborted due to timeout` 失败。确定性测试 `test/native-client.test.ts` 的 “a worker request timeout does not fire across a machine sleep” 在 `AbortSignal.timeout` 下失败、在辅助函数下通过。
+
+**推翻条件。** 若真正挂起的请求被该定时器错误保活（例如非休眠导致的墙钟跳变），或辅助函数的余量让缓慢的 Provider 超出预期超时却未被重试，则撤销。
+
+
+## 2026-12-25 —— 机器休眠期间失效的租约由同一所有者重新领取，恢复不碰本进程仍在执行的 Run
+
+**决定。** 针对 Run 领取处理的两处修改，由 doc_translate 回放第 4 次暴露（运行 `1373e776`，`change-docs`，在 Mac 休眠约 26 分钟、10 分钟运行租约过期后以 “executor died after a worker without a replay-safety guarantee started” 失败）：
+
+1. `src/core/runtime.ts` 维护进程级的 `activeRunExecutions` 登记（在 `withExecutionGuard` 中增减）；`recoverOrphanedRuns` 跳过本进程仍在执行的 Run，使队列的恢复 tick 不会抢走休眠期间租约失效的 Run。
+2. `renewClaim` 报告失效时，`executeClaimingRun`（`src/application/run-query.ts`）与 `RunQueueConsumer.#execute`（`src/application/run-queue.ts`）先刷新 Run：若仍处于 `running` 或 `verifying`，以同一所有者重新领取（同一 ownerId 的 `claimRun` 不增加尝试次数）。已取消的 Run、或被其他所有者拿走的领取，仍会中止 Worker。
+
+**否决的备选。** (a) 更长租约（如 60 分钟）：更长的休眠仍会失效。(b) 让 `renewClaim` 续期过期领取：journal 的围栏测试钉住了“过期领取不能续期也不能追加”。(c) 完全忽略失效：已取消的 Run 会继续跑。(d) 不依赖墙钟的租约：跨休眠语义不可移植。
+
+**证据。** 第 4 次 journal：`1373e776` 于 11:26:01 UTC 以孤儿恢复理由失败；macOS 电源日志显示合盖休眠 19:02:03 → 唤醒 19:48:39 CST（约 26 分钟）；间隙前最后一条事件在 10:59:54 UTC。`test/claim-fencing.test.ts` 的确定性测试：“a lapsed lease is reclaimed by the same owner instead of cancelling the worker” 与 “orphan recovery leaves a run this process is still executing alone even after its lease lapsed”——回退修复时两者都失败；既有的 “a consumer cancels its worker when lease renewal fails” 现在同时拒绝重新领取，“cross-runtime cancellation asks the active worker to stop” 仍通过（已取消的 Run 不会被重新领取）。
+
+**推翻条件。** 若本进程仍在执行的 Run 在其执行者实际已不在（例如挂起的 Promise）时被错误地保活，则撤销 (1)；若已取消或被抢走的 Run 被过期所有者恢复执行，则撤销 (2)。
+
+**顺序说明。** 本改动先于本条取舍写入实现；证据与推翻条件是事前本应写下的同一份。
+
+
 ## 2026-12-26 —— macOS 连续听写：跨识别分段持续收音
 
 **决定。** 一次麦克风/`AVAudioEngine` 会话保持到所有者明确停止或取消为止。

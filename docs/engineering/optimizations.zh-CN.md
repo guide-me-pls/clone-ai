@@ -9,6 +9,42 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— 带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件承诺
+
+- **目标 / 假设：** 第 6 次回放中两个已完成的运行因验证器误判失败：`threading.Lock` 被读成 `.lock` 文件，`.limit/.offset` 被读成相对路径。假设：大写扩展名表示成员访问，以点开头的单词斜杠对是代码语法。
+- **引用取舍：** [带点的代码符号不是文件承诺](../architecture/trade-offs.zh-CN.md#2026-12-26--带点的代码符号threadinglock-limitoffset不是文件承诺)。
+- **交付变更：** `src/core/verification.ts` 跳过原始扩展名含大写字母的裸候选（`b829bd9`），并跳过每一段都是以点开头的单词的斜杠候选。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/verification-existence-question.test.ts test/verification.test.ts test/regression/fa36a720-directory-and-spaced-path.test.ts` → 43/43 通过；两个新测试在回退修复后失败。`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** 第 6 次 journal（`8a5946e1` 于 04:33:06 UTC、`1d7dba72` 于 11:12:37 UTC）；后续运行 `f8cd46c9` 重新验证 `1d7dba72` 并通过。
+- **执行链路：** 读取第 6 次验证失败，用 `extractFileExpectations` 复现，加入两条排除规则与确定性测试，验证旧代码失败，跑验证器套件与 typecheck/lint，提交（`b829bd9` 加本次提交），写取舍条目（内含顺序说明）。
+- **做得好 / 不好 / 下次：** 有效：验证器不再因这些代码符号措辞判失败。不足：`services/toolbox/settings.py`（验收标准点名了基线与参考都不存在的文件）是真实的计划错误，不是验证器问题；只读步骤提到 `pytest` 仍会进入 `waiting_review`。
+- **推翻条件：** 见引用的取舍条目。
+
+
+### 2026-12-25 —— Worker 的模型请求超时不会跨机器休眠触发
+
+- **目标 / 假设：** 第 5 次回放的 `plan-docs` Worker（`c5303714`）在笔记本休眠、模型请求在途时以 “The operation was aborted due to timeout” 失败：`AbortSignal.timeout(120_000)` 按墙钟计时，唤醒即触发。假设：能识别墙钟跳变来自休眠的定时器可以重新布防而不是中止。
+- **引用取舍：** [Worker 的模型请求超时不会跨机器休眠触发](../architecture/trade-offs.zh-CN.md#2026-12-25--worker-的模型请求超时不会跨机器休眠触发)。
+- **交付变更：** `src/workers/openai-compatible-client.ts` 用 `sleepAwareTimeout(ms)` 取代 `AbortSignal.timeout`；当 `Date.now() - armedAt > ms + max(60 s, ms/2)` 时重新布防，否则以 `TimeoutError` 中止；在 `finally` 中释放。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/native-client.test.ts` → 15/15 通过；新增的 “a worker request timeout does not fire across a machine sleep” 在 `AbortSignal.timeout` 下失败、在辅助函数下通过。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过；全量 `npm test` 2252/2253（唯一失败为预存的 `memory-consistency.test.ts`）。
+- **Benchmark run：** 尚无新回放；证据是第 5 次 journal（模型调用间隔 25–38 分钟，18:08:49 UTC 失败）与 macOS 电源日志（00:37 CST 起合盖休眠）。
+- **执行链路：** 读取第 5 次失败，对比 journal 时间戳与电源日志，在 Worker 客户端找到 `AbortSignal.timeout`，实现感知休眠的定时器，用 mock `Date.now` 跳变写确定性测试，验证旧代码失败，跑套件，写取舍条目（内含顺序说明），提交。
+- **做得好 / 不好 / 下次：** 待机器休眠场景下的回放验证。不足：同样的墙钟问题也存在于 MCP 客户端超时（`src/workers/mcp-client.ts`）与其他客户端的 HTTP 请求超时；本轮未改。
+- **推翻条件：** 见引用的取舍条目。
+
+
+### 2026-12-25 —— 机器休眠期间失效的租约由同一所有者重新领取
+
+- **目标 / 假设：** doc_translate 回放第 4 次中，`change-docs` 运行（`1373e776`）在 Mac 休眠约 26 分钟、10 分钟运行租约过期后被孤儿恢复判失败。假设：本进程仍在执行的 Run 不是孤儿；无人拿走的失效租约可由同一所有者重新领取。
+- **引用取舍：** [机器休眠期间失效的租约由同一所有者重新领取，恢复不碰本进程仍在执行的 Run](../architecture/trade-offs.zh-CN.md#2026-12-25--机器休眠期间失效的租约由同一所有者重新领取恢复不碰本进程仍在执行的-run)。
+- **交付变更：** `src/core/runtime.ts` 增加进程级 `activeRunExecutions` 登记（在 `withExecutionGuard` 中增减），`recoverOrphanedRuns` 跳过本进程仍在执行的 Run；`src/application/run-query.ts` 与 `src/application/run-queue.ts` 的续期回退：刷新 Run，仍处于 `running`/`verifying` 时以同一所有者重新领取，否则中止（已取消或被抢走）。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/claim-fencing.test.ts` → 18/18 通过；两个新测试在回退修复后失败；既有的 “a consumer cancels its worker when lease renewal fails” 现在同时拒绝重新领取，“cross-runtime cancellation asks the active worker to stop” 仍通过。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过；全量 `npm test` 2251/2252（唯一失败为预存的 `memory-consistency.test.ts`）。
+- **Benchmark run：** 尚无新回放；证据是第 4 次 journal（11:26:01 UTC 失败）与 macOS 电源日志（合盖休眠 19:02:03 → 19:48:39 CST）。经历休眠的回放是自然的下一步验证。
+- **执行链路：** 读取第 4 次失败原因，追到 `recoverOrphanedRuns` 与 `renewClaim` 过期，检查 macOS 电源日志，实现登记表与续期回退，更新被钉住的续期测试并新增两个确定性测试，跑测试套件，写取舍条目（内含顺序说明），提交。
+- **做得好 / 不好 / 下次：** 待真实回放验证。不足：第二个进程的恢复仍可能在长休眠后抢走租约失效的 Run（登记表是进程内的）；这需要更长租约或感知休眠的时钟。
+- **推翻条件：** 见引用的取舍条目。
+
+
 ### 2026-12-26 —— macOS 语音输入本地 MLX Whisper 高精度终稿
 
 - **目标 / 假设：** 所有者在连续收听修复后反馈“识别不太准，继续优化吧”。假设：本机 `SFSpeechRecognizer` 的 `supportsOnDeviceRecognition=false`，只能走准确率较低的系统服务；对完整录音追加一次本地 Whisper 转写可显著提高准确率，同时保留旧识别器做实时预览/失败回退，且不上传音频到云端。

@@ -62,6 +62,44 @@ different local model via `CLONE_AI_WHISPER_MODEL` when their domain terms
 benefit from full `large-v3` or a fine-tuned model; drop the Python cache if
 bundle size/privacy policy forbids external runtime model assets.
 
+## 2026-12-26 — Dotted code symbols (`threading.Lock`, `.limit/.offset`) are not file promises
+
+**Decision.** Two more false-positive classes in `src/core/verification.ts` are excluded from file expectations: a bare candidate whose extension has an uppercase letter (`threading.Lock` was read as a `.lock` file) is a member access, not a file; and a slash-separated candidate whose every segment is a dot-prefixed word (`.limit/.offset`, `.js/.ts`) is code syntax, not a relative path.
+
+**Alternatives rejected.** (a) Remove `lock` from `ROOT_FILE_EXTENSIONS`: `package-lock.json`-style and real `.lock` files stay legitimate deliverables. (b) Special-case the two exact strings: the next criterion would use another class or method pair.
+
+**Evidence.** Attempt 6 journal: run `8a5946e1` failed verification with `"threading.Lock" was promised but does not exist on disk` (04:33:06 UTC) and run `1d7dba72` failed with `".limit/.offset" was promised but does not exist on disk` (11:12:37 UTC); both runs had completed their work and the Main Agent re-verified `1d7dba72` with a follow-up run (`f8cd46c9`, verification passed). Deterministic tests in `test/verification-existence-question.test.ts` ("a dotted class name is not a file promise", "a slash-separated pair of dotted methods is code syntax, not a path") fail when the fix is reverted.
+
+**Reversal condition.** Revert if a real deliverable is named as `Name.Ext` with an uppercase extension or as a dot-prefixed slash pair and verification stops catching its absence.
+
+
+## 2026-12-25 — A worker model-request timeout does not fire across a machine sleep
+
+**Decision.** `OpenAiCompatibleClient.complete` (`src/workers/openai-compatible-client.ts`) replaces `AbortSignal.timeout(ms)` with `sleepAwareTimeout(ms)`: a timer that, when it fires, compares `Date.now()` with the time it was armed; a gap larger than `ms + max(60 s, ms/2)` means the machine slept, so it re-arms for a full interval instead of aborting. A genuinely slow request fires at about `ms` and aborts with a `TimeoutError` as before.
+
+**Alternatives rejected.** (a) A longer timeout: the sleep gap is unbounded. (b) No timeout: a hung provider connection would block a Worker for the whole 2-hour WorkOrder ceiling. (c) Retrying after the timeout: the retry loop already treats `TimeoutError` as retryable, but each retry re-sends the whole prompt and the machine may sleep again; avoiding the false timeout is cheaper.
+
+**Evidence.** Attempt 5 journal: the `plan-docs` Worker (`c5303714`) made 211 model calls in 104 minutes with 25–38 minute gaps between calls (clamshell sleep in the macOS power log), then failed with `Agent execution failed: The operation was aborted due to timeout` at 18:08:49 UTC. Deterministic test `test/native-client.test.ts` "a worker request timeout does not fire across a machine sleep" fails with `AbortSignal.timeout` and passes with the helper.
+
+**Reversal condition.** Revert if a genuinely hung request is ever kept alive by the timer (e.g. a wall-clock jump not caused by sleep), or if the helper's slack lets a slow provider exceed the intended timeout without being retried.
+
+
+## 2026-12-25 — A lease that lapsed while the machine slept is reclaimed by the same owner, and recovery leaves in-process runs alone
+
+**Decision.** Two changes to run-claim handling, exposed by attempt 4 of the doc_translate replay (run `1373e776`, `change-docs`, failed with "executor died after a worker without a replay-safety guarantee started" after the Mac slept ~26 minutes and the 10-minute run lease expired):
+
+1. `src/core/runtime.ts` keeps a process-wide `activeRunExecutions` registry (incremented in `withExecutionGuard`); `recoverOrphanedRuns` skips a run this process is still executing, so the queue's recovery tick cannot steal a run whose lease lapsed during sleep.
+2. When `renewClaim` reports a lapse, `executeClaimingRun` (`src/application/run-query.ts`) and `RunQueueConsumer.#execute` (`src/application/run-queue.ts`) refresh the run and, if it is still `running` or `verifying`, re-claim under the same owner (`claimRun` with the same ownerId keeps the attempt count). A cancelled run, or a claim another owner took, still aborts the worker.
+
+**Alternatives rejected.** (a) A longer lease (e.g. 60 minutes): still breaks on a longer sleep. (b) Letting `renewClaim` renew an expired claim: the journal's fencing test pins that an expired claim cannot be renewed or appended to. (c) Ignoring the lapse entirely: a cancelled run would keep running. (d) A wall-clock-independent lease: not portable across sleep semantics.
+
+**Evidence.** Attempt 4 journal: `1373e776` failed at 11:26:01 UTC with the orphan-recovery reason; the macOS power log shows clamshell sleep 19:02:03 → wake 19:48:39 CST (~26 minutes); the last event before the gap was 10:59:54 UTC. Deterministic tests in `test/claim-fencing.test.ts`: "a lapsed lease is reclaimed by the same owner instead of cancelling the worker" and "orphan recovery leaves a run this process is still executing alone even after its lease lapsed" — both fail when the fix is reverted; the existing "a consumer cancels its worker when lease renewal fails" now also refuses the re-claim, and "cross-runtime cancellation asks the active worker to stop" still passes (a cancelled run is not re-claimed).
+
+**Reversal condition.** Revert (1) if a run executing in this process is ever wrongly kept alive after its executor is gone (e.g. a hung promise); revert (2) if a cancelled or stolen run is ever resumed by a stale owner.
+
+**Order note.** Implemented before this entry was written; the evidence and reversal conditions are the ones that would have been written beforehand.
+
+
 ## 2026-12-26 — Continuous macOS dictation across recognizer segments
 
 **Decision.** Keep one microphone/`AVAudioEngine` session alive until the owner
