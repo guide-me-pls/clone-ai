@@ -52,7 +52,8 @@ try {
   execFileSync("/usr/bin/xcrun", [
     "swiftc", "-O", "-target", "arm64-apple-macos13.5",
     join(root, "apps", "desktop", "macos", "main.swift"),
-    "-framework", "AppKit", "-framework", "WebKit", "-o", executable,
+    join(root, "apps", "desktop", "macos", "voice-input.swift"),
+    "-framework", "AppKit", "-framework", "WebKit", "-framework", "Speech", "-o", executable,
   ], {
     cwd: root,
     stdio: "inherit",
@@ -178,6 +179,8 @@ function plist(version) {
   <key>CFBundleVersion</key><string>${safeVersion}</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.5</string>
+  <key>NSMicrophoneUsageDescription</key><string>Clone AI 使用麦克风把你的语音转成输入文字。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Clone AI 使用系统语音识别把你的语音转成文字。</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>\n`;

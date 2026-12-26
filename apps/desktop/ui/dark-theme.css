@@ -323,10 +323,22 @@ html[data-theme="dark"] .send:hover {
 }
 
 html[data-theme="dark"] .stop,
-html[data-theme="dark"] .attach {
+html[data-theme="dark"] .attach,
+html[data-theme="dark"] .voice {
   color: var(--qw-text-secondary);
   border-color: var(--qw-border);
   background: var(--qw-surface);
+}
+
+html[data-theme="dark"] .voice.is-starting,
+html[data-theme="dark"] .voice.is-listening {
+  color: #fda29b;
+  background: color-mix(in srgb, #b42318 22%, var(--qw-surface));
+}
+
+html[data-theme="dark"] .voice.is-processing {
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
 }
 
 html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),

@@ -36,6 +36,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     // extraction runs off the main thread. 视频帧来自 AVFoundation，而不是 WKWebView 的
     // 媒体管线；抽取在主线程之外运行。
     private let videoFrameQueue = DispatchQueue(label: "ai.clone.video-frame", qos: .userInitiated, attributes: .concurrent)
+    private var voiceInput: CloneVoiceInput?
     private var developerRoot: URL?
     private var developerRestartPending = false
     private var developerReloadMarker: URL?
@@ -139,6 +140,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         webConfiguration.userContentController.add(self, name: "cloneNavigation")
         webConfiguration.userContentController.add(self, name: "cloneFolderPicker")
         webConfiguration.userContentController.add(self, name: "cloneClipboardFiles")
+        webConfiguration.userContentController.add(self, name: "cloneVoice")
         webConfiguration.userContentController.addUserScript(WKUserScript(
             source: """
             window.CloneNative = {
@@ -236,13 +238,32 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
                   clearTimeout(timer);
                   resolve(typeof dataUrl === "string" && dataUrl.length > 0 ? dataUrl : undefined);
                 };
-              })
+              }),
+              startVoiceInput: (locale = "") => window.webkit.messageHandlers.cloneVoice.postMessage({
+                action: "start",
+                locale: locale
+              }),
+              stopVoiceInput: () => window.webkit.messageHandlers.cloneVoice.postMessage({
+                action: "stop"
+              }),
+              cancelVoiceInput: () => window.webkit.messageHandlers.cloneVoice.postMessage({
+                action: "cancel"
+              }),
+              onVoiceEvent: (event) => {
+                const listener = window.CloneNativeVoiceListener;
+                if (typeof listener === "function") listener(event ?? {});
+              }
             };
             """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
         webView = WKWebView(frame: .zero, configuration: webConfiguration)
+        let voice = CloneVoiceInput()
+        voice.onEvent = { [weak self] event in
+            self?.publishVoiceEvent(event)
+        }
+        voiceInput = voice
         // Publishing the clipboard's file paths on every activation is what
         // lets the page intercept a file paste synchronously; the page also
         // refreshes the cache on focus and on Cmd/Ctrl keydowns.
@@ -316,6 +337,7 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        voiceInput?.cancel()
         stopSupervision()
         // A resident daemon is launchd's child, not ours: killing it here would
         // make quitting the window stop the twin, which is the bug this mode
@@ -467,6 +489,10 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
             handleClipboardFilesMessage(message)
             return
         }
+        if message.name == "cloneVoice" {
+            handleVoiceMessage(message)
+            return
+        }
         guard message.name == "cloneNavigation", let section = message.body as? String else { return }
         if section == "ready" {
             pageReady = true
@@ -596,6 +622,30 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
                 self.webView.evaluateJavaScript("window.CloneNative?.onClipboardFilesRead?.(\(idLiteral), \(json));")
             }
         }
+    }
+
+    /** Forward one composer voice-input command to the native controller. 把一条输入框语音命令转发给原生控制器。 */
+    private func handleVoiceMessage(_ message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+        switch action {
+        case "start":
+            voiceInput?.start(localeIdentifier: body["locale"] as? String ?? "zh-CN")
+        case "stop":
+            voiceInput?.stop()
+        case "cancel":
+            voiceInput?.cancel()
+        default:
+            break
+        }
+    }
+
+    /** Publish one JSON voice event to the page. 把一条 JSON 语音事件发布到页面。 */
+    private func publishVoiceEvent(_ event: [String: Any]) {
+        guard pageReady, let webView,
+              let data = try? JSONSerialization.data(withJSONObject: event),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.CloneNative?.onVoiceEvent?.(\(json));")
     }
 
     /**

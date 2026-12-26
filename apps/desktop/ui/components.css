@@ -1561,6 +1561,19 @@ body.empty-conversation .composer-wrap { padding-top: 0; padding-bottom: 24px; }
 .composer .attach { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 8px; color: #777; background: transparent; cursor: pointer; }
 .composer .attach:hover { color: #333; background: #f1f1ef; }
 .composer .attach svg { width: 17px; height: 17px; }
+.composer .voice { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 8px; color: #777; background: transparent; cursor: pointer; }
+.composer .voice:hover { color: #333; background: #f1f1ef; }
+.composer .voice svg { width: 17px; height: 17px; }
+.composer .voice.is-starting,
+.composer .voice.is-listening { color: #b42318; background: #fef3f2; }
+.composer .voice.is-listening svg { animation: voice-pulse 1.1s ease-in-out infinite; }
+.composer .voice.is-processing { color: #475467; background: #f2f4f7; cursor: wait; }
+.composer .voice:disabled { opacity: .5; cursor: default; }
+.composer .voice[hidden] { display: none; }
+@keyframes voice-pulse {
+  0%, 100% { opacity: .55; transform: scale(.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
 .attachment-preview { display: flex; width: min(760px, 100%); gap: 8px; margin: 7px auto 0; overflow-x: auto; }
 .attachment-chip { position: relative; flex: 0 0 76px; height: 76px; overflow: hidden; border: 1px solid #e2e2e2; border-radius: 9px; background: #f7f7f5; }
 .attachment-chip img { width: 100%; height: 100%; object-fit: cover; }

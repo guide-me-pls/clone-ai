@@ -833,6 +833,182 @@ function insertComposerText(text) {
   }
   resizeComposer();
 }
+
+function mergeVoiceText(before, transcript, after) {
+  const prefix = before.length > 0 && !/\s$/.test(before) ? " " : "";
+  const suffix = after.length > 0 && !/^\s/.test(after) ? " " : "";
+  return `${prefix}${transcript}${suffix}`;
+}
+
+const voiceInput = {
+  state: "idle",
+  baseValue: "",
+  start: 0,
+  end: 0,
+  transcript: "",
+  onDevice: null,
+  systemNoticeShown: false,
+};
+
+function setVoiceButtonState(state) {
+  const button = $("voice-input");
+  if (!button) return;
+  button.classList.toggle("is-starting", state === "starting");
+  button.classList.toggle("is-listening", state === "listening");
+  button.classList.toggle("is-processing", state === "processing");
+  button.setAttribute("aria-pressed", String(state === "starting" || state === "listening"));
+  const label = state === "starting" || state === "listening"
+    ? t("voice-stop")
+    : state === "processing"
+      ? t("voice-cancel")
+      : t("voice-input");
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+function renderVoiceDraft(transcript) {
+  const query = $("query");
+  if (!(query instanceof HTMLTextAreaElement) || voiceInput.state === "idle") return;
+  const before = voiceInput.baseValue.slice(0, voiceInput.start);
+  const after = voiceInput.baseValue.slice(voiceInput.end);
+  const insertion = mergeVoiceText(before, transcript, after);
+  query.value = before + insertion + after;
+  const caret = before.length + insertion.length;
+  query.setSelectionRange(caret, caret);
+  resizeComposer();
+}
+
+function cancelVoiceInput({ restore = true, announceMessage = false } = {}) {
+  if (voiceInput.state === "idle") return;
+  const query = $("query");
+  if (restore && query instanceof HTMLTextAreaElement) {
+    query.value = voiceInput.baseValue;
+    query.setSelectionRange(voiceInput.start, voiceInput.end);
+    resizeComposer();
+  }
+  voiceInput.state = "idle";
+  voiceInput.transcript = "";
+  setVoiceButtonState("idle");
+  window.CloneNative?.cancelVoiceInput?.();
+  if (announceMessage) announce(t("voice-cancelled"));
+}
+
+function stopVoiceInput() {
+  if (voiceInput.state === "starting") {
+    cancelVoiceInput({ restore: true });
+    return;
+  }
+  if (voiceInput.state === "listening") {
+    voiceInput.state = "processing";
+    setVoiceButtonState("processing");
+    window.CloneNative?.stopVoiceInput?.();
+    return;
+  }
+  if (voiceInput.state === "processing") {
+    cancelVoiceInput({ restore: true, announceMessage: true });
+  }
+}
+
+function startVoiceInput() {
+  const query = $("query");
+  if (!(query instanceof HTMLTextAreaElement)) return;
+  if (typeof window.CloneNative?.startVoiceInput !== "function") {
+    announce(t("voice-unsupported"), true);
+    return;
+  }
+  voiceInput.baseValue = query.value;
+  voiceInput.start = query.selectionStart ?? query.value.length;
+  voiceInput.end = query.selectionEnd ?? voiceInput.start;
+  voiceInput.transcript = "";
+  voiceInput.state = "starting";
+  setVoiceButtonState("starting");
+  const locale = String(document.documentElement.lang || navigator.language || "zh-CN");
+  window.CloneNative.startVoiceInput(locale);
+}
+
+function voiceErrorMessage(event) {
+  const key = {
+    "speech-permission-denied": "voice-permission-denied",
+    "microphone-permission-denied": "voice-permission-denied",
+    "speech-unavailable": "voice-unavailable",
+    "audio-input-unavailable": "voice-unavailable",
+    "audio-start-failed": "voice-unavailable",
+    "recognition-failed": "voice-unavailable",
+  }[event.code] || "voice-failed";
+  const base = t(key);
+  return event.detail ? `${base}（${event.detail}）` : base;
+}
+
+function handleVoiceEvent(event) {
+  if (!event || typeof event !== "object") return;
+  if (event.type === "state") {
+    if (event.state === "listening") {
+      voiceInput.state = "listening";
+      voiceInput.onDevice = event.onDevice === true;
+      setVoiceButtonState("listening");
+      if (!voiceInput.onDevice && !voiceInput.systemNoticeShown) {
+        voiceInput.systemNoticeShown = true;
+        announce(t("voice-system-service"));
+      }
+    } else if (event.state === "processing") {
+      voiceInput.state = "processing";
+      setVoiceButtonState("processing");
+    } else if (event.state === "idle") {
+      if (voiceInput.state !== "idle") {
+        voiceInput.state = "idle";
+        setVoiceButtonState("idle");
+      }
+    } else if (event.state === "starting") {
+      voiceInput.state = "starting";
+      setVoiceButtonState("starting");
+    }
+    return;
+  }
+  if (event.type === "partial") {
+    if (typeof event.text !== "string") return;
+    voiceInput.transcript = event.text;
+    if (voiceInput.state !== "idle") renderVoiceDraft(event.text);
+    return;
+  }
+  if (event.type === "final") {
+    const text = typeof event.text === "string" ? event.text.trim() : "";
+    const query = $("query");
+    const wasActive = voiceInput.state !== "idle";
+    voiceInput.state = "idle";
+    voiceInput.transcript = "";
+    setVoiceButtonState("idle");
+    if (query instanceof HTMLTextAreaElement && wasActive) {
+      if (text.length === 0) {
+        query.value = voiceInput.baseValue;
+        query.setSelectionRange(voiceInput.start, voiceInput.end);
+        announce(t("voice-empty"), true);
+      } else {
+        const before = voiceInput.baseValue.slice(0, voiceInput.start);
+        const after = voiceInput.baseValue.slice(voiceInput.end);
+        const insertion = mergeVoiceText(before, text, after);
+        query.value = before + insertion + after;
+        const caret = before.length + insertion.length;
+        query.setSelectionRange(caret, caret);
+        query.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      resizeComposer();
+    }
+    return;
+  }
+  if (event.type === "error") {
+    voiceInput.state = "idle";
+    voiceInput.transcript = "";
+    setVoiceButtonState("idle");
+    const query = $("query");
+    if (query instanceof HTMLTextAreaElement) {
+      query.value = voiceInput.baseValue;
+      query.setSelectionRange(voiceInput.start, voiceInput.end);
+      resizeComposer();
+    }
+    announce(voiceErrorMessage(event), true);
+  }
+}
+
 const icon = (name) => typeof ui?.icon === "function"
   ? ui.icon(name)
   : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>`;
@@ -993,6 +1169,7 @@ function applyChrome(locale, strings) {
   // language without touching a focused select's selection.
   // 选择器的标签现在已本地化；为新语言重建选项文本，同时不动正在聚焦的选择器的选中值。
   renderComposerChoice();
+  setVoiceButtonState(voiceInput.state);
   // Marketplace cards and a detail page carry registry text in the chosen
   // language; rebuild them rather than leaving a half-translated page.
   // 市场卡片与详情页带有所选语言的清单文本；重建它们，避免留下半翻译的页面。
@@ -4479,7 +4656,7 @@ function scheduleConversationOutlineCurrent() {
   });
 }
 function renderSession(session) { setTopbar(session); document.body.classList.toggle("empty-conversation", !session || !sessionHasContent(session)); const globalDecisions = JSON.stringify([(state.dashboard?.approvals || []).map((approval) => [approval.runId, approval.title, approval.reason, (approval.scopes || []).length]), (state.dashboard?.reviews || []).map((review) => [review.runId, review.title, review.result, review.verification?.summary, (review.verification?.unverifiedCriteria || []).length]), (state.dashboard?.questions || []).map((question) => [question.id, question.question, (question.choices || []).length])]); const signature = session ? JSON.stringify([session, globalDecisions]) : JSON.stringify(["welcome", globalDecisions]); if (state.signatures.conversation === signature) return; state.signatures.conversation = signature; const content = $("conversation-inner"); if (!session) { content.innerHTML = `${decisionDock(null)}${welcomeMarkup()}`; if (typeof renderWelcomeStarters === "function") renderWelcomeStarters(); $("conversation").scrollTop = 0; renderConversationOutline(); return; } const conversation = session.kind === "conversation"; const conversationLog = conversation ? turnLogMarkup(session) : ""; const showWelcome = conversation && conversationLog.length === 0; content.innerHTML = showWelcome ? `${decisionDock(session)}${welcomeMarkup()}` : `<div class="day-divider">${day(session.updatedAt)}</div>${dispatchSourceMarkup(session)}${decisionDock(session)}${conversation ? conversationLog : session.messages.filter((message) => String(message.text ?? "").trim()).map(messageMarkup).join("")}${recalledMemoryMarkup(session)}${planMarkup(session)}${agentsMarkup(session)}${evidenceMarkup(session)}${verificationMarkup(session)}${traceMarkup(session)}`; if (showWelcome && typeof renderWelcomeStarters === "function") renderWelcomeStarters(); restoreDisclosureScrolls(session.id); revealAgentFocus(session.id); renderConversationOutline(); requestAnimationFrame(updateScrollBottom); }
-async function selectSession(id, { quiet = false, scrollToBottom = false, epoch = state.sessionEpoch } = {}) { if (!quiet) epoch = ++state.sessionEpoch; setConversationOutline(false); state.composingNew = false; state.newConversationId = null; if (!quiet) notifyDesktopNavigation("conversation"); if (state.selectedId !== id) { if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); $("query").value = state.drafts.get(id) || ""; resizeComposer(); rememberCurrentScroll(); rememberDisclosureScrolls(); } state.selectedId = id; localStorage.setItem("clone-ai:selected-session", id); syncComposer(); renderSessions(state.dashboard?.sessions || []); try { const session = await api(`/api/sessions/${encodeURIComponent(id)}`); if (epoch !== state.sessionEpoch) return; renderSession(session); void hydrateTurnChoice(activeConversationId()); restoreSessionScroll(id, { scrollToBottom }); } catch (error) { if (epoch !== state.sessionEpoch) return; if (!quiet) announce(error.message, true); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); renderSession(null); } }
+async function selectSession(id, { quiet = false, scrollToBottom = false, epoch = state.sessionEpoch } = {}) { if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); if (!quiet) epoch = ++state.sessionEpoch; setConversationOutline(false); state.composingNew = false; state.newConversationId = null; if (!quiet) notifyDesktopNavigation("conversation"); if (state.selectedId !== id) { if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); $("query").value = state.drafts.get(id) || ""; resizeComposer(); rememberCurrentScroll(); rememberDisclosureScrolls(); } state.selectedId = id; localStorage.setItem("clone-ai:selected-session", id); syncComposer(); renderSessions(state.dashboard?.sessions || []); try { const session = await api(`/api/sessions/${encodeURIComponent(id)}`); if (epoch !== state.sessionEpoch) return; renderSession(session); void hydrateTurnChoice(activeConversationId()); restoreSessionScroll(id, { scrollToBottom }); } catch (error) { if (epoch !== state.sessionEpoch) return; if (!quiet) announce(error.message, true); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); renderSession(null); } }
 function computerUseLabel(tool) {
   const action = String(tool).replace(/^computer-use\./, "");
   return t(`skydive-${action.replaceAll("_", "-")}`) || t("skydive-activity");
@@ -5108,6 +5285,7 @@ function handleMentionKeydown(event) {
 }
 
 $("query")?.addEventListener("input", () => {
+  if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false });
   state.slashIndex = 0;
   renderSlashMenu();
   if (state.slashItems.length > 0 || state.slashError) closeMentionMenu();
@@ -6501,12 +6679,39 @@ document.addEventListener("click", async (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && voiceInput.state !== "idle") {
+    event.preventDefault();
+    cancelVoiceInput({ restore: true, announceMessage: true });
+    return;
+  }
   if (event.key === "Escape" && !state.commandPaletteOpen && currentStream() !== undefined) { event.preventDefault(); stopActiveTurn(); }
 });
-$("request-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("query").value.trim(); if (query.length === 0 && state.attachments.length === 0 && state.attachmentsPending.length === 0) { announce("请输入你想推进的事情，或添加图片/视频/文档。", true); return; } void createSession(query); });
+$("request-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (voiceInput.state !== "idle") {
+    if (voiceInput.state !== "processing") stopVoiceInput();
+    announce(t("voice-processing"));
+    return;
+  }
+  const query = $("query").value.trim();
+  if (query.length === 0 && state.attachments.length === 0 && state.attachmentsPending.length === 0) { announce("请输入你想推进的事情，或添加图片/视频/文档。", true); return; }
+  void createSession(query);
+});
 $("composer-model").addEventListener("change", saveComposerChoice);
 $("composer-effort").addEventListener("change", saveComposerChoice);
 $("query").addEventListener("input", resizeComposer);
+$("voice-input")?.addEventListener("click", () => {
+  if (voiceInput.state === "idle") startVoiceInput();
+  else stopVoiceInput();
+});
+if (typeof window !== "undefined") window.CloneNativeVoiceListener = handleVoiceEvent;
+if ($("voice-input") && typeof window.CloneNative?.startVoiceInput !== "function") {
+  $("voice-input").hidden = true;
+}
+setVoiceButtonState("idle");
+window.addEventListener("pagehide", () => {
+  if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false });
+});
 $("query").addEventListener("paste", async (event) => {
   // The decision to take over the paste must be synchronous: an await before
   // preventDefault lets WebKit insert the clipboard's text (the bare names of
@@ -6658,6 +6863,11 @@ $("query").addEventListener("keydown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
+  if (event.key === "Escape" && voiceInput.state !== "idle") {
+    event.preventDefault();
+    cancelVoiceInput({ restore: true, announceMessage: true });
+    return;
+  }
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && key === "k") {
     event.preventDefault();
