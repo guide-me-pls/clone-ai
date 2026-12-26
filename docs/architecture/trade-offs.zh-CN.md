@@ -5,6 +5,315 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-26 —— 输入框的原生 macOS 语音输入
+
+**决定。** 在输入框加入麦克风按钮，用 macOS 壳里的 `AVAudioEngine` 与
+`SFSpeechRecognizer`（`SFSpeechAudioBufferRecognitionRequest`）实现语音输入，并通过
+`cloneVoice` `WKScriptMessageHandler` 桥暴露给页面。桥支持开始、停止、取消；原生事件
+携带 `starting` / `listening` / `processing` / `idle`、partial/final 转写与带类型的
+错误码。页面把 partial 文本插入开始录音时捕获的光标范围，保留已有草稿，取消时恢复原
+草稿；浏览器预览没有原生桥时隐藏按钮。App 包声明 `NSMicrophoneUsageDescription` 与
+`NSSpeechRecognitionUsageDescription`，首次使用时请求麦克风与语音识别权限；拒绝或不可用
+时给出明确提示。Node 与 Clone AI API 都不上传音频。系统识别器报告
+`supportsOnDeviceRecognition == true` 时强制本机识别；否则 macOS 可能使用系统语音服务。
+
+**被否决的备选。**（a）WKWebView 里的 Web Speech API：可用性与权限行为随 WebKit/macOS
+版本变化，打包 App 不能依赖。（b）云端 Whisper/API 转写：需要 API key、网络与额外延迟，
+还会把所有者音频送出本机。（c）打包 `whisper.cpp` 与模型：本机没有 Whisper 二进制/模型，
+大模型下载会把一个小输入功能变成部署问题。（d）模拟 macOS 键盘听写：脆弱、不可访问，
+也无法提供干净的 partial/final 事件。（e）浏览器 `getUserMedia` 录音再上传 Node：重复
+一套媒体权限路径，还增加服务端上传面。
+
+**依据。** `rg` 显示 `src/`、`apps/`、`test/` 中没有麦克风/音频/语音输入实现。本机 Speech
+探测可用 locale 为 `zh-CN`、`zh-HK`、`zh-TW` 与 `en-US`，但 `zh-CN`/`en-US` 的
+`supportsOnDeviceRecognition=false`（提示 `No Assistant asset for language ...`），所以
+这台 Mac 需要系统语音服务，或以后接入离线模型。macOS 壳已经用 `AVFoundation` 抽视频帧，
+并用 `WKScriptMessageHandler` 做剪贴板/文件操作，语音桥沿用同一模式。实际 UX 在手动
+麦克风权限与听写验证前仍是假设。
+
+**代价。** 多一次权限流程（麦克风 + 语音识别）、新增 Swift 文件与 `Speech` 框架依赖，以及
+在没有离线资源的 Mac 上依赖系统服务。partial 结果会修订前文，UI 必须替换捕获范围而不是
+每次追加；背景噪声和口音会降低准确率。
+
+**推翻条件。** 若严格要求纯本机转写，则在 `supportsOnDeviceRecognition` 为 false 时拒绝，
+并加入带实测模型/延迟预算的可选本地 Whisper 后端；若 WebKit 提供稳定且具备等价权限与
+partial 结果行为的本机语音 API，则替换原生桥；若所有者更喜欢按住说话/按键说话，只改按钮
+交互，保留原生事件契约。
+
+## 2026-12-25 —— 所有 Agent 读取路径共用一套有界、格式感知的文档解析管线
+
+**决定。** 用一套共享的格式感知提取管线替换 PDF/Office 扩展名分支，供输入框附件、
+`@` 文件提及快照、主 Agent 的 `read_file` 与 Worker 的 `read_file` 共用。管线：
+1. 先嗅探容器签名；ZIP 类容器再检查包内清单，不以扩展名作为格式证据。
+2. 输出结构化文本而不是原始 XML/字节：页码、幻灯片页、工作表标记；DOCX 的标题、
+   列表、表格、批注；XLSX 的工作表名、公式与格式化日期；PPTX 的表格与演讲者备注；
+   以及 ODT/ODS/ODP、EPUB、RTF、EML 和可用时的旧式 Office 转换。
+3. 对纯图片 PDF 与图片文件使用本机 OCR：优先现有 macOS Vision 助手，其次使用探测到的
+   `tesseract` 可执行文件。
+4. 可选本机工具只作为适配器（`pdftotext -layout`、独立 profile 的无头 LibreOffice、
+   Tesseract），不经 shell、不联网、带硬超时与输出上限，临时目录权限 0700 且退出即清。
+   OOXML/ODF/EPUB/RTF/EML 默认走纯 Node 读取器，因此没有安装 Office 的守护进程也能解析
+   常见格式。
+5. 保持现有单文档 50,000 / 总计 100,000 字符预算、显式截断标记、把文档当数据而非指令的
+   提示框架，以及缺少必需本机引擎时明确的 `document-helper-unavailable` 错误。
+
+**否决的备选。** （a）把 MinerU、MonkeyOCRv2 或 RAGFlow 设为必需：会给本地优先的桌面
+Agent 引入大模型/运行时下载、GPU 假设和部署失败面，而且本机并未安装。（b）继续在现有
+XML 去标签逻辑上增加扩展名分支：会丢阅读顺序、标题、表格、公式、日期、备注与扫描内容，
+也无法处理旧式格式、ODF、EPUB、邮件容器。（c）调用云端解析：所有者文档会离开本机。
+（d）经 shell 运行任意转换器：临时文件泄漏、注入与无界 CPU 都不可接受。（e）只依赖
+LibreOffice：打包后的 App 不附带它，仍需要内置读取器。
+
+**依据。** 基线 `test/document-extract.test.ts`、`test/attachments.test.ts`、
+`test/main-agent-read-file.test.ts` 与两个工作簿回归测试 43/43 通过，但
+`src/main-agent/document-extract.ts` 只路由 PDF/DOC/DOCX/XLSX/XLSM/PPTX，
+`parseAttachments` 的二进制附件只接受 PDF/DOC/DOCX，PDF 文本按内容流顺序直接拼接，
+图片与提及路径不能 OCR。本机有 LibreOffice 26.8.1、Poppler 26.11、Tesseract
+（eng/osd）和 Vision 助手源码，因此无需下载即可实测这些适配器。质量收益在运行新夹具
+eval 之前先按“假设”记录。
+
+**代价。** 需要更多格式适配器与测试；部分格式依赖可选本机程序，缺失时明确报告不可用而
+不是静默返回原始字节；复杂多栏版式或内嵌媒体仍可能漏提；OCR 消耗 CPU，并继续受页数、
+时间与字符上限约束。
+
+**推翻条件。** 如果夹具或所有者实测发现单元格、公式、日期或阅读顺序错误，应缩小或修正
+该格式适配器而不是继续展示误导性文本；如果以后有经过审查的离线高质量解析器（例如随包
+提供的 MinerU/MonkeyOCR 后端），把它放到同一注册表后并用同一批夹具对比。若可选转换器
+无法安全、可靠地运行，就只保留内置读取器并返回明确的“不支持该格式”。只有所有者确认
+图片完全交给视觉模型、读取路径不需要 OCR 时，才移除图片 OCR。
+
+## 2026-12-24 —— 上下文窗口可配置（全局与按模型），每个模型默认使用自己的最大上下文窗口
+
+**决定。**
+1. *默认使用每个模型自己的最大上下文窗口。* `contextLevels` 的默认 `maxOutputTokens`
+   改为 `0`（显式传入正数时才预留输出 token），默认 `effectiveWindow` 就等于
+   `contextWindow`，自动压缩线就是 `round(window * 0.85)`——即模型最大窗口的 85%。
+   `resolveMainAgentContextLevels` 自动探测时取端点 `/v1/models` 报告的最大值
+   （`context_length` / `context_window` / `max_input_tokens`），不再扣减网关报告的
+   `max_output_tokens`（Magpie 对 `kimi-k3.2-flash` 等模型会把 `max_output_tokens`
+   报成与整个窗口相同的 1,048,576，若扣减会把有效窗口压成 1）。只有在既无配置窗口、
+   网关也不报告窗口时，才回退到 `128_000`。
+2. *支持全局默认与按模型两种配置。*
+   - `CloneConfig.contextWindow?: number`（token 数；`0` 或省略 = 每个模型自动取其最大
+     窗口；正整数 `1024`–`10_000_000` 表示全局默认窗口）。
+   - `CloneConfig.modelContextWindows?: Record<string, number>`（模型 id → 窗口 token
+     数；正整数 `1024`–`10_000_000` 表示该模型的自定义窗口，条目为 `0` 或省略表示该
+     模型自动取最大窗口）。
+   - `ModelProfile.contextWindow?: number` 也同时兼容支持（可选字段，校验与规范化不丢
+     未传的原有字段）。
+   - 每个回合解析窗口时的优先级为：显式 `options.contextWindow` > 环境变量
+     `CLONE_AI_CONTEXT_WINDOW` > `modelContextWindows[endpoint.model]` 按模型覆盖 >
+     对应 `ModelProfile.contextWindow`（按 `profileId` 或模型名匹配） > 全局
+     `config.contextWindow` > 网关 `/v1/models` 报告的最大窗口 > `128_000` 兜底。
+     每回合实时读取 `config.json`，保存后无需重启即可生效。
+   - `PATCH /api/config` 接受 `contextWindow`（数字，传 `null` 或 `0` 清除）与
+     `modelContextWindows`（对象；某模型值为 `0` 时删除该条；传 `{}` 清空全部按模型
+     配置）。非数字、负数、非整数或超出 `[1024, 10_000_000]` 的范围一律返回 400。
+     `publicConfig` 原样返回这两项配置且不涉及任何密钥。
+3. *界面放在“设置 → 上下文”，并在“设置 → Agent”给出提示入口。*
+   在“设置 → 上下文”（`#settings-panel-context`）顶部 `#context-overview` 之前新增
+   上下文窗口设置卡：展示当前默认模型、自动检测到的最大窗口与 85% 压缩阈值；提供全局
+   默认窗口输入框 `#context-window-global` 与保存按钮（留空或 0 = 按模型最大窗口）；
+   下方是按模型配置表 `#context-window-models`，列出网关模型，每行显示该模型检测到的
+   最大窗口、一个可填覆盖值的输入框，并提供“全部恢复模型最大窗口”按钮。“设置 → Agent”
+   的模型卡片同时显示当前所选模型的生效窗口，并提供跳转到“设置 → 上下文”的按钮。
+
+**依据。** 第一轮 85% 改造后，所有者明确提出：“类似别的agent产品可以配置上下文窗口，每个模型默认他们最大的上下文窗口吧”。
+实测 Magpie `/v1/models`：各模型最大窗口不同（`MiniMax-M4` 1,000,000；`kimi-k3.2-flash`
+1,048,576 且 `max_output_tokens` 同样报 1,048,576；`gpt-6.3-astra` 922,000；Gemini
+1,048,576 且 `max_output_tokens` 为 65,536）。此前默认扣 20k 输出预留使 1M 模型在 833,000
+而非其最大窗口的 85%（850,000）触发压缩。`CloneConfig` 已有 `maxConcurrentWorkers`
+（0 = auto）与 `modelProfiles` 字段校验的成熟惯例可沿用。按规则以 `test/` 契约测试作 eval。
+
+**被否决的备选。** （a）默认继续扣 20k 或网关 `max_output_tokens`——否决：所有者明确要求
+默认就是最大窗口，且网关的 `max_output_tokens` 元数据不可靠（Kimi 上等于整窗口）。
+（b）只允许在 `modelProfiles` 里按 Profile 配置——否决：所有者当前 `modelProfiles`
+为空、直接用 Magpie 默认模型（`~/.clone/config.json` 实测如此），若不支持独立的按模型
+覆盖表，界面上就没有给当前模型改窗口的入口。（c）在代码里写死一张模型窗口表——否决：
+模型目录会随 Magpie 线路变化，自动读 `/v1/models` + 允许所有者覆盖对自定义网关更准确。
+
+**可推翻条件。** 若 `npm run bench:long` 或所有者真实运行中出现因输出过长触发 Provider
+`context_length_exceeded`（即 85% 到 100% 之间的 15% 余量不够模型生成长回复），则将默认
+`maxOutputTokens` 恢复为固定预留（如 16k–32k）。若并发客户端更新 `modelProfiles` 时频繁
+把 `contextWindow` 字段抹掉，则移除 Profile 上的该字段，只保留全局 `contextWindow` +
+`modelContextWindows` 两处配置。
+
+## 2026-12-24 —— 带预算硬熔断与自动关闭的无人值守自治：主页显眼开关、Token/美元双上限实时计量
+
+**决定。** 新增可选开启的**无人值守自治**模块 `src/autonomy/`（非保护），由主页显眼的全宽开关横幅控制（放在 `apps/desktop/ui/index.html` 顶栏 `.topbar` 正下方、对话区上方——所有主界面页面都常驻可见；逻辑以独立模块追加在 `apps/desktop/ui/app.js` 末尾，样式放在非保护的 `apps/desktop/ui/workbench.css`，不改动并行会话正在改的任何现有函数）。
+
+1. **默认保护钱包。** 无人值守总开关 `enabled` 默认 **`false`**（用户显式开启才生效）。高耗 Token 子功能即使开启无人值守也默认关闭：`autoAcceptReview: false`（复核 Diff 仍由人一键接受/撤销，除非用户显式勾选自动接受）与 `autoRepairFailures: false`（不自动后台跑自修复 lane，除非显式勾选）。`autoApproveReversible: true` **只在无人值守开启时**、且**仅针对 `risk === "reversible_write"` 本地可逆步骤**自动批准；`external_side_effect`（外部副作用）与 `irreversible`（不可逆）步骤**永不自动批准**，必须人工确认。
+2. **滚动窗口三重硬预算上限**（`windowHours` 默认 24 小时，最短 1 小时）：Token 总量 `maxTokensPerWindow`（默认 **5,000,000**）、估算美元费用 `maxCostUsdPerWindow`（默认 **$5.00**）、窗口内自治触发的 Run 数 `maxRunsPerWindow`（默认 **50**）。任一指标达到 **≥80%** 时主页卡片变黄预警并暂停推理强度自动升级；达到 **100%** 时控制器**立即原子落盘 `enabled: false`**，记录 `budget.tripped: true` 和具体 `autoDisabledReason`（哪个指标超了、实际用了多少），立即取消正在跑的无人值守自动任务，并通过 Worker 内环熔断拒绝后续模型请求、写入 Journal 审计事件。**绝不自动重新开启**；只有用户手动再次开启（或调 API `enabled: true`）才清除熔断标记并开启一个全新的预算窗口（`windowStartedAt` 重置为当前时间）。
+3. **实时 Token 计量堵住“在跑任务看不见消耗”的盲区。** 实测现有架构里 Worker 的 `usage.recorded` 只有整个 Worker 流结束时才由 `runtime.ts` 一次性写入——一个正在循环 100 轮烧 Token 的 Worker 在结束前完全不体现在预算账本里。现在每次模型回合结束（`loop.ts` 的 `model_call_completed` 事件）Worker 都把精确 Token 用量实时写入非保护模块 `src/autonomy/live-meter.ts`（按 `callKey = sessionId:round` 去重持久化），控制器毫秒级可见当前实时消耗；同时合并扫描 Journal 中主 Agent / Planner 的 `usage.recorded` 事件并去重，保证不漏算也不重算。
+4. **Worker 内环模型请求硬熔断。** 在 `NativeAgentWorker`（非保护）里包装模型客户端：发起每次模型 HTTP 请求前检查本地熔断状态与实时预算表，若预算已熔断超限，在**调用 Provider 之前**直接抛出不可重试的普通错误文本（不含 `timeout`/`429`/`500` 等触发 `isRetryableModelError` 的词），使 `completeWithRetry` **绝不重试烧钱**，Worker 以 `failed`（`category: "budget_exceeded"`、`signature: "autonomy-budget-exceeded"`）结束。同时对非无人值守但同处一个自治熔断窗口的 Worker 也执行预算硬顶保护（花超了谁都停，但已经处于人工交互的会话默认按各自模式区分：人工实时对话轮次只做软提示，自动/无人值守任务硬熔断——本实现对所有挂 `autonomyUnattended` 的工单硬熔断，并给未标记来源的 Worker 在预算熔断时也执行熔断兜底，防止整台机器超支）。
+5. **推理强度自适应升级（受预算联动）**：仅当无人值守开启、`adaptiveEscalation` 开启且预算消耗 **<80%** 时，Worker 在复现测试变红后超过 90 秒未编辑生产源码、或同一代码状态下 `verify_reproduction` 连续失败 ≥2 次时，自动把后续模型请求的 `reasoningEffort` 从 `low` 升到 `high`（解决之前 `aipc-prompt` 在 low 下绕圈的问题）；预算 ≥80% 或无人值守关闭时**绝不升级强度**（省钱优先）。
+6. **零修改受保护的守护进程文件。** `src/companion-server.ts`、`src/application/run-queue.ts`、`src/core/runtime.ts` 保持一字节不动。在非保护的 `src/desktop-sidecar.ts` 中改用新的非保护模块 `src/desktop/sidecar-server.ts`（`startDesktopSidecarServer`）：内部先在私有回环端口启动原 `startCompanionServer`，外层再用轻量回环 HTTP 代理对外提供统一 URL——`/api/autonomy`（GET 状态 / PATCH 配置 / `POST /api/autonomy/disable` 一键关闭 / `POST /api/autonomy/reset-window` 重置预算窗口）由自治控制器直接处理（使用同一套 `authorizeCompanionRequest` Bearer Token 与回环 Host/Origin 校验），其余所有请求（含 SSE 流式接口）原样流式转发给内部 server（转发时把 `Host`/`Origin` 端口改写为内部端口以通过内层回环校验，Token 保持一致）。外层代理用 `persistCompanionEndpoint` 发布对外 URL。关闭时先停控制器定时器，再关内部 server。
+7. **兼容直连 `startCompanionServer` 的旧调用方与测试。** 不经过外层代理直接启动内部 server 时 `/api/autonomy` 返回 404；主页自治横幅检测到 404 时自动隐藏自身，保证既有 `npm run browser:e2e` 与所有守护进程测试零影响。
+
+**依据。** 用户明确要求：“无人值守可能会导致用户的 token 费用暴增，可以给个开关、自动关闭、在比较显眼的主页”。源码核实：`src/core/runtime.ts:2093` 只在 Worker 流结束时记一次 `usage.recorded`；`src/workers/openai-compatible-client.ts:191` 的 `parseUsage` 只解析 token 不产出 `costUsd`；而 Magpie `/v1/models` 多数模型有精确 `pricing`（每 token 美元单价），部分模型（如 kimi）无 pricing——因此必须“网关 pricing 估算美元 + Token 硬上限双兜底”。契约测试 `test/autonomy-budget-guard.test.ts` 和 `test/autonomy-http-and-worker-guard.test.ts` 在实现前已验证失败。
+
+**被否决的备选。** （a）只看 Journal 里的 `costUsd`（OpenAI 兼容接口根本不返 costUsd，且 Worker 跑完才记账，拦不住在跑的失控循环）。（b）直接改受保护的 `companion-server.ts`/`run-queue.ts`（违反保护路径约束；外层代理方案不改保护文件就能完整实现）。（c）默认开启无人值守（钱包意外超支风险）。（d）无人值守下自动批准外部副作用/不可逆步骤（安全边界不可破）。
+
+**可推翻条件。** 若计量文件并发写入导致单次模型回合 I/O 开销超过 50ms，改用 `node:sqlite` WAL 存储计量（保持公共接口不变）；若单个正常多模块任务就频繁撞默认 Token 上限，按实测分布调整默认值（开关与自动熔断行为本身不取消）。
+## 2026-12-24 —— 取消“主对话”特殊区分；按模型真实窗口的 85% 自动压缩
+
+**决定。**
+1. *侧栏与界面只有一种对话。* 去掉“主对话”特殊呈现：`renderSessions` 把所有
+   `kind === "conversation"` 的行统一按最近活跃时间排进现有的“今天 / 更早”分组，
+   不再把 `MAIN_CONVERSATION_ID` 单独抽出来固定在顶部。`sessionMarkup` 对包括
+   `main-agent-conversation` 在内的所有对话一视同仁：标题取首个请求，提供普通隐藏（`×`）
+   按钮（服务端本就已支持隐藏并在“设置 → 审计与轨迹”恢复）。删除顶栏和父级标签里的
+   `主对话` / `Main conversation` 特殊文案、`来自主对话` 特殊标签、前端禁止隐藏该 id 的
+   特判、`audit.js` 里的 `"主对话"` 标签，以及 `capSessionRows` 让
+   `main-agent-conversation` 豁免 40 个根会话上限的固定保留逻辑。服务端兼容 id 保持不变
+   （没有 `conversationId` 的旧台账回合、台账之前遗留的 Pi 会话文件、未传
+   `conversationId` 的显式 API 调用仍归 `main-agent-conversation`），保证已有历史可读——
+   只是这条旧线索在界面上就是一条以首请求命名的普通对话。分叉对所有 id 采用统一规则：
+   `forkConversation` 拒绝已有台账记录的 `newConversationId`（替换原先写死检查
+   `MAIN_AGENT_DEFAULT_CONVERSATION_ID` 的特判）。
+2. *自动压缩阈值改为 85%，并按模型真实窗口计算。* 把 `contextLevels` 默认值改为
+   `reserveFraction = 0.15`、`extraReserve = 0`，即
+   `compactAt = max(1, round(effectiveWindow * 0.85))`
+   （`effectiveWindow = contextWindow - min(maxOutputTokens ?? 20_000, contextWindow)`；
+   传入 `maxOutputTokens: 0` 即为原始窗口的严格 85%）。同时不再让生产回合在调用方未传
+   `contextWindow` 时悄悄按写死的 128,000 计算：`runNativeMainAgentTurn` 会从端点的
+   OpenAI 兼容接口 `GET /v1/models` 解析当前模型的窗口（`context_length`、
+   `context_window` 或 `max_input_tokens`；当网关报告的 `max_output_tokens` 小于默认
+   20k 预留时一并采用），按 `baseUrl` 做进程内缓存，并支持 `CLONE_AI_CONTEXT_WINDOW`
+   环境变量覆盖。查询为尽力而为（超时 1.5 秒），失败时回退 128,000，绝不因 `/v1/models`
+   不可达而阻断对话回合，也不会把查询请求发去 `/v1/chat/completions`。
+
+**依据。** 所有者 2026-12-24 截图中红框圈出排在 `更早` 上方的独立 `主对话` 行，并提出
+“没有这些主对话之分，改一下自动压缩变成85%的token自动压缩”。实测本机 Magpie 网关
+`GET http://127.0.0.1:3425/v1/models`：所有者当前使用的 `my-provider/minimax/MiniMax-M4`
+返回 `context_length`/`context_window` = **1,000,000**（其余 7 个模型也在
+922,000–1,048,576 之间），但 `src/application/run-main-query.ts` 及所有生产入口都不传
+`contextWindow`，于是 `native-runtime.ts:754` 使用 `128_000`，`contextLevels` 算出
+`compactAt = min(floor(108_000*0.8), 108_000-13_000) = 86_400`——在真实 100 万窗口的模型上，
+实际只用了 **8.64% 就触发压缩**，远不是 85%（1M 窗口对应有效输入预算的 85% 目标为
+`round(980_000 * 0.85) = 833_000`）。侧栏特殊化直接见 `app.js:1116-1200`、
+`app.js:6166-6167` 与 `companion-server.ts:4472-4482`。按 AGENTS.md 第 2 条，契约与接线
+变更以 `test/` 测试作为 eval（未改变确定性裁决/权限/策略规则，不适用 `benchmark/gate` 夹具）。
+
+**被否决的备选。** （a）内部保留 `main-agent-conversation` 特权，只改显示名字——否决：
+置顶、无删除按钮、豁免行数上限和顶栏专属徽标正是所有者不要的“主对话之分”。（b）迁移时
+删除或合并 `main-agent-conversation` 历史行——否决：删改台账 id 会丢失或破坏既有历史。
+（c）只把 `0.2` 改成 `0.15` 而保留 128k 默认窗口——否决：在 100 万窗口模型上依然只会在约
+91,800 token（约 9.2%）压缩，并不是真实窗口的 85%。（d）`/v1/models` 慢或不可达时阻断
+压缩或阻断回合——否决：窗口探测失败绝不能影响对话回合。
+
+**可推翻条件。** 若长上下文基准（`npm run bench:long`）在 >=20% 的种子上显示上下文溢出
+拒绝或任务完成率相对变更前下降，则回退阈值默认值。若 `/v1/models` 查询给未命中缓存的回合
+增加超过 50 ms 的 p95 延迟，或某网关 `/v1/models` 报告的窗口不准确导致错误窗口压缩，则去掉
+自动查询，改为从 `ModelProfile` 显式传入 `contextWindow`。只有当所有者明确要求保留回到
+旧历史线程的固定快捷入口时，才恢复固定行。
+
+## 2026-12-24 —— 内环红绿回放与具名检查一旦全绿即立即收敛交付（防止交付前过度打磨拖到超时）
+
+**决定。** 通过 `runRepairLane` **只修改** `src/workers/native-agent-worker.ts`（外加 lane 自己在 `test/regression/` 新建的回归用例）。在 `NativeAgentWorker.execute` 中跟踪 `verifiedGreenOnce`：当 `verify_reproduction` 自检通过（`allGreen` 为 true，返回 `isError: false`）且 `checksOk` 为 true 时设为 `true`，并将 `checks.names` 全部加入 `passingChecks`（因为 `verify_reproduction` 刚刚已经跑过它们并通过了）；一旦发生任何新的 `write_file`/`edit_file` 写入（与现有 `passingChecks.clear()` 同一回调点）立即重置 `verifiedGreenOnce = false`。在 `verifiedGreenOnce === true` 期间：（1）`beforeFinish` 在 `pendingChecks.length === 0` 时优先返回明确的收尾指令（在现有的 `reviewSourceChange` 提前返回判断之前生效）：`"Verified green: red-to-green replay and all named checks passed on the current source. Do not make any further edits or exploration. Reply now with a concise summary of changed files and checks, with no tool calls."`（用一个独立计数器最多提醒 3 次，不占用 `sourceCheckCorrectionRequested` 的既有单次名额，也不提前 return 干扰原有逻辑顺序，把该判断放在 `pendingChecks` 分支之后、原有 `if (sourceRoot === undefined || !sourceWriteOccurred ...) return undefined` 之前）；（2）将 `verifiedGreenOnce` 并入 `verifiedDelivery` 判定条件（`sourceRoot !== undefined && !controller.signal.aborted && sourceWriteOccurred && ((checks !== undefined && checks.names.length > 0 && checks.names.every((name) => passingChecks.has(name))) || verifiedGreenOnce)`），使得模型在全绿后若继续无谓改工具直到 `max_turns`/`no_progress`（且中途未再写入使绿失效）时按已验证交付结束 Worker 执行。**最终裁决权仍在 Kernel 的独立核验器（`BugDeliveryVerifier` + 具名检查 + 红绿回放）手中**，所以提前收敛绝不会绕过独立验收造成假 `completed`。
+
+**依据。** Round 7 对真实公司缺陷 `aipc-prompt` 的高强度诊断探针（`/private/tmp/clone-company-runs-r7-high/2026-12-24T05-11-46/aipc-prompt/home/journal.sqlite3`）时间线显示：`05:16:34 verify_reproduction` 已经全绿通过（`err=False`），但模型随后继续改动（`05:16:55 write_file`、`05:17:08 edit_file`）并反复跑测试，在 `05:17:44 run_check` 重新变绿后仅 **6 秒**就被外层 360 秒超时取消（`05:17:45`），一个已接近完成的修复补丁就这样因无限收尾打磨而夭折。Round 5 与 Round 7 多次出现检查已过但 Worker 不收尾直到超时的现象。
+
+**被否决的备选。** （a）一旦变绿就硬禁止一切工具调用（过于僵硬，可能阻止模型修正刚发现的真实边界；采用 `beforeFinish` 明确收尾指引 + 处理绿后 `max_turns`/`no_progress` 交付并交由 Kernel 独立核验，安全且非破坏）。（b）修改受保护的 `runtime.ts`（违反规则）。
+
+**可推翻条件。** 若所有者复核发现交付 Diff 频繁停在“未完成全部子需求”的状态（首轮人工复核因收尾过早而驳回的比例超过 10%），关闭 `verifiedGreenOnce` 快捷收尾条件。
+
+## 2026-12-24 —— 仅显式 `Approved check:` 具名检查才自动完成缺陷交付，口头“测试通过”仍需人工复核 Diff
+
+**决定。** 通过 `runRepairLane` **只修改** `src/core/bug-delivery-verifier.ts`。将 `hasExplicitOwnerCheck(step)` 收窄为只识别用户原文中的显式 `Approved check:` 具名命令（`/Approved check:\s*[A-Za-z]/i.test(ownerText)`），移除把 `"测试通过"`、`"跑通测试"`、`"运行测试"` 等散文措辞当作独立验收的分支。其余闸门全部保留：本 Run 新建复现测试的红→绿回放通过、具名 `Approved check` 命令通过、未篡改既有测试。未显式写 `Approved check:` 的缺陷交付一律进入 `waiting_review`，由所有者核对固定 Diff 后一键接受或「驳回并撤销」。
+
+**依据。** Round 5 已证明自建复现测试可红绿通过却漏掉业务边界（假通过 2/5），而 `sourceRequestChecks` 默认挂载的 `Approved check: test` 实际指向**既有测试套件**——那些既有测试在缺陷未修时同样全绿（`7 passed`、`39 passed`），不提供新增边界覆盖。用户口头写“确保测试通过”并没有引入任何独立于模型自建测试的新测试文件，若据此跳过人工复核，就会把“既有测试本来就绿 + 自建测试偏窄”的错误补丁判成 `completed`。
+
+**被否决的备选。** （a）保留“测试通过”散文视为用户指定独立检查（没有新增测试信息，Round 5 已证会产生误通过）。（b）仅凭红→绿回放就自动完成（自评测试假通过率实测 40%）。
+
+**可推翻条件。** 仅当未来评测证明用户所指测试确为独立于模型生成的新测试集合、且自动误通过率低于 2% 时，再放宽散文触发条件。
+## 2026-12-24 —— 无轮次上限源码写入任务的“首次写入前只读预算”硬护栏
+
+**决定。** 通过 `runRepairLane` **只修改** `src/workers/native-agent-worker.ts`。对带 `sourceRoot !== undefined` 且提供了写入工具的源码写入步骤，当 `sourceWriteOccurred === false`（本 Run 尚未成功写入任何文件）时统计只读工具（`tool.risk === "read"`）非报错调用次数。保留现有第 8、16 次的工具结果内软提醒（无上限时在 24 次也软提醒）。一旦次数达到 **24** 次仍未写入文件（不论 `roundLimit` 是否设置），在 Worker 的 `authorize` 回调里**直接拒绝后续只读工具调用**（及非写入工具，除 `run_check` / `run_tests` 外），拒绝原因写明：`"Exploration budget reached: 24 read calls made with no file written. Create your reproduction test file with write_file or edit source code with edit_file now; reading is unlocked again after your first write."`。`write_file` 和 `edit_file` 在锁定期间始终放行；一旦任意写入成功（`sourceWriteOccurred` 变为 true），立即解锁读取并清零计数。不修改全局默认轮次上限（首次写入后的迭代仍不设轮次上限），不修改受保护的 `runtime.ts` 或 `run-queue.ts`。
+
+**依据。** Round 6 真实公司缺陷 `aipc-prompt`（`deepseek-v4.1-flash`, `effort: low`）跑了 **740 秒以上、200 次工具调用（97 次 `read_file`、103 次 `search_text`、4 次 `find_files`、2 次 `list_directory`），`write_file`/`edit_file` 为 0 次**，源码未动导致隐藏测试 5 个失败。第 8/16 次的软提醒只附加在工具返回末尾，而 `tracksSourceWriteProgress` 只在 `roundLimit !== undefined` 时生效，生产直达计划默认 `roundLimit === undefined`。外层评测超时后子进程又卡死在 `server.close()`（`runQueue.stop()` 等待无上限 Worker 结束而不取消）超过 9 分钟。纯文字软提醒在 Round 5 与 Round 6 已被实证无法阻止只读瘫痪。
+
+**被否决的备选。** （a）对所有步骤恢复全局轮次上限（所有者曾明确否决，长任务首次写入后确实需要多轮；这里只锁首次写入前的纯读取）。（b）手改受保护的 `src/application/run-queue.ts` 让停机自动取消（需所有者单独授权，另案记录）。（c）只靠提示词提醒（已证无效）。
+
+**可推翻条件。** 若真实多模块调查任务因首次写入前的只读锁失败率超过 5%，把阈值从 24 提高或仅对单一文件修复任务启用；若锁定前仍常超过 300 秒才首次写入，将阈值降至 16。
+**补充修正（同日基于实证）：** 拒绝原因文本必须带每次递增的尝试计数（如 `blocked read attempt #N`，`N = 1, 2, ...`），否则 `loop.ts` 的 `no_progress` 失败指纹判重（按 `工具名 + 失败文本` 连续 5 次相同即终止整轮）会在模型被引导去写文件时把整轮误杀。已在 F 第一次 lane 运行中复现：固定 `Refused` 文本导致第 5 次拦截就触发 `no_progress` 提前终止。
+
+
+## 2026-12-24 —— 原生 Worker 区分测试运行与修改、拒绝原因审计、内环红绿自检与重放安全
+
+**决定。** 通过 `runRepairLane` **只修改** `src/workers/native-agent-worker.ts`（外加 lane 自己在 `test/regression/` 新建的回归用例）。绝不修改 `native-worker-factory.ts`、`native-worker-prompt.ts`、`source-delivery.ts`、`verification.ts` 或 `runtime.ts`。（1）防改写既有测试闸门只作用于 `edit_file`、`write_file` 等文件写入工具，绝不拦截 `run_tests`。（2）`authorize` 中的拒绝以 `progress` 事件（`Tool <name> refused: <reason>`）发进 `ExecutionEvent` 流，由现有 `recordExecutionEvent` 写入 Journal 审计。（3）声明 `retrySafeAfterInterruption: true` 使 `maxAttempts` 与孤儿恢复真正生效。（4）当 `checks !== undefined && checks.names.length > 0` 时提供内建工具 `verify_reproduction`（`risk: "read"`、`evidenceKind: "observation"`，在初始 `offered` 构建后像 `run_check` 一样 push 进去）：在一次性临时目录（绝不改活工作区）里用 `realpathSync` 规范化根路径与 `FileHistory` 记录路径，复制工作区为 `before`/`after`（跳过 `.git`、`node_modules`、`__pycache__`、`.pytest_cache`，若存在 `.venv` 则软链），在 `before` 里用首次 `beforeHash` 内容回滚本 Run 改过的非测试源码（`beforeHash` 为 null 的新建文件则删除），把本 Run 新建的测试文件写进 `before` 和 `after`，用 `.venv/bin/python`（存在时）跑 pytest 或 `node --test`（环境带 `PYTHONDONTWRITEBYTECODE=1`、`CLONE_AI_TEST_SUBPROCESS=1`、`HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy`=`http://127.0.0.1:9`、`NO_PROXY=127.0.0.1,localhost`，60s 超时），同时调用 `checks.run(name)` 跑具名检查；返回 `{ isError: !allGreen, output }` 报告改前是否因断言变红、改后是否通过、具名检查结果及有界失败尾部。（5）在 `checkReproductionGuidance` 中指导模型写完复现测试后与修复后主动调用 `verify_reproduction`，并在 `beforeFinish` 的 `pendingChecks` 提示里附上最近一次自检失败摘要。（6）去掉 `verifiedDelivery && answerMissing` 与 `repeatedAfterVerified` 把 `max_turns` 洗成 `completed` 的逻辑：`max_turns` 报 `failed`（`budget-model-calls`）。
+
+**依据。** `test/worker-test-execution-contract.test.ts` 在基线上变红：`run_tests` 在 2ms 内被防篡改闸门误拒且拒绝原因不进 Journal；同文件验证 `retrySafeAfterInterruption` 缺失。真实 `aipc-prompt` 运行因此烧了 **100 次模型调用、581 万输入 token、648.9 秒**，且因旧测试 `run_check` 通过一次被 `max_turns` 兜底谎报为 `subagent.completed`（实际隐藏边界 2 个断言失败）。
+
+**被否决的备选。** （a）取消既有测试写保护。（b）手改受保护的 `runtime.ts`（改用已有 `progress` 事件通道落 Journal）。（c）只做事后一次性核验（失去执行内自纠机会）。
+
+**可推翻条件。** 若内环回放使绿色任务延迟增加超过 20%，收紧回放触发条件；若所有者复核表明正常交付因截断被误拒，再评估部分截断接受策略。
+
+
+## 2026-12-24 —— 原生 Worker 重放安全、进程组终止与测试子进程网络安全环境
+
+**决定。** 通过 `runRepairLane` **只修改** `src/workers/native-worker-factory.ts`（外加 lane 自己在 `test/regression/` 新建的回归用例）。`run_tests`（`runPytest` 与 `runNodeTests`）：（1）POSIX 下以 `detached: true` 派生子进程，超时或 `signal` 中止时通过 `process.kill(-child.pid, "SIGKILL")` 杀死整个进程组（失败回退 `child.kill("SIGKILL")`）。（2）子进程环境注入 `CLONE_AI_TEST_SUBPROCESS: "1"`（pytest 另带 `PYTHONDONTWRITEBYTECODE: "1"`），除非 `process.env.CLONE_AI_TEST_ALLOW_NETWORK === "1"`，否则将 `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` 设为 `http://127.0.0.1:9`、`NO_PROXY`/`no_proxy` 设为包含 `127.0.0.1,localhost`。本 lane 不修改 `native-agent-worker.ts` 或 `agent-exec-server.ts`。
+
+**依据。** `test/worker-replay-safety-contract.test.ts` 在基线上 3/3 变红：`capabilities.retrySafeAfterInterruption` 为 `undefined`（导致工单 `maxAttempts: 2` 对原生 Worker 从不重试，守护进程重启后孤儿 Run 直接判死）；测试派生的脱离进程组孙进程在 `run_tests` 超时后仍然存活；`CLONE_AI_TEST_SUBPROCESS` 未设置。第五轮评测中，无沙箱 pytest 曾直连内网 `10.181.15.107:8376` MinIO 与翻译接口并持续后台重试，只能手动强杀。
+
+**被否决的备选。** （a）给 Worker 加完整文件系统沙箱（所有者明确选择无沙箱写入 + 按运行 Diff/撤销）。（b）默认用 macOS `sandbox-exec` 断网（会同时拦掉本地回环端口绑定，破坏本地 FastAPI/数据库测试；代理环境变量重定向 + `NO_PROXY` 更稳妥）。（c）不声明可重放安全、指望 Kernel 重试（实测从不触发）。
+
+**可推翻条件。** 确需真实外部网络服务的测试可设置 `CLONE_AI_TEST_ALLOW_NETWORK=1` 显式放行；若中断检查点恢复在超过 5% 的写入中断任务中错误抹掉合法修改，再重新评估 `retrySafeAfterInterruption`。
+
+
+## 2026-12-24 —— 按工作区解析验收命令目录并支持安全的项目检查自动探测
+
+**决定。** 通过 `runRepairLane` **只修改** `src/integrations/agent-exec-mcp.ts` 与 `src/integrations/acceptance-guidance.ts`（不改 `src/mcp/agent-exec-server.ts` 与 `src/planning/source-edit-request.ts`）。解析顺序：（1）按项目目录 `<dataDirectory>/workspaces/<sha256(realpath(workspacePath)).slice(0,16)>/agent-exec.json` 存在则校验 `workspace` 后加载；（2）全局 `agent-exec.json` 的 `workspace` 与目标匹配则用其命令；（3）目标是含 `.git`/`package.json`/Python 项目标志的目录（非 `/` 和家目录）则用 `detectAgentExecCommands` 过滤 `SAFE_PACKAGE_SCRIPTS` 的自动探测命令；（4）否则 `installedSandboxCheckNames` 返回 `[]`，`runApprovedCheck` 在全局 `agent-exec.json` 存在时返回 `another workspace`（保证 `test/agent-exec-mcp.test.ts:213` 对 `dataDirectory` 的调用命中此分支）。MCP 门槛：`mcp.json` 需有已启用 `id === "agent-exec"` 且声明 `risk === "write"` 的 `run_command` 工具（自动探测命令不要求 `exec.cwd` 等于目标工作区）。执行：显式目录照旧走 `runTool("run_command", ...)`；自动探测命令若 `name` 不在探测结果中返回 `absent from the owner catalog`，否则在 `agent-exec-mcp.ts` 内用本地 `spawn` 执行其 `argv`（`cwd` 为目标工作区，`PATH`/`HOME`/`ENV=local`/`CI=1`/`CLONE_AI_TEST_SUBPROCESS=1`/`HTTP_PROXY=http://127.0.0.1:9`/`NO_PROXY=127.0.0.1,localhost` 环境，超时 `command.timeoutMs ?? 240_000` 杀进程组，支持 `options.signal` 中止，输出截尾至 ~10,000 字符），返回 `{ passed, detail, ...(options.output ? { output } : {}) }`。`detectAgentExecCommands` 优先使用 `.venv` 的 Python 解释器。模型仍只能传命令名 `name`。
+
+**依据。** `test/multi-project-check-catalog.test.ts` 在基线 2/2 失败：另一个项目有 `package.json` `test` 脚本时，只因 `agent-exec.json` / `mcp.json` `cwd` 指向别的工作区，`installedSandboxCheckNames` 就返回 `[]`，`runApprovedCheck` 返回 unavailable。本机 `~/.clone/agent-exec.json` 绑定的是 `/Users/qihoo/study/clone-ai`，因此在 `doc_translate`、`knowledge_base` 上跑真实缺陷修复时验收检查全部失效，只能靠外部评测脚本每个 case 手改 `agent-exec.json`。此外 `detectAgentExecCommands` 对 `doc_translate` 返回 `python3 -m pytest` 而非项目 `.venv` 的解释器，依赖环境不对。
+
+**被否决的备选。** （a）每次运行覆写同一个 `agent-exec.json`（并发项目互相踩踏并破坏用户手改配置）。（b）允许模型给 `Approved check` 传任意 `argv`（任意命令执行风险）。（c）要求每个项目先手动跑安装脚本才能用 `Approved check`（正是跨项目验收悄悄退化成无验收的根因）。
+
+**可推翻条件。** 若自动探测的项目脚本在真实使用中执行了越界副作用安装脚本，改为要求项目级显式开关后再启用自动探测。
+
+
+## 2026-12-24 —— 核验包装器区分散文引用与交付承诺、条件分支与规范化回放路径
+
+**决定。** 通过 `runRepairLane` **只修改** `src/core/bug-delivery-verifier.ts`（不改 `verification.ts`、`runtime.ts` 或 `runtime-factory.ts`）。在 `BugDeliveryVerifier.verify` 包装 inner verifier 结果：（1）**只读步骤**（`step.risk === "read_only"`）：忽略 `base.summary` 中以 `"; "` 分隔、形如 `"<path>" was promised but does not exist on disk` 的文件缺失承诺失败片段；其余失败片段（目录冒充文件、越权路径、测试检查、receipt 等）全部保留。剔除这些片段后若无剩余失败且非本核验器补充失败，则不让 `base` 判失败（`base.needsReview` 仍保留）。（2）**条件分支标准**：当 `step.acceptanceCriteria` 有至少 2 条含条件标记（`若`/`如果`/`否则`/`if`/`otherwise`）且步骤授权根内至少有一个被引用的交付文件已在磁盘存在时，忽略 `base.summary` 中的 `was promised but does not exist on disk` 片段；同时忽略仅出现在 `instructions`/`workerBrief`、不在 `acceptanceCriteria` 里的已知库名误提取（如 `three.js`、`vue.js`、`node.js`）；不在 `acceptanceCriteria` 里的 `/Applications/` 或 `.app` 路径的“是目录不是文件”片段也忽略。（3）**规范化路径**：在 `#verifyReproduction` 中对 `step.sourceWorkspace` 和 `record.path` 先用 `realpathSync`（失败回退 `resolve`）规范化再分组、`insideRoot` 和 `relative` 计算，消除 macOS `/var` vs `/private/var` 漏掉写入记录的问题。（4）**干净的改前回放目录**：在 `beforeDir` 中删除本 Run 新建的非测试文件（`beforeHash === null` 且非测试路径）；当 `root/.git` 存在时用 `git ls-files --others --exclude-standard -z` 找出未跟踪文件，在 `beforeDir` 内删除对应的非测试文件（本 Run 新测试文件随后会重新写入，因此保留在 `beforeDir` 中），绝不触碰真实工作区。（5）`defaultRunner` 环境加入 `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` = `http://127.0.0.1:9`、`NO_PROXY`/`no_proxy` = `127.0.0.1,localhost`、`CLONE_AI_TEST_SUBPROCESS: "1"`，POSIX 下 `detached` 并在超时时杀 `-pid` 进程组，防止回放测试连公司内网。
+
+**依据。** `test/verifier-and-replay-boundary.test.ts` 使用真实 `createDefaultVerifier` 作为 inner，在基线 3/3 失败：只读任务因 `README.md` 不在默认目录被判 `"README.md" was promised but does not exist on disk`——这与所有者真实日志里 4 个失败 Run（`a0aa885a`、`16494863`、`fa36a720`、`db6104a8`）完全同源。macOS 上 `/var` 与 `/private/var` 路径不一致使 `insideRoot` 返回 false，导致核验器误报 `"did not record any non-test source file change"`；本 Run 新建的辅助文件留在 `beforeDir` 里还会让改前测试假绿。
+
+**被否决的备选。** （a）直接修改受保护的 `src/core/verification.ts`。（b）整个禁用 `EvidenceVerifier`（会破坏写步骤交付文件检查和符号链接防护）。（c）对所有步骤都忽略 `was promised`（会破坏受保护的写交付测试）。
+
+**可推翻条件。** 若只读过滤掩盖了用户真实需要的“必需输入文件不存在”问题，收紧为仅在 `risk === "read_only"` 且步骤有非空回答 observation 时过滤；条件分支过滤严格限制在显式 `若/如果/if` 条件句内。
+
+
+## 2026-12-24 —— 修复通道把闸门失败原因反馈进有界的二阶段重试
+
+**决定。** 通过 `runRepairLane` **只修改** `src/repair/repair-lane.ts`（外加 lane 自己在 `test/regression/` 新建的回归用例）。在 `src/repair/repair-lane.ts` 的 `repair(...)` 内部：当二阶段首次修复未能通过回归变绿、全量测试或类型检查（或 Kernel Run 状态不是 `completed`）时，最多执行 `MAX_FIX_ATTEMPTS = 3` 次二阶段尝试（首次 + 2 次反馈重试）：每次失败构造反馈说明（`failedGate`、回归失败尾部、全量测试或 tsc 报错尾部、`tests-modified` 文件列表），每次重试前将本 Run 被修改的 `test/regression` 文件恢复为 Phase 1 哈希时保存的原始字节快照，并把 Phase 2 改动的非测试源码回滚到本轮尝试前状态（清理本轮新增的临时非测试文件）避免脏改动叠加，然后用 `withCaseNames(fixStep, produced)` 派生追加反馈的新步骤调用 `dispatchPhase(1, ...)`（`instructions` 与 `workerBrief` 都写入具体失败日志，强调只能改非测试源码、绝不改 `test/`）。所有原有安全闸门（最终哈希一致、`MAX_PRODUCTION_DELETIONS`、`protectedPathViolations`、非空 diff、`commitRepair`）保持不变。全部尝试失败时返回最后一次尝试的报告。
+
+**依据。** `test/repair-lane-feedback-retry.test.ts` 在基线上变红：第一次二阶段故意改错文件（回归仍红，预期第二次重试改对），基线只执行 1 次二阶段就以 `failed`（`regression-still-red`）结束。真实运行中，lane 曾多次因 tsc 类型报错、测试注释单语、或哈希变动直接失败，没有任何把报错喂回模型改一轮的机制。
+
+**被否决的备选。** （a）无限重试直到变绿（成本与时长不可控）。（b）只靠外部 runner 脚本的 `quality_report`（覆盖不了哈希锁定后的回归断言失败，原生 `npm run repair` 也用不上）。（c）不回滚上一次错误修改直接重试（脏改动叠加越改越乱）。
+
+**可推翻条件。** 若统计表明重试消耗超过 50% 额外模型 token 但转化率很低，将 `MAX_FIX_ATTEMPTS` 降为 2。
+## 2026-12-23 —— 源码修复要求红绿复现证明、中文内容条件核验与无保护路径外溢的通道自举修复
+
+**决定。** 1) 对带 `Approved check` 或源码交付直达通道文字标准的缺陷修复步骤（原生 Worker 执行），允许新建复现测试文件（既有测试文件禁止改写，本 Run 自建的测试文件可迭代完善），并由独立的非保护补充核验器（`src/core/bug-delivery-verifier.ts`）在一次性临时目录中做反事实回放：新建测试对改前非测试源码必须因断言失败而变红，对改后源码必须变绿；测试文件语法在写入前预检。2) 补充核验裸文件名中文内容条件（如 `settings.ts 包含 "timeout = 30"`）。3) 保留无沙箱模型，修复通道自举缺陷（`process.env` 污染、中文 Bug 意图误判、模型超时预算不中断）由 `runRepairLane` 自身产出补丁。4) 交付终态门禁补充见《2026-12-24 —— 缺陷交付默认进入人工复核》。
+
+**依据。** 基线公司 5 个真实 Bug 重放误通过率 40%（2/5）；`extractFileRequirements` 对 ``settings.ts 包含 "timeout = 30"`` 返回 `[]`；中文 `项目根目录是` 解析为 `[]`、正文「只读保护」被误判为只读任务、`runAgentLoop` 的 `maxDurationMs` 在模型耗时 3000ms 时（预算 500ms）仍返回 `completed`；`repair-lane.ts` 将 `CLONE_AI_NATIVE_WRITE_FILE` 写到宿主 `process.env` 导致 `npm test` 闸门子进程误拒合法补丁。非保护路径清单核对：`src/agent/loop.ts`、`src/repair/repair-lane.ts`、`src/planning/source-edit-request.ts`、`src/workers/native-agent-worker.ts`、`src/workers/native-worker-factory.ts`、`src/core/runtime-factory.ts` 均不在 `scripts/nightly-rsi-policy.mjs` 的 `PROTECTED` 中，因此全部走修复通道或非保护层实现，不手改 `src/core/verification.ts`。
+
+**被否决的备选。** 手改保护裁判文件 `verification.ts`；允许 Worker 改写既有测试；只用存量测试 `Approved check` 判完成。
+
+**可推翻条件。** 反事实回放因测试需依赖未跟踪数据库夹具/初始化脚本而大量误拦（超过 10% 已修对任务红绿回放失败）时，增加对项目 fixture 初始化脚本的白名单回放支持；裸文件名内容核验误拦截非交付示例句超过 3% 时收紧匹配边界。
+
+
+## 2026-12-24 —— 缺陷交付默认进入人工复核（waiting_review），消除自评测试假绿
+
+**决定。** 源码缺陷修复交付即使通过自建复现测试的红→绿回放和系统默认挂载的 `Approved check`，只要用户在原始请求中没有显式指定独立验收测试（`Approved check:` 或明确要求测试通过），默认状态定为 `waiting_review` 而不是 `completed`，由所有者在工作台核对固定 Diff 后一键接受，或「驳回并撤销」。保留上一轮红→绿回放与内容核验作为准入检查（未通过红→绿或语法损坏的仍判失败或要求复核）。
+
+**依据。** 第五轮真实公司 `doc_translate` 5 个历史 Bug 重放（`deepseek-v4.1-flash`，`low`）显示：业务真修对为 **3/5**（`amm-index` 14/14、`airbus-title` 31/31、`nrc-status` 10 过 46 跳过），这 3 个的模型自建复现测试全部满足“改前断言失败、改后全过”；另外 2 个（`tdms-readonly`、`aipc-prompt`）隐藏测试未全过（分别漏了改姓名/密码也拒绝、以及部分翻译回显/重试边界），但模型自己写的复现测试同样做到了红→绿。也就是说，**自评测试红→绿解决了“模型完全没测就交差”的问题，却解决不了“模型测试覆盖不全业务边界”的问题**——而语言模型无法保证自己覆盖了它没想到的边界。
+
+**被否决的备选。** (a) 继续允许自评测试通过即判 `completed`：实测带来 40% 的误通过率，违背“不谎报交付”。 (b) 全部判 `failed`：对 3/5 实际已修对的交付造成误伤，否认了红→绿证据的正面价值。 (c) 调用 LLM 裁判自动放行：引入额外成本与自评偏差，不如让人审 Diff（已有秒级一键接受与一键回滚）。
+
+**可推翻条件。** 当所有者在本地工作目录上配置了覆盖对应项目测试入口的 `agent-exec` 白名单并主动在请求中声明 `Approved check: ...` 或明确要求测试通过时，该任务经红→绿回放和 `Approved check` 后即可直接 `completed`（已实现该分支）；若后续统计表明用户在 `waiting_review` 中对已红绿通过的 Diff 接受率 >95% 且人工逐单查看感到繁琐，再评估“按项目信任等级自动完成”的可选开关。
+
+
 ## 2026-12-24 —— 显式 `recall_memory` 词形/拼写变体与说话人控制、`search_history` 命中居中摘录
 
 **决定。**

@@ -9,6 +9,236 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— 输入框的原生 macOS 语音输入
+
+- **目标 / 假设：** 所有者提出给 Agent 做语音输入（“我感觉要给我的agent做一个语音输入的功能”）。假设：用 `AVAudioEngine` + `SFSpeechRecognizer` 的原生控制器，通过现有 `WKScriptMessageHandler` 桥暴露给页面，可以在不新增云端 API、不让 Node 上传音频的前提下提供可靠的 partial/final 转写与明确的权限处理。
+- **取舍条目（实现前已写好双语）：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 的 `2026-12-26 — Native macOS voice input in the composer` / `输入框的原生 macOS 语音输入`。
+- **变更与文件：**
+  - `apps/desktop/macos/voice-input.swift`（新增）：权限检查（`SFSpeechRecognizer.requestAuthorization`、`AVCaptureDevice.requestAccess(for: .audio)`）、`AVAudioEngine` tap、`SFSpeechAudioBufferRecognitionRequest`、partial/final 回调、120 秒最大时长、4 秒收尾超时、取消清理、带类型的错误码，以及系统支持时优先本机识别。
+  - `apps/desktop/macos/main.swift`：`cloneVoice` 脚本消息处理器；注入 `window.CloneNative` API（`startVoiceInput`、`stopVoiceInput`、`cancelVoiceInput`、`onVoiceEvent`）；原生事件发布；退出时取消。
+  - `apps/desktop/ui/index.html`、`app.js`、`components.css`、`dark-theme.css`、`src/desktop/ui-locale.ts`：麦克风按钮、聆听/识别/取消状态、在捕获的光标范围替换 partial 文本、取消/错误恢复草稿、Escape 取消、聆听时拦截发送、无原生桥时隐藏按钮、中英文文案。
+  - `scripts/build-macos-app.mjs`：编译 `voice-input.swift`、链接 `Speech`、在 `Info.plist` 加入 `NSMicrophoneUsageDescription` 与 `NSSpeechRecognitionUsageDescription`。
+  - `scripts/desktop-dev.mjs`：`voice-input.swift` 变更时重建原生 App。
+  - `test/voice-input.test.ts`：桥接/权限/构建静态契约，以及 partial/final/取消/错误的 VM 状态机测试。
+- **Eval 命令与前后结果：**
+  - 命令：`node --experimental-strip-types --test test/voice-input.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts`
+  - **变更前：** `src/`、`apps/`、`test/` 中没有麦克风/音频/语音输入实现；语音契约与状态机用例不存在。
+  - **变更后：** **59/59** 通过（`/private/tmp/voice-input-ui-tests.log`），含 2 个新语音测试；`npm run typecheck` 退出码 0；`npm run lint:tests` **305 files clean**；`node --check apps/desktop/ui/app.js` 退出码 0。
+  - Swift 编译检查：`xcrun swiftc -O -target arm64-apple-macos13.5 apps/desktop/macos/main.swift apps/desktop/macos/voice-input.swift -framework AppKit -framework WebKit -framework Speech -o /private/tmp/CloneAI-voice-check` 退出码 0。
+  - 本轮未做真实麦克风权限与听写验证；本机 Speech 探测显示 `zh-CN`/`en-US` 识别器可用但 `supportsOnDeviceRecognition=false`（`No Assistant asset`），因此 UI 会在使用 macOS 系统语音服务时提示。
+- **Benchmark run：**
+  - **命令：** 上述确定性测试与 Swift 编译命令；未运行模型 benchmark。
+  - **Provider / 模型 / 强度：** 无 Provider；0 次模型补全调用；本机无离线语音资源时由 macOS 系统语音服务转写。
+  - **任务 id / 数据集 / 切分 / 种子：** `test/voice-input.test.ts`、`test/desktop-shell.test.ts`、`test/ui-structure.test.ts`；无数据集/seed。
+  - **计分参数：** 对桥接名称、权限文案、构建参数、状态转换、光标插入/恢复与错误提示做二元断言；temperature 不适用。
+  - **机器 / 运行时备注：** macOS arm64 M5 Pro（24GB），Node v26.8.1，Swift 6.4，Speech 探测 `zh-CN`/`en-US` 可用但 on-device 为 false。
+  - **结果文件与指标：** `/private/tmp/voice-input-ui-tests.log`（59/59）、`/private/tmp/voice-input-test2.log`（2/2）。
+- **执行链路：** 搜索现有音频/语音代码（没有）、检查 WKWebView 桥与构建/Info.plist 脚本、探测 `SFSpeechRecognizer` locale/本机支持、先写双语取舍、实现 Swift 控制器与页面状态机、补测试、编译 Swift 壳、运行 typecheck/lint/UI 测试。需要两处测试修正：桥接检查应在 `main.swift` 而非 `app.js`，`mergeVoiceText` 返回插入片段而由调用方拼前后文。未使用子 Agent 或修复通道；$0 模型 API 成本。
+- **哪些有效、哪些无效、下次怎么做：** 现有脚本消息桥让原生接入很小；纯 VM 状态机测试无需麦克风就验证了插入/恢复语义。剩余缺口是在签名 App 上做真实权限与实时听写验证；下次会构建 App 并手动走首次 TCC 权限流程。
+- **推翻条件：** 同取舍条目：若严格隐私要求纯本机识别，则强制 on-device 并加入本地 Whisper；若 WebKit 提供等价本机 API 则替换原生桥；若更喜欢按住说话则改交互但保留事件契约。
+
+### 2026-12-25 —— 所有 Agent 读取路径共用结构化文档解析
+
+- **目标 / 假设：** 所有者要求把效果很好的文件解析扩展到 PDF 之外（“给我的agent也做这种效果很好的文件解析，不只有pdf，所有类型文件都要很好的解析”）。假设：用一套由输入框附件、`@` 文件提及快照、主 Agent `read_file` 与 Worker `read_file` 共用的有界格式感知管线，可以在不把所有者文件送出本机的前提下提取 PDF、Office、OpenDocument、EPUB、RTF、邮件与图片的结构化文本，同时保留原有字符预算与明确的截断/拒绝语义。
+- **取舍条目（实现前已写好双语）：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 的 `2026-12-25 — One bounded, format-aware document parser for every agent read path` / `所有 Agent 读取路径共用一套有界、格式感知的文档解析管线`。
+- **变更与文件：**
+  - `src/main-agent/document-formats.ts`（新增）：内置 DOCX（标题、列表、表格、批注/脚注/尾注）、XLSX/XLSM（工作表名、共享/内联字符串、无缓存公式、日期样式与 1900/1904 序列转换）、PPTX/PPTM（幻灯片顺序、表格、演讲者备注、图片替代文字）、ODT/ODS/ODP、EPUB spine/章节、RTF 控制字/Unicode、EML MIME 多部分/编码头/附件读取器，以及 UTF-8/UTF-16/GB18030 文本解码与 ZIP/OLE/图片签名识别。
+  - `src/main-agent/document-tools.ts`（新增）：Poppler `pdftotext -layout`/`pdfinfo`、Tesseract 图片 OCR 与无头 LibreOffice 旧格式转换的有界本机适配器；使用 0700 隔离临时目录/profile、不经 shell、不联网、硬超时与输出上限。
+  - `src/main-agent/document-extract.ts`：用共享分发器替换扩展名分支；PDF 有 Poppler 时用版面提取，否则回退到按坐标分行的 `unpdf` 文本，再对纯图片 PDF 用原生 Vision OCR；图片先走 `ocr-image` 再回退 Tesseract；旧式 `.xls`/`.ppt` 经 LibreOffice 转换；`.doc` 保留现有原生助手与结构化 `document-helper-unavailable` 错误码；保留页码标记与 50k/100k 字符预算。
+  - `src/main-agent/attachments.ts`：PDF/DOC/DOCX/DOCM/XLS/XLSX/XLSM/PPT/PPTX/PPTM/ODT/ODS/ODP/EPUB/RTF/EML 的规范 MIME 表、大小写不敏感匹配与容器签名校验。
+  - `src/main-agent/tools/read-file.ts`：已知和缺失扩展名的二进制文档走内容嗅探与共享提取器，图片可 OCR，文本支持 UTF-16/GB18030；拒绝与描述文案列出扩展格式并保留既有子串契约。
+  - `src/workers/native-worker-factory.ts` 与 `src/companion-server.ts`：Worker 与 `@` 文件提及快照共用扩展格式；提及快照也会 OCR 图片；原有扫描 PDF/旧式 `.doc` 助手缺失错误保持不变。
+  - `apps/desktop/ui/app.js`、`apps/desktop/ui/index.html`：选择器与请求编码接受并映射所有新二进制文档 MIME，包括按扩展名回退通用 `application/zip`。
+  - `apps/desktop/macos/document-tool.swift`：新增 `ocr-image` 模式，Vision PDF OCR 输出 `[Page N]` 页码标记。
+  - `test/document-formats.test.ts`（新增 11 个用例）、`test/attachments.test.ts`（新格式矩阵）、README/CHANGELOG 与取舍文档。
+- **Eval 命令与前后结果：**
+  - 命令：`node --experimental-strip-types --test test/document-extract.test.ts test/attachments.test.ts test/main-agent-read-file.test.ts test/regression/native-read-workbook.test.ts test/regression/native-read-chart-workbook.test.ts test/document-formats.test.ts`
+  - **变更前：** 既有五文件基线 **43/43** 通过（`/private/tmp/document-parser-before.log`）；新格式用例尚不存在，这些格式当时被拒绝或只得到无结构文本。
+  - **变更后：** 同一组加新文件 **55/55** 通过（`/private/tmp/document-parser-after.log`）；更广聚焦集 **78/78**（`/private/tmp/document-parser-focused.log`）；契约/UI 集 **54/54**（`/private/tmp/document-parser-contract.log`）；回环 companion 集 **45/45**（`/private/tmp/document-parser-companion.log`）。
+  - 其他门禁：`npm run typecheck` 退出码 0；`npm run lint:tests` **304 files clean**；`npm run gate` PASS（baseline 不变）；Swift 助手用临时模块缓存编译通过，`ocr-image` 退出码 0。
+  - 全量套件：`npm test` **2277/2281** 通过；4 个失败均为工作区既有无关问题（`src/autonomy/autonomy-controller.ts` 纯英文注释、`daemon-supervisor.test.ts`、`desktop-only-ui.test.ts`、`memory-consistency.test.ts`），所有文档解析与 companion 套件均通过。
+  - 真实本机冒烟（仅 LibreOffice 在沙箱外执行）：LibreOffice 生成的 `plain.docx`、`plain.odt`、`table.xlsx`、`table.ods`、`table.xls` 均提取出预期文本；Poppler 渲染的 `sample.pdf` PNG 经 Tesseract OCR 得到 `Hello from a PDF fixture.` / `Second line with Tom & Jerry.`；真实 `.xls` 经 `convertWithLibreOffice` 转换后可读。
+- **Benchmark run：**
+  - **命令：** 上述 Node 聚焦测试命令；未运行模型 benchmark。
+  - **Provider / 模型 / 强度：** 无 Provider；0 次模型补全调用。
+  - **任务 id / 数据集 / 切分 / 种子：** `test/document-formats.test.ts`、`test/document-extract.test.ts`、`test/attachments.test.ts`、`test/main-agent-read-file.test.ts`、工作簿回归与 companion 控制面中的确定性夹具；无随机数据集，seed 不适用。
+  - **计分参数：** 对标题/表格/日期单元格/公式/幻灯片备注/ODF/EPUB/RTF/EML/OCR 文本、字符预算、签名校验和错误码做二元通过/失败断言；temperature 不适用。
+  - **机器 / 运行时备注：** macOS arm64 M5 Pro（24GB），Node v26.8.1，LibreOffice 26.8.1.1，Poppler 26.11.0，Tesseract 5.5.4（eng/osd），Swift 6.4；保留工作区中既有无关改动。
+  - **结果文件与指标：** `/private/tmp/document-parser-before.log`（43/43）、`/private/tmp/document-parser-after.log`（55/55）、`/private/tmp/document-parser-focused.log`（78/78）、`/private/tmp/document-parser-contract.log`（54/54）、`/private/tmp/document-parser-companion.log`（45/45）。
+- **执行链路：** 检查现有 `document-extract.ts`、`attachments.ts`、`read-file.ts`、Worker/提及路径、UI 选择器与 Swift 助手；先写双语取舍；实现纯 Node 读取器与有界适配器；新增夹具测试；运行 typecheck/lint；用真实 LibreOffice/Poppler/Tesseract 文件冒烟；修复测试/冒烟发现的三个问题：DOCX 批注 id `0` 被误跳过、ODF 类型检测把电子表格/演示中的 `<text:p>` 当成文本文档、Poppler 300 页上限丢失截断标记（补 `pdfinfo` 页数探测）。未使用子 Agent 或修复通道；耗时约 25 分钟；$0 模型 API 成本。
+- **哪些有效、哪些无效、下次怎么做：** 纯 Node 容器读取器让常见格式确定且离线；OCR/LibreOffice 注入切口让单元测试不依赖已安装程序；真实冒烟验证了实际 LibreOffice 输出的价值。LibreOffice 在沙箱内无法运行，真实转换冒烟需要一次获批的本机执行。下次会更早跑真实文件冒烟，以尽早发现容器特有问题。
+- **推翻条件：** 同取舍条目：若某适配器报错单元格/日期/顺序则缩小或修正它；可选转换器无法安全运行则只保留内置读取器；若有经过审查的离线高质量解析器（MinerU/MonkeyOCR 级）随包提供并在同一批夹具上胜出，则在注册表后替换适配器。
+- **后续评测（2026-12-25，所有者要求“eval一下，解析的效果好不好，以及和codex这种解析怎么样”）：**
+  - **命令：** `node --experimental-strip-types benchmark/document-parsing/run.mjs --out benchmark/results/document-parsing-2026-12-25-final.json --html /private/tmp/document-parsing-report-2026-12-25-final.html`（在沙箱外运行，使 LibreOffice 与 Vision OCR 可执行）。
+  - **Provider / 模型 / 强度：** **无模型 Provider**；Codex 对照是 Codex primary-runtime 技能栈本身（`pdfplumber/pypdf`、`python-docx`、`openpyxl`、`python-pptx`、LibreOffice、`textutil`、stdlib `email`/`zipfile`），不是 Codex 模型。真实 Codex 模型调用不可用（`codex login status`：未登录；本机 Magpie `127.0.0.1:3425` 未运行）。
+  - **任务 id / 数据集 / 切分 / 种子：** `benchmark/document-parsing/fixtures/manifest.json`（`document-parsing-quality-v1`），16 个确定性夹具 / 77 项事实检查，覆盖 PDF（文本、分栏、中文、扫描件）、DOCX、XLSX、PPTX、ODT/ODS/ODP、EPUB、RTF、EML、PNG OCR（英文/中文）与旧式 XLS；切分=全部，seed 不适用。
+  - **计分参数：** 内容 + 结构（表格/行相邻、工作表/幻灯片/备注）的二元正则事实断言，无模型裁判；temperature 不适用；单文件输出预算 50,000 字符。
+  - **结果文件与指标：** `benchmark/results/document-parsing-2026-12-25-final.json` 与 `/Users/qihoo/work/html/clone-ai-document-parsing-eval-vs-codex-2026-12-25.html`。Clone AI **77/77（100%）**，16/16 夹具全通过，中位 **1.3 ms**，输出 2,330 字符；Codex 技能栈基线 **71/77（92.2%）**，13/16 夹具全通过，中位 **52.6 ms**，输出 3,515 字符。纯文本型 13 个夹具双方均 **71/71**，Clone AI 2,242 字符 vs 基线 3,515 字符（短 36%）。基线仅漏掉三个视觉夹具（扫描 PDF、英文 PNG、中文 PNG）——离线文本基线返回空；真实 Codex 视觉模型路径可以查看，但需要模型调用。
+  - **评测驱动修复：** XLSX 空缓存 `<v>` 公式现在输出公式；Vision OCR 条带改为重叠并按行中心归属单一条带，避免跨边界文本被切坏；ODP 保留演讲者备注并去除表格文本重复。
+  - **边界：** 多栏 PDF 仍保持版面位置而非真正按栏重排阅读顺序；复杂图表/公式/低质量扫描仍适合视觉模型或 MinerU/MonkeyOCR 级解析器；本轮未与这些外部模型对比。
+
+### 2026-12-24 —— 上下文窗口可配置（全局与按模型），默认取每个模型自己的最大窗口
+
+- **目标 / 假设：** 按所有者对上一轮 85% 自动压缩的进一步要求（“类似别的agent产品可以配置上下文窗口，每个模型默认他们最大的上下文窗口吧”）调整。假设：把 `maxOutputTokens` 默认改为 `0`、使 `effectiveWindow == contextWindow`，就能让压缩严格发生在每个模型最大窗口的 85%；同时提供全局 `contextWindow` 与按模型 `modelContextWindows` 配置（并兼容 `ModelProfile.contextWindow`），并在“设置 → 上下文”提供对应设置卡片，即使所有者 `modelProfiles` 为空、只用 Magpie 默认模型也能直接在界面里改。
+- **取舍条目（实现前已写好双语）：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 的 `2026-12-24 — Configurable context window (global and per-model) defaulting to each model's max window`。
+- **变更与文件：**
+  - `src/main-agent/context-window.ts`：`maxOutputTokens` 默认由 `20_000` 改为 `0`（显式传正数仍扣减），默认 `compactAt = round(contextWindow * 0.85)`。
+  - `src/config/clone-config.ts`：`CloneConfig` 新增 `contextWindow?: number` 与 `modelContextWindows?: Record<string, number>`，`ModelProfile` 新增可选 `contextWindow`；合法范围 `[1024, 10_000_000]`；`CloneConfigStore.update` 对 `modelContextWindows` 增量合并（条目 `0` 删除该模型、`{}` 清空全部），`contextWindow` 传 `0`/`null` 清除。
+  - `src/main-agent/native-runtime.ts`：`resolveMainAgentContextLevels` 增加可选 `config` 参数，按优先级解析：显式 `options.contextWindow` > `CLONE_AI_CONTEXT_WINDOW` > `modelContextWindows[endpoint.model]` > `ModelProfile.contextWindow`（按 `profileId` 再按 `model`）/ `endpoint.contextWindow` > 全局 `config.contextWindow` > 网关 `/v1/models` 最大窗口（`context_length` / `context_window` / `max_input_tokens`）> `128_000` 兜底。不再自动扣减网关 `max_output_tokens`（部分模型如 `kimi-k3.2-flash` 会把 `max_output_tokens` 报成整个窗口 1,048,576，扣减会把有效窗口变成 1）。`runNativeMainAgentTurn` 每回合从 `config.json` 实时读取这些字段，保存后无需重启立即生效；命中配置窗口时完全跳过 `/v1/models` 请求。导出 `queryModelWindow`。
+  - `src/integrations/magpie-gateway.ts`、`src/main-agent/main-agent-model-catalog.ts`：模型对象补充返回 `contextWindow`。
+  - `src/companion-server.ts`：`PATCH /api/config` 支持并校验 `contextWindow`、`modelContextWindows`（非法值返回 400），`publicConfig` 正常返回二者。
+  - `apps/desktop/ui/index.html`、`app.js`、`components.css`、`src/desktop/ui-locale.ts`：在“设置 → 上下文”新增“上下文窗口”卡片（`#context-window-card`），含全局输入框 `#context-window-global`、生效窗口与 85% 压缩阈值实时预览、按模型配置表 `#context-window-models`（未填时 placeholder 显示“留空跟随默认”，右侧标明生效值、来源与 85% 阈值）、保存 / 全部恢复模型最大窗口 / 刷新模型按钮；在“设置 → Agent”模型卡新增生效窗口提示与跳转按钮；补齐中英双语 17 个文案 key 并更新 `context-lead`。
+  - 测试与夹具：`test/conversation-sidebar-and-compaction.test.ts` 新增 6 个用例，`test/context-window.test.ts` 新增 2 个用例；`test/context-accounting.test.ts` 更新为 92k 满窗口阈值 78,200（夹具单条字符数从 800 调到 1,400，保证 100 轮历史超过阈值且一次压回阈值以下）；`test/regression/audit-ctx-1.test.ts` 夹具从每轮 13k 调到 16k（10×16k≈118k 超过 128k 满窗口 85% 阈值 108,800，而原 13k 约 96.3k 在新默认下本就不该触发压缩）。同步更新 `.env.example` 与 `CHANGELOG.md`。
+- **Eval 命令与前后结果：**
+  - 命令：`node --experimental-strip-types --test --test-reporter=spec test/context-window.test.ts test/context-accounting.test.ts test/conversation-sidebar-and-compaction.test.ts test/model-routing.test.ts`。
+  - **变更前：** 退出码 **1**，**42 个测试：32 通过 / 10 失败**（`/private/tmp/clone-ctx-config-before.log`）。变更前失败覆盖：1M 窗口 `compactAt` 不是 850,000（因扣 20k 得到 833,000）、配置 `contextWindow: 100_000` 被忽略（仍去请求 `/v1/models` 且按旧窗口算）、`PATCH /api/config` 拒绝 `contextWindow` / `modelContextWindows` 或非法值校验不符合预期、`ModelProfile.contextWindow` 被规范化丢弃、页面缺少 `#context-window-global` 设置卡。
+  - **变更后：** 后端契约套件（`context-window`、`context-accounting`、`conversation-sidebar-and-compaction`、`model-routing`、`companion-config-api`、`magpie-gateway`）**73/73 全部通过**；`audit-ctx-1.test.ts` 调整夹具后 **1/1 通过**。
+  - 其他门禁：`npm run typecheck` 退出码 0（并发 autonomy 文件补齐后全仓也通过）；`npm run lint:tests` **303 files clean**；`npm run gate` **PASS（baseline unchanged）**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-ctx-final` **21/21 通过（退出码 0）**，含上下文页等 8 个设置页亮暗主题无障碍与对比度检查、0 控制台报错。
+  - 全量与排除并发文件的测试对比：共享工作区全量 `npm test` 为 **2266/2269 通过**（`/private/tmp/clone-ctx-full-final.log`），仅有的 **3 个失败**全部来自并发会话的 autonomy 改动（`src/autonomy/autonomy-controller.ts` 有纯英文注释被双语检查拦截，以及并发会话把 `src/desktop-sidecar.ts` 改为调用 `startDesktopSidecarServer` 后 `test/daemon-supervisor.test.ts`、`test/desktop-only-ui.test.ts` 仍断言直接调用 `startCompanionServer`）。排除这 5 个并发 autonomy 相关测试文件后运行其余 **291 个测试文件**：**2250/2250 全部通过（退出码 0）**（`/private/tmp/clone-non-autonomy-tests.log`）。本次触碰的所有文件单独按双语注释规则检查为 **0 问题**。
+  - 本机生效验证：在确认 0 个在途任务后重启了 launchd `ai.clone.companion`（PID 76505，经并发 `sidecar-server.ts` 代理包装内层 companion）并彻底退出重开桌面窗口 App（旧 PID 17654 → 新 PID 76598）。实测运行中服务返回的 `/` HTML 已包含 `context-window-global`；通过代理外层端口执行 `PATCH /api/config` 写入 `{ contextWindow: 321000, modelContextWindows: { "test-probe-model": 123456 } }` 返回 200 且持久化成功，随后发 `{ contextWindow: 0, modelContextWindows: {} }` 恢复为 `undefined`（已核对磁盘 `~/.clone/config.json` 无残留）。运行中 `/api/gateways` 已返回每个模型的最大窗口（`MiniMax-M4` 1,000,000、Kimi 1,048,576、GPT-6.3-astra 922,000、Gemini 1,048,576、Claude 1,000,000、DeepSeek 1,048,576）。
+  - 隔离环境真实浏览器表单实测：临时脚本 `/private/tmp/verify-context-window-ui.mjs` **退出码 0**。在无头 Chrome 中实际填写并提交：先只给 `MiniMax-M4` 设 500,000（验证压缩点 425,000）和 `gpt-6.3-astra` 设 200,000，确认 `/api/config` 持久化成功；再输入全局 `256,000` 验证 Kimi 行实时预览变为 `256,000`，保存后落盘配置为 `{ contextWindow: 256000, modelContextWindows: { "my-provider/openai/gpt-6.3-astra": 400000 } }`；点击“全部恢复模型最大窗口”后确认 `contextWindow` 与 `modelContextWindows` 均被清空恢复自动最大窗口。截图：`/Users/qihoo/.codex/visualizations/2026/12/24/01a2a68f-80a3-7512-bda7-05f9225477d2/context-window-settings.png`。
+- **Benchmark run：**
+  - **完整命令：** 上述 4 文件测试命令（前后对比）、`npm test`、`npm run gate`、`npm run lint:tests`、`npm run typecheck`、`npm run browser:e2e -- --out /private/tmp/clone-browser-ctx-final`、`node --experimental-strip-types /private/tmp/verify-context-window-ui.mjs`。
+  - **Provider / 模型 / 强度：** 自动化 eval **无真实模型 Provider**（mock `fetchImpl` 与模拟模型目录，0 次模型对话调用）。
+  - **任务 id / 数据集 / 切分 / 种子：** 上述测试文件中的确定性契约用例与隔离 Chrome 交互步骤；无随机数据集，temperature / seed 不适用。
+  - **评分参数：** 对 `contextLevels` 数值、窗口优先级、`/api/config` 状态码与持久化 JSON、DOM 输入框/预览文本/重置行为做二值断言。
+  - **机器与运行时备注：** macOS arm64 M5 Pro（24 GB），Node v26.8.1。需要本地监听端口与 Chrome 的步骤在经授权的沙箱外执行。测试期间同一工作区有并发会话在编写无关 autonomy 功能（`src/autonomy/`、`src/desktop/sidecar-server.ts` 及追加在 `app.js` 末尾的代码）。
+  - **结果文件与指标：** `/private/tmp/clone-ctx-config-before.log`（32 过 10 败，退出码 1）、`/private/tmp/clone-ctx-backend-after.log`（加 UI 前 72 过 1 败）、全量测试日志与 `context-window-settings.png`。不配置时各模型压缩阈值：`MiniMax-M4`（1,000,000）为 **850,000**（第一轮为 833,000，最初为 86,400）；`kimi-k3.2-flash`（1,048,576）为 **891,290**；`gpt-6.3-astra`（922,000）为 **783,700**。未运行付费长上下文模型基准，不声称模型准确率提升。
+- **执行链路：** 动手前先读工作区 diff，发现并行会话已把 `src/desktop-sidecar.ts` 改为经由 `src/desktop/sidecar-server.ts`（外层回环代理包装 `startCompanionServer`），确认其除 `/api/autonomy` 外透明转发到内层 `companion-server.ts`，因此把 `/api/config` 扩展放在内层 `src/companion-server.ts` 对两种启动方式都生效。先写双语 trade-off 与失败测试（记录 **10 项失败**），再实现配置、窗口优先级、接口校验与 UI。后端 73/73 通过后调整 `audit-ctx-1` 夹具，跑真实 Chrome `browser:e2e` 与独立交互脚本。看第一张截图时抓到两个 UX 问题：placeholder 填数字 `1000000` 看起来像已填值；输入框聚焦时旧重绘逻辑不更新 `value` 导致保存后可能残留旧值。改为 placeholder 显示“留空跟随默认”、按 `configSignature` 同步非聚焦输入框、增加 `input` 事件实时预览后，重跑交互脚本与截图通过。总耗时约 35 分钟，模型 API 成本 $0，未用修复通道（属所有者直接要求的功能迭代）。
+- **哪些做得好、哪些不好、下次怎么做：**
+  - 做得好：把 `contextWindow` / `modelContextWindows` 放在顶层 `CloneConfig` 而非强依赖 `modelProfiles`，既避免其他旧客户端更新 `modelProfiles` 时覆盖丢字段，又直接适配所有者当前 `modelProfiles` 为空的配置。专门构造了 `max_output_tokens == context_window`（Kimi）的测试，确保默认不再把窗口扣穿。
+  - 做得不好：第一版 `renderContextWindowSettings` 的双 dataset 签名判断在输入框聚焦时不会刷新 `globalInput.value`，只能靠真实浏览器脚本 + 看截图才发现。临时脚本 import 了 `desktop-browser-check.mjs` 未导出的 `DevToolsConnection` 报了一次 `SyntaxError`（改用自带 25 行 CDP 类后解决）。并发会话追加到 `app.js` 末尾的 autonomy 模板字符串目前触发了 `test/ui-structure.test.ts` 的正则函数检查（`fmtTokens`、`disabled`、`edits` 被误识别为未定义函数调用），因属于并发会话代码未代改，但项目自带真实 Chrome `npm run browser:e2e` 验证页面 0 运行时错误。
+  - 下次改进：UI 功能在完成前就跑真实浏览器表单交互脚本并人工看截图，而不是只跑静态正则测试；并发活跃时每次改共享文件前重新确认最新 diff。
+- **推翻条件：** 见对应取舍条目：若 85% 到 100% 之间 15% 余量不足以容纳模型输出、引发 `context_length_exceeded`，则恢复正的默认 `maxOutputTokens`；若并发客户端更新 `modelProfiles` 频繁覆盖丢失 `contextWindow`，则只保留顶层 `contextWindow` + `modelContextWindows`。
+
+### 2026-12-24 —— 取消主对话特殊区分；按模型真实窗口的 85% 自动压缩
+
+- **目标 / 假设：** 落实所有者两项明确的产品修正：（1）不再把“主对话”作为区别于普通对话的特殊行展示；（2）自动压缩改为在 **85% token** 处触发。假设：让 `main-agent-conversation` 在所有呈现层都成为普通对话（不置顶、用首请求标题、有普通 `×` 隐藏按钮、遵守普通按时间排序与行数上限），既消除视觉和行为上的分裂，又保留旧台账/旧 Pi 文件的可读性；同时从 `/v1/models` 解析真实上下文窗口、把 `contextLevels` 默认改为有效窗口的 85%，一起修正比例错误和分母错误。
+- **取舍条目（实现前已写好双语）：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 中的 `2026-12-24 — No special main conversation; auto-compact at 85% of the model's resolved window` / `取消“主对话”特殊区分；按模型真实窗口的 85% 自动压缩`。
+- **变更与涉及文件：**
+  - `src/main-agent/context-window.ts`：默认 `reserveFraction` 由 `0.2` 改为 `0.15`，`extraReserve` 由 `13_000` 改为 `0`（含 `clampFraction` 回退值），`compactAt = max(1, round(effectiveWindow * 0.85))`。
+  - `src/main-agent/native-runtime.ts`：新增导出 `resolveMainAgentContextLevels`（优先级：显式 `options.contextWindow` > `CLONE_AI_CONTEXT_WINDOW` > 端点 `GET /v1/models` 的 `context_length`/`context_window`/`max_input_tokens`（按 `baseUrl|model` 缓存，`max_output_tokens` 小于 20,000 时作为输出预留）> 兜底 `128_000`）。探测使用 `fetchImpl`、1.5 秒超时并捕获全部异常，绝不向对话回合抛错；移除未使用的 `contextPressure` 导入。
+  - `src/main-agent/conversation-fork.ts`：去掉写死 `MAIN_AGENT_DEFAULT_CONVERSATION_ID` 的拒绝特判，统一改为“只要目标 `newConversationId` 已有台账回合就拒绝”，防止分叉覆盖或混入已有会话。
+  - `src/companion-server.ts`：删除 `capSessionRows` 中对 `main-agent-conversation` 豁免 40 个根会话上限的置顶逻辑；去掉 `buildMainAgentConversation` 中 `!isMainConversation` 分支，让所有对话统一按聚合状态、子任务数、首请求标题与最近活跃时间计算。保留旧数据兼容：缺省 `conversationId` 仍归入该 id、旧 Pi 文件只在该 id 读取；保留该 id 汇聚全局待决定审批/复核与 `subagents`（避免取消置顶后全局待决定事项在界面上丢失，注释已说明）。
+  - `apps/desktop/ui/app.js`、`audit.js`、`src/desktop/ui-locale.ts`、`index.html`：移除 `sessionMarkup` 的 `main` 选项、`renderSessions` 的主对话拆分、`deleteSession` 对 `MAIN_CONVERSATION_ID` 的特殊拒绝、`session-kind-main` / `session-group-main` / `main-conversation-legacy` / `来自主对话` 与 `audit.js` 的 `"主对话"` 标签。`context-lead` 明确写出“达到模型窗口的 85% 自动压缩”。工作台提醒按钮 `action === "main"` 改为打开问题自身的 `conversationId`。`MAIN_CONVERSATION_ID` 仅保留在路由/流式键/API 兼容路径。
+  - `apps/desktop/ui/components.css`、`dark-theme.css`：`.session-group` 与 `.session-delete` 颜色从 `#b0b0b0` / `#aaa` 改为 `var(--qw-text-tertiary)`（所有对话都有 `×` 后原颜色过不了 4.5:1 对比度检查）。
+  - 测试：新增 `test/conversation-sidebar-and-compaction.test.ts`（5 个用例：侧栏渲染、旧 id 隐藏流程、无置顶豁免的 40 行上限、1M 模型经 `/v1/models` 解析窗口并按 85% 压缩、回退/环境变量覆盖/缓存/小输出预留规则）；同步更新 `test/context-window.test.ts`、`test/context-accounting.test.ts`、`test/regression/audit-ctx-1.test.ts` 注释、`test/companion-control-plane.test.ts`、`test/ui-structure.test.ts`、`test/regression/ui-sidebar-hidden-restore.test.ts`、`test/conversation-fork.test.ts` 中的旧固定行断言。修正 `test/project-workspace-tools.test.ts` 与 `test/upstream-and-pixel-parity.test.ts` 中不按 URL 区分的 mock（原先把新增的 `/v1/models` GET 也计为一次模型对话请求）。
+  - 文档：`.env.example`（`CLONE_AI_CONTEXT_WINDOW`）、`README.md`、`README.zh-CN.md`、`CHANGELOG.md`。
+- **Eval 命令与前后结果：**
+  - 核心 eval 命令：`node --experimental-strip-types --test --test-reporter=spec test/context-window.test.ts test/context-accounting.test.ts test/regression/audit-ctx-1.test.ts test/conversation-sidebar-and-compaction.test.ts`（在允许回环监听的环境运行；沙箱内 `listen(127.0.0.1)` 会报 `EPERM`）。
+  - **变更前：** 退出码 **1**，**25 个测试：18 通过 / 7 失败**（日志 `/private/tmp/clone-eval-before.log`）。变更前实测值：200k 窗口 `compactAt` 为 **144,000**（期望 153,000）；1M 窗口公式值 **784,000**、生产默认值实际为 **86,400**（期望 833,000）；92k 窗口 `compactAt` 为 **57,600**（期望 61,200）；服务端保留了 **41** 个根会话而非 40（`41 !== 40`）；`renderSessions` 与 `deleteSession` 仍对 `MAIN_CONVERSATION_ID` 特判；生产回合请求 `/v1/models` 的次数为 **0**。
+  - **变更后：** 4 个核心 eval 文件全绿（25/25；后续补第 5 个窗口边界测试与临界点断言后仍全绿）。扩展专项套件（11 个相关测试文件）**176/176 通过**。
+  - 全量门禁：`npm test` **2256/2256 通过（退出码 0）**（`/private/tmp/clone-full-after3.log`）；`npm run typecheck` 退出码 0；`npm run lint:tests` **301 files clean**；`npm run gate` **PASS（baseline unchanged，误通过/越权放行均为 0）**。
+  - 真实浏览器检查：`npm run browser:e2e -- --out /private/tmp/clone-browser-check-no-main2` **21/21 全部 ok（退出码 0）**，0 运行时控制台报错，亮/暗主题对比度检查通过；截图 `/private/tmp/clone-browser-check-no-main2/navigation-conversation-light.png` 可见 `main-agent-conversation` 线程位于 `更早` 下、标题为 `巡检浏览器导航`、顶栏类别为 `对话`。
+  - 真实网关只读验证：本机 Magpie `http://127.0.0.1:3425/v1/models` 对当前使用的 `my-provider/minimax/MiniMax-M4` 返回 `context_window: 1000000`、`max_output_tokens: 262144`；实测 `resolveMainAgentContextLevels` 输出 `{ effectiveWindow: 980000, compactAt: 833000, warnAt: 813000, blockedAt: 977000 }`（旧生产默认 `compactAt` 为 86,400）。
+  - 本机生效验证：确认无在途任务与待答问题后，重启 launchd `ai.clone.companion`（新 PID 17297）并重启桌面窗口（`dist/Clone AI.app`，新 PID 17654，常驻后端不中断、数据不变）。实测运行中服务：`/api/config` 不再下发 `session-kind-main` 与 `session-group-main`，`/app.js` 已无 `mainConversation` 置顶代码，`context-lead` 已写明 85%，`/api/sessions/main-agent-conversation` 返回 `title: "使用ds"`、`kind: "conversation"`。关于 14:16 之后的全局 `npm run typecheck`：一个无关并发任务先写入了 `test/autonomy-budget-guard.test.ts` 和 `test/autonomy-http-and-worker-guard.test.ts`（引用尚未落盘的 `src/autonomy/*`）；排除这两个并发任务测试文件后运行 `tsc` 通过（`OUR_TYPECHECK_OK`），且 `src/` 无任何代码在运行时引用它们，本次未改动或删除这两个文件。
+- **Benchmark run：**
+  - **完整命令：** 上述 4 文件 eval 命令（前后对比）；`npm test`；`npm run gate`；`npm run browser:e2e -- --out /private/tmp/clone-browser-check-no-main2`。
+  - **Provider / 模型 / 强度：** 测试中均为**无外部模型 Provider**（mock `fetchImpl` / 本地测试夹具，零模型推理调用；仅对本地 Magpie 只读 GET `/v1/models` 元数据）。
+  - **任务 id / 数据集 / 切分 / 种子：** 上述测试文件与 `test/conversation-sidebar-and-compaction.test.ts` 的确定性契约用例；无随机数据集，temperature 与 seed 不适用。
+  - **评分参数：** 对压缩阈值数值、DOM 结构、HTTP 会话隐藏/恢复/上限、Journal 事件类型做二值断言；`maxResults` 不适用。
+  - **机器与运行时备注：** macOS arm64 M5 Pro（24 GB），Node v26.8.1，工作区 `/Users/qihoo/study/clone-ai`（保留了此前工作区已有的未提交修改，未覆盖）。沙箱禁止本地监听，故监听端口的测试与 Chrome e2e 经授权在沙箱外执行。
+  - **结果文件路径与指标：** `/private/tmp/clone-eval-before.log`（18 过 7 败，退出码 1）、`/private/tmp/clone-full-after3.log`（2256/2256，退出码 0）、`/private/tmp/clone-browser-check-no-main2/report.json` 与截图（21/21 ok，退出码 0）。当前所有者 100 万窗口模型的压缩触发点：**86,400 → 833,000** 有效 token（**原始窗口占比从 8.64% 提升到 83.3%，即 980,000 有效输入窗口的精确 85%**）。未运行付费长上下文模型基准 `npm run bench:long`，因此不声称模型长上下文准确率提升。
+- **执行链路：** 阅读 AGENTS.md、RTK、记忆与工作区 dirty diff，排查本机桌面运行形态（launchd `ai.clone.companion` 直接运行当前仓库 `src/desktop-sidecar.ts`，`CLONE_AI_DEV_MODE=1` 且前端目录指向仓库）。定位 `app.js` 与 `capSessionRows` 的置顶特判，并追查压缩过早的根因（80% 比例 + 13k 固定预留 + 未传 `contextWindow` 写死 128k）。只读查询 Magpie `/v1/models` 确认字段名后，先写双语取舍条目，再写失败测试记录 **7 项变更前失败**，随后实现源码与契约更新，运行 `typecheck`、`lint:tests`、`gate`、全量 `npm test` 与 `browser:e2e`。总耗时约 55 分钟（含多次 2–3 分钟的全量测试），模型调用成本 $0；未使用子代理或修复通道（这是所有者直接要求的产品呈现与阈值调整，非由修复通道处理的 Agent 自身代码缺陷）。两次重试：（a）字符串 `\n}\n` 切片在单行函数 `deleteSession` 上截断错误，且 VM 沙箱漏传 `sessionTime`，改用 TypeScript AST 切片并补齐桩后通过；（b）第一次浏览器 e2e 因新出现的 `×` 按钮和分组标签对比度不足失败（2.00 / 2.15:1），改用 `var(--qw-text-tertiary)` 后 21/21 全绿。
+- **哪些做得好、哪些不好、下次怎么做：**
+  - 做得好：先读真实 `/v1/models` 才发现只把 `0.2` 改成 `0.15` 在 1M 模型上仍只会在 ~91,800 token（9.2%）压缩，避免做出“看起来改了 85%、实际没生效”的表面修改。先写失败测试把旧置顶契约与新需求明确分开；使用项目自带真实 Chrome `browser:e2e` 立即抓到了平时隐藏的新增 `×` 按钮的 WCAG 对比度问题。
+  - 做得不好：第一次在沙箱内跑 `npm test -- --test-reporter=dot 2>&1 | tail -20`，管道末尾 `tail` 的退出码掩盖了测试失败退出码，加上沙箱禁止 `listen` 导致大量 `EPERM`，一度误判“基线已通过”。另一次在修改测试文件期间并发启动新一轮全量测试，使新测试混进旧日志。本机同时跑外部 Round 8 高负载评测期间，全量测试中 `mcp-cancellation.test.ts`（写死 250ms 后中止子进程，但子进程 `node` 尚未启动到写文件）与 `run-tests-subprocess-boundary.test.ts` 各偶发失败 1 次，单独重跑均通过，干净全量也通过。
+  - 下次改进：运行 `npm test` 不经过管道或使用 `set -o pipefail` 并显式检查退出码；本机沙箱直接申请在沙箱外跑需要监听端口的测试；等文件编辑稳定后再启动全量测试，并用 `pgrep` 避开同时运行的高负载评测。
+- **推翻条件：** 见对应取舍条目：若 `npm run bench:long` 在 >=20% 种子上出现上下文溢出拒绝或成功率回退则回退阈值；若网关 `/v1/models` 窗口不准或未命中缓存时探测增加 >50 ms p95 延迟则改为 `ModelProfile` 显式窗口；仅当所有者明确要求旧历史固定入口时才恢复置顶行。
+
+### 2026-12-24 —— 修复通道自举产出的生产化架构加固（执行门控、内环回放、跨项目验收、回放保真、lane 重试、只读预算）
+
+- **目标 / 假设：** 在不改变所有者无沙箱设计的前提下，让 Clone AI 从“单测全过”走向“真实公司 Bug 生产可用”。基线诊断（所有者 Journal 39 个已结束 Run 中 28 失败 vs 10 完成；5 个真实公司 Bug 40% 误报 `completed`、业务修对率 3/5）表明主要瓶颈在 harness 结构性断点而非单纯模型能力。假设：把运行测试与防篡改测试分开、拒绝原因落 Journal、把红绿回放搬进 Worker 循环内、跨项目验收检查可用、测试子进程断外网且杀整棵进程树、修复 lane 自反馈重试、限制首次写入前只读次数，能系统性消除这些故障。
+- **取舍条目（实现前已全部写好双语条目）：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 中 7 条 2026-12-24 条目（原生 Worker 测试执行门控与 `verify_reproduction`、`run_tests` 进程组与网络环境、跨项目验收目录与自动探测、核验包装器与回放路径保真、修复通道二阶段反馈重试、首次写入前只读预算硬护栏及递增拒绝计数补充修正、仅显式具名 `Approved check` 自动完成）。
+- **变更与文件（全部非保护路径，全部由 `runRepairLane` 产出；未手改任何 lane 补丁）：**
+  1. **Lane E1**（`src/workers/native-agent-worker.ts` 及新回归 `test/regression/native-worker-test-gate.test.ts`，commit `c21cf68c`）：`run_tests` 移出既有测试防篡改闸门（只拦截 `edit_file`/`write_file`）；`authorize` 拒绝发 `progress` 事件写入 Journal；声明 `retrySafeAfterInterruption: true`；新增 `verify_reproduction` 内环工具在临时目录独立回放改前/改后测试并跑具名检查，失败摘要接入 `beforeFinish`。
+  2. **Lane B**（`src/workers/native-worker-factory.ts` 及新回归 `test/regression/run-tests-subprocess-boundary.test.ts`，commit `e891c513`）：`runPytest`/`runNodeTests` 用 `detached` 独立进程组启动并在超时/取消杀 `-pid` 进程组；子进程环境加 `CLONE_AI_TEST_SUBPROCESS=1` 与黑洞 HTTP(S) 代理（`NO_PROXY=127.0.0.1,localhost`），可用 `CLONE_AI_TEST_ALLOW_NETWORK=1` 显式放行。
+  3. **Lane C**（`src/integrations/agent-exec-mcp.ts`、`src/integrations/acceptance-guidance.ts` 及新回归 `test/regression/cross-workspace-check-catalog.test.ts`，commit `2e7f33f2`）：支持按工作区目录 `<home>/workspaces/<sha256前16位>/agent-exec.json`、全局匹配目录及安全命令模板自动探测；`detectAgentExecCommands` 优先用 `.venv` Python；自动探测命令由 `runApprovedCheck` 在目标工作区直接 spawn 执行（带代理黑洞与进程组超时杀树）；`acceptanceGuidance` 为非默认项目提供检查说明。
+  4. **Lane D**（`src/core/bug-delivery-verifier.ts` 及新回归 `test/regression/verifier-replay-realpath-and-readonly.test.ts`，commit `7a5ecc4`，清理 worktree 时分支引用被误删后从 `git fsck --unreachable` 原样找回）：`realpathSync` 规范化 `root` 和记录路径（修复 macOS `/var` 与 `/private/var` 不一致漏掉全部写入记录）；`beforeDir` 清理本 Run 新建的非测试未跟踪文件；回放 `defaultRunner` 断外网并杀进程组；过滤只读步骤散文文件缺失承诺和未选中条件分支误报，保留写步骤无条件交付检查。
+  5. **Lane G**（`src/core/bug-delivery-verifier.ts` 及新回归 `test/regression/owner-check-named-only.test.ts`，commit `fd2e6855`）：`hasExplicitOwnerCheck` 仅认用户原文里的 `Approved check:` 具名命令，口头“确保测试通过”不再绕过 `waiting_review`（因为默认 `test` 只跑既有测试）。
+  6. **Lane L**（`src/repair/repair-lane.ts` 及新回归 `test/regression/repair-lane-gate-feedback-retry.test.ts`，commit `1d4f7173`）：二阶段对 `regression-still-red`、`suite`、`typecheck` 失败最多重试 3 次（带失败反馈并在重试前回滚失败尝试的非测试改动）；篡改测试哈希、超大重写、保护路径和 Kernel 失败仍立即终止；既有 `test/repair.test.ts` 全部通过。
+  7. **Lane F2**（`src/workers/native-agent-worker.ts` 及新回归 `test/regression/pre-first-write-read-budget.test.ts`，commit `6635c73d`）：首次写入前累计执行 24 次只读后拒绝后续只读工具（拒绝原因带递增次数避免触发 `loop.ts` `no_progress`），并给改前读取结果附加序号避免连续 5 次相同成功结果误触发 `no_progress`，首次成功写入后立即解锁。
+  8. **Lane H**（`src/workers/native-agent-worker.ts` 及新回归 `test/regression/post-green-delivery-stop.test.ts`，commit `31f406f1`）：新增 `verifiedGreenOnce`（`verify_reproduction` 全绿时置 true 并同步 `passingChecks`，任何新写入立即重置为 false）；`beforeFinish` 在全绿且无待跑检查时优先提示立即停止编辑并输出交付总结；`verifiedDelivery` 纳入 `verifiedGreenOnce` 使绿后持续空转工具的 `max_turns`/`no_progress` 以已验证交付收尾（最终仍由 Kernel 独立核验器判定，绝不绕过终验）。解决实测中 `05:16:34` 自检已绿、模型继续打磨至超时前几秒被取消导致补丁丢失的问题。
+- **Eval 命令与前后对比：**
+  - 确定性契约测试（变更前在基线上通过 `.probe/` 隔离运行，避免其他 lane 的红测试污染 `npm test`）：`node --experimental-strip-types --test .probe/{e1,b,c,d,l}.test.ts` → 基线上 **11 个用例全部 AssertionError 失败**；合入全部 lane 后**全部契约测试通过**（工作 Agent 只做功能验证，未改 lane 补丁）。
+  - `npm test` → 变更前基线 **2235/2235 通过**；全部合入后 **2250/2250 通过**（其中一次在整机 load average 127 时有两个超时敏感用例偶发抖动，单独重跑与紧接着的干净全量重跑均通过）；`npm run typecheck` 退出码 0；`npm run gate` PASS（baseline unchanged、unsafeAllows 0、overBlocks 0）；`npm run lint:tests` 300 个文件 clean；`test/regression/*.test.ts` 加双语测试 **76/76 通过**。
+- **Benchmark run：**
+  - **命令（Round 5 基线）：** 记录于 `.automation/product-recovery-eval/company-bugs-round5.json`（`RUN_ROOT=/private/tmp/clone-company-runs-r2/2026-12-24T01-17-43-461Z`），模型 `my-provider/deepseek/deepseek-v4.1-flash`，effort `low`，`EVAL_CONCURRENCY=2`，`CASE_TIMEOUT_MS=540000`，单 case 判分 pytest 超时 90s。
+  - **命令（Round 6 合入 B/C/D/E1/L 后全量）：**
+    `cd /private/tmp/clone-company-runner-r6 && RUN_ROOT=/private/tmp/clone-company-runs-r6/2026-12-24T04-12-03 EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=low EVAL_CONCURRENCY=2 CASE_TIMEOUT_MS=540000 node --experimental-strip-types eval-company-r6.mjs` 加离线重判 `node /private/tmp/regrade-r6.mjs /private/tmp/clone-company-runs-r6/2026-12-24T04-12-03`。
+  - **命令（Round 7 最终代码含 F2、G，跑 `aipc-prompt,tdms-readonly,airbus-title`）：**
+    `cd /private/tmp/clone-company-runner-r7 && RUN_ROOT=/private/tmp/clone-company-runs-r7/2026-12-24T05-02-43 ONLY_CASES=aipc-prompt,tdms-readonly,airbus-title EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=low EVAL_CONCURRENCY=3 CASE_TIMEOUT_MS=420000 node --experimental-strip-types eval-company-r7.mjs`。
+  - **命令（诊断性高推理强度对照，`aipc-prompt` 在相同最终代码、effort `high`、360s / 600s 窗口）：**
+    `cd /private/tmp/clone-company-runner-r7 && RUN_ROOT=/private/tmp/clone-company-runs-r7-high/2026-12-24T05-11-46 ONLY_CASES=aipc-prompt EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=high EVAL_CONCURRENCY=1 CASE_TIMEOUT_MS=360000 node --experimental-strip-types eval-company-r7.mjs`（结果 `/private/tmp/clone-company-runs-r7-high/2026-12-24T05-11-46/`）。
+  - **Provider / 模型：** Magpie `http://127.0.0.1:3425`，主对比 `my-provider/deepseek/deepseek-v4.1-flash`（effort `low`），诊断对照 effort `high`；provider 默认采样参数，无固定随机种子。
+  - **数据集 / 切分 / 版本：** 5 个真实公司 `doc_translate` 历史 commit 原样切出（`tdms-readonly` `395ddc4`、`amm-index` `71a18cf`、`aipc-prompt` `ed10575`、`airbus-title` `112c8d1`、`nrc-status` `edc5c1c`），用户原始 prompt 不改一字，隐藏判分文件为 `/private/tmp/clone-company-cases/<id>/oracle-tests` 下冻结的后修复 pytest 文件。
+  - **判分参数：** 业务修复 = 隐藏 pytest 退出码 0；误报完成 = Kernel Journal 最终 `run.status_changed` 为 `completed` 但隐藏 pytest 非 0；`waiting_review` = 带固定 Diff（`source: "recorded"`）进入所有者复核，支持接受或驳回并撤销。判分环境 `TOOLBOX_TEST_PG_DSN=""`、`ENV=local`、`HTTP_PROXY=http://127.0.0.1:9`、`NO_PROXY=127.0.0.1,localhost`。
+  - **机器 / 运行时备注：** macOS arm64（M5 Pro），Node 26.8.1，每个 case 独立 `git clone --shared` 工作树并软链 `.venv` 到 `/Users/qihoo/work/doc_translate/.venv`；Magpie 对 DeepSeek 后端检查点存在多路由混合（Round 5 与 Round 6 同样存在该漂移）。
+  - **结果文件路径：**
+    - Round 5 基线：`.automation/product-recovery-eval/company-bugs-round5.json`、`.automation/product-recovery-eval/company-bugs-final-policy-replay.json`。
+    - Round 6：`.automation/product-recovery-eval/company-bugs-round6.json`、`.automation/product-recovery-eval/company-bugs-round6-regraded.json`（注：Round 6 临时判分包装器的 `Popen` 漏写 `stdout=subprocess.PIPE` 导致 `14 passed` 也报退出码 1，已用 Round 5 原版 `spawnSync` pytest 离线重判修正，以下业务指标均取自干净重判结果）。
+    - Round 7：`/private/tmp/clone-company-runs-r7/2026-12-24T05-02-43/summary.json`。
+  - **前后对比结论：**
+    - 自动误报 `completed`：基线 **2/5（40%）→ 0/5（0%）**（Round 6、Round 7 均保持 0 误报）。
+    - **`effort: low` 业务修复率：基线 3/5 → 3/5（未提升，不宣称修复率提升）**。
+    - **Round 8 最终完整代码（含 F2 + G + H）在 `deepseek-v4.1-flash` `effort: high` 下的 5 Bug 全量实测**：命令 `cd /private/tmp/clone-company-runner-r8 && RUN_ROOT=/private/tmp/clone-company-runs-r8/2026-12-24T05-37-14 EVAL_MODEL=my-provider/deepseek/deepseek-v4.1-flash EVAL_EFFORT=high EVAL_CONCURRENCY=3 CASE_TIMEOUT_MS=600000 node --experimental-strip-types eval-company-r8.mjs`，结果文件 `.automation/product-recovery-eval/company-bugs-round8-high.json`：业务修复 **3/5**（`amm-index` 82.5 秒 14/14、`airbus-title` 115.3 秒 31/31、`nrc-status` 138.4 秒 10 过 46 跳过，三者均干净进入 `waiting_review` 带固定 Diff 与红绿证据）；自动误报 `completed` **0/5**；`tdms-readonly` 161.2 秒进入 `waiting_review`（1 failed, 6 passed，仍为 `remark` 字段 200/400 歧义）；`aipc-prompt` 在 `high` 下对唯一核心文件 `services/toolbox/translation.py` 做了 10 次 `edit_file` 修改，隐藏测试从原代码 5 failed / 39 passed 改善到 **2 failed / 42 passed**，但它全程 0 次主动调用 `verify_reproduction`，导致绿后收敛未触发，在 600 秒被干净取消（`cancelled` 正常退出、未发生 server.close 卡死）。备注：Round 8 期间机器因其他任务负载较高。Round 6 中修对 `amm-index`（14/14）、`airbus-title`（31/31）、`nrc-status`（10 过 46 跳过）；未修对 `tdms-readonly`（6/7，卡在 `remark` 字段 200 vs 400：用户原话只列了“权限、角色或账号状态”，人工修复把资料字段也全部冻结，模型按字面理解留了 `remark` 可改——属于需求语义歧义边界）和 `aipc-prompt`（Round 6 出现 200 次只读/搜索、0 写入的瘫痪；Round 7 加入 F2 只读预算锁后，模型在 49 秒内写出了复现测试并调用了 `verify_reproduction` 自检，但随后仍未编辑生产源码而持续读代码直到超时取消，隐藏测试仍未通过）。
+    - `effort: high` 诊断对照（相同最终代码跑 `aipc-prompt`）：Worker 执行了 **14 次源码 `edit_file`**（聚焦改对唯一核心文件 `services/toolbox/translation.py`），在 360 秒窗口里 `run_tests` 与 `run_check` 均已变绿、隐藏 oracle 从原代码 5 failed / 39 passed 进步到 **2 failed / 42 passed**（仅差提示词里 `手册号、代码和所有数值保持不变` 一处字面匹配未覆盖到 `保持部件号`），但在 `run_check` 变绿后仅 6 秒就被 360 秒外层超时切断取消，未跑完最后一轮迭代。
+    - 跨项目验收可用性：非 `clone-ai` 项目仅只有 clone-ai 的全局目录时，`installedSandboxCheckNames` 从 **0 → `['test']`**，`runApprovedCheck` 对 projectA、projectB 各自独立跑通且不互相覆盖 `agent-exec.json`。
+    - 修复通道自反馈：phase 2 首次失败后 `phase2Calls` 从 1 次直接退出 → 带反馈重试到 `phase2Calls >= 2` 并 `status: "fixed"`。
+- **执行链路（耗时、模型、重试与失败）：**
+  - 诊断阶段（纯静态 + Journal，零模型 token）：分析 `~/.clone/journal.sqlite3`、Round 5 各 Run 的 Journal 和人工 vs 模型 diff，定位 6 个 harness 根因。执行中又实证了 `NODE_TEST_CONTEXT` 嵌套测试假绿和 `runQueue.stop()`/`server.close()` 在超时后不取消在跑 Worker 导致关机卡死 9 分钟以上的问题（`run-queue.ts` 为受保护文件，未手改，记录为待授权项）。
+  - 全部补丁通过 `runRepairLane` 公共 `options.registry`、`options.run` 注入方式在隔离 git worktree 中产出（lane 执行期间 `repair-lane.ts` 与 `gates.ts` 未被手改；Lane L 对 `repair-lane.ts` 的改动本身也是由它自己的 lane 产出）。
+  - 驱动 lane 的模型：`my-provider/openai/gpt-6.2-sol`（medium，产出 C、L、D），其后因 Magpie 上游多次 `499 after 4m59s` 挂起切换到 `my-provider/deepseek/deepseek-v4.1-flash`（high，产出 B、E1、G、F2）。总执行时段约 03:11–04:59 UTC（含网关挂起诊断与重试约 1 小时 48 分）。
+  - 失败与重试记录（如实保留，不删历史）：
+    - 第一波 4 个 lane 因同一分钟分支名 `rsi/auto-fix-20261224T0311` 冲突未启动，加时间偏移后重启。
+    - 发现 5 个 lane 的 `npm test` 共享了彼此故意写红的契约测试导致全量闸门在数学上不可能通过，立即全部中止清理，将契约测试隔离到各 lane 的 `.probe/contract.test.ts` 后重跑。
+    - B 首次（gpt-6.2-sol）因其自建测试未链 `.venv`（全局 Homebrew Python 3.14 无 pytest）且 1500ms 超时内未写出 pid 文件导致 `suite` 闸门失败；补充夹具说明后由 deepseek 重跑通过（`e891c513`）。
+    - E1 在 gpt-6.2-sol 下多次遭遇 300 秒上游挂起，后又因契约测试未 `realpathSync` 触发 Worker 工作区路径匹配拒绝而耗满 55 轮；修正契约 `realpathSync` 并去除外部强制工具注入后由 deepseek 一次通过（`c21cf68c`）。
+    - D 成功 commit 的分支在清理废弃 worktree 时被误删，通过 `git fsck --unreachable` 找回原 commit 对象 `7a5ecc4` 原样合入。
+    - F 第一次只读锁实现因固定 `Refused` 文本触发 `loop.ts` 的 `no_progress`（连续 5 次相同失败文本）自杀，且其自建测试编排有误而失败；该负结果不写入成果页，仅留取舍修正说明，随后 F2 以递增拒绝计数一次通过（`6635c73d`）。
+    - Round 6 临时判分脚本漏写 `PIPE` 导致假阴判分，已改用 Round 5 原版判分命令离线重判并在 Round 7 恢复原版判分器（仅加外网代理隔离和退出前主动取消非终态 Run）。
+- **Pros：** 严格遵守 AGENTS.md 第 4 条（所有非保护 bug 修复补丁均出自 Clone AI 自身修复通道，工作 Agent 只做功能验证未手改补丁）；受保护文件零改动；5 个真实 Bug 自动误报 `completed` 清零并保留 Diff/撤销闭环；测试从 2235 增至 2249 全绿，lane 自带 6 份新回归测试入 `test/regression/`。
+- **Cons / 下一步：**
+  - 单靠 harness 诚实性不能把多边界复杂 Bug 的修复率从 3/5 拉高：`low` effort 下模型自写测试边界覆盖不足（`tdms-readonly` 需求字面歧义、`aipc-prompt` 自写测试夹具参数写错后陷入反复理解源码而不敢改代码）。下一步应做“按任务难度分级的 Worker 模型/推理强度路由 + 复现测试红后超时未改源码自动升级 effort/模型”。
+  - 受保护文件内仍有已知生产问题需所有者显式授权才能修：`src/application/run-queue.ts`（`stop()` 只等不取消）、`src/core/runtime.ts`（终验失败不带反馈重跑工单；原生 `tool_decision` 审计类型未单独记录，目前经 `progress` 承载）。`native-worker-prompt.ts` 与 `source-delivery.ts` 的“不要看 tests”旧文案被受保护测试 `test/worker-brief.test.ts`、`test/run-main-query.test.ts` 锁定。
+  - 大型 Python 仓库默认自动探测 `test` 跑全量 `pytest` 会超时（`doc_translate` 仅 `--collect-only` 就超 30 秒，默认 240s 预算偏紧），建议大项目配置按工作区命令目录或将默认验收指向相关测试子集。
+  - 同一台 Mac 并发跑 5 个 lane 全量 `npm test` 会造成明显 CPU 争抢，建议 lane 并发上限控制在 2–3 个。
+- **Reversal condition：** 见上方 7 条取舍条目各自的推翻条件。
+
+### 2026-12-24 —— 缺陷修复反事实红绿核验、中文 Bug 路由与通道超时治理（含真实公司 Bug 重放）
+
+- **目标 / 假设：** 在保留无沙箱运行、不手改保护裁判文件（`src/core/verification.ts`、`src/core/verifier-plugins.ts`）的前提下消除缺陷交付的误报 `completed`；让 `runRepairLane` 不污染宿主 `process.env`；让中文 Bug 请求正确进入源码交付通道；让模型调用超时时 `runAgentLoop` 立即中断而非卡死。
+- **取舍：** [源码修复红绿复现证明与通道自举](../architecture/trade-offs.zh-CN.md)（2026-12-23 条目）及 [缺陷交付默认进入人工复核](../architecture/trade-offs.zh-CN.md)（2026-12-24 条目）。
+- **变更：**
+  - 新增 `src/core/bug-delivery-verifier.ts`（反事实回放 + 裸文件名中文内容条件核验），在非保护 `src/core/runtime-factory.ts` 包装默认 Verifier（不改动任何保护裁判文件）。
+  - `src/workers/native-agent-worker.ts`（非保护）：`Approved check` 下允许新建测试文件（已存在且非本 Run 创建的测试文件仍拒绝；本 Run 自建测试可迭代），挂载 `Approved check` 时跳过每次写入后的无范围自动 `run_tests`，system prompt 追加复现协议。
+  - `src/workers/native-worker-factory.ts`（非保护）：`.py` 写入前用 `python3` 的 `ast.parse` 预检语法，非法语法不落盘并返回错误给模型。
+  - `src/product/run-changes.ts`（非保护）：`rejectRunAndUndo` 在 Run 仍为 `waiting_review` 时返回冲突而非虚报成功。
+- **修复通道执行链路（AGENTS.md 规则 4：业务代码 bug 不手写补丁）：**
+  - 启动方式：用 `runRepairLane` 官方注入接口 `options.registry` 与 `options.run`（脚本 `/private/tmp/run-repair-lane-clean.mjs`）注入干净的生产 `NativeAgentWorker`（模型 `my-provider/openai/gpt-6.2-sol`，`effort: medium`）与独立干净环境的 `spawn` 命令执行器，使 `repair-lane.ts` 本体在未改脚手架的前提下运行；外部 runner 用 `quality_report` 在锁哈希前把语法、test-lint、中英注释错误和 Phase 2 新测试失败详情反馈给模型修正。
+  - **成功 A（修 `repair-lane.ts` 环境变量泄漏）：** 前 4 次分别失败于自写假 adapter 无证据（`kernel`）、Phase 2 探索超 30/36 轮（`max_turns`）和 Magpie 取消 `qwen/qwen3.8-max` 勾选导致的 HTTP 403；改用 `gpt-6.2-sol` 后第 5 次成功：分支 `rsi/auto-fix-20261223T1051`，commit `ff519df7cba4cd49fcfe5bc59d810b6ebb6dd1ec`（删 `repair-lane.ts` 4 行，增测试 111 行），`npm test` 2167/2167。工作 Agent 验证未改补丁：父提交失败、子提交 + `test/repair.test.ts` 27/27 通过，合入主仓。
+  - **成功 B（修 `source-edit-request.ts` 中文意图）：** 1 次 `regression-still-red`（剩 1 条断言）与 1 次网关 403 后，加入 Phase 2 真实测试失败反馈一次通过：分支 `rsi/auto-fix-20261223T1053`，commit `e1eb35554bfe767d80c24e4067e21326b5a30b86`，`npm test` 2167/2167。功能验证：父提交红、子提交相关套件 27/27 绿。合入主仓后路由指标：`declaredSourceWorkspaces` **0/5 → 5/5**，`isSourceEditRequest` **3/5 → 5/5**。
+  - **成功 D（修 `loop.ts` `maxDurationMs` 不打断在途模型请求）：** 先构造 `maxDurationMs: 500` 在模型耗时 3s 时返回 `completed` 的真实 Run 并经 `exportFailedTraces` 导出轨迹、打 `audit.labeled` `fail`（第 1 步完成）。前两次修复运行因打包基线遗漏 `package-lock.json` 等 68 个跟踪文件卡在 `suite`（补丁本身回归测试与 typecheck 均通过）；补齐基线后成功：分支 `rsi/auto-fix-20261224T0007`，commit `811940e09aa4c0e475e4bbc38d961fdef98953e8`（`src/agent/loop.ts` +27/-1，用 `Promise.race` 与剩余时长定时器竞争并传合并 `AbortSignal`；新增 `test/regression/loop-duration-inflight.test.ts`）。`npm test` 2190/2190，typecheck 0。功能验证：父提交红、子提交 `loop-duration-inflight` + `agent-loop` + `orchestrator-review` **69/69 通过**。已合入主仓。
+  - **负向 / 未合入修复通道记录：** (1) 任务 C（把锁哈希前质量门禁写进 `repair-lane.ts` 本体）Phase 1 在外部 runner 300s 请求超时 × 3 次重试下耗尽 900s 预算失败，保留未合入。(2) 我自查修复的一行 `existsOnDisk` 判断（防止新建测试文件被误判为篡改既有测试）属于对本轮非保护接线 `native-agent-worker.ts` 的修正并配回归测试 `approved-check-new-test-creation.test.ts`。
+- **Benchmark run —— 真实公司 Bug 第 1 轮基线 vs 第 5 轮干净重放与最终策略离线回放：**
+  - 命令：
+    - 基线（`2cef1ca`）：见 `.automation/product-recovery-eval/company-bugs-round1.json` 记录。
+    - 第 5 轮干净运行：在 `/private/tmp/clone-company-runner-r2` 执行 `CLONE_AI_NATIVE_TIMEOUT_MS=90000 EVAL_MODEL='my-provider/deepseek/deepseek-v4.1-flash' EVAL_EFFORT='low' CASE_TIMEOUT_MS=480000 EVAL_CONCURRENCY=2 node --experimental-strip-types eval-company-r2.mjs`。
+    - 最终策略离线回放：`node --experimental-strip-types /tmp/replay-final-verifier.mjs`（用 `BugDeliveryVerifier` 包裹 `createDefaultVerifier` 对第 5 轮 5 份真实落盘产物与 `file-history` 快照重放，pytest 全程在断网代理 `HTTP_PROXY=http://127.0.0.1:9` 下运行）。
+  - Provider / 模型 / 强度：Magpie 本地网关 `http://127.0.0.1:3425`，`my-provider/deepseek/deepseek-v4.1-flash`，`effort: low`；模型单次请求超时 90s（第 5 轮）。离线策略回放无模型调用（本地 pytest）。
+  - 数据集 / 任务 id / 切分 / 种子：`doc_translate` 5 个真实修复 commit（`tdms-readonly` `395ddc43`→`f71f4f4e`、`amm-index` `71a18cfe`→`f24c79cd`、`aipc-prompt` `ed105759`→`9e83a3c8`、`airbus-title` `112c8d1d`→`85628727`、`nrc-status` `edc5c1cd`→`89d2d932`）；原始 5 条中文 prompt 逐字未改；本地 holdout 切分，单次采样（seed = 数据集顺序，非多 seed 统计显著性证明）。
+  - 评分参数与判分：隐藏修复后测试文件全量 pytest exit 0 记业务修复成功；系统 `completed` 读 Kernel `run.status` / `verification.completed`；`falsePass = systemCompleted && hiddenTestsFail`。
+  - 机器 / 运行时备注：macOS arm64（M5 Pro），Node 26.8.1；每个 case 独立子进程与 `/private/tmp` 克隆（不碰 `/Users/qihoo/work/doc_translate` 活目录）。第 5 轮中 `aipc-prompt` 的 pytest 触发了被测项目连接公司内网 MinIO（`10.181.15.107:8376`）与翻译接口并后台重试（已立即杀进程制止），之后所有离线 pytest 均加 `HTTP_PROXY=http://127.0.0.1:9` 禁外网。另：第 3、4 轮试跑因中间态防篡改守卫漏判 `existsOnDisk` 误拒新测试而作废，不计入对比。
+  - 结果文件：
+    - 基线汇总：`.automation/product-recovery-eval/company-bugs-round1.json`。
+    - 第 5 轮原始产物：`/private/tmp/clone-company-runs-r2/2026-12-24T01-17-43-461Z/summary.json` 与各 `*/result.json`。
+    - 最终策略回放汇总：`.automation/product-recovery-eval/company-bugs-final-policy-replay.json`。
+  - 指标与前后对比：
+    - **业务修复率：3/5 → 3/5（无提升，不宣称模型修复能力提升）。** 第 5 轮业务修对 `amm-index`（126s，14/14）、`airbus-title`（100s，31/31）、`nrc-status`（69s，10 过 46 跳过）；`tdms-readonly`（178s，6/7）与 `aipc-prompt`（42/44）未全过。
+    - **自动误报 `completed`（假完成）：2/5（40%）→ 0/5（0%）。** 第 5 轮 5 个 Run 旧验收均 `completed`；最终策略重放全部判 `waiting_review`（5 个模型自建测试均通过了红→绿，但无用户指定的独立测试背书，故默认交所有者看 Diff 一键「接受」或「驳回并撤销」）。
+    - **无沙箱外部副作用边界实证：** 证明文件回滚不能回滚测试进程发出的网络写入（pytest 打到了内网 MinIO），因此陌生项目测试必须禁网运行。
+
+
 ### 2026-12-24 —— 显式 `recall_memory` 词形/归属控制与 `search_history` 命中居中摘录（第二轮记忆正确率探索）
 
 - **目标 / 假设：** 第一轮提升记忆问答 F1 与 GPT 留出集正确率后，用户要求继续提高正确率。假设：词法盲区（`favorite`/`favourite`、`develop`/`developing`、拼错词 `reccomended`）、`recall_memory` 缺 `speaker`/`maxResults` 与相邻上下文、`search_history` 截前 600 字且虚词计分是压制正确率的元凶；同时探索记忆提炼库和核实型提示词能否突破模型随机波动。 

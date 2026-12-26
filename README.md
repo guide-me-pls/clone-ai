@@ -175,14 +175,27 @@ touches `src/`, `apps/desktop/`, the package manifest, or the macOS build script
 reopen a running window to load the new build. Skip one rebuild with
 `CLONE_AI_SKIP_APP_BUILD=1 git push`.
 
-Composer attachments accept up to 20 files: images and videos (5 MB each), PDF and
-`.docx` files (10 MB each), and text documents such as `.md`, `.txt`, `.csv`, `.json`,
+Composer attachments accept up to 20 files: images and videos (5 MB each), binary
+documents (10 MB each), and text documents such as `.md`, `.txt`, `.csv`, `.json`,
 source and config files (50,000 characters each, 100,000 together). Pick them with the
-paperclip or drop them anywhere on the window. PDF and `.docx` text is extracted inside
-the turn; a scanned PDF needs OCR and is refused, a long document is truncated with a
-notice, and legacy `.doc` or other binary files are refused. A document reaches the
-model for that turn only; the turn ledger keeps its name and size, not its body, so a
-later question about it needs the file again.
+paperclip or drop them anywhere on the window. PDF, Word (`.docx`/`.doc`/`.docm`),
+Excel (`.xlsx`/`.xlsm`/`.xls`), PowerPoint (`.pptx`/`.pptm`/`.ppt`), OpenDocument
+(`.odt`/`.ods`/`.odp`), EPUB, RTF and EML are extracted inside the turn. Built-in
+readers preserve headings, tables, sheet names, formatted dates, slide notes and page
+markers; PDFs use layout extraction when Poppler is available, scanned PDFs fall back
+to the bundled macOS Vision helper, images can be OCR'd through Vision or Tesseract
+when read by the agent, and legacy `.xls`/`.ppt` use local LibreOffice when available.
+Long documents are truncated with a notice; unsupported formats or unavailable local
+engines are refused with the reason. A document reaches the model for that turn only;
+the turn ledger keeps its name and size, not its body, so a later question about it
+needs the file again.
+
+The composer microphone button uses native macOS speech input (`AVAudioEngine` +
+`SFSpeechRecognizer`). Click it to start, click again to stop, and Escape cancels;
+partial text appears at the caret without clearing the existing draft. The first use
+asks for microphone and speech-recognition permissions. If macOS has no on-device
+speech assets installed, the app notes that it is using the system speech service.
+Audio is not uploaded by Clone AI's Node/API layer.
 
 Clicking the red window button closes only the window; the local runtime keeps running.
 Click the Dock icon to show the window again. To stop the runtime, right-click the Dock
@@ -574,9 +587,8 @@ relationship automation, broad inbox access, and unconstrained proactive behavio
 The macOS app is the only product surface. Its conversation, settings and audit
 views cover every owner action:
 
-- **对话** — the sidebar lists conversations; the tasks each conversation
-  dispatched nest under it. The main conversation is the pinned first row, not a
-  second button. Type inside a conversation to continue it; "新请求" sends a
+- **对话** — the sidebar lists conversations by recency (Today / Earlier) with no
+  special main-conversation row; every conversation can be hidden. Type inside a conversation to continue it; "新请求" sends a
   fresh request through a router that decides whether to reuse a related
   conversation or start a new Main Agent, and says which it chose. A Main Agent
   can call `search_history` to recall another task's conversation, with each

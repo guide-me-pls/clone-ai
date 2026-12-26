@@ -11,6 +11,49 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-26 —— 输入框的原生 macOS 语音输入
+
+- **主张。** 输入框现在有麦克风按钮，背后是 macOS 壳里的 `AVAudioEngine` + `SFSpeechRecognizer`。它把 partial 转写实时插入开始录音时捕获的光标范围，提交 final 文本，在取消/错误时恢复原草稿，请求麦克风与语音识别权限并给出明确提示，在没有原生桥时隐藏按钮。不需要云端 API key，Clone AI 也不上传音频；当 macOS 缺少离线语音资源时，界面会说明正在使用系统语音服务。
+- **证据。** `node --experimental-strip-types --test test/voice-input.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts` **59/59 通过**（`/private/tmp/voice-input-ui-tests.log`），包括新的桥接/构建契约与 partial、final、取消、权限错误的 VM 状态机用例；`npm run typecheck` 退出码 0，`npm run lint:tests` **305 files clean**，`node --check apps/desktop/ui/app.js` 退出码 0，Swift 壳使用 `-framework Speech` 编译到 `/private/tmp/CloneAI-voice-check` 成功。边界说明：本轮未实际走麦克风权限与实时听写；本机 Speech 探测 `zh-CN`/`en-US` 可用但 `supportsOnDeviceRecognition=false`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-26--输入框的原生-macos-语音输入) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-26--输入框的原生-macos-语音输入)
+
+## 2026-12-25 —— 附件、提及与两条读取路径共用 PDF 之外的结构化文件解析
+
+- **主张。** Clone AI 现在有一套有界、格式感知的提取管线，供输入框附件、`@` 文件提及快照、主 Agent `read_file` 与 Worker `read_file` 共用。除原有 PDF/DOC/DOCX/XLSX/XLSM/PPTX 分支外，还能提取 DOCM、旧式 XLS/PPT（可选本机 LibreOffice）、ODT/ODS/ODP、EPUB、RTF 与 EML 的结构化文本；DOCX 保留标题/列表/表格/批注/脚注，XLSX 转换日期样式并保留无缓存公式，PPTX 保留表格与演讲者备注，PDF 有 Poppler 时使用版面提取并带页码标记，图片可用原生 Vision 助手或 Tesseract OCR。输入框选择器与提及快照接受扩展格式，同时保留原有 50,000/100,000 字符预算、截断标记、文档数据隔离框架与结构化助手不可用错误。
+- **证据。** 确定性聚焦 eval 从既有基线 **43/43 通过**（`/private/tmp/document-parser-before.log`）提升到加入新格式套件后的 **55/55 通过**（`/private/tmp/document-parser-after.log`）；更广聚焦集 **78/78**（`/private/tmp/document-parser-focused.log`），契约/UI 集 **54/54**（`/private/tmp/document-parser-contract.log`），回环 companion 集 **45/45**（`/private/tmp/document-parser-companion.log`）；`npm run typecheck` 退出码 0，`npm run lint:tests` **304 files clean**，`npm run gate` PASS（baseline 不变），Swift 助手编译通过且 `ocr-image` 退出码 0。真实本机冒烟通过：LibreOffice 生成的 `plain.docx`、`plain.odt`、`table.xlsx`、`table.ods`、`table.xls` 均正确提取，Poppler 渲染的 PDF PNG 经 Tesseract OCR 得到 `Hello from a PDF fixture.` / `Second line with Tom & Jerry.`。全量 `npm test` 为 2277/2281，四个失败均为既有无关脏工作区问题；所有解析器/companion 套件通过。**后续 16 夹具质量 benchmark 对比 Codex primary-runtime 技能栈：** Clone AI **77/77（100%）** vs Codex 技能栈基线 **71/77（92.2%）**（`benchmark/results/document-parsing-2026-12-25-final.json`）；13 个可提取文本的夹具双方均 **71/71**，Clone AI 输出 2,242 字符 vs 3,515（短 36%）。基线仅在扫描 PDF / 英文 PNG / 中文 PNG 三项失败，因为离线文本基线没有视觉模型；真实 Codex 视觉审查可通过模型调用查看这些文件。边界说明：本条验证确定性夹具与本地冒烟文件，不是 MinerU/MonkeyOCR 或真实模型回答质量对比。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-25--所有-agent-读取路径共用一套有界格式感知的文档解析管线) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-25--所有-agent-读取路径共用结构化文档解析)
+
+## 2026-12-24 —— 上下文窗口支持全局与按模型配置，默认取每个模型自己的最大窗口（85% 阈值严格按最大窗口算）
+
+- **主张。** 每个模型现在默认使用**自己的最大上下文窗口**（`maxOutputTokens` 默认由 `20,000` 改为 `0`，即 `effectiveWindow == contextWindow`，压缩触发点严格为 `round(maxWindow * 0.85)`），并像其他 Agent 产品一样支持所有者覆盖：`config.json` 中的 `contextWindow`（全局）、`modelContextWindows`（按模型 id）与可选 `ModelProfile.contextWindow`，或者直接在界面 **设置 → 上下文** 中修改（全局输入框、按模型表格展示检测最大窗口/生效窗口/85% 压缩点、一键恢复模型最大窗口）。配置持久化后下一轮立即生效，无需重启。在当前 Magpie 最大窗口下，未配置时压缩阈值分别为：`MiniMax-M4`（1,000,000）**850,000**、`kimi-k3.2-flash`（1,048,576）**891,290**、`gpt-6.3-astra`（922,000）**783,700**；设置覆盖后跳过 `/v1/models` 查询。
+- **证据。** 契约测试（`test/context-window.test.ts`、`test/context-accounting.test.ts`、`test/conversation-sidebar-and-compaction.test.ts`、`test/model-routing.test.ts`）实现前为 **32 通过 / 10 失败（退出码 1）**（`/private/tmp/clone-ctx-config-before.log`），实现后全绿；加上 `companion-config-api` 与 `magpie-gateway` 的后端套件 **73/73 通过**，`audit-ctx-1` 调整夹具后 1/1 通过。`npm run typecheck` 退出码 0，`npm run lint:tests` 303 个文件 clean，`npm run gate` PASS（baseline 不变），真实 Chrome `npm run browser:e2e` **21/21 通过（退出码 0）**（含上下文设置页亮暗主题无障碍与对比度）。隔离无头 Chrome 表单实测脚本（`node --experimental-strip-types /private/tmp/verify-context-window-ui.mjs`，退出码 0）验证了按模型保存、输入时实时预览、全局 `256,000` + 单模型 `400,000` 混合配置落盘到 `config.json`，以及一键重置回模型最大窗口（截图 `context-window-settings.png`）。边界说明：本条验证配置与阈值接线，未运行 `npm run bench:long` 测模型长上下文准确率。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--上下文窗口可配置全局与按模型每个模型默认使用自己的最大上下文窗口) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--上下文窗口可配置全局与按模型默认取每个模型自己的最大窗口)
+
+## 2026-12-24 —— 取消“主对话”专属行，自动压缩改为模型真实窗口的 85%（修复 1M 窗口模型仅在 8.64% 就被压缩）
+
+- **主张。** （1）所有对话在侧栏和顶栏都作为普通对话展示：不再固定置顶 `主对话`、不再显示固定 `"主对话"` 名称，包括 `main-agent-conversation` 在内的所有对话均使用首个请求作标题并带普通隐藏（`×`）按钮，也不再豁免 40 条根会话上限（旧台账/旧 Pi 历史与缺省 conversationId 的服务端归属保持不变，隐藏后仍可在 设置 → 审计与轨迹 恢复）。（2）自动压缩在**模型上下文窗口的 85%** 触发（`reserveFraction = 0.15`、`extraReserve = 0`；`maxOutputTokens` 默认 `0`，后续已支持全局与按模型配置——见上一条），且生产回合优先取配置的窗口、否则从端点 `GET /v1/models` 解析模型窗口（按端点+模型缓存，支持 `CLONE_AI_CONTEXT_WINDOW` 与显式 `contextWindow` 覆盖、1.5 秒超时及 128k 兜底），不再一律按 128k 计算。在所有者实测 1,000,000 token 窗口的 `MiniMax-M4` 上、默认不配置时，压缩触发点从 **86,400** token（仅占真实窗口的 **8.64%**）提升到 **850,000** token（最大窗口的 **85%**）。
+- **证据。** 核心契约 eval（`node --experimental-strip-types --test --test-reporter=spec test/context-window.test.ts test/context-accounting.test.ts test/regression/audit-ctx-1.test.ts test/conversation-sidebar-and-compaction.test.ts`）实现前为 **18 通过 / 7 失败（退出码 1）**（`/private/tmp/clone-eval-before.log`；变更前实测 200k 窗口 `compactAt` 144,000 vs 153,000、92k 窗口 57,600 vs 61,200、1M 窗口公式 784,000 / 生产默认 86,400 vs 833,000、上限保留 41 vs 40 行、从不请求 `/v1/models`），实现后全部通过；扩展专项套件 **176/176 通过**；全量 `npm test` **2256/2256 通过（退出码 0）**（`/private/tmp/clone-full-after3.log`），`npm run typecheck` 退出码 0，`npm run lint:tests` 301 个文件 clean，`npm run gate` PASS（baseline 不变），真实浏览器 `npm run browser:e2e` **21/21 通过（退出码 0）**，含亮暗主题 WCAG 对比度检查（`/private/tmp/clone-browser-check-no-main2/report.json`）。实测本机网关 `/v1/models` 返回 `context_window: 1000000`，`resolveMainAgentContextLevels` 实测返回 `compactAt: 833000`。边界说明：本条验证的是阈值与呈现契约收益，**未运行付费 `npm run bench:long`，不声称模型长上下文任务准确率提升**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--取消主对话特殊区分按模型真实窗口的-85-自动压缩) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--取消主对话特殊区分按模型真实窗口的-85-自动压缩)
+
+## 2026-12-24 —— 跨项目验收检查、测试子进程安全边界、内环红绿自检与自反馈修复通道（全部由修复通道自举产出）
+
+- **主张。** 由 Clone AI 自身 `runRepairLane` 端到端产出的非保护修复，在不改无沙箱写入的前提下消除了真实项目上的多项结构性 harness 故障：（1）`Approved check` 不再只对写死在 `agent-exec.json` 里的单一仓库生效——在全局目录指向 A 仓库时，B 项目的 `installedSandboxCheckNames` 从 **0 提升到 `['test']`** 且 `runApprovedCheck` 对 A、B 两个项目各自跑通、不互相覆盖所有者全局目录；（2）运行测试不再被误判为修改测试（`Approved check` 下 `run_tests` 跑既有测试从 **2ms 误拒变为实际执行退出码 0**，而 `edit_file` 改既有测试仍严格拒绝），工具拒绝原因通过 `progress` 事件落 Journal，`NativeAgentWorker` 声明 `retrySafeAfterInterruption: true` 让 `maxAttempts` 和孤儿恢复真正可用；（3）`run_tests` 超时杀死整个进程组并隔离外部 HTTP(S) 代理（仅放行回环），杜绝测试后台孙进程反复重连内网 MinIO；（4）`verify_reproduction` 在 Worker 执行内环提供独立红→绿回放自检；（5）`runRepairLane` 二阶段在回归仍红、全量测试或类型检查失败时携带报错反馈重试（实测触发重试并成功，此前直接终止）；并修复了 macOS `realpath`（`/var` vs `/private/var`）不一致导致反事实回放漏掉 100% 写入记录的问题。
+- **证据。** 完整命令、参数、lane commit 与 Benchmark run 块见 [执行日志](../engineering/optimizations.zh-CN.md#2026-12-24--修复通道自举产出的生产化架构加固执行门控内环回放跨项目验收回放保真lane-重试只读预算)。
+  - 确定性契约测试前后对比：变更前在 `.probe/` 隔离运行契约测试 **11/11 因 AssertionError 变红**；合入各 lane 补丁后**全部通过**（`cross-workspace-check-catalog`、`native-worker-test-gate`、`run-tests-subprocess-boundary`、`verifier-replay-realpath-and-readonly`、`repair-lane-gate-feedback-retry`、`owner-check-named-only`、`pre-first-write-read-budget` 等 lane 回归测试全绿）。
+  - 合并后全量验证：`npm test` **2250/2250 通过**（基线 2235/2235，新增均为 lane 产出的回归测试），`npm run typecheck` 退出码 0，`npm run gate` PASS（基线未变），`npm run lint:tests` 299 个文件 clean，`test/regression/*.test.ts` **73/73 通过**。
+  - 边界诚实声明：真实 Bug 自动误报 `completed` 保持 **0/5**；**`effort: low` 下业务修复率仍为 3/5（未变化，本条目不把业务修复率计为收益）**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--修复通道自举产出的生产化架构加固执行门控内环回放跨项目验收回放保真lane-重试只读预算)
+
+## 2026-12-24 —— 缺陷交付假完成（自报完成但业务未修对）从 2/5 降为 0/5（默认转人工复核，业务修复率未变）
+
+- **主张。** 在不做沙箱、不改保护裁判文件的前提下，通过修复中文 Bug 路由识别、用修复通道修复自举泄漏与模型超时挂死、引入新建复现测试红→绿反事实回放以及“无用户指定独立测试时默认进入 `waiting_review`”门禁，将真实公司 Bug 重放中的**自动误报 `completed`** 从 **2/5（40%）降为 0/5（0%）**。同时明确：**这不是模型修 Bug 能力的提升**——业务修复率实测为 **3/5 → 3/5（未变）**，3 个已修对的交付现在也需所有者核对 Diff 后一键「接受」（若用户在请求中显式写明 `Approved check: ...` 或要求测试通过，则通过红→绿回放后可直接 `completed`）。
+- **证据。** 命令与完整 Benchmark run 参数见 [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--缺陷修复反事实红绿核验中文-bug-路由与通道超时治理含真实公司-bug-重放)。本地 `doc_translate` 5 个真实历史缺陷 commit（`tdms-readonly`、`amm-index`、`aipc-prompt`、`airbus-title`、`nrc-status`），模型 `deepseek-v4.1-flash`（`low`），单次采样：
+  - 基线（`2cef1ca`）：业务修复 3/5，系统自报 `completed` 5/5，假完成 2/5（结果文件 `.automation/product-recovery-eval/company-bugs-round1.json`）。
+  - 第 5 轮干净运行旧策略：业务修复 3/5，系统自报 `completed` 5/5，5 个模型自建测试全部通过红→绿，但其中 2 个隐藏测试仍未全过（说明自评测试覆盖不全业务边界）。
+  - 最终策略离线重放（命令 `node --experimental-strip-types /tmp/replay-final-verifier.mjs`，pytest 在 `HTTP_PROXY=http://127.0.0.1:9` 断网代理下运行）：5 个 Run 全部进入 `waiting_review`，假完成 **0/5**；结果文件 `.automation/product-recovery-eval/company-bugs-final-policy-replay.json`。确定性路由改善：`declaredSourceWorkspaces` **0/5 → 5/5**，`isSourceEditRequest` **3/5 → 5/5**。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--缺陷交付默认进入人工复核waitingreview消除自评测试假绿) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--缺陷修复反事实红绿核验中文-bug-路由与通道超时治理含真实公司-bug-重放)
+
+
 ## 2026-12-24 —— `search_history` 命中居中摘录与 `recall_memory` 可选精确检索控制（确定性工具契约收益）
 
 - **主张。** 在 `00419d9` 上修复三个确定性的搜索工具缺陷，且不改变默认推送摘要和全局检索精度：① `search_history` 不再丢失第 600 字之后的答案——此前当长回复末尾才有答案（如 `"Keychron Q1 Pro"`）时返回的摘录里一个命中词都没有，现在围绕命中词居中开窗完整返回目标句；② `search_history` 不再让只含虚词的回合压过主题词——查询 `"the and marathon"` 现在把含变形词 `"marathons"` 的回合排在只含 `"the and"` 的新回合前面；③ 显式 `recall_memory` 新增说话人过滤（`speaker`）、最多 24 条（`maxResults`）以及可选词形与拼写纠错（`favorite`↔`favourite`、`develop`↔`developing`、库内 0 命中的拼错词 `reccomended`→`recommended`），且默认底层 `recall` 关闭扩展不受影响——4/4 契约测试在 `00419d9` 上全挂、改后全过。LongMemEval 零模型上下文命中率保持 **95.5%**（与 R4 完全一致），全量 `npm test` **2,165/2,165** 通过。

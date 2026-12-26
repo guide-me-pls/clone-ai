@@ -6,6 +6,385 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-26 — Native macOS voice input in the composer
+
+**Decision.** Add a microphone button to the composer and implement speech
+input in the macOS shell with `AVAudioEngine` plus `SFSpeechRecognizer`
+(`SFSpeechAudioBufferRecognitionRequest`), exposed to the page through a
+`cloneVoice` `WKScriptMessageHandler` bridge. The bridge supports start, stop
+and cancel; native events carry `starting` / `listening` / `processing` /
+`idle`, partial and final transcripts, and typed error codes. The page inserts
+partial text at the captured caret range, preserves existing draft text,
+restores the original draft on cancel, and hides the button when the native
+bridge is absent (browser preview). The app bundle declares
+`NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` and
+requests both permissions on first use; denied/unavailable states produce a
+clear notice. Audio is never uploaded by Node or a Clone AI API. When the
+system recognizer reports `supportsOnDeviceRecognition == true`, the request
+requires on-device recognition; otherwise macOS may use its system speech
+service.
+
+**Alternatives rejected.** (a) Web Speech API in WKWebView: availability and
+permission behavior vary by WebKit/macOS version and cannot be relied on in the
+packaged app. (b) Cloud Whisper/API transcription: adds an API key, network
+dependency, latency and sends owner audio off-device. (c) Bundling
+`whisper.cpp` plus a model: no Whisper binary/model is installed and a large
+model download would turn a small input feature into a deployment problem.
+(d) Simulating macOS keyboard dictation: fragile, inaccessible and unable to
+give clean partial/final events. (e) Browser `getUserMedia` recording sent to
+Node: duplicates the native media permission path and adds a server upload
+surface.
+
+**Evidence.** `rg` finds no existing microphone/audio/voice-input code in
+`src/`, `apps/`, or `test/`. A local Speech probe reports available locales
+`zh-CN`, `zh-HK`, `zh-TW` and `en-US`, but `supportsOnDeviceRecognition=false`
+for `zh-CN` and `en-US` ("No Assistant asset for language ..."), so this Mac
+needs either the system speech service or a future offline model. The macOS
+shell already uses `AVFoundation` for video frames and a `WKScriptMessageHandler`
+bridge for clipboard/file operations, so the voice bridge follows the existing
+pattern. The expected UX is an assumption until manual microphone permission
+and dictation checks pass.
+
+**What it costs.** A second permission prompt (microphone + speech
+recognition), a new Swift source file and build framework (`Speech`), and a
+possible system-service dependency on Macs without on-device assets. Partial
+results can revise earlier words; the UI must replace the captured range
+instead of appending every partial. Background noise and accents can reduce
+accuracy.
+
+**Reversal condition.** If strict on-device transcription is required, reject
+when `supportsOnDeviceRecognition` is false and add an optional local Whisper
+backend with a measured model/latency budget; if WebKit ships a stable
+on-device speech API with equivalent permission/partial-result behavior,
+replace the native bridge; if owners prefer push-to-talk or hold-to-talk,
+change only the button interaction while keeping the native event contract.
+
+## 2026-12-25 — One bounded, format-aware document parser for every agent read path
+
+**Decision.** Replace the PDF/Office extension branches with one shared,
+format-aware extraction pipeline used by composer attachments, `@` mention
+snapshots, Main Agent `read_file`, and Worker `read_file`. The pipeline:
+1. Sniffs the container signature and, for ZIP-based containers, inspects the
+   package manifest; an extension alone is never proof of format.
+2. Produces structure-aware text rather than raw XML/bytes: page, slide and
+   sheet markers; DOCX headings/lists/tables/comments; XLSX sheet names,
+   formulas and formatted dates; PPTX tables and speaker notes; ODT/ODS/ODP,
+   EPUB, RTF, EML, and legacy Office through bounded converters when present.
+3. Uses local OCR for image-only PDFs and image files: the existing macOS
+   Vision helper when available, otherwise a detected `tesseract` binary.
+4. Uses optional local tools only as adapters (`pdftotext -layout`, LibreOffice
+   headless with an isolated profile, Tesseract) with no shell, no network,
+   hard timeouts/output caps and a 0700 temporary directory cleaned on exit.
+   Pure-Node readers remain the default for OOXML/ODF/EPUB/RTF/EML so a daemon
+   without Office still extracts the common formats.
+5. Keeps the existing per-document 50,000 / total 100,000 character budget,
+   explicit truncation marker, data-only prompt framing, and clear
+   `document-helper-unavailable` errors when a required local engine is absent.
+
+**Alternatives rejected.** (a) Making MinerU, MonkeyOCRv2 or RAGFlow mandatory:
+they add large model/runtime downloads, GPU assumptions and deployment failure
+modes to a local-first desktop agent, and are not installed on this machine.
+(b) Adding more extension checks around the existing XML strip: it loses
+reading order, headings, tables, formulas, dates, notes and scanned content,
+and cannot handle legacy/ODF/EPUB/email containers. (c) Sending files to a cloud
+parser: owner documents would leave the device. (d) Running arbitrary
+converters through a shell: temp-file leakage, injection and unbounded CPU are
+unacceptable. (e) Relying only on LibreOffice: the packaged app does not ship
+it, so built-in readers are still required.
+
+**Evidence.** Baseline `test/document-extract.test.ts`,
+`test/attachments.test.ts`, `test/main-agent-read-file.test.ts` and the two
+workbook regressions pass 43/43, but `src/main-agent/document-extract.ts`
+only routes PDF/DOC/DOCX/XLSX/XLSM/PPTX, `parseAttachments` accepts only
+PDF/DOC/DOCX binary payloads, PDF text is joined in content-stream order, and
+images/mentions cannot be OCR'd. The local machine has LibreOffice 26.8.1,
+Poppler 26.11, Tesseract (eng/osd) and the Vision helper source, so adapters
+can be exercised without downloads. The expected quality gain is stated as an
+assumption until the new fixture eval runs.
+
+**What it costs.** More format adapters and tests; some formats depend on
+optional local binaries and report a precise unavailability message rather
+than silently returning raw bytes; structured extraction can still miss
+complex multi-column layouts or embedded media. OCR is CPU-bound and remains
+bounded by page/time/character limits.
+
+**Reversal condition.** If fixture or owner runs show wrong cells, formulas,
+dates or reading order, narrow or fix that format adapter rather than
+presenting misleading text; if a vetted high-quality parser (for example a
+bundled MinerU/MonkeyOCR backend) becomes available offline, place it behind
+this registry and compare on the same fixtures. If optional converters cannot
+run safely or reliably, keep only built-in readers and return an explicit
+unsupported-format error. Remove image OCR only if the owner confirms images
+are handled solely by the vision model and no read-path OCR is wanted.
+
+## 2026-12-24 — Configurable context window (global and per-model) defaulting to each model's max window
+
+**Decision.**
+1. *Default to each model's own maximum context window.* In `contextLevels`,
+   default `maxOutputTokens` becomes `0` (an explicit positive value still
+   reserves output tokens) and `effectiveWindow` equals `contextWindow` unless
+   `maxOutputTokens` is explicitly passed. Auto-compaction therefore triggers
+   at `round(window * 0.85)` of the model's maximum context window.
+   `resolveMainAgentContextLevels` default discovery reads the endpoint's
+   `/v1/models` maximum (`context_length` / `context_window` /
+   `max_input_tokens`) and no longer subtracts gateway `max_output_tokens`
+   (gateways like Magpie can report `max_output_tokens == context_window` for
+   models such as `kimi-k3.2-flash`, which would otherwise collapse the
+   effective window). Only when no configured window and no gateway window is
+   available does it fall back to `128_000`.
+2. *Configurable global and per-model context windows.*
+   - `CloneConfig.contextWindow?: number` (tokens, 0 or omitted = auto per-model
+     maximum; positive integer `1024`–`10_000_000` sets a global default).
+   - `CloneConfig.modelContextWindows?: Record<string, number>` (model id →
+     context window tokens; positive integer `1024`–`10_000_000`, `0` or
+     omitted entry means auto maximum for that model).
+   - `ModelProfile.contextWindow?: number` is also accepted, validated and
+     normalized (optional, never required, so omitting it never strips fields).
+   - Resolution precedence per turn (for the resolved `endpoint.model` and
+     `endpoint.profileId`): explicit `options.contextWindow` >
+     `CLONE_AI_CONTEXT_WINDOW` env var > per-model override in
+     `modelContextWindows[endpoint.model]` > matching profile's
+     `contextWindow` (`profileId` or model match) > global
+     `config.contextWindow` > gateway `/v1/models` maximum > `128_000`.
+     Persisted `config.json` is read fresh each turn (no restart needed).
+   - `PATCH /api/config` accepts `contextWindow` (`number`, `null`, or `0` to
+     clear) and `modelContextWindows` (`Record<string, number>`; an entry set
+     to `0` is removed; `{}` clears all). Rejects non-finite, negative, or
+     out-of-range values with HTTP 400. `publicConfig` exposes both without
+     touching credentials.
+3. *UI in 设置 → 上下文 plus a hint in 设置 → Agent.*
+   In `设置 → 上下文` (`#settings-panel-context`), above `#context-overview`,
+   add a context-window card: shows the current default model, its detected
+   maximum window and 85% compact threshold; an input `#context-window-global`
+   + save button for the global default (empty / 0 = use each model's maximum);
+   and a per-model table (`#context-window-models`) listing gateway models
+   with each model's detected max window, an input per model for an override,
+   and a "全部恢复模型最大窗口" reset button. `设置 → Agent` gateway card
+   displays the selected model's effective context window and a shortcut
+   button to open `设置 → 上下文`.
+
+**Evidence.** Owner's follow-up request after the first 85% change: "类似别的agent产品可以配置上下文窗口，每个模型默认他们最大的上下文窗口吧".
+Live Magpie `/v1/models` inspection showed models have distinct maximums
+(`MiniMax-M4` 1,000,000; `kimi-k3.2-flash` 1,048,576 with
+`max_output_tokens` also reported as 1,048,576; `gpt-6.3-astra` 922,000; Gemini
+1,048,576 with `max_output_tokens` 65,536). Keeping the 20k output reserve
+meant a 1M model compacted at 833,000 rather than 85% of its 1,000,000 maximum
+(850,000). Existing `CloneConfig` patterns (`maxConcurrentWorkers` 0 = auto,
+`modelProfiles` per-model fields validated in `validateModelProfiles`) are the
+established config precedent. Stored as contracts/wiring tests in `test/`.
+
+**Alternatives rejected.** (a) Keep subtracting 20k (or `max_output_tokens`)
+by default — rejected because the owner asked for each model's maximum window
+by default, and Magpie's `max_output_tokens` metadata is unreliable for that
+purpose (equals full window on Kimi). (b) Only allow per-profile editing via
+`modelProfiles` — rejected because the owner uses the single Magpie default
+model (`modelProfiles` is empty in live `~/.clone/config.json`), which would
+leave no editable UI field for their active model unless a separate per-model
+map exists. (c) Hardcode a built-in model-window table — rejected because
+model catalogs change through Magpie profiles; `/v1/models` plus owner
+override stays truthful for custom gateways.
+
+**Reversal condition.** Switch default `maxOutputTokens` back to a positive
+reserve (e.g. 16k–32k) if `npm run bench:long` or owner runs show provider
+`context_length_exceeded` errors caused by output generation exceeding the
+remaining 15% headroom above 85%. Remove per-profile `contextWindow` if
+concurrent client updates to `modelProfiles` repeatedly drop it in real use
+(then keep only `contextWindow` + `modelContextWindows`).
+
+## 2026-12-24 — Budget-capped unattended autonomy with a prominent home switch and self-tripping shutoff
+
+**Decision.** Add opt-in **Unattended Autonomy** (`src/autonomy/`, non-protected) controlled by a prominent full-width switch banner on the home page (`apps/desktop/ui/index.html` top area directly below `.topbar`, plus a self-contained module appended to the end of `apps/desktop/ui/app.js` and styles in `apps/desktop/ui/workbench.css` — all non-protected files, appended without touching parallel-session code).
+
+1. **Default posture protects the owner's wallet.** `enabled` defaults to **`false`** (unattended is OFF until explicitly turned on by the owner). High-token-cost features default OFF even when unattended is on: `autoAcceptReview: false` (owner still clicks accept/reject on diffs unless explicitly opted in) and `autoRepairFailures: false` (no background repair-lane runs unless explicitly opted in). `autoApproveReversible: true` applies **only while unattended is enabled** and **only to steps with `risk === "reversible_write"`** (local reversible edits); `external_side_effect` and `irreversible` steps are **never** auto-approved and always wait for the human.
+2. **Three hard budget ceilings over a rolling window** (`windowHours`, default 24h, minimum 1h): `maxTokensPerWindow` (default **5,000,000** tokens), `maxCostUsdPerWindow` (default **$5.00**), and `maxRunsPerWindow` (default **50** runs started via unattended automation in the window). At **≥80%** usage of any ceiling the banner shows an amber warning and adaptive reasoning escalation is paused. At **100%** of any ceiling the controller **immediately and atomically persists `enabled: false`** with `budget.tripped: true` and a localized `autoDisabledReason` (why + how much was used), cancels currently running unattended-triggered runs, refuses further unattended model calls via the in-worker circuit breaker, journals the trip for audit, and **never re-enables itself automatically**. Only the owner clicking re-enable (or `PATCH {enabled:true}`) clears `tripped` and starts a fresh budget window (`windowStartedAt = now`).
+3. **Real-time token metering closes the in-flight blind spot.** Previously `usage.recorded` for a native Worker was only written by `src/core/runtime.ts` when the entire Worker stream ended (`completed`/`failed`), so a Worker burning millions of tokens in 100 loops never appeared in the budget until it finished. Now every model round inside `NativeAgentWorker` (`loop.ts` `model_call_completed` event) records `(inputTokens, outputTokens, cachedInputTokens)` into `src/autonomy/live-meter.ts` (`<home>/autonomy-meter.json` + append journal `<home>/autonomy-usage.jsonl` for exact dedupe by `callKey = sessionId:round`), so both the live controller and the worker circuit breaker see real-time spend within milliseconds. Final journal `usage.recorded` totals for main-agent/planner/workers are also read for cross-process reconciliation, deduplicating worker calls already counted in the live meter by tracking live-meter session/round coverage.
+4. **In-worker model-call circuit breaker.** Wrapping the model client inside `NativeAgentWorker` (non-protected file), before invoking the provider client (`complete`) on any worker execution when `dataDirectory` has an active tripped autonomy budget (or `autonomyUnattended` assignment flag is set and budget tripped), refuse immediately with an error whose name/message is non-retryable (`isRetryableModelError` returns false — do not include "timeout"/"429"/"500" strings; use plain `"Autonomy budget exceeded: unattended mode auto-disabled (<reason>)"` — note `isRetryableModelError` regex only matches 408/409/429/5xx/timeout/ECONNRESET so plain text is non-retryable) so `completeWithRetry` does NOT retry and burn tokens, and the Worker emits `failed` with `category: "budget_exceeded"`, `signature: "autonomy-budget-exceeded"`. All worker model calls also check `autonomy-meter` cumulative window tokens against the configured cap before issuing a network request to the model (cached for 2 seconds to avoid disk thrash, refreshed on each `model_call_completed` local increment).
+5. **Adaptive effort escalation (budget-gated).** When unattended is enabled AND budget usage is <80% AND `adaptiveEscalation` is true, a Worker that is stuck after reproduction (≥2 failing `verify_reproduction` runs since last source edit, OR ≥90 seconds elapsed since reproduction test turned red without any non-test source edit) upgrades `OpenAiCompatibleClient` `reasoningEffort` to `"high"` for subsequent model calls in that session (`shouldEscalateEffort` hook) instead of spinning at `low`. When budget ≥80% or unattended is off, effort is never auto-escalated.
+6. **Zero edits to protected daemon files.** `src/companion-server.ts`, `src/application/run-queue.ts` and `src/core/runtime.ts` stay byte-identical. Non-protected `src/desktop-sidecar.ts` uses a new non-protected `src/desktop/sidecar-server.ts` (`startDesktopSidecarServer`) that starts the inner `startCompanionServer` on a private loopback port and fronts it with an outer loopback HTTP proxy that serves `/api/autonomy` (`GET` status, `PATCH` config, `POST /api/autonomy/disable`, `POST /api/autonomy/reset-window`) authenticated with the exact same `authorizeCompanionRequest` bearer + Host/Origin check (`listenPort` set to outer port, `Origin` rewritten when proxying to inner so inner `originIsLoopback` accepts loopback origins with the inner port). The outer proxy publishes its URL via `persistCompanionEndpoint` so local bridges and desktop windows use the proxy URL (transparently forwarding every other route including SSE `/api/main-agent/stream` with streaming pipes and `X-Accel-Buffering: no` passthrough). On close, controller stops first, then inner `companion.close()` runs.
+7. **Other launchers (`startCompanionServer` called directly, e.g. tests or server scripts):** `/api/autonomy` may return 404 there; the home banner handles 404 by hiding itself cleanly (`hidden = true`) so existing `npm run browser:e2e` and companion tests are completely unaffected.
+
+**Evidence.** Owner explicitly requested: "无人值守，可能会导致用户的token费用暴增，可以给个开关，自动关闭，在比较显眼的主页". Verified in `src/core/runtime.ts:2093` that worker `usage.recorded` is only emitted at stream completion, and `src/workers/openai-compatible-client.ts:191` (`parseUsage`) extracts token counts only (no `costUsd` from OpenAI-compatible gateway) while Magpie `/v1/models` exposes exact per-token `pricing` (`prompt`, `completion`, `input_cache_read`) for most models and omits it for some (e.g., kimi-k3.2-flash) — so pricing-aware USD estimation + token-count hard caps are both necessary. Contract tests `test/autonomy-budget-guard.test.ts` and `test/autonomy-http-and-worker-guard.test.ts` fail before implementation (modules/routes absent).
+
+**Alternatives rejected.** (a) Rely only on journal `usage.recorded` costUsd (proven absent on OpenAI-compatible worker events and only written at end of run — cannot stop an in-flight runaway worker). (b) Edit protected `src/companion-server.ts` / `run-queue.ts` / `runtime.ts` to add routes and loops (violates protected-path policy; sidecar proxy achieves the exact same UX with zero protected-file edits). (c) Default unattended ON (dangerous wallet surprise). (d) Auto-approve external/irreversible steps in unattended mode (safety boundary stays intact).
+
+**Reversal condition.** If meter file I/O adds >50 ms per model round or corrupts under concurrent workers, move live aggregation to SQLite (`node:sqlite` WAL mode, non-protected file) while keeping the same public API; lower default token ceiling if owners regularly trip on single legitimate multi-module tasks.
+## 2026-12-24 — No special main conversation; auto-compact at 85% of the model's resolved window
+
+**Decision.**
+1. *One kind of conversation in the sidebar and chrome.* Remove the special
+   "main conversation" presentation: `renderSessions` sorts all
+   `kind === "conversation"` rows by recency into the existing Today / Earlier
+   groups without extracting `MAIN_CONVERSATION_ID` into a pinned first block.
+   `sessionMarkup` gives every conversation its first-request title and the
+   normal hide (`×`) control (including `main-agent-conversation`, which the
+   server already supports hiding and restoring from 设置 → 审计与轨迹).
+   Remove the `主对话` / `Main conversation` kind label in the top bar and
+   parent label, the special `来自主对话` label, the special-case refusal to
+   hide it, the `audit.js` `"主对话"` labels, and `capSessionRows`'s pin that
+   exempted `main-agent-conversation` from the 40-root cap. Server-side
+   compatibility IDs (`main-agent-conversation` for legacy turns without a
+   `conversationId`, pre-ledger Pi session files, explicit API calls without a
+   `conversationId`) stay unchanged so stored history remains readable — the
+   legacy thread is simply one ordinary conversation row titled by its first
+   request. Forking uses one uniform rule for every id: `forkConversation`
+   refuses a `newConversationId` that already has ledger rows (replacing the
+   old hardcoded `MAIN_AGENT_DEFAULT_CONVERSATION_ID` check).
+2. *Auto-compact at 85% and measure against the model's real window.*
+   Change `contextLevels` defaults to `reserveFraction = 0.15` and
+   `extraReserve = 0` so `compactAt = max(1, round(effectiveWindow * 0.85))`
+   (where `effectiveWindow = contextWindow - min(maxOutputTokens ?? 20_000, contextWindow)`;
+   passing `maxOutputTokens: 0` gives literally 85% of the raw window).
+   Also stop silently compacting production turns against a hardcoded
+   128,000-token assumption: when `options.contextWindow` is omitted,
+   `runNativeMainAgentTurn` resolves the selected model's window from the
+   endpoint's OpenAI-compatible `GET /v1/models` (`context_length`,
+   `context_window`, or `max_input_tokens`, plus `max_output_tokens` when
+   reported below the 20k default reserve), cached per `baseUrl` in-process
+   and overridable with `CLONE_AI_CONTEXT_WINDOW`. Lookup is best-effort with
+   a short timeout (1.5 s) and falls back to 128,000 so an unreachable
+   `/v1/models` never blocks a turn or issues chat to `/v1/models`.
+
+**Evidence.** Owner screenshot (2026-12-24) highlighting the separate
+`主对话` pinned row above `更早`, and request "没有这些主对话之分，改一下自动压缩变成85%的token自动压缩".
+Live inspection of the owner's Magpie gateway `GET http://127.0.0.1:3425/v1/models`
+returned `context_length`/`context_window` = **1,000,000** for the owner's
+active `my-provider/minimax/MiniMax-M4` (and 922,000–1,048,576 for the other 7
+models), yet `src/application/run-main-query.ts` and all product callers pass
+no `contextWindow`, so `native-runtime.ts:754` used `128_000` and
+`contextLevels` produced `compactAt = min(floor(108_000*0.8), 108_000-13_000) = 86_400`.
+Production therefore compacted at **8.64% of the real 1M window** instead of
+85% (effective target for 1M: `round(980_000 * 0.85) = 833_000`). Sidebar
+special-casing is directly visible in `app.js:1116-1200`, `app.js:6166-6167`,
+and `companion-server.ts:4472-4482`. Contracts and wiring live in `test/` per
+AGENTS.md rule 2 (no deterministic routing/verdict/policy rule changes, so no
+`benchmark/gate` fixture applies).
+
+**Alternatives rejected.** (a) Keep `main-agent-conversation` internally
+special but rename its label — rejected because pinned position, missing hide
+button, row-cap exemption and topbar badge are the visible "main vs other"
+distinction the owner rejected. (b) Drop or merge legacy
+`main-agent-conversation` rows on migration — rejected because deleting or
+re-keying stored turn rows would lose or corrupt existing history. (c) Only
+change `0.2` to `0.15` while keeping the 128k default — rejected because on a
+1M-token model that still compacts at ~91,800 tokens (~9.2%), which is not 85%
+of the tokens the model actually has. (d) Block compaction or the turn when
+`/v1/models` is slow or unreachable — rejected because compaction budget
+discovery must never break model turns.
+
+**Reversal condition.** Revert threshold defaults if paired long-context
+benchmarks (`npm run bench:long`) show context-overflow rejections or failed
+task completion above the pre-change baseline on >=20% of seeds. Remove the
+`/v1/models` lookup if it adds >50 ms p95 overhead per uncached turn or causes
+wrong-window compaction on a gateway whose `/v1/models` reports an inaccurate
+window (then supply explicit `contextWindow` from `ModelProfile` instead).
+Restore a pinned original-thread row only if the owner asks for a fixed
+shortcut back to pre-ledger history.
+
+## 2026-12-24 — Stop and deliver immediately once in-loop red-green replay and named checks are green
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/workers/native-agent-worker.ts` (plus its own new `test/regression/` case). Track `verifiedGreenOnce` in `NativeAgentWorker.execute`: set it to `true` when `verify_reproduction` returns `allGreen === true` (`isError !== true`), and reset it to `false` on any subsequent source write (`write_file`/`edit_file` that modifies non-test production code — reuse the existing `sourceWrite` callback or track non-test writes so changing a test after green also requires re-verification; simplest consistent rule: reset on ANY successful `write_file`/`edit_file` write, matching how `passingChecks.clear()` already works). Once `verifiedGreenOnce` is `true`:
+(1) In `beforeFinish` (the finish prompt callback in `loop.ts` options), when `verifiedGreenOnce` is true and `sourceWriteOccurred` is true and all `passingChecks` cover `checks.names` (`checks === undefined || checks.names.every(n => passingChecks.has(n))` — note `verify_reproduction` already ran `checks.run` for all names, so also add all `checks.names` to `passingChecks` inside `verify_reproduction` when `checksOk` is true so `passingChecks` reflects verified green!), return a concise completion instruction: `"Verified green: red-to-green replay and all named checks passed on the current source. Do not make any further edits or exploration. Reply now with a concise summary of changed files and checks, with no tool calls."` (allow up to 2 such nudges, distinct from existing `sourceCheckCorrectionRequested` once-flag so `pendingChecks` correction can still run first if needed — better: check `verifiedGreenOnce` inside the existing `beforeFinish` block only when `pendingChecks.length === 0`, before `sourceReviewRequested`, and do not gate it on the `input.step.reviewSourceChange !== true` early return at the bottom!).
+(2) If the model still calls tools on consecutive turns after `verifiedGreenOnce` became true without producing a final text answer (`result.terminalReason === "max_turns"` or `"no_progress"` while `verifiedGreenOnce` is still `true` — i.e. it kept calling tools after green and never invalidated green by writing again), treat the step as `completed` by the Worker (`verifiedDelivery` computed with `verifiedGreenOnce` OR existing `verifiedDelivery` — specifically, include `verifiedGreenOnce` in the `verifiedDelivery` boolean condition used for `verifiedDelivery && answerMissing` and `repeatedAfterVerified` at lines ~965-995 so existing loop outcomes are cleanly handled) — **the independent Kernel `Verifier` (`BugDeliveryVerifier` + `Approved check` + replay) still runs afterwards and is the final authority**, so premature completion can never produce a false `completed` without passing Kernel verification.
+
+**Evidence.** Round 7 high-effort diagnostic probe on real company bug `aipc-prompt` (`/private/tmp/clone-company-runs-r7-high/2026-12-24T05-11-46/aipc-prompt/home/journal.sqlite3`): timeline shows `05:16:34 verify_reproduction err=False` (**green on all checks and red-green replay**), then the model kept editing (`05:16:55 write_file`, `05:17:08 edit_file`), ran tests/checks again, and was cancelled by the outer 360 s timeout at `05:17:45` **6 seconds after `run_check` went green at `05:17:44`** — a verified-good patch was lost purely to endless post-green tinkering. Similarly Round 5 and Round 7 showed tasks running until timeout despite passing checks.
+
+**Alternatives rejected.** (a) Hard-block all tool calls immediately on green (would forbid fixing a newly noticed real edge case; giving clear `beforeFinish` stop guidance + handling post-green `max_turns`/`no_progress` via the independent Kernel verifier is non-destructive and safe because Kernel verifies independently). (b) Edit protected `src/core/runtime.ts` to accept partial steps (forbidden).
+
+**Reversal condition.** Disable the `verifiedGreenOnce` shortcut if owner review finds delivered diffs routinely stop just short of requested multi-part scope (>10% rejected on first review due to premature wrap-up while still editing).
+
+## 2026-12-24 — Auto-complete a bug fix only on an explicit `Approved check:` command, not prose "tests pass"
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/core/bug-delivery-verifier.ts`. In `hasExplicitOwnerCheck(step)` restrict owner-explicit independent verification to an explicit `Approved check:` line in the owner request (`/Approved check:\s*[A-Za-z]/i.test(ownerText)`). Remove the alternative branch that treated prose such as `"测试通过"`, `"测试通过..."`, `"跑通测试"`, `"运行测试"` as sufficient for automatic `completed`. All other gates stay unchanged: red-to-green replay on the Run's new reproduction tests + passing named `Approved check` checks + no pre-existing test modification. Without an explicit `Approved check:` name, a bug delivery lands in `waiting_review` with recorded diff and undo/reject-and-undo. Custom non-bug source steps keep their existing behavior via `stepRequiresReproductionProof`.
+
+**Evidence.** Round 5 company-bug replay proved model self-tests can pass red-to-green while missing business boundaries (2/5 false passes even when checks ran). Moreover, `sourceRequestChecks` defaults `Approved check: test` to the **installed pre-existing test suite** (or auto-detected `pytest`), which for Round 5 cases passed (`existingTests: 7 passed`, `39 passed`, etc.) even when the reported bug was unfixed. Prose `"确保测试通过"` does not add any new test coverage beyond the Run's own tests plus those pre-existing tests, so treating that prose as an independent check lets `Approved check: test` pass on pre-existing tests and mark a broken fix `completed`. Checking only explicit `Approved check:` still has the same pre-existing-test coverage caveat, but is the owner explicitly opting into a named command. Note honestly: this makes `completed` depend on named owner command only; do not claim it guarantees boundary completeness.
+
+**Alternatives rejected.** (a) Keep prose `"测试通过"` as owner check (Round 5 evidence: pre-existing tests pass without the fix, so prose adds zero independent signal). (b) Auto-complete on red-to-green alone (measured 40% false pass on self-authored tests).
+
+**Reversal condition.** Reconsider automatic completion on prose `"测试通过"` only if an evaluation harness injects genuinely independent (hidden or owner-authored, not model-authored) test commands under a named catalog entry and measures <2% false passes.
+## 2026-12-24 — Hard exploration budget before first write on uncapped source-write steps
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/workers/native-agent-worker.ts`. For steps with `sourceRoot !== undefined` (source-workspace write steps that have write tools offered) and `sourceWriteOccurred === false`, count consecutive non-error read-tool calls (`tool.risk === "read"`, including `read_file`, `search_text`, `find_files`, `list_directory`, and MCP read tools). Keep existing soft reminders at 8 and 16 reads (and for `uncappedReadsBeforeFirstWrite`, also remind at 24 if not yet blocked). Once the count reaches **24** without any successful file write in the Run (`sourceWriteOccurred` stays false, whether or not `roundLimit` was set), `authorize` in `loop.ts` callback for that Worker denies further `tool.risk === "read"` calls (and other non-write calls except `run_check` / `run_tests`) with reason: `"Exploration budget reached: 24 read calls made with no file written. Create your reproduction test file with write_file or edit source code with edit_file now; reading is unlocked again after your first write."` Reset the counter and unblock reading immediately once `sourceWriteOccurred` becomes `true` (any successful `write_file` / `edit_file` write). Allow `write_file` and `edit_file` freely while read-locked. Do NOT change global `maxRounds` defaults (uncapped turns after first write stay uncapped). Do NOT edit protected `runtime.ts` or `run-queue.ts` in this lane.
+
+**Evidence.** Round 6 real company bug replay on `aipc-prompt` (`deepseek-v4.1-flash`, effort `low`) ran for **740+ seconds** with **200 tool calls — 97 `read_file` + 103 `search_text` + 4 `find_files` + 2 `list_directory` and ZERO `write_file`/`edit_file` calls**, failing hidden oracle (5 failed, 39 passed on unmodified source). Existing soft reminders (8/16 reads) were appended inside tool results only, and `tracksSourceWriteProgress` only fired when `roundLimit !== undefined` — production source-delivery plans have `roundLimit === undefined`. After external harness timeout (540 s), the child process stayed hung past 9 additional minutes because `runQueue.stop()` / `server.close()` waits for the uncapped in-flight Worker instead of cancelling it (`src/application/run-queue.ts` is `PROTECTED`, so it must not be hand-edited). Prompt-only or append-only soft nudges demonstrably failed to stop read-only paralysis.
+
+**Alternatives rejected.** (a) Restore a blanket `maxRounds` cap on all steps (owner previously rejected global round caps for long legitimate tasks after first write; blocking only *pre-first-write reads* keeps post-write iteration uncapped). (b) Edit protected `src/application/run-queue.ts` to cancel on stop (requires owner authorization; tracked separately as protected-lane work). (c) Rely on model prompt instructions alone (already proven ineffective on `aipc-prompt` Round 5 and Round 6).
+
+**Reversal condition.** Raise the read budget threshold above 24 if real multi-file investigation tasks (>3 independent modules requiring context before writing) show >5% failure rate specifically caused by the pre-first-write read lock while post-write tasks succeed; or reduce threshold to 16 if locked steps still exceed 300 s before first write.
+## 2026-12-24 — Native worker test-execution gate, denial audit events, in-loop red-green feedback and replay safety
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/workers/native-agent-worker.ts` (plus its own new `test/regression/` case). Do NOT edit `native-worker-factory.ts`, `native-worker-prompt.ts`, `source-delivery.ts`, `verification.ts`, or `runtime.ts`. (1) The pre-existing test tamper guard applies only to file-modifying tools (`edit_file`, `write_file` and other file-write tools), never to `run_tests`. (2) Tool denials in `authorize` are emitted as `progress` events (`Tool <name> refused: <reason>`) in the `ExecutionEvent` stream so `src/core/runtime.ts` (`recordExecutionEvent`) journals them for audit without editing protected runtime files. (3) `NativeAgentWorker` declares `retrySafeAfterInterruption: true` so `maxAttempts` and interrupted-run recovery work. (4) When `checks !== undefined && checks.names.length > 0`, offer a built-in tool named `verify_reproduction` (`risk: "read"`, `evidenceKind: "observation"`, parameters `{ type: "object", properties: {} }`), pushed into `offered` after the initial `offered` array is built (alongside `run_check`) so `sourceToolMatchesWorkspace` does not drop it. Its `run` executes in a throwaway temp directory (never mutating the live workspace): canonicalize workspace root and `FileHistory` paths with `realpathSync`, copy workspace to `before` and `after` dirs (skipping `.git`, `node_modules`, `__pycache__`, `.pytest_cache`, symlinking `.venv` if present), restore all Run-recorded non-test source files' first `beforeHash` bytes in `before` (and delete files whose first `beforeHash` is null), write the Run's new test files (test paths from `FileHistory` records for this Run whose first `beforeHash` is null) into both dirs, run pytest (using `<workspace>/.venv/bin/python` if it exists, else `python3`) or `node --test` on those new test files in `before` and `after` (with `PYTHONDONTWRITEBYTECODE=1`, `CLONE_AI_TEST_SUBPROCESS=1`, `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy`=`http://127.0.0.1:9`, `NO_PROXY=127.0.0.1,localhost`, timeout 60s each), and also run `checks.run(name)` for each `checks.names`. Return `{ isError: !allGreen, output }` summarizing pre-fix red status (assertion failure vs pass/error), post-fix pass status, named check status, and bounded failing test tails so the model can fix its implementation or its reproduction test immediately. (5) In `checkReproductionGuidance` text, tell the model to call `verify_reproduction` after writing its reproduction test (expect red on pre-fix) and after fixing production code (expect green), and in `beforeFinish`'s `pendingChecks` message include the latest `verify_reproduction` failure summary if the last `verify_reproduction` call failed. (6) Remove the false `completed` promotion on `max_turns` / model cutoff (`verifiedDelivery && answerMissing` and `repeatedAfterVerified` branches): when `result.terminalReason === "max_turns"` report `failed` with `budget-model-calls` even if `sourceChecks` passed once (unless an existing non-protected test explicitly requires otherwise; check `test/native-agent-worker.test.ts`).
+
+**Evidence.** Reproduced in `test/worker-test-execution-contract.test.ts` (red on baseline): `run_tests({paths:["tests/test_user_account_operations.py"]})` returns `isError: true` in 2 ms under `Approved check: test` because `run_tests.risk === "write"` and `pathOf` resolves to an existing test path, tripping the pre-existing-test modification guard. In the real Round 5 `aipc-prompt` run, `tool_decision` denials never appeared in `journal_events` and the Worker burned **100 model calls, 5.81M input tokens and 648.9 s**, touching 3 production files instead of 1 and still missing hidden boundaries (`max_turns` was masked into `subagent.completed` because `run_check` on old tests passed once). Additionally `retrySafeAfterInterruption` was never declared by `NativeAgentWorker` (verified red in `test/worker-test-execution-contract.test.ts`), so `maxAttempts: 2` and orphan recovery never retried native workers.
+
+**Alternatives rejected.** (a) Drop pre-existing test write protection. (b) Edit protected `src/core/runtime.ts` (use existing `progress` journaling channel instead). (c) Leave verification feedback only at post-Run end (loses self-correction loop).
+
+**Reversal condition.** Reconsider `verify_reproduction` timeout budget if in-loop replays add >20% latency on green tasks; restore partial `verifiedDelivery` cutoff acceptance only if owner review shows clean deliveries were wrongly failed on cutoff.
+
+
+## 2026-12-24 — Native worker replay safety, process-group termination and network-safe test environments
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/workers/native-worker-factory.ts` (plus its own new `test/regression/` case). `run_tests` (`runPytest` and `runNodeTests`): (1) on POSIX spawn with `detached: true`, and on timeout or `signal` abort kill the entire process group via `try { if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL"); else child.kill("SIGKILL"); } catch { child.kill("SIGKILL"); }`. (2) Child env sets `CLONE_AI_TEST_SUBPROCESS: "1"`, `PYTHONDONTWRITEBYTECODE: "1"` (pytest), and unless `process.env.CLONE_AI_TEST_ALLOW_NETWORK === "1"` sets `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` to `http://127.0.0.1:9` and `NO_PROXY`/`no_proxy` to `127.0.0.1,localhost` (preserving existing `NO_PROXY` entries). Do NOT edit `native-agent-worker.ts` or `agent-exec-server.ts` in this lane.
+
+**Evidence.** `test/worker-replay-safety-contract.test.ts` is red 3/3 on baseline `8e77fd4`: `capabilities.retrySafeAfterInterruption` is `undefined` (so `work-order` `maxAttempts: 2` never retries native failures, and daemon restarts mark in-flight runs dead); a spawned detached grandchild with SIGTERM ignored survives `run_tests` timeout (`grandchildPid survived`); `CLONE_AI_TEST_SUBPROCESS` is unset. In Round 5, unsandboxed pytest for `aipc-prompt` hit intranet `10.181.15.107:8376` MinIO and translation endpoints with background retries that had to be manually killed.
+
+**Alternatives rejected.** (a) Full filesystem Seatbelt sandbox for workers (owner explicitly chose unsandboxed writes + per-run undo/redo). (b) OS-level `sandbox-exec` network-only profile by default (macOS `sandbox-exec` denies localhost loopback binding too unless carefully allowed, breaking many local FastAPI/Postgres tests; proxy-env redirection + `NO_PROXY` preserves loopback tests while blocking ordinary HTTP clients). (c) Leave `retrySafeAfterInterruption` false and rely on Kernel retries (they never fire).
+
+**Reversal condition.** Set `CLONE_AI_TEST_ALLOW_NETWORK=1` escape hatch if a project legitimately needs live external services in tests; revisit `retrySafeAfterInterruption` if checkpoint recovery reconciles away legitimate edits in >5% of interrupted write runs.
+
+
+## 2026-12-24 — Per-workspace acceptance check catalogs and safe auto-detected project checks
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/integrations/agent-exec-mcp.ts` and `src/integrations/acceptance-guidance.ts` (do NOT edit `src/mcp/agent-exec-server.ts` or `src/planning/source-edit-request.ts`). Resolution order for `runApprovedCheck(dataDirectory, workspacePath, name, options)` and `installedSandboxCheckNames(dataDirectory, workspacePath)`: (1) Per-workspace catalog `<dataDirectory>/workspaces/<sha256(realpath(workspacePath)).slice(0,16)>/agent-exec.json` (`node:crypto` `createHash`): if present, `loadAgentExecConfig` and verify `sameWorkspace(config.workspace, workspacePath)`. (2) Global `<dataDirectory>/agent-exec.json` if `sameWorkspace(config.workspace, workspacePath)` is true. (3) Auto-detection: `workspacePath` is an existing directory, not `/` and not `homedir()`, and contains `.git` or `package.json` or Python markers (`pyproject.toml`/`pytest.ini`/`tests`); detect via `detectAgentExecCommands(workspacePath)` filtered to `SAFE_PACKAGE_SCRIPTS` (`test`, `typecheck`, `lint`, `check`, `gate`, `build`). (4) Fallback: `installedSandboxCheckNames` returns `[]`; `runApprovedCheck` returns `{ unavailable: "the command catalog belongs to another workspace" }` if a global `agent-exec.json` exists (so `test/agent-exec-mcp.test.ts:213` calling `runApprovedCheck(dataDirectory, dataDirectory, "test")` with `dataDirectory` not a project root still gets `/another workspace/`), else `{ unavailable: "agent-exec must be installed and enabled for this workspace" }`. MCP gate: in both `installedSandboxCheckNames` and `runApprovedCheck` require an enabled `id === "agent-exec"` server in `mcp.json` with a declared `run_command` tool of `risk === "write"` (for auto-detection do not require `exec.cwd` to equal `workspacePath`; for explicit catalog matches keep `sameWorkspace(exec.cwd, workspacePath)` when `options.output` is true or catalog matched via MCP cwd — but ensure `test/multi-project-check-catalog.test.ts` passes where `exec.cwd` is projectB and projectA uses auto-detection). Execution in `runApprovedCheck`: for explicit catalogs (steps 1–2) keep `runTool("run_command", { name }, { config, errors: [] }, undefined, options.signal)` (checking command name exists first, returning `the command name is absent from the owner catalog` if absent). For step (3) auto-detection: if `name` is absent from detected commands return `{ unavailable: "the command name is absent from the owner catalog" }`; otherwise run `command.argv` via a local `spawn` helper in `agent-exec-mcp.ts` with `cwd: workspacePath`, env `{ PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ENV: "local", CI: "1", PYTHONDONTWRITEBYTECODE: "1", CLONE_AI_TEST_SUBPROCESS: "1", HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9", http_proxy: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" }`, `detached: process.platform !== "win32"`, timeout `command.timeoutMs ?? 240_000` (kill process group on timeout), honor `options.signal` (kill group on abort), capture tail output up to ~10,000 chars. Return `{ passed: code === 0, detail: timedOut ? "timed out" : \`exited ${code ?? 1}\`, ...(options.output ? { output: tailText.slice(-5_000) } : {}) }`. Model input remains only `name`, never `argv`. `detectAgentExecCommands`: for Python projects use `.venv/bin/python` (POSIX, if `existsSync`) or `.venv/Scripts/python.exe` (Windows) instead of `"python3"` when present (also check `pyproject.toml`/`pytest.ini`/`setup.cfg` or `tests/` directory presence so Python tests are detected even if a `package.json` exists without a `test` script).
+
+**Evidence.** `test/multi-project-check-catalog.test.ts` fails 2/2 on baseline: a project with `package.json` `test` script gets `installedSandboxCheckNames = []` and `runApprovedCheck` unavailable whenever `agent-exec.json` / `mcp.json` `cwd` points to another workspace. On the owner's live machine (`~/.clone/agent-exec.json`), `workspace` is `/Users/qihoo/study/clone-ai`, so any real company bug fix in `/Users/qihoo/work/doc_translate` or `knowledge_base` had `installedSandboxCheckNames = []` unless the benchmark script manually wrote `agent-exec.json` per case. `detectAgentExecCommands("/Users/qihoo/work/doc_translate")` returned `["python3", "-m", "pytest"]`, which lacks the project's dependencies compared with `/Users/qihoo/work/doc_translate/.venv/bin/python`.
+
+**Alternatives rejected.** (a) Overwrite the single `agent-exec.json` per run (race conditions between concurrent projects and destroys owner-edited catalogs). (b) Allow model-supplied `argv` in `Approved check` (command injection / arbitrary shell execution). (c) Require manual `scripts/install-agent-exec.mjs` per project before `Approved check` works (explains why cross-project verification silently degrades to unverified or self-graded checks).
+
+**Reversal condition.** Require explicit per-project opt-in if auto-detected checks execute project setup scripts with side effects outside the workspace in real use; add strict mtime/hash integrity on per-project catalog files if they are ever written from inside a workspace directory rather than clone home.
+
+
+## 2026-12-24 — Truthful verification wrapper for prose file mentions, conditional branches and canonical replay paths
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/core/bug-delivery-verifier.ts` (non-protected; `src/core/verification.ts` and `src/core/runtime.ts` and `runtime-factory.ts` remain untouched). Wrap the inner verifier result inside `BugDeliveryVerifier.verify`: (1) **Read-only steps** (`step.risk === "read_only"`): ignore file-delivery failure segments (segments separated by `"; "` inside `base.summary` that come from missing-file promises matching /`"[^"]+" was promised but does not exist on disk`/) — a read-only step cannot create files. Keep all other failure segments (directories claimed as files, protected/outside-root locators, test checks, receipt gates). If removing those segments leaves no non-supplemental failures, do not fail the Run on `base` (`needsReview` still honored if `base.needsReview` was set). (2) **Conditional alternative criteria**: when `step.acceptanceCriteria` has 2+ criteria containing conditional markers (`若`/`如果`/`否则`/`if\b`/`otherwise`), and at least one referenced deliverable file exists on disk within the step's authorized roots (write scopes or `sourceWorkspace`), ignore `"<path>" was promised but does not exist on disk` segments in `base.summary` (unselected conditional branches do not exist simultaneously — see `db6104a8` `verify/selftest.json` vs `verify/report.txt`). Also ignore a `was promised but does not exist on disk` segment for a path that appears only in `step.instructions`/`workerBrief` and NOT in `step.acceptanceCriteria` when its basename is a known library/framework (`three.js`, `vue.js`, `react.js`, `node.js`, etc.). Also do NOT report a directory-complaint as a false failure for path candidates inside `/Applications` (`.app` bundles): when parsing failure segments for ignore purposes, ignore directory complaint segments for paths matching `/Applications/` or `.app` only when they are not in `acceptanceCriteria`. Ensure `test/verification.test.ts` (which uses `EvidenceVerifier`/`CompositeVerifier` directly, not `BugDeliveryVerifier`) is unaffected, and ensure existing `test/bug-delivery-verifier.test.ts` tests pass (check what `input.plan.steps` and `base.summary` look like in those tests before filtering — never turn an intentional `EvidenceVerifier` failure into a pass when the failing path IS explicitly demanded in `acceptanceCriteria` outside a conditional branch, except `was promised` in read_only steps as specified). (3) **Canonical roots in replay**: in `#verifyReproduction`, canonicalize `root` via `realpathSync(step.sourceWorkspace)` (fallback `resolve`) before `insideRoot` and `relative`, and resolve each `record.path` through `realpathSync` (fallback `resolve`) when grouping `doneWrites` so macOS `/var` vs `/private/var` never drops recorded writes. (4) **Clean pre-fix replay tree**: in `beforeDir`, remove all Run-recorded newly created non-test files (`beforeHash === null` and `!isTestRelativePath(rel)`), and when `existsSync(join(root, ".git"))` run `git ls-files --others --exclude-standard -z` (with timeout) in `root` and delete from `beforeDir` any listed non-test file (paths ending with the Run's new test files are re-created right after, so all new reproduction tests remain present in `beforeDir`), never deleting directories or `.git`. Leave `afterDir` and live workspace untouched. (5) Also make `defaultRunner` in `bug-delivery-verifier.ts` pass `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` = `http://127.0.0.1:9` and `NO_PROXY`/`no_proxy` = `127.0.0.1,localhost` and `CLONE_AI_TEST_SUBPROCESS: "1"`, plus spawn `detached` on POSIX and kill `-pid` process group on timeout so replay tests cannot hit company intranet MinIO.
+
+**Evidence.** `test/verifier-and-replay-boundary.test.ts` fails 3/3 on baseline `8e77fd4` using real `createDefaultVerifier` as inner verifier: a read-only step asking to read `README.md` (missing in the test root) fails with `"README.md" was promised but does not exist on disk` — matching 4 real owner runs in `~/.clone/journal.sqlite3` (`a0aa885a`, `16494863`, `fa36a720`, `db6104a8`) where read-only reviews and conditional browser-verification tasks failed verification despite doing the work. The macOS `realpath` mismatch (`/var/...` workspace vs `/private/var/...` recorded path) made `insideRoot` return `false` so `BugDeliveryVerifier` reported `"did not record any non-test source file change"`. And a new non-test helper file created by the Run is left in `beforeDir`, making a pre-fix reproduction pass falsely.
+
+**Alternatives rejected.** (a) Edit protected `src/core/verification.ts` regexes. (b) Disable `EvidenceVerifier` entirely (breaks `test/verification.test.ts` write-step deliverable checks and symlink protection). (c) Ignore all `was promised` failures even on write steps (weakens real deliverable contracts tested by `test/regression/verification-failure-messages.test.ts`).
+
+**Reversal condition.** Narrow the read-only filter if it masks genuine missing-input contract failures that users complain about; restrict conditional-branch filtering to criteria containing explicit `若`/`如果`/`if` pairs if write-step deliverable false passes increase.
+
+
+## 2026-12-24 — Repair lane feeds gate failures back into bounded phase-2 retries
+
+**Decision.** Produced through `runRepairLane` modifying **only** `src/repair/repair-lane.ts` (plus its own new `test/regression/` case). In `repair(...)` inside `src/repair/repair-lane.ts`, instead of stopping after the first phase-2 attempt that fails regression-green, full-suite, or typecheck gates, loop up to `MAX_FIX_ATTEMPTS = 3` total phase-2 attempts (initial + 2 feedback retries): after each failed attempt (or Kernel status != `completed`), construct a feedback brief containing the exact `failedGate` and bounded failure output (`evalBefore`/`regressionAfter` tail, `suite.stdout/stderr` tail or `typecheck` error lines, and `tests-modified` paths), revert tracked production files to the pre-attempt state (`git checkout -- <modified-non-test-files>` / remove new untracked non-test production files) before each retry so failed attempts do not compound dirtily, and run `dispatchPhase(1, { steps: [feedbackStep] })` with a step derived from `withCaseNames(fixStep, produced)` whose `instructions` append the gate failure feedback (and `workerBrief` containing the feedback plus explicit instruction to fix only non-test source and never modify `test/`). Respect the test-hash check: if phase 2 modified `test/regression` files, restore them from the lane's recorded `hashes` (`hashFiles` map cannot restore bytes, so instead snapshot `readFile` bytes of `produced` files before phase 2 into memory and write them back if modified). Keep all existing safety gates (`tests-modified` check on final diff, `MAX_PRODUCTION_DELETIONS`, `protectedPathViolations`, non-empty diff, commit via `commitRepair`). Return the last attempt's result if all attempts fail.
+
+**Evidence.** `test/repair-lane-feedback-retry.test.ts` is red on baseline (`phase2Calls = 1`, `status: "failed"`, `gate: "regression-still-red"` after attempt 1 intentionally writes the wrong file, even though attempt 2 would have written the correct fix). Real lane runs in earlier sessions failed repeatedly on `tsc` type errors, English-only comments in `test/regression`, and protected-test hash mismatches — none got a feedback retry.
+
+**Alternatives rejected.** (a) Unlimited retries until green (unbounded cost/timeout). (b) Rely only on the outer script's `quality_report` tool (does not cover regression assertion failures after hash lock, and runs outside `runRepairLane` for `npm run repair` users). (c) Retry without reverting prior attempt edits (compounds broken intermediate edits).
+
+**Reversal condition.** Lower `MAX_FIX_ATTEMPTS` to 2 if logs show retries burning >50% more model tokens without converting failures; stop reverting untracked non-test files if a workspace legitimately generates helper assets outside `src/`.
+## 2026-12-23 — Reproduction red-to-green proof for bug fixes, Chinese content verification, and bootstrap-clean repair lane
+
+**Decision.** 1) For bug-fix steps with `Approved check` or the source-delivery placeholder on the native Worker, allow creating new reproduction test files (pre-existing test files stay protected; Run-created test files may be refined) and replay them independently in a throwaway directory via a non-protected supplemental verifier (`src/core/bug-delivery-verifier.ts`): new tests must fail on pre-run non-test source for an assertion reason and pass on post-fix source. Preflight Python syntax before writing test files. 2) Verify bare-filename Chinese content clauses like ``settings.ts 包含 "timeout = 30"`` outside protected `verification.ts`. 3) Keep unsandboxed execution; fix repair-lane bootstrap bugs (`process.env` leak), Chinese bug-intent misrouting, and model-call timeout non-interruption through `runRepairLane` itself. 4) Final review policy (owner review by default without an explicit independent check) is specified in `2026-12-24 — Bug deliveries default to owner review (waiting_review)`.
+
+**Evidence.** Baseline false pass was 40% (2/5) on 5 real company bugs; `extractFileRequirements` returned `[]` for ``settings.ts 包含 "timeout = 30"``; `项目根目录是` resolved to `[]`, `只读保护` matched `NO_WRITE`, and `runAgentLoop` with `maxDurationMs: 500` returned `completed` after a 3000ms model call; `repair-lane.ts` leaked `CLONE_AI_NATIVE_WRITE_FILE` into `npm test` subprocesses. Non-protected status of `src/agent/loop.ts`, `src/repair/repair-lane.ts`, `src/planning/source-edit-request.ts`, `src/workers/native-agent-worker.ts`, `src/workers/native-worker-factory.ts`, `src/core/runtime-factory.ts` verified against `PROTECTED` in `scripts/nightly-rsi-policy.mjs`.
+
+**Alternatives rejected.** Hand-editing protected `verification.ts`; allowing edits to pre-existing tests; treating pre-existing `Approved check` pass alone as completion.
+
+**Reversal condition.** Relax replay to support fixture bootstrap scripts if >10% of genuinely fixed deliveries fail replay solely due to unapplied test fixtures; tighten content-clause regex if >3% of non-deliverable examples are flagged.
+
+
+## 2026-12-24 — Bug deliveries default to owner review (`waiting_review`) to eliminate self-graded green
+
+**Decision.** Even when a bug-fix delivery passes its own newly created reproduction tests in the red-to-green replay and passes the system-attached `Approved check`, if the owner did not explicitly specify an independent check in the original request (`Approved check:` or an explicit test-pass requirement), the Run ends in `waiting_review` instead of `completed`. The owner reviews the frozen diff and accepts in one click, or chooses "reject and undo". The red-to-green replay and content checks remain gating conditions (failing replay, broken test syntax or failing checks still fail or block completion).
+
+**Evidence.** In round 5 of replaying 5 real historical `doc_translate` bugs (`deepseek-v4.1-flash`, `low`), business fix rate was **3/5** (`amm-index` 14/14, `airbus-title` 31/31, `nrc-status` 10 passed / 46 skipped); for all 3, the model's own reproduction tests passed red-to-green. The other 2 (`tdms-readonly`, `aipc-prompt`) failed hidden boundary assertions (rejecting name/password edits too; specific prompt-echo retry/dictionary branches), yet the model's own reproduction tests ALSO passed red-to-green. Self-graded red-to-green proof solves "the model never tested its fix" but cannot solve "the model tested too narrow a spec". A model cannot reliably test edge cases it never thought of.
+
+**Alternatives rejected.** (a) Continue marking self-graded red-to-green + `Approved check` as `completed`: measured 40% false-pass rate in this small set, violating honest delivery. (b) Mark them all `failed`: punishes the 3/5 genuinely fixed deliveries and discards valid red-to-green evidence. (c) Auto-approve via an LLM judge: adds cost and judge bias when a human can review the diff and click accept in seconds.
+
+**Reversal condition.** When the owner has configured an `agent-exec` command catalog for that project and explicitly writes `Approved check: ...` or requires tests to pass in the prompt, the task already bypasses `waiting_review` and completes directly upon passing replay + `Approved check` (implemented). Revisit automatic completion per project trust level only if measured owner acceptance rate on red-to-green `waiting_review` diffs exceeds 95% and manual review becomes a bottleneck.
+
+
 ## 2026-12-24 — Exact lexical variants and speaker controls on explicit recall_memory, centered search_history excerpts
 
 **Decision.**

@@ -6,6 +6,73 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 输入框语音输入 / Composer voice input
+
+- **原生 macOS 语音输入**：输入框新增麦克风按钮，使用 `AVAudioEngine` + `SFSpeechRecognizer` 实时转写并插入光标位置，保留原有草稿；再次点击结束，取消/错误恢复原草稿，Escape 取消，识别中拦截发送。首次使用请求麦克风与语音识别权限，无原生桥的浏览器预览隐藏按钮；本机没有离线语音资源时会提示使用 macOS 系统语音服务。Node 与 Clone AI API 不上传音频。
+- **English**: The composer now has a microphone button using native `AVAudioEngine` + `SFSpeechRecognizer` for live transcription at the caret while preserving the existing draft. Click again to stop, cancel/error restores the original draft, Escape cancels, and sending is held while transcription runs. First use requests microphone and speech-recognition permissions; browser previews without the native bridge hide the button. When on-device speech assets are unavailable, the UI notes that the macOS system speech service is used. Clone AI's Node/API layer does not upload audio.
+
+### 统一的多格式文档解析 / Unified multi-format document parsing
+
+- **全格式结构化解析**：附件、`@` 文件提及快照、主 Agent `read_file` 与 Worker `read_file` 现在共用一套格式感知管线。除 PDF/Word/Excel/PowerPoint 外，新增 `.docm`、旧式 `.xls`/`.ppt`（本机有 LibreOffice 时）、OpenDocument（`.odt`/`.ods`/`.odp`）、EPUB、RTF、EML 与图片 OCR；输入框选择器与提及快照同步接受这些类型。DOCX 保留标题、列表、表格、批注与脚注；XLSX 转换日期样式并保留无缓存公式；PPTX 保留表格与演讲者备注；PDF 有 Poppler 时使用版面提取并输出页码，扫描件回退原生 Vision OCR；图片可经 Vision 或 Tesseract OCR；`read_file` 文本支持 UTF-16/GB18030。保留原有字符预算、截断提示、文档数据隔离与明确错误信息。
+- **English**: Attachments, `@` mention snapshots, Main Agent `read_file` and Worker `read_file` now share one format-aware parser. In addition to PDF/Word/Excel/PowerPoint it supports `.docm`, legacy `.xls`/`.ppt` (via local LibreOffice), OpenDocument (`.odt`/`.ods`/`.odp`), EPUB, RTF, EML and image OCR; the composer picker and mention snapshots accept the expanded set. DOCX keeps headings, lists, tables, comments and footnotes; XLSX converts date styles and preserves uncached formulas; PPTX keeps tables and speaker notes; PDFs use Poppler layout with page markers when available and fall back to native Vision OCR for scans; images can be OCR'd through Vision or Tesseract; `read_file` decodes UTF-16/GB18030 text. Existing character budgets, truncation notices, data-only document framing and clear errors remain intact.
+- **评测补充修复**：补齐 XLSX 空缓存 `<v>` 公式输出；Vision OCR 改为重叠分带并按行中心归属，避免跨带文字被切坏；ODP 保留演讲者备注并去除表格重复文本。
+- **English**: Eval follow-up fixes: XLSX formulas with an empty cached `<v>` now emit the formula; Vision OCR uses overlapping bands with per-line center ownership so boundary-crossing text is not split; ODP keeps speaker notes and removes duplicated table text.
+
+### 取消主对话特殊区分与 85% 真实窗口自动压缩 / No special main conversation & 85% window auto-compaction
+
+- **上下文窗口可配置（全局与按模型），默认取模型最大窗口**：默认不再扣除 20k 输出预留（`maxOutputTokens` 默认改为 0），每个模型直接使用其报告的最大上下文窗口并按 **85%** 自动压缩（如 `MiniMax-M4` 1M 窗口在 **850,000** 压缩，Kimi 1,048,576 在 **891,290** 压缩；网关未报告时才回退 128k）。新增 `config.json` 配置项 `contextWindow`（全局默认）、`modelContextWindows`（按模型覆盖）以及可选 `ModelProfile.contextWindow`（合法范围 1,024–10,000,000，`0` 或留空表示自动取模型最大值）。在 **设置 → 上下文** 新增“上下文窗口”设置卡片，支持填全局默认、按模型单独覆盖、实时预览生效窗口和 85% 压缩点、一键恢复各模型最大窗口，保存后下一轮立即生效无需重启；**设置 → Agent** 模型卡也会显示当前生效窗口并提供快捷入口。
+- **English**: Context window is now configurable globally (`contextWindow`) and per model (`modelContextWindows`, plus optional `ModelProfile.contextWindow`) via `config.json` and a new settings card in **设置 → 上下文**. By default `maxOutputTokens` is `0` so each model uses its full reported maximum window and compacts at 85% of that maximum (e.g. 850,000 on a 1,000,000-token model). Overrides apply immediately on the next turn without restart; invalid values are rejected with HTTP 400.
+- **取消“主对话”特殊区分**：侧栏不再单独置顶“主对话”，所有对话统一按最近活跃时间进入“今天 / 更早”，使用各自首个请求作标题并带普通隐藏（`×`）按钮；顶栏类别统一为“对话”，去掉“主对话”徽标、“来自主对话”特殊标签与 40 行上限豁免。旧历史数据归属与搜索保持不变，隐藏后仍可在“设置 → 审计与轨迹”恢复；分叉规则统一为拒绝已有会话 id。同时把侧栏分组标题与删除按钮文字颜色调为 `--qw-text-tertiary`，确保亮暗主题对比度均 ≥ 4.5:1。
+- **自动压缩改为模型窗口的 85%**：默认压缩线为窗口的 **85%**（`reserveFraction = 0.15`、`extraReserve = 0`、`maxOutputTokens = 0`）。修复生产路径从不传 `contextWindow` 导致 100 万窗口模型（如 `MiniMax-M4`）在 **86,400 token（8.64%）** 就被提前压缩的问题：`runNativeMainAgentTurn` 现在按“显式参数 > `CLONE_AI_CONTEXT_WINDOW` > 按模型配置 > Profile 配置 > 全局配置 > 端点 `/v1/models` 最大窗口（缓存、1.5s 超时）> 128k 兜底”解析窗口。`MiniMax-M4` 默认压缩阈值从 86,400 提升到 **850,000**（最大窗口的 85%）。
+- **English**: Removed the pinned `主对话` row, fixed main-conversation labels, missing hide button and row-cap exemption — all conversations are now ordinary rows sorted by recency. Auto-compaction now runs at 85% of the configured or model-reported maximum context window (falling back to 128k), so an unconfigured 1,000,000-token model such as `MiniMax-M4` compacts at 850,000 tokens instead of 86,400 (8.64%).
+
+### 修复通道自举产出的生产化架构加固（保持无沙箱设计）
+
+针对真实公司缺陷修复暴露的结构性 harness 故障（所有者真实日志 28 失败 vs 10 完成；5 个真实 Bug 基线误报 `completed` 40%、业务修复率 3/5），在不改无沙箱设计、不手改保护文件的前提下，以下非保护文件修复**全部由 `runRepairLane` 自身产出补丁**、由工作 Agent 只做功能验证：
+
+- **运行测试不再被误判为修改测试，拒绝原因写入审计**（lane commit `c21cf68c`）：修复 `run_tests` 在 `Approved check` 下因 `risk: "write"` 被防篡改闸门 2ms 误拒的问题（仅 `edit_file`/`write_file` 触发防篡改检查）；拒绝以 `progress` 事件落 Journal。原生 Worker 声明 `retrySafeAfterInterruption: true`，使 `maxAttempts` 和孤儿恢复真正生效。
+- **执行内环 `verify_reproduction` 自检工具**：带检查的源码步骤新增内建工具，在临时目录独立回放“新建复现测试在改前断言失败、改后通过”并运行具名检查，将失败尾部直接反馈给模型边写边改。
+- **跨项目验收命令检查**（lane commit `2e7f33f2`）：支持按工作区目录（`<home>/workspaces/<hash>/agent-exec.json`）、全局匹配目录和安全自动探测命令（优先使用 `.venv` Python），不再只有 `clone-ai` 仓库能挂 `Approved check`。
+- **测试子进程进程组杀树与网络安全环境**（lane commit `e891c513`）：`run_tests` 以独立进程组启动并在超时/取消时杀整棵进程树；默认注入 `CLONE_AI_TEST_SUBPROCESS=1` 并将外部 HTTP(S) 代理指向黑洞（保留 `127.0.0.1`/`localhost` 回环），防止测试后台进程持续误连公司内网 MinIO。
+- **核验去伪存真与回放保真**（lane commit `7a5ecc4`，加 `fd2e6855` 收紧自动完成条件）：统一用 `realpathSync` 规范化路径（修复 macOS `/var` vs `/private/var` 导致写入记录全部漏算）；改前回放目录清理本 Run 新建的非测试文件（如根目录 `conftest.py`）防止假红绿；回放子进程断外网；只读步骤散文提到的参考文件和未选中的条件分支不再误判为“缺失交付物”；自动完成仅限显式具名 `Approved check:`，其余进 `waiting_review` 配一键撤销。
+- **首次写入前只读预算硬护栏**（lane commit `6635c73d`）：连续 24 次只读仍未写文件后拒绝后续只读工具（拒绝文本带递增计数避免触发 `no_progress` 误杀），直到模型写出文件，根治 200 次只读 0 写入瘫痪。
+- **全绿后即时收敛交付（防止验证通过却拖到超时取消）**（lane commit `31f406f1`）：`verify_reproduction` 红绿回放与具名检查一旦全绿，Worker 在模型准备结束时主动提示立即总结交付；若模型仍不停调用工具反复打磨，`verifiedGreenOnce` 保持有效使执行按已验证交付结束（交由 Kernel 独立核验器终审），解决“补丁已修好却在收尾前几秒被超时砍掉”的故障。
+- **修复通道失败反馈重试**（lane commit `1d4f7173`）：`runRepairLane` 二阶段在 `regression-still-red`、`suite`、`typecheck` 失败时携带报错反馈最多重试 3 次（篡改测试哈希与超大重写仍立即终止）。另修复外层环境泄漏 `NODE_TEST_CONTEXT` 导致嵌套 `node --test` 跳过所有测试却返回退出码 0 的问题。
+
+### Production-hardening architecture upgrade via Clone AI's own repair lane (no-sandbox design kept)
+
+Fixing structural harness failures exposed by real company bug fixes (owner journal: 28 failed vs 10 completed finished runs; 5-bug replay baseline had 40% false `completed` and 3/5 business fixes). All non-protected bug fixes below were **produced by `runRepairLane` itself** and functionally verified by the working agent without hand-editing lane patches:
+
+- **Test execution is no longer mistaken for test modification; denial reasons reach audit** (lane commit `c21cf68c`): `run_tests` on pre-existing test files was refused in ~2 ms by the `Approved check` tamper guard (which also matched `risk: "write"`). Now only file-writing tools (`edit_file`, `write_file`) hit the tamper guard; refusals emit `progress` events into the Journal. Native Worker declares `retrySafeAfterInterruption: true` so `maxAttempts` and orphan recovery actually run.
+- **In-loop `verify_reproduction` tool**: for source steps with checks, Workers get a tool that independently replays new reproduction tests against pre-edit and post-edit source in a throwaway directory plus named checks, returning concrete failure tails inside the loop so the model self-corrects before delivering instead of being judged once after stopping.
+- **Cross-project acceptance checks** (lane commit `2e7f33f2`): `runApprovedCheck` and `installedSandboxCheckNames` support per-workspace catalogs (`<home>/workspaces/<hash>/agent-exec.json`), matching global catalog, and safe auto-detected project commands (`test`, `typecheck`, `lint`, `check`, `gate`, `build`) with `.venv` Python preference — previously only `clone-ai` itself could use `Approved check`.
+- **Subprocess group termination and network-safe test environment** (lane commit `e891c513`): `run_tests` spawns detached process groups and kills the whole group on timeout/abort (background grandchildren no longer retry intranet MinIO forever). Test env sets `CLONE_AI_TEST_SUBPROCESS=1` and blackholes external HTTP(S) proxies (`NO_PROXY=127.0.0.1,localhost`) unless `CLONE_AI_TEST_ALLOW_NETWORK=1`.
+- **Truthful verification and faithful replay** (lane commit `7a5ecc4`): `BugDeliveryVerifier` canonicalizes paths with `realpathSync` (fixing macOS `/var` vs `/private/var` dropping all recorded writes), cleans Run-created non-test files (like root `conftest.py`) from pre-fix replay trees, blocks replay subprocess network to non-loopback hosts, ignores prose "promised file" mentions on read-only steps and unchosen conditional branches, and narrows auto-completion to explicit named `Approved check:` commands (lane commit `fd2e6855`).
+- **Pre-first-write exploration budget** (lane commit `6635c73d`): after 24 pre-write read calls without any file write, further read tools are refused (with unique attempt counters so `no_progress` never misfires) until the Worker writes a file. Stops 200-read / 0-write paralysis on real bugs.
+- **Deliver promptly once verified green** (lane commit `31f406f1`): once `verify_reproduction` and named checks go green, `beforeFinish` instructs immediate concise delivery; if the model keeps calling tools without writing again (`max_turns` / `no_progress` while still green), Worker finishes as delivered and hands off to the Kernel's independent verifier — preventing a verified patch from being lost to post-green tinkering timeouts.
+- **Repair lane self-retry on gate failure** (lane commit `1d4f7173`): `runRepairLane` phase 2 now retries up to 3 attempts with exact gate failure feedback for `regression-still-red`, `suite`, and `typecheck` failures (test-hash tamper and rewrite gates remain immediate). Also removed a host `NODE_TEST_CONTEXT` leak that caused nested `node --test` runs to skip test files and exit 0.
+
+
+### 缺陷交付默认人工复核门禁、中文 Bug 识别与超时中断修复（修复通道自举产出）
+
+针对真实公司 Bug 重放中发现的“自报完成但业务没修对”和“中文 Bug 请求走错通道”，本轮在不改无沙箱设计和保护裁判文件的前提下落地：
+
+- **中文 Bug 路由修复（由 `runRepairLane` 自举产出 commit `e1eb3555`）**：识别 `项目根目录是 <path>` / `请在 <path> 这个项目中…` 路径声明，`只读保护` 不再被误判为“禁止改文件”的只读请求，服务代码/接口/逻辑修复等中文动词搭配可正确进入源码交付通道（5 条真实公司 Bug prompt 根目录解析 0/5 → 5/5、源码意图识别 3/5 → 5/5）。
+- **新建复现测试与独立红→绿回放**：`Approved check` 下允许 Worker 新建复现测试文件（既有测试禁止改写，本 Run 自建测试允许迭代完善）；Python 写入前做 `ast.parse` 语法预检，坏语法测试不落盘。非保护 `src/core/bug-delivery-verifier.ts` 在临时目录用文件快照回放：新建测试必须对改前源码断言失败、对改后源码通过。同时核验 ``settings.ts 包含 "timeout = 30"`` 这类裸文件名中文内容条件。
+- **默认进入人工复核（`waiting_review`）**：实测模型自建测试即使红→绿也可能漏掉业务边界，因此当用户未在请求中显式指定 `Approved check:` 或要求测试通过时，即使回放通过也默认进入 `waiting_review` 而非 `completed`，用户在 Diff 卡片一键接受或「驳回并撤销」。重放测试 5 个历史缺陷自动误报 `completed` 从 2/5 降为 0/5（业务修复率 3/5 未变，不夸大）。
+- **修复通道自举与 Agent 超时修复（均由 `runRepairLane` 自举产出）**：`repair-lane.ts` 不再向宿主 `process.env` 写入 `CLONE_AI_NATIVE_WRITE_FILE`（commit `ff519df7`）；`src/agent/loop.ts` 的 `maxDurationMs` 现在会准时打断在途模型请求并返回 `budget_exhausted`（commit `811940e0`），不再因慢请求/重试卡十几分钟。
+
+
+### Bug delivery review gate, Chinese bug routing, and model-call deadline enforcement (produced via the repair lane)
+
+Fixing false "completed" reports and misrouted Chinese bug requests found in real company bug replays, without sandboxing or editing protected verifier files:
+
+- **Chinese bug routing (repair-lane commit `e1eb3555`):** recognizes `项目根目录是 <path>` declarations, no longer mistakes `只读保护` (read-only protection feature) for a read-only task, and routes service-code fixes into the source-delivery lane (`declaredSourceWorkspaces` 0/5 -> 5/5, `isSourceEditRequest` 3/5 -> 5/5 on the 5 real prompts).
+- **New reproduction tests and independent red-to-green replay:** under `Approved check` the Worker may create new test files (pre-existing tests stay protected); `.py` writes are syntax-checked with `ast.parse` before touching disk. Non-protected `src/core/bug-delivery-verifier.ts` replays new tests against pre-run and post-run source snapshots in temp dirs, and verifies bare-filename content clauses like ``settings.ts 包含 "timeout = 30"``.
+- **Default to owner review (`waiting_review`):** measured model-authored tests can pass red-to-green while missing business boundaries, so without an explicit owner-specified `Approved check:` or test-pass requirement in the prompt, deliveries land in `waiting_review` even after passing replay. Automatic false `completed` on the 5 replayed bugs drops from 2/5 to 0/5 (business fix rate unchanged at 3/5).
+- **Lane bootstrap and model deadline fixes (repair-lane commits `ff519df7` and `811940e0`):** `runRepairLane` no longer mutates host `process.env.CLONE_AI_NATIVE_WRITE_FILE`; `runAgentLoop` now enforces `maxDurationMs` on in-flight model calls and returns `budget_exhausted` on expiry.
+
+
 ### 2026-12-24 — Consolidate verified memory, recovery and benchmark branches into main
 
 Lands the remaining verified local branches and PR #109 together on `main`: explicit `recall_memory` lexical variants / speaker and result-count controls / centered `search_history` excerpts, per-run recorded diff with undo / redo / reject-and-undo in API and workbench, `.venv` pytest interpreter selection, Markdown auto-test skip, Approved-check test tamper guard, and default test-check attachment for source edits. Also removes stray `>>>>>>> origin/main` leftovers and duplicate `## Template` blocks left by earlier merge resolutions.
