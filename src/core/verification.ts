@@ -270,6 +270,10 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
             // prose, not a path. Keep longer dot-directories like .github.
             // 斜杠分隔的短点前缀扩展名列表是说明文字而非路径；保留 `.github` 等较长点目录。
             if (segments.every((segment) => /^\.[A-Za-z0-9]{1,5}$/.test(segment))) continue;
+            // Every segment is a dot-prefixed word (`.limit/.offset`,
+            // `.js/.ts`): code syntax, not a directory path.
+            // 每一段都是以点开头的单词（`.limit/.offset`、`.js/.ts`）：代码语法，不是目录路径。
+            if (segments.every((segment) => /^\.[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) continue;
             const suspect = segments.slice(0, -1).some((segment) => segment.includes(".")
               && !segment.startsWith(".")
               && !/^v?\d+(?:\.\d+)+$/i.test(segment));

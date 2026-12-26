@@ -131,3 +131,21 @@ test("a dotted class name is not a file promise", () => {
   const paths = extractFileExpectations(step).map((item) => item.path);
   assert.ok(!paths.includes("threading.Lock"), "a dotted class name is not a file");
 });
+
+// Attempt 6 failed the runtime-wiring run because a criterion said
+// "changes_page 改为 SQL func.count() + .limit/.offset" and the verifier read
+// `.limit/.offset` as a relative file path.
+// 第 6 次回放中 runtime-wiring 运行被判失败：验收标准写着
+// “changes_page 改为 SQL func.count() + .limit/.offset”，验证器把 `.limit/.offset` 读成了相对文件路径。
+test("a slash-separated pair of dotted methods is code syntax, not a path", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "D) 读取优化（AC-10）：services/airbus_amm_read.py 的 catalog 用 defer 排除 change_descriptions / change_descriptions_zh（返回结构不变）；changes_page 改为 SQL func.count() + .limit/.offset，返回字段不变。",
+    acceptanceCriteria: [],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(paths.includes("services/airbus_amm_read.py"));
+  assert.ok(!paths.includes(".limit/.offset"), "dotted method names are not a file path");
+});
