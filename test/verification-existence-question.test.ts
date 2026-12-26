@@ -114,3 +114,20 @@ test("an optional file in a boundary sentence is not a promised file", () => {
   assert.ok(!paths.includes("tests/test_manual_restart_guard.py"), "the optional file is not a promised deliverable");
   assert.ok(paths.includes("services/manual_restart_guard.py"), "the required file stays expected");
 });
+
+// Attempt 6 failed a completed translation-gateway run because an acceptance
+// criterion mentioned `threading.Lock` and the verifier read it as a missing
+// file with the `.lock` extension.
+// 第 6 次回放中一个已完成的翻译网关运行被判失败：验收标准提到 `threading.Lock`，
+// 验证器把它读成了扩展名为 `.lock` 的缺失文件。
+test("a dotted class name is not a file promise", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "新增统一 TextTranslationGateway/GraphicTranslationGateway 并接入翻译链路，停用 SVG 翻译",
+    acceptanceCriteria: ["使用 threading.Lock 保护共享状态，文件已创建并包含 threading.Lock"],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(!paths.includes("threading.Lock"), "a dotted class name is not a file");
+});

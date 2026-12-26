@@ -282,7 +282,12 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
           // 这类单字母大写目录仍是真实路径，必须继续接受工作区边界检查。
           if (segments.slice(0, -1).some((segment) => segment.includes("_") && /^[A-Z0-9_]+$/.test(segment))) continue;
         } else {
-          const extension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
+          const rawExtension = candidate.slice(candidate.lastIndexOf(".") + 1);
+          // `threading.Lock` is a member access, not a file: file extensions are
+          // lowercase, class names are not.
+          // `threading.Lock` 是成员访问而不是文件：文件扩展名是小写，类名不是。
+          if (/[A-Z]/.test(rawExtension)) continue;
+          const extension = rawExtension.toLowerCase();
           if (!ROOT_FILE_EXTENSIONS.has(extension) || !FILE_INTENT.test(sentence)) continue;
         }
         if (isNonDeliverableCandidate(candidate, sentence, prefix, suffix, candidateStart, candidateEnd, source, kind === "quoted")) continue;
