@@ -2,17 +2,19 @@
 /**
  * Eval-asset methodology audit — `node --experimental-strip-types scripts/eval-audit.mjs`.
  *
- * Audits benchmark manifests and gate fixtures for required case fields,
- * duplicates, near-duplicates, bucket balance, difficulty distribution,
- * fixed/rotating split metadata, and advisory size thresholds. The rules live
- * in src/eval/methodology.ts; this file only reads arguments, loads assets,
- * prints the report, and chooses the exit code.
+ * Audits benchmark manifests, registered TS/MJS suites and gate fixtures for
+ * required case fields, duplicates, near-duplicates, bucket balance, difficulty
+ * distribution, fixed/rotating split metadata, holdout proofs, contamination
+ * corpus matches, benchmark-name blocklist hits and advisory size thresholds.
+ * The rules live in src/eval/methodology.ts; this file only reads arguments,
+ * loads assets, prints the report, and chooses the exit code.
  *
  * 评测资产方法论审计——`node --experimental-strip-types scripts/eval-audit.mjs`。
  *
- * 审计 benchmark manifest 与门禁夹具中的必填字段、重复、近似重复、桶平衡、难度分布、
- * 固定/轮换切分元数据与建议规模阈值。规则位于 src/eval/methodology.ts；本文件只负责
- * 读取参数、加载资产、打印报告与决定退出码。
+ * 审计 benchmark manifest、已注册的 TS/MJS 套件与门禁夹具中的必填字段、重复、近似重复、
+ * 桶平衡、难度分布、固定/轮换切分元数据、holdout 证明、污染语料匹配、基准名称黑名单命中
+ * 与建议规模阈值。规则位于 src/eval/methodology.ts；本文件只负责读取参数、加载资产、
+ * 打印报告与决定退出码。
  */
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -21,7 +23,8 @@ import { auditRepo, formatMethodologyReport, hasFailingFindings } from "../src/e
 
 const HELP = `Usage: node --experimental-strip-types scripts/eval-audit.mjs [root] [options]
 
-Audit benchmark manifests and gate fixtures for eval-asset methodology.
+Audit benchmark manifests, registered TS/MJS suites, gate fixtures, holdout
+proofs and contamination corpus matches for eval-asset methodology.
 
 Options:
   --json          print the structured audit result as JSON
