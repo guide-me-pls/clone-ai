@@ -57,3 +57,66 @@ ignored local dataset
 produced 13 files and ended with a 0-byte reply after three Worker runs were
 cancelled at the 30-minute WorkOrder ceiling. Attempt 3 (after the fixes, with
 the 2-hour ceiling) is recorded there as well.
+
+## Long-task scorecard (journal + task spec)
+
+`benchmark/real-coding/score-replay.mjs` turns a Clone AI SQLite journal and a
+task spec into deterministic, zero-model reliability metrics. It reads only
+journal events and spec text, never calls a model, and writes no raw summary
+text to the output.
+
+```sh
+node --experimental-strip-types benchmark/real-coding/score-replay.mjs \
+  --journal <path/to/journal.sqlite3> \
+  --spec <path/to/TASK_SPEC.md> \
+  [--reply <path/to/reply.txt>] \
+  --out <path/to/scorecard.json>
+```
+
+The scorecard reports plan count and step occurrences, final run statuses,
+verification totals (`passed`, `failed`, `needsReview`), AC coverage, rework
+proxies, tokens (total/input/output, per run, per completed run, per referenced
+AC), wall time and per-run duration, tool calls and errors, model calls, and a
+false-green signal. AC coverage is a textual-reference heuristic: an AC id
+counts only when it appears in a plan step's `instructions` or
+`acceptanceCriteria`; it is not proof of implementation or test coverage. The
+false-green signal scans `execution.completed` and `subagent.completed` summary
+text for explicit failing-test evidence (`FAILED <node>`, `N failed`, nonzero
+exit, or `N 个测试失败`) and reports `unknown` when a passed-verification run has
+no summary.
+
+On the attempt-6 `doc_translate` replay (2026-12-26) the scorecard reports:
+11 plans, 11 runs (6 completed / 4 failed / 1 waiting_review), 12 distinct steps
+over 21 occurrences, 10 verifications (6 passed / 3 failed / 1 needs_review),
+13/14 AC ids referenced (AC-12 never referenced), 626,573,892 tokens
+(623,368,626 input / 3,205,266 output), 10h 18m 25.492s wall time, 13,636 tool
+calls with 454 errors, 5,810 execution-progress model calls, and 2 of 6
+passed-verification runs flagged for a failing-test mention in their summary.
+
+## 长任务记分卡（Journal + 任务书）
+
+`benchmark/real-coding/score-replay.mjs` 把 Clone AI SQLite Journal 与任务书转换为确定性的
+零模型长任务可靠性指标。它只读取 Journal 事件与任务书文本，不调用模型，也不把原始摘要文本
+写入输出。
+
+```sh
+node --experimental-strip-types benchmark/real-coding/score-replay.mjs \
+  --journal <journal.sqlite3 路径> \
+  --spec <TASK_SPEC.md 路径> \
+  [--reply <reply.txt 路径>] \
+  --out <scorecard.json 路径>
+```
+
+记分卡输出计划数与步骤出现次数、Run 最终状态、验证总数（`passed`、`failed`、`needsReview`）、
+AC 覆盖、返工代理指标、Token（总量/输入/输出、按 Run、按已完成 Run、按被引用 AC）、墙钟时间与
+每个 Run 的持续时间、工具调用与错误、模型调用数，以及假绿信号。AC 覆盖是文本引用启发式：
+只有 AC 编号出现在计划步骤的 `instructions` 或 `acceptanceCriteria` 中才算被引用，不代表已实现
+或已测试。假绿信号扫描 `execution.completed` 与 `subagent.completed` 的摘要文本，寻找明确的
+失败测试证据（`FAILED <node>`、`N failed`、非零退出码或 `N 个测试失败`）；若通过验证的 Run
+没有摘要，则报告 `unknown`。
+
+在第 6 次 `doc_translate` 回放（2026-12-26）上，记分卡输出：11 个计划、11 个 Run（6 完成 /
+4 失败 / 1 等待复核）、12 个不同步骤共 21 次出现、10 次验证（6 通过 / 3 失败 / 1 需复核）、
+14 个 AC 中引用 13 个（AC-12 未被引用）、626,573,892 Token（输入 623,368,626 / 输出 3,205,266）、
+墙钟 10 小时 18 分 25.492 秒、13,636 次工具调用（454 次错误）、5,810 次 execution.progress
+模型调用，以及 6 个通过验证的 Run 中有 2 个因摘要提到失败测试被标记。

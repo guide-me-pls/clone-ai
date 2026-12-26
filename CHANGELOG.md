@@ -6,6 +6,11 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-26 — 长任务记分卡（Journal + 任务书） / Long-task scorecard (journal + task spec)
+
+- **长任务记分卡**：新增 `benchmark/real-coding/score-replay.mjs`（确定性、零模型），从 Clone AI SQLite Journal 与任务书计算计划/Run 状态、步骤出现、验证通过/失败/需复核、AC 文本引用覆盖、返工代理、Token、墙钟与每 Run 耗时、工具调用与错误、模型调用和假绿信号；输出 JSON 不含原始摘要文本。新增 `test/benchmark-long-task-score.test.ts`（合成 Journal 单测 + 第 6 次 doc_translate 回放夹具校验），并在 `benchmark/real-coding/README.md` 补充命令与指标说明。
+- **English**: Added `benchmark/real-coding/score-replay.mjs`, a deterministic zero-model scorecard that reads a Clone AI SQLite journal and task spec and reports plan/run/step counts, verification totals, textual AC-reference coverage, rework proxies, tokens, wall time and per-run duration, tool calls/errors, model calls, and a false-green signal; the output JSON contains no raw summary text. Added `test/benchmark-long-task-score.test.ts` (synthetic-journal unit test plus attempt-6 doc_translate fixture check) and documented the command and metrics in `benchmark/real-coding/README.md`.
+
 ### 2026-12-26 — Long-horizon harness fixes from doc_translate attempts 4–6 (sleep-aware timeouts, leases, verifier false positives, test-run contracts)
 
 - Sleep-aware worker request timeout: `OpenAiCompatibleClient` replaces `AbortSignal.timeout` with `sleepAwareTimeout(ms)`, so a model request in flight across a machine sleep is not aborted on wake while a genuinely slow request still aborts at about `ms`.
