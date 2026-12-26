@@ -6,6 +6,56 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-26 — Continuous macOS dictation across recognizer segments
+
+**Decision.** Keep one microphone/`AVAudioEngine` session alive until the owner
+explicitly stops or cancels. An early `SFSpeechRecognitionResult.isFinal` or a
+transient recognition error ends only the current recognition segment, not the
+dictation: commit that segment's text to a cumulative transcript, detach the
+old request/task, attach a fresh `SFSpeechAudioBufferRecognitionRequest` to the
+same locked audio sink, and continue listening. Empty final segments and
+transient errors restart with bounded backoff instead of surfacing an error or
+closing the microphone. The page receives cumulative partial text while
+listening and one final transcript only after an explicit stop. The previous
+120-second automatic stop is removed; switching conversation, Escape,
+page hide, app termination, and the stop button remain explicit exits. On the
+page, a background refresh that re-selects the same conversation must not
+cancel active dictation; only selecting a different conversation cancels it.
+
+**Alternatives rejected.** (a) Finish whenever the system recognizer marks a
+result final: the owner's live report shows a sentence being cut before it is
+finished. (b) Keep one `SFSpeechRecognitionTask` for the whole session: the
+system recognizer may finalize at a pause or its per-request limit. (c) Replace
+Speech.framework with Whisper/MinerU-class download or a cloud API: a large
+new dependency or audio upload is disproportionate to repairing the native
+session lifecycle. (d) Ignore `isFinal` without restarting: the task is done
+and no further partials would arrive.
+
+**Evidence.** The shipped `voice-input.swift` called `finish` from
+`handleResult` on every `result.isFinal` and every error while active, so one
+recognizer pause ended the session. The owner reported: clicking the
+microphone and pausing mid-sentence cut the input off immediately. The
+deterministic contract test in `test/voice-input.test.ts` distinguishes the
+old source from the new segment-restart behavior; Swift compilation is also
+required. A second source-level cause was found in the page: the three-second
+`refresh()` timer calls `selectSession` with the already-selected id, and
+`selectSession` began by calling `cancelVoiceInput` unconditionally. The
+regression test now also requires the same-conversation guard to run before
+`selectedId` is assigned. Live microphone pronunciation/latency remains an
+owner-observed assumption until manually rechecked because this environment
+has no automated microphone fixture.
+
+**Cost.** A short audio gap around a system-finalized segment and slightly
+more complex native state/timers. Cumulative text joins CJK segments without
+an artificial space and Latin segments with a space. A permanently broken
+recognition service retries with capped backoff rather than failing at once.
+
+**Reversal condition.** Restore automatic stop or a shorter retry ceiling if
+live use shows runaway battery/CPU use while idle, or if Apple exposes a
+stable continuous-dictation API with no early finalization. Replace the
+cumulative joiner if transcript tests show duplicated or mis-spaced segment
+text; return to a single task if the recognizer no longer finalizes on pauses.
+
 ## 2026-12-26 — Native macOS voice input in the composer
 
 **Decision.** Add a microphone button to the composer and implement speech

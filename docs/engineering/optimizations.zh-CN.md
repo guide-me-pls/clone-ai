@@ -9,6 +9,23 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— macOS 连续听写：跨停顿与后台刷新不中断
+
+- **目标 / 假设：** 所有者反馈点击麦克风后一句话没说完就直接中断（“点了起码要等一会输入吧，我一句话没说完，就直接中断了”）。假设：系统识别器提前返回 `isFinal`/短暂错误只能结束当前识别分段而不能结束麦克风会话，同时页面的定时刷新不能取消同一对话的活动语音。
+- **取舍条目：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 的 `2026-12-26 — Continuous macOS dictation across recognizer segments` / `macOS 连续听写：跨识别分段持续收音`（实时麦克风验证仍标为待所有者复测的假设）。
+- **变更与文件：**
+  - `apps/desktop/macos/voice-input.swift`：带锁的 `VoiceAudioSink` 保持同一个 `AVAudioEngine` tap 存活；每个 `recognitionTask` 是可替换分段并用 generation 隔离旧回调；`handleResult` 将提前 `isFinal` 分段并入累计文本并创建新 `SFSpeechAudioBufferRecognitionRequest` 继续监听；短暂错误先提交 partial 再按封顶退避重启（连续错误最多 30 次）；空 final 退避重启而不结束；中英文分段累计拼接；只有明确停止/取消/退出才发出 final/idle；移除 120 秒自动停止。
+  - `apps/desktop/ui/app.js`：`selectSession` 仅在目标 id 与当前选中对话不同时取消语音，避免每 3 秒一次的 `refresh()` 打断听写。
+  - `test/voice-input.test.ts`：新增提前 final 重启、短暂错误重试、无 120 秒定时器、共享音频 sink 与同对话刷新保护等契约回归。
+  - `README.md`、`README.zh-CN.md`、`CHANGELOG.md`：记录连续听写行为。
+- **Eval 命令与前后结果：**
+  - 命令：前后运行 `node --experimental-strip-types --test --test-reporter=spec test/voice-input.test.ts`；聚焦套件 `test/voice-input.test.ts test/desktop-shell.test.ts test/ui-structure.test.ts`；Swift 用 `/private/tmp` 下的可写模块缓存编译。
+  - **变更前：** 新回归在旧源码上失败（`/private/tmp/voice-continuous-before.log`）：不存在 `VoiceAudioSink`/分段重启；源码检查还显示 `handleResult` 在每个活动 `isFinal`/error 上调用 `finish`，且 `selectSession` 在判断 `state.selectedId !== id` 之前无条件调用 `cancelVoiceInput`（即每 3 秒 `refresh` 路径）。变更前旧语音测试为 2/2。
+  - **变更后：** `test/voice-input.test.ts` **4/4 通过**（`/private/tmp/voice-continuous-after.log`），语音/桌面/UI 聚焦 **68/68 通过**（`/private/tmp/voice-continuous-focused.log`）；`npm run typecheck` 退出码 0；`npm run lint:tests` **309 files clean**；`node --check apps/desktop/ui/app.js` 退出码 0；Swift 编译到 `/private/tmp/CloneAI-voice-continuous-check` 成功。
+  - **实时麦克风验证：** 本环境未自动验证；需要所有者在重建并重新打开 App 后用带停顿的多句真实听写复测。在完成该人工复测前不向 `optimization-results.md` 记录实时收益。
+- **执行链路：** 检查原生控制器与页面事件处理器；定位到系统提前 final/错误终止以及 3 秒刷新误取消两个原因；先写双语取舍；先添加会失败的契约测试；重写原生控制器实现分段重启/退避/累计转写；给 `selectSession` 加同对话保护；编译 Swift 并跑聚焦测试、类型检查与 lint。未使用子 Agent 或模型调用；约 20 分钟；没有自动麦克风夹具。
+- **推翻条件：** 按取舍条目：实测空闲耗电/CPU 回退则恢复自动停止或缩短重试上限；出现分段重复或空格错误则替换拼接器；若识别器不再在停顿处 final 则恢复单请求实现。
+
 ### 2026-12-26 —— 输入框的原生 macOS 语音输入
 
 - **目标 / 假设：** 所有者提出给 Agent 做语音输入（“我感觉要给我的agent做一个语音输入的功能”）。假设：用 `AVAudioEngine` + `SFSpeechRecognizer` 的原生控制器，通过现有 `WKScriptMessageHandler` 桥暴露给页面，可以在不新增云端 API、不让 Node 上传音频的前提下提供可靠的 partial/final 转写与明确的权限处理。

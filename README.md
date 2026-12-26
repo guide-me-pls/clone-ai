@@ -195,7 +195,10 @@ The composer microphone button uses native macOS speech input (`AVAudioEngine` +
 partial text appears at the caret without clearing the existing draft. The first use
 asks for microphone and speech-recognition permissions. If macOS has no on-device
 speech assets installed, the app notes that it is using the system speech service.
-Audio is not uploaded by Clone AI's Node/API layer.
+Recognition keeps listening across pauses: a system-finalized segment or transient
+recognition error is accumulated and retried without ending the dictation, and a
+background refresh of the same conversation does not cancel it. Audio is not uploaded
+by Clone AI's Node/API layer.
 
 Clicking the red window button closes only the window; the local runtime keeps running.
 Click the Dock icon to show the window again. To stop the runtime, right-click the Dock

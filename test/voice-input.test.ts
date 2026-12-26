@@ -158,3 +158,36 @@ return { voiceInput, handleVoiceEvent, startVoiceInput, stopVoiceInput, cancelVo
   assert.equal(notices.at(-1)?.message, "voice-permission-denied");
   assert.equal(notices.at(-1)?.error, true);
 });
+
+test("native dictation stays active across premature final results and transient errors", async () => {
+  const voiceSwift = await readFile(join(process.cwd(), "apps", "desktop", "macos", "voice-input.swift"), "utf8");
+  assert.match(voiceSwift, /final class VoiceAudioSink/);
+  assert.match(voiceSwift, /audioSink\.replace\(with: nextRequest\)/);
+  assert.match(voiceSwift, /func scheduleSegmentRestart/);
+  assert.match(voiceSwift, /func handleRecognitionError/);
+  assert.doesNotMatch(voiceSwift, /withTimeInterval:\s*120/);
+
+  const handleStart = voiceSwift.indexOf("private func handleResult");
+  const handleEnd = voiceSwift.indexOf("private func stopOnMain", handleStart);
+  assert.ok(handleStart >= 0 && handleEnd > handleStart, "handleResult must exist before stopOnMain");
+  const handleResult = voiceSwift.slice(handleStart, handleEnd);
+  assert.match(handleResult, /if result\.isFinal \{/);
+  assert.match(handleResult, /if stopping \{[\s\S]*?finish\(text: fullTranscript\(\)\)[\s\S]*?\} else \{/);
+  assert.match(handleResult, /commitSegment\(segment\)[\s\S]*?scheduleSegmentRestart\(/);
+  assert.match(handleResult, /if let error \{[\s\S]*?if stopping \{[\s\S]*?finish\(text: fullTranscript\(\)\)[\s\S]*?handleRecognitionError\(error\)/);
+  assert.doesNotMatch(handleResult, /if result\.isFinal \{\s*finish\(/);
+  assert.doesNotMatch(handleResult, /if error, active \{\s*if stopping \{\s*finish\(text: lastPartial\)\s*\} else \{\s*fail\(/);
+});
+
+test("background refresh of the same conversation does not cancel active dictation", async () => {
+  const appSource = await readFile(join(process.cwd(), "apps", "desktop", "ui", "app.js"), "utf8");
+  const start = appSource.indexOf("async function selectSession");
+  const end = appSource.indexOf("function computerUseLabel", start);
+  assert.ok(start >= 0 && end > start, "selectSession must exist before computerUseLabel");
+  const selectSession = appSource.slice(start, end);
+  assert.match(selectSession, /voiceInput\.state !== "idle" && state\.selectedId !== id/);
+  assert.ok(
+    selectSession.indexOf("voiceInput.state !== \"idle\"") < selectSession.indexOf("state.selectedId = id"),
+    "the same-conversation guard must run before selectedId is assigned",
+  );
+});

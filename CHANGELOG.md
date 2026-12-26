@@ -10,6 +10,8 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 - **原生 macOS 语音输入**：输入框新增麦克风按钮，使用 `AVAudioEngine` + `SFSpeechRecognizer` 实时转写并插入光标位置，保留原有草稿；再次点击结束，取消/错误恢复原草稿，Escape 取消，识别中拦截发送。首次使用请求麦克风与语音识别权限，无原生桥的浏览器预览隐藏按钮；本机没有离线语音资源时会提示使用 macOS 系统语音服务。Node 与 Clone AI API 不上传音频。
 - **English**: The composer now has a microphone button using native `AVAudioEngine` + `SFSpeechRecognizer` for live transcription at the caret while preserving the existing draft. Click again to stop, cancel/error restores the original draft, Escape cancels, and sending is held while transcription runs. First use requests microphone and speech-recognition permissions; browser previews without the native bridge hide the button. When on-device speech assets are unavailable, the UI notes that the macOS system speech service is used. Clone AI's Node/API layer does not upload audio.
+- **连续听写修复**：修复系统识别器在停顿处提前返回 final 或短暂错误时整次语音输入被立即中断、以及页面每 3 秒后台刷新当前对话误取消语音的问题。同一个麦克风会话现在跨分段累计转写并自动续听，空分段/短暂错误退避重启，只有点击停止、Escape、真正切换对话或离开页面才结束；同时移除 120 秒自动停止。
+- **English**: Fixed premature dictation shutdown: early system `isFinal` results or transient recognition errors now commit the current segment, keep the microphone running and continue with a fresh recognition request, while a background refresh that re-selects the same conversation no longer cancels voice input. Empty segments/errors retry with bounded backoff, only explicit stop, Escape, switching to a different conversation or leaving the page ends the session, and the old 120-second automatic stop is removed.
 
 ### 统一的多格式文档解析 / Unified multi-format document parsing
 
