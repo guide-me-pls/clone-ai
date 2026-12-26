@@ -8,6 +8,8 @@ export interface MagpieGatewayModel {
   name: string;
   provider?: string;
   reasoning?: boolean;
+  /** Maximum context window in tokens reported by the gateway. 网关报告的模型最大上下文窗口（token）。 */
+  contextWindow?: number;
   /** Levels this model actually offers, from the gateway. 该模型实际提供的档位，来自网关。 */
   reasoningLevels?: string[];
   input?: string[];
@@ -154,6 +156,7 @@ function parseModels(record: Record<string, unknown>): MagpieGatewayModel[] {
           : value.id,
       ...(typeof value.owned_by === "string" ? { provider: value.owned_by } : {}),
       ...(typeof value.reasoning === "boolean" ? { reasoning: value.reasoning } : {}),
+      ...(positiveWindowOf(value) === undefined ? {} : { contextWindow: positiveWindowOf(value)! }),
       ...(reasoningLevelsOf(value) === undefined ? {} : { reasoningLevels: reasoningLevelsOf(value)! }),
       ...(input.length === 0 ? {} : { input }),
     }];
@@ -170,6 +173,14 @@ function reasoningLevelsOf(value: Record<string, unknown>): string[] | undefined
       .map((entry) => (typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>).effort : undefined))
       .filter((entry): entry is string => typeof entry === "string");
     if (levels.length > 0) return levels;
+  }
+  return undefined;
+}
+
+function positiveWindowOf(value: Record<string, unknown>): number | undefined {
+  for (const key of ["context_length", "context_window", "max_input_tokens"]) {
+    const raw = value[key];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1_024) return Math.floor(raw);
   }
   return undefined;
 }

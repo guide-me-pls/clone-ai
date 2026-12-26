@@ -1755,6 +1755,177 @@ function renderGateways(gateways) {
   state.gateways = gateways;
   renderAgentPage();
   renderComposerChoice();
+  renderContextWindowSettings();
+}
+
+function contextWindowCatalog() {
+  const seen = new Set();
+  const list = [];
+  const push = (id, label, maxWindow) => {
+    const value = String(id || "").trim();
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    list.push({ id: value, label: String(label || value), maxWindow: Number(maxWindow) > 0 ? Number(maxWindow) : null });
+  };
+  for (const model of state.gateways.find((candidate) => candidate.id === "magpie")?.models || []) {
+    push(model.id, model.name || model.id, model.contextWindow);
+  }
+  for (const model of state.modelOptions || []) {
+    push(model.reference || model.id, model.label || model.id, model.contextWindow);
+  }
+  const config = state.config?.config || {};
+  const defaultModel = config.mainAgentModel;
+  if (defaultModel && !seen.has(defaultModel)) push(defaultModel, defaultModel, null);
+  for (const key of Object.keys(config.modelContextWindows || {})) {
+    if (!seen.has(key)) push(key, key, null);
+  }
+  return list;
+}
+
+function effectiveContextWindowFor(modelId, maxWindow) {
+  const config = state.config?.config || {};
+  const perModel = config.modelContextWindows?.[modelId];
+  if (Number(perModel) > 0) return { window: Number(perModel), source: "model" };
+  if (Number(config.contextWindow) > 0) return { window: Number(config.contextWindow), source: "global" };
+  if (Number(maxWindow) > 0) return { window: Number(maxWindow), source: "max" };
+  return { window: 128_000, source: "fallback" };
+}
+
+function contextWindowSourceLabel(source) {
+  if (source === "model") return "单模型自定义";
+  if (source === "global") return "全局默认";
+  if (source === "fallback") return "回退默认 (128k)";
+  return "模型最大窗口";
+}
+
+function contextWindowBadgeMarkup(modelId) {
+  const id = String(modelId || state.config?.config?.mainAgentModel || "").trim();
+  const catalog = contextWindowCatalog();
+  const entry = catalog.find((item) => item.id === id);
+  const effective = effectiveContextWindowFor(entry?.id || id, entry?.maxWindow);
+  return `<div class="context-window-badge-row"><span class="agent-runtime-note">${escape(t("context-window-effective"))}：<b>${effective.window.toLocaleString()}</b> tokens（${escape(contextWindowSourceLabel(effective.source))}，85% 压缩于 ${Math.round(effective.window * 0.85).toLocaleString()}）</span><button class="link-button" type="button" data-open-context-window-settings>${escape(t("context-window-open-settings"))}</button></div>`;
+}
+
+function updateContextWindowPreviewCells() {
+  const globalRaw = $("context-window-global")?.value.trim() ?? "";
+  const globalValue = Number(globalRaw) > 0 ? Number(globalRaw) : 0;
+  document.querySelectorAll("[data-context-window-model]").forEach((input) => {
+    const modelId = input.dataset.contextWindowModel;
+    const raw = input.value.trim();
+    const override = raw === "" ? 0 : Number(raw);
+    const entry = contextWindowCatalog().find((item) => item.id === modelId);
+    let window = 0;
+    let source = "max";
+    if (override > 0) { window = override; source = "model"; }
+    else if (globalValue > 0) { window = globalValue; source = "global"; }
+    else if (Number(entry?.maxWindow) > 0) { window = Number(entry.maxWindow); source = "max"; }
+    else { window = 128_000; source = "fallback"; }
+    const cell = input.closest("tr")?.querySelector("[data-context-window-effective-cell]");
+    if (cell) {
+      cell.innerHTML = `${window.toLocaleString()} <span class="context-window-sub">${escape(contextWindowSourceLabel(source))} · 85% = ${Math.round(window * 0.85).toLocaleString()}</span>`;
+    }
+  });
+  const summary = $("context-window-summary");
+  if (summary) summary.textContent = globalValue > 0 ? `${globalValue.toLocaleString()} tokens` : "按模型最大窗口";
+  const defaultEntry = contextWindowCatalog().find((item) => item.id === state.config?.config?.mainAgentModel) || contextWindowCatalog()[0];
+  const currentLine = $("context-window-current");
+  if (currentLine && defaultEntry) {
+    const rawModelOverride = document.querySelector(`[data-context-window-model="${CSS.escape(defaultEntry.id)}"]`)?.value?.trim() ?? "";
+    const override = rawModelOverride === "" ? 0 : Number(rawModelOverride);
+    const window = override > 0 ? override : globalValue > 0 ? globalValue : (Number(defaultEntry.maxWindow) > 0 ? Number(defaultEntry.maxWindow) : 128_000);
+    const source = override > 0 ? "model" : globalValue > 0 ? "global" : (Number(defaultEntry.maxWindow) > 0 ? "max" : "fallback");
+    currentLine.innerHTML = `${escape(t("context-window-effective"))}（<code>${escape(defaultEntry.id)}</code>，${escape(contextWindowSourceLabel(source))}）：<b>${window.toLocaleString()}</b> tokens · ${escape(t("context-window-compact-at"))}：<b>${Math.round(window * 0.85).toLocaleString()}</b> tokens（85%）`;
+  }
+}
+
+function renderContextWindowSettings() {
+  const globalInput = $("context-window-global");
+  const modelsHost = $("context-window-models");
+  if (!globalInput || !modelsHost) return;
+  const config = state.config?.config || {};
+  const globalValue = Number(config.contextWindow) > 0 ? Number(config.contextWindow) : "";
+  const overrides = config.modelContextWindows || {};
+  const catalog = contextWindowCatalog();
+  const configSignature = JSON.stringify([globalValue, overrides]);
+  const catalogSignature = JSON.stringify([catalog.map((item) => [item.id, item.maxWindow]), state.locale]);
+  if (document.activeElement !== globalInput || globalInput.dataset.signature !== configSignature) {
+    if (globalInput.dataset.signature !== configSignature) {
+      globalInput.value = String(globalValue);
+      globalInput.dataset.signature = configSignature;
+    }
+  }
+  const renderedConfig = modelsHost.dataset.configSignature ?? "";
+  if (modelsHost.dataset.catalogSignature !== catalogSignature || renderedConfig !== configSignature) {
+    const editingInTable = modelsHost.contains(document.activeElement);
+    if (!editingInTable || modelsHost.dataset.catalogSignature !== catalogSignature || renderedConfig === "") {
+      const rows = catalog.map((model) => {
+        const current = overrides[model.id];
+        const effective = effectiveContextWindowFor(model.id, model.maxWindow);
+        return `<tr>
+          <td><b>${escape(model.label)}</b><span class="context-window-sub">${escape(model.id)}</span></td>
+          <td>${model.maxWindow ? `${Number(model.maxWindow).toLocaleString()} tokens` : "未报告"}</td>
+          <td><input class="c-input" type="number" min="1024" max="10000000" step="1" data-context-window-model="${escape(model.id)}" value="${Number(current) > 0 ? Number(current) : ""}" placeholder="留空跟随默认" aria-label="${escape(model.id)} 上下文窗口" /></td>
+          <td data-context-window-effective-cell>${effective.window.toLocaleString()} <span class="context-window-sub">${escape(contextWindowSourceLabel(effective.source))} · 85% = ${Math.round(effective.window * 0.85).toLocaleString()}</span></td>
+        </tr>`;
+      }).join("");
+      modelsHost.innerHTML = catalog.length
+        ? `<div style="overflow-x:auto"><table class="context-window-table"><thead><tr><th>${escape(t("context-window-col-model"))}</th><th>${escape(t("context-window-col-max"))}</th><th>${escape(t("context-window-col-override"))}</th><th>${escape(t("context-window-col-effective"))}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<p class="memory-empty">暂未检测到网关模型列表；可直接在上方设置全局默认窗口。</p>`;
+      modelsHost.dataset.catalogSignature = catalogSignature;
+      modelsHost.dataset.configSignature = configSignature;
+    } else {
+      modelsHost.querySelectorAll("[data-context-window-model]").forEach((input) => {
+        if (document.activeElement === input) return;
+        const current = overrides[input.dataset.contextWindowModel];
+        input.value = Number(current) > 0 ? String(Number(current)) : "";
+      });
+      modelsHost.dataset.configSignature = configSignature;
+    }
+  }
+  const defaultModel = config.mainAgentModel || "默认模型";
+  const defaultEntry = catalog.find((item) => item.id === config.mainAgentModel) || catalog[0];
+  const summary = $("context-window-summary");
+  if (summary) summary.textContent = globalValue !== "" ? `${Number(globalValue).toLocaleString()} tokens` : "按模型最大窗口";
+  const currentLine = $("context-window-current");
+  if (currentLine && defaultEntry) {
+    const effective = effectiveContextWindowFor(defaultEntry.id, defaultEntry.maxWindow);
+    currentLine.innerHTML = `${escape(t("context-window-effective"))}（<code>${escape(defaultModel)}</code>，${escape(contextWindowSourceLabel(effective.source))}）：<b>${effective.window.toLocaleString()}</b> tokens · ${escape(t("context-window-compact-at"))}：<b>${Math.round(effective.window * 0.85).toLocaleString()}</b> tokens（85%）`;
+  } else if (currentLine) {
+    currentLine.textContent = globalValue !== "" ? `${t("context-window-effective")}：${Number(globalValue).toLocaleString()} tokens` : "每个模型默认使用自身最大窗口";
+  }
+}
+
+async function saveContextWindowForm(event) {
+  event?.preventDefault();
+  const globalRaw = $("context-window-global")?.value.trim() ?? "";
+  const body = { modelContextWindows: {} };
+  if (globalRaw === "" || Number(globalRaw) === 0) body.contextWindow = 0;
+  else body.contextWindow = Number(globalRaw);
+  document.querySelectorAll("[data-context-window-model]").forEach((input) => {
+    const raw = input.value.trim();
+    body.modelContextWindows[input.dataset.contextWindowModel] = raw === "" ? 0 : Number(raw);
+  });
+  try {
+    const result = await api("/api/config", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (state.config) state.config.config = result.config || { ...state.config.config, contextWindow: body.contextWindow || undefined, modelContextWindows: undefined };
+    delete $("context-window-global")?.dataset.signature;
+    await refresh({ preserveScroll: true });
+    renderContextWindowSettings();
+    announce(t("context-window-saved"));
+  } catch (error) {
+    announce(error.message, true);
+  }
+}
+
+async function resetAllContextWindows() {
+  const globalInput = $("context-window-global");
+  if (globalInput) globalInput.value = "";
+  document.querySelectorAll("[data-context-window-model]").forEach((input) => { input.value = ""; });
+  await saveContextWindowForm();
 }
 function toolsRiskLabel(risk) {
   return ({
@@ -2626,7 +2797,9 @@ function renderAgentPage() {
   const settings = state.settings;
   const gateway = state.gateways.find((candidate) => candidate.id === "magpie");
   const mainAgentModel = state.config?.config?.mainAgentModel || "";
-  const signature = JSON.stringify([settings.agents, gateway, mainAgentModel, state.gatewayLoading]);
+  const contextWindowConfig = state.config?.config?.contextWindow || "";
+  const modelContextWindows = state.config?.config?.modelContextWindows || {};
+  const signature = JSON.stringify([settings.agents, gateway, mainAgentModel, state.gatewayLoading, contextWindowConfig, modelContextWindows]);
   if (state.signatures.agentPage === signature) return;
   state.signatures.agentPage = signature;
   // A background gateway poll can change this card while the owner is tabbing
@@ -2664,6 +2837,7 @@ function renderAgentPage() {
   const gatewayControls = gateway?.running && exposedModels.length
     ? `<div class="gateway-controls">
         <div class="gateway-controls__row">${modelSelect}${ui.button({ label: t("gateway-use"), iconName: "arrow", variant: "primary", disabled: !selectedModel, attributes: { "data-gateway-apply": "" } })}</div>
+        ${contextWindowBadgeMarkup(mainAgentModel || selectedModel)}
         <div class="c-cluster">${ui.button({ label: t("gateway-refresh"), iconName: "refresh", variant: "secondary", attributes: { "data-gateway-refresh": "" } })}${mainAgentModel ? ui.button({ label: t("gateway-clear"), variant: "ghost", attributes: { "data-gateway-clear": "" } }) : ""}</div>
       </div>`
     : `<div class="gateway-controls"><div class="c-cluster">${ui.button({ label: t("gateway-refresh"), iconName: "refresh", variant: "secondary", attributes: { "data-gateway-refresh": "" } })}</div><span class="gateway-hint">${escape(gateway?.running && gateway.modelCount > 0 ? t("gateway-pi-hint") : gateway?.error || t("gateway-start-hint"))}</span></div>`;
@@ -2772,6 +2946,7 @@ function renderSituation(situation, config) {
   const signature = JSON.stringify([situation, config]);
   if (state.signatures.situation === signature) {
     renderAgentPage();
+    renderContextWindowSettings();
     return;
   }
   state.signatures.situation = signature;
@@ -2804,6 +2979,7 @@ function renderSituation(situation, config) {
   $("config-paths").innerHTML = `<h4>本地数据</h4><p>数据目录：${escape(paths.dataDirectory || "-")}</p><p>Provider 配置：${escape(paths.providersFile || "-")}</p><p>记忆：${escape(paths.memoryDirectory || "-")}</p><span class="settings-value">仅本机</span>`;
   renderComposerChoice();
   renderAgentPage();
+  renderContextWindowSettings();
 }
 
 /** Render the owner-facing phone binding state; secrets are deliberately never rendered. 渲染面向所有者的手机绑定状态；这里刻意不渲染任何秘密值。 */
@@ -5900,6 +6076,11 @@ function selectSettingsSection(section, forceReset = false, options = {}) {
   }
   notifyDesktopNavigation(section === "agents" ? "agents" : section === "memory" ? "memory" : "settings");
   if (section === "agents" && !state.gatewayLoading) void refreshGateways();
+  if (section === "context") {
+    renderContextWindowSettings();
+    void loadModelOptions({ force: true }).then(() => renderContextWindowSettings());
+    if (!state.gatewayLoading) void refreshGateways();
+  }
   if (section === "tools") void refreshToolsCatalog();
   if (section === "safety" && state.authority === null && !state.authorityLoading) void refreshAuthority();
 }
@@ -6628,8 +6809,24 @@ $("library-list").addEventListener("click", (event) => { const conflict = event.
 $("library-create").addEventListener("click", () => void createLibraryMemory());
 $("opportunity-strip").addEventListener("click", (event) => { const toggle = event.target.closest("[data-toggle-opportunities]"); if (toggle) { toggleOpportunities(); return; } const settings = event.target.closest("[data-open-failure-settings]"); if (settings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const accept = event.target.closest("[data-accept-opportunity]"); if (accept) { void decideOpportunity(accept.dataset.acceptOpportunity, "accept"); return; } const dismiss = event.target.closest("[data-dismiss-opportunity]"); if (dismiss) void decideOpportunity(dismiss.dataset.dismissOpportunity, "dismiss"); });
 $("context-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("context-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来搜索历史。", true); return; } void searchContextHistory(query); });
+$("context-window-form")?.addEventListener("submit", (event) => { void saveContextWindowForm(event); });
+$("context-window-reset-all")?.addEventListener("click", () => { void resetAllContextWindows(); });
+$("context-window-refresh-models")?.addEventListener("click", () => {
+  void loadModelOptions({ force: true }).then(() => renderContextWindowSettings());
+  void refreshGateways();
+});
+$("context-window-global")?.addEventListener("input", updateContextWindowPreviewCells);
+$("context-window-models")?.addEventListener("input", (event) => {
+  if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-context-window-model")) updateContextWindowPreviewCells();
+});
+document.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target.closest("[data-open-context-window-settings]") : null;
+  if (!target) return;
+  openSettings();
+  selectSettingsSection("context");
+});
 $("memory-search-form").addEventListener("submit", (event) => { event.preventDefault(); const query = $("memory-search-query").value.trim(); if (query.length === 0) { announce("请输入内容来测试检索。", true); return; } void searchMemories(query); });
-$("new-session").addEventListener("click", () => { closeSlashMenu(); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
+$("new-session").addEventListener("click", () => { if (voiceInput.state !== "idle") cancelVoiceInput({ restore: false }); closeSlashMenu(); state.sessionEpoch += 1; notifyDesktopNavigation("conversation"); closeSchedules(); closeSettings(); setSidebarOpen(false); rememberCurrentScroll(); const selected = (state.dashboard?.sessions || []).find((session) => session.id === state.selectedId); const selectedConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false) ? state.selectedId : selected?.conversationId ?? selected?.parentId; state.routeContext = selectedConversation ? { kind: "conversation", id: selectedConversation } : null; state.routing = false; if (state.selectedId) state.drafts.set(state.selectedId, $("query").value); state.composingNew = true; state.newConversationId = null; $("query").value = ""; resizeComposer(); state.selectedId = null; localStorage.removeItem("clone-ai:selected-session"); syncComposer(); renderSessions(state.dashboard?.sessions || []); renderSession(null); $("query").focus(); });
 $("stop-turn").addEventListener("click", () => stopActiveTurn());
 startComputerUseHudPolling();
 document.addEventListener("click", async (event) => {

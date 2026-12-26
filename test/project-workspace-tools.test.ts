@@ -285,7 +285,10 @@ test("post-worktree discovery has a hard four-call budget in one Main Agent turn
   let requests = 0;
   let workspacePath = "";
   let sawBudgetNotice = false;
-  const fetchImpl: typeof fetch = async (_url, init) => {
+  const fetchImpl: typeof fetch = async (url, init) => {
+    if (String(url).endsWith("/models") && (init?.method ?? "GET") === "GET") {
+      return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     requests += 1;
     const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role?: string; content?: unknown }> };
     const latestTool = toolMessages(body).at(-1) ?? "";

@@ -23,6 +23,8 @@ export interface MainAgentModelOption {
   reference: string;
   /** Human-readable model name. 人类可读的模型名称。 */
   label: string;
+  /** Maximum context window in tokens reported by the gateway, when known. 网关报告的模型最大上下文窗口（token），若已知。 */
+  contextWindow?: number;
 }
 
 /**
@@ -39,6 +41,7 @@ export async function listMainAgentModels(providerId?: string): Promise<MainAgen
     provider: "magpie",
     reference: model.id,
     label: model.name?.trim() || model.id,
+    ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
   }));
 }
 

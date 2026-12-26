@@ -44,20 +44,16 @@ test("a production Main Agent turn records context compaction without an explici
     ]);
   }) as unknown as typeof fetch;
 
-  // A long *history* with a normal current turn must sit in the middle of the
-  // compact-to-blocked band (~86,400..105,000), not 291 tokens below blocked:
-  // 12 turns x 12k landed at 104,709 estimated tokens on 2d8f1ee, so registering
-  // any new Kernel tool pushed the turn over 105,000 and it failed BEFORE the model
-  // call instead of testing compaction. 10 turns x 13k lands at ~96,300 tokens
-  // (~10k below blocked, ~10k above compact) with headroom for tool-list growth.
+  // A long *history* with a normal current turn must exceed the compact level
+  // (85% of the 128k fallback window = 108,800, since maxOutputTokens defaults to 0).
+  // 10 turns x 16k lands at ~118k estimated tokens, safely above 108,800 while
+  // still compressing down below the threshold in one pass (tail budget 66%).
   // A current turn that is itself over the window cannot be compacted — the tail
   // is the message — so the case must exercise history.
-  // 长「历史」加正常的当前问题必须落在“压缩—阻断”区间中段（约 86,400..105,000），
-  // 而不是只比阻断线低 291 token：原先 12 轮 × 12k 在基线已达 104,709 估算 token，
-  // 只要新注册任何 Kernel 工具就越过 105,000，导致在调用模型前就阻断而不是测压缩。
-  // 改为 10 轮 × 13k 后约 96,300 token（距阻断与压缩线各有约 1 万 token 裕度）。
+  // 长「历史」加正常的当前问题必须越过压缩线（默认 128k 回退窗口、不扣输出预留时
+  // 85% = 108,800）。10 轮 × 16k 约 118k token，稳定越过压缩线且能一次压缩到阈值以下。
   // 当前一轮本身超窗口无法压缩（尾部就是问题本身），因此必须压历史。
-  const filler = "x".repeat(13_000);
+  const filler = "x".repeat(16_000);
   for (let index = 0; index < 10; index += 1) {
     await appendMainAgentTurnRecord(directory, {
       id: `prior-${index}`,

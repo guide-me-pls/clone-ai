@@ -13,13 +13,38 @@ import {
 
 const levels = contextLevels({ contextWindow: 200_000, maxOutputTokens: 20_000 });
 
+test("contextLevels defaults to the full window without subtracting an output reserve", () => {
+  const full = contextLevels({ contextWindow: 1_000_000 });
+  assert.equal(full.effectiveWindow, 1_000_000);
+  assert.equal(full.compactAt, 850_000);
+  assert.equal(full.warnAt, 830_000);
+  assert.equal(full.blockedAt, 997_000);
+  const reserved = contextLevels({ contextWindow: 1_000_000, maxOutputTokens: 16_000 });
+  assert.equal(reserved.effectiveWindow, 984_000);
+  assert.equal(reserved.compactAt, Math.round(984_000 * 0.85));
+});
+
 test("context levels derive from the window, output reserve, and fraction", () => {
-  // effective = 200k - 20k = 180k; compact = min(180k * 0.8, 180k - 13k) = 144k.
-  // 有效窗口 = 200k - 20k = 180k；压缩线 = min(180k * 0.8, 180k - 13k) = 144k。
+  // Default compaction target is 85% of the effective window: 180k * 0.85 = 153k.
+  // 默认压缩目标是有效窗口的 85%：180k * 0.85 = 153k。
   assert.equal(levels.effectiveWindow, 180_000);
-  assert.equal(levels.compactAt, 144_000);
-  assert.equal(levels.warnAt, 124_000);
+  assert.equal(levels.compactAt, 153_000);
+  assert.equal(levels.warnAt, 133_000);
   assert.equal(levels.blockedAt, 177_000);
+});
+
+test("context levels compact at 85% of the resolved window", () => {
+  // Default is 85% of the model's full maximum window.
+  // 默认是模型最大窗口的 85%。
+  const million = contextLevels({ contextWindow: 1_000_000 });
+  assert.equal(million.effectiveWindow, 1_000_000);
+  assert.equal(million.compactAt, 850_000);
+  assert.equal(contextPressure(849_999, million), "warn");
+  assert.equal(contextPressure(850_000, million), "compact");
+  // Explicit output reserve is still honored when a caller asks for one.
+  // 调用方显式指定输出预留时仍会扣除。
+  assert.equal(contextLevels({ contextWindow: 1_000_000, maxOutputTokens: 20_000 }).compactAt, 833_000);
+  assert.equal(contextLevels({ contextWindow: 128_000 }).compactAt, 108_800);
 });
 
 test("a small window still gets positive levels", () => {
@@ -30,8 +55,8 @@ test("a small window still gets positive levels", () => {
 
 test("pressure classifies against the three levels", () => {
   assert.equal(contextPressure(1_000, levels), "normal");
-  assert.equal(contextPressure(124_000, levels), "warn");
-  assert.equal(contextPressure(144_000, levels), "compact");
+  assert.equal(contextPressure(133_000, levels), "warn");
+  assert.equal(contextPressure(153_000, levels), "compact");
   assert.equal(contextPressure(177_000, levels), "blocked");
 });
 

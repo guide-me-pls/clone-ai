@@ -39,6 +39,8 @@ export interface OpenAiCompatibleClientOptions {
   reasoningEffort?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /** Optional dynamic reasoning-effort resolver (e.g. budget-gated adaptive escalation). 动态推理强度解析器（如预算门控的自适应升级）。 */
+  effortResolver?: () => string | undefined;
 }
 
 interface ChatMessage {
@@ -57,6 +59,8 @@ export class OpenAiCompatibleClient implements AgentModel {
     this.#options = options;
     this.#fetch = options.fetchImpl ?? fetch;
   }
+
+  get modelId(): string { return this.#options.model; }
 
   async complete(input: AgentModelRequest): Promise<AgentModelResponse> {
     if (input.signal.aborted) throw new Error("Native worker was cancelled.");
@@ -87,7 +91,10 @@ export class OpenAiCompatibleClient implements AgentModel {
             })),
           }),
         ...(this.#options.maxTokens === undefined ? {} : { max_tokens: this.#options.maxTokens }),
-        ...(this.#options.reasoningEffort === undefined ? {} : { reasoning_effort: this.#options.reasoningEffort }),
+        ...(() => {
+          const effort = this.#options.effortResolver?.() ?? this.#options.reasoningEffort;
+          return effort === undefined ? {} : { reasoning_effort: effort };
+        })(),
         stream: false,
       }),
       signal,

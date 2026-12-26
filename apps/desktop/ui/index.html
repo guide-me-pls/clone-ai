@@ -324,7 +324,24 @@
               </div>
             </section>
             <section class="settings-panel" id="settings-panel-context" role="tabpanel" aria-labelledby="settings-tab-context" data-settings-panel="context" hidden>
-              <h3 data-i18n="context-title">上下文</h3><p data-i18n="context-lead">对话变长时上下文会被自动压缩，但没有任何东西被删除：压缩只是写入一段摘要并记下切点，原文仍在磁盘上。分身可以用 <code>search_history</code> 把它们找回来。</p>
+              <h3 data-i18n="context-title">上下文</h3><p data-i18n="context-lead">默认使用每个模型的最大上下文窗口，达到窗口的 85% 自动压缩（也可在下方按全局或单个模型配置）。没有任何东西被删除：压缩只是写入一段摘要并记下切点，原文仍在磁盘上，分身可以用 <code>search_history</code> 找回来。</p>
+              <div class="settings-card context-window-card" id="context-window-card">
+                <div class="mobile-binding-heading">
+                  <div><h4 data-i18n="context-window-title">上下文窗口</h4><p data-i18n="context-window-lead">默认使用每个模型自己的最大上下文窗口（来自模型网关 /v1/models，未报告时回退 128k），并在 85% 处自动压缩。你可以设置全局默认窗口，或为单个模型单独指定。</p></div>
+                  <span class="settings-value" id="context-window-summary"></span>
+                </div>
+                <form id="context-window-form">
+                  <label class="context-window-global-label"><span data-i18n="context-window-global-label">全局默认窗口（tokens，留空 = 各模型最大值）</span><input id="context-window-global" class="c-input" type="number" min="1024" max="10000000" step="1" placeholder="留空使用模型最大窗口" data-i18n="context-window-placeholder" data-i18n-attr="placeholder" /></label>
+                  <div class="context-window-summary-line" id="context-window-current"></div>
+                  <div class="memory-tool-row context-window-actions">
+                    <button class="primary" type="submit" data-i18n="context-window-save">保存窗口配置</button>
+                    <button type="button" id="context-window-reset-all" data-i18n="context-window-reset-all">全部恢复模型最大窗口</button>
+                    <button type="button" id="context-window-refresh-models">刷新模型</button>
+                  </div>
+                </form>
+                <p class="agent-role-note" data-i18n="context-window-models-title">按模型配置（留空表示跟随全局默认或该模型最大窗口）</p>
+                <div class="context-window-models" id="context-window-models"></div>
+              </div>
               <div class="memory-overview" id="context-overview"></div>
               <div class="memory-tools">
                 <form class="memory-tool-row" id="context-search-form"><input id="context-search-query" type="text" placeholder="搜索完整对话历史，包括已被压缩掉的部分" aria-label="搜索对话历史" data-i18n="history-search-placeholder" data-i18n-attr="placeholder"/><button type="submit" data-i18n="search-history">搜索历史</button></form>

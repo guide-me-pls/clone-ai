@@ -233,6 +233,8 @@ export class FallbackAgentModel implements AgentModel {
     this.#onAttempt = options.onAttempt;
   }
 
+  get modelId(): string | undefined { return this.#candidates[0]?.model; }
+
   async complete(request: Parameters<AgentModel["complete"]>[0]): ReturnType<AgentModel["complete"]> {
     if (this.#candidates.length === 0) throw new Error("No model route is configured.");
     let lastError: unknown;

@@ -23,9 +23,13 @@ export interface ModelProfile {
   apiKey?: string;
   uses?: ModelProfileUse[];
   enabled?: boolean;
+  /** Optional context window in tokens; omitted or 0 = auto maximum from the endpoint. 可选上下文窗口（token）；省略或 0 = 自动取端点报告的最大值。 */
+  contextWindow?: number;
 }
 
 export const MAX_MODEL_PROFILES = 24;
+export const MIN_CONTEXT_WINDOW_TOKENS = 1_024;
+export const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
 
 export interface CloneConfig {
   version: 1;
@@ -83,6 +87,18 @@ export interface CloneConfig {
    * `mainAgentBaseUrl` / `mainAgentModel` 路由；旧字段保留为最后的兜底。
    */
   modelProfiles?: ModelProfile[];
+  /**
+   * Default context window in tokens for every model when per-model override
+   * is absent. Omitted or 0 means each model uses its own reported maximum.
+   * 未单独配置时所有模型共用的默认上下文窗口（token）。省略或 0 表示每个模型使用自己的最大窗口。
+   */
+  contextWindow?: number;
+  /**
+   * Per-model context window overrides keyed by model id. Missing models use
+   * `contextWindow` if set, otherwise their endpoint-reported maximum.
+   * 按模型 id 覆盖的上下文窗口。未列出的模型优先用 `contextWindow`，否则用端点报告的最大窗口。
+   */
+  modelContextWindows?: Record<string, number>;
 }
 
 export class CloneConfigStore {
@@ -98,9 +114,12 @@ export class CloneConfigStore {
     return normalizeConfig(value);
   }
 
-  async update(update: Partial<Pick<CloneConfig, "locale" | "mainAgentModel" | "mainAgentEffort" | "mainAgentBaseUrl" | "mainAgentApiKey" | "maxConcurrentWorkers" | "maxConcurrentMainAgents" | "modelProfiles">>): Promise<CloneConfig> {
+  async update(update: Partial<Pick<CloneConfig, "locale" | "mainAgentModel" | "mainAgentEffort" | "mainAgentBaseUrl" | "mainAgentApiKey" | "maxConcurrentWorkers" | "maxConcurrentMainAgents" | "modelProfiles" | "contextWindow" | "modelContextWindows">>): Promise<CloneConfig> {
     const current = await this.get();
-    const next = normalizeConfig({ ...current, ...update });
+    const modelContextWindows = "modelContextWindows" in update
+      ? mergeModelContextWindows(current.modelContextWindows, update.modelContextWindows)
+      : current.modelContextWindows;
+    const next = normalizeConfig({ ...current, ...update, modelContextWindows });
     const write = this.#writes.then(() => writeJsonAtomic(this.#paths.configFile, next));
     this.#writes = write.then(() => undefined, () => undefined);
     await write;
@@ -128,7 +147,63 @@ function normalizeConfig(value: Partial<CloneConfig> | undefined): CloneConfig {
       ? { maxConcurrentMainAgents: Math.trunc(value.maxConcurrentMainAgents) }
       : {}),
     ...(modelProfiles === undefined ? {} : { modelProfiles }),
+    ...(normalizeContextWindow(value?.contextWindow) === undefined ? {} : { contextWindow: normalizeContextWindow(value?.contextWindow)! }),
+    ...(normalizeModelContextWindows(value?.modelContextWindows) === undefined ? {} : { modelContextWindows: normalizeModelContextWindows(value?.modelContextWindows)! }),
   };
+}
+
+function normalizeContextWindow(value: unknown): number | undefined {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && value >= MIN_CONTEXT_WINDOW_TOKENS
+    && value <= MAX_CONTEXT_WINDOW_TOKENS
+    ? value
+    : undefined;
+}
+
+function normalizeModelContextWindows(value: unknown): Record<string, number> | undefined {
+  if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries: Array<[string, number]> = [];
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const model = key.trim();
+    const window = normalizeContextWindow(raw);
+    if (model.length > 0 && model.length <= 200 && window !== undefined) entries.push([model, window]);
+  }
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
+}
+
+function mergeModelContextWindows(
+  current: Record<string, number> | undefined,
+  patch: Record<string, number> | undefined,
+): Record<string, number> | undefined {
+  if (patch !== undefined && Object.keys(patch).length === 0) return undefined;
+  const merged: Record<string, unknown> = { ...(current ?? {}), ...((patch ?? {}) as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(merged)) {
+    if (value === 0) delete merged[key];
+  }
+  return merged as Record<string, number>;
+}
+
+/** Validate a context window field (0 / undefined / null = auto maximum). 校验上下文窗口字段（0 / undefined / null 表示自动取最大窗口）。 */
+export function validateContextWindow(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === 0) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value)
+    || value < MIN_CONTEXT_WINDOW_TOKENS || value > MAX_CONTEXT_WINDOW_TOKENS) {
+    return `contextWindow must be an integer between ${MIN_CONTEXT_WINDOW_TOKENS} and ${MAX_CONTEXT_WINDOW_TOKENS} tokens (or 0 / empty for each model's maximum).`;
+  }
+  return undefined;
+}
+
+/** Validate the per-model context window map. 校验按模型上下文窗口映射。 */
+export function validateModelContextWindows(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) return "modelContextWindows must be an object mapping model id to context window tokens.";
+  for (const [model, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (model.trim().length === 0 || model.length > 200) return "modelContextWindows keys must be non-empty model ids (at most 200 characters).";
+    const invalid = validateContextWindow(entry);
+    if (invalid !== undefined) return `modelContextWindows["${model}"]: ${invalid}`;
+  }
+  return undefined;
 }
 
 const PROFILE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -170,6 +245,10 @@ export function validateModelProfiles(value: unknown): string | undefined {
     if (record.enabled !== undefined && typeof record.enabled !== "boolean") {
       return `modelProfiles[${index}].enabled must be a boolean when present.`;
     }
+    if (record.contextWindow !== undefined) {
+      const invalidWindow = validateContextWindow(record.contextWindow);
+      if (invalidWindow !== undefined) return `modelProfiles[${index}].contextWindow: ${invalidWindow}`;
+    }
     if (record.uses !== undefined) {
       if (!Array.isArray(record.uses) || record.uses.some((use) => use !== "main" && use !== "worker")) {
         return `modelProfiles[${index}].uses may only contain "main" and "worker".`;
@@ -202,6 +281,7 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
     seen.add(id);
     const label = nonEmpty(record.label);
     const apiKey = nonEmpty(record.apiKey);
+    const contextWindow = normalizeContextWindow(record.contextWindow);
     const uses = Array.isArray(record.uses)
       ? [...new Set(record.uses.filter((use): use is ModelProfileUse => use === "main" || use === "worker"))]
       : [];
@@ -213,6 +293,7 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
       ...(apiKey === undefined ? {} : { apiKey }),
       ...(uses.length === 0 ? {} : { uses }),
       ...(record.enabled === false ? { enabled: false } : {}),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
     });
     if (profiles.length >= MAX_MODEL_PROFILES) break;
   }

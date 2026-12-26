@@ -92,7 +92,13 @@ import {
   resolveClonePaths,
   type ClonePaths,
 } from "./config/clone-home.ts";
-import { CloneConfigStore, normalizeModelProfiles, validateModelProfiles } from "./config/clone-config.ts";
+import {
+  CloneConfigStore,
+  normalizeModelProfiles,
+  validateContextWindow,
+  validateModelContextWindows,
+  validateModelProfiles,
+} from "./config/clone-config.ts";
 import { uiStrings } from "./desktop/ui-locale.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
 import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
@@ -1998,6 +2004,8 @@ async function handleRequest(
       maxConcurrentWorkers?: number;
       maxConcurrentMainAgents?: number;
       modelProfiles?: import("./config/clone-config.ts").ModelProfile[];
+      contextWindow?: number;
+      modelContextWindows?: Record<string, number>;
     } = {};
     if (body.locale === "zh-CN" || body.locale === "en") update.locale = body.locale;
     if ("mainAgentModel" in body) {
@@ -2068,11 +2076,38 @@ async function handleRequest(
         ? []
         : normalizeModelProfiles(body.modelProfiles) ?? [];
     }
+    if ("contextWindow" in body) {
+      const invalid = validateContextWindow(body.contextWindow);
+      if (invalid !== undefined) {
+        sendJson(response, 400, { error: invalid });
+        return;
+      }
+      update.contextWindow = body.contextWindow === null || body.contextWindow === 0 ? 0 : body.contextWindow as number;
+    }
+    if ("modelContextWindows" in body) {
+      const invalid = validateModelContextWindows(body.modelContextWindows);
+      if (invalid !== undefined) {
+        sendJson(response, 400, { error: invalid });
+        return;
+      }
+      if (body.modelContextWindows === null || body.modelContextWindows === undefined) {
+        update.modelContextWindows = {};
+      } else {
+        const cleaned: Record<string, number> = {};
+        for (const [model, value] of Object.entries(body.modelContextWindows as Record<string, number>)) {
+          cleaned[model.trim()] = value;
+        }
+        update.modelContextWindows = cleaned;
+      }
+    }
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, or modelProfiles to change." });
+      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, modelProfiles, contextWindow, or modelContextWindows to change." });
       return;
     }
-    const config = await context.config.update(update);
+    const config = await context.config.update({
+      ...update,
+      ...(update.contextWindow === 0 ? { contextWindow: undefined } : {}),
+    });
     // The pin is re-read on every dispatch, so this refresh is belt-and-braces;
     // it also makes an auto-mode change visible immediately in capacity reads.
     // 每次派发都会重新读取固定值，因此这里刷新只是双保险；它也自动模式的变化立即体现在

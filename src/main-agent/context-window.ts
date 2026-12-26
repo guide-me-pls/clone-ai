@@ -18,11 +18,11 @@
 export interface ContextWindowPolicy {
   /** The model's context window in tokens. 模型的上下文窗口（token）。 */
   contextWindow: number;
-  /** Output tokens reserved from the window; defaults to 20,000. 从窗口预留的输出 token；默认 20,000。 */
+  /** Output tokens reserved from the window; defaults to 0 (full window used for input budget). 从窗口预留的输出 token；默认 0（默认按模型完整最大窗口计算）。 */
   maxOutputTokens?: number;
-  /** Fraction of the effective window kept free; defaults to 0.2. 有效窗口保留的空白比例；默认 0.2。 */
+  /** Fraction of the effective window kept free; defaults to 0.15 (compact at 85%). 有效窗口保留的空白比例；默认 0.15（在 85% 压缩）。 */
   reserveFraction?: number;
-  /** Extra reserve in tokens; defaults to 13,000. 额外预留 token；默认 13,000。 */
+  /** Extra reserve in tokens; defaults to 0. 额外预留 token；默认 0。 */
   extraReserve?: number;
   /** Warning margin below the compact threshold; defaults to 20,000. 压缩阈值下方的警告余量；默认 20,000。 */
   warningMargin?: number;
@@ -39,12 +39,12 @@ export interface ContextLevels {
 
 /** Derive the three levels from a window and reserves. 从窗口与预留推导三档水位。 */
 export function contextLevels(policy: ContextWindowPolicy): ContextLevels {
-  const outputReserve = Math.max(0, policy.maxOutputTokens ?? 20_000);
+  const outputReserve = Math.max(0, policy.maxOutputTokens ?? 0);
   const effectiveWindow = Math.max(1, policy.contextWindow - Math.min(outputReserve, policy.contextWindow));
-  const fraction = clampFraction(policy.reserveFraction ?? 0.2);
-  const extraReserve = Math.max(0, policy.extraReserve ?? 13_000);
-  // Two independent caps: a percentage of the window and a fixed headroom.
-  // 两个独立上限：窗口的百分比与固定余量。
+  const fraction = clampFraction(policy.reserveFraction ?? 0.15);
+  const extraReserve = Math.max(0, policy.extraReserve ?? 0);
+  // Compact at 85% of the effective window by default; optional fixed reserve caps it further.
+  // 默认在有效窗口的 85% 压缩；显式传入的固定预留可进一步压低上限。
   const compactAt = Math.round(Math.min(
     Math.floor(effectiveWindow * (1 - fraction)),
     effectiveWindow - extraReserve,
@@ -561,6 +561,6 @@ function trim(text: string, limit: number): string {
 }
 
 function clampFraction(value: number): number {
-  if (!Number.isFinite(value)) return 0.2;
+  if (!Number.isFinite(value)) return 0.15;
   return Math.min(0.9, Math.max(0, value));
 }

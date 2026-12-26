@@ -48,11 +48,13 @@ createInterface({ input: process.stdin }).on("line", (l) => {
   const runTurn = async (pixelOnly: boolean) => {
     let offered: string[] = [];
     let fetchCalls = 0;
-    const fetchImpl = (async (_u: string, init: RequestInit) => {
+    const fetchImpl = (async (u: string, init?: RequestInit) => {
+      if (u.endsWith("/models") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       fetchCalls += 1;
-      const stopChunk = { choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] };
-      if (fetchCalls > 1) return sse([stopChunk]);
-      const body = JSON.parse(String(init.body)) as { tools: Array<{ function: { name: string } }> };
+      const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: Array<{ function: { name: string } }> };
+      if (body.tools === undefined) return sse([{ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }]);
       offered = body.tools.map((tool) => tool.function.name);
       return sse([{ choices: [{ delta: { content: "done" }, finish_reason: "stop" }] }]);
     }) as unknown as typeof fetch;

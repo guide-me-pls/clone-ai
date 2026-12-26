@@ -131,7 +131,7 @@ test("a native Main Agent turn journals the context ledger without leaking promp
 test("a compaction records tokens after and tokens saved", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-context-compact-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const long = "x".repeat(800);
+  const long = "x".repeat(1_400);
   // Large enough that the transcript dominates the tool schema, so compaction
   // can actually reduce the transcript instead of keeping the whole tail.
   // 足够大，使对话记录压倒工具 Schema，压缩才能真正缩小记录而不是保留整个尾部。
@@ -150,9 +150,9 @@ test("a compaction records tokens after and tokens saved", async (t) => {
     body = JSON.parse(String(init.body)) as typeof body;
     return sseResponse("OK.");
   }) as unknown as typeof fetch;
-  // 92k window → compactAt 57,600 / blockedAt 69,000; 100 long turns exceed
-  // the compact threshold and shrink below it after compaction.
-  // 92k 窗口 → compactAt 57,600 / blockedAt 69,000；100 个长回合越过压缩阈值，
+  // 92k window → effective 92k (default maxOutputTokens = 0), compactAt round(92,000 * 0.85) = 78,200;
+  // 100 long turns exceed the compact threshold and shrink below it after compaction.
+  // 92k 窗口 → 默认不扣输出预留，有效窗口即 92k，compactAt = round(92,000 * 0.85) = 78,200；100 个长回合越过压缩阈值，
   // 压缩后回到阈值之下。
   const result = await runNativeMainAgentTurn({
     dataDirectory: directory,
@@ -179,7 +179,7 @@ test("a compaction records tokens after and tokens saved", async (t) => {
     assert.equal(compaction.savedTokens, compaction.estimatedTokens - compaction.estimatedTokensAfter);
 
     const turn = projectTurnAudits(events).find((candidate) => candidate.context !== undefined);
-    assert.equal(turn?.context?.window.compactAt, 57_600);
+    assert.equal(turn?.context?.window.compactAt, 78_200);
     assert.equal(turn?.compactions[0]?.estimatedTokensAfter, compaction.estimatedTokensAfter);
     assert.equal(turn?.compactions[0]?.savedTokens, compaction.savedTokens);
   } finally {

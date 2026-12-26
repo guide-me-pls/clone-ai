@@ -47,7 +47,7 @@ import { decideTool } from "../workers/native-agent-worker.ts";
 import { dispatchTaskTool, isDispatchParallelSafe } from "./tools/dispatch-task.ts";
 import { createRunResultTool } from "./tools/run-result-tool.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
-import { compactTranscript, contextLevels, contextPressure } from "./context-window.ts";
+import { compactTranscript, contextLevels, type ContextLevels } from "./context-window.ts";
 import { accountContext } from "./context-accounting.ts";
 import { composeAttachedDocuments, type DocumentAttachment } from "./attachments.ts";
 import { TokenCalibrator } from "../agent/token-estimate.ts";
@@ -195,6 +195,7 @@ export interface NativeMainAgentEndpoint {
   model: string;
   apiKey?: string;
   timeoutMs?: number;
+  contextWindow?: number;
   /** Which owner profile this endpoint came from; absent means the explicit endpoint. 该端点来自哪个所有者 Profile；缺省表示显式端点。 */
   profileId?: string;
 }
@@ -285,7 +286,12 @@ export interface NativeMainAgentOptions {
   historyTurns?: number;
   /** Character budget for the verbatim transcript before deterministic compaction. 逐字对话记录在确定性压缩前的字符预算。 */
   historyChars?: number;
-  /** The model's context window; defaults to 128,000. Compaction is always token-aware. 模型的上下文窗口，默认 128,000；压缩始终按 token 进行。 */
+  /**
+   * The model's context window; defaults to the configured global/per-model window
+   * or the maximum reported by the endpoint's `/v1/models` (falling back to 128,000,
+   * with `CLONE_AI_CONTEXT_WINDOW` override). Compaction is always token-aware.
+   * 模型的上下文窗口；默认取配置的全局/按模型窗口或端点 `/v1/models` 报告的最大窗口（回退 128,000，支持 `CLONE_AI_CONTEXT_WINDOW` 覆盖）。压缩始终按 token 进行。
+   */
   contextWindow?: number;
   /** Directories to scan for `<name>/SKILL.md`; omitted disables skills. 扫描 `<name>/SKILL.md` 的目录；缺省禁用技能。 */
   skillRoots?: readonly string[];
@@ -433,6 +439,91 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
+const DEFAULT_MAIN_CONTEXT_WINDOW = 128_000;
+const WINDOW_LOOKUP_TIMEOUT_MS = 1_500;
+const windowInfoCache = new Map<string, Promise<{ contextWindow: number; maxOutputTokens?: number } | undefined>>();
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+}
+
+function modelsEndpointUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  return trimmed.endsWith("/v1") ? `${trimmed}/models` : `${trimmed}/v1/models`;
+}
+
+export async function queryModelWindow(
+  endpoint: NativeMainAgentEndpoint,
+  fetchImpl: typeof fetch,
+): Promise<{ contextWindow: number; maxOutputTokens?: number } | undefined> {
+  try {
+    const response = await fetchImpl(modelsEndpointUrl(endpoint.baseUrl), {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        ...(endpoint.apiKey === undefined ? {} : { authorization: `Bearer ${endpoint.apiKey}` }),
+      },
+      signal: AbortSignal.timeout(WINDOW_LOOKUP_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    const body = await response.json() as { data?: unknown; models?: unknown };
+    const list = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : [];
+    const entry = list.find((item) => item !== null && typeof item === "object"
+      && (item as { id?: unknown }).id === endpoint.model) as Record<string, unknown> | undefined;
+    if (entry === undefined) return undefined;
+    const contextWindow = positiveInt(entry.context_length)
+      ?? positiveInt(entry.context_window)
+      ?? positiveInt(entry.max_input_tokens);
+    if (contextWindow === undefined) return undefined;
+    const maxOutputTokens = positiveInt(entry.max_output_tokens);
+    return { contextWindow, ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolve the compaction levels from an explicit window, `CLONE_AI_CONTEXT_WINDOW`,
+ * configured global/per-model/profile context windows, the endpoint's `/v1/models`
+ * maximum (cached per baseUrl+model), or a 128k fallback.
+ * 按显式窗口、`CLONE_AI_CONTEXT_WINDOW`、配置的全局/按模型/Profile 窗口、端点 `/v1/models` 最大窗口（按 baseUrl+model 缓存）或 128k 兜底解析压缩水位。
+ */
+export async function resolveMainAgentContextLevels(
+  endpoint: NativeMainAgentEndpoint,
+  explicitWindow: number | undefined,
+  environment: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch,
+  config?: {
+    contextWindow?: number;
+    modelContextWindows?: Record<string, number>;
+    modelProfiles?: ModelProfile[];
+  },
+): Promise<ContextLevels> {
+  if (explicitWindow !== undefined && Number.isFinite(explicitWindow) && explicitWindow > 0) {
+    return contextLevels({ contextWindow: Math.floor(explicitWindow) });
+  }
+  const rawEnvWindow = environment.CLONE_AI_CONTEXT_WINDOW?.trim();
+  const envWindow = rawEnvWindow !== undefined && rawEnvWindow.length > 0 ? positiveInt(Number(rawEnvWindow)) : undefined;
+  if (envWindow !== undefined) return contextLevels({ contextWindow: envWindow });
+  const modelOverride = positiveInt(config?.modelContextWindows?.[endpoint.model]);
+  if (modelOverride !== undefined) return contextLevels({ contextWindow: modelOverride });
+  const profile = config?.modelProfiles?.find((item) => item.id === endpoint.profileId && item.contextWindow !== undefined)
+    ?? config?.modelProfiles?.find((item) => item.model === endpoint.model && item.contextWindow !== undefined);
+  const profileWindow = positiveInt(profile?.contextWindow) ?? positiveInt(endpoint.contextWindow);
+  if (profileWindow !== undefined) return contextLevels({ contextWindow: profileWindow });
+  const globalWindow = positiveInt(config?.contextWindow);
+  if (globalWindow !== undefined) return contextLevels({ contextWindow: globalWindow });
+  const key = `${endpoint.baseUrl.replace(/\/+$/, "")}|${endpoint.model}`;
+  let pending = windowInfoCache.get(key);
+  if (pending === undefined) {
+    pending = queryModelWindow(endpoint, fetchImpl);
+    windowInfoCache.set(key, pending);
+  }
+  const info = await pending;
+  if (info === undefined) return contextLevels({ contextWindow: DEFAULT_MAIN_CONTEXT_WINDOW });
+  return contextLevels({ contextWindow: info.contextWindow });
+}
+
 /**
  * The route the owner saved in `config.json`: the ordered profiles plus the
  * first main-capable profile as the single-endpoint view used by auxiliary
@@ -445,21 +536,29 @@ export async function readPersistedMainAgentRoute(dataDirectory: string): Promis
   baseUrl?: string;
   apiKey?: string;
   profiles?: ModelProfile[];
+  contextWindow?: number;
+  modelContextWindows?: Record<string, number>;
 }> {
   try {
     const config = await new CloneConfigStore(resolveClonePaths({ dataDirectory })).get();
+    const windowFields = {
+      ...(config.contextWindow === undefined ? {} : { contextWindow: config.contextWindow }),
+      ...(config.modelContextWindows === undefined ? {} : { modelContextWindows: config.modelContextWindows }),
+    };
     if (config.modelProfiles !== undefined && config.modelProfiles.length > 0) {
       const firstMain = orderedProfiles(config.modelProfiles, "main")[0];
       return {
         profiles: config.modelProfiles,
         ...(firstMain === undefined ? {} : { model: firstMain.model, baseUrl: firstMain.baseUrl }),
         ...(firstMain?.apiKey === undefined ? {} : { apiKey: firstMain.apiKey }),
+        ...windowFields,
       };
     }
     return {
       ...(config.mainAgentModel === undefined ? {} : { model: config.mainAgentModel }),
       ...(config.mainAgentBaseUrl === undefined ? {} : { baseUrl: config.mainAgentBaseUrl }),
       ...(config.mainAgentApiKey === undefined ? {} : { apiKey: config.mainAgentApiKey }),
+      ...windowFields,
     };
   } catch {
     return {};
@@ -751,7 +850,11 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   // bound pass `maxRounds` explicitly.
   // 没有默认轮次上限：由模型决定何时停下。需要上界的调用方显式传入 `maxRounds`。
   const maxRounds = options.maxRounds === undefined ? undefined : Math.max(1, options.maxRounds);
-  const windowPolicy = contextLevels({ contextWindow: options.contextWindow ?? 128_000 });
+  const windowPolicy = await resolveMainAgentContextLevels(endpoint, options.contextWindow, environment, options.fetchImpl ?? fetch, {
+    ...(persistedRoute.contextWindow === undefined ? {} : { contextWindow: persistedRoute.contextWindow }),
+    ...(persistedRoute.modelContextWindows === undefined ? {} : { modelContextWindows: persistedRoute.modelContextWindows }),
+    ...(persistedRoute.profiles === undefined ? {} : { modelProfiles: persistedRoute.profiles }),
+  });
   // One calibrator per turn: the provider's own usage reports teach it the real
   // characters-per-token, so the compaction threshold is measured rather than
   // guessed from a character ratio that differs by model and script.
