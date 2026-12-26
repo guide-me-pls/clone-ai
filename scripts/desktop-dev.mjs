@@ -12,6 +12,7 @@ const executable = join(app, "Contents", "MacOS", "CloneAI");
 const buildScript = join(root, "scripts", "build-macos-app.mjs");
 const mainSwift = join(root, "apps", "desktop", "macos", "main.swift");
 const voiceSwift = join(root, "apps", "desktop", "macos", "voice-input.swift");
+const whisperSwift = join(root, "apps", "desktop", "macos", "voice-whisper.swift");
 const reloadMarker = join(
   tmpdir(),
   `clone-ai-dev-reload-${createHash("sha1").update(root).digest("hex").slice(0, 10)}`,
@@ -88,12 +89,13 @@ async function modifiedAt(path) {
 }
 
 async function appNeedsBuild() {
-  const [sourceTime, voiceTime, executableTime] = await Promise.all([
+  const [sourceTime, voiceTime, whisperTime, executableTime] = await Promise.all([
     modifiedAt(mainSwift),
     modifiedAt(voiceSwift),
+    modifiedAt(whisperSwift),
     modifiedAt(executable),
   ]);
-  return executableTime === 0 || Math.max(sourceTime, voiceTime) > executableTime + 1000;
+  return executableTime === 0 || Math.max(sourceTime, voiceTime, whisperTime) > executableTime + 1000;
 }
 
 function buildApp() {
@@ -225,7 +227,7 @@ async function main() {
 
   watchTree(join(root, "src"), (name) => /\.(?:ts|js|json)$/.test(name), scheduleRuntimeReload);
   watchTree(join(root, "apps", "desktop", "ui"), (name) => /\.(?:html|css|js|svg|png)$/.test(name), scheduleRuntimeReload);
-  watchTree(join(root, "apps", "desktop", "macos"), (name) => name === "main.swift" || name === "voice-input.swift", scheduleNativeRebuild);
+  watchTree(join(root, "apps", "desktop", "macos"), (name) => name === "main.swift" || name === "voice-input.swift" || name === "voice-whisper.swift", scheduleNativeRebuild);
   watch(join(root, "package.json"), () => scheduleRuntimeReload("package.json"));
 }
 

@@ -198,7 +198,11 @@ speech assets installed, the app notes that it is using the system speech servic
 Recognition keeps listening across pauses: a system-finalized segment or transient
 recognition error is accumulated and retried without ending the dictation, and a
 background refresh of the same conversation does not cancel it. Audio is not uploaded
-by Clone AI's Node/API layer.
+by Clone AI's Node/API layer. When the optional local MLX Whisper runtime and model
+are installed (`node scripts/setup-voice-model.mjs`), the stop button also runs a
+local high-accuracy pass over the recorded utterance and replaces the live preview
+with the final transcript; Simplified Chinese and punctuation are normalized. The
+model and audio stay on this Mac, and the system transcript remains the fallback.
 
 Clicking the red window button closes only the window; the local runtime keeps running.
 Click the Dock icon to show the window again. To stop the runtime, right-click the Dock

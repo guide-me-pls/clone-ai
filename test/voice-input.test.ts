@@ -10,11 +10,13 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 test("voice input is wired through the native shell, UI, locale and build", async () => {
-  const [indexSource, appSource, mainSwift, voiceSwift, buildScript, devScript, localeSource] = await Promise.all([
+  const [indexSource, appSource, mainSwift, voiceSwift, whisperSwift, workerScript, buildScript, devScript, localeSource] = await Promise.all([
     readFile(join(process.cwd(), "apps", "desktop", "ui", "index.html"), "utf8"),
     readFile(join(process.cwd(), "apps", "desktop", "ui", "app.js"), "utf8"),
     readFile(join(process.cwd(), "apps", "desktop", "macos", "main.swift"), "utf8"),
     readFile(join(process.cwd(), "apps", "desktop", "macos", "voice-input.swift"), "utf8"),
+    readFile(join(process.cwd(), "apps", "desktop", "macos", "voice-whisper.swift"), "utf8"),
+    readFile(join(process.cwd(), "src", "desktop", "voice-whisper-worker.py"), "utf8"),
     readFile(join(process.cwd(), "scripts", "build-macos-app.mjs"), "utf8"),
     readFile(join(process.cwd(), "scripts", "desktop-dev.mjs"), "utf8"),
     readFile(join(process.cwd(), "src", "desktop", "ui-locale.ts"), "utf8"),
@@ -37,11 +39,21 @@ test("voice input is wired through the native shell, UI, locale and build", asyn
   assert.match(voiceSwift, /requestAccess\(for: \.audio\)/);
   assert.match(voiceSwift, /supportsOnDeviceRecognition/);
   assert.match(voiceSwift, /audio-start-failed/);
+  assert.match(voiceSwift, /CloneWhisperTranscriber/);
+  assert.match(voiceSwift, /audioSink\.beginRecording\(format:/);
+  assert.match(whisperSwift, /final class CloneWhisperTranscriber/);
+  assert.match(whisperSwift, /voice-whisper-worker\.py/);
+  assert.match(whisperSwift, /CLONE_AI_WHISPER_MODEL/);
+  assert.match(workerScript, /mlx_whisper\.transcribe/);
+  assert.match(workerScript, /OpenCC/);
+  assert.match(workerScript, /normalize_transcript/);
   assert.match(buildScript, /voice-input\.swift/);
+  assert.match(buildScript, /voice-whisper\.swift/);
   assert.match(buildScript, /-framework", "Speech"/);
   assert.match(buildScript, /NSMicrophoneUsageDescription/);
   assert.match(buildScript, /NSSpeechRecognitionUsageDescription/);
   assert.match(devScript, /voice-input\.swift/);
+  assert.match(devScript, /voice-whisper\.swift/);
   assert.match(localeSource, /"voice-input": "语音输入"/);
   assert.match(localeSource, /"voice-input": "Voice input"/);
   assert.match(localeSource, /"voice-permission-denied"/);
@@ -190,4 +202,17 @@ test("background refresh of the same conversation does not cancel active dictati
     selectSession.indexOf("voiceInput.state !== \"idle\"") < selectSession.indexOf("state.selectedId = id"),
     "the same-conversation guard must run before selectedId is assigned",
   );
+});
+
+test("native voice records local audio and replaces the final transcript with high-accuracy Whisper output", async () => {
+  const voiceSwift = await readFile(join(process.cwd(), "apps", "desktop", "macos", "voice-input.swift"), "utf8");
+  assert.match(voiceSwift, /private let whisper = CloneWhisperTranscriber\(\)/);
+  assert.match(voiceSwift, /whisper\.prepare\(\)/);
+  assert.match(voiceSwift, /whisperRecordingURL = audioSink\.beginRecording\(format: format\)/);
+  assert.match(voiceSwift, /if whisper\.isAvailable, let audioURL = whisperRecordingURL \{/);
+  assert.match(voiceSwift, /whisper\.transcribe\(audioURL: audioURL, locale: activeLocale\)/);
+  assert.match(voiceSwift, /if !whisperPending \{\s*finish\(text: fullTranscript\(\)\)/);
+  assert.match(voiceSwift, /private func handleWhisperResult/);
+  assert.match(voiceSwift, /private func discardWhisperRecording/);
+  assert.match(voiceSwift, /withTimeInterval: 30\.0/);
 });

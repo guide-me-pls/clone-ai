@@ -53,6 +53,7 @@ try {
     "swiftc", "-O", "-target", "arm64-apple-macos13.5",
     join(root, "apps", "desktop", "macos", "main.swift"),
     join(root, "apps", "desktop", "macos", "voice-input.swift"),
+    join(root, "apps", "desktop", "macos", "voice-whisper.swift"),
     "-framework", "AppKit", "-framework", "WebKit", "-framework", "Speech", "-o", executable,
   ], {
     cwd: root,

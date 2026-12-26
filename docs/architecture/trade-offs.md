@@ -6,6 +6,62 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation
+
+**Decision.** Keep `SFSpeechRecognizer` as the low-latency streaming preview,
+but when a local MLX Whisper runtime and model are installed, also record the
+same `AVAudioEngine` tap to a private temporary CAF file. On explicit stop,
+the native shell asks a persistent local Python worker to transcribe the whole
+utterance with `mlx-community/whisper-large-v3-turbo`, normalizes Mandarin
+output to Simplified Chinese with Chinese punctuation, and emits that text as
+the single final transcript (replacing the preview draft). If the runtime or
+model is absent, the worker fails, or the 30-second finalization deadline
+expires, Clone AI falls back to the existing system transcript and never blocks
+voice input. Audio is processed locally by the worker and temp files are
+deleted on finish/cancel/timeout. The worker loads the model once and stays
+warm for subsequent dictations; `CLONE_AI_WHISPER_MODEL` can point to another
+local model such as full `large-v3`.
+
+**Alternatives rejected.** (a) Keep only legacy `SFSpeechRecognizer`: the owner
+reported poor recognition, and this Mac reports `supportsOnDeviceRecognition =
+false` for `zh-CN`/`en-US`, forcing the lower-accuracy system service path.
+(b) Apple `SpeechTranscriber`/`SpeechAnalyzer`: present in the macOS 27 SDK,
+but runtime probes report empty `supportedLocales`/`installedLocales` and
+`AssetInventory.status = .unsupported` even inside a signed app bundle.
+(c) Full `whisper-large-v3` FP16 as default: twice the model size and warm
+latency for no measured gain here (see evidence). (d) Cloud transcription API:
+uploads voice and adds API-key/network dependency, contrary to local privacy.
+(e) Replacing live partial preview with batch Whisper only: removes immediate
+feedback while speaking; the dual-path design keeps preview speed and improves
+the committed text.
+
+**Evidence.** Deterministic five-case macOS TTS eval covering Mandarin,
+technical terms, PDF/Office, GitHub/main and mixed Chinese-English agent text
+(`/private/tmp/voice-eval`): `whisper-large-v3-turbo` MLX got **5/5 normalized
+exact matches, CER 0.0%**, warm **232–358 ms** per 6–8 s clip, total cold
+start + 5 cases **3.36 s**. Full MLX `large-v3` FP16 got **0.64% CER** (4/5
+exact, one homophone error) in **652–746 ms** warm, **6.38 s** total. At 10 dB
+white-noise both measured **2.56% CER**, turbo 3.75 s vs full 6.98 s. The Swift
+transcriber→persistent-worker protocol was exercised directly and returned the
+expected Chinese sentence in 2.98 s cold. These are synthetic samples, not the
+owner's voice; real-microphone accuracy and latency still require owner
+re-test after rebuilding.
+
+**Cost.** About 1.6 GB model cache plus a Python/MLX virtualenv outside the
+app bundle; first dictation warms the model in the background (about 3 s on
+this M5 Pro) and later stops finalize in roughly 0.3 s. Partial preview still
+comes from the legacy recognizer and may look wrong until Whisper replaces it
+on stop. If the optional runtime is not installed, behavior falls back to
+legacy speech recognition with no blocking.
+
+**Reversal condition.** Switch back to a single native preview if real
+microphone tests show Whisper's final replacement is slower or less accurate
+than legacy. Prefer Apple `SpeechTranscriber` if a macOS update exposes
+supported/installed locales and it beats this eval. Let owners choose a
+different local model via `CLONE_AI_WHISPER_MODEL` when their domain terms
+benefit from full `large-v3` or a fine-tuned model; drop the Python cache if
+bundle size/privacy policy forbids external runtime model assets.
+
 ## 2026-12-26 — Continuous macOS dictation across recognizer segments
 
 **Decision.** Keep one microphone/`AVAudioEngine` session alive until the owner

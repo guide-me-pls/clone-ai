@@ -5,6 +5,44 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-26 —— macOS 语音输入加入本地高精度 Whisper 终稿
+
+**决定。** 保留 `SFSpeechRecognizer` 作为低延迟实时预览；本机装有 MLX
+Whisper 运行时与模型时，同时把同一个 `AVAudioEngine` tap 录到私有临时 CAF 文件。
+用户明确停止后，原生壳请求常驻的本地 Python Worker 用
+`mlx-community/whisper-large-v3-turbo` 对整段录音重新转写，用 OpenCC 统一为简体
+中文并规范中文标点，再把该文本作为唯一 final 发出（替换预览草稿）。若运行时或模型
+缺失、Worker 失败或 30 秒终稿超时，则回退到既有系统转写，绝不阻塞语音输入。音频只在本机
+Worker 处理，临时文件在完成/取消/超时后删除。Worker 只加载一次模型，后续听写复用热模型；
+可用 `CLONE_AI_WHISPER_MODEL` 指向完整版 `large-v3` 等其他本地模型。
+
+**被否决的备选。**（a）只保留旧 `SFSpeechRecognizer`：所有者反馈识别不准，而且本机
+`zh-CN`/`en-US` 的 `supportsOnDeviceRecognition = false`，只能走准确率较低的系统服务。
+（b）Apple `SpeechTranscriber`/`SpeechAnalyzer`：macOS 27 SDK 虽存在，但运行时探测
+`supportedLocales`/`installedLocales` 均为空，即使放入签名 App 包
+`AssetInventory.status` 仍为 `.unsupported`。（c）默认使用完整版 `whisper-large-v3` FP16：
+模型体积与热延迟翻倍，本机样本未测到更高准确率（见依据）。（d）云端转写 API：会上传
+声音并增加 API key/网络依赖，违背本地隐私。（e）取消实时预览、只在停止后跑 Whisper：
+说话过程中没有即时反馈；双路设计兼顾预览速度与最终文本准确率。
+
+**依据。** 5 条 macOS TTS 确定性样本覆盖普通话、技术术语、PDF/Office、GitHub/main 与
+中英混合 agent 文本（`/private/tmp/voice-eval`）：
+`whisper-large-v3-turbo` MLX 得到 **5/5 规范化精确匹配、CER 0.0%**，6–8 秒音频热推理
+**232–358 ms**，冷启动加 5 条共 **3.36 s**。完整版 MLX `large-v3` FP16 为 **CER 0.64%**
+（4/5 精确，1 处同音字错误）、热推理 **652–746 ms**、总耗时 **6.38 s**。10 dB 白噪声
+下两者 CER 都是 **2.56%**，turbo 3.75 s vs 完整版 6.98 s。Swift→常驻 Worker 协议已实测，
+冷启动 2.98 s 返回正确中文句子。这些是合成样本而非所有者真实声音，重建后仍需所有者在
+真实麦克风下复测准确率与延迟。
+
+**代价。** 约 1.6 GB 模型缓存与 App 包外的 Python/MLX 虚拟环境；首次听写在后台预热模型
+（本机 M5 Pro 约 3 秒），之后每次停止约 0.3 秒出终稿。实时预览仍来自旧识别器，停止前可能
+显示不准确文本，停止后由 Whisper 替换。未安装可选运行时时自动退回旧语音识别，不阻塞输入。
+
+**推翻条件。** 若真实麦克风测试表明 Whisper 终稿比旧识别更慢或更差，则退回单路原生预览；
+若 macOS 更新后 Apple `SpeechTranscriber` 可用且准确率超过本评测，则优先用系统新 API；
+领域术语需要完整版 `large-v3` 或微调模型时用 `CLONE_AI_WHISPER_MODEL` 切换；若包体积/隐私
+政策禁止外部运行时模型资产，则移除 Python 缓存路径。
+
 ## 2026-12-26 —— macOS 连续听写：跨识别分段持续收音
 
 **决定。** 一次麦克风/`AVAudioEngine` 会话保持到所有者明确停止或取消为止。

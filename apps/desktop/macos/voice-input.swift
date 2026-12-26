@@ -22,6 +22,8 @@ import Speech
 private final class VoiceAudioSink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var recordingFile: AVAudioFile?
+    private var recordingURL: URL?
 
     func replace(with request: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock()
@@ -32,7 +34,50 @@ private final class VoiceAudioSink: @unchecked Sendable {
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         request?.append(buffer)
+        if let recordingFile {
+            do {
+                try recordingFile.write(from: buffer)
+            } catch {
+                self.recordingFile = nil
+            }
+        }
         lock.unlock()
+    }
+
+    func beginRecording(format: AVAudioFormat) -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let recordingURL {
+            try? FileManager.default.removeItem(at: recordingURL)
+        }
+        recordingFile = nil
+        recordingURL = nil
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("clone-voice-\(UUID().uuidString).caf")
+        do {
+            let file = try AVAudioFile(
+                forWriting: url,
+                settings: format.settings,
+                commonFormat: format.commonFormat,
+                interleaved: format.isInterleaved
+            )
+            recordingFile = file
+            recordingURL = url
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    func finishRecording() -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        if #available(macOS 15.0, *) {
+            recordingFile?.close()
+        }
+        recordingFile = nil
+        let url = recordingURL
+        recordingURL = nil
+        return url
     }
 }
 
@@ -52,6 +97,11 @@ final class CloneVoiceInput: NSObject {
     private var finalTimer: Timer?
     private var restartWorkItem: DispatchWorkItem?
     private let audioSink = VoiceAudioSink()
+    private let whisper = CloneWhisperTranscriber()
+    private var activeLocale = "zh-CN"
+    private var sessionToken = 0
+    private var whisperRecordingURL: URL?
+    private var whisperPending = false
 
     var onEvent: (([String: Any]) -> Void)?
 
@@ -75,6 +125,10 @@ final class CloneVoiceInput: NSObject {
 
     private func startOnMain(localeIdentifier: String) {
         guard !active, !stopping else { return }
+        sessionToken += 1
+        activeLocale = normalizedLocale(localeIdentifier)
+        whisperPending = false
+        discardWhisperRecording()
         active = true
         stopping = false
         lastPartial = ""
@@ -84,6 +138,9 @@ final class CloneVoiceInput: NSObject {
         segmentGeneration += 1
         cancelSegmentRestart()
         audioSink.replace(with: nil)
+        if whisper.isAvailable {
+            whisper.prepare()
+        }
         emit(["type": "state", "state": "starting"])
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
@@ -150,6 +207,9 @@ final class CloneVoiceInput: NSObject {
             fail(code: "audio-input-unavailable")
             return
         }
+        if whisper.isAvailable {
+            whisperRecordingURL = audioSink.beginRecording(format: format)
+        }
         let sink = audioSink
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [sink] buffer, _ in
             sink.append(buffer)
@@ -210,7 +270,9 @@ final class CloneVoiceInput: NSObject {
             }
             if result.isFinal {
                 if stopping {
-                    finish(text: fullTranscript())
+                    if !whisperPending {
+                        finish(text: fullTranscript())
+                    }
                     return
                 }
                 if !segment.isEmpty {
@@ -227,7 +289,9 @@ final class CloneVoiceInput: NSObject {
         }
         if let error {
             if stopping {
-                finish(text: fullTranscript())
+                if !whisperPending {
+                    finish(text: fullTranscript())
+                }
                 return
             }
             handleRecognitionError(error)
@@ -313,15 +377,50 @@ final class CloneVoiceInput: NSObject {
         emit(["type": "state", "state": "processing"])
         audioSink.replace(with: nil)
         stopAudio()
-        guard let request else {
+        if let recordedURL = audioSink.finishRecording() {
+            whisperRecordingURL = recordedURL
+        }
+        let hadRequest = request != nil
+        request?.endAudio()
+        let token = sessionToken
+        if whisper.isAvailable, let audioURL = whisperRecordingURL {
+            whisperPending = true
+            finalTimer?.invalidate()
+            finalTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: false) { [weak self] _ in
+                guard let self, self.active, self.stopping, self.sessionToken == token else { return }
+                self.whisperPending = false
+                self.finish(text: self.fullTranscript())
+            }
+            whisper.transcribe(audioURL: audioURL, locale: activeLocale) { [weak self] result in
+                DispatchQueue.main.async {
+                    self?.handleWhisperResult(result, token: token)
+                }
+            }
+            return
+        }
+        if !hadRequest {
             finish(text: fullTranscript())
             return
         }
-        request.endAudio()
         finalTimer?.invalidate()
         finalTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.finish(text: self.fullTranscript())
+        }
+    }
+
+    private func handleWhisperResult(_ result: Result<String, Error>, token: Int) {
+        guard active, stopping, token == sessionToken else { return }
+        whisperPending = false
+        finalTimer?.invalidate()
+        finalTimer = nil
+        let fallback = fullTranscript()
+        switch result {
+        case .success(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            finish(text: trimmed.isEmpty ? fallback : trimmed)
+        case .failure:
+            finish(text: fallback)
         }
     }
 
@@ -359,6 +458,9 @@ final class CloneVoiceInput: NSObject {
         finalTimer = nil
         cancelSegmentRestart()
         segmentGeneration += 1
+        sessionToken += 1
+        whisperPending = false
+        discardWhisperRecording()
         audioSink.replace(with: nil)
         stopAudio()
         request?.endAudio()
@@ -370,6 +472,16 @@ final class CloneVoiceInput: NSObject {
         committedText = ""
         restartAttempts = 0
         emptyFinalCount = 0
+    }
+
+    private func discardWhisperRecording() {
+        if let leftover = audioSink.finishRecording() {
+            try? FileManager.default.removeItem(at: leftover)
+        }
+        if let recorded = whisperRecordingURL {
+            try? FileManager.default.removeItem(at: recorded)
+        }
+        whisperRecordingURL = nil
     }
 
     private func stopAudio() {

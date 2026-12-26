@@ -9,6 +9,28 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— macOS 语音输入本地 MLX Whisper 高精度终稿
+
+- **目标 / 假设：** 所有者在连续收听修复后反馈“识别不太准，继续优化吧”。假设：本机 `SFSpeechRecognizer` 的 `supportsOnDeviceRecognition=false`，只能走准确率较低的系统服务；对完整录音追加一次本地 Whisper 转写可显著提高准确率，同时保留旧识别器做实时预览/失败回退，且不上传音频到云端。
+- **取舍条目：** `docs/architecture/trade-offs.md` 与 `docs/architecture/trade-offs.zh-CN.md` 的 `2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation` / `macOS 语音输入加入本地高精度 Whisper 终稿`（真实麦克风仍需所有者复测，本机只做合成样本评测）。
+- **变更与文件：**
+  - `apps/desktop/macos/voice-input.swift`：有本地 Whisper 时，`VoiceAudioSink` 把同一 `AVAudioEngine` tap 同时写入私有临时 CAF；`startOnMain` 预热 Worker；`stopOnMain` 启动本地 Whisper，并在处理期间不让旧 `isFinal`/错误提前结束；`handleWhisperResult` 用规范化终稿替换，失败/空文本/30 秒超时则回退到旧累计转写；完成/取消/失败清理临时音频。
+  - `apps/desktop/macos/voice-whisper.swift`（新增）：常驻 `CloneWhisperTranscriber`，解析 `CLONE_AI_WHISPER_PYTHON`/`CLONE_AI_WHISPER_WORKER`/`CLONE_AI_WHISPER_MODEL` 或默认缓存路径，只启动一个 Python Worker，通过 JSON 行发送请求并异步返回结果/错误。
+  - `src/desktop/voice-whisper-worker.py`（新增）：常驻 MLX Whisper Worker；静默短音频预热加载一次模型；用 `soundfile` 读 CAF/WAV、`scipy` 重采样到 16 kHz，按 locale 选择语言、`temperature=0.0`、`condition_on_previous_text=False` 转写；用 OpenCC `t2s` 统一简体、中文标点与 PDF/GitHub 大小写。
+  - `scripts/setup-voice-model.mjs`（新增）：可选安装脚本，创建本地虚拟环境（`mlx-whisper`、`soundfile`、`opencc-python-reimplemented`）并从 ModelScope 下载带 SHA-256 校验的 `mlx-community/whisper-large-v3-turbo`。
+  - `scripts/build-macos-app.mjs`、`scripts/desktop-dev.mjs`、`test/voice-input.test.ts`：编译/监听/打包新 Swift 文件，补录音、Worker 回退与安装路径契约。
+  - `README.md`、`README.zh-CN.md`、`CHANGELOG.md`：说明本地 Whisper 终稿与安装方式。
+- **Eval 命令与前后结果：**
+  - 契约测试：`node --experimental-strip-types --test --test-reporter=spec test/voice-input.test.ts` -> **5/5 通过**（`/private/tmp/voice-whisper-focused.log`）；`npm run typecheck` 退出码 0；`npm run lint:tests` **309 files clean**；`python3 -m py_compile src/desktop/voice-whisper-worker.py` 通过；Swift 合并 `main.swift voice-input.swift voice-whisper.swift -framework AppKit -framework WebKit -framework Speech` 编译退出码 0；直接编译的 Swift `CloneWhisperTranscriber`→常驻 Worker 探针冷启动 **2.98 秒**返回正确中文句子。
+  - 合成语音评测：5 条 macOS TTS 片段（`/private/tmp/voice-eval/zh1..5.wav`，各 6–8 秒，覆盖普通话、GitHub/main、PDF/Office、中英混合 Agent 术语），去标点空白后用 Levenshtein 计算 CER（`/private/tmp/voice-eval/evaluate_worker.py`、`comparison.txt`、`comparison_noise10.txt`）。**未测旧系统基线**（所有者反馈差；系统 on-device 不可用）。
+  - **默认 turbo（`whisper-large-v3-turbo` MLX，1.61 GB）：** 干净样本 **5/5 精确、CER 0.0%**，单条热推理 **232–358 ms**；Worker 冷启动+5 条共 **3.36 秒**；10 dB 白噪声 **CER 2.56%**、总 **3.75 秒**。
+  - **完整版 `whisper-large-v3` FP16（3.08 GB，环境变量备选）：** 干净 **4/5 精确、CER 0.64%**，热推理 **652–746 ms**、总 **6.38 秒**；10 dB 噪声 CER **2.56%**、总 **6.98 秒**。依据本机证据不作为默认。
+  - **Apple SpeechTranscriber 探测：** macOS 27 SDK 存在 API，但命令行与签名 App 包探针里 `supportedLocales=[]`、`installedLocales=[]`、`AssetInventory.status=.unsupported`，当前不可用。
+  - **实时麦克风说明：** 自动评测使用 TTS 文件而非所有者麦克风；重建/重开 App 后必须由所有者实测。在真人确认前不向 `optimization-results.md` 写新的正收益条目。
+- **执行链路：** 确认旧识别 on-device=false；探测 Apple SpeechAnalyzer/SpeechTranscriber（不支持）；通过清华 PyPI 镜像在临时环境安装 `mlx-whisper`；从 ModelScope 下载并 SHA-256 校验 turbo（1.61GB）与完整 large-v3 FP16（3.08GB）；实现并评测常驻 Worker；将持久化运行时安装到 `~/.cache/clone-ai/voice/mlx-whisper`、turbo 模型安装到 `~/.cache/clone-ai/models/whisper-large-v3-turbo`；接入 Swift 录音/Worker 与旧识别回退，运行契约/类型/lint/编译/协议测试。约 60 分钟；零模型 API 调用；音频全部本机；`/private/tmp` 评测产物不随 App 分发。
+- **有效/无效/下次：** MLX 热推理约 0.3 秒、合成样本全对，说明双路设计合理；完整 large-v3 更慢且干净 TTS 出现一处同音字错误；Apple 新 API 不可用。下一步由所有者用真实声音与术语复测；如仍有差距，再调本地提示/术语表或提供完整版切换，而不是上传云端。
+- **推翻条件：** 按取舍条目：真实麦克风显示延迟/准确率回退则移除 Whisper；Apple SpeechTranscriber 可用且更准时切换；领域词汇需要时用 `CLONE_AI_WHISPER_MODEL` 选择完整 large-v3 或微调模型。
+
 ### 2026-12-26 —— macOS 连续听写：跨停顿与后台刷新不中断
 
 - **目标 / 假设：** 所有者反馈点击麦克风后一句话没说完就直接中断（“点了起码要等一会输入吧，我一句话没说完，就直接中断了”）。假设：系统识别器提前返回 `isFinal`/短暂错误只能结束当前识别分段而不能结束麦克风会话，同时页面的定时刷新不能取消同一对话的活动语音。
