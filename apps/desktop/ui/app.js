@@ -7515,6 +7515,7 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
       tripped: "已自动关闭（触发预算保护）",
       turnOn: "开启无人值守",
       turnOff: "立即关闭",
+      enableOk: "确认开启",
       enableConfirm: "开启无人值守后：\n· 自动批准本地可逆代码修改（外部副作用与不可逆步骤仍由你确认）\n· 消耗受下方 Token / 费用硬预算上限保护，达到 100% 会自动关闭并停止自动任务\n· 绝不自动重启，关闭后需你手动重新开启\n\n确认开启？",
       descOff: "开启后自动推进本地可逆任务；受 Token 与费用硬预算保护，到额自动关闭。外部操作与不可逆步骤仍需你确认。",
       descOn: "正在自动批准本地可逆步骤并推进任务。预算达到 80% 暂停推理强度升级并预警，达到 100% 自动关闭并中止自动任务。",
@@ -7533,6 +7534,7 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
       tripped: "Auto shutoff by budget guard",
       turnOn: "Enable unattended",
       turnOff: "Turn off now",
+      enableOk: "Enable",
       enableConfirm: "Turning on unattended autonomy will:\n· Auto-approve local reversible edits, not external or irreversible steps; those still need you\n· Enforce hard Token and USD budget caps — hitting 100% auto-disables autonomy and stops auto tasks\n· Never re-enable itself; only you can turn it back on\n\nContinue?",
       descOff: "Turn on to advance local reversible tasks automatically under hard Token and cost budgets. External and irreversible steps still need you.",
       descOn: "Auto-approving local reversible steps. At 80% budget, effort escalation pauses; at 100%, autonomy turns itself off and cancels auto tasks.",
@@ -7633,7 +7635,9 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     if (stateAuto.busy || !stateAuto.data) return;
     const turningOn = !stateAuto.data.enabled;
     const tAuto = langPack();
-    if (turningOn && !window.confirm(tAuto.enableConfirm)) return;
+    // The macOS WKWebView suppresses the browser-native dialog, so gate through the in-page modal.
+    // macOS WKWebView 会抑制浏览器原生对话框，因此改用页内弹窗作为门禁。
+    if (turningOn && !(await confirmDialog(tAuto.enableConfirm, tAuto.enableOk))) return;
     stateAuto.busy = true;
     renderAutonomy(stateAuto.data);
     try {
