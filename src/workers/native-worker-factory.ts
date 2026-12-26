@@ -16,7 +16,7 @@ import { basename, join, resolve, sep } from "node:path";
 import { normalizeModelProfiles, type ModelProfile } from "../config/clone-config.ts";
 import { writeTrackedFile } from "../core/file-history.ts";
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
-import { binaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
+import { binaryDocumentMime, detectBinaryDocumentMime, extractBinaryDocuments } from "../main-agent/document-extract.ts";
 import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
 import { FallbackAgentModel, resolveWorkerEndpoints } from "./model-routing.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
@@ -304,8 +304,8 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         if (info !== undefined && !info.isFile()) {
           return { output: `Error: ${String(call.input.path)} is not a regular file.`, isError: true };
         }
-        const mimeType = binaryDocumentMime(target);
-        if (mimeType !== undefined && info !== undefined && info.size > 10 * 1024 * 1024) {
+        const extensionMime = binaryDocumentMime(target);
+        if (extensionMime !== undefined && info !== undefined && info.size > 10 * 1024 * 1024) {
           return { output: `Error: ${String(call.input.path)} exceeds the 10 MB document size limit.`, isError: true };
         }
         let bytes: Buffer;
@@ -314,6 +314,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         } catch (error: unknown) {
           return { output: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
         }
+        const mimeType = extensionMime ?? detectBinaryDocumentMime(target, bytes);
         let text: string;
         if (mimeType !== undefined) {
           if (bytes.length > 10 * 1024 * 1024) {
@@ -331,7 +332,7 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           const headText = head.toString("utf8");
           const controls = (headText.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g) ?? []).length;
           if (head.includes(0) || (headText.length > 0 && controls / headText.length > 0.02)) {
-            return { output: `Error: ${String(call.input.path)} is a binary file; read_file reads UTF-8 text and documents (.pdf, .docx, .doc, .xlsx, .xlsm, .pptx).`, isError: true };
+            return { output: `Error: ${String(call.input.path)} is a binary file; read_file reads UTF-8 text and documents (.pdf, .docx, .doc, .xlsx, .xlsm, .pptx, .xls, .ppt, .odt, .ods, .odp, .epub, .rtf, .eml).`, isError: true };
           }
           text = bytes.toString("utf8");
           if (text.startsWith("Error:")) return { output: text, isError: true };

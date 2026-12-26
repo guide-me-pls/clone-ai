@@ -1,0 +1,1302 @@
+{
+  "name": "document-parsing-quality-v1",
+  "generatedAt": "2026-12-25T10:49:36.088Z",
+  "fixturesDir": "/Users/qihoo/study/clone-ai/benchmark/document-parsing/fixtures",
+  "manifestPath": "/Users/qihoo/study/clone-ai/benchmark/document-parsing/fixtures/manifest.json",
+  "baselinePath": "/private/tmp/document-parsing-baseline-2026-12-25T10-49-26-502Z.json",
+  "documentTool": "/private/tmp/CloneAIDocumentTool-check",
+  "python": "/Users/qihoo/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+  "summary": {
+    "ours": {
+      "cases": 16,
+      "casesFullyPassed": 16,
+      "contentPassed": 62,
+      "contentTotal": 62,
+      "contentRecall": 1,
+      "structurePassed": 15,
+      "structureTotal": 15,
+      "structureRecall": 1,
+      "passed": 77,
+      "total": 77,
+      "overallRecall": 1,
+      "medianDurationMs": 1.3308335000001534,
+      "totalChars": 2330
+    },
+    "codex": {
+      "cases": 16,
+      "casesFullyPassed": 13,
+      "contentPassed": 56,
+      "contentTotal": 62,
+      "contentRecall": 0.9032258064516129,
+      "structurePassed": 15,
+      "structureTotal": 15,
+      "structureRecall": 1,
+      "passed": 71,
+      "total": 77,
+      "overallRecall": 0.922077922077922,
+      "medianDurationMs": 52.58,
+      "totalChars": 3515
+    }
+  },
+  "cases": [
+    {
+      "id": "pdf_report",
+      "category": "PDF",
+      "file": "pdf_report.pdf",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 378,
+        "durationMs": 48.208832999999686,
+        "text": "[Page 1]\nQuarterly Field Report\nAlpha region revenue 1,240.\n\n                          Region                 Sales\n                          North                  420\n                          South                  820\n\nSource: internal ledger\n\n[Page 2]\nOperations\nWarehouse opened 2026-03-14.\n- Cold chain\n- Returns\n\n[Page 3]\nAppendix\nFinal approval by Mei Chen.\nTOTAL 1,240",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 5,
+          "contentTotal": 5,
+          "structurePassed": 3,
+          "structureTotal": 3,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "north_row",
+            "south_row",
+            "date",
+            "approval",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 1540,
+        "durationMs": 102.11,
+        "engine": "pdfplumber(layout+tables)",
+        "text": "[Page 1]\nQuarterly   Field Report                               \n                                                                                    \n                                                                                    \n           Alpha region revenue 1,240.                                              \n                                                                                    \n                         Region                Sales                                \n                                                                                    \n                         North                 420                                  \n                         South                 820                                  \n                                                                                    \n           Source: internal ledger\nRegion | Sales\nNorth | 420\nSouth | 820\n\n[Page 2]\nOperations                                                               \n                                                                                    \n           Warehouse opened 2026-03-14.                                             \n           - Cold chain                                                             \n           - Returns\n\n[Page 3]\nAppendix                                                                 \n                                                                                    \n           Final approval by Mei Chen.                                              \n           TOTAL 1,240",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 5,
+          "contentTotal": 5,
+          "structurePassed": 3,
+          "structureTotal": 3,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "north_row",
+            "south_row",
+            "date",
+            "approval",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "north_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south_row",
+          "kind": "structure",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1,240"
+        }
+      ]
+    },
+    {
+      "id": "pdf_columns",
+      "category": "PDF",
+      "file": "pdf_columns.pdf",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 75,
+        "durationMs": 29.87354200000027,
+        "text": "[Page 1]\nLEFT_ONE alpha   RIGHT_ONE gamma\n\nLEFT_TWO beta    RIGHT_TWO delta",
+        "score": {
+          "passed": 4,
+          "total": 4,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "left1",
+            "left2",
+            "right1",
+            "right2"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 233,
+        "durationMs": 1.84,
+        "engine": "pdfplumber(layout+tables)",
+        "text": "[Page 1]\nLEFT_ONE alpha                         RIGHT_ONE gamma                       \n                                                                                    \n       LEFT_TWO beta                          RIGHT_TWO delta",
+        "score": {
+          "passed": 4,
+          "total": 4,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "left1",
+            "left2",
+            "right1",
+            "right2"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "left1",
+          "kind": "content",
+          "pattern": "LEFT_ONE alpha"
+        },
+        {
+          "id": "left2",
+          "kind": "content",
+          "pattern": "LEFT_TWO beta"
+        },
+        {
+          "id": "right1",
+          "kind": "content",
+          "pattern": "RIGHT_ONE gamma"
+        },
+        {
+          "id": "right2",
+          "kind": "content",
+          "pattern": "RIGHT_TWO delta"
+        }
+      ]
+    },
+    {
+      "id": "pdf_chinese",
+      "category": "PDF · CJK",
+      "file": "pdf_chinese.pdf",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 29,
+        "durationMs": 30.99304099999972,
+        "text": "[Page 1]\n深圳航空 报销单\n\n总金额 1842 元",
+        "score": {
+          "passed": 2,
+          "total": 2,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 281,
+        "durationMs": 3.32,
+        "engine": "pdfplumber(layout+tables)",
+        "text": "[Page 1]\n深圳航空        报销单                                                              \n                                                                                    \n                                                                                    \n       总金额      1842   元",
+        "score": {
+          "passed": 2,
+          "total": 2,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "深圳航空\\s*报销单"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "总金额\\s*1842\\s*元"
+        }
+      ]
+    },
+    {
+      "id": "pdf_scanned",
+      "category": "Scanned PDF",
+      "file": "pdf_scanned.pdf",
+      "needsVisual": true,
+      "ours": {
+        "ok": true,
+        "chars": 40,
+        "durationMs": 495.163458,
+        "text": "[Page 1]\nSCANNED INVOICE 2026\nTOTAL 1842",
+        "score": {
+          "passed": 2,
+          "total": 2,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "invoice",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 0,
+        "durationMs": 0.99,
+        "engine": "pdfplumber(layout+tables)",
+        "text": "",
+        "score": {
+          "passed": 0,
+          "total": 2,
+          "contentPassed": 0,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [],
+          "failedIds": [
+            "invoice",
+            "total"
+          ]
+        },
+        "note": "empty text layer; Codex would render and inspect visually with a vision model"
+      },
+      "checks": [
+        {
+          "id": "invoice",
+          "kind": "content",
+          "pattern": "SCANNED INVOICE 2026"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "docx_report",
+      "category": "DOCX",
+      "file": "docx_report.docx",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 206,
+        "durationMs": 1.533042000000023,
+        "text": "# Quarterly Field Report\nAlpha region revenue 1,240.\n| Region | Sales |\n| --- | --- |\n| North | 420 |\n| South | 820 |\nWarehouse opened 2026-03-14.\nFinal approval by Mei Chen.\n[Comments]\n- Ana: Check numbers",
+        "score": {
+          "passed": 7,
+          "total": 7,
+          "contentPassed": 5,
+          "contentTotal": 5,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "north_row",
+            "date",
+            "approval",
+            "comment"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 192,
+        "durationMs": 59.94,
+        "engine": "python-docx",
+        "text": "# Quarterly Field Report\nAlpha region revenue 1,240.\nRegion | Sales\n--- | ---\nNorth | 420\nSouth | 820\n- Warehouse opened 2026-03-14.\nFinal approval by Mei Chen.\n[Comments]\n- Ana: Check numbers",
+        "score": {
+          "passed": 7,
+          "total": 7,
+          "contentPassed": 5,
+          "contentTotal": 5,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "north_row",
+            "date",
+            "approval",
+            "comment"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "north_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        },
+        {
+          "id": "comment",
+          "kind": "content",
+          "pattern": "Check numbers"
+        }
+      ]
+    },
+    {
+      "id": "xlsx_finance",
+      "category": "XLSX",
+      "file": "xlsx_finance.xlsx",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 274,
+        "durationMs": 1.1286250000002838,
+        "text": "Workbook values as stored; formatted date cells were converted to ISO dates; formulas are not evaluated.\nSheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t[formula: =SUM(C2:C3)]\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "sheet_summary",
+            "sheet_notes",
+            "date1",
+            "date2",
+            "north",
+            "south",
+            "formula",
+            "note_owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 169,
+        "durationMs": 166.84,
+        "engine": "openpyxl",
+        "text": "Sheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t[formula: =SUM(C2:C3)]\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "sheet_summary",
+            "sheet_notes",
+            "date1",
+            "date2",
+            "north",
+            "south",
+            "formula",
+            "note_owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "sheet_summary",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "sheet_notes",
+          "kind": "structure",
+          "pattern": "Notes"
+        },
+        {
+          "id": "date1",
+          "kind": "content",
+          "pattern": "2024-01-01"
+        },
+        {
+          "id": "date2",
+          "kind": "content",
+          "pattern": "2024-01-02"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south",
+          "kind": "content",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "formula",
+          "kind": "content",
+          "pattern": "SUM\\(C2:C3\\)"
+        },
+        {
+          "id": "note_owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "pptx_deck",
+      "category": "PPTX",
+      "file": "pptx_deck.pptx",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 163,
+        "durationMs": 0.8181660000000193,
+        "text": "Slide 1\nQ4 Plan\nMargin 18%\nLaunch 2026-04-01\n| Metric | Value |\n| --- | --- |\n| Margin | 18% |\nNotes:\nRemember to mention margin\n\nSlide 2\nNext Steps\nOwner Mei Chen",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title1",
+            "bullet",
+            "date",
+            "table",
+            "table_row",
+            "notes",
+            "title2",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 151,
+        "durationMs": 74.33,
+        "engine": "python-pptx",
+        "text": "Slide 1\nQ4 Plan\nMargin 18%\nLaunch 2026-04-01\nMetric | Value\n--- | ---\nMargin | 18%\nNotes:\nRemember to mention margin\n\nSlide 2\nNext Steps\nOwner Mei Chen",
+        "score": {
+          "passed": 8,
+          "total": 8,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title1",
+            "bullet",
+            "date",
+            "table",
+            "table_row",
+            "notes",
+            "title2",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title1",
+          "kind": "content",
+          "pattern": "Q4 Plan"
+        },
+        {
+          "id": "bullet",
+          "kind": "content",
+          "pattern": "Margin 18%"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "Launch 2026-04-01"
+        },
+        {
+          "id": "table",
+          "kind": "structure",
+          "pattern": "Metric[\\s\\S]{0,80}Value"
+        },
+        {
+          "id": "table_row",
+          "kind": "structure",
+          "pattern": "Margin[\\s\\S]{0,80}18%"
+        },
+        {
+          "id": "notes",
+          "kind": "content",
+          "pattern": "Remember to mention margin"
+        },
+        {
+          "id": "title2",
+          "kind": "content",
+          "pattern": "Next Steps"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "odt_brief",
+      "category": "ODF",
+      "file": "odt_brief.odt",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 176,
+        "durationMs": 0.6723750000001019,
+        "text": "# Quarterly Field Report\nAlpha region revenue 1,240.\n| Region | Sales |\n| --- | --- |\n| North | 420 |\n| South | 820 |\n- Warehouse opened 2026-03-14.\nFinal approval by Mei Chen.",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "table_row",
+            "date",
+            "approval"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 192,
+        "durationMs": 2276.95,
+        "engine": "python-docx",
+        "text": "# Quarterly Field Report\nAlpha region revenue 1,240.\nRegion | Sales\n--- | ---\nNorth | 420\nSouth | 820\n- Warehouse opened 2026-03-14.\nFinal approval by Mei Chen.\n[Comments]\n- Ana: Check numbers",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "title",
+            "revenue",
+            "table_header",
+            "table_row",
+            "date",
+            "approval"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "table_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "ods_budget",
+      "category": "ODF",
+      "file": "ods_budget.ods",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 212,
+        "durationMs": 0.25216700000055425,
+        "text": "OpenDocument spreadsheet values; formulas are not evaluated.\nSheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t1240\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "sheet_summary",
+            "sheet_notes",
+            "date1",
+            "north",
+            "south",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 151,
+        "durationMs": 1397.03,
+        "engine": "openpyxl",
+        "text": "Sheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t1240\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 4,
+          "contentTotal": 4,
+          "structurePassed": 2,
+          "structureTotal": 2,
+          "passedIds": [
+            "sheet_summary",
+            "sheet_notes",
+            "date1",
+            "north",
+            "south",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "sheet_summary",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "sheet_notes",
+          "kind": "structure",
+          "pattern": "Notes"
+        },
+        {
+          "id": "date1",
+          "kind": "content",
+          "pattern": "2024-01-01"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south",
+          "kind": "content",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "odp_roadmap",
+      "category": "ODF",
+      "file": "odp_roadmap.odp",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 163,
+        "durationMs": 0.9822500000000218,
+        "text": "Slide 1\nQ4 Plan\nMargin 18%\nLaunch 2026-04-01\n| Metric | Value |\n| --- | --- |\n| Margin | 18% |\nNotes:\nRemember to mention margin\n\nSlide 2\nNext Steps\nOwner Mei Chen",
+        "score": {
+          "passed": 7,
+          "total": 7,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 1,
+          "structureTotal": 1,
+          "passedIds": [
+            "slide1",
+            "margin",
+            "launch",
+            "table",
+            "notes",
+            "slide2",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 151,
+        "durationMs": 1641.63,
+        "engine": "python-pptx",
+        "text": "Slide 1\nQ4 Plan\nMargin 18%\nLaunch 2026-04-01\nMetric | Value\n--- | ---\nMargin | 18%\nNotes:\nRemember to mention margin\n\nSlide 2\nNext Steps\nOwner Mei Chen",
+        "score": {
+          "passed": 7,
+          "total": 7,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 1,
+          "structureTotal": 1,
+          "passedIds": [
+            "slide1",
+            "margin",
+            "launch",
+            "table",
+            "notes",
+            "slide2",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "slide1",
+          "kind": "content",
+          "pattern": "Q4 Plan"
+        },
+        {
+          "id": "margin",
+          "kind": "content",
+          "pattern": "Margin 18%"
+        },
+        {
+          "id": "launch",
+          "kind": "content",
+          "pattern": "Launch 2026-04-01"
+        },
+        {
+          "id": "table",
+          "kind": "structure",
+          "pattern": "Metric[\\s\\S]{0,80}Value"
+        },
+        {
+          "id": "notes",
+          "kind": "content",
+          "pattern": "Remember to mention margin"
+        },
+        {
+          "id": "slide2",
+          "kind": "content",
+          "pattern": "Next Steps"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "epub_book",
+      "category": "EPUB",
+      "file": "epub_book.epub",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 132,
+        "durationMs": 0.6897500000004584,
+        "text": "Title: Field Notes\n\nAuthor: Ada\n\n[Chapter 1]\n# Arrival\n\nThe camp was quiet.\n\n[Chapter 2]\n# Departure\n\nOwner Mei Chen signed the log.",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "author",
+            "chapter1",
+            "chapter1_text",
+            "chapter2",
+            "chapter2_text"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 126,
+        "durationMs": 0.83,
+        "engine": "python zipfile+ElementTree",
+        "text": "Title: Field Notes\n\nAuthor: Ada\n\n[Chapter 1]\nArrival\nThe camp was quiet.\n\n[Chapter 2]\nDeparture\nOwner Mei Chen signed the log.",
+        "score": {
+          "passed": 6,
+          "total": 6,
+          "contentPassed": 6,
+          "contentTotal": 6,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "author",
+            "chapter1",
+            "chapter1_text",
+            "chapter2",
+            "chapter2_text"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Field Notes"
+        },
+        {
+          "id": "author",
+          "kind": "content",
+          "pattern": "Ada"
+        },
+        {
+          "id": "chapter1",
+          "kind": "content",
+          "pattern": "Arrival"
+        },
+        {
+          "id": "chapter1_text",
+          "kind": "content",
+          "pattern": "The camp was quiet"
+        },
+        {
+          "id": "chapter2",
+          "kind": "content",
+          "pattern": "Departure"
+        },
+        {
+          "id": "chapter2_text",
+          "kind": "content",
+          "pattern": "Owner Mei Chen signed the log"
+        }
+      ]
+    },
+    {
+      "id": "rtf_note",
+      "category": "RTF",
+      "file": "rtf_note.rtf",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 36,
+        "durationMs": 0.17416599999978644,
+        "text": "Field Note\nOwner Mei Chen\nTOTAL 1842",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 3,
+          "contentTotal": 3,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "owner",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 36,
+        "durationMs": 45.22,
+        "engine": "textutil",
+        "text": "Field Note\nOwner Mei Chen\nTOTAL 1842",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 3,
+          "contentTotal": 3,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "owner",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Field Note"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "eml_mail",
+      "category": "EML",
+      "file": "eml_mail.eml",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 142,
+        "durationMs": 0.3046250000006694,
+        "text": "Subject: Weekly Report\nFrom: Ana <ana@example.com>\nTo: Team <team@example.com>\nBudget 批准\n[Attachments]\n- report.pdf (application/pdf, 8 bytes)",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 3,
+          "contentTotal": 3,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "subject",
+            "body",
+            "attachment"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 142,
+        "durationMs": 2.24,
+        "engine": "python email",
+        "text": "Subject: Weekly Report\nFrom: Ana <ana@example.com>\nTo: Team <team@example.com>\nBudget 批准\n[Attachments]\n- report.pdf (application/pdf, 8 bytes)",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 3,
+          "contentTotal": 3,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "subject",
+            "body",
+            "attachment"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "subject",
+          "kind": "content",
+          "pattern": "Weekly Report"
+        },
+        {
+          "id": "body",
+          "kind": "content",
+          "pattern": "Budget 批准"
+        },
+        {
+          "id": "attachment",
+          "kind": "content",
+          "pattern": "report\\.pdf"
+        }
+      ]
+    },
+    {
+      "id": "image_invoice",
+      "category": "Image OCR",
+      "file": "scan_invoice.png",
+      "needsVisual": true,
+      "ours": {
+        "ok": true,
+        "chars": 31,
+        "durationMs": 130.948042,
+        "text": "SCANNED INVOICE 2026\nTOTAL 1842",
+        "score": {
+          "passed": 2,
+          "total": 2,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "invoice",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 0,
+        "durationMs": 0,
+        "engine": "needs vision model",
+        "text": "",
+        "score": {
+          "passed": 0,
+          "total": 2,
+          "contentPassed": 0,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [],
+          "failedIds": [
+            "invoice",
+            "total"
+          ]
+        },
+        "note": "empty text layer; Codex would render and inspect visually with a vision model"
+      },
+      "checks": [
+        {
+          "id": "invoice",
+          "kind": "content",
+          "pattern": "SCANNED INVOICE 2026"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "image_invoice_zh",
+      "category": "Image OCR · CJK",
+      "file": "scan_invoice_zh.png",
+      "needsVisual": true,
+      "ours": {
+        "ok": true,
+        "chars": 17,
+        "durationMs": 248.995582999999,
+        "text": "深圳航空 报销单\n总金额1842元",
+        "score": {
+          "passed": 2,
+          "total": 2,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [
+            "title",
+            "total"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 0,
+        "durationMs": 0,
+        "engine": "needs vision model",
+        "text": "",
+        "score": {
+          "passed": 0,
+          "total": 2,
+          "contentPassed": 0,
+          "contentTotal": 2,
+          "structurePassed": 0,
+          "structureTotal": 0,
+          "passedIds": [],
+          "failedIds": [
+            "title",
+            "total"
+          ]
+        },
+        "note": "empty text layer; Codex would render and inspect visually with a vision model"
+      },
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "深圳航空\\s*报销单"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "总金额\\s*1842\\s*元"
+        }
+      ]
+    },
+    {
+      "id": "xls_legacy",
+      "category": "Legacy XLS",
+      "file": "xlsx_finance.xls",
+      "needsVisual": false,
+      "ours": {
+        "ok": true,
+        "chars": 256,
+        "durationMs": 1430.796375,
+        "text": "Workbook values as stored; formatted date cells were converted to ISO dates; formulas are not evaluated.\nSheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t1240\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 1,
+          "structureTotal": 1,
+          "passedIds": [
+            "sheet",
+            "north",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "codex": {
+        "ok": true,
+        "chars": 151,
+        "durationMs": 1257.73,
+        "engine": "openpyxl",
+        "text": "Sheet: Summary (4 rows)\nDate\tRegion\tSales\n2024-01-01\tNorth\t420\n2024-01-02\tSouth\t820\nTotal\t\t1240\n\nSheet: Notes (2 rows)\nForecast approved\nOwner Mei Chen",
+        "score": {
+          "passed": 3,
+          "total": 3,
+          "contentPassed": 2,
+          "contentTotal": 2,
+          "structurePassed": 1,
+          "structureTotal": 1,
+          "passedIds": [
+            "sheet",
+            "north",
+            "owner"
+          ],
+          "failedIds": []
+        },
+        "note": ""
+      },
+      "checks": [
+        {
+          "id": "sheet",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    }
+  ]
+}

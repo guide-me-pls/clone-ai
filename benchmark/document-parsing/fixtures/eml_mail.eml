@@ -1,0 +1,17 @@
+From: Ana <ana@example.com>
+To: Team <team@example.com>
+Subject: =?UTF-8?B?V2Vla2x5IFJlcG9ydA==?=
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix"
+
+--mix
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Budget =E6=89=B9=E5=87=86
+--mix
+Content-Type: application/pdf; name=report.pdf
+Content-Disposition: attachment; filename="report.pdf"
+
+PDFBYTES
+--mix--

@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { attachmentManifest, composeAttachedDocuments, DOCX_MIME_TYPE, DOC_MIME_TYPE, parseAttachments } from "../src/main-agent/attachments.ts";
+import {
+  attachmentManifest,
+  composeAttachedDocuments,
+  DOCX_MIME_TYPE,
+  DOC_MIME_TYPE,
+  EML_MIME_TYPE,
+  EPUB_MIME_TYPE,
+  ODP_MIME_TYPE,
+  ODS_MIME_TYPE,
+  ODT_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  RTF_MIME_TYPE,
+  XLSX_MIME_TYPE,
+  XLS_MIME_TYPE,
+  PPT_MIME_TYPE,
+  parseAttachments,
+} from "../src/main-agent/attachments.ts";
 
 const png = (() => {
   const header = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -107,6 +123,31 @@ test("a binary document with the wrong signature is refused", () => {
   const legacy = parseAttachments([{ kind: "document", name: "paper.doc", mimeType: DOC_MIME_TYPE, data: Buffer.from("not an OLE file").toString("base64") }]);
   assert.equal(legacy.ok, false);
   if (!legacy.ok) assert.match(legacy.error, /does not look like a \.doc/);
+});
+
+test("Office, OpenDocument, EPUB, RTF and email documents share the binary attachment path", () => {
+  const zipBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]).toString("base64");
+  const oleBytes = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00]).toString("base64");
+  const cases = [
+    { name: "book.xlsx", mimeType: "application/zip", data: zipBytes, expected: XLSX_MIME_TYPE },
+    { name: "deck.pptx", mimeType: PPTX_MIME_TYPE, data: zipBytes, expected: PPTX_MIME_TYPE },
+    { name: "brief.odt", mimeType: ODT_MIME_TYPE, data: zipBytes, expected: ODT_MIME_TYPE },
+    { name: "sheet.ods", mimeType: ODS_MIME_TYPE, data: zipBytes, expected: ODS_MIME_TYPE },
+    { name: "slides.odp", mimeType: ODP_MIME_TYPE, data: zipBytes, expected: ODP_MIME_TYPE },
+    { name: "book.epub", mimeType: EPUB_MIME_TYPE, data: zipBytes, expected: EPUB_MIME_TYPE },
+    { name: "legacy.xls", mimeType: XLS_MIME_TYPE, data: oleBytes, expected: XLS_MIME_TYPE },
+    { name: "legacy.ppt", mimeType: PPT_MIME_TYPE, data: oleBytes, expected: PPT_MIME_TYPE },
+    { name: "note.rtf", mimeType: RTF_MIME_TYPE, data: Buffer.from("{\\rtf1 hi}").toString("base64"), expected: RTF_MIME_TYPE },
+    { name: "mail.eml", mimeType: EML_MIME_TYPE, data: Buffer.from("From: a@example.com\r\nSubject: hi\r\n\r\nbody").toString("base64"), expected: EML_MIME_TYPE },
+  ];
+  for (const example of cases) {
+    const result = parseAttachments([{ kind: "document", name: example.name, mimeType: example.mimeType, data: example.data }]);
+    assert.equal(result.ok, true, `${example.name} should be accepted`);
+    if (result.ok) {
+      assert.equal(result.binaryDocuments.length, 1, `${example.name} should be a binary document`);
+      assert.equal(result.binaryDocuments[0]!.mimeType, example.expected, `${example.name} should keep its canonical MIME type`);
+    }
+  }
 });
 
 test("binary documents count toward the shared attachment budget and name rules", () => {

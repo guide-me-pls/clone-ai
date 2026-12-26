@@ -184,14 +184,55 @@ function releaseAttachmentPrepareSlot() {
   else attachmentPrepareSlots.active = Math.max(0, attachmentPrepareSlots.active - 1);
 }
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const DOCM_MIME = "application/vnd.ms-word.document.macroEnabled.12";
 const DOC_MIME = "application/msword";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const XLSM_MIME = "application/vnd.ms-excel.sheet.macroEnabled.12";
+const XLS_MIME = "application/vnd.ms-excel";
+const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const PPTM_MIME = "application/vnd.ms-powerpoint.presentation.macroEnabled.12";
+const PPT_MIME = "application/vnd.ms-powerpoint";
+const ODT_MIME = "application/vnd.oasis.opendocument.text";
+const ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet";
+const ODP_MIME = "application/vnd.oasis.opendocument.presentation";
+const EPUB_MIME = "application/epub+zip";
+const RTF_MIME = "application/rtf";
+const EML_MIME = "message/rfc822";
+const BINARY_DOCUMENT_MIME_BY_EXTENSION = {
+  pdf: "application/pdf",
+  doc: DOC_MIME,
+  dot: DOC_MIME,
+  docx: DOCX_MIME,
+  dotx: DOCX_MIME,
+  docm: DOCM_MIME,
+  xls: XLS_MIME,
+  xlt: XLS_MIME,
+  xlsx: XLSX_MIME,
+  xltx: XLSX_MIME,
+  xlsm: XLSM_MIME,
+  ppt: PPT_MIME,
+  pot: PPT_MIME,
+  pptx: PPTX_MIME,
+  potx: PPTX_MIME,
+  pptm: PPTM_MIME,
+  odt: ODT_MIME,
+  ott: ODT_MIME,
+  ods: ODS_MIME,
+  ots: ODS_MIME,
+  odp: ODP_MIME,
+  otp: ODP_MIME,
+  epub: EPUB_MIME,
+  rtf: RTF_MIME,
+  eml: EML_MIME,
+};
+const BINARY_DOCUMENT_MIMES = new Map(Object.values(BINARY_DOCUMENT_MIME_BY_EXTENSION).map((mime) => [mime.toLowerCase(), mime]));
 const TEXT_EXTENSIONS = new Set([
   "txt", "text", "md", "markdown", "mdx", "rst", "adoc", "tex",
   "csv", "tsv", "json", "jsonl", "ndjson", "yaml", "yml", "toml", "xml", "html", "htm",
   "css", "scss", "less", "js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "rb", "go", "rs",
   "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "php", "sh", "bash",
   "zsh", "fish", "sql", "log", "ini", "cfg", "conf", "env", "diff", "patch", "graphql",
-  "gql", "proto", "make", "mk",
+  "gql", "proto", "make", "mk", "ipynb", "ics", "vcf", "srt", "vtt", "org", "textile",
 ]);
 const documentIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>`;
 
@@ -331,6 +372,7 @@ function extensionOf(name) {
 
 function isTextDocumentFile(file) {
   const extension = extensionOf(file.name);
+  if (BINARY_DOCUMENT_MIME_BY_EXTENSION[extension] !== undefined) return false;
   // `.ts` is TypeScript and MPEG transport stream at the same time; macOS may
   // report the video type for a source file. The extension wins for that pair
   // so a source file is not handed to the video-frame decoder.
@@ -355,11 +397,15 @@ function documentMimeType(file) {
 
 function binaryDocumentKind(file) {
   const extension = extensionOf(file.name);
-  const genericType = file.type.length === 0 || file.type === "application/octet-stream" || file.type === "application/zip";
-  if (file.type === "application/pdf" || (genericType && extension === "pdf")) return "pdf";
-  if (file.type === DOCX_MIME || (genericType && extension === "docx")) return "docx";
-  if (file.type === DOC_MIME || (genericType && extension === "doc")) return "doc";
-  return undefined;
+  const genericType = file.type.length === 0
+    || file.type === "application/octet-stream"
+    || file.type === "application/zip"
+    || file.type === "application/x-zip-compressed";
+  const canonical = BINARY_DOCUMENT_MIMES.get(String(file.type).toLowerCase());
+  if (!genericType && canonical !== undefined) return canonical;
+  const byExtension = BINARY_DOCUMENT_MIME_BY_EXTENSION[extension];
+  if (byExtension === undefined) return undefined;
+  return genericType || /^text\//.test(file.type) ? byExtension : undefined;
 }
 
 function looksBinaryText(text) {
@@ -441,14 +487,14 @@ async function prepareAttachment(file) {
       // The chip only needs a name and size; the bytes are read in the
       // background after the chip exists.
       // chip 只需要名称与大小；字节在 chip 出现后于后台读取。
-      return { item: { kind: "binary-document", name: file.name, mimeType: binaryKind === "pdf" ? "application/pdf" : binaryKind === "docx" ? DOCX_MIME : DOC_MIME, file, size: file.size } };
+      return { item: { kind: "binary-document", name: file.name, mimeType: binaryKind, file, size: file.size } };
     }
     if (file.type.startsWith("video/")) return { item: await videoFrame(file) };
     if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
       if (file.size > MAX_ATTACHMENT_BYTES) return { rejected: `${file.name} 超过 5MB。` };
       return { item: { kind: "image", name: file.name, mimeType: file.type, file, previewUrl: await imagePreviewUrl(file), size: file.size } };
     }
-    return { rejected: "只支持图片、视频、文本类文档与 PDF/.docx。" };
+    return { rejected: "只支持图片、视频、文本类文档、PDF、Office、OpenDocument、EPUB、RTF 与 EML。" };
   } catch (error) {
     return { rejected: error instanceof Error ? error.message : "附件读取失败。" };
   }

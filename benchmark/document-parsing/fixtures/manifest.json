@@ -1,0 +1,522 @@
+{
+  "name": "document-parsing-quality-v1",
+  "generatedAt": "2026-12-25T10:42:45.415720+00:00",
+  "cases": [
+    {
+      "id": "pdf_report",
+      "file": "pdf_report.pdf",
+      "mimeType": "application/pdf",
+      "category": "PDF",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "north_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south_row",
+          "kind": "structure",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1,240"
+        }
+      ]
+    },
+    {
+      "id": "pdf_columns",
+      "file": "pdf_columns.pdf",
+      "mimeType": "application/pdf",
+      "category": "PDF",
+      "checks": [
+        {
+          "id": "left1",
+          "kind": "content",
+          "pattern": "LEFT_ONE alpha"
+        },
+        {
+          "id": "left2",
+          "kind": "content",
+          "pattern": "LEFT_TWO beta"
+        },
+        {
+          "id": "right1",
+          "kind": "content",
+          "pattern": "RIGHT_ONE gamma"
+        },
+        {
+          "id": "right2",
+          "kind": "content",
+          "pattern": "RIGHT_TWO delta"
+        }
+      ]
+    },
+    {
+      "id": "pdf_chinese",
+      "file": "pdf_chinese.pdf",
+      "mimeType": "application/pdf",
+      "category": "PDF · CJK",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "深圳航空\\s*报销单"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "总金额\\s*1842\\s*元"
+        }
+      ]
+    },
+    {
+      "id": "pdf_scanned",
+      "file": "pdf_scanned.pdf",
+      "mimeType": "application/pdf",
+      "category": "Scanned PDF",
+      "needsVisual": true,
+      "checks": [
+        {
+          "id": "invoice",
+          "kind": "content",
+          "pattern": "SCANNED INVOICE 2026"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "docx_report",
+      "file": "docx_report.docx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "category": "DOCX",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "north_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        },
+        {
+          "id": "comment",
+          "kind": "content",
+          "pattern": "Check numbers"
+        }
+      ]
+    },
+    {
+      "id": "xlsx_finance",
+      "file": "xlsx_finance.xlsx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "category": "XLSX",
+      "checks": [
+        {
+          "id": "sheet_summary",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "sheet_notes",
+          "kind": "structure",
+          "pattern": "Notes"
+        },
+        {
+          "id": "date1",
+          "kind": "content",
+          "pattern": "2024-01-01"
+        },
+        {
+          "id": "date2",
+          "kind": "content",
+          "pattern": "2024-01-02"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south",
+          "kind": "content",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "formula",
+          "kind": "content",
+          "pattern": "SUM\\(C2:C3\\)"
+        },
+        {
+          "id": "note_owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "pptx_deck",
+      "file": "pptx_deck.pptx",
+      "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "category": "PPTX",
+      "checks": [
+        {
+          "id": "title1",
+          "kind": "content",
+          "pattern": "Q4 Plan"
+        },
+        {
+          "id": "bullet",
+          "kind": "content",
+          "pattern": "Margin 18%"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "Launch 2026-04-01"
+        },
+        {
+          "id": "table",
+          "kind": "structure",
+          "pattern": "Metric[\\s\\S]{0,80}Value"
+        },
+        {
+          "id": "table_row",
+          "kind": "structure",
+          "pattern": "Margin[\\s\\S]{0,80}18%"
+        },
+        {
+          "id": "notes",
+          "kind": "content",
+          "pattern": "Remember to mention margin"
+        },
+        {
+          "id": "title2",
+          "kind": "content",
+          "pattern": "Next Steps"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "odt_brief",
+      "file": "odt_brief.odt",
+      "mimeType": "application/vnd.oasis.opendocument.text",
+      "category": "ODF",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Quarterly Field Report"
+        },
+        {
+          "id": "revenue",
+          "kind": "content",
+          "pattern": "Alpha region revenue 1,240"
+        },
+        {
+          "id": "table_header",
+          "kind": "structure",
+          "pattern": "Region[\\s\\S]{0,80}Sales"
+        },
+        {
+          "id": "table_row",
+          "kind": "structure",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "date",
+          "kind": "content",
+          "pattern": "2026-03-14"
+        },
+        {
+          "id": "approval",
+          "kind": "content",
+          "pattern": "Final approval by Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "ods_budget",
+      "file": "ods_budget.ods",
+      "mimeType": "application/vnd.oasis.opendocument.spreadsheet",
+      "category": "ODF",
+      "checks": [
+        {
+          "id": "sheet_summary",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "sheet_notes",
+          "kind": "structure",
+          "pattern": "Notes"
+        },
+        {
+          "id": "date1",
+          "kind": "content",
+          "pattern": "2024-01-01"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "south",
+          "kind": "content",
+          "pattern": "South[\\s\\S]{0,80}820"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "odp_roadmap",
+      "file": "odp_roadmap.odp",
+      "mimeType": "application/vnd.oasis.opendocument.presentation",
+      "category": "ODF",
+      "checks": [
+        {
+          "id": "slide1",
+          "kind": "content",
+          "pattern": "Q4 Plan"
+        },
+        {
+          "id": "margin",
+          "kind": "content",
+          "pattern": "Margin 18%"
+        },
+        {
+          "id": "launch",
+          "kind": "content",
+          "pattern": "Launch 2026-04-01"
+        },
+        {
+          "id": "table",
+          "kind": "structure",
+          "pattern": "Metric[\\s\\S]{0,80}Value"
+        },
+        {
+          "id": "notes",
+          "kind": "content",
+          "pattern": "Remember to mention margin"
+        },
+        {
+          "id": "slide2",
+          "kind": "content",
+          "pattern": "Next Steps"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    },
+    {
+      "id": "epub_book",
+      "file": "epub_book.epub",
+      "mimeType": "application/epub+zip",
+      "category": "EPUB",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Field Notes"
+        },
+        {
+          "id": "author",
+          "kind": "content",
+          "pattern": "Ada"
+        },
+        {
+          "id": "chapter1",
+          "kind": "content",
+          "pattern": "Arrival"
+        },
+        {
+          "id": "chapter1_text",
+          "kind": "content",
+          "pattern": "The camp was quiet"
+        },
+        {
+          "id": "chapter2",
+          "kind": "content",
+          "pattern": "Departure"
+        },
+        {
+          "id": "chapter2_text",
+          "kind": "content",
+          "pattern": "Owner Mei Chen signed the log"
+        }
+      ]
+    },
+    {
+      "id": "rtf_note",
+      "file": "rtf_note.rtf",
+      "mimeType": "application/rtf",
+      "category": "RTF",
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "Field Note"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "eml_mail",
+      "file": "eml_mail.eml",
+      "mimeType": "message/rfc822",
+      "category": "EML",
+      "checks": [
+        {
+          "id": "subject",
+          "kind": "content",
+          "pattern": "Weekly Report"
+        },
+        {
+          "id": "body",
+          "kind": "content",
+          "pattern": "Budget 批准"
+        },
+        {
+          "id": "attachment",
+          "kind": "content",
+          "pattern": "report\\.pdf"
+        }
+      ]
+    },
+    {
+      "id": "image_invoice",
+      "file": "scan_invoice.png",
+      "mimeType": "image/png",
+      "category": "Image OCR",
+      "needsVisual": true,
+      "checks": [
+        {
+          "id": "invoice",
+          "kind": "content",
+          "pattern": "SCANNED INVOICE 2026"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "TOTAL 1842"
+        }
+      ]
+    },
+    {
+      "id": "image_invoice_zh",
+      "file": "scan_invoice_zh.png",
+      "mimeType": "image/png",
+      "category": "Image OCR · CJK",
+      "needsVisual": true,
+      "checks": [
+        {
+          "id": "title",
+          "kind": "content",
+          "pattern": "深圳航空\\s*报销单"
+        },
+        {
+          "id": "total",
+          "kind": "content",
+          "pattern": "总金额\\s*1842\\s*元"
+        }
+      ]
+    },
+    {
+      "id": "xls_legacy",
+      "file": "xlsx_finance.xls",
+      "mimeType": "application/vnd.ms-excel",
+      "category": "Legacy XLS",
+      "checks": [
+        {
+          "id": "sheet",
+          "kind": "structure",
+          "pattern": "Summary"
+        },
+        {
+          "id": "north",
+          "kind": "content",
+          "pattern": "North[\\s\\S]{0,80}420"
+        },
+        {
+          "id": "owner",
+          "kind": "content",
+          "pattern": "Owner Mei Chen"
+        }
+      ]
+    }
+  ]
+}

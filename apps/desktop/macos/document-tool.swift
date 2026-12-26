@@ -2,9 +2,10 @@
  * CloneAIDocumentTool — native text extraction for attachments.
  *
  * The Node runtime handles text documents, PDF text layers and .docx itself.
- * This helper covers the two cases that need macOS frameworks:
+ * This helper covers the cases that need macOS frameworks:
  *
  *   ocr-pdf  render each page and recognize text with Vision (image-only PDFs)
+ *   ocr-image recognize text in one PNG/JPEG/HEIC/WebP image with Vision
  *   doc      read a legacy Word 97 file with AppKit
  *
  * The file bytes arrive on stdin and the text leaves on stdout, so the Node side
@@ -13,9 +14,10 @@
  *
  * CloneAIDocumentTool —— 附件的原生文本提取。
  *
- * 文本文件、PDF 文本层与 .docx 由 Node 运行时处理；本助手只覆盖需要 macOS 框架的两种：
+ * 文本文件、PDF 文本层与 .docx 由 Node 运行时处理；本助手只覆盖需要 macOS 框架的以下几种情况：
  *
  *   ocr-pdf  渲染每页并用 Vision 识别（纯图片 PDF）
+ *   ocr-image 用 Vision 识别单张 PNG/JPEG/HEIC/WebP 图片
  *   doc      用 AppKit 读取旧式 Word 97 文件
  *
  * 文件字节从 stdin 进入、文本从 stdout 离开，Node 侧因此从不把所有者文档写到临时路径。
@@ -49,10 +51,12 @@ do {
     switch mode {
     case "ocr-pdf":
         text = try ocrPDF(input)
+    case "ocr-image":
+        text = try ocrImage(input)
     case "doc":
         text = try readLegacyDoc(input)
     default:
-        throw ToolError.message("expected mode 'ocr-pdf' or 'doc'")
+        throw ToolError.message("expected mode 'ocr-pdf', 'ocr-image' or 'doc'")
     }
     FileHandle.standardOutput.write(text.data(using: .utf8) ?? Data())
 } catch {
@@ -83,7 +87,7 @@ func ocrPDF(_ data: Data) throws -> String {
     for index in 0..<pageLimit {
         guard let page = document.page(at: index) else { continue }
         let text = ocrPage(page).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty { pages.append(text) }
+        if !text.isEmpty { pages.append("[Page \(index + 1)]\n\(text)") }
     }
     var result = pages.joined(separator: "\n\n")
     if document.pageCount > pageLimit {
@@ -100,24 +104,55 @@ func ocrPage(_ page: PDFPage) -> String {
     let image = page.thumbnail(of: size, for: .mediaBox)
     var rect = CGRect(origin: .zero, size: image.size)
     guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return "" }
-    // A full-page request loses tiny text on sparse scans; horizontal bands give
-    // Vision a readable scale, and row grouping rebuilds lines from word boxes.
-    // 整页请求会在稀疏扫描件上丢失小字；横向条带给 Vision 可读的尺度，行重组再把词框拼回行。
-    let bandHeight = 1024
-    var bands: [String] = []
-    var y = 0
-    while y < cgImage.height {
-        let height = min(bandHeight, cgImage.height - y)
-        if let band = cgImage.cropping(to: CGRect(x: 0, y: y, width: cgImage.width, height: height)) {
-            let text = recognizeRows(band).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { bands.append(text) }
-        }
-        y += bandHeight
-    }
-    return bands.joined(separator: "\n")
+    return ocrCGImage(cgImage)
 }
 
-func recognizeRows(_ image: CGImage) -> String {
+func ocrImage(_ data: Data) throws -> String {
+    guard let image = NSImage(data: data) else {
+        throw ToolError.message("the image could not be opened for OCR")
+    }
+    var rect = CGRect(origin: .zero, size: image.size)
+    guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else {
+        throw ToolError.message("the image could not be decoded for OCR")
+    }
+    return ocrCGImage(cgImage)
+}
+
+func ocrCGImage(_ cgImage: CGImage) -> String {
+    // A full-page request loses tiny text on sparse scans; horizontal bands give
+    // Vision a readable scale, and overlapping bands keep a line near a boundary
+    // intact. Each line is assigned to exactly one band by its vertical center.
+    // 整页请求会在稀疏扫描件上丢失小字；横向条带给 Vision 可读的尺度，重叠条带避免边界处
+    // 把一行切断，并按行的垂直中心把每行只归属到一个条带。
+    let bandHeight = 1024
+    let overlap = 256
+    let step = bandHeight - overlap
+    var lines: [(text: String, centerY: CGFloat)] = []
+    var top = 0
+    var bandIndex = 0
+    while top < cgImage.height {
+        let height = min(bandHeight, cgImage.height - top)
+        let isLast = top + height >= cgImage.height
+        let coreStart = bandIndex == 0 ? CGFloat(top) : CGFloat(top) + CGFloat(overlap) / 2
+        let coreEnd = isLast ? CGFloat(cgImage.height) : CGFloat(top) + CGFloat(bandHeight) - CGFloat(overlap) / 2
+        if let band = cgImage.cropping(to: CGRect(x: 0, y: top, width: cgImage.width, height: height)) {
+            for line in recognizeLines(band, bandTop: CGFloat(top), bandHeight: CGFloat(height)) {
+                if line.centerY >= coreStart && line.centerY < coreEnd {
+                    lines.append(line)
+                }
+            }
+        }
+        if isLast { break }
+        top += step
+        bandIndex += 1
+    }
+    return lines
+        .sorted { $0.centerY < $1.centerY }
+        .map(\.text)
+        .joined(separator: "\n")
+}
+
+func recognizeLines(_ image: CGImage, bandTop: CGFloat, bandHeight: CGFloat) -> [(text: String, centerY: CGFloat)] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
@@ -126,7 +161,7 @@ func recognizeRows(_ image: CGImage) -> String {
     do {
         try handler.perform([request])
     } catch {
-        return ""
+        return []
     }
     let items = (request.results ?? []).compactMap { observation -> TextItem? in
         guard let candidate = observation.topCandidates(1).first else { return nil }
@@ -140,7 +175,12 @@ func recognizeRows(_ image: CGImage) -> String {
             rows.append([item])
         }
     }
-    return rows
-        .map { row in row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ") }
-        .joined(separator: "\n")
+    return rows.compactMap { row in
+        let sorted = row.sorted { $0.box.minX < $1.box.minX }
+        let text = sorted.map(\.text).joined(separator: " ")
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+        let averageMidY = sorted.map { ($0.box.minY + $0.box.maxY) / 2 }.reduce(0, +) / CGFloat(max(1, sorted.count))
+        let centerY = bandTop + (1 - averageMidY) * bandHeight
+        return (text: text, centerY: centerY)
+    }
 }

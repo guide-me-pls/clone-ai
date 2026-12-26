@@ -1,6 +1,6 @@
 /**
- * Attachments on a chat turn: images the model can see, and text documents it
- * can read.
+ * Attachments on a chat turn: images the model can see, text documents it can
+ * read, and binary documents the extractor turns into text.
  *
  * A screenshot of a bill, a photo of a whiteboard, a chart someone pasted, or a
  * log the owner exported: these are how a person hands a personal agent context
@@ -14,7 +14,7 @@
  * payload claim to be a PNG and reach the provider, or write itself to disk
  * under an image name.
  *
- * 对话回合中的附件：模型能看的图片，与模型能读的文本文档。
+ * 对话回合中的附件：模型能看的图片、能读的文本文档，以及提取器会转成文本的二进制文档。
  *
  * 账单截图、白板照片、别人贴来的图表，或所有者导出的一段日志：这就是一个人给个人
  * Agent 传递它无法打字的上下文的方式。Kernel 从不需要它们，因此附件在这里解码后随
@@ -69,10 +69,64 @@ export const MAX_DOCUMENT_CHARACTERS = 50_000;
 export const MAX_TOTAL_DOCUMENT_CHARACTERS = 100_000;
 const MAX_DOCUMENT_NAME_CHARACTERS = 120;
 export const DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCM_MIME_TYPE = "application/vnd.ms-word.document.macroEnabled.12";
 export const XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export const XLSM_MIME_TYPE = "application/vnd.ms-excel.sheet.macroEnabled.12";
+export const XLS_MIME_TYPE = "application/vnd.ms-excel";
 export const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const PPTM_MIME_TYPE = "application/vnd.ms-powerpoint.presentation.macroEnabled.12";
+export const PPT_MIME_TYPE = "application/vnd.ms-powerpoint";
 export const DOC_MIME_TYPE = "application/msword";
+export const ODT_MIME_TYPE = "application/vnd.oasis.opendocument.text";
+export const ODS_MIME_TYPE = "application/vnd.oasis.opendocument.spreadsheet";
+export const ODP_MIME_TYPE = "application/vnd.oasis.opendocument.presentation";
+export const EPUB_MIME_TYPE = "application/epub+zip";
+export const RTF_MIME_TYPE = "application/rtf";
+export const EML_MIME_TYPE = "message/rfc822";
+
+const BINARY_DOCUMENT_EXTENSIONS: Readonly<Record<string, string>> = {
+  pdf: "application/pdf",
+  doc: DOC_MIME_TYPE,
+  dot: DOC_MIME_TYPE,
+  docx: DOCX_MIME_TYPE,
+  dotx: DOCX_MIME_TYPE,
+  docm: DOCM_MIME_TYPE,
+  xls: XLS_MIME_TYPE,
+  xlt: XLS_MIME_TYPE,
+  xlsx: XLSX_MIME_TYPE,
+  xltx: XLSX_MIME_TYPE,
+  xlsm: XLSM_MIME_TYPE,
+  ppt: PPT_MIME_TYPE,
+  pot: PPT_MIME_TYPE,
+  pptx: PPTX_MIME_TYPE,
+  potx: PPTX_MIME_TYPE,
+  pptm: PPTM_MIME_TYPE,
+  odt: ODT_MIME_TYPE,
+  ott: ODT_MIME_TYPE,
+  ods: ODS_MIME_TYPE,
+  ots: ODS_MIME_TYPE,
+  odp: ODP_MIME_TYPE,
+  otp: ODP_MIME_TYPE,
+  epub: EPUB_MIME_TYPE,
+  rtf: RTF_MIME_TYPE,
+  eml: EML_MIME_TYPE,
+};
+
+const BINARY_DOCUMENT_MIME_TYPES = new Map(
+  Object.values(BINARY_DOCUMENT_EXTENSIONS).map((mimeType) => [mimeType.toLowerCase(), mimeType] as const),
+);
+
+/**
+ * Canonical MIME type for a supported binary document name, if any.
+ * 支持二进制文档名的规范 MIME 类型；不支持则为 undefined。
+ */
+export function binaryDocumentMimeForName(name: string): string | undefined {
+  return BINARY_DOCUMENT_EXTENSIONS[extensionOf(name)];
+}
+
+export function isBinaryDocumentMime(mimeType: string): boolean {
+  return BINARY_DOCUMENT_MIME_TYPES.has(mimeType.toLowerCase());
+}
 
 const SIGNATURES: ReadonlyArray<{ mimeType: string; matches: (bytes: Buffer) => boolean }> = [
   { mimeType: "image/png", matches: (bytes) => bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
@@ -94,7 +148,7 @@ const TEXT_EXTENSIONS = new Set([
   "css", "scss", "less", "js", "mjs", "cjs", "jsx", "ts", "tsx", "py", "rb", "go", "rs",
   "java", "kt", "kts", "swift", "c", "h", "cc", "cpp", "hpp", "cs", "php", "sh", "bash",
   "zsh", "fish", "sql", "log", "ini", "cfg", "conf", "env", "diff", "patch", "graphql",
-  "gql", "proto", "make", "mk",
+  "gql", "proto", "make", "mk", "ipynb", "ics", "vcf", "srt", "vtt", "org", "textile",
 ]);
 
 /** C0 controls that text files do not carry; a NUL is the usual binary tell. 文本文件不会携带的 C0 控制字符；NUL 通常是二进制的信号。 */
@@ -135,27 +189,54 @@ function mimeTypeForName(name: string): string {
  * 文件名与声明类型所描述的二进制文档种类；没有则为 undefined。声明类型优先，扩展名只补
  * WebKit 对某些文件留下的空缺。签名另行检查。
  */
-function binaryDocumentKind(name: string, mimeType: string): "pdf" | "docx" | "doc" | undefined {
-  const extension = extensionOf(name);
-  if (mimeType.length > 0) {
-    if (mimeType === "application/pdf") return "pdf";
-    if (mimeType === DOCX_MIME_TYPE) return "docx";
-    if (mimeType === DOC_MIME_TYPE) return "doc";
-    return undefined;
-  }
-  if (extension === "pdf") return "pdf";
-  if (extension === "docx") return "docx";
-  if (extension === "doc") return "doc";
-  return undefined;
+function binaryDocumentKind(name: string, mimeType: string): string | undefined {
+  const canonical = mimeType.length > 0 ? BINARY_DOCUMENT_MIME_TYPES.get(mimeType.toLowerCase()) : undefined;
+  if (canonical !== undefined) return canonical;
+  const genericType = mimeType.length === 0
+    || mimeType === "application/octet-stream"
+    || mimeType === "application/zip"
+    || mimeType === "application/x-zip-compressed";
+  const byName = binaryDocumentMimeForName(name);
+  if (byName === undefined) return undefined;
+  return genericType || mimeType.startsWith("text/") ? byName : undefined;
 }
 
-function hasBinaryDocumentSignature(bytes: Buffer, kind: "pdf" | "docx" | "doc"): boolean {
-  if (kind === "pdf") return bytes.length >= 5 && bytes.subarray(0, 5).toString("ascii") === "%PDF-";
-  if (kind === "doc") {
-    const magic = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
-    return bytes.length >= magic.length && bytes.subarray(0, magic.length).equals(magic);
+const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const ZIP_EMPTY_MAGIC = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+const OOXML_MIME_TYPES = new Set([
+  DOCX_MIME_TYPE, DOCM_MIME_TYPE, XLSX_MIME_TYPE, XLSM_MIME_TYPE,
+  PPTX_MIME_TYPE, PPTM_MIME_TYPE, ODT_MIME_TYPE, ODS_MIME_TYPE, ODP_MIME_TYPE, EPUB_MIME_TYPE,
+]);
+const OLE_MIME_TYPES = new Set([DOC_MIME_TYPE, XLS_MIME_TYPE, PPT_MIME_TYPE]);
+
+function hasBinaryDocumentSignature(bytes: Buffer, mimeType: string): boolean {
+  if (mimeType === "application/pdf") {
+    return bytes.length >= 5 && bytes.subarray(0, 5).toString("ascii") === "%PDF-";
   }
-  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+  if (OLE_MIME_TYPES.has(mimeType)) {
+    return bytes.length >= OLE_MAGIC.length && bytes.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC);
+  }
+  if (OOXML_MIME_TYPES.has(mimeType)) {
+    return bytes.length >= 4
+      && (bytes.subarray(0, 4).equals(ZIP_MAGIC) || bytes.subarray(0, 4).equals(ZIP_EMPTY_MAGIC));
+  }
+  if (mimeType === RTF_MIME_TYPE) {
+    return bytes.length >= 5 && bytes.subarray(0, 5).toString("ascii").toLowerCase() === "{\\rtf";
+  }
+  if (mimeType === EML_MIME_TYPE) {
+    const head = bytes.subarray(0, 8_192).toString("utf8");
+    return !head.includes("\u0000") && /^(?:from|date|subject|mime-version|content-type):/im.test(head);
+  }
+  return false;
+}
+
+function binaryDocumentLabel(mimeType: string): string {
+  if (mimeType === "application/pdf") return "PDF";
+  if (mimeType === DOCX_MIME_TYPE) return ".docx";
+  if (mimeType === DOC_MIME_TYPE) return ".doc";
+  const entry = Object.entries(BINARY_DOCUMENT_EXTENSIONS).find(([, value]) => value === mimeType);
+  return entry === undefined ? mimeType : `.${entry[0]}`;
 }
 
 /**
@@ -183,10 +264,10 @@ export function validateImageData(data: string, declaredMimeType?: string): { ok
 
 /**
  * Validates raw attachment payloads from a request body. Accepts
- * `{ mimeType, data }` for an image, `{ name, mimeType, data }` for a PDF or
- * `.docx`, and `{ name, mimeType, text }` for a text document; anything else is
- * refused with a reason the interface can show.
- * 校验请求体里的原始附件。图片接受 `{ mimeType, data }`，PDF 或 `.docx` 接受
+ * `{ mimeType, data }` for an image, `{ name, mimeType, data }` for a supported
+ * binary document, and `{ name, mimeType, text }` for a text document; anything
+ * else is refused with a reason the interface can show.
+ * 校验请求体里的原始附件。图片接受 `{ mimeType, data }`，支持的二进制文档接受
  * `{ name, mimeType, data }`，文本文档接受 `{ name, mimeType, text }`；其他一律
  * 带原因拒绝，供界面展示。
  */
@@ -204,8 +285,8 @@ export function parseAttachments(input: unknown): AttachmentResult {
     const declared = typeof record.mimeType === "string" ? record.mimeType.toLowerCase() : "";
     const text = typeof record.text === "string" ? record.text : undefined;
     const name = typeof record.name === "string" ? record.name.trim() : "";
-    const binaryKind = binaryDocumentKind(name, declared);
-    if (binaryKind !== undefined && typeof record.data === "string") {
+    const binaryMime = binaryDocumentKind(name, declared);
+    if (binaryMime !== undefined && typeof record.data === "string") {
       const nameError = documentNameError(index, name);
       if (nameError !== undefined) return { ok: false, error: nameError };
       const data = record.data.trim();
@@ -213,14 +294,14 @@ export function parseAttachments(input: unknown): AttachmentResult {
       if (data.length > MAX_BINARY_CHARACTERS) return { ok: false, error: `Attachment ${index + 1} is too large (the limit is 10 MB).` };
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: `Attachment ${index + 1} is not base64.` };
       const bytes = Buffer.from(data, "base64");
-      if (!hasBinaryDocumentSignature(bytes, binaryKind)) {
-        const label = binaryKind === "pdf" ? "PDF" : binaryKind === "docx" ? ".docx" : ".doc";
+      if (!hasBinaryDocumentSignature(bytes, binaryMime)) {
+        const label = binaryDocumentLabel(binaryMime);
         return { ok: false, error: `Attachment ${index + 1} does not look like a ${label} file.` };
       }
       binaryDocuments.push({
         type: "binary-document",
         name,
-        mimeType: binaryKind === "pdf" ? "application/pdf" : binaryKind === "docx" ? DOCX_MIME_TYPE : DOC_MIME_TYPE,
+        mimeType: binaryMime,
         data,
       });
       continue;

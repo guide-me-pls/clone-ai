@@ -47,7 +47,8 @@ import { acquireCompanionInstanceLock } from "./companion-instance.ts";
 import { MemoryGovernance } from "./memory/memory-governance.ts";
 import { ImprovementService } from "./improvement/improvement-service.ts";
 import { MAX_DOCUMENT_CHARACTERS, MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
-import { extractBinaryDocuments, type AttachmentReport } from "./main-agent/document-extract.ts";
+import { binaryDocumentMime, extractBinaryDocuments, type AttachmentReport } from "./main-agent/document-extract.ts";
+import { imageMimeFromBytes } from "./main-agent/document-formats.ts";
 import { buildAttention } from "./opportunity/attention.ts";
 import { PersonalStateStore } from "./state/personal-state-store.ts";
 import { sweepConnectors } from "./connectors/connector-registry.ts";
@@ -385,10 +386,10 @@ async function runRecordedMainAgentTurn(
 
 /**
  * Turns the parsed attachments into the documents the Main Agent receives:
- * text documents as-is, PDF/.docx after extraction, all under the remaining
- * character budget. The reports let the interface tell the owner when a long
- * file was shortened.
- * 把解析后的附件变成 Main Agent 收到的文档：文本文档原样，PDF/.docx 先提取，全部受剩余
+ * text documents as-is, binary documents after extraction, all under the
+ * remaining character budget. The reports let the interface tell the owner when
+ * a long file was shortened.
+ * 把解析后的附件变成 Main Agent 收到的文档：文本文档原样，二进制文档先提取，全部受剩余
  * 字符预算约束。reports 让界面在长文件被截断时告诉所有者。
  */
 async function resolveAttachmentDocuments(
@@ -1638,23 +1639,39 @@ async function handleRequest(
         return;
       }
       const name = basename(target);
-      const extension = name.toLowerCase().split(".").pop() ?? "";
-      const binaryDocument = extension === "pdf" || extension === "docx" || extension === "doc";
-      const sizeLimit = binaryDocument ? 10_000_000 : 1_000_000;
+      const binaryDocument = binaryDocumentMime(name);
+      const imageCandidate = /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(name);
+      const sizeLimit = binaryDocument !== undefined || imageCandidate ? 10_000_000 : 1_000_000;
       if (info.size > sizeLimit) {
-        refuse(413, binaryDocument
+        refuse(413, binaryDocument !== undefined || imageCandidate
           ? "The file is larger than 10 MB; only its path was inserted."
           : "The file is larger than 1 MB; only its path was inserted.");
         return;
       }
-      if (binaryDocument) {
+      if (binaryDocument !== undefined || imageCandidate) {
         const bytes = await readFile(target);
-        const parsed = parseAttachments([{ kind: "document", name, data: bytes.toString("base64") }]);
-        if (!parsed.ok) {
-          refuse(415, parsed.error);
+        const imageMime = imageCandidate ? imageMimeFromBytes(bytes) : undefined;
+        const mimeType = binaryDocument ?? imageMime;
+        if (mimeType === undefined) {
+          refuse(415, `Attachment ${relativePath} does not look like a supported document or image.`);
           return;
         }
-        const extraction = await extractBinaryDocuments(parsed.binaryDocuments, { remainingCharacters: MAX_DOCUMENT_CHARACTERS });
+        const binaries = binaryDocument !== undefined
+          ? (() => {
+              const parsed = parseAttachments([{ kind: "document", name, mimeType: binaryDocument, data: bytes.toString("base64") }]);
+              return parsed.ok ? parsed.binaryDocuments : undefined;
+            })()
+          : [{
+              type: "binary-document" as const,
+              name,
+              mimeType,
+              data: bytes.toString("base64"),
+            }];
+        if (binaries === undefined) {
+          refuse(415, `Attachment ${relativePath} does not look like a ${mimeType} file.`);
+          return;
+        }
+        const extraction = await extractBinaryDocuments(binaries, { remainingCharacters: MAX_DOCUMENT_CHARACTERS });
         if (!extraction.ok) {
           refuse(415, extraction.error, extraction.code);
           return;

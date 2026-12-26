@@ -38,7 +38,13 @@ import {
   MAX_DOCUMENT_CHARACTERS,
   type BinaryDocumentAttachment,
 } from "../attachments.ts";
-import { binaryDocumentMime, extractBinaryDocuments, type DocumentToolRunner } from "../document-extract.ts";
+import {
+  binaryDocumentMime,
+  detectBinaryDocumentMime,
+  extractBinaryDocuments,
+  type DocumentToolRunner,
+} from "../document-extract.ts";
+import { decodeTextBytes, imageMimeFromBytes } from "../document-formats.ts";
 import { knownOwnerFolders } from "../known-folders.ts";
 import { isNoiseDirectoryName } from "../workspace-noise.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
@@ -486,20 +492,24 @@ async function streamWindow(
   return { lines: collected, startLine: offset, endLine, more, lineTruncated };
 }
 
-async function headLooksBinary(path: string): Promise<boolean> {
+async function readFileHead(path: string): Promise<Buffer> {
   const handle = await open(path, "r");
   try {
     const buffer = Buffer.alloc(8_192);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const bytes = buffer.subarray(0, bytesRead);
-    if (bytes.includes(0)) return true;
-    const text = bytes.toString("utf8");
-    if (text.length === 0) return false;
-    const controls = (text.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g) ?? []).length;
-    return controls / text.length > 0.02;
+    return buffer.subarray(0, bytesRead);
   } finally {
     await handle.close();
   }
+}
+
+function looksBinaryBytes(bytes: Buffer): boolean {
+  if (bytes.length === 0) return false;
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff)) return false;
+  if (bytes.includes(0)) return true;
+  const text = bytes.toString("utf8");
+  const controls = (text.match(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g) ?? []).length;
+  return controls / text.length > 0.02;
 }
 
 async function readDirectory(path: string): Promise<string> {
@@ -578,14 +588,26 @@ async function readWindow(
   if (mimeType !== undefined) {
     return { text: await extractDocumentText(path, mimeType, options), details: { path, bytes: info.size, binaryDocument: mimeType } };
   }
-  if (await headLooksBinary(path)) {
+  const head = await readFileHead(path);
+  const imageMime = imageMimeFromBytes(head);
+  if (imageMime !== undefined) {
+    return { text: await extractDocumentText(path, imageMime, options), details: { path, bytes: info.size, binaryDocument: imageMime } };
+  }
+  if (looksBinaryBytes(head)) {
+    if (info.size <= MAX_BINARY_DOCUMENT_BYTES) {
+      const bytes = await readFile(path);
+      const detected = detectBinaryDocumentMime(path, bytes);
+      if (detected !== undefined) {
+        return { text: await extractDocumentText(path, detected, options), details: { path, bytes: info.size, binaryDocument: detected } };
+      }
+    }
     return {
-      text: `Error: ${path} is binary (${byteSize(info.size)}), not text. read_file reads text, PDF, .docx, .doc, .xlsx, .xlsm and .pptx; attach an image if you need to see one.`,
+      text: `Error: ${path} is binary (${byteSize(info.size)}), not text. read_file reads text, PDF, .docx, .doc, .xlsx, .xlsm and .pptx, plus .docm, .xls, .ppt, .odt, .ods, .odp, .epub, .rtf and .eml; attach an image if you need to see one.`,
       details: { error: "binary", path, bytes: info.size },
     };
   }
   const window = info.size <= MAX_IN_MEMORY_BYTES
-    ? windowFromLines(stripTrailingNewline(await readFile(path, "utf8")), offset, limit, maxCharacters)
+    ? windowFromLines(stripTrailingNewline(decodeTextBytes(await readFile(path)).text), offset, limit, maxCharacters)
     : await streamWindow(path, offset, limit, maxCharacters);
   const total = window.totalLines;
   const header = [
@@ -649,7 +671,7 @@ export function readFileTool(options: ReadFileToolOptions): PlainKernelTool {
     name: "read_file",
     label: "Read File",
     description:
-      "Read a text file on this computer, or extract text from a PDF, .docx, .doc, .xlsx, .xlsm or .pptx. Read-only. "
+      "Read a text file on this computer, or extract text from a PDF, .docx, .doc, .xlsx, .xlsm or .pptx, plus .docm, .xls, .ppt, .odt, .ods, .odp, .epub, .rtf and .eml. Read-only. "
       + "`path` may be absolute, start with ~/, be relative to the workspace, or be just a file name: "
       + "a bare name is located in the workspace and the folders you have worked in (exact-name Spotlight on macOS, then a bounded walk). "
       + "If several files match, the result lists them — call again with the full path instead of guessing. "
