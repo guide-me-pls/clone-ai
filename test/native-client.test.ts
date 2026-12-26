@@ -304,3 +304,36 @@ test("the worker reports exact usage through the shared kernel", async () => {
   assert.equal(completed.usage?.modelCalls, 1);
   assert.ok(events.some((event) => event.type === "session_started"));
 });
+
+// The doc_translate replay's plan-docs Worker failed with "The operation was
+// aborted due to timeout" after the laptop slept while a model request was in
+// flight: AbortSignal.timeout counts wall-clock time.
+// doc_translate 回放的 plan-docs Worker 因 “The operation was aborted due to timeout”
+// 失败：合盖时模型请求在途，而 AbortSignal.timeout 按墙钟计时。
+test("a worker request timeout does not fire across a machine sleep", async (t) => {
+  const realNow = Date.now;
+  let offset = 0;
+  t.mock.method(Date, "now", () => realNow() + offset);
+  let aborted = false;
+  const fetchImpl = (async (_url: string, init?: RequestInit) => {
+    return await new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response(JSON.stringify({ choices: [{ message: { content: "ok", tool_calls: [] } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })), 60);
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+        clearTimeout(timer);
+        reject(init.signal?.reason ?? new Error("aborted"));
+      });
+    });
+  }) as typeof fetch;
+  const client = new OpenAiCompatibleClient({ baseUrl: "http://gateway", model: "m", fetchImpl, timeoutMs: 40 });
+  const replyPromise = client.complete({ messages: [{ role: "user", content: "x" }], tools: [], signal: new AbortController().signal });
+  // The machine sleeps past the timeout while the request is in flight.
+  // 请求在途时机器休眠超过超时。
+  offset = 120_000;
+  const reply = await replyPromise;
+  assert.equal(reply.content, "ok");
+  assert.equal(aborted, false);
+});
