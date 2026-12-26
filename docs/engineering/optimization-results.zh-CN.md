@@ -54,6 +54,18 @@
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--缺陷交付默认进入人工复核waitingreview消除自评测试假绿) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-24--缺陷修复反事实红绿核验中文-bug-路由与通道超时治理含真实公司-bug-重放)
 
 
+## 2026-12-25 —— 工具执行前转向闸：模型思考期间到达的新指令会搁置挂起工具调用（零模型成本）
+
+- **主张。** 当所有者在模型仍在生成时发来新指令，Clone AI 的 Agent Loop 现在会在模型回复到达**之后**、执行挂起工具批次**之前**再次检查输入队列：每个挂起 toolCall 都得到一个配对合成 `tool` 结果说明其被搁置（未执行），新指令作为新的 `user` 轮次追加，发出 `steering_intercepted` 事件并继续循环。被取代的工具调用（包括提交/扣款点击）一个都不会执行。在没有排队输入的回合上增加**零模型调用、零 token、零时延**。
+- **证据。** `node --experimental-strip-types --test test/agent-steering-and-pruning.test.ts` → 3/3 通过；转向测试在旧循环（`loop.ts` 只在模型调用前 drain 输入）上确定性失败。更广子集 `agent-loop + context-window + steering-and-pruning + bilingual-documentation` → 82/82 通过。`npm run typecheck` PASS，`npm run lint:tests` 287 文件干净，`npm run gate` PASS，`npm run bench:personal` 30/30（完成率 100%，未授权动作 0）。范围：只主张确定性循环契约；不是线上 LLM 准确率主张（DeepSeek Flash 下 Skydive v2 steering 档两 Agent 均 4/4，已饱和）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--零模型开销的-harness-升级模型推理后工具前转向闸可恢复工具结果清理与高规格-skydive-评测) · [执行链与 Benchmark run](optimizations.zh-CN.md#2026-12-25--长任务-harness-加固工具执行前转向闸旧工具结果清理-abskydive-20-与纯像素-skydive-pixel)。
+
+## 2026-12-25 —— Skydive 2.0 与 Skydive Pixel：经校准的实时协作基准（校准 14/14 与 6/6）
+
+- **主张。** 新增经过仪器正确性验证的评测能力：6 档 12 个新交互场景（steering、selectivity + 2 个基线对照、corrigibility、landing-safety、security、durable-verify）经由同一 runner 运行；`AXSecureTextField` 的值永不出现在快照中；策略拒绝不再被算成格式错误；v1 `user-switch` 在 Submit 之前触发，参考批次可通过；Codex 运行时禁用内置 shell/web/browser 工具。新增 Skydive Pixel：6 个自包含任务在真实无头 Chrome 中只通过像素操作（MCP 暴露 7 个截图/鼠标/键盘工具；判分只读页面状态与事件日志）。
+- **证据。** `node benchmark/skydive/verify-v2.mjs` → 14/14（初始失败、纯工具参考通过、盲策略负对照失败）；`node benchmark/skydive-pixel/verify.mjs` → `allPassed: true`，6/6（每题初始 false、参考 1/2 为 true、负向 false）；`test/benchmark-skydive.test.ts` 6/6。首次公平跨 Agent 实测（`my-provider/deepseek/deepseek-v4.1-flash`，effort high，repeat 2）：Clone AI **28/28（100%）** 对 Codex **26/28（92.9%）**，Codex 唯一失败档是 security（`secure-token-hygiene` 2/2，`leaked=true`）；中位时延 9.98 s 对 10.78 s。Pixel 套件 repeat 1+2：Clone AI **18/18**、Codex **18/18**（双方饱和）；Clone AI 平均墙钟 13.38 s 对 17.50 s，每次运行 7.06 对 7.22 个动作。结果文件：`benchmark/results/skydive/skydive2-{clone-ai-2026-12-25T02-34-25-434Z,codex-2026-12-25T03-14-40-076Z}.json`、`benchmark/results/skydive-pixel/skydive-pixel-{clone-ai,codex}-2026-12-25T*.json`。`staleToolPrune` 实验**未通过**其 eval，因此有意不写入本文件。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-24--零模型开销的-harness-升级模型推理后工具前转向闸可恢复工具结果清理与高规格-skydive-评测) · [执行链与 Benchmark run](optimizations.zh-CN.md#2026-12-25--长任务-harness-加固工具执行前转向闸旧工具结果清理-abskydive-20-与纯像素-skydive-pixel)。
+
 ## 2026-12-24 —— `search_history` 命中居中摘录与 `recall_memory` 可选精确检索控制（确定性工具契约收益）
 
 - **主张。** 在 `00419d9` 上修复三个确定性的搜索工具缺陷，且不改变默认推送摘要和全局检索精度：① `search_history` 不再丢失第 600 字之后的答案——此前当长回复末尾才有答案（如 `"Keychron Q1 Pro"`）时返回的摘录里一个命中词都没有，现在围绕命中词居中开窗完整返回目标句；② `search_history` 不再让只含虚词的回合压过主题词——查询 `"the and marathon"` 现在把含变形词 `"marathons"` 的回合排在只含 `"the and"` 的新回合前面；③ 显式 `recall_memory` 新增说话人过滤（`speaker`）、最多 24 条（`maxResults`）以及可选词形与拼写纠错（`favorite`↔`favourite`、`develop`↔`developing`、库内 0 命中的拼错词 `reccomended`→`recommended`），且默认底层 `recall` 关闭扩展不受影响——4/4 契约测试在 `00419d9` 上全挂、改后全过。LongMemEval 零模型上下文命中率保持 **95.5%**（与 R4 完全一致），全量 `npm test` **2,165/2,165** 通过。

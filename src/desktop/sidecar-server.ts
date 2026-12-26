@@ -19,7 +19,7 @@ export interface DesktopSidecarOptions {
   workspacePath?: string;
   clientPath?: string;
   token?: string;
-  /** Optional inner server factory (defaults to protected startCompanionServer). */
+  /** Optional inner server factory (defaults to protected startCompanionServer). 可选的内层服务器工厂（默认使用受保护的 startCompanionServer）。 */
   startInner?: typeof startCompanionServer;
   controllerOptions?: Partial<ConstructorParameters<typeof AutonomyController>[0]>;
 }
@@ -48,6 +48,7 @@ function forwardToInner(request: IncomingMessage, response: ServerResponse, inne
       }
     } catch {
       // Keep original origin if unparseable (inner server will refuse it as before).
+      // Origin 无法解析时保持原样（内层服务器会像以前一样拒绝）。
     }
   }
 
@@ -90,6 +91,8 @@ export async function startDesktopSidecarServer(options: DesktopSidecarOptions):
 
   // dataDirectory resolved from inner health/paths: read from inner response or use known path.
   // Inner exposes paths via /api/config (requires token), use that so dataDirectory matches inner exactly.
+  // dataDirectory 由内层健康检查/路径解析：从内层响应读取或使用已知路径。
+  // 内层通过 /api/config 暴露路径（需要 token），用它确保 dataDirectory 与内层完全一致。
   let dataDirectory = options.dataDirectory ?? "";
   if (dataDirectory.length === 0) {
     try {

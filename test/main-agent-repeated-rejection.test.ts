@@ -16,8 +16,9 @@ const PILOT_RETRY_TOKENS = 60_000;
 /**
  * An in-process model endpoint that answers every request with one
  * `dispatch_task` call the real tool refuses, each worded differently, for as
- * many requests as the pilot's Main Agent made dispatches; after that it
- * answers in text.
+ * many requests as the pilot's Main Agent made dispatches; after that, or when
+ * a request offers no tools (the final no-tools answer round), it answers in
+ * text.
  * 一个进程内的模型端点：对每个请求都返回一次会被真实工具拒绝的 `dispatch_task` 调用，每次措辞
  * 不同，次数与试点中 Main Agent 发出派发的次数相同；之后改为文字回答。
  */
@@ -29,11 +30,20 @@ async function refusingModel(t: TestContext, dispatches: number): Promise<{ data
       response.end();
       return;
     }
-    request.resume();
+    let raw = "";
+    request.on("data", (chunk: Buffer) => { raw += chunk.toString("utf8"); });
     request.on("end", () => {
       requests.count += 1;
       const attempt = requests.count;
-      const chunks = attempt <= dispatches
+      let toolsOffered = true;
+      try {
+        const body = JSON.parse(raw) as { tools?: unknown[] };
+        toolsOffered = Array.isArray(body.tools) && body.tools.length > 0;
+      } catch {
+        // A body that is not JSON keeps the tool-call behaviour.
+        // 不是 JSON 的请求体保持工具调用行为。
+      }
+      const chunks = attempt <= dispatches && toolsOffered
         ? [
           // No acceptance criterion under either key: the tool refuses this
           // before any run is planned.
@@ -85,7 +95,7 @@ async function refusingModel(t: TestContext, dispatches: number): Promise<{ data
   return { dataDirectory, get requests() { return requests.count; } };
 }
 
-test("a Main Agent turn that keeps re-sending a refused dispatch stops after five, not after the pilot's 36", async (t) => {
+test("a Main Agent turn that keeps re-sending a refused dispatch stops after five, then answers once, not after the pilot's 36", async (t) => {
   // In the Workspace-Bench pilot (task 100) the Main Agent sent `dispatch_task`
   // 36 times for one objective. Twenty-one refusals carried the key
   // `acceptance_criteria`, each retry sent about 60,000 tokens of context
@@ -101,20 +111,22 @@ test("a Main Agent turn that keeps re-sending a refused dispatch stops after fiv
 
   const result = await runMainAgentQuery(model.dataDirectory, "Write the onboarding manual", { workspacePath: model.dataDirectory });
 
-  // Five model calls, where the pilot's turn made 128.
-  // 五次模型调用；试点的那一回合是 128 次。
-  assert.equal(model.requests, 5);
-  assert.match(result.error ?? "", /dispatch_task 5 times with the same result/);
-  assert.match(result.error ?? "", /making no progress/);
+  // Five refused dispatches, then one final no-tools model call for the
+  // owner-facing report: six model calls, where the pilot's turn made 128.
+  // 五次被拒派发，再加一次不带工具的最终模型调用用于给所有者的汇报：六次模型调用；试点的那一回合是 128 次。
+  assert.equal(model.requests, 6);
+  assert.equal(result.error, undefined);
+  assert.equal(result.reply, "I could not dispatch the work.");
   const records = await readInvocations({ dataDirectory: model.dataDirectory });
   assert.equal(records.length, 1);
-  // A turn stopped for no progress is a failed one, not a completed one.
-  // 因没有进展而停下的回合是失败的回合，不是完成的回合。
-  assert.equal(records[0]?.status, "failed");
-  assert.equal(records[0]?.reply, undefined);
+  // The repeat guard still stops the loop; the final no-tools round lets the
+  // owner receive the model's report instead of a 0-byte failed turn.
+  // 重复守卫仍会停下循环；最后的不带工具轮次让所有者收到模型汇报，而不是 0 字节的失败回合。
+  assert.equal(records[0]?.status, "completed");
+  assert.equal(records[0]?.reply, "I could not dispatch the work.");
 });
 
-test("the journal of such a turn shows five model calls, where the pilot's turn paid for twenty-one refusals", async (t) => {
+test("the journal of such a turn shows five refusals plus one final answer call, where the pilot's turn paid for twenty-one refusals", async (t) => {
   // The scripted usage repeats the pilot's size for one rejected dispatch, so
   // the journal shows what the stop is worth: five calls against the
   // twenty-one refusals the pilot paid for. The token figures are the
@@ -132,8 +144,8 @@ test("the journal of such a turn shows five model calls, where the pilot's turn 
     const usage = events.find((event) => event.type === "usage.recorded");
     assert.ok(usage !== undefined, "the turn records its usage");
     const payload = usage.payload as Record<string, unknown>;
-    assert.equal(payload.modelCalls, 5);
-    assert.equal(payload.totalTokens, 5 * (PILOT_RETRY_TOKENS + 12));
+    assert.equal(payload.modelCalls, 6);
+    assert.equal(payload.totalTokens, 6 * (PILOT_RETRY_TOKENS + 12));
   } finally {
     (journal as { close?: () => void }).close?.();
   }

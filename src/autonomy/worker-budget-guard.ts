@@ -20,7 +20,7 @@ export class AutonomyBudgetExceededError extends Error {
 }
 
 export interface WorkerEffortContext {
-  /** Returns a reasoning effort override (e.g. "high") or undefined to use worker default. */
+  /** Returns a reasoning effort override (e.g. "high") or undefined to use worker default. 返回推理强度覆盖值（如 "high"），或返回 undefined 使用 Worker 默认值。 */
   currentEffort: () => string | undefined;
 }
 
@@ -57,6 +57,7 @@ async function pricingTable(): Promise<PricingTable> {
     }
   } catch {
     // Fallback pricing applies when gateway catalog is unreachable.
+    // 网关目录不可达时使用兜底价格。
   }
   return cachedPricing;
 }
@@ -82,10 +83,11 @@ async function currentWindowUsage(home: string, windowHours: number): Promise<{ 
   return value;
 }
 
-/** Pre-check used before issuing a model HTTP request. Throws AutonomyBudgetExceededError when tripped/over budget. */
+/** Pre-check used before issuing a model HTTP request. Throws AutonomyBudgetExceededError when tripped/over budget. 发起模型 HTTP 请求前的预检；已熔断或超出预算时抛出 AutonomyBudgetExceededError。 */
 export async function assertAutonomyBudgetAllowed(dataDirectory: string | undefined, isUnattended: boolean): Promise<void> {
   if (dataDirectory === undefined) return;
   // Fast read of persisted autonomy.json (written atomically by controller).
+  // 快速读取持久化的 autonomy.json（由控制器原子写入）。
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
   let raw: { enabled?: boolean; tripped?: boolean; autoDisabledReason?: string } = {};
@@ -121,6 +123,7 @@ export async function assertAutonomyBudgetAllowed(dataDirectory: string | undefi
         }
       } catch {
         // Persist best-effort; local throw still stops this worker.
+        // 尽力持久化；即使失败，本地抛错仍会停止这个 Worker。
       }
       throw new AutonomyBudgetExceededError(reason);
     }

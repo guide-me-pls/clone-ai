@@ -266,11 +266,12 @@ export class AutonomyController {
     return this.status();
   }
 
-  /** Used by Worker wrapper: undefined = allowed, string = blocked reason. */
+  /** Used by Worker wrapper: undefined = allowed, string = blocked reason. 供 Worker 包装器使用：undefined=允许，字符串=阻止原因。 */
   modelCallBlockReason(kind: "unattended" | "any" = "any"): string | undefined {
     const now = Date.now();
     if (now - this.#lastModelCallCheckAt < 2_000 && this.#lastModelCallBlocked !== undefined) return this.#lastModelCallBlocked;
     // Synchronous cache of tripped flag comes from latest tick; for cross-instance readers read sync meter total if needed.
+    // 熔断标记的同步缓存来自最近一次 tick；跨实例读取方必要时直接读取同步计量总量。
     if (this.#lastModelCallBlocked !== undefined) {
       this.#lastModelCallCheckAt = now;
       return this.#lastModelCallBlocked;
@@ -279,7 +280,7 @@ export class AutonomyController {
     return undefined;
   }
 
-  /** Direct check used by Worker model client wrapper: fast cached async check against persisted state + meter. */
+  /** Direct check used by Worker model client wrapper: fast cached async check against persisted state + meter. 供 Worker 模型客户端包装器使用的直接检查：对持久化状态与计量器做带缓存的快速异步核验。 */
   async checkModelCallAllowed(forceFresh = false): Promise<string | undefined> {
     const now = Date.now();
     if (!forceFresh && now - this.#lastModelCallCheckAt < 1_500) {
@@ -306,6 +307,7 @@ export class AutonomyController {
   shouldEscalateEffort(currentEffort: string | undefined): string | undefined {
     const now = Date.now();
     // Synchronous cached budget ratio updated by tick; start conservative (do not escalate unless known enabled & <80%).
+    // 同步缓存预算比例由 tick 更新；保守起步：除非确认无人值守已开启且低于 80%，否则不升级推理强度。
     if (this.#cachedBudgetRatio >= 0.8 || this.#cachedEnabled !== true) return undefined;
     void now;
     if (currentEffort === "high" || currentEffort === "xhigh" || currentEffort === "max" || currentEffort === "ultra" || currentEffort === "medium" && false) return undefined;
@@ -363,6 +365,7 @@ export class AutonomyController {
         for (const runId of activeIds) await this.#cancelRun(runId);
       } else if (config.enabled && persisted.tripped === true && nowMs - budget.windowStartedAtMs >= budget.windowEndsAtMs - budget.windowStartedAtMs) {
         // Expired tripped window resets tripped only when config is still enabled (e.g. config edited without toggle).
+        // 过期熔断窗口仅在配置仍开启时重置熔断标记（例如编辑配置但未切换开关）。
         // 保持不自动开启原则：只有 config.enabled 为 true 且未手动关闭时才复位过期窗口。
       }
 
@@ -405,6 +408,7 @@ export class AutonomyController {
     let startMs = typeof persisted.windowStartedAtMs === "number" ? persisted.windowStartedAtMs : this.#internalWindowStartedAtMs;
     if (!Number.isFinite(startMs)) startMs = nowMs;
     // Roll over expired window only if not tripped (tripped windows stay visible so owner sees why it stopped).
+    // 仅未熔断时才滚动到过期窗口（已熔断窗口保持可见，让所有者看到关闭原因）。
     const tripped = persisted.tripped === true;
     if (!tripped && nowMs - startMs >= windowMs) {
       startMs = nowMs - (nowMs % HOUR_MS);
@@ -414,9 +418,11 @@ export class AutonomyController {
     }
 
     // Live worker meter covers every native-worker model call from startMs onward.
+    // 实时 Worker 计量器覆盖从 startMs 起每次原生 Worker 模型调用。
     const meterSnap = await this.#meter.snapshot(nowMs, nowMs - startMs, this.#pricing);
 
     // Journal usage for non-worker sources (main-agent, planner, self-review) plus workers not in live meter (different process).
+    // 台账用量覆盖非 Worker 来源（主代理、规划器、自检）以及未出现在实时计量器中的 Worker（不同进程）。
     const nonWorkerTokens = { tokens: 0, costUsd: 0 };
     try {
       const dbPath = join(this.#options.dataDirectory, "journal.sqlite3");
@@ -447,6 +453,7 @@ export class AutonomyController {
       }
     } catch {
       // Journal unreadable: live meter still provides real-time worker protection.
+      // 台账不可读时，实时计量器仍提供 Worker 即时预算保护。
     }
 
     const usedTokens = meterSnap.workerTokens + nonWorkerTokens.tokens;
@@ -537,6 +544,7 @@ export class AutonomyController {
         const handledAt = this.#handledApprovals.get(item.runId);
         if (risky || this.#inFlight.has(item.runId) || (handledAt !== undefined && nowMs - handledAt < 60_000)) continue;
         // Double-check step risk from Journal plan before approving.
+        // 批准前从台账计划中再次核对该步骤的风险。
         const riskOk = await this.#isStepReversible(item.runId, item.stepId);
         if (!riskOk) continue;
         this.#inFlight.add(item.runId);
@@ -560,6 +568,7 @@ export class AutonomyController {
           }
         } catch {
           // Best-effort; retried on a later tick if still waiting.
+          // 尽力尝试；若仍在等待，下个 tick 会重试。
           this.#handledApprovals.delete(item.runId);
         } finally {
           this.#inFlight.delete(item.runId);
@@ -587,7 +596,7 @@ export class AutonomyController {
             await this.#recordAction("auto-review-accept", `Auto-accepted review with verified red-to-green proof on run ${rev.runId.slice(0, 8)}`);
           }
         } catch {
-          // Ignore
+          // Ignore. 忽略。
         } finally {
           this.#inFlight.delete(rev.runId);
         }
@@ -600,6 +609,7 @@ export class AutonomyController {
       const lastRepairKey = `repairStarted:${new Date(nowMs).toISOString().slice(0, 13)}`;
       void lastRepairKey;
       // Repaired via a separate bounded runner hook; skipped unless explicitly wired to avoid unbounded runs.
+      // 通过独立的有界运行器钩子修复；未显式接入时跳过，避免无限运行。
     }
   }
 
@@ -667,6 +677,7 @@ export class AutonomyController {
       }
     } catch {
       // Journal event types are a closed union; never fail budget enforcement on journal write.
+      // 台账事件类型是封闭联合；绝不能因台账写入失败而中断预算执行。
     }
   }
 
@@ -684,7 +695,7 @@ export class AutonomyController {
         signal: AbortSignal.timeout(8_000),
       });
     } catch {
-      // Best effort
+      // Best effort. 尽力而为。
     }
   }
 
@@ -695,6 +706,7 @@ export class AutonomyController {
       const base = this.#options.apiBaseUrl?.();
       void base;
       // Try Magpie default loopback pricing catalog (public non-secret metadata).
+      // 尝试读取 Magpie 默认回环价格目录（公开非秘密元数据）。
       const fetchImpl = this.#options.fetchImpl ?? fetch;
       for (const candidate of ["http://127.0.0.1:3425/v1/models", `${process.env.CLONE_AI_NATIVE_BASE_URL?.replace(/\/$/, "") ?? ""}/models`]) {
         if (!candidate || candidate === "/models") continue;
@@ -708,7 +720,7 @@ export class AutonomyController {
             return;
           }
         } catch {
-          // Try next endpoint
+          // Try next endpoint. 尝试下一个端点。
         }
       }
     } finally {
@@ -716,12 +728,12 @@ export class AutonomyController {
     }
   }
 
-  /** Expose pricing for live meter estimation by the worker wrapper. */
+  /** Expose pricing for live meter estimation by the worker wrapper. 向 Worker 包装器的实时计量器公开价格表。 */
   get pricingTable(): PricingTable {
     return this.#pricing;
   }
 
-  /** Estimate cost helper used by meter callers. */
+  /** Estimate cost helper used by meter callers. 供计量器调用方使用的费用估算辅助函数。 */
   estimateCost(modelId: string | undefined, usage: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }): number {
     return estimateTokenCostUsd(modelId, usage, this.#pricing);
   }

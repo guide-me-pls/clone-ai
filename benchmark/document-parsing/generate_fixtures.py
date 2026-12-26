@@ -524,7 +524,7 @@ def main() -> None:
         "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
         "cases": cases,
     }
-    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "fixture-cases.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"wrote {len(cases)} cases to {out}")
 
 

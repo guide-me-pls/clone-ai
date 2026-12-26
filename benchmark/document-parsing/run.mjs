@@ -24,7 +24,7 @@ function option(name, fallback) {
 }
 
 const fixturesDir = resolve(option("--fixtures", join(here, "fixtures")));
-const manifestPath = resolve(option("--manifest", join(fixturesDir, "manifest.json")));
+const manifestPath = resolve(option("--manifest", join(fixturesDir, "fixture-cases.json")));
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outPath = resolve(option("--out", join(repoRoot, "benchmark", "results", `document-parsing-${timestamp}.json`)));
 const htmlPath = option("--html", undefined);

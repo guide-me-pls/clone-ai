@@ -15,9 +15,9 @@ node --experimental-strip-types benchmark/document-parsing/run.mjs \
 
 Use `--regenerate` to rebuild fixtures from `generate_fixtures.py` (requires the
 Codex primary runtime Python with reportlab/python-docx/openpyxl/python-pptx/Pillow
-and, for legacy XLS/ODF fixtures, LibreOffice). The manifest contains known
-content and structure checks; the runner scores both extractors without a model
-judge.
+and, for legacy XLS/ODF fixtures, LibreOffice). `fixture-cases.json` contains
+known content and structure checks; the runner scores both extractors without
+a model judge.
 
 # 文档解析评测
 
@@ -35,5 +35,5 @@ node --experimental-strip-types benchmark/document-parsing/run.mjs \
 
 加 `--regenerate` 会用 `generate_fixtures.py` 重建夹具（需要带
 reportlab/python-docx/openpyxl/python-pptx/Pillow 的 Codex primary runtime Python；
-旧式 XLS/ODF 夹具还需要 LibreOffice）。`manifest.json` 内置已知内容与结构断言，
+旧式 XLS/ODF 夹具还需要 LibreOffice）。`fixture-cases.json` 内置已知内容与结构断言，
 runner 不使用模型裁判，直接对两套解析器评分。

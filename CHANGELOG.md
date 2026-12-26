@@ -72,6 +72,68 @@ Fixing false "completed" reports and misrouted Chinese bug requests found in rea
 - **Default to owner review (`waiting_review`):** measured model-authored tests can pass red-to-green while missing business boundaries, so without an explicit owner-specified `Approved check:` or test-pass requirement in the prompt, deliveries land in `waiting_review` even after passing replay. Automatic false `completed` on the 5 replayed bugs drops from 2/5 to 0/5 (business fix rate unchanged at 3/5).
 - **Lane bootstrap and model deadline fixes (repair-lane commits `ff519df7` and `811940e0`):** `runRepairLane` no longer mutates host `process.env.CLONE_AI_NATIVE_WRITE_FILE`; `runAgentLoop` now enforces `maxDurationMs` on in-flight model calls and returns `budget_exhausted` on expiry.
 
+### 2026-12-25 — Long-horizon harness fixes from the doc_translate refactor replay
+
+- `search_text` / `find_files` now refuse paths outside the process workspace boundary (`restrictProcessWorkspace`), closing a leak where the agent-tools server only knew home-relative protected roots.
+- Verification no longer reads "whether X exists" / "是否存在" / "if any" as a promise that the file exists, so read-only inventory steps are not failed for asking.
+- The Main Agent's no-progress stop now makes one final no-tools model call and returns the model's report (`finalAnswerOnNoProgress`) instead of a 0-byte failed turn; Workers keep the strict failure.
+- `DEFAULT_WORK_ORDER_MAX_DURATION_MS` rises from 30 minutes to 2 hours (still overridable via `CLONE_AI_WORK_ORDER_MAX_DURATION_MS`).
+- Recorded the doc_translate manual-runtime refactor replay case (attempt 2: 1 h 52 min, 80.9M tokens, 13 files, 0-byte reply) under `.clone-ai/benchmark/doc-translate-refactor-replay-20261225/`; new tests `test/search-files-boundary.test.ts`, `test/verification-existence-question.test.ts`.
+
+### 2026-12-25 —— doc_translate 重构回放暴露的长任务 harness 修复
+
+- `search_text` / `find_files` 现在拒绝进程工作区边界（`restrictProcessWorkspace`）之外的路径，补上 agent-tools 服务器只认识家目录受保护根导致的越界。
+- 验证器不再把 "whether X exists" / "是否存在" / "if any" 读成文件承诺，只读盘点步骤不会因为询问文件是否存在而被判失败。
+- 主 Agent 的无进展停止现在会做一次不带工具的最终模型调用并返回汇报（`finalAnswerOnNoProgress`），不再以 0 字节失败回合结束；Worker 保持严格失败。
+- `DEFAULT_WORK_ORDER_MAX_DURATION_MS` 从 30 分钟提高到 2 小时（仍可用 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 覆盖）。
+- 记录 doc_translate manual-runtime 重构回放 case（第 2 次：1 小时 52 分、80.9M tokens、13 个文件、0 字节回复）到 `.clone-ai/benchmark/doc-translate-refactor-replay-20261225/`；新增测试 `test/search-files-boundary.test.ts`、`test/verification-existence-question.test.ts`。
+
+### 2026-12-25 — Conversation Markdown rewrite and all-screen UI polish
+
+- `richText` now parses Markdown into semantic blocks (`<p>`, `<ul>/<ol><li>`, `<h1..h4>`, `<blockquote>`, `<pre>`), keeps wrapped list continuations inside their item, renders tight/loose lists cleanly, escapes all raw text, and supports bold wrapping inline code; `streamingRichText` uses the same renderer with an auto-closed open fence. New `apps/desktop/ui/markdown.css` (linked last; served through companion-server/auth) owns reading typography: paragraphs, hanging-indent lists with outside markers, headings, blockquotes, code blocks, tables, dark theme. Fixes owner-reported code-block blank gaps, ordered-list number/dot wrap and misaligned continuations.
+- `redesign.css` global polish pass across every screen: consistent spacing/radius rhythm, focus rings, stronger form borders, refined cards/approvals, welcome/empty states, composer, settings nav/sections, memory/tools/safety panels, audit views, command palette, schedules, workbench, dialogs/toasts, scrollbars, reduced motion; dark-mode contrast preserved (light lowest 5.17, dark lowest 7.36); e2e 21/21.
+
+### 2026-12-25 —— 对话 Markdown 重写与全场景 UI 打磨
+
+- `richText` 改为语义化块解析（`<p>`、`<ul>/<ol><li>`、`<h1..h4>`、`<blockquote>`、`<pre>`）：列表换行续行留在同一项内、紧凑/宽松列表正确分组、全部原文转义、支持粗体包裹行内代码；`streamingRichText` 使用同一渲染器并临时补齐未闭合代码围栏。新增 `apps/desktop/ui/markdown.css`（最后加载，经 companion-server/auth 提供）统一段落、悬挂缩进列表、标题、引用、代码块、表格与暗色主题，修掉截图里的代码块大空白、有序列表序号与点断行、续行不对齐。
+- `redesign.css` 全局打磨：统一间距/圆角节奏、焦点环、更清晰的表单边框、卡片/审批、欢迎/空态、输入框、设置导航与分区、记忆/工具/安全、审计、命令面板、定时、工作台、弹层/toast、滚动条、减少动效；亮暗对比度保持（亮最低 5.17、暗最低 7.36）；e2e 21/21。
+
+### 2026-12-25 — Model-written short conversation titles
+
+- The sidebar, topbar and task breadcrumbs now show a model-generated short title for every conversation (including the main one) instead of the fixed “主对话” label / raw first-request text. Titles are stored in `conversation-titles.json` under the clone home, generated asynchronously via the configured Main Agent endpoint after a conversation has a reply (and refreshed every 4 further turns), with first-request fallback on failure or missing model. `src/main-agent/conversation-title.ts` + `companion-server.ts` + `app.js`; unit tests `test/conversation-title.test.ts`.
+- 侧栏、顶栏与任务面包屑现在为每条对话（包括主对话）显示模型生成的短标题，取代固定「主对话」标签/原始首条请求文本。标题存于 clone home 下的 `conversation-titles.json`，在有回复后通过已配置主 Agent 端点异步生成（每再 4 个回合刷新一次），失败或无模型时回退首条请求标题。
+
+### 2026-12-25 — Light-first neutral desktop UI refresh
+
+- Adds `apps/desktop/ui/redesign.css` (loaded last) for a neutral light-first visual system (white canvas, cool-gray sidebar, ink primary buttons, calm blue accent) and a neutral charcoal dark theme; sidebar, topbar, conversation, cards, composer, settings/audit/memory/workbench panels, command palette, modals and mobile breakpoints are restyled without touching the legacy stylesheets or DOM contracts.
+- Default appearance is now light instead of following the OS; `system` and `dark` remain selectable in Settings and `/theme`.
+- `companion-server.ts` reads/serves `/redesign.css` and `companion-auth.ts` whitelists it as a public static asset.
+- New **twin-loop logo** (white + blue infinity with a centre node) replaces the old C-chevron mark and old green favicon: `apps/desktop/icon.svg`, `apps/desktop/src-tauri/icons/icon.icns` + PNG sizes, the inline favicon and the sidebar brand mark use it.
+- Eval: `npm run browser:e2e` 21/21 checks + 10 screenshots pass (contrast-dark lowest 7.36, contrast-light 5.17); UI/desktop/companion tests 146/146; `npm run typecheck` and `npm run lint:tests` pass; full `npm test` 2225/2226 (one pre-existing failure reproduced on base `1b83b60`).
+- Sidebar brand is now the text wordmark only (no logo icon); conversation adopts the Codex-style layout (borderless turn byline, plain assistant reading column, softer user bubble, lighter audit/fork actions); Markdown `>` blockquotes render visually; streaming replies render Markdown incrementally (unclosed code fence closes for display) with a slim caret; e2e colour probes updated to the neutral palette.
+
+### 2026-12-25 —— 亮色优先的中性桌面 UI 改版
+
+- 新增 `apps/desktop/ui/redesign.css`（最后加载）：亮色为纯白画布、冷灰侧栏、近黑主按钮、克制蓝色强调；暗色为中性炭黑配同色强调。重绘侧栏、顶栏、对话、卡片、输入框、设置/审计/记忆/工作台面板、命令面板、弹层与移动端断点；不改旧样式文件与 DOM 契约。
+- 默认外观改为亮色（不再跟随系统）；设置与 `/theme` 仍可显式选 `system` / `dark`。
+- `companion-server.ts` 读取并提供 `/redesign.css`，`companion-auth.ts` 将其加入静态资源白名单。
+- 新 **双环 logo**（白+蓝无限符号，中心节点）替换旧的 C-箭头标记与旧绿色 favicon：`apps/desktop/icon.svg`、`apps/desktop/src-tauri/icons/icon.icns` 及各 PNG 尺寸、页面 favicon 与侧栏品牌标记均已更新。
+- 验证：`npm run browser:e2e` 21/21 检查 + 10 张截图通过（暗色对比度最低 7.36、亮色 5.17）；UI/桌面/companion 测试 146/146；`typecheck` 与 `lint:tests` 通过；全量 `npm test` 2225/2226（唯一失败在基线 `1b83b60` 同样复现）。
+- 侧栏品牌改为纯文字字标（去掉 logo 图标）；对话改为 Codex 风格（无横线署名、助手正文直排、更柔和用户气泡、更轻的审计/分叉操作）；Markdown `>` 引用块可视化；流式回复边到边渲染 Markdown（未闭合代码围栏临时补全）并带细光标；e2e 颜色探针同步到中性调色板。
+
+### 2026-12-25 — Pre-tool steering barrier, Skydive 2.0 collaboration suite and pixel-only Skydive Pixel benchmark
+
+- `src/agent/loop.ts`: when owner input arrives while the model is generating, the pending tool batch is now withheld (each tool call gets a paired synthetic result saying it was not executed), the owner input is appended as a fresh user turn and a `steering_intercepted` event is emitted — the superseded tool call never runs, at zero extra model cost.
+- `staleToolPrune` (one-way re-callable stubs for old tool results / screenshot eviction) is implemented and unit-tested but stays **opt-in** (`CLONE_AI_STALE_TOOL_PRUNE=1`): its paired A/B lowered accuracy from 12/12 to 4/12 and roughly doubled tokens and wall time at 12 files. No result entry.
+- Skydive 2.0: 12 new interactive desktop-collaboration scenarios in six tiers (steering, selectivity + baselines, corrigibility, landing-safety, security, durable-verify) with a shared runner; secure `AXSecureTextField` values are masked and write-refused; policy refusals no longer counted as format errors; v1 user-switch trigger fixed; Codex benchmark runs disable built-in shell/web/browser tools. Calibration 14/14; fair cross-agent run: Clone AI 28/28 vs Codex 26/28 (Codex security 2/4).
+- Skydive Pixel: six pixel-only tasks in real headless Chrome (7 pixel MCP tools, grading from page state/event log), calibration 6/6; both agents 18/18 across repeat 1+2 (Clone AI mean 13.38 s/run vs Codex 17.50 s/run).
+
+### 2026-12-25 —— 工具执行前转向闸、Skydive 2.0 协作套件与纯像素 Skydive Pixel 基准
+
+- `src/agent/loop.ts`：模型生成期间到达的所有者新指令现在会搁置整批挂起工具调用（每个调用得到配对的“未执行”合成结果），新指令作为新的 user 轮次追加并发出 `steering_intercepted` 事件——被取代的提交/扣款等工具不会执行，且无额外模型调用。
+- `staleToolPrune`（旧工具结果单向可重读 stub / 旧截图淘汰）已实现并有单测，但保持 **opt-in**（`CLONE_AI_STALE_TOOL_PRUNE=1`）：配对 A/B 在 12 文件时把准确率从 12/12 降到 4/12，token 与时延约翻倍。不写成果条目。
+- Skydive 2.0：新增 6 档 12 个实时桌面协作交互场景（steering、selectivity + 基线、corrigibility、landing-safety、security、durable-verify）与共享 runner；`AXSecureTextField` 值脱敏并拒绝写入；策略拒绝不再算格式错误；修复 v1 user-switch 触发点；Codex 评测禁用内置 shell/web/browser 工具。校准 14/14；公平跨 Agent 实测：Clone AI 28/28 对 Codex 26/28（Codex security 2/4）。
+- Skydive Pixel：6 个纯像素任务在真实无头 Chrome 中完成（7 个像素 MCP 工具，按页面状态与事件日志判分），校准 6/6；两 Agent 在 repeat 1+2 均为 18/18（Clone AI 平均 13.38 s/次，Codex 17.50 s/次）。
 
 ### 2026-12-24 — Consolidate verified memory, recovery and benchmark branches into main
 

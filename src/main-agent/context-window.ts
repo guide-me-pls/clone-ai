@@ -224,7 +224,6 @@ function extractWorkingState(messages: readonly AgentMessage[]): WorkingState | 
   const changedFiles: string[] = [];
   const calls = new Map<string, { name: string; args?: Record<string, unknown> }>();
   const checkUpdates = new Map<string, CheckUpdate>();
-  let sawWriteOrCheck = false;
   for (const message of messages) {
     if (message.role === "system") {
       const carried = parsePriorWorkingState(messageText(message));
@@ -239,7 +238,6 @@ function extractWorkingState(messages: readonly AgentMessage[]): WorkingState | 
         checkUpdates.delete(check.label);
         checkUpdates.set(check.label, { ...check, outcome: "failed" });
       }
-      sawWriteOrCheck = sawWriteOrCheck || (carried.changedFiles?.length ?? 0) > 0 || (carried.failedChecks?.length ?? 0) > 0;
       continue;
     }
     if (message.role === "user") {
@@ -252,7 +250,6 @@ function extractWorkingState(messages: readonly AgentMessage[]): WorkingState | 
         const args = parseToolArguments(call.arguments);
         calls.set(call.id, { name: call.name, ...(args === undefined ? {} : { args }) });
         if (isWriteTool(call.name)) {
-          sawWriteOrCheck = true;
           const path = toolTarget(call.name, args);
           if (path !== undefined) {
             const at = changedFiles.indexOf(path);
@@ -273,14 +270,17 @@ function extractWorkingState(messages: readonly AgentMessage[]): WorkingState | 
       if (label === undefined) continue;
       const result = classifyCheckOutput(messageText(message));
       if (result === undefined) continue;
-      sawWriteOrCheck = true;
       checkUpdates.delete(label);
       checkUpdates.set(label, { label, ...result });
     }
   }
-  if (!sawWriteOrCheck || (changedFiles.length === 0 && ![...checkUpdates.values()].some((check) => check.outcome === "failed"))) {
-    return undefined;
-  }
+  // A goal alone is worth carrying: after a first compaction the user message
+  // is gone, and a second compaction that only saw reads used to drop the
+  // task statement entirely.
+  // 仅有目标也值得保留：第一次压缩后用户消息已不在转录里，第二次压缩若只看到读取，
+  // 过去会把任务说明整个丢掉。
+  const hasFailures = [...checkUpdates.values()].some((check) => check.outcome === "failed");
+  if (goal === undefined && changedFiles.length === 0 && !hasFailures) return undefined;
   return {
     ...(goal === undefined ? {} : { goal }),
     changedFiles: changedFiles.slice(-8),

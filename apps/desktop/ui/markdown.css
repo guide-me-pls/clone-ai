@@ -1,0 +1,321 @@
+/*
+ * Clone AI desktop — Markdown reading layout.
+ * Clone AI 桌面端——Markdown 阅读排版。
+ *
+ * Loaded after redesign.css so the rich-text renderer's semantic blocks get
+ * one consistent reading layout across replies, owner messages, work-log
+ * entries, review results and skill docs. The old line-per-div renderer
+ * (md-list-line grid columns, <br> storms) is gone; these rules style the
+ * semantic elements richText now emits: p, ul, ol, li, h1-h4, blockquote,
+ * pre.md-code, hr and the .md-table-wrap table.
+ * 在 redesign.css 之后加载，让富文本渲染器的语义块在回复、所有者消息、工作日志、
+ * 复核结果与技能文档中拥有一致的阅读排版。旧的逐行 div 渲染（md-list-line 网格列、
+ * 满屏 <br>）已经移除；这里为 richText 现在输出的语义元素定义样式：p、ul、ol、li、
+ * h1-h4、blockquote、pre.md-code、hr 与 .md-table-wrap 表格。
+ */
+
+:root {
+  --md-measure: 760px;
+  --md-flow: 11px;
+  --md-code-bg: #f7f8fa;
+  --md-code-fg: #0f172a;
+  --md-inline-bg: rgba(15, 23, 42, 0.06);
+  --md-inline-fg: #1f2937;
+  --md-marker: var(--qw-text-tertiary);
+  --md-quote-border: var(--qw-border-strong);
+  --md-quote-fg: var(--qw-text-secondary);
+  --md-rule: var(--qw-border-strong);
+  --md-table-head: var(--qw-surface-hover);
+}
+
+html[data-theme="dark"] {
+  --md-code-bg: #12151a;
+  --md-code-fg: #e6e8ee;
+  --md-inline-bg: rgba(255, 255, 255, 0.08);
+  --md-inline-fg: #e6e8ee;
+}
+
+/* Reading measure — 阅读宽度 */
+.log-reply,
+.clone-text {
+  max-width: var(--md-measure);
+}
+.log-step .log-reply,
+.log-step .clone-text {
+  max-width: var(--md-measure);
+}
+/* The renderer emits real <br> for line breaks and real blocks for block
+   structure, so pre-wrap on the owner bubble would only add phantom spacing. */
+/* 渲染器用真正的 <br> 表示换行、用真正的块表示块结构，所有者气泡上的 pre-wrap 只会
+   多出幽灵空隙。 */
+.turn-query-text {
+  white-space: normal;
+}
+
+/* Block rhythm — 块级节奏 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) > :first-child {
+  margin-top: 0;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) :is(p, ul, ol, blockquote, .md-code-wrap, .md-diff, .md-table-wrap, hr):last-child {
+  margin-bottom: 0;
+}
+
+/* Paragraphs — 段落 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) p {
+  margin: 0 0 var(--md-flow);
+}
+
+/* Headings — 标题 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) :is(h1, h2, h3, h4, .md-heading) {
+  margin: 18px 0 7px;
+  color: var(--qw-text);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) :is(h1.md-heading, h2.md-heading) {
+  font-size: 16px;
+}
+
+/* Lists — 列表 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list {
+  margin: 0 0 var(--md-flow);
+  padding: 0 0 0 1.5em;
+  list-style-position: outside;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) ul.md-list {
+  list-style-type: disc;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) ul.md-list ul.md-list {
+  list-style-type: circle;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) ol.md-list {
+  padding-left: 1.9em;
+  list-style-type: decimal;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list > li {
+  margin: 4px 0;
+  padding-left: 2px;
+  overflow-wrap: anywhere;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list > li::marker {
+  color: var(--md-marker);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list li > p {
+  margin: 0 0 6px;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list li > p:last-child {
+  margin-bottom: 0;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-list .md-list {
+  margin: 4px 0 0;
+}
+
+/* Blockquotes — 引用块 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-quote {
+  margin: 12px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--md-quote-border);
+  color: var(--md-quote-fg);
+  background: transparent;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-quote p {
+  margin: 0 0 6px;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-quote p:last-child {
+  margin-bottom: 0;
+}
+
+/* Inline marks — 行内标记 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) :is(b, strong) {
+  color: var(--qw-text);
+  font-weight: 600;
+}
+.md-inline {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--md-inline-fg);
+  background: var(--md-inline-bg);
+  font-family: var(--qw-font-mono);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) .md-inline {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--md-inline-fg);
+  background: var(--md-inline-bg);
+  font-family: var(--qw-font-mono);
+  font-size: 0.88em;
+}
+
+/* Fenced code — 围栏代码 */
+.md-code-wrap {
+  position: relative;
+  margin: 12px 0;
+}
+.md-code-wrap .md-diff {
+  margin: 0;
+}
+.md-copy {
+  border: 1px solid var(--qw-border);
+  border-radius: 6px;
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface-raised);
+  font-family: var(--qw-font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.md-copy:hover,
+.md-copy:focus-visible {
+  border-color: var(--qw-border-strong);
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
+}
+.md-code {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--qw-border);
+  border-radius: 10px;
+  color: var(--md-code-fg);
+  background: var(--md-code-bg);
+  font-family: var(--qw-font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: pre;
+  tab-size: 2;
+}
+.md-code code {
+  display: inline;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  white-space: inherit;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+html[data-theme="dark"] .md-code {
+  border-color: var(--qw-border);
+  color: var(--md-code-fg);
+  background: var(--md-code-bg);
+}
+
+/* Rules — 分隔线 */
+:is(.log-reply, .clone-text, .message-copy, .turn-query-text, .tool-skill-body, .au-reply, .review-result > div) hr.md-rule {
+  height: 1px;
+  margin: 16px 0;
+  border: 0;
+  background: var(--md-rule);
+}
+
+/* Tables — 表格 */
+.md-table-wrap {
+  margin: 12px 0;
+  max-width: 100%;
+  border: 1px solid var(--qw-border);
+  border-radius: 10px;
+  background: var(--qw-surface-raised);
+  overflow: hidden;
+}
+.md-table-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--qw-border);
+  background: var(--qw-surface-hover);
+}
+.md-table-export {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--qw-border);
+  border-radius: 6px;
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface-raised);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.md-table-export:hover {
+  border-color: var(--qw-border-strong);
+  color: var(--qw-text);
+  background: var(--qw-surface-hover);
+}
+.md-table-scroll {
+  overflow-x: auto;
+}
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.md-table .md-table-cell {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--qw-border);
+  color: var(--qw-text);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.md-table th.md-table-cell {
+  color: var(--qw-text);
+  background: var(--md-table-head);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md-table tbody tr:last-child .md-table-cell {
+  border-bottom: 0;
+}
+.md-table .md-table-cell--right {
+  text-align: right;
+}
+.md-table .md-table-cell--center {
+  text-align: center;
+}
+.md-table .md-inline {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--md-inline-fg);
+  background: var(--md-inline-bg);
+  font-family: var(--qw-font-mono);
+  font-size: 0.9em;
+}
+
+/* Dark compatibility — 暗色兼容 */
+html[data-theme="dark"] .md-table-wrap,
+html[data-theme="dark"] .md-diff {
+  border-color: var(--qw-border);
+  background: var(--qw-surface-raised);
+}
+html[data-theme="dark"] .md-table-tools {
+  border-bottom-color: var(--qw-border);
+  background: var(--qw-surface-hover);
+}
+html[data-theme="dark"] .md-table .md-table-cell {
+  border-bottom-color: var(--qw-border);
+  color: var(--qw-text);
+}
+html[data-theme="dark"] .md-table th.md-table-cell {
+  color: var(--qw-text);
+  background: var(--md-table-head);
+}
+html[data-theme="dark"] .md-copy,
+html[data-theme="dark"] .md-table-export {
+  border-color: var(--qw-border);
+  color: var(--qw-text-secondary);
+  background: var(--qw-surface-raised);
+}

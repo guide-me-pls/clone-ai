@@ -976,8 +976,8 @@ async function run() {
       const image = decodePng(darkScreenshot.buffer);
       assert.equal(image.width, 1440);
       assert.equal(image.height, 900);
-      const canvas = assertRegionColor(image, { x: 1220, y: 100, width: 180, height: 160 }, [21, 24, 20], 8, "dark canvas");
-      const sidebar = assertRegionColor(image, { x: 20, y: 500, width: 180, height: 160 }, [27, 31, 26], 8, "dark sidebar");
+      const canvas = assertRegionColor(image, { x: 1220, y: 100, width: 180, height: 160 }, [15, 17, 21], 8, "dark canvas");
+      const sidebar = assertRegionColor(image, { x: 20, y: 500, width: 180, height: 160 }, [22, 24, 29], 8, "dark sidebar");
       const brightness = averageBrightness(image);
       assert.ok(brightness < 90, `dark screenshot is unexpectedly bright (${brightness.toFixed(1)})`);
       return `desktop-dark.png (${darkScreenshot.bytes} bytes), canvas ${canvas}, sidebar ${sidebar}, brightness ${brightness.toFixed(1)}${assertBaselineDifference(darkScreenshot, "desktop-dark.png")}`;
@@ -1133,7 +1133,7 @@ async function run() {
         })()`);
         await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && (document.querySelector("#workbench-file-content")?.textContent ?? "").includes("export const mentionPicker = true;")', 5000);
         const workbenchShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench.png", baseline);
-        const workbenchPanel = assertRegionColor(decodePng(workbenchShot.buffer), { x: 1200, y: 650, width: 180, height: 100 }, [255, 254, 250], 4, "workbench surface");
+        const workbenchPanel = assertRegionColor(decodePng(workbenchShot.buffer), { x: 1200, y: 650, width: 180, height: 100 }, [251, 251, 252], 4, "workbench surface");
         await connection.evaluate('document.querySelector("#workbench-file-back").click()');
         await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
         await connection.evaluate(`document.querySelector('[data-workbench-dev-tab="changes"]').click()`);

@@ -50,7 +50,7 @@ test("the repository exposes no browser preview entry", async () => {
 
 test("the native window keeps its supervised loopback server", async () => {
   const sidecar = await readFile(join(root, "src", "desktop-sidecar.ts"), "utf8");
-  assert.match(sidecar, /startCompanionServer\s*\(/);
+  assert.match(sidecar, /startDesktopSidecarServer\s*\(/);
   assert.match(sidecar, /port:\s*0/);
   const html = await readFile(join(root, "apps", "desktop", "ui", "index.html"), "utf8");
   assert.match(html, /<title>/);

@@ -5,11 +5,11 @@
  */
 
 export interface ModelPricing {
-  /** USD per input (non-cached) token. */
+  /** USD per input (non-cached) token. 每个未缓存输入 Token 的美元单价。 */
   inputPerToken: number;
-  /** USD per output token. */
+  /** USD per output token. 每个输出 Token 的美元单价。 */
   outputPerToken: number;
-  /** USD per cached input token (defaults to inputPerToken when not given). */
+  /** USD per cached input token (defaults to inputPerToken when not given). 每个缓存输入 Token 的美元单价（未给出时默认取 inputPerToken）。 */
   cachedInputPerToken: number;
 }
 

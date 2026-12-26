@@ -13,6 +13,7 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { Type } from "typebox";
 
+import { outsideProcessWorkspace } from "../../authority/scope.ts";
 import { runTool } from "../../mcp/agent-tools-server.ts";
 import type { PlainKernelTool } from "./kernel-tools.ts";
 
@@ -53,6 +54,17 @@ function resolveInput(
     return {
       ok: false,
       error: "A relative path needs a real active workspace. Pass an absolute project path or `~/...`.",
+    };
+  }
+  // A trusted launcher can pin this process to one workspace. The agent-tools
+  // server only knows home-relative protected roots, so a search rooted above
+  // the boundary would otherwise list files outside it.
+  // 可信启动器可以把本进程固定在一个工作区。agent-tools 服务器只认识家目录相对的受保护根，
+  // 因此以边界之上的路径为根的搜索会列出边界之外的文件。
+  if (outsideProcessWorkspace(requested, home)) {
+    return {
+      ok: false,
+      error: `${requested} is outside the workspace boundary this process may read. Search inside the workspace instead.`,
     };
   }
   return { ok: true, input: { ...params, path: requested }, cwd: workspace ?? home };

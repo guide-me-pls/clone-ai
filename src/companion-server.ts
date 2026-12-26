@@ -30,6 +30,7 @@ import { MAIN_AGENT_HISTORY_TURNS } from "./main-agent/native-runtime.ts";
 import { MainAgentBusyError } from "./main-agent/prompt-lock.ts";
 import { MainAgentCapacityError } from "./main-agent/main-agent-slots.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversationId } from "./main-agent/conversation.ts";
+import { readConversationTitles, refreshConversationTitle, scheduleConversationTitle, type ConversationTitleRecord } from "./main-agent/conversation-title.ts";
 import { abortActiveTurn, enqueueActiveTurnInput, listActiveDesktopTurns } from "./main-agent/active-turn-input.ts";
 import { forkConversation } from "./main-agent/conversation-fork.ts";
 import { routeConversation, type RouteContext } from "./main-agent/conversation-router.ts";
@@ -482,7 +483,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   // 缺少源码已经在调用的函数，第一次点击就以 "Can't find variable" 失败。每次请求重读只花
   // 几次文件读取，却能让窗口显示磁盘上真正的源码。
   const reloadClientAssets = process.env.CLONE_AI_DEV_MODE === "1";
-  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss] = await Promise.all([
+  const [client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss, redesignCss, markdownCss] = await Promise.all([
     readFile(clientPath, "utf8"),
     readFile(join(clientDirectory, "style.css"), "utf8"),
     readFile(join(clientDirectory, "components.css"), "utf8"),
@@ -498,8 +499,10 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     readFile(join(clientDirectory, "command-palette.css"), "utf8"),
     readFile(join(clientDirectory, "slash-menu.css"), "utf8"),
     readFile(join(clientDirectory, "workbench.css"), "utf8"),
+    readFile(join(clientDirectory, "redesign.css"), "utf8"),
+    readFile(join(clientDirectory, "markdown.css"), "utf8"),
   ]);
-  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss };
+  const clientAssets = { client, clientCss, componentCss, clientJs, componentJs, auditCss, auditJs, memoryCss, memoryJs, toolFormatJs, tokensCss, darkThemeCss, commandPaletteCss, slashMenuCss, workbenchCss, redesignCss, markdownCss };
   const clientPathFor = {
     client: clientPath,
     clientCss: join(clientDirectory, "style.css"),
@@ -516,6 +519,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     commandPaletteCss: join(clientDirectory, "command-palette.css"),
     slashMenuCss: join(clientDirectory, "slash-menu.css"),
     workbenchCss: join(clientDirectory, "workbench.css"),
+    redesignCss: join(clientDirectory, "redesign.css"),
+    markdownCss: join(clientDirectory, "markdown.css"),
   } as const;
   const serveAsset = async (key: keyof typeof clientAssets): Promise<string> => (
     reloadClientAssets ? await readFile(clientPathFor[key], "utf8").catch(() => clientAssets[key]) : clientAssets[key]
@@ -879,6 +884,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
             ...(request.url === "/command-palette.css" ? { commandPaletteCss: await serveAsset("commandPaletteCss") } : {}),
             ...(request.url === "/slash-menu.css" ? { slashMenuCss: await serveAsset("slashMenuCss") } : {}),
             ...(request.url === "/workbench.css" ? { workbenchCss: await serveAsset("workbenchCss") } : {}),
+            ...(request.url === "/redesign.css" ? { redesignCss: await serveAsset("redesignCss") } : {}),
+            ...(request.url === "/markdown.css" ? { markdownCss: await serveAsset("markdownCss") } : {}),
           }
         : {};
       await handleRequest(request, response, {
@@ -907,6 +914,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         commandPaletteCss,
         slashMenuCss,
         workbenchCss,
+        redesignCss,
+        markdownCss,
         ...fresh,
         schedules,
         sessions,
@@ -1255,6 +1264,8 @@ async function handleRequest(
     commandPaletteCss: string;
     slashMenuCss: string;
     workbenchCss: string;
+    redesignCss: string;
+    markdownCss: string;
     schedules: ScheduleStore;
     sessions: SessionStore;
     agentSettings: WorkerSettingsStore;
@@ -1422,6 +1433,16 @@ async function handleRequest(
   if (request.method === "GET" && url.pathname === "/workbench.css") {
     response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
     response.end(context.workbenchCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/redesign.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.redesignCss);
+    return;
+  }
+  if (request.method === "GET" && url.pathname === "/markdown.css") {
+    response.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" });
+    response.end(context.markdownCss);
     return;
   }
   if (request.method === "GET" && url.pathname === "/app.js") {
@@ -3605,6 +3626,7 @@ async function handleRequest(
         } : {}),
       });
       const payload = { ...result, ...(reports.length === 0 ? {} : { attachmentReports: reports }) };
+      void refreshConversationTitle(context.dataDirectory, conversation.id).catch(() => undefined);
       if (streaming) send("done", payload);
       else sendJson(response, 200, payload);
     } catch (error: unknown) {
@@ -4054,6 +4076,7 @@ async function buildDashboard(
 ): Promise<DashboardView> {
   const { events, state, tasks, runs } = await loadView();
   const turns = await readMainAgentTurnRecords(dataDirectory);
+  const storedTitles = await readConversationTitles(dataDirectory);
   const deletedRunIds = await sessions.deletedRunIds();
   // A run belongs to the conversation its trigger named. When that conversation
   // is hidden, runs spawned after the delete must hide with it too, not only the
@@ -4101,15 +4124,37 @@ async function buildDashboard(
   const showMainRow = !deletedConversationIds.has(MAIN_AGENT_SESSION_ID)
     && (mainRecords.length > 0 || mainChildren.length > 0 || await hasStoredMainConversation(dataDirectory));
   const mainRows = showMainRow
-    ? [conversationRow(MAIN_AGENT_SESSION_ID, mainRecords, mainChildren)]
+    ? [conversationRow(MAIN_AGENT_SESSION_ID, mainRecords, mainChildren, storedTitles[MAIN_AGENT_SESSION_ID]?.title)]
     : [];
   const conversationSessions = [
     ...conversationRowsFromTurns(turns, {
       excludeConversationIds: deletedConversationIds,
       childrenByConversation,
+      storedTitles,
     }),
     ...mainRows,
   ];
+  // Ask the model for short titles for conversations that have none yet, or
+  // whose title has not covered the last few turns. Fire-and-forget: this poll
+  // never waits on a model call, and the next poll shows the written title.
+  // 为尚无标题或标题未覆盖最近几个回合的对话向模型要短标题。后台进行：本次轮询绝不
+  // 等待模型调用，下一次轮询即可显示写入的标题。
+  const turnsByConversation = new Map<string, MainAgentTurnRecord[]>();
+  for (const turn of turns) {
+    const id = conversationIdOf(turn.conversationId);
+    if (deletedConversationIds.has(id)) continue;
+    const list = turnsByConversation.get(id) ?? [];
+    list.push(turn);
+    turnsByConversation.set(id, list);
+  }
+  for (const [conversationId, records] of turnsByConversation) {
+    scheduleConversationTitle({
+      dataDirectory,
+      conversationId,
+      turns: records,
+      ...(storedTitles[conversationId] === undefined ? {} : { stored: storedTitles[conversationId] }),
+    });
+  }
   // Runs the Main Agent proposed are tasks of the conversation that asked for
   // them, not sibling chats: one request must not read as two conversations in
   // the sidebar, and a task spawned from a new task stays under that task.
@@ -4364,6 +4409,7 @@ function conversationRowsFromTurns(
   options: {
     excludeConversationIds: ReadonlySet<string>;
     childrenByConversation: ReadonlyMap<string, readonly DashboardSession[]>;
+    storedTitles?: Readonly<Record<string, ConversationTitleRecord>>;
   },
 ): DashboardSession[] {
   const turnsByConversation = new Map<string, MainAgentTurnRecord[]>();
@@ -4385,6 +4431,7 @@ function conversationRowsFromTurns(
     conversationId,
     turnsByConversation.get(conversationId) ?? [],
     options.childrenByConversation.get(conversationId) ?? [],
+    options.storedTitles?.[conversationId]?.title,
   ));
 }
 
@@ -4393,6 +4440,7 @@ function conversationRow(
   conversationId: string,
   records: readonly MainAgentTurnRecord[],
   children: readonly DashboardSession[],
+  storedTitle?: string,
 ): DashboardSession {
   const ordered = [...records]
     .sort((left, right) => Date.parse(left.completedAt ?? left.startedAt) - Date.parse(right.completedAt ?? right.startedAt));
@@ -4404,9 +4452,11 @@ function conversationRow(
   // a thread that has runs but no turn ledger row.
   // 子行按最新在前排序，最早的一条在末尾；没有回合台账行的线程用它命名。
   const firstChild = sortedChildren.at(-1);
-  const title = first === undefined
-    ? firstChild?.title ?? "Main Agent 对话"
-    : toMainAgentTurnSummary(first, conversationId).title;
+  const title = storedTitle !== undefined && storedTitle.trim().length > 0
+    ? storedTitle
+    : first === undefined
+      ? firstChild?.title ?? "Main Agent 对话"
+      : toMainAgentTurnSummary(first, conversationId).title;
   const status = conversationStatus(latest, sortedChildren);
   const updatedAtMs = Math.max(
     latest === undefined ? 0 : Date.parse(latest.completedAt ?? latest.startedAt),

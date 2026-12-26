@@ -50,6 +50,43 @@ export interface FileRequirement {
  */
 const NEGATION = /(?:不要|不得|不应|不能|不可|禁止|无需|别|勿|未|没有|并不|do\s+not|don't|never|must\s+not|should\s+not|cannot|can't|no\s+need|without|not\s+required|isn't|is\s+not)\s*(?:声称|宣称|声明|断言|承诺|claim|state|assert|promise|say)?\s*[:：]?\s*$/i;
 
+/**
+ * True when the words around a path ask whether it exists instead of
+ * promising it. A brief that says "Check ... whether scripts/x.py exists"
+ * describes a lookup, not a deliverable; reading it as a promise fails an
+ * honest read-only step.
+ * 当路径前后的措辞是在询问它是否存在、而不是承诺它时返回 true。简报里写
+ * “检查 scripts/x.py 是否存在”描述的是查询而非交付物；把它读成承诺会让诚实的只读步骤失败。
+ */
+const EXISTENCE_QUESTION_PREFIX = /(?:\b(?:whether|if)\b(?:\s+[\w/-]+){0,5}\s*[`"']?\s*$|(?:是否|有没有|是否存在|是否已有|是否已存在)\s*[`"']?\s*$)/i;
+const EXISTENCE_QUESTION_SUFFIX = /^\s*(?:if\s+any\b|是否(?:存在|已有|已存在|有)|有没有)/i;
+
+function asksWhetherExists(prefix: string, suffix: string): boolean {
+  return EXISTENCE_QUESTION_PREFIX.test(prefix) || EXISTENCE_QUESTION_SUFFIX.test(suffix);
+}
+
+/**
+ * Character ranges of clauses that ask whether paths exist, such as
+ * "Check whether directories a.py, b/ and c.md exist." or "检查 a.py 是否存在".
+ * Paths inside such a range are lookup targets, not promised deliverables;
+ * reading them as promises fails an honest read-only step.
+ * 询问路径是否存在的分句区间，例如 "Check whether directories a.py, b/ and c.md exist."
+ * 或“检查 a.py 是否存在”。落在这种区间里的路径是查询对象，不是承诺交付物；把它们读成
+ * 承诺会让诚实的只读步骤失败。
+ */
+function existenceQuestionSpans(sentence: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const pattern of [
+    /\b(?:whether|if)\b[^\n]*?\b(?:exists?|exist|is\s+present|are\s+present)\b/gi,
+    /[^，,。！？；;\n]*?(?:是否|有没有)[^，,。！？；;\n]*?(?:存在|已有)/g,
+  ]) {
+    for (const match of sentence.matchAll(pattern)) {
+      spans.push([match.index, match.index + match[0].length]);
+    }
+  }
+  return spans;
+}
+
 function isNegatedPath(sentence: string, candidateStart: number): boolean {
   const before = sentence.slice(0, candidateStart);
   const clause = before.split(/[，,；;。！？!?]|(?<=\s)(?:and|but|then|or)\s/i).at(-1) ?? before;
@@ -148,6 +185,12 @@ function isNonDeliverableCandidate(
 ): boolean {
   const normalized = candidate.replaceAll("\\", "/");
   if (NON_DELIVERABLE_PATH.test(normalized)) return true;
+  if (asksWhetherExists(prefix, suffix)) return true;
+  // "X is in Y" corrects a path rather than promising X exists, and "X does
+  // not exist" reports an absence rather than promising the file.
+  // “X is in Y”是在纠正路径，而不是承诺 X 存在；“X does not exist”是在报告缺失，而不是承诺该文件。
+  if (/^\s*(?:is|are)\s+(?:actually\s+|really\s+)?(?:in|at|under|inside|located)\b/i.test(suffix)) return true;
+  if (/^\s*(?:does\s+not|doesn't|do\s+not|don't)\s+exist\b/i.test(suffix)) return true;
   const bare = !candidate.includes("/") && !candidate.includes("\\");
   if (bare && !quoted) {
     if (/^\s*(?:r\d+\b|REVISION\b|v\d+(?:\.\d+)*\b|version\b|版本)/i.test(suffix)) return true;
@@ -170,6 +213,7 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
     const sentence = segment.text;
     sentenceId += 1;
     if (source !== "criteria" && CONDITIONAL_BRIEF_SENTENCE.test(sentence)) continue;
+    const questionSpans = existenceQuestionSpans(sentence);
     const absolute = /(?:^|[\s、:：,，;；(（`"'])(\/(?=[A-Za-z0-9._\\-])(?:[A-Za-z0-9._\\-]+(?:[ \t]+[A-Za-z0-9._\\-]+)*\/)*[A-Za-z0-9._\\-]*(?:[ \t]+[A-Za-z0-9._\\-]+)*?\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）`"':：;；。]|\.(?=\s|$)|$)/g;
     const quoted = /[`"']([^`"'\s]+)[`"']/g;
     const bare = /(?:^|[\s、:：（(])([A-Za-z0-9._/\\-]+\.[A-Za-z0-9]{1,8})(?=[\s、,，()（）:：;；。]|\.(?=\s|$)|$)/g;
@@ -182,8 +226,14 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
         if (candidate === undefined) continue;
         const candidateStart = match.index + match[0].indexOf(candidate);
         const candidateEnd = candidateStart + candidate.length;
+        if (questionSpans.some(([spanStart, spanEnd]) => candidateStart >= spanStart && candidateEnd <= spanEnd)) continue;
         if (occupied.some(([start, end]) => candidateStart < end && candidateEnd > start)) continue;
         occupied.push([candidateStart, candidateEnd]);
+        // A real path with spaces is short ("Clone AI/out.md"); a long phrase
+        // that happens to end in a dotted token ("/api/translate normalization
+        // and no hardcoded 10.236.167.96") is prose, not a file path.
+        // 真正带空格的路径很短（"Clone AI/out.md"）；恰好以带点词结尾的长短语是散文，不是文件路径。
+        if (candidate.startsWith("/") && candidate.split(/\s+/).length > 3) continue;
         if (candidate.startsWith("..")) continue;
         if (!/^[A-Za-z0-9._/\\ -]+\.[A-Za-z0-9]{1,8}$/.test(candidate)) continue;
         const prefix = sentence.slice(0, candidateStart).replace(/[`"']$/, "");
