@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-27 —— 语音终稿：术语表提示词把技术术语命中率从 52% 提到 96%
+
+- **主张。** 本地 MLX Whisper 终稿现在把 12 个术语的术语表作为 `initial_prompt` 发送并还原术语变体，在新本地语音评测上把技术术语命中率从 25/48（52.08%）提到 46/48（95.83%），总 CER 4.91% → 1.30%、英文 WER 12.50% → 2.08%，热态 p50 192 ms / p95 216 ms。
+- **证据。** `node --experimental-strip-types benchmark/voice/run.mjs --variant prompt --baseline benchmark/results/voice-baseline.json --out benchmark/results/voice-prompt.json` → 配对验收 PASS（Δ 术语命中 +43.75pp、Δ 中文 CER −4.98pp、Δ 英文 WER −10.42pp、Δ 违规 −10）；结果文件 `benchmark/results/voice-baseline.json`、`benchmark/results/voice-prompt.json`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
 ## 2026-12-27 —— 取代者让当前真相保持在下游分数门槛之上
 
 - **主张。** `MdMemoryStore.recall` 现在让明确取代旧已匹配记忆的新记忆继承更强相关性分数，因此即使替代措辞词法更弱，当前真相仍高于下游分数门槛，`buildMemoryContext` 与 `pushRelevantMemories` 都只输出新事实。
