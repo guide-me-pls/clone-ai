@@ -72,6 +72,9 @@ test("invocation rows lead with the request and keep caller context secondary", 
   assert.match(html, /<small class="au-why">desktop · desktop · gpt-5<\/small>/);
   assert.match(html, /<small class="au-why">cli · terminal<\/small>/);
   assert.match(html, /<b class="au-row-title">（无请求内容）<\/b>/);
+  // With nothing selected, the detail pane is an empty placeholder.
+  // 没有选中项时，详情面板是空占位状态。
+  assert.match(html, /<aside class="au-detail is-empty">/);
 });
 
 test("audit rows ellipsize titles and queue actions stay on one line", async () => {
@@ -90,4 +93,54 @@ test("audit rows ellipsize titles and queue actions stay on one line", async () 
   assert.match(css, /\.au-queue\s+\.au-btn\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(css, /\.au-queue\s+b\s*\{[^}]*-webkit-line-clamp:\s*2/);
   assert.match(css, /\.au-queue\s+b\s*\{[^}]*-webkit-box-orient:\s*vertical/);
+});
+
+test("verdict buttons keep success and danger colors over the redesign button base", async () => {
+  const redesign = await read("redesign.css");
+  // redesign.css loads after audit.css, so the verdict rules need #audit-root
+  // specificity to beat the neutral .au-btn rule.
+  // redesign.css 在 audit.css 之后加载，因此判定规则需要 #audit-root 选择器
+  // 才能压过中性的 .au-btn 规则。
+  assert.match(redesign, /#audit-root\s+\.au-btn-ok\s*\{[^}]*border-color:\s*var\(--qw-success/);
+  assert.match(redesign, /#audit-root\s+\.au-btn-ok\s*\{[^}]*color:\s*var\(--qw-success/);
+  assert.match(redesign, /#audit-root\s+\.au-btn-ok\s*\{[^}]*background:\s*color-mix\(/);
+  assert.match(redesign, /#audit-root\s+\.au-btn-bad\s*\{[^}]*border-color:\s*color-mix\(/);
+  assert.match(redesign, /#audit-root\s+\.au-btn-bad\s*\{[^}]*color:\s*var\(--qw-danger/);
+});
+
+test("invocation row actions stay quiet until hover, focus or selection", async () => {
+  const redesign = await read("redesign.css");
+  // The per-row delete/restore control remains in the DOM and focusable, but
+  // only becomes visible on hover, keyboard focus, or selection.
+  // 行内删除/恢复控件仍留在 DOM 中并可聚焦，但只在悬停、键盘聚焦或选中时显示。
+  assert.match(redesign, /\.au-row-action\s*\{[^}]*opacity:\s*0/);
+  assert.match(redesign, /\.au-row-action\s*\{[^}]*transition:\s*opacity/);
+  assert.doesNotMatch(redesign, /\.au-row-action\s*\{[^}]*display:\s*none/);
+  assert.match(redesign, /\.au-row:hover\s+\.au-row-action/);
+  assert.match(redesign, /\.au-row:focus-within\s+\.au-row-action/);
+  assert.match(redesign, /\.au-row-pick\.is-selected\s*\+\s*\.au-row-action\s*\{[^}]*opacity:\s*1/);
+});
+
+test("empty detail pane is centered and the bulk delete reads as subtle danger", async () => {
+  const redesign = await read("redesign.css");
+  // Empty detail: dashed placeholder with a centered hint.
+  // 空详情：虚线占位框，提示居中。
+  assert.match(redesign, /\.au-detail\.is-empty\s*\{[^}]*display:\s*grid/);
+  assert.match(redesign, /\.au-detail\.is-empty\s*\{[^}]*place-items:\s*center/);
+  assert.match(redesign, /\.au-detail\.is-empty\s*\{[^}]*min-height:\s*360px/);
+  assert.match(redesign, /\.au-detail\.is-empty\s*\{[^}]*border-style:\s*dashed/);
+  assert.match(redesign, /\.au-detail\.is-empty\s*\{[^}]*background:\s*transparent/);
+  assert.match(redesign, /\.au-detail\.is-empty\s+\.au-empty\s*\{[^}]*max-width:\s*34ch/);
+  assert.match(redesign, /\.au-detail\.is-empty\s+\.au-empty\s*\{[^}]*text-align:\s*center/);
+  // Bulk delete keeps the neutral button shape and only gains a danger tint.
+  // 批量删除保留中性按钮外形，仅在可用时带危险色。
+  assert.match(redesign, /\.au-toolbar\s+\.au-btn\[data-au-inv-delete-shown\]:not\(:disabled\)\s*\{[^}]*color:\s*var\(--qw-danger/);
+  assert.match(redesign, /\.au-toolbar\s+\.au-btn\[data-au-inv-delete-shown\]:not\(:disabled\)\s*\{[^}]*border-color:\s*color-mix\(/);
+});
+
+test("evaluation queue heading shows how many runs are waiting", async () => {
+  const audit = await read("audit.js");
+  // The queue heading carries its count, matching the other audit headings.
+  // 待判定队列标题带上数量，与其他审计标题保持一致。
+  assert.match(audit, /<h4>待判定队列\s*<small>\$\{num\(queue\.length\)\}<\/small><\/h4>/);
 });

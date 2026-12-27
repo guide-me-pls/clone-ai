@@ -1308,6 +1308,19 @@ button.memory-stat[aria-pressed="true"] { border-color: color-mix(in srgb, var(-
 .au-card { padding: 16px 18px; }
 .au-btn { padding: 0 12px; font-size: 12px; }
 .au-row-action { min-height: 32px; padding: 0 11px; font-size: 12px; }
+/* Audit polish: verdict colors, quiet row actions, empty detail and bulk delete.
+ * 审计细节打磨：判定颜色、安静的行内操作、空详情与批量删除。 */
+#audit-root .au-btn-ok { border-color: var(--qw-success, var(--au-ok)); color: var(--qw-success, var(--au-ok)); background: color-mix(in srgb, var(--qw-success, var(--au-ok)) 10%, transparent); }
+#audit-root .au-btn-ok:hover:not(:disabled) { background: color-mix(in srgb, var(--qw-success, var(--au-ok)) 16%, transparent); }
+#audit-root .au-btn-bad { border-color: color-mix(in srgb, var(--qw-danger, var(--au-bad)) 45%, var(--qw-border, var(--line))); color: var(--qw-danger, var(--au-bad)); background: transparent; }
+#audit-root .au-btn-bad:hover:not(:disabled) { background: color-mix(in srgb, var(--qw-danger, var(--au-bad)) 8%, transparent); }
+.au-row-action { opacity: 0; transition: opacity .12s; }
+.au-row:hover .au-row-action, .au-row:focus-within .au-row-action, .au-row-pick.is-selected + .au-row-action { opacity: 1; }
+.au-detail.is-empty { display: grid; place-items: center; min-height: 360px; border-style: dashed; background: transparent; box-shadow: none; }
+.au-detail.is-empty .au-empty { max-width: 34ch; margin: 0; padding: 0; border: 0; background: transparent; text-align: center; }
+.au-toolbar .au-btn[data-au-inv-delete-shown]:not(:disabled) { color: var(--qw-danger, var(--au-bad)); border-color: color-mix(in srgb, var(--qw-danger, var(--au-bad)) 35%, var(--qw-border, var(--line))); background: transparent; }
+.au-toolbar .au-btn[data-au-inv-delete-shown]:not(:disabled):hover { background: color-mix(in srgb, var(--qw-danger, var(--au-bad)) 8%, transparent); }
+#audit-root h4 small { margin-left: 4px; color: var(--qw-text-tertiary); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 #audit-root pre, .au-pre, .au-tool-text { padding: 11px 13px; border-radius: 10px; font-size: 11.5px; line-height: 1.65; }
 
 /* Command palette — 命令面板 */

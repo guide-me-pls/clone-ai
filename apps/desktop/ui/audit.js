@@ -509,7 +509,7 @@
       </div>
       <p class="au-note">这里的评估不依赖模型打分：你对结果做「合格 / 不合格」的判定，系统把它和自己的验证结论对照。误判通过说明验证器放过了不该放过的结果，应当收紧验证标准。样本越多越可信。</p>
       <div class="au-grid">
-        <section class="au-card au-wide"><h4>待判定队列</h4>${queue.length ? queue.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)}<small>${esc(providersOf(r).join(", "))} · ${ms(r.durationMs)}</small></div><div class="au-actions"><button type="button" class="au-btn au-btn-ok" data-au-quick="pass" data-au-run="${esc(r.runId)}">合格</button><button type="button" class="au-btn au-btn-bad" data-au-quick="fail" data-au-run="${esc(r.runId)}">不合格</button><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div></div>`).join("") : `<p class="au-empty">没有待判定的运行。</p>`}</section>
+        <section class="au-card au-wide"><h4>待判定队列 <small>${num(queue.length)}</small></h4>${queue.length ? queue.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)}<small>${esc(providersOf(r).join(", "))} · ${ms(r.durationMs)}</small></div><div class="au-actions"><button type="button" class="au-btn au-btn-ok" data-au-quick="pass" data-au-run="${esc(r.runId)}">合格</button><button type="button" class="au-btn au-btn-bad" data-au-quick="fail" data-au-run="${esc(r.runId)}">不合格</button><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div></div>`).join("") : `<p class="au-empty">没有待判定的运行。</p>`}</section>
         <section class="au-card au-wide"><h4>系统与你不一致的记录</h4>${dis.length ? dis.map((r) => `<div class="au-queue"><div><b>${esc(r.taskTitle || r.runId.slice(0, 8))}</b> ${statusBadge(r.status)} ${badge(r.label.verdict === "pass" ? "你：合格" : "你：不合格", r.label.verdict === "pass" ? "ok" : "bad")}<small>${esc(r.label.note ?? "")}</small></div><button type="button" class="au-btn" data-au-jump="${esc(r.runId)}">查看</button></div>`).join("") : `<p class="au-empty">暂无不一致。</p>`}</section>
       </div>`;
   }
@@ -740,7 +740,7 @@
         <button type="button" class="au-btn" data-au-inv-delete-shown ${deletable.length ? "" : "disabled"}>删除这 ${num(deletable.length)} 条</button>
       </div>`;
     const body = selected === undefined
-      ? `<aside class="au-detail"><p class="au-empty">选择左侧一次 Agent 调用，查看调用者、请求、回复、错误、模型和 Run。</p></aside>`
+      ? `<aside class="au-detail is-empty"><p class="au-empty">选择左侧一次 Agent 调用，查看调用者、请求、回复、错误、模型和 Run。</p></aside>`
       : `<aside class="au-detail">
           <div class="au-detail-head"><div><small>${esc(selected.caller?.kind ?? "unknown")} · ${esc(selected.surface)}</small><h4>${esc(selected.prompt.slice(0, 120) || "Agent 调用")}</h4></div>${badge(selected.status === "completed" ? "完成" : selected.status === "failed" ? "失败" : "运行中", selected.status === "completed" ? "ok" : selected.status === "failed" ? "bad" : "info")}${selected.deleted ? badge("已删除", "mute") : ""}</div>
           <div class="au-chips"><span>${stamp(selected.startedAt)}</span><span>${ms(selected.durationMs)}</span><span>${esc(selected.workspacePath)}</span>${selected.modelId ? `<span>${esc(selected.modelId)}${selected.effort ? ` · ${esc(selected.effort)}` : ""}</span>` : ""}</div>
