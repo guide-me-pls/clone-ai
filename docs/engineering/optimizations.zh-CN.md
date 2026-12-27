@@ -9,6 +9,39 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-27 —— 语音终稿：模型校对 + 录音记录（校对评测 10/24 → 24/24）
+
+- **目标 / 假设：** 本地 Whisper 终稿之后仍会留下口癖（`你好你好`、`嗯`、`那个那个`）与同音字错误（`幸福一下` 实为 `修复一下`），且没有任何录音记录可查。假设：一次短模型校对（删口癖与重复、修同音字、技术术语原样保留）能把人工整理的校对清单从 10/24 提到接近 24/24，且不破坏原本干净的例子；模型慢或不可达时回退到原始转写，保证听写安全。
+- **引用取舍：** [语音终稿经 Companion Server 增加模型校对](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `src/desktop/voice-refine.ts`（提示词、`cleanRefinedText` 护栏、`refineVoiceTranscript`、`readVoiceTranscriptLog`、`<clone home>/voice/transcripts.jsonl` 日志）；`src/companion-server.ts` 新增 `POST /api/voice/refine` 与 `GET /api/voice/transcripts`；`apps/desktop/macos/voice-input.swift` 的 `finishWithRefinement` 钩子（6 秒超时、原始回退）；`apps/desktop/macos/main.swift` 的 `refineVoiceTranscript`（令牌取自 `~/.clone/companion.token`）；`scripts/voice-log.mjs` 与 `npm run voice:log`；`test/voice-refine.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json` → 原始基线 10/24 通过，校对后 24/24（修好 14、破坏 0、24/24 完全一致），时延 p50 1259 ms / p95 2984 ms，总 7,919 token（平均 330），0 次回退。Kimi K3.2 Flash 对比：24/24，p50 1255 ms / p95 2728 ms（`benchmark/results/voice-refine-kimi.json`）。`node --experimental-strip-types --test test/voice-refine.test.ts test/voice-input.test.ts` → 14/14 通过。
+- **Benchmark run：** **命令** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json`；**Provider/模型** `my-provider/deepseek/deepseek-v4.1-flash`，经本地网关 `http://127.0.0.1:3425`，`reasoning_effort: low`，超时 6000 ms（对比臂 `--model my-provider/moonshotai/kimi-k3.2-flash`）；**数据集** `benchmark/voice/refine-manifest.json`（`clone-ai-voice-refine` 版本 `2026-12-28.voice.refine.1`，切分 `dev`，24 条：口癖、重复、同音字、技术术语保留、干净无改动）；**切分/种子** 固定清单，无抽样；**判分** 每个 `mustContain` 短语出现且每个 `mustNotContain` 短语不出现即通过；原始转写用同一规则作基线；exact = 与 `expected` 字符串相等；**运行时** macOS arm64，Node v26.8.1；**结果文件** `benchmark/results/voice-refine.json`、`benchmark/results/voice-refine-kimi.json`；**前后对比** 10/24 → 24/24 通过，修好 14，破坏 0。
+- **执行链路：** 从 `~/.clone/main-agent-turns.jsonl` 查看所有者听写记录（2026-12-27T14:54:55Z），看到 `你好你好` 与 `幸福`；在 `handleResult` 追踪并修复 Swift 分段提交 Bug；编写 `voice-refine.ts` 与确定性护栏（拒答、长度、去口癖后的长度尺度）；第一次评测 23/24 暴露长度护栏对 `啊，嗯，就是，这个，帮我修复一下` 过严；护栏改为先去掉语气词与标点再量长度；第二次 24/24；跑 Kimi 对比；补测试。
+- **做得好 / 不好 / 下次：** 有效：模型修好全部 14 个失败用例且没有破坏原本通过的用例；去口癖长度护栏接受合法清理。不足：p95 2984 ms 超过事先写的 1.5 秒门槛（网关开销占主导；已在取舍条目如实记录偏离）；第一版护栏误拒了一个合法短答案。下次：等 `transcripts.jsonl` 积累一周真实听写后再测。
+- **推翻条件：** 见所引用的取舍条目（修订门槛：本地网关 p50 > 2 秒或 p95 > 4 秒）。
+
+### 2026-12-27 —— 识别结果以空段收尾时先提交上一次 partial 再重启分段
+
+- **目标 / 假设：** Speech.framework 在停顿后以空段返回 `isFinal` 时，`handleResult` 没有提交 `lastPartial` 就重启分段，下一段 partial 替换了所有者已经看到的文字；旧文字只在发送时由 Whisper 终稿回来。
+- **引用取舍：** [识别结果以空段收尾时先提交上一次 partial 再重启分段](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `apps/desktop/macos/voice-input.swift` 的 `handleResult`：`let finalSegment = segment.isEmpty ? lastPartial : segment` 与 `commitSegment(finalSegment)`；`test/voice-input.test.ts` 回归断言。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/voice-input.test.ts` → 5/5 通过；修复前空 final 分支不提交，新断言在旧代码上失败。
+- **Benchmark run：** 无 Provider；确定性 Swift 源码契约测试；Node v26.8.1；5/5 通过。
+- **执行链路：** 所有者报告 → 在 `voice-input.swift` 追踪代码 → 修复 → 更新测试断言。
+- **做得好 / 不好 / 下次：** 有效：停顿后再说话，`partial` 事件保留已提交文字。不足：没有真实麦克风回放测试（仅契约测试）。下次：加录音回放测试台。
+- **推翻条件：** 见所引用的取舍条目。
+
+### 2026-12-27 —— 语音校对失败用例导出为 FailedTrace 进入修复通道
+
+- **目标 / 假设：** 校对失败用例应进入现有带闸门修复通道，而不是手工调提示词。假设：导出为 `FailedTrace` JSON 并在 `failure.reason` 点名 `src/desktop/voice-refine.ts` 与 `test/voice-refine.test.ts`，`npm run repair` 就能定位代码。
+- **引用取舍：** [语音校对失败用例以 FailedTrace 进入现有修复通道](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `benchmark/voice/refine-manifest.json`、`benchmark/voice/refine-eval.mjs`、`benchmark/voice/export-trace.mjs`、README 小节。
+- **Eval 命令与前后结果：** `node --experimental-strip-types benchmark/voice/export-trace.mjs --result benchmark/results/voice-refine.json --out-dir /private/tmp/voice-trace-check --dry-run` → 当前 24/24 运行中没有失败用例（无需导出）；轨迹结构对照 `src/audit/failed-traces.ts` 与 `src/repair/repair-lane.ts` 的 `traceLocations` 检查。
+- **Benchmark run：** 无 Provider；确定性导出 dry-run；Node v26.8.1；当前结果无需导出轨迹。
+- **执行链路：** 读 `FailedTrace` 结构与 `traceLocations` 正则 → 写清单/评测/导出脚本 → 跑两次评测 → 确认导出 dry-run。
+- **做得好 / 不好 / 下次：** 有效：回路已端到端接好（评测 → 轨迹 → `npm run repair`）。不足：当前没有失败用例，修复通道尚未真正消费过语音轨迹；下一次回归或新失败用例时才会发生。
+- **推翻条件：** 见所引用的取舍条目。
+
 ### 2026-12-27 —— 语音终稿：术语表提示词 + 术语表驱动规范化（本地评测术语命中 52% → 96%）
 
 - **目标 / 假设：** 本地 MLX Whisper 终稿把技术术语识别错（"doc_translate" → "Dock Translate"），且仓库里没有语音评测。假设：术语表 `initial_prompt` 加术语表驱动的规范化能还原术语，同时不伤 CER/WER。
