@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-27 — Voice final pass: glossary prompt lifts technical-term hit rate 52% → 96%
+
+- **Claim.** The local MLX Whisper final pass now sends a 12-term glossary as `initial_prompt` and restores glossary variants, raising technical-term hit rate from 25/48 (52.08%) to 46/48 (95.83%) and lowering all CER from 4.91% to 1.30% / en WER from 12.50% to 2.08% on the new local voice eval, with warm p50 192 ms / p95 216 ms.
+- **Evidence.** `node --experimental-strip-types benchmark/voice/run.mjs --variant prompt --baseline benchmark/results/voice-baseline.json --out benchmark/results/voice-prompt.json` → paired acceptance PASS (Δ termHit +43.75pp, Δ zhCER −4.98pp, Δ enWER −10.42pp, Δ violations −10); result files `benchmark/results/voice-baseline.json`, `benchmark/results/voice-prompt.json`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--voice-final-pass-uses-a-glossary-prompt-and-restores-technical-terms) · [Execution](../engineering/optimizations.md)
+
 ## 2026-12-27 — Superseding memory keeps current truth above context floors
 
 - **Claim.** `MdMemoryStore.recall` now lets a newer memory that explicitly supersedes an older matched memory inherit the stronger relevance score, so the current truth stays above downstream score floors and both `buildMemoryContext` and `pushRelevantMemories` emit only the new truth even when the replacement wording is lexically weaker.

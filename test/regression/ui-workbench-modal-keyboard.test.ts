@@ -121,23 +121,27 @@ test("setModalInert keeps the app shell inert while workbench-modal is open", as
     `
       class HTMLElement { constructor() { this.inert = false; } }
       const shell = new HTMLElement();
+      const workspace = new HTMLElement();
+      const workbench = new HTMLElement();
       const modals = {};
       for (const id of ["settings-modal", "schedule-modal", "confirm-modal", "command-palette", "workbench-modal"]) {
         modals[id] = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
       }
       const classes = new Set();
       const document = {
-        querySelector: (selector) => selector === ".app-shell" ? shell : null,
+        querySelector: (selector) => selector === ".app-shell" ? shell : selector === ".workspace" ? workspace : selector === ".workbench" ? workbench : null,
         body: { classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); } } },
       };
       const $ = (id) => modals[id];
       ${source}
-      ({ setModalInert, shell, modals, classes })
+      ({ setModalInert, shell, workspace, workbench, modals, classes })
     `,
     {},
   ) as {
     setModalInert: (active: boolean) => void;
     shell: { inert: boolean };
+    workspace: { inert: boolean };
+    workbench: { inert: boolean };
     modals: Record<string, { value: string }>;
     classes: Set<string>;
   };
@@ -157,11 +161,21 @@ test("setModalInert keeps the app shell inert while workbench-modal is open", as
   result.modals["workbench-modal"]!.value = "true";
   result.modals["settings-modal"]!.value = "false";
   result.setModalInert(false);
-  assert.equal(result.shell.inert, true, "other modals must stay in the shared inert calculation");
+  // A full-page settings modal leaves the sidebar interactive: only the covered
+  // workspace and workbench become inert, so clicking a conversation closes the
+  // page and opens it.
+  // 全页设置弹层保留侧栏可交互：只有被它覆盖的工作区和右侧工作台变为 inert，
+  // 这样点击对话会关闭设置页并打开该对话。
+  assert.equal(result.shell.inert, false, "a full-page settings modal must not inert the sidebar");
+  assert.equal(result.workspace.inert, true, "the covered workspace is inert behind the settings page");
+  assert.equal(result.workbench.inert, true, "the covered workbench is inert behind the settings page");
+  assert.equal(result.classes.has("modal-open"), true);
 
   result.modals["settings-modal"]!.value = "true";
   result.setModalInert(false);
   assert.equal(result.shell.inert, false);
+  assert.equal(result.workspace.inert, false, "closing every page modal releases the workspace");
+  assert.equal(result.workbench.inert, false, "closing every page modal releases the workbench");
 });
 
 test("openWorkbench inerts the shell and closeWorkbench restores return focus safely", async () => {
@@ -262,9 +276,12 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
   result.settingsModal.value = "false";
   result.trigger.focused = false;
   result.closeWorkbench();
-  assert.equal(result.shell.inert, true, "another open modal must keep the shell inert");
-  assert.equal(result.trigger.focused, false, "an inert return target must not receive focus");
-  assert.equal(result.composerFallbacks.length, 1, "focus must fall back to the composer when the opener is inert");
+  // A full-page settings modal no longer inerts the whole shell (the sidebar
+  // must stay clickable), so the opener is a valid return target again.
+  // 全页设置弹层不再让整个外壳 inert（侧栏必须保持可点），因此触发按钮重新成为有效的返回焦点目标。
+  assert.equal(result.shell.inert, false, "a full-page settings modal leaves the shell interactive");
+  assert.equal(result.trigger.focused, true, "the opener is a valid return target while only the workspace is inert");
+  assert.equal(result.composerFallbacks.length, 0);
 });
 
 test("the workbench dialog tablist handles arrows, Home and End without touching the drawer handler", async () => {

@@ -6,6 +6,28 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-27 — Voice final pass uses a glossary prompt and restores technical terms
+
+**Decision.** The local Whisper final pass (`src/desktop/voice-whisper-worker.py`) accepts an optional `initial_prompt` (built by `apps/desktop/macos/voice-whisper.swift` from a 12-term technical glossary, overridable with `CLONE_AI_WHISPER_GLOSSARY`) and restores glossary terms from tolerant variants (`doc.translate`, `doc translate` → `doc_translate`), plus converts CJK-adjacent half-width punctuation to full-width and adds conservative Latin/CJK spacing. The `SFSpeechRecognizer` preview path is unchanged.
+
+**Alternatives rejected.** (a) Normalization only without the prompt: Whisper hears "Dock Translate", which no conservative rewrite maps to `doc_translate`; (b) a custom vocabulary model or fine-tune: no data, and the prompt needs zero training; (c) switch to whisper-large-v3: earlier evidence shows turbo 0.0% CER / 232–358 ms vs full 0.64% / 652–746 ms; (d) cloud ASR: violates local-only.
+
+**Evidence.** New local eval `benchmark/voice/` (20 `say`-synthesized cases: 10 zh, 5 en, 5 mixed; 48 expected technical-term occurrences). Baseline (`benchmark/results/voice-baseline.json`): all CER 4.91%, zh CER 6.54%, en WER 12.50%, term hit 25/48 (52.08%), 11 format violations. With prompt + normalization (`benchmark/results/voice-prompt.json`): all CER 1.30%, zh CER 1.56%, en WER 2.08%, term hit 46/48 (95.83%), 1 violation; warm p50 261 ms / p95 300 ms; paired acceptance PASS.
+
+**Reversal condition.** Revert if the glossary prompt raises CER/WER on a fresh voice holdout, if normalization rewrites ordinary words or code identifiers in real transcripts, or if warm p95 exceeds 1 s.
+
+**Measured update (2026-12-27, local eval):** baseline (old worker, no prompt) term hit 25/48 (52.08%), all CER 4.91%, en WER 12.50%, 11 violations; normalization only (new worker, no prompt) 33/48 (68.75%), CER 4.91%, en WER 4.17%, 3 violations; glossary prompt + normalization 46/48 (95.83%), CER 1.30%, en WER 2.08%, 1 violation, warm p50 192 ms / p95 216 ms. Paired acceptance PASS. Result files: `benchmark/results/voice-baseline.json`, `voice-normalize-only.json`, `voice-prompt.json`.
+
+## 2026-12-27 — Full-page settings and schedule modals leave the sidebar interactive
+
+**Decision.** `setModalInert` (`apps/desktop/ui/app.js`) treats `settings-modal` and `schedule-modal` as full-page views: `.app-shell` stays non-inert and only `.workspace` and `.workbench` become inert; blocking dialogs (`confirm-modal`, `command-palette`, `workbench-modal`) still inert the whole shell. `openSchedules()` closes settings first, and the workbench sidebar entry closes settings/schedules before opening the workbench modal.
+
+**Alternatives rejected.** (a) Hide the sidebar while settings is open: removes the visible navigation the layout was designed around (`inset: 0 0 0 calc(var(--sidebar-width) + 1px)`); (b) keep the shell inert and add a click-through overlay: the sidebar would still look clickable but do nothing; (c) turn the settings page into a centered modal: larger change, loses the page-like layout.
+
+**Evidence.** Owner screenshot: with 设置 open, clicking a conversation in the left sidebar did nothing. Code: `setModalInert(true)` set `.app-shell.inert = true` while `.settings-modal[aria-hidden="false"]` starts right of the sidebar. New regression `test/regression/ui-settings-sidebar.test.ts`; updated `test/regression/ui-workbench-modal-keyboard.test.ts`.
+
+**Reversal condition.** Revert if a blocking dialog no longer inerts the shell, or if focus can reach the covered workspace behind the settings page.
+
 ## 2026-12-27 — Superseding memory inherits relevance before downstream score floors
 
 **Decision.** In `MdMemoryStore.recall`, after lexical matching and before
@@ -4927,6 +4949,7 @@ default, make isolation opt-in rather than removing the tools.
 **Reversal condition.** Revert or narrow the turn-level guard if it blocks an explicit review-only request, quoted example, or genuinely ambiguous request, grants new authority, or prevents a complete mixed-risk plan from running. Revisit the routing hypothesis if the repaired workflow still fails to reach reversible writes on the frozen real tasks. Judge patch correctness with the original independent tests and record remaining failures separately.
 
 **Status.** Assumed. The repair lane reproduced the dispatch failure on a public fixture and stopped in the patch phase. No runtime candidate reached evaluation.
+
 
 ### 2026-12-15 — Finish a scoped edit from its check result and score broken patches
 

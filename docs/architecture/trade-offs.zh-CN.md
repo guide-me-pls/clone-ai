@@ -5,6 +5,28 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-27 —— 语音终稿使用术语表提示词并还原技术术语
+
+**决定。** 本地 Whisper 终稿（`src/desktop/voice-whisper-worker.py`）接受可选的 `initial_prompt`（由 `apps/desktop/macos/voice-whisper.swift` 用 12 个技术术语构造，可用 `CLONE_AI_WHISPER_GLOSSARY` 覆盖），并把术语的宽松变体（`doc.translate`、`doc translate` → `doc_translate`）还原为规范写法；同时把紧邻中文的半角标点转为全角，并在拉丁词与中文之间做保守加空格。`SFSpeechRecognizer` 实时预览路径不变。
+
+**否决的备选。**（a）只做规范化、不加提示词：Whisper 听到的是 "Dock Translate"，保守重写无法映射到 `doc_translate`；(b）自训练词表模型：没有数据，而提示词零训练；（c）换 whisper-large-v3：既有证据 turbo 0.0% CER / 232–358 ms，full 0.64% / 652–746 ms；（d）云端 ASR：违反本地处理。
+
+**证据。** 新增本地评测 `benchmark/voice/`（20 条 `say` 合成用例：10 中文、5 英文、5 中英混合；48 个期望术语）。基线（`benchmark/results/voice-baseline.json`）：总 CER 4.91%、中文 CER 6.54%、英文 WER 12.50%、术语命中 25/48（52.08%）、11 处格式违规。加提示词与规范化后（`benchmark/results/voice-prompt.json`）：总 CER 1.30%、中文 CER 1.56%、英文 WER 2.08%、术语命中 46/48（95.83%）、1 处违规；热态 p50 261 ms / p95 300 ms；配对验收 PASS。
+
+**推翻条件。** 若术语提示词在新的语音留出集上抬高 CER/WER，或规范化在真实转写里改写普通词/代码标识符，或热态 p95 超过 1 秒，则撤销。
+
+**实测更新（2026-12-27，本地评测）：** 基线（旧 worker、无提示词）术语命中 25/48（52.08%）、总 CER 4.91%、英文 WER 12.50%、11 处违规；仅规范化（新 worker、无提示词）33/48（68.75%）、CER 4.91%、英文 WER 4.17%、3 处违规；术语表提示词 + 规范化 46/48（95.83%）、CER 1.30%、英文 WER 2.08%、1 处违规，热态 p50 192 ms / p95 216 ms。配对验收 PASS。结果文件：`benchmark/results/voice-baseline.json`、`voice-normalize-only.json`、`voice-prompt.json`。
+
+## 2026-12-27 —— 全页设置与定时页面保留侧栏可交互
+
+**决定。** `setModalInert`（`apps/desktop/ui/app.js`）把 `settings-modal` 与 `schedule-modal` 当作全页视图：`.app-shell` 保持非 inert，只让 `.workspace` 与 `.workbench` 变为 inert；阻塞式对话框（`confirm-modal`、`command-palette`、`workbench-modal`）仍让整个外壳 inert。`openSchedules()` 先关闭设置页，工作台入口先关闭设置/定时再打开工作台弹层。
+
+**否决的备选。**（a）设置打开时隐藏侧栏：去掉了布局围绕的可见导航（`inset: 0 0 0 calc(var(--sidebar-width) + 1px)`）；（b）保持外壳 inert 再加点击穿透：侧栏看起来可点却仍无反应；（c）把设置页改成居中弹窗：改动更大且失去整页布局。
+
+**证据。** 所有者截图：设置打开时点击左侧对话无反应。代码：`setModalInert(true)` 把 `.app-shell.inert` 设为 true，而 `.settings-modal[aria-hidden="false"]` 从侧栏右侧开始。新增回归 `test/regression/ui-settings-sidebar.test.ts`；更新 `test/regression/ui-workbench-modal-keyboard.test.ts`。
+
+**推翻条件。** 若阻塞式对话框不再让外壳 inert，或焦点能到达设置页背后的工作区，则撤销。
+
 ## 2026-12-27 —— 取代者在下游分数门槛前继承相关性
 
 **决定。** 在 `MdMemoryStore.recall` 中，词法匹配之后、排序/截断之前，当
@@ -3692,6 +3714,7 @@ worktree 让常见项目任务无法完成，就撤回或收窄。若发现延�
 **推翻条件。** 若显式只读审查、被引用的示例或意图模糊的请求被错误约束，或混合风险计划受阻、授权被扩大，撤回或收窄约束。若流程仍无法使冻结的真实题进入可写步骤，重新诊断路由假设。继续用原有独立测试判定补丁正确性并记录剩余失败。
 
 **状态。** 假设。自修复通道用公开用例复现了派工错误，停在补丁阶段，运行时还没有可进入评测的候选版本。
+
 
 ### 2026-12-15 —— 根据验收结果收尾并给无法导入的补丁计分
 
