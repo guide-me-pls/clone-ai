@@ -1158,6 +1158,22 @@ function applyChrome(locale, strings) {
     if (attr) node.setAttribute(attr, value);
     else node.textContent = value;
   });
+  // The composer hint keeps only the send/newline keys; attachment gestures
+  // live on the attach button's tooltip instead of a permanent footer line.
+  // 输入框提示只保留发送与换行快捷键；附件手势说明移到附件按钮的提示里，
+  // 不再常驻在底部一行。
+  const composerHint = document.querySelector(".composer-hint");
+  if (composerHint) {
+    composerHint.textContent = state.locale === "en"
+      ? "Enter to send · Shift+Enter for a new line"
+      : "Enter 发送 · Shift + Enter 换行";
+  }
+  const attachButton = $("attach");
+  if (attachButton) {
+    attachButton.setAttribute("title", state.locale === "en"
+      ? "Add images, videos, or documents · Paste screenshots · Drop files to attach"
+      : "添加图片、视频或文档 · 截图可粘贴 · 文件可拖入");
+  }
   const query = $("query");
   if (query) query.setAttribute("aria-label", t("query-label"));
   const marketSearch = $("tools-market-search");
@@ -1336,13 +1352,9 @@ function mintConversationId() {
 const sessionTime = (session) => Date.parse(session.updatedAt) || 0;
 function sessionMarkup(session, options = {}) {
   const status = statusMeta(session.status);
-  const preview = plainPreview(session.preview);
-  const metaText = options.context
-    ? `${options.context} · ${preview || status.label}`
-    : preview || status.label;
   // Waiting for the owner is a state, not a footnote: a task that needs a
-  // decision says so in the row, not only in its preview text.
-  // 等待所有者是一种状态，不是脚注：需要决定的任务在行内明说，而不只写在预览里。
+  // decision says so in the row, not only in its title.
+  // 等待所有者是一种状态，不是脚注：需要决定的任务在行内明说，而不只写在标题里。
   const flag = session.status === "waiting_approval"
     ? `<span class="session-flag session-flag-approval">${escape(t("session-flag-approval"))}</span>`
     : session.status === "waiting_review"
@@ -1354,7 +1366,14 @@ function sessionMarkup(session, options = {}) {
   const deleteLabel = conversation ? "隐藏这个对话" : "隐藏这条任务";
   const deleteControl = `<button class="session-delete" type="button" data-delete-session="${escape(session.id)}" aria-label="${deleteLabel}">×</button>`;
   const title = plainPreview(session.title);
-  return `<div class="${classes}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${flag}</span><span class="session-meta">${escape(metaText)}</span></span></button>${deleteControl}</div>`;
+  // The sidebar shows only the topic title. A waiting task's parent conversation
+  // stays available as the button's tooltip and accessible name instead of a
+  // second line that makes every row taller.
+  // 侧栏只显示主题标题。等待中任务的所属对话放进按钮的提示与无障碍名称，
+  // 不再用第二行把每一行撑高。
+  const context = options.context ? plainPreview(options.context) : "";
+  const label = context ? `所属对话 · ${context} · ${title}` : title;
+  return `<div class="${classes}"><button class="session" type="button" data-session="${escape(session.id)}" aria-current="${String(session.id === state.selectedId)}" title="${escape(label)}" aria-label="${escape(label)}"><span class="status-dot ${status.dot}"></span><span class="session-copy"><span class="session-title-row"><span class="session-title">${escape(title)}</span>${flag}</span></span></button>${deleteControl}</div>`;
 }
 function renderSessions(rawSessions) {
   // The sidebar lists conversations and nothing else. The Runs a turn
@@ -1385,14 +1404,17 @@ function renderSessions(rawSessions) {
   const signature = JSON.stringify([
     state.selectedId,
     rawSessions.map((session) => [
-      session.id, session.title, session.preview, session.status,
+      session.id, session.title, session.status,
       session.updatedAt, session.kind, session.parentId,
     ]),
   ]);
   if (state.signatures.sessions === signature) return;
   state.signatures.sessions = signature;
   $("session-count").textContent = String(total);
-  if (!total) { $("session-list").innerHTML = `<div class="empty-sessions">${t("empty-sessions").replace("\n", "<br/>")}</div>`; return; }
+  if (!total) {
+    $("session-list").innerHTML = `<div class="empty-sessions">${t("empty-sessions").replace("\n", "<br/>")}<button class="new-session" type="button" data-new-session="1" aria-keyshortcuts="Meta+N Control+N"><span data-i18n="new-session">${escape(t("new-session"))}</span><kbd>⌘N</kbd></button></div>`;
+    return;
+  }
   const waitingBlock = waitingTasks.length
     ? `<div class="session-group session-group-needs">${escape(t("needs-you"))} · ${waitingTasks.length}</div>${waitingTasks.map((task) => sessionMarkup(task, { context: parentLabel(task) })).join("")}`
     : "";
@@ -4484,7 +4506,7 @@ function logBasisMarkup(entry, conversationId) {
   const fork = entry.status === "completed" && String(entry.reply || "").trim().length > 0
     ? `<button class="log-basis-open" type="button" data-fork-turn="${escape(entry.id)}" data-fork-conversation="${escape(conversationId || "")}">从这里分叉</button>`
     : "";
-  return `<div class="log-basis">${audit}${fork}</div>`;
+  return `<div class="log-basis"><div class="log-basis-actions">${audit}${fork}</div></div>`;
 }
 function logElapsed(startedAt) {
   const ms = Date.now() - Date.parse(startedAt);
@@ -4560,8 +4582,8 @@ function logEntryMarkup(entry, conversationId) {
   // it: the reply is still the product, and there is no process to link to.
   // 旧历史条目从未进入 Journal，因此如实说明：回复仍是产物，但没有可链接的过程。
   const body = history
-    ? `<div class="log-step"><span class="log-step-label">结果</span><div class="log-step-body">${logResultMarkup(entry)}</div></div>`
-    : `<div class="log-step"><span class="log-step-label">结果</span><div class="log-step-body">${logResultMarkup(entry)}${logBasisMarkup(entry, conversationId)}</div></div>`;
+    ? `<div class="log-step"><div class="log-step-body">${logResultMarkup(entry)}</div></div>`
+    : `<div class="log-step"><div class="log-step-body">${logResultMarkup(entry)}${logBasisMarkup(entry, conversationId)}</div></div>`;
   return `${logQueryMarkup(entry.input, entry)}<article class="log-entry" data-log-kind="${escape(entry.kind)}" data-log-status="${escape(entry.status)}">${head}<div class="log-entry-body">${body}</div></article>`;
 }
 function workLogMarkup(message) {
@@ -4609,19 +4631,65 @@ function agentFixHint(agent) {
 }
 function fileChangeCards(session) {
   return (session.fileChanges || []).map(run => {
+    const files = Array.isArray(run.files) ? run.files : undefined;
+    const total = files ? files.length : Number(run.total) || 0;
     const mutable = ["completed", "failed", "cancelled"].includes(run.status);
-    const status = run.pending ? "中断待核对" : run.undone === run.total ? "已全部撤销"
-      : run.undone ? `已撤销 ${run.undone} 个` : statusMeta(run.status).label;
-    const button = (action, label) => `<button type="button" data-change-action="${action}">${label}</button>`;
+    // Only exceptional states earn a label; a clean completed run speaks through the file rows.
+    // 只有异常状态才显示标签；正常完成的运行由文件行本身说明。
+    const status = run.pending ? "中断待核对" : total > 0 && run.undone === total ? "已全部撤销"
+      : run.undone ? `已撤销 ${run.undone} 个` : "";
+    const button = (action, label, extra = "") => `<button type="button" data-change-action="${action}"${extra}>${label}</button>`;
     const actions = mutable && !run.pending
-      ? (run.undone < run.total ? button("undo", run.undone ? "撤销剩余改动" : "撤销本次") : "")
+      ? (run.undone < total ? button("undo", run.undone ? "撤销剩余改动" : "撤销本次") : "")
         + (run.undone ? button("redo", "重做") : "")
       : "";
-    return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}">
-      <div class="run-change-head"><b>文件改动 · ${Number(run.total)}</b><span>${escape(status)}</span></div>
+    const title = `data-change-title="${escape(run.title)}"`;
+    if (!files) {
+      const paths = Array.isArray(run.paths) ? run.paths : [];
+      return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" ${title}>
+      <div class="run-change-head"><span class="run-change-heading">已修改 ${total} 个文件</span>${status ? `<span class="run-change-state">${escape(status)}</span>` : ""}${button("view", "查看差异", ' class="run-change-view"')}</div>
       <p>${escape(run.title)}</p>
-      <div class="run-change-paths">${run.paths.map(path => `<code title="${escape(path)}">${escape(path)}</code>`).join("")}${run.total > run.paths.length ? `<small>另有 ${run.total - run.paths.length} 个文件</small>` : ""}</div>
-      <div class="run-change-actions">${button("view", "查看差异")}${actions}</div>
+      <div class="run-change-paths">${paths.map(path => `<code title="${escape(path)}">${escape(path)}</code>`).join("")}${total > paths.length ? `<small>另有 ${total - paths.length} 个文件</small>` : ""}</div>
+      ${actions ? `<div class="run-change-actions run-change-actions-secondary">${actions}</div>` : ""}
+    </section>`;
+    }
+    const measurable = files.some(file => !file.binary && !file.truncated && file.state !== "untracked");
+    const totals = run.totals || {
+      additions: files.reduce((sum, file) => sum + (Number(file.additions) || 0), 0),
+      deletions: files.reduce((sum, file) => sum + (Number(file.deletions) || 0), 0),
+    };
+    const totalsMarkup = measurable
+      ? `<span class="run-change-totals"><span class="change-added">+${Number(totals.additions) || 0}</span><span class="change-removed">−${Number(totals.deletions) || 0}</span></span>`
+      : "";
+    // Bar lengths are normalized by the card's largest additions-plus-deletions total, so the
+    // widest row fills the track and every other row shows its churn relative to it.
+    // 条形长度按本卡片中最大的（新增 + 删除）归一化：改动最多的行占满轨道，其余行按比例显示。
+    const maxChurn = Math.max(0, ...files.map(file => (Number(file.additions) || 0) + (Number(file.deletions) || 0)));
+    const rows = files.slice(0, 20).map(file => {
+      const rawPath = String(file.path ?? "");
+      const segments = rawPath.split(/[\\/]/);
+      const base = segments.pop() || rawPath;
+      const dir = rawPath.slice(0, rawPath.length - base.length);
+      const state = ["applied", "undone", "pending", "untracked"].includes(file.state) ? file.state : "applied";
+      const additions = Math.max(0, Number(file.additions) || 0);
+      const deletions = Math.max(0, Number(file.deletions) || 0);
+      const note = file.binary ? "二进制/大文件" : file.truncated ? "差异过大" : state === "untracked" ? "未跟踪" : "";
+      const stateLabel = state === "pending" ? "待核对" : state === "undone" ? "已撤销" : "";
+      const addWidth = maxChurn > 0 ? Math.round((additions / maxChurn) * 100) : 0;
+      const delWidth = maxChurn > 0 ? Math.round((deletions / maxChurn) * 100) : 0;
+      const meta = note
+        ? `<span class="run-change-file-note">${note}</span>`
+        : `<span class="run-change-bar" aria-hidden="true"><i class="run-change-bar-add" style="width:${addWidth}%"></i><i class="run-change-bar-del" style="width:${delWidth}%"></i></span><span class="run-change-counts"><span class="change-added">+${additions}</span><span class="change-removed">−${deletions}</span></span>`;
+      const aria = note
+        ? `查看 ${rawPath} 的差异，${note}`
+        : `查看 ${rawPath} 的差异，新增 ${additions} 行，删除 ${deletions} 行`;
+      return `<li><button type="button" class="run-change-file" data-change-open-file="${Number(file.id)}" data-change-path="${escape(rawPath)}" data-change-state="${escape(state)}" title="${escape(rawPath)}" aria-label="${escape(aria)}"><span class="run-change-file-name">${dir ? `<span class="run-change-dir">${escape(dir)}</span>` : ""}<strong class="run-change-base">${escape(base)}</strong></span><span class="run-change-file-meta">${meta}${stateLabel ? `<span class="run-change-file-state">${stateLabel}</span>` : ""}</span></button></li>`;
+    }).join("");
+    const hidden = files.length - 20;
+    return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" ${title}>
+      <div class="run-change-head"><span class="run-change-heading">已修改 ${total} 个文件</span>${totalsMarkup}${status ? `<span class="run-change-state">${escape(status)}</span>` : ""}${button("view", "查看差异", ' class="run-change-view"')}</div>
+      <ul class="run-change-files">${rows}${hidden > 0 ? `<li class="run-change-more">另有 ${hidden} 个文件</li>` : ""}</ul>
+      ${actions ? `<div class="run-change-actions run-change-actions-secondary">${actions}</div>` : ""}
     </section>`;
   }).join("");
 }
@@ -4632,8 +4700,20 @@ function agentsMarkup(session) {
   const review = session.subagents.filter((agent) => agent.review).length;
   const failed = session.subagents.filter((agent) => agent.status === "failed" && !agent.review).length;
   const focusId = state.agentFocus?.runId === session.id ? state.agentFocus.agentId : undefined;
-  const fallback = session.status === "waiting_approval" || !["completed", "failed", "cancelled"].includes(session.status);
-  const open = disclosureOpen(session, "agents", fallback) || focusId !== undefined ? " open" : "";
+  // All-completed work is a quiet one-line disclosure; attention states keep the
+  // full card so a review, failure or focus target stays visible.
+  // 全部完成的协作收成安静的一行披露；需要关注的状态保留完整卡片，
+  // 让复核、失败或焦点目标仍然可见。
+  const quiet = completed === session.subagents.length
+    && review === 0
+    && failed === 0
+    && focusId === undefined
+    && session.status !== "waiting_approval"
+    && session.status !== "waiting_review";
+  const fallback = !quiet && (session.status === "waiting_approval" || !["completed", "failed", "cancelled"].includes(session.status));
+  const open = quiet
+    ? (disclosureOpen(session, "agents", false) ? " open" : "")
+    : (disclosureOpen(session, "agents", fallback) || focusId !== undefined ? " open" : "");
   // A subagent row explains itself in place: its status, its recorded summary,
   // its evidence and a deterministic "what to change" hint. A work order whose
   // artifact contract needs the owner carries the decision here, where the
@@ -4665,7 +4745,10 @@ function agentsMarkup(session) {
     </div>`;
     return `<details class="agent-row-details" data-agent-id="${escape(agent.id)}"${focused}${agent.id === focusId ? " open" : ""}><summary class="agent-row">${body}</summary>${panel}</details>`;
   }).join("");
-  return changes + `<details class="activity-card" data-disclosure="agents"${open}><summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span>${completed}/${session.subagents.length} 已完成${review === 0 ? "" : ` · ${review} 需要复核`}${failed === 0 ? "" : ` · ${failed} 需要处理`}</span></summary><div class="agent-list">${rows}</div></details>`;
+  const summary = quiet
+    ? `<summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span> · ${completed}/${session.subagents.length} 已完成</span></summary>`
+    : `<summary class="activity-summary">${icon("spark")}<b>Agent 协作</b><span>${completed}/${session.subagents.length} 已完成${review === 0 ? "" : ` · ${review} 需要复核`}${failed === 0 ? "" : ` · ${failed} 需要处理`}</span></summary>`;
+  return changes + `<details class="activity-card${quiet ? " activity-card--quiet" : ""}" data-disclosure="agents"${open}>${summary}<div class="agent-list">${rows}</div></details>`;
 }
 function approvalMarkup(session) {
   const approvals = session?.approvals || [];
@@ -4865,13 +4948,13 @@ function parentTitleOf(session) {
   return parent ? shortName(plainPreview(parent.title), 32) : "";
 }
 function setTopbar(session) {
-  let kind, title, subtitle, statusText, statusClass;
+  let kind, title, statusText, statusClass, statusHidden;
   if (!session) {
     kind = t("session-kind-new");
     title = t("new-conversation");
-    subtitle = t("start-intent");
     statusText = t("ready");
     statusClass = "status-pill";
+    statusHidden = false;
   } else {
     const status = statusMeta(session.status);
     if (session.kind === "conversation") {
@@ -4883,21 +4966,29 @@ function setTopbar(session) {
       kind = `${parentTitleOf(session) || t("session-group-auto")} → ${t("session-kind-task")}`;
     }
     title = plainPreview(session.title);
-    subtitle = `${plainPreview(session.preview)} · ${time(session.updatedAt)}`;
     statusText = session.kind === "conversation" && session.status === "completed" ? "已保存" : status.label;
     statusClass = `status-pill ${status.className}`;
+    statusHidden = session.status === "completed";
   }
   // renderSession runs after every 3-second session fetch; writing identical
   // text into these header nodes each time is a needless DOM mutation.
   // renderSession 在每次 3 秒会话拉取后运行；每次把这些相同文本写进头部节点是多余的 DOM 变更。
-  const signature = JSON.stringify([kind, title, subtitle, statusText, statusClass]);
+  const signature = JSON.stringify([kind, title, statusText, statusClass, statusHidden]);
   if (state.signatures.topbar === signature) return;
   state.signatures.topbar = signature;
   $("session-kind").textContent = kind;
   $("session-title").textContent = title;
-  $("session-subtitle").textContent = subtitle;
-  $("session-status").textContent = statusText;
-  $("session-status").className = statusClass;
+  const subtitle = $("session-subtitle");
+  if (subtitle) {
+    subtitle.textContent = "";
+    subtitle.hidden = true;
+  }
+  const statusPill = $("session-status");
+  if (statusPill) {
+    statusPill.textContent = statusText;
+    statusPill.className = statusClass;
+    statusPill.hidden = statusHidden;
+  }
 }
 function traceMarkup(session) {
   const trace = session.trace || session.activity || [];
@@ -5915,7 +6006,7 @@ async function createSession(query) { const button = $("submit"); button.disable
   inner.appendChild(queryCard);
   const card = document.createElement("article"); card.className = "log-entry log-entry--live";
   card.dataset.logStatus = "started";
-  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small></div><div class="log-entry-body"><div class="log-step"><span class="log-step-label">结果</span><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><div class="tool-timeline" data-tool-timeline role="status" aria-live="polite" aria-label="工具调用" hidden></div><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
+  card.innerHTML = `<div class="log-entry-head"><span class="log-entry-kicker">clone-ai</span><span class="log-badge log-badge--info" data-live-status>运行中</span><small>${time(new Date().toISOString())}</small></div><div class="log-entry-body"><div class="log-step"><div class="log-step-body"><div class="clone-card"><div class="response-pending" data-response-pending role="status" aria-live="polite"><span class="response-pending__pulse" aria-hidden="true"><i></i><i></i><i></i></span><div class="response-pending__copy"><strong data-pending-title>${escape(t("pending-connect-title"))}</strong><p data-pending-detail>${escape(t("pending-connect-detail"))}</p><div class="response-pending__track" aria-hidden="true"></div></div><span class="response-pending__time" data-pending-elapsed>${escape(t("pending-elapsed").replace("{seconds}", "0"))}</span></div><div class="tool-timeline" data-tool-timeline role="status" aria-live="polite" aria-label="工具调用" hidden></div><div class="clone-text" data-streaming="1" hidden></div></div></div></div></div>`;
   inner.appendChild(card);
   $("conversation").setAttribute("aria-busy", "true");
   const target = card.querySelector(".clone-text");
@@ -6404,6 +6495,7 @@ function setWorkbenchOpen(open) {
   if (toggle instanceof HTMLElement) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.setAttribute("aria-label", open ? "关闭工作台" : "打开工作台");
+    toggle.setAttribute("title", open ? "关闭工作台" : "打开文件与轨迹工作台");
   }
   if (open) {
     selectWorkbenchTab(state.workbenchTab);
@@ -6623,7 +6715,7 @@ async function openWorkbenchTrace(index) {
     items.innerHTML = trace.length === 0
       ? `<li class="workbench-trace-item"><span>没有轨迹事件。</span></li>`
       : trace.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label || item.type || "事件")}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at || "")}</time></li>`).join("");
-    renderWorkbenchRunDiff(diffResult);
+    renderWorkbenchRunDiff(diffResult, selection.fileId);
   } catch (error) {
     if (activeWorkbenchTrace !== selection) return;
     items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : "读取轨迹失败。")}</span></li>`;
@@ -6631,7 +6723,7 @@ async function openWorkbenchTrace(index) {
   }
 }
 
-function renderWorkbenchRunDiff(result) {
+function renderWorkbenchRunDiff(result, fileId) {
   const host = $("workbench-trace-diff");
   if (!(host instanceof HTMLElement)) return;
   if (result === undefined) {
@@ -6644,7 +6736,9 @@ function renderWorkbenchRunDiff(result) {
   }
   const files = Array.isArray(result.files) ? result.files : [];
   if (result.source === "recorded") {
-    host.innerHTML = recordedChangeMarkup(result, files);
+    host.innerHTML = recordedChangeMarkup(result, files, fileId);
+    const target = typeof host.querySelector === "function" ? host.querySelector(".workbench-diff-file.is-target") : null;
+    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
     return;
   }
   if (files.length === 0) {
@@ -6661,8 +6755,10 @@ function renderWorkbenchRunDiff(result) {
   }).join("");
 }
 
-function recordedChangeMarkup(run, files) {
+function recordedChangeMarkup(run, files, focusFileId) {
   if (!files.length) return '<p class="workbench-empty">本次写入的内容与开始时一致。</p>';
+  const focus = focusFileId === undefined || focusFileId === null ? undefined : Number(focusFileId);
+  const hasFocus = focus !== undefined && Number.isFinite(focus) && files.some(file => Number(file.id) === focus);
   const button = (action, text, file) => `<button type="button" data-change-action="${action}"${file ? ` data-change-file="${Number(file.id)}"` : ""}>${text}</button>`;
   const pending = files.some(file => file.state === "pending");
   const applied = files.filter(file => file.state === "applied");
@@ -6679,46 +6775,58 @@ function recordedChangeMarkup(run, files) {
     const counts = file.truncated || file.additions === undefined ? "" : `<span class="change-added">+${Number(file.additions)}</span> <span class="change-removed">−${Number(file.deletions)}</span>`;
     const controls = file.conflict ? `<p class="run-change-conflict">${escape(file.conflict)}</p>`
       : run.mutable ? `<div class="run-change-actions">${button(action, { undo: "撤销此文件", redo: "重做此文件", recover: "核对中断写入" }[action], file)}</div>` : "";
-    return `<details class="workbench-diff-file" open><summary><code title="${escape(file.path)}">${escape(file.path)}</code>${counts}<span>${state}</span></summary>
+    // A focused file opens alone and is marked so the host can scroll it into view; an unknown
+    // id or no focus falls back to every file open.
+    // 聚焦文件单独展开并加标记，供宿主滚动到可见位置；未知 id 或无聚焦时回退为全部展开。
+    const isTarget = hasFocus && Number(file.id) === focus;
+    const open = hasFocus ? (isTarget ? " open" : "") : " open";
+    return `<details class="workbench-diff-file${isTarget ? " is-target" : ""}" data-change-file-id="${Number(file.id)}"${open}><summary><code title="${escape(file.path)}">${escape(file.path)}</code>${counts}<span>${state}</span></summary>
       ${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}
       ${file.truncated ? '<p class="workbench-empty">差异预览受大小或文件格式限制。操作会使用完整版本。</p>' : ""}${controls}</details>`;
   }).join("");
   const hint = pending ? "请先核对中断时的文件版本。" : run.status === "waiting_review" ? "请先在对话里复核结果。驳回后可在这里撤销写入。"
     : run.status === "failed" || run.status === "cancelled" ? "任务已停止，请核对下列写入。" : "";
   const commands = run.commands?.length ? `<p class="workbench-empty">单独核对命令和外部操作 · ${escape(run.commands.join("、"))}</p>` : "";
-  return `<div data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}">
+  return `<div data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" data-change-title="${escape(run.title || "文件改动")}">
     <h3 class="workbench-diff-title">本次运行的改动（${files.length}）</h3>
     ${hint ? `<p class="workbench-empty">${hint}</p>` : ""}${commands}
     ${all.length ? `<div class="run-change-actions">${all.join("")}</div>` : ""}${rows}</div>`;
 }
 
 async function handleChangeClick(event) {
+  const row = event.target.closest("[data-change-open-file]");
   const button = event.target.closest("[data-change-action]");
-  const panel = button?.closest("[data-change-run]");
+  const panel = (row || button)?.closest("[data-change-run]");
   if (!panel || applyingChange) return;
   const runId = panel.dataset.changeRun;
-  const action = button.dataset.changeAction;
-  const show = () => {
+  const title = panel.dataset.changeTitle || panel.querySelector("p")?.textContent || "文件改动";
+  const show = (fileId) => {
     if (state.workbenchOpen) selectWorkbenchTab("trace");
     else {
       state.workbenchTab = "trace";
       setWorkbenchOpen(true);
     }
-    return openWorkbenchTrace({ runId, title: panel.querySelector("p")?.textContent || "文件改动" });
+    return openWorkbenchTrace({ runId, title, fileId });
   };
-  if (action === "view") return show();
+  if (row) {
+    const fileId = Number(row.dataset.changeOpenFile);
+    return show(Number.isFinite(fileId) ? fileId : undefined);
+  }
+  if (!button) return;
+  const action = button.dataset.changeAction;
+  if (action === "view") return show(undefined);
   if (action === "reject-changes") {
     const panelRun = activeWorkbenchTrace?.runId === runId ? activeWorkbenchTrace.runId : runId;
     if (!(await confirmDialog("驳回这次交付（记为业务失败），并尽量撤销它的文件改动？你的后续手工修改会被保留，有冲突的文件会单独列出。", "驳回并撤销"))) return;
     applyingChange = true;
     try {
       const result = await api(`/api/runs/${encodeURIComponent(runId)}/reject-changes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
-      if (result.diff && activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result.diff);
+      if (result.diff && activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result.diff, activeWorkbenchTrace?.fileId);
       await refresh();
       const undone = (result.undoneFiles || []).length;
       const conflicts = result.conflicts || [];
       announce(`已驳回并撤销 ${undone} 个文件${conflicts.length ? `；${conflicts.length} 个文件需手动核对` : ""}。`, conflicts.length > 0);
-      if (!result.diff && state.workbenchOpen) await openWorkbenchTrace({ runId: panelRun, title: "文件改动" });
+      if (!result.diff && state.workbenchOpen) await openWorkbenchTrace({ runId: panelRun, title });
     } catch (error) {
       announce(error.message, true);
     } finally {
@@ -6745,7 +6853,7 @@ async function handleChangeClick(event) {
       : `${label} ${target} 的文件改动？${deleted ? `将移除 ${deleted} 个本次新建的文件。` : ""}命令和外部操作需单独处理。`;
     if (!(await confirmDialog(message, label))) return;
     const result = await api(`${endpoint}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, fileId }) });
-    if (activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result);
+    if (activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result, activeWorkbenchTrace?.fileId);
     state.workbenchFilesLoaded = false;
     await refresh();
     announce(`已${label} ${selected.length} 个文件。`);
@@ -6848,7 +6956,7 @@ async function forkConversationAtTurn(conversationId, turnId) {
     announce(error.message, true);
   }
 }
-$("session-list").addEventListener("click", (event) => { const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
+$("session-list").addEventListener("click", (event) => { const newSession = event.target.closest("[data-new-session]"); if (newSession) { $("new-session").click(); return; } const remove = event.target.closest("[data-delete-session]"); if (remove) { void deleteSession(remove.dataset.deleteSession); return; } const button = event.target.closest("[data-session]"); if (button) { closeSchedules(); closeSettings(); setSidebarOpen(false); void selectSession(button.dataset.session); } });
 $("conversation-inner").addEventListener("click", (event) => { const suggestion = event.target.closest("[data-suggestion]"); if (suggestion) { $("query").value = suggestion.dataset.suggestion; resizeComposer(); $("query").focus(); } const agentSettings = event.target.closest("[data-open-agent-settings]"); if (agentSettings) { notifyDesktopNavigation("agents"); openSettings(); selectSettingsSection("agents"); return; } const fork = event.target.closest("[data-fork-turn]"); if (fork) { void forkConversationAtTurn(fork.dataset.forkConversation || "", fork.dataset.forkTurn || ""); return; } const turnAudit = event.target.closest("[data-open-turn-audit]"); if (turnAudit) { openSettings(); selectSettingsSection("audit"); window.CloneAudit?.showTurns?.(turnAudit.dataset.openTurnAudit || "", turnAudit.dataset.openTurnConversation || ""); return; } const agentRun = event.target.closest("[data-open-agent-run]"); if (agentRun) { state.agentFocus = { runId: agentRun.dataset.openAgentRun, agentId: agentRun.dataset.agentId }; void selectSession(agentRun.dataset.openAgentRun); return; } const openConversation = event.target.closest("[data-open-conversation]"); if (openConversation) { void selectSession(openConversation.dataset.openConversation, { scrollToBottom: true }); return; } const answerQuestion = event.target.closest("[data-answer-question]"); if (answerQuestion) { void answerOwnerQuestion(answerQuestion.dataset.answerQuestion, { choiceId: answerQuestion.dataset.questionChoice }); return; } const questionOther = event.target.closest("[data-question-other]"); if (questionOther) { const box = document.querySelector(`[data-question-other-box="${CSS.escape(questionOther.dataset.questionOther)}"]`); if (box) { box.hidden = !box.hidden; if (!box.hidden) box.querySelector("input")?.focus(); } return; } const questionOtherSubmit = event.target.closest("[data-question-other-submit]"); if (questionOtherSubmit) { const input = document.querySelector(`[data-question-other-input="${CSS.escape(questionOtherSubmit.dataset.questionOtherSubmit)}"]`); void answerOwnerQuestion(questionOtherSubmit.dataset.questionOtherSubmit, { text: input?.value ?? "" }); return; } const approval = event.target.closest("[data-approve]"); if (approval) void approve(approval.dataset.approve); const rejection = event.target.closest("[data-reject]"); if (rejection) void reject(rejection.dataset.reject); const review = event.target.closest("[data-review]"); if (review) void reviewResult(review.dataset.review, review.dataset.reviewDecision); const tableExport = event.target.closest("[data-export-table]"); if (tableExport) { exportMarkdownTable(tableExport.dataset.exportCsv || ""); return; } const copyButton = event.target.closest("[data-copy-code]"); if (copyButton) { const code = copyButton.parentElement?.querySelector("code, .md-diff__body"); if (code) void navigator.clipboard.writeText(code.textContent || "").then(() => { copyButton.textContent = "已复制"; setTimeout(() => { copyButton.textContent = "复制"; }, 1500); }).catch(() => announce("复制失败，请手动选中代码复制。", true)); } const expand = event.target.closest("[data-expand]"); if (expand) { const text = expand.parentElement?.querySelector(".clone-text"); if (text) { const collapsed = text.classList.toggle("collapsed"); expand.textContent = collapsed ? "展开全部" : "收起"; } } });
 $("conversation-inner").addEventListener("toggle", rememberDisclosure, true);
 $("conversation-inner").addEventListener("scroll", rememberDisclosureScroll, true);
@@ -7322,6 +7430,24 @@ $("query").addEventListener("keydown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
+  // Arrow keys and Home/End move through the sidebar's session buttons without
+  // stealing keys from the composer or any other focused surface.
+  // 上下方向键与 Home/End 在侧栏会话按钮间移动，不抢输入框或其他聚焦区域的按键。
+  const sessionList = $("session-list");
+  if (sessionList?.contains(document.activeElement)) {
+    const sessionButtons = [...sessionList.querySelectorAll(".session")];
+    if (sessionButtons.length > 0 && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const current = sessionButtons.indexOf(document.activeElement);
+      const next = event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? sessionButtons.length - 1
+          : Math.min(sessionButtons.length - 1, Math.max(0, current + (event.key === "ArrowDown" ? 1 : -1)));
+      sessionButtons[next]?.focus();
+      return;
+    }
+  }
   if (event.key === "Escape" && voiceInput.state !== "idle") {
     event.preventDefault();
     cancelVoiceInput({ restore: true, announceMessage: true });
@@ -7574,9 +7700,11 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     const tAuto = langPack();
     const budget = data.budget || {};
     const cfg = data.config || {};
-    banner.classList.remove("is-on", "is-warning", "is-tripped");
+    banner.classList.remove("is-on", "is-warning", "is-tripped", "is-compact");
     if (data.enabled) banner.classList.add(budget.warning ? "is-warning" : "is-on");
     else if (budget.tripped) banner.classList.add("is-tripped");
+    const compact = !data.enabled && !budget.tripped && !budget.warning;
+    banner.classList.toggle("is-compact", compact);
 
     $("autonomy-state-pill").textContent = !data.enabled ? (budget.tripped ? tAuto.tripped : tAuto.off) : (budget.warning ? tAuto.warning : tAuto.on);
     $("autonomy-banner-desc").textContent = budget.tripped
@@ -7599,7 +7727,8 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
 
     $("autonomy-details-toggle").textContent = stateAuto.detailsOpen ? tAuto.hideDetails : tAuto.details;
     $("autonomy-details-toggle").setAttribute("aria-expanded", stateAuto.detailsOpen ? "true" : "false");
-    $("autonomy-details-panel").hidden = !stateAuto.detailsOpen;
+    $("autonomy-details-toggle").hidden = compact;
+    $("autonomy-details-panel").hidden = compact || !stateAuto.detailsOpen;
     $("autonomy-reset-window").hidden = data.enabled;
 
     if (document.activeElement !== $("autonomy-input-tokens")) $("autonomy-input-tokens").value = String(cfg.maxTokensPerWindow ?? budget.maxTokens ?? 5000000);

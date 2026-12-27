@@ -52,10 +52,12 @@ button { color: inherit; }
 .session {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: 9px;
   width: 100%;
   min-width: 0;
-  padding: 10px 9px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 10px;
   color: inherit;
@@ -63,7 +65,7 @@ button { color: inherit; }
   background: transparent;
   cursor: pointer;
 }
-.status-dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; }
+.status-dot { width: 8px; height: 8px; margin-top: 0; border-radius: 50%; }
 .session-copy { min-width: 0; }
 .session-title { display: block; overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .session-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -83,7 +85,6 @@ button { color: inherit; }
 .dispatch-source-open { min-width: 0; overflow: hidden; padding: 0; border: 0; color: var(--accent); background: transparent; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .dispatch-source-open:hover { text-decoration: underline; }
 .welcome-routing { margin-top: 8px !important; color: var(--muted); font-size: 12.5px; }
-.session-meta { overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .empty-sessions { padding: 11px 10px; color: var(--muted); font-size: 13px; }
 .sidebar-owner { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 14px 9px 5px; border-top: 1px solid var(--line); }
 .avatar { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 50%; color: #d7e2c4; background: #34413d; font-size: 11px; font-weight: 700; }
@@ -243,7 +244,7 @@ body { background: var(--canvas); color: var(--text); font-family: -apple-system
 .status-dot.completed { background: #36a469; }
 .status-dot.needs-attention { background: #d5535a; }
 .session-title { color: #313845; font-weight: 600; }
-.session-meta, .empty-sessions { color: var(--muted); }
+.empty-sessions { color: var(--muted); }
 .sidebar-owner { border-top-color: var(--line); }
 .avatar { color: #36506b; background: #e6edf5; }
 .owner b { color: #313845; }
@@ -531,13 +532,12 @@ body.sidebar-resizing { cursor: col-resize; user-select: none; }
 /* Compact session navigation: hierarchy comes from type and selection, not empty space. */
 .session-list { gap: 1px; padding: 0; }
 .session-group { margin: 13px 9px 3px; font-size: 9px; letter-spacing: .09em; }
-.session { min-height: 50px; gap: 8px; padding: 7px 9px; border: 0; border-radius: 7px; transition: background .14s ease, color .14s ease; }
+.session { min-height: 34px; gap: 8px; padding: 6px 10px; border: 0; border-radius: 7px; transition: background .14s ease, color .14s ease; }
 .session-item .session { padding-right: 35px; }
 .session:hover { background: #f2f5fa; }
 .session[aria-current="true"] { border: 0; box-shadow: inset 2px 0 0 #4b74ed; background: #eaf0ff; }
-.status-dot { width: 7px; height: 7px; margin-top: 4px; }
+.status-dot { width: 7px; height: 7px; margin-top: 0; }
 .session-title { font-size: 12px; font-weight: 600; line-height: 1.28; }
-.session-meta { margin-top: 1px; font-size: 11px; line-height: 1.25; }
 .session-delete { right: 4px; width: 23px; height: 23px; border-radius: 6px; }
 @keyframes startup-in { from { opacity: 0; transform: translateY(9px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes mark-breathe { 50% { transform: translateY(-2px); box-shadow: 0 13px 27px rgba(52, 104, 246, .29); } }

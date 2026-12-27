@@ -456,7 +456,7 @@ test("a conversation renders each turn as a right-hand request and a left-hand a
   // the reading column.
   // 回合显示结果与打开审计的入口；过程——模型、提示词快照的工具表、每次调用的输入、
   // 工具调用数与派发任务——只在审计页，不得回到阅读栏。
-  assert.match(html, /结果/);
+  assert.doesNotMatch(html, /class="log-step-label">结果/);
   assert.match(html, /查看审计/);
   assert.doesNotMatch(html, /依据/);
   assert.doesNotMatch(html, /工具调用 1 次/);
@@ -582,14 +582,14 @@ test("a conversation renders each turn as a right-hand request and a left-hand a
   });
   assert.match(running, /data-open-turn-audit="t5"/);
 
-  // Legacy history never entered the journal: it keeps the 结果 shape and says
+  // Legacy history never entered the journal: it keeps the answer shape and says
   // so instead of offering an audit page that cannot exist.
-  // 旧历史从未进入 Journal：它沿用"结果"结构并如实说明，而不是提供一个不可能存在的审计页。
+  // 旧历史从未进入 Journal：它沿用回答结构并如实说明，而不是提供一个不可能存在的审计页。
   const history = markup({
     id: "chat", kind: "conversation", messages: [],
     turns: [{ id: "h1", kind: "history", input: "旧请求", status: "info", startedAt: "2026-11-18T10:04:00.000Z", reply: "旧回答。" }],
   });
-  assert.match(history, /log-step-label">结果/);
+  assert.doesNotMatch(history, /log-step-label/);
   assert.match(history, /旧回答。/);
   assert.doesNotMatch(history, /旧记录没有保存过程。/)
   assert.doesNotMatch(history, /data-open-turn-audit/);
@@ -664,15 +664,16 @@ test("the transcript separates a turn, a task update, a child run and a record b
   assert.doesNotMatch(html, /派生任务 1 个/);
   assert.match(html, /查看审计/);
   // The level grammar must live in the final CSS layer: ruled turns, a ruled
-  // note and top-rule records. The turn's identity strip pins only within its
-  // own section, and records flatten only after the turn log — a task record
-  // keeps its card grouping.
-  // 层级语法必须落在最终 CSS 层：分隔的回合、带竖线的页边注与顶线记录。回合的身份条只在
-  // 自身章节内吸附；记录只在回合日志之后变平——任务记录保留卡片分组。
+  // note and top-rule records. The turn's identity strip stays in the reading
+  // flow, and records flatten only after the turn log — a task record keeps its
+  // card grouping.
+  // 层级语法必须落在最终 CSS 层：分隔的回合、带竖线的页边注与顶线记录。回合的身份条留在
+  // 阅读流里；记录只在回合日志之后变平——任务记录保留卡片分组。
   assert.match(css, /\.log-entry\s*\{[^}]*border-top:\s*1px solid var\(--line\)/);
   assert.match(css, /\.log-entry--work\s*\{[^}]*border-left:\s*2px solid/);
   assert.match(css, /\.turn-log\s*~\s*\.activity-card\s*\{[^}]*border-top:\s*1px solid/);
-  assert.match(css, /\.log-entry-head\s*\{[^}]*position:\s*sticky/);
+  assert.match(css, /\.log-entry-head\s*\{[^}]*position:\s*static/);
+  assert.doesNotMatch(css, /\.log-entry-head\s*\{[^}]*position:\s*sticky/);
   assert.match(css, /\.log-entry:not\(\.log-entry--work\):has\(\+ \.log-entry--work\)/);
   // The answer is the section: with only 结果 left, the 52 px label gutter would
   // indent every reply and name the obvious. The final layer collapses it to one

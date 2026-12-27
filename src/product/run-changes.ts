@@ -2,7 +2,7 @@ import { resolveClonePaths } from "../config/clone-home.ts";
 import type { JournalEvent, Run } from "../core/contracts.ts";
 import type { JournalStore } from "../core/journal.ts";
 import { labelRun } from "../audit/audit-service.ts";
-import { fileDelta, inverseContents, type FileContents } from "../core/file-delta.ts";
+import { fileDelta, fileDeltaStats, inverseContents, type FileContents, type FileDeltaStats } from "../core/file-delta.ts";
 import { ChangeConflict, diskVersion, FileHistory, type FileRecord, type FileVersion } from "../core/file-history.ts";
 import { writeScopeLock, writeScopeLockFile } from "../core/write-scope-lock.ts";
 
@@ -176,20 +176,143 @@ export async function recordedRunDiff(dataDirectory: string, runId: string, even
   }
 }
 
-export function changeCards(dataDirectory: string, runs: Run[], titleFor: (run: Run) => string) {
+export interface ChangeCardFile {
+  id: number;
+  path: string;
+  additions: number;
+  deletions: number;
+  status: "A" | "M";
+  state: "applied" | "undone" | "pending" | "untracked";
+  binary?: true;
+  truncated?: true;
+}
+
+export interface ChangeCardTotals {
+  additions: number;
+  deletions: number;
+}
+
+export interface ChangeCard {
+  runId: string;
+  title: string;
+  status: Run["status"];
+  revision: number;
+  total: number;
+  paths: string[];
+  pending: boolean;
+  undone: number;
+  files: ChangeCardFile[];
+  totals: ChangeCardTotals;
+}
+
+const CARD_STATS_CACHE_LIMIT = 64;
+const CARD_STATS_MAX_FILES = 50;
+const CARD_STATS_MAX_BYTES = 4 * 1024 * 1024;
+
+interface CardStats {
+  files: ChangeCardFile[];
+  totals: ChangeCardTotals;
+}
+
+// Module-level cache so repeated refreshes of an unchanged run reuse its per-file stats;
+// a new record changes the revision and invalidates the entry naturally.
+// 模块级缓存：未变化的运行在重复刷新时复用逐文件统计；新增记录会改变 revision，使缓存自然失效。
+const cardStatsCache = new Map<string, CardStats>();
+
+function cardStatsKey(dataDirectory: string, runId: string, revision: number): string {
+  return `${dataDirectory}:${runId}:${revision}`;
+}
+
+function readCachedCardStats(key: string): CardStats | undefined {
+  const cached = cardStatsCache.get(key);
+  if (!cached) return undefined;
+  cardStatsCache.delete(key);
+  cardStatsCache.set(key, cached);
+  return cached;
+}
+
+function writeCachedCardStats(key: string, stats: CardStats): CardStats {
+  cardStatsCache.delete(key);
+  cardStatsCache.set(key, stats);
+  while (cardStatsCache.size > CARD_STATS_CACHE_LIMIT) {
+    const oldest = cardStatsCache.keys().next().value;
+    if (oldest === undefined) break;
+    cardStatsCache.delete(oldest);
+  }
+  return stats;
+}
+
+function buildCardStats(history: FileHistory, files: FileGroup[]): CardStats {
+  const entries: ChangeCardFile[] = [];
+  let additions = 0;
+  let deletions = 0;
+  let computed = 0;
+  let byteBudget = CARD_STATS_MAX_BYTES;
+  for (const file of files) {
+    const state = stateOf(file);
+    const base = {
+      id: file.first.id,
+      path: file.first.displayPath,
+      status: file.first.beforeHash === null ? "A" as const : "M" as const,
+      state,
+    };
+    if (state === "untracked") {
+      entries.push({ ...base, additions: 0, deletions: 0 });
+      continue;
+    }
+    if (computed >= CARD_STATS_MAX_FILES || byteBudget <= 0) {
+      entries.push({ ...base, additions: 0, deletions: 0, truncated: true });
+      continue;
+    }
+    computed++;
+    let stats: FileDeltaStats;
+    try {
+      const before = history.contents(file.first.beforeHash);
+      const after = history.contents(file.targetHash);
+      const bytes = (before?.length ?? 0) + (after?.length ?? 0);
+      if (bytes > byteBudget) {
+        byteBudget = 0;
+        stats = { truncated: true, additions: 0, deletions: 0 };
+      } else {
+        byteBudget -= bytes;
+        stats = fileDeltaStats(before, after);
+      }
+    } catch {
+      // Unreadable snapshots degrade to a truncated row instead of failing the whole card.
+      // 快照不可读时降级为截断行，而不是让整张卡片失败。
+      stats = { truncated: true, additions: 0, deletions: 0 };
+    }
+    additions += stats.additions;
+    deletions += stats.deletions;
+    entries.push({
+      ...base,
+      additions: stats.additions,
+      deletions: stats.deletions,
+      ...(stats.binary ? { binary: true as const } : {}),
+      ...(stats.truncated ? { truncated: true as const } : {}),
+    });
+  }
+  return { files: entries, totals: { additions, deletions } };
+}
+
+export function changeCards(dataDirectory: string, runs: Run[], titleFor: (run: Run) => string): ChangeCard[] | undefined {
   if (!runs.length || !FileHistory.exists(dataDirectory)) return undefined;
   const history = new FileHistory(dataDirectory, true);
   try {
-    const cards = [];
+    const cards: ChangeCard[] = [];
     for (const run of runs.toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, 20)) {
       const records = history.records(run.id);
       const files = groupChanges(records);
       if (!files.length) continue;
+      const revision = records.at(-1)!.id;
+      const key = cardStatsKey(dataDirectory, run.id, revision);
+      const stats = readCachedCardStats(key) ?? writeCachedCardStats(key, buildCardStats(history, files));
       cards.push({
-        runId: run.id, title: titleFor(run).slice(0, 90), status: run.status, revision: records.at(-1)!.id,
+        runId: run.id, title: titleFor(run).slice(0, 90), status: run.status, revision,
         total: files.length, paths: files.slice(0, 3).map(file => file.first.displayPath),
         pending: files.some(file => file.last.status === "pending"),
         undone: files.filter(file => stateOf(file) === "undone").length,
+        files: stats.files, totals: stats.totals,
       });
       if (cards.length === 3) break;
     }
