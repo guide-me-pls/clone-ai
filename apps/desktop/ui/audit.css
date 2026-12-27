@@ -129,7 +129,9 @@
 .au-row-action:hover { border-color: var(--line-strong, #ccd4df); }
 .au-row-action-bad { color: var(--au-bad, #c23f45); border-color: color-mix(in srgb, var(--au-bad) 32%, var(--line)); }
 .au-row-action-bad:hover { background: color-mix(in srgb, var(--au-bad) 8%, transparent); }
-.au-row-main { display: grid; gap: 3px; } .au-why { color: var(--au-bad); font-size: 11.5px; line-height: 1.4; }
+.au-row-main { display: grid; gap: 3px; min-width: 0; }
+.au-row-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-why { color: var(--qw-text-tertiary, var(--muted, #8791a1)); font-size: 11.5px; line-height: 1.4; }
 .au-row-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .au-row-meta small { color: var(--muted, #8791a1); font-size: 11px; }
 .au-detail { padding: 14px 16px; border: 1px solid var(--line, #e3e7ee); border-radius: 12px; background: var(--surface, #fff); max-height: 70vh; overflow: auto; position: sticky; top: 0; }
 .au-detail-head { display: flex; align-items: flex-start; gap: 8px; } .au-detail-head > div { flex: 1; min-width: 0; } .au-detail-head h4 { margin: 0; font-size: 15px; } .au-detail-head small { color: var(--muted, #8791a1); font-size: 11px; word-break: break-all; }
@@ -153,6 +155,10 @@
 .au-digest code { word-break: break-all; }
 .au-raw { max-height: 320px !important; }
 .au-queue { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line, #eef1f5); } .au-queue small { display: block; color: var(--muted, #8791a1); }
+.au-queue > div:first-child { flex: 1 1 auto; min-width: 0; }
+.au-queue .au-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+.au-queue .au-btn { padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+.au-queue b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* The pre-existing flat session list is superseded by this view. 原有的扁平会话列表已被本视图取代。 */
 #audit-session-list[hidden] { display: none !important; }
