@@ -263,6 +263,9 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
         voice.onEvent = { [weak self] event in
             self?.publishVoiceEvent(event)
         }
+        voice.refine = { [weak self] raw, preview, locale, completion in
+            self?.refineVoiceTranscript(raw: raw, preview: preview, locale: locale, completion: completion)
+        }
         voiceInput = voice
         // Publishing the clipboard's file paths on every activation is what
         // lets the page intercept a file paste synchronously; the page also
@@ -646,6 +649,49 @@ final class CloneAIDesktop: NSObject, NSApplicationDelegate, WKNavigationDelegat
               let data = try? JSONSerialization.data(withJSONObject: event),
               let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.CloneNative?.onVoiceEvent?.(\(json));")
+    }
+
+    /**
+     * Ask the local companion server to clean up one voice transcript with the
+     * configured model. The bearer comes from the same clone home the daemon
+     * writes; any failure calls completion(nil) so the raw transcript is sent.
+     * 请本地 Companion Server 用已配置的模型校对一段语音转写。令牌取自 Daemon 写入的
+     * 同一个 clone home；任何失败都以 completion(nil) 结束，回退到原始转写。
+     */
+    private func refineVoiceTranscript(
+        raw: String,
+        preview: String,
+        locale: String,
+        completion: @escaping (String?) -> Void
+    ) {
+        guard let base = localURL else { completion(nil); return }
+        let tokenFile = cloneHomeDirectory.appendingPathComponent("companion.token")
+        let token = ((try? String(contentsOf: tokenFile, encoding: .utf8)) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = URLRequest(url: base.appendingPathComponent("api/voice/refine"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 6
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+        }
+        let payload: [String: Any] = ["text": raw, "preview": preview, "locale": locale]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            completion(nil)
+            return
+        }
+        request.httpBody = body
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            guard let data,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let text = parsed["text"] as? String else {
+                completion(nil)
+                return
+            }
+            completion(text)
+        }.resume()
     }
 
     /**
