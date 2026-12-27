@@ -1228,16 +1228,25 @@ function initTheme() {
 }
 
 /**
- * Modal focus isolation. The app shell becomes inert while a dialog owns the
- * interaction; the dialog restores the previous focus when it closes.
- * 模态焦点隔离。对话框拥有交互时应用外壳变为 inert；关闭后恢复之前焦点。
+ * Modal focus isolation. Blocking dialogs — confirm, command palette, workbench
+ * — inert the whole app shell; full-page modals — settings, schedules — cover
+ * only the workspace and the right-side workbench, so the sidebar stays
+ * interactive and those covered regions become inert instead.
+ * 模态焦点隔离。阻塞式对话框（确认、命令面板、工作台）使整个应用外壳 inert；
+ * 整页模态框（设置、定时）只覆盖工作区与右侧工作台，因此侧栏保持可交互，
+ * 被覆盖的区域改为 inert。
  */
 function setModalInert(active) {
+  const isOpen = (id) => $(id)?.getAttribute("aria-hidden") === "false";
+  const blocking = active || ["confirm-modal", "command-palette", "workbench-modal"].some(isOpen);
+  const page = ["settings-modal", "schedule-modal"].some(isOpen);
   const shell = document.querySelector(".app-shell");
-  const anyOpen = active || ["settings-modal", "schedule-modal", "confirm-modal", "command-palette", "workbench-modal"]
-    .some((id) => $(id)?.getAttribute("aria-hidden") === "false");
-  if (shell instanceof HTMLElement) shell.inert = anyOpen;
-  document.body.classList.toggle("modal-open", anyOpen);
+  if (shell instanceof HTMLElement) shell.inert = blocking;
+  for (const selector of [".workspace", ".workbench"]) {
+    const region = document.querySelector(selector);
+    if (region instanceof HTMLElement) region.inert = blocking || page;
+  }
+  document.body.classList.toggle("modal-open", blocking || page);
 }
 
 function focusableElements(root) {
@@ -6406,6 +6415,10 @@ async function reviewResult(id, decision) { const message = decision === "accept
 function resizeComposer() { const input = $("query"); input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 132)}px`; }
 function renderScheduleOptions() { const kind = $("schedule-kind").value; const options = $("schedule-options"); $("schedule-time").hidden = kind === "interval"; $("schedule-time").required = kind !== "interval"; if (kind === "interval") { options.innerHTML = `<label>每隔</label><input id="schedule-interval-value" type="number" min="1" max="10080" value="30" aria-label="间隔时长"/><select id="schedule-interval-unit" aria-label="间隔单位"><option value="1">分钟</option><option value="60">小时</option></select><span class="schedule-cron-help">按固定间隔触发，例如每隔 5 分钟；首次触发要等一个间隔，客户端关闭期间错过的不会补跑。</span>`; return; } if (kind === "weekly") { options.innerHTML = `<label>在这些日子执行：</label>${["日", "一", "二", "三", "四", "五", "六"].map((day, index) => `<label><input type="checkbox" name="schedule-weekday" value="${index}" ${index === 1 ? "checked" : ""}/>周${day}</label>`).join("")}`; return; } if (kind === "monthly") { options.innerHTML = `<label>每月 <input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } if (kind === "yearly") { options.innerHTML = `<label>每年 <select id="schedule-month">${Array.from({ length: 12 }, (_, index) => `<option value="${index + 1}">${index + 1} 月</option>`).join("")}</select><input id="schedule-day" type="number" min="1" max="31" value="1"/> 日</label>`; return; } options.innerHTML = `<span class="schedule-cron-help">每天在所选时间触发；如果客户端稍后启动，当天会补触发一次。</span>`; }
 function openSchedules() {
+  // Opening schedules from inside settings switches pages instead of stacking
+  // two full-page modals; close settings before claiming the return focus.
+  // 从设置页打开定时任务时切换页面而不是叠两层整页模态框；先关闭设置再记录返回焦点。
+  if ($("settings-modal")?.getAttribute("aria-hidden") === "false") closeSettings();
   const previous = document.activeElement;
   if (previous instanceof HTMLElement) state.schedulesReturnFocus = previous;
   notifyDesktopNavigation("schedules");
@@ -7525,7 +7538,7 @@ $("sidebar-resizer").addEventListener("pointerup", (event) => { sidebarResizeAct
 $("sidebar-resizer").addEventListener("keydown", (event) => { if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return; event.preventDefault(); const current = Number($("sidebar-resizer").getAttribute("aria-valuenow")); applySidebarWidth(current + (event.key === "ArrowRight" ? 16 : -16)); });
 window.addEventListener("resize", () => applySidebarWidth(Number($("sidebar-resizer").getAttribute("aria-valuenow")), false));
 restoreSidebarWidth();
-$("workbench-open").addEventListener("click", () => openWorkbench("deliverables"));
+$("workbench-open").addEventListener("click", () => { closeSettings(); closeSchedules(); openWorkbench("deliverables"); });
 $("workbench-close").addEventListener("click", closeWorkbench);
 $("workbench-refresh").addEventListener("click", () => void loadWorkbench());
 $("workbench-search").addEventListener("input", (event) => {
