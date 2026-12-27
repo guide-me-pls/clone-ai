@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import { RunQueueConsumer } from "../src/application/run-queue.ts";
@@ -198,7 +199,18 @@ test("a consumer cancels its worker when lease renewal fails", { timeout: 10_000
     async *execute(): AsyncIterable<ExecutionEvent> { yield { type: "session_started", sessionId: "session-1" }; started(); await wait; yield { type: "completed", summary: "done" }; },
     async cancel() { cancelled = true; release(); },
   };
+  // Renewal fails and the claim is gone (another consumer took it): the
+  // worker must be cancelled. A failed renewal alone is retried by
+  // re-claiming under the same owner, so the re-claim is refused here too.
+  // 续期失败且领取已丢失（被别的消费者拿走）：必须取消 Worker。仅续期失败会以同一所有者
+  // 重新领取，因此这里让重新领取也失败。
   journal.renewClaim = async () => false;
+  const originalClaimRun = journal.claimRun.bind(journal);
+  let claimCalls = 0;
+  journal.claimRun = async (input) => {
+    claimCalls += 1;
+    return claimCalls === 1 ? originalClaimRun(input) : undefined;
+  };
   const consumer = new RunQueueConsumer({ runtime, journal, leaseMs: 3_000, registry: async () => new StaticAgentRegistry([worker]) });
   await consumer.tick();
   await entered;
@@ -207,6 +219,84 @@ test("a consumer cancels its worker when lease renewal fails", { timeout: 10_000
   await consumer.stop();
   assert.equal(cancelled, true);
   assert.equal((await journal.list()).some((event) => event.type === "verification.completed"), false);
+});
+
+test("a lapsed lease is reclaimed by the same owner instead of cancelling the worker", { timeout: 10_000 }, async (t) => {
+  // The machine sleeps past the lease: renewClaim reports the lapse, but
+  // nobody else took the claim, so re-claiming under the same owner keeps the
+  // worker alive instead of cancelling it.
+  // 机器休眠超过租约：renewClaim 报告失效，但没有别人拿走领取，同一所有者重新领取即可让
+  // Worker 继续，而不是取消它。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-lease-reclaim-"));
+  const journal = new SqliteJournalStore(join(directory, "journal.sqlite3"));
+  t.after(async () => { journal.close(); await rm(directory, { recursive: true, force: true }); });
+  const runtime = new CloneRuntime({ journal, policy: new DefaultPolicyEngine(), verifier: new EvidenceVerifier(), memory: new MemoryPipeline(journal) });
+  const { run } = await runtime.acceptTrigger({ kind: "manual", summary: "test lease reclaim", payload: {} });
+  await runtime.attachPlan(run.id, {
+    summary: "test",
+    steps: [{ id: "s", title: "work", instructions: "work", risk: "read_only", acceptanceCriteria: ["result"], agentId: "worker", requiredCapabilities: ["review"] }],
+  });
+  let cancelled = false;
+  let release!: () => void;
+  let started!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const entered = new Promise<void>((resolve) => { started = resolve; });
+  const worker: RuntimeAdapter = {
+    id: "worker", providerId: "fake",
+    async capabilities(): Promise<RuntimeCapabilities> { return { resume: false, cancellation: true, approvalCallback: false, parallelAssignments: true, work: ["review"], evidenceKinds: ["observation"] }; },
+    async *execute(): AsyncIterable<ExecutionEvent> { yield { type: "session_started", sessionId: "session-1" }; started(); await wait; yield { type: "evidence", evidence: { kind: "observation", summary: "done" } }; yield { type: "completed", summary: "done" }; },
+    async cancel() { cancelled = true; release(); },
+  };
+  journal.renewClaim = async () => false;
+  const consumer = new RunQueueConsumer({ runtime, journal, leaseMs: 3_000, registry: async () => new StaticAgentRegistry([worker]) });
+  await consumer.tick();
+  await entered;
+  // One renewal interval passes; the re-claim keeps the worker running.
+  // 经过一个续期间隔；重新领取让 Worker 继续运行。
+  await new Promise((resolve) => setTimeout(resolve, 1_400));
+  assert.equal(cancelled, false);
+  release();
+  await consumer.stop();
+  assert.equal(runtime.getRun(run.id).status, "completed");
+});
+
+test("orphan recovery leaves a run this process is still executing alone even after its lease lapsed", { timeout: 10_000 }, async (t) => {
+  // The doc_translate replay's change-docs run was failed by orphan recovery
+  // after the Mac slept for 26 minutes: the lease lapsed while the executor
+  // was still alive in this process.
+  // doc_translate 回放的 change-docs 运行在 Mac 休眠 26 分钟后被孤儿恢复判失败：
+  // 租约失效时执行者仍在本进程里活着。
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-sleep-recovery-"));
+  const journal = new SqliteJournalStore(join(directory, "journal.sqlite3"));
+  t.after(async () => { journal.close(); await rm(directory, { recursive: true, force: true }); });
+  const runtime = new CloneRuntime({ journal, policy: new DefaultPolicyEngine(), verifier: new EvidenceVerifier(), memory: new MemoryPipeline(journal) });
+  const { run } = await runtime.acceptTrigger({ kind: "manual", summary: "sleeping executor", payload: {} });
+  await runtime.attachPlan(run.id, {
+    summary: "test",
+    steps: [{ id: "s", title: "work", instructions: "work", risk: "read_only", acceptanceCriteria: ["result"], agentId: "worker", requiredCapabilities: ["review"] }],
+  });
+  await journal.claimRun({ runId: run.id, ownerId: "sleepy-executor", leaseMs: 60_000 });
+  let release!: () => void;
+  let started!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const entered = new Promise<void>((resolve) => { started = resolve; });
+  const worker: RuntimeAdapter = {
+    id: "worker", providerId: "fake",
+    async capabilities(): Promise<RuntimeCapabilities> { return { resume: false, cancellation: true, approvalCallback: false, parallelAssignments: true, work: ["review"], evidenceKinds: ["observation"] }; },
+    async *execute(): AsyncIterable<ExecutionEvent> { yield { type: "session_started", sessionId: "session-1" }; started(); await wait; yield { type: "completed", summary: "done" }; },
+  };
+  const execution = runtime.execute(run.id, new StaticAgentRegistry([worker]), { ownerId: "sleepy-executor" }).catch(() => undefined);
+  await entered;
+  // The machine sleeps past the lease: the claim in the journal is expired.
+  // 机器休眠超过租约：journal 里的领取已经过期。
+  const raw = new DatabaseSync(join(directory, "journal.sqlite3"));
+  raw.prepare("UPDATE run_claims SET lease_until = ? WHERE run_id = ?").run(new Date(Date.now() - 60_000).toISOString(), run.id);
+  raw.close();
+  const queueRuntime = new CloneRuntime({ journal, policy: new DefaultPolicyEngine(), verifier: new EvidenceVerifier(), memory: new MemoryPipeline(journal) });
+  assert.deepEqual(await queueRuntime.recoverOrphanedRuns(), [], "a run executing in this process is not orphaned");
+  assert.equal(queueRuntime.getRun(run.id).status, "running");
+  release();
+  await execution;
 });
 
 test("orphan recovery cannot overwrite a run claimed by another executor", async (t) => {

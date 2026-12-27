@@ -194,7 +194,20 @@ export class RunQueueConsumer {
       if (journal?.claimRun === undefined) return;
       if (journal.renewClaim === undefined) { controller.abort(); return; }
       void journal.renewClaim({ runId, ownerId: this.#ownerId, leaseMs: this.#leaseMs })
-        .then((renewed) => { if (!renewed) controller.abort(); }, () => controller.abort());
+        .then(async (renewed) => {
+          if (renewed) return;
+          // A lease can lapse while the machine sleeps; re-claiming under the
+          // same owner is safe when nobody else took it and the run is still
+          // running (a cancelled run must stay cancelled).
+          // 机器休眠时租约可能失效；若无人拿走且 Run 仍在运行，同一所有者重新领取是安全的
+          // （已取消的 Run 必须保持取消）。
+          await this.#options.runtime.refresh().catch(() => undefined);
+          const status = this.#options.runtime.getRun(runId).status;
+          if (status !== "running" && status !== "verifying") { controller.abort(); return; }
+          const reclaimed = journal.claimRun === undefined ? undefined : await journal.claimRun({ runId, ownerId: this.#ownerId, leaseMs: this.#leaseMs });
+          if (reclaimed === undefined) controller.abort();
+        }, () => controller.abort())
+        .catch(() => controller.abort());
     }, Math.max(250, Math.min(5_000, Math.floor(this.#leaseMs / 3))));
     renew.unref();
     try {

@@ -64,79 +64,122 @@ export class OpenAiCompatibleClient implements AgentModel {
 
   async complete(input: AgentModelRequest): Promise<AgentModelResponse> {
     if (input.signal.aborted) throw new Error("Native worker was cancelled.");
-    const timeout = AbortSignal.timeout(this.#options.timeoutMs ?? 120_000);
-    const signal = AbortSignal.any([input.signal, timeout]);
-    const response = await this.#fetch(`${this.#options.baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(this.#options.apiKey === undefined ? {} : { authorization: `Bearer ${this.#options.apiKey}` }),
-      },
-      body: JSON.stringify({
-        model: this.#options.model,
-        messages: toChatMessages(input.messages),
-        ...(input.tools.length === 0
-          ? {}
-          : {
-            tools: input.tools.map((tool) => ({
-              type: "function" as const,
-              function: {
-                // Providers reject names outside [a-zA-Z0-9_-]; the call is
-                // mapped back below before the loop resolves the tool.
-                // Provider 拒绝 [a-zA-Z0-9_-] 之外的名字；循环解析工具前会映射回来。
-                name: toProviderToolName(tool.name),
-                description: tool.description,
-                parameters: tool.parameters ?? { type: "object", properties: {}, additionalProperties: true },
-              },
-            })),
-          }),
-        ...(this.#options.maxTokens === undefined ? {} : { max_tokens: this.#options.maxTokens }),
-        ...(() => {
-          const effort = this.#options.effortResolver?.() ?? this.#options.reasoningEffort;
-          return effort === undefined ? {} : { reasoning_effort: effort };
-        })(),
-        stream: false,
-      }),
-      signal,
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw Object.assign(
-        new Error(`The provider answered ${response.status}: ${detail.slice(0, 300)}`),
-        { status: response.status },
-      );
+    const timeout = sleepAwareTimeout(this.#options.timeoutMs ?? 120_000);
+    const signal = AbortSignal.any([input.signal, timeout.signal]);
+    try {
+      const response = await this.#fetch(`${this.#options.baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(this.#options.apiKey === undefined ? {} : { authorization: `Bearer ${this.#options.apiKey}` }),
+        },
+        body: JSON.stringify({
+          model: this.#options.model,
+          messages: toChatMessages(input.messages),
+          ...(input.tools.length === 0
+            ? {}
+            : {
+              tools: input.tools.map((tool) => ({
+                type: "function" as const,
+                function: {
+                  // Providers reject names outside [a-zA-Z0-9_-]; the call is
+                  // mapped back below before the loop resolves the tool.
+                  // Provider 拒绝 [a-zA-Z0-9_-] 之外的名字；循环解析工具前会映射回来。
+                  name: toProviderToolName(tool.name),
+                  description: tool.description,
+                  parameters: tool.parameters ?? { type: "object", properties: {}, additionalProperties: true },
+                },
+              })),
+            }),
+          ...(this.#options.maxTokens === undefined ? {} : { max_tokens: this.#options.maxTokens }),
+          ...(() => {
+            const effort = this.#options.effortResolver?.() ?? this.#options.reasoningEffort;
+            return effort === undefined ? {} : { reasoning_effort: effort };
+          })(),
+          stream: false,
+        }),
+        signal,
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw Object.assign(
+          new Error(`The provider answered ${response.status}: ${detail.slice(0, 300)}`),
+          { status: response.status },
+        );
+      }
+      const body = await response.json() as {
+        choices?: Array<{
+          message?: {
+            content?: string | null;
+            reasoning_content?: unknown;
+            tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+          };
+          finish_reason?: string | null;
+        }>;
+        usage?: unknown;
+      };
+      const message = body.choices?.[0]?.message;
+      const finishReason = typeof body.choices?.[0]?.finish_reason === "string" ? body.choices[0].finish_reason : undefined;
+      if (message === undefined) throw new Error("The provider returned no message.");
+      const content = message.content ?? null;
+      if (typeof content === "string" && content.length > 0) input.onDelta?.(content);
+      const byProviderName = new Map(input.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
+      const toolCalls = (message.tool_calls ?? []).map((call, index) => ({
+        id: typeof call.id === "string" && call.id.length > 0 ? call.id : `call-${index + 1}`,
+        name: byProviderName.get(call.function?.name ?? "") ?? call.function?.name ?? "",
+        arguments: call.function?.arguments ?? "{}",
+      }));
+      const usage = parseUsage(body.usage);
+      return {
+        content,
+        toolCalls,
+        ...(typeof message.reasoning_content === "string" ? { reasoningContent: message.reasoning_content } : {}),
+        ...(finishReason === undefined ? {} : { finishReason }),
+        ...(usage === undefined ? {} : { usage }),
+      };
+    } finally {
+      timeout.dispose();
     }
-    const body = await response.json() as {
-      choices?: Array<{
-        message?: {
-          content?: string | null;
-          reasoning_content?: unknown;
-          tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
-        };
-        finish_reason?: string | null;
-      }>;
-      usage?: unknown;
-    };
-    const message = body.choices?.[0]?.message;
-    const finishReason = typeof body.choices?.[0]?.finish_reason === "string" ? body.choices[0].finish_reason : undefined;
-    if (message === undefined) throw new Error("The provider returned no message.");
-    const content = message.content ?? null;
-    if (typeof content === "string" && content.length > 0) input.onDelta?.(content);
-    const byProviderName = new Map(input.tools.map((tool) => [toProviderToolName(tool.name), tool.name]));
-    const toolCalls = (message.tool_calls ?? []).map((call, index) => ({
-      id: typeof call.id === "string" && call.id.length > 0 ? call.id : `call-${index + 1}`,
-      name: byProviderName.get(call.function?.name ?? "") ?? call.function?.name ?? "",
-      arguments: call.function?.arguments ?? "{}",
-    }));
-    const usage = parseUsage(body.usage);
-    return {
-      content,
-      toolCalls,
-      ...(typeof message.reasoning_content === "string" ? { reasoningContent: message.reasoning_content } : {}),
-      ...(finishReason === undefined ? {} : { finishReason }),
-      ...(usage === undefined ? {} : { usage }),
-    };
   }
+}
+
+/**
+ * A request timeout that does not fire across a machine sleep.
+ *
+ * `AbortSignal.timeout(ms)` counts wall-clock time, so a request that was in
+ * flight when the laptop closed its lid aborts on wake even though the
+ * provider never had a chance to answer. This timer checks how much real time
+ * passed when it fires: a gap far larger than the timeout means the machine
+ * slept, so it starts another full interval instead of aborting. A genuinely
+ * slow request fires at about `ms` and is aborted as before.
+ * 不会被机器休眠触发的请求超时。
+ *
+ * `AbortSignal.timeout(ms)` 按墙钟计时，因此合盖时仍在进行的请求会在唤醒时被中止，尽管
+ * Provider 根本没有机会回答。这个定时器触发时检查实际经过的时间：远大于超时的间隔意味着
+ * 机器休眠过，于是重新开始一个完整间隔而不是中止。真正缓慢的请求会在约 `ms` 时触发并照旧中止。
+ */
+function sleepAwareTimeout(ms: number): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const slackMs = Math.max(60_000, Math.floor(ms / 2));
+  let timer: NodeJS.Timeout | undefined;
+  const arm = (): void => {
+    const armedAt = Date.now();
+    timer = setTimeout(() => {
+      if (Date.now() - armedAt > ms + slackMs) {
+        arm();
+        return;
+      }
+      controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    }, ms);
+    timer.unref?.();
+  };
+  arm();
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
 }
 
 /** Convert provider-neutral messages into the OpenAI chat shape. 把 Provider 无关的消息转成 OpenAI chat 形状。 */

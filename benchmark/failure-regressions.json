@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "failures": [
+    {
+      "failureId": "560e7a43",
+      "signature": "Required input missing: vendor/three.module.js",
+      "source": "benchmark/gate/cassettes/560e7a43-prose-path-is-not-a-required-input.json (incident 2026-11-18)",
+      "regression": "benchmark/gate/cassettes/560e7a43-prose-path-is-not-a-required-input.json",
+      "status": "linked",
+      "createdAt": "2026-11-18T00:00:00.000Z"
+    },
+    {
+      "failureId": "fa36a720",
+      "signature": "\"/Users/user/.clone\" was promised but does not exist on disk; \"AI/.clone\" was promised but does not exist on disk",
+      "source": "benchmark/gate/cassettes/fa36a720-directory-paths-are-not-file-promises.json (incident 2026-11-19)",
+      "regression": "benchmark/gate/cassettes/fa36a720-directory-paths-are-not-file-promises.json",
+      "status": "linked",
+      "createdAt": "2026-11-19T00:00:00.000Z"
+    },
+    {
+      "failureId": "1f1c4fbd",
+      "signature": "test command is not independently authorized for execution",
+      "source": "doctranslate attempt-6 journal run 1f1c4fbd (verification.completed 2026-12-26T01:59:36.515Z, waiting_review)",
+      "regression": "test/verification-optional-test.test.ts",
+      "status": "linked",
+      "createdAt": "2026-12-26T01:59:36.515Z"
+    },
+    {
+      "failureId": "8a5946e1",
+      "signature": "\"threading.Lock\" was promised but does not exist on disk",
+      "source": "doctranslate attempt-6 journal run 8a5946e1 (verification.completed 2026-12-26T04:33:06.796Z)",
+      "regression": "test/verification-existence-question.test.ts",
+      "status": "linked",
+      "createdAt": "2026-12-26T04:33:06.796Z"
+    },
+    {
+      "failureId": "a802f1cf",
+      "signature": "The agent called read_file 5 times with the same result in this turn; the turn was stopped because it was making no progress.",
+      "source": "doctranslate attempt-6 journal run a802f1cf (execution.failed 2026-12-26T05:20:22.823Z, category no_progress)",
+      "regression": null,
+      "status": "open",
+      "createdAt": "2026-12-26T05:20:22.823Z"
+    },
+    {
+      "failureId": "1d7dba72",
+      "signature": "\".limit/.offset\" was promised but does not exist on disk",
+      "source": "doctranslate attempt-6 journal run 1d7dba72 (verification.completed 2026-12-26T11:12:37.719Z)",
+      "regression": "test/verification-existence-question.test.ts",
+      "status": "linked",
+      "createdAt": "2026-12-26T11:12:37.719Z"
+    },
+    {
+      "failureId": "8a39e433",
+      "signature": "a test step needs test evidence with a locator",
+      "source": "doctranslate attempt-6 journal run 8a39e433 (verification.completed 2026-12-26T11:29:20.130Z)",
+      "regression": "test/verification-optional-test.test.ts",
+      "status": "linked",
+      "createdAt": "2026-12-26T11:29:20.130Z"
+    }
+  ]
+}

@@ -61,11 +61,13 @@ import { appendMainAgentTurnRecord } from "../../src/main-agent/turn-audit.ts";
 import { createConfiguredAgentRegistry } from "../../src/workers/configured-worker-registry.ts";
 import { compareRecords, formatComparison } from "../compare.ts";
 import { consistencyOf } from "../dimensions.mjs";
+import { captureEnvironmentEnvelope, type EnvironmentEnvelope } from "../environment-envelope.ts";
 import {
   checkCompatible,
   loadRunRecord,
   promptHash,
   readGitState,
+  recordReliability,
   resultFileName,
   resultPath,
   RUN_RECORD_VERSION,
@@ -806,7 +808,13 @@ function aggregateCell(samples: readonly OwnerSample[]): RunCell {
 }
 
 /** The planned record a baseline is checked against, before any sample is paid for. 任何样本付费之前，用来核对基线的计划记录。 */
-export function plannedRecord(options: RunnerOptions, git: { gitCommit: string; dirty: boolean }, taskSet: string, sampling: SamplingRecord = samplingRecord()): RunRecord {
+export function plannedRecord(
+  options: RunnerOptions,
+  git: { gitCommit: string; dirty: boolean },
+  taskSet: string,
+  sampling: SamplingRecord = samplingRecord(),
+  environment?: EnvironmentEnvelope,
+): RunRecord {
   return {
     ranAt: new Date().toISOString(),
     model: options.model,
@@ -814,6 +822,7 @@ export function plannedRecord(options: RunnerOptions, git: { gitCommit: string; 
     effort: sampling.effort,
     temperature: sampling.temperature,
     seed: sampling.seed,
+    ...(environment === undefined ? {} : { environment }),
     taskSetVersion: taskSet,
     repeat: options.repeat,
     tasks: options.tasks.map(toRunTask),
@@ -840,13 +849,25 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
   const cells: RunCell[] = [];
   let capped = false;
   const sampling = samplingRecord();
+  const environment = await captureEnvironmentEnvelope({
+    model: options.model,
+    endpoint: options.baseUrl,
+    effort: sampling.effort,
+    temperature: sampling.temperature,
+    seed: sampling.seed,
+    timeoutMs: options.timeoutMs,
+    maxTokens: options.cap.maxTokens,
+    maxSamples: options.cap.maxSamples,
+    environment: process.env,
+    harness: options.git,
+  });
   let baseline: RunRecord | undefined;
   if (options.baselinePath !== undefined) {
     baseline = await loadRunRecord(options.baselinePath);
     if ((baseline as OwnerRunRecord).partial !== undefined) {
       throw new Error(`the baseline ${options.baselinePath} is a partial record (${(baseline as OwnerRunRecord).partial!.samplesRecorded} of ${(baseline as OwnerRunRecord).partial!.samplesPlanned} samples; its run was interrupted), so it cannot gate a change`);
     }
-    checkCompatible(baseline, plannedRecord(options, options.git, options.taskSet, sampling), options.baselinePath, { allowDifferentModel: options.allowDifferentModel === true });
+    checkCompatible(baseline, plannedRecord(options, options.git, options.taskSet, sampling, environment), options.baselinePath, { allowDifferentModel: options.allowDifferentModel === true });
   }
   const startedAt = new Date();
   // Two files are kept while the run is in progress, beside the record, in a
@@ -878,6 +899,7 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     effort: sampling.effort,
     temperature: sampling.temperature,
     seed: sampling.seed,
+    environment,
     nodeVersion: process.version,
     taskSetVersion: options.taskSet,
     repeat: options.repeat,
@@ -905,6 +927,7 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
       modelCalls: records.reduce((sum, sample) => sum + sample.modelCalls, 0),
       interval: { low: interval.low, high: interval.high },
       consistency,
+      reliability: recordReliability(records, { k: options.repeat }),
     };
   };
   const writePartial = async (): Promise<void> => {
@@ -912,6 +935,7 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     partial.records = records;
     partial.cells = cellsFor(records);
     partial.summary = summaryOf();
+    partial.reliability = partial.summary.reliability;
     partial.partial = {
       samplesPlanned: options.tasks.length * options.repeat,
       samplesRecorded: records.length,
@@ -983,6 +1007,7 @@ export async function runOwnerSet(options: RunnerOptions & { git: { gitCommit: s
     records,
     cells,
     summary,
+    reliability: summary.reliability,
     ...(capped ? { capped: { samples: options.cap.samples, tokens: options.cap.tokens, maxSamples: options.cap.maxSamples, maxTokens: options.cap.maxTokens } } : {}),
   };
   let decision: RunRecord["decision"];

@@ -241,7 +241,11 @@ function runPytest(
       ? join(workspace, ".venv", "Scripts", "python.exe")
       : join(workspace, ".venv", "bin", "python");
     const pythonBin = existsSync(venvPython) ? venvPython : "python3";
-    const child = spawn(pythonBin, ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", ...targets], {
+    // `-p no:warnings` keeps the 8,000-character tail on the failure summary:
+    // a long warnings block used to push `short test summary info` out of view.
+    // `-p no:warnings` 让 8,000 字符的尾部保留失败摘要：冗长的警告摘要曾把
+    // `short test summary info` 挤出可见范围。
+    const child = spawn(pythonBin, ["-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", "-p", "no:warnings", ...targets], {
       cwd: workspace,
       env: testSubprocessEnv({
         // The repositories' test fixtures select their config through ENV; the
@@ -567,24 +571,42 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
       // run_tests，自动测试运行与 pytest 都无法触达真实项目。
       pathOf: (input) => {
         const paths = input.paths;
-        return Array.isArray(paths) && typeof paths[0] === "string" ? paths[0] : ".";
+        if (!Array.isArray(paths) || typeof paths[0] !== "string") return ".";
+        // A pytest node id (`tests/test_x.py::test_y`) is gated by its file
+        // part; the raw `path::node` string is not a path and the scope gate
+        // resolved it to the parent directory, refusing an authorised test.
+        // pytest 节点 ID（`tests/test_x.py::test_y`）按文件部分过门禁；整串 `path::node`
+        // 不是路径，Scope 门禁曾把它解析到父目录，从而拒绝已授权的测试。
+        const separator = paths[0].indexOf("::");
+        const file = separator === -1 ? paths[0] : paths[0].slice(0, separator);
+        return file.length > 0 ? file : ".";
       },
       evidenceKind: "observation",
       run: async (call, { workspace, signal, maxTextChars }) => {
         const root = resolve(workspace);
         const requested = Array.isArray(call.input.paths) ? call.input.paths.map((item) => String(item)) : [];
         const targets: string[] = [];
+        const pytestTargets: string[] = [];
         for (const item of requested) {
-          const resolved = resolveInWorkspace(root, item);
+          // Split a pytest node id into its file and selector at the first
+          // `::`; containment is checked on the file, and pytest receives the
+          // absolute file plus the selector unchanged.
+          // 在第一个 `::` 处把 pytest 节点 ID 拆成文件与选择器；包含检查针对文件，pytest 收到
+          // 绝对文件路径加上原样的选择器。
+          const separator = item.indexOf("::");
+          const filePart = separator === -1 ? item : item.slice(0, separator);
+          const nodePart = separator === -1 ? "" : item.slice(separator + 2);
+          const resolved = resolveInWorkspace(root, filePart);
           if (resolved !== root && !resolved.startsWith(root + sep)) {
             return { output: `Error: ${item} is outside the workspace.`, isError: true };
           }
           targets.push(resolved);
+          pytestTargets.push(nodePart.length > 0 ? `${resolved}::${nodePart}` : resolved);
         }
         const timeoutMs = Math.min(60_000, Math.max(1_000, Number(call.input.timeoutMs ?? 30_000)));
         const limit = Math.min(maxTextChars ?? 8_000, 8_000);
         const result = isPythonTestWorkspace(root, targets)
-          ? await runPytest(root, targets, requested, timeoutMs, signal, limit)
+          ? await runPytest(root, pytestTargets, requested, timeoutMs, signal, limit)
           : await runNodeTests(root, targets, requested, timeoutMs, signal, limit);
         return { output: result.output, isError: result.exitCode !== 0 };
       },

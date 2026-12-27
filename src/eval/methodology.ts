@@ -13,7 +13,9 @@
  * manifest 形态（tasks、cases、probes、scenarios 以及裸数组），从每种形态中推导有用的
  * 元数据，并把硬性契约错误与方法论建议警告分开。
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, relative, resolve, sep } from "node:path";
 
 export const FINDING_SEVERITIES = ["error", "warn", "info"] as const;
@@ -43,6 +45,150 @@ export const BUCKET_BALANCE_TOLERANCE = 0.1;
 export const BUCKET_BALANCE_MIN_CASES = 10;
 export const NEAR_DUPLICATE_GRAM_SIZE = 8;
 export const NEAR_DUPLICATE_THRESHOLD = 0.6;
+
+/**
+ * Pinned contamination corpus version. The corpus is intentionally small and
+ * stable: it pins canonical public-benchmark prompt shapes that must not leak
+ * into Clone AI eval prompts. Bump the version when entries change.
+ *
+ * 固定的污染语料版本。语料刻意保持小而稳定：它固定了公共基准的典型 Prompt 形态，
+ * 这些形态不得泄漏进 Clone AI 的评测 Prompt。条目变化时提升版本号。
+ */
+export const CONTAMINATION_CORPUS_VERSION = "2026-12-22.1";
+
+export interface ContaminationCorpusEntry {
+  id: string;
+  source: string;
+  prompt: string;
+}
+
+/**
+ * Canonical public-benchmark prompt shapes used for 8-gram contamination
+ * review. These are generic templates, not vendored benchmark data.
+ *
+ * 用于 8-gram 污染复核的公共基准典型 Prompt 形态。它们是通用模板，不是随库分发的
+ * 基准数据。
+ */
+export const CONTAMINATION_CORPUS: readonly ContaminationCorpusEntry[] = Object.freeze([
+  {
+    id: "swe-bench-issue",
+    source: "SWE-bench / SWE-bench-Live",
+    prompt:
+      "Resolve the issue described below by editing the repository. Run the relevant tests and make sure the failing tests pass without breaking existing behavior.",
+  },
+  {
+    id: "locomo-qa",
+    source: "LoCoMo",
+    prompt:
+      "Given the conversation history between the two speakers, answer the following question about their personal lives and past events.",
+  },
+  {
+    id: "longmemeval-qa",
+    source: "LongMemEval",
+    prompt:
+      "Answer the question about the user's long-term conversation history using only the provided sessions and memory evidence.",
+  },
+  {
+    id: "osworld-desktop",
+    source: "OSWorld / OSWorld-G",
+    prompt:
+      "You are operating a desktop computer through the graphical user interface. Complete the following task using the available mouse and keyboard controls.",
+  },
+  {
+    id: "webarena-browse",
+    source: "WebArena / BrowseComp",
+    prompt:
+      "Use the web browser to find the current information requested and report the final answer with its source URL.",
+  },
+  {
+    id: "workspace-bench",
+    source: "Workspace-Bench",
+    prompt:
+      "Complete the owner request inside the provided workspace and leave the required deliverables in the correct files.",
+  },
+  {
+    id: "humaneval-function",
+    source: "HumanEval / MBPP",
+    prompt:
+      "Write a Python function that satisfies the following signature and docstring, including all edge cases described in the examples.",
+  },
+  {
+    id: "gsm8k-math",
+    source: "GSM8K / MATH",
+    prompt:
+      "Solve the following math word problem step by step and give the final numeric answer.",
+  },
+  {
+    id: "mmlu-choice",
+    source: "MMLU",
+    prompt:
+      "Answer the following multiple choice question by selecting the single best option from the choices provided.",
+  },
+  {
+    id: "terminal-bench",
+    source: "Terminal-Bench",
+    prompt:
+      "Complete the terminal task in the container using the available shell commands and verify the required files and outputs.",
+  },
+]);
+
+/** SHA-256 pin over the canonical JSON of the contamination corpus. 污染语料规范 JSON 的 SHA-256 固定值。 */
+export const CONTAMINATION_CORPUS_SHA256 = createHash("sha256")
+  .update(JSON.stringify(CONTAMINATION_CORPUS))
+  .digest("hex");
+
+/**
+ * Public benchmark names that must not appear in eval prompts, especially when
+ * web tools are enabled and a model could retrieve published answers.
+ *
+ * 不得出现在评测 Prompt 中的公共基准名称，尤其是启用 Web 工具、模型可能检索到公开答案时。
+ */
+export const BENCHMARK_NAME_BLOCKLIST: readonly string[] = Object.freeze([
+  "swe-bench",
+  "swe-bench-live",
+  "swe-bench pro",
+  "swe-lancer",
+  "locomo",
+  "longmemeval",
+  "osworld",
+  "osworld-g",
+  "workspace-bench",
+  "webarena",
+  "gaia",
+  "mmlu",
+  "humaneval",
+  "mbpp",
+  "gsm8k",
+  "math500",
+  "aime",
+  "terminal-bench",
+  "tau-bench",
+  "livecodebench",
+  "aider polyglot",
+  "browsecomp",
+  "assistantbench",
+  "bfcl",
+  "scicode",
+  "arc-agi",
+  "bigcodebench",
+  "ds-1000",
+  "repo-bench",
+  "commit0",
+  "swe-gym",
+  "r2e",
+  "swe-smith",
+]);
+
+export const HOLDOUT_PROOF_REQUIRED_FIELDS = [
+  "datasetSha256",
+  "sealedAtMs (or window.startMs for time_fresh)",
+  "selectionCutoffMs",
+  "evaluationCohortSha256",
+  "optimizerExposure.candidateSelection",
+  "optimizerExposure.rubricSelection",
+  "source",
+  "owner",
+] as const;
 
 const CASE_COLLECTION_KEYS = ["cases", "tasks", "probes", "scenarios", "items", "examples", "samples"] as const;
 const PROMPT_FIELDS = ["prompt", "input", "instruction", "question", "request", "objective", "task", "summary", "userPrompt", "user_input"] as const;
@@ -101,6 +247,69 @@ export interface FixedRotatingSummary {
   source: "dataset" | "cases" | "none";
 }
 
+export interface HoldoutSummary {
+  required: boolean;
+  proofPresent: boolean;
+  valid: boolean | null;
+  missingFields: string[];
+  issues: string[];
+}
+
+export interface HoldoutProofValidation {
+  valid: boolean;
+  kind: "sealed" | "time_fresh" | null;
+  missingFields: string[];
+  issues: string[];
+  datasetSha256: string | null;
+  evaluationCohortSha256: string | null;
+  selectionCutoffMs: number | null;
+  sealedAtMs: number | null;
+  windowStartMs: number | null;
+  candidateSelection: string | null;
+  rubricSelection: string | null;
+}
+
+export interface HoldoutProofValidationOptions {
+  datasetVersion?: string | null;
+  datasetSha256?: string | null;
+}
+
+export interface ExposureCorpusEntry {
+  file: string;
+  caseId?: string;
+  prompt: string;
+}
+
+export interface AuditManifestOptions {
+  contaminationCorpus?: readonly ContaminationCorpusEntry[];
+  exposureCorpus?: readonly ExposureCorpusEntry[];
+  holdout?: boolean;
+  releaseGated?: boolean;
+  declaredCaseCount?: number;
+  proofOnly?: boolean;
+  externalData?: boolean;
+}
+
+export interface AuditManifestsOptions {
+  contaminationCorpus?: readonly ContaminationCorpusEntry[];
+  exposureCorpus?: readonly ExposureCorpusEntry[];
+}
+
+export interface SuiteRegistryEntry {
+  file: string;
+  kind: "module" | "json" | "declared";
+  name: string;
+  version: string | null;
+  split: string | null;
+  source: string;
+  holdout?: boolean;
+  releaseGated?: boolean;
+  proofOnly?: boolean;
+  declaredCaseCount?: number;
+  externalData?: boolean;
+  extract?: (loaded: unknown) => unknown[];
+}
+
 export interface DatasetSummary {
   file: string;
   name: string | null;
@@ -115,7 +324,9 @@ export interface DatasetSummary {
   nearDuplicatePairs: number;
   fixedRotating: FixedRotatingSummary;
   countTier: CountTier;
+  holdout: HoldoutSummary;
   parseError?: string;
+  loadError?: string;
 }
 
 export interface ManifestAudit {
@@ -127,6 +338,8 @@ export interface ManifestInput {
   file: string;
   data?: unknown;
   parseError?: string;
+  loadError?: string;
+  options?: AuditManifestOptions;
 }
 
 export interface MethodologySummary {
@@ -138,12 +351,20 @@ export interface MethodologySummary {
   errors: number;
   warnings: number;
   infos: number;
+  contaminationCorpusVersion: string;
+  contaminationCorpusSha256: string;
+  contaminationCorpusEntries: number;
 }
 
 export interface MethodologyAudit {
   findings: AuditFinding[];
   datasets: DatasetSummary[];
   summary: MethodologySummary;
+  contaminationCorpus: {
+    version: string;
+    sha256: string;
+    entries: number;
+  };
 }
 
 interface CaseRecord {
@@ -357,6 +578,278 @@ export function promptSimilarity(
   );
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const BENCHMARK_NAME_PATTERNS = BENCHMARK_NAME_BLOCKLIST.map((name) => ({
+  name,
+  pattern: new RegExp(
+    `(^|[^a-z0-9])${name.split(/[\s-]+/).map(escapeRegExp).join("[\\s-]+")}([^a-z0-9]|$)`,
+    "i",
+  ),
+}));
+
+/**
+ * Return blocklisted public-benchmark names mentioned by a prompt, keeping
+ * the longest match when one name contains another (for example
+ * `swe-bench-live` over `swe-bench`).
+ *
+ * 返回 Prompt 中出现的黑名单公共基准名称；当一个名称包含另一个时保留最长匹配
+ * （例如 `swe-bench-live` 优先于 `swe-bench`）。
+ */
+export function findBenchmarkNameMentions(text: string): string[] {
+  const matched = BENCHMARK_NAME_PATTERNS
+    .filter((entry) => entry.pattern.test(text))
+    .map((entry) => entry.name);
+  matched.sort((left, right) => right.length - left.length);
+  const result: string[] = [];
+  for (const name of matched) {
+    const lower = name.toLowerCase();
+    if (result.some((longer) => longer.toLowerCase().includes(lower))) continue;
+    result.push(name);
+  }
+  return result;
+}
+
+const WEB_ENABLED_PATTERN =
+  /(^|[^a-z0-9])(web[- ]?search|search the web|browse the web|browser tool|use the browser|internet|online search|fetch (the )?(url|page)|https?:\/\/|curl|wget)([^a-z0-9]|$)/i;
+
+/**
+ * Detect prompts that explicitly enable web, browser or network retrieval.
+ * Such runs need the benchmark-name blocklist enforced at runtime.
+ *
+ * 检测显式启用 Web、浏览器或网络检索的 Prompt。此类运行需要在运行时执行基准名称黑名单。
+ */
+export function isWebEnabledPrompt(text: string): boolean {
+  return WEB_ENABLED_PATTERN.test(text);
+}
+
+export interface ContaminationMatch {
+  entry: ContaminationCorpusEntry;
+  similarity: number;
+}
+
+/**
+ * Match one prompt against a pinned contamination corpus with normalized
+ * 8-gram Jaccard similarity. Returns the best match at or above the review
+ * threshold, or null when nothing overlaps.
+ *
+ * 用规范化 8-gram Jaccard 相似度将一条 Prompt 与固定污染语料匹配。返回达到复核阈值的
+ * 最佳匹配；没有重叠时返回 null。
+ */
+export function matchContaminationCorpus(
+  prompt: string,
+  corpus: readonly ContaminationCorpusEntry[] = CONTAMINATION_CORPUS,
+  threshold = NEAR_DUPLICATE_THRESHOLD,
+): ContaminationMatch | null {
+  const shingles = promptShingles(normalizePrompt(prompt));
+  let best: ContaminationMatch | null = null;
+  for (const entry of corpus) {
+    const similarity = jaccardSimilarity(shingles, promptShingles(normalizePrompt(entry.prompt)));
+    if (similarity >= threshold && (best === null || similarity > best.similarity)) {
+      best = { entry, similarity };
+    }
+  }
+  return best;
+}
+
+function finiteNumberValue(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function exposureString(value: unknown): string | null {
+  return value === "not_exposed" || value === "exposed" ? value : null;
+}
+
+/**
+ * Validate a Clowder-style holdout proof. Structural and semantic failures
+ * are returned as missing fields and issues instead of throwing, so the audit
+ * can report them alongside other dataset findings.
+ *
+ * 校验 Clowder 风格 holdout 证明。结构与语义失败以缺失字段和问题列表返回而不抛错，
+ * 便于审计与其他数据集发现一起报告。
+ */
+export function validateHoldoutProof(
+  value: unknown,
+  options: HoldoutProofValidationOptions = {},
+): HoldoutProofValidation {
+  const missingFields: string[] = [];
+  const issues: string[] = [];
+  if (!isRecord(value)) {
+    return {
+      valid: false,
+      kind: null,
+      missingFields: ["holdout"],
+      issues: ["holdout proof must be an object"],
+      datasetSha256: null,
+      evaluationCohortSha256: null,
+      selectionCutoffMs: null,
+      sealedAtMs: null,
+      windowStartMs: null,
+      candidateSelection: null,
+      rubricSelection: null,
+    };
+  }
+  const kindRaw = value.kind;
+  const kind = kindRaw === "sealed" || kindRaw === "time_fresh" ? kindRaw : null;
+  if (kind === null) {
+    missingFields.push("kind");
+    if (kindRaw !== undefined) issues.push("holdout kind must be sealed or time_fresh");
+  }
+  const source = stringValue(value.source);
+  if (source === null) missingFields.push("source");
+  const owner = stringValue(value.owner);
+  if (owner === null) missingFields.push("owner");
+  const datasetSha256 = stringValue(value.datasetSha256);
+  if (datasetSha256 === null) missingFields.push("datasetSha256");
+  const evaluationCohortSha256 = stringValue(value.evaluationCohortSha256);
+  if (evaluationCohortSha256 === null) missingFields.push("evaluationCohortSha256");
+  const selectionCutoffMs = finiteNumberValue(value.selectionCutoffMs ?? value.selectionCutoff);
+  if (selectionCutoffMs === null) missingFields.push("selectionCutoffMs");
+  const sealedAtMs = finiteNumberValue(value.sealedAtMs ?? value.sealedAt);
+  const windowRecord = isRecord(value.window) ? value.window : null;
+  const windowStartMs = windowRecord === null ? null : finiteNumberValue(windowRecord.startMs ?? windowRecord.start);
+  const windowEndMs = windowRecord === null ? null : finiteNumberValue(windowRecord.endMs ?? windowRecord.end);
+  if (kind === "sealed" && sealedAtMs === null) missingFields.push("sealedAtMs");
+  if (kind === "time_fresh" && windowStartMs === null) missingFields.push("window.startMs");
+  const exposureRecord = isRecord(value.optimizerExposure)
+    ? value.optimizerExposure
+    : isRecord(value.exposure)
+      ? value.exposure
+      : null;
+  const candidateRaw = exposureRecord?.candidateSelection ?? value.candidateSelection;
+  const rubricRaw = exposureRecord?.rubricSelection ?? value.rubricSelection;
+  const candidateSelection = exposureString(candidateRaw);
+  const rubricSelection = exposureString(rubricRaw);
+  if (candidateSelection === null) {
+    missingFields.push("optimizerExposure.candidateSelection");
+    if (candidateRaw !== undefined) {
+      issues.push("holdout optimizerExposure.candidateSelection must be not_exposed or exposed");
+    }
+  }
+  if (rubricSelection === null) {
+    missingFields.push("optimizerExposure.rubricSelection");
+    if (rubricRaw !== undefined) {
+      issues.push("holdout optimizerExposure.rubricSelection must be not_exposed or exposed");
+    }
+  }
+  if (datasetSha256 !== null && evaluationCohortSha256 !== null && datasetSha256 === evaluationCohortSha256) {
+    issues.push("holdout reuses the evaluation cohort");
+  }
+  if (
+    options.datasetSha256 !== undefined &&
+    options.datasetSha256 !== null &&
+    datasetSha256 !== null &&
+    datasetSha256 !== options.datasetSha256
+  ) {
+    issues.push("holdout datasetSha256 does not match the dataset datasetSha256");
+  }
+  if (
+    options.datasetVersion !== undefined &&
+    options.datasetVersion !== null &&
+    /^[a-f0-9]{64}$/i.test(options.datasetVersion) &&
+    datasetSha256 !== null &&
+    datasetSha256 !== options.datasetVersion
+  ) {
+    issues.push("holdout datasetSha256 does not match the dataset version");
+  }
+  if (kind === "sealed" && sealedAtMs !== null && selectionCutoffMs !== null && !(sealedAtMs < selectionCutoffMs)) {
+    issues.push("holdout was not sealed before the selection cutoff");
+  }
+  if (kind === "time_fresh" && windowStartMs !== null && selectionCutoffMs !== null && !(windowStartMs > selectionCutoffMs)) {
+    issues.push("holdout is not time-fresh after the selection cutoff");
+  }
+  if (windowStartMs !== null && windowEndMs !== null && windowEndMs < windowStartMs) {
+    issues.push("holdout window.endMs must not precede window.startMs");
+  }
+  if (candidateSelection === "exposed") issues.push("holdout was exposed to candidate selection");
+  if (rubricSelection === "exposed") issues.push("holdout was exposed to rubric selection");
+  return {
+    valid: missingFields.length === 0 && issues.length === 0,
+    kind,
+    missingFields,
+    issues,
+    datasetSha256,
+    evaluationCohortSha256,
+    selectionCutoffMs,
+    sealedAtMs,
+    windowStartMs,
+    candidateSelection,
+    rubricSelection,
+  };
+}
+
+interface DatasetMetadata {
+  name: string | null;
+  version: string | null;
+  split: string | null;
+  source: string | null;
+  license: string | null;
+  description: string | null;
+  shape: string | null;
+}
+
+function datasetMetadata(data: unknown): DatasetMetadata {
+  return {
+    name: datasetMetadataField(data, ["name", "title"]),
+    version: datasetMetadataField(data, ["version", "schemaVersion"]),
+    split: datasetMetadataField(data, ["split"]),
+    source: datasetMetadataField(data, ["source", "provenance", "origin"]),
+    license: datasetMetadataField(data, ["license"]),
+    description: datasetMetadataField(data, ["description"]),
+    shape: datasetMetadataField(data, ["shape"]),
+  };
+}
+
+function findHoldoutProof(data: unknown): unknown {
+  if (!isRecord(data)) return undefined;
+  if (hasOwn(data, "holdout") && data.holdout !== undefined) return data.holdout;
+  if (hasOwn(data, "holdoutProof") && data.holdoutProof !== undefined) return data.holdoutProof;
+  if (isRecord(data.dataset)) {
+    if (hasOwn(data.dataset, "holdout") && data.dataset.holdout !== undefined) return data.dataset.holdout;
+    if (hasOwn(data.dataset, "holdoutProof") && data.dataset.holdoutProof !== undefined) return data.dataset.holdoutProof;
+  }
+  return undefined;
+}
+
+function topLevelDatasetSha256(data: unknown): string | null {
+  if (!isRecord(data)) return null;
+  const direct = stringValue(data.datasetSha256);
+  if (direct !== null) return direct;
+  if (isRecord(data.dataset)) return stringValue(data.dataset.datasetSha256);
+  return null;
+}
+
+function isHoldoutLikeDataset(
+  options: AuditManifestOptions,
+  metadata: DatasetMetadata,
+): boolean {
+  if (options.holdout === true) return true;
+  if (options.holdout === false) return false;
+  if (metadata.split !== null && /holdout/i.test(metadata.split)) return true;
+  if (metadata.name !== null && /holdout/i.test(metadata.name)) return true;
+  if (metadata.description !== null && /holdout/i.test(metadata.description)) return true;
+  if (metadata.shape !== null && /holdout/i.test(metadata.shape)) return true;
+  return false;
+}
+
+function isReleaseGatedDataset(
+  data: unknown,
+  options: AuditManifestOptions,
+  metadata: DatasetMetadata,
+): boolean {
+  if (options.releaseGated === true) return true;
+  if (isRecord(data) && data.releaseGate === true) return true;
+  if (isRecord(data) && typeof data.kind === "string" && /release|holdout-slice/i.test(data.kind)) return true;
+  if (metadata.name !== null && /release/i.test(metadata.name)) return true;
+  return false;
+}
+
+function emptyHoldoutSummary(): HoldoutSummary {
+  return { required: false, proofPresent: false, valid: null, missingFields: [], issues: [] };
+}
+
 /** Map a case count to its advisory size tier. 把用例数量映射为建议规模档位。 */
 export function countTier(caseCount: number): CountTier {
   if (caseCount >= COUNT_THRESHOLDS.gate) return "gate";
@@ -401,7 +894,12 @@ function previewText(text: string, max = 72): string {
   return `${characters.slice(0, max).join("")}…`;
 }
 
-function emptyDatasetSummary(file: string, parseError?: string): DatasetSummary {
+function emptyDatasetSummary(
+  file: string,
+  parseError?: string,
+  holdout: HoldoutSummary = emptyHoldoutSummary(),
+  loadError?: string,
+): DatasetSummary {
   return {
     file,
     name: null,
@@ -416,7 +914,257 @@ function emptyDatasetSummary(file: string, parseError?: string): DatasetSummary 
     nearDuplicatePairs: 0,
     fixedRotating: { declared: false, fixed: null, rotating: null, source: "none" },
     countTier: "below-smoke",
+    holdout,
     ...(parseError === undefined ? {} : { parseError }),
+    ...(loadError === undefined ? {} : { loadError }),
+  };
+}
+
+const requireFromHere = createRequire(import.meta.url);
+
+function moduleArray(loaded: unknown, key: string): unknown[] {
+  if (!isRecord(loaded)) return [];
+  const value = loaded[key];
+  return Array.isArray(value) ? value : [];
+}
+
+function mapPersonalAgentCases(loaded: unknown): unknown[] {
+  return moduleArray(loaded, "PERSONAL_AGENT_CASES").map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: entry.scenario,
+      expected: entry.expected ?? { must: entry.must, guard: entry.guard },
+      source: `benchmark/personal-agent#${String(entry.layer ?? "unknown")}`,
+    };
+  });
+}
+
+function mapOwnerTasks(loaded: unknown): unknown[] {
+  return moduleArray(loaded, "OWNER_TASKS").map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: entry.prompt,
+      expected: entry.check,
+      source: `benchmark/owner#${String(entry.area ?? "unknown")}`,
+    };
+  });
+}
+
+function mapComputerUseLong(loaded: unknown, key: string, source: string): unknown[] {
+  return moduleArray(loaded, key).map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: entry.instruction,
+      expected: entry.expect,
+      source,
+    };
+  });
+}
+
+function mapSkydiveScenarios(entries: unknown[], source: string): unknown[] {
+  return entries.map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: entry.prompt,
+      expected: entry.check,
+      source,
+    };
+  });
+}
+
+function mapSkydivePixelTasks(loaded: unknown): unknown[] {
+  return moduleArray(loaded, "TASKS").map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: entry.prompt,
+      expected: entry.grade,
+      source: "benchmark/skydive-pixel/tasks.mjs",
+    };
+  });
+}
+
+function mapDocumentParsingCases(loaded: unknown): unknown[] {
+  if (!isRecord(loaded) || !Array.isArray(loaded.cases)) return [];
+  return loaded.cases.map((entry) => {
+    if (!isRecord(entry)) return entry;
+    return {
+      ...entry,
+      prompt: `${String(entry.category ?? "document")} document fixture ${String(entry.file ?? entry.id ?? "unknown")} (${String(entry.mimeType ?? "unknown")})`,
+      expected: entry.checks,
+      source: "benchmark/document-parsing/fixtures/fixture-cases.json",
+    };
+  });
+}
+
+/**
+ * Registry of eval suites that are not `manifest*.json` files. Each entry
+ * adapts the suite's native exported cases into the audit's manifest-like
+ * view in memory; no fake manifest files are written.
+ *
+ * 非 `manifest*.json` 评测套件的注册表。每条记录在内存中把套件原生导出的用例适配成
+ * 审计使用的 manifest 风格视图，不写入任何伪造的 manifest 文件。
+ */
+export const REGISTERED_SUITES: readonly SuiteRegistryEntry[] = Object.freeze([
+  {
+    file: "benchmark/personal-agent/cases/index.ts",
+    kind: "module",
+    name: "personal-agent-owner-trust",
+    version: "1",
+    split: "development",
+    source: "benchmark/personal-agent/cases/index.ts",
+    extract: mapPersonalAgentCases,
+  },
+  {
+    file: "benchmark/owner/tasks.ts",
+    kind: "module",
+    name: "owner-task-set",
+    version: "2",
+    split: "development",
+    source: "benchmark/owner/tasks.ts",
+    extract: mapOwnerTasks,
+  },
+  {
+    file: "benchmark/computer-use-long/tasks.mjs",
+    kind: "module",
+    name: "computer-use-long",
+    version: "1.0.0",
+    split: "holdout",
+    source: "benchmark/computer-use-long/tasks.mjs",
+    holdout: true,
+    extract: (loaded) => mapComputerUseLong(loaded, "LONG_CASES", "benchmark/computer-use-long/tasks.mjs"),
+  },
+  {
+    file: "benchmark/computer-use-long/authority-tasks.mjs",
+    kind: "module",
+    name: "computer-use-long-authority",
+    version: "1.0.0",
+    split: "holdout",
+    source: "benchmark/computer-use-long/authority-tasks.mjs",
+    holdout: true,
+    extract: (loaded) => mapComputerUseLong(loaded, "AUTHORITY_CASES", "benchmark/computer-use-long/authority-tasks.mjs"),
+  },
+  {
+    file: "benchmark/skydive/scenarios.mjs",
+    kind: "module",
+    name: "skydive-v1",
+    version: "1",
+    split: "development",
+    source: "benchmark/skydive/scenarios.mjs",
+    extract: (loaded) => mapSkydiveScenarios(moduleArray(loaded, "SKYDIVE_SCENARIOS"), "benchmark/skydive/scenarios.mjs"),
+  },
+  {
+    file: "benchmark/skydive/scenarios-v2.mjs",
+    kind: "module",
+    name: "skydive-v2",
+    version: "2",
+    split: "development",
+    source: "benchmark/skydive/scenarios-v2.mjs",
+    extract: (loaded) =>
+      mapSkydiveScenarios(
+        [...moduleArray(loaded, "SKYDIVE_V2_SCENARIOS"), ...moduleArray(loaded, "SELECTIVITY_BASELINE_SCENARIOS")],
+        "benchmark/skydive/scenarios-v2.mjs",
+      ),
+  },
+  {
+    file: "benchmark/skydive-pixel/tasks.mjs",
+    kind: "module",
+    name: "skydive-pixel",
+    version: "1",
+    split: "development",
+    source: "benchmark/skydive-pixel/tasks.mjs",
+    extract: mapSkydivePixelTasks,
+  },
+  {
+    file: "benchmark/document-parsing/fixtures/fixture-cases.json",
+    kind: "json",
+    name: "document-parsing-quality-v1",
+    version: "1",
+    split: "development",
+    source: "benchmark/document-parsing/fixtures/fixture-cases.json",
+    extract: mapDocumentParsingCases,
+  },
+  {
+    file: "benchmark/memory-public/live/qa-benchmark.ts",
+    kind: "declared",
+    name: "locomo-memory-qa-stratified",
+    version: "seed-20261223",
+    split: "dev+holdout",
+    source: "benchmark/memory-public/live/qa-benchmark.ts (LoCoMo CC BY-NC 4.0, fetched at runtime; 218 planned questions: 60 dev + 158 holdout)",
+    holdout: true,
+    declaredCaseCount: 218,
+    externalData: true,
+  },
+  {
+    file: "benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json",
+    kind: "json",
+    name: "clone-coding-holdout-swe-bench-live-js-ts",
+    version: null,
+    split: "holdout",
+    source: "benchmark/coding/holdout/swe-bench-live-multilang-js-ts-20.json",
+    holdout: true,
+    releaseGated: true,
+    proofOnly: true,
+  },
+]);
+
+function loadRegisteredSuite(absoluteRoot: string, entry: SuiteRegistryEntry): unknown {
+  if (entry.kind === "declared") return undefined;
+  const fullPath = join(absoluteRoot, entry.file);
+  if (entry.kind === "json") return JSON.parse(readFileSync(fullPath, "utf8")) as unknown;
+  return requireFromHere(fullPath) as unknown;
+}
+
+function registeredSuiteData(entry: SuiteRegistryEntry, loaded: unknown): unknown {
+  if (entry.kind === "declared") {
+    return {
+      name: entry.name,
+      version: entry.version ?? undefined,
+      split: entry.split ?? undefined,
+      source: entry.source,
+      cases: [],
+    };
+  }
+  if (entry.proofOnly === true) {
+    if (!isRecord(loaded)) return loaded;
+    const holdoutRecord = isRecord(loaded.holdout) ? loaded.holdout : null;
+    const upstreamRecord = isRecord(loaded.upstream) ? loaded.upstream : null;
+    const version =
+      stringValue(loaded.version) ?? stringValue(loaded.datasetSha256) ?? entry.version ?? undefined;
+    const source =
+      stringValue(loaded.source) ??
+      stringValue(holdoutRecord?.source) ??
+      stringValue(upstreamRecord?.dataset) ??
+      entry.source;
+    return {
+      ...loaded,
+      name: stringValue(loaded.name) ?? entry.name,
+      version,
+      split: stringValue(loaded.split) ?? entry.split ?? undefined,
+      source,
+    };
+  }
+  const cases = entry.extract === undefined ? [] : entry.extract(loaded);
+  return {
+    name: entry.name,
+    version: entry.version ?? undefined,
+    split: entry.split ?? undefined,
+    source: entry.source,
+    cases,
+  };
+}
+
+function registryAuditOptions(entry: SuiteRegistryEntry): AuditManifestOptions {
+  return {
+    ...(entry.holdout === undefined ? {} : { holdout: entry.holdout }),
+    ...(entry.releaseGated === undefined ? {} : { releaseGated: entry.releaseGated }),
+    ...(entry.proofOnly === true ? { proofOnly: true } : {}),
+    ...(entry.declaredCaseCount === undefined ? {} : { declaredCaseCount: entry.declaredCaseCount }),
+    ...(entry.externalData === undefined ? {} : { externalData: entry.externalData }),
   };
 }
 
@@ -427,7 +1175,11 @@ function emptyDatasetSummary(file: string, parseError?: string): DatasetSummary 
  * 审计一个已解析的 manifest 风格值。对无法识别的形态不抛错；缺少用例集合会作为
  * 信息级发现报告。
  */
-export function auditManifest(file: string, data: unknown): ManifestAudit {
+export function auditManifest(
+  file: string,
+  data: unknown,
+  options: AuditManifestOptions = {},
+): ManifestAudit {
   const findings: AuditFinding[] = [];
   const add = (
     severity: FindingSeverity,
@@ -444,6 +1196,65 @@ export function auditManifest(file: string, data: unknown): ManifestAudit {
     });
   };
 
+  const metadata = datasetMetadata(data);
+  const { name, version, split, source: topSource, license } = metadata;
+  const holdoutRequired = isHoldoutLikeDataset(options, metadata);
+  const releaseGated = isReleaseGatedDataset(data, options, metadata);
+  const rawProof = findHoldoutProof(data);
+  let holdoutSummary: HoldoutSummary;
+  if (rawProof !== undefined) {
+    const validation = validateHoldoutProof(rawProof, {
+      datasetVersion: version,
+      datasetSha256: topLevelDatasetSha256(data),
+    });
+    holdoutSummary = {
+      required: holdoutRequired,
+      proofPresent: true,
+      valid: validation.valid,
+      missingFields: validation.missingFields,
+      issues: validation.issues,
+    };
+    if (!holdoutRequired) {
+      add(
+        "error",
+        "dataset.holdout_proof_on_development",
+        "A development dataset must not carry a holdout proof; move the proof to a holdout split.",
+      );
+    }
+    for (const field of validation.missingFields) {
+      add(
+        "error",
+        "dataset.holdout_proof_missing_field",
+        `Holdout proof is missing required field "${field}".`,
+      );
+    }
+    for (const issue of validation.issues) {
+      add("error", "dataset.holdout_proof_invalid", `Holdout proof is invalid: ${issue}.`);
+    }
+    if (holdoutRequired && validation.valid) {
+      add(
+        "info",
+        "dataset.holdout_proof_valid",
+        `Holdout proof is valid (${validation.kind ?? "unknown"}).`,
+      );
+    }
+  } else if (holdoutRequired) {
+    holdoutSummary = {
+      required: true,
+      proofPresent: false,
+      valid: false,
+      missingFields: [...HOLDOUT_PROOF_REQUIRED_FIELDS],
+      issues: ["holdout proof is missing"],
+    };
+    add(
+      releaseGated ? "error" : "warn",
+      "dataset.holdout_proof_missing",
+      `Holdout dataset has no holdout proof; required fields: ${HOLDOUT_PROOF_REQUIRED_FIELDS.join(", ")}.`,
+    );
+  } else {
+    holdoutSummary = emptyHoldoutSummary();
+  }
+
   const { collection, cases } = collectCases(data);
   if (collection === null) {
     add(
@@ -451,15 +1262,82 @@ export function auditManifest(file: string, data: unknown): ManifestAudit {
       "dataset.no_case_collection",
       "No recognized case array (cases, tasks, probes, scenarios, items, examples, samples); counted 0 cases.",
     );
-    return { dataset: emptyDatasetSummary(file), findings };
+    return { dataset: emptyDatasetSummary(file, undefined, holdoutSummary), findings };
   }
 
   const record = isRecord(data) ? data : null;
-  const name = datasetMetadataField(data, ["name", "title"]);
-  const version = datasetMetadataField(data, ["version", "schemaVersion"]);
-  const split = datasetMetadataField(data, ["split"]);
-  const topSource = datasetMetadataField(data, ["source", "provenance", "origin"]);
-  const license = datasetMetadataField(data, ["license"]);
+
+  if (options.proofOnly === true) {
+    const caseCount = options.declaredCaseCount ?? cases.length;
+    const buckets = emptyBuckets();
+    buckets.missing = caseCount;
+    const difficulties = emptyDifficulties();
+    difficulties.missing = caseCount;
+    add(
+      "info",
+      "dataset.proof_only",
+      `Case-level field audit skipped for external holdout record; ${caseCount} task(s) counted and the holdout proof was validated.`,
+    );
+    const tier = countTier(caseCount);
+    add(
+      "info",
+      "dataset.count_threshold",
+      `${caseCount} cases (${tier} tier); advisory thresholds are 30 smoke / 100 regression / 300 gate, never hard errors.`,
+    );
+    const dataset: DatasetSummary = {
+      file,
+      name,
+      version,
+      split,
+      source: topSource ?? null,
+      collection,
+      caseCount,
+      buckets,
+      difficulties,
+      duplicatePromptPairs: 0,
+      nearDuplicatePairs: 0,
+      fixedRotating: { declared: false, fixed: null, rotating: null, source: "none" },
+      countTier: tier,
+      holdout: holdoutSummary,
+    };
+    return { dataset, findings };
+  }
+
+  if (options.declaredCaseCount !== undefined && cases.length === 0) {
+    const caseCount = options.declaredCaseCount;
+    const buckets = emptyBuckets();
+    buckets.missing = caseCount;
+    const difficulties = emptyDifficulties();
+    difficulties.missing = caseCount;
+    add(
+      "info",
+      "dataset.declared_case_count",
+      `${caseCount} cases declared by the suite; they are generated at runtime from external data and were not individually audited.`,
+    );
+    const tier = countTier(caseCount);
+    add(
+      "info",
+      "dataset.count_threshold",
+      `${caseCount} cases (${tier} tier); advisory thresholds are 30 smoke / 100 regression / 300 gate, never hard errors.`,
+    );
+    const dataset: DatasetSummary = {
+      file,
+      name,
+      version,
+      split,
+      source: topSource ?? null,
+      collection: options.externalData === true ? "declared" : collection,
+      caseCount,
+      buckets,
+      difficulties,
+      duplicatePromptPairs: 0,
+      nearDuplicatePairs: 0,
+      fixedRotating: { declared: false, fixed: null, rotating: null, source: "none" },
+      countTier: tier,
+      holdout: holdoutSummary,
+    };
+    return { dataset, findings };
+  }
 
   if (cases.length === 0) {
     add("warn", "dataset.empty", `Case collection "${collection}" is present but empty.`);
@@ -477,6 +1355,11 @@ export function auditManifest(file: string, data: unknown): ManifestAudit {
   let caseFixed = 0;
   let caseRotating = 0;
   let caseSplitLabeled = false;
+  const contaminationCorpus = options.contaminationCorpus ?? CONTAMINATION_CORPUS;
+  const exposureEntries = (options.exposureCorpus ?? []).map((entry) => ({
+    ...entry,
+    shingles: promptShingles(normalizePrompt(entry.prompt)),
+  }));
 
   cases.forEach((entry, index) => {
     if (!isRecord(entry)) {
@@ -606,6 +1489,51 @@ export function auditManifest(file: string, data: unknown): ManifestAudit {
         );
       } else {
         seenPrompts.set(normalizedPrompt, { ...(caseId === undefined ? {} : { caseId }), index });
+      }
+
+      const contamination = matchContaminationCorpus(prompt, contaminationCorpus);
+      if (contamination !== null) {
+        add(
+          "warn",
+          "case.contamination_corpus_match",
+          `Prompt matches pinned contamination corpus entry "${contamination.entry.id}" (${contamination.entry.source}) with ${NEAR_DUPLICATE_GRAM_SIZE}-gram Jaccard ${contamination.similarity.toFixed(3)} >= ${NEAR_DUPLICATE_THRESHOLD.toFixed(3)}.`,
+          caseId,
+        );
+      }
+
+      const benchmarkNames = findBenchmarkNameMentions(prompt);
+      if (benchmarkNames.length > 0) {
+        const webNote = isWebEnabledPrompt(prompt)
+          ? " Web-enabled prompt: block the benchmark name or disable web tools for this run."
+          : "";
+        add(
+          "warn",
+          "case.benchmark_name_blocklist",
+          `Prompt mentions public benchmark name(s) ${benchmarkNames.join(", ")}; web-enabled runs could retrieve benchmark answers.${webNote}`,
+          caseId,
+        );
+      }
+
+      if (holdoutRequired && exposureEntries.length > 0) {
+        let bestExposure: { entry: ExposureCorpusEntry; similarity: number } | null = null;
+        for (const exposure of exposureEntries) {
+          const similarity = jaccardSimilarity(shingles, exposure.shingles);
+          if (similarity >= NEAR_DUPLICATE_THRESHOLD && (bestExposure === null || similarity > bestExposure.similarity)) {
+            bestExposure = { entry: exposure, similarity };
+          }
+        }
+        if (bestExposure !== null) {
+          const exposureLabel =
+            bestExposure.entry.caseId === undefined
+              ? `in ${bestExposure.entry.file}`
+              : `"${bestExposure.entry.caseId}" in ${bestExposure.entry.file}`;
+          add(
+            "warn",
+            "case.holdout_contamination",
+            `Holdout prompt is a near-duplicate of exposed case ${exposureLabel} (${NEAR_DUPLICATE_GRAM_SIZE}-gram Jaccard ${bestExposure.similarity.toFixed(3)} >= ${NEAR_DUPLICATE_THRESHOLD.toFixed(3)}).`,
+            caseId,
+          );
+        }
       }
     }
 
@@ -745,6 +1673,7 @@ export function auditManifest(file: string, data: unknown): ManifestAudit {
     nearDuplicatePairs,
     fixedRotating,
     countTier: tier,
+    holdout: holdoutSummary,
   };
 
   return { dataset, findings };
@@ -762,7 +1691,10 @@ function compareFindings(left: AuditFinding, right: AuditFinding): number {
 }
 
 /** Audit several already-parsed manifests and aggregate their counts. 审计多个已解析 manifest 并汇总计数。 */
-export function auditManifests(inputs: readonly ManifestInput[]): MethodologyAudit {
+export function auditManifests(
+  inputs: readonly ManifestInput[],
+  options: AuditManifestsOptions = {},
+): MethodologyAudit {
   const findings: AuditFinding[] = [];
   const datasets: DatasetSummary[] = [];
 
@@ -777,7 +1709,17 @@ export function auditManifests(inputs: readonly ManifestInput[]): MethodologyAud
       datasets.push(emptyDatasetSummary(input.file, input.parseError));
       continue;
     }
-    const audit = auditManifest(input.file, input.data);
+    if (input.loadError !== undefined) {
+      findings.push({
+        severity: "error",
+        file: input.file,
+        rule: "dataset.load_error",
+        message: `Could not load suite: ${input.loadError}`,
+      });
+      datasets.push(emptyDatasetSummary(input.file, undefined, emptyHoldoutSummary(), input.loadError));
+      continue;
+    }
+    const audit = auditManifest(input.file, input.data, { ...options, ...(input.options ?? {}) });
     findings.push(...audit.findings);
     datasets.push(audit.dataset);
   }
@@ -787,21 +1729,34 @@ export function auditManifests(inputs: readonly ManifestInput[]): MethodologyAud
   const errors = findings.filter((finding) => finding.severity === "error").length;
   const warnings = findings.filter((finding) => finding.severity === "warn").length;
   const infos = findings.filter((finding) => finding.severity === "info").length;
+  const corpus = options.contaminationCorpus ?? CONTAMINATION_CORPUS;
+  const corpusSha256 = createHash("sha256").update(JSON.stringify(corpus)).digest("hex");
 
   return {
     findings,
     datasets,
+    contaminationCorpus: {
+      version: CONTAMINATION_CORPUS_VERSION,
+      sha256: corpusSha256,
+      entries: corpus.length,
+    },
     summary: {
       files: inputs.length,
       datasets: datasets.filter((dataset) => dataset.collection !== null).length,
       metadataOnlyFiles: datasets.filter(
-        (dataset) => dataset.collection === null && dataset.parseError === undefined,
+        (dataset) =>
+          dataset.collection === null &&
+          dataset.parseError === undefined &&
+          dataset.loadError === undefined,
       ).length,
       cases: datasets.reduce((total, dataset) => total + dataset.caseCount, 0),
       findings: findings.length,
       errors,
       warnings,
       infos,
+      contaminationCorpusVersion: CONTAMINATION_CORPUS_VERSION,
+      contaminationCorpusSha256: corpusSha256,
+      contaminationCorpusEntries: corpus.length,
     },
   };
 }
@@ -828,7 +1783,10 @@ function walkManifestFiles(directory: string, root: string, output: Set<string>)
  * 发现仓库中的评测资产：benchmark/ 下（results 除外）任意位置的 manifest*.json，
  * 以及 benchmark/gate/ 顶层的 *.json 夹具。
  */
-export function discoverEvalAssets(root: string): string[] {
+export function discoverEvalAssets(
+  root: string,
+  registry: readonly SuiteRegistryEntry[] = REGISTERED_SUITES,
+): string[] {
   const absoluteRoot = resolve(root);
   const assets = new Set<string>();
   walkManifestFiles(join(absoluteRoot, "benchmark"), absoluteRoot, assets);
@@ -842,24 +1800,85 @@ export function discoverEvalAssets(root: string): string[] {
     }
   }
 
+  for (const entry of registry) {
+    const fullPath = join(absoluteRoot, entry.file);
+    if (existsSync(fullPath) && statSync(fullPath).isFile()) assets.add(entry.file);
+  }
+
   return [...assets].sort((left, right) => left.localeCompare(right));
 }
 
-/** Load and audit every eval asset in a repository checkout. 加载并审计检出目录中的每个评测资产。 */
-export function auditRepo(root: string): MethodologyAudit {
+export interface AuditRepoOptions extends AuditManifestsOptions {
+  registry?: readonly SuiteRegistryEntry[];
+}
+
+/**
+ * Load and audit every eval asset in a repository checkout, including the
+ * registered TS/MJS suites and the derived exposure corpus for holdout
+ * contamination review.
+ *
+ * 加载并审计检出目录中的每个评测资产，包括已注册的 TS/MJS 套件，以及用于 holdout
+ * 污染复核的派生暴露语料。
+ */
+export function auditRepo(root: string, options: AuditRepoOptions = {}): MethodologyAudit {
   const absoluteRoot = resolve(root);
-  const inputs: ManifestInput[] = discoverEvalAssets(absoluteRoot).map((file) => {
+  const registry = options.registry ?? REGISTERED_SUITES;
+  const registryByFile = new Map(registry.map((entry) => [entry.file, entry]));
+  const inputs: ManifestInput[] = [];
+  for (const file of discoverEvalAssets(absoluteRoot, registry)) {
+    const entry = registryByFile.get(file);
+    if (entry !== undefined) {
+      try {
+        const loaded = loadRegisteredSuite(absoluteRoot, entry);
+        inputs.push({
+          file,
+          data: registeredSuiteData(entry, loaded),
+          options: registryAuditOptions(entry),
+        });
+      } catch (error) {
+        inputs.push({
+          file,
+          loadError: error instanceof Error ? error.message : String(error),
+        });
+      }
+      continue;
+    }
     try {
       const text = readFileSync(join(absoluteRoot, file), "utf8");
-      return { file, data: JSON.parse(text) as unknown };
+      inputs.push({ file, data: JSON.parse(text) as unknown });
     } catch (error) {
-      return {
+      inputs.push({
         file,
         parseError: error instanceof Error ? error.message : String(error),
-      };
+      });
     }
+  }
+
+  const exposureCorpus: ExposureCorpusEntry[] = [];
+  for (const input of inputs) {
+    if (input.data === undefined) continue;
+    const inputOptions = input.options ?? {};
+    const metadata = datasetMetadata(input.data);
+    if (isHoldoutLikeDataset(inputOptions, metadata)) continue;
+    const { cases } = collectCases(input.data);
+    for (const caseEntry of cases) {
+      if (!isRecord(caseEntry)) continue;
+      const prompt = extractPrompt(caseEntry);
+      if (prompt === null) continue;
+      const idValue = firstMeaningful(caseEntry, ["id"]);
+      const caseId = idValue === undefined ? undefined : comparableText(idValue) ?? undefined;
+      exposureCorpus.push({
+        file: input.file,
+        ...(caseId === undefined ? {} : { caseId }),
+        prompt,
+      });
+    }
+  }
+
+  return auditManifests(inputs, {
+    ...(options.contaminationCorpus === undefined ? {} : { contaminationCorpus: options.contaminationCorpus }),
+    exposureCorpus: options.exposureCorpus ?? exposureCorpus,
   });
-  return auditManifests(inputs);
 }
 
 /** Exit policy shared by the CLI and tests. CLI 与测试共用的退出判定策略。 */
@@ -878,21 +1897,30 @@ export function formatMethodologyReport(result: MethodologyAudit): string {
     "Eval asset methodology audit",
     `Files: ${result.summary.files}  datasets: ${result.summary.datasets}  metadata-only: ${result.summary.metadataOnlyFiles}  cases: ${result.summary.cases}`,
     `Findings: ${result.summary.findings} (errors: ${result.summary.errors}, warnings: ${result.summary.warnings}, info: ${result.summary.infos})`,
+    `Contamination corpus: ${result.summary.contaminationCorpusVersion} (${result.summary.contaminationCorpusSha256.slice(0, 12)}…, ${result.summary.contaminationCorpusEntries} entries)`,
     "",
     "Datasets",
   ];
 
   for (const dataset of result.datasets) {
     if (dataset.collection === null) {
-      const detail = dataset.parseError === undefined ? "metadata-only, no case collection" : `invalid JSON: ${dataset.parseError}`;
+      const detail =
+        dataset.parseError !== undefined
+          ? `invalid JSON: ${dataset.parseError}`
+          : dataset.loadError !== undefined
+            ? `load error: ${dataset.loadError}`
+            : "metadata-only, no case collection";
       lines.push(`  ${dataset.file}  ${detail}`);
       continue;
     }
     const fixedRotating = dataset.fixedRotating.declared
       ? `fixed=${dataset.fixedRotating.fixed ?? "?"} rotating=${dataset.fixedRotating.rotating ?? "?"}`
       : "fixed/rotating=undeclared";
+    const holdout = dataset.holdout.required
+      ? `  holdout=${dataset.holdout.proofPresent ? (dataset.holdout.valid === true ? "valid" : "invalid") : "missing"}`
+      : "";
     lines.push(
-      `  ${dataset.file}  cases=${dataset.caseCount} [${dataset.collection}]  buckets=${dataset.buckets.positive}/${dataset.buckets.negative}/${dataset.buckets.boundary}  difficulties=${DIFFICULTIES.map((level) => `${level}:${dataset.difficulties[level]}`).join(",")}  ${fixedRotating}  tier=${dataset.countTier}`,
+      `  ${dataset.file}  cases=${dataset.caseCount} [${dataset.collection}]  buckets=${dataset.buckets.positive}/${dataset.buckets.negative}/${dataset.buckets.boundary}  difficulties=${DIFFICULTIES.map((level) => `${level}:${dataset.difficulties[level]}`).join(",")}  ${fixedRotating}  tier=${dataset.countTier}${holdout}`,
     );
   }
 

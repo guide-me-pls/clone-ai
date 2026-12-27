@@ -95,3 +95,57 @@ test("a URL path followed by prose is not a filesystem promise", () => {
   assert.ok(paths.includes("services/text_translation_gateway.py"));
   assert.ok(!paths.some((path) => path.includes("normalization")), "the prose after /api/translate is not a path");
 });
+
+// Attempt 4 failed the manual_restart_guard run because its brief said an
+// extra test file could be written "若确有必要" (if truly necessary) and the
+// verifier read the optional path as a promised deliverable.
+// 第 4 次回放中 manual_restart_guard 运行被判失败：简报说“若确有必要”可再写一个测试文件，
+// 验证器把这个可选路径当成了承诺交付物。
+test("an optional file in a boundary sentence is not a promised file", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "把既有 services/manual_restart_guard.py 的 MEL 孤儿对账改为委托新的 services/restart_recovery.py，并同步更新 tests/test_manual_restart_failover.py 到新契约。",
+    workerBrief: "边界：只允许写 services/manual_restart_guard.py 与 tests/test_manual_restart_failover.py（若确有必要可再写 tests/test_manual_restart_guard.py 新测试文件，但不改其他源码）。不要修改 services/restart_recovery.py。",
+    acceptanceCriteria: ["services/manual_restart_guard.py delegates orphaned MEL rows to the unified restart recovery policy"],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(!paths.includes("tests/test_manual_restart_guard.py"), "the optional file is not a promised deliverable");
+  assert.ok(paths.includes("services/manual_restart_guard.py"), "the required file stays expected");
+});
+
+// Attempt 6 failed a completed translation-gateway run because an acceptance
+// criterion mentioned `threading.Lock` and the verifier read it as a missing
+// file with the `.lock` extension.
+// 第 6 次回放中一个已完成的翻译网关运行被判失败：验收标准提到 `threading.Lock`，
+// 验证器把它读成了扩展名为 `.lock` 的缺失文件。
+test("a dotted class name is not a file promise", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "新增统一 TextTranslationGateway/GraphicTranslationGateway 并接入翻译链路，停用 SVG 翻译",
+    acceptanceCriteria: ["使用 threading.Lock 保护共享状态，文件已创建并包含 threading.Lock"],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(!paths.includes("threading.Lock"), "a dotted class name is not a file");
+});
+
+// Attempt 6 failed the runtime-wiring run because a criterion said
+// "changes_page 改为 SQL func.count() + .limit/.offset" and the verifier read
+// `.limit/.offset` as a relative file path.
+// 第 6 次回放中 runtime-wiring 运行被判失败：验收标准写着
+// “changes_page 改为 SQL func.count() + .limit/.offset”，验证器把 `.limit/.offset` 读成了相对文件路径。
+test("a slash-separated pair of dotted methods is code syntax, not a path", () => {
+  const step: PlanStep = {
+    id: "local-delivery",
+    title: "在本地完成请求",
+    risk: "reversible_write",
+    instructions: "D) 读取优化（AC-10）：services/airbus_amm_read.py 的 catalog 用 defer 排除 change_descriptions / change_descriptions_zh（返回结构不变）；changes_page 改为 SQL func.count() + .limit/.offset，返回字段不变。",
+    acceptanceCriteria: [],
+  };
+  const paths = extractFileExpectations(step).map((item) => item.path);
+  assert.ok(paths.includes("services/airbus_amm_read.py"));
+  assert.ok(!paths.includes(".limit/.offset"), "dotted method names are not a file path");
+});

@@ -683,7 +683,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           || checks !== undefined
           || runTestsAvailable
           || requiresArtifactWrite;
-        let testsRunSinceWrite = true;
+        let testsRanSinceWrite = true;
         let testsPrompted = false;
         let sourceProgressReminderStage = 0;
         const roundLimit = effectiveRoundLimit(budget?.maxModelCalls, this.#config.maxRounds);
@@ -777,7 +777,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 // 写入 Markdown 文件不得触发全仓的 pytest。
                 const writtenPath = typeof input.path === "string" ? input.path : "";
                 if (/\.(md|markdown|txt|png|jpg|pdf)$/i.test(writtenPath)) {
-                  testsRunSinceWrite = true;
+                  testsRanSinceWrite = true;
                   testsPrompted = false;
                   return result;
                 }
@@ -787,11 +787,21 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 // choosing to call run_tests.
                 // 写成功后 Kernel 自己运行工作区测试，并把输出随写结果一起交回；验证不依赖模型
                 // 主动调用 run_tests。
+                // A written test file is run on its own: an unscoped discovery
+                // over the whole workspace is slow and fails on pre-existing
+                // collection errors unrelated to the edit.
+                // 写入的是测试文件时只跑该文件：对整个工作区做无范围发现既慢，又会被与本次编辑
+                // 无关的既有收集错误拖成失败。
+                const autoInput = isTestFilePath(writtenPath) ? { paths: [writtenPath] } : {};
                 const autoId = `kernel-run-tests-${Date.now()}`;
                 push({ type: "tool_started", toolCallId: autoId, tool: "run_tests", inputSummary: "automatic after write" });
-                const tests = await testsTool.run({ name: "run_tests", input: {} }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
+                const tests = await testsTool.run({ name: "run_tests", input: autoInput }, { workspace, ...(context.signal === undefined ? {} : { signal: context.signal }) });
                 push({ type: "tool_completed", toolCallId: autoId, tool: "run_tests", isError: tests.isError === true, durationMs: 0 });
-                testsRunSinceWrite = tests.isError !== true;
+                // The run happened and its output is attached to the write
+                // result; a failing run no longer triggers a second nudge to
+                // run the same tests again.
+                // 运行已经发生，输出也随写结果附上；失败的运行不再触发“再跑一遍测试”的二次提醒。
+                testsRanSinceWrite = true;
                 testsPrompted = false;
                 return { ...result, content: `${result.content}\n\n[run_tests]\n${tests.output}` };
               },
@@ -855,7 +865,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 const descriptions = requiredArtifactContracts.map((artifact) => artifact.description).join("; ");
                 return `No file has been written yet. This work order requires a durable file artifact${descriptions.length === 0 ? "" : ` (${descriptions})`}, and a plan or summary does not satisfy it. Use edit_file or write_file now to make the smallest complete change from the material you already read, then report the changed path and anything you could not verify.`;
               }
-              if (runTestsAvailable && checks === undefined && !testsRunSinceWrite && !testsPrompted) {
+              if (runTestsAvailable && checks === undefined && !testsRanSinceWrite && !testsPrompted) {
                 testsPrompted = true;
                 return "You changed files. Run the workspace's tests with run_tests now and fix any failures before answering.";
               }
@@ -1019,7 +1029,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
               // result before beforeFinish sees it.
               // write_file/edit_file 在包装器里已经跑过测试并记录了结果；在这里重置会
               // 覆盖那个结果，使 beforeFinish 误以为还没跑测试。
-              if (event.tool === "run_tests" && event.isError !== true) testsRunSinceWrite = true;
+              if (event.tool === "run_tests" && event.isError !== true) testsRanSinceWrite = true;
               if (event.tool === "edit_file" || event.tool === "write_file") {
                 nonTestEditCount += 1;
                 lastNonTestSourceEditMs = Date.now();
@@ -1207,6 +1217,18 @@ function isFreshTestPath(workspace: string, target: string): boolean {
   return inTestDir || testFileName;
 }
 
+/**
+ * Whether a written path is itself a test file, so the automatic post-write
+ * test run can target that file instead of discovering the whole workspace.
+ * 写入的路径本身是否为测试文件，使写后自动测试只跑该文件，而不是发现整个工作区。
+ */
+function isTestFilePath(path: string): boolean {
+  const name = path.replaceAll("\\", "/").split("/").at(-1) ?? "";
+  if (/^(?:test_[^/]+|[^/]+_test)\.py$/i.test(name)) return true;
+  if (/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(name)) return true;
+  return /_test\.go$/i.test(name);
+}
+
 function scopedSourcePath(root: string, path: string, caseSensitive: boolean): string | undefined {
   const absolute = resolve(root, expandHome(path));
   const target = realTarget(absolute);
@@ -1278,7 +1300,7 @@ function agentTool(
           if (existing === undefined || (kind === "artifact" && existing.kind !== "artifact")) {
             produced.set(path, {
               kind,
-              summary: tool.risk === "write" ? `${tool.name} wrote ${path}` : `${tool.name} read ${path}`,
+              summary: kind === "artifact" ? `${tool.name} wrote ${path}` : tool.risk === "write" ? `${tool.name} observed ${path}` : `${tool.name} read ${path}`,
               locator: path,
             });
           }

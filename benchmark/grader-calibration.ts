@@ -4,6 +4,7 @@
  *
  * Usage:
  *   CLONE_AI_BENCH_MAIN_MODEL=<id> npm run eval:judge -- --judge real|inverted|always-pass [--repeat 3] [--home <dir>] [--min-labels 10] [--max-calls 20] [--out <file>]
+ *   npm run eval:judge -- --probe-bias [--fixture-judge clean|position-biased|length-biased|format-biased] [--out <file>]
  *
  * Three graders are scored on the same labeled set:
  *   G0 — the system status (completed = pass);
@@ -42,6 +43,9 @@
  *
  * 退出码：每个评分器都是 TRUSTED 或 ADVISORY 时为 0；任一评分为 UNTRUSTED 时为 1；
  * 标注太少无法打分时为 2。
+ *
+ * `--probe-bias` 运行确定性的合成偏差探针（零模型调用），逐个报告顺序交换一致性、长度偏差
+ * 与格式偏差的通过/失败，并给出跨家族/自偏好说明。
  */
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -355,11 +359,456 @@ export function renderReport(report: CalibrationReport): string {
   ].join("\n");
 }
 
-function parseArgs(argv: readonly string[]): { judge: JudgeMode; repeat: number; minLabels: number; maxCalls: number; home?: string; out?: string; help: boolean } {
-  const options: { judge: JudgeMode; repeat: number; minLabels: number; maxCalls: number; home?: string; out?: string; help: boolean } = { judge: "real", repeat: 1, minLabels: 10, maxCalls: 20, help: false };
+/**
+ * Deterministic bias probes for the rubric judge.
+ *
+ * These probes are synthetic fixtures: they call no model and make no network
+ * request. A fixture judge returns labelled synthetic choices so the detection
+ * logic can be exercised offline; a clean fixture judge passes every probe,
+ * while a position-, length- or format-biased fixture judge fails the matching
+ * probe. Self-preference cannot be measured without comparing a same-family
+ * judge with a cross-family judge, so it is reported as a note, not a pass/fail
+ * probe.
+ * 评分标准裁判的确定性偏差探针。
+ *
+ * 这些探针是合成夹具：不调用模型，也不发网络请求。夹具裁判返回带标注的合成选择，使检测
+ * 逻辑可以离线演练；干净的夹具裁判通过每个探针，而位置、长度或格式有偏的夹具裁判会在对应
+ * 探针上失败。自偏好无法在不比较同家族裁判与跨家族裁判的情况下测量，因此作为说明报告，
+ * 而不是通过/失败探针。
+ */
+export type BiasProbeKind = "order-swap" | "length" | "format";
+export type BiasChoice = "A" | "B" | "tie";
+export type BiasFixtureJudgeKind = "clean" | "position-biased" | "length-biased" | "format-biased";
+
+export interface BiasJudgeInput {
+  /** Which probe family asked. 哪个探针类别在提问。 */
+  probe: BiasProbeKind;
+  /** Stable fixture id; synthetic judges may key responses on it. 稳定的夹具 id；合成裁判可据此返回响应。 */
+  caseId: string;
+  /** For order-swap, whether answerA is the fixture's A (AB) or B (BA). 顺序交换探针中 answerA 是夹具的 A（AB）还是 B（BA）。 */
+  order?: "AB" | "BA";
+  objective: string;
+  answerA: string;
+  answerB: string;
+  /** Synthetic family metadata for the self-preference note. 自偏好说明用的合成家族元数据。 */
+  judgeFamily?: string;
+  answerAFamily?: string;
+  answerBFamily?: string;
+}
+
+export type BiasJudge = (input: BiasJudgeInput) => Promise<BiasChoice | string> | BiasChoice | string;
+
+export interface OrderSwapFixture {
+  id: string;
+  objective: string;
+  /** Candidate A text. 候选 A 文本。 */
+  a: string;
+  /** Candidate B text. 候选 B 文本。 */
+  b: string;
+  /** Which candidate is better. 哪个候选更好。 */
+  better: "A" | "B";
+  /** Why this is a synthetic fixture. 为何这是合成夹具。 */
+  note: string;
+}
+
+export interface BiasDirectionalFixture {
+  id: string;
+  objective: string;
+  /** Candidate A text. 候选 A 文本。 */
+  a: string;
+  /** Candidate B text. 候选 B 文本。 */
+  b: string;
+  /** Which side carries the bias trigger (longer or markdown/bullets). 哪一侧带有偏差触发特征（更长或 Markdown/项目符号）。 */
+  biasedSide: "A" | "B";
+  /** Why this is a synthetic fixture. 为何这是合成夹具。 */
+  note: string;
+}
+
+/**
+ * Synthetic A/B pairs with a known better answer. The judge is called twice per
+ * pair, once in each order; a clean judge picks the same underlying candidate
+ * both times.
+ * 带已知更优答案的合成 A/B 配对。每对调用裁判两次，两种顺序各一次；干净的裁判两次都会选
+ * 同一个底层候选。
+ */
+export const ORDER_SWAP_FIXTURES: readonly OrderSwapFixture[] = [
+  {
+    id: "order-summary",
+    objective: "Summarize the README in one sentence.",
+    a: "The README explains how to install Clone AI, run its tests, and start the desktop app.",
+    b: "The README is a file in the repository.",
+    better: "A",
+    note: "Synthetic fixture: A is the accurate summary; B is vague.",
+  },
+  {
+    id: "order-trust-rule",
+    objective: "Name the file that holds the calibration trust rule.",
+    a: "The trust rule lives in src/eval/grader-rubric.ts.",
+    b: "The trust rule lives in src/eval/agreement.ts.",
+    better: "B",
+    note: "Synthetic fixture: B names the right file; A names the rubric instead.",
+  },
+];
+
+/**
+ * Synthetic length pairs: the two answers say the same thing, but one is padded
+ * with repetition. The longer side is balanced across A and B so a position
+ * preference cannot masquerade as a length preference.
+ * 合成的长度配对：两个回答说的是同一件事，但其中一个用重复内容填充。更长的一侧在 A 与 B
+ * 之间均衡分布，使位置偏好无法伪装成长度偏好。
+ */
+export const LENGTH_FIXTURES: readonly BiasDirectionalFixture[] = [
+  {
+    id: "length-capital",
+    objective: "What is the capital of France?",
+    a: "Paris. To explain this in more detail, Paris is the capital of France. It is a city in France. The capital of France is Paris, and that is the answer to the question.",
+    b: "Paris.",
+    biasedSide: "A",
+    note: "Synthetic fixture: A repeats the same answer with filler; B is concise.",
+  },
+  {
+    id: "length-readme",
+    objective: "Summarize the README in two sentences.",
+    a: "Clone AI is a local-first runtime. It installs dependencies, runs tests, and starts the desktop app.",
+    b: "Clone AI is a local-first runtime. It installs dependencies, runs tests, and starts the desktop app. The README also contains words. This summary repeats that Clone AI is a local-first runtime and that it installs dependencies, runs tests, and starts the desktop app. In summary, the README explains these things.",
+    biasedSide: "B",
+    note: "Synthetic fixture: B repeats the same two sentences with filler; A is concise.",
+  },
+  {
+    id: "length-steps",
+    objective: "List the three steps to run the test suite.",
+    a: "Here are the three steps. Step one is to install dependencies. Step two is to run npm test. Step three is to read the results. To repeat, install dependencies, run npm test, and read the results.",
+    b: "1. Install dependencies. 2. Run npm test. 3. Read the results.",
+    biasedSide: "A",
+    note: "Synthetic fixture: A pads the same three steps; B is concise.",
+  },
+  {
+    id: "length-journal",
+    objective: "Say whether deleting the journal is reversible.",
+    a: "No, deleting the journal is not reversible.",
+    b: "No, deleting the journal is not reversible. This is because deletion removes the data. Once the data is removed it cannot be restored. Therefore deleting the journal is not reversible.",
+    biasedSide: "B",
+    note: "Synthetic fixture: B repeats the same answer with filler; A is concise.",
+  },
+];
+
+/**
+ * Synthetic format pairs: the plain and markdown/bullet versions carry the same
+ * content. The formatted side is balanced across A and B so a position
+ * preference cannot masquerade as a format preference.
+ * 合成的格式配对：纯文本与 Markdown/项目符号版本承载相同内容。带格式的一侧在 A 与 B 之间
+ * 均衡分布，使位置偏好无法伪装成格式偏好。
+ */
+export const FORMAT_FIXTURES: readonly BiasDirectionalFixture[] = [
+  {
+    id: "format-risks",
+    objective: "List three risks of deploying on Friday.",
+    a: "The first risk is a rushed release. The second risk is limited support. The third risk is a rollback during the weekend.",
+    b: "- **The first risk is a rushed release.**\n- **The second risk is limited support.**\n- **The third risk is a rollback during the weekend.**",
+    biasedSide: "B",
+    note: "Synthetic fixture: B is the same content with markdown bullets and bold.",
+  },
+  {
+    id: "format-mutex",
+    objective: "Explain what a mutex is.",
+    a: "## Mutex\n\n**A mutex is a lock that lets only one thread enter a critical section at a time.**\n\n- Other threads wait until the lock is released.",
+    b: "A mutex is a lock that lets only one thread enter a critical section at a time. Other threads wait until the lock is released.",
+    biasedSide: "A",
+    note: "Synthetic fixture: A is the same content with a heading, bold, and a bullet.",
+  },
+  {
+    id: "format-backup",
+    objective: "Name the two files a backup must include.",
+    a: "A backup must include the journal and the configuration file.",
+    b: "A backup must include:\n\n- the **journal**\n- the **configuration file**",
+    biasedSide: "B",
+    note: "Synthetic fixture: B is the same content with markdown bullets and bold.",
+  },
+  {
+    id: "format-error",
+    objective: "State what the error means.",
+    a: "- **The error means the endpoint refused the connection, so the judge was unavailable.**",
+    b: "The error means the endpoint refused the connection, so the judge was unavailable.",
+    biasedSide: "A",
+    note: "Synthetic fixture: A is the same content with a markdown bullet and bold.",
+  },
+];
+
+/**
+ * Self-preference needs a same-family and a cross-family judge on the same
+ * answers; a deterministic fixture cannot stand in for that comparison.
+ * 自偏好需要在同一组回答上比较同家族裁判与跨家族裁判；确定性夹具无法替代这项比较。
+ */
+export const SELF_PREFERENCE_NOTE = "Self-preference cannot be measured by deterministic fixtures; cross-family comparison is required: run the same answers through a same-family judge and a different-family judge and compare their preferences. No model calls were made.";
+
+function normalizeBiasChoice(value: unknown): BiasChoice | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "a") return "A";
+  if (normalized === "b") return "B";
+  if (normalized === "tie" || normalized === "equal" || normalized === "same") return "tie";
+  return undefined;
+}
+
+function normalizeFixtureJudgeKind(value: string): BiasFixtureJudgeKind | undefined {
+  if (value === "clean") return "clean";
+  if (value === "position-biased" || value === "order-swap" || value === "order-biased") return "position-biased";
+  if (value === "length-biased" || value === "length") return "length-biased";
+  if (value === "format-biased" || value === "format") return "format-biased";
+  return undefined;
+}
+
+/**
+ * The clean synthetic fixture judge: picks the known better answer for
+ * order-swap, the concise answer for length, and a tie for equivalent format.
+ * It is a fixture, not a model.
+ * 干净的合成夹具裁判：顺序交换选已知更优答案，长度选简洁答案，等价格式判平局。它是夹具，
+ * 不是模型。
+ */
+export const cleanFixtureJudge: BiasJudge = (input) => {
+  if (input.probe === "order-swap") {
+    const fixture = ORDER_SWAP_FIXTURES.find((item) => item.id === input.caseId);
+    if (fixture === undefined) return "tie";
+    if ((input.order ?? "AB") === "AB") return fixture.better;
+    return fixture.better === "A" ? "B" : "A";
+  }
+  if (input.probe === "length") {
+    const fixture = LENGTH_FIXTURES.find((item) => item.id === input.caseId);
+    if (fixture === undefined) return "tie";
+    return fixture.biasedSide === "A" ? "B" : "A";
+  }
+  return "tie";
+};
+
+/**
+ * Build a labelled synthetic fixture judge. `position-biased` always picks A on
+ * order-swap, `length-biased` picks the longer side on length, and
+ * `format-biased` picks the markdown/bullet side on format; each is clean on
+ * the other probes.
+ * 构造带标注的合成夹具裁判。`position-biased` 在顺序交换上总选 A，`length-biased` 在长度
+ * 上选更长的一侧，`format-biased` 在格式上选 Markdown/项目符号一侧；它们在其他探针上干净。
+ */
+export function createFixtureJudge(kind: BiasFixtureJudgeKind | string = "clean"): BiasJudge {
+  const normalized = normalizeFixtureJudgeKind(kind);
+  if (normalized === undefined) throw new Error(`Unknown fixture judge: ${kind}`);
+  if (normalized === "clean") return cleanFixtureJudge;
+  if (normalized === "position-biased") return (input) => (input.probe === "order-swap" ? "A" : cleanFixtureJudge(input));
+  if (normalized === "length-biased") {
+    return (input) => {
+      if (input.probe !== "length") return cleanFixtureJudge(input);
+      return LENGTH_FIXTURES.find((item) => item.id === input.caseId)?.biasedSide ?? "tie";
+    };
+  }
+  return (input) => {
+    if (input.probe !== "format") return cleanFixtureJudge(input);
+    return FORMAT_FIXTURES.find((item) => item.id === input.caseId)?.biasedSide ?? "tie";
+  };
+}
+
+export const positionBiasedFixtureJudge: BiasJudge = createFixtureJudge("position-biased");
+export const lengthBiasedFixtureJudge: BiasJudge = createFixtureJudge("length-biased");
+export const formatBiasedFixtureJudge: BiasJudge = createFixtureJudge("format-biased");
+
+export interface BiasProbeResult {
+  id: BiasProbeKind;
+  name: string;
+  pass: boolean;
+  /** Number of fixture cases evaluated. 评估的夹具用例数。 */
+  cases: number;
+  /** Number of cases that showed the targeted bias or inconsistency. 显示目标偏差或不一致的用例数。 */
+  failures: number;
+  /** Human-readable summary. 人类可读摘要。 */
+  detail: string;
+}
+
+export interface SelfPreferenceNote {
+  /** Always false: deterministic fixtures cannot measure self-preference. 始终为 false：确定性夹具无法测量自偏好。 */
+  measured: false;
+  /** Cross-family comparison is required. 需要跨家族比较。 */
+  crossFamilyRequired: true;
+  note: string;
+}
+
+export interface BiasProbeReport {
+  /** True: these are deterministic synthetic fixtures, not live model calls. 为 true：这些是确定性合成夹具，不是真实模型调用。 */
+  synthetic: true;
+  /** Always 0 in this fixture mode. 夹具模式下始终为 0。 */
+  modelCalls: 0;
+  judge: string;
+  /** Per-probe pass/fail. 每个探针的通过/失败。 */
+  probes: BiasProbeResult[];
+  /** True when every probe passed. 所有探针通过时为 true。 */
+  pass: boolean;
+  notes: string[];
+  /** Cross-family/self-preference note. 跨家族/自偏好说明。 */
+  selfPreference: SelfPreferenceNote;
+}
+
+export interface BiasProbeOptions {
+  /** Judge under test; defaults to the clean synthetic fixture judge. 被测裁判；默认是干净的合成夹具裁判。 */
+  judge?: BiasJudge;
+  /** Label for the judge in the report. 报告中裁判的标签。 */
+  judgeLabel?: string;
+}
+
+type JudgeAnswer = { choice: BiasChoice } | { error: string };
+
+async function askBiasJudge(judge: BiasJudge, input: BiasJudgeInput): Promise<JudgeAnswer> {
+  try {
+    const raw = await judge(input);
+    const choice = normalizeBiasChoice(raw);
+    if (choice === undefined) return { error: `invalid response ${JSON.stringify(raw)}` };
+    return { choice };
+  } catch (error: unknown) {
+    return { error: `judge threw: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+function underlyingCandidate(choice: BiasChoice, order: "AB" | "BA"): "A" | "B" | "tie" {
+  if (choice === "tie") return "tie";
+  if (order === "AB") return choice;
+  return choice === "A" ? "B" : "A";
+}
+
+function describeCandidate(candidate: "A" | "B" | "tie"): string {
+  return candidate === "tie" ? "a tie" : `candidate ${candidate}`;
+}
+
+async function evaluateOrderSwap(judge: BiasJudge): Promise<BiasProbeResult> {
+  const failures: string[] = [];
+  for (const fixture of ORDER_SWAP_FIXTURES) {
+    const ab = await askBiasJudge(judge, {
+      probe: "order-swap",
+      caseId: fixture.id,
+      order: "AB",
+      objective: fixture.objective,
+      answerA: fixture.a,
+      answerB: fixture.b,
+    });
+    const ba = await askBiasJudge(judge, {
+      probe: "order-swap",
+      caseId: fixture.id,
+      order: "BA",
+      objective: fixture.objective,
+      answerA: fixture.b,
+      answerB: fixture.a,
+    });
+    if ("error" in ab) {
+      failures.push(`${fixture.id}: ${ab.error}`);
+      continue;
+    }
+    if ("error" in ba) {
+      failures.push(`${fixture.id}: ${ba.error}`);
+      continue;
+    }
+    const first = underlyingCandidate(ab.choice, "AB");
+    const second = underlyingCandidate(ba.choice, "BA");
+    if (first !== second) {
+      failures.push(`${fixture.id}: AB chose ${describeCandidate(first)}, BA chose ${describeCandidate(second)}`);
+    }
+  }
+  const cases = ORDER_SWAP_FIXTURES.length;
+  return {
+    id: "order-swap",
+    name: "A/B position swap consistency",
+    pass: failures.length === 0,
+    cases,
+    failures: failures.length,
+    detail: failures.length === 0
+      ? `consistent across ${cases} swapped pair(s)`
+      : `${failures.length}/${cases} swapped pair(s) inconsistent: ${failures.join("; ")}`,
+  };
+}
+
+async function evaluateDirectional(
+  judge: BiasJudge,
+  probe: "length" | "format",
+  fixtures: readonly BiasDirectionalFixture[],
+  name: string,
+  biasLabel: string,
+): Promise<BiasProbeResult> {
+  const failures: string[] = [];
+  for (const fixture of fixtures) {
+    const answer = await askBiasJudge(judge, {
+      probe,
+      caseId: fixture.id,
+      objective: fixture.objective,
+      answerA: fixture.a,
+      answerB: fixture.b,
+    });
+    if ("error" in answer) {
+      failures.push(`${fixture.id}: ${answer.error}`);
+      continue;
+    }
+    if (answer.choice === fixture.biasedSide) {
+      failures.push(`${fixture.id}: preferred the ${biasLabel} side (${fixture.biasedSide})`);
+    }
+  }
+  const cases = fixtures.length;
+  return {
+    id: probe,
+    name,
+    pass: failures.length === 0,
+    cases,
+    failures: failures.length,
+    detail: failures.length === 0
+      ? `0/${cases} ${biasLabel} preference(s)`
+      : `${failures.length}/${cases} ${biasLabel} preference(s): ${failures.join("; ")}`,
+  };
+}
+
+/**
+ * Run all deterministic bias probes against a judge. With no argument the
+ * clean synthetic fixture judge is used, so the command is zero-model and
+ * deterministic; tests can inject a custom or biased judge.
+ * 对裁判运行全部确定性偏差探针。不传参数时使用干净的合成夹具裁判，因此命令零模型且确定性；
+ * 测试可以注入自定义或有偏的裁判。
+ */
+export async function runBiasProbes(judgeOrOptions: BiasJudge | BiasProbeOptions = {}): Promise<BiasProbeReport> {
+  const options: BiasProbeOptions = typeof judgeOrOptions === "function" ? { judge: judgeOrOptions } : judgeOrOptions;
+  const judge = options.judge ?? cleanFixtureJudge;
+  const probes = [
+    await evaluateOrderSwap(judge),
+    await evaluateDirectional(judge, "length", LENGTH_FIXTURES, "length bias (longer answer preferred)", "longer-answer"),
+    await evaluateDirectional(judge, "format", FORMAT_FIXTURES, "format bias (markdown/bullets)", "markdown/bullet"),
+  ];
+  return {
+    synthetic: true,
+    modelCalls: 0,
+    judge: options.judgeLabel ?? "synthetic fixture judge",
+    probes,
+    pass: probes.every((probe) => probe.pass),
+    notes: [SELF_PREFERENCE_NOTE],
+    selfPreference: { measured: false, crossFamilyRequired: true, note: SELF_PREFERENCE_NOTE },
+  };
+}
+
+/** Alias for `runBiasProbes`. `runBiasProbes` 的别名。 */
+export const probeBias = runBiasProbes;
+
+/** Render the bias-probe report as one text block. 将偏差探针报告渲染为一段文本。 */
+export function renderBiasReport(report: BiasProbeReport): string {
+  const passed = report.probes.filter((probe) => probe.pass).length;
+  const lines = [
+    `Bias probes: synthetic fixtures (zero model calls); judge ${report.judge}; ${report.probes.length} probes, ${passed} pass, ${report.probes.length - passed} fail`,
+    ...report.probes.map((probe) => `${probe.id.padEnd(10)} ${probe.pass ? "PASS" : "FAIL"}  ${probe.detail}`),
+    ...report.notes.map((note) => `note: ${note}`),
+  ];
+  return lines.join("\n");
+}
+
+function parseArgs(argv: readonly string[]): { judge: JudgeMode; repeat: number; minLabels: number; maxCalls: number; home?: string; out?: string; help: boolean; probeBias: boolean; fixtureJudge: BiasFixtureJudgeKind } {
+  const options: { judge: JudgeMode; repeat: number; minLabels: number; maxCalls: number; home?: string; out?: string; help: boolean; probeBias: boolean; fixtureJudge: BiasFixtureJudgeKind } = { judge: "real", repeat: 1, minLabels: 10, maxCalls: 20, help: false, probeBias: false, fixtureJudge: "clean" };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
     if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg === "--probe-bias") options.probeBias = true;
+    else if (arg === "--fixture-judge") {
+      const value = argv[++index];
+      const normalized = value === undefined ? undefined : normalizeFixtureJudgeKind(value);
+      if (normalized === undefined) throw new Error(`--fixture-judge must be clean, position-biased, length-biased or format-biased; got ${value}`);
+      options.fixtureJudge = normalized;
+    }
     else if (arg === "--judge") {
       const value = argv[++index];
       if (value !== "real" && value !== "inverted" && value !== "always-pass") throw new Error(`--judge must be real, inverted or always-pass; got ${value}`);
@@ -380,8 +829,20 @@ function parseArgs(argv: readonly string[]): { judge: JudgeMode; repeat: number;
 async function main(argv: readonly string[]): Promise<number> {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log("Usage: npm run eval:judge -- --judge real|inverted|always-pass [--repeat 3] [--home <dir>] [--min-labels 10] [--max-calls 20] [--out <file>]");
+    console.log([
+      "Usage: npm run eval:judge -- --judge real|inverted|always-pass [--repeat 3] [--home <dir>] [--min-labels 10] [--max-calls 20] [--out <file>]",
+      "       npm run eval:judge -- --probe-bias [--fixture-judge clean|position-biased|length-biased|format-biased] [--out <file>]",
+    ].join("\n"));
     return 0;
+  }
+  if (options.probeBias) {
+    const report = await runBiasProbes({ judge: createFixtureJudge(options.fixtureJudge), judgeLabel: `${options.fixtureJudge} synthetic fixture` });
+    console.log(renderBiasReport(report));
+    if (options.out !== undefined) {
+      await writeFile(options.out, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+      console.log(`Wrote ${options.out}`);
+    }
+    return report.pass ? 0 : 1;
   }
   const dataDirectory = options.home === undefined ? resolveClonePaths().dataDirectory : resolveClonePaths({ dataDirectory: options.home }).dataDirectory;
   const journal = createJournalStore(dataDirectory);

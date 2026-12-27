@@ -66,6 +66,18 @@ import { appendWorkspaceHandoff, readWorkspaceHandoff } from "./workspace-handof
 
 const ORPHANED_PLANNING_THRESHOLD_MS = 15 * 60 * 1000;
 
+// Runs this process is executing right now, across every runtime instance.
+// A lease can lapse while the machine sleeps; a run that is still being
+// executed here is not orphaned, and recovery must not steal it.
+// 本进程此刻正在执行的 Run，跨所有 runtime 实例。机器休眠时租约可能失效；仍在这里执行的
+// Run 不是孤儿，恢复不得抢占它。
+const activeRunExecutions = new Map<string, number>();
+
+/** True while this process is executing the run. 本进程正在执行该 Run 时为 true。 */
+export function isRunExecutingInProcess(runId: string): boolean {
+  return (activeRunExecutions.get(runId) ?? 0) > 0;
+}
+
 function isOrphanedPlanningCandidate(run: Run, now: number): boolean {
   return run.status === "planning" && run.planId === undefined
     && Date.parse(run.updatedAt) < now - ORPHANED_PLANNING_THRESHOLD_MS;
@@ -415,6 +427,10 @@ export class CloneRuntime {
     for (const candidate of Object.values(this.#state.runs)) {
       const planning = isOrphanedPlanningCandidate(candidate, now);
       if (!planning && candidate.status !== "running" && candidate.status !== "verifying") continue;
+      // A run this process is still executing is not orphaned: its lease may
+      // have lapsed because the machine slept, not because its executor died.
+      // 本进程仍在执行的 Run 不是孤儿：租约失效可能是因为机器休眠，而不是执行者死亡。
+      if (isRunExecutingInProcess(candidate.id)) continue;
       if (planning && this.#journal.appendClaimedIfUnchanged === undefined) continue;
       const claim = await this.#journal.readClaim(candidate.id);
       if (claim !== undefined && Date.parse(claim.leaseUntil) > now) continue;
@@ -822,12 +838,16 @@ export class CloneRuntime {
     if (guard.signal?.aborted) controller.abort();
     this.#executionGuards.set(runId, { ...guard, signal: controller.signal });
     this.#cancellationControllers.set(runId, controller);
+    activeRunExecutions.set(runId, (activeRunExecutions.get(runId) ?? 0) + 1);
     try {
       return await operation();
     } finally {
       guard.signal?.removeEventListener("abort", abort);
       this.#cancellationControllers.delete(runId);
       this.#executionGuards.delete(runId);
+      const remaining = (activeRunExecutions.get(runId) ?? 1) - 1;
+      if (remaining <= 0) activeRunExecutions.delete(runId);
+      else activeRunExecutions.set(runId, remaining);
     }
   }
 

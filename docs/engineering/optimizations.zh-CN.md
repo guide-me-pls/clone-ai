@@ -9,6 +9,64 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
+
+- **目标 / 假设：** 第 6 次回放留下一个失败运行和一个 `waiting_review` 运行，原因都在测试运行措辞而不是工作缺失：`8a39e433` 的验收标准允许以说明代替，却因 `a test step needs test evidence with a locator` 失败；`1f1c4fbd` 的只读步骤只是询问能否运行 pytest，却因 `test command is not independently authorized for execution` 被挂起；`8a39e433` 的 Worker 无法运行 pytest 节点 ID，因为写 Scope 门禁拒绝了 `tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes`。假设：条件式测试句子与能力询问既不是强制测试运行，也不是具名命令；节点 ID 是文件加选择器。
+- **引用取舍：** [测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID](../architecture/trade-offs.zh-CN.md#2026-12-26--测试运行契约可选测试措辞能力询问与-pytest-节点-id)。
+- **交付变更：** `src/core/verifier-plugins.ts`：`mentionsTests` 跳过条件式/带退路的句子（`TEST_OPTIONAL_REQUEST`）；`extractTestCommand` 跳过能力询问、条件式条款与描述性说明，并且不按 `.` 切分句子；`src/workers/native-worker-factory.ts`：`run_tests.pathOf` 返回 `path::node` 的文件部分，`run` 按文件做包含检查并把 `${absoluteFile}::${node}` 交给 pytest。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/verification-optional-test.test.ts test/native-worker-run-tests.test.ts` → 9/9 通过；撤销 `src/` 后 7 个新测试中有 6 个失败（3 个既有 `run_tests` 测试仍通过）。`node --experimental-strip-types --test test/verification.test.ts test/native-agent-worker.test.ts test/verification-existence-question.test.ts test/regression/native-worker-test-gate.test.ts test/regression/venv-python-pytest.test.ts test/regression/run-tests-subprocess-boundary.test.ts` → 84/85，唯一失败（`the production Kernel grades the actual delivered code through the owner's catalog`）在未修改的 `main` 上同样失败。`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** **命令** `node --experimental-strip-types --test test/verification-optional-test.test.ts test/native-worker-run-tests.test.ts`；**Provider/模型** 无 Provider（确定性验证器与工具测试）；**数据集/输入** 第 6 次 journal（`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`）中的计划步骤 `8a39e433`（`local-delivery`）与 `1f1c4fbd`（`read-only-lookup`）原文，加上合成的 pytest 节点 ID 夹具；**切分/种子** 不适用；**判分** 逐测试通过/失败，无抽样；**运行时** Node v26.8.1、macOS arm64、系统 `python3` 的 pytest；**结果** 修复后 9/9，修复前 3/11（7 个新测试中 6 个修复前失败，混合的“普通运行请求”测试前后都通过）；本条未重新跑 doc_translate 回放。
+- **执行链路：** 读取第 6 次 journal（11 个 `plan.created` 事件，只有两个步骤提到 pytest/测试措辞，且都是误报），用 `mentionsTests`/`extractTestCommand`/`TestCommandVerifier` 复现，先写取舍条目，再实现三处修复与确定性测试，撤销 `src/` 确认新测试失败后恢复补丁，跑相关套件、typecheck 与 lint。
+- **做得好 / 不好 / 下次：** 有效：两类误报现在静默通过，节点 ID 能到达 pytest。不足：真正写“运行 pytest”的计划仍因生产环境从未配置 `approvedCommands` 而进入所有者复核——按设计未改；需要第 7 次回放确认端到端效果。
+- **推翻条件：** 见所引用的取舍条目。
+
+### 2026-12-26 —— 写后自动测试只跑刚写入的测试文件，并保留失败摘要
+
+- **目标 / 假设：** 第 6 次回放在写入后共跑了 205 次自动 `run_tests`，全部失败（`isError: true`），而且每次失败都会再次提醒 Worker 去跑测试；`8a39e433` 的 Worker 报告尾部只有警告，没有失败摘要。假设：写入的是测试文件时应只跑该文件；完成的自动运行应算“已跑过测试”；pytest 的警告块不应把摘要挤出 8,000 字符的尾部。
+- **引用取舍：** [写后自动测试只跑刚写入的测试文件，并保留失败摘要](../architecture/trade-offs.zh-CN.md#2026-12-26--写后自动测试只跑刚写入的测试文件并保留失败摘要)。
+- **交付变更：** `src/workers/native-agent-worker.ts`：`isTestFilePath` + `autoInput` 范围（写入测试文件时 `paths: [writtenPath]`），任何完成的自动运行后 `testsRanSinceWrite` 置真，写类工具的 observation 证据摘要改为 `observed` 而非 `wrote`；`src/workers/native-worker-factory.ts`：`runPytest` 增加 `-p no:warnings`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/regression/auto-test-scope.test.ts test/native-worker-run-tests.test.ts` → 7/7 通过；撤销 `src/` 后 `auto-test-scope` 的两个测试与两个新 `run_tests` 测试都失败。`test/native-agent-worker.test.ts`（“a successful write runs the workspace's tests without asking the worker to run them again”）与 `test/regression/markdown-write-skips-auto-tests.test.ts` 仍通过。
+- **Benchmark run：** **命令** `node --experimental-strip-types --test test/regression/auto-test-scope.test.ts test/native-worker-run-tests.test.ts`；**Provider/模型** 无 Provider；**数据集/输入** 第 6 次 journal 计数（205 次自动运行全部 `isError: true`；28 次模型自选带路径 `run_tests` 通过；`8a39e433` Worker 总结）加合成的 node/pytest 夹具；**切分/种子** 不适用；**判分** 逐测试通过/失败；**运行时** Node v26.8.1、macOS arm64、系统 `python3` 的 pytest；**结果** 修复后 7/7，修复前 3/7；尚未重新回放。
+- **执行链路：** 查询第 6 次 journal 的 `kernel-run-tests-` 工具事件与 Worker 总结，先写取舍条目，再实现范围、提醒逻辑与 pytest 参数及回归测试，撤销 `src/` 确认新测试失败后恢复补丁，跑相关套件、typecheck 与 lint。
+- **做得好 / 不好 / 下次：** 有效：写测试文件只跑该文件，失败的自动运行不再多出一轮模型调用。不足：写源码文件仍跑无范围的全套测试（有意不变）；`-p no:warnings` 只用一个小警告夹具钉住，尚未在 doc_translate 套件本身上验证。
+- **推翻条件：** 见所引用的取舍条目。
+
+### 2026-12-26 —— 带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件承诺
+
+- **目标 / 假设：** 第 6 次回放中两个已完成的运行因验证器误判失败：`threading.Lock` 被读成 `.lock` 文件，`.limit/.offset` 被读成相对路径。假设：大写扩展名表示成员访问，以点开头的单词斜杠对是代码语法。
+- **引用取舍：** [带点的代码符号不是文件承诺](../architecture/trade-offs.zh-CN.md#2026-12-26--带点的代码符号threadinglock-limitoffset不是文件承诺)。
+- **交付变更：** `src/core/verification.ts` 跳过原始扩展名含大写字母的裸候选（`b829bd9`），并跳过每一段都是以点开头的单词的斜杠候选。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/verification-existence-question.test.ts test/verification.test.ts test/regression/fa36a720-directory-and-spaced-path.test.ts` → 43/43 通过；两个新测试在回退修复后失败。`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** 第 6 次 journal（`8a5946e1` 于 04:33:06 UTC、`1d7dba72` 于 11:12:37 UTC）；后续运行 `f8cd46c9` 重新验证 `1d7dba72` 并通过。
+- **执行链路：** 读取第 6 次验证失败，用 `extractFileExpectations` 复现，加入两条排除规则与确定性测试，验证旧代码失败，跑验证器套件与 typecheck/lint，提交（`b829bd9` 加本次提交），写取舍条目（内含顺序说明）。
+- **做得好 / 不好 / 下次：** 有效：验证器不再因这些代码符号措辞判失败。不足：`services/toolbox/settings.py`（验收标准点名了基线与参考都不存在的文件）是真实的计划错误，不是验证器问题；只读步骤提到 `pytest` 仍会进入 `waiting_review`。
+- **推翻条件：** 见引用的取舍条目。
+
+
+### 2026-12-25 —— Worker 的模型请求超时不会跨机器休眠触发
+
+- **目标 / 假设：** 第 5 次回放的 `plan-docs` Worker（`c5303714`）在笔记本休眠、模型请求在途时以 “The operation was aborted due to timeout” 失败：`AbortSignal.timeout(120_000)` 按墙钟计时，唤醒即触发。假设：能识别墙钟跳变来自休眠的定时器可以重新布防而不是中止。
+- **引用取舍：** [Worker 的模型请求超时不会跨机器休眠触发](../architecture/trade-offs.zh-CN.md#2026-12-25--worker-的模型请求超时不会跨机器休眠触发)。
+- **交付变更：** `src/workers/openai-compatible-client.ts` 用 `sleepAwareTimeout(ms)` 取代 `AbortSignal.timeout`；当 `Date.now() - armedAt > ms + max(60 s, ms/2)` 时重新布防，否则以 `TimeoutError` 中止；在 `finally` 中释放。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/native-client.test.ts` → 15/15 通过；新增的 “a worker request timeout does not fire across a machine sleep” 在 `AbortSignal.timeout` 下失败、在辅助函数下通过。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过；全量 `npm test` 2252/2253（唯一失败为预存的 `memory-consistency.test.ts`）。
+- **Benchmark run：** 尚无新回放；证据是第 5 次 journal（模型调用间隔 25–38 分钟，18:08:49 UTC 失败）与 macOS 电源日志（00:37 CST 起合盖休眠）。
+- **执行链路：** 读取第 5 次失败，对比 journal 时间戳与电源日志，在 Worker 客户端找到 `AbortSignal.timeout`，实现感知休眠的定时器，用 mock `Date.now` 跳变写确定性测试，验证旧代码失败，跑套件，写取舍条目（内含顺序说明），提交。
+- **做得好 / 不好 / 下次：** 待机器休眠场景下的回放验证。不足：同样的墙钟问题也存在于 MCP 客户端超时（`src/workers/mcp-client.ts`）与其他客户端的 HTTP 请求超时；本轮未改。
+- **推翻条件：** 见引用的取舍条目。
+
+
+### 2026-12-25 —— 机器休眠期间失效的租约由同一所有者重新领取
+
+- **目标 / 假设：** doc_translate 回放第 4 次中，`change-docs` 运行（`1373e776`）在 Mac 休眠约 26 分钟、10 分钟运行租约过期后被孤儿恢复判失败。假设：本进程仍在执行的 Run 不是孤儿；无人拿走的失效租约可由同一所有者重新领取。
+- **引用取舍：** [机器休眠期间失效的租约由同一所有者重新领取，恢复不碰本进程仍在执行的 Run](../architecture/trade-offs.zh-CN.md#2026-12-25--机器休眠期间失效的租约由同一所有者重新领取恢复不碰本进程仍在执行的-run)。
+- **交付变更：** `src/core/runtime.ts` 增加进程级 `activeRunExecutions` 登记（在 `withExecutionGuard` 中增减），`recoverOrphanedRuns` 跳过本进程仍在执行的 Run；`src/application/run-query.ts` 与 `src/application/run-queue.ts` 的续期回退：刷新 Run，仍处于 `running`/`verifying` 时以同一所有者重新领取，否则中止（已取消或被抢走）。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/claim-fencing.test.ts` → 18/18 通过；两个新测试在回退修复后失败；既有的 “a consumer cancels its worker when lease renewal fails” 现在同时拒绝重新领取，“cross-runtime cancellation asks the active worker to stop” 仍通过。`npm run typecheck`、`npm run lint:tests`、`npm run gate` 通过；全量 `npm test` 2251/2252（唯一失败为预存的 `memory-consistency.test.ts`）。
+- **Benchmark run：** 尚无新回放；证据是第 4 次 journal（11:26:01 UTC 失败）与 macOS 电源日志（合盖休眠 19:02:03 → 19:48:39 CST）。经历休眠的回放是自然的下一步验证。
+- **执行链路：** 读取第 4 次失败原因，追到 `recoverOrphanedRuns` 与 `renewClaim` 过期，检查 macOS 电源日志，实现登记表与续期回退，更新被钉住的续期测试并新增两个确定性测试，跑测试套件，写取舍条目（内含顺序说明），提交。
+- **做得好 / 不好 / 下次：** 待真实回放验证。不足：第二个进程的恢复仍可能在长休眠后抢走租约失效的 Run（登记表是进程内的）；这需要更长租约或感知休眠的时钟。
+- **推翻条件：** 见引用的取舍条目。
+
+
 ### 2026-12-26 —— macOS 语音输入本地 MLX Whisper 高精度终稿
 
 - **目标 / 假设：** 所有者在连续收听修复后反馈“识别不太准，继续优化吧”。假设：本机 `SFSpeechRecognizer` 的 `supportsOnDeviceRecognition=false`，只能走准确率较低的系统服务；对完整录音追加一次本地 Whisper 转写可显著提高准确率，同时保留旧识别器做实时预览/失败回退，且不上传音频到云端。

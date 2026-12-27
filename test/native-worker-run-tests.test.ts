@@ -70,3 +70,50 @@ test("run_tests uses pytest for a Python workspace and reports the exit code", {
   assert.match(failing.output, /python3 -m pytest/);
   assert.match(failing.output, /exit 1/);
 });
+
+test("run_tests gates a pytest node id by its file part and passes the node id to pytest", { skip: !hasPytest() }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-run-pytest-node-"));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 }));
+  await mkdir(join(directory, "tests"), { recursive: true });
+  await writeFile(join(directory, "pyproject.toml"), "[project]\nname = \"fixture\"\n", "utf8");
+  await writeFile(
+    join(directory, "tests", "test_nodes.py"),
+    "def test_one():\n    assert 1 == 1\n\ndef test_two():\n    assert 1 == 2\n",
+    "utf8",
+  );
+  const tool = fileTools().find((candidate) => candidate.name === "run_tests");
+  assert.ok(tool !== undefined, "run_tests is offered");
+  // The write-scope gate reads pathOf; a node id must resolve to its file.
+  // 写 Scope 门禁读取 pathOf；节点 ID 必须解析到它的文件。
+  assert.equal(tool.pathOf?.({ paths: ["tests/test_nodes.py::test_one"] }), "tests/test_nodes.py");
+
+  const passing = await tool.run({ name: "run_tests", input: { paths: ["tests/test_nodes.py::test_one"] } }, { workspace: directory });
+  assert.equal(passing.isError, false, passing.output);
+  assert.match(passing.output, /exit 0/);
+
+  const failing = await tool.run({ name: "run_tests", input: { paths: ["tests/test_nodes.py::test_two"] } }, { workspace: directory });
+  assert.equal(failing.isError, true, failing.output);
+  assert.match(failing.output, /exit 1/);
+
+  const outside = await tool.run({ name: "run_tests", input: { paths: ["../outside.py::test_x"] } }, { workspace: directory });
+  assert.equal(outside.isError, true);
+  assert.match(outside.output, /outside the workspace/);
+});
+
+test("run_tests keeps the pytest failure summary instead of a warnings block", { skip: !hasPytest() }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-run-pytest-warn-"));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 }));
+  await mkdir(join(directory, "tests"), { recursive: true });
+  await writeFile(join(directory, "pyproject.toml"), "[project]\nname = \"fixture\"\n", "utf8");
+  await writeFile(
+    join(directory, "tests", "test_warn.py"),
+    "import warnings\nwarnings.warn('legacy warning', DeprecationWarning)\n\ndef test_fails():\n    assert 1 == 2\n",
+    "utf8",
+  );
+  const tool = fileTools().find((candidate) => candidate.name === "run_tests");
+  assert.ok(tool !== undefined, "run_tests is offered");
+  const failing = await tool.run({ name: "run_tests", input: { paths: ["tests/test_warn.py"] } }, { workspace: directory });
+  assert.equal(failing.isError, true, failing.output);
+  assert.match(failing.output, /short test summary info/);
+  assert.doesNotMatch(failing.output, /warnings summary/);
+});

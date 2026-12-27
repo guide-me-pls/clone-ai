@@ -204,10 +204,26 @@ export function extractTestCommand(step: PlanStep): string[] | undefined {
     const args = splitArgs(explicit[1]);
     return args.length === 0 ? undefined : args;
   }
-  if (/\bnpm test\b/.test(text)) return ["npm", "test"];
-  if (/\bpytest\b/.test(text)) return ["pytest"];
-  if (/\bcargo test\b/.test(text)) return ["cargo", "test"];
-  if (/\bgo test\b/.test(text)) return ["go", "test"];
+  // A bare command name only counts in a statement that asks for it. A
+  // capability question ("是否能运行 .venv/bin/python -m pytest"), a
+  // conditional clause ("若存在 shell/exec 工具，给出 … pytest 的实际运行结果")
+  // or a descriptive note ("The project normally uses pytest") names the
+  // runner without requesting a run. Sentences are split on newlines and
+  // end punctuation but not on ".", because a path such as `.venv/bin/python`
+  // or `tests/test_x.py` contains dots.
+  // 裸命令名只在明确要求执行的陈述里才算数。能力询问（"是否能运行 .venv/bin/python -m pytest"）、
+  // 条件式条款（"若存在 shell/exec 工具，给出 … pytest 的实际运行结果"）或描述性说明
+  // （"The project normally uses pytest"）只是提到运行器，并没有要求运行。句子按换行与
+  // 句末标点切分，但不按 "." 切分，因为 `.venv/bin/python`、`tests/test_x.py` 这类路径本身含点。
+  for (const sentence of text.split(/\n|(?<=[。！？；!?;])/)) {
+    if (TEST_DISCLAIMER.test(sentence) || TEST_CAPABILITY_QUESTION.test(sentence)
+      || TEST_CONDITIONAL_MENTION.test(sentence) || TEST_DESCRIPTIVE_MENTION.test(sentence)) continue;
+    if (!TEST_RUN_REQUEST.test(sentence)) continue;
+    if (/\bnpm test\b/.test(sentence)) return ["npm", "test"];
+    if (/\bpytest\b/.test(sentence)) return ["pytest"];
+    if (/\bcargo test\b/.test(sentence)) return ["cargo", "test"];
+    if (/\bgo test\b/.test(sentence)) return ["go", "test"];
+  }
   return undefined;
 }
 
@@ -232,6 +248,20 @@ export function extractTestCommand(step: PlanStep): string[] | undefined {
  */
 const TEST_RUN_REQUEST = /(?:运行|跑|执行|执行并记录|跑通|通过)\s*(?:全部|所有|单元|回归|新的?)?\s*测试|\btests?\s+(?:must\s+)?pass(?:es)?\b|\brun\s+(?:the\s+|all\s+|unit\s+|regression\s+)?tests?\b|\bnode\s+--test\b|\bnpm\s+(?:run\s+)?test\b|\byarn\s+test\b|\bpnpm\s+test\b|\bbun\s+test\b|\bpytest\b|\bcargo\s+test\b|\bgo\s+test\b/i;
 const TEST_DISCLAIMER = /(?:未|没有|尚未|不|无法|不能|不得|请勿|不要|无需|never|not|no|without|didn't|did\s+not|haven't|have\s+not|cannot|can't|unable)\s*(?:由[^，。；\n]{0,12})?(?:运行|执行|跑)/;
+// A question about whether a runner exists is not a request to run it.
+// 询问运行器是否存在，不等于要求运行它。
+const TEST_CAPABILITY_QUESTION = /(?:是否|能否|能不能|可否|有没有|可不可以|是否可以|是否可|是否能够)[^\n]{0,30}(?:运行|执行|跑|使用|可用|安装|存在|支持)|\bwhether\b[^\n]{0,60}\b(?:pytest|npm\s+test|cargo\s+test|go\s+test|run|execute|available|installed)\b|\b(?:can|could|may)\s+(?:we|i|you|it)\s+(?:run|execute|use)\b|\b(?:is|are)\s+(?:pytest|npm|node)\b[^\n]{0,40}\b(?:available|installed|present)\b|\bdo\s+(?:we|you|i)\s+have\b[^\n]{0,40}\b(?:pytest|npm|test|runner)\b|\?\s*$/i;
+// A runner named only under a condition ("若存在 shell/exec 工具", "if pytest is
+// installed") is not a command the step asks for.
+// 只在条件下才提到的运行器（"若存在 shell/exec 工具"、"if pytest is installed"）不是步骤要求的命令。
+const TEST_CONDITIONAL_MENTION = /(?:若|如果|如|假如|倘若|要是)\s*(?:存在|有|可|能|可以|能够|无法|不能|不可|可运行)|\bif\b[^\n]{0,40}\b(?:exists?|available|present|installed|possible|runnable)\b/i;
+// A note about which runner a project normally uses is not a run request.
+// 说明项目通常使用哪个运行器，不是运行请求。
+const TEST_DESCRIPTIVE_MENTION = /(?:通常|一般|默认|正常|平时|本来)\s*(?:使用|用|是|采用)\s*(?:pytest|npm\s+test|cargo\s+test|go\s+test)|\b(?:normally|usually|typically|defaults?\s+to)\s+(?:uses?|runs?|is)\b[^\n]{0,20}\b(?:pytest|npm\s+test|cargo\s+test|go\s+test)/i;
+// A conditional or escapable test sentence asks for a run only when one is
+// possible, and accepts an explanation otherwise; it is not a mandatory step.
+// 带条件或带退路的测试句子只在可运行时要求运行、否则接受说明；它不是强制测试步骤。
+const TEST_OPTIONAL_REQUEST = /(?:若|如果|如|假如|倘若|要是)\s*(?:可|能|可以|能够|允许|无法|不能|不可)?\s*(?:运行|执行|跑)|(?:if|when|where)\s+(?:the\s+)?tests?\s+(?:can|could|are|is)\s+(?:be\s+)?(?:run|runnable|available|possible)|\b(?:if|when)\s+(?:runnable|possible|available)\b|\bor\s+(?:explain|state|report|describe)\b[^\n]{0,60}\b(?:in\s+(?:the|your)\s+(?:reply|answer|response|summary)|(?:the\s+)?(?:failure|reason|why))|或在(?:答复|回复|回答|总结|报告)中(?:说明|报告|解释)/i;
 
 export function mentionsTests(step: PlanStep): boolean {
   const instructions = step.instructions ?? "";
@@ -241,13 +271,16 @@ export function mentionsTests(step: PlanStep): boolean {
   // A real run request anywhere settles it, including in an acceptance
   // criterion such as "npm test passes".
   // 任何地方出现真正的运行请求即可判定，包括"npm test 通过"这类验收标准。
-  if (TEST_RUN_REQUEST.test(criteria)) return true;
+  for (const sentence of criteria.split(/\n|(?<=[。！？；.!?;])/)) {
+    if (TEST_DISCLAIMER.test(sentence) || TEST_OPTIONAL_REQUEST.test(sentence)) continue;
+    if (TEST_RUN_REQUEST.test(sentence)) return true;
+  }
   // A shell command only counts in a command context; a bare mention of
   // `node --test` inside prose about writing files does not run anything.
   // shell 命令只在命令语境中才算；写文件的散文里提到 `node --test` 并不会运行它。
   const instructionSentences = instructions.split(/\n|(?<=[。！？；.!?;])/);
   for (const sentence of instructionSentences) {
-    if (TEST_DISCLAIMER.test(sentence)) continue;
+    if (TEST_DISCLAIMER.test(sentence) || TEST_OPTIONAL_REQUEST.test(sentence)) continue;
     if (TEST_RUN_REQUEST.test(sentence) && !/(?:由所有者|由你|owner|yourself)\s*(?:执行|运行|验证|run|execute|verify)/i.test(sentence)) return true;
   }
   return false;

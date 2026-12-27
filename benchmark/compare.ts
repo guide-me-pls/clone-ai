@@ -24,7 +24,18 @@ import {
   taskRates,
   type RunRecord,
 } from "./run-record.ts";
-import { pairedBootstrap, percent, type BootstrapOptions, type Decision, type PairedDifference } from "./stats.ts";
+import {
+  groupPassFlags,
+  pairedBootstrap,
+  percent,
+  powerNote,
+  summarizeReliability,
+  type BootstrapOptions,
+  type Decision,
+  type PairedDifference,
+  type PowerNote,
+  type ReliabilitySummary,
+} from "./stats.ts";
 
 export interface TaskComparison {
   taskId: string;
@@ -38,6 +49,61 @@ export interface Comparison {
   tasks: TaskComparison[];
   paired: PairedDifference;
   decision: Decision;
+  /** Reliability of each side when the records carry reliability or it was requested. 记录携带可靠性或请求包含时两侧的可靠性。 */
+  reliability?: { baseline: ReliabilitySummary; run: ReliabilitySummary };
+  /** Power note for the paired difference. 配对差的功效说明。 */
+  power?: PowerNote;
+}
+
+/**
+ * A comparison that cannot support its claim at the requested power. Thrown
+ * only when `requirePower` is set, so callers that predate the power rule
+ * keep their old behavior.
+ * 在要求的功效下无法支撑其主张的比较。仅在设置 `requirePower` 时抛出，因此早于功效规则的
+ * 调用方保持旧行为。
+ */
+export class UnderpoweredComparisonError extends Error {
+  readonly comparison: Comparison;
+  readonly reasons: string[];
+
+  constructor(comparison: Comparison, reasons: string[]) {
+    super(`The comparison is underpowered:\n${reasons.map((reason) => `  - ${reason}`).join("\n")}`);
+    this.name = "UnderpoweredComparisonError";
+    this.comparison = comparison;
+    this.reasons = reasons;
+  }
+}
+
+/** Options for `compareRecords`: bootstrap plus the optional power gate. `compareRecords` 的选项：bootstrap 加上可选的功效门禁。 */
+export interface CompareRecordsOptions extends BootstrapOptions {
+  /** Refuse an underpowered claim instead of returning a decision. 拒绝功效不足的主张，而不是返回判定。 */
+  requirePower?: boolean;
+  /** Include reliability summaries even for records that do not carry them. 即使记录未携带也包含可靠性汇总。 */
+  includeReliability?: boolean;
+}
+
+/**
+ * Reasons a comparison cannot support its claim. Empty when the observed
+ * effect is zero (no change claim needs no power) or the task count meets
+ * `minSampleSize` for the observed difference.
+ * 比较无法支撑其主张的原因。观测效应为零（无变化主张不需要功效）或任务数满足观测差异的
+ * `minSampleSize` 时为空。
+ */
+export function powerRefusalReasons(comparison: Comparison): string[] {
+  const power = comparison.power ?? powerNote(comparison.paired.tasks, comparison.paired.difference);
+  if (power.powered !== false) return [];
+  if (power.observedEffect === null) {
+    return [`the comparison has ${power.units} task(s) and no finite observed effect to judge.`];
+  }
+  if (power.requiredSamples === null) {
+    return [
+      `the observed difference ${percent(power.observedEffect)} is at the maximum; minSampleSize is undefined at delta >= 1, so ${power.units} task(s) cannot be certified as powered.`,
+    ];
+  }
+  return [
+    `the observed difference ${percent(power.observedEffect)} needs ${power.requiredSamples} task(s) at 80% power (two-sided 0.05); `
+    + `this comparison has ${power.units} task(s) (minimum detectable effect ${power.minimumDetectableEffect === null ? "n/a" : percent(power.minimumDetectableEffect)}).`,
+  ];
 }
 
 /**
@@ -48,7 +114,7 @@ export interface Comparison {
 export function compareRecords(
   baseline: RunRecord,
   run: RunRecord,
-  options: BootstrapOptions = {},
+  options: CompareRecordsOptions = {},
   baselinePath = "baseline",
   compatibility: { allowDifferentModel?: boolean } = {},
 ): Comparison {
@@ -64,11 +130,30 @@ export function compareRecords(
     tasks.map((entry) => entry.baseline),
     options,
   );
-  return {
+  const decision: Decision = paired.high < 0 ? "REGRESSION" : paired.low > 0 ? "IMPROVEMENT" : "NO_CHANGE";
+  const power = powerNote(paired.tasks, paired.difference);
+  const includeReliability = options.includeReliability === true
+    || options.requirePower === true
+    || baseline.reliability !== undefined
+    || run.reliability !== undefined;
+  const reliability = includeReliability
+    ? {
+        baseline: summarizeReliability(groupPassFlags(baseline.records), { k: baseline.repeat, targetEffect: paired.difference }),
+        run: summarizeReliability(groupPassFlags(run.records), { k: run.repeat, targetEffect: paired.difference }),
+      }
+    : undefined;
+  const comparison: Comparison = {
     tasks,
     paired,
-    decision: paired.high < 0 ? "REGRESSION" : paired.low > 0 ? "IMPROVEMENT" : "NO_CHANGE",
+    decision,
+    ...(reliability === undefined ? {} : { reliability }),
+    power,
   };
+  if (options.requirePower === true) {
+    const reasons = powerRefusalReasons(comparison);
+    if (reasons.length > 0) throw new UnderpoweredComparisonError(comparison, reasons);
+  }
+  return comparison;
 }
 
 export interface CompareOptions {
@@ -78,6 +163,8 @@ export interface CompareOptions {
   seed?: number;
   /** Compare two models instead of two commits of one system. 比较两个模型，而不是同一系统的两个 commit。 */
   allowDifferentModel?: boolean;
+  /** Refuse a claim when the comparison is underpowered. 比较功效不足时拒绝给出主张。 */
+  requirePower?: boolean;
 }
 
 export interface LoadedComparison {
@@ -98,7 +185,7 @@ export async function compareFiles(options: CompareOptions): Promise<LoadedCompa
     comparison: compareRecords(
       baseline,
       run,
-      { samples: options.samples, seed: options.seed },
+      { samples: options.samples, seed: options.seed, requirePower: options.requirePower === true },
       options.baseline,
       { allowDifferentModel: options.allowDifferentModel === true },
     ),
@@ -124,8 +211,22 @@ export function formatComparison(comparison: Comparison): string[] {
     + `95% interval [${signed(paired.low)}, ${signed(paired.high)}] `
     + `(${paired.samples} bootstrap replicates, seed ${paired.seed})`,
   );
+  if (comparison.reliability !== undefined) {
+    lines.push("");
+    lines.push(reliabilityLine("Reliability baseline", comparison.reliability.baseline));
+    lines.push(reliabilityLine("Reliability run", comparison.reliability.run));
+    if (comparison.power !== undefined) lines.push(`Power: ${comparison.power.note}`);
+  }
   lines.push(`Decision: ${decision}`);
   return lines;
+}
+
+function reliabilityLine(label: string, summary: ReliabilitySummary): string {
+  const rate = (value: number | null): string => (value === null ? "n/a" : percent(value));
+  return `${label}: pass@1 ${rate(summary.passAt1)}, pass@${summary.k} ${rate(summary.passAtK)}, `
+    + `pass^${summary.k} ${rate(summary.passPowerK)}, variance ${summary.variance.toFixed(4)}; `
+    + `Wilson 95% [${percent(summary.wilson.low)}, ${percent(summary.wilson.high)}], `
+    + `bootstrap 95% [${percent(summary.bootstrap.low)}, ${percent(summary.bootstrap.high)}]`;
 }
 
 function signed(value: number): string {
@@ -145,11 +246,15 @@ Compares two Main Agent run files on per-task pass rates.
                       compare two models instead of two commits of one
                       system; the report prints both models and their
                       sampling, and the decision is not a gate
+  --require-power     refuse a claim when the comparison is underpowered for
+                      the observed difference at 80% power (two-sided 0.05);
+                      exits 2 with the reason instead of printing a decision
   --help              show this text
 
 Exit codes: 0 NO_CHANGE or IMPROVEMENT, 1 REGRESSION,
             2 the files cannot be compared (task set, repeat, model or
-            sampling differs without --allow-different-model), or a file is
+            sampling or environment differs without --allow-different-model),
+            the claim is underpowered under --require-power, or a file is
             unreadable.`;
 
 function option(name: string): string | undefined {
@@ -171,12 +276,14 @@ async function main(): Promise<number> {
   const samples = option("--samples");
   const seed = option("--seed");
   const allowDifferentModel = process.argv.includes("--allow-different-model");
+  const requirePower = process.argv.includes("--require-power");
   const options: CompareOptions = {
     baseline,
     run,
     ...(samples === undefined ? {} : { samples: Number(samples) }),
     ...(seed === undefined ? {} : { seed: Number(seed) }),
     ...(allowDifferentModel ? { allowDifferentModel: true } : {}),
+    ...(requirePower ? { requirePower: true } : {}),
   };
   let loaded: LoadedComparison;
   try {

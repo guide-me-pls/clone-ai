@@ -126,7 +126,7 @@ const ROOT_FILE_EXTENSIONS = new Set([
   "sql", "html", "css", "csv", "xml", "lock",
 ]);
 const FILE_INTENT = /\b(?:file|exists|exist|create|write|save|output|update|add)\b|文件|存在|创建|写入|保存|生成|产出|更新/i;
-const CONDITIONAL_BRIEF_SENTENCE = /(?:^|[；;，,])\s*(?:若|如果|倘若|如(?!果)|if\b|when\b)|否则|otherwise\b|无法启动|失败时|不可用时/i;
+const CONDITIONAL_BRIEF_SENTENCE = /(?:^|[；;，,])\s*(?:若|如果|倘若|如(?!果)|if\b|when\b)|若确有必要|如有必要|如有需要|必要时|可选|optional\b|if\s+(?:necessary|needed|required)|否则|otherwise\b|无法启动|失败时|不可用时/i;
 const TRANSIENT_CONTEXT = /临时|探测|探针|调试|中间产物|中间文件|--dump-dom|--user-data-dir|\btemporary\b|\bscratch\b|\bprobe\b|\bdebug\b/i;
 const NON_DELIVERABLE_PATH = /\.(?:app|framework|bundle|xcworkspace|xcodeproj)(?:\/|$)|^\/(?:Applications|System|Library|usr\/bin|usr\/sbin|usr\/local\/bin|bin|sbin|opt\/homebrew\/bin)(?:\/|$)/i;
 const LIBRARY_NAMES = new Set([
@@ -270,6 +270,10 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
             // prose, not a path. Keep longer dot-directories like .github.
             // 斜杠分隔的短点前缀扩展名列表是说明文字而非路径；保留 `.github` 等较长点目录。
             if (segments.every((segment) => /^\.[A-Za-z0-9]{1,5}$/.test(segment))) continue;
+            // Every segment is a dot-prefixed word (`.limit/.offset`,
+            // `.js/.ts`): code syntax, not a directory path.
+            // 每一段都是以点开头的单词（`.limit/.offset`、`.js/.ts`）：代码语法，不是目录路径。
+            if (segments.every((segment) => /^\.[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) continue;
             const suspect = segments.slice(0, -1).some((segment) => segment.includes(".")
               && !segment.startsWith(".")
               && !/^v?\d+(?:\.\d+)+$/i.test(segment));
@@ -282,7 +286,12 @@ function candidateHits(text: string, source: ExpectationSource): CandidateHit[] 
           // 这类单字母大写目录仍是真实路径，必须继续接受工作区边界检查。
           if (segments.slice(0, -1).some((segment) => segment.includes("_") && /^[A-Z0-9_]+$/.test(segment))) continue;
         } else {
-          const extension = candidate.slice(candidate.lastIndexOf(".") + 1).toLowerCase();
+          const rawExtension = candidate.slice(candidate.lastIndexOf(".") + 1);
+          // `threading.Lock` is a member access, not a file: file extensions are
+          // lowercase, class names are not.
+          // `threading.Lock` 是成员访问而不是文件：文件扩展名是小写，类名不是。
+          if (/[A-Z]/.test(rawExtension)) continue;
+          const extension = rawExtension.toLowerCase();
           if (!ROOT_FILE_EXTENSIONS.has(extension) || !FILE_INTENT.test(sentence)) continue;
         }
         if (isNonDeliverableCandidate(candidate, sentence, prefix, suffix, candidateStart, candidateEnd, source, kind === "quoted")) continue;

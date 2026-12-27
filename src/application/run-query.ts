@@ -579,9 +579,21 @@ async function executeClaimingRun(
   const renew = setInterval(() => {
     if (!ownsClaim) return;
     if (journal.renewClaim === undefined) { controller.abort(); return; }
-    void journal.renewClaim({ runId, ownerId, leaseMs }).then((renewed) => {
-      if (!renewed) controller.abort();
-    }, () => controller.abort());
+    void journal.renewClaim({ runId, ownerId, leaseMs }).then(async (renewed) => {
+      if (renewed) return;
+      // The lease can lapse while the machine sleeps. If nobody else took the
+      // claim and the run is still running, re-claiming under the same owner
+      // is safe: the attempt count stays and a different owner would make
+      // claimRun return undefined. A cancelled run must stay cancelled.
+      // 机器休眠时租约可能失效。若没有别的执行者拿走领取且 Run 仍在运行，同一所有者重新
+      // 领取是安全的：尝试次数不变，而别的所有者会让 claimRun 返回 undefined。
+      // 已取消的 Run 必须保持取消。
+      await runtime.refresh().catch(() => undefined);
+      const status = runtime.getRun(runId).status;
+      if (status !== "running" && status !== "verifying") { controller.abort(); return; }
+      const reclaimed = journal.claimRun === undefined ? undefined : await journal.claimRun({ runId, ownerId, leaseMs });
+      if (reclaimed === undefined) controller.abort();
+    }, () => controller.abort()).catch(() => controller.abort());
   }, 5_000);
   renew.unref();
   try {

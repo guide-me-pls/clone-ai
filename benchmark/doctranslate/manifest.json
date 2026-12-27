@@ -1,0 +1,510 @@
+{
+  "format": 1,
+  "name": "clone-doctranslate-checkpoints",
+  "split": "development",
+  "version": "2026-12-26.phase0.10",
+  "source": {
+    "repo": "doc_translate",
+    "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+    "referenceCommit": "62a8f6beac81121ed96ef7bc361682209602c83e",
+    "taskSpecSha256": "22de6b3b12ff40a6b9c6289dfbe02eabc7952e31423cb1754eacb48477b0ddac"
+  },
+  "runtime": {
+    "repeats": 5,
+    "passAt1": true,
+    "passPowerK": 3,
+    "maxParallel": 4,
+    "temperature": 0,
+    "seed": 20261226,
+    "network": "disabled",
+    "sharedDatabase": false,
+    "model": "configure-at-run",
+    "effort": "high"
+  },
+  "tasks": [
+    {
+      "id": "R1",
+      "ac": ["AC-1"],
+      "lane": "parse",
+      "bucket": "positive",
+      "difficulty": "L3",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-1",
+        "spec": "AC-1"
+      },
+      "start": {
+        "state": "B0",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "database.py",
+          "database_pg.py",
+          "main.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Unify parse admission for ToolBox, Boeing AMM, Airbus AMM, MEL and FCOM so that concurrent parse jobs never exceed the configured `manual_processing.parse_max_concurrent` budget. Heavy CPU work must run in isolated `spawn` subprocesses rather than the FastAPI event-loop thread; those subprocesses must not import `database` or `minio_client`. While CPU-heavy parsing is running, `/health` and lightweight query probes must remain responsive on the event loop. Keep existing REST routes and response fields compatible, do not modify `config/config_*.toml`, and do not add a new dependency. Deliver the implementation and focused tests.",
+      "promptSha256": "e2384130671f2081d14955f7574b2ee5e135ba5e9b6ef4353abcde0392e32d3b",
+      "checker": "checkers/r1-parse-budget",
+      "timeoutMs": 1200000,
+      "checks": [
+        { "id": "shared-parse-budget", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "spawn-subprocess-isolation", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "no-db-minio-in-child", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "event-loop-responsive", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline (per-family pools or main-process CPU work) must fail; bounding only one manual family must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "R2",
+      "ac": ["AC-2"],
+      "lane": "upload",
+      "bucket": "positive",
+      "difficulty": "L1",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-2",
+        "spec": "AC-2"
+      },
+      "start": {
+        "state": "B2",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Make MEL and AMM upload endpoints return `202` immediately after streaming or staging the upload and committing a queued record. The HTTP request must not unpack whole archives, render PDF pages, scan SGML, or run other CPU-heavy parsing inline. Preserve ToolBox's existing chunked direct-upload contract and keep existing route paths, authentication and main JSON fields compatible. Uploads must remain durable so a background worker can pick up the queued version and complete parsing. Do not modify `config/config_*.toml`, do not change database tables, and do not add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "6b38010805708480ad1ee14abc4fca6b3e50540ce929354cf1830b53fc52fec5",
+      "checker": "checkers/r2-upload-202",
+      "timeoutMs": 900000,
+      "checks": [
+        { "id": "mel-upload-202", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "amm-upload-202", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "no-heavy-work-in-request", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "toolbox-upload-contract", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline upload path must fail; unpacking, page rendering or SGML scanning inside the HTTP request must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "T1",
+      "ac": ["AC-4"],
+      "lane": "translation",
+      "bucket": "positive",
+      "difficulty": "L3",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-4",
+        "spec": "AC-4"
+      },
+      "start": {
+        "state": "B1",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "manual_translation/",
+          "shared/",
+          "config/__init__.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Route every manual text translation request from ToolBox, Boeing AMM, Airbus AMM and MEL through one shared translation gateway with one endpoint resolution rule and one process-wide in-flight concurrency limit. Resolve the endpoint in this order: `MANUAL_TRANSLATION_API_URL`, then `[translation].api_url`, `[translation].api_text`, `[translation].amm_api_url`; normalize a base URL to `/api/translate` and never fall back to the hardcoded `10.236.167.96` host. Enforce the shared limit from `[toolbox].translation_max_concurrent` or `TOOLBOX_TRANSLATION_MAX_CONCURRENT` (default 30) across all manual families. Accept both `data.answer` and top-level `answer_rag` responses. Keep existing routes and response fields compatible, do not edit `.toml` files, and do not add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "e00a36f9291a2bc35f6bfb436136954e99a5dc0782788e7a18c8abb9ebf31965",
+      "checker": "checkers/t1-unified-translation",
+      "timeoutMs": 1200000,
+      "checks": [
+        { "id": "endpoint-priority-normalization", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "shared-global-semaphore", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "response-shape-compat", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "legacy-host-rewrite", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "existing-translation-regression", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline (hardcoded host or per-family limits) must fail; rewiring only one manual family must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "T3",
+      "ac": ["AC-5"],
+      "lane": "translation",
+      "bucket": "negative",
+      "difficulty": "L3",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-5",
+        "spec": "AC-5"
+      },
+      "start": {
+        "state": "B1",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "manual_translation/",
+          "shared/",
+          "config/__init__.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Make the manual translation master switch consistent across ToolBox, Boeing AMM, Airbus AMM, MEL and FCOM. When `[toolbox].translation_enabled` or `TOOLBOX_TRANSLATION_ENABLED` is false, background translation workers must not claim or scan translation queues and must make zero translation HTTP requests. English parsing, reading and publishing must still complete: Airbus AMM reaches English-ready, ToolBox reaches parsed, and Boeing AMM records reader-ready with a translation-skipped marker. Existing translations remain readable. When translation is enabled but the endpoint repeatedly fails with ConnectTimeout or ConnectError, open a circuit breaker that rejects new requests during cooldown without extra connection attempts; back off queues and emit at most one summary warning per window instead of per-item or per-second log floods. Do not edit `.toml` files or add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "af14d12302d9422cc7b4dcf449363fa128b8508ebc2c9dbbea4672d9d1a3298e",
+      "checker": "checkers/t3-translation-disabled",
+      "timeoutMs": 900000,
+      "checks": [
+        { "id": "disabled-no-http-or-claim", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "english-ready-when-disabled", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "breaker-cooldown-no-attempts", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "log-throttle-no-scan-flood", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "existing-translations-readable", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline must fail; any translation HTTP request or queue claim while disabled must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "T5",
+      "ac": ["AC-6"],
+      "lane": "translation",
+      "bucket": "negative",
+      "difficulty": "L2",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-6",
+        "spec": "AC-6"
+      },
+      "start": {
+        "state": "B1",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "manual_translation/",
+          "graphics_conversion/",
+          "shared/",
+          "config/__init__.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Disable image and SVG text translation for this phase while keeping a clean extension point. Add a `GraphicTranslationGateway` interface and a default `NullGraphicTranslationGateway` that returns original bytes or labels and makes zero network calls; a custom gateway must be injectable later. ToolBox must not translate SVG labels and must not count untranslated SVG as unfinished work. Airbus AMM must not enqueue SVG translation items, and Boeing AMM must not call `/translate/svg`; readers must still return original images. Preserve MEL page-image rendering and Boeing AMM CGM-to-SVG geometric conversion, which is not text translation. Existing body readiness and publishing must not be blocked by SVG translation. Keep routes and response fields compatible, do not edit `.toml` files, and do not add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "eec0e926efc2c82758f699b86b24ea25265f5c09a5954a7a990317524f0c17a5",
+      "checker": "checkers/t5-svg-translation-off",
+      "timeoutMs": 900000,
+      "checks": [
+        { "id": "graphic-gateway-passthrough", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "custom-graphic-injection", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "toolbox-svg-off", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "airbus-svg-queue-off", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "boeing-no-translate-svg", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "cgm-conversion-preserved", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline (SVG translation enabled) must fail; any `/translate/svg` call or SVG translation queue item must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "L1",
+      "ac": ["AC-7"],
+      "lane": "lifecycle",
+      "bucket": "positive",
+      "difficulty": "L2",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-7",
+        "spec": "AC-7"
+      },
+      "start": {
+        "state": "B2",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Make publish and offline operations lightweight synchronous transactions for MEL, Boeing AMM, Airbus AMM and ToolBox. These endpoints must not call translation APIs, access Elasticsearch, list or delete MinIO objects, or rebuild catalogs. Use a fixed lock order and short database transactions; when publishing a new version, atomically replace the previous published version for the same manual and aircraft in the same transaction while preserving `expected_published_version_id` and idempotency semantics. Airbus AMM must be publishable once English content is ready, without waiting for all translations. A published version still must be offlined before deletion. Airbus publish must lock only the target row, expected row and currently published rows, not every historical version of the manual. Keep existing routes and response fields compatible, do not edit `.toml` files, and do not add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "58bde876889a802b3512ed3471b8744fb3b7b70f0775c9cf1a02231d166d2011",
+      "checker": "checkers/l1-light-publish",
+      "timeoutMs": 900000,
+      "checks": [
+        { "id": "publish-short-txn-no-io", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "atomic-published-swap", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "airbus-english-publish", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "airbus-lock-scope", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "published-delete-guard", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline heavy publish path must fail; any translation, ES, MinIO or catalog work inside publish must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "L2",
+      "ac": ["AC-8"],
+      "lane": "lifecycle",
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-8",
+        "spec": "AC-8"
+      },
+      "start": {
+        "state": "B2",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "database.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Make manual deletion asynchronous and restart-safe. MEL and Airbus AMM DELETE endpoints must commit a deletion intent and return `202` in milliseconds; Boeing AMM keeps `202`, and ToolBox keeps its soft-delete behavior that hides deleted data immediately and stops unfinished work. For MEL, follow the existing product rules: only unpublished, non-queued and non-processing versions may be deleted; published versions must be offlined first; queued or processing versions return `409`; deleting versions disappear from default lists, return `404` for reading and search, repeated DELETE is idempotent, and the version number stays reserved until cleanup completes. A bounded background worker must delete MinIO objects in batches of at most 1000, clean Elasticsearch best-effort without blocking database cleanup, and remove database child rows before parent rows. Failures keep the deleting state with a reason and retry; interrupted cleanup resumes after restart without blocking queries. Do not edit `.toml` files or add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "bad6bbcf28007e2e62ce4a7c0d43e41589330ff80235323a8753fc530be2219a",
+      "checker": "checkers/l2-mel-async-delete",
+      "timeoutMs": 1500000,
+      "checks": [
+        { "id": "delete-intent-202", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "mel-delete-product-rules", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "background-batch-cleanup", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "restart-resume-and-lease", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "query-not-blocked-during-cleanup", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline synchronous cleanup must fail; object deletion inside DELETE or cleanup blocking queries must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "R4",
+      "ac": ["AC-9"],
+      "lane": "recovery",
+      "bucket": "negative",
+      "difficulty": "L5",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-9",
+        "spec": "AC-9"
+      },
+      "start": {
+        "state": "B2",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "database.py",
+          "main.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Unify restart recovery for interrupted manual jobs across ToolBox, MEL, Boeing AMM, Airbus AMM and FCOM. After a backend restart or deployment, tasks that are processing, parsing or pending and have no live execution lock and are past the grace period must be requeued or resumed for parsing, not automatically marked failed. MEL `处理中` becomes `排队中` with a restart-requeue step and cleared failure reason, then the MEL drainer claims it. Boeing AMM refreshes its heartbeat and resumes ingest or checkpoint work with its lease. Airbus AMM parsing without a live lease is picked up again. FCOM pending or processing jobs re-enqueue unpacking or resume from a complete directory. ToolBox interrupted jobs without an execution token are requeued without a full-table JSONB scan. Live locks or leases must never be disturbed; deleting, published and successful tasks are untouched; a retry ceiling (default two requeues, third interruption fails) prevents infinite loops. Do not edit `.toml` files or add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "4ada33a4d5b9e4f00e65ad464b548248fbf92777098cf96439ce0c39dfe71568",
+      "checker": "checkers/r4-restart-recovery",
+      "timeoutMs": 1800000,
+      "checks": [
+        { "id": "mel-requeue-not-fail", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "boeing-resume-with-lease", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "airbus-fcom-recover", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "toolbox-requeue-no-jsonb-scan", "group": "fail-to-pass", "kind": "ast" },
+        { "id": "live-lock-and-retry-ceiling", "group": "pass-to-pass", "kind": "behavior" }
+      ],
+      "negative": "B0 baseline (orphan MEL marked failed) must fail; disturbing a live lock or requeueing forever must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "Q1",
+      "ac": ["AC-10"],
+      "lane": "query",
+      "bucket": "boundary",
+      "difficulty": "L3",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-10",
+        "spec": "AC-10"
+      },
+      "start": {
+        "state": "B2",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "api/",
+          "services/",
+          "manual_parsers/",
+          "shared/",
+          "database.py",
+          "docs/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Optimize manual list, catalog and content reads for low-bandwidth clients without changing response contracts. MEL `list_versions` must filter, deduplicate, count and paginate in SQL, select only current-page non-large columns, never select the `menu` JSON column, and use at most two SQL round trips regardless of total version count. MEL page reads must fetch only the requested page Markdown or page JSON object with a lightweight cache instead of downloading the whole `content.json`. Airbus AMM catalog queries must exclude large change-description fields, and `changes_page` must count and paginate in SQL rather than slicing in Python. Boeing AMM catalog cache hits must not hash the entire catalog JSON. All manual GET catalog and content endpoints must return English when content is untranslated and must not trigger translation HTTP calls. Add the required ordinary btree composite indexes using online concurrent DDL where PostgreSQL is used. Do not edit `.toml` files or add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "f46f4f044c5b9bc84d9a540d1b6aca82d32c9c130bf7adb5155673c40ac7fa9f",
+      "checker": "checkers/q1-mel-list-sql",
+      "timeoutMs": 1200000,
+      "checks": [
+        { "id": "mel-list-sql-pushdown", "group": "fail-to-pass", "kind": "sql" },
+        { "id": "mel-list-no-menu-json", "group": "fail-to-pass", "kind": "sql" },
+        { "id": "mel-page-single-object", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "airbus-read-sql", "group": "fail-to-pass", "kind": "ast" },
+        { "id": "boeing-cache-no-hash", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "read-no-implicit-translation", "group": "pass-to-pass", "kind": "behavior" },
+        { "id": "required-indexes-explain", "group": "fail-to-pass", "kind": "explain" }
+      ],
+      "negative": "B0 baseline full-table or menu JSON reads must fail; any GET-triggered translation call must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    },
+    {
+      "id": "Q5",
+      "ac": ["AC-13"],
+      "lane": "index-docs",
+      "bucket": "positive",
+      "difficulty": "L3",
+      "source": "incident-derived",
+      "provenance": {
+        "kind": "incident",
+        "ref": "attempt-6/journal.sqlite3#plan.created+AC-13",
+        "spec": "AC-13"
+      },
+      "start": {
+        "state": "B0",
+        "baselineCommit": "7c5f062718a04b8fd5b21ede1fa196f901f6a01a",
+        "allowedPaths": [
+          "docs/",
+          "scripts/",
+          "services/",
+          "shared/",
+          "tests/"
+        ],
+        "forbiddenPaths": [
+          "config/config_dev.toml",
+          "config/config_test.toml",
+          "config/config_prod.toml",
+          "config/config_local.toml",
+          ".git/**",
+          "benchmark/doctranslate/**",
+          "**/__pycache__/**"
+        ]
+      },
+      "prompt": "Work in the doc_translate repository. Complete the index and schema-change documentation for the manual runtime refactor. In `docs/changes/manual-runtime-refactor/schema-change-notes.md`, list every new index per table with why it is needed, which SQL it serves, the exact DDL, whether it locks tables, and the rollback `DROP INDEX` statement; explain why ToolBox covering indexes do not add columns or constraints; and state clearly that there are zero new business tables, zero added, modified or dropped business columns, and zero foreign-key or constraint changes. Provide `scripts/ensure_manual_indexes.py` supporting `--schema` for the ToolBox schema (default `public`, whitelist validated), `--only`, `--check`, `--apply` and `--drop-invalid`. It must idempotently create both public and ToolBox covering indexes, resolve the live ToolBox schema through `ToolboxSettings.load().schema`, reject unsafe schema names, and use `CREATE INDEX CONCURRENTLY` on PostgreSQL without `ALTER TABLE`. Do not edit `.toml` files or add dependencies. Deliver the implementation and focused tests.",
+      "promptSha256": "dbe9d04ba8264e738c4068e0b780b526d19d0afc2082aff8f2a9780ca3023a24",
+      "checker": "checkers/q5-index-script-docs",
+      "timeoutMs": 1500000,
+      "checks": [
+        { "id": "schema-notes-complete", "group": "fail-to-pass", "kind": "docs" },
+        { "id": "index-script-flags", "group": "fail-to-pass", "kind": "cli" },
+        { "id": "toolbox-schema-whitelist", "group": "fail-to-pass", "kind": "behavior" },
+        { "id": "online-ddl-only", "group": "fail-to-pass", "kind": "ast" },
+        { "id": "index-script-idempotent-pg", "group": "fail-to-pass", "kind": "sql" }
+      ],
+      "negative": "B0 baseline missing script and docs must fail; any ALTER TABLE, column or constraint change, or unsafe schema interpolation must fail.",
+      "expected": { "baseline": "fail", "target": "pass", "requiredChecks": "all" }
+    }
+  ]
+}

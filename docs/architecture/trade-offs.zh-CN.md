@@ -5,6 +5,30 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
+
+**决定。** 排除测试运行契约中的三类误报：
+
+1. `mentionsTests`（`src/core/verifier-plugins.ts`）不再把带条件或带退路的测试句子当成强制测试步骤。例如 `若可运行测试，… 通过或在答复中说明失败原因与证据`（或 `if runnable … or explain … in the reply`）只在测试可运行时要求运行，并接受以说明代替；向 Worker 索要 `kind: "test"` 证据会把一次诚实交付判成失败。
+2. `extractTestCommand` 不再把能力询问中的裸 `pytest` / `npm test` 提及（`是否能运行 .venv/bin/python -m pytest`、`whether pytest is available`）当成具名测试命令。显式 `test command: …` 与 `Approved check` 仍然有效。
+3. `run_tests`（`src/workers/native-worker-factory.ts`）按文件部分对 pytest 节点 ID（`tests/test_x.py::test_y`）做写 Scope 门禁，并把节点 ID 原样交给 pytest。此前 `pathOf` 返回整串 `path::node`，写 Scope 门禁把它解析到父目录并以 `outside the step's granted write roots` 拒绝，运行器选择也退回 `node --test`。
+
+**否决的备选。**（a）让 `run_tests` 产出 `kind: "test"` 证据：原生 Worker 的证据契约把测试运行保持为 observation（`test/native-worker-run-tests.test.ts` 已锁定），Worker 不能自证测试；(b) 从 `TestCommandVerifier` 去掉测试证据分支：它是阻止“跑测试”的计划在完全没跑测试时通过的唯一检查；(c) 只特判这句中文：下一份计划会换一种条件措辞。
+
+**证据。** 第 6 次 journal（`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`）：运行 `8a39e433` 验证失败于 `在本地完成请求: a test step needs test evidence with a locator`，其验收标准为 `若可运行测试，tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes 通过或在答复中说明失败原因与证据`；只读运行 `1f1c4fbd` 以 `waiting_review` 结束，理由是 `只读查看并回答: test command is not independently authorized for execution`，因为指令问的是 `是否能运行 .venv/bin/python -m pytest`；`8a39e433` 的 Worker 总结报告节点 ID 调用被以 `outside the step's granted write roots` 拒绝。`test/verification-optional-test.test.ts` 与 `test/native-worker-run-tests.test.ts` 中的确定性测试在撤销修复后会失败。
+
+**推翻条件。** 若只写“若可运行测试”的步骤以后必须无条件产出测试运行，则撤销 (1)；若疑问句中的裸 `pytest` 以后应当被执行，则撤销 (2)；若 `run_tests` 不再接受 pytest 节点 ID，或写 Scope 门禁自己开始解析节点 ID，则撤销 (3)。
+
+## 2026-12-26 —— 写后自动测试只跑刚写入的测试文件，并保留失败摘要
+
+**决定。**（1）`write_file` / `edit_file` 成功后的自动 `run_tests`，在写入文件本身就是测试文件（位于 `tests/` 或 `test/` 下、`test_*.py`、`*.test.*` / `*.spec.*`）时传入 `paths: [writtenPath]`，不再总是发现整个工作区；源码文件写入保持全量运行。（2）自动运行无论通过还是失败都算“写入后已跑过测试”，因此 `beforeFinish` 不再在输出已随写结果附上之后重复“Run the workspace's tests with run_tests now”。（3）Worker 的 pytest 调用加上 `-p no:warnings`，让 8,000 字符的尾部保留 `short test summary info` 而不是警告摘要。
+
+**否决的备选。**（a）保留全量运行、只提高输出上限：成本按每次写入计（第 6 次共 205 次自动运行）；(b) 把源码文件映射到同名测试文件：启发式会漏掉包级测试，还可能掩盖整套测试坏了；(c) 完全去掉自动运行：`test/native-agent-worker.test.ts`（“a successful write runs the workspace's tests without asking the worker to run them again”）钉住了验证不依赖模型主动调用 `run_tests`。
+
+**证据。** 第 6 次 journal：205 次自动 `run_tests`（`toolCallId` 前缀 `kernel-run-tests-`）全部 `isError: true`，而 28 次模型自选的带路径 `run_tests` 通过；`8a39e433` 的 Worker 总结报告尾部只有 `0 warnings in …` 与 `DeprecationWarning: builtin type swigvarlink`，没有失败摘要或失败用例名。`test/native-worker-run-tests.test.ts` 与 `test/regression/auto-test-scope.test.ts` 中的确定性测试在撤销修复后会失败。
+
+**推翻条件。** 若只跑刚写入的测试文件会漏掉同一次编辑本应发现的其它测试失败，则撤销 (1)；若没有提醒后 Worker 不再处理失败的自动运行，则撤销 (2)；若诊断 Worker 测试失败需要警告摘要，则撤销 (3)。
+
 ## 2026-12-26 —— macOS 语音输入加入本地高精度 Whisper 终稿
 
 **决定。** 保留 `SFSpeechRecognizer` 作为低延迟实时预览；本机装有 MLX
@@ -42,6 +66,44 @@ Worker 处理，临时文件在完成/取消/超时后删除。Worker 只加载�
 若 macOS 更新后 Apple `SpeechTranscriber` 可用且准确率超过本评测，则优先用系统新 API；
 领域术语需要完整版 `large-v3` 或微调模型时用 `CLONE_AI_WHISPER_MODEL` 切换；若包体积/隐私
 政策禁止外部运行时模型资产，则移除 Python 缓存路径。
+
+## 2026-12-26 —— 带点的代码符号（`threading.Lock`、`.limit/.offset`）不是文件承诺
+
+**决定。** `src/core/verification.ts` 再排除两类误判：扩展名含大写字母的裸候选（`threading.Lock` 曾被读成 `.lock` 文件）是成员访问而不是文件；斜杠分隔且每一段都是以点开头的单词的候选（`.limit/.offset`、`.js/.ts`）是代码语法而不是相对路径。
+
+**否决的备选。** (a) 从 `ROOT_FILE_EXTENSIONS` 去掉 `lock`：`package-lock.json` 类与真实 `.lock` 文件仍是合法交付物。(b) 只特判这两个字符串：下一条验收标准会换用别的类或方法对。
+
+**证据。** 第 6 次 journal：运行 `8a5946e1` 于 04:33:06 UTC 因 `"threading.Lock" was promised but does not exist on disk` 验证失败；运行 `1d7dba72` 于 11:12:37 UTC 因 `".limit/.offset" was promised but does not exist on disk` 验证失败；两者都已完成工作，主 Agent 随后以复核运行 `f8cd46c9` 重新验证 `1d7dba72` 并通过。`test/verification-existence-question.test.ts` 的确定性测试（“a dotted class name is not a file promise”、“a slash-separated pair of dotted methods is code syntax, not a path”）在回退修复后失败。
+
+**推翻条件。** 若真实交付物以大写扩展名的 `Name.Ext` 或以点开头的斜杠对命名，而验证器不再发现其缺失，则撤销。
+
+
+## 2026-12-25 —— Worker 的模型请求超时不会跨机器休眠触发
+
+**决定。** `OpenAiCompatibleClient.complete`（`src/workers/openai-compatible-client.ts`）用 `sleepAwareTimeout(ms)` 取代 `AbortSignal.timeout(ms)`：定时器触发时比较 `Date.now()` 与布防时间；间隔大于 `ms + max(60 s, ms/2)` 意味着机器休眠过，于是重新布防一个完整间隔而不是中止。真正缓慢的请求会在约 `ms` 时触发，并照旧以 `TimeoutError` 中止。
+
+**否决的备选。** (a) 更长超时：休眠间隔没有上界。(b) 不设超时：挂起的 Provider 连接会让 Worker 卡满 2 小时的 WorkOrder 上限。(c) 超时后重试：重试循环已把 `TimeoutError` 视为可重试，但每次重试都要重发整段提示词，而且机器可能再次休眠；避免误超时更便宜。
+
+**证据。** 第 5 次 journal：`plan-docs` Worker（`c5303714`）在 104 分钟内做了 211 次模型调用，调用之间有 25–38 分钟的间隔（macOS 电源日志中的合盖休眠），随后于 18:08:49 UTC 以 `Agent execution failed: The operation was aborted due to timeout` 失败。确定性测试 `test/native-client.test.ts` 的 “a worker request timeout does not fire across a machine sleep” 在 `AbortSignal.timeout` 下失败、在辅助函数下通过。
+
+**推翻条件。** 若真正挂起的请求被该定时器错误保活（例如非休眠导致的墙钟跳变），或辅助函数的余量让缓慢的 Provider 超出预期超时却未被重试，则撤销。
+
+
+## 2026-12-25 —— 机器休眠期间失效的租约由同一所有者重新领取，恢复不碰本进程仍在执行的 Run
+
+**决定。** 针对 Run 领取处理的两处修改，由 doc_translate 回放第 4 次暴露（运行 `1373e776`，`change-docs`，在 Mac 休眠约 26 分钟、10 分钟运行租约过期后以 “executor died after a worker without a replay-safety guarantee started” 失败）：
+
+1. `src/core/runtime.ts` 维护进程级的 `activeRunExecutions` 登记（在 `withExecutionGuard` 中增减）；`recoverOrphanedRuns` 跳过本进程仍在执行的 Run，使队列的恢复 tick 不会抢走休眠期间租约失效的 Run。
+2. `renewClaim` 报告失效时，`executeClaimingRun`（`src/application/run-query.ts`）与 `RunQueueConsumer.#execute`（`src/application/run-queue.ts`）先刷新 Run：若仍处于 `running` 或 `verifying`，以同一所有者重新领取（同一 ownerId 的 `claimRun` 不增加尝试次数）。已取消的 Run、或被其他所有者拿走的领取，仍会中止 Worker。
+
+**否决的备选。** (a) 更长租约（如 60 分钟）：更长的休眠仍会失效。(b) 让 `renewClaim` 续期过期领取：journal 的围栏测试钉住了“过期领取不能续期也不能追加”。(c) 完全忽略失效：已取消的 Run 会继续跑。(d) 不依赖墙钟的租约：跨休眠语义不可移植。
+
+**证据。** 第 4 次 journal：`1373e776` 于 11:26:01 UTC 以孤儿恢复理由失败；macOS 电源日志显示合盖休眠 19:02:03 → 唤醒 19:48:39 CST（约 26 分钟）；间隙前最后一条事件在 10:59:54 UTC。`test/claim-fencing.test.ts` 的确定性测试：“a lapsed lease is reclaimed by the same owner instead of cancelling the worker” 与 “orphan recovery leaves a run this process is still executing alone even after its lease lapsed”——回退修复时两者都失败；既有的 “a consumer cancels its worker when lease renewal fails” 现在同时拒绝重新领取，“cross-runtime cancellation asks the active worker to stop” 仍通过（已取消的 Run 不会被重新领取）。
+
+**推翻条件。** 若本进程仍在执行的 Run 在其执行者实际已不在（例如挂起的 Promise）时被错误地保活，则撤销 (1)；若已取消或被抢走的 Run 被过期所有者恢复执行，则撤销 (2)。
+
+**顺序说明。** 本改动先于本条取舍写入实现；证据与推翻条件是事前本应写下的同一份。
+
 
 ## 2026-12-26 —— macOS 连续听写：跨识别分段持续收音
 

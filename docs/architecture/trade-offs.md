@@ -6,6 +6,30 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-26 — Test-run contracts: optional test wording, capability questions, and pytest node ids
+
+**Decision.** Three false positives in the test-run contract are excluded:
+
+1. `mentionsTests` (`src/core/verifier-plugins.ts`) no longer treats a conditional or escapable test sentence as a mandatory test step. A sentence such as `若可运行测试，… 通过或在答复中说明失败原因与证据` (or `if runnable … or explain … in the reply`) asks for a run only when one is possible and accepts an explanation otherwise; demanding `kind: "test"` evidence turned an honest delivery into a failure.
+2. `extractTestCommand` no longer reads a bare `pytest` / `npm test` mention inside a capability question (`是否能运行 .venv/bin/python -m pytest`, `whether pytest is available`) as a named test command. An explicit `test command: …` or `Approved check` still counts.
+3. `run_tests` (`src/workers/native-worker-factory.ts`) gates a pytest node id (`tests/test_x.py::test_y`) by its file part and passes the node id to pytest intact. Previously `pathOf` returned the raw `path::node` string, the write-scope gate resolved it to the parent directory and refused it as `outside the step's granted write roots`, and the runner selection fell back to `node --test`.
+
+**Alternatives rejected.** (a) Emit `kind: "test"` evidence from `run_tests`: the native Worker evidence contract keeps test runs as observations (`test/native-worker-run-tests.test.ts` locks it), so a Worker cannot self-certify a test; (b) drop the test-evidence branch from `TestCommandVerifier`: it is the check that stops a plan saying "run the tests" from passing with no test run at all; (c) special-case the exact Chinese sentence: the next plan uses another conditional wording.
+
+**Evidence.** Attempt 6 journal (`/private/tmp/doctranslate-eval-control-6/home/journal.sqlite3`): run `8a39e433` failed verification with `在本地完成请求: a test step needs test evidence with a locator` while its acceptance criterion read `若可运行测试，tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes 通过或在答复中说明失败原因与证据`; run `1f1c4fbd` (read-only) ended `waiting_review` with `只读查看并回答: test command is not independently authorized for execution` because its instructions asked `是否能运行 .venv/bin/python -m pytest`; the `8a39e433` Worker summary reports the node id call was refused with `outside the step's granted write roots`. Deterministic tests in `test/verification-optional-test.test.ts` and `test/native-worker-run-tests.test.ts` fail when the fixes are reverted.
+
+**Reversal condition.** Revert (1) if a step that only says "若可运行测试" is later expected to produce a test run regardless; revert (2) if a bare `pytest` inside an interrogative sentence is later meant to be executed; revert (3) if `run_tests` stops accepting pytest node ids or the write-scope gate starts resolving node ids itself.
+
+## 2026-12-26 — Automatic post-write test runs scope to the written test file and keep the failure summary
+
+**Decision.** (1) The automatic `run_tests` after a successful `write_file` / `edit_file` passes `paths: [writtenPath]` when the written file is itself a test file (under `tests/` or `test/`, `test_*.py`, `*.test.*` / `*.spec.*`), instead of always discovering the whole workspace; source-file writes keep the unscoped run. (2) A completed automatic run counts as "tests were run since the write" whether it passed or failed, so `beforeFinish` no longer repeats "Run the workspace's tests with run_tests now" after the output is already attached to the write result. (3) The Worker's pytest invocation adds `-p no:warnings` so the 8,000-character tail keeps `short test summary info` instead of a warnings summary.
+
+**Alternatives rejected.** (a) Keep the unscoped run and only raise the output cap: the cost is per write (205 automatic runs in attempt 6); (b) map a source file to its same-named test file: a heuristic that misses package-level tests and can hide a broken suite; (c) drop the automatic run entirely: `test/native-agent-worker.test.ts` ("a successful write runs the workspace's tests without asking the worker to run them again") pins that verification does not depend on the model choosing `run_tests`.
+
+**Evidence.** Attempt 6 journal: 205 automatic `run_tests` calls (`toolCallId` prefix `kernel-run-tests-`), all `isError: true`, while 28 model-chosen scoped `run_tests` calls passed; the `8a39e433` Worker summary reports the tail only showed `0 warnings in …` and `DeprecationWarning: builtin type swigvarlink` with no failure summary or failing test name. Deterministic tests in `test/native-worker-run-tests.test.ts` and `test/regression/auto-test-scope.test.ts` fail when the fixes are reverted.
+
+**Reversal condition.** Revert (1) if a test-file write can pass its own file while breaking a different test the same edit should have caught; revert (2) if Workers stop acting on a failing automatic run because nothing nudges them; revert (3) if a warnings summary is needed to diagnose a Worker's test failure.
+
 ## 2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation
 
 **Decision.** Keep `SFSpeechRecognizer` as the low-latency streaming preview,
@@ -61,6 +85,44 @@ supported/installed locales and it beats this eval. Let owners choose a
 different local model via `CLONE_AI_WHISPER_MODEL` when their domain terms
 benefit from full `large-v3` or a fine-tuned model; drop the Python cache if
 bundle size/privacy policy forbids external runtime model assets.
+
+## 2026-12-26 — Dotted code symbols (`threading.Lock`, `.limit/.offset`) are not file promises
+
+**Decision.** Two more false-positive classes in `src/core/verification.ts` are excluded from file expectations: a bare candidate whose extension has an uppercase letter (`threading.Lock` was read as a `.lock` file) is a member access, not a file; and a slash-separated candidate whose every segment is a dot-prefixed word (`.limit/.offset`, `.js/.ts`) is code syntax, not a relative path.
+
+**Alternatives rejected.** (a) Remove `lock` from `ROOT_FILE_EXTENSIONS`: `package-lock.json`-style and real `.lock` files stay legitimate deliverables. (b) Special-case the two exact strings: the next criterion would use another class or method pair.
+
+**Evidence.** Attempt 6 journal: run `8a5946e1` failed verification with `"threading.Lock" was promised but does not exist on disk` (04:33:06 UTC) and run `1d7dba72` failed with `".limit/.offset" was promised but does not exist on disk` (11:12:37 UTC); both runs had completed their work and the Main Agent re-verified `1d7dba72` with a follow-up run (`f8cd46c9`, verification passed). Deterministic tests in `test/verification-existence-question.test.ts` ("a dotted class name is not a file promise", "a slash-separated pair of dotted methods is code syntax, not a path") fail when the fix is reverted.
+
+**Reversal condition.** Revert if a real deliverable is named as `Name.Ext` with an uppercase extension or as a dot-prefixed slash pair and verification stops catching its absence.
+
+
+## 2026-12-25 — A worker model-request timeout does not fire across a machine sleep
+
+**Decision.** `OpenAiCompatibleClient.complete` (`src/workers/openai-compatible-client.ts`) replaces `AbortSignal.timeout(ms)` with `sleepAwareTimeout(ms)`: a timer that, when it fires, compares `Date.now()` with the time it was armed; a gap larger than `ms + max(60 s, ms/2)` means the machine slept, so it re-arms for a full interval instead of aborting. A genuinely slow request fires at about `ms` and aborts with a `TimeoutError` as before.
+
+**Alternatives rejected.** (a) A longer timeout: the sleep gap is unbounded. (b) No timeout: a hung provider connection would block a Worker for the whole 2-hour WorkOrder ceiling. (c) Retrying after the timeout: the retry loop already treats `TimeoutError` as retryable, but each retry re-sends the whole prompt and the machine may sleep again; avoiding the false timeout is cheaper.
+
+**Evidence.** Attempt 5 journal: the `plan-docs` Worker (`c5303714`) made 211 model calls in 104 minutes with 25–38 minute gaps between calls (clamshell sleep in the macOS power log), then failed with `Agent execution failed: The operation was aborted due to timeout` at 18:08:49 UTC. Deterministic test `test/native-client.test.ts` "a worker request timeout does not fire across a machine sleep" fails with `AbortSignal.timeout` and passes with the helper.
+
+**Reversal condition.** Revert if a genuinely hung request is ever kept alive by the timer (e.g. a wall-clock jump not caused by sleep), or if the helper's slack lets a slow provider exceed the intended timeout without being retried.
+
+
+## 2026-12-25 — A lease that lapsed while the machine slept is reclaimed by the same owner, and recovery leaves in-process runs alone
+
+**Decision.** Two changes to run-claim handling, exposed by attempt 4 of the doc_translate replay (run `1373e776`, `change-docs`, failed with "executor died after a worker without a replay-safety guarantee started" after the Mac slept ~26 minutes and the 10-minute run lease expired):
+
+1. `src/core/runtime.ts` keeps a process-wide `activeRunExecutions` registry (incremented in `withExecutionGuard`); `recoverOrphanedRuns` skips a run this process is still executing, so the queue's recovery tick cannot steal a run whose lease lapsed during sleep.
+2. When `renewClaim` reports a lapse, `executeClaimingRun` (`src/application/run-query.ts`) and `RunQueueConsumer.#execute` (`src/application/run-queue.ts`) refresh the run and, if it is still `running` or `verifying`, re-claim under the same owner (`claimRun` with the same ownerId keeps the attempt count). A cancelled run, or a claim another owner took, still aborts the worker.
+
+**Alternatives rejected.** (a) A longer lease (e.g. 60 minutes): still breaks on a longer sleep. (b) Letting `renewClaim` renew an expired claim: the journal's fencing test pins that an expired claim cannot be renewed or appended to. (c) Ignoring the lapse entirely: a cancelled run would keep running. (d) A wall-clock-independent lease: not portable across sleep semantics.
+
+**Evidence.** Attempt 4 journal: `1373e776` failed at 11:26:01 UTC with the orphan-recovery reason; the macOS power log shows clamshell sleep 19:02:03 → wake 19:48:39 CST (~26 minutes); the last event before the gap was 10:59:54 UTC. Deterministic tests in `test/claim-fencing.test.ts`: "a lapsed lease is reclaimed by the same owner instead of cancelling the worker" and "orphan recovery leaves a run this process is still executing alone even after its lease lapsed" — both fail when the fix is reverted; the existing "a consumer cancels its worker when lease renewal fails" now also refuses the re-claim, and "cross-runtime cancellation asks the active worker to stop" still passes (a cancelled run is not re-claimed).
+
+**Reversal condition.** Revert (1) if a run executing in this process is ever wrongly kept alive after its executor is gone (e.g. a hung promise); revert (2) if a cancelled or stolen run is ever resumed by a stale owner.
+
+**Order note.** Implemented before this entry was written; the evidence and reversal conditions are the ones that would have been written beforehand.
+
 
 ## 2026-12-26 — Continuous macOS dictation across recognizer segments
 
