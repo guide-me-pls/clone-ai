@@ -217,6 +217,7 @@ test("video deliverables classify, report MIME types and preview within the boun
   assert.deepEqual(Buffer.from(encoded, "base64"), sample);
 
   // A video over the inline cap stays metadata only: no data URL is built.
+  // 超过内联上限的视频只保留元数据：不生成 data URL。
   const oversizedBytes = 26 * 1024 * 1024;
   const handle = await open(join(root, "large.mp4"), "w");
   try {
