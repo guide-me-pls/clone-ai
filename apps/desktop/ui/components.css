@@ -395,7 +395,6 @@ textarea:focus-visible {
 .session:hover { background: rgba(255, 255, 255, .58); }
 .session[aria-current="true"] { background: #f8f8f4; box-shadow: inset 2px 0 0 var(--accent); }
 .session-title { color: var(--text); font-weight: 600; }
-.session-meta { color: var(--muted); }
 .status-dot.running { background: var(--accent); box-shadow: 0 0 0 3px rgba(35, 104, 79, .1); }
 .status-dot.waiting { background: #b67d36; box-shadow: 0 0 0 3px #f3e7d5; }
 .status-dot.owner { background: var(--danger); box-shadow: 0 0 0 3px rgba(181, 62, 70, .12); }
@@ -989,17 +988,16 @@ body { color: #202020; }
 .session-label { padding: 10px 9px 4px; color: #9c9c9c; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .session-list { gap: 1px; padding: 0; }
 .session-group { margin: 8px 9px 3px; color: var(--qw-text-tertiary, #626a62); font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.session { min-height: 31px; gap: 8px; padding: 5px 8px; border: 0; border-radius: 6px; }
+.session { min-height: 34px; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 6px; }
 .session:hover { background: #f0f0f0; }
 .session[aria-current="true"] { border: 0; background: #ededed; box-shadow: none; }
-.status-dot { width: 6px; height: 6px; margin-top: 5px; }
+.status-dot { width: 6px; height: 6px; margin-top: 0; }
 .status-dot.running { background: #555; box-shadow: none; }
 .status-dot.waiting { background: #bd8b42; box-shadow: none; }
 .status-dot.owner { background: #b85b5b; box-shadow: 0 0 0 3px rgba(184, 91, 91, .12); }
 .status-dot.completed { background: #4d9669; }
 .status-dot.needs-attention { background: #b85b5b; }
 .session-title { color: #333; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
-.session-meta { margin-top: 1px; color: var(--muted); font-size: 10.5px; line-height: 1.25; }
 .empty-sessions { padding: 9px 8px; color: var(--muted); font-size: 12px; }
 .session-delete { right: 3px; width: 22px; height: 22px; border-radius: 5px; color: var(--qw-text-tertiary, #626a62); }
 .session-delete:hover { color: #a34a4a; background: #f6e8e8; }
@@ -1092,8 +1090,6 @@ body.empty-conversation .conversation-inner { display: block; width: min(760px, 
 body.empty-conversation .welcome { width: 100%; min-height: 0; padding: 0; }
 body.empty-conversation .composer-wrap { flex: 0 0 auto; padding-top: 28px; padding-bottom: 18px; }
 body.empty-conversation .workspace::after { content: ""; flex: 1; }
-body.empty-conversation .topbar { display: none; }
-body.empty-conversation #session-subtitle, body.empty-conversation #session-status { display: none; }
 
 .composer-wrap { padding: 0 34px 17px; background: linear-gradient(180deg, rgba(255,255,255,0), #fff 18%); }
 .composer { width: min(760px, 100%); padding: 7px 7px 7px 12px; border: 1px solid #e5e5e5; border-radius: 14px; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.035); }
@@ -1140,9 +1136,8 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
  * is chosen, the closed control says so once. 分组标签只在菜单展开时可见；选中映射档位
  * 后，闭合态控件再说明一次。 */
 .composer-effort-caveat { color: #806b48; font-size: 10px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
-.composer-option-note { margin-left: auto; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
 @media (max-width: 560px) {
-  .composer-option-note, .composer-effort-caveat { display: none; }
+  .composer-effort-caveat { display: none; }
   .composer-options { gap: 8px; }
   .composer-option { flex: 1 1 0; gap: 5px; white-space: nowrap; }
   .composer-option > span { flex: 0 0 auto; white-space: nowrap; }
@@ -1331,8 +1326,9 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
 }
 .session-list { gap: 2px; }
 .session {
-  min-height: 50px;
-  padding: 8px 9px;
+  min-height: 34px;
+  align-items: center;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 9px;
 }
@@ -1343,7 +1339,6 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
   box-shadow: 0 1px 2px rgba(34, 39, 34, .035);
 }
 .session-title { font-size: 12.5px; font-weight: 600; }
-.session-meta { font-size: 10.5px; }
 
 .workspace { background: #fbfbf9; }
 .topbar {
@@ -1495,9 +1490,6 @@ body.empty-conversation #session-subtitle, body.empty-conversation #session-stat
 .opportunity-actions .secondary:hover,
 .opportunity-dismiss:hover { border-color: #c9c9c2; color: #2e322e; background: #f8f8f5; }
 
-body.empty-conversation .topbar { display: flex; }
-body.empty-conversation #session-subtitle,
-body.empty-conversation #session-status { display: inline-flex; }
 body.empty-conversation .workspace::before,
 body.empty-conversation .workspace::after { content: none; display: none; }
 body.empty-conversation .conversation {
@@ -1880,24 +1872,21 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
 [data-jump-id].is-jump-target .message-copy { box-shadow: 0 0 0 2px var(--accent); }
 
 .log-entry-head {
-  position: sticky;
-  top: -28px;
-  z-index: 2;
+  position: static;
+  top: auto;
+  z-index: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 10px;
   row-gap: 4px;
-  padding: 3px 0 5px;
+  padding: 0 0 2px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: transparent;
 }
-/* The author strip pins only inside its own answer: while any part of the
- * answer is on screen, its author, status and time are still there; the next
- * answer's strip replaces it. The request bubble above marks the exchange.
- * 作者条只在所属回答内吸附：回答还有任何部分在屏幕上时，作者、状态与时间都还在；
- * 下一个回答的条从自己的顶部开始替换它。上方的请求气泡标记这次交换。 */
+/* The author strip stays in the reading flow: a pinned head repeated chrome
+ * over long answers and made the transcript feel like a build log.
+ * 作者条留在阅读流里：吸附头部会在长回答上方反复出现，让对话读起来像构建日志。 */
 .log-entry-kicker {
   flex: none;
   margin: 0;
@@ -2135,13 +2124,6 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
   color: var(--subtle);
   background: transparent;
   font-size: 11px;
-}
-
-@media (max-width: 760px) {
-  /* The conversation's top padding is 22px here; keep the pin flush with the
-   * scrollport instead of leaving a strip of content above it.
-   * 这里的对话顶部内边距是 22px；让吸附条贴住视口，而不是在它上方留一条内容。 */
-  .log-entry-head { top: -22px; }
 }
 
 @media (max-width: 640px) {

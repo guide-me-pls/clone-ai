@@ -6,6 +6,13 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-27 — 按人类习惯的 UI 刷新：侧栏只显示主题、对话界面做减法、Claude Code 式文件改动卡片 / Human-habits UI refresh: title-only sidebar, quieter conversation chrome, Claude Code-style file changes card
+
+- **侧栏只显示主题**：`sessionMarkup` 不再渲染预览第二行（移除 `.session-meta`），单行标题省略号截断；等待中任务的所属对话移入 `title`/`aria-label`；`renderSessions` 签名不再包含 preview；空状态新增「新请求 ⌘N」按钮；侧栏支持 ↑/↓/Home/End 键盘移动。
+- **对话界面做减法**：顶栏去掉副标题预览与冗余的「本地」pill，工作台入口改图标按钮，状态 pill 弱化；无人值守关闭时只显示一行紧凑横幅（`is-compact`）；每轮回答的「查看审计 / 从这里分叉」改为 hover/focus 显示；去掉每轮的「结果」标签与 sticky 作者条；全部完成的「Agent 协作」收成安静的一行 `<details>`；Composer 隐藏「模型/强度」文字标签、去掉「随对话保存」、压缩 hint。
+- **Claude Code 式文件改动卡片**：`changeCards`（`src/product/run-changes.ts`）新增每文件 `files[]`（id、path、additions、deletions、status A/M、state applied/undone/pending/untracked、binary/truncated）与 `totals`，用 `fileDeltaStats`（`src/core/file-delta.ts`）只数行不拼 diff，按 `dataDirectory:runId:revision` 缓存（上限 64 条）；卡片头部显示「已修改 N 个文件 +X −Y 查看差异」，每个文件一行（目录弱化 + 文件名加粗、迷你条、`+N −M`），点击行直接打开该文件 diff 并聚焦；保留旧 `paths` 回退。
+- **English**: Sidebar rows now show only the topic title (preview line removed, context moved to tooltip/aria-label, keyboard ↑/↓/Home/End, empty-state new-request button); conversation chrome reduced (topbar subtitle/pill cleanup, compact autonomy banner when off, hover-revealed audit/fork links, no per-turn "结果" label, quiet completed agent disclosure, slimmer composer); file changes card is Claude Code-style: "已修改 N 个文件 +X −Y 查看差异" header, per-file rows with dir + bold basename, mini bar and +N −M, click a row to open that file's diff; backend adds `files[]`/`totals` via `fileDeltaStats` with a revision-keyed cache.
+
 ### 2026-12-26 — 评测方法升级：可靠性统计/功效、环境包络、留出与污染门禁、判官偏差探测、失败→回归收件 / Eval methodology upgrade: reliability & power, environment envelope, holdout & contamination gates, judge bias probes, failure-to-regression intake
 
 - **可靠性统计 + 功效门禁**：`benchmark/stats.ts` 新增 `summarizeReliability`（pass@1 / pass@k / pass^k / variance / Wilson CI / MDE，复用 `src/eval/significance.ts`）；`benchmark/compare.ts` 新增 `--require-power` 与 `UnderpoweredComparisonError`，欠功效的对比会被拒绝；`benchmark/main-agent.ts`、`benchmark/owner/run.ts`、`benchmark/coding/run.ts` 的 run record 写入 reliability 与 environment。

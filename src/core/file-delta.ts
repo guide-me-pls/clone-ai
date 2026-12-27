@@ -44,6 +44,35 @@ function renderLine(prefix: string, line: string): string {
   return prefix + (line.endsWith("\n") ? line.slice(0, -1) : line + "\n\\ No newline at end of file");
 }
 
+export interface FileDeltaStats {
+  additions: number;
+  deletions: number;
+  binary?: true;
+  truncated?: true;
+}
+
+/**
+ * Count added and removed lines without rendering the diff text.
+ * 只统计新增与删除的行数，不拼接 diff 文本。
+ */
+export function fileDeltaStats(before: FileContents, after: FileContents): FileDeltaStats {
+  const base = linesOf(before);
+  const next = linesOf(after);
+  if (!base || !next) return { binary: true, additions: 0, deletions: 0 };
+  // Identical line arrays would make util.diff compare two empty slices, which throws; report no change instead.
+  // 行数组完全相同时 util.diff 会比较两个空切片并抛错；这里直接报告无变化。
+  if (base.length === next.length && base.every((line, index) => line === next[index])) return { additions: 0, deletions: 0 };
+  const edits = lineEdits(base, next);
+  if (!edits) return { truncated: true, additions: 0, deletions: 0 };
+  let additions = 0;
+  let deletions = 0;
+  for (const edit of edits) {
+    additions += edit.lines.length;
+    deletions += edit.end - edit.start;
+  }
+  return { additions, deletions };
+}
+
 export function fileDelta(before: FileContents, after: FileContents) {
   const base = linesOf(before);
   const next = linesOf(after);
