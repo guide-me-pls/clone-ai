@@ -765,6 +765,37 @@ export class MdMemoryStore {
         matchedTerms: [...matched],
       });
     }
+    if (matches.length > 1) {
+      const { applySupersedes } = await import("./conflict.ts");
+      const subjects = matches.map((match) => ({
+        id: match.entry.id,
+        summary: match.entry.summary,
+        type: match.entry.type,
+        createdAt: match.entry.createdAt,
+        unresolved: match.entry.unresolved === true,
+        score: match.score,
+      }));
+      const survivorIds = new Set(applySupersedes(subjects).map((subject) => subject.id));
+      if (survivorIds.size < subjects.length) {
+        const matchById = new Map(matches.map((match) => [match.entry.id, match]));
+        // A newer replacement may describe the change without repeating the old wording,
+        // so it inherits the strongest lexical relevance of the fact it replaces. This
+        // keeps current truth above downstream score floors and lets supersession retire
+        // the stale match before it can reach a context window.
+        // 较新的替代句可能只描述变化而未重复旧措辞，因此继承被取代事实的最强词法相关性。
+        // 这使当前事实保持在下游分数下限之上，让取代规则先淘汰旧命中，阻止其进入上下文。
+        for (const older of subjects) {
+          if (survivorIds.has(older.id)) continue;
+          for (const newer of subjects) {
+            if (!survivorIds.has(newer.id)) continue;
+            const kept = applySupersedes([newer, older]);
+            if (kept.length !== 1 || kept[0]!.id !== newer.id) continue;
+            const target = matchById.get(newer.id);
+            if (target !== undefined) target.score = Number(Math.max(target.score, older.score).toFixed(3));
+          }
+        }
+      }
+    }
     matches.sort((left, right) => right.score - left.score || Number(right.entry.type === "preference") - Number(left.entry.type === "preference"));
     const limit = Math.max(0, Math.min(100, Math.floor(options.maxResults ?? 4)));
     const selected = matches.slice(0, limit);

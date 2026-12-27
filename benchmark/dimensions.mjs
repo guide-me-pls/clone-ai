@@ -28,17 +28,42 @@ export function summarizeDimensions(checks) {
 
 /**
  * Consistency across repeated runs of the same task: pass^k (every repeat
- * passed) and the per-task pass-rate variance.
+ * passed) and the per-task pass-rate variance. These are only measurable when
+ * every task has at least two repeats; otherwise the aggregate stays null.
  */
 export function consistencyOf(runsByTask) {
   const tasks = Object.entries(runsByTask).map(([taskId, runs]) => {
     const rate = runs.filter(Boolean).length / runs.length;
-    return { taskId, runs: runs.length, passRate: rate, passAll: rate === 1 };
+    return {
+      taskId,
+      runs: runs.length,
+      passRate: rate,
+      passAll: runs.length >= 2 ? rate === 1 : null,
+    };
   });
+  const insufficientTasks = tasks.filter((task) => task.runs < 2).map((task) => task.taskId);
+  const sufficient = tasks.length > 0 && insufficientTasks.length === 0;
+  if (!sufficient) {
+    return {
+      tasks,
+      passAllRate: null,
+      variance: null,
+      sufficient: false,
+      insufficientRepeats: true,
+      insufficientTasks,
+    };
+  }
   const variance = tasks.length === 0
     ? 0
     : tasks.reduce((sum, task) => sum + (task.passRate - tasks.reduce((a, b) => a + b.passRate, 0) / tasks.length) ** 2, 0) / tasks.length;
-  return { tasks, passAllRate: tasks.length === 0 ? 0 : tasks.filter((task) => task.passAll).length / tasks.length, variance };
+  return {
+    tasks,
+    passAllRate: tasks.filter((task) => task.passAll).length / tasks.length,
+    variance,
+    sufficient: true,
+    insufficientRepeats: false,
+    insufficientTasks: [],
+  };
 }
 
 /**

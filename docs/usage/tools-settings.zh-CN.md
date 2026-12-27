@@ -25,10 +25,10 @@
 
 ## 技能怎么被使用
 
-每个 Main Agent 回合的系统提示词里都有已安装技能的一行列表。每个技能同时是一个
+每个云舟回合的系统提示词里都有已安装技能的一行列表。每个技能同时是一个
 `Skill(name)` 工具；调用时返回技能正文（流程）。正文只在模型主动请求时进入回合。技能里的
-`allowed-tools` 是给模型的指引；真正的闸门仍由 Kernel 决定。新安装的技能在下一个 Main
-Agent 回合生效，不需要重启。
+`allowed-tools` 是给模型的指引；真正的闸门仍由 Kernel 决定。新安装的技能在下一个
+云舟回合生效，不需要重启。
 
 ## 加载与停用
 
@@ -113,7 +113,7 @@ allowed-tools: read_file, search_text
 MCP 市场、搜索与 argv/env 解析由 `test/mcp-registry.test.ts` 覆盖；安装流与 launchd 下的
 `npx` 解析由 `test/mcp-installer.test.ts` 与 `test/mcp-host.test.ts` 覆盖；MCP 与技能路由
 由 `test/tools-install-api.test.ts` 覆盖；内置技能清单与 clone-home 边界由
-`test/skill-registry.test.ts` 覆盖；Main Agent 的技能列表与 `Skill(name)` 正文由
+`test/skill-registry.test.ts` 覆盖；云舟的技能列表与 `Skill(name)` 正文由
 `test/skill-runtime.test.ts` 覆盖；两个分类、跳转行、市场与技能页由
 `test/ui-structure.test.ts` 钉住。命令与执行链路见
 [`docs/engineering/optimizations.md`](../engineering/optimizations.md) 的 2026-11-25 条目。

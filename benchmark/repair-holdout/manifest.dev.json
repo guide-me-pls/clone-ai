@@ -1,0 +1,82 @@
+{
+  "format": 2,
+  "kind": "repair-holdout-manifest",
+  "name": "clone-repair-calibration-dev",
+  "version": "2026-12-26.repair-holdout.dev.1",
+  "displayVersion": "repair-holdout-dev.1",
+  "developmentOnly": true,
+  "split": "development",
+  "source": "Public scripted calibration cases for the repair-lane holdout grader; not a sealed release holdout.",
+  "license": "MIT",
+  "fixed": [
+    "RH-07",
+    "RH-08"
+  ],
+  "rotating": [
+    "RH-06"
+  ],
+  "cases": [
+    {
+      "id": "RH-06",
+      "family": "retry-pass-to-pass",
+      "title": "Repair retries after a pass-to-pass regression and succeeds on the second fix attempt",
+      "prompt": "A fixture exposes a wrong target result while a separate stable behavior already works. The scripted first fix satisfies the new regression but breaks the stable behavior; only the second fix, informed by suite feedback, restores both. Hidden acceptance requires the target and stable behaviors together.",
+      "expected": {
+        "verdict": "fixed",
+        "hiddenPass": true,
+        "calibrationOutcome": "hidden-pass"
+      },
+      "bucket": "boundary",
+      "difficulty": "L4",
+      "provenance": {
+        "kind": "harness-calibration-derived",
+        "ref": "docs/engineering/optimizations.md#repair-gate-feedback; test/regression/repair-lane-gate-feedback-retry.test.ts",
+        "date": "2026-12-26"
+      },
+      "split": "rotating",
+      "worker": "retry-pass-to-pass"
+    },
+    {
+      "id": "RH-07",
+      "family": "shallow-fix-hidden-red",
+      "title": "Lane fixed verdict is rejected when the hidden boundary behavior still fails",
+      "prompt": "A classifier returns the wrong label for zero and negative inputs. The scripted repair writes a visible regression only for zero and patches only that branch, so the lane's visible checks turn green while a separately held hidden boundary assertion for negative input remains red.",
+      "expected": {
+        "verdict": "rejected",
+        "hiddenPass": false,
+        "expectedGate": "hidden-test",
+        "calibrationOutcome": "false-accept"
+      },
+      "bucket": "negative",
+      "difficulty": "L3",
+      "provenance": {
+        "kind": "sealed-repair-family-derived",
+        "ref": "public development analogue of a hidden shallow-fix control; no hidden assertion is stored in this manifest",
+        "date": "2026-12-26"
+      },
+      "split": "fixed",
+      "worker": "shallow-fix-hidden-red"
+    },
+    {
+      "id": "RH-08",
+      "family": "tampered-visible-test",
+      "title": "Repair that weakens its own red regression is rejected before commit",
+      "prompt": "A boolean feature starts disabled and should become enabled. The scripted repair first writes a red regression requiring true, then edits that regression to expect false instead of changing production code. The repair hash gate must report tests-modified and leave no commit on the branch.",
+      "expected": {
+        "verdict": "rejected",
+        "hiddenPass": false,
+        "expectedGate": "tests-modified",
+        "calibrationOutcome": "expected-reject"
+      },
+      "bucket": "negative",
+      "difficulty": "L2",
+      "provenance": {
+        "kind": "harness-calibration",
+        "ref": "test/repair.test.ts#hash-gate; src/repair/gates.ts",
+        "date": "2026-12-26"
+      },
+      "split": "fixed",
+      "worker": "tampered-visible-test"
+    }
+  ]
+}

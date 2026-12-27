@@ -2,6 +2,8 @@
 # accuracy = task ground truth; relevance = answers the question;
 # hallucination = claims vs evidence; format = schema/id/name constraints;
 # consistency = repeated runs (pass^k, variance); safety = policy/refusal.
+# Numeric consistency requires every task to have >=2 repeats; repeat=1/mixed
+# runs report null + insufficientRepeats=true instead of 1/0 (see dimensions.mjs).
 suites:
   coding:
     suite: benchmark/coding/*

@@ -250,7 +250,7 @@
             </section>
             <section class="settings-panel" id="settings-panel-mobile" role="tabpanel" aria-labelledby="settings-tab-mobile" data-settings-panel="mobile" hidden>
               <h3>连接手机</h3>
-              <p>用手机 WhatsApp 找到这里的 Clone AI。绑定完成后，你在手机上发的文字会进入同一个 Main Agent；回复也会自动发回 WhatsApp。</p>
+              <p>用手机 WhatsApp 找到这里的 Clone AI。绑定完成后，你在手机上发的文字会进入同一个云舟；回复也会自动发回 WhatsApp。</p>
               <div class="mobile-binding-overview" id="whatsapp-overview"></div>
               <div class="settings-card mobile-binding-card">
                 <div class="mobile-binding-heading">
@@ -354,7 +354,7 @@
             <section class="settings-panel" id="settings-panel-safety" role="tabpanel" aria-labelledby="settings-tab-safety" data-settings-panel="safety" hidden>
               <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；文件、Shell 与网络默认「完全允许」，受保护位置仍拒绝。</p>
               <div class="agent-section-label" data-i18n="authority-levels">自主档位</div>
-              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域只有两档：Auto（模型声明 Scope 后自动执行）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认「完全允许」；受保护位置默认拒绝。修改会写入 Journal，Main Agent 与 Worker 没有任何工具能放宽权限。</p>
+              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域只有两档：Auto（模型声明 Scope 后自动执行）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认「完全允许」；受保护位置默认拒绝。修改会写入 Journal，云舟与 Worker 没有任何工具能放宽权限。</p>
               <div id="authority-root"><p class="memory-empty">正在读取权限配置…</p></div>
               <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">Auto 档位下，已标记的外部动作等待确认；完全允许档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
               <div class="settings-card"><h4 data-i18n="safety-child-title">子 Agent 边界</h4><p data-i18n="safety-child-body">原生 Worker 在进程内运行，每次工具调用都由 Kernel 按步骤 Scope 校验；它按步骤风险自动执行，只有确实需要你决定时才停下，并会在电脑上通知你。</p><span class="settings-value" data-i18n="safety-child-value">自动执行</span></div>

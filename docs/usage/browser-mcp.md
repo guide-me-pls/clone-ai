@@ -71,7 +71,7 @@ state with browser_evaluate, and take one screenshot for the owner.
 ```
 
 A one-line request such as "把方块改成绿色，写完自己用浏览器验收" is then enough:
-the Main Agent plans the edit, and the worker can actually check it.
+Cloudark plans the edit, and the worker can actually check it.
 
 ## Interactive acceptance
 

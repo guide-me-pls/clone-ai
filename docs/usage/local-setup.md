@@ -4,8 +4,10 @@
 
 Clone AI is a macOS desktop application. The window is served by a resident
 local runtime (`src/desktop-sidecar.ts`) over loopback; the runtime owns the
-journal, memory, scheduling, approvals and the Main Agent. Nothing leaves the
+journal, memory, scheduling, approvals and Cloudark. Nothing leaves the
 device unless you configure an external model or integration.
+
+**Naming:** 云舟（Cloudark）is Clone AI's orchestrator; internal event and config identifiers such as `main_agent.turn_*` and `maxConcurrentMainAgents` keep their historical names.
 
 ## 1. Requirements
 
@@ -61,9 +63,9 @@ the endpoint and key there. The key is write-only: after saving, the app shows
 only that it is stored. `CLONE_AI_NATIVE_MODEL`, `CLONE_AI_NATIVE_BASE_URL` and
 `CLONE_AI_NATIVE_API_KEY` remain available for development.
 
-### Main Agent runtime
+### Cloudark runtime
 
-The native in-process runtime is the only Main Agent runtime. It writes the same
+The native in-process runtime is the only Cloudark runtime. It writes the same
 `main_agent.turn_*`, `agent.tool_*` and `usage.recorded` events, uses the turn
 ledger as its transcript, and answers `search_history` from that ledger. It
 streams tokens as they arrive and compacts a long transcript deterministically:
@@ -75,7 +77,7 @@ per-turn and not stored in the ledger.
 ## 5. Owner controls in the app
 
 - **对话** — ask, approve or reject an external action, and accept or reject a
-  result that needs review. When the Main Agent needs a choice it asks with
+  result that needs review. When Cloudark needs a choice it asks with
   2–4 buttons in the chat; your click resumes the same turn. Pending approvals
   and reviews from every task are docked at the top of the conversation you are
   reading; the macOS notification is only a hint, not the place to answer, and
@@ -87,7 +89,7 @@ per-turn and not stored in the ledger.
   (manifest + copied data) outside the clone home.
 - **设置 → 上下文** — compactions and full-history search.
 - **设置 → 手机通道** — WhatsApp binding and the public webhook tunnel.
-- **设置 → 审计与评估** — runs, Main Agent turns, Agent invocations, bad cases,
+- **设置 → 审计与评估** — runs, Cloudark turns, Agent invocations, bad cases,
   self-check rounds, improvement suggestions, and cancellation of an active run.
 
 ## 6. Workers
@@ -109,18 +111,18 @@ governed action connector exists.
 
 The Kernel decides how many workers may run at once from measured machine
 capacity: CPU cores, the 1-minute load average, and free memory. You do not
-configure that, and neither does the Main Agent — it can only read it
+configure that, and neither does Cloudark — it can only read it
 (`get_capacity`) to size a plan.
 
 To pin a ceiling yourself, set `maxConcurrentWorkers` in `config.json`. `0` or
 unset means auto. The pin is capped at the core count, and it is re-read on
 every dispatch, so a change applies without a restart.
 
-### Main Agent concurrency
+### Cloudark concurrency
 
-Each task is its own Main Agent conversation, with its own transcript. A task
+Each task is its own Cloudark conversation, with its own transcript. A task
 that is executing subtasks does not stop another task from starting. The number
-of Main Agent turns running at once is measured from the machine on every
+of Cloudark turns running at once is measured from the machine on every
 acquisition from CPU and load: half the CPU cores (two when the machine has
 room), halved when the 1-minute load is at or above half the cores, never above
 eight, and reducible to one under load. Memory is not a bound here — worker
@@ -156,7 +158,7 @@ turn without a restart.
 ## 9. First-run checklist
 
 1. `npm run desktop:mac:build` then `open "dist/Clone AI.app"` → the window opens.
-2. 设置 → Agent: configure a model, then send one message → the Main Agent replies.
+2. 设置 → Agent: configure a model, then send one message → Cloudark replies.
 3. 审计与评估 → 运行记录 shows the run.
 4. 设置 → 权限与安全: files, shell and network default to 全部放行 (`allow_all`): a step needs no per-target scope and external/irreversible work does not ask, while protected locations stay closed. Choose 批准 for scoped approvals, or 自动执行 for model-judged scopes with external confirmation.
 5. 设置 → 记忆与数据 → 导出全部数据: export once, inspect `manifest.json`, then

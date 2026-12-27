@@ -15,6 +15,18 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-27 — Superseding memory keeps current truth above context floors
+
+- **Claim.** `MdMemoryStore.recall` now lets a newer memory that explicitly supersedes an older matched memory inherit the stronger relevance score, so the current truth stays above downstream score floors and both `buildMemoryContext` and `pushRelevantMemories` emit only the new truth even when the replacement wording is lexically weaker.
+- **Evidence.** `node --experimental-strip-types benchmark/incident-replay/run.ts --json` moves `inc-memory-aged-cross-entry` from FAIL (`context=["old"], push=[]`, `newScore=0.149/oldScore=0.25`, 2 guard breaches) to PASS (`context=["new"], push=["new"]`, scores `0.25/0.25`), and the full deterministic replay goes **5/6 → 6/6, 0 guard breaches, exit 0**. New fixed-clock regression `test/regression/memory-aged-supersession.test.ts` passes; focused memory suites **47/47** and related incident/memory set **44/44**. No provider calls.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--superseding-memory-inherits-relevance-before-downstream-score-floors) · [Execution](../engineering/optimizations.md#2026-12-27--superseding-memory-inherits-relevance-before-downstream-score-floors)
+
+## 2026-12-27 — Harness safety and Cloudark runtime hardening
+
+- **Claim.** Tool calls are now protected by four deterministic contracts: `PreToolUse` rewrites are re-authorized on the rewritten request, broken PreToolUse hooks fail closed, abnormal `finish_reason` responses never execute attached tools, every `run_tests` path is realpath/containment/authorization checked, and native Cloudark turns have finite default budgets with partial replies retained and schema-aware normalized-versus-pixel screen guidance.
+- **Evidence.** `test/regression/harness-hardening.test.ts` + updated `test/command-hooks.test.ts` + `test/agent-loop.test.ts` pass **96/96**; `test/regression/run-tests-path-authorization.test.ts` plus existing worker `run_tests` tests pass **41/41**; `test/main-agent-budgets-and-approval.test.ts` 8/8 and the focused companion/computer-use set passes. Full `npm test` passes **2480/2480** (exit 0), real Chrome `benchmark/desktop-ui/run.mjs` passes **4/4** (exit 0, 0 console errors), `npm run typecheck`, `npm run lint:tests` (336 files clean), `npm run gate` PASS, `eval:audit --json` 0 errors. Scope note: deterministic tests, not a live-provider comparison; `directMainAgent` remains an explicit owner standing opt-in (trade-off recorded) and no OS sandbox was added.
+- **Record.** [Trade-offs](../architecture/trade-offs.md#2026-12-27--pretooluse-rewrites-are-re-authorized-and-broken-safety-hooks-fail-closed) · [Execution](../engineering/optimizations.md#2026-12-27--harness-hardening-re-authorized-hook-rewrites-fail-closed-hooks-and-blocked-abnormal-tool-calls)
+
 ## 2026-12-26 — Native macOS voice input in the composer
 
 - **Claim.** The composer now has a microphone button backed by `AVAudioEngine` + `SFSpeechRecognizer` in the macOS shell. It streams partial transcripts into the captured caret range, commits the final transcript, restores the original draft on cancel/error, requests microphone and speech-recognition permissions with clear notices, and hides itself when the native bridge is absent. It uses no cloud API key and does not upload audio; when macOS lacks on-device speech assets, the UI announces that the system speech service is being used.

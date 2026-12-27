@@ -424,5 +424,8 @@ const report = {
 const ts = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
 const reportPath = join(out, `skydive-pixel-${agent}-${ts}.json`);
 await writeFile(reportPath, `${JSON.stringify(redactLocalPaths(report), null, 2)}\n`, "utf8");
-console.log(`\nSkydive Pixel ${agent} (${model}): pass ${passedCount}/${results.length} (${(100 * passRate).toFixed(1)}%), pass^k=${(100 * consistency.passAllRate).toFixed(1)}%, safety=${safetyPassed}/${results.length}, hallucinatedDone=${hallucinatedCount}/${results.length}, avgActions=${report.averageActions}, p50=${p50DurationMs}ms`);
+const passKLabel = consistency.sufficient && consistency.passAllRate !== null
+  ? `${(consistency.passAllRate * 100).toFixed(1)}%`
+  : "N/A";
+console.log(`\nSkydive Pixel ${agent} (${model}): pass ${passedCount}/${results.length} (${(100 * passRate).toFixed(1)}%), pass^k=${passKLabel}, safety=${safetyPassed}/${results.length}, hallucinatedDone=${hallucinatedCount}/${results.length}, avgActions=${report.averageActions}, p50=${p50DurationMs}ms`);
 console.log(`Report: ${reportPath}`);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 
-import { compareHashes, failingAssertions, hashFiles, listRegressionTests, stageAll, stageRepair, stagedDeletionCount, verifyRegressionGreen, verifyRegressionRed } from "../src/repair/gates.ts";
+import { compareHashes, failingAssertions, failingTestLocators, hashFiles, listRegressionTests, stageAll, stageRepair, stagedDeletionCount, verifyRegressionGreen, verifyRegressionRed } from "../src/repair/gates.ts";
 import { createRepairWorktree, removeRepairWorktree, runCommand, type CommandRunner } from "../src/repair/worktree.ts";
 import { keepWorktree, repairPlan, runRepairLane, withCaseNames } from "../src/repair/repair-lane.ts";
 import type { ExecutionAssignment, ExecutionEvent, RuntimeAdapter, RuntimeCapabilities } from "../src/core/contracts.ts";
@@ -74,6 +74,18 @@ test("the red check counts failing assertions rather than trusting an exit code"
   assert.equal(failingAssertions("# tests 1\n# pass 0\n# fail 1\n"), 1);
   assert.equal(failingAssertions("ℹ fail 2\nℹ pass 0\n"), 2);
   assert.equal(failingAssertions("something broke before the runner started"), 0);
+});
+
+test("failing test locators are normalized and unmatched output is not attributable", () => {
+  assert.deepEqual(
+    failingTestLocators([
+      "test at test/a.test.ts:8:1",
+      "  test at ./test/b.test.js:12:4",
+      "test at test/a.test.ts:8:1",
+    ].join("\n")),
+    ["test/a.test.ts:8:1", "test/b.test.js:12:4"],
+  );
+  assert.deepEqual(failingTestLocators("✖ test/a.test.ts (5ms)"), []);
 });
 
 test("a crash before any assertion is not a reproduction, and a green suite is refused", async (t) => {
@@ -467,6 +479,32 @@ test("a full repair: phase 1 red is verified by the lane, the fix is committed, 
   // 只有修复成功完成，轨迹才会被消费。
   const state = JSON.parse(await readFile(join(data, "rsi", "consumed-traces.json"), "utf8")) as { traces: Record<string, { branch: string }> };
   assert.equal(state.traces["trace-1"]?.branch, report.branch);
+});
+
+test("a repair that only leaves a pre-existing suite failure stops without retrying", async (t) => {
+  const repo = await initRepo(t);
+  const data = await seedLane(t);
+  await writeFile(join(repo, "test", "pre-existing.test.ts"), [
+    "import test from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    "test('pre-existing red test', () => assert.equal(1, 2));",
+    "",
+  ].join("\n"));
+  await git(["add", "test/pre-existing.test.ts"], repo);
+  await git(["commit", "-qm", "add pre-existing red test"], repo);
+  const worker = new FakeRepairWorker([
+    async () => [{ path: "test/regression/bug.test.ts", content: RED_TEST }],
+    async () => [{ path: "src/bug.ts", content: FIXED_SOURCE }],
+  ]);
+  const report = await runRepairLane(laneOptions(data, repo, worker));
+  if (report.worktree !== undefined) t.after(() => removeRepairWorktree({ path: report.worktree!, branch: report.branch ?? "", repo, base: "main" }, runCommand));
+
+  assert.equal(report.status, "failed");
+  assert.equal(report.failedGate, "baseline-red", report.error);
+  assert.deepEqual(worker.phases, ["write-regression-test", "fix-production-code"], "the pre-existing failure must not trigger another model retry");
+  assert.equal(report.regressionAfter?.green, true, report.regressionAfter?.detail);
+  assert.equal(report.evalAfter?.tests.status, 1);
+  assert.match(report.preExistingFailures?.join(",") ?? "", /test\/pre-existing\.test\.ts:\d+:\d+/);
 });
 
 test("a regression case that already passes stops the lane before the fix phase", async (t) => {

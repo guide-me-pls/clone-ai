@@ -132,6 +132,22 @@ export function failingAssertions(output: string): number {
 }
 
 /**
+ * Stable failure locations reported by the Node test runner, as
+ * `repo-relative-path:line:column`. A failing file with no locator is omitted;
+ * callers must treat an empty result as "cannot attribute", not as green.
+ * Node 测试运行器报告的稳定失败位置，格式 `仓库相对路径:行:列`。没有定位符的失败文件
+ * 不计入；调用方必须把空结果当作“无法归属”，而不是绿色。
+ */
+export function failingTestLocators(output: string): string[] {
+  const locators = new Set<string>();
+  for (const match of output.matchAll(/^\s*test at\s+([^\s:]+):(\d+):(\d+)\s*$/gm)) {
+    const path = match[1]!.replace(/^\.\//, "");
+    locators.add(`${path}:${match[2]!}:${match[3]!}`);
+  }
+  return [...locators].sort();
+}
+
+/**
  * SHA-256 per file. Keys are repository-relative paths so a hash comparison
  * cannot pass merely because the files were reordered.
  * 每个文件的 SHA-256。键是仓库相对路径，因此哈希比较不会仅因为文件顺序变化而通过。

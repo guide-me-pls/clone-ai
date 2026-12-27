@@ -7,12 +7,47 @@ import { join } from "node:path";
 
 import { readJsonFile, writeJsonAtomic } from "../config/json-file.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
+import type { OpportunityCard } from "../opportunity/opportunity.ts";
 import { LiveUsageMeter } from "./live-meter.ts";
 import { estimateTokenCostUsd, normalizePricingTable, type PricingTable } from "./pricing.ts";
 
 const CONFIG_FILE = "autonomy.json";
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
+const OPPORTUNITY_RETRY_COOLDOWN_MS = 10 * 60_000;
+// Conservative action cues shared with the deterministic planner: a card whose
+// text suggests an external or irreversible action is never accepted unattended.
+// 与确定性规划器一致的保守动作线索：文本暗示外部或不可逆动作的卡片绝不自动领取。
+const RISKY_OPPORTUNITY_TEXT = /外部|不可逆|外部系统|\bexternal\b|\birreversible\b|发送|发给|发布|提交|上传|预订|购买|支付|付款|下单|邀请|创建日程|删除|清空|\b(?:send|publish|submit|upload|book|buy|pay|purchase|delete|remove)\b/i;
+
+/**
+ * Pick the first opportunity card that unattended mode may safely accept on
+ * its own: a proposed local read-only preparation with no external or
+ * irreversible cue. Never accepts owner-approval or write cards.
+ * 选出无人值守可自行安全领取的第一张机会卡：已提出的本地只读准备，且无外部/不可逆线索。
+ * 绝不领取需要所有者批准或写入的卡片。
+ */
+export function selectSafeOpportunityCard(
+  cards: readonly unknown[],
+  skipIds: ReadonlySet<string> = new Set(),
+): OpportunityCard | undefined {
+  for (const raw of cards) {
+    if (raw === null || typeof raw !== "object") continue;
+    const card = raw as Partial<OpportunityCard>;
+    if (typeof card.id !== "string" || card.id.length === 0) continue;
+    if (skipIds.has(card.id)) continue;
+    if (card.status !== "proposed") continue;
+    if (card.requiredAuthority !== "prepare_auto") continue;
+    if (card.risk !== "read_only") continue;
+    if (card.source === "failed_task") continue;
+    const text = [card.title, card.whyNow, card.proposedResult]
+      .filter((part): part is string => typeof part === "string")
+      .join("\n");
+    if (RISKY_OPPORTUNITY_TEXT.test(text)) continue;
+    return card as OpportunityCard;
+  }
+  return undefined;
+}
 
 export interface AutonomyConfig {
   /** Master unattended switch. Default OFF so the owner never burns tokens unexpectedly. 无人值守总开关，默认关闭保护钱包。 */
@@ -21,6 +56,8 @@ export interface AutonomyConfig {
   autoApproveReversible: boolean;
   /** Auto-accept `waiting_review` ONLY when red-to-green proof passed. Default OFF. 仅当红绿回放已通过时自动接受复核（默认关闭）。 */
   autoAcceptReview: boolean;
+  /** Accept safe local (prepare_auto + read_only) opportunity cards while budget is below the warning threshold. 预算低于告警阈值时自动领取安全的本地只读机会卡。 */
+  autoAcceptOpportunities: boolean;
   /** Background self-repair lane runs on failed traces. Default OFF (token heavy). 后台自动自修复（默认关闭，极耗 Token）。 */
   autoRepairFailures: boolean;
   /** Allow escalating worker reasoning effort to high when stuck and budget < 80%. 卡壳时自动提升推理强度（预算 >80% 自动暂停）。 */
@@ -39,6 +76,7 @@ export const DEFAULT_AUTONOMY_CONFIG: AutonomyConfig = {
   enabled: false,
   autoApproveReversible: true,
   autoAcceptReview: false,
+  autoAcceptOpportunities: true,
   autoRepairFailures: false,
   adaptiveEscalation: true,
   windowHours: 24,
@@ -69,7 +107,7 @@ export interface AutonomyStatus {
   enabled: boolean;
   config: AutonomyConfig;
   budget: AutonomyBudgetStatus;
-  stats: { approvalsAuto: number; reviewsAuto: number; escalations: number };
+  stats: { approvalsAuto: number; reviewsAuto: number; opportunitiesAuto: number; escalations: number };
   recentActions: Array<{ at: string; kind: string; detail: string }>;
 }
 
@@ -80,9 +118,11 @@ interface PersistedAutonomyState extends Partial<AutonomyConfig> {
   actionsThisWindow?: number;
   approvalsAuto?: number;
   reviewsAuto?: number;
+  opportunitiesAuto?: number;
   escalations?: number;
   recentActions?: Array<{ at: string; kind: string; detail: string }>;
   autoApprovedRunIds?: string[];
+  autoAcceptedOpportunityIds?: string[];
 }
 
 function positiveFinite(value: unknown, fallback: number, min: number, max: number): number {
@@ -98,6 +138,7 @@ function normalizeConfig(raw: Partial<PersistedAutonomyState> | undefined): Auto
     enabled: raw?.enabled === true,
     autoApproveReversible: raw?.autoApproveReversible !== false,
     autoAcceptReview: raw?.autoAcceptReview === true,
+    autoAcceptOpportunities: raw?.autoAcceptOpportunities !== false,
     autoRepairFailures: raw?.autoRepairFailures === true,
     adaptiveEscalation: raw?.adaptiveEscalation !== false,
     windowHours: positiveFinite(raw?.windowHours, DEFAULT_AUTONOMY_CONFIG.windowHours, 1, 168),
@@ -159,7 +200,9 @@ export class AutonomyController {
   #fetchingPricing = false;
   #internalWindowStartedAtMs = Date.now();
   #inFlight = new Set<string>();
+  #inFlightOpportunities = new Set<string>();
   #handledApprovals = new Map<string, number>();
+  #handledOpportunities = new Map<string, number>();
   #lastModelCallCheckAt = 0;
   #lastModelCallBlocked: string | undefined;
 
@@ -192,7 +235,11 @@ export class AutonomyController {
       actionsThisWindow: positiveFinite(persisted.actionsThisWindow, 0, 0, 1_000_000),
       approvalsAuto: positiveFinite(persisted.approvalsAuto, 0, 0, 1_000_000),
       reviewsAuto: positiveFinite(persisted.reviewsAuto, 0, 0, 1_000_000),
+      opportunitiesAuto: positiveFinite(persisted.opportunitiesAuto, 0, 0, 1_000_000),
       escalations: positiveFinite(persisted.escalations, 0, 0, 1_000_000),
+      autoAcceptedOpportunityIds: Array.isArray(persisted.autoAcceptedOpportunityIds)
+        ? persisted.autoAcceptedOpportunityIds.filter((id): id is string => typeof id === "string").slice(-200)
+        : [],
     };
     if (!config.enabled) delete nextPersisted.autoDisabledReason;
     await writePersisted(this.#options.dataDirectory, nextPersisted);
@@ -225,6 +272,7 @@ export class AutonomyController {
       next.actionsThisWindow = 0;
       next.approvalsAuto = 0;
       next.reviewsAuto = 0;
+      next.opportunitiesAuto = 0;
       next.escalations = 0;
       next.recentActions = [];
       delete next.autoDisabledReason;
@@ -260,6 +308,7 @@ export class AutonomyController {
       actionsThisWindow: 0,
       approvalsAuto: 0,
       reviewsAuto: 0,
+      opportunitiesAuto: 0,
       escalations: 0,
       recentActions: [],
     });
@@ -504,6 +553,7 @@ export class AutonomyController {
       stats: {
         approvalsAuto: persisted.approvalsAuto ?? 0,
         reviewsAuto: persisted.reviewsAuto ?? 0,
+        opportunitiesAuto: persisted.opportunitiesAuto ?? 0,
         escalations: persisted.escalations ?? 0,
       },
       recentActions: persisted.recentActions ?? [],
@@ -517,7 +567,7 @@ export class AutonomyController {
     const config = normalizeConfig(persisted);
     if (!config.enabled || persisted.tripped === true) return;
 
-    const authHeaders = { authorization: `Bearer ${this.#options.apiToken}`, "content-type": "application/json" };
+    const authHeaders: Record<string, string> = { authorization: `Bearer ${this.#options.apiToken}`, "content-type": "application/json" };
     const fetchImpl = this.#options.fetchImpl ?? fetch;
 
     let dash: {
@@ -604,13 +654,106 @@ export class AutonomyController {
       }
     }
 
-    // 3. Optional auto repair of failed traces (opt-in only, budget-gated). 显式勾选后才后台自修复。
+    // 3. Accept at most one safe local opportunity card per tick, only strictly
+    // below the 80% warning threshold and never while tripped. prepare_auto +
+    // read_only only; external/irreversible cues are rejected.
+    // 3. 仅在严格低于 80% 告警阈值且未熔断时，每 tick 最多自动领取一张安全的本地机会卡
+    // （仅 prepare_auto + read_only；拒绝外部/不可逆线索）。
+    if (config.autoAcceptOpportunities) {
+      const latest = await readPersisted(this.#options.dataDirectory);
+      const latestConfig = normalizeConfig(latest);
+      const latestBudget = await this._computeBudget(latest, nowMs);
+      const withinSafeBudget = latestConfig.enabled && latestConfig.autoAcceptOpportunities
+        && latest.tripped !== true && !latestBudget.tripped && !latestBudget.warning && latestBudget.usageRatio < 0.8;
+      if (withinSafeBudget) {
+        await this.#acceptSafeOpportunity({ apiBase, authHeaders, fetchImpl, nowMs });
+      }
+    }
+
+    // 4. Optional auto repair of failed traces (opt-in only, budget-gated). 显式勾选后才后台自修复。
     if (config.autoRepairFailures) {
       const lastRepairKey = `repairStarted:${new Date(nowMs).toISOString().slice(0, 13)}`;
       void lastRepairKey;
       // Repaired via a separate bounded runner hook; skipped unless explicitly wired to avoid unbounded runs.
       // 通过独立的有界运行器钩子修复；未显式接入时跳过，避免无限运行。
     }
+  }
+
+  async #acceptSafeOpportunity(context: {
+    apiBase: string;
+    authHeaders: Record<string, string>;
+    fetchImpl: typeof fetch;
+    nowMs: number;
+  }): Promise<void> {
+    let cards: unknown[] = [];
+    try {
+      const res = await context.fetchImpl(`${context.apiBase}/api/opportunities`, {
+        headers: context.authHeaders,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) return;
+      const body = await res.json() as { opportunities?: unknown };
+      if (Array.isArray(body.opportunities)) cards = body.opportunities;
+    } catch {
+      return;
+    }
+    if (cards.length === 0) return;
+
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const alreadyAccepted = new Set<string>(
+      Array.isArray(persisted.autoAcceptedOpportunityIds)
+        ? persisted.autoAcceptedOpportunityIds.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+    for (const [cardId, at] of this.#handledOpportunities) {
+      if (context.nowMs - at < OPPORTUNITY_RETRY_COOLDOWN_MS) alreadyAccepted.add(cardId);
+    }
+    const card = selectSafeOpportunityCard(cards, alreadyAccepted);
+    if (card === undefined || this.#inFlightOpportunities.has(card.id)) return;
+
+    this.#inFlightOpportunities.add(card.id);
+    this.#handledOpportunities.set(card.id, context.nowMs);
+    try {
+      const res = await context.fetchImpl(`${context.apiBase}/api/opportunities/${encodeURIComponent(card.id)}/accept`, {
+        method: "POST",
+        headers: context.authHeaders,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) return;
+      let runId: string | undefined;
+      try {
+        const body = await res.json() as { runId?: unknown };
+        if (typeof body.runId === "string" && body.runId.length > 0) runId = body.runId;
+      } catch {
+        // A successful accept without a readable run id still resolved the card.
+        // 成功接受但读不到 run id 仍视为卡片已被处置。
+      }
+      await this.#recordOpportunityAccepted(card.id, runId);
+    } catch {
+      // Best-effort; the cooldown prevents hammering the endpoint every tick.
+      // 尽力而为；冷却时间避免每 tick 反复请求该接口。
+    } finally {
+      this.#inFlightOpportunities.delete(card.id);
+    }
+  }
+
+  async #recordOpportunityAccepted(cardId: string, runId: string | undefined): Promise<void> {
+    const persisted = await readPersisted(this.#options.dataDirectory);
+    const accepted = Array.isArray(persisted.autoAcceptedOpportunityIds) ? persisted.autoAcceptedOpportunityIds : [];
+    const trackedRuns = Array.isArray(persisted.autoApprovedRunIds) ? persisted.autoApprovedRunIds : [];
+    const recent = [...(persisted.recentActions ?? []), {
+      at: new Date().toISOString(),
+      kind: "auto-accept-opportunity",
+      detail: `Auto-accepted safe local opportunity ${cardId.slice(0, 48)}${runId === undefined ? "" : ` → run ${runId.slice(0, 8)}`}`,
+    }].slice(-20);
+    await writePersisted(this.#options.dataDirectory, {
+      ...persisted,
+      autoAcceptedOpportunityIds: [...new Set([...accepted, cardId])].slice(-200),
+      autoApprovedRunIds: runId === undefined ? trackedRuns : [...new Set([...trackedRuns, runId])].slice(-100),
+      opportunitiesAuto: (persisted.opportunitiesAuto ?? 0) + 1,
+      actionsThisWindow: (persisted.actionsThisWindow ?? 0) + 1,
+      recentActions: recent,
+    });
   }
 
   async #isStepReversible(runId: string, stepId: string): Promise<boolean> {

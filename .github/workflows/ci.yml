@@ -26,6 +26,10 @@ jobs:
           # 所有者机器上的版本，也是 daemon 的最低要求：macOS App 与 Windows sidecar 都以 Node.js 26 打包。
           node-version: "26"
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check --requirement requirements-dev.txt
       - run: npm ci
       - run: npm test
       - run: npm run typecheck

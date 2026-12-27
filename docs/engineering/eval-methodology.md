@@ -99,14 +99,29 @@ Run `npm run bench:personal`, `npm run eval:audit`, and the focused tests
 `test/personal-agent-trust.test.ts`, `test/eval-methodology.test.ts`,
 `test/significance.test.ts`.
 
-## Current audit snapshot (2026-12-22)
+## Current audit snapshot (2026-12-27)
 
-The first `npm run eval:audit` run finds 18 files, 16 datasets, 291 cases and
-0 errors. 787 warnings remain: 291 cases lack a bucket label, 291 lack a
-difficulty label, 132 lack provenance, 43 prompts duplicate another after
-normalization, and 16 datasets do not declare a fixed/rotating split. Those are
-visible gaps, not silently fixed metadata; the thresholds above are advisory
-until each suite is deliberately migrated.
+`npm run eval:audit` finds 30 files, 27 datasets (3 metadata-only), 484 cases
+and 0 errors, with 1092 warnings and 30 info items. Warnings: 381 cases lack a
+bucket label, 381 lack difficulty, 182 lack provenance, 22 datasets lack a
+fixed/rotating split, 17 lack version metadata, 43 prompts duplicate after
+normalization, 64 near-duplicates share boilerplate, and 2 datasets miss the
+5:3:2 bucket balance. Those are visible gaps, not silently fixed metadata; the
+audit scans manifests and gate JSON, so code-defined suites (~172 additional
+cases) are not yet included. Strict mode (`--strict`) exits non-zero; the
+thresholds above remain advisory until each suite is deliberately migrated.
+
+Two new deterministic suites are now in the snapshot: `benchmark/incident-replay/`
+(6 cases, zero-provider incident replays; current capability result 6/6 after the aged-memory fix) and
+`benchmark/desktop-ui/` (4 cases including a negative control; real Chrome
+result 4/4 after the repair-lane Escape fix; first run was 3/4 and exposed that defect). `src/eval/split-hygiene.ts` adds a
+pure cross-split duplicate/identifier guard, and `src/eval/online-sampling.ts`
+adds read-only seeded sampling and rule metrics over `EvalTrajectoryV1`; neither
+is in the default audit, but `eval:audit --split-hygiene` now reports the
+opt-in hygiene view (484 cases, 126 unknown-split warnings, 0 leakage errors).
+`benchmark/repair-holdout/` adds a 3-case scripted development calibration slice
+(not a sealed holdout). Full deterministic test suite: **2374/2374 pass**;
+`npm run gate` PASS.
 
 ## Reversal conditions
 

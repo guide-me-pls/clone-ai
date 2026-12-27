@@ -31,12 +31,12 @@ A back link returns to the previous page; the list keeps its reading position.
 
 ## How skills are used
 
-Every Main Agent turn receives a one-line listing of the installed skills in its
+Every Cloudark turn receives a one-line listing of the installed skills in its
 system prompt. Each skill is also a `Skill(name)` tool; calling it returns the
 skill's body (the procedure). The body enters the turn only when the model asks
 for it. A skill's `allowed-tools` line is guidance to the model; the Kernel gate
 still decides what a step may run. A newly installed skill applies to the next
-Main Agent turn — no restart.
+Cloudark turn — no restart.
 
 ## Load and unload
 
@@ -144,7 +144,7 @@ marketplace, its search and its argv/env resolution by
 `test/mcp-registry.test.ts`; the install flow and the launchd `npx` resolution by
 `test/mcp-installer.test.ts` and `test/mcp-host.test.ts`; the MCP and skill
 routes by `test/tools-install-api.test.ts`; the built-in skill registry and its
-clone-home confinement by `test/skill-registry.test.ts`; the Main Agent's skill
+clone-home confinement by `test/skill-registry.test.ts`; Cloudark's skill
 listing and `Skill(name)` body by `test/skill-runtime.test.ts`; the two
 categories, jump rows, markets and skill pages by `test/ui-structure.test.ts`.
 See [`docs/engineering/optimizations.md`](../engineering/optimizations.md) under

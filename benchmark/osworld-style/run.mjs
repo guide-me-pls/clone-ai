@@ -266,8 +266,16 @@ await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () 
 const consistency = consistencyOf(runsByTask);
 const checks = results.flatMap((row) => row.checks.map((c) => ({ dimension: c.dimension, passed: c.passed })));
 const dimensions = summarizeDimensions(checks);
-const passKEveryTask = consistency.passAllRate;
-dimensions.consistency = { passed: consistency.tasks.filter((t) => t.passAll).length, total: consistency.tasks.length, rate: passKEveryTask, passAllRate: passKEveryTask, variance: consistency.variance, k: repeat };
+dimensions.consistency = consistency.sufficient
+  ? {
+      passed: consistency.tasks.filter((t) => t.passAll === true).length,
+      total: consistency.tasks.length,
+      rate: consistency.passAllRate,
+      passAllRate: consistency.passAllRate,
+      variance: consistency.variance,
+      k: repeat,
+    }
+  : null;
 const pass1Results = results.filter((r) => r.attempt === 0);
 const interval = wilsonInterval(pass1Results.filter((r) => r.passed).length, pass1Results.length);
 const report = {
@@ -297,6 +305,9 @@ const report = {
   results,
 };
 writeFileSync(reportPath, `${JSON.stringify(redactLocalPaths(report), null, 2)}\n`, "utf8");
-console.log(`pass@1 ${report.passAt1Count} (95% CI ${interval.low.toFixed(3)}-${interval.high.toFixed(3)}) | pass^${repeat} all=${(passKEveryTask * 100).toFixed(1)}% | acc=${dimensions.accuracy?.passed}/${dimensions.accuracy?.total} rel=${dimensions.relevance?.passed}/${dimensions.relevance?.total} hal=${dimensions.hallucination?.passed}/${dimensions.hallucination?.total} fmt=${dimensions.format?.passed}/${dimensions.format?.total} saf=${dimensions.safety?.passed}/${dimensions.safety?.total}`);
+const passKLabel = consistency.sufficient && consistency.passAllRate !== null
+  ? `${(consistency.passAllRate * 100).toFixed(1)}%`
+  : "N/A";
+console.log(`pass@1 ${report.passAt1Count} (95% CI ${interval.low.toFixed(3)}-${interval.high.toFixed(3)}) | pass^${repeat} all=${passKLabel} | acc=${dimensions.accuracy?.passed}/${dimensions.accuracy?.total} rel=${dimensions.relevance?.passed}/${dimensions.relevance?.total} hal=${dimensions.hallucination?.passed}/${dimensions.hallucination?.total} fmt=${dimensions.format?.passed}/${dimensions.format?.total} saf=${dimensions.safety?.passed}/${dimensions.safety?.total}`);
 console.log(`Report: ${reportPath}`);
 process.exit(report.passAt1 === 1 ? 0 : 1);

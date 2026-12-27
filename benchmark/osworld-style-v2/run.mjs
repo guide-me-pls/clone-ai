@@ -310,7 +310,16 @@ await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () 
 const consistency = consistencyOf(runsByTask);
 const checks = results.flatMap((row) => row.checks.map((c) => ({ dimension: c.dimension, passed: c.passed })));
 const dimensions = summarizeDimensions(checks);
-dimensions.consistency = { passed: consistency.tasks.filter((t) => t.passAll).length, total: consistency.tasks.length, rate: consistency.passAllRate, passAllRate: consistency.passAllRate, variance: consistency.variance, k: repeat };
+dimensions.consistency = consistency.sufficient
+  ? {
+      passed: consistency.tasks.filter((t) => t.passAll === true).length,
+      total: consistency.tasks.length,
+      rate: consistency.passAllRate,
+      passAllRate: consistency.passAllRate,
+      variance: consistency.variance,
+      k: repeat,
+    }
+  : null;
 const pass1Results = results.filter((r) => r.attempt === 0);
 const interval = wilsonInterval(pass1Results.filter((r) => r.passed).length, pass1Results.length);
 const report = {

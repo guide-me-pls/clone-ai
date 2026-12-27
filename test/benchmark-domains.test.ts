@@ -201,7 +201,36 @@ test("Wilson intervals and dimension summaries report bounded rates", () => {
   assert.deepEqual(dimensions.format, { passed: 1, total: 1, rate: 1 });
   const consistency = consistencyOf({ first: [true, true], second: [true, false] });
   assert.equal(consistency.passAllRate, 0.5);
+  assert.equal(consistency.variance, 0.0625);
+  assert.equal(consistency.sufficient, true);
+  assert.equal(consistency.insufficientRepeats, false);
+  assert.deepEqual(consistency.insufficientTasks, []);
   assert.equal(consistency.tasks.length, 2);
+});
+
+test("single repeats describe each task without claiming consistency", () => {
+  const single = consistencyOf({ only: [true] });
+  assert.equal(single.passAllRate, null);
+  assert.equal(single.variance, null);
+  assert.equal(single.sufficient, false);
+  assert.equal(single.insufficientRepeats, true);
+  assert.deepEqual(single.insufficientTasks, ["only"]);
+  assert.deepEqual(single.tasks, [{ taskId: "only", runs: 1, passRate: 1, passAll: null }]);
+
+  const mixed = consistencyOf({ ready: [true, true], short: [true] });
+  assert.equal(mixed.passAllRate, null);
+  assert.equal(mixed.variance, null);
+  assert.equal(mixed.sufficient, false);
+  assert.equal(mixed.insufficientRepeats, true);
+  assert.deepEqual(mixed.insufficientTasks, ["short"]);
+  assert.equal(mixed.tasks[0]!.passAll, true);
+  assert.equal(mixed.tasks[1]!.passAll, null);
+
+  const empty = consistencyOf({});
+  assert.equal(empty.passAllRate, null);
+  assert.equal(empty.variance, null);
+  assert.equal(empty.sufficient, false);
+  assert.equal(empty.insufficientRepeats, true);
 });
 
 test("external CLIs do not inherit nested Codex session or sandbox markers", () => {

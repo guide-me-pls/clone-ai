@@ -77,12 +77,22 @@ Wilson 区间与配对 bootstrap 仍在 `benchmark/stats.ts` 与 `src/eval/agree
 `test/personal-agent-trust.test.ts`、`test/eval-methodology.test.ts`、
 `test/significance.test.ts`。
 
-## 当前审计快照（2026-12-22）
+## 当前审计快照（2026-12-27）
 
-首次 `npm run eval:audit` 找到 18 个文件、16 个数据集、291 条用例，0 个错误。仍有
-787 条警告：291 条用例缺分桶标签、291 条缺难度标签、132 条缺来源、43 条 prompt 在规范化
-后与另一条重复、16 个数据集未声明固定/轮换切分。这些是可见缺口，不是被悄悄修掉的元数据；
-在逐套件有意识地迁移之前，上述阈值仍是建议线。
+`npm run eval:audit` 找到 30 个文件、27 个数据集（3 个仅元数据）、484 条用例、0 个错误，
+另有 1092 条警告与 30 条 info。警告：381 条用例缺分桶、381 条缺难度、182 条缺来源、
+22 个数据集未声明固定/轮换切分、17 个缺版本元数据、43 条 prompt 规范化后重复、64 条近似
+重复共享模板，以及 2 个数据集不符合 5:3:2 分桶。这些是可见缺口，不是被悄悄修掉的元数据；
+审计只扫 manifest 与 gate JSON，尚未纳入代码定义套件（另有约 172 条用例）。严格模式
+（`--strict`）会非零退出；在逐套件有意识地迁移前，上述阈值仍是建议线。
+
+本次快照新增两个确定性套件：`benchmark/incident-replay/`（6 例、零 Provider 事故回放；
+当前能力结果 6/6，老化记忆修复后）与 `benchmark/desktop-ui/`（4 例，含负向对照；真实 Chrome 在修复通道
+修复 Escape 后结果 4/4，首次 3/4 暴露该缺陷）。`src/eval/split-hygiene.ts` 提供纯函数跨切分重复/标识守卫，
+`src/eval/online-sampling.ts` 提供 `EvalTrajectoryV1` 上的只读种子采样与规则指标；两者
+未进入默认 `eval:audit`，但 `eval:audit --split-hygiene` 现在提供显式卫生视图（484 用例、
+126 个 unknown-split 警告、0 泄漏 error）。`benchmark/repair-holdout/` 增加 3 例脚本化
+开发校准切片（非封存 holdout）。全量确定性测试 **2374/2374 通过**；`npm run gate` PASS。
 
 ## 可推翻条件
 

@@ -514,7 +514,7 @@
       </div>`;
   }
 
-  /** Main Agent turns: input, reply, tools, model usage. 主 Agent 回合：输入、回复、工具、模型用量。 */
+  /** 云舟（Cloudark）turns: input, reply, tools, model usage. 云舟回合：输入、回复、工具、模型用量。 */
   function assemblyBlock(turn) {
     // "How was this task assembled" is not one field: it is the conversation,
     // the history window, the prompt materials, the offered tools and the runs
@@ -565,7 +565,7 @@
       : "";
     const material = snapshot?.materialHash ? ` · 材料 ${snapshot.materialHash.slice(0, 8)}` : "";
     const routing = turn.routing
-      ? `${turn.routing.decision === "continue" ? "沿用对话" : "新开 Main Agent"} · ${turn.routing.reason}（${turn.routing.source === "model" ? "模型判断" : turn.routing.source === "fallback" ? "模型不可用，按新开处理" : "规则判断"}）`
+      ? `${turn.routing.decision === "continue" ? "沿用对话" : "新开云舟"} · ${turn.routing.reason}（${turn.routing.source === "model" ? "模型判断" : turn.routing.source === "fallback" ? "模型不可用，按新开处理" : "规则判断"}）`
       : "直接由所选对话处理";
     const searches = (turn.historySearches ?? []).map((search) => {
       const found = [...new Set(search.hits.map((hit) => hit.conversationId === turn.conversationId
@@ -676,7 +676,7 @@
       if (focused) return turnToolsView(focused);
       state.toolTurn = null;
     }
-    const toolbar = `<div class="au-toolbar"><input type="search" data-au-turn-query placeholder="搜索输入、回复、工具、模型、对话、Run、组装" value="${esc(state.turnQuery)}" aria-label="搜索主 Agent 回合" /><span class="au-count-note">显示 ${num(turns.length)} / 共 ${num(state.turnTotal)} 条</span>${filter ? `<button type="button" class="au-btn" data-au-turn-clear>显示全部回合</button>` : ""}</div>`;
+    const toolbar = `<div class="au-toolbar"><input type="search" data-au-turn-query placeholder="搜索输入、回复、工具、模型、对话、Run、组装" value="${esc(state.turnQuery)}" aria-label="搜索云舟回合" /><span class="au-count-note">显示 ${num(turns.length)} / 共 ${num(state.turnTotal)} 条</span>${filter ? `<button type="button" class="au-btn" data-au-turn-clear>显示全部回合</button>` : ""}</div>`;
     if (state.turnError) {
       return `${toolbar}<div class="au-callout au-callout-bad"><b>读取回合失败</b><pre>${esc(state.turnError)}</pre></div>`;
     }
@@ -684,7 +684,7 @@
       return `${toolbar}<p class="au-empty">正在读取回合…</p>`;
     }
     if (!turns.length) {
-      return `${toolbar}<p class="au-empty">${state.turnQuery.trim() || filter ? "没有符合条件的回合记录。" : "还没有主 Agent 回合记录。CLI、桌面或 WhatsApp 的每一次对话都会出现在这里。"}</p>`;
+      return `${toolbar}<p class="au-empty">${state.turnQuery.trim() || filter ? "没有符合条件的回合记录。" : "还没有云舟回合记录。CLI、桌面或 WhatsApp 的每一次对话都会出现在这里。"}</p>`;
     }
     return `${toolbar}<div class="au-turns">${turns.map((turn) => {
       const tone = turnTone(turn.status);
@@ -769,7 +769,7 @@
     const activeField = active instanceof HTMLInputElement && host.contains(active)
       ? { selector: active.matches("[data-au-inv-query]") ? "[data-au-inv-query]" : active.matches("[data-au-turn-query]") ? "[data-au-turn-query]" : null, start: active.selectionStart, end: active.selectionEnd }
       : null;
-    const tabs = [["overview", "总览"], ["turns", "主 Agent 回合"], ["runs", "运行记录"], ["invocations", "Agent 调用"], ["cases", "坏案例"], ["eval", "评估"]]
+    const tabs = [["overview", "总览"], ["turns", "云舟回合"], ["runs", "运行记录"], ["invocations", "Agent 调用"], ["cases", "坏案例"], ["eval", "评估"]]
       .map(([v, l]) => `<button type="button" class="au-tab${state.view === v ? " is-on" : ""}" data-au-view="${v}">${l}</button>`).join("");
     let body = "";
     // A turn landing must not wait for the whole audit overview, and must not

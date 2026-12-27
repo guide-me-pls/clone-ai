@@ -81,6 +81,14 @@ export interface NativeToolSpec {
   integrationCwd?: string;
   /** Path of a file the call reads or writes; checked against the step's grants. 调用读写文件的路径，与步骤的授权核对。 */
   pathOf?: (input: Record<string, unknown>) => string | undefined;
+  /**
+   * Every explicit file or directory named by a multi-path call. Each entry is
+   * authorized like `pathOf`; an invalid entry returns undefined so the call is
+   * refused instead of checking only its first path.
+   * 多路径调用显式点名的每个文件或目录。每一项都像 `pathOf` 一样授权；无效项返回 undefined，
+   * 使调用被拒绝，而不是只检查第一条路径。
+   */
+  pathsOf?: (input: Record<string, unknown>) => readonly string[] | undefined;
   run: (call: NativeToolCall, context: { workspace: string; signal?: AbortSignal; maxTextChars?: number; history?: FileWriteContext }) => Promise<{
     output: string;
     /** Whether a file write actually changed content, if reported by the tool. 工具报告文件内容是否实际变化。 */
@@ -915,32 +923,56 @@ export class NativeAgentWorker implements RuntimeAdapter {
             if (tool.pathOf !== undefined && (typeof path !== "string" || path.length === 0)) {
               return deny(`The ${tool.name} call did not name a readable path.`);
             }
+            const namedPaths = tool.pathsOf?.(request.input);
+            if (tool.pathsOf !== undefined && (namedPaths === undefined
+              || namedPaths.some((item) => typeof item !== "string" || item.length === 0))) {
+              return deny(`The ${tool.name} call did not name readable paths.`);
+            }
+            const pathList = tool.pathsOf === undefined
+              ? (path === undefined ? [] : [path])
+              : namedPaths ?? [];
+            const authorizationPaths = [...new Set([
+              ...(typeof path === "string" ? [path] : []),
+              ...pathList,
+            ])];
+            const canonicalPaths = authorizationPaths.map((item) => realTarget(resolve(workspace, item)));
+            const scopedPaths = sourceRoot === undefined
+              ? []
+              : authorizationPaths.map((item) => scopedSourcePath(sourceRoot, item, sourceCaseSensitive));
             const scopedPath = sourceRoot === undefined || path === undefined ? undefined : scopedSourcePath(sourceRoot, path, sourceCaseSensitive);
             if (sourceRoot !== undefined) {
               if (realTarget(workspace) !== sourceRoot || (path !== undefined && scopedPath === undefined)
+                || scopedPaths.some((item) => item === undefined)
                 || (tool.integrationCwd !== undefined && realTarget(tool.integrationCwd) !== sourceRoot)) {
                 return deny(`The path is outside the selected source workspace or does not resolve within it: ${sourceRoot}.`);
               }
-              if (tool.risk === "write" && scopedPath !== undefined) {
-                const freshTestTarget = checks !== undefined && checks.names.length > 0 && isFreshTestPath(workspace, scopedPath);
-                // Policy authorization and protected-path checks always run; a
-                // fresh reproduction test may sit outside a narrow file scope
-                // as long as it is inside the approved sourceWorkspace.
-                // 权限策略与禁区检查始终执行；新建复现测试可以超出窄化的文件 Scope，
-                // 但必须位于已批准的 sourceWorkspace 内。
-                const refused = input.authorizeSourceWrite?.(scopedPath);
-                if (refused !== undefined) return deny(refused);
-                // Running tests is observation, not a modification of the test
-                // file; it stays inside the source workspace above.
-                // 运行测试是观察，不是修改测试文件；它已在上方被约束在源工作区内。
-                const testRun = tool.name === "run_tests" && scopedPath !== undefined;
-                if (!freshTestTarget && !testRun && !grants.writeRoots.some((root) => containsPath(root, scopedPath, { caseSensitive: sourceCaseSensitive }))) {
-                  return deny("The file is outside the step's granted write roots. Use the files named in the request.");
+              if (tool.risk === "write") {
+                for (const scopedItem of scopedPaths) {
+                  if (scopedItem === undefined) continue;
+                  const freshTestTarget = checks !== undefined && checks.names.length > 0 && isFreshTestPath(workspace, scopedItem);
+                  // Policy authorization and protected-path checks always run; a
+                  // fresh reproduction test may sit outside a narrow file scope
+                  // as long as it is inside the approved sourceWorkspace.
+                  // 权限策略与禁区检查始终执行；新建复现测试可以超出窄化的文件 Scope，
+                  // 但必须位于已批准的 sourceWorkspace 内。
+                  const refused = input.authorizeSourceWrite?.(scopedItem);
+                  if (refused !== undefined) return deny(refused);
+                  // Running tests is observation, not a modification of the test
+                  // file; it stays inside the source workspace above.
+                  // 运行测试是观察，不是修改测试文件；它已在上方被约束在源工作区内。
+                  const testRun = tool.name === "run_tests";
+                  if (!freshTestTarget && !testRun && !grants.writeRoots.some((root) => containsPath(root, scopedItem, { caseSensitive: sourceCaseSensitive }))) {
+                    return deny("The file is outside the step's granted write roots. Use the files named in the request.");
+                  }
                 }
               }
             }
-            if (!overrideProtection && tool.risk === "write" && typeof path === "string" && containsPath(evidenceRoot, realTarget(resolve(workspace, path)))) {
-              return deny(`${path} is repair evidence and is read-only.`);
+            if (!overrideProtection && tool.risk === "write") {
+              for (let index = 0; index < canonicalPaths.length; index += 1) {
+                if (containsPath(evidenceRoot, canonicalPaths[index]!)) {
+                  return deny(`${authorizationPaths[index]} is repair evidence and is read-only.`);
+                }
+              }
             }
             // Tests that existed before this Run must not be rewritten, but a test
             // file this Run itself created may be refined while the worker iterates
@@ -965,9 +997,24 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 }
               }
             }
-            const extraFreshTestRoot = checks !== undefined && checks.names.length > 0 && path !== undefined && scopedPath !== undefined && isFreshTestPath(workspace, scopedPath)
-              ? [dirname(scopedPath)]
+            const allTargets = sourceRoot === undefined
+              ? canonicalPaths
+              : scopedPaths.flatMap((item) => item === undefined ? [] : [item]);
+            const extraFreshTestRoot = checks !== undefined && checks.names.length > 0
+              ? allTargets.flatMap((item) => isFreshTestPath(workspace, item) ? [dirname(item)] : [])
               : [];
+            if (tool.pathsOf !== undefined) {
+              for (const target of allTargets) {
+                const decision = decideTool({
+                  risk: tool.risk,
+                  grants: extraFreshTestRoot.length === 0 ? grants : { ...grants, writeRoots: [...grants.writeRoots, ...extraFreshTestRoot] },
+                  workspace,
+                  path: target,
+                  ...(overrideProtection ? { overrideProtection: true } : {}),
+                });
+                if (!decision.allowed) return deny(decision.reason);
+              }
+            }
             const decision = decideTool({
               risk: tool.risk,
               grants: extraFreshTestRoot.length === 0 ? grants : { ...grants, writeRoots: [...grants.writeRoots, ...extraFreshTestRoot] },

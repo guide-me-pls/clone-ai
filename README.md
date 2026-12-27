@@ -10,6 +10,8 @@
 
 Deployment: [Mac app](apps/desktop/README.md) · [WhatsApp phone channel](docs/usage/mobile-whatsapp.md)
 
+**Naming:** 云舟（Cloudark）is the public name of Clone AI's orchestrator. Internal identifiers such as `main-agent` and `/api/main-agent` keep their historical names.
+
 ---
 
 ## Current Safety Boundary
@@ -24,7 +26,7 @@ Deployment: [Mac app](apps/desktop/README.md) · [WhatsApp phone channel](docs/u
 - Cancellation fences later journal writes and asks the worker to stop, but process termination is best effort, not proof that an unisolated process made no external changes.
 - Interrupted or failed work is not automatically replayed when an external step was involved, because an unchanged workspace cannot prove that no external action happened.
 - Optional SMTP daily reports use a durable delivery record; unknown outcomes require checking the mailbox before a retry or dismissal. SMTP acceptance is not proof of delivery. Remote SMTP requires TLS; credentials in `reporting.json` are still stored in plaintext.
-- The Main Agent cannot authorize software installation or directly save model-proposed goals, commitments, or boundaries from a quoted conversation. Independent owner review for those structured proposals is not implemented; reviewed memories can still be entered manually.
+- Cloudark cannot authorize software installation or directly save model-proposed goals, commitments, or boundaries from a quoted conversation. Independent owner review for those structured proposals is not implemented; reviewed memories can still be entered manually.
 
 ## Why clone-ai?
 
@@ -597,12 +599,12 @@ views cover every owner action:
 - **对话** — the sidebar lists conversations by recency (Today / Earlier) with no
   special main-conversation row; every conversation can be hidden. Type inside a conversation to continue it; "新请求" sends a
   fresh request through a router that decides whether to reuse a related
-  conversation or start a new Main Agent, and says which it chose. A Main Agent
+  conversation or start a new Cloudark turn, and says which it chose. Cloudark
   can call `search_history` to recall another task's conversation, with each
   result tagged by its conversation and time. Approve or reject external actions
   and results on the task record that needs the decision; waiting tasks are
   flagged at the top. A task running subtasks does not block starting another;
-  the number of concurrent Main Agents follows measured machine capacity.
+  the number of concurrent Cloudark turns follows measured machine capacity.
 - **设置 → Agent** — model endpoint, gateway, reasoning effort and provider.
 - **设置 → 权限与安全** — per-domain autonomy (`observe` … `act_auto`) and
   owner-written standing policies.
@@ -610,7 +612,7 @@ views cover every owner action:
   owner-data export that writes a timestamped archive outside the clone home.
 - **设置 → 上下文** — compactions and full-history search.
 - **设置 → 手机通道** — WhatsApp binding and the public webhook tunnel.
-- **设置 → 审计与评估** — runs, Main Agent turns (including how each turn
+- **设置 → 审计与评估** — runs, Cloudark turns (including how each turn
   assembled its task: routing, conversation, history window, prompt materials,
   tools, history searches and dispatched runs), Agent invocations, the bad-case
   log, self-check rounds, improvement suggestions, and cancellation of an active

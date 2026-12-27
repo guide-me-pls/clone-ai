@@ -31,7 +31,7 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
 
 function parseConfigPatch(body: Record<string, unknown>): Partial<AutonomyConfig> | { error: string } {
   const patch: Partial<AutonomyConfig> = {};
-  const boolFields = ["enabled", "autoApproveReversible", "autoAcceptReview", "autoRepairFailures", "adaptiveEscalation"] as const;
+  const boolFields = ["enabled", "autoApproveReversible", "autoAcceptReview", "autoAcceptOpportunities", "autoRepairFailures", "adaptiveEscalation"] as const;
   for (const field of boolFields) {
     if (!(field in body)) continue;
     if (typeof body[field] !== "boolean") return { error: `${field} must be a boolean.` };

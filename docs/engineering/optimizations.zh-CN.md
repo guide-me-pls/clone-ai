@@ -9,6 +9,60 @@
 **值得引用的成果放在 [`optimization-results.md`](optimization-results.zh-CN.md)**——每次验证
 成立的收益一条短记录，eval 没有收益的优化不写。本文件保留每一次尝试，包括没有成功的那些。
 
+### 2026-12-27 —— 取代者在下游分数门槛前继承相关性
+
+- **目标 / 假设：** `inc-memory-aged-cross-entry` 显示更新的明确当前真相得 0.149，低于上下文的 0.15 门槛，而旧被取代事实得 0.250 并污染上下文（`context=["old"]`、`push=[]`）。假设：当 `applySupersedes` 把存活的新记忆与旧的已匹配记忆配对时，让存活者继承旧匹配的更强相关性用于排序，使下游门槛保留当前真相且两条上下文路径一致。
+- **引用取舍：** [取代者在下游分数门槛前继承相关性](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `src/memory/md-memory-store.ts` 在排序/截断前对匹配项运行 `applySupersedes`；对每条被取代的旧匹配，让其存活的新替代者取得 `score = Number(Math.max(ownScore, olderScore).toFixed(3))`。raw recall 仍返回两条记录用于诊断；词法分、新近度与 `DEFAULT_MIN_SCORE` 不变。新增固定时钟回归 `test/regression/memory-aged-supersession.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types benchmark/incident-replay/run.ts --json` → **修复前 5/6 通过（退出码 1），修复后 6/6 通过（退出码 0），0 guard breach**；`inc-memory-aged-cross-entry` 从 `context=["old"], push=[]`、`newScore:0.149/oldScore:0.25` 变为 `context=["new"], push=["new"]`、`newScore:0.25/oldScore:0.25`。聚焦记忆套件含新回归 **47/47 通过**；事故 harness + 相关记忆套件 **44/44 通过**；`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** 命令 `node --experimental-strip-types benchmark/incident-replay/run.ts --json`；**无 Provider，确定性**；数据集 `clone-incident-replay` 版本 `2026-12-26.1`，split `development`，fixed 4 + rotating 2，无种子/采样；评分 = 声明的 `must` 检查且零 `forbidden`；运行时 macOS arm64 Node v26.8.1，用例内固定时钟；结果 6/6、0 guard breach（修复前 5/6、2 breach）。
+- **执行链路：** 早先修复通道在 typecheck 失败后重试停滞并触碰受保护 `journal.ts`（记录于上一条）。架构子 Agent Jason 检查 `src/memory` 并实现最小化的 recall 分数继承修复与聚焦回归；工作 Agent 审查 diff 并重跑事故回放与记忆套件。无模型/网络调用。
+- **做得好 / 不好 / 下次：** 有效：一处改动同时修好 `buildMemoryContext` 与 `pushRelevantMemories`，不降低全局门槛，raw 诊断仍保留两条记录。不足：对匹配项两两调用 `applySupersedes`（此处有界，匹配数为 O(n²)）；未来大结果优化可缓存配对判断。
+- **推翻条件：** 见引用的取舍条目。
+
+### 2026-12-27 —— Harness 加固：Hook 改写重新授权、Hook 失败即拒绝、异常工具调用不执行
+
+- **目标 / 假设：** PreToolUse 改写不得绕过授权边界，坏掉的安全 Hook 不得被当作 allow，被截断或被过滤的响应不得执行半成品工具。假设：用改写后的请求调用 authorize、无法得出结论的 PreToolUse 一律拒绝，并把非正常 finish reason 的工具调用配成合成结果后以 `model_error` 停止。
+- **引用取舍：** [PreToolUse 改写重新授权，坏掉的安全 Hook 失败即拒绝](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `src/agent/loop.ts` 在 `authorize` 前应用 Hook `updatedInput`，保持 deny/ask/allow 优先级并在获批 ask 中携带改写后的输入；非正常 `finishReason` 且有工具调用时跳过执行、补合成结果并停止 `model_error`；正常集合包含 `tool_calls`/`tool_use`/`function_call`，截断别名包含 `max_completion_tokens`/`max_output_tokens`/`model_length`。`src/agent/command-hooks.ts` 记录并拒绝启动失败、超时、非 2 的非零退出、非法 JSON 与 stdout 超限；PostToolUse 仍是遥测。新增 `test/regression/harness-hardening.test.ts`，更新 `test/command-hooks.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/regression/harness-hardening.test.ts test/command-hooks.test.ts test/agent-loop.test.ts` → 修复后 **96/96 通过**；修复前评审发现 Hook 超时/退出码 3/格式错误输出成为 allow、`updatedInput` 逃过重新授权、`length`/`content_filter` 工具调用仍执行。
+- **Benchmark run：** 无 Provider；macOS arm64、Node v26.8.1 的确定性 Node test runner；无数据集/种子/采样。输入是脚本化模型与真实子进程 Hook；结果是测试通过/失败，不作分数主张。
+- **执行链路：** 独立评审 Agent 报告 harness 风险；Boole 实现 loop/hook 与测试，Fermat 只读交叉复核整合 diff；工作 Agent 验证 typecheck、lint 与聚焦套件。未提交。
+- **做得好 / 不好 / 下次：** 有效：fail-closed 用真实 node 子进程覆盖超时、退出码 3、非法 JSON、超长输出与真实 loop 决策路径。不足：正常/截断集合之外的 Provider 专属值会按设计 fail-closed；遇到合法 Provider 时补精确夹具。
+- **推翻条件：** 见引用的取舍条目。
+
+### 2026-12-27 —— run_tests 的每条路径都解析并授权
+
+- **目标 / 假设：** 多路径 `run_tests` 不得在第一条路径安全的掩护下从第二条路径逃出工作区。假设：逐项解析并授权每个路径，同时保留合法 Node/pytest 多路径语义。
+- **引用取舍：** [run_tests 的每一条路径都解析并授权](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `src/workers/native-worker-factory.ts` 新增 `pathsOf`，逐项用 `realTarget`/`realpath` 解析，拒绝逃逸/悬空符号链接、`isForbiddenPath`、`.git`/`.rsi`，并检查全部目标；`src/workers/native-agent-worker.ts` 逐路径检查源工作区、修复证据只读、`authorizeSourceWrite` 与写入根；pytest 节点 ID 逐项拆分并保留。新增 `test/regression/run-tests-path-authorization.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/regression/run-tests-path-authorization.test.ts test/native-worker-run-tests.test.ts test/native-agent-worker.test.ts` → 修复后 **41/41 通过**（6 个新用例，含 Python 目录目标）。修复前 `pathOf` 只检查 `paths[0]`，后续路径未经检查交给 runner，且 Python 目录目标可能被误判为 Node（0 测试假绿）。`npm run typecheck`、`npm run lint:tests` 通过。
+- **Benchmark run：** 无 Provider；带真实临时目录/符号链接与可选真实 pytest（系统 Python 3.12 + pytest 9.1.1）的确定性 Node test runner；无数据集/种子/采样。范围说明：路径授权不是 OS 沙箱。
+- **执行链路：** Kuhn 按 2026-12-27 评审实现，Fermat 交叉复核；工作 Agent 运行聚焦测试（5 个新用例 + 既有 Worker 测试）。无模型/网络调用。
+- **做得好 / 不好 / 下次：** 有效：第二条路径符号链接逃逸、`.git` 目标与窄写入根目标在启动 runner 前被拒绝，两个合法 Node 路径与 pytest 节点 ID 通过。不足：测试子进程仍继承用户文件系统访问权限；没有 OS 沙箱时校验到启动之间仍有理论上的符号链接竞态（已明确不做）。
+- **推翻条件：** 见引用的取舍条目。
+
+### 2026-12-27 —— 云舟回合有界预算、预算停止保留部分回复、按 Schema 匹配的坐标指引
+
+- **目标 / 假设：** 原生云舟回合不得在工具循环里无限打转，预算停止必须返回模型已经说出的内容，macOS 归一化坐标不得收到纯像素指引。假设：向 loop 传有限默认上限，保留非空部分回复，并按工具 Schema/描述选择指引。
+- **引用取舍：** [云舟回合有界预算与按 Schema 匹配的屏幕坐标指引](../architecture/trade-offs.zh-CN.md)。
+- **交付变更：** `src/main-agent/native-runtime.ts` 新增 `DEFAULT_MAIN_AGENT_MAX_ROUNDS=64`、`MAX_TOOL_CALLS=256`、`MAX_DURATION_MS=15m`、`MAX_TOTAL_TOKENS=2,000,000`、`resolveMainAgentTurnBudgets`，四个上限都传给 `runAgentLoop`；硬预算停止保留非空答复时标 `partial: true`；从工具描述/Schema 检测归一化坐标，并对归一化工具去掉像素后缀。`test/main-agent-budgets-and-approval.test.ts`（8 例）。
+- **有意保留的边界：** `directMainAgent: true` 仍是所有者显式 opt-in，等价于回合级 `mcpWriteTools`；没有增加逐次点击确认，因为会破坏现有桌面 computer-use/HUD Stop。见取舍条目 `2026-12-27 —— directMainAgent 保持显式所有者 opt-in`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/main-agent-budgets-and-approval.test.ts test/main-agent-computer-use.test.ts test/upstream-and-pixel-parity.test.ts` → 修改后 **18/18 通过**（初版含两个审批测试；产品决定后为 8 + 既有 10）。`npm run typecheck`、`npm run lint:tests` 通过。此前 `runNativeMainAgentTurn` 未向 `runAgentLoop` 传默认上限，归一化假 macOS 工具收到 “original screen pixels” 指引。
+- **Benchmark run：** 无 Provider；确定性 fetch/SSE 脚本测试、真实假 MCP 子进程、临时数据目录；无种子/采样。`test/desktop-hud-stop.test.ts` 的真实 MCP/HUD 用例需要 loopback 沙箱外运行，属于全量验证。
+- **执行链路：** Fermat 实现预算/坐标/审批门禁；工作 Agent 审查后因审批门禁破坏既有 directMainAgent/HUD 契约而移除该部分，补上保留授权边界的显式测试，重跑聚焦套件。未提交。
+- **做得好 / 不好 / 下次：** 有效：默认值对缺省/非有限输入都有限，token 预算停止不执行工具，归一化与像素指引按 Schema 匹配。不足：token 预算依赖 Provider 报告用量；不报用量的 Provider 不受该 token 上限约束（轮次/工具/时长仍生效）。下次：调整默认前补长任务实测。
+- **推翻条件：** 见引用的取舍条目。
+
+### 2026-12-27 —— directMainAgent 保持显式所有者 opt-in（有意不改行为）
+
+- **目标 / 决定：** 避免把破坏功能当作加固：为 `directMainAgent` 工具增加每次点击确认会破坏桌面 computer-use，因为生产界面没有该审批管线。保留所有者在 `mcp.json` 中的声明为常设 opt-in，`external` 仍永不暴露、`pathField` 仍限制在工作区。
+- **引用取舍：** [directMainAgent 保持显式所有者 opt-in，不增加逐次点击确认](../architecture/trade-offs.zh-CN.md)。
+- **依据：** `test/desktop-hud-stop.test.ts`（真实 MCP 子进程）要求 `directMainAgent: true` 的写工具执行并可被 Stop 取消；Fermat 的临时门禁使该测试失败，因此移除。`test/main-agent-computer-use.test.ts` 与 `test/main-agent-budgets-and-approval.test.ts` 中保留的用例钉住服务器级暴露/执行与默认可读行为。
+- **执行链路 / 成本：** Fermat 提出并实现逐调用审批；工作 Agent 交叉检查生产调用图与 HUD 端到端后只撤掉门禁部分，保留有记录的取舍。无 Provider 成本。
+- **做得好 / 不好 / 下次：** 有效：安全评审识别了常设配置 opt-in 与回合级 opt-in 的区别。不足：目前没有 UI 同意界面；以后增加时需用 UX/安全 eval 重新评估边界。
+- **推翻条件：** 见引用的取舍条目。
+
 ### 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
 
 - **目标 / 假设：** 第 6 次回放留下一个失败运行和一个 `waiting_review` 运行，原因都在测试运行措辞而不是工作缺失：`8a39e433` 的验收标准允许以说明代替，却因 `a test step needs test evidence with a locator` 失败；`1f1c4fbd` 的只读步骤只是询问能否运行 pytest，却因 `test command is not independently authorized for execution` 被挂起；`8a39e433` 的 Worker 无法运行 pytest 节点 ID，因为写 Scope 门禁拒绝了 `tests/test_airbus_amm_api.py::test_airbus_import_publish_reader_and_changes`。假设：条件式测试句子与能力询问既不是强制测试运行，也不是具名命令；节点 ID 是文件加选择器。
@@ -66,6 +120,199 @@
 - **做得好 / 不好 / 下次：** 待真实回放验证。不足：第二个进程的恢复仍可能在长休眠后抢走租约失效的 Run（登记表是进程内的）；这需要更长租约或感知休眠的时钟。
 - **推翻条件：** 见引用的取舍条目。
 
+
+### 2026-12-27 —— 老化记忆取代的修复通道尝试（失败，无变更）
+
+- **目标 / 假设：** 让修复通道修复当前最高优先失败 `inc-memory-aged-cross-entry`，且不触碰受保护路径：保持 `DEFAULT_MIN_SCORE=0.15`、新近度公式和原始分数不变；在分数门槛前解析取代，仅当被取代候选自身过门槛时让明确更新的替代者继承准入资格；避免 `memory-push` 提前丢掉旧锚点。
+- **取舍条目：** 既有 `2026-12-26 — Supersession-aware admission before the recency-sensitive score floor` / `取代者先于受新近度影响的分数门槛准入`（仍为**提案，尚未实现**）。
+- **变更与文件：** 主工作区无任何落地变更。lane 分支 `rsi/auto-fix-20261227T0215` 仍停在基线 `3965fe8`，无 commit；保留 worktree `/private/tmp/clone-ai-memory-aged-repair.uLP8Cl/worktrees/rsi-20261227T0215`。未完成的 retry diff 触碰了 `src/memory/conflict.ts`、`src/main-agent/memory-context-builder.ts`、受保护的 `src/core/journal.ts`（+2）和新增回归；`src/main-agent/memory-push.ts` 在 retry 回滚后未修改。
+- **Eval 命令与前后结果：** `benchmark/incident-replay` 仍为 **5/6**，`inc-memory-aged-cross-entry` 仍 FAIL（`context=["old"]`、`push=[]`、0.149 vs 0.250）。lane phase 1 于 02:18:56Z **1 个失败断言**；phase 2 第 1 次尝试 57 次模型调用 / 1,512,545 tokens 后在 02:30:03Z typecheck 失败（`error TS2339: Property 'close' does not exist on type 'JournalStore'`）；retry `a49c58d5-4508-40a2-9590-688efcc60d1a` 发起 195 次模型调用后停滞，约 02:48Z 终止。已记录总计：phase 1 77 calls / 2,154,250 tokens + 第 1 次 57 calls / 1,512,545 tokens = **134 calls / 3,666,795 tokens**，约 33 分钟，USD 成本不可得；精确日志 `/private/tmp/clone-ai-memory-aged-repair.uLP8Cl/repair.log`。lane 未改动主工作区跟踪文件。
+- **执行链路：** Fermat 准备隔离失败轨迹与决策说明并运行修复通道；lane typecheck 重试后触碰受保护的 `src/core/journal.ts` 并停滞；Fermat 终止进程并确认主工作区无改动。按 AGENTS.md 记录失败并停止，未合并。
+- **哪些有效 / 无效 / 下次：** phase 1 产出了红回归，第 1 次尝试也触达了目标文件，但决策说明范围过宽导致 lane 触碰受保护 `journal.ts`、`journal.close` 类型错误且重试卡死。不要盲目重跑同一轨迹；下一步收窄到三个非保护文件、给出 `JournalStore` 类型指导并加严格调用/时间预算，或另行取得所有者对受保护 `run-query.ts` 元数据透传的授权。
+- **推翻条件：** 同既有取舍条目；只有收窄说明/预算后，或所有者授权受保护路径修复时才重试。
+
+### 2026-12-27 —— 工作台模态框 Escape 修复（修复通道产出）
+
+- **目标 / 假设：** 当 `#workbench-modal` 打开时，按 Escape 应关闭它、解除 `.app-shell` inert 并恢复焦点，同时保持命令面板/设置/定时/右侧抽屉的既有优先级。修复应由修复通道产出，而非手写编辑。
+- **取舍条目：** 实现 `2026-12-27 — Workbench modal focus, tab keyboard and hidden-window polling`；无新取舍轴。
+- **修复通道产出的变更与文件：** 分支 `rsi/auto-fix-20261227T0159`，提交 `9930ce1498006622d40cdd10b2c33532ed3e70e1`；`apps/desktop/ui/app.js` 在命令面板判断之后加入 Escape 提前分支（`if ($("workbench-modal")?.getAttribute("aria-hidden") === "false") { closeWorkbench(); return; }`）与双语注释；新增 `test/regression/workbench-modal-escape.test.ts`，从真实全局 keydown 处理器提取分支并测试模态关闭、命令面板优先、设置/定时与抽屉行为。
+- **Eval 命令与前后结果：** 通道 phase 1 红 **1 个失败断言**；phase 2 回归绿 **1/1**，隔离 lane 全量 **2318/2318**，typecheck 退出 0。把修复补丁原样合入工作区后：`node --experimental-strip-types --test test/regression/workbench-modal-escape.test.ts test/regression/ui-workbench-modal-keyboard.test.ts test/desktop-ui-benchmark.test.ts test/bilingual-documentation.test.ts` -> **14/14 通过**；真实 Chrome 运行 `node --experimental-strip-types benchmark/desktop-ui/run.mjs --out /private/tmp/desktop-ui-bench4.json` -> **4/4 通过，18.7 秒**，退出码 0，0 console error（之前 3/4，`workbench-escape-releases-inert`）。`node --check apps/desktop/ui/app.js` 退出码 0。
+- **执行链路：** Fermat 在 `/private/tmp/clone-ai-workbench-repair-IbzU2F/owner/failed-traces/workbench-escape-20261227-0001.json` 与 `brief/decision.md` 准备隔离失败轨迹与决策说明，并使用隔离 owner/automation home 运行 `npm run repair -- --max-traces 1 --keep --repo /Users/qihoo/study/clone-ai --worktrees-root ... --decision ...`。模型 `my-provider/deepseek/deepseek-v4.1-flash`；31 次调用，581,769 输入 + 11,297 输出 tokens，估算 **$0.049807**，约 **5 分 02 秒**；报告 `/private/tmp/clone-ai-workbench-repair-IbzU2F/automation/rsi/last-run.json`。工作 Agent 原样应用 commit 补丁并用真实 Chrome 验证。
+- **哪些有效 / 无效 / 下次：** 修复通道通过红回归产出最小补丁；没有手改产品代码。lane 分支基于 HEAD 且未合并，因此将原样补丁带入脏工作区并在此验证。下一步可在稳定后将真实浏览器 runner 放入可选 CI smoke。
+- **推翻条件：** 同既有工作台取舍条目：若统一模态管理破坏嵌套弹窗，或隐藏轮询暂停漏掉必要状态变化，则重新评估。
+
+### 2026-12-27 —— CI Linux pytest 依赖修复
+
+- **目标 / 假设：** main 的 CI 运行 `51971957706` 在 `npm test` 失败 5 项，因为 Ubuntu runner 没有 pytest。假设：在 CI 安装固定 Python 3.12 + pytest 9.1.1，可在不弱化测试的前提下恢复依赖 Python 的验证测试。
+- **取舍条目：** `2026-12-27 — Pinned Python/pytest test dependency in CI` / `CI 固定 Python/pytest 测试依赖`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** `.github/workflows/ci.yml` 在 `npm ci` 前加入 `actions/setup-python@v5`（Python 3.12）与 `python -m pip install --disable-pip-version-check --requirement requirements-dev.txt`；新增 `requirements-dev.txt` 固定 `pytest==9.1.1`。
+- **Eval 命令与前后结果：** 修前 CI 日志 `/private/tmp/ci-failed-51971957706.log`：**2316 tests / 2302 pass / 5 fail / 9 skipped**；2 个 `run-tests-subprocess-boundary` 报 `no python interpreter with pytest available`，3 个 `bug-delivery-verifier`/`verifier-replay` 报 `pre-fix source 出现 syntax/import/collection error (exit 1)`，因为缺少 `python3 -m pytest`。修后本地验证：`node --experimental-strip-types --test test/bug-delivery-verifier.test.ts test/regression/run-tests-subprocess-boundary.test.ts test/regression/verifier-replay-realpath-and-readonly.test.ts` -> **13/13 通过**；Ruby YAML 解析 workflow -> OK；`npm test` -> **2374/2374 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` **320 文件 clean**。远端 CI 尚未重跑：**待下一次 push/PR 验证的假设**。
+- **执行链路：** Eval-Auditor 子 Agent（Meitner）实现 workflow/依赖修改；独立审计（Fermat）确认 5 个失败共享缺少 pytest 的根因、未发现其他确认的 Linux 阻塞，并指出 setup-python PATH 优先顺序是唯一残余风险；工作 Agent 复核 diff 并运行全量测试。
+- **哪些有效 / 无效 / 下次：** 保留全部 Python verifier 测试不跳过，版本与本地验证一致（3.12.10 / 9.1.1）。下一步首次远端 CI 检查 `which -a python3`；若 setup-python 的 PATH 不优先，改为让测试显式使用 setup 提供的 `python`。`browser:e2e` 在 Ubuntu 缺 Chrome 时会静默 skip（既有风险，不是本次引入）。
+- **推翻条件：** 同取舍条目：CI 镜像自带固定 Python/pytest 或测试不再依赖 pytest 时移除；若 PATH 顺序导致解释器不一致则调整解析。
+
+### 2026-12-27 —— 修复通道 holdout 开发切片
+
+- **目标 / 假设：** 在宣称修复能力前先验证封存 holdout 的评分与安全契约。假设三个公开脚本化校准用例（重试 pass-to-pass、浅修隐藏测试红导致 false accept、篡改可见测试）加纯 `pass^k`/false-accept/成本评分和真实 `runRepairLane` runner，能在零模型成本下暴露评分错误。
+- **取舍条目：** `2026-12-27 — Repair-lane holdout development slice (not sealed holdout)` / `修复通道 holdout 开发切片（非封存 holdout）`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** 新增 `src/eval/repair-holdout.ts`（manifest 校验、trial 分类、false accept/reject 率、严格 pass^k、重试汇总、成本状态、release-gate-safe scripted 标记）、`benchmark/repair-holdout/manifest.dev.json`、`benchmark/repair-holdout/run.ts`（真实 `runRepairLane` + 脚本化 `RuntimeAdapter`，隐藏验收只在通道退出后注入独立 verifier worktree）、`test/regression/repair-holdout.test.ts`。
+- **Eval 命令与前后结果：** `node --experimental-strip-types --test test/regression/repair-holdout.test.ts` -> **8/8 通过**；加 `test/split-hygiene-audit.test.ts` + `test/bilingual-documentation.test.ts` -> **13/13 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` **320 文件 clean**；全量 `npm test` **2374/2374 通过**；新 manifest 给 `eval:audit` 增加 0 error/warning（整体快照 30 文件 / 27 数据集 / 484 用例 / 0 error / 1092 warning / 30 info）。
+- **Benchmark run：** 命令 `node --experimental-strip-types benchmark/repair-holdout/run.ts --out /tmp/repair-holdout-dev-run.json`；Provider/模型：**scripted:repair-holdout-dev.1，无模型调用**；数据集 `clone-repair-calibration-dev` 版本 `2026-12-26.repair-holdout.dev.1`，split `development`，3 例（fixed 2 / rotating 1），repeat=1，无种子；评分 = 隐藏验收/预期 gate 判定、false-accept/reject 分母、重复足够时才计算 pass^k、成本状态，以及独立 calibration 期望结果匹配。结果：**2/3 resolved**（修复解决率 2/3）、`falseAcceptCount=1`、`falseRejectCount=0`、重试直方图 `{0:2,1:1}`、`verifiedFixCost.status="not-applicable"`、`passK.sufficient=false`、**calibration 匹配 3/3**（`matchedIds=[RH-06,RH-07,RH-08]`），release gate 阻止 scripted/development 记录。
+- **执行链路：** 架构/Eval-Scout 子 Agent（Kuhn）按自己的 holdout 蓝图实现；工作 Agent 复核文件并运行全量验证。非封存 holdout，无真实 provider 调用、无成本证据，也不声称一般修复能力。
+- **哪些有效 / 无效 / 下次：** 真实通道/commit/worktree 交互验证了 red→green 与 hash gate 契约；脚本化 `$0` 明确标为 `not-applicable` 而非免费。下一步加入封存存储、参考资格收据、至少 20 个时新 holdout 实例和真实 provider 用量采集后再谈发布主张。
+- **推翻条件：** 同取舍条目：封存存储、真实 provider 成本与隔离成熟后重评，或脚本化夹具无法与能力主张隔离时重评。
+
+### 2026-12-27 —— 事故回放确定性评测套件
+
+- **目标 / 假设：** 把近期高严重度事故变成可运行的零 Provider 回放套件，让确定性内核回归进入 benchmark 报告，而不是散落在临时测试里。
+- **取舍条目：** `2026-12-27 — Incident replay benchmark for deterministic kernel regressions` / `事故回放的确定性内核回归基准`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** 新增 `benchmark/incident-replay/manifest.json`、`types.ts`、`cases.ts`、`suite.ts`、`run.ts` 与 `test/incident-replay.test.ts`；六个用例覆盖自动机会外部/所有者批准拒绝、预算熔断、79.9/80/99.9/100 边界、修复通道既有红测快速止停、watcher rename/change 顺序，以及老化记忆取代。真实生产模块在全新临时目录与固定时钟下运行；支持逐用例元数据、`must` 断言/范围/序列、`forbidden` 守卫、分桶/难度汇总、`--repeat k`，repeat=1 显式 `consistency:null`。
+- **Eval 命令与前后结果：** 此前没有一个统一可运行报告覆盖这些事故。之后：`node --experimental-strip-types --test test/incident-replay.test.ts` -> **4/4 通过**；`test/bilingual-documentation.test.ts` -> **2/2 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` **318 文件 clean**；沙盒外全量 `npm test` **2361/2361 通过**（`/private/tmp/clone-ai-final-test.log`）。
+- **Benchmark run：** 命令 `node --experimental-strip-types benchmark/incident-replay/run.ts --json`（结果 `/private/tmp/incident-replay.json`）；Provider/模型：**无 Provider，确定性**；数据集 `clone-incident-replay` 版本 `2026-12-26.1`，split `development`，fixed 4 + rotating 2；无种子/抽样；评分 = 所有 `must` 通过且 `forbidden` 为 0，并输出 bucket/difficulty 与 guardBreaches。结果：**5 通过 / 1 失败 / 6 次运行**，退出码 1；唯一失败 `inc-memory-aged-cross-entry`，`failureClass: "memory_supersession_regression"`，`context=["old"]`、`push=[]`、分数新 `0.149`/旧 `0.250`（2 个 guard breach）；`--repeat 2 --case inc-autonomy-external-card-refusal` -> **2/2，pass^2=true**。
+- **执行链路：** Eval-Case-Designer 子 Agent（Jason）实现，工作 Agent 写取舍；独立审计（Fermat）确认 4/4 测试并发现文档缺口；工作 Agent 修了 split-hygiene 双语注释并重跑全量。确定性，无 Provider 调用，未触碰 protected files。
+- **哪些有效 / 无效 / 下次：** 已知能力缺陷可如实 FAIL 而不破坏 `npm test`；新 manifest 给 `eval:audit` 增加 0 error/warning（仅 below-smoke info）。两个用例 monkeypatch `Date.now`/`fs`，必须保持串行。下一步扩到 30 例，并加入对生产路径的直接破坏测试，而不只篡改 manifest 期望。
+- **推翻条件：** 同取舍条目：并入统一确定性 gate，或生产模块无法可靠隔离时重评。
+
+### 2026-12-27 —— 桌面 UI 真实浏览器评测套件
+
+- **目标 / 假设：** 为桌面事故建立真实浏览器、隔离 sidecar 的评测，避免 DOM 字符串测试在产品路径损坏时仍然全绿。
+- **取舍条目：** `2026-12-27 — Desktop UI eval suite for confirmation, focus and poll budget` / `桌面 UI 的确认、焦点与轮询预算评测`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** 新增 `benchmark/desktop-ui/manifest.json`、`guards.ts`、`run.mjs`、`README.md` 与 `test/desktop-ui-benchmark.test.ts`；隔离临时 data/workspace/Chrome profile，回环端口 0 上启动 `startDesktopSidecarServer`，Chrome DevTools Protocol，JSON 报告，守卫失败非零退出，负向对照重放历史缺陷观测。计时改用 `performance.now()`，避免系统时钟跳变产生虚假耗时。
+- **Eval 命令与前后结果：** 此前只有纯 guard 测试；之后：`node --experimental-strip-types --test test/desktop-ui-benchmark.test.ts test/bilingual-documentation.test.ts` -> **7/7 通过**；`node --check benchmark/desktop-ui/run.mjs` 退出码 0；`npm run typecheck` 退出码 0；`npm run lint:tests` **318 文件 clean**；全量 `npm test` **2361/2361 通过**；`npm run gate` PASS（17/31/5/32/46/2 用例，baseline 不变）。`eval:audit`：新 manifest 0 error/warning，仅 below-smoke info；两个新 manifest 后快照 29 文件 / 26 数据集 / 481 用例 / 0 error / 1092 warning / 29 info。
+- **Benchmark run：** 命令 `node --experimental-strip-types benchmark/desktop-ui/run.mjs --out /private/tmp/desktop-ui-bench3.json`；Provider/模型：**无 Provider，真实 Chrome 159 + 确定性 guard**；数据集 `clone-desktop-ui-incidents` 版本 `2026-12-26.desktop-ui.1`，split `development`，fixed 3 + rotating 1，repeat=1（consistency null）；无种子；评分 = guard check ID/请求/焦点计数与零 console error。首次结果 **3/4 通过，18.8 秒**，退出码 1；`autonomy-inpage-confirm` 通过、`autonomy-hidden-polling` 通过（隐藏窗口 6404 ms，隐藏请求 0）、负向对照通过；`workbench-modal-focus-trap` 因 `workbench-escape-releases-inert` 失败。合入修复通道 commit `9930ce14`（见上文条目）后复跑 `node --experimental-strip-types benchmark/desktop-ui/run.mjs --out /private/tmp/desktop-ui-bench4.json` -> **4/4 通过，18.7 秒**，退出码 0，0 console error。
+- **执行链路：** Bacon 实现初版；独立审计 Fermat 发现 runner 误导入无 `/api/autonomy` 路由的 `startCompanionServer`，且 guard 测试全是 mock；工作 Agent 改用 `startDesktopSidecarServer`、修复单调计时并重跑真实 Chrome。暴露的 Escape 失败随后进入修复通道（commit `9930ce14`）；工作 Agent 原样应用补丁并验证 4/4。
+- **哪些有效 / 无效 / 下次：** 真实浏览器暴露了 90/90 单元测试与 `browser:e2e` 21/21（不驱动该模态）都看不见的缺口，也在下结论前暴露了 harness 导入错误。下一步要求 CI 跑真实 runner smoke；隐藏轮询用例目前约 15 秒。
+- **推翻条件：** 同取舍条目：若更快的 Playwright/WebView harness 覆盖这些路径，或目标环境无法运行浏览器自动化，则重评。
+
+### 2026-12-27 —— EvalTrajectory v1 上的只读在线采样器
+
+- **目标 / 假设：** 为 `EvalTrajectoryV1` 提供首个可复用只读在线采样/指标层，不调用模型、不写记忆，也不把缺失结果当作成功。
+- **取舍条目：** `2026-12-27 — Read-only online sampler over EvalTrajectory v1` / `EvalTrajectory v1 上的只读在线采样器`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** 新增 `src/eval/online-sampling.ts`（种子 SHA-256 哈希采样、rate/maxCount 边界且顺序无关；`summarizeEvalTrajectories`；只有标签/验证明确才计 pass/fail，否则 unknown；exact/gateway/missing 成本桶；工具错误/拒绝、memory/judge/permission 存在性；按模型/桶汇总）与 `test/regression/eval-online-sampling.test.ts`（7 个用例）。
+- **Eval 命令与前后结果：** 此前只有 `EvalTrajectoryV1` 投影层；之后：`node --experimental-strip-types --test test/regression/eval-online-sampling.test.ts` -> **7/7 通过**；加 `test/unimported-modules.test.ts` -> **8/8 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` **318 文件 clean**；全量 `npm test` **2361/2361 通过**。
+- **执行链路：** 架构子 Agent（Boole）在共享工作区实现；纯函数确定性测试，无 Provider/网络/文件写入，无 protected path。尚未接入 daemon 或 CLI。
+- **哪些有效 / 无效 / 下次：** 采样不依赖输入顺序且不修改冻结输入；缺失的时延/结果保持 omitted/unknown。下一步接入只读轨迹导出/canary 任务，加所有者隐私门槛并用真实 journal 样本验证。
+- **推翻条件：** 同取舍条目：若类型化在线事件流或中心化评测存储使该采样器冗余，或哈希采样无法保留隐私/分层，则重评。
+
+### 2026-12-27 —— 评测资产跨切分污染守卫
+
+- **目标 / 假设：** 新增纯函数守卫，检测 development/rotating/holdout split 之间共享的 prompt 或 family/provenance 标识，不修改 manifest。
+- **取舍条目：** `2026-12-27 — Cross-split contamination guard for eval assets` / `评测资产的跨切分污染守卫`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：** 新增 `src/eval/split-hygiene.ts`（`analyzeSplitHygiene`：规范化 exact prompt 重叠、8-gram Jaccard >= 0.6 近似重复、显式共享标识、缺失 split 的 unknown 发现、确定性排序）与 `test/split-hygiene.test.ts`；跟进：`scripts/eval-audit.mjs` 的显式 `--split-hygiene` 与 `test/split-hygiene-audit.test.ts`。
+- **Eval 命令与前后结果：** 此前 `eval:audit` 只有整体重复警告；之后：`node --experimental-strip-types --test test/split-hygiene.test.ts test/unimported-modules.test.ts` -> **8/8 通过**；`node --experimental-strip-types --test test/split-hygiene-audit.test.ts` -> **3/3 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` **320 文件 clean**；全量 `npm test` **2374/2374 通过**。直接解析 27 个审计数据集 / 484 用例：**26 个 clean 数据集**、**0 个跨 split 泄漏发现**、**126 个未知 split 用例**。`node --experimental-strip-types scripts/eval-audit.mjs --split-hygiene --json` -> **484 用例、126 个 unknown-split 警告、0 泄漏 error、退出 0**；默认 `eval:audit` 快照保持 1092 warnings/30 info。
+- **执行链路：** Eval-Auditor 子 Agent（Meitner）实现纯模块与测试；工作 Agent 补中文注释以满足双语测试；架构子 Agent（Boole）接入 opt-in CLI flag 与测试。默认审计路径保持不变；`source`/`provenance` 仍被当作共享标识，在真实有标注 manifest 上可能需要收窄。
+- **哪些有效 / 无效 / 下次：** 复用既有归一化/分片常量，同 split 重复仍归另一规则；opt-in CLI 在不破坏默认退出的情况下暴露真实发现。下一步校准标识字段、修完 126 个未知 split 元数据缺口，再考虑把 `--split-hygiene` 纳入 gate。
+- **推翻条件：** 同取舍条目：若主审计直接强制 split/family 字段，或 8-gram 误报不可接受，则重评。
+
+### 2026-12-26 —— 只读 EvalTrajectory v1 投影层
+
+- **目标 / 假设：** 评测与审计消费方存在四种结果形状、各自解析原始 Journal/audit，导致跨套件归因、成本和回放不一致。假设：在既有事件上构建版本化只读投影，可在不改受保护 runtime/contracts 的前提下给所有 eval 工具统一确定性 schema。
+- **取舍条目：** `2026-12-26 — Read-only EvalTrajectory v1 projection as shared evaluation schema` / `只读 EvalTrajectory v1 投影作为统一评测 schema`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：**
+  - `src/eval/trajectory.ts`（新增）：导出 `EVAL_TRAJECTORY_SCHEMA_VERSION=1`、`EvalTrajectoryV1`、`TrajectoryLink`、`projectEvalTrajectories`；复用 `projectRunAudits`/`projectTurnAudits`/`mainAgentRunConversations`/`digestEvents`；精确与网关估算 usage 分开并标 `costSource`，工具按 `toolCallId` 去重，无法证明的关联标 `unlinked`，缺字段省略，judge/memory/permission/label 只来自现有事件。
+  - `src/eval/export-trajectories.ts`（新增）：只读 SQLite journal 读取（无 live WAL sidecar 时用 immutable=1），复用既有 PII/secret/家目录脱敏，JSONL 输出到 stdout 或 `--out`（0600），绝不修改/迁移 journal。
+  - `test/regression/eval-trajectory-v1.test.ts`（新增）：并发 conversation、turn→多 run、subagent、工具合流去重、usage 分离、memory/policy/judge/label、unlinked/缺字段、确定性/digest、脱敏。
+- **Eval 命令与前后结果：**
+  - 修前：审计发现约 215 个结果文件、四种形状、无共享轨迹 schema；run/turn/memory/cost 需要临时拼 join。
+  - 修后：`node --experimental-strip-types --test test/regression/eval-trajectory-v1.test.ts` -> **8/8 通过**；`node --experimental-strip-types --test test/audit.test.ts test/main-agent-turn-audit.test.ts` -> **28/28 通过**；`npm run typecheck` 退出码 0；最终全量 **2338/2338 通过**。
+- **执行链路：** 架构 Agent（Boole）在工作 Agent 写完取舍后实现投影层；确定性夹具测试，无 Provider 调用，未触碰 protected files。
+- **哪些有效 / 无效 / 下次：** 现有审计投影已覆盖多数字段，只读投影即可落地；不明确的 turn/run 关联与缺失工具拒绝元数据明确标记而不猜。下一步把该 schema 接入在线采样/canary gate，并让 benchmark runner 消费 JSONL。
+- **推翻条件：** 同取舍条目：若 Journal 上游新增类型化 trajectory/tool-decision 字段或投影需猜时间窗才能证明关联，则重评。
+
+### 2026-12-26 —— 单次重复 eval 不再报假一致性
+
+- **目标 / 假设：** `consistencyOf` 对单次试验返回 `passAllRate=1`、`variance=0`，把 smoke 伪造成完美稳定。假设：不足两次重复时返回 `null`/显式不足状态，可消除误导且保持 repeat>=2 算法不变。
+- **取舍条目：** `2026-12-26 — Single-repeat evals must not claim consistency` / `单次重复的 eval 不得宣称一致性`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：**
+  - `benchmark/dimensions.mjs` + `benchmark/dimensions.d.mts` + `benchmark/run-record.ts`：只有 `tasks.length > 0` 且每任务 `runs >= 2` 时才输出数值 `passAllRate`/`variance`；否则返回 `null`、`sufficient:false`、`insufficientRepeats:true`、`insufficientTasks`，per-task `passAll:null`。repeat>=2 算法不变。
+  - `benchmark/osworld-style/run.mjs`、`benchmark/osworld-style-v2/run.mjs`、`benchmark/skydive-pixel/run.mjs`：安全处理 null consistency（N/A / null 维度），不当 0。
+  - `test/benchmark-domains.test.ts`、`test/benchmark-coding.test.ts`：repeat=2 仍数值；repeat=1/混合/空返回 null 与显式标志。
+- **Eval 命令与前后结果：**
+  - 修前：`benchmark/dimensions.mjs:33-42` 单样本返回 `1`/`0`；领域 runner 默认 `repeat=1`。
+  - 修后：聚焦 `test/benchmark-domains.test.ts test/benchmark-coding.test.ts` -> **31/31 通过**；更广 `test/benchmark-run-record.test.ts test/benchmark-owner-run.test.ts` -> **26/26 通过**（回环监听需沙盒外）；修改的 `.mjs` 全部 `node --check` 退出码 0；`npm run typecheck` 退出码 0；最终全量 **2338/2338 通过**。
+- **执行链路：** Eval-Auditor Agent（Meitner）在工作 Agent 写完取舍后实现；确定性测试，无 Provider 调用，未触碰 protected files。
+- **哪些有效 / 无效 / 下次：** 显式 null 让旧消费方 JSON/终端输出安全；YAML/README 仍需文案更新。下一步让 runner 把 repeat=1 标成 smoke，并只对 repeat>=2 声明稳定。
+- **推翻条件：** 同取舍条目：当所有声明性 runner 强制 repeat>=2 且 smoke 用独立 schema 类型报告时可重评。
+
+### 2026-12-26 —— 修复通道遇到既有 suite 红测时快速止停
+
+- **目标 / 假设：** 主分支既有失败测试会让修复通道在补丁无法修它时仍重复完整修复循环。假设：在修复后确认失败测试定位符在干净 detached 基线上同样失败并立即停止，可保持全部闸门不变同时避免浪费模型调用与时间。
+- **取舍条目：** `2026-12-26 — Repair lane fast-fails on pre-existing suite failures` / `修复通道遇到既有 suite 红测时快速止停`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：**
+  - `src/repair/gates.ts`：新增 `failingTestLocators(output)`，规范化 Node 测试运行器 `test at path:line:column` 定位符；无定位符返回空，视为无法归属。
+  - `src/repair/repair-lane.ts`：新增 `RepairReport.preExistingFailures`；修复后 suite 失败时惰性创建修复前 HEAD 的干净 detached worktree，链接依赖，仅重跑失败测试文件；仅当修复后的每个失败定位符在基线上也失败时，以 `failedGate: "baseline-red"` 不重试返回。新失败或基线不可测继续原有重试；suite 仍是硬失败，不提交任何修复。
+  - `test/repair.test.ts`：覆盖定位符解析与“既有失败仍在时只跑一次修复阶段即停止”的端到端通道用例。
+- **Eval 命令与前后结果：**
+  - 修前（真实事故）：无人值守修复通道命中既有 `test/memory-consistency.test.ts`；第一次 suite 失败在 13:45:19 UTC，重试两次后 13:53:44 结束，多耗 **8 分 25 秒**、**67 次调用**、1,829,478 tokens、**$0.1685**。
+  - 修后：`node --experimental-strip-types --test test/repair.test.ts` -> **28/28 通过**；聚焦模式 `failing test locators|pre-existing suite failure|a full repair` -> **3/3 通过**；`npm run typecheck` 退出码 0；最终合并后沙盒外全量 `npm test` **2328/2328 通过**。
+- **执行链路：** 工作 Agent 本地修改（无子 Agent），使用确定性临时仓库；无 Provider 调用。修改代码/测试，跑聚焦与完整 repair 测试、typecheck。
+- **哪些有效 / 无效 / 下次：** 惰性基线探测不增加绿色修复开销且保持 fail-closed；若测试运行器输出变化或基线 worktree 建立失败，回退原重试路径。下次保持测试输出定位符稳定并在报告里查看 `preExistingFailures`。
+- **推翻条件：** 同取舍条目：若基线探测在某种测试运行器下不可靠、定位符失去稳定性或 detached worktree 让清理复杂，则重新评估；绝不削弱 suite 失败硬门槛。
+
+### 2026-12-26 —— 工作台键盘可达性与隐藏窗口轮询
+
+- **目标 / 假设：** 工作台声明 `aria-modal="true"` 却没隔离焦点、标签不能方向键切换、无人值守横幅在隐藏窗口仍每三秒轮询。假设：统一模态 inert/Tab 陷阱、标签键盘处理和暂停隐藏轮询可同时修复可访问性与空闲后台开销。
+- **取舍条目：** `2026-12-26 — Workbench modal focus, tab keyboard and hidden-window polling` / `工作台模态焦点、标签键盘与隐藏窗口轮询`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：**
+  - `apps/desktop/ui/app.js`：`setModalInert` 与全局捕获 Tab 陷阱纳入 `workbench-modal`；`openWorkbench` 设置 inert，`closeWorkbench` 先解除再安全恢复原焦点；移除工作台私有弱 Tab 处理器；`#workbench-modal .workbench-tabs` 处理 ArrowLeft/ArrowRight/Home/End 并同步焦点，不动 `.workbench-dev-tabs`；`refreshAutonomy` 在 `document.hidden` 时跳过，`visibilitychange` 恢复可见时立即刷新。
+  - `test/regression/ui-workbench-modal-keyboard.test.ts`（新增）：模态 inert、焦点恢复、工作台标签键盘、隐藏轮询守卫的静态/VM 回归。
+- **Eval 命令与前后结果：**
+  - 既有 UI 套件 **90/90** 通过但未覆盖这些缺陷；新回归 `test/regression/ui-workbench-modal-keyboard.test.ts` **5/5 通过**；聚焦 UI 集合（新回归 + `ui-structure`、`ui-locale`、`ui-interaction-contract`、`ui-syntax`、`desktop-only-ui`、`ui-sidebar-hidden-restore`、`autonomy-toggle-in-page-confirm`）**101/101 通过**。
+  - `node --check apps/desktop/ui/app.js` 退出码 0；`npm run typecheck` 退出码 0；`npm run lint:tests` **313 文件 clean**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/optimizer-e-browser-check` -> **21/21 检查、0 运行时错误（Chrome 159）**。
+  - 最终合并后沙盒外 `npm test` **2328/2328 通过**；`npm run gate` PASS。
+- **执行链路：** 工作 Agent 写完取舍条目后委派 Optimizer-E 子 Agent（Bacon）在共享 fork 上下文实现；无 Provider benchmark 调用，全部为确定性测试。子 Agent 跑聚焦套件、语法/类型检查、lint 与浏览器 e2e；工作 Agent 复核 diff 并重跑最终闸门。
+- **哪些有效 / 无效 / 下次：** 复用共享模态陷阱移除了重复弱代码并覆盖返回焦点；保持抽屉标签处理器独立避免回归。**跟进（2026-12-27）：** 新的真实浏览器 `benchmark/desktop-ui/` runner 发现 Escape 没有调用 `closeWorkbench()`（3/4）；修复通道 commit `9930ce14` 修复后，合入并经真实 Chrome 验证 **4/4 通过**。
+- **推翻条件：** 同取舍条目：若统一模态管理破坏嵌套弹窗，或隐藏轮询暂停漏掉必要状态变化，则重新评估。
+
+### 2026-12-26 —— 无人值守在预算安全时自动领取只读机会卡
+
+- **目标 / 假设：** 开启无人值守此前只会自动批准可逆等待步骤、可选接受红绿复核，`autoRepairFailures` 又是空实现，从不主动发起任务，导致“开启无人值守”不会推进本地工作。假设：每 tick 通过现有 companion 的 `GET /api/opportunities` + `POST /api/opportunities/:id/accept` 最多领取一张已提出的安全本地机会卡——仅在预算严格低于 80% 告警阈值、仅 `prepare_auto` + `read_only` 且文本不含外部/不可逆线索——即可在不扩大权限、不改受保护文件的前提下闭环。
+- **取舍条目：** `2026-12-26 — Unattended autonomy accepts safe local opportunity cards under budget` / `无人值守在预算安全时自动领取安全机会卡`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件：**
+  - `src/autonomy/autonomy-controller.ts`：新增 `autoAcceptOpportunities`（默认 `true`；总开关 `enabled` 仍默认 `false`）、`opportunitiesAuto` 统计与持久化的 `autoAcceptedOpportunityIds`；导出 `selectSafeOpportunityCard` 筛选器；在 `#runAutonomousActions` 第 3 步重读配置与预算，仅在已开启、未熔断、未告警且 `usageRatio < 0.8` 时每 tick 最多接受一张卡，计入 `actionsThisWindow` 与 `recentActions`，持久化卡 id（绝不重复领取）并把返回的 run id 记入无人值守 Run 列表（关闭或熔断时取消）；失败/异常有 10 分钟冷却。
+  - `src/autonomy/autonomy-http.ts`：`PATCH /api/autonomy` 的布尔字段接受 `autoAcceptOpportunities`。
+  - `apps/desktop/ui/index.html`、`apps/desktop/ui/app.js`：新增默认勾选的“预算低于 80% 时自动领取只读机会卡（不含外部/不可逆）”复选框，并接入渲染与 PATCH 保存。
+  - `test/regression/autonomy-opportunity-auto-accept.test.ts`（新增）：筛选器安全用例；每 tick 一张/不重复/计数/鉴权头；关闭、取消勾选、告警、熔断闸门；低于告警时成功；真实 `startCompanionServer` 集成验证已提出卡片生成 Run 并被处置。
+- **Eval 命令与前后结果：**
+  - 修前（HEAD 归档探针）：对干净 `git archive HEAD` 副本用 `node --experimental-strip-types /private/tmp/autonomy-opportunity-before-probe.ts`，在已开启控制器与一张安全 `prepare_auto`/`read_only` 卡片下 -> `{"acceptCalls":0,"enabled":true,"stats":{"approvalsAuto":0,"reviewsAuto":0,"escalations":0},"usedRuns":0}`。
+  - 修后：`node --experimental-strip-types --test --test-reporter=spec test/regression/autonomy-opportunity-auto-accept.test.ts` -> **5/5 通过**（真实 companion 用例监听回环，需沙盒外运行；沙盒内 4/5 通过，集成用例止于 `listen EPERM 127.0.0.1`）。
+  - 聚焦：`node --experimental-strip-types --test --test-reporter=spec test/autonomy-budget-guard.test.ts test/opportunity.test.ts test/regression/autonomy-toggle-in-page-confirm.test.ts test/ui-structure.test.ts test/ui-locale.test.ts` -> **77/77 通过**；沙盒外 `node --experimental-strip-types --test --test-reporter=spec test/autonomy-budget-guard.test.ts test/autonomy-http-and-worker-guard.test.ts test/regression/autonomy-opportunity-auto-accept.test.ts` -> **12/12 通过**。
+  - `npm run typecheck` 退出码 0；`node --check apps/desktop/ui/app.js` 退出码 0；`npm run lint:tests` **312 文件 clean**；沙盒外全量 `npm test` **2321/2321 通过**（`/private/tmp/clone-ai-opt-full-test.log`）；`npm run gate` **PASS**，baseline 不变（`/private/tmp/clone-ai-opt-gate.log`）。
+- **执行链路：** 单个工作 Agent（Optimizer-A），未用子 Agent，也没有 Provider/模型调用——所有验证均为确定性桩 fetch 与一个本地 companion 服务器。先改代码再做回归迭代；最初两次失败都是夹具时序问题（未来很远的时间戳触发预算窗口滚动；计量时间戳早于 `controller.start` 落窗被排除），改为 `start` 后用新的 `Date.now()` 锚点解决；回环集成用例需在沙盒外运行。本工作区未重启生产守护进程。
+- **哪些有效 / 哪些无效 / 下次：** 复用现有 accept 端点免费得到“带确定性计划的排队 Run + 卡片处置”，真实 companion 测试完成了端到端证明。3 秒 tick 意味着新接受的 Run 可能在下次预算检查前产生花费，<80% 的入口闸门就是安全余量。下次观察所有者守护进程里第一次真实自动领取是否失败或花费突增；必要时收紧阈值或要求逐卡确认。
+- **推翻条件：** 同取舍条目：若自动领取的 Run 反复失败或在下一 tick 前就超支、accept 端点不再附计划或处置卡片、或所有者更希望手动选择，则推翻或把 `autoAcceptOpportunities` 默认改为 `false`。
+
+### 2026-12-26 —— 无人值守开关改用兼容 WKWebView 的页内确认（修复通道产出并合入）
+
+- **目标 / 假设：** 所有者反馈点击“开启无人值守”毫无反应。假设：macOS WKWebView 抑制浏览器原生 `window.confirm`，开启点击在弹窗或 `PATCH /api/autonomy` 之前就返回；改用应用已有的页内 `confirmDialog` 模态框即可恢复确认与开关流程，且不需要改原生壳。
+- **取舍条目：** `2026-12-26 — Unattended toggle uses in-page confirmation compatible with WKWebView` / `无人值守开关改用兼容 WKWebView 的页内确认框`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件（修复通道产出并已合入）：**
+  - 提交 `3965fe8`（`rsi/auto-fix-20261226T1435`，快进合入）修改 `apps/desktop/ui/app.js`：把无人值守主开关处理函数里的 `window.confirm(tAuto.enableConfirm)` 换成 `await confirmDialog(tAuto.enableConfirm, tAuto.enableOk)`，新增本地化 `enableOk` 文案（`确认开启` / `Enable`）与双语注释，并保持 PATCH 仍在确认之后。
+  - 同一提交新增 `test/regression/autonomy-toggle-in-page-confirm.test.ts`，对真实 `app.js` 与 `index.html` 模态框契约做静态回归。
+  - 第一次通道运行被主分支既有的 `test/memory-consistency.test.ts` 失败挡住（见下一条）；提交 `747221d` 修好基线后重跑通过全部闸门并合入。
+- **Eval 命令与前后结果：**
+  - 修前：通道第一阶段在 `test/regression/autonomy-toggle-in-page-confirm.test.ts` 记录 **1 条失败断言**；更早 worktree 回归在干净主分支也以 `AssertionError: the autonomy toggle must not call browser-native dialogs` 失败。
+  - 修后（通道）：回归 **1/1 绿**，全量 `npm test` **2316/2316 通过**，`npm run typecheck` 退出码 0；报告 `/private/tmp/clone-ai-autonomy-repair-automation2/rsi/last-run.json`。
+  - 工作 Agent 验证：聚焦集合（`autonomy-toggle-in-page-confirm`、`memory-consistency-fixed-clock`、`memory-consistency`、`ui-locale`、`bilingual-documentation`）**14/14 通过**；`node --check apps/desktop/ui/app.js` 退出码 0；`npm run typecheck` 退出码 0；`npm run gate` **PASS**（17/31/5/32/46/2 用例，100% 一致，baseline 不变）；全量 `npm test` 在沙盒外 **2316/2316 通过**（回环监听测试需要）。
+  - 真实浏览器功能检查：`/private/tmp/autonomy-ui-eval.mjs` 用无头 Chrome 159 对隔离的 `startDesktopSidecarServer` -> **4/4 检查**：初始关闭；取消后保持 `enabled:false` 且模态框关闭；确认后显示“无人值守运行中”/“立即关闭”并记录 `enabled:true`；再次点击立即关闭且不弹确认。
+- **执行链路：** UI 点击不产生 Journal Run，因此工作 Agent 构造单条隔离失败轨迹（`/private/tmp/clone-ai-autonomy-repair-owner/failed-traces/7f3c2a10-9e4b-4d8a-b1c6-202612260001.json`）和决定说明。第一次 `npm run repair`（13:39:33–13:53:44 UTC，13 分 47 秒，94 次调用、2,342,712 tokens、估算 $0.2143）因既有记忆一致性红灯止于套件闸门。记忆修复合入后重跑（14:35:32–14:40:30 UTC，4 分 58 秒，26 次调用、487,841 tokens、$0.0417）在 `rsi/auto-fix-20261226T1435` 成功并快进合入。两次 Provider/模型都是配置的 native worker：`my-provider/deepseek/deepseek-v4.1-flash`。未另用子 Agent。
+- **哪些有效 / 无效 / 下次：** 决定说明让补丁保持最小；第一次运行暴露了全局红基线会卡住通道，同通道修好基线后解除阻塞。下次先确认绿色基线再启动修复，并保持评测时钟固定。
+- **推翻条件：** 同取舍条目：只有所有受支持的桌面环境都保证原生 JS confirm 弹窗并有真实 WKWebView 回归时，才可重新评估；在那之前保留页内确认框。
+
+### 2026-12-26 —— 记忆一致性评测使用固定评估时钟（修复通道产出并合入）
+
+- **目标 / 假设：** 干净主分支的 `test/memory-consistency.test.ts` 失败为 `meeting-moved: truth missing`：新会议记忆（`2026-11-04T09:00:00Z`）在 52 天后因真实时钟新近度衰减，分数降到 0.149，低于 0.15 门槛，导致新事实被过滤、被取代的旧会议反而进入上下文。假设：固定每个场景的评估时刻即可消除日期漂移，不改生产排序或门槛。
+- **取舍条目：** `2026-12-26 — Fixed evaluation clock for memory-consistency scenarios` / `记忆一致性评测场景使用固定评估时钟`，见 `docs/architecture/trade-offs.md` 与 `.zh-CN.md`。
+- **变更与文件（修复通道产出并已合入）：**
+  - 提交 `747221d`（`rsi/auto-fix-20261226T1428`，快进合入）修改 `src/memory/md-memory-store.ts`：`recall` 选项新增可选 `nowMs`，仅用于 `recencyBoost`（生产调用方不传时仍默认 `Date.now()`）。
+  - `src/eval/memory-consistency.ts`：`ConsistencyScenario` 新增可选 `now?: string`，四个内置场景设置固定评估时刻，`runConsistencySuite` 传入 `nowMs: Date.parse(scenario.now)`。
+  - 新增 `test/regression/memory-consistency-fixed-clock.test.ts`；记忆、问题、`mustInclude`/`mustExclude`、门槛与排序不变。
+- **Eval 命令与前后结果：**
+  - 修前：`node --experimental-strip-types --test test/memory-consistency.test.ts` -> **5/6 通过，1 失败**（`meeting-moved: truth missing`）；通道第一阶段确认新回归 **1 条失败断言**。
+  - 修后：`test/memory-consistency.test.ts` 与 `test/regression/memory-consistency-fixed-clock.test.ts` 转绿（包含在聚焦 **14/14** 与全量 **2316/2316** 中）；通道在无人值守提交前全量 `npm test` **2315/2315 通过**，`npm run typecheck` 退出码 0；合入后 `npm run gate` PASS。
+- **执行链路：** 使用隔离轨迹 `/private/tmp/clone-ai-memory-repair-owner/failed-traces/8d6a2d30-4e7c-4c44-9e8a-202612260002.json` 与决定说明运行 `npm run repair`，14:28:20–14:34:37 UTC（6 分 17 秒），29 次调用、543,551 tokens（537,379 输入 + 6,172 输出）、估算 $0.0440；提交 `747221d` 快进合入。未另用子 Agent。
+- **哪些有效 / 无效 / 下次：** 通道保持全部生产默认值与门槛不变，只把评测时钟固定下来；回归用例重现旧的日期漂移失败。下次的教训：定期检查固定日期评测夹具是否依赖真实时钟。
+- **推翻条件：** 同取舍条目：若召回不再使用墙上时钟的新近度、评测改为共享可注入时钟，或生产调用方开始显式提供 `nowMs`，则重新评估。
 
 ### 2026-12-26 —— macOS 语音输入本地 MLX Whisper 高精度终稿
 

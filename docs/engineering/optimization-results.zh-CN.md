@@ -11,6 +11,18 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-27 —— 取代者让当前真相保持在下游分数门槛之上
+
+- **主张。** `MdMemoryStore.recall` 现在让明确取代旧已匹配记忆的新记忆继承更强相关性分数，因此即使替代措辞词法更弱，当前真相仍高于下游分数门槛，`buildMemoryContext` 与 `pushRelevantMemories` 都只输出新事实。
+- **证据。** `node --experimental-strip-types benchmark/incident-replay/run.ts --json` 中 `inc-memory-aged-cross-entry` 从 FAIL（`context=["old"], push=[]`、`newScore=0.149/oldScore=0.25`、2 个 guard breach）变为 PASS（`context=["new"], push=["new"]`、分数 `0.25/0.25`），完整确定性回放从 **5/6 → 6/6、0 guard breach、退出码 0**。新增固定时钟回归 `test/regression/memory-aged-supersession.test.ts` 通过；聚焦记忆套件 **47/47**，相关事故/记忆集 **44/44**。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— Harness 安全与云舟运行时加固
+
+- **主张。** 工具调用现在受四条确定性契约保护：`PreToolUse` 改写后在改写后的请求上重新授权，坏掉的 PreToolUse Hook 失败即拒绝，非正常 `finish_reason` 响应绝不执行附带工具，`run_tests` 每条路径都做 realpath/包含/授权检查，原生云舟回合拥有有限默认预算、预算停止保留部分回复，并按 Schema 区分归一化与像素屏幕指引。
+- **证据。** `test/regression/harness-hardening.test.ts`、更新后的 `test/command-hooks.test.ts` 与 `test/agent-loop.test.ts` **96/96 通过**；`test/regression/run-tests-path-authorization.test.ts` 加既有 worker `run_tests` 测试 **41/41 通过**；`test/main-agent-budgets-and-approval.test.ts` 8/8，聚焦 companion/computer-use 套件通过。全量 `npm test` **2480/2480 通过**（exit 0），真实 Chrome `benchmark/desktop-ui/run.mjs` **4/4 通过**（exit 0，0 console error），`npm run typecheck`、`npm run lint:tests`（336 files clean）、`npm run gate` PASS、`eval:audit --json` 0 errors。范围说明：这是确定性测试，不是真实 Provider 对比；`directMainAgent` 仍为所有者显式常设 opt-in（已记录取舍），未增加 OS 沙箱。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
 ## 2026-12-26 —— 输入框的原生 macOS 语音输入
 
 - **主张。** 输入框现在有麦克风按钮，背后是 macOS 壳里的 `AVAudioEngine` + `SFSpeechRecognizer`。它把 partial 转写实时插入开始录音时捕获的光标范围，提交 final 文本，在取消/错误时恢复原草稿，请求麦克风与语音识别权限并给出明确提示，在没有原生桥时隐藏按钮。不需要云端 API key，Clone AI 也不上传音频；当 macOS 缺少离线语音资源时，界面会说明正在使用系统语音服务。

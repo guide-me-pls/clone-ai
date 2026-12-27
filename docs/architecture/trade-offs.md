@@ -6,6 +6,181 @@ A decision is only durable when its reason is written down. Each entry states
 what was decided, the evidence behind it, and the condition under which a
 future reader should reverse it.
 
+## 2026-12-27 — Superseding memory inherits relevance before downstream score floors
+
+**Decision.** In `MdMemoryStore.recall`, after lexical matching and before
+sorting/slicing, when `applySupersedes` identifies a surviving newer memory
+that supersedes an older matched memory, the survivor inherits
+`max(ownScore, supersededScore)` (rounded to three decimals). The stale record
+is still returned by raw recall for diagnostics, and `DEFAULT_MIN_SCORE`,
+recency, and raw lexical scoring stay unchanged. This makes identical current
+truth win in both `buildMemoryContext` and `pushRelevantMemories` even when the
+replacement sentence does not repeat the old wording and its own lexical score
+falls below the downstream 0.15 floor.
+
+**Alternatives rejected.** (a) Lower the global score floor: previously shown
+to admit weak/other-person facts and reduce abstention. (b) Change only
+`buildMemoryContext` or `memory-push`: two paths would drift and raw recall
+diagnostics would still rank stale truth first. (c) Drop stale memories from
+raw recall: hides the diagnostic pair from the owner/auditor. (d) Change the
+recency window: fixture-specific and does not address the score-floor
+ordering.
+
+**Evidence.** The 2026-12-27 review/incident replay `inc-memory-aged-cross-entry`
+failed with `context=["old"]`, `push=[]`, new score `0.149`, old score `0.250`
+(two guard breaches). After the change the same replay reports
+`context=["new"]`, `push=["new"]`, `newScore=0.25`, `oldScore=0.25`, zero guard
+breaches and **6/6 passed**. New fixed-clock regression
+`test/regression/memory-aged-supersession.test.ts` covers raw recall,
+`buildMemoryContext`, and `pushRelevantMemories`; focused memory suites pass
+47/47.
+
+**Reversal condition.** Revisit if raw `recall().score` is required to be pure
+lexical similarity by a caller (introduce a separate effective ranking field
+instead of mutating score), or if `applySupersedes` produces a false-positive
+pair; fix supersession detection rather than inheriting relevance across
+unrelated facts.
+
+## 2026-12-27 — PreToolUse rewrites are re-authorized and broken safety hooks fail closed
+
+**Decision.** (1) `runAgentLoop` applies a `PreToolUse` hook's `updatedInput`
+to the effective request before calling `authorize`, so an input rewrite from
+an allowed path to an out-of-scope or protected path is judged by the same
+authorization gate; `deny > ask > allow` still holds and an approved `ask`
+carries the rewritten input forward. (2) A `PreToolUse` command hook that
+cannot reach a decision — spawn error, timeout, non-zero exit other than the
+explicit refusal code 2, malformed JSON, or output over the 64,000-character
+cap — is recorded and denies the call. Exit 0 with empty output still abstains;
+`PostToolUse` remains telemetry. (3) A provider's non-normal `finish_reason`
+(`length`, `max_tokens`, `max_completion_tokens`, `max_output_tokens`,
+`model_length`, `content_filter`, `safety`, provider guards) never executes
+attached tool calls: every call is paired with a synthetic "not executed"
+result and the turn ends as `model_error`. Normal tool-call finish reasons
+(`stop`, `end_turn`, `stop_sequence`, `completed`, `tool_calls`, `tool_use`,
+`function_call`) still execute normally.
+
+**Alternatives rejected.** (a) Keep treating an unreachable PreToolUse hook as
+an abstention: a broken safety hook then silently allows the call. (b) Run the
+hook again after authorization or let the hook widen scope: hooks may only
+narrow a call. (c) Execute tools from truncated or filtered responses: a
+half-formed action can change state outside the intended task. (d) Add
+`length` to the normal set: that reintroduces the "cut-off answer looks
+complete" failure mode.
+
+**Evidence.** The 2026-12-27 harness review found that `updatedInput` was
+applied after `authorize`, that hook timeout, exit 3 and malformed output
+passed through as allow, and that abnormal finish reasons with tool calls still
+executed. New deterministic coverage is in
+`test/regression/harness-hardening.test.ts` (14 cases) and the updated
+`test/command-hooks.test.ts`; focused loop/hook tests pass **96/96** and the
+worker `run_tests` suite passes **41/41**.
+The existing failure-display and truncation tests remain green.
+
+**Reversal condition.** Revert (3) if a provider is shown to report a
+non-normal finish reason for a complete, schema-valid tool continuation (add
+that exact value to the normal set with fixture evidence). Revert (2) only if
+hooks become non-safety telemetry and the owner accepts fail-open behavior;
+revert (1) only with an explicit owner-approved widening mechanism recorded in
+the journal.
+
+## 2026-12-27 — Every run_tests path is resolved and authorized
+
+**Decision.** `run_tests` validates every explicit entry in `paths[]`, not
+only `paths[0]`: each file part (keeping a pytest `::node_id` selector intact)
+is resolved through `realTarget`/`realpath`, must remain inside the workspace
+after symlink resolution, must not be in a forbidden/protected location or
+under `.git`/`.rsi`, and is checked against the step's source workspace, repair
+evidence protection, `authorizeSourceWrite`, and every granted write root by
+the Worker. Valid multi-path Node and pytest invocations keep working.
+
+**Alternatives rejected.** (a) Keep checking only `paths[0]`: a second path
+could escape through a symlink or enter `.git` while the first path looked
+safe. (b) Lexical `startsWith` checks: `/tmp` -> `/private/tmp` and symlinked
+workspaces need realpath resolution. (c) Reject all multi-path calls or drop
+pytest node ids: that breaks the legitimate runner contract.
+
+**Evidence.** The 2026-12-27 review found `run_tests` gated `paths[0]` while
+later entries were passed straight to the runner. New deterministic tests in
+`test/regression/run-tests-path-authorization.test.ts` cover a second-path
+symlink escape, a second path in `.git`, a second path outside a narrow write
+root, valid multi-path Node execution, multi-path pytest node ids, and a
+directory target in a Python-marked workspace (6/6; combined worker
+`run_tests` suite **41/41**). Scope note: this is an
+authorization/path boundary, not an OS sandbox; test child processes still run
+with the invoking user's filesystem access.
+
+**Reversal condition.** Revisit if `run_tests` moves to a sandboxed/single-path
+runner, or if a future read-only test grant intentionally covers targets
+outside write roots (then add that explicit read grant rather than skipping
+realpath and protected-path checks).
+
+## 2026-12-27 — Bounded Cloudark turns and schema-aware coordinate guidance
+
+**Decision.** Every native Cloudark (formerly displayed as "Main Agent") turn
+now always passes finite budgets to `runAgentLoop`: **64 rounds**, **256 tool
+calls**, **15 minutes**, and **2,000,000 provider-reported total tokens** by
+default. Explicit finite values override each default, non-finite values fall
+back to the default, and values below 1 clamp to 1. A hard round, tool-call,
+token, or duration stop preserves a non-empty accumulated reply and marks it
+`partial: true` instead of discarding it or reporting the turn as complete.
+Screen-control guidance and pixel suffixes are selected from the tools'
+descriptions/schemas: normalized `0..1` window coordinates get normalized
+instruction, while pixel tools keep screen-pixel wording.
+
+**Alternatives rejected.** (a) Leave turns unbounded until a provider or user
+stops them: a stuck tool loop can consume unbounded tokens and wall time.
+(b) Silently drop partial output on a budget stop: the owner loses useful work
+already streamed. (c) Always emit pixel guidance: that contradicts the macOS
+helper's normalized coordinates and produces clicks at wrong locations.
+(d) Detect normalization from the word "normalized" alone: unrelated tool
+descriptions would switch guidance; the detector reads parameter schema and
+coordinate terms.
+
+**Evidence.** The 2026-12-27 harness review found no default round/tool/token/
+duration bounds in `src/main-agent/native-runtime.ts` and a mismatch between
+pixel guidance and the macOS helper's normalized `0..1` coordinates. New
+deterministic tests in `test/main-agent-budgets-and-approval.test.ts` cover
+finite defaults/overrides, default token and round stops with partial replies,
+hard round/tool-call stops, duration stop, directMainAgent standing opt-in,
+and pixel-versus-normalized guidance (8/8 in that suite; focused companion
+suites remain green).
+
+**Reversal condition.** Raise a default only with a measured long-task eval
+showing the limit blocks legitimate work without a no-progress guard; lower
+it if ordinary tasks hit budgets. Update the coordinate detector if the macOS
+helper or MCP tool schemas stop carrying normalized/0..1 markers; if it
+misclassifies a real tool, fix the schema signal rather than restoring
+ambiguous prose.
+
+## 2026-12-27 — directMainAgent stays an explicit owner opt-in; no per-click prompt
+
+**Decision.** Keep `directMainAgent: true` in `mcp.json` as the owner's
+standing opt-in for that server's declared write/network tools, equivalent to
+the per-turn `mcpWriteTools: true` flag. `external` tools are never offered,
+`pathField` writes are still confined to the workspace, and a server without
+either opt-in remains read-only. Do not add a per-call confirmation prompt for
+direct MCP computer-use clicks.
+
+**Alternatives rejected.** (a) Require a per-call `requestApproval` callback
+or a question-broker prompt before every click: there is no production UI
+plumbing for it and it would stop the existing desktop computer-use flow and
+the real HUD Stop e2e test on every action. (b) Silently allow writes for every
+MCP server: rejected; exposure still requires `directMainAgent` or
+`mcpWriteTools`. (c) Remove the installer's `directMainAgent` default without
+replacement: it would ship a computer-use helper that cannot act.
+
+**Evidence.** `test/desktop-hud-stop.test.ts` drives a real MCP child process
+whose server declares `directMainAgent: true` and expects `computer-use.act`
+to execute so Stop can cancel it; `test/main-agent-computer-use.test.ts` and
+`test/main-agent-budgets-and-approval.test.ts` pin the server-level versus
+per-turn opt-in behavior. This entry records the deliberately retained
+trust boundary, not a claim of per-action approval.
+
+**Reversal condition.** Reverse if the product adds an explicit per-turn
+"allow desktop control" consent surface (then gate directMainAgent writes on
+that turn grant), or if the installer stops setting `directMainAgent` and
+asks the owner at runtime; add a measured UX/safety eval before either change.
+
 ## 2026-12-26 — Test-run contracts: optional test wording, capability questions, and pytest node ids
 
 **Decision.** Three false positives in the test-run contract are excluded:
@@ -29,6 +204,460 @@ future reader should reverse it.
 **Evidence.** Attempt 6 journal: 205 automatic `run_tests` calls (`toolCallId` prefix `kernel-run-tests-`), all `isError: true`, while 28 model-chosen scoped `run_tests` calls passed; the `8a39e433` Worker summary reports the tail only showed `0 warnings in …` and `DeprecationWarning: builtin type swigvarlink` with no failure summary or failing test name. Deterministic tests in `test/native-worker-run-tests.test.ts` and `test/regression/auto-test-scope.test.ts` fail when the fixes are reverted.
 
 **Reversal condition.** Revert (1) if a test-file write can pass its own file while breaking a different test the same edit should have caught; revert (2) if Workers stop acting on a failing automatic run because nothing nudges them; revert (3) if a warnings summary is needed to diagnose a Worker's test failure.
+
+## 2026-12-27 — Pinned Python/pytest test dependency in CI
+
+**Decision.** Install a pinned Python 3.12 and `pytest==9.1.1` in the Linux CI
+job before `npm test`, through `actions/setup-python@v5` and
+`requirements-dev.txt`. Keep the Python-backed verifier tests enabled rather
+than skipping them when pytest is absent.
+
+**Alternatives rejected.** (a) Skip the five Python-dependent tests when
+`python3 -m pytest` is unavailable: hides a real verification path on CI;
+(b) replace pytest with a fake shell shim: diverge from the real runner output
+that `BugDeliveryVerifier` classifies; (c) install unpinned latest pytest:
+non-reproducible across runner images; (d) move all Python replay tests out of
+`npm test`: leaves PR CI blind to the regression.
+
+**Evidence.** GitHub Actions run `51971957706` (main at `3965fe8`) failed
+`npm test` with **2302 pass / 5 fail / 9 skipped**: two
+`run-tests-subprocess-boundary` cases reported `no python interpreter with
+pytest available`, and three `bug-delivery-verifier`/`verifier-replay` cases
+reported `syntax/import/collection error ... (exit 1)` because `python3 -m
+pytest` was missing. With local Python 3.12.10 + pytest 9.1.1 those three test
+files pass **13/13**; the pinned setup has been added and workflow YAML parses.
+Remote re-run is still **assumed pending** the next PR/push.
+
+**Reversal condition.** Remove this setup if CI images provide the same pinned
+Python/pytest out of the box, or if the replay tests stop depending on pytest;
+if `setup-python` PATH precedence ever leaves `python3` pointing at a different
+interpreter, make the tests use `python` from the setup step or the runner's
+explicit interpreter consistently.
+
+## 2026-12-27 — Repair-lane holdout development slice (not sealed holdout)
+
+**Decision.** Add `benchmark/repair-holdout/` as a public development/scripted
+calibration slice of the repair-lane holdout design: pure manifest validation,
+outcome/false-accept/false-reject/pass^k/cost scoring, and a scripted runner
+that calls the real `runRepairLane` on disposable git repos and injects hidden
+acceptance tests only in a separate verifier worktree after the lane exits.
+Explicitly mark it `split: development` and keep scripted records out of
+release claims.
+
+**Alternatives rejected.** (a) Label these three public calibration cases as a
+sealed holdout: untruthful and could let scripted results masquerade as
+capability evidence; (b) hand-edit the repair lane to make calibration green:
+changes the subject under test; (c) wait for external sealed storage first:
+would delay validating the grading/cost/false-accept contract; (d) count
+scripted `$0` as free model repair: hides missing cost evidence.
+
+**Evidence.** The new dev manifest has RH-06/RH-07/RH-08 (retry,
+shallow-fix-false-accept, tampered-test rejection), passes `eval:audit` with 0
+errors/warnings, and its runner reports `2/3 resolved`, `falseAcceptCount=1`,
+`passK.sufficient=false` for repeat=1, and `cost status=not-applicable`;
+`test/regression/repair-holdout.test.ts` passes and the release gate blocks the
+scripted development record.
+
+**Reversal condition.** Revisit if sealed storage and real provider cost/shadow
+isolation make this dev slice redundant, or if scripted fixtures cannot be kept
+separate from capability claims.
+
+## 2026-12-27 — Incident replay benchmark for deterministic kernel regressions
+
+**Decision.** Add a zero-provider `benchmark/incident-replay/` suite that
+replays high-severity incidents through the real production modules in fresh
+temporary directories with fixed clocks. Each case declares metadata required
+by `eval:audit` and a failure class; the runner reports per-case and per-bucket
+results and exits non-zero when a capability guard fails. A known current
+defect may be included as a capability case that reports FAIL, but it must not
+make the default `npm test` suite red or be relabelled as passing.
+
+**Alternatives rejected.** (a) Keep incident coverage only in ad-hoc regression
+tests: no per-bucket report, no repeat state, and failures are invisible to
+the benchmark loop; (b) run a live model for these exact paths: adds provider
+cost and stochastic noise to behavior that deterministic kernel code already
+defines; (c) mark the fixture green by weakening assertions: would defeat the
+eval.
+
+**Evidence.** Audit and incident logs show repeated deterministic failures in
+autonomy opportunity selection, budget tripping, repair baseline-red handling,
+watcher ordering and memory supersession; the existing `eval:audit` snapshot
+contains 1092 warnings and only `benchmark/personal-agent` is a runnable
+owner-trust gate. External methodology research (Anthropic, OpenAI
+SWE-bench Verified, Google ADK, τ-bench, OSWorld) recommends executable,
+deterministic outcome checks first and repeated `pass^k` for consistency.
+
+**Reversal condition.** Revisit if these cases move into a single consolidated
+deterministic gate with equivalent metadata and guard coverage, or if real
+production modules can no longer be exercised in-process without external
+state.
+
+**Status (2026-12-27).** Implemented in `benchmark/incident-replay/`; after
+the memory inheritance fix the runner reports **6/6 pass, 0 guard breaches,
+exit 0** (initial run was 5/6 with the known memory-supersession gap).
+
+## 2026-12-27 — Desktop UI eval suite for confirmation, focus and poll budget
+
+**Decision.** Add `benchmark/desktop-ui/` as a product-level browser eval (not
+an agent output benchmark) for three incidents: WKWebView-safe in-page
+confirmation of unattended mode, workbench modal inert/focus/tab keyboard
+behavior, and hidden-window polling budget. The runner uses an isolated
+temporary home and loopback sidecar, records request/focus/console counts,
+reports explicit unavailable states instead of fake consistency for single
+runs, and is paired with a meta-test that proves an injected guard violation
+turns the check red.
+
+**Alternatives rejected.** (a) Extend `benchmark/ui/`, which measures generated
+web pages rather than Clone AI's own desktop surface; (b) rely only on static
+DOM string tests: they missed WKWebView's suppressed `window.confirm` and
+focus leaks; (c) make live model calls: irrelevant to deterministic browser
+behavior and costly.
+
+**Evidence.** The owner screenshot showed the unattended toggle doing nothing
+in WKWebView; the previous fix replaced native confirm with the in-page modal.
+The UI audit found the workbench dialog was outside the shared inert/Tab trap
+and hidden-window polling had no `document.hidden` guard while existing UI
+suites still passed 90/90.
+
+**Reversal condition.** Revisit if the desktop surface gains a stable
+Playwright/WebView integration harness that covers these paths faster, or if
+browser automation cannot run in the target environment; keep the deterministic
+meta-test as the fallback.
+
+**Status (2026-12-27).** Implemented in `benchmark/desktop-ui/`. The first
+Chrome 159 run reported **3/4 pass** and exposed a real
+`workbench-escape-releases-inert` defect: Escape did not call
+`closeWorkbench()`. The repair lane then produced commit `9930ce14`
+(`rsi/auto-fix-20261227T0159`); after integrating that patch the real-browser
+run reports **4/4 pass** in 18.7 s with 0 console errors. The previous
+`browser:e2e` 21/21 did not exercise this modal.
+
+## 2026-12-27 — Read-only online sampler over EvalTrajectory v1
+
+**Decision.** Add a pure, no-model/no-network online-sampling module that
+consumes `EvalTrajectoryV1` records, selects trajectories with a reproducible
+seeded hash and rate/limit bounds, and computes only rule-based observability
+metrics from fields actually present. Missing outcomes stay `unknown`, never
+`success`; exact and gateway usage remain separated by `costSource`; no
+automatic promotion, memory write or tool execution is allowed.
+
+**Alternatives rejected.** (a) Send production traffic to an external judge
+without a sampler or explicit budget: privacy, cost and contamination risk;
+(b) reuse model-generated summaries as ground truth: conflates evaluation with
+self-report; (c) require a new database schema: the existing read-only
+trajectory export is sufficient for a first sampling layer.
+
+**Evidence.** Architecture audit found four result shapes and ~215 benchmark
+result files, with cost attribution mixing exact and gateway-derived values.
+Large-company online-evaluation guidance (AWS AgentCore, Microsoft Foundry,
+Databricks) separates read-only production sampling from offline regression
+and uses the same schema for replay.
+
+**Reversal condition.** Revisit when a typed online event stream or central
+evaluation store makes this sampler redundant, or if deterministic hash
+sampling cannot preserve privacy and scenario stratification simultaneously.
+
+## 2026-12-27 — Cross-split contamination guard for eval assets
+
+**Decision.** Add a pure `split-hygiene` analyzer that flags exact or
+near-duplicate prompts and shared family/provenance identifiers appearing in
+different splits, and reports missing split metadata as unknown rather than
+clean. It does not modify manifests or replace the existing methodology audit;
+same-split duplicates stay under the existing duplicate rule.
+
+**Alternatives rejected.** (a) Keep only the overall duplicate check in
+`eval:audit`: it cannot distinguish development/rotating/holdout leakage;
+(b) silently rewrite or delete suspected cases: destroys provenance and can
+invalidate benchmark history; (c) add a heavyweight embedding index: 8-gram
+Jaccard is deterministic, local and already the repository convention.
+
+**Evidence.** The 2026-12-26 `eval:audit` snapshot reports 43 exact duplicate
+prompts and 64 near-duplicate pairs, while 22/24 datasets lack a fixed/rotating
+split; the methodology requires holdout isolation by scenario family and
+explicit contamination review.
+
+**Reversal condition.** Revisit if manifests converge on a schema with
+enforced split/family fields and the main audit can reject leakage directly,
+or if the 8-gram heuristic produces unacceptable false positives on labeled
+manifests.
+
+**Follow-up (2026-12-27).** Wired into `scripts/eval-audit.mjs` as opt-in
+`--split-hygiene`; default output/exit is unchanged, and the flag reports 484
+cases with 126 unknown-split warnings, 0 leakage errors, and exit 1 only on
+leak errors (or warnings with `--strict`). Still not part of the default gate.
+
+## 2026-12-26 — Single-repeat evals must not claim consistency
+
+**Decision.** Treat repeat consistency as unmeasurable unless every task has
+at least two independent repeats. `consistencyOf` and its report consumers must
+return `passAllRate: null` / `variance: null` (or an equivalent explicit
+`insufficientRepeats` state) when `repeat < 2`, rather than mathematically
+vacuous `1` and `0`; per-task descriptive rates may remain for a smoke run, but
+must not be labelled as stability/consistency. With at least two repeats, the
+existing pass^k and variance calculations stay unchanged.
+
+**Alternatives rejected.** (a) Keep repeat=1 output as `1`/`0`: looks like
+perfect consistency and misleads comparisons; (b) silently force repeat=2 in
+every runner: doubles live-eval cost without owner budgeting; (c) hide the
+fields entirely: callers cannot tell unmeasured from missing data; (d) leave
+the test to catch it: existing test explicitly encoded the vacuous behavior.
+
+**Evidence.** `benchmark/dimensions.mjs:33-42` computes `passAllRate=1` and
+`variance=0` for a single trial; domain runners (`benchmark/ui/run.mjs:23`,
+`benchmark/grounding/run.mjs:21`, `benchmark/persistence/run.mjs:22`) default to
+`repeat=1`. An old 6-case UI holdout result reported `6/6`, consistency `1`,
+variance `0` with a Wilson lower bound of only 0.61. The Eval-Auditor flagged
+this as a misleading eval anti-pattern.
+
+**Reversal condition.** Revisit if all runners enforce `repeat >= 2` for every
+claim-bearing run and render smoke runs in a separately schema-typed report.
+
+## 2026-12-26 — Read-only EvalTrajectory v1 projection as shared evaluation schema
+
+**Decision.** Add a versioned, read-only evaluation projection layer
+(`src/eval/trajectory.ts` + `src/eval/export-trajectories.ts`) that normalizes
+existing Journal events, `RunAuditRecord`, `MainAgentTurnAudit` and invocation
+refs into `EvalTrajectoryV1` JSON/JSONL. It does not add Journal event types
+or touch protected runtime/companion files; uncertain turn↔run links are
+marked `unlinked` with a reason, missing permissions/labels/usage remain
+omitted rather than inferred, exact usage and gateway estimates stay separate
+with a `costSource`, and exported payloads reuse existing redaction.
+
+**Alternatives rejected.** (a) Extend protected `src/core/contracts.ts` /
+`src/core/runtime.ts` with eval fields: blocked by protected-path and repair
+rules; (b) keep four separate benchmark result shapes and raw event parsers:
+schema drift, duplicated digest logic and inconsistent cost attribution;
+(c) build full LLM request/response cassette replay first: larger privacy,
+storage and determinism risk before a stable trajectory schema exists.
+
+**Evidence.** The architecture audit found four result shapes and ~215 files
+under `benchmark/results`; `RunAuditRecord` and `MainAgentTurnAudit` overlap
+without a common schema; Main Agent tool denials are not structured, memory
+push/read attribution is incomplete, and `usage` mixes exact and inferred
+cost fields. Existing `digestEvents`/projection helpers can be reused without
+changing the runtime.
+
+**Reversal condition.** Revisit if the canonical Journal gains typed
+trajectory/tool-decision fields upstream, or if the projection cannot prove
+turn/run attribution without time-window guessing; fall back to audit records
+or require explicit upstream linkage.
+
+## 2026-12-26 — Repair lane fast-fails on pre-existing suite failures
+
+**Decision.** When the post-fix suite gate fails, parse failing Node test
+locators (`path:line:column`) from suite output and re-run only those test files
+in a throwaway detached worktree at the pre-repair commit, with dependencies
+linked from the served checkout. If every post-fix failure locator also fails
+on that clean baseline, stop immediately with `failedGate: "baseline-red"`
+instead of spending retry attempts. If any failure is new, or the baseline run
+cannot prove every failure was pre-existing, keep the existing
+retry-with-feedback behavior. The baseline probe is lazy (only on a failing
+suite), never weakens the gate, never commits a repair, and never runs when the
+suite is green.
+
+**Alternatives rejected.** (a) Pre-run the full suite before phase 1: adds
+about 36 s to every successful repair even though the failure path is rare;
+(b) allow a non-zero suite when failures look unrelated by file name: can hide
+new failures inside the same test file and weakens the verifier; (c) cache
+baseline failures across runs: stale when `main` changes; (d) remove or skip
+known-flaky tests: masks real regressions and edits tests to make the gate
+green.
+
+**Evidence.** On 2026-12-26 the autonomy-toggle repair hit a pre-existing
+`test/memory-consistency.test.ts` failure (`meeting-moved: truth missing`,
+reproducible on clean main). After the first suite failure at 13:45:19 UTC, the
+lane retried twice and failed at 13:53:44 — **8m25s** and **67 additional model
+calls** (1,829,478 tokens, estimated **$0.1685**) for a baseline-red failure
+the patch could not fix. The same patch passed immediately after the unrelated
+baseline was repaired through a separate lane run.
+
+**Reversal condition.** Revisit if baseline probing becomes unreliable for the
+suite runner, if failures cannot be attributed to stable test locators, or if
+the extra detached worktree complicates cleanup; keep the failing suite a hard
+fail in every case.
+
+## 2026-12-26 — Workbench modal focus, tab keyboard and hidden-window polling
+
+**Decision.** Treat `workbench-modal` as a real modal in the shared inert/Tab
+trap (not just an `aria-modal` attribute): opening it makes `.app-shell` inert,
+Tab/Shift+Tab cycle inside the dialog, and closing restores return focus.
+Add ArrowLeft/ArrowRight/Home/End keyboard support for the workbench tabs
+(matching the existing `.workbench-dev-tabs` pattern, without touching that
+separate handler). Skip the 3-second autonomy status poll while
+`document.hidden` is true and refresh immediately when visibility returns.
+Keep the 3-second cadence and all API semantics when visible.
+
+**Alternatives rejected.** (a) Per-dialog ad-hoc focus handlers: duplicates
+focus restoration and nested-modal logic; (b) leave hidden-window polling:
+wastes loopback requests and DOM work while the app is in the background;
+(c) lengthen the visible polling interval: stale banner state during owner
+interaction; (d) remove the `aria-modal` declaration: breaks accessibility
+semantics without fixing focus leak.
+
+**Evidence.** Audit of `apps/desktop/ui/app.js` found `setModalInert` and the
+global Tab trap omit `workbench-modal`, `.workbench-tabs` has no keydown
+handler while `role="tab"` non-active tabs are `tabindex="-1"`, and the
+autonomy poll at `apps/desktop/ui/app.js:7704` lacks a `document.hidden` guard.
+Existing UI suites passed **90/90** while covering none of these behaviors.
+
+**Follow-up (2026-12-27).** The new real-browser `benchmark/desktop-ui/` runner
+found Escape did not close `workbench-modal`: the global handler only closed
+the right-side drawer via `state.workbenchOpen` and never called
+`closeWorkbench()`. The repair lane then produced commit `9930ce14`
+(`rsi/auto-fix-20261227T0159`), adding the modal Escape branch with a bilingual
+regression; after integration and real Chrome verification the benchmark is
+**4/4 pass** (modal closes, `.app-shell` loses inert and focus returns).
+
+**Reversal condition.** Revisit if consolidating the workbench into the shared
+modal manager breaks nested confirm/settings flows, or if pausing hidden
+polling misses a state transition that must be reflected before visibility
+resumes.
+
+## 2026-12-26 — Supersession-aware admission before the recency-sensitive score floor
+
+**Status (2026-12-27): implemented via recall-score inheritance.** The earlier
+repair-lane attempt failed (typecheck error then stalled retry touched
+protected `journal.ts`); the shipped fix lives in `MdMemoryStore.recall` and is
+recorded in the 2026-12-27 entry "Superseding memory inherits relevance before
+downstream score floors". `benchmark/incident-replay/` now reports
+`inc-memory-aged-cross-entry` PASS (`context=["new"]`, `push=["new"]`, 6/6).
+
+**Decision.** Keep `DEFAULT_MIN_SCORE=0.15` and the existing recency formula.
+Resolve supersession over active, non-secret candidates before applying the
+score floor. A dated, explicit newer replacement may inherit threshold
+eligibility from an older candidate it supersedes only when that older
+candidate itself clears the floor. Preserve the replacement's own score for
+ranking/display. Forward full memory metadata through every context-building
+production path (`run-query`, `memory-push`, and the shared alias).
+
+**Alternatives rejected.** (a) Apply supersedes before the floor without
+inheritance: removes the stale fact but also loses the current truth;
+(b) lower the global floor: admits weak matches and was already rejected for
+the fixed-clock repair; (c) tune the 90-day recency horizon: fixture-specific
+and does not fix missing metadata or higher lexical score on the stale fact;
+(d) remove recency or use `recordedAt`: breaks event-time semantics and
+long-memory knowledge-update ranking.
+
+**Evidence.** On 2026-12-26 without `nowMs`, the newer meeting fact
+(`2026-11-04T09:00:00Z`) scores 0.148623 (base 0.127653 + recency 0.020970),
+rounded to 0.149 below the 0.150 floor; the superseded old fact scores
+0.249763, rounded to 0.250. Because filtering precedes supersession, context
+contains old only. At the scenario's fixed time both pass, yet `run-query`
+returns only `id/summary/score`, so `applySupersedes` cannot see dates and
+selects old by score fallback; `pushRelevantMemories` removes old first and
+then drops new at the floor, returning `null`.
+
+**Reversal condition.** Revisit if a real labeled benchmark shows inherited
+admission introduces stale/irrelevant facts, or if recall exposes a separate
+time-independent relevance score so threshold eligibility no longer needs
+supersession anchoring.
+
+## 2026-12-26 — Unattended autonomy accepts safe local opportunity cards under budget
+
+**Decision.** When unattended autonomy is enabled and its rolling budget is
+strictly below the 80% warning threshold (not warning, not tripped), each
+controller tick may accept **at most one** eligible opportunity card through the
+existing `GET /api/opportunities` and `POST /api/opportunities/:id/accept`
+endpoints of the inner companion daemon. Eligible means: `status: "proposed"`,
+`requiredAuthority: "prepare_auto"`, `risk: "read_only"`, source not
+`failed_task`, and no external/irreversible action cue in the card title,
+`whyNow` or `proposedResult` (matching the deterministic planner's cue words).
+Each acceptance increments `actionsThisWindow` and a new `opportunitiesAuto`
+stat, appends a `recentActions` entry, persists the card id in
+`autoAcceptedOpportunityIds` (so it is never accepted twice even if the list
+still returns it), and records the returned run id in `autoApprovedRunIds` so
+turning unattended mode off or tripping the budget cancels that run. A new
+config toggle `autoAcceptOpportunities` defaults to `true` while the master
+`enabled` switch still defaults to `false`; it is accepted by `PATCH
+/api/autonomy` and shown in the settings panel.
+
+**Alternatives rejected.** (a) Have the controller create runs directly in the
+daemon process: it would require reaching into protected `src/core/runtime.ts`
+or reimplementing plan attachment, and an accepted card without a plan leaves a
+run stuck in `planning`; the existing HTTP endpoint already creates a queued
+run from a deterministic plan and resolves the card. (b) Also accept
+`owner_approval` or `reversible_write` cards: widens unattended authority past
+read-only local preparation. (c) Accept several cards per tick or retry on
+every 3-second tick: spend spike and duplicate-run risk. (d) Enable
+`autoRepairFailures` or add a new REST endpoint: token-heavy and unnecessary.
+
+**Evidence.** `AutonomyController.#runAutonomousActions` only auto-approves
+`reversible_write` waiting approvals, optionally accepts red-to-green reviews,
+and leaves `autoRepairFailures` empty; no path reads or accepts opportunity
+cards, so an enabled controller with a safe `prepare_auto` card makes zero
+accept POSTs (the new regression fails on that before the change). The existing
+accept endpoint builds a deterministic plan, resolves the card, and is already
+covered by `test/companion-coverage.test.ts`.
+
+**Reversal condition.** Reverse if auto-accepted opportunity runs repeatedly
+fail or burn budget past the next tick before the circuit breaker reacts
+(tighten the threshold or require explicit opt-in), if the accept endpoint stops
+attaching a plan or resolving the card (duplicate-work risk), or if the owner
+prefers choosing cards manually — then default `autoAcceptOpportunities` to
+false or remove the step.
+
+## 2026-12-26 — Fixed evaluation clock for memory-consistency scenarios
+
+**Decision.** Make the `memory-consistency` eval deterministic by giving each
+scenario an explicit evaluation time and passing it into recall scoring. Add an
+optional `nowMs` input to `MdMemoryStore.recall` (used only for the recency
+boost, defaulting to `Date.now()` for all production callers), add an optional
+`now` ISO timestamp to `ConsistencyScenario`, set each built-in scenario's
+evaluation time shortly after its newest memory, and pass that parsed time from
+`runConsistencySuite` into `recall`. Scenario memories, questions,
+`mustInclude`/`mustExclude`, the 0.15 context score floor and the production
+ranking formula stay unchanged.
+
+**Alternatives rejected.** (a) Lower `DEFAULT_MIN_SCORE` globally: hides a real
+threshold change behind a stale fixture and could admit unrelated memories;
+(b) rewrite scenario timestamps to today on every run: mutates exported
+scenario data, makes runs non-reproducible, and leaves ordering tied to wall
+clock; (c) only special-case `meeting-moved` dates: same date drift will recur
+for every other scenario; (d) remove recency from scoring: changes production
+ranking behavior beyond this test repair.
+
+**Evidence.** On clean `main` on 2026-12-26, `test/memory-consistency.test.ts`
+fails with `meeting-moved: truth missing`. The newer meeting memory
+(`2026-11-04T09:00:00Z`) scores **0.149** against a **0.15** floor because its
+recency boost decayed over 52 days; at the scenario's intended time it scores
+about **0.178**. `buildMemoryContextFromCandidates` therefore filters out the
+new truth and admits the superseded old meeting instead. The same date-dependent
+test also blocks `npm run repair` for unrelated fixes.
+
+**Reversal condition.** Revisit if recall stops using wall-clock recency, if
+the eval moves to a shared injectable clock across all benchmark suites, or if
+production callers begin supplying their own `nowMs` explicitly.
+
+## 2026-12-26 — Unattended toggle uses in-page confirmation compatible with WKWebView
+
+**Decision.** Replace the `window.confirm(...)` gate in the home unattended
+autonomy toggle with the app's existing DOM `confirmDialog(...)` modal before
+sending `PATCH /api/autonomy { enabled: true }`. The wording of the safety
+confirmation and the API/safety boundary stay unchanged; cancel sends no
+request. Keep browser-native `window.confirm` out of the desktop UI so macOS
+WKWebView cannot silently treat enabling as cancelled.
+
+**Alternatives rejected.** (a) Implement
+`runJavaScriptConfirmPanelWithMessage` in the Swift `WKUIDelegate`: repairs only
+the macOS shell, requires rebuilding the native app, and leaves browser/WebView
+behavior inconsistent; (b) remove the confirmation entirely: weakens the
+explicit safety gate for turning on unattended mode; (c) keep `window.confirm`
+and rely on browser dialogs: the macOS WebView declares `WKUIDelegate` but
+implements no confirm-panel callback, so clicking enable produces no dialog
+and no state change.
+
+**Evidence.** Owner screenshot shows the autonomy banner and GET status render
+correctly (`0 / 500万`, `$0.00 / $5.00`), while clicking "开启无人值守" leaves
+the pill at "已关闭（默认安全）" and the button unchanged. The only enable gate
+is `window.confirm(tAuto.enableConfirm)` at `apps/desktop/ui/app.js:7636`, while
+every other confirmation uses the in-page `confirmDialog` at
+`apps/desktop/ui/app.js:6800`; `apps/desktop/macos/main.swift` has no
+`runJavaScriptConfirmPanelWithMessage` implementation.
+
+**Reversal condition.** If every supported desktop surface later guarantees
+native JavaScript confirm dialogs and a regression test covers the real
+WKWebView path, this UI-only rule can be revisited; until then the in-page
+confirm modal remains required.
 
 ## 2026-12-26 — Local high-accuracy Whisper final pass for macOS dictation
 
