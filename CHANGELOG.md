@@ -6,6 +6,12 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-27 — 审计与评估界面：Agent 调用列表以请求为标题、待判定队列按钮不再换行 / Audit & eval screens: request-first invocation rows, one-row verdict buttons
+
+- **Agent 调用列表**：行标题改为请求摘要（原为重复的 `desktop · desktop`），调用者 / surface / 模型移到次级灰字；行内「删除」改为 hover/focus/选中时显示；批量删除改为弱危险样式；空详情面板居中虚线占位。
+- **待判定队列**：`.au-queue` 文本列 `flex:1; min-width:0`，`.au-actions` 不换行，合格 / 不合格 / 查看保持一行；恢复合格（绿）/ 不合格（红）的颜色层级（`#audit-root` 覆盖 `redesign.css` 的 `.au-btn`）；标题 2 行截断；标题带待判定数量。
+- **English**: Invocation rows now use the request summary as the title (caller/surface/model moved to a muted secondary line), per-row delete reveals on hover/focus/selection, bulk delete uses a subtle danger style, and the empty detail pane is centered; the pending-judgment queue keeps 合格 / 不合格 / 查看 on one row with restored green/red verdict colors, 2-line title clamp and a count in the heading.
+
 ### 2026-12-27 — 按人类习惯的 UI 刷新：侧栏只显示主题、对话界面做减法、Claude Code 式文件改动卡片 / Human-habits UI refresh: title-only sidebar, quieter conversation chrome, Claude Code-style file changes card
 
 - **侧栏只显示主题**：`sessionMarkup` 不再渲染预览第二行（移除 `.session-meta`），单行标题省略号截断；等待中任务的所属对话移入 `title`/`aria-label`；`renderSessions` 签名不再包含 preview；空状态新增「新请求 ⌘N」按钮；侧栏支持 ↑/↓/Home/End 键盘移动。
