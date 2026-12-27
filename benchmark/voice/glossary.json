@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "clone-ai-voice-glossary",
+  "version": "2026-12-28.voice.1",
+  "terms": [
+    "doc_translate",
+    "Clone AI",
+    "GitHub",
+    "MCP",
+    "DeepSeek",
+    "PDF",
+    "API",
+    "main",
+    "knowledge_base",
+    "workbuddy",
+    "Codex",
+    "Claude Code"
+  ],
+  "termSeparator": "、",
+  "promptTemplate": "以下是中文技术讨论，可能涉及这些术语：{terms}。",
+  "promptTemplateEn": "This is a technical discussion that may mention these terms: {terms}.",
+  "promptTemplateMixed": "以下是中英混合技术讨论，可能涉及这些术语：{terms}。"
+}

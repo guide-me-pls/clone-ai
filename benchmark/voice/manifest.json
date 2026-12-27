@@ -1,0 +1,335 @@
+{
+  "format": 1,
+  "name": "clone-ai-voice-input",
+  "version": "2026-12-28.voice.1",
+  "split": "development",
+  "source": "macOS dictation pipeline eval: SFSpeechRecognizer preview plus local MLX Whisper final pass; audio synthesized locally with say and afconvert",
+  "cases": [
+    {
+      "id": "zh-doc-translate-pdf",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "请用 doc_translate 处理这个 PDF，然后检查 knowledge_base 和 GitHub 上的 main 分支。",
+      "ref": "请用 doc_translate 处理这个 PDF，然后检查 knowledge_base 和 GitHub 上的 main 分支。",
+      "terms": [
+        "doc_translate",
+        "PDF",
+        "knowledge_base",
+        "GitHub",
+        "main"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "historical: local probe showed doc_translate -> DocTranslate and knowledge_base -> Knowledgebase",
+      "prompt": "请用 doc_translate 处理这个 PDF，然后检查 knowledge_base 和 GitHub 上的 main 分支。",
+      "expected": "请用 doc_translate 处理这个 PDF，然后检查 knowledge_base 和 GitHub 上的 main 分支。"
+    },
+    {
+      "id": "zh-clone-ai-mcp",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "把 Clone AI 的 MCP 配置更新一下，再用 DeepSeek 总结今天的改动。",
+      "ref": "把 Clone AI 的 MCP 配置更新一下，再用 DeepSeek 总结今天的改动。",
+      "terms": [
+        "Clone AI",
+        "MCP",
+        "DeepSeek"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "historical: local probe showed Clone AI -> CloneAI; self-designed MCP/DeepSeek coverage",
+      "prompt": "把 Clone AI 的 MCP 配置更新一下，再用 DeepSeek 总结今天的改动。",
+      "expected": "把 Clone AI 的 MCP 配置更新一下，再用 DeepSeek 总结今天的改动。"
+    },
+    {
+      "id": "zh-api-codex",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "让 Codex 检查 API 的返回格式，顺便把 workbuddy 的日志也看一下。",
+      "ref": "让 Codex 检查 API 的返回格式，顺便把 workbuddy 的日志也看一下。",
+      "terms": [
+        "Codex",
+        "API",
+        "workbuddy"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: agent and service names in Chinese dictation",
+      "prompt": "让 Codex 检查 API 的返回格式，顺便把 workbuddy 的日志也看一下。",
+      "expected": "让 Codex 检查 API 的返回格式，顺便把 workbuddy 的日志也看一下。"
+    },
+    {
+      "id": "zh-claude-code-main",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "用 Claude Code 在 main 分支上新建一个提交，不要动 knowledge_base。",
+      "ref": "用 Claude Code 在 main 分支上新建一个提交，不要动 knowledge_base。",
+      "terms": [
+        "Claude Code",
+        "main",
+        "knowledge_base"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: git workflow dictation with Claude Code",
+      "prompt": "用 Claude Code 在 main 分支上新建一个提交，不要动 knowledge_base。",
+      "expected": "用 Claude Code 在 main 分支上新建一个提交，不要动 knowledge_base。"
+    },
+    {
+      "id": "zh-short-github",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "帮我在 GitHub 上搜一下 Clone AI 的 issue。",
+      "ref": "帮我在 GitHub 上搜一下 Clone AI 的 issue。",
+      "terms": [
+        "GitHub",
+        "Clone AI"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "self-designed: short utterance with two technical terms",
+      "prompt": "帮我在 GitHub 上搜一下 Clone AI 的 issue。",
+      "expected": "帮我在 GitHub 上搜一下 Clone AI 的 issue。"
+    },
+    {
+      "id": "zh-daily-meeting",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "今天下午三点开会，记得把会议纪要发到群里。",
+      "ref": "今天下午三点开会，记得把会议纪要发到群里。",
+      "terms": [],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "daily: everyday Chinese dictation without technical terms",
+      "prompt": "今天下午三点开会，记得把会议纪要发到群里。",
+      "expected": "今天下午三点开会，记得把会议纪要发到群里。"
+    },
+    {
+      "id": "zh-pdf-api",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "请确认 PDF 文件已经上传，API 密钥不要写进代码里。",
+      "ref": "请确认 PDF 文件已经上传，API 密钥不要写进代码里。",
+      "terms": [
+        "PDF",
+        "API"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "self-designed: acronym case and Chinese punctuation normalization",
+      "prompt": "请确认 PDF 文件已经上传，API 密钥不要写进代码里。",
+      "expected": "请确认 PDF 文件已经上传，API 密钥不要写进代码里。"
+    },
+    {
+      "id": "zh-deepseek-mcp",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "DeepSeek 和 MCP 的关系是什么？用一句话解释。",
+      "ref": "DeepSeek 和 MCP 的关系是什么？用一句话解释。",
+      "terms": [
+        "DeepSeek",
+        "MCP"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: question form with model and protocol names",
+      "prompt": "DeepSeek 和 MCP 的关系是什么？用一句话解释。",
+      "expected": "DeepSeek 和 MCP 的关系是什么？用一句话解释。"
+    },
+    {
+      "id": "zh-workbuddy-doc",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "workbuddy 生成的 doc_translate 报告需要再校对一遍。",
+      "ref": "workbuddy 生成的 doc_translate 报告需要再校对一遍。",
+      "terms": [
+        "workbuddy",
+        "doc_translate"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: product tool names inside a Chinese sentence",
+      "prompt": "workbuddy 生成的 doc_translate 报告需要再校对一遍。",
+      "expected": "workbuddy 生成的 doc_translate 报告需要再校对一遍。"
+    },
+    {
+      "id": "zh-codex-claude",
+      "locale": "zh-CN",
+      "voice": "Tingting",
+      "text": "比较一下 Codex 和 Claude Code 在 main 分支上的表现。",
+      "ref": "比较一下 Codex 和 Claude Code 在 main 分支上的表现。",
+      "terms": [
+        "Codex",
+        "Claude Code",
+        "main"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: two agent names plus branch term",
+      "prompt": "比较一下 Codex 和 Claude Code 在 main 分支上的表现。",
+      "expected": "比较一下 Codex 和 Claude Code 在 main 分支上的表现。"
+    },
+    {
+      "id": "en-clone-ai-github",
+      "locale": "en-US",
+      "voice": "Samantha",
+      "text": "Open Clone AI and check the latest GitHub issue on main.",
+      "ref": "Open Clone AI and check the latest GitHub issue on main.",
+      "terms": [
+        "Clone AI",
+        "GitHub",
+        "main"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "historical: local probe showed Clone AI -> CloneAI in English dictation",
+      "prompt": "Open Clone AI and check the latest GitHub issue on main.",
+      "expected": "Open Clone AI and check the latest GitHub issue on main."
+    },
+    {
+      "id": "en-mcp-api",
+      "locale": "en-US",
+      "voice": "Samantha",
+      "text": "Update the MCP server so the API returns JSON errors.",
+      "ref": "Update the MCP server so the API returns JSON errors.",
+      "terms": [
+        "MCP",
+        "API"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: acronym case sensitivity in English",
+      "prompt": "Update the MCP server so the API returns JSON errors.",
+      "expected": "Update the MCP server so the API returns JSON errors."
+    },
+    {
+      "id": "en-deepseek-pdf",
+      "locale": "en-US",
+      "voice": "Samantha",
+      "text": "Ask DeepSeek to summarize the PDF in knowledge_base.",
+      "ref": "Ask DeepSeek to summarize the PDF in knowledge_base.",
+      "terms": [
+        "DeepSeek",
+        "PDF",
+        "knowledge_base"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "self-designed: model name, acronym and underscored identifier",
+      "prompt": "Ask DeepSeek to summarize the PDF in knowledge_base.",
+      "expected": "Ask DeepSeek to summarize the PDF in knowledge_base."
+    },
+    {
+      "id": "en-codex-doc",
+      "locale": "en-US",
+      "voice": "Samantha",
+      "text": "Tell Codex to run doc_translate on the workbuddy export.",
+      "ref": "Tell Codex to run doc_translate on the workbuddy export.",
+      "terms": [
+        "Codex",
+        "doc_translate",
+        "workbuddy"
+      ],
+      "bucket": "positive",
+      "difficulty": "L3",
+      "provenance": "self-designed: three uncommon identifiers in one sentence",
+      "prompt": "Tell Codex to run doc_translate on the workbuddy export.",
+      "expected": "Tell Codex to run doc_translate on the workbuddy export."
+    },
+    {
+      "id": "en-daily-reminder",
+      "locale": "en-US",
+      "voice": "Samantha",
+      "text": "Remind me to send the meeting notes before five today.",
+      "ref": "Remind me to send the meeting notes before five today.",
+      "terms": [],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "daily: everyday English dictation without technical terms",
+      "prompt": "Remind me to send the meeting notes before five today.",
+      "expected": "Remind me to send the meeting notes before five today."
+    },
+    {
+      "id": "mixed-clone-ai-github",
+      "locale": "mixed",
+      "voice": "Tingting",
+      "text": "帮我 review 一下 Clone AI 在 GitHub 上的 main 分支。",
+      "ref": "帮我 review 一下 Clone AI 在 GitHub 上的 main 分支。",
+      "terms": [
+        "Clone AI",
+        "GitHub",
+        "main"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "self-designed: Chinese sentence with English technical terms",
+      "prompt": "帮我 review 一下 Clone AI 在 GitHub 上的 main 分支。",
+      "expected": "帮我 review 一下 Clone AI 在 GitHub 上的 main 分支。"
+    },
+    {
+      "id": "mixed-mcp-api",
+      "locale": "mixed",
+      "voice": "Tingting",
+      "text": "这个 MCP 服务的 API 需要加一个 timeout 参数。",
+      "ref": "这个 MCP 服务的 API 需要加一个 timeout 参数。",
+      "terms": [
+        "MCP",
+        "API"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "self-designed: mixed technical sentence with acronyms",
+      "prompt": "这个 MCP 服务的 API 需要加一个 timeout 参数。",
+      "expected": "这个 MCP 服务的 API 需要加一个 timeout 参数。"
+    },
+    {
+      "id": "mixed-doc-translate-pdf",
+      "locale": "mixed",
+      "voice": "Tingting",
+      "text": "用 doc_translate 把这个 PDF 转成 markdown。",
+      "ref": "用 doc_translate 把这个 PDF 转成 markdown。",
+      "terms": [
+        "doc_translate",
+        "PDF"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "historical: doc_translate identifier inside Chinese dictation",
+      "prompt": "用 doc_translate 把这个 PDF 转成 markdown。",
+      "expected": "用 doc_translate 把这个 PDF 转成 markdown。"
+    },
+    {
+      "id": "mixed-deepseek-codex",
+      "locale": "mixed",
+      "voice": "Tingting",
+      "text": "让 DeepSeek 和 Codex 一起看看 knowledge_base 的更新。",
+      "ref": "让 DeepSeek 和 Codex 一起看看 knowledge_base 的更新。",
+      "terms": [
+        "DeepSeek",
+        "Codex",
+        "knowledge_base"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "self-designed: two model names plus underscored identifier",
+      "prompt": "让 DeepSeek 和 Codex 一起看看 knowledge_base 的更新。",
+      "expected": "让 DeepSeek 和 Codex 一起看看 knowledge_base 的更新。"
+    },
+    {
+      "id": "mixed-claude-workbuddy",
+      "locale": "mixed",
+      "voice": "Tingting",
+      "text": "Claude Code 能不能直接调用 workbuddy 的接口？",
+      "ref": "Claude Code 能不能直接调用 workbuddy 的接口？",
+      "terms": [
+        "Claude Code",
+        "workbuddy"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "self-designed: agent and tool names in a Chinese question",
+      "prompt": "Claude Code 能不能直接调用 workbuddy 的接口？",
+      "expected": "Claude Code 能不能直接调用 workbuddy 的接口？"
+    }
+  ]
+}
