@@ -1,0 +1,410 @@
+{
+  "format": 1,
+  "name": "clone-ai-voice-refine",
+  "version": "2026-12-28.voice.refine.1",
+  "split": "dev",
+  "source": "owner voice dictation complaints + synthetic homophone/filler pairs",
+  "cases": [
+    {
+      "id": "zh-filler-leading",
+      "locale": "zh-CN",
+      "raw": "嗯嗯，那个那个，帮我把这个文件打开",
+      "prompt": "嗯嗯，那个那个，帮我把这个文件打开",
+      "expected": "帮我把这个文件打开",
+      "mustContain": [
+        "帮我把这个文件打开"
+      ],
+      "mustNotContain": [
+        "嗯",
+        "那个那个"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "owner report: filler words survive dictation"
+    },
+    {
+      "id": "zh-greeting-repeat",
+      "locale": "zh-CN",
+      "raw": "你好你好，请帮我看一下这个报错",
+      "prompt": "你好你好，请帮我看一下这个报错",
+      "expected": "你好，请帮我看一下这个报错",
+      "mustContain": [
+        "你好",
+        "请帮我看一下这个报错"
+      ],
+      "mustNotContain": [
+        "你好你好"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "owner report: repeated greeting should collapse to one"
+    },
+    {
+      "id": "zh-homophone-fix",
+      "locale": "zh-CN",
+      "raw": "请你幸福一下这个登录页面的 bug",
+      "prompt": "请你幸福一下这个登录页面的 bug",
+      "expected": "请你修复一下这个登录页面的 bug",
+      "mustContain": [
+        "修复",
+        "登录页面的",
+        "bug"
+      ],
+      "mustNotContain": [
+        "幸福"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "owner report: 幸福 is an ASR homophone for 修复"
+    },
+    {
+      "id": "zh-homophone-fix-doc",
+      "locale": "zh-CN",
+      "raw": "呃，请你幸福一下 doc_translate 的单元测试",
+      "prompt": "呃，请你幸福一下 doc_translate 的单元测试",
+      "expected": "请你修复一下 doc_translate 的单元测试",
+      "mustContain": [
+        "修复",
+        "doc_translate",
+        "单元测试"
+      ],
+      "mustNotContain": [
+        "幸福",
+        "呃"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "owner report combined with glossary term"
+    },
+    {
+      "id": "zh-filler-mid",
+      "locale": "zh-CN",
+      "raw": "帮我那个就是看一下这个日志",
+      "prompt": "帮我那个就是看一下这个日志",
+      "expected": "帮我看一下这个日志",
+      "mustContain": [
+        "帮我看一下这个日志"
+      ],
+      "mustNotContain": [
+        "那个",
+        "就是"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "filler words between verb and object"
+    },
+    {
+      "id": "zh-repeat-word",
+      "locale": "zh-CN",
+      "raw": "我我我觉得这个方案可以",
+      "prompt": "我我我觉得这个方案可以",
+      "expected": "我觉得这个方案可以",
+      "mustContain": [
+        "我觉得这个方案可以"
+      ],
+      "mustNotContain": [
+        "我我我"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "stuttered first word"
+    },
+    {
+      "id": "zh-technical-unchanged",
+      "locale": "zh-CN",
+      "raw": "把 doc_translate 和 knowledge_base 的测试跑一遍",
+      "prompt": "把 doc_translate 和 knowledge_base 的测试跑一遍",
+      "expected": "把 doc_translate 和 knowledge_base 的测试跑一遍",
+      "mustContain": [
+        "doc_translate",
+        "knowledge_base"
+      ],
+      "mustNotContain": [
+        "doc translate",
+        "knowledge base"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "technical terms must stay verbatim"
+    },
+    {
+      "id": "zh-product-names",
+      "locale": "zh-CN",
+      "raw": "用 DeepSeek 的模型检查 Clone AI 的 GitHub 仓库",
+      "prompt": "用 DeepSeek 的模型检查 Clone AI 的 GitHub 仓库",
+      "expected": "用 DeepSeek 的模型检查 Clone AI 的 GitHub 仓库",
+      "mustContain": [
+        "DeepSeek",
+        "Clone AI",
+        "GitHub"
+      ],
+      "mustNotContain": [
+        "deepseek",
+        "clone ai",
+        "github"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "product names keep canonical casing"
+    },
+    {
+      "id": "zh-clean-noop",
+      "locale": "zh-CN",
+      "raw": "今天下午三点提醒我开会",
+      "prompt": "今天下午三点提醒我开会",
+      "expected": "今天下午三点提醒我开会",
+      "mustContain": [
+        "今天下午三点提醒我开会"
+      ],
+      "mustNotContain": [],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "clean sentence must stay unchanged"
+    },
+    {
+      "id": "zh-path-numbers",
+      "locale": "zh-CN",
+      "raw": "把 /Users/qihoo/work 下面 2026 年 12 月的日志找出来",
+      "prompt": "把 /Users/qihoo/work 下面 2026 年 12 月的日志找出来",
+      "expected": "把 /Users/qihoo/work 下面 2026 年 12 月的日志找出来",
+      "mustContain": [
+        "/Users/qihoo/work",
+        "2026",
+        "12"
+      ],
+      "mustNotContain": [],
+      "bucket": "boundary",
+      "difficulty": "L2",
+      "provenance": "path and numbers must survive"
+    },
+    {
+      "id": "zh-filler-tail",
+      "locale": "zh-CN",
+      "raw": "帮我查一下这个报错是怎么回事啊，嗯",
+      "prompt": "帮我查一下这个报错是怎么回事啊，嗯",
+      "expected": "帮我查一下这个报错是怎么回事",
+      "mustContain": [
+        "帮我查一下这个报错是怎么回事"
+      ],
+      "mustNotContain": [
+        "嗯"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "trailing filler"
+    },
+    {
+      "id": "zh-homophone-deploy",
+      "locale": "zh-CN",
+      "raw": "把这个服务部属到测试环境",
+      "prompt": "把这个服务部属到测试环境",
+      "expected": "把这个服务部署到测试环境",
+      "mustContain": [
+        "部署"
+      ],
+      "mustNotContain": [
+        "部属"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "部属 is an ASR homophone for 部署"
+    },
+    {
+      "id": "zh-homophone-check",
+      "locale": "zh-CN",
+      "raw": "帮我见查一下这个配置",
+      "prompt": "帮我见查一下这个配置",
+      "expected": "帮我检查一下这个配置",
+      "mustContain": [
+        "检查"
+      ],
+      "mustNotContain": [
+        "见查"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "见查 is an ASR homophone for 检查"
+    },
+    {
+      "id": "zh-filler-and-homophone",
+      "locale": "zh-CN",
+      "raw": "你好你好，那个，请你幸福一下这个部属脚本",
+      "prompt": "你好你好，那个，请你幸福一下这个部属脚本",
+      "expected": "你好，请你修复一下这个部署脚本",
+      "mustContain": [
+        "你好",
+        "修复",
+        "部署脚本"
+      ],
+      "mustNotContain": [
+        "你好你好",
+        "幸福",
+        "部属"
+      ],
+      "bucket": "positive",
+      "difficulty": "L3",
+      "provenance": "combined filler, repetition and two homophones"
+    },
+    {
+      "id": "zh-mixed-code-switch",
+      "locale": "zh-CN",
+      "raw": "帮我 review 一下这个 PR，然后跑一下 pytest",
+      "prompt": "帮我 review 一下这个 PR，然后跑一下 pytest",
+      "expected": "帮我 review 一下这个 PR，然后跑一下 pytest",
+      "mustContain": [
+        "review",
+        "PR",
+        "pytest"
+      ],
+      "mustNotContain": [],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "code-switched terms must survive"
+    },
+    {
+      "id": "zh-mixed-filler",
+      "locale": "zh-CN",
+      "raw": "那个，帮我 update 一下这个 README 文件",
+      "prompt": "那个，帮我 update 一下这个 README 文件",
+      "expected": "帮我 update 一下这个 README 文件",
+      "mustContain": [
+        "update",
+        "README"
+      ],
+      "mustNotContain": [
+        "那个"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "filler before code-switched verb"
+    },
+    {
+      "id": "en-filler",
+      "locale": "en-US",
+      "raw": "um, can you check the build log for me",
+      "prompt": "um, can you check the build log for me",
+      "expected": "can you check the build log for me",
+      "mustContain": [
+        "check the build log for me"
+      ],
+      "mustNotContain": [
+        "um"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "English filler"
+    },
+    {
+      "id": "en-repeat",
+      "locale": "en-US",
+      "raw": "please please run the tests again",
+      "prompt": "please please run the tests again",
+      "expected": "please run the tests again",
+      "mustContain": [
+        "run the tests again"
+      ],
+      "mustNotContain": [
+        "please please"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "English repeated word"
+    },
+    {
+      "id": "en-technical-unchanged",
+      "locale": "en-US",
+      "raw": "open the doc_translate repository and run pytest",
+      "prompt": "open the doc_translate repository and run pytest",
+      "expected": "open the doc_translate repository and run pytest",
+      "mustContain": [
+        "doc_translate",
+        "pytest"
+      ],
+      "mustNotContain": [
+        "doc translate"
+      ],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "English technical terms"
+    },
+    {
+      "id": "zh-filler-only-prefix",
+      "locale": "zh-CN",
+      "raw": "啊，嗯，就是，这个，帮我修复一下",
+      "prompt": "啊，嗯，就是，这个，帮我修复一下",
+      "expected": "帮我修复一下",
+      "mustContain": [
+        "帮我修复一下"
+      ],
+      "mustNotContain": [
+        "啊",
+        "嗯",
+        "就是"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "several fillers before the request"
+    },
+    {
+      "id": "zh-keep-meaning",
+      "locale": "zh-CN",
+      "raw": "把刚才那个结果发给我",
+      "prompt": "把刚才那个结果发给我",
+      "expected": "把刚才那个结果发给我",
+      "mustContain": [
+        "刚才那个结果发给我"
+      ],
+      "mustNotContain": [
+        "刚才结果发给我"
+      ],
+      "bucket": "boundary",
+      "difficulty": "L3",
+      "provenance": "那个 is meaningful here and must not be deleted"
+    },
+    {
+      "id": "zh-keep-reduplication",
+      "locale": "zh-CN",
+      "raw": "这个方案我再研究研究",
+      "prompt": "这个方案我再研究研究",
+      "expected": "这个方案我再研究研究",
+      "mustContain": [
+        "研究研究"
+      ],
+      "mustNotContain": [],
+      "bucket": "boundary",
+      "difficulty": "L3",
+      "provenance": "legitimate reduplication must stay"
+    },
+    {
+      "id": "zh-homophone-account",
+      "locale": "zh-CN",
+      "raw": "帮我登录一下我的账号",
+      "prompt": "帮我登录一下我的账号",
+      "expected": "帮我登录一下我的账号",
+      "mustContain": [
+        "登录",
+        "账号"
+      ],
+      "mustNotContain": [
+        "登陆"
+      ],
+      "bucket": "positive",
+      "difficulty": "L1",
+      "provenance": "correct words must stay"
+    },
+    {
+      "id": "zh-noop-long",
+      "locale": "zh-CN",
+      "raw": "把今天会议里提到的三个待办整理成清单发给我",
+      "prompt": "把今天会议里提到的三个待办整理成清单发给我",
+      "expected": "把今天会议里提到的三个待办整理成清单发给我",
+      "mustContain": [
+        "三个待办整理成清单"
+      ],
+      "mustNotContain": [],
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "long clean sentence"
+    }
+  ]
+}

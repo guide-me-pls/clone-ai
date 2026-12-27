@@ -118,3 +118,54 @@ auditable when the worker change lands.
 `src/desktop/voice-whisper-worker.py` 会忽略未知字段，因此在 worker 接受
 `initial_prompt` 之前，prompt 变体的行为与 baseline 完全一致。runner 会在结果中
 记录 `config.initialPromptByLocale`，便于 worker 改动落地后审计。
+
+## Model cleanup pass / 模型校对
+
+After the local Whisper final pass, the native transcriber posts the final
+transcript to `POST /api/voice/refine` on the local companion server
+(`src/desktop/voice-refine.ts`). The server asks the configured Main Agent
+endpoint (`reasoning_effort: low`, 6 s timeout) to remove fillers/repetitions
+and fix obvious homophone errors while keeping technical terms verbatim, and
+appends every request to `<clone home>/voice/transcripts.jsonl` (raw, live
+preview, refined text, model, ms, fallback reason). Any failure falls back to
+the raw transcript.
+
+本地 Whisper 终稿之后，原生转写器把终稿 POST 到本地 Companion Server 的
+`POST /api/voice/refine`（`src/desktop/voice-refine.ts`）。服务端向已配置的主 Agent
+端点请求校对（`reasoning_effort: low`、6 秒超时）：删除口癖与重复、修正明显的同音字错误，
+技术术语原样保留；每次请求追加到 `<clone home>/voice/transcripts.jsonl`（原始、实时预览、
+校对文本、模型、耗时、兜底原因）。任何失败都回退到原始转写。
+
+- `refine-manifest.json` — 24 curated raw→clean cases (fillers, repetitions, homophones such as `幸福`→`修复`, technical terms that must stay verbatim, no-op clean sentences). Each case carries `raw`, `prompt` (= raw), `expected`, `mustContain`, `mustNotContain`, `bucket`, `difficulty`, `provenance`.
+- `refine-eval.mjs` — runs `refineVoiceTranscript` on the manifest, scores the raw transcript as the baseline with the same rules, and writes `benchmark/results/voice-refine.json` (pass/fail, fixed/broken counts, exact matches, latency p50/p95, tokens).
+- `export-trace.mjs` — turns failed cases into `FailedTrace` JSON files under `<clone home>/failed-traces/` (naming `src/desktop/voice-refine.ts` and `test/voice-refine.test.ts` in `failure.reason`), so `npm run repair` can consume them.
+- `npm run voice:log -- [--limit N] [--json]` — prints the local recording log (`<clone home>/voice/transcripts.jsonl`); no provider call.
+
+```bash
+# Refinement eval against the configured endpoint (persisted config or env)
+node --experimental-strip-types benchmark/voice/refine-eval.mjs \
+  --out benchmark/results/voice-refine.json
+
+# Compare another model for one run
+node --experimental-strip-types benchmark/voice/refine-eval.mjs \
+  --model my-provider/moonshotai/kimi-k3.2-flash \
+  --out benchmark/results/voice-refine-kimi.json
+
+# Feed failed cases into the gated repair lane
+node --experimental-strip-types benchmark/voice/export-trace.mjs \
+  --result benchmark/results/voice-refine.json
+npm run repair -- --max-traces 5
+
+# Print the recording log
+npm run voice:log -- --limit 10
+```
+
+Self-RSI loop / 自我 RSI 回路: `refine-eval.mjs` measures the cleanup pass on
+the manifest → `export-trace.mjs` writes a FailedTrace for each failed case →
+`npm run repair` (gated repair lane) writes a regression test and fixes
+`src/desktop/voice-refine.ts` in an isolated worktree → the eval is re-run to
+confirm the case is fixed and no clean case broke.
+
+`refine-eval.mjs` 在清单上测量校对 → `export-trace.mjs` 为每个失败用例写 FailedTrace →
+`npm run repair`（带闸门修复通道）在隔离 worktree 中补回归测试并修 `src/desktop/voice-refine.ts`
+→ 重跑评测确认该用例修好且没有破坏原本通过的用例。
