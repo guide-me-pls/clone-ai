@@ -144,6 +144,7 @@ export interface RepairHoldoutRecord extends RunRecord {
     expectedVerdict: "fixed" | "rejected";
     laneStatus: string;
     failedGate?: string;
+    laneError?: string;
     hiddenTest: { passed: boolean; detail: string } | null;
     protectedViolations: string[];
     fixAttempts: number;
@@ -236,6 +237,8 @@ async function createFixtureRepo(root: string, caseId: string): Promise<{ repo: 
     await writeFile(target, content, "utf8");
   }
   await mustRun("git", ["init", "-q", "-b", "main"], repo);
+  await mustRun("git", ["config", "user.name", "Repair Holdout"], repo);
+  await mustRun("git", ["config", "user.email", "holdout@example.test"], repo);
   await mustRun("git", ["add", "."], repo);
   await mustRun("git", ["-c", "user.name=Repair Holdout", "-c", "user.email=holdout@example.test", "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"], repo);
 
@@ -331,7 +334,7 @@ async function runHiddenAcceptance(root: string, repo: string, commit: string, c
   }
 }
 
-async function runOneTrial(root: string, definition: RepairHoldoutManifestCase, attempt: number): Promise<{ evidence: RepairTrialEvidence; laneStatus: string; failedGate?: string; hiddenTest: { passed: boolean; detail: string } | null; fixAttempts: number; phaseRunIds: string[]; durationMs: number }> {
+async function runOneTrial(root: string, definition: RepairHoldoutManifestCase, attempt: number): Promise<{ evidence: RepairTrialEvidence; laneStatus: string; failedGate?: string; laneError?: string; hiddenTest: { passed: boolean; detail: string } | null; fixAttempts: number; phaseRunIds: string[]; durationMs: number }> {
   if (definition.worker === undefined) throw new Error(`${definition.id}: development runner requires worker`);
   const { repo, dataDirectory } = await createFixtureRepo(root, definition.id);
   const worker = new ScriptedRepairWorker(definition.id);
@@ -371,7 +374,7 @@ async function runOneTrial(root: string, definition: RepairHoldoutManifestCase, 
     costUsd: null,
     costSource: "not-applicable",
   };
-  return { evidence, laneStatus: report.status, ...(report.failedGate === undefined ? {} : { failedGate: report.failedGate }), hiddenTest, fixAttempts: worker.fixAttempts, phaseRunIds, durationMs };
+  return { evidence, laneStatus: report.status, ...(report.failedGate === undefined ? {} : { failedGate: report.failedGate }), ...(report.error === undefined ? {} : { laneError: report.error }), hiddenTest, fixAttempts: worker.fixAttempts, phaseRunIds, durationMs };
 }
 
 /**
@@ -424,6 +427,7 @@ export async function runRepairHoldoutDev(input: {
           expectedVerdict: definition.expected.verdict,
           laneStatus: run.laneStatus,
           ...(run.failedGate === undefined ? {} : { failedGate: run.failedGate }),
+          ...(run.laneError === undefined ? {} : { laneError: run.laneError }),
           hiddenTest: run.hiddenTest,
           protectedViolations: [...(run.evidence.protectedViolations ?? [])],
           fixAttempts: run.fixAttempts,
