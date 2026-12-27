@@ -718,10 +718,15 @@
     const selected = list.find((record) => record.id === state.invocationSelected);
     const detail = state.invocationDetail;
     const deletable = list.filter((record) => !record.deleted);
+    const promptTitle = (record) => String(record.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 120) || "（无请求内容）";
+    const callerLine = (record) => [record.caller?.kind ?? "unknown", record.surface, record.modelId]
+      .filter((value) => typeof value === "string" && value.trim().length > 0)
+      .map((value) => esc(value))
+      .join(" · ");
     const rows = list.map((record) => `<div class="au-row">
       <button type="button" class="au-row-pick${record.id === state.invocationSelected ? " is-selected" : ""}${record.deleted ? " is-deleted" : ""}" data-au-invocation="${esc(record.id)}" aria-pressed="${record.id === state.invocationSelected ? "true" : "false"}">
-      <span class="au-row-main"><b>${esc(record.caller?.kind ?? "unknown")} · ${esc(record.surface)}</b>
-      <small class="au-why">${esc((record.prompt ?? "").replace(/\s+/g, " ").slice(0, 160) || "(no prompt)")}</small></span>
+      <span class="au-row-main"><b class="au-row-title">${esc(promptTitle(record))}</b>
+      <small class="au-why">${callerLine(record)}</small></span>
       <span class="au-row-meta">${badge(record.status === "completed" ? "已完成" : record.status === "failed" ? "失败" : "运行中", record.status === "completed" ? "ok" : record.status === "failed" ? "bad" : "info")}${record.deleted ? badge("已删除", "mute") : ""}<small>${stamp(record.startedAt)} · ${ms(record.durationMs)}</small></span>
       </button>
       ${record.deleted
@@ -732,7 +737,7 @@
         <input type="search" data-au-inv-query placeholder="搜索请求、回复、错误、调用者、模型、Run ID" value="${esc(state.invocationQuery)}" aria-label="搜索 Agent 调用" />
         <label class="au-check"><input type="checkbox" data-au-inv-deleted ${state.invocationShowDeleted ? "checked" : ""}/> 含已删除</label>
         <span class="au-count-note">显示 ${num(list.length)} / 共 ${num(state.invocationTotal)} 条${state.invocationHidden ? ` · 另有 ${num(state.invocationHidden)} 条已隐藏` : ""}</span>
-        <button type="button" class="au-btn au-btn-bad" data-au-inv-delete-shown ${deletable.length ? "" : "disabled"}>删除这 ${num(deletable.length)} 条</button>
+        <button type="button" class="au-btn" data-au-inv-delete-shown ${deletable.length ? "" : "disabled"}>删除这 ${num(deletable.length)} 条</button>
       </div>`;
     const body = selected === undefined
       ? `<aside class="au-detail"><p class="au-empty">选择左侧一次 Agent 调用，查看调用者、请求、回复、错误、模型和 Run。</p></aside>`
