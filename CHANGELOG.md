@@ -6,6 +6,17 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-26 — 评测方法升级：可靠性统计/功效、环境包络、留出与污染门禁、判官偏差探测、失败→回归收件 / Eval methodology upgrade: reliability & power, environment envelope, holdout & contamination gates, judge bias probes, failure-to-regression intake
+
+- **可靠性统计 + 功效门禁**：`benchmark/stats.ts` 新增 `summarizeReliability`（pass@1 / pass@k / pass^k / variance / Wilson CI / MDE，复用 `src/eval/significance.ts`）；`benchmark/compare.ts` 新增 `--require-power` 与 `UnderpoweredComparisonError`，欠功效的对比会被拒绝；`benchmark/main-agent.ts`、`benchmark/owner/run.ts`、`benchmark/coding/run.ts` 的 run record 写入 reliability 与 environment。
+- **环境包络**：新增 `benchmark/environment-envelope.ts`（OS/arch/CPU/RAM、Node 版本、模型/endpoint/effort/temperature/seed、超时与 token 上限、代理模式、harness git commit）；`benchmark/run-record.ts` 增加可选 `environment`/`reliability` 字段与不匹配原因；旧记录仍可解析。
+- **留出/污染审计**：`src/eval/methodology.ts` 与 `scripts/eval-audit.mjs` 现在发现 TS/MJS 套件（personal-agent、owner、computer-use-long、skydive、document-parsing、memory QA 等），审计从 28 文件 / 25 数据集 / 481 用例扩到 38 / 35 / 827（0 errors）；新增 holdout proof 校验（datasetSha256、sealedAt、selectionCutoff、exposure 等）与固定污染语料 + 8-gram Jaccard + benchmark 名称黑名单。
+- **判官偏差探测**：`benchmark/grader-calibration.ts` 新增 `--probe-bias` 与 `--fixture-judge clean|position-biased|length-biased|format-biased`，用确定性夹具探测 A/B 位置、长度、格式偏差；原有校准退出码不变。
+- **失败→回归收件**：新增 `scripts/eval-failure-intake.mjs`（record / --check / --list）与 `benchmark/failure-regressions.json`（7 条：6 条已链接、1 条 open），把 attempt-6 的失败 ID 链到 `test/verification-*.test.ts` 或 gate cassette。
+- **doc_translate 检查点评测 Phase 0**：新增 `benchmark/doctranslate/`（README、10 个检查点的 `manifest.json`、`checkers/README.md`、`qualify.mjs`），`qualify` 校验 10 tasks / 14 AC ids / 10 个 prompt 哈希通过。
+- **doc_translate 检查点检查器（Phase 1）**：`benchmark/doctranslate/check.mjs` + `checkers/*.mjs` + `checkers/py/test_*.py` 实现 10 个确定性检查器；在干净基线 `7c5f062` 上 10/10 FAIL、参考 `62a8f6b` 上 10/10 PASS（约 49 秒跑完 10 个检查点）。
+- **English**: Reliability summaries and power refusal (`summarizeReliability`, `--require-power`, `UnderpoweredComparisonError`) plus an environment envelope (`benchmark/environment-envelope.ts`) in run records for main-agent/owner/coding; eval audit now discovers TS/MJS suites (38 files / 35 datasets / 827 cases, 0 errors), validates holdout proofs and checks a pinned contamination corpus; judge calibration gains `--probe-bias` and `--fixture-judge`; failure-to-regression intake (`scripts/eval-failure-intake.mjs`, `benchmark/failure-regressions.json`, 7 entries / 6 linked / 1 open); doc_translate checkpoint eval phase 0 (`benchmark/doctranslate/`, 10 checkpoints, `qualify.mjs`) and phase 1 deterministic checkers (`check.mjs`, 10/10 FAIL on baseline `7c5f062`, 10/10 PASS on reference `62a8f6b`).
+
 ### 2026-12-26 — 长任务记分卡（Journal + 任务书） / Long-task scorecard (journal + task spec)
 
 - **长任务记分卡**：新增 `benchmark/real-coding/score-replay.mjs`（确定性、零模型），从 Clone AI SQLite Journal 与任务书计算计划/Run 状态、步骤出现、验证通过/失败/需复核、AC 文本引用覆盖、返工代理、Token、墙钟与每 Run 耗时、工具调用与错误、模型调用和假绿信号；输出 JSON 不含原始摘要文本。新增 `test/benchmark-long-task-score.test.ts`（合成 Journal 单测 + 第 6 次 doc_translate 回放夹具校验），并在 `benchmark/real-coding/README.md` 补充命令与指标说明。
