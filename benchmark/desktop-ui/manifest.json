@@ -1,0 +1,126 @@
+{
+  "format": 2,
+  "name": "clone-desktop-ui-incidents",
+  "version": "2026-12-26.desktop-ui.1",
+  "split": "development",
+  "source": "clone-ai desktop UI incident regressions (2026-12-26): real Chrome/CDP against an isolated loopback companion sidecar",
+  "fixed": [
+    "autonomy-inpage-confirm",
+    "workbench-modal-focus-trap",
+    "autonomy-hidden-polling"
+  ],
+  "rotating": [
+    "harness-negative-control"
+  ],
+  "cases": [
+    {
+      "id": "autonomy-inpage-confirm",
+      "title": "Unattended toggle uses the in-page confirmation, not window.confirm",
+      "prompt": "Open the desktop shell with window.confirm overridden to return false, click the unattended-autonomy toggle, cancel the in-page dialog, confirm the next attempt, then click the enabled toggle off. The in-page confirmation must be the only gate: no native confirm call, zero PATCH requests before confirmation, one PATCH after confirmation, cancellation leaves enabled=false, and toggling off must not pop a confirmation.",
+      "input": {
+        "surface": "real desktop shell served by an isolated loopback companion sidecar",
+        "override": "window.confirm returns false and records calls",
+        "steps": [
+          "click #autonomy-main-toggle",
+          "confirm #confirm-modal is visible and no PATCH has been sent",
+          "click #confirm-cancel and verify enabled remains false",
+          "click #autonomy-main-toggle again, confirm #confirm-ok, verify one enabled=true PATCH",
+          "click #autonomy-main-toggle to disable and verify no confirm modal opens and one enabled=false PATCH is sent"
+        ]
+      },
+      "expected": {
+        "nativeConfirmCalls": 0,
+        "patchBeforeConfirm": 0,
+        "patchAfterCancel": 0,
+        "patchAfterConfirm": 1,
+        "patchAfterToggleOff": 2,
+        "enabledAfterCancel": false,
+        "enabledAfterConfirm": true,
+        "enabledAfterToggleOff": false,
+        "confirmModalOnToggleOff": false
+      },
+      "bucket": "positive",
+      "difficulty": "L2",
+      "provenance": "incident 2026-12-26: macOS WKWebView suppressed window.confirm so clicking '开启无人值守' sent no PATCH; fix 3965fe8 replaced it with the in-page confirmDialog"
+    },
+    {
+      "id": "workbench-modal-focus-trap",
+      "title": "Workbench modal keeps focus inside, syncs tabs and releases inert on Escape",
+      "prompt": "Open the desktop workbench modal and verify its modal semantics: the app shell becomes inert while it is open, repeated Tab and Shift+Tab presses never move focus outside the dialog, arrow keys plus Home and End move focus and aria-selected/tabindex between the deliverables, starters and health tabs with wraparound, and pressing Escape closes the modal, releases the shell inert state and restores focus to the opener.",
+      "input": {
+        "surface": "real desktop shell served by an isolated loopback companion sidecar",
+        "opener": "#workbench-open",
+        "steps": [
+          "click #workbench-open and wait for #workbench-modal to open",
+          "record .app-shell.inert and the dialog focus target",
+          "press Tab 24 times and Shift+Tab 16 times, asserting focus stays inside .workbench-dialog",
+          "focus the deliverables tab and press Right, Right, Right, Left, Home, End while checking tab selection, panel visibility and tabindex",
+          "press Escape and verify the modal closes, inert is released and focus returns to #workbench-open"
+        ]
+      },
+      "expected": {
+        "shellInertWhileOpen": true,
+        "focusEscapes": 0,
+        "tabSyncChecks": 6,
+        "tabSyncFailures": 0,
+        "escapeClosedModal": true,
+        "shellInertAfterEscape": false,
+        "focusRestoredWithOpener": true
+      },
+      "bucket": "boundary",
+      "difficulty": "L3",
+      "provenance": "incident 2026-12-26: workbench modal omitted shared inert/Tab containment and tablist keyboard handling; docs/architecture/trade-offs.md entry 'Workbench modal focus, tab keyboard and hidden-window polling'"
+    },
+    {
+      "id": "autonomy-hidden-polling",
+      "title": "Autonomy polling pauses while hidden and refreshes once on visibility return",
+      "prompt": "With the desktop shell visible, measure two consecutive /api/autonomy GET polls to confirm the three-second cadence. Mark the document hidden and wait longer than two poll intervals to verify no /api/autonomy request leaks while hidden. Return visibility and assert exactly one immediate refresh is issued and the next scheduled poll resumes without duplicating the interval.",
+      "input": {
+        "surface": "real desktop shell served by an isolated loopback companion sidecar",
+        "instrumentation": "window.fetch wrapper records every GET/PATCH to /api/autonomy with performance.now timestamps",
+        "steps": [
+          "clear request records after the shell is ready",
+          "wait for two GET /api/autonomy ticks and measure their interval",
+          "override document.hidden=true and dispatch visibilitychange, wait 6.4 seconds",
+          "override document.hidden=false and dispatch visibilitychange, wait one second for the immediate refresh",
+          "wait for one follow-up poll to confirm the visible cadence resumed"
+        ]
+      },
+      "expected": {
+        "visibleCadenceMs": [2400, 3800],
+        "hiddenAutonomyRequests": 0,
+        "visibleReturnImmediateRequests": 1,
+        "visibleReturnImmediateDelayMsMax": 1000,
+        "visibleReturnFollowupRequestsMin": 1
+      },
+      "bucket": "negative",
+      "difficulty": "L3",
+      "provenance": "incident 2026-12-26: the three-second autonomy status poll had no document.hidden guard and leaked /api/autonomy requests while the window was hidden; docs/architecture/trade-offs.md entry 'Workbench modal focus, tab keyboard and hidden-window polling'"
+    },
+    {
+      "id": "harness-negative-control",
+      "title": "Guard evaluators reject historical defect observations",
+      "prompt": "Replay the historical defect observations for all three desktop UI incidents through the guard evaluators and require every guard to report a failure. This negative control proves the benchmark can go red when a guard is violated instead of accepting every observation.",
+      "input": {
+        "defects": [
+          "window.confirm returns false and no in-page confirmation appears",
+          "workbench modal leaves the app shell non-inert and lets focus escape",
+          "hidden-window autonomy polling keeps sending /api/autonomy requests"
+        ],
+        "evaluators": [
+          "evaluateAutonomyConfirm",
+          "evaluateWorkbenchModal",
+          "evaluateHiddenPolling"
+        ]
+      },
+      "expected": {
+        "confirmGuardRed": true,
+        "focusGuardRed": true,
+        "hiddenPollingGuardRed": true
+      },
+      "bucket": "negative",
+      "difficulty": "L1",
+      "provenance": "harness self-check: benchmark/desktop-ui/guards.ts historicalDefectObservations replayed through the same evaluators used by the real-browser runner"
+    }
+  ]
+}

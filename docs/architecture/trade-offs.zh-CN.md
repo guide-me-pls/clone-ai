@@ -5,6 +5,129 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-27 —— 取代者在下游分数门槛前继承相关性
+
+**决定。** 在 `MdMemoryStore.recall` 中，词法匹配之后、排序/截断之前，当
+`applySupersedes` 识别出一个存活的新记忆取代了旧的已匹配记忆时，存活者继承
+`max(自身分数, 被取代分数)`（保留三位小数）。旧记录仍由 raw recall 返回用于诊断，
+`DEFAULT_MIN_SCORE`、新近度与原始词法分数不变。这样即使替代句不重复旧措辞且自身词法分
+低于下游 0.15 门槛，`buildMemoryContext` 与 `pushRelevantMemories` 两条路径都会选择
+同一当前真相。
+
+**被否决的备选。**（a）降低全局分数门槛：此前已证明会放进弱相关/他人事实并降低拒答。
+（b）只改 `buildMemoryContext` 或 `memory-push`：两条路径会漂移，raw recall 诊断仍会把
+旧事实排在前。（c）从 raw recall 删除旧记忆：会让所有者/审计看不到诊断对。
+（d）调整新近度窗口：只针对夹具，不解决分数门槛顺序。
+
+**依据。** 2026-12-27 的评审/事故回放 `inc-memory-aged-cross-entry` 失败于
+`context=["old"]`、`push=[]`、新分 `0.149`、旧分 `0.250`（两次 guard breach）。改动后
+同一回放报告 `context=["new"]`、`push=["new"]`、`newScore=0.25`、`oldScore=0.25`、
+零 guard breach，**6/6 通过**。新增固定时钟回归
+`test/regression/memory-aged-supersession.test.ts` 覆盖 raw recall、
+`buildMemoryContext` 与 `pushRelevantMemories`；聚焦记忆套件 47/47 通过。
+
+**可推翻条件。** 若某调用方要求 raw `recall().score` 必须是纯词法相似度（应另增有效排序
+字段而不是改 score），或 `applySupersedes` 出现误报配对（应修取代检测，而不是让不相关
+事实继承相关性），则重新评估。
+
+## 2026-12-27 —— PreToolUse 改写重新授权，坏掉的安全 Hook 失败即拒绝
+
+**决定。**（1）`runAgentLoop` 在调用 `authorize` 之前把 `PreToolUse` 的
+`updatedInput` 应用到有效请求，因此从允许路径改写到范围外或受保护路径也必须经过同一授权
+检查；`deny > ask > allow` 仍成立，获批的 `ask` 会携带改写后的输入。（2）无法得出
+结论的 `PreToolUse` 命令 Hook——启动失败、超时、除显式拒绝码 2 以外的非零退出、非法
+JSON、输出超过 64,000 字符——会被记录并拒绝该调用。退出码 0 且空输出仍视为弃权；
+`PostToolUse` 仍是遥测。（3）Provider 的非正常 `finish_reason`（`length`、
+`max_tokens`、`max_completion_tokens`、`max_output_tokens`、`model_length`、
+`content_filter`、`safety` 及 Provider 专属中止）绝不执行附带的工具调用：每个调用都
+配一条“未执行”合成结果，回合以 `model_error` 结束。正常工具结束值（`stop`、`end_turn`、
+`stop_sequence`、`completed`、`tool_calls`、`tool_use`、`function_call`）照常执行。
+
+**被否决的备选。**（a）继续把无法作答的 PreToolUse Hook 当作弃权：坏掉的安全 Hook 会
+静默放行。（b）授权后再跑一遍 Hook 或允许 Hook 放宽范围：Hook 只能收紧调用。（c）执行
+被截断或被过滤响应中的工具调用：半成品动作可能改变任务外的状态。（d）把 `length` 加入
+正常集合：会重新引入“被截断的回答看起来已完成”的故障。
+
+**依据。** 2026-12-27 的 harness 评审发现 `updatedInput` 在 `authorize` 后才应用，
+Hook 超时、退出码 3 和格式错误输出都被当作 allow，且异常 finish reason 附带工具调用时
+仍会执行。新增确定性用例在 `test/regression/harness-hardening.test.ts`（14 例）及更新的
+`test/command-hooks.test.ts`；聚焦 loop/hook 测试 **96/96** 通过、worker `run_tests`
+套件 **41/41** 通过，既有截断与
+失败展示测试保持绿色。
+
+**可推翻条件。** 若某 Provider 被证明对完整且 schema 合法的工具续写仍报告非正常 finish
+reason，则凭夹具证据把该确切值加入正常集合后撤销 (3)；只有 Hook 不再是安全边界且所有者
+接受 fail-open 时才撤销 (2)；撤销 (1) 需要所有者显式批准并在 Journal 记录一个放宽机制。
+
+## 2026-12-27 —— run_tests 的每一条路径都解析并授权
+
+**决定。** `run_tests` 校验 `paths[]` 的每一个显式条目，而不再只检查 `paths[0]`：每项
+文件部分（保持 pytest `::node_id` 选择器不变）经 `realTarget`/`realpath` 解析，解析
+符号链接后必须仍在工作区内，不能命中禁止/受保护位置或 `.git`/`.rsi`，并由 Worker 逐项
+检查源工作区、修复证据只读保护、`authorizeSourceWrite` 和每个授权写入根。合法的多路径
+Node 与 pytest 调用保持可用。
+
+**被否决的备选。**（a）继续只检查 `paths[0]`：第一条看起来安全时第二条路径可通过符号
+链接逃逸或进入 `.git`。（b）纯词法 `startsWith`：`/tmp` -> `/private/tmp` 与符号链接
+工作区需要 realpath。（c）拒绝所有多路径调用或去掉 pytest 节点 ID：会破坏合法运行契约。
+
+**依据。** 2026-12-27 评审发现 `run_tests` 只门禁 `paths[0]`，后续路径直接交给 runner。
+`test/regression/run-tests-path-authorization.test.ts` 的确定性用例覆盖第二条路径符号
+链接逃逸、第二条路径进入 `.git`、第二条路径越出窄写入根、多合法 Node 路径以及多路径
+pytest 节点 ID 与 Python 工程目录目标（6/6；连同既有 worker `run_tests` 套件 **41/41**）。范围说明：这是授权/
+路径边界，不是 OS 沙箱；测试子进程仍拥有调用用户的文件系统访问权限。
+
+**可推翻条件。** 若 `run_tests` 迁入沙箱化或单路径 runner，或未来的只读测试授权有意
+覆盖写根之外目标，则重新审视——应增加显式读授权，而不是跳过 realpath 与受保护路径检查。
+
+## 2026-12-27 —— 云舟回合有界预算与按 Schema 匹配的屏幕坐标指引
+
+**决定。** 每个原生云舟（公开文案原为 “Main Agent”）回合现在总是向 `runAgentLoop`
+传入有限预算：默认 **64 轮**、**256 次工具调用**、**15 分钟**、**2,000,000 个
+Provider 报告的总 token**。显式有限值可覆盖默认值，非有限值回退默认值，小于 1 的值
+截断为 1。硬性轮次、工具调用、token 或时长停止会保留非空的已累积答复并标为
+`partial: true`，既不丢弃也不报告为完整完成。屏幕控制指引与像素后缀按工具描述/Schema
+选择：归一化 `0..1` 窗口坐标得到归一化说明，像素工具保留屏幕像素措辞。
+
+**被否决的备选。**（a）让回合无界直到 Provider 或用户停下：卡住的工具循环可消耗无界
+token 与墙钟时间。（b）预算停止时静默丢弃部分输出：所有者失去已经流式收到的价值。
+（c）总是发像素指引：与 macOS helper 的归一化坐标矛盾，会点到错误位置。（d）仅凭
+“normalized”一词判断归一化：无关工具描述会误切指引；检测器读取参数 Schema 与坐标词。
+
+**依据。** 2026-12-27 的 harness 评审发现 `src/main-agent/native-runtime.ts` 没有默认
+轮次/工具/token/时长边界，且像素指引与 macOS helper 的归一化 `0..1` 坐标不一致。新增
+`test/main-agent-budgets-and-approval.test.ts` 确定性用例覆盖有限默认/覆盖、默认 token
+与轮次停止并保留部分回复、硬性轮次/工具调用停止、时长停止、directMainAgent 常设
+opt-in，以及像素与归一化指引（该套件 8/8；聚焦 companion 套件保持绿色）。
+
+**可推翻条件。** 只有在长任务实测表明该限制会在没有 no-progress 守卫时挡住合法工作时
+才凭评测提高默认值；普通任务撞到预算则降低。若 macOS helper 或 MCP 工具 Schema 不再
+携带 normalized/0..1 标记则更新坐标检测器；误判真实工具时修正 Schema 信号，而不是退回
+模糊的提示语。
+
+## 2026-12-27 —— directMainAgent 保持显式所有者 opt-in，不增加逐次点击确认
+
+**决定。** 保留 `mcp.json` 中 `directMainAgent: true` 作为所有者对该服务器声明写/
+网络工具的常设 opt-in，等价于回合级 `mcpWriteTools: true`。`external` 工具永不提供，
+`pathField` 写入仍限制在工作区；没有这两种 opt-in 的服务器仍只读。不为直连 MCP 的
+computer-use 点击增加每次确认提示。
+
+**被否决的备选。**（a）每次点击前要求 `requestApproval` 回调或问题经纪人确认：生产
+界面没有该管线，且会让现有桌面 computer-use 流程及真实 HUD Stop 端到端测试每一步都停住。
+（b）对所有 MCP 服务器静默放开写入：否决；暴露仍需要 `directMainAgent` 或
+`mcpWriteTools`。（c）直接删掉安装器的 `directMainAgent` 默认值却不提供替代：会发布一个
+无法操作的 computer-use helper。
+
+**依据。** `test/desktop-hud-stop.test.ts` 驱动真实 MCP 子进程，其服务器声明
+`directMainAgent: true` 并期望 `computer-use.act` 执行后能被 Stop 取消；
+`test/main-agent-computer-use.test.ts` 与 `test/main-agent-budgets-and-approval.test.ts`
+钉住服务器级与回合级 opt-in 行为。本条记录的是**有意保留的信任边界**，不是声称具备
+逐动作审批。
+
+**可推翻条件。** 若产品增加显式回合级“允许操控电脑”同意界面（届时以该回合授权门禁
+directMainAgent 写入），或安装器不再设置 `directMainAgent` 而改为运行时询问所有者，则
+在完成可测量的 UX/安全 eval 后反转。
+
 ## 2026-12-26 —— 测试运行契约：可选测试措辞、能力询问与 pytest 节点 ID
 
 **决定。** 排除测试运行契约中的三类误报：
@@ -28,6 +151,330 @@
 **证据。** 第 6 次 journal：205 次自动 `run_tests`（`toolCallId` 前缀 `kernel-run-tests-`）全部 `isError: true`，而 28 次模型自选的带路径 `run_tests` 通过；`8a39e433` 的 Worker 总结报告尾部只有 `0 warnings in …` 与 `DeprecationWarning: builtin type swigvarlink`，没有失败摘要或失败用例名。`test/native-worker-run-tests.test.ts` 与 `test/regression/auto-test-scope.test.ts` 中的确定性测试在撤销修复后会失败。
 
 **推翻条件。** 若只跑刚写入的测试文件会漏掉同一次编辑本应发现的其它测试失败，则撤销 (1)；若没有提醒后 Worker 不再处理失败的自动运行，则撤销 (2)；若诊断 Worker 测试失败需要警告摘要，则撤销 (3)。
+
+## 2026-12-27 —— CI 固定 Python/pytest 测试依赖
+
+**决定。** 在 Linux CI 作业的 `npm test` 之前，通过 `actions/setup-python@v5` 与
+`requirements-dev.txt` 安装固定 Python 3.12 和 `pytest==9.1.1`。保留依赖 Python 的
+验证器测试，不在缺 pytest 时跳过它们。
+
+**被否决的备选。**（a）缺 `python3 -m pytest` 时跳过 5 个 Python 测试：CI 上隐藏真实
+验证路径；（b）用假 shell shim 替代 pytest：偏离 `BugDeliveryVerifier` 分类的真实
+runner 输出；（c）安装不固定的最新 pytest：跨 runner 镜像不可复现；（d）把全部 Python
+回放测试移出 `npm test`：PR CI 看不到回归。
+
+**依据。** GitHub Actions 运行 `51971957706`（main `3965fe8`）的 `npm test` 失败为
+**2302 通过 / 5 失败 / 9 跳过**：两个 `run-tests-subprocess-boundary` 用例报
+`no python interpreter with pytest available`，三个 `bug-delivery-verifier`/
+`verifier-replay` 用例报 `syntax/import/collection error ... (exit 1)`，原因是缺少
+`python3 -m pytest`。本机 Python 3.12.10 + pytest 9.1.1 下三个测试文件 **13/13 通过**；
+已加入固定依赖配置且 workflow YAML 可解析。远端重跑仍需等待下一次 PR/push，当前为
+**待验证假设**。
+
+**可推翻条件。** 若 CI 镜像已自带同版本 Python/pytest，或回放测试不再依赖 pytest，则
+移除此配置；若 `setup-python` 的 PATH 顺序导致 `python3` 指向别的解释器，则统一测试使用
+setup 步骤提供的 `python` 或 runner 显式解释器。
+
+## 2026-12-27 —— 修复通道 holdout 开发切片（非封存 holdout）
+
+**决定。** 新增 `benchmark/repair-holdout/` 作为修复通道 holdout 设计的公开开发/脚本化
+校准切片：纯函数 manifest 校验、结果/false accept/false reject/pass^k/成本评分，以及
+用真实 `runRepairLane` 在一次性 git 仓库运行的脚本化 runner；隐藏验收测试只在通道退出后
+注入独立 verifier worktree。明确标记 `split: development`，脚本化记录不用于发布主张。
+
+**被否决的备选。**（a）把三个公开校准用例标成封存 holdout：不真实且会让脚本化结果冒充
+能力证据；（b）手改修复通道让校准变绿：改变被测对象；（c）先等外部封存存储：推迟验证
+评分/成本/false-accept 契约；（d）把脚本化 `$0` 当成免费模型修复：掩盖成本证据缺失。
+
+**依据。** 新开发 manifest 包含 RH-06/RH-07/RH-08（重试、浅修 false accept、篡改测试
+拒绝），`eval:audit` 0 error/warning；runner 报告 `2/3 resolved`、`falseAcceptCount=1`、
+repeat=1 时 `passK.sufficient=false`、成本状态 `not-applicable`；
+`test/regression/repair-holdout.test.ts` 通过，且 release gate 阻止该 scripted
+development 记录作为发布证据。
+
+**可推翻条件。** 若封存存储、真实 provider 成本与隔离机制成熟到可替代该开发切片，或脚本化
+夹具无法与能力主张保持隔离，则重评。
+
+## 2026-12-27 —— 事故回放的确定性内核回归基准
+
+**决定。** 新增零 Provider 的 `benchmark/incident-replay/` 套件，在全新临时目录与固定
+时钟下通过真实生产模块回放高严重度事故。每个用例声明 `eval:audit` 要求的元数据与失败
+类别；runner 输出逐用例、逐 bucket 结果，能力守卫失败时以非零退出。当前已知缺陷可以作为
+能力用例报告 FAIL，但不得让默认 `npm test` 变红，也不得被改标为通过。
+
+**被否决的备选。**（a）只在零散回归测试里覆盖事故：没有分桶报告、重复状态，也不进入
+benchmark 回路；（b）为这些路径调用真实模型：给已由确定性内核定义的行为增加费用和随机
+噪声；（c）削弱断言让 fixture 变绿：直接破坏评测本身。
+
+**依据。** 审计与事故日志显示，自动机会选择、预算熔断、修复基线红测、watcher 顺序和记忆
+取代反复出现确定性故障；现有 `eval:audit` 快照有 1092 条 warning，且只有
+`benchmark/personal-agent` 是可运行的 owner-trust gate。外部方法论（Anthropic、
+OpenAI SWE-bench Verified、Google ADK、τ-bench、OSWorld）建议先做可执行结果检查，并用
+重复 `pass^k` 衡量一致性。
+
+**可推翻条件。** 若这些用例并入一个具备同等元数据与守卫覆盖的统一确定性 gate，或真实
+生产模块无法在不依赖外部状态的情况下被进程内调用，则重新评估。
+
+**状态（2026-12-27）。** 已在 `benchmark/incident-replay/` 实现；记忆继承修复后 runner
+报告 **6/6 通过、0 guard breach、退出码 0**（首次运行为 5/6，唯一失败是已知的记忆取代
+缺口）。
+
+## 2026-12-27 —— 桌面 UI 的确认、焦点与轮询预算评测
+
+**决定。** 新增 `benchmark/desktop-ui/` 产品级浏览器评测（不是 Agent 输出基准），覆盖
+三条事故：WKWebView 兼容的无人值守页内确认、工作台模态 inert/焦点/标签键盘行为、隐藏
+窗口轮询预算。runner 使用隔离临时 home 与回环 sidecar，记录请求/焦点/console 计数；
+单次运行不伪造一致性，而是显式报告未测状态；另配元测试证明注入守卫违规会让检查变红。
+
+**被否决的备选。**（a）扩展 `benchmark/ui/`，那套测生成网页而非 Clone AI 自身桌面；
+（b）只靠静态 DOM 字符串测试：漏掉了 WKWebView 抑制 `window.confirm` 和焦点泄漏；
+（c）引入 live 模型：与确定性浏览器行为无关且增加成本。
+
+**依据。** 所有者截图显示无人值守开关在 WKWebView 点击无反应；上一轮修复改用了页内模态。
+UI 审计发现工作台对话框未纳入统一 inert/Tab 陷阱，隐藏轮询缺少 `document.hidden` 守卫，
+而现有 UI 套件仍 90/90 通过。
+
+**可推翻条件。** 若桌面端获得更快且稳定的 Playwright/WebView 集成 harness 并覆盖这些
+路径，或目标环境无法运行浏览器自动化，则重新评估；届时保留确定性元测试作为兜底。
+
+**状态（2026-12-27）。** 已在 `benchmark/desktop-ui/` 实现。首次 Chrome 159 运行
+**3/4 通过**，并暴露真实 `workbench-escape-releases-inert` 缺陷：Escape 未调用
+`closeWorkbench()`。随后修复通道产出提交 `9930ce14`
+（`rsi/auto-fix-20261227T0159`）；合入该补丁后真实浏览器复跑 **4/4 通过**（18.7 秒，
+0 console error）。此前 `browser:e2e` 21/21 未覆盖此模态框。
+
+## 2026-12-27 —— EvalTrajectory v1 上的只读在线采样器
+
+**决定。** 新增纯函数、无模型/无网络/无写入的在线采样模块：消费
+`EvalTrajectoryV1` 记录，用可复现的种子哈希与 rate/limit 边界抽样，并只从实际存在的
+字段计算规则可观测指标。缺失结果保持 `unknown`，绝不当作 `success`；精确与 gateway 用量
+按 `costSource` 保留分离；不自动晋升、不写记忆、不执行工具。
+
+**被否决的备选。**（a）未经采样或预算就外发外部 judge：隐私、成本与污染风险；
+（b）把模型自述摘要当 ground truth：把评测与自证混为一谈；（c）先新增数据库 schema：
+现有只读轨迹导出已足够支撑第一层采样。
+
+**依据。** 架构审计发现四套结果形态与约 215 个大 benchmark 结果文件，成本归因混用精确值
+与 gateway 推导值。大厂在线评测指南（AWS AgentCore、Microsoft Foundry、Databricks）
+都把只读生产抽样与离线回归分开，并让回放共享同一 schema。
+
+**可推翻条件。** 若出现带类型的在线事件流或中心化评测存储使该采样器冗余，或确定性哈希
+抽样无法同时保留隐私与场景分层，则重新评估。
+
+## 2026-12-27 —— 评测资产的跨切分污染守卫
+
+**决定。** 新增纯函数 `split-hygiene` 分析器：检测出现在不同 split 的精确/近似重复
+prompt 以及共享家族/来源标识；缺失 split 元数据报告为未知而非干净。它不修改 manifest，
+也不替代现有方法论审计；同 split 重复仍归既有重复规则。
+
+**被否决的备选。**（a）只保留 `eval:audit` 的整体重复检查：无法区分
+development/rotating/holdout 泄漏；（b）静默重写或删除疑似用例：破坏来源与历史；
+（c）引入重型向量索引：8-gram Jaccard 已是仓库约定，确定性、本地且足够。
+
+**依据。** 2026-12-26 `eval:audit` 快照报告 43 条精确重复 prompt 与 64 对近似重复，而
+22/24 个数据集缺少固定/轮换 split；方法论要求按场景家族隔离 holdout 并显式审核污染。
+
+**可推翻条件。** 若 manifest 收敛到强制 split/family 字段的 schema 且主审计可直接拒绝
+泄漏，或 8-gram 启发式在已标注 manifest 上误报过高，则重新评估。
+
+**跟进（2026-12-27）。** 已作为显式 opt-in `--split-hygiene` 接入
+`scripts/eval-audit.mjs`：默认输出/退出不变；带参数报告 484 个用例、126 个 unknown split
+警告、0 个泄漏 error，仅泄漏 error（或配合 `--strict` 的 warning）以 1 退出。仍未进入
+默认 gate。
+
+## 2026-12-26 —— 单次重复的 eval 不得宣称一致性
+
+**决定。** 只有每个任务至少有两次独立重复时，repeat 一致性才算可测。`consistencyOf`
+及其报告消费方在 `repeat < 2` 时必须返回 `passAllRate: null` / `variance: null`（或等价
+的显式 `insufficientRepeats` 状态），而不是数学上空泛的 `1` 与 `0`；每任务描述性通过率可
+保留用于 smoke，但不得标成稳定性/一致性。至少两次重复时，现有 pass^k 与方差算法不变。
+
+**被否决的备选。**（a）保留 repeat=1 的 `1`/`0`：看起来完美稳定，误导对比；（b）所有 runner
+静默强制 repeat=2：让 live eval 成本翻倍且未经所有者预算；（c）把字段藏掉：调用方无法区分
+未测与缺失；（d）留给测试发现：现有测试明确固化了空泛行为。
+
+**依据。** `benchmark/dimensions.mjs:33-42` 对单次试验算出 `passAllRate=1`、
+`variance=0`；领域 runner（`benchmark/ui/run.mjs:23`、`benchmark/grounding/run.mjs:21`、
+`benchmark/persistence/run.mjs:22`）默认 `repeat=1`。旧 6 例 UI holdout 报 `6/6`、
+consistency `1`、variance `0`，而 Wilson 下界只有 0.61。Eval-Auditor 将其标为误导性反模式。
+
+**可推翻条件。** 若所有 runner 对声明性运行强制 `repeat >= 2`，并把 smoke 放入单独 schema
+类型的报告，则重新评估。
+
+## 2026-12-26 —— 只读 EvalTrajectory v1 投影作为统一评测 schema
+
+**决定。** 新增版本化只读评测投影层（`src/eval/trajectory.ts` +
+`src/eval/export-trajectories.ts`），把既有 Journal 事件、`RunAuditRecord`、
+`MainAgentTurnAudit` 和 invocation 引用归一为 `EvalTrajectoryV1` JSON/JSONL。不新增
+Journal 事件类型、不改受保护 runtime/companion 文件；无法证明的 turn↔run 关联标为
+`unlinked` 并附原因，缺失的权限/标签/usage 直接省略而不推断；精确 usage 与 gateway
+估算分开并记录 `costSource`；导出复用既有脱敏。
+
+**被否决的备选。**（a）改受保护的 `src/core/contracts.ts` / `src/core/runtime.ts` 增加
+评测字段：违反保护路径与修复规则；（b）继续让四套 benchmark 各自解析原始事件：schema
+漂移、摘要逻辑重复、成本归因不一致；（c）先做完整 LLM 请求/响应 cassette 重放：在稳定
+轨迹 schema 之前先引入更大的隐私、存储与确定性风险。
+
+**依据。** 架构审计发现四种结果形状、`benchmark/results` 下约 215 个文件；
+`RunAuditRecord` 与 `MainAgentTurnAudit` 有重叠但没有共同 schema；Main Agent 工具拒绝
+未结构化，memory push/read 归因不全，usage 混用精确与推断成本。既有
+`digestEvents`/投影 helper 可在不改 runtime 的前提下复用。
+
+**可推翻条件。** 若 Journal 上游新增类型的 trajectory/tool-decision 字段，或投影无法
+在不猜时间窗的情况下证明 turn/run 关联，则重新评估；退回 audit records 或要求上游显式
+关联。
+
+## 2026-12-26 —— 修复通道遇到既有 suite 红测时快速止停
+
+**决定。** 当修复后的 suite 闸门失败时，从 Node 测试输出解析失败测试定位符
+（`path:line:column`），在修复前提交的临时 detached worktree 中仅重跑这些失败测试文件
+（依赖从服务检出链接）。若修复后的每个失败定位符在干净基线上也失败，通道立即以
+`failedGate: "baseline-red"` 停止，不再消耗重试次数。若出现新失败，或基线运行无法证明
+每个失败都是既有的，则保持现有“带反馈重试”行为。基线探测是惰性的（只在 suite 失败时
+运行），绝不削弱闸门、绝不提交修复，suite 全绿时不运行。
+
+**被否决的备选。**（a）phase 1 前预跑全量 suite：会给每次成功修复增加约 36 秒，而失败
+路径很少；（b）按测试文件名判断“看起来无关”就允许 suite 非零：会掩盖同一文件内的新失败，
+削弱验证器；（c）跨运行缓存基线失败：`main` 变化后会过期；（d）移除或跳过已知红灯测试：
+掩盖真实回归并篡改测试。
+
+**依据。** 2026-12-26 的无人值守开关修复命中主分支既有失败
+`test/memory-consistency.test.ts`（`meeting-moved: truth missing`，干净 main 可复现）。
+第一次 suite 失败发生在 13:45:19 UTC；通道随后重试两次，13:53:44 才失败——多花
+**8 分 25 秒**与 **67 次额外模型调用**（1,829,478 tokens，估算 **$0.1685**），而该失败
+并非补丁能修。独立通道修复基线后，同一补丁立即通过。
+
+**可推翻条件。** 若测试运行器下基线探测不可靠、失败无法用稳定测试定位符归属，或额外
+detached worktree 让清理更复杂，则重新评估；任何情况下 suite 失败仍必须是硬失败。
+
+## 2026-12-26 —— 工作台模态焦点、标签键盘与隐藏窗口轮询
+
+**决定。** 把 `workbench-modal` 纳入统一 inert/Tab 陷阱（而不仅是 `aria-modal` 属性）：
+打开时让 `.app-shell` inert，Tab/Shift+Tab 在对话框内循环，关闭时恢复原焦点。为工作台
+标签增加 ArrowLeft/ArrowRight/Home/End 键盘切换（仿照已有 `.workbench-dev-tabs`，不动
+那一套独立处理器）。当 `document.hidden` 为真时暂停 3 秒无人值守状态轮询，恢复可见时
+立即刷新一次；可见时保持 3 秒节奏与全部 API 语义不变。
+
+**被否决的备选。**（a）每个弹窗各自写焦点处理器：重复焦点恢复与嵌套弹窗逻辑；
+（b）保留隐藏窗口轮询：后台仍浪费回环请求与 DOM 工作；（c）拉长可见轮询间隔：交互时
+横幅状态变旧；（d）去掉 `aria-modal` 声明：破坏可访问性语义却没修焦点泄漏。
+
+**依据。** 审计 `apps/desktop/ui/app.js` 发现 `setModalInert` 与全局 Tab 陷阱没有
+`workbench-modal`；`.workbench-tabs` 没有 keydown 处理而 `role="tab"` 非活动项是
+`tabindex="-1"`；无人值守轮询在 `apps/desktop/ui/app.js:7704` 缺少 `document.hidden`
+守卫。既有 UI 套件 **90/90** 通过，但完全未覆盖这些行为。
+
+**跟进（2026-12-27）。** 新的真实浏览器 `benchmark/desktop-ui/` runner 发现 Escape
+不会关闭 `workbench-modal`：全局处理器只通过 `state.workbenchOpen` 关闭右侧抽屉，从未
+调用 `closeWorkbench()`。随后修复通道产出提交 `9930ce14`
+（`rsi/auto-fix-20261227T0159`），加入模态框 Escape 分支与双语回归；合入并经真实 Chrome
+验证后 benchmark **4/4 通过**（模态关闭、`.app-shell` 解除 inert、焦点恢复）。
+
+**可推翻条件。** 若将工作台并入共享模态管理破坏了嵌套确认/设置流程，或隐藏期间暂停轮询
+导致恢复可见前必须反映的状态变化被漏掉，则重新评估。
+
+## 2026-12-26 —— 取代者先于受新近度影响的分数门槛准入
+
+**状态（2026-12-27）：已通过 recall 分数继承实现。** 早先的修复通道尝试失败（typecheck
+错误后重试停滞且触碰受保护 `journal.ts`）；实际交付的修复位于
+`MdMemoryStore.recall`，记录在 2026-12-27 条目“取代者在下游分数门槛前继承相关性”。
+`benchmark/incident-replay/` 现在报告 `inc-memory-aged-cross-entry` PASS
+（`context=["new"]`、`push=["new"]`，6/6）。
+
+**决定。** 保持 `DEFAULT_MIN_SCORE=0.15` 与现有新近度公式不变。在应用分数门槛前，先对
+活跃、非 secret 的候选解析取代关系；只有较新的明确替代者取代了一条本身已达门槛的旧候选
+时，它才继承“主题相关性准入”，但保留自身显示分数用于排序。所有上下文构建生产路径
+（`run-query`、`memory-push` 与共享别名）传递完整记忆元数据。
+
+**被否决的备选。**（a）先取代后过滤但不继承准入：删掉旧事实，同时丢掉当前真相；
+（b）全局降低门槛：放进弱匹配，且固定时钟修复时已否决；（c）调整 90 天新近度窗口：
+只针对夹具，且不修缺失元数据与旧事实更高词法分；（d）移除新近度或改用 `recordedAt`：
+破坏事件时间语义与长期记忆知识更新排序。
+
+**依据。** 2026-12-26 不传 `nowMs` 时，新会议事实（`2026-11-04T09:00:00Z`）得分
+0.148623（基础 0.127653 + 新近度 0.020970），落盘 0.149，低于 0.150 门槛；被取代的旧事实
+得分 0.249763，落盘 0.250。因为过滤先于取代，上下文只含旧事实。固定场景时刻两者都过线，
+但 `run-query` 只传 `id/summary/score`，`applySupersedes` 看不到日期而按分数回退仍选旧；
+`pushRelevantMemories` 先移除旧事实，再把新事实卡在门槛上，最终返回 `null`。
+
+**可推翻条件。** 若真实标注 benchmark 显示继承准入引入过期/无关事实，或召回暴露独立于
+时间的相关性分数使门槛不再需要取代锚定，则重新评估。
+
+## 2026-12-26 —— 无人值守在预算安全时自动领取安全机会卡
+
+**决定。** 当无人值守已开启且滚动预算严格低于 80% 告警阈值（未告警、未熔断）时，控制器
+每个 tick 最多通过内层 companion 现有的 `GET /api/opportunities` 与
+`POST /api/opportunities/:id/accept` 领取**一张**符合条件的机会卡。条件为：
+`status: "proposed"`、`requiredAuthority: "prepare_auto"`、`risk: "read_only"`、来源
+不是 `failed_task`，且卡片标题、`whyNow`、`proposedResult` 不含外部/不可逆动作线索词
+（与确定性规划器的线索词一致）。每次领取会计入 `actionsThisWindow` 与新增的
+`opportunitiesAuto` 统计、追加 `recentActions`、把卡 id 持久化到
+`autoAcceptedOpportunityIds`（即使列表仍返回该卡也绝不重复领取），并把返回的 run id
+记入 `autoApprovedRunIds`，让关闭无人值守或预算熔断时一并取消该 Run。新增配置项
+`autoAcceptOpportunities` 默认 `true`，但总开关 `enabled` 仍默认 `false`；支持
+`PATCH /api/autonomy` 并显示在设置面板。
+
+**被否决的备选。**（a）控制器在 daemon 进程内直接创建 Run：需要触碰受保护的
+`src/core/runtime.ts` 或重做计划附加，且已接受卡片若没有计划会让 Run 永远停在
+`planning`；现有 HTTP 端点已经用确定性计划创建排队 Run 并处置卡片。（b）同时自动领取
+`owner_approval` 或 `reversible_write` 卡片：把无人值守权限扩大到只读本地准备之外。
+（c）每 tick 领多张或每 3 秒重试：花费突增与重复 Run 风险。（d）顺带启用
+`autoRepairFailures` 或新增 REST 接口：极耗 Token 且没有必要。
+
+**依据。** `AutonomyController.#runAutonomousActions` 只自动批准 `reversible_write`
+等待审批、可选接受红绿复核，`autoRepairFailures` 为空实现；没有任何路径读取或接受机会
+卡，因此已开启的控制器面对一张安全的 `prepare_auto` 卡时 accept POST 次数为 0（新增回归
+在改动前即因此失败）。现有 accept 端点会构建确定性计划、处置卡片，并已由
+`test/companion-coverage.test.ts` 覆盖。
+
+**可推翻条件。** 若自动领取的机会卡 Run 反复失败、或在下一 tick 熔断前就把预算烧超
+（应收紧阈值或改为显式勾选）；若 accept 端点不再附计划或不再处置卡片（重复工作风险）；
+或所有者更希望手动选择卡片（此时把 `autoAcceptOpportunities` 默认改为 false 或移除该
+步骤）。
+
+## 2026-12-26 —— 记忆一致性评测场景使用固定评估时钟
+
+**决定。** 让 `memory-consistency` 评测不再受真实日期影响：为每个场景指定明确的评估时刻，并
+传入召回打分。给 `MdMemoryStore.recall` 增加可选 `nowMs` 参数（仅用于新鲜度加权，生产调用
+默认仍是 `Date.now()`）；给 `ConsistencyScenario` 增加可选 `now` ISO 时间；为内置场景设置
+紧邻其最新记忆的评估时刻；`runConsistencySuite` 将解析后的时刻传入 `recall`。场景记忆、问题、
+`mustInclude`/`mustExclude`、上下文 0.15 分数门槛以及生产排序公式都不改。
+
+**被否决的备选。**（a）全局降低 `DEFAULT_MIN_SCORE`：用过期夹具掩盖真实的门槛变更，可能放进
+无关记忆；（b）每次运行把场景日期改成今天：会改动导出的场景数据、让运行不可复现，并继续把
+顺序绑在墙上时钟上；（c）只特判 `meeting-moved` 日期：其它场景仍会再次出现同样的日期漂移；
+（d）去掉打分里的新鲜度：超出本次测试修复范围，改变生产排序。
+
+**依据。** 2026-12-26 在干净 `main` 上，`test/memory-consistency.test.ts` 失败为
+`meeting-moved: truth missing`。较新的会议记忆（`2026-11-04T09:00:00Z`）分数降到 **0.149**，
+低于 **0.15** 门槛，因为 52 天让新鲜度加权衰减；在场景预期时刻分数约 **0.178**。
+`buildMemoryContextFromCandidates` 因此过滤掉新事实，反而放进被取代的旧会议。这条依赖日期的
+测试也挡住了其它不相关修复的 `npm run repair`。
+
+**可推翻条件。** 若召回不再使用墙上时钟的新鲜度、评测改为跨套件共享可注入时钟，或生产调用方
+开始显式提供 `nowMs`，则重新评估本决定。
+
+## 2026-12-26 —— 无人值守开关改用兼容 WKWebView 的页内确认框
+
+**决定。** 把主页无人值守开关的 `window.confirm(...)` 前置确认，替换为应用已有的 DOM
+`confirmDialog(...)` 模态框，确认后再发送 `PATCH /api/autonomy { enabled: true }`。
+安全确认文案以及 API/安全边界保持不变；取消时不发请求。桌面 UI 中不再使用浏览器原生
+`window.confirm`，避免 macOS WKWebView 在未实现确认面板回调时把开启操作静默当作取消。
+
+**被否决的备选。**（a）在 Swift `WKUIDelegate` 实现
+`runJavaScriptConfirmPanelWithMessage`：只能修 macOS 壳、需要重打包原生 App，且浏览器与
+WebView 行为仍不一致；（b）彻底去掉确认：削弱开启无人值守的显式安全闸门；（c）继续用
+`window.confirm` 依赖浏览器弹窗：macOS WebView 虽声明了 `WKUIDelegate`，但没有实现确认
+面板回调，点击开启既不弹窗也不改变状态。
+
+**依据。** 所有者截图显示自治横幅与 GET 状态正常渲染（`0 / 500万`、`$0.00 / $5.00`），
+但点击“开启无人值守”后状态胶囊仍是“已关闭（默认安全）”、按钮文字不变。开启路径上唯一的
+确认门是 `apps/desktop/ui/app.js:7636` 的 `window.confirm(tAuto.enableConfirm)`，而其他
+确认操作都使用 `apps/desktop/ui/app.js:6800` 的页内 `confirmDialog`；
+`apps/desktop/macos/main.swift` 没有实现 `runJavaScriptConfirmPanelWithMessage`。
+
+**可推翻条件。** 若未来所有受支持的桌面环境都保证原生 JavaScript confirm 弹窗，并有回归
+测试覆盖真实 WKWebView 路径，可重新评估这条仅 UI 的规则；在那之前必须保留页内确认框。
 
 ## 2026-12-26 —— macOS 语音输入加入本地高精度 Whisper 终稿
 

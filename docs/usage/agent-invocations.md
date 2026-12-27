@@ -2,7 +2,7 @@
 
 [简体中文](agent-invocations.zh-CN.md)
 
-Every Main Agent invocation writes to a shared, append-only ledger at
+Every Cloudark invocation writes to a shared, append-only ledger at
 `~/.clone/audit/invocations.jsonl`. This is deliberately independent of
 `CLONE_HOME`: an external agent can isolate its Run journal in a temporary
 directory, but its request, visible reply, errors, model, caller and Run ids
@@ -33,7 +33,7 @@ The desktop view searches the whole shared ledger on the server, not just the
 page it already loaded, and shows `显示 N / 共 M 条`. Matching is a
 case-insensitive substring over the request, visible reply, error, caller,
 surface, workspace, data directory, model, provider, effort and Run ids. The
-**主 Agent 回合** tab searches the journal the same way.
+**云舟回合** tab searches the journal the same way.
 
 Deleting a record appends a tombstone (`{"phase":"deleted","id":…}`) to the
 ledger and removes it from the default list. The original start and reply lines

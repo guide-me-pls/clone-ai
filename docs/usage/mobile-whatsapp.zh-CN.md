@@ -2,7 +2,7 @@
 
 [English](mobile-whatsapp.md) · **简体中文**
 
-Clone AI 可以从手机 WhatsApp 接收文本，并交给 Mac App 使用的同一个 Main Agent
+Clone AI 可以从手机 WhatsApp 接收文本，并交给 Mac App 使用的同一个云舟
 执行。手机不会直接连接 Mac Runtime。
 
 ## 为什么选 WhatsApp，而不是 iMessage
@@ -24,7 +24,7 @@ iPhone WhatsApp
   -> HTTPS 隧道
   -> clone-ai WhatsApp 桥（127.0.0.1:4318）
   -> Companion API（127.0.0.1，Bearer 鉴权）
-  -> Main Agent / Run Queue
+  -> 云舟 / Run Queue
   -> 通过 Meta Graph API 回复
   -> iPhone WhatsApp
 ```
@@ -111,7 +111,7 @@ cloudflared tunnel --url http://127.0.0.1:4318
 - 独立桥仍在运行、但桌面 Runtime 已关闭或正忙时，消息会留在本机队列并退避重试。
   所有者会先收到一次「已排队、尚未执行」提示；恢复后重试会发送真正的回复。
 - 长回复会按 Cloud API 的 4096 字符上限切分并编号。
-- 失败会明确报告为失败。Main Agent 离线或回合失败时，桥不会声称任务已完成。
+- 失败会明确报告为失败。云舟离线或回合失败时，桥不会声称任务已完成。
 - 只发送可见回复。不会转发模型私有推理、工具轨迹、令牌或本地文件内容。
 
 ## 从手机审批
@@ -125,7 +125,7 @@ cloudflared tunnel --url http://127.0.0.1:4318
 10 分钟内有效，仅一次；转发这条内容不能用于审批。
 ```
 
-回复 `APPROVE <编号>` 或 `REJECT <编号>`（也接受"批准/拒绝"）。桥自己处理这条回复——不会变成 Main Agent 的一轮——校验编号、调用与桌面端相同的审批接口，并把结果回给你。编号绑定唯一的 Run 与步骤，十分钟过期，只保存加盐哈希，签发新编号会使旧编号失效。转发消息无论写着什么都不能批准任何事。
+回复 `APPROVE <编号>` 或 `REJECT <编号>`（也接受"批准/拒绝"）。桥自己处理这条回复——不会变成云舟回合——校验编号、调用与桌面端相同的审批接口，并把结果回给你。编号绑定唯一的 Run 与步骤，十分钟过期，只保存加盐哈希，签发新编号会使旧编号失效。转发消息无论写着什么都不能批准任何事。
 
 请求记为 `approval.requested`，审批本身仍是 `approval.granted`，轨迹里能同时看到问题与回答。
 
@@ -133,7 +133,7 @@ cloudflared tunnel --url http://127.0.0.1:4318
 
 桥运行在 Mac 上。Mac 休眠、隧道断开或桥未运行时，Meta 无法送来新 Webhook。Meta 可能
 重试失败投递，但本桥不承诺远程离线队列。本机队列覆盖的是「桌面窗口已关闭」或
-「Main Agent 正忙」，不等同于 Mac 已关机。若要手机端永远在线，下一步是增加一个小型
+「云舟正忙」，不等同于 Mac 已关机。若要手机端永远在线，下一步是增加一个小型
 中继，让 Mac 主动建立鉴权长连接；不要把 Companion 端口直接开到公网来解决。
 
 ## 测试

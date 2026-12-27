@@ -3,7 +3,7 @@
 **English** · [简体中文](mobile-whatsapp.zh-CN.md)
 
 Clone AI can accept text from WhatsApp on the owner's phone and run it through
-the same Main Agent used by the Mac app. The phone never connects directly to
+the same Cloudark orchestrator used by the Mac app. The phone never connects directly to
 the Mac runtime.
 
 ## Why WhatsApp instead of iMessage
@@ -28,7 +28,7 @@ iPhone WhatsApp
   -> HTTPS tunnel
   -> clone-ai mobile WhatsApp bridge (127.0.0.1:4318)
   -> companion API (127.0.0.1, bearer protected)
-  -> Main Agent / Run queue
+  -> Cloudark / Run queue
   -> reply through Meta Graph API
   -> iPhone WhatsApp
 ```
@@ -133,7 +133,7 @@ installation, or arbitrary API proxying.
 - Long visible replies are split below the Cloud API's 4096-character limit
   and numbered.
 - Failures are reported as failures. The bridge never claims that a task ran
-  when the Main Agent was offline or the turn failed.
+  when Cloudark was offline or the turn failed.
 - Only visible reply text is sent to WhatsApp. Model-private reasoning, tool
   transcripts, tokens, and local file contents are not forwarded.
 
@@ -151,7 +151,7 @@ allowlisted number:
 ```
 
 Reply with `APPROVE <code>` or `REJECT <code>` (批准/拒绝 also work). The bridge
-handles the reply itself — it never becomes a Main Agent turn — consumes the
+handles the reply itself — it never becomes a Cloudark turn — consumes the
 code, calls the same approval endpoint the desktop uses, and answers with the
 result. Codes are bound to one run and step, expire in ten minutes, are stored
 only as a salted hash, and are replaced if a newer code is issued. A forwarded
@@ -165,7 +165,7 @@ The request is journaled as `approval.requested`; the approval itself remains
 The bridge runs on the Mac. If the Mac sleeps, the tunnel is down, or the bridge
 is not running, Meta cannot deliver a new webhook. Meta may retry failed
 deliveries, but the bridge does not promise a remote offline queue. The local
-queue covers a closed desktop window or a busy Main Agent, not a powered-off
+queue covers a closed desktop window or a busy Cloudark, not a powered-off
 Mac. For always-on phone access, the next step is a small relay with an
 authenticated outbound device connection; do not solve that by opening the
 companion port to the internet.

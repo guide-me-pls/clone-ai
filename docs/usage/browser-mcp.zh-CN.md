@@ -64,7 +64,7 @@ After editing a page, navigate once, check console errors, assert the important
 state with browser_evaluate, and take one screenshot for the owner.
 ```
 
-之后一句"把方块改成绿色，写完自己用浏览器验收"就够了：主 Agent 规划修改，Worker 真的能验收。
+之后一句"把方块改成绿色，写完自己用浏览器验收"就够了：云舟规划修改，Worker 真的能验收。
 
 ## 交互验收
 

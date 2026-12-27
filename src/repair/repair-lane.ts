@@ -35,7 +35,7 @@
  * 以及补丁在哪里。
  */
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 // The nightly lane's protected-path list and consumed-trace ledger are imported,
 // not copied: two lists would drift, and a repair that can edit its own gates is
@@ -53,6 +53,7 @@ import { createConfiguredAgentRegistry } from "../workers/configured-worker-regi
 import {
   commitRepair,
   compareHashes,
+  failingTestLocators,
   hashFiles,
   listRegressionTests,
   stageRepair,
@@ -105,6 +106,8 @@ export interface RepairReport {
   regressionAfter?: { green: boolean; detail: string; exitStatus?: number };
   changed?: string[];
   diffStat?: string;
+  /** Failing test locators reproduced on the clean pre-repair baseline. 在干净修复前基线上复现的失败测试定位符。 */
+  preExistingFailures?: string[];
   /** The trade-off heading the fix added, when it added one. 修复新增的取舍标题（若新增了）。 */
   tradeOffEntry?: string;
   error?: string;
@@ -781,6 +784,28 @@ async function repair(input: {
     typecheck: { status: typecheck.status, tail: tail(typecheck.stdout, typecheck.stderr) },
   };
   if (suite.status !== 0) {
+    const afterFailures = failingTestLocators(`${suite.stdout}\n${suite.stderr}`);
+    const baselineFailures = afterFailures.length === 0
+      ? undefined
+      : await baselineTestFailures({
+        worktree,
+        baseHead,
+        afterFailures,
+        run,
+      });
+    if (baselineFailures !== undefined && afterFailures.every((locator) => baselineFailures.has(locator))) {
+      input.log(`phase 2: only pre-existing suite failures remain (${afterFailures.join(", ")}); not retrying`);
+      return {
+        ...withFixRun,
+        status: "failed",
+        failedGate: "baseline-red",
+        evalBefore,
+        evalAfter,
+        regressionAfter,
+        preExistingFailures: afterFailures,
+        error: `only pre-existing suite failures remain on the clean baseline: ${afterFailures.join(", ")}`,
+      };
+    }
     const failure: RepairReport = { ...withFixRun, status: "failed", failedGate: "suite", evalBefore, evalAfter, regressionAfter, error: "the full suite did not pass after the fix" };
     if (fixAttempt >= maxFixAttempts) return failure;
     await prepareRetry(failure, suite, "suite (npm test)");
@@ -863,6 +888,50 @@ async function tradeOffHeading(workspace: string, run: CommandRunner, base: stri
 function tail(stdout: string, stderr: string): string {
   const text = `${stdout}\n${stderr}`.trim();
   return text.length <= 1_500 ? text : text.slice(-1_500);
+}
+
+/**
+ * Re-run only the post-fix failing test files on a detached clean worktree at
+ * the pre-repair commit. Returning a set means the baseline was measurable;
+ * returning undefined means the caller must keep the original retry path.
+ * 只在修复前提交的干净 detached worktree 上重跑修复后失败的测试文件。返回集合表示基线可测；
+ * 返回 undefined 表示调用方必须继续原有的重试路径。
+ */
+async function baselineTestFailures(input: {
+  worktree: RepairWorktree;
+  baseHead: string;
+  afterFailures: readonly string[];
+  run: CommandRunner;
+}): Promise<Set<string> | undefined> {
+  const files = [...new Set(input.afterFailures.map((locator) => locator.replace(/:\d+:\d+$/, "")))];
+  if (files.length === 0) return undefined;
+  const baselinePath = join(
+    dirname(input.worktree.path),
+    `.baseline-${basename(input.worktree.path)}-${process.pid}-${Date.now()}`,
+  );
+  const added = await input.run(
+    "git",
+    ["worktree", "add", "--detach", baselinePath, input.baseHead],
+    input.worktree.repo,
+  );
+  if (added.status !== 0) return undefined;
+  const baseline: RepairWorktree = {
+    path: baselinePath,
+    branch: "baseline-check",
+    repo: input.worktree.repo,
+    base: input.baseHead,
+  };
+  try {
+    await linkDependencies(baseline);
+    const rerun = await input.run(TEST_COMMAND[0]!, [...TEST_COMMAND.slice(1), ...files], baselinePath);
+    if (rerun.status === 0) return undefined;
+    const locators = failingTestLocators(`${rerun.stdout}\n${rerun.stderr}`);
+    return locators.length === 0 ? undefined : new Set(locators);
+  } catch {
+    return undefined;
+  } finally {
+    await removeRepairWorktree(baseline, input.run).catch(() => undefined);
+  }
 }
 
 async function writeReport(report: RepairReport): Promise<void> {

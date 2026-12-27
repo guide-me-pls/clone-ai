@@ -135,7 +135,32 @@ const REPEAT_STOP_AT = 5;
  * 表示模型正常结束的 finish reason。Provider 报告的其它值都是停止而不是回答：内容过滤、
  * 安全策略或 Provider 专属守卫。点名它，调用方就不会把停止的回合当作完成。
  */
-const NORMAL_FINISH_REASONS = new Set(["stop", "end_turn", "stop_sequence", "completed"]);
+const NORMAL_FINISH_REASONS = new Set([
+  "stop",
+  "end_turn",
+  "stop_sequence",
+  "completed",
+  // Providers report these when the model stopped to ask for tools; they are
+  // normal completions of the model call, not a failed or truncated answer.
+  // Provider 在模型停下请求调用工具时报告这些值；它们是模型调用的正常结束，
+  // 不是失败或被截断的回答。
+  "tool_calls",
+  "tool_use",
+  "function_call",
+]);
+
+/**
+ * Finish reasons that mean the output was cut off by a token limit. Spelled
+ * differently per provider; all of them mean the answer is incomplete.
+ * 表示输出被 token 上限截断的 finish reason。各 Provider 拼写不同，含义都是回答不完整。
+ */
+const TRUNCATED_FINISH_REASONS = new Set([
+  "length",
+  "max_tokens",
+  "max_completion_tokens",
+  "max_output_tokens",
+  "model_length",
+]);
 
 /**
  * The name a provider will accept, derived from the tool's own name.
@@ -551,7 +576,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       // as a failure so a truncated answer is never presented as complete.
       // `finish_reason` 是 Provider 说明回答被截断的方式。读取它，才能区分"模型说完了"与
       // "模型在句子中间用完输出 token"；调用方把后者报为失败，使被截断的回答永远不会被当作完成。
-      const truncated = response.finishReason === "length" || response.finishReason === "max_tokens";
+      const truncated = TRUNCATED_FINISH_REASONS.has(response.finishReason ?? "");
       // A provider can stop for a reason that is not an answer: content
       // filtering, safety, or a provider-specific guard. Presenting that as a
       // completed turn hides the stop from the owner; name it instead.
@@ -585,6 +610,36 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             ? `The model stopped without completing an answer (finish_reason: ${response.finishReason}).`
             : undefined,
       );
+      break;
+    }
+
+    // A provider that reports a non-normal finish reason is saying the answer
+    // is not complete even when it attached tool calls: a truncated or
+    // content-filtered response may carry a half-formed action, so no tool is
+    // executed. Pair every call with a synthetic result (the transcript must
+    // stay valid) and fail the turn instead of running it.
+    // Provider 报告非正常 finish reason 时，即使附带工具调用，也说明回答不完整：
+    // 被截断或被内容过滤的响应可能带着半成品动作，因此不执行任何工具。为每个调用补一条
+    // 合成结果（对话必须保持有效），然后让回合失败而不是执行它。
+    if (response.finishReason !== undefined && !NORMAL_FINISH_REASONS.has(response.finishReason)) {
+      const cutOff = TRUNCATED_FINISH_REASONS.has(response.finishReason ?? "");
+      appendSyntheticResults(
+        messages,
+        response.toolCalls,
+        cutOff
+          ? `Tool call not executed: the model's answer was cut off (finish_reason: ${response.finishReason}).`
+          : `Tool call not executed: the model stopped without completing an answer (finish_reason: ${response.finishReason}).`,
+      );
+      if (isAborted(options.signal)) {
+        stop("aborted", "The turn was cancelled.");
+      } else {
+        stop(
+          "model_error",
+          cutOff
+            ? `The model's answer was cut off (finish_reason: ${response.finishReason}); its tool calls were not executed.`
+            : `The model stopped without completing an answer (finish_reason: ${response.finishReason}); its tool calls were not executed.`,
+        );
+      }
       break;
     }
 
@@ -1221,16 +1276,32 @@ async function executeOne(input: {
 
 /**
  * Combine pre-hook and authorization decisions: deny beats ask beats allow.
- * `updatedInput` from the last allowing source wins.
- * 合并前置 Hook 与授权决定：deny 胜过 ask，ask 胜过 allow；最后一个允许来源的
+ * Among allowing sources the last `updatedInput` wins.
+ *
+ * The PreToolUse hook runs first. When it rewrites the input, the authorization
+ * check is called on the rewritten request, not the original one: a hook may
+ * only narrow a call, so a rewrite from an allowed path to one outside the
+ * write scope (or into a protected path) must be refused by the same check
+ * that would have refused it without the hook.
+ * 合并前置 Hook 与授权决定：deny 胜过 ask，ask 胜过 allow；允许来源中最后一个
  * `updatedInput` 生效。
+ *
+ * PreToolUse Hook 先运行。它改写输入时，授权检查针对改写后的请求调用，而不是原请求：
+ * Hook 只能收紧调用，因此从允许路径改写到写范围之外（或受保护路径）时，必须被同一条
+ * 授权检查拒绝——即便没有 Hook 也不会放行。
  */
 async function decideTool(options: AgentLoopOptions, request: AgentToolRequest): Promise<AgentToolDecision> {
   const decisions: AgentToolDecision[] = [];
+  let effectiveRequest = request;
   if (options.hooks?.preToolUse !== undefined) {
     try {
       const hook = await options.hooks.preToolUse(request);
-      if (hook !== undefined) decisions.push(hook);
+      if (hook !== undefined) {
+        decisions.push(hook);
+        if (hook.behavior === "allow" && hook.updatedInput !== undefined) {
+          effectiveRequest = { ...request, input: hook.updatedInput };
+        }
+      }
     } catch (error: unknown) {
       decisions.push({
         behavior: "deny",
@@ -1240,7 +1311,7 @@ async function decideTool(options: AgentLoopOptions, request: AgentToolRequest):
   }
   if (options.authorize !== undefined) {
     try {
-      decisions.push(await options.authorize(request));
+      decisions.push(await options.authorize(effectiveRequest));
     } catch (error: unknown) {
       decisions.push({
         behavior: "deny",
@@ -1250,23 +1321,27 @@ async function decideTool(options: AgentLoopOptions, request: AgentToolRequest):
   }
   const denied = decisions.find((decision) => decision.behavior === "deny");
   if (denied !== undefined) return denied;
+  const withInput = [...decisions]
+    .reverse()
+    .find((decision): decision is Extract<AgentToolDecision, { behavior: "allow" }> =>
+      decision.behavior === "allow" && decision.updatedInput !== undefined);
   const asked = decisions.find((decision) => decision.behavior === "ask");
   if (asked !== undefined) {
     let approved = false;
     if (options.requestApproval !== undefined) {
       try {
-        approved = await options.requestApproval({ ...request, reason: asked.reason });
+        approved = await options.requestApproval({ ...effectiveRequest, reason: asked.reason });
       } catch {
         approved = false;
       }
     }
     if (!approved) return { behavior: "deny", reason: `Approval was not granted: ${asked.reason}` };
-    return { behavior: "allow", reason: `Approved: ${asked.reason}` };
+    return {
+      behavior: "allow",
+      reason: `Approved: ${asked.reason}`,
+      ...(withInput === undefined ? {} : { updatedInput: withInput.updatedInput }),
+    };
   }
-  const withInput = [...decisions]
-    .reverse()
-    .find((decision): decision is Extract<AgentToolDecision, { behavior: "allow" }> =>
-      decision.behavior === "allow" && decision.updatedInput !== undefined);
   return withInput === undefined ? { behavior: "allow" } : withInput;
 }
 

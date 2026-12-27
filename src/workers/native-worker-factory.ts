@@ -11,8 +11,10 @@
  * 原生 Worker 是唯一执行者；能力边界在每次调用时执行。
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { containsPath, realTarget } from "../authority/path-contains.ts";
+import { isForbiddenPath } from "../authority/scope.ts";
 import { normalizeModelProfiles, type ModelProfile } from "../config/clone-config.ts";
 import { writeTrackedFile } from "../core/file-history.ts";
 import { MAX_DOCUMENT_CHARACTERS } from "../main-agent/attachments.ts";
@@ -204,25 +206,73 @@ function runNodeTests(
  * The runner was Node-only because the coding benchmark's fixtures were Node
  * projects. A real Python repository is just as common: `doc_translate` and
  * `knowledge_base` are FastAPI services whose own pytest suite runs with the
- * system `python3 -m pytest`. A `.py` path, or a workspace with a Python
- * project marker and no `package.json`, selects pytest; everything else keeps
- * the Node runner unchanged.
+ * system `python3 -m pytest`. A `.py` path, or a directory target or default
+ * discovery in a workspace with a Python project marker and no `package.json`,
+ * selects pytest; explicit non-Python files keep the Node runner unchanged.
  *
  * 工作区的测试是否应该用 pytest 运行。
  *
  * 该运行器此前只支持 Node，因为 coding benchmark 的夹具是 Node 项目。真实的 Python 仓库
  * 同样常见：`doc_translate` 与 `knowledge_base` 是 FastAPI 服务，其自带的 pytest 套件用
  * 系统 `python3 -m pytest` 即可运行。`.py` 路径，或带 Python 项目标记且没有 `package.json`
- * 的工作区选择 pytest；其余保持 Node 运行器不变。
+ * 的工作区中的目录目标与默认发现选择 pytest；显式非 Python 文件仍保持 Node 运行器不变。
  */
 function isPythonTestWorkspace(root: string, targets: readonly string[]): boolean {
   if (targets.some((target) => target.endsWith(".py"))) return true;
-  if (targets.length > 0) return false;
+  const directories = targets.filter((target) => {
+    try {
+      return statSync(target).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+  if (targets.length > 0 && (directories.length === 0 || directories.length !== targets.length)) return false;
   if (existsSync(join(root, "package.json"))) return false;
   return existsSync(join(root, "pyproject.toml"))
     || existsSync(join(root, "pytest.ini"))
     || existsSync(join(root, "setup.cfg"))
     || existsSync(join(root, "tests"));
+}
+
+/**
+ * Resolve one test target to the path the OS will actually open.
+ *
+ * The runner must not accept a workspace-looking path whose symlink points
+ * outside, or a dangling symlink that could become an escape later. Existing
+ * targets use realpath; a not-yet-created target resolves through its nearest
+ * existing ancestor, while any symlink already present along the path must be
+ * resolvable.
+ * 把一个测试目标解析成操作系统实际会打开的路径。
+ *
+ * 运行器不能接受“名字在工作区内、符号链接指向外部”的路径，也不能接受未来可能逃逸的悬空链接。
+ * 已存在的目标走 realpath；尚不存在的目标按最近已存在的祖先解析，同时路径上已有的符号链接必须可解析。
+ */
+function resolveTestTarget(root: string, filePart: string): string | undefined {
+  const absolute = resolve(root, filePart);
+  const resolved = realTarget(absolute);
+  if (!containsPath(root, resolved)) return undefined;
+  let current = absolute;
+  while (current !== root) {
+    try {
+      const entry = lstatSync(current, { throwIfNoEntry: false });
+      if (entry !== undefined) {
+        if (entry.isSymbolicLink()) realpathSync(current);
+        break;
+      }
+    } catch {
+      return undefined;
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+  return resolved;
+}
+
+function isProtectedTestTarget(root: string, target: string): boolean {
+  if (isForbiddenPath(target)) return true;
+  const segments = relative(root, target).split(/[\\/]+/).filter(Boolean);
+  return segments.includes(".git") || segments.includes(".rsi");
 }
 
 function runPytest(
@@ -581,10 +631,31 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
         const file = separator === -1 ? paths[0] : paths[0].slice(0, separator);
         return file.length > 0 ? file : ".";
       },
+      pathsOf: (input) => {
+        if (input.paths === undefined) return [];
+        if (!Array.isArray(input.paths)) return undefined;
+        const files: string[] = [];
+        for (const item of input.paths) {
+          if (typeof item !== "string") return undefined;
+          const separator = item.indexOf("::");
+          const file = separator === -1 ? item : item.slice(0, separator);
+          if (file.length === 0) return undefined;
+          files.push(file);
+        }
+        return files;
+      },
       evidenceKind: "observation",
       run: async (call, { workspace, signal, maxTextChars }) => {
-        const root = resolve(workspace);
-        const requested = Array.isArray(call.input.paths) ? call.input.paths.map((item) => String(item)) : [];
+        const root = realTarget(resolve(workspace));
+        const rawPaths = call.input.paths;
+        if (rawPaths !== undefined && !Array.isArray(rawPaths)) {
+          return { output: "Error: paths must be an array of workspace-relative strings.", isError: true };
+        }
+        const values = rawPaths === undefined ? [] : rawPaths;
+        if (values.some((item) => typeof item !== "string" || item.trim().length === 0)) {
+          return { output: "Error: every run_tests path must be a non-empty string.", isError: true };
+        }
+        const requested = values as string[];
         const targets: string[] = [];
         const pytestTargets: string[] = [];
         for (const item of requested) {
@@ -596,9 +667,15 @@ export function fileTools(options: { writeFileMode?: WriteFileMode } = {}): Nati
           const separator = item.indexOf("::");
           const filePart = separator === -1 ? item : item.slice(0, separator);
           const nodePart = separator === -1 ? "" : item.slice(separator + 2);
-          const resolved = resolveInWorkspace(root, filePart);
-          if (resolved !== root && !resolved.startsWith(root + sep)) {
-            return { output: `Error: ${item} is outside the workspace.`, isError: true };
+          if (filePart.length === 0) {
+            return { output: `Error: ${item} has no file part before the pytest node selector.`, isError: true };
+          }
+          const resolved = resolveTestTarget(root, filePart);
+          if (resolved === undefined) {
+            return { output: `Error: ${item} is outside the workspace or resolves through an escaping symlink.`, isError: true };
+          }
+          if (isProtectedTestTarget(root, resolved)) {
+            return { output: `Error: ${item} names a protected location and cannot be run as a test target.`, isError: true };
           }
           targets.push(resolved);
           pytestTargets.push(nodePart.length > 0 ? `${resolved}::${nodePart}` : resolved);

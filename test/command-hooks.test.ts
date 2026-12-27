@@ -136,7 +136,7 @@ test("PreToolUse JSON decision deny is a denial", async (t) => {
   assert.deepEqual(decision, { behavior: "deny", reason: "policy says no" });
 });
 
-test("another non-zero exit is recorded and does not change the decision", async (t) => {
+test("another non-zero exit is recorded and fails closed", async (t) => {
   const directory = await tempDir(t);
   await writeHooks(directory, {
     hooks: [{
@@ -147,12 +147,14 @@ test("another non-zero exit is recorded and does not change the decision", async
   });
   const loaded = await loadCommandHooks(directory);
   const decision = await loaded.hooks.preToolUse?.(request("read_file", { path: "a.txt" }));
-  assert.equal(decision, undefined);
+  assert.equal(decision?.behavior, "deny");
+  assert.match(decision?.behavior === "deny" ? decision.reason : "", /exit(ed)? with code 3/);
+  assert.match(decision?.behavior === "deny" ? decision.reason : "", /temporary failure/);
   assert.equal(loaded.errors.length, 1);
   assert.match(loaded.errors[0]!, /temporary failure/);
 });
 
-test("a timed-out PreToolUse hook is recorded and does not change the decision", async (t) => {
+test("a timed-out PreToolUse hook is recorded and fails closed", async (t) => {
   const directory = await tempDir(t);
   await writeHooks(directory, {
     hooks: [{
@@ -164,12 +166,13 @@ test("a timed-out PreToolUse hook is recorded and does not change the decision",
   });
   const loaded = await loadCommandHooks(directory);
   const decision = await loaded.hooks.preToolUse?.(request("read_file", { path: "a.txt" }));
-  assert.equal(decision, undefined);
+  assert.equal(decision?.behavior, "deny");
+  assert.match(decision?.behavior === "deny" ? decision.reason : "", /timed out after 50 ms/);
   assert.equal(loaded.errors.length, 1);
   assert.match(loaded.errors[0]!, /timed out after 50 ms/);
 });
 
-test("malformed PreToolUse output is recorded and does not change the decision", async (t) => {
+test("malformed PreToolUse output is recorded and fails closed", async (t) => {
   const directory = await tempDir(t);
   await writeHooks(directory, {
     hooks: [{
@@ -180,7 +183,8 @@ test("malformed PreToolUse output is recorded and does not change the decision",
   });
   const loaded = await loadCommandHooks(directory);
   const decision = await loaded.hooks.preToolUse?.(request("read_file", { path: "a.txt" }));
-  assert.equal(decision, undefined);
+  assert.equal(decision?.behavior, "deny");
+  assert.match(decision?.behavior === "deny" ? decision.reason : "", /invalid output/);
   assert.equal(loaded.errors.length, 1);
   assert.match(loaded.errors[0]!, /invalid output/);
 });

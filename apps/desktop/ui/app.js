@@ -1234,7 +1234,7 @@ function initTheme() {
  */
 function setModalInert(active) {
   const shell = document.querySelector(".app-shell");
-  const anyOpen = active || ["settings-modal", "schedule-modal", "confirm-modal", "command-palette"]
+  const anyOpen = active || ["settings-modal", "schedule-modal", "confirm-modal", "command-palette", "workbench-modal"]
     .some((id) => $(id)?.getAttribute("aria-hidden") === "false");
   if (shell instanceof HTMLElement) shell.inert = anyOpen;
   document.body.classList.toggle("modal-open", anyOpen);
@@ -1280,6 +1280,10 @@ document.addEventListener("keydown", (event) => {
   if ($("confirm-modal")?.getAttribute("aria-hidden") === "false") return;
   if (state.commandPaletteOpen) {
     trapTabKey(event, document.querySelector(".command-palette__dialog"));
+    return;
+  }
+  if ($("workbench-modal")?.getAttribute("aria-hidden") === "false") {
+    trapTabKey(event, document.querySelector(".workbench-dialog"));
     return;
   }
   if ($("settings-modal")?.getAttribute("aria-hidden") === "false") {
@@ -1675,6 +1679,7 @@ function openWorkbench(tab = "deliverables", { notify = true } = {}) {
   state.workbenchReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (notify) notifyDesktopNavigation("workbench");
   $("workbench-modal").setAttribute("aria-hidden", "false");
+  setModalInert(true);
   setWorkbenchTab(tab);
   if (state.workbench === null) void loadWorkbench();
   window.setTimeout(() => {
@@ -1686,10 +1691,13 @@ function openWorkbench(tab = "deliverables", { notify = true } = {}) {
 function closeWorkbench() {
   if ($("workbench-modal").getAttribute("aria-hidden") === "true") return;
   $("workbench-modal").setAttribute("aria-hidden", "true");
+  setModalInert(false);
   notifyDesktopNavigation("conversation");
   const returnFocus = state.workbenchReturnFocus;
   state.workbenchReturnFocus = null;
-  if (returnFocus instanceof HTMLElement) returnFocus.focus();
+  if (returnFocus instanceof HTMLElement
+    && document.contains(returnFocus)
+    && returnFocus.closest("[inert]") === null) returnFocus.focus();
   else focusComposerIfVisible();
 }
 
@@ -2886,10 +2894,10 @@ function renderAgentPage() {
     ${ui.sectionHeader({
       eyebrow: t("agent-page-eyebrow"),
       title: t("agents-title"),
-      description: "Main Agent 由 Clone AI 自己持有；模型由本机 Magpie Gateway 提供。",
+      description: "云舟由 Clone AI 自己持有；模型由本机 Magpie Gateway 提供。",
       actions: ui.button({ label: t("gateway-refresh"), iconName: "refresh", variant: "secondary", attributes: { "data-settings-refresh": "" } }),
     })}
-    <div class="c-stat-grid agent-overview">${ui.stat({ label: "Main Agent", value: "内置", detail: "Clone AI 原生工具循环", tone: "success" })}${ui.stat({ label: t("stat-gateway"), value: gateway?.running ? t("online") : t("offline"), detail: gateway?.modelCount ? `${exposedModels.length} ${t("gateway-models-usable")}` : "等待模型端点", tone: gateway?.running && exposedModels.length ? "success" : "warning" })}</div>
+    <div class="c-stat-grid agent-overview">${ui.stat({ label: "云舟", value: "内置", detail: "Clone AI 原生工具循环", tone: "success" })}${ui.stat({ label: t("stat-gateway"), value: gateway?.running ? t("online") : t("offline"), detail: gateway?.modelCount ? `${exposedModels.length} ${t("gateway-models-usable")}` : "等待模型端点", tone: gateway?.running && exposedModels.length ? "success" : "warning" })}</div>
     ${gatewayCard}
     <div class="agent-section-head"><div><h3>${t("roles-bindings")}</h3><p>${t("roles-section-lead")}</p></div><div class="c-segmented">${ui.badge(t(allEnabled ? "workers-enabled" : "workers-some-disabled"), allEnabled ? "success" : "neutral", { dot: true })}</div></div>
     <div id="agent-settings-list" class="c-list agent-role-list">${agentRows}</div>
@@ -2992,7 +3000,7 @@ function renderSituation(situation, config) {
       const date = new Date(value);
       return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-CN", { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
     };
-    rows.push(`<div class="settings-card"><h4>分身记住的文件夹 (${folders.length})</h4>${folders.map((folder) => `<p><code>${escape(folder.path)}</code> · ${Number(folder.uses) || 0} 次请求 · 最近 ${escape(stamp(folder.lastUsedAt))}</p>`).join("")}<p class="agent-runtime-note">从你过去的请求中学到的长期记忆，不是设置；主 Agent 在你需要时会主动读取，不随每回合注入。</p></div>`);
+    rows.push(`<div class="settings-card"><h4>分身记住的文件夹 (${folders.length})</h4>${folders.map((folder) => `<p><code>${escape(folder.path)}</code> · ${Number(folder.uses) || 0} 次请求 · 最近 ${escape(stamp(folder.lastUsedAt))}</p>`).join("")}<p class="agent-runtime-note">从你过去的请求中学到的长期记忆，不是设置；云舟在你需要时会主动读取，不随每回合注入。</p></div>`);
   }
   $("situation-overview").innerHTML = rows.length
     ? rows.join("")
@@ -4608,7 +4616,7 @@ function turnLogMarkup(session) {
   const omitted = Number(session.turnsOmitted) > 0
     ? `<p class="log-omitted">更早的 ${escape(session.turnsOmitted)} 个回合未在此显示；可在 设置 → 审计与轨迹 → 回合 搜索。</p>`
     : "";
-  return `<section class="turn-log" aria-label="Main Agent 运行日志">${omitted}${entries.map((entry) => entry.markup).join("")}</section>`;
+  return `<section class="turn-log" aria-label="云舟运行日志">${omitted}${entries.map((entry) => entry.markup).join("")}</section>`;
 }
 function sessionHasContent(session) {
   if (!session) return false;
@@ -5289,7 +5297,7 @@ function commandPaletteCommands(query = "") {
   const sessions = (state.dashboard?.sessions || []).filter((session) => session.id !== state.selectedId);
   const visibleSessions = normalized.length === 0 ? sessions.slice(0, 8) : sessions;
   return [
-    { id: "new-request", label: "新请求", detail: "打开一个新的 Main Agent 输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
+    { id: "new-request", label: "新请求", detail: "打开一个新的云舟输入", icon: "plus", keys: "⌘N", run: () => $("new-session").click() },
     { id: "stop-turn", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", keys: "Esc", run: () => stopActiveTurn() },
     { id: "workbench-dev", label: "打开文件与轨迹工作台", detail: "文件、变更、轨迹与命令", icon: "layers", run: () => setWorkbenchOpen(true) },
     { id: "theme-system", label: "外观：跟随系统", detail: "使用 macOS 的亮暗设置", icon: "spark", run: () => applyTheme("system") },
@@ -5397,7 +5405,7 @@ function slashCommands() {
     { value: "dark", label: "暗色", detail: "低光环境下的工作台", match: "dark" },
   ];
   return [
-    { command: "/new", label: "新请求", detail: "清空当前输入并开始一个新的 Main Agent 输入", icon: "plus", run: () => $("new-session").click() },
+    { command: "/new", label: "新请求", detail: "清空当前输入并开始一个新的云舟输入", icon: "plus", run: () => $("new-session").click() },
     { command: "/stop", label: "停止当前回答", detail: "中断正在运行的回合", icon: "close", run: () => stopActiveTurn() },
     { command: "/dark", label: "外观：暗色", detail: "切换到低光工作台", icon: "spark", run: () => applyTheme("dark") },
     { command: "/light", label: "外观：亮色", detail: "切换到暖纸底亮色", icon: "spark", run: () => applyTheme("light") },
@@ -6144,11 +6152,11 @@ async function createSession(query) { const button = $("submit"); button.disable
           ? route.conversationId
           : mintConversationId();
         state.newConversationId = conversationId;
-        announce(route.decision === "continue" ? "clone-ai 判断这次沿用相关对话。" : "clone-ai 判断这次新开一个 Main Agent。");
+        announce(route.decision === "continue" ? "clone-ai 判断这次沿用相关对话。" : "clone-ai 判断这次新开一个云舟。");
       } catch {
         conversationId = mintConversationId();
         state.newConversationId = conversationId;
-        announce("无法判断用哪个 Main Agent，已新开一个。", true);
+        announce("无法判断用哪个云舟，已新开一个。", true);
       } finally {
         state.routing = false;
       }
@@ -6224,7 +6232,7 @@ async function createSession(query) { const button = $("submit"); button.disable
           // stall, and the owner should see why nothing is streaming yet.
           // 服务端在等容量槽位；这是进展而不是停滞，所有者应看到为什么还没有流式输出。
           armStallTimer();
-          if (pendingDetail) pendingDetail.textContent = `正在等待空闲的 Main Agent 槽位（上限 ${payload.limit ?? "?"}）…`;
+          if (pendingDetail) pendingDetail.textContent = `正在等待空闲的云舟槽位（上限 ${payload.limit ?? "?"}）…`;
         }
         else if (event === "done") {
           result = payload;
@@ -6234,7 +6242,7 @@ async function createSession(query) { const button = $("submit"); button.disable
           }
         }
         else if (event === "failed") {
-          failure = payload.error || "Main Agent 调用失败。";
+          failure = payload.error || "云舟调用失败。";
           failureSummary = payload.errorSummary || "";
           failureGuidance = payload.errorGuidance || "";
           throw new Error(failure);
@@ -6277,12 +6285,12 @@ async function createSession(query) { const button = $("submit"); button.disable
       localStorage.setItem("clone-ai:selected-session", conversationId);
     }
     if (firstRun) state.scrollPositions.set(firstRun.id, { top: 0, anchor: "bottom" });
-    announce(firstRun ? "Main Agent 已提交计划，正在推进。" : "Main Agent 已回复（未创建任务）。");
+    announce(firstRun ? "云舟已提交计划，正在推进。" : "云舟已回复（未创建任务）。");
   } catch (error) {
     cancelReplyFrame();
     failed = true;
     failure = error instanceof Error && error.name === "AbortError"
-      ? stoppedByOwner ? t("turn-stopped") : "Main Agent 在 3 分钟内没有返回任何内容，已停止等待。"
+      ? stoppedByOwner ? t("turn-stopped") : "云舟在 3 分钟内没有返回任何内容，已停止等待。"
       : error instanceof Error ? error.message : String(error);
     // The typed text is restored so a failed send never loses what was written.
     // 恢复已输入的文本，使一次失败的发送绝不丢失所写内容。
@@ -7479,6 +7487,12 @@ document.addEventListener("keydown", (event) => {
       closeCommandPalette();
       return;
     }
+    // The workbench modal is a modal dialog: Escape closes it before the drawer logic runs.
+    // 工作台模态框是模态对话框：按 Escape 时先关闭它，再走到抽屉逻辑。
+    if ($("workbench-modal")?.getAttribute("aria-hidden") === "false") {
+      closeWorkbench();
+      return;
+    }
     const modalOpen = $("settings-modal")?.getAttribute("aria-hidden") === "false" || $("schedule-modal")?.getAttribute("aria-hidden") === "false";
     setSidebarOpen(false);
     closeSchedules();
@@ -7523,20 +7537,30 @@ $("workbench-kind").addEventListener("change", (event) => {
   renderWorkbenchDeliverables();
 });
 const workbenchTabs = [...document.querySelectorAll("[data-workbench-tab]")];
-workbenchTabs.forEach((button, index) => {
+workbenchTabs.forEach((button) => {
   button.addEventListener("click", () => setWorkbenchTab(button.dataset.workbenchTab || "deliverables"));
-  button.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const nextIndex = event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? workbenchTabs.length - 1
-        : (index + (event.key === "ArrowRight" ? 1 : -1) + workbenchTabs.length) % workbenchTabs.length;
-    const next = workbenchTabs[nextIndex];
-    next.focus();
-    setWorkbenchTab(next.dataset.workbenchTab || "deliverables");
-  });
+});
+const workbenchModalTabList = $("workbench-modal")?.querySelector(".workbench-tabs");
+workbenchModalTabList?.addEventListener("keydown", (event) => {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  if (event.target.getAttribute("role") !== "tab") return;
+  const tabs = [...workbenchModalTabList.querySelectorAll("[data-workbench-tab]")];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const nextIndex = event.key === "Home"
+    ? 0
+    : event.key === "End"
+      ? tabs.length - 1
+      : event.key === "ArrowRight"
+        ? (index + 1) % tabs.length
+        : event.key === "ArrowLeft"
+          ? (index - 1 + tabs.length) % tabs.length
+          : index;
+  const tab = tabs[nextIndex];
+  if (!tab) return;
+  tab.focus();
+  setWorkbenchTab(tab.dataset.workbenchTab || "deliverables");
 });
 $("workbench-deliverable-list").addEventListener("click", (event) => {
   const row = event.target.closest("[data-deliverable-id]");
@@ -7588,24 +7612,6 @@ $("conversation-inner").addEventListener("click", (event) => {
 });
 $("workbench-modal").addEventListener("click", (event) => {
   if (event.target === $("workbench-modal")) closeWorkbench();
-});
-$("workbench-modal").addEventListener("keydown", (event) => {
-  if (event.key !== "Tab") return;
-  const focusable = [...$("workbench-modal").querySelectorAll("button, input, select, [tabindex]")]
-    .filter((element) => element instanceof HTMLElement
-      && !element.hasAttribute("disabled")
-      && element.tabIndex >= 0
-      && element.offsetParent !== null);
-  if (focusable.length === 0) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
 });
 window.closeSchedules = closeSchedules;
 window.closeSettings = closeSettings;
@@ -7741,6 +7747,7 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
 
   async function refreshAutonomy() {
     if (!stateAuto.supported) return;
+    if (document.hidden) return;
     try {
       const data = await api("/api/autonomy");
       window.__autonomyDebug = { ok: true, data: data.enabled, hasRender: typeof renderAutonomy };
@@ -7828,6 +7835,7 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     }
   });
 
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshAutonomy(); });
   stateAuto.timer = setInterval(refreshAutonomy, 3000);
   stateAuto.timer.unref?.();
   void refreshAutonomy();

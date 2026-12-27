@@ -6,15 +6,20 @@
  * command line: the owner names the executable and its arguments, and the
  * model's tool input arrives as JSON on standard input. A `PreToolUse` hook can
  * only tighten the loop's decision or rewrite the input it already received; it
- * cannot allow a call the Kernel refused. `PostToolUse` is telemetry and cannot
- * turn a successful tool into a failure.
+ * cannot allow a call the Kernel refused, and an input rewrite is re-checked by
+ * the loop's authorization before it runs. A PreToolUse hook that cannot reach
+ * a decision (timeout, spawn error, unexpected exit code, malformed or
+ * oversized output) fails CLOSED: the call is denied. `PostToolUse` is
+ * telemetry and cannot turn a successful tool into a failure.
  *
  * 所有者配置的命令 Hook。
  *
  * Hook 是所有者代码，因此在子进程中运行，而不是在守护进程的地址空间里。配置是 argv
  * 数组，绝不是 shell 命令行：所有者点名可执行文件与参数，模型的工具输入以 JSON 从标准
  * 输入到达。`PreToolUse` 只能收紧循环的决定或改写它已经收到的输入，不能放行 Kernel
- * 拒绝的调用。`PostToolUse` 是遥测，不能把成功的工具变成失败。
+ * 拒绝的调用；改写后的输入在运行前会再次经过循环的授权检查。无法得出结论的 PreToolUse
+ * Hook（超时、启动失败、意外退出码、输出格式错误或超长）**失败即拒绝**：调用被拒绝。
+ * `PostToolUse` 是遥测，不能把成功的工具变成失败。
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -50,10 +55,13 @@ export interface CommandHooksLoad {
   hooks: AgentHooks;
   entries: CommandHookEntry[];
   /**
-   * Configuration and runtime problems. A bad entry is skipped; a hook that
-   * times out or returns malformed output is recorded here and changes no
-   * decision.
-   * 配置与运行问题。坏条目会被跳过；超时或输出格式错误的 Hook 记录在这里，不改变决定。
+   * Configuration and runtime problems. A bad entry is skipped; a PreToolUse
+   * hook that times out, exits with an unexpected code, or returns malformed or
+   * oversized output is recorded here and denies the call (fail closed). A
+   * PostToolUse failure is recorded here only, since it is telemetry.
+   * 配置与运行问题。坏条目会被跳过；超时、以意外退出码结束、或输出格式错误/超长的
+   * PreToolUse Hook 记录在这里并拒绝该调用（失败即拒绝）。PostToolUse 失败仅记录，
+   * 因为它是遥测。
    */
   errors: string[];
 }
@@ -80,7 +88,7 @@ interface HookPayload {
 }
 
 type HookRun =
-  | { kind: "exit"; code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }
+  | { kind: "exit"; code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string; stdoutOverflow: boolean }
   | { kind: "error"; message: string };
 
 /**
@@ -277,23 +285,38 @@ async function runPreHooks(
       ...(request.conversationId === undefined ? {} : { conversationId: request.conversationId }),
     };
     const run = await runHook(entry, payload, options.environment);
+    // A hook that cannot reach a decision is not an allow. Every failure below
+    // is recorded for the owner and turns into a deny: a broken safety hook
+    // must stop the call, not silently pass it through.
+    // 无法得出结论的 Hook 不是允许。下列每种失败都会为所有者记录，并转成拒绝：
+    // 坏掉的安全 Hook 必须拦下调用，而不是静默放行。
     if (run.kind === "error") {
       options.report(`${entry.command} (PreToolUse/${request.tool.name}) failed: ${run.message}`);
-      continue;
+      return { behavior: "deny", reason: truncateReason(`PreToolUse hook failed: ${run.message}`) };
     }
     if (run.code === 2) {
       const reason = run.stderr.trim() || run.stdout.trim() || "The PreToolUse hook refused this call.";
       return { behavior: "deny", reason: truncateReason(reason) };
     }
+    if (run.stdoutOverflow) {
+      options.report(`${entry.command} (PreToolUse/${request.tool.name}) wrote more than ${MAX_HOOK_OUTPUT_CHARS} characters of output`);
+      return {
+        behavior: "deny",
+        reason: `PreToolUse hook output exceeded ${MAX_HOOK_OUTPUT_CHARS} characters; its decision cannot be read.`,
+      };
+    }
     if (run.code !== 0) {
       const detail = run.stderr.trim() || run.stdout.trim() || `exit code ${run.code ?? "unknown"}`;
       options.report(`${entry.command} (PreToolUse/${request.tool.name}) exited ${run.code ?? "unknown"}: ${truncateReason(detail)}`);
-      continue;
+      return {
+        behavior: "deny",
+        reason: truncateReason(`PreToolUse hook exited with code ${run.code ?? "unknown"}: ${detail}`),
+      };
     }
     const parsed = parsePreToolUseOutput(run.stdout);
     if (parsed.kind === "error") {
       options.report(`${entry.command} (PreToolUse/${request.tool.name}) returned invalid output: ${parsed.message}`);
-      continue;
+      return { behavior: "deny", reason: truncateReason(`PreToolUse hook returned invalid output: ${parsed.message}`) };
     }
     if (parsed.kind === "deny") return { behavior: "deny", reason: truncateReason(parsed.reason) };
     if (parsed.kind === "allow" && parsed.updatedInput !== undefined) {
@@ -323,7 +346,23 @@ function parsePreToolUseOutput(stdout: string): PreOutput {
     return { kind: "error", message: "the output must be a JSON object" };
   }
   const record = raw as Record<string, unknown>;
-  const decision = record.decision ?? record.permissionDecision;
+  const rawDecision = record.decision ?? record.permissionDecision;
+  // Only the four documented decisions are recognized. Anything else — "ask",
+  // a typo, or a non-string — is malformed output and fails closed; it must
+  // never be read as an allow just because it also carries updatedInput.
+  // 只认识四种已声明的决定。其它值——"ask"、拼写错误或非字符串——都是格式错误，
+  // 失败即拒绝；它绝不能因为同时带有 updatedInput 就被当成允许。
+  const decisionFieldPresent = Object.hasOwn(record, "decision") || Object.hasOwn(record, "permissionDecision");
+  if (decisionFieldPresent && typeof rawDecision !== "string") {
+    return { kind: "error", message: "decision must be a string" };
+  }
+  const decision = rawDecision;
+  if (decision !== undefined && decision !== "allow" && decision !== "approve" && decision !== "deny" && decision !== "block") {
+    return {
+      kind: "error",
+      message: `unsupported decision ${JSON.stringify(decision)}; expected allow, approve, deny or block`,
+    };
+  }
   if (decision === "deny" || decision === "block") {
     return {
       kind: "deny",
@@ -332,6 +371,8 @@ function parsePreToolUseOutput(stdout: string): PreOutput {
         : "The PreToolUse hook refused this call.",
     };
   }
+  // updatedInput is honored only when the decision is absent or allow/approve.
+  // updatedInput 仅在决定缺失或为 allow/approve 时生效。
   if (record.updatedInput !== undefined) {
     if (typeof record.updatedInput !== "object" || record.updatedInput === null || Array.isArray(record.updatedInput)) {
       return { kind: "error", message: "updatedInput must be a JSON object" };
@@ -367,6 +408,7 @@ function runHook(
 
     let stdout = "";
     let stderr = "";
+    let stdoutOverflow = false;
     let settled = false;
     let timedOut = false;
     let killTimer: NodeJS.Timeout | undefined;
@@ -385,11 +427,13 @@ function runHook(
 
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      stdout = appendCapped(stdout, chunk);
+      const appended = appendCapped(stdout, chunk);
+      stdout = appended.text;
+      if (appended.overflowed) stdoutOverflow = true;
     });
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
-      stderr = appendCapped(stderr, chunk);
+      stderr = appendCapped(stderr, chunk).text;
     });
     child.stdin?.on("error", () => undefined);
     child.on("error", (error: Error) => {
@@ -400,7 +444,7 @@ function runHook(
         finish({ kind: "error", message: `timed out after ${entry.timeoutMs} ms` });
         return;
       }
-      finish({ kind: "exit", code, signal, stdout, stderr });
+      finish({ kind: "exit", code, signal, stdout, stderr, stdoutOverflow });
     });
     try {
       child.stdin?.end(`${JSON.stringify(payload)}\n`);
@@ -428,9 +472,10 @@ function signalProcess(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-function appendCapped(current: string, chunk: string): string {
+function appendCapped(current: string, chunk: string): { text: string; overflowed: boolean } {
   const next = current + chunk;
-  return next.length <= MAX_HOOK_OUTPUT_CHARS ? next : next.slice(-MAX_HOOK_OUTPUT_CHARS);
+  if (next.length <= MAX_HOOK_OUTPUT_CHARS) return { text: next, overflowed: false };
+  return { text: next.slice(-MAX_HOOK_OUTPUT_CHARS), overflowed: true };
 }
 
 function truncateReason(value: string): string {

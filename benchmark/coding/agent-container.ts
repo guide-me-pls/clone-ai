@@ -14,6 +14,7 @@ import type { GraderIdentity } from "./grader.ts";
 const execFile = promisify(execFileWithCallback);
 const benchmarkFiles = [
   "owner/run.ts", "owner/tasks.ts", "owner/checks.ts", "compare.ts", "dimensions.mjs", "stats.ts", "run-record.ts",
+  "environment-envelope.ts",
   "coding/agent-entry.ts", "coding/dataset.ts",
 ];
 const allowedEnvironment = [
