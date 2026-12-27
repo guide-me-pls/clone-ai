@@ -615,7 +615,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
     const controller = new AbortController();
     this.#executions.set(sessionId, controller);
     const timeoutMs = this.#config.timeoutMs ?? (input.workOrder?.budget.maxDurationMs ?? workOrderMaxDurationMs());
-    const timeout = setTimeout(() => controller.abort(new Error("Native worker timed out.")), timeoutMs);
+    const timeout = timeoutMs === undefined
+      ? undefined
+      : setTimeout(() => controller.abort(new Error("Native worker timed out.")), timeoutMs);
     const budget = input.workOrder?.budget;
     const startedAt = Date.now();
     const produced = new Map<string, { kind: "artifact" | "observation"; summary: string; locator: string }>();
@@ -819,7 +821,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
           messages,
           maxRounds: roundLimit,
           ...(budget?.maxToolCalls === undefined ? {} : { maxToolCalls: budget.maxToolCalls }),
-          maxDurationMs: timeoutMs,
+          ...(timeoutMs === undefined ? {} : { maxDurationMs: timeoutMs }),
           signal: controller.signal,
           wrapUp: {
             remainingRounds: wrapUpRounds,
@@ -1203,7 +1205,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
       await runloop;
     } finally {
       this.#executions.delete(sessionId);
-      clearTimeout(timeout);
+      if (timeout !== undefined) clearTimeout(timeout);
       // A tool that spawned a server must not outlive the step.
       // 启动了服务器的工具不能活过步骤。
       await Promise.allSettled(offered.map((tool) => tool.close?.() ?? Promise.resolve()));

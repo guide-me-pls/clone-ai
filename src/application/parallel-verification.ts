@@ -343,6 +343,7 @@ function verifierBrief(overallObjective: string, check: NormalizedCheck): string
 
 /** Build the read-only plan whose work orders run as one parallel wave. 构建作为同一并行波次运行的只读计划。 */
 export function buildParallelVerificationPlan(normalized: NormalizedInput): { summary: string; steps: PlanStep[] } {
+  const maxDurationMs = workOrderMaxDurationMs();
   const orders: SubagentWorkOrder[] = normalized.checks.map((check) => ({
     id: `verify-${check.id}`,
     role: "reviewer",
@@ -360,7 +361,7 @@ export function buildParallelVerificationPlan(normalized: NormalizedInput): { su
     acceptanceCriteria: check.acceptanceCriteria,
     risk: "read_only",
     budget: {
-      maxDurationMs: workOrderMaxDurationMs(),
+      ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
       maxAttempts: 2,
     },
     workerBrief: verifierBrief(normalized.objective, check),
@@ -589,6 +590,7 @@ export function buildParallelRepairPlan(
     return { summary: "No repair matched a confirmed verification failure.", steps: [], activeRepairIds: [] };
   }
   const orders: SubagentWorkOrder[] = active.map((repair) => {
+    const maxDurationMs = workOrderMaxDurationMs();
     const relevant = checks.filter((check) => repair.checkIds.includes(check.id) && check.verdict === "fail");
     const baseBrief = repair.workerBrief ?? [
       `Repair objective: ${repair.objective}`,
@@ -627,7 +629,7 @@ export function buildParallelRepairPlan(
       acceptanceCriteria: repair.acceptanceCriteria,
       risk: "reversible_write" as const,
       budget: {
-        maxDurationMs: workOrderMaxDurationMs(),
+        ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
         maxAttempts: 2,
       },
       workerBrief,

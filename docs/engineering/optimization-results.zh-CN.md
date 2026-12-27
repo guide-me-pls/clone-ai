@@ -11,6 +11,18 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-28 —— Main Agent 回合与 Worker 工单不再有时间上限，轮次上限实际等于不设限
+
+- **主张。** Main Agent 默认回合不设墙钟时长上限（`DEFAULT_MAIN_AGENT_MAX_DURATION_MS = Number.POSITIVE_INFINITY`），轮次与工具调用各设 `1_000_000` 的巨大后备上限（显式有限覆盖仍生效）；越过旧 15 分钟或旧 64 轮 / 256 次工具调用的回合会继续并完成。Worker WorkOrder 不再带默认两小时上限：未显式设置 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 时 `workOrderMaxDurationMs()` 返回 `undefined`，预算契约里 `maxDurationMs` 可选，规划器不写入它，Native Worker 只在配置/工单/环境给出限制时才武装中止计时器。空闲休眠辅助进程 `caffeinate` 用 `-w <pid>` 跟随 Daemon，而不是一小时过期。
+- **证据。** `node --experimental-strip-types --test test/main-agent-budgets-and-approval.test.ts test/work-order-budget.test.ts test/fallback-planner.test.ts test/llm-planner.test.ts test/idle-sleep-guard.test.ts` 改动前 **61/72（11 失败）**，改动后 **72/72 通过**；更广聚焦套件 **202/202 通过**；全量 `npm test` **2574/2577**（3 个既有无关失败：manual-compaction 英文注释、进行中的 voice Swift 测试两个）；`npm run typecheck` 退出码 0，`npm run lint:tests` 353 文件 clean，`npm run gate` PASS。关键行为用例：越过旧 900,000 ms 墙的回合完成；跑 70 轮 × 4 个工具（280 次调用）的回合完成。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-28 —— 对齐 Claude Code desktop：中性外壳、分组工作台文件与可用的上下文用量弹层
+
+- **主张。** 桌面外壳在亮暗两套主题下都改用 Claude Code desktop 的中性视觉语言（白色画布、`#fafafa` 侧栏、`#191919` 墨色、发丝边框、安静的单行证据/轨迹折叠项、760px 阅读列）。工作台文件面板按 root 分组并本地化标题（例如 `常用文件夹 · 已学习 12 次`，不再每一行重复原始 `learned folder, 12 request(s)`），带文件类型图标与文件名/目录层级。输入区的紧凑圆环触发 `Context` 弹层，数据来自 `/api/context/ledger`（已用百分比、`已用 / 窗口` tokens、分段条、含独立 MCP 工具行的分类明细、自由空间、自动压缩阈值与余量、最后更新时间），其中「压缩会话」按钮通过 `POST /api/context/compact` 执行真实且持久化的手动压缩；Escape 与点击外部都会关闭弹层并恢复焦点。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-pass5` → **38/38 检查、36 张截图、22.3s、0 console error**（`context-popover`：圆环 `上下文 13%`、352px 弹层、8 行/8 段、`132.4K / 1M`、`85% · 850K`、`距离自动压缩 717.6K`、一次 POST `/api/context/compact` 并显示提示、Escape 恢复焦点；`workbench`：4 个文件在 1 个本地化分组中并打开查看器）。聚焦测试 **129/129 通过**，包括新增 `test/regression/ui-context-popover.test.ts`、`test/manual-compaction.test.ts` 与 MCP 记账测试；`npm run typecheck` 退出码 0。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
 ## 2026-12-28 —— 主 Agent 回合与无人值守自治去掉 token 上限，保留费用与次数上限
 
 - **主张。** 无人值守自治不再有 token 上限：超过旧窗口 5,000,000 的 token 用量既不会触发熔断、也不会拦截 Worker 模型调用（用量仍作计量展示）；$5 美元费用上限与 50 次自动动作上限保留，到顶仍会熔断并拒绝调用。主 Agent 回合预算不再带 2,000,000 Provider 报告总 token 的上限，报出超过 2M token 的长回合继续干活；轮次、工具调用与墙钟限制保留。旧 `autonomy.json` 里的 `maxTokensPerWindow` 会被忽略并在下一次写入时丢弃；隐藏的自治面板不再显示 token 进度条与 token 输入框。

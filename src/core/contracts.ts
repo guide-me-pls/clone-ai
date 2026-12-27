@@ -124,7 +124,8 @@ export interface ArtifactContract {
 }
 
 export interface WorkOrderBudget {
-  maxDurationMs: number;
+  /** Optional duration ceiling; absent means the WorkOrder has no time limit. 可选的时长上限；缺省表示该工单不设时间上限。 */
+  maxDurationMs?: number;
   maxAttempts: number;
   /**
    * Enforced where the adapter reports model and tool activity: the Kernel

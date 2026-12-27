@@ -170,13 +170,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   return { directory, marker };
 }
 
-test("default Main Agent turn budgets are finite, have no token ceiling, and explicit values override them", () => {
+test("default Main Agent turn budgets have no time ceiling and very large round and tool-call limits", () => {
   const defaults = resolveMainAgentTurnBudgets({});
   assert.equal(defaults.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
   assert.equal(defaults.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS);
-  assert.equal(defaults.maxDurationMs, DEFAULT_MAIN_AGENT_MAX_DURATION_MS);
+  assert.equal(defaults.maxDurationMs, Number.POSITIVE_INFINITY);
+  assert.equal(DEFAULT_MAIN_AGENT_MAX_DURATION_MS, Number.POSITIVE_INFINITY);
+  assert.ok(DEFAULT_MAIN_AGENT_MAX_ROUNDS >= 1_000_000);
+  assert.ok(DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS >= 1_000_000);
   assert.equal("maxTotalTokens" in defaults, false);
-  assert.ok(Object.values(defaults).every((limit) => Number.isFinite(limit) && limit > 0));
 
   const explicit = resolveMainAgentTurnBudgets({
     maxRounds: 2,
@@ -239,13 +241,13 @@ test("a turn reporting more than 2,000,000 total tokens is not stopped by a toke
   assert.deepEqual(await markerNames(marker), ["counter"], "the tool call after the 2,000,000-token response still runs");
 });
 
-test("default round budget reaches its no-tools final round and finishes finitely", async (t) => {
+test("an explicit round budget reaches its no-tools final round and finishes finitely", async (t) => {
   const { directory, marker } = await tempWorkspace(t);
   let calls = 0;
   const fetchImpl = (async (_url: string, init: RequestInit) => {
     calls += 1;
-    if (calls > DEFAULT_MAIN_AGENT_MAX_ROUNDS + 2) {
-      throw new Error("default round budget was not enforced");
+    if (calls > 7) {
+      throw new Error("explicit round budget was not enforced");
     }
     const body = JSON.parse(String(init.body)) as { tools?: unknown[] };
     const offered = Array.isArray(body.tools) ? body.tools : [];
@@ -270,12 +272,99 @@ test("default round budget reaches its no-tools final round and finishes finitel
     fetchImpl,
     cwd: directory,
     contextWindow: 128_000,
+    maxRounds: 5,
   });
-  assert.equal(calls, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
+  assert.equal(calls, 5);
   assert.equal(result.error, undefined);
   assert.equal(result.partial, undefined);
   assert.match(result.reply, /Final summary\.$/);
-  assert.equal((await markerNames(marker)).length, DEFAULT_MAIN_AGENT_MAX_ROUNDS - 1);
+  assert.equal((await markerNames(marker)).length, 4);
+});
+
+test("a Main Agent turn running past the old 15-minute budget keeps going by default", async (t) => {
+  const { directory, marker } = await tempWorkspace(t);
+  const realNow = Date.now;
+  let offset = 0;
+  t.mock.method(Date, "now", () => realNow() + offset);
+  let calls = 0;
+  const fetchImpl = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      // By the time the second round begins the turn is past the old
+      // 900,000 ms wall, as if a Worker step had taken sixteen minutes.
+      // 第二轮开始时回合已越过旧的 900,000 ms 墙，如同一个 Worker 步骤花了十六分钟。
+      offset = 16 * 60_000;
+      return sseResponse([
+        { choices: [{ delta: { content: "Started. " } }] },
+        toolCallChunk("slow-1", toProviderToolName("cu.counter"), {}),
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]);
+    }
+    return sseResponse([
+      { choices: [{ delta: { content: "Finished after the long wait." } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "Keep working past fifteen minutes",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" },
+    fetchImpl,
+    cwd: directory,
+    contextWindow: 128_000,
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.error, undefined);
+  assert.equal(result.reply, "Started. Finished after the long wait.");
+  assert.deepEqual(await markerNames(marker), ["counter"]);
+});
+
+test("a Main Agent turn beyond the old 64-round and 256-tool-call caps keeps going by default", async (t) => {
+  const { directory } = await tempWorkspace(t);
+  let calls = 0;
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    calls += 1;
+    if (calls > 70) {
+      return sseResponse([
+        { choices: [{ delta: { content: "Done after seventy rounds." } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }] },
+      ]);
+    }
+    const body = JSON.parse(String(init.body)) as { tools?: unknown[] };
+    const offered = Array.isArray(body.tools) ? body.tools : [];
+    const name = offered.length > 0 ? toProviderToolName("cu.counter") : "cu.counter";
+    return sseResponse([
+      { choices: [{ delta: { content: `round ${calls} ` } }] },
+      {
+        choices: [{
+          delta: {
+            tool_calls: Array.from({ length: 4 }, (_, index) => ({
+              index,
+              id: `call-${calls}-${index}`,
+              type: "function",
+              function: { name, arguments: "{}" },
+            })),
+          },
+        }],
+      },
+      { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+    ]);
+  }) as unknown as typeof fetch;
+
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "Keep counting past the old caps",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m" },
+    fetchImpl,
+    cwd: directory,
+    contextWindow: 128_000,
+  });
+  assert.equal(calls, 71);
+  assert.equal(result.error, undefined);
+  assert.match(result.reply, /Done after seventy rounds\.$/);
 });
 
 test("hard round and tool-call budgets stop finitely and return partial reports", async (t) => {

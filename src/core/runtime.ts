@@ -2702,10 +2702,14 @@ function assertBudget(order: SubagentWorkOrder): void {
   // subprocess cannot report those counts, so requiring them was a lie.
   // 时长与尝试次数才是 Kernel 和黑盒 Worker 真正执行的上限。模型/工具次数是可选声明：
   // CLI 子进程报不出这些计数，强制要求它们等于在合同里撒谎。
-  for (const name of ["maxDurationMs", "maxAttempts"] as const) {
+  for (const name of ["maxAttempts"] as const) {
     if (!Number.isInteger(order.budget[name]) || order.budget[name] < 1) {
       throw new Error(`Subagent work order ${order.id} has an invalid budget value for ${name}.`);
     }
+  }
+  const durationMs = order.budget.maxDurationMs;
+  if (durationMs !== undefined && (!Number.isInteger(durationMs) || durationMs < 1)) {
+    throw new Error(`Subagent work order ${order.id} has an invalid budget value for maxDurationMs.`);
   }
   for (const name of ["maxModelCalls", "maxToolCalls"] as const) {
     const value = order.budget[name];

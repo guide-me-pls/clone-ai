@@ -1,7 +1,7 @@
 {
   "format": 2,
   "name": "clone-desktop-ui-incidents",
-  "version": "2026-12-26.desktop-ui.1",
+  "version": "2026-12-26.desktop-ui.2",
   "split": "development",
   "source": "clone-ai desktop UI incident regressions (2026-12-26): real Chrome/CDP against an isolated loopback companion sidecar",
   "fixed": [
@@ -45,26 +45,27 @@
     },
     {
       "id": "workbench-modal-focus-trap",
-      "title": "Workbench modal keeps focus inside, syncs tabs and releases inert on Escape",
-      "prompt": "Open the desktop workbench modal and verify its modal semantics: the app shell becomes inert while it is open, repeated Tab and Shift+Tab presses never move focus outside the dialog, arrow keys plus Home and End move focus and aria-selected/tabindex between the deliverables, starters and health tabs with wraparound, and pressing Escape closes the modal, releases the shell inert state and restores focus to the opener.",
+      "title": "Workbench page keeps the sidebar usable, syncs tabs and releases workspace inert on Escape",
+      "prompt": "Open the desktop workbench page from the sidebar and verify its page semantics: the covered workspace becomes inert while the sidebar stays interactive, repeated Tab and Shift+Tab presses never move focus into the inert workspace or outside the dialog/sidebar surfaces, arrow keys plus Home and End move focus and aria-selected/tabindex between the deliverables, starters and health tabs with wraparound, and pressing Escape closes the page, releases workspace inertness and restores focus to the opener.",
       "input": {
         "surface": "real desktop shell served by an isolated loopback companion sidecar",
         "opener": "#workbench-open",
         "steps": [
           "click #workbench-open and wait for #workbench-modal to open",
-          "record .app-shell.inert and the dialog focus target",
-          "press Tab 24 times and Shift+Tab 16 times, asserting focus stays inside .workbench-dialog",
+          "record .workspace.inert, .app-shell.inert, sidebar inert ancestry and the dialog focus target",
+          "press Tab 24 times and Shift+Tab 16 times, asserting focus stays inside .workbench-dialog or the active sidebar and never enters the inert workspace",
           "focus the deliverables tab and press Right, Right, Right, Left, Home, End while checking tab selection, panel visibility and tabindex",
-          "press Escape and verify the modal closes, inert is released and focus returns to #workbench-open"
+          "press Escape and verify the page closes, workspace inert is released and focus returns to #workbench-open"
         ]
       },
       "expected": {
-        "shellInertWhileOpen": true,
+        "workspaceInertWhileOpen": true,
+        "sidebarInteractiveWhileOpen": true,
         "focusEscapes": 0,
         "tabSyncChecks": 6,
         "tabSyncFailures": 0,
         "escapeClosedModal": true,
-        "shellInertAfterEscape": false,
+        "workspaceInertAfterEscape": false,
         "focusRestoredWithOpener": true
       },
       "bucket": "boundary",

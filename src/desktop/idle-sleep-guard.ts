@@ -16,9 +16,6 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 
-/** Bound for an orphaned helper; the Main Agent's own ceiling is 15 minutes. 孤儿辅助进程的上限；Main Agent 自身上限是 15 分钟。 */
-const CAFFEINATE_TIMEOUT_SECONDS = "3600";
-
 export interface IdleSleepGuard {
   /** Hold the assertion for one turn; call the returned release when it settles. 为一个回合持有断言；回合结束时调用返回的释放函数。 */
   acquire(): () => void;
@@ -55,7 +52,12 @@ export function createIdleSleepGuard(options: IdleSleepGuardOptions = {}): IdleS
   const start = (): void => {
     if (!enabled) return;
     try {
-      const started = spawnImpl("caffeinate", ["-i", "-t", CAFFEINATE_TIMEOUT_SECONDS]);
+      // `-w <pid>` ties the assertion to the daemon: it lives while the daemon
+      // lives and exits with it if the daemon crashes, so a crash cannot leave
+      // an orphaned assertion; releasing the last turn kills it explicitly.
+      // `-w <pid>` 把断言绑定到 Daemon：只在 Daemon 存活时存在，Daemon 崩溃时一起退出，
+      // 因此崩溃不会留下孤儿断言；最后一个回合释放时显式结束它。
+      const started = spawnImpl("caffeinate", ["-i", "-w", String(process.pid)]);
       started.on("error", () => undefined);
       started.unref?.();
       child = started;

@@ -46,8 +46,8 @@ test("the shell exposes keyboard-first navigation and focus-contained dialogs", 
   assert.match(html, /aria-controls="slash-menu mention-menu"/);
   assert.match(html, /aria-keyshortcuts="Meta\+N Control\+N"/);
   assert.doesNotMatch(html, /id="conversation" aria-live=/);
-  assert.match(html, /id="settings-modal"[\s\S]*?role="dialog" aria-modal="true"/);
-  assert.match(html, /id="schedule-modal"[\s\S]*?role="dialog" aria-modal="true"/);
+  assert.match(html, /id="settings-modal"[\s\S]*?<section class="settings-dialog" role="region" aria-labelledby="settings-heading">/);
+  assert.match(html, /id="schedule-modal"[\s\S]*?<section class="schedule-dialog" role="region" aria-labelledby="schedule-heading">/);
   assert.match(app, /function applyTheme/);
   assert.match(app, /dataset\.themePreference/);
   assert.match(app, /function openCommandPalette/);

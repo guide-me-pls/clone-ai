@@ -139,8 +139,8 @@ export function evaluateAutonomyConfirm(observation: unknown): GuardResult {
 }
 
 /**
- * Case 2: workbench modal inert/Tab containment, tablist keyboard sync and
- * Escape releasing inert while restoring focus to the opener.
+ * Case 2: workbench page inerting only the workspace, keeping the sidebar
+ * interactive, tablist keyboard sync, and Escape restoring focus to the opener.
  */
 export function evaluateWorkbenchModal(observation: unknown): GuardResult {
   const obs = asRecord(observation);
@@ -151,9 +151,11 @@ export function evaluateWorkbenchModal(observation: unknown): GuardResult {
       `modal opened=${String(obs.modalOpened)}`,
     ),
     check(
-      "workbench-shell-inert",
-      obs.shellInertWhileOpen === true && obs.inertViolations === 0,
-      `shellInertWhileOpen=${String(obs.shellInertWhileOpen)}, inert violations=${String(obs.inertViolations)}`,
+      "workbench-sidebar-interactive",
+      obs.workspaceInertWhileOpen === true
+        && obs.sidebarInteractiveWhileOpen === true
+        && obs.inertViolations === 0,
+      `workspaceInertWhileOpen=${String(obs.workspaceInertWhileOpen)}, sidebarInteractiveWhileOpen=${String(obs.sidebarInteractiveWhileOpen)}, inert violations=${String(obs.inertViolations)}`,
     ),
     check(
       "workbench-focus-contained",
@@ -173,10 +175,10 @@ export function evaluateWorkbenchModal(observation: unknown): GuardResult {
     check(
       "workbench-escape-releases-inert",
       obs.escapeClosedModal === true
-        && obs.shellInertAfterEscape === false
+        && obs.workspaceInertAfterEscape === false
         && obs.focusRestoredAfterEscape === true
         && obs.focusAfterEscape === obs.openerId,
-      `escapeClosedModal=${String(obs.escapeClosedModal)}, shellInertAfterEscape=${String(obs.shellInertAfterEscape)}, focusAfterEscape=${String(obs.focusAfterEscape)}, opener=${String(obs.openerId)}`,
+      `escapeClosedModal=${String(obs.escapeClosedModal)}, workspaceInertAfterEscape=${String(obs.workspaceInertAfterEscape)}, focusAfterEscape=${String(obs.focusAfterEscape)}, opener=${String(obs.openerId)}`,
     ),
   ];
   return finalize(CASE_IDS.WORKBENCH_MODAL, checks);
@@ -261,7 +263,8 @@ export function historicalDefectObservations(): {
     workbenchModal: {
       modalOpened: true,
       openerId: "workbench-open",
-      shellInertWhileOpen: false,
+      workspaceInertWhileOpen: false,
+      sidebarInteractiveWhileOpen: false,
       inertViolations: 16,
       focusInsideAfterOpen: true,
       focusEscapes: 3,
@@ -270,7 +273,7 @@ export function historicalDefectObservations(): {
       tabSyncChecks: 6,
       tabSyncFailures: 4,
       escapeClosedModal: false,
-      shellInertAfterEscape: true,
+      workspaceInertAfterEscape: true,
       focusRestoredAfterEscape: false,
       focusAfterEscape: "workbench-search",
     },

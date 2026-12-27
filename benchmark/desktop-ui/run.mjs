@@ -369,6 +369,9 @@ async function getFocusState(connection) {
   return connection.evaluate(`(() => {
     const dialog = document.querySelector(".workbench-dialog");
     const shell = document.querySelector(".app-shell");
+    const sidebar = document.querySelector(".sidebar");
+    const resizer = document.querySelector("#sidebar-resizer");
+    const workspace = document.querySelector(".workspace");
     const active = document.activeElement;
     const text = active ? (active.getAttribute?.("aria-label") || active.textContent || "").replace(/\\s+/g, " ").trim().slice(0, 24) : "";
     const key = !active
@@ -379,7 +382,10 @@ async function getFocusState(connection) {
     return {
       insideDialog: dialog?.contains(active) === true,
       insideShell: shell?.contains(active) === true,
+      insidePageNavigation: sidebar?.contains(active) === true || active === resizer,
       shellInert: shell?.inert === true,
+      workspaceInert: workspace?.inert === true,
+      sidebarInteractive: shell?.inert !== true && sidebar?.closest("[inert]") === null,
       activeKey: key,
       activeId: active?.id ?? "",
     };
@@ -417,7 +423,8 @@ async function collectWorkbenchModal(connection, server) {
     return {
       modalOpened: false,
       openerId,
-      shellInertWhileOpen: false,
+      workspaceInertWhileOpen: false,
+      sidebarInteractiveWhileOpen: false,
       inertViolations: 1,
       focusInsideAfterOpen: false,
       focusEscapes: 1,
@@ -428,7 +435,7 @@ async function collectWorkbenchModal(connection, server) {
       tabSyncChecks: 0,
       tabSyncFailures: 0,
       escapeClosedModal: false,
-      shellInertAfterEscape: false,
+      workspaceInertAfterEscape: false,
       focusRestoredAfterEscape: false,
       focusAfterEscape: "",
     };
@@ -442,7 +449,7 @@ async function collectWorkbenchModal(connection, server) {
     focusInsideAfterOpen = false;
   }
   const initialFocus = await getFocusState(connection);
-  let inertViolations = initialFocus.shellInert ? 0 : 1;
+  let inertViolations = initialFocus.workspaceInert && initialFocus.sidebarInteractive ? 0 : 1;
   let focusEscapes = initialFocus.insideDialog ? 0 : 1;
   let tabPresses = 0;
   let shiftTabPresses = 0;
@@ -455,8 +462,8 @@ async function collectWorkbenchModal(connection, server) {
     await sleep(14);
     const state = await getFocusState(connection);
     tabPresses += 1;
-    if (!state.insideDialog) focusEscapes += 1;
-    if (!state.shellInert) inertViolations += 1;
+    if (!state.insideDialog && !state.insidePageNavigation) focusEscapes += 1;
+    if (!state.workspaceInert || !state.sidebarInteractive) inertViolations += 1;
     if (state.activeKey !== previousKey) {
       tabFocusMoves += 1;
       previousKey = state.activeKey;
@@ -467,8 +474,8 @@ async function collectWorkbenchModal(connection, server) {
     await sleep(14);
     const state = await getFocusState(connection);
     shiftTabPresses += 1;
-    if (!state.insideDialog) focusEscapes += 1;
-    if (!state.shellInert) inertViolations += 1;
+    if (!state.insideDialog && !state.insidePageNavigation) focusEscapes += 1;
+    if (!state.workspaceInert || !state.sidebarInteractive) inertViolations += 1;
     if (state.activeKey !== previousKey) {
       shiftTabFocusMoves += 1;
       previousKey = state.activeKey;
@@ -505,7 +512,8 @@ async function collectWorkbenchModal(connection, server) {
   await sleep(220);
   const afterEscape = await connection.evaluate(`(() => ({
     modalHidden: document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true",
-    shellInert: document.querySelector(".app-shell")?.inert === true,
+    workspaceInert: document.querySelector(".workspace")?.inert === true,
+    sidebarInteractive: document.querySelector(".app-shell")?.inert !== true && document.querySelector(".sidebar")?.closest("[inert]") === null,
     focusId: document.activeElement?.id ?? "",
     focusInsideDialog: document.querySelector(".workbench-dialog")?.contains(document.activeElement) === true,
   }))()`);
@@ -520,7 +528,8 @@ async function collectWorkbenchModal(connection, server) {
   return {
     modalOpened,
     openerId,
-    shellInertWhileOpen: initialFocus.shellInert,
+    workspaceInertWhileOpen: initialFocus.workspaceInert,
+    sidebarInteractiveWhileOpen: initialFocus.sidebarInteractive,
     inertViolations,
     focusInsideAfterOpen,
     focusEscapes,
@@ -531,7 +540,7 @@ async function collectWorkbenchModal(connection, server) {
     tabSyncChecks,
     tabSyncFailures,
     escapeClosedModal: afterEscape.modalHidden === true,
-    shellInertAfterEscape: afterEscape.shellInert === true,
+    workspaceInertAfterEscape: afterEscape.workspaceInert === true,
     focusRestoredAfterEscape,
     focusAfterEscape,
   };

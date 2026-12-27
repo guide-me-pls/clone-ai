@@ -727,6 +727,12 @@ function relativeLuminance(channels) {
   return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
 }
 
+function contrastRatio(foreground, background) {
+  const first = relativeLuminance(foreground);
+  const second = relativeLuminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
 async function assertContrast(connection, theme) {
   const tokens = [...new Set(CONTRAST_PAIRS.flat())];
   const values = await connection.evaluate(`(() => {
@@ -1749,7 +1755,7 @@ async function run() {
       return `${count} results with Settings ranked first; Escape closed the palette and returned focus`;
     });
 
-    await runCheck("settings-focus-trap", "settings keep Tab inside the dialog and restore the opener", async () => {
+    await runCheck("settings-sidebar-access", "settings cover the workspace but keep the sidebar interactive and restore the opener", async () => {
       try {
         await focusComposer(connection);
         await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
@@ -1757,42 +1763,184 @@ async function run() {
         const startedInside = await connection.evaluate('document.querySelector(".settings-dialog")?.contains(document.activeElement) === true');
         assert.equal(startedInside, true);
         const startFocus = await connection.evaluate('document.activeElement?.id || document.activeElement?.tagName || "none"');
-        for (let index = 0; index < 24; index += 1) {
+        const layerState = await connection.evaluate(`(() => {
+          const workspace = document.querySelector(".workspace");
+          const sidebar = document.querySelector(".sidebar");
+          return {
+            workspaceInert: workspace?.inert === true,
+            shellInert: document.querySelector(".app-shell")?.inert === true,
+            sidebarBlocked: sidebar?.closest("[inert]") !== null,
+          };
+        })()`);
+        assert.deepEqual(layerState, { workspaceInert: true, shellInert: false, sidebarBlocked: false });
+        for (let index = 0; index < 16; index += 1) {
           await pressKey(connection, "Tab", { windowsVirtualKeyCode: 9 });
           await sleep(25);
           const focus = await connection.evaluate(`(() => {
-            const dialog = document.querySelector(".settings-dialog");
+            const workspace = document.querySelector(".workspace");
             const active = document.activeElement;
             return {
-              inside: dialog?.contains(active) === true,
+              inWorkspace: workspace?.contains(active) === true,
+              blocked: active?.closest?.("[inert]") !== null,
               active: active === null ? "none" : (active.id || active.tagName) + "." + (typeof active.className === "string" ? active.className.split(/\\s+/)[0] : ""),
-              focusables: [...dialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
-                .filter((element) => !element.hidden && !(("disabled" in element) && element.disabled === true) && element.getAttribute("aria-hidden") !== "true" && element.closest("[hidden], [inert]") === null)
-                .map((element) => {
-                  const rect = element.getBoundingClientRect();
-                  return (element.id || element.tagName)
-                    + "[ti=" + element.getAttribute("tabindex")
-                    + ",propTi=" + element.tabIndex
-                    + ",vis=" + getComputedStyle(element).visibility
-                    + ",w=" + Math.round(rect.width)
-                    + ",h=" + Math.round(rect.height)
-                    + ",panelHidden=" + (element.closest("[data-settings-panel]")?.hidden === true)
-                    + "]";
-                }),
             };
           })()`);
-          assert.equal(focus.inside, true, `Tab escaped the settings dialog after ${index + 1} presses (start: ${startFocus}; focus: ${focus.active}; focusables: ${focus.focusables.join(", ")})`);
+          assert.equal(focus.inWorkspace, false, `Tab entered the inert workspace after ${index + 1} presses (start: ${startFocus}; focus: ${focus.active})`);
+          assert.equal(focus.blocked, false, `Tab entered an inert node after ${index + 1} presses (start: ${startFocus}; focus: ${focus.active})`);
         }
+        await clickSelector(connection, "#schedule-open");
+        await waitFor(connection, 'document.querySelector("#schedule-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 5000);
+        const switched = await connection.evaluate(`({
+          workspaceInert: document.querySelector(".workspace")?.inert === true,
+          shellInert: document.querySelector(".app-shell")?.inert === true,
+          sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
+        })`);
+        assert.deepEqual(switched, { workspaceInert: true, shellInert: false, sidebarBlocked: false });
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#schedule-modal")?.getAttribute("aria-hidden") === "true"', 3000);
+        await focusComposer(connection);
+        await pressKey(connection, ",", { code: "Comma", windowsVirtualKeyCode: 188, modifiers: 2 });
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
         await waitFor(connection, 'document.activeElement?.id === "query"', 3000);
-        return "24 Tab presses stayed inside; Escape restored focus to the composer";
+        return "settings page inerted only the workspace; 16 Tab presses never entered inert content; sidebar switched to Schedule; Escape restored focus to the composer";
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);
         if (stillOpen) {
           await connection.evaluate('document.querySelector("#settings-close")?.click()').catch(() => undefined);
           await sleep(100);
         }
+      }
+    });
+
+    await runCheck("persistent-sidebar", "the sidebar works across Workbench, Settings and Schedule and New request is accented", async () => {
+      const originalSelected = await connection.evaluate('localStorage.getItem("clone-ai:selected-session") ?? ""').catch(() => "");
+      try {
+        await connection.evaluate('window.closeWorkbench?.(); window.closeSchedules?.(); window.closeSettings?.(); window.applyTheme("light");');
+        await sleep(180);
+        await clickSelector(connection, "#workbench-open");
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        const workbenchState = await connection.evaluate(`(() => {
+          const sidebar = document.querySelector(".sidebar");
+          const button = document.querySelector("#workbench-open");
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          const modal = document.querySelector("#workbench-modal");
+          return {
+            workspaceInert: document.querySelector(".workspace")?.inert === true,
+            sidebarBlocked: sidebar?.closest("[inert]") !== null,
+            workbenchClickable: Boolean(hit && button.contains(hit)),
+            modalStartsAfterSidebar: modal.getBoundingClientRect().left >= sidebar.getBoundingClientRect().right - 1,
+          };
+        })()`);
+        assert.deepEqual(workbenchState, {
+          workspaceInert: true,
+          sidebarBlocked: false,
+          workbenchClickable: true,
+          modalStartsAfterSidebar: true,
+        });
+        const sidebarShot = await captureScreenshot(connection, outputDirectory, screenshots, "persistent-sidebar-workbench.png", baseline);
+
+        const rowSession = await connection.evaluate(`(() => {
+          const rows = [...document.querySelectorAll("#session-list [data-session]")];
+          return rows.find((row) => row.dataset.session !== localStorage.getItem("clone-ai:selected-session"))?.dataset.session ?? rows[0]?.dataset.session ?? "";
+        })()`);
+        assert.ok(rowSession.length > 0, "the sidebar must list at least one session");
+        await clickSelector(connection, `#session-list [data-session="${rowSession}"]`);
+        await waitFor(connection, `document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true" && localStorage.getItem("clone-ai:selected-session") === ${JSON.stringify(rowSession)}`, 5000);
+        const afterSession = await connection.evaluate(`({
+          workbenchHidden: document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true",
+          sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
+          selected: localStorage.getItem("clone-ai:selected-session") ?? "",
+        })`);
+        assert.deepEqual(afterSession, { workbenchHidden: true, sidebarBlocked: false, selected: rowSession });
+
+        await clickSelector(connection, "#workbench-open");
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        await clickSelector(connection, "#new-session");
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true" && document.activeElement?.id === "query"', 5000);
+        const readNewRequestColors = () => connection.evaluate(`(() => {
+          const toRgb = (value) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            context.fillStyle = "#000000";
+            context.fillStyle = value;
+            context.fillRect(0, 0, 1, 1);
+            return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+          };
+          const button = document.querySelector("#new-session");
+          const icon = button?.querySelector("svg");
+          const style = getComputedStyle(button);
+          const iconStyle = getComputedStyle(icon);
+          return {
+            background: toRgb(style.backgroundColor),
+            color: toRgb(style.color),
+            border: toRgb(style.borderTopColor),
+            icon: toRgb(iconStyle.color),
+            sidebar: toRgb(getComputedStyle(document.querySelector(".sidebar")).backgroundColor),
+          };
+        })()`);
+        const lightColors = await readNewRequestColors();
+        const lightBackground = lightColors.background;
+        const lightForeground = lightColors.color;
+        const lightBorder = lightColors.border;
+        const lightIcon = lightColors.icon;
+        assert.ok(lightBackground && lightForeground && lightBorder && lightIcon, `new-session colors did not parse: ${JSON.stringify(lightColors)}`);
+        assert.ok(lightBackground[2] > lightBackground[0] + 8, `light New request should carry an accent hue: ${JSON.stringify(lightColors)}`);
+        assert.ok(lightBorder[2] > lightBorder[0] + 8, `light New request border should carry an accent hue: ${JSON.stringify(lightColors)}`);
+        assert.ok(lightIcon[2] > lightIcon[0] + 20, `light New request icon should use the blue accent: ${JSON.stringify(lightColors)}`);
+        const lightContrast = contrastRatio(lightForeground, lightBackground);
+        assert.ok(lightContrast >= 4.5, `light New request contrast is ${lightContrast.toFixed(2)}:1`);
+
+        await connection.evaluate('window.applyTheme("dark")');
+        await sleep(260);
+        const darkColors = await readNewRequestColors();
+        const darkBackground = darkColors.background;
+        const darkForeground = darkColors.color;
+        const darkIcon = darkColors.icon;
+        assert.ok(darkBackground && darkForeground && darkIcon, `dark new-session colors did not parse: ${JSON.stringify(darkColors)}`);
+        assert.ok(darkBackground[2] > darkBackground[0] + 6, `dark New request should keep an accent hue: ${JSON.stringify(darkColors)}`);
+        assert.ok(darkIcon[2] > darkIcon[0] + 20, `dark New request icon should stay blue: ${JSON.stringify(darkColors)}`);
+        const darkContrast = contrastRatio(darkForeground, darkBackground);
+        assert.ok(darkContrast >= 4.5, `dark New request contrast is ${darkContrast.toFixed(2)}:1`);
+        await connection.evaluate('window.applyTheme("light")');
+        await sleep(200);
+
+        await connection.evaluate('window.openSettings(); window.selectSettingsSection("agents");');
+        await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"', 5000);
+        const settingsState = await connection.evaluate(`({
+          workspaceInert: document.querySelector(".workspace")?.inert === true,
+          shellInert: document.querySelector(".app-shell")?.inert === true,
+          sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
+        })`);
+        assert.deepEqual(settingsState, { workspaceInert: true, shellInert: false, sidebarBlocked: false });
+        await clickSelector(connection, "#schedule-open");
+        await waitFor(connection, 'document.querySelector("#schedule-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 5000);
+        const scheduleState = await connection.evaluate(`({
+          workspaceInert: document.querySelector(".workspace")?.inert === true,
+          shellInert: document.querySelector(".app-shell")?.inert === true,
+          sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
+        })`);
+        assert.deepEqual(scheduleState, { workspaceInert: true, shellInert: false, sidebarBlocked: false });
+        await clickSelector(connection, "#workbench-open");
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "false" && document.querySelector("#schedule-modal")?.getAttribute("aria-hidden") === "true"', 5000);
+        await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
+        await waitFor(connection, 'document.querySelector("#workbench-modal")?.getAttribute("aria-hidden") === "true"', 3000);
+        return `workbench sidebar clickable, session row closed Workbench, New request closed Workbench and focused query; light accent rgb(${lightColors.background.join(",")}) contrast ${lightContrast.toFixed(2)}:1, dark rgb(${darkColors.background.join(",")}) contrast ${darkContrast.toFixed(2)}:1; settings/schedule/workbench switch via sidebar; ${sidebarShot.bytes} byte screenshot`;
+      } finally {
+        await connection.evaluate('window.closeWorkbench?.(); window.closeSchedules?.(); window.closeSettings?.(); window.applyTheme?.("light");').catch(() => undefined);
+        if (originalSelected.length > 0) {
+          await connection.evaluate(`(() => {
+            const target = [...document.querySelectorAll("#session-list [data-session]")].find((row) => row.dataset.session === ${JSON.stringify(originalSelected)});
+            target?.click();
+          })()`).catch(() => undefined);
+        } else {
+          await connection.evaluate('document.querySelector("#new-session")?.click()').catch(() => undefined);
+        }
+        await sleep(120);
       }
     });
 
@@ -2032,7 +2180,7 @@ async function run() {
       }
     });
 
-    await runCheck("overlay-layers", "dialogs and confirmations stay above the developer drawer and restore shell inertness", async () => {
+    await runCheck("overlay-layers", "dialogs and confirmations stay above the developer drawer and restore page inertness", async () => {
       try {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
         await sleep(220);
@@ -2059,11 +2207,20 @@ async function run() {
           const tab = document.querySelector("#settings-tab-agents");
           const box = tab.getBoundingClientRect();
           const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return { settings: zIndex("#settings-modal"), drawer: zIndex("#workbench-dev"), tabOnTop: Boolean(hit && tab.contains(hit)), shellInert: document.querySelector(".app-shell")?.inert === true };
+          return {
+            settings: zIndex("#settings-modal"),
+            drawer: zIndex("#workbench-dev"),
+            tabOnTop: Boolean(hit && tab.contains(hit)),
+            workspaceInert: document.querySelector(".workspace")?.inert === true,
+            shellInert: document.querySelector(".app-shell")?.inert === true,
+            sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
+          };
         })()`);
         assert.ok(settingsLayers.settings > settingsLayers.drawer, `settings z-index ${settingsLayers.settings} must beat drawer ${settingsLayers.drawer}`);
         assert.equal(settingsLayers.tabOnTop, true, `settings are covered by the drawer: ${JSON.stringify(settingsLayers)}`);
-        assert.equal(settingsLayers.shellInert, true);
+        assert.equal(settingsLayers.workspaceInert, true);
+        assert.equal(settingsLayers.shellInert, false, "settings must leave the sidebar interactive");
+        assert.equal(settingsLayers.sidebarBlocked, false);
 
         await connection.evaluate('(window.__confirmPromise = window.confirmDialog("测试确认框", "确认"), true)');
         await waitFor(connection, 'document.querySelector("#confirm-modal")?.getAttribute("aria-hidden") === "false"', 3000);
@@ -2072,24 +2229,33 @@ async function run() {
           const cancel = document.querySelector("#confirm-cancel");
           const box = cancel.getBoundingClientRect();
           const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return { confirm: zIndex("#confirm-modal"), settings: zIndex("#settings-modal"), cancelOnTop: Boolean(hit && cancel.contains(hit)) };
+          return {
+            confirm: zIndex("#confirm-modal"),
+            settings: zIndex("#settings-modal"),
+            cancelOnTop: Boolean(hit && cancel.contains(hit)),
+            shellInert: document.querySelector(".app-shell")?.inert === true,
+          };
         })()`);
         assert.ok(confirmLayers.confirm > confirmLayers.settings, `confirmation z-index ${confirmLayers.confirm} must beat settings ${confirmLayers.settings}`);
         assert.equal(confirmLayers.cancelOnTop, true, `the confirmation is buried behind settings: ${JSON.stringify(confirmLayers)}`);
+        assert.equal(confirmLayers.shellInert, true, "blocking confirmations must inert the whole shell");
         await connection.evaluate('document.querySelector("#confirm-cancel").click()');
         await waitFor(connection, 'document.querySelector("#confirm-modal")?.getAttribute("aria-hidden") === "true"', 3000);
         const afterConfirm = await connection.evaluate(`({
           settingsOpen: document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false",
           shellInert: document.querySelector(".app-shell")?.inert === true,
+          workspaceInert: document.querySelector(".workspace")?.inert === true,
+          sidebarBlocked: document.querySelector(".sidebar")?.closest("[inert]") !== null,
           drawerOpen: document.querySelector("#workbench-dev")?.hidden === false,
         })`);
-        assert.deepEqual(afterConfirm, { settingsOpen: true, shellInert: true, drawerOpen: true });
+        assert.deepEqual(afterConfirm, { settingsOpen: true, shellInert: false, workspaceInert: true, sidebarBlocked: false, drawerOpen: true });
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "true"', 3000);
         assert.equal(await connection.evaluate('document.querySelector(".app-shell")?.inert === false'), true);
+        assert.equal(await connection.evaluate('document.querySelector(".workspace")?.inert === false'), true);
         await clickSelector(connection, "#workbench-dev-close");
         await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true', 3000);
-        return `palette ${paletteLayers.palette} > drawer ${paletteLayers.drawer}, settings ${settingsLayers.settings} > drawer, confirm ${confirmLayers.confirm} > settings; controls hit-test on top and shell inertness survives confirm cancel`;
+        return `palette ${paletteLayers.palette} > drawer ${paletteLayers.drawer}, settings ${settingsLayers.settings} > drawer, confirm ${confirmLayers.confirm} > settings; controls hit-test on top, confirmation inerts the shell, cancel restores page-only inertness`;
       } finally {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
         const state = await connection.evaluate(`({

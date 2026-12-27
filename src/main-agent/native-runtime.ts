@@ -255,32 +255,30 @@ function benchSamplingNumber(raw: string | undefined, name: string, integer: boo
 export const MAIN_AGENT_HISTORY_TURNS = 24;
 
 /**
- * Finite default budgets for one native Main Agent turn.
+ * Default limits for one native Main Agent turn.
  *
- * They bound a model that keeps asking for tools without starving long visual
- * or multi-file tasks:
- * - 64 rounds: beyond the 420s long computer-use benchmark ceiling while still
- *   stopping a tool-call storm;
- * - 256 tool calls: up to four parallel read calls per round on average;
- * - 15 minutes: longer than any configured benchmark turn ceiling, short
- *   enough that an owner notices a hung turn;
- * There is no token ceiling: provider-reported token usage is recorded for the
- * usage ledger only and never stops a turn.
- * Missing or non-finite values fall back to these limits; explicit finite
- * values below 1 clamp to 1.
+ * The owner rejected time and round ceilings after a 15-minute wall killed a
+ * long Worker-backed turn, so the defaults no longer stop work for time,
+ * rounds, tool calls or tokens:
+ * - no wall-clock ceiling: `Number.POSITIVE_INFINITY` means no deadline timer;
+ * - 1,000,000 rounds and 1,000,000 tool calls: a very large finite backstop
+ *   against a broken loop, far beyond any real task;
+ * - no token ceiling: provider-reported usage is recorded for the ledger only.
+ * Explicit finite overrides still work; missing or non-finite values fall back
+ * to these defaults and explicit finite values below 1 clamp to 1.
  *
- * 一个原生主 Agent 回合的有限默认预算。
+ * 一个原生主 Agent 回合的默认上限。
  *
- * 它们约束不断索要工具却不收敛的模型，同时不饿死较长的视觉或多文件任务：
- * - 64 轮：高于 420 秒的长 computer-use 基准上限，同时能止住工具调用风暴；
- * - 256 次工具调用：平均每轮可并行读取四次；
- * - 15 分钟：长于已配置的基准回合上限，又短到所有者能及时发现卡死回合；
- * 不设 token 上限：Provider 报告的 token 用量只记入用量台账，不会中断回合。
- * 缺失或非有限值回退到这些上限；显式有限值小于 1 时按 1 截断。
+ * 15 分钟墙在长 Worker 回合上误杀之后，所有者明确不要时间与轮次上限，因此默认值不再因
+ * 时间、轮次、工具调用或 token 停止工作：
+ * - 不设墙钟上限：`Number.POSITIVE_INFINITY` 表示不武装截止计时器；
+ * - 1,000,000 轮与 1,000,000 次工具调用：非常大的有限后备上限，远超任何真实任务；
+ * - 不设 token 上限：Provider 报告的用量只记入台账，不会中断回合。
+ * 显式有限覆盖仍然有效；缺失或非有限值回退到默认值，显式有限值小于 1 时按 1 截断。
  */
-export const DEFAULT_MAIN_AGENT_MAX_ROUNDS = 64;
-export const DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS = 256;
-export const DEFAULT_MAIN_AGENT_MAX_DURATION_MS = 15 * 60 * 1000;
+export const DEFAULT_MAIN_AGENT_MAX_ROUNDS = 1_000_000;
+export const DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS = 1_000_000;
+export const DEFAULT_MAIN_AGENT_MAX_DURATION_MS = Number.POSITIVE_INFINITY;
 
 export interface MainAgentTurnBudgets {
   maxRounds: number;
@@ -293,11 +291,11 @@ function finiteBudget(value: number | undefined, fallback: number): number {
 }
 
 /**
- * Resolve the effective budgets for one turn. The native loop always receives
- * all three finite limits; there is no unbounded Main Agent turn and no token
- * ceiling.
- * 解析一个回合的有效预算。原生循环始终拿到三个有限上限，不存在无界主 Agent 回合，
- * 也不设 token 上限。
+ * Resolve the effective budgets for one turn. By default the turn has no time
+ * or token ceiling and very large round/tool-call backstops; explicit finite
+ * overrides still apply.
+ * 解析一个回合的有效预算。默认回合不设时间与 token 上限，轮次/工具调用只有非常大的
+ * 后备上限；显式有限覆盖仍然有效。
  */
 export function resolveMainAgentTurnBudgets(
   options: Pick<NativeMainAgentOptions, "maxRounds" | "maxToolCalls" | "maxDurationMs">,
@@ -905,9 +903,10 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId, undefined, options.signal);
   const turnSignal = activeInput.controller.signal;
   const startedAt = Date.now();
-  // Always pass finite budgets to the loop; omitted limits use the documented
-  // Main Agent defaults above.
-  // 始终向循环传入有限预算；缺省上限使用上面的主 Agent 默认值。
+  // Omitted limits use the documented Main Agent defaults above: no time
+  // ceiling, no token ceiling, and very large round/tool-call backstops.
+  // 缺省上限使用上面的主 Agent 默认值：不设时间与 token 上限，轮次/工具调用只有非常大
+  // 的后备上限。
   const budgets = resolveMainAgentTurnBudgets(options);
   const windowPolicy = await resolveMainAgentContextLevels(endpoint, options.contextWindow, environment, options.fetchImpl ?? fetch, {
     ...(persistedRoute.contextWindow === undefined ? {} : { contextWindow: persistedRoute.contextWindow }),

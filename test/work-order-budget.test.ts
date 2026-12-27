@@ -11,6 +11,7 @@ import { DefaultPolicyEngine } from "../src/core/policy.ts";
 import { EvidenceVerifier } from "../src/core/verification.ts";
 import { StaticAgentRegistry } from "../src/workers/static-worker-registry.ts";
 import type { ExecutionEvent, RuntimeAdapter, RuntimeCapabilities, SubagentWorkOrder } from "../src/core/contracts.ts";
+import { workOrderMaxDurationMs } from "../src/core/work-order-budget.ts";
 
 /** A worker that reports whatever it is told, so the Kernel's counting is what is under test. 报告指定事件的 Worker，使被测的只是 Kernel 的计数。 */
 class ReportingAdapter implements RuntimeAdapter {
@@ -94,4 +95,34 @@ test("staying inside the budget does not stop the step", async (t) => {
   // contract, which is a different concern.
   // 该步骤必须越过预算检查；它仍可能因产物契约失败，那是另一回事。
   assert.doesNotMatch(result.run.failureReason ?? "", /budget exceeded/);
+});
+
+test("work orders carry no default duration ceiling and an explicit env override still applies", () => {
+  assert.equal(workOrderMaxDurationMs({}), undefined);
+  assert.equal(workOrderMaxDurationMs({ CLONE_AI_WORK_ORDER_MAX_DURATION_MS: "60000" }), 60_000);
+  assert.equal(workOrderMaxDurationMs({ CLONE_AI_WORK_ORDER_MAX_DURATION_MS: "-5" }), undefined);
+});
+
+test("a work order with no duration ceiling is accepted by the runtime", async (t) => {
+  const { runtime } = await setup(t);
+  const { run: created } = await runtime.acceptTrigger({ kind: "query", summary: "work", payload: {} });
+  const ceilingless: SubagentWorkOrder = {
+    id: "work", role: "researcher", title: "work", objective: "do it",
+    inputs: [], requiredCapabilities: ["research"],
+    expectedArtifacts: [{ id: "note", kind: "artifact", description: "out/note.md", required: true }],
+    acceptanceCriteria: ["a note exists"], risk: "reversible_write",
+    budget: { maxAttempts: 1 },
+  };
+  await runtime.attachPlan(created.id, {
+    summary: "work",
+    steps: [{
+      id: "s1", title: "work", instructions: "do it", risk: "reversible_write",
+      acceptanceCriteria: ["done"], subagents: [ceilingless],
+    }],
+  });
+  const result = await runtime.execute(created.id, new StaticAgentRegistry([new ReportingAdapter(() => [
+    { type: "evidence", evidence: { kind: "observation", summary: "done" } },
+    { type: "completed", summary: "done" },
+  ])]));
+  assert.doesNotMatch(result.run.failureReason ?? "", /budget/);
 });

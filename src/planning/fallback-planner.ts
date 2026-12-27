@@ -484,11 +484,12 @@ function observationContract(id: string, description: string) {
 }
 
 function defaultWorkOrderBudget() {
+  const maxDurationMs = workOrderMaxDurationMs();
   return {
-    // Rounds and tool calls are not capped: the model decides when to stop.
-    // A long duration ceiling remains as a catastrophic safety limit.
-    // 轮次与工具调用不设上限：由模型决定何时停下。保留较长的时长上限作为极端安全边界。
-    maxDurationMs: workOrderMaxDurationMs(),
+    // Rounds, tool calls and duration are not capped by default: the model
+    // decides when to stop; an explicit environment override can add a limit.
+    // 默认不设轮次、工具调用与时长上限：由模型决定何时停下；显式环境变量可加时长上限。
+    ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
     maxAttempts: 2,
   };
 }

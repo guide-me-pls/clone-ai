@@ -57,7 +57,8 @@ function passingWorkbenchModal(): Record<string, any> {
   return {
     modalOpened: true,
     openerId: "workbench-open",
-    shellInertWhileOpen: true,
+    workspaceInertWhileOpen: true,
+    sidebarInteractiveWhileOpen: true,
     inertViolations: 0,
     focusInsideAfterOpen: true,
     focusEscapes: 0,
@@ -68,7 +69,7 @@ function passingWorkbenchModal(): Record<string, any> {
     tabSyncChecks: 6,
     tabSyncFailures: 0,
     escapeClosedModal: true,
-    shellInertAfterEscape: false,
+    workspaceInertAfterEscape: false,
     focusRestoredAfterEscape: true,
     focusAfterEscape: "workbench-open",
   };
@@ -162,14 +163,14 @@ test("the autonomy confirm guard passes and goes red for the old WKWebView defec
   assert.equal(evaluateAutonomyConfirm(wrongBodies).failureClass, "autonomy-patch-bodies-ordered");
 });
 
-test("the workbench modal guard goes red on inert leaks, focus escape, tab desync and missing Escape", () => {
+test("the workbench page guard goes red on inert leaks, focus escape, tab desync and missing Escape", () => {
   const baseline = passingWorkbenchModal();
   const healthy = evaluateWorkbenchModal(baseline);
   assert.equal(healthy.passed, true);
 
   const inertDefect = structuredClone(baseline);
-  inertDefect.shellInertWhileOpen = false;
-  assert.equal(evaluateWorkbenchModal(inertDefect).failureClass, "workbench-shell-inert");
+  inertDefect.workspaceInertWhileOpen = false;
+  assert.equal(evaluateWorkbenchModal(inertDefect).failureClass, "workbench-sidebar-interactive");
 
   const focusDefect = structuredClone(baseline);
   focusDefect.focusEscapes = 1;
@@ -181,7 +182,7 @@ test("the workbench modal guard goes red on inert leaks, focus escape, tab desyn
 
   const escapeDefect = structuredClone(baseline);
   escapeDefect.escapeClosedModal = false;
-  escapeDefect.shellInertAfterEscape = true;
+  escapeDefect.workspaceInertAfterEscape = true;
   escapeDefect.focusRestoredAfterEscape = false;
   escapeDefect.focusAfterEscape = "workbench-search";
   assert.equal(evaluateWorkbenchModal(escapeDefect).failureClass, "workbench-escape-releases-inert");

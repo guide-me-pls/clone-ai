@@ -112,10 +112,12 @@ function trim(text: string, limit: number): string {
 /**
  * Summarise older completed turns of one conversation, newest kept verbatim.
  * The tail keeps about 55% of the transcript's characters (at least the newest
- * turn, and at least one older turn must be dropped), so repeated clicks keep
- * shrinking the window without emptying the recent thread.
+ * turn, and at least one older turn must be dropped). The split is
+ * deterministic, so repeating it before new turns arrive is idempotent; after
+ * new turns it folds them into the tail and re-summarises older ones.
  * 摘要某个对话较早的已完成回合，最新回合保留原文。尾部保留约 55% 的转录字符（至少保留最新
- * 一回合，且至少压缩掉一个较早回合），因此连续点击会继续缩小窗口，但不会清空近期线索。
+ * 一回合，且至少压缩掉一个较早回合）。切分是确定性的：新回合到来前重复点击结果不变，
+ * 有新回合后会把它并入尾部并重新摘要较早内容。
  */
 export async function compactMainAgentConversation(
   dataDirectory: string,
@@ -142,6 +144,7 @@ export async function compactMainAgentConversation(
     const pair = pairs[index]!;
     const size = pair.user.length + pair.assistant.length;
     // Always keep the newest turn and always drop at least one older turn.
+    // 始终保留最新一回合，且始终至少压缩掉一个较早回合。
     if (kept.length > 0 && keptChars + size > keepBudget) break;
     if (index === 0) break;
     kept.unshift(pair);

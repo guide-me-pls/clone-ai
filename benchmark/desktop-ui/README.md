@@ -25,7 +25,7 @@ pure negative control can still be run with `--case harness-negative-control`.
 | id | what it guards |
 | --- | --- |
 | `autonomy-inpage-confirm` | Unattended toggle uses the in-page confirmation while `window.confirm` is overridden to return `false`: zero native confirm calls, zero PATCH before confirm, cancel keeps `enabled=false`, confirm sends exactly one enable PATCH, and toggling off sends one disable PATCH without a confirmation dialog. |
-| `workbench-modal-focus-trap` | Workbench modal makes `.app-shell` inert, Tab/Shift+Tab never escape `.workbench-dialog`, arrow/Home/End keys synchronize `aria-selected`, panel visibility and tabindex across the three tabs, and Escape closes the modal, releases inert and restores focus to `#workbench-open`. |
+| `workbench-modal-focus-trap` | Workbench page makes the covered `.workspace` inert while `.sidebar` stays interactive, Tab/Shift+Tab never enter the inert workspace or leave the dialog/sidebar surfaces, arrow/Home/End keys synchronize `aria-selected`, panel visibility and tabindex across the three tabs, and Escape closes the page, releases workspace inertness and restores focus to `#workbench-open`. |
 | `autonomy-hidden-polling` | Visible `/api/autonomy` polls keep the 3-second cadence; while `document.hidden` is true no `/api/autonomy` GET leaks; `visibilitychange` back to visible triggers exactly one immediate refresh and polling resumes. |
 | `harness-negative-control` | Replays the historical defect observations through the same guard evaluators and requires every guard to report failure. |
 

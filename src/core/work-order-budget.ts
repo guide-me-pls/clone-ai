@@ -1,29 +1,21 @@
 /**
- * The duration ceiling of one Worker WorkOrder.
+ * The optional duration ceiling of one Worker WorkOrder.
  *
- * Thirty minutes was chosen while a model call finished in seconds. With the
- * current evaluation model an individual call can take 100–300 s on a large
- * prompt: in the MiniMax-M4 real-task replay, two cases were cancelled at the
- * 30-minute turn deadline while the Worker was still editing, and 79 of 551
- * calls exceeded 30 s. The doc_translate manual-runtime refactor replay then
- * cancelled three Worker runs at 1,800 s while they were still writing code
- * (66, 268 and 302 model calls in their 30 minutes), so the default rises to
- * two hours. The ceiling stays a catastrophic safety limit, not a task budget,
- * and an owner or a benchmark can still raise it through
- * CLONE_AI_WORK_ORDER_MAX_DURATION_MS without editing code.
+ * There is no default time ceiling. The owner rejected time limits as useless
+ * after long Workers were cut off mid-work first at thirty minutes and then at
+ * two hours; the model decides when the work is complete. An explicit
+ * `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` remains available for benchmarks or a
+ * cautious owner; without it a WorkOrder carries no `maxDurationMs` and the
+ * Worker arms no abort timer.
  *
- * 一个 Worker WorkOrder 的时长上限。
+ * 一个 Worker WorkOrder 的可选时长上限。
  *
- * 30 分钟是在单次模型调用几秒结束的时代选的。用当前的评估模型，大提示词下单次调用可达
- * 100–300 秒：在 MiniMax-M4 真实任务回放中，两个案例在 30 分钟回合期限被取消时 Worker
- * 仍在编辑，551 次调用中有 79 次超过 30 秒。随后 doc_translate 手册运行时重构回放又在
- * 1,800 秒取消了三个仍在写代码的 Worker 运行（30 分钟内分别做了 66、268、302 次模型调用），
- * 因此默认值提高到 2 小时。这个上限仍是极端安全边界，而不是任务预算；所有者或 benchmark
- * 仍可通过 CLONE_AI_WORK_ORDER_MAX_DURATION_MS 提高它，而无需改代码。
+ * 默认不设时间上限。长 Worker 先在 30 分钟、后在 2 小时被中途切断后，所有者认为时间限制
+ * 没有作用并要求取消；何时完成由模型决定。显式的 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS`
+ * 仍可供 benchmark 或谨慎的所有者使用；没有设置时 WorkOrder 不带 `maxDurationMs`，Worker
+ * 也不武装中止计时器。
  */
-export const DEFAULT_WORK_ORDER_MAX_DURATION_MS = 120 * 60_000;
-
-export function workOrderMaxDurationMs(environment: NodeJS.ProcessEnv = process.env): number {
+export function workOrderMaxDurationMs(environment: NodeJS.ProcessEnv = process.env): number | undefined {
   const raw = Number(environment.CLONE_AI_WORK_ORDER_MAX_DURATION_MS);
-  return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : DEFAULT_WORK_ORDER_MAX_DURATION_MS;
+  return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : undefined;
 }

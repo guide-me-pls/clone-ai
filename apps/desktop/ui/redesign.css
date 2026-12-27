@@ -1020,6 +1020,11 @@ html[data-theme="dark"] .md-code { box-shadow: inset 0 1px 0 rgba(255, 255, 255,
 #autonomy-banner { display: none !important; }
 
 /* Models and accounts — 模型与账号 */
+.agent-models-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--qw-border); border-radius: 12px; background: var(--qw-surface-raised); box-shadow: var(--rp-card-shadow); }
+.agent-models-link > div { display: grid; min-width: 0; gap: 2px; }
+.agent-models-link b { color: var(--qw-text); font-size: 13px; font-weight: 600; }
+.agent-models-link span { color: var(--qw-text-secondary); font-size: 12px; line-height: 1.5; }
+.agent-models-link button { flex: none; }
 .models-page { display: grid; gap: 24px; }
 .models-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .models-header__copy { min-width: 0; }

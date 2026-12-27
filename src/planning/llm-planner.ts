@@ -420,11 +420,12 @@ function riskRank(risk: RiskClass): number {
 }
 
 function budgetForRisk(risk: RiskClass): SubagentWorkOrder["budget"] {
+  const maxDurationMs = workOrderMaxDurationMs();
   return {
-    // The model decides when work is complete. Only a long duration ceiling
-    // and the attempt limit remain as safety bounds.
-    // 由模型决定工作何时完成。仅保留较长的时长上限与尝试次数上限作为安全边界。
-    maxDurationMs: workOrderMaxDurationMs(),
+    // The model decides when work is complete. No default duration ceiling:
+    // only an explicit environment override adds one; the attempt limit stays.
+    // 由模型决定工作何时完成。默认不设时长上限：只有显式环境变量才会加上它；尝试次数上限保留。
+    ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
     // Retrying external actions can duplicate real-world effects. The Runtime
     // may retry planning, but never repeats a risky WorkOrder automatically.
     // 重试外部动作可能造成重复副作用。Runtime 可以重试规划，但绝不能自动重复

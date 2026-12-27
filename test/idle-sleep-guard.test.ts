@@ -34,7 +34,7 @@ test("one caffeinate child is spawned for overlapping turns and stopped after th
   const releaseSecond = guard.acquire();
   assert.equal(spawned.length, 1);
   assert.equal(spawned[0]?.command, "caffeinate");
-  assert.deepEqual([...(spawned[0]?.args ?? [])], ["-i", "-t", "3600"]);
+  assert.deepEqual([...(spawned[0]?.args ?? [])], ["-i", "-w", String(process.pid)]);
   releaseFirst();
   releaseFirst();
   assert.equal(killed, 0, "a second release must not drop the other turn's assertion");

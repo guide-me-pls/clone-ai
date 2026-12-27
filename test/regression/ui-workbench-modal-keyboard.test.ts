@@ -46,7 +46,7 @@ function sliceFunction(source: string, name: string): string {
   return source.slice(start, close + indent.length + 3);
 }
 
-test("the workbench dialog uses the shared inert state and global Tab trap", async () => {
+test("the workbench page uses the shared overlay state and keeps its tab keyboard", async () => {
   const app = await readUi("app.js");
   const html = await readUi("index.html");
   const modalStart = html.indexOf('id="workbench-modal"');
@@ -54,8 +54,9 @@ test("the workbench dialog uses the shared inert state and global Tab trap", asy
   const modalHtml = html.slice(modalStart, html.indexOf('id="settings-modal"', modalStart));
   assert.match(
     modalHtml,
-    /<section class="workbench-dialog" role="dialog" aria-modal="true" aria-labelledby="workbench-heading"/,
+    /<section class="workbench-dialog" role="region" aria-labelledby="workbench-heading">/,
   );
+  assert.doesNotMatch(modalHtml, /class="workbench-dialog"[^>]*aria-modal="true"/);
   for (const [tab, id, panel] of [
     ["deliverables", "workbench-tab-deliverables", "workbench-panel-deliverables"],
     ["starters", "workbench-tab-starters", "workbench-panel-starters"],
@@ -80,7 +81,7 @@ test("the workbench dialog uses the shared inert state and global Tab trap", asy
   assert.match(
     openWorkbench,
     /\$\("workbench-modal"\)\.setAttribute\("aria-hidden", "false"\);\n\s*setModalInert\(true\);/,
-    "openWorkbench must inert the app shell after revealing the modal",
+    "openWorkbench must apply the shared overlay state after revealing the page",
   );
 
   const closeWorkbench = sliceFunction(app, "closeWorkbench");
@@ -103,68 +104,86 @@ test("the workbench dialog uses the shared inert state and global Tab trap", asy
   const trapEnd = app.indexOf("}, true);", trapStart);
   assert.ok(trapStart >= 0 && trapEnd > trapStart, "the global capture Tab trap must exist");
   const trap = app.slice(trapStart, trapEnd);
-  assert.match(
+  assert.doesNotMatch(
     trap,
-    /\$\("workbench-modal"\)\?\.getAttribute\("aria-hidden"\) === "false"\) \{\n\s*trapTabKey\(event, document\.querySelector\("\.workbench-dialog"\)\);/,
-    "the global Tab trap must route the workbench dialog through trapTabKey",
+    /workbench-modal|settings-modal|schedule-modal/,
+    "top-level pages leave natural Tab navigation to the sidebar and page",
   );
   assert.doesNotMatch(
     app,
     /\$\("workbench-modal"\)\.addEventListener\("keydown"/,
-    "the workbench must rely on the shared Tab trap, not a private modal keydown handler",
+    "the workbench must not install a private modal keydown handler",
   );
 });
 
-test("setModalInert keeps the app shell inert while workbench-modal is open", async () => {
+test("setModalInert keeps the sidebar interactive while workbench-modal is open", async () => {
   const source = sliceFunction(await readUi("app.js"), "setModalInert");
   const result = runInNewContext(
     `
       class HTMLElement { constructor() { this.inert = false; } }
       const shell = new HTMLElement();
+      const workspace = new HTMLElement();
+      const workbench = new HTMLElement();
       const modals = {};
       for (const id of ["settings-modal", "schedule-modal", "confirm-modal", "command-palette", "workbench-modal"]) {
         modals[id] = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
       }
       const classes = new Set();
       const document = {
-        querySelector: (selector) => selector === ".app-shell" ? shell : null,
+        querySelector: (selector) => ({
+          ".app-shell": shell,
+          ".workspace": workspace,
+          ".workbench": workbench,
+        }[selector] ?? null),
         body: { classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); } } },
       };
       const $ = (id) => modals[id];
       ${source}
-      ({ setModalInert, shell, modals, classes })
+      ({ setModalInert, shell, workspace, workbench, modals, classes })
     `,
     {},
   ) as {
     setModalInert: (active: boolean) => void;
     shell: { inert: boolean };
+    workspace: { inert: boolean };
+    workbench: { inert: boolean };
     modals: Record<string, { value: string }>;
     classes: Set<string>;
   };
 
   result.setModalInert(true);
-  assert.equal(result.shell.inert, true);
+  assert.equal(result.shell.inert, false, "a page overlay must not make the app shell inert");
+  assert.equal(result.workspace.inert, true, "the covered workspace must be inert");
   assert.equal(result.classes.has("modal-open"), true);
 
   result.setModalInert(false);
   assert.equal(result.shell.inert, false, "closing every modal must release the app shell");
+  assert.equal(result.workspace.inert, false);
 
   result.modals["workbench-modal"]!.value = "false";
   result.setModalInert(false);
-  assert.equal(result.shell.inert, true, "an open workbench modal must keep the app shell inert");
+  assert.equal(result.shell.inert, false, "the workbench page must keep the sidebar interactive");
+  assert.equal(result.workspace.inert, true, "the workbench page must inert the covered workspace");
+  assert.equal(result.workbench.inert, true, "the workbench page must inert the hidden developer rail");
   assert.equal(result.classes.has("modal-open"), true);
 
   result.modals["workbench-modal"]!.value = "true";
   result.modals["settings-modal"]!.value = "false";
   result.setModalInert(false);
-  assert.equal(result.shell.inert, true, "other modals must stay in the shared inert calculation");
+  assert.equal(result.shell.inert, false, "settings is also a page and must not inert the sidebar");
+  assert.equal(result.workspace.inert, true);
 
+  result.modals["confirm-modal"]!.value = "false";
+  result.setModalInert(false);
+  assert.equal(result.shell.inert, true, "blocking confirmations still inert the whole app shell");
+
+  result.modals["confirm-modal"]!.value = "true";
   result.modals["settings-modal"]!.value = "true";
   result.setModalInert(false);
   assert.equal(result.shell.inert, false);
 });
 
-test("openWorkbench inerts the shell and closeWorkbench restores return focus safely", async () => {
+test("openWorkbench inert the workspace while closeWorkbench restores return focus safely", async () => {
   const app = await readUi("app.js");
   const source = [
     sliceFunction(app, "setModalInert"),
@@ -188,11 +207,14 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
         }
       }
       const shell = new HTMLElement("shell");
+      const workspace = new HTMLElement("workspace");
+      const workbench = new HTMLElement("workbench");
       const trigger = new HTMLElement("trigger");
       trigger.inertAncestor = shell;
       const modal = new HTMLElement("workbench-modal");
       modal.attrs["aria-hidden"] = "true";
       const settingsModal = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
+      const confirmModal = { value: "true", getAttribute(name) { return name === "aria-hidden" ? this.value : null; } };
       const search = new HTMLElement("workbench-search");
       const starterTab = new HTMLElement("starter-tab");
       starterTab.dataset.workbenchTab = "starters";
@@ -202,11 +224,13 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
         body: { classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); } } },
         querySelector: (selector) => selector === ".app-shell"
           ? shell
-          : selector === '[data-workbench-tab="starters"]' ? starterTab : null,
+          : selector === ".workspace" ? workspace
+            : selector === ".workbench" ? workbench
+              : selector === '[data-workbench-tab="starters"]' ? starterTab : null,
         querySelectorAll: () => [],
         contains: (node) => node instanceof HTMLElement && node.connected,
       };
-      const $ = (id) => ({ "workbench-modal": modal, "workbench-search": search, "settings-modal": settingsModal }[id]);
+      const $ = (id) => ({ "workbench-modal": modal, "workbench-search": search, "settings-modal": settingsModal, "confirm-modal": confirmModal }[id]);
       const state = { workbenchReturnFocus: null, workbench: {}, workbenchTab: "deliverables" };
       const tabCalls = [];
       const navigations = [];
@@ -218,7 +242,7 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
       function notifyDesktopNavigation(route) { navigations.push(route); }
       function focusComposerIfVisible() { composerFallbacks.push(true); }
       ${source}
-      ({ openWorkbench, closeWorkbench, state, shell, trigger, modal, settingsModal, starterTab, tabCalls, navigations, pendingTimeouts, composerFallbacks, document })
+      ({ openWorkbench, closeWorkbench, state, shell, workspace, workbench, trigger, modal, settingsModal, confirmModal, starterTab, tabCalls, navigations, pendingTimeouts, composerFallbacks, document })
     `,
     {},
   ) as {
@@ -226,9 +250,12 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
     closeWorkbench: () => void;
     state: { workbenchReturnFocus: HTMLElement | null };
     shell: { inert: boolean };
+    workspace: { inert: boolean };
+    workbench: { inert: boolean };
     trigger: { focused: boolean };
     modal: { attrs: Record<string, string> };
     settingsModal: { value: string };
+    confirmModal: { value: string };
     starterTab: { focused: boolean };
     tabCalls: string[];
     navigations: string[];
@@ -239,7 +266,9 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
 
   result.openWorkbench("starters");
   assert.equal(result.modal.attrs["aria-hidden"], "false");
-  assert.equal(result.shell.inert, true, "opening the workbench must inert the app shell");
+  assert.equal(result.shell.inert, false, "opening the workbench page must leave the sidebar usable");
+  assert.equal(result.workspace.inert, true, "opening the workbench page must inert the covered workspace");
+  assert.equal(result.workbench.inert, true, "opening the workbench page must inert the developer rail");
   assert.equal(result.state.workbenchReturnFocus, result.trigger);
   assert.equal(result.tabCalls.length, 1);
   assert.equal(result.tabCalls[0], "starters");
@@ -252,6 +281,7 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
   result.closeWorkbench();
   assert.equal(result.modal.attrs["aria-hidden"], "true");
   assert.equal(result.shell.inert, false, "closing the workbench must release the app shell");
+  assert.equal(result.workspace.inert, false, "closing the workbench must release the workspace");
   assert.equal(result.state.workbenchReturnFocus, null);
   assert.equal(result.trigger.focused, true, "closing must restore focus to the opener");
   assert.equal(result.composerFallbacks.length, 0);
@@ -259,10 +289,10 @@ test("openWorkbench inerts the shell and closeWorkbench restores return focus sa
 
   result.document.activeElement = result.trigger;
   result.openWorkbench("deliverables");
-  result.settingsModal.value = "false";
+  result.confirmModal.value = "false";
   result.trigger.focused = false;
   result.closeWorkbench();
-  assert.equal(result.shell.inert, true, "another open modal must keep the shell inert");
+  assert.equal(result.shell.inert, true, "a blocking confirmation must keep the shell inert");
   assert.equal(result.trigger.focused, false, "an inert return target must not receive focus");
   assert.equal(result.composerFallbacks.length, 1, "focus must fall back to the composer when the opener is inert");
 });
