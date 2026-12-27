@@ -28,6 +28,7 @@
     "selfcheck:push": "node scripts/selfcheck-push.mjs",
     "typecheck": "tsc --noEmit",
     "traces": "node --experimental-strip-types scripts/traces.mjs",
+    "voice:log": "node --experimental-strip-types scripts/voice-log.mjs",
     "selfcheck": "node --experimental-strip-types scripts/selfcheck.mjs",
     "product:check": "node --experimental-strip-types scripts/product-check.mjs",
     "repair": "node --experimental-strip-types scripts/repair.mjs",

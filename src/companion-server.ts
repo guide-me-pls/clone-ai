@@ -101,6 +101,7 @@ import {
   validateModelProfiles,
 } from "./config/clone-config.ts";
 import { uiStrings } from "./desktop/ui-locale.ts";
+import { MAX_VOICE_REFINE_INPUT_CHARS, readVoiceTranscriptLog, refineVoiceTranscript } from "./desktop/voice-refine.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
 import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
 import { installMcpServer, probeNpmPackage, removeMcpServer } from "./mcp/mcp-installer.ts";
@@ -1384,6 +1385,29 @@ async function handleRequest(
 
   if (method === "GET" && url.pathname === "/api/storage") {
     sendJson(response, 200, await inspectStorage(context.dataDirectory));
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/voice/transcripts") {
+    // Owner-facing recording log: newest dictations with raw, preview and
+    // refined text. Read-only; the file lives in the clone home.
+    // 面向所有者的录音记录：最新听写的原始、预览与校对文本。只读；文件位于 clone home。
+    const limit = parseNonNegativeInteger(url.searchParams.get("limit")) ?? 20;
+    sendJson(response, 200, { records: await readVoiceTranscriptLog(context.dataDirectory, Math.min(limit, 200)) });
+    return;
+  }
+  if (method === "POST" && url.pathname === "/api/voice/refine") {
+    // The native transcriber posts every final transcript here; the model
+    // cleanup and the transcript log both happen server-side.
+    // 原生转写器把每段终稿 POST 到这里；模型校对与录音记录都在服务端完成。
+    const body = await readJsonBody(request);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (text.length === 0 || text.length > MAX_VOICE_REFINE_INPUT_CHARS) {
+      sendJson(response, 400, { error: `text must be a non-empty string up to ${MAX_VOICE_REFINE_INPUT_CHARS} characters.` });
+      return;
+    }
+    const preview = typeof body.preview === "string" ? body.preview : "";
+    const locale = typeof body.locale === "string" ? body.locale : "zh-CN";
+    sendJson(response, 200, await refineVoiceTranscript({ text, preview, locale }, { dataDirectory: context.dataDirectory }));
     return;
   }
   if (method === "POST" && url.pathname === "/api/storage/sweep") {

@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-27 —— 语音模型校对把校对清单从 10/24 提到 24/24
+
+- **主张。** 本地 Whisper 终稿之后，经 `POST /api/voice/refine` 的一次短模型校对（DeepSeek V4.1 Flash，`reasoning_effort: low`）删除口癖与重复、修正同音字错误（`幸福` → `修复`、`部属` → `部署`）并原样保留技术术语：24/24 用例通过，原始转写基线 10/24（修好 14、破坏 0、24/24 完全一致），时延 p50 1259 ms / p95 2984 ms，平均 330 token。每次请求都记录到 `~/.clone/voice/transcripts.jsonl`（`npm run voice:log`）；任何失败回退到原始转写。
+- **证据。** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json` → 校对后 24/24，基线 10/24，修好 14，破坏 0；结果文件 `benchmark/results/voice-refine.json`、`benchmark/results/voice-refine-kimi.json`；测试 `test/voice-refine.test.ts`、`test/voice-input.test.ts`。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
 ## 2026-12-27 —— 语音终稿：术语表提示词把技术术语命中率从 52% 提到 96%
 
 - **主张。** 本地 MLX Whisper 终稿现在把 12 个术语的术语表作为 `initial_prompt` 发送并还原术语变体，在新本地语音评测上把技术术语命中率从 25/48（52.08%）提到 46/48（95.83%），总 CER 4.91% → 1.30%、英文 WER 12.50% → 2.08%，热态 p50 192 ms / p95 216 ms。

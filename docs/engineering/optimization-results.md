@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-27 — Voice model cleanup pass lifts the refine manifest from 10/24 to 24/24
+
+- **Claim.** After the local Whisper final pass, a short model cleanup pass through `POST /api/voice/refine` (DeepSeek V4.1 Flash, `reasoning_effort: low`) removes fillers and repetitions, fixes homophone errors (`幸福` → `修复`, `部属` → `部署`) and keeps technical terms verbatim: 24/24 cases pass vs 10/24 for the raw transcript baseline (14 fixed, 0 broken, 24/24 exact), with p50 1259 ms / p95 2984 ms and 330 tokens average. Every request is logged to `~/.clone/voice/transcripts.jsonl` (`npm run voice:log`); any failure falls back to the raw transcript.
+- **Evidence.** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json` → 24/24 refined vs 10/24 baseline, fixed 14, broken 0; result files `benchmark/results/voice-refine.json`, `benchmark/results/voice-refine-kimi.json`; tests `test/voice-refine.test.ts`, `test/voice-input.test.ts`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--voice-final-text-gets-a-model-cleanup-pass-through-the-companion-server) · [Execution](../engineering/optimizations.md)
+
 ## 2026-12-27 — Voice final pass: glossary prompt lifts technical-term hit rate 52% → 96%
 
 - **Claim.** The local MLX Whisper final pass now sends a 12-term glossary as `initial_prompt` and restores glossary variants, raising technical-term hit rate from 25/48 (52.08%) to 46/48 (95.83%) and lowering all CER from 4.91% to 1.30% / en WER from 12.50% to 2.08% on the new local voice eval, with warm p50 192 ms / p95 216 ms.

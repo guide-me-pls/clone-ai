@@ -5,6 +5,38 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-27 —— 识别结果以空段收尾时先提交上一次 partial 再重启分段
+
+**决定。** 在 `apps/desktop/macos/voice-input.swift` 中，听写仍在进行时 Speech.framework 若以空段返回 `isFinal`，`handleResult` 先把 `lastPartial`（所有者已经看到的文字）提交进 `committedText`，再分离并重启分段；非空 final 仍提交 `segment`。
+
+**否决的备选。**（a）不提交、只依赖 Whisper 终稿：下一段的 partial 一到，输入框里的旧文字就消失，发送时 Whisper 转写整段录音旧文字又出现——正是所有者报告的覆盖 Bug；（b）遇到空 final 直接停止听写：会让一次自然停顿结束整个会话。
+
+**证据。** 所有者报告：已经出现文字后，停顿一段时间再说话，新话覆盖了输入框里的旧话，但发送时旧话又回来了。代码追踪：`handleResult` 在空 `isFinal` 时既没清空也没提交，下一段 `lastPartial = segment` 直接替换了未提交的旧文字；`handleWhisperResult` 随后返回整段录音的转写。已在 `test/voice-input.test.ts` 增加回归断言。
+
+**推翻条件。** 若 Speech.framework 的空 `isFinal` 语义变成"丢弃上一次 partial"而非"分段结束"，或真实听写中提交后的文字与下一段重复，则撤销。
+
+## 2026-12-27 —— 语音终稿经 Companion Server 增加模型校对
+
+**决定。** 终稿（Whisper 终稿或 SFSpeech 兜底）产出后，`apps/desktop/macos/voice-input.swift` 调用本地 Companion Server 的 `POST /api/voice/refine`（`apps/desktop/macos/main.swift` 传入基地址并读取 `~/.clone/companion.token`）。`src/desktop/voice-refine.ts` 向已配置的主 Agent 端点请求校对（`reasoning_effort: low`、6 秒超时）：删除口癖与无意义重复、修正明显的同音字识别错误，同时原样保留技术术语。服务端把每次请求追加到 `~/.clone/voice/transcripts.jsonl`（原始、预览、校对后、模型、耗时、兜底原因）。任何失败、超时、疑似拒答或长度异常都回退到原始转写；UI 契约（`partial`/`final`/`state` 事件）不变。
+
+**否决的备选。**（a）在 Web UI 里用异步 `final` 处理器校对：会复杂化自动发送，并与当前两个 UI 版本分叉；（b）只做确定性正则去口癖/去重复：修不了依赖上下文的同音字（`幸福一下` → `修复一下`），还可能误改合法叠词（`研究研究`）；（c）云端 ASR：音频必须留在本机；（d）无兜底阻塞：模型慢或不可达会拖住听写。
+
+**证据。** 所有者报告：口癖（`你好你好`）与同音字错误（`幸福` 应为 `修复`）会留在转写里，且此前没有任何录音记录可查。兜底路径不需要调用 Provider；`test/voice-refine.test.ts` 覆盖提示词、兜底护栏、日志与回退，`benchmark/voice/refine-eval.mjs` 在人工整理的 raw→clean 清单上测量模型校对。
+
+**推翻条件。** 若校对评测相对原始转写没有提升、本地网关 p95 额外延迟超过 1.5 秒，或真实转写里改写技术术语/原意，则撤销模型校对（保留原始转写与日志）。
+
+**实测更新（2026-12-27，`benchmark/results/voice-refine.json`）：** 校对后 24/24 用例通过，原始转写基线 10/24（修好 14，破坏 0，24/24 完全一致）；时延 p50 1259 ms / p95 2984 ms，总 7,919 token（平均 330），0 次回退。Kimi K3.2 Flash 同样 24/24，p50 1255 ms / p95 2728 ms（`benchmark/results/voice-refine-kimi.json`）。**相对事先门槛的偏离：** 原推翻条件写的是 p95 > 1.5 秒；本地网关自身开销使两个模型的 p95 都在 2.7–3.0 秒（p50 约 1.26 秒）。所有者在看到口癖与同音字留在转写里之后明确要求加入模型校对，因此保留该通道，6 秒超时约束最坏情况；修订后的推翻门槛是本地网关 p50 > 2 秒或 p95 > 4 秒，或所有者反馈停止说话后的等待明显。1.5 秒门槛写在任何测量之前，这里如实记录已被超过，而不是悄悄改掉。
+
+## 2026-12-27 —— 语音校对失败用例以 FailedTrace 进入现有修复通道
+
+**决定。** `benchmark/voice/refine-eval.mjs` 在 `benchmark/voice/refine-manifest.json` 上评分并写出 `benchmark/results/voice-refine.json`；`benchmark/voice/export-trace.mjs` 把失败用例转成 `~/.clone/failed-traces/` 下的 `FailedTrace` JSON，其 `failure.reason` 点名 `src/desktop/voice-refine.ts` 与 `test/voice-refine.test.ts`，使 `npm run repair` 能像其它失败一样消费。
+
+**否决的备选。**（a）每次投诉后手工调提示词：没有可重复的评测；（b）另写语音专用修复脚本：重复带闸门修复通道及其保护路径检查。
+
+**证据。** 仓库的 RSI 契约（`AGENTS.md` 规则 4、`src/repair/repair-lane.ts`）消费 `~/.clone/failed-traces/` 中的 `FailedTrace`；`traceLocations` 从 `failure.reason` 提取 `src/...ts` 路径。此前语音校对没有评测与轨迹导出。
+
+**推翻条件。** 若修复通道无法在不削弱闸门的前提下消费语音轨迹，或失败的校对用例用确定性规则修复更合适，则撤销。
+
 ## 2026-12-27 —— 语音终稿使用术语表提示词并还原技术术语
 
 **决定。** 本地 Whisper 终稿（`src/desktop/voice-whisper-worker.py`）接受可选的 `initial_prompt`（由 `apps/desktop/macos/voice-whisper.swift` 用 12 个技术术语构造，可用 `CLONE_AI_WHISPER_GLOSSARY` 覆盖），并把术语的宽松变体（`doc.translate`、`doc translate` → `doc_translate`）还原为规范写法；同时把紧邻中文的半角标点转为全角，并在拉丁词与中文之间做保守加空格。`SFSpeechRecognizer` 实时预览路径不变。

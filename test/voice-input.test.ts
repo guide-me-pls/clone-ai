@@ -184,9 +184,10 @@ test("native dictation stays active across premature final results and transient
   assert.ok(handleStart >= 0 && handleEnd > handleStart, "handleResult must exist before stopOnMain");
   const handleResult = voiceSwift.slice(handleStart, handleEnd);
   assert.match(handleResult, /if result\.isFinal \{/);
-  assert.match(handleResult, /if stopping \{[\s\S]*?finish\(text: fullTranscript\(\)\)[\s\S]*?\} else \{/);
-  assert.match(handleResult, /commitSegment\(segment\)[\s\S]*?scheduleSegmentRestart\(/);
-  assert.match(handleResult, /if let error \{[\s\S]*?if stopping \{[\s\S]*?finish\(text: fullTranscript\(\)\)[\s\S]*?handleRecognitionError\(error\)/);
+  assert.match(handleResult, /if stopping \{[\s\S]*?finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)[\s\S]*?\} else \{/);
+  assert.match(handleResult, /let finalSegment = segment\.isEmpty \? lastPartial : segment/);
+  assert.match(handleResult, /commitSegment\(finalSegment\)[\s\S]*?scheduleSegmentRestart\(/);
+  assert.match(handleResult, /if let error \{[\s\S]*?if stopping \{[\s\S]*?finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)[\s\S]*?handleRecognitionError\(error\)/);
   assert.doesNotMatch(handleResult, /if result\.isFinal \{\s*finish\(/);
   assert.doesNotMatch(handleResult, /if error, active \{\s*if stopping \{\s*finish\(text: lastPartial\)\s*\} else \{\s*fail\(/);
 });
@@ -211,7 +212,7 @@ test("native voice records local audio and replaces the final transcript with hi
   assert.match(voiceSwift, /whisperRecordingURL = audioSink\.beginRecording\(format: format\)/);
   assert.match(voiceSwift, /if whisper\.isAvailable, let audioURL = whisperRecordingURL \{/);
   assert.match(voiceSwift, /whisper\.transcribe\(audioURL: audioURL, locale: activeLocale\)/);
-  assert.match(voiceSwift, /if !whisperPending \{\s*finish\(text: fullTranscript\(\)\)/);
+  assert.match(voiceSwift, /if !whisperPending \{\s*finishWithRefinement\(text: fullTranscript\(\), preview: fullTranscript\(\)\)/);
   assert.match(voiceSwift, /private func handleWhisperResult/);
   assert.match(voiceSwift, /private func discardWhisperRecording/);
   assert.match(voiceSwift, /withTimeInterval: 30\.0/);
