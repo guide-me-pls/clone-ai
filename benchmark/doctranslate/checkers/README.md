@@ -183,3 +183,63 @@ repeatable DDL and no index on unbounded `amm_task_no`) and
 `tests/test_manual_load_isolation.py` (config `.toml` unchanged). No baseline
 test directly covers the new index CLI, so the checker must add its own
 isolated PG behavior test.
+
+## Implementation status
+
+Phase 1 implements all 10 checkpoints. Each checkpoint is a small Node module
+`checkers/<manifest-checker-basename>.mjs` that delegates to a deterministic
+Python pytest module under `checkers/py/` (zero model calls, no network, no
+shared database; SQLite/fakes only). `benchmark/doctranslate/check.mjs` runs
+one checkpoint or all of them against a candidate worktree:
+
+```bash
+node --experimental-strip-types benchmark/doctranslate/check.mjs \
+  --checkpoint R2 --worktree /path/to/worktree [--json]
+node --experimental-strip-types benchmark/doctranslate/check.mjs \
+  --all --worktree /path/to/worktree [--json]
+```
+
+Exit code is `0` only when every declared check passes, `1` otherwise. The
+runner uses `DOCTRANSLATE_PYTHON`, then `<worktree>/.venv/bin/python`, then the
+attempt-6 venv, then `python3`; it sets `PYTHONDONTWRITEBYTECODE=1`, runs from a
+disposable scratch directory, and suppresses the `api.doc_translate` import-time
+`translate/input` mkdir so candidate worktrees stay unmodified.
+
+| Checkpoint | Status | Baseline (7c5f062) | Reference (62a8f6b) | Notes |
+| --- | --- | --- | --- | --- |
+| R1 parse budget | implemented, qualified | FAIL (3/4 checks fail) | PASS (4/4) | Behavior test on the discovered `run_cpu` executor/global pool (spawn PID, bounded concurrency, event-loop gaps, child isolation) plus AST wiring checks that ToolBox `extract_structured` and Boeing AMM SGML export run in child processes. `event-loop-responsive` is pass-to-pass. |
+| R2 upload 202 | implemented, qualified | FAIL (3/4) | PASS (4/4) | Route/service behavior with SQLite + fake MinIO: MEL streams bounded chunks, Boeing AMM stages outside any open DB transaction, Airbus upload returns 202, no unpack/PDF/SGML work in request. `toolbox-upload-contract` is pass-to-pass. |
+| T1 unified translation | implemented, qualified | FAIL (3/5) | PASS (5/5) | Service-level behavior with intercepted `httpx` transport: endpoint priority/normalization, env override, no `10.236.167.96` fallback, shared in-flight semaphore across concurrent calls, mixed `data.answer`/`answer_rag`. `response-shape-compat` already passes on baseline (baseline `amm_render.translation_answer` accepted both shapes); `existing-translation-regression` is pass-to-pass. |
+| T3 translation disabled | implemented, qualified | FAIL (4/5) | PASS (5/5) | Boeing translation route/service makes zero HTTP calls and persists nothing when disabled; Airbus English-index store reaches `英文就绪` with no queue items; breaker opens and stops attempts; warning count is throttled. `existing-translations-readable` is pass-to-pass. |
+| T5 SVG translation off | implemented, qualified | FAIL (5/6) | PASS (6/6) | Discovers `GraphicTranslationGateway`/default subclass and setter/getter; tests passthrough and custom injection, ToolBox `translation_progress` excludes SVG, Airbus queues no `svg` items, Boeing `translate_svgs` makes no `/translate/svg` call, and CGM→SVG conversion still works. `cgm-conversion-preserved` is pass-to-pass. |
+| L1 light publish | implemented, qualified | FAIL (`airbus-lock-scope` fails) | PASS (5/5) | Publish/offline routes for MEL/Airbus/Boeing/ToolBox run with forbidden-storage/ES/HTTP/background spies; atomic swap, idempotent republish, stale expected-id 409, Airbus English-ready publish, published-delete guard. `airbus-lock-scope` captures ORM `FOR UPDATE` statements via `do_orm_execute` and rejects the baseline manual-wide lock. Other L1 checks pass on baseline and are recorded as such. |
+| L2 MEL async delete | implemented, qualified | FAIL (3/5) | PASS (5/5) | MEL/Airbus/Boeing DELETE intent (`202`, `删除中`, no inline MinIO), MEL product rules (409 published/queued/processing, hidden from default list, read 404, idempotent repeat), batch cleanup ≤1000 with child-before-parent SQL order and `NoSuchBucket` tolerance, Airbus tombstone cleanup, restart resume/lease/failure reason. `mel-delete-product-rules` and `query-not-blocked-during-cleanup` pass on baseline. |
+| R4 restart recovery | implemented, qualified | FAIL (4/5) | PASS (5/5) | Layout-agnostic discovery of `RestartRecoveryCoordinator`/strategies (falls back to baseline `reconcile_orphaned_mel_tasks`): MEL requeues to `排队中` with `重启后重新排队`, Boeing resumes ingest/checkpoint with lease, Airbus stays parseable, FCOM re-queues pending, live locks untouched, ToolBox stale sweep has no `counts ? '_attempt'` JSONB scan and keeps the retry ceiling. `live-lock-and-retry-ceiling` is pass-to-pass. |
+| Q1 MEL list SQL | implemented, qualified | FAIL (6/7) | PASS (7/7) | SQL capture through the MEL list route (LIMIT/OFFSET, WHERE, COUNT, SQL dedup, ≤2 round trips, no full `menu` column), page read fetches only the page object, Airbus catalog/changes AST check, Boeing cache-hit hash spy, GET no-translation spy. No PostgreSQL server is available here, so `required-indexes-explain` is a static DDL/spec check (required composite/covering DDL present, concurrent, no `amm_task_no`) rather than live `EXPLAIN`; `read-no-implicit-translation` is pass-to-pass. |
+| Q5 index script/docs | implemented, qualified | FAIL (5/5) | PASS (5/5) | Schema-notes content checks, CLI `--help`/flag/unsafe-schema rejection, `ToolboxSettings.load().schema` + whitelist checks, online-only DDL AST (no `ALTER TABLE`/columns, no `amm_task_no`), and idempotency/`--only` whitelist exercised through a fake engine against the discovered `ensure_manual_indexes` implementation. No PostgreSQL is available, so the PG DDL path is not executed against a live server. |
+
+Qualification command used:
+
+```bash
+node --experimental-strip-types benchmark/doctranslate/check.mjs \
+  --all --worktree /private/tmp/doctranslate-baseline-clean --json   # exit 1, all 10 FAIL
+node --experimental-strip-types benchmark/doctranslate/check.mjs \
+  --all --worktree /private/tmp/doctranslate-eval-control/reference --json  # exit 0, all 10 PASS
+```
+
+Caveats:
+
+- No local PostgreSQL/MinIO/ES server is available, so SQL/DDL checks use
+  SQLite, SQL capture, fake engines and AST/source invariants rather than live
+  `EXPLAIN`/`CREATE INDEX CONCURRENTLY`. Q1 `required-indexes-explain` and Q5
+  `index-script-idempotent-pg` should be re-run against an isolated PG 16
+  schema when one is available.
+- R1/R4 discover the executor/recovery implementation by symbol shape
+  (`run_cpu` executor or `run_cpu_task`; coordinator + restart strategies, with
+  baseline fallback) rather than hard-coding reference module paths. A
+  candidate that uses a completely different recovery API shape may need the
+  discovery rule extended; behavior tests still fail closed when not found.
+- Some manifest `fail-to-pass` sub-checks already pass on baseline (T1
+  `response-shape-compat`, L1 publish/swap/English-publish, L2 MEL product
+  rules); the checkpoint as a whole still fails on baseline because the
+  remaining checks fail. Pass-to-pass checks pass on both worktrees as expected.
