@@ -91,7 +91,6 @@ test("unattended tick auto-accepts at most one safe opportunity per tick, counts
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: true,
     autoAcceptOpportunities: true,
-    maxTokensPerWindow: 5_000_000,
     maxCostUsdPerWindow: 5,
     maxRunsPerWindow: 50,
   });
@@ -151,15 +150,14 @@ test("unattended tick does not accept opportunities when disabled, opted out, wa
   for (const scenario of [
     { name: "disabled", config: { enabled: false, autoAcceptOpportunities: true }, usageTokens: 0 },
     { name: "opted-out", config: { enabled: true, autoAcceptOpportunities: false }, usageTokens: 0 },
-    { name: "warning", config: { enabled: true, autoAcceptOpportunities: true }, usageTokens: 85_000 },
+    { name: "warning", config: { enabled: true, autoAcceptOpportunities: true }, usageTokens: 105_000 },
     { name: "tripped", config: { enabled: true, autoAcceptOpportunities: true }, usageTokens: 150_000 },
   ] as const) {
     const dir = await tempDir(t, `clone-autonomy-opp-${scenario.name}-`);
     await saveAutonomyConfig(dir, {
       ...DEFAULT_AUTONOMY_CONFIG,
       ...scenario.config,
-      maxTokensPerWindow: 100_000,
-      maxCostUsdPerWindow: 1_000,
+      maxCostUsdPerWindow: 0.25,
       maxRunsPerWindow: 100,
     });
     const acceptCalls: Array<{ id: string; authorization: string | null }> = [];
@@ -198,8 +196,7 @@ test("below-warning budget still accepts a safe opportunity", async (t) => {
   await saveAutonomyConfig(dir, {
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: true,
-    maxTokensPerWindow: 100_000,
-    maxCostUsdPerWindow: 1_000,
+    maxCostUsdPerWindow: 0.25,
     maxRunsPerWindow: 100,
   });
   const acceptCalls: Array<{ id: string; authorization: string | null }> = [];
@@ -245,7 +242,6 @@ test("autonomy controller accepts a real proposed opportunity through the compan
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: true,
     autoAcceptOpportunities: true,
-    maxTokensPerWindow: 5_000_000,
     maxCostUsdPerWindow: 5,
     maxRunsPerWindow: 50,
   });

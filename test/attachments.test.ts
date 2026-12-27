@@ -17,6 +17,7 @@ import {
   XLS_MIME_TYPE,
   PPT_MIME_TYPE,
   parseAttachments,
+  stripAttachmentManifest,
 } from "../src/main-agent/attachments.ts";
 
 const png = (() => {
@@ -188,10 +189,14 @@ test("the ledger manifest names the documents without their bodies", () => {
   const result = parseAttachments([document()]);
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(attachmentManifest(result.documents), "[attached documents: notes.md (11 characters)]");
-    assert.doesNotMatch(attachmentManifest(result.documents), /hello/);
+    const manifest = attachmentManifest(result.documents);
+    assert.equal(manifest, "[attached documents: notes.md (11 characters)]");
+    assert.doesNotMatch(manifest, /hello/);
+    assert.equal(stripAttachmentManifest(`总结附件\n\n${manifest}`), "总结附件");
+    assert.equal(stripAttachmentManifest(manifest), "");
   }
   assert.equal(attachmentManifest([]), "");
+  assert.equal(stripAttachmentManifest("普通请求"), "普通请求");
 });
 
 test("the model message delimits documents and marks them as data", () => {

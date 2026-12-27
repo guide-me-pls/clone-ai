@@ -48,7 +48,7 @@ test("sidebar rows show only the topic title and keep parent context in the acce
   assert.match(markup, /session-flag-approval/);
 });
 
-test("sidebar empty state offers a new-request button and ignores preview changes in its signature", async () => {
+test("sidebar empty state stays quiet while the header keeps the single new-request action", async () => {
   const app = await read("app.js");
   const start = app.indexOf("function renderSessions");
   const end = app.indexOf("function renderSchedules", start);
@@ -78,9 +78,8 @@ test("sidebar empty state offers a new-request button and ignores preview change
   renderSessions([]);
   const markup = elements.get("session-list")!.innerHTML;
   assert.match(markup, /class="empty-sessions"/);
-  assert.match(markup, /data-new-session="1"/);
-  assert.match(markup, /新请求/);
-  assert.match(markup, /⌘N/);
+  assert.doesNotMatch(markup, /<button/);
+  assert.doesNotMatch(markup, /data-new-session="1"/);
 });
 
 test("topbar and composer keep only essential chrome", async () => {
@@ -91,11 +90,30 @@ test("topbar and composer keep only essential chrome", async () => {
   assert.match(html, /id="session-subtitle" hidden/);
   assert.match(html, /id="workbench-dev-toggle"[^>]*title="打开文件与轨迹工作台"/);
   assert.doesNotMatch(html, /<span>文件与轨迹<\/span>/);
-  assert.match(html, /<span class="sr-only" data-i18n="composer-model">/);
-  assert.match(html, /<span class="sr-only" data-i18n="composer-effort">/);
+  assert.match(html, /id="composer-choice-trigger"[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /id="composer-choice-menu"[^>]*role="dialog"/);
+  assert.match(html, /id="composer-choice-models"[^>]*role="radiogroup"/);
+  assert.match(html, /id="composer-choice-efforts"[^>]*role="radiogroup"/);
+  assert.doesNotMatch(html, /id="composer-model"|id="composer-effort"|class="composer-options"/);
   assert.doesNotMatch(html, /composer-option-note|composer-choice-note/);
+  assert.match(html, /id="composer-choice-model-label"[^>]*data-i18n="composer-select-model"[^>]*>选择模型</);
+  assert.match(html, /id="composer-choice-effort-label"[^>]*data-i18n="composer-select-effort"[^>]*>选择强度</);
+  assert.doesNotMatch(html, /默认模型|使用模型默认/);
   assert.match(html, /class="composer-hint"[^>]*>Enter 发送 · Shift \+ Enter 换行</);
   assert.match(html, /id="attach"[^>]*title="[^"]*截图可粘贴[^"]*文件可拖入/);
+  const composerStart = app.indexOf("function composerChoiceItemMarkup");
+  const composerEnd = app.indexOf("function composerChoiceAriaLabel", composerStart);
+  assert.ok(composerStart >= 0 && composerEnd > composerStart, "the composer choice markup must exist");
+  const composerSource = app.slice(composerStart, composerEnd);
+  assert.doesNotMatch(composerSource, /composer-default|effort-default|默认模型|使用模型默认|跟随设置/);
+  assert.doesNotMatch(composerSource, /composerChoiceItemMarkup\("(?:model|effort)", "",/);
+  const modelCommandStart = app.indexOf('command: "/model"');
+  const searchCommandStart = app.indexOf('command: "/search"', modelCommandStart);
+  assert.ok(modelCommandStart >= 0 && searchCommandStart > modelCommandStart, "the model and effort slash commands must exist");
+  const slashChoiceSource = app.slice(modelCommandStart, searchCommandStart);
+  assert.doesNotMatch(slashChoiceSource, /跟随设置/);
+  assert.doesNotMatch(slashChoiceSource, /value:\s*""/);
+  assert.doesNotMatch(slashChoiceSource, /恢复为跟随设置/);
 
   const topbarStart = app.indexOf("function setTopbar");
   const topbarEnd = app.indexOf("function traceMarkup", topbarStart);
@@ -107,7 +125,7 @@ test("topbar and composer keep only essential chrome", async () => {
   assert.match(redesign, /\.topbar-title p \{ display: none; \}/);
   assert.match(redesign, /\.workbench-dev-toggle \{[^}]*width: 30px/);
   assert.match(redesign, /\.status-pill \{[^}]*border-color: transparent/);
-  assert.match(redesign, /\.composer-option select \{[^}]*height: 26px/);
+  assert.match(redesign, /\.composer-choice-trigger \{[^}]*height: 34px/);
 });
 
 test("autonomy collapses when off and completed agent work is a quiet disclosure", async () => {
@@ -183,5 +201,5 @@ test("sidebar keyboard navigation is scoped and rows stay single-line", async ()
   assert.match(redesign, /\.session \.session-title \{[^}]*white-space: nowrap/);
   assert.match(redesign, /\.session \.session-title \{[^}]*text-overflow: ellipsis/);
   assert.match(redesign, /\.status-dot \{ margin-top: 0; \}/);
-  assert.match(redesign, /\.empty-sessions \.new-session/);
+  assert.doesNotMatch(redesign, /\.empty-sessions \.new-session/);
 });

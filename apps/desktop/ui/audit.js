@@ -253,6 +253,9 @@
   /* ---------- views ---------- */
   function overview() {
     const s = state.data.summary;
+    if (!s.runs) {
+      return `<div class="au-empty-panel"><b>还没有运行记录</b><p>发起一个任务后，这里会出现通过率、耗时、失败阶段与网关费用。你也可以先查看云舟回合。</p><button type="button" class="au-btn" data-au-view="turns">查看云舟回合</button></div>`;
+    }
     const failed = s.byStatus.failed ?? 0;
     const providerRows = Object.entries(s.byProvider).map(([id, p]) => {
       const done = p.completed + p.failed;
@@ -533,7 +536,7 @@
     const routeLine = routeAttempts.length > 1 || routeAttempts.some((attempt) => attempt.outcome === "failed")
       ? `<dt>模型路由</dt><dd>${routeAttempts.map((attempt) => `${esc(attempt.profileId)} ${attempt.outcome === "succeeded" ? "成功" : "失败"}${attempt.status ? ` (${attempt.status})` : ""}`).join(" → ")}</dd>`
       : "";
-    const contextPartLabels = { charter: "规则 charter", instructions: "项目指令", briefing: "情境简报", memory: "受治理记忆", skills: "技能列表", "system-other": "其他系统提示", history: "历史", tools: "工具表", user: "当前消息" };
+    const contextPartLabels = { charter: "规则 charter", instructions: "项目指令", briefing: "情境简报", memory: "受治理记忆", skills: "技能列表", "system-other": "其他系统提示", history: "历史", tools: "工具表", "mcp-tools": "MCP 工具", user: "当前消息" };
     const context = turn.context;
     const contextBlock = context?.parts?.length
       ? `<dt>上下文账本</dt><dd><ul class="au-assembly-context">${context.parts.map((part) => `<li><span>${esc(contextPartLabels[part.id] ?? part.id)}</span><b>约 ${num(part.estimatedTokens)} tokens</b><small>${num(part.characters)} 字符 · ${context.estimatedTokens > 0 ? Math.round((part.estimatedTokens / context.estimatedTokens) * 100) : 0}%</small></li>`).join("")}</ul><small>${context.source === "calibrated" ? "已标定估算" : "引导估算"} · 合计约 ${num(context.estimatedTokens)} tokens · 压缩阈值 ${num(context.window?.compactAt ?? 0)} / 有效窗口 ${num(context.window?.effectiveWindow ?? 0)}</small></dd>`
@@ -785,8 +788,9 @@
     if (state.view === "turns" && ((state.turns ?? []).length > 0 || state.turnFilter !== null || state.turnQuery.trim() !== "" || state.turnError !== null)) body = turnsView();
     else if (state.error) body = `<div class="au-callout au-callout-bad"><b>读取审计失败</b><pre>${esc(state.error)}</pre></div>`;
     else if (!state.data) body = `<p class="au-empty">${state.loading ? "正在读取…" : "尚未加载。"}</p>`;
+    else if (state.view === "overview") body = overview();
     else if (!state.data.records.length && !(state.turns ?? []).length && !(state.invocations ?? []).length) body = `<p class="au-empty">还没有任何记录。发起一个任务或对话后，这里会出现它的完整轨迹。</p>`;
-    else body = state.view === "overview" ? overview() : state.view === "turns" ? turnsView() : state.view === "runs" ? runs() : state.view === "invocations" ? invocationsView() : state.view === "cases" ? casesView() : evaluation();
+    else body = state.view === "turns" ? turnsView() : state.view === "runs" ? runs() : state.view === "invocations" ? invocationsView() : state.view === "cases" ? casesView() : evaluation();
     host.innerHTML = `<div class="au-head"><div><h3>审计与评估</h3><p>每个 Run 的轨迹都从 Journal 投影而来：为什么成功或失败、哪个工具、花了多久和多少钱，一目了然。</p></div>
         <div class="au-actions"><button type="button" class="au-btn" data-au-refresh>${state.loading ? "刷新中…" : "刷新"}</button><button type="button" class="au-btn" data-au-export>导出 JSONL</button></div></div>
       <div class="au-tabs" role="tablist">${tabs}</div>${body}`;

@@ -67,6 +67,13 @@ export interface WorkerRouteInput {
   timeoutMs?: number;
 }
 
+const PROFILE_MODEL_REFERENCE = /^profile::([^:]+)::(.+)$/;
+
+/** Build the composer reference that pins one model on one profile. 生成输入框中钉住某资料某模型的引用。 */
+export function profileModelReference(profileId: string, modelId: string): string {
+  return `profile::${profileId}::${modelId}`;
+}
+
 /** Whether a profile is enabled and may serve this use. 判断 Profile 是否已启用并可承担该用途。 */
 export function profileSupportsUse(profile: ModelProfile, use: ModelRouteUse): boolean {
   if (profile.enabled === false) return false;
@@ -111,6 +118,19 @@ export function dedupeRouteEndpoints(endpoints: readonly RouteEndpoint[]): Route
  */
 export function resolveMainAgentEndpoints(input: MainRouteInput): { endpoints: RouteEndpoint[]; missing: string[]; pinned: boolean } {
   const timeoutMs = timeoutFromEnvironment(input.environment);
+  if (input.explicitModel !== undefined) {
+    const match = PROFILE_MODEL_REFERENCE.exec(input.explicitModel);
+    if (match !== null) {
+      const profile = (input.profiles ?? []).find((entry) => entry.id === match[1] && entry.enabled !== false);
+      if (profile !== undefined) {
+        return {
+          endpoints: [{ ...endpointFromProfile(profile, timeoutMs), model: match[2]! }],
+          missing: [],
+          pinned: true,
+        };
+      }
+    }
+  }
   const envBase = nonEmpty(input.environment.CLONE_AI_NATIVE_BASE_URL);
   const envModel = nonEmpty(input.environment.CLONE_AI_NATIVE_MODEL);
   const envKey = nonEmpty(input.environment.CLONE_AI_NATIVE_API_KEY);

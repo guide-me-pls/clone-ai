@@ -18,6 +18,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { completeWithNativeEndpoint } from "../memory/synthesized-recall.ts";
+import { stripAttachmentManifest } from "./attachments.ts";
 import { readPersistedMainAgentEndpoint } from "./native-runtime.ts";
 import { readMainAgentTurnRecords, type MainAgentTurnRecord } from "./turn-audit.ts";
 
@@ -141,7 +142,7 @@ export function titleSourceTurns(turns: readonly MainAgentTurnRecord[], limit = 
     .filter(titleEligible)
     .sort((left, right) => Date.parse(left.completedAt ?? left.startedAt) - Date.parse(right.completedAt ?? right.startedAt))
     .slice(-limit)
-    .map((turn) => ({ text: turn.text, reply: turn.reply ?? "" }));
+    .map((turn) => ({ text: stripAttachmentManifest(turn.text), reply: turn.reply ?? "" }));
 }
 
 /** Prompt for one short, descriptive title. 生成一句简短描述性标题的提示词。 */

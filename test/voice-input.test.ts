@@ -171,6 +171,137 @@ return { voiceInput, handleVoiceEvent, startVoiceInput, stopVoiceInput, cancelVo
   assert.equal(notices.at(-1)?.error, true);
 });
 
+test("empty-draft voice final auto-submits once only when voice auto-send is enabled", async () => {
+  const appSource = await readFile(join(process.cwd(), "apps", "desktop", "ui", "app.js"), "utf8");
+  const start = appSource.indexOf("function mergeVoiceText");
+  const end = appSource.indexOf("const icon =", start);
+  assert.ok(start >= 0 && end > start, "the voice block must exist in app.js");
+
+  class FakeTextArea {
+    value = "";
+    selectionStart = 0;
+    selectionEnd = 0;
+    events: string[] = [];
+    setSelectionRange(start: number, end: number): void {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    }
+    dispatchEvent(event: { type?: string }): boolean {
+      this.events.push(String(event.type));
+      return true;
+    }
+  }
+  const button = {
+    title: "",
+    attrs: new Map<string, string>(),
+    classes: new Set<string>(),
+    classList: {
+      toggle(name: string, value: boolean): void {
+        if (value) button.classes.add(name);
+        else button.classes.delete(name);
+      },
+    },
+    setAttribute(name: string, value: string): void {
+      button.attrs.set(name, value);
+    },
+  };
+  const createHarness = (voiceAutoSend: boolean) => {
+    const query = new FakeTextArea();
+    const notices: Array<{ message: string; error: boolean }> = [];
+    const form = { submits: 0, requestSubmit(): void { form.submits += 1; } };
+    const state = { simpleExperience: { voiceAutoSend }, routing: false };
+    const sandbox = {
+      HTMLTextAreaElement: FakeTextArea,
+      Event: class {
+        type: string;
+        constructor(type: string) { this.type = type; }
+      },
+      document: { documentElement: { lang: "zh-CN" } },
+      navigator: { language: "zh-CN" },
+      state,
+      currentStream: () => undefined,
+      window: {
+        CloneNative: {
+          startVoiceInput: () => undefined,
+          stopVoiceInput: () => undefined,
+          cancelVoiceInput: () => undefined,
+        },
+      },
+      $: (id: string) => id === "query" ? query : id === "voice-input" ? button : id === "request-form" ? form : undefined,
+      t: (key: string) => key,
+      announce: (message: string, error = false) => notices.push({ message, error }),
+      resizeComposer: () => undefined,
+    };
+    const api = runInNewContext(`(function () {
+${appSource.slice(start, end)}
+return { voiceInput, handleVoiceEvent, startVoiceInput, cancelVoiceInput };
+})()`, sandbox) as {
+      voiceInput: { state: string; autoSend: boolean; submitting: boolean };
+      handleVoiceEvent: (event: Record<string, unknown>) => void;
+      startVoiceInput: () => void;
+      cancelVoiceInput: (options?: { restore?: boolean; announceMessage?: boolean }) => void;
+    };
+    return { api, query, form, notices, state };
+  };
+
+  const enabled = createHarness(true);
+  enabled.api.startVoiceInput();
+  enabled.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  enabled.api.handleVoiceEvent({ type: "partial", text: "帮我写一段介绍" });
+  assert.equal(enabled.query.value, "帮我写一段介绍");
+  enabled.api.handleVoiceEvent({ type: "final", text: "帮我写一段介绍" });
+  assert.equal(enabled.query.value, "帮我写一段介绍");
+  assert.equal(enabled.form.submits, 1, "empty-draft final should submit once");
+  assert.equal(enabled.api.voiceInput.state, "idle");
+  enabled.api.handleVoiceEvent({ type: "final", text: "帮我写一段介绍" });
+  assert.equal(enabled.form.submits, 1, "a duplicate final event must not submit twice");
+
+  const disabled = createHarness(false);
+  disabled.api.startVoiceInput();
+  disabled.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  disabled.api.handleVoiceEvent({ type: "final", text: "先放在输入框" });
+  assert.equal(disabled.query.value, "先放在输入框");
+  assert.equal(disabled.form.submits, 0, "auto-send off should leave the final text in the composer");
+
+  const prefilled = createHarness(true);
+  prefilled.query.value = "已有的草稿";
+  prefilled.query.selectionStart = prefilled.query.value.length;
+  prefilled.query.selectionEnd = prefilled.query.value.length;
+  prefilled.api.startVoiceInput();
+  prefilled.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  prefilled.api.handleVoiceEvent({ type: "final", text: "补充" });
+  assert.equal(prefilled.query.value, "已有的草稿 补充");
+  assert.equal(prefilled.form.submits, 0, "a non-empty draft should never auto-send");
+
+  const empty = createHarness(true);
+  empty.api.startVoiceInput();
+  empty.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  empty.api.handleVoiceEvent({ type: "partial", text: "临时内容" });
+  empty.api.handleVoiceEvent({ type: "final", text: "   " });
+  assert.equal(empty.query.value, "");
+  assert.equal(empty.form.submits, 0, "an empty final transcript should not submit");
+  assert.equal(empty.notices.at(-1)?.message, "voice-empty");
+
+  const failed = createHarness(true);
+  failed.api.startVoiceInput();
+  failed.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  failed.api.handleVoiceEvent({ type: "error", code: "microphone-permission-denied" });
+  assert.equal(failed.form.submits, 0, "a recognition error should not submit");
+
+  const cancelled = createHarness(true);
+  cancelled.api.startVoiceInput();
+  cancelled.api.handleVoiceEvent({ type: "state", state: "listening", onDevice: true });
+  cancelled.api.cancelVoiceInput({ restore: true });
+  cancelled.api.handleVoiceEvent({ type: "final", text: "不应发送" });
+  assert.equal(cancelled.form.submits, 0, "a cancelled recording should ignore its late final event");
+});
+
+test("submitting while recording respects the auto-send preference", async () => {
+  const appSource = await readFile(join(process.cwd(), "apps", "desktop", "ui", "app.js"), "utf8");
+  const submit = appSource.slice(appSource.indexOf('$("request-form").addEventListener("submit"'), appSource.indexOf('$("composer-choice-trigger")?.addEventListener'));
+  assert.match(submit, /voiceInput\.autoSend = voiceInput\.emptyDraft && state\.simpleExperience\?\.voiceAutoSend !== false/);
+});
+
 test("native dictation stays active across premature final results and transient errors", async () => {
   const voiceSwift = await readFile(join(process.cwd(), "apps", "desktop", "macos", "voice-input.swift"), "utf8");
   assert.match(voiceSwift, /final class VoiceAudioSink/);

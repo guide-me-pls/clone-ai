@@ -102,8 +102,17 @@ final class CloneVoiceInput: NSObject {
     private var sessionToken = 0
     private var whisperRecordingURL: URL?
     private var whisperPending = false
+    private var refinePending = false
+    private var refineToken = 0
 
     var onEvent: (([String: Any]) -> Void)?
+    /**
+     * Optional model cleanup hook: raw transcript, live preview, locale and a
+     * completion with the cleaned text (nil falls back to the raw text).
+     * 可选的模型校对钩子：原始转写、实时预览、语言，以及带回校对文本的完成回调
+     *（nil 表示回退到原始转写）。
+     */
+    var refine: ((String, String, String, @escaping (String?) -> Void) -> Void)?
 
     func start(localeIdentifier: String) {
         DispatchQueue.main.async { [weak self] in
@@ -271,12 +280,19 @@ final class CloneVoiceInput: NSObject {
             if result.isFinal {
                 if stopping {
                     if !whisperPending {
-                        finish(text: fullTranscript())
+                        finishWithRefinement(text: fullTranscript(), preview: fullTranscript())
                     }
                     return
                 }
-                if !segment.isEmpty {
-                    commitSegment(segment)
+                // A system final with an empty segment (a pause or a timeout)
+                // must still commit the last partial the owner already saw;
+                // otherwise the next segment's partial replaces it and the old
+                // text only comes back from the Whisper final pass.
+                // 系统以空段收尾（停顿或超时）时，仍要提交所有者已经看到的最后一次
+                // partial；否则下一段的 partial 会替换它，旧文字只在 Whisper 终稿里回来。
+                let finalSegment = segment.isEmpty ? lastPartial : segment
+                if !finalSegment.isEmpty {
+                    commitSegment(finalSegment)
                     detachSegment()
                     scheduleSegmentRestart(after: 0.08)
                 } else {
@@ -290,7 +306,7 @@ final class CloneVoiceInput: NSObject {
         if let error {
             if stopping {
                 if !whisperPending {
-                    finish(text: fullTranscript())
+                    finishWithRefinement(text: fullTranscript(), preview: fullTranscript())
                 }
                 return
             }
@@ -389,7 +405,7 @@ final class CloneVoiceInput: NSObject {
             finalTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: false) { [weak self] _ in
                 guard let self, self.active, self.stopping, self.sessionToken == token else { return }
                 self.whisperPending = false
-                self.finish(text: self.fullTranscript())
+                self.finishWithRefinement(text: self.fullTranscript(), preview: self.fullTranscript())
             }
             whisper.transcribe(audioURL: audioURL, locale: activeLocale) { [weak self] result in
                 DispatchQueue.main.async {
@@ -399,13 +415,13 @@ final class CloneVoiceInput: NSObject {
             return
         }
         if !hadRequest {
-            finish(text: fullTranscript())
+            finishWithRefinement(text: fullTranscript(), preview: fullTranscript())
             return
         }
         finalTimer?.invalidate()
         finalTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: false) { [weak self] _ in
             guard let self else { return }
-            self.finish(text: self.fullTranscript())
+            self.finishWithRefinement(text: self.fullTranscript(), preview: self.fullTranscript())
         }
     }
 
@@ -418,9 +434,41 @@ final class CloneVoiceInput: NSObject {
         switch result {
         case .success(let text):
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            finish(text: trimmed.isEmpty ? fallback : trimmed)
+            finishWithRefinement(text: trimmed.isEmpty ? fallback : trimmed, preview: fallback)
         case .failure:
-            finish(text: fallback)
+            finishWithRefinement(text: fallback, preview: fallback)
+        }
+    }
+
+    /**
+     * Hand the final transcript to the optional model cleanup hook and then
+     * emit the final event. A missing hook, an empty answer or a six-second
+     * timeout falls back to the raw transcript so dictation never hangs.
+     * 把终稿交给可选的模型校对钩子后再发出 final。没有钩子、答案为空或六秒超时
+     * 都回退到原始转写，听写不会卡住。
+     */
+    private func finishWithRefinement(text: String, preview: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let refine, !trimmed.isEmpty else {
+            finish(text: trimmed.isEmpty ? preview : trimmed)
+            return
+        }
+        refineToken += 1
+        let token = refineToken
+        let session = sessionToken
+        refinePending = true
+        refine(trimmed, preview, activeLocale) { [weak self] refined in
+            DispatchQueue.main.async {
+                guard let self, self.refinePending, self.refineToken == token, self.sessionToken == session else { return }
+                self.refinePending = false
+                let cleaned = (refined ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                self.finish(text: cleaned.isEmpty ? trimmed : cleaned)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
+            guard let self, self.refinePending, self.refineToken == token, self.sessionToken == session else { return }
+            self.refinePending = false
+            self.finish(text: trimmed)
         }
     }
 
@@ -460,6 +508,8 @@ final class CloneVoiceInput: NSObject {
         segmentGeneration += 1
         sessionToken += 1
         whisperPending = false
+        refinePending = false
+        refineToken += 1
         discardWhisperRecording()
         audioSink.replace(with: nil)
         stopAudio()

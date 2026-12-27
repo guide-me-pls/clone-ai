@@ -71,7 +71,14 @@ test("the Agent page shows the detected gateway and a read-only worker catalog",
   // audit and logs.
   // 回环端点与原始模型 id 不是面向所有者的选择：下拉显示友好模型名，端点属于配置、审计与日志。
   assert.doesNotMatch(js, /127\.0\.0\.1:3425\/v1/);
-  assert.doesNotMatch(js, /gateway\?\.endpoint/);
+  // The Agent page still keeps the loopback endpoint out of its own markup;
+  // the Models & accounts page owns the Magpie endpoint row and its custom
+  // endpoint form.
+  // Agent 页自身仍不展示回环端点；Magpie 端点行与自定义端点表单归「模型与账号」页。
+  const agentStart = js.indexOf("function renderAgentPage()");
+  const agentEnd = js.indexOf("\nfunction selectedGatewayModel(", agentStart);
+  assert.ok(agentStart >= 0 && agentEnd > agentStart, "renderAgentPage must exist");
+  assert.doesNotMatch(js.slice(agentStart, agentEnd), /gateway\?\.endpoint/);
   assert.doesNotMatch(js, /label: "当前模型"/);
   assert.match(js, /id: "gateway-model"/);
   assert.match(js, /data-gateway-apply/);

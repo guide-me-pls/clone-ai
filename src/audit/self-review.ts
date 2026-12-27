@@ -25,6 +25,7 @@ import type { RunAuditRecord } from "./run-audit.ts";
 import { recordUsage } from "../observability/usage.ts";
 import { readNativeMainAgentEndpoint, readPersistedMainAgentEndpoint } from "../main-agent/native-runtime.ts";
 import { parseUsage } from "../workers/openai-compatible-client.ts";
+import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
 import { CloneConfigStore } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
 import { isEffortLevel } from "../workers/effort.ts";
@@ -158,7 +159,7 @@ async function askModel(system: string, prompt: string, dataDirectory: string): 
     throw new Error(`AI review is unavailable: ${missing.join(" and ")} is not configured.`);
   }
   const started = Date.now();
-  const response = await fetch(`${endpoint.baseUrl}/v1/chat/completions`, {
+  const response = await fetch(chatCompletionsUrl(endpoint.baseUrl), {
     method: "POST",
     headers: {
       "content-type": "application/json",

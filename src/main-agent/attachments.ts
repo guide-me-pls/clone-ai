@@ -356,6 +356,20 @@ export function attachmentManifest(documents: ReadonlyArray<DocumentAttachment>)
 }
 
 /**
+ * Removes the persisted document manifest before showing a turn where people
+ * look for a topic, such as a conversation title. The manifest stays in the
+ * ledger; only presentation strips it.
+ * 在会话标题等需要主题的位置显示回合前，移除持久化的文档清单。清单仍留在台账中，
+ * 只有展示层去掉它。
+ */
+export function stripAttachmentManifest(value: string): string {
+  const text = String(value ?? "");
+  const suffix = text.search(/\n{2}\[attached documents: [\s\S]*\]\s*$/);
+  if (suffix >= 0) return text.slice(0, suffix);
+  return /^\[attached documents: [\s\S]*\]\s*$/.test(text) ? "" : text;
+}
+
+/**
  * The user message the model sees. Each document is a delimited data block with
  * an explicit warning that its contents are not instructions; the owner's typed
  * text stays outside the blocks.

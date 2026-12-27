@@ -89,6 +89,52 @@ test("the native main agent runs tools, streams the reply and audits the turn", 
   }
 });
 
+// The Worker client already re-arms its request timeout when the machine
+// sleeps past it; the Main Agent's own streaming request used wall-clock
+// AbortSignal.timeout and aborted on wake.
+// Worker 客户端已在机器休眠超过超时后重新计时；Main Agent 自己的流式请求过去用按墙钟
+// 计时的 AbortSignal.timeout，会在唤醒时中止。
+test("a main-agent request timeout does not fire across a machine sleep", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-sleep-"));
+  t.after(async () => rm(directory, { recursive: true, force: true }));
+  const realNow = Date.now;
+  let offset = 0;
+  t.mock.method(Date, "now", () => realNow() + offset);
+  let aborted = false;
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    // The turn's context-window lookup is a fast GET; only the streaming chat
+    // request is the one that crosses the simulated sleep.
+    // 回合的上下文窗口查询是快速 GET；只有流式聊天请求跨过模拟的休眠。
+    if (!String(url).endsWith("/chat/completions")) {
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    }
+    // The machine sleeps right after the request starts and wakes past the timeout.
+    // 请求刚发出机器就休眠，并在超过超时之后唤醒。
+    offset = 120_000;
+    return await new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(sseResponse([
+        { choices: [{ delta: { content: "ok" } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }] },
+      ])), 60);
+      init.signal?.addEventListener("abort", () => {
+        aborted = true;
+        clearTimeout(timer);
+        reject(init.signal?.reason ?? new Error("aborted"));
+      });
+    });
+  }) as unknown as typeof fetch;
+  const result = await runNativeMainAgentTurn({
+    dataDirectory: directory,
+    text: "ping",
+    source: "cli",
+    endpoint: { baseUrl: "http://gateway", model: "m", timeoutMs: 40 },
+    fetchImpl,
+  });
+  assert.equal(aborted, false);
+  assert.equal(result.error, undefined);
+  assert.equal(result.reply, "ok");
+});
+
 test("the native main agent includes prior turns from the ledger", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-ai-native-history-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));

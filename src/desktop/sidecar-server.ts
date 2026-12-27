@@ -17,6 +17,8 @@ export interface DesktopSidecarOptions {
   port?: number;
   dataDirectory?: string;
   workspacePath?: string;
+  /** Home directory used to detect local CLI accounts; defaults to the process home. 用于检测本机 CLI 账号的主目录。 */
+  homeDirectory?: string;
   clientPath?: string;
   token?: string;
   /** Optional inner server factory (defaults to protected startCompanionServer). 可选的内层服务器工厂（默认使用受保护的 startCompanionServer）。 */
@@ -85,6 +87,7 @@ export async function startDesktopSidecarServer(options: DesktopSidecarOptions):
     port: 0,
     ...(options.dataDirectory === undefined ? {} : { dataDirectory: options.dataDirectory }),
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
+    ...(options.homeDirectory === undefined ? {} : { homeDirectory: options.homeDirectory }),
     ...(options.clientPath === undefined ? {} : { clientPath: options.clientPath }),
     ...(options.token === undefined ? {} : { token: options.token }),
   });

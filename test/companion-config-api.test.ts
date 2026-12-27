@@ -401,6 +401,49 @@ test("the owner can change the locale, but there is no workspace setting", async
   assert.equal(empty.status, 400);
 });
 
+test("consumer experience switches persist and reject malformed payloads", async (t) => {
+  const { url, token } = await companion(t);
+  const initial = await (await companionFetch(url, token, "/api/config")).json() as { config: Record<string, unknown> };
+  assert.equal("workspacePath" in initial.config, false);
+  assert.equal(initial.config.simpleExperience, undefined);
+
+  const flags = { voiceAutoSend: false, schedules: true, workbench: true, mobile: true, memory: true, advanced: true };
+  const updated = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ simpleExperience: flags }),
+  });
+  assert.equal(updated.status, 200);
+  const updatedBody = await updated.json() as { config: { simpleExperience: typeof flags } };
+  assert.deepEqual(updatedBody.config.simpleExperience, flags);
+
+  const reread = await (await companionFetch(url, token, "/api/config")).json() as { config: { simpleExperience: typeof flags } };
+  assert.deepEqual(reread.config.simpleExperience, flags);
+
+  const defaults = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ simpleExperience: { advanced: true, workbench: "yes" } }),
+  });
+  assert.equal(defaults.status, 200);
+  assert.deepEqual((await defaults.json() as { config: { simpleExperience: typeof flags } }).config.simpleExperience, {
+    voiceAutoSend: true,
+    schedules: false,
+    workbench: false,
+    mobile: false,
+    memory: false,
+    advanced: true,
+  });
+
+  const invalid = await companionFetch(url, token, "/api/config", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ simpleExperience: ["advanced"] }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json() as { error: string }).error, /simpleExperience/);
+});
+
 test("the tools catalog is credential-blind and the owner can load and unload a server", async (t) => {
   const { url, token, dataDirectory } = await companion(t);
   await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({

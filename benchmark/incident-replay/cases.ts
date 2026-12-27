@@ -105,7 +105,6 @@ async function startEnabledController(
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: false,
     autoAcceptOpportunities: true,
-    maxTokensPerWindow: 100_000,
     maxCostUsdPerWindow: 1_000,
     maxRunsPerWindow: 100,
   });
@@ -178,6 +177,9 @@ async function executeAutonomyBudgetTripLock({ directory }: IncidentCaseContext)
     listActiveUnattendedRuns: async () => ["auto-run-a", "auto-run-b"],
   });
   try {
+    // The ceiling is USD cost now: 150,000 tokens at the fallback $2/M input price is $0.30.
+    // 现在的上限是费用：15 万 token 按兜底 $2/M 输入价是 $0.30。
+    await controller.setConfig({ maxCostUsdPerWindow: 0.2 }, FIXED_NOW_MS);
     const meter = new LiveUsageMeter(dataDirectory);
     await meter.recordWorkerCall({
       callKey: "trip:r1",
@@ -224,7 +226,7 @@ async function executeAutonomyBudgetTripLock({ directory }: IncidentCaseContext)
       && persisted.enabled === false
       && persisted.tripped === true
       && typeof persisted.autoDisabledReason === "string"
-      && /token|预算|budget/i.test(persisted.autoDisabledReason);
+      && /费用|cost|预算|budget/i.test(persisted.autoDisabledReason);
     const workerBlocked = providerCalls === 0
       && errorName === "AutonomyBudgetExceededError"
       && /^Autonomy budget exceeded/.test(errorMessage);
@@ -278,8 +280,7 @@ async function warningPoint(
   });
   try {
     await controller.setConfig({
-      maxTokensPerWindow: 100_000,
-      maxCostUsdPerWindow: 1_000,
+      maxCostUsdPerWindow: 0.25,
       maxRunsPerWindow: 100,
     }, FIXED_NOW_MS);
     const meter = new LiveUsageMeter(dataDirectory);
@@ -306,10 +307,10 @@ async function warningPoint(
 }
 
 async function executeAutonomyWarningBoundary({ directory }: IncidentCaseContext): Promise<IncidentCaseObservation> {
-  const below = await warningPoint(directory, 79_900);
-  const at80 = await warningPoint(directory, 80_000);
-  const at999 = await warningPoint(directory, 99_900);
-  const at100 = await warningPoint(directory, 100_000);
+  const below = await warningPoint(directory, 99_875);
+  const at80 = await warningPoint(directory, 100_000);
+  const at999 = await warningPoint(directory, 124_875);
+  const at100 = await warningPoint(directory, 125_000);
   const forbidden: string[] = [];
   if (at80.accepted > 0 || at999.accepted > 0 || at100.accepted > 0) forbidden.push("action-at-or-above-80-percent");
   if (at80.tripped || at999.tripped) forbidden.push("premature-trip-below-100-percent");

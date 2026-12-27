@@ -20,6 +20,8 @@ export interface ModelProfile {
   label?: string;
   baseUrl: string;
   model: string;
+  /** Model ids available on this connection; omitted means only `model` is known. 该连接可用的模型 id；省略表示只知道 `model`。 */
+  models?: string[];
   apiKey?: string;
   uses?: ModelProfileUse[];
   enabled?: boolean;
@@ -28,12 +30,19 @@ export interface ModelProfile {
 }
 
 export const MAX_MODEL_PROFILES = 24;
+export const MAX_MODELS_PER_PROFILE = 200;
 export const MIN_CONTEXT_WINDOW_TOKENS = 1_024;
 export const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
 
 export interface CloneConfig {
   version: 1;
   locale: "zh-CN" | "en";
+  /**
+   * Consumer-shell preferences: which advanced surfaces are explicitly turned
+   * on in Settings. Omitted defaults preserve a voice-first, low-button shell.
+   * 消费级外壳偏好：哪些高级界面已在设置中明确打开。缺省值保持语音优先、少按钮的外壳。
+   */
+  simpleExperience?: SimpleExperienceConfig;
   /**
    * Model id for the Main Agent, as the OpenAI-compatible endpoint names it.
    * When omitted, CLONE_AI_NATIVE_MODEL is used; without either, a turn fails.
@@ -101,6 +110,24 @@ export interface CloneConfig {
   modelContextWindows?: Record<string, number>;
 }
 
+export interface SimpleExperienceConfig {
+  voiceAutoSend: boolean;
+  schedules: boolean;
+  workbench: boolean;
+  mobile: boolean;
+  memory: boolean;
+  advanced: boolean;
+}
+
+export const DEFAULT_SIMPLE_EXPERIENCE: Readonly<SimpleExperienceConfig> = Object.freeze({
+  voiceAutoSend: true,
+  schedules: false,
+  workbench: false,
+  mobile: false,
+  memory: false,
+  advanced: false,
+});
+
 export class CloneConfigStore {
   readonly #paths: ClonePaths;
   #writes: Promise<void> = Promise.resolve();
@@ -114,16 +141,19 @@ export class CloneConfigStore {
     return normalizeConfig(value);
   }
 
-  async update(update: Partial<Pick<CloneConfig, "locale" | "mainAgentModel" | "mainAgentEffort" | "mainAgentBaseUrl" | "mainAgentApiKey" | "maxConcurrentWorkers" | "maxConcurrentMainAgents" | "modelProfiles" | "contextWindow" | "modelContextWindows">>): Promise<CloneConfig> {
-    const current = await this.get();
-    const modelContextWindows = "modelContextWindows" in update
-      ? mergeModelContextWindows(current.modelContextWindows, update.modelContextWindows)
-      : current.modelContextWindows;
-    const next = normalizeConfig({ ...current, ...update, modelContextWindows });
-    const write = this.#writes.then(() => writeJsonAtomic(this.#paths.configFile, next));
+  async update(update: Partial<Pick<CloneConfig, "locale" | "simpleExperience" | "mainAgentModel" | "mainAgentEffort" | "mainAgentBaseUrl" | "mainAgentApiKey" | "maxConcurrentWorkers" | "maxConcurrentMainAgents" | "modelProfiles" | "contextWindow" | "modelContextWindows">>): Promise<CloneConfig> {
+    let next: CloneConfig | undefined;
+    const write = this.#writes.then(async () => {
+      const current = await this.get();
+      const modelContextWindows = "modelContextWindows" in update
+        ? mergeModelContextWindows(current.modelContextWindows, update.modelContextWindows)
+        : current.modelContextWindows;
+      next = normalizeConfig({ ...current, ...update, modelContextWindows });
+      await writeJsonAtomic(this.#paths.configFile, next);
+    });
     this.#writes = write.then(() => undefined, () => undefined);
     await write;
-    return next;
+    return next!;
   }
 }
 
@@ -133,9 +163,11 @@ function normalizeConfig(value: Partial<CloneConfig> | undefined): CloneConfig {
   const mainAgentApiKey = nonEmpty(value?.mainAgentApiKey);
   const mainAgentEffort = normalizeEffort(value?.mainAgentEffort);
   const modelProfiles = normalizeModelProfiles(value?.modelProfiles);
+  const simpleExperience = normalizeSimpleExperience(value?.simpleExperience);
   return {
     version: 1,
     locale: value?.locale === "en" ? "en" : "zh-CN",
+    ...(simpleExperience === undefined ? {} : { simpleExperience }),
     ...(mainAgentModel === undefined ? {} : { mainAgentModel }),
     ...(mainAgentBaseUrl === undefined ? {} : { mainAgentBaseUrl }),
     ...(mainAgentApiKey === undefined ? {} : { mainAgentApiKey }),
@@ -149,6 +181,21 @@ function normalizeConfig(value: Partial<CloneConfig> | undefined): CloneConfig {
     ...(modelProfiles === undefined ? {} : { modelProfiles }),
     ...(normalizeContextWindow(value?.contextWindow) === undefined ? {} : { contextWindow: normalizeContextWindow(value?.contextWindow)! }),
     ...(normalizeModelContextWindows(value?.modelContextWindows) === undefined ? {} : { modelContextWindows: normalizeModelContextWindows(value?.modelContextWindows)! }),
+  };
+}
+
+function normalizeSimpleExperience(value: unknown): SimpleExperienceConfig | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const enabled = (key: keyof SimpleExperienceConfig, fallback: boolean): boolean =>
+    typeof record[key] === "boolean" ? record[key] as boolean : fallback;
+  return {
+    voiceAutoSend: enabled("voiceAutoSend", DEFAULT_SIMPLE_EXPERIENCE.voiceAutoSend),
+    schedules: enabled("schedules", DEFAULT_SIMPLE_EXPERIENCE.schedules),
+    workbench: enabled("workbench", DEFAULT_SIMPLE_EXPERIENCE.workbench),
+    mobile: enabled("mobile", DEFAULT_SIMPLE_EXPERIENCE.mobile),
+    memory: enabled("memory", DEFAULT_SIMPLE_EXPERIENCE.memory),
+    advanced: enabled("advanced", DEFAULT_SIMPLE_EXPERIENCE.advanced),
   };
 }
 
@@ -236,6 +283,16 @@ export function validateModelProfiles(value: unknown): string | undefined {
     if (typeof record.model !== "string" || record.model.trim().length === 0) {
       return `modelProfiles[${index}].model must be a non-empty string.`;
     }
+    if (record.models !== undefined) {
+      if (!Array.isArray(record.models) || record.models.length > MAX_MODELS_PER_PROFILE) {
+        return `modelProfiles[${index}].models must be an array of at most ${MAX_MODELS_PER_PROFILE} model ids.`;
+      }
+      for (const model of record.models) {
+        if (typeof model !== "string" || model.trim().length === 0) {
+          return `modelProfiles[${index}].models must contain only non-empty strings.`;
+        }
+      }
+    }
     if (record.label !== undefined && typeof record.label !== "string") {
       return `modelProfiles[${index}].label must be a string when present.`;
     }
@@ -281,6 +338,12 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
     seen.add(id);
     const label = nonEmpty(record.label);
     const apiKey = nonEmpty(record.apiKey);
+    const models = Array.isArray(record.models)
+      ? [...new Set(record.models
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0))].slice(0, MAX_MODELS_PER_PROFILE)
+      : [];
     const contextWindow = normalizeContextWindow(record.contextWindow);
     const uses = Array.isArray(record.uses)
       ? [...new Set(record.uses.filter((use): use is ModelProfileUse => use === "main" || use === "worker"))]
@@ -291,6 +354,7 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
       model,
       ...(label === undefined ? {} : { label }),
       ...(apiKey === undefined ? {} : { apiKey }),
+      ...(models.length === 0 ? {} : { models }),
       ...(uses.length === 0 ? {} : { uses }),
       ...(record.enabled === false ? { enabled: false } : {}),
       ...(contextWindow === undefined ? {} : { contextWindow }),

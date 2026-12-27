@@ -36,6 +36,7 @@ import { createJournalStore } from "../core/sqlite-journal.ts";
 import { logJson } from "../observability/json-log.ts";
 import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
 import { orderedProfiles } from "../workers/model-routing.ts";
+import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
 import { mainAgentRunConversations } from "./run-triggers.ts";
 import { readMainAgentTurnRecords, type MainAgentTurnRecord } from "./turn-audit.ts";
 
@@ -182,7 +183,7 @@ async function askModel(
   }
   const fetchImpl = options.fetchImpl ?? fetch;
   try {
-    const response = await fetchImpl(`${endpoint.baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
+    const response = await fetchImpl(chatCompletionsUrl(endpoint.baseUrl), {
       method: "POST",
       headers: {
         "content-type": "application/json",

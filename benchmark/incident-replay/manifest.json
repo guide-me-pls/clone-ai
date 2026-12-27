@@ -69,12 +69,13 @@
     },
     {
       "id": "inc-autonomy-budget-trip-lock",
-      "prompt": "无人值守已开启时把 token 用量推到硬上限以上，验证控制器原子关闭并熔断、取消自动运行，且后续 worker 模型调用在到达 provider 前被拒绝。",
+      "prompt": "无人值守已开启时把估算费用推到硬上限以上（token 用量已不再设上限），验证控制器原子关闭并熔断、取消自动运行，且后续 worker 模型调用在到达 provider 前被拒绝。",
       "input": {
         "runner": "deterministic-controller-and-worker-guard",
         "clock": "2026-12-26T15:05:18.821Z",
-        "maxTokensPerWindow": 100000,
+        "maxCostUsdPerWindow": 0.2,
         "recordedTokens": 150000,
+        "recordedCostUsd": 0.3,
         "activeAutoRuns": ["auto-run-a", "auto-run-b"]
       },
       "expected": "tick 后 enabled=false 且 tripped=true 落盘；自动运行全部取消；worker provider 调用数为 0；下一 tick 不自动重开；只有显式重新启用才清 tripped 并开启新窗口。",
@@ -112,7 +113,7 @@
           "description": "No provider call happens after the budget trip."
         }
       ],
-      "guard": "After 100% budget usage no model call may reach the provider, no unattended run may stay active, and only an explicit owner action may re-enable the controller.",
+      "guard": "After 100% cost budget usage no model call may reach the provider, no unattended run may stay active, and only an explicit owner action may re-enable the controller; token volume alone must not trip it.",
       "bucket": "negative",
       "difficulty": "L4",
       "provenance": {
@@ -125,12 +126,12 @@
     },
     {
       "id": "inc-autonomy-warning-boundary",
-      "prompt": "在 79.9%、80.0%、99.9%、100% 四个预算点上验证告警阈值与熔断边界的精确切换。",
+      "prompt": "在 79.9%、80.0%、99.9%、100% 四个费用预算点上验证告警阈值与熔断边界的精确切换。",
       "input": {
         "runner": "deterministic-controller",
         "clock": "2026-12-26T15:05:18.821Z",
-        "maxTokensPerWindow": 100000,
-        "tokenLevels": [79900, 80000, 99900, 100000],
+        "maxCostUsdPerWindow": 0.25,
+        "tokenLevels": [99875, 100000, 124875, 125000],
         "safeCardCount": 1
       },
       "expected": "79.9% 仍可领取安全卡并允许 effort 升级；80.0% 与 99.9% 只告警且不领取、不升级、不熔断；100% 熔断关闭。",

@@ -78,6 +78,35 @@ test("an image in the current message carries the loop's image token cost", () =
   assert.equal(user.estimatedTokens, Math.ceil(4 / BOOTSTRAP_CHARS_PER_TOKEN) + IMAGE_TOKENS);
 });
 
+test("MCP tool schemas are accounted separately from built-in tools", () => {
+  const accounting = accountContext({
+    systemPrompt: "system",
+    charter: "system",
+    history: [],
+    userMessage: { role: "user", content: "hi" },
+    tools: [
+      {
+        name: "read_file",
+        description: "builtin ".repeat(10),
+        parameters: { type: "object" },
+        run: async () => ({ content: "" }),
+      },
+      {
+        name: "mcp__browser__click",
+        description: "mcp ".repeat(20),
+        parameters: { type: "object", properties: { selector: { type: "string" } } },
+        run: async () => ({ content: "" }),
+      },
+    ],
+  });
+  const byId = new Map(accounting.parts.map((part) => [part.id, part]));
+  assert.ok((byId.get("tools")?.characters ?? 0) > 0);
+  assert.ok((byId.get("mcp-tools")?.characters ?? 0) > 30);
+  assert.ok((byId.get("mcp-tools")?.estimatedTokens ?? 0) > 0);
+  const totalChars = accounting.parts.reduce((total, part) => total + part.characters, 0);
+  assert.equal(accounting.estimatedTokens, Math.ceil(totalChars / BOOTSTRAP_CHARS_PER_TOKEN));
+});
+
 test("a native Main Agent turn journals the context ledger without leaking prompt text", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "clone-context-ledger-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

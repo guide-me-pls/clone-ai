@@ -1,6 +1,8 @@
 /**
- * Opt-in unattended autonomy controller with real-time budget circuit breakers.
- * 可选开启的无人值守自治控制器：带实时预算熔断，达到上限自动关闭并停止后续消耗。
+ * Opt-in unattended autonomy controller with real-time cost/action circuit breakers.
+ * Token usage is metered for diagnostics only and never trips the breaker.
+ * 可选开启的无人值守自治控制器：带实时费用/次数预算熔断，达到上限自动关闭并停止后续消耗。
+ * token 用量只作计量展示，不会触发熔断。
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -64,8 +66,6 @@ export interface AutonomyConfig {
   adaptiveEscalation: boolean;
   /** Rolling window length in hours. 预算滚动窗口时长（小时）。 */
   windowHours: number;
-  /** Hard token ceiling per window. 窗口 Token 硬上限。 */
-  maxTokensPerWindow: number;
   /** Hard estimated USD cost ceiling per window. 窗口估算美元费用硬上限。 */
   maxCostUsdPerWindow: number;
   /** Max unattended-triggered actions per window. 窗口内自治触发动作次数上限。 */
@@ -80,7 +80,6 @@ export const DEFAULT_AUTONOMY_CONFIG: AutonomyConfig = {
   autoRepairFailures: false,
   adaptiveEscalation: true,
   windowHours: 24,
-  maxTokensPerWindow: 5_000_000,
   maxCostUsdPerWindow: 5,
   maxRunsPerWindow: 50,
 };
@@ -91,13 +90,12 @@ export interface AutonomyBudgetStatus {
   autoDisabledReason?: string;
   windowStartedAtMs: number;
   windowEndsAtMs: number;
+  /** Observed tokens in the window (telemetry only; there is no token ceiling). 窗口内观察到的 token（仅展示，无上限）。 */
   usedTokens: number;
-  maxTokens: number;
   usedCostUsd: number;
   maxCostUsd: number;
   usedRuns: number;
   maxRuns: number;
-  tokenRatio: number;
   costRatio: number;
   runRatio: number;
   usageRatio: number;
@@ -142,7 +140,6 @@ function normalizeConfig(raw: Partial<PersistedAutonomyState> | undefined): Auto
     autoRepairFailures: raw?.autoRepairFailures === true,
     adaptiveEscalation: raw?.adaptiveEscalation !== false,
     windowHours: positiveFinite(raw?.windowHours, DEFAULT_AUTONOMY_CONFIG.windowHours, 1, 168),
-    maxTokensPerWindow: positiveFinite(raw?.maxTokensPerWindow, DEFAULT_AUTONOMY_CONFIG.maxTokensPerWindow, 10_000, 1_000_000_000),
     maxCostUsdPerWindow: positiveUsd(raw?.maxCostUsdPerWindow, DEFAULT_AUTONOMY_CONFIG.maxCostUsdPerWindow),
     maxRunsPerWindow: positiveFinite(raw?.maxRunsPerWindow, DEFAULT_AUTONOMY_CONFIG.maxRunsPerWindow, 1, 100_000),
   };
@@ -172,7 +169,11 @@ async function readPersisted(dataDirectory: string): Promise<PersistedAutonomySt
 
 async function writePersisted(dataDirectory: string, next: PersistedAutonomyState): Promise<void> {
   await mkdir(dataDirectory, { recursive: true });
-  await writeJsonAtomic(configPath(dataDirectory), next);
+  // The token ceiling was removed; drop any legacy copy still sitting in autonomy.json.
+  // token 上限已移除；写入时顺手丢弃旧 autonomy.json 里残留的同名字段。
+  const clean: PersistedAutonomyState = { ...next };
+  delete (clean as { maxTokensPerWindow?: unknown }).maxTokensPerWindow;
+  await writeJsonAtomic(configPath(dataDirectory), clean);
 }
 
 export async function saveAutonomyConfig(dataDirectory: string, config: AutonomyConfig): Promise<void> {
@@ -289,7 +290,12 @@ export class AutonomyController {
       const activeIds = await this.#autoStartedRunIds();
       for (const runId of activeIds) await this.#cancelRun(runId);
     }
-    return this.status();
+    // Report the resulting status at the same clock time that set the window start:
+    // a status() call with Date.now() would treat a caller-supplied past nowMs as an
+    // expired window and roll it over before the caller ever reads it.
+    // 用设置窗口起点时同一个时钟返回状态：若用 Date.now() 的 status()，调用方传入的过去 nowMs
+    // 会被当成过期窗口立即滚动。
+    return this._buildStatus(nowMs);
   }
 
   async disable(): Promise<AutonomyStatus> {
@@ -345,7 +351,7 @@ export class AutonomyController {
     if (config.enabled) {
       const status = await this._computeBudget(persisted, now);
       if (status.tripped || status.usageRatio >= 1) {
-        this.#lastModelCallBlocked = "Autonomy budget exceeded: window token/cost/run limit reached";
+        this.#lastModelCallBlocked = "Autonomy budget exceeded: window cost/run limit reached";
         return this.#lastModelCallBlocked;
       }
     }
@@ -423,7 +429,12 @@ export class AutonomyController {
           void error;
         });
       }
-      return this.status();
+      // Report the status at the tick's own clock. Reading Date.now() here made a
+      // fixed-clock tick (nowMs in the past) look like an expired window and rolled
+      // it over to the wall clock, discarding the very usage the tick just measured.
+      // 按 tick 自己的时钟返回状态：这里读 Date.now() 会让固定时钟 tick（nowMs 在过去）
+      // 被当成过期窗口并滚动到墙上时钟，丢掉这次 tick 刚测到的用量。
+      return this._buildStatus(nowMs);
     } finally {
       this.#ticking = false;
     }
@@ -463,7 +474,11 @@ export class AutonomyController {
       startMs = nowMs - (nowMs % HOUR_MS);
       if (nowMs - startMs >= windowMs) startMs = nowMs;
       persisted = { ...persisted, windowStartedAtMs: startMs, actionsThisWindow: 0 };
-      void writePersisted(this.#options.dataDirectory, persisted).catch(() => undefined);
+      // Await the rollover write: a dangling fire-and-forget write races the next
+      // persisted update on the same temp file name and can fail its rename.
+      // 等待滚动写入完成：悬空的 fire-and-forget 写入会与下一次持久化更新争用同名临时文件，
+      // 可能让后者的 rename 失败。
+      await writePersisted(this.#options.dataDirectory, persisted).catch(() => undefined);
     }
 
     // Live worker meter covers every native-worker model call from startMs onward.
@@ -508,14 +523,12 @@ export class AutonomyController {
     const usedTokens = meterSnap.workerTokens + nonWorkerTokens.tokens;
     const usedCostUsd = meterSnap.workerCostUsd + nonWorkerTokens.costUsd;
     const usedRuns = typeof persisted.actionsThisWindow === "number" ? persisted.actionsThisWindow : 0;
-    const tokenRatio = usedTokens / config.maxTokensPerWindow;
     const costRatio = usedCostUsd / config.maxCostUsdPerWindow;
     const runRatio = usedRuns / config.maxRunsPerWindow;
-    const usageRatio = Math.max(tokenRatio, costRatio, runRatio);
+    const usageRatio = Math.max(costRatio, runRatio);
 
     let reason: string | undefined;
-    if (tokenRatio >= 1) reason = `Token 用量达到预算上限（已用 ${usedTokens.toLocaleString()} / 上限 ${config.maxTokensPerWindow.toLocaleString()}）`;
-    else if (costRatio >= 1) reason = `估算费用达到预算上限（已用 $${usedCostUsd.toFixed(2)} / 上限 $${config.maxCostUsdPerWindow.toFixed(2)}）`;
+    if (costRatio >= 1) reason = `估算费用达到预算上限（已用 $${usedCostUsd.toFixed(2)} / 上限 $${config.maxCostUsdPerWindow.toFixed(2)}）`;
     else if (runRatio >= 1) reason = `自动任务次数达到预算上限（已触发 ${usedRuns} / 上限 ${config.maxRunsPerWindow} 次）`;
     else if (persisted.autoDisabledReason !== undefined) reason = persisted.autoDisabledReason;
 
@@ -528,12 +541,10 @@ export class AutonomyController {
       windowStartedAtMs,
       windowEndsAtMs,
       usedTokens,
-      maxTokens: config.maxTokensPerWindow,
       usedCostUsd: Number(usedCostUsd.toFixed(4)),
       maxCostUsd: config.maxCostUsdPerWindow,
       usedRuns,
       maxRuns: config.maxRunsPerWindow,
-      tokenRatio: Number(Math.min(1, tokenRatio).toFixed(4)),
       costRatio: Number(Math.min(1, costRatio).toFixed(4)),
       runRatio: Number(Math.min(1, runRatio).toFixed(4)),
       usageRatio: Number(Math.min(1, usageRatio).toFixed(4)),

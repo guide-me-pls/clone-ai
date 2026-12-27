@@ -21,7 +21,7 @@ import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { forbiddenRoots, isForbiddenPath, scopeCovers, type Scope } from "../authority/scope.ts";
 import type { JournalEvent } from "../core/contracts.ts";
 
-export type DeliverableKind = "document" | "image" | "code" | "data" | "archive" | "other";
+export type DeliverableKind = "document" | "image" | "video" | "code" | "data" | "archive" | "other";
 
 export interface DeliverableEvidence {
   id: string;
@@ -100,6 +100,8 @@ export interface DeliverableOptions {
   workspaceRoot?: string;
   runTitles?: ReadonlyMap<string, string>;
   conversationByRun?: ReadonlyMap<string, string>;
+  /** Only collect evidence produced by these runs; omitted means every run in the journal. 只收集这些 Run 产出的证据；省略表示 Journal 中的全部 Run。 */
+  runIds?: ReadonlySet<string>;
   maxPreviewBytes?: number;
 }
 
@@ -113,6 +115,7 @@ const TEXT_EXTENSIONS = new Set([
 ]);
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff", "heic"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "webm", "m4v", "avi", "mkv"]);
 const DOCUMENT_EXTENSIONS = new Set([
   "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "pages", "key", "numbers",
   "md", "markdown", "mdx", "txt", "text", "log", "rtf",
@@ -178,6 +181,12 @@ const MIME_TYPES: Record<string, string> = {
   bmp: "image/bmp",
   tif: "image/tiff",
   tiff: "image/tiff",
+  mp4: "video/mp4",
+  m4v: "video/x-m4v",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  avi: "video/x-msvideo",
+  mkv: "video/x-matroska",
   pdf: "application/pdf",
   doc: "application/msword",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -193,6 +202,7 @@ const MIME_TYPES: Record<string, string> = {
 
 const DEFAULT_PREVIEW_BYTES = 64 * 1024;
 const MAX_IMAGE_PREVIEW_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_PREVIEW_BYTES = 25 * 1024 * 1024;
 const PROTECTED_INODE_CACHE_MS = 60_000;
 const PROTECTED_INODE_LIMIT = 5_000;
 const protectedInodeCache = new Map<string, { expiresAt: number; inodes: Set<string> }>();
@@ -243,6 +253,7 @@ export function pathInsideWorkspace(root: string, absolutePath: string): { absol
 export function deliverableKind(path: string): DeliverableKind {
   const extension = extensionOf(path);
   if (IMAGE_EXTENSIONS.has(extension)) return "image";
+  if (VIDEO_EXTENSIONS.has(extension)) return "video";
   if (DOCUMENT_EXTENSIONS.has(extension)) return "document";
   if (ARCHIVE_EXTENSIONS.has(extension)) return "archive";
   if (DATA_EXTENSIONS.has(extension)) return "data";
@@ -260,6 +271,11 @@ export function isImageDeliverable(path: string): boolean {
   return IMAGE_EXTENSIONS.has(extensionOf(path));
 }
 
+/** True when the file can be shown as a video. 文件能否按视频显示。 */
+export function isVideoDeliverable(path: string): boolean {
+  return VIDEO_EXTENSIONS.has(extensionOf(path));
+}
+
 /** MIME type for the preview response. 预览响应的 MIME 类型。 */
 export function deliverableMimeType(path: string): string {
   return MIME_TYPES[extensionOf(path)] ?? "application/octet-stream";
@@ -275,16 +291,21 @@ export function deliverableMimeType(path: string): string {
  */
 export function collectDeliverableEvidence(
   events: readonly JournalEvent[],
-  options: Pick<DeliverableOptions, "workspaceRoot" | "runTitles" | "conversationByRun"> = {},
+  options: Pick<DeliverableOptions, "workspaceRoot" | "runTitles" | "conversationByRun" | "runIds"> = {},
 ): CollectedDeliverable[] {
   const workspaceRoot = options.workspaceRoot;
   if (workspaceRoot === undefined || workspaceRoot.trim().length === 0) return [];
-  const stepScopes = collectStepScopes(events);
+  const stepScopes = collectStepScopes(events, options.runIds);
   const byPath = new Map<string, CollectedDeliverable & { runIdSet: Set<string> }>();
   for (const event of events) {
     if (event.type !== "evidence.recorded") continue;
     const payload = asRecord(event.payload);
     if (payload.kind !== "artifact") continue;
+    const runId = typeof payload.runId === "string" && payload.runId.length > 0
+      ? payload.runId
+      : event.runId ?? "";
+    if (runId.length === 0) continue;
+    if (options.runIds !== undefined && !options.runIds.has(runId)) continue;
     const locator = typeof payload.locator === "string" ? payload.locator.trim() : "";
     if (locator.length === 0) continue;
     const safe = safeWorkspacePath(workspaceRoot, locator);
@@ -292,10 +313,6 @@ export function collectDeliverableEvidence(
     const step = stepScopes.get(`${typeof payload.runId === "string" ? payload.runId : event.runId ?? ""}:${typeof payload.stepId === "string" ? payload.stepId : ""}`);
     if (!artifactWithinStepScope(step, safe.absolutePath)) continue;
     const id = typeof payload.id === "string" && payload.id.length > 0 ? payload.id : `${event.runId ?? "run"}:${event.occurredAt}:${safe.relativePath}`;
-    const runId = typeof payload.runId === "string" && payload.runId.length > 0
-      ? payload.runId
-      : event.runId ?? "";
-    if (runId.length === 0) continue;
     const evidence: DeliverableEvidence = {
       id,
       runId,
@@ -377,11 +394,11 @@ export async function buildDeliverablePage(
 
 /**
  * Read a bounded preview. Text is capped; images are returned as data URLs only
- * under 5 MB; every other binary is metadata only. The path is re-checked after
- * `realpath` before any bytes are read.
+ * under 5 MB and videos only under 25 MB; every other binary is metadata only.
+ * The path is re-checked after `realpath` before any bytes are read.
  *
- * 读取有界预览。文本有上限；图片仅在 5 MB 以下返回 data URL；其他二进制只返回元数据。
- * 读取任何字节前都会在 `realpath` 后复检路径。
+ * 读取有界预览。文本有上限；图片仅在 5 MB 以下、视频仅在 25 MB 以下返回 data URL；
+ * 其他二进制只返回元数据。读取任何字节前都会在 `realpath` 后复检路径。
  */
 export async function readDeliverablePreview(
   workspaceRoot: string,
@@ -413,10 +430,15 @@ export async function readDeliverablePreview(
   const kind = deliverableKind(realSafe.relativePath);
   const mimeType = deliverableMimeType(realSafe.relativePath);
   const modifiedAt = info.mtime.toISOString();
-  if (isImageDeliverable(realSafe.relativePath) && info.size <= MAX_IMAGE_PREVIEW_BYTES) {
+  const inlineLimit = isImageDeliverable(realSafe.relativePath)
+    ? MAX_IMAGE_PREVIEW_BYTES
+    : isVideoDeliverable(realSafe.relativePath)
+      ? MAX_VIDEO_PREVIEW_BYTES
+      : undefined;
+  if (inlineLimit !== undefined && info.size <= inlineLimit) {
     try {
-      const bytes = await readBounded(realSafe.absolutePath, MAX_IMAGE_PREVIEW_BYTES, info);
-      if (bytes.length <= MAX_IMAGE_PREVIEW_BYTES) {
+      const bytes = await readBounded(realSafe.absolutePath, inlineLimit, info);
+      if (bytes.length <= inlineLimit) {
         return {
           id: evidence.id,
           path: realSafe.relativePath,
@@ -532,7 +554,7 @@ async function describeDeliverable(evidence: CollectedDeliverable, options: Deli
     sizeBytes: info.size,
     modifiedAt: info.mtime.toISOString(),
     exists: true,
-    previewable: isTextDeliverable(safe.relativePath) || isImageDeliverable(safe.relativePath),
+    previewable: isTextDeliverable(safe.relativePath) || isImageDeliverable(safe.relativePath) || isVideoDeliverable(safe.relativePath),
     image: isImageDeliverable(safe.relativePath),
     runId: evidence.runId,
     runIds: evidence.runIds,
@@ -558,6 +580,7 @@ function countKinds(items: readonly Deliverable[]): Record<DeliverableKind | "al
     all: items.length,
     document: 0,
     image: 0,
+    video: 0,
     code: 0,
     data: 0,
     archive: 0,
@@ -678,13 +701,15 @@ interface StepScope {
  * 在产出步骤的写 Scope 覆盖之前，artifact 证据只是声明。伪造或错误的 locator 不能把
  * 工作台变成步骤权限之外的读取能力。
  */
-function collectStepScopes(events: readonly JournalEvent[]): Map<string, StepScope> {
+function collectStepScopes(events: readonly JournalEvent[], runIds?: ReadonlySet<string>): Map<string, StepScope> {
   const byRunStep = new Map<string, StepScope>();
   for (const event of events) {
     if (event.type !== "plan.created") continue;
     const payload = asRecord(event.payload);
-    const runId = typeof payload.runId === "string" ? payload.runId : event.runId;
-    if (runId === undefined) continue;
+    const keyRunId = typeof payload.runId === "string" ? payload.runId : event.runId;
+    if (keyRunId === undefined) continue;
+    const scopeRunId = typeof payload.runId === "string" && payload.runId.length > 0 ? payload.runId : event.runId;
+    if (runIds !== undefined && (scopeRunId === undefined || !runIds.has(scopeRunId))) continue;
     const steps = Array.isArray(payload.steps) ? payload.steps : [];
     for (const raw of steps) {
       const step = asRecord(raw);
@@ -698,7 +723,7 @@ function collectStepScopes(events: readonly JournalEvent[]): Map<string, StepSco
               && typeof candidate.resource === "string";
           }).map((scope) => scope as Scope)
         : undefined;
-      byRunStep.set(`${runId}:${id}`, {
+      byRunStep.set(`${keyRunId}:${id}`, {
         ...(scopes === undefined ? {} : { scopes }),
       });
     }

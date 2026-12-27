@@ -30,23 +30,22 @@ test("desktop sidecar server serves /api/autonomy with bearer auth, persists tog
   const auth = { authorization: `Bearer ${server.token}`, "content-type": "application/json" };
   const statusRes = await fetch(`${server.url}/api/autonomy`, { headers: auth });
   assert.equal(statusRes.status, 200);
-  const initial = await statusRes.json() as { enabled: boolean; budget: { tripped: boolean; maxTokens: number } };
+  const initial = await statusRes.json() as { enabled: boolean; budget: { tripped: boolean; maxCostUsd: number } };
   assert.equal(initial.enabled, false);
-  assert.ok(initial.budget.maxTokens > 0);
+  assert.ok(initial.budget.maxCostUsd > 0);
 
   const patchRes = await fetch(`${server.url}/api/autonomy`, {
     method: "PATCH",
     headers: auth,
-    body: JSON.stringify({ enabled: true, maxTokensPerWindow: 123_456, maxCostUsdPerWindow: 2.5, autoAcceptReview: false }),
+    body: JSON.stringify({ enabled: true, maxCostUsdPerWindow: 2.5, autoAcceptReview: false }),
   });
   assert.equal(patchRes.status, 200, await patchRes.clone().text());
-  const patched = await patchRes.json() as { enabled: boolean; budget: { maxTokens: number; maxCostUsd: number } };
+  const patched = await patchRes.json() as { enabled: boolean; budget: { maxCostUsd: number } };
   assert.equal(patched.enabled, true);
-  assert.equal(patched.budget.maxTokens, 123_456);
   assert.equal(patched.budget.maxCostUsd, 2.5);
 
   const bad = await fetch(`${server.url}/api/autonomy`, {
-    method: "PATCH", headers: auth, body: JSON.stringify({ maxTokensPerWindow: -5 }),
+    method: "PATCH", headers: auth, body: JSON.stringify({ maxCostUsdPerWindow: -5 }),
   });
   assert.equal(bad.status, 400);
 
@@ -64,7 +63,7 @@ test("desktop sidecar server serves /api/autonomy with bearer auth, persists tog
   assert.equal((await off.json() as { enabled: boolean }).enabled, false);
 });
 
-test("Worker model client refuses to make further model calls when the global autonomy budget circuit breaker is tripped", async (t) => {
+test("Worker model client refuses to make further model calls when the autonomy cost budget circuit breaker is tripped", async (t) => {
   const dataDirectory = await mkdtemp(join(tmpdir(), "clone-worker-breaker-"));
   const workspace = await mkdtemp(join(tmpdir(), "clone-worker-breaker-ws-"));
   t.after(async () => {
@@ -72,7 +71,7 @@ test("Worker model client refuses to make further model calls when the global au
     await rm(workspace, { recursive: true, force: true });
   });
 
-  await saveAutonomyConfig(dataDirectory, { ...DEFAULT_AUTONOMY_CONFIG, enabled: true, maxTokensPerWindow: 10_000 });
+  await saveAutonomyConfig(dataDirectory, { ...DEFAULT_AUTONOMY_CONFIG, enabled: true, maxCostUsdPerWindow: 0.001 });
   const meter = new LiveUsageMeter(dataDirectory);
   await meter.recordWorkerCall({
     callKey: "prior:r1", modelId: "m", inputTokens: 20_000, outputTokens: 0,

@@ -33,6 +33,7 @@ import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, parseConversation
 import { readConversationTitles, refreshConversationTitle, scheduleConversationTitle, type ConversationTitleRecord } from "./main-agent/conversation-title.ts";
 import { abortActiveTurn, enqueueActiveTurnInput, listActiveDesktopTurns } from "./main-agent/active-turn-input.ts";
 import { forkConversation } from "./main-agent/conversation-fork.ts";
+import { compactMainAgentConversation, readManualCompaction } from "./main-agent/manual-compaction.ts";
 import { routeConversation, type RouteContext } from "./main-agent/conversation-router.ts";
 import { mainAgentRunConversations } from "./main-agent/run-triggers.ts";
 import {
@@ -47,7 +48,7 @@ import {
 import { acquireCompanionInstanceLock } from "./companion-instance.ts";
 import { MemoryGovernance } from "./memory/memory-governance.ts";
 import { ImprovementService } from "./improvement/improvement-service.ts";
-import { MAX_DOCUMENT_CHARACTERS, MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, type DocumentAttachment } from "./main-agent/attachments.ts";
+import { MAX_DOCUMENT_CHARACTERS, MAX_TOTAL_DOCUMENT_CHARACTERS, parseAttachments, stripAttachmentManifest, type DocumentAttachment } from "./main-agent/attachments.ts";
 import { binaryDocumentMime, extractBinaryDocuments, type AttachmentReport } from "./main-agent/document-extract.ts";
 import { imageMimeFromBytes } from "./main-agent/document-formats.ts";
 import { buildAttention } from "./opportunity/attention.ts";
@@ -79,7 +80,7 @@ import type { CloneRuntime } from "./core/runtime.ts";
 import { logJson } from "./observability/json-log.ts";
 import { governStorage, inspectStorage, resolveStorageSweepInterval } from "./storage/storage-governance.ts";
 import { emptyRunMetrics, summarizeRecovery, summarizeRuns, summarizeUsage } from "./observability/run-metrics.ts";
-import { buildDeliverablePage, collectDeliverableEvidence, readDeliverablePreview, type DeliverableKind } from "./product/deliverables.ts";
+import { buildDeliverablePage, collectDeliverableEvidence, readDeliverablePreview, type DeliverableKind, type PublicDeliverable } from "./product/deliverables.ts";
 import { buildHealthView, type HealthPayload, type HealthView } from "./product/health-view.ts";
 import { listStarterScenarios, type StarterScenario } from "./product/starter-scenarios.ts";
 import type { ProductReadiness } from "./product/readiness.ts";
@@ -99,8 +100,11 @@ import {
   validateContextWindow,
   validateModelContextWindows,
   validateModelProfiles,
+  type ModelProfile,
 } from "./config/clone-config.ts";
 import { uiStrings } from "./desktop/ui-locale.ts";
+import { MAX_VOICE_REFINE_INPUT_CHARS, readVoiceTranscriptLog, refineVoiceTranscript } from "./desktop/voice-refine.ts";
+import { createIdleSleepGuard, type IdleSleepGuard } from "./desktop/idle-sleep-guard.ts";
 import { readConnectorSettings, writeConnectorSettings } from "./connectors/connector-registry.ts";
 import { readToolCatalog, setMcpServerEnabled } from "./mcp/mcp-catalog.ts";
 import { installMcpServer, probeNpmPackage, removeMcpServer } from "./mcp/mcp-installer.ts";
@@ -119,6 +123,19 @@ import { reconcileCommitments } from "./state/commitment-reconciler.ts";
 import { describeHistory, hasStoredMainConversation, mainAgentSessionDirectory, readConversation, searchHistory } from "./main-agent/conversation-history.ts";
 import { listOwnerConversations, readCurrentSessionPointer } from "./main-agent/conversation-store.ts";
 import { inspectMagpieGateway } from "./integrations/magpie-gateway.ts";
+import {
+  MODEL_PROVIDER_PRESETS,
+  fetchProviderModels,
+  isHttpBaseUrl,
+  normalizeBaseUrl,
+  normalizeProfileModels,
+  parseProviderModelList,
+  providerPreset,
+  resolveDiscoveryProvider,
+  safeProviderProfileId,
+} from "./integrations/model-providers.ts";
+import { detectModelAccounts, importModelAccount } from "./integrations/model-accounts.ts";
+import { profileModelReference, profileSupportsUse } from "./workers/model-routing.ts";
 import { listMainAgentModelIds, listMainAgentModels, mainAgentModelReference } from "./main-agent/main-agent-model-catalog.ts";
 import { MAX_INVOCATION_ID_LENGTH, markInvocations, readInvocation, searchInvocations } from "./audit/invocation-ledger.ts";
 import { WhatsAppBindingInputError, WhatsAppSetupService } from "./mobile/whatsapp-setup.ts";
@@ -128,6 +145,8 @@ export interface CompanionServerOptions {
   port?: number;
   dataDirectory?: string;
   workspacePath?: string;
+  /** Home directory used to detect local CLI accounts; defaults to the process home. 用于检测本机 CLI 账号的主目录；默认取进程主目录。 */
+  homeDirectory?: string;
   clientPath?: string;
   /** Explicit server deployment mode; never enabled by the desktop app. 显式服务器部署模式；桌面 App 不会启用。 */
   serverMode?: boolean;
@@ -137,6 +156,10 @@ export interface CompanionServerOptions {
   token?: string;
   /** Secret injected by the trusted reverse proxy; it keeps the app port private. 由可信反向代理注入的密钥，用于确保应用端口不直接暴露。 */
   proxySecret?: string;
+  /** Interval of SSE keepalive comments while a streaming turn is in flight; defaults to 10 s. 流式回合期间的 SSE 保活注释间隔；默认 10 秒。 */
+  streamKeepaliveMs?: number;
+  /** Idle-sleep guard override; defaults to a macOS `caffeinate` assertion. 空闲休眠守卫覆盖；默认 macOS `caffeinate` 断言。 */
+  idleSleepGuard?: IdleSleepGuard;
 }
 
 export interface RunningCompanionServer {
@@ -444,6 +467,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
     dataDirectory: basePaths.dataDirectory,
     ...(options.workspacePath === undefined ? {} : { workspacePath: options.workspacePath }),
   });
+  const homeDirectory = options.homeDirectory ?? process.env.HOME ?? homedir();
   await prepareCloneHome(paths);
   // One runtime per clone home: the lock is taken before the journal is
   // hydrated, so a second sidecar is refused before it can race transitions,
@@ -859,6 +883,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
   }, 5 * 60_000);
   maintenance.unref();
 
+  const streamKeepaliveMs = options.streamKeepaliveMs ?? DEFAULT_STREAM_KEEPALIVE_MS;
+  const idleSleepGuard = options.idleSleepGuard ?? createIdleSleepGuard();
   const bound = { port };
   const server = createServer(async (request, response) => {
     try {
@@ -897,6 +923,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         startedAt,
         dataDirectory,
         workspacePath,
+        homeDirectory,
         paths,
         config,
         client: clientHtml,
@@ -938,6 +965,8 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         ownerDecisionNotifier,
         ownerQuestions,
         refreshCapacityPin: assembly.refreshCapacityPin,
+        streamKeepaliveMs,
+        idleSleepGuard,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "The local runtime encountered an unexpected error.";
@@ -1020,6 +1049,7 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
       // 会丢记录或让关停失败。
       assembly.close();
       } finally {
+        idleSleepGuard.dispose();
         // Release the home last, after the endpoint and the journal. A successor
         // that starts after this point must see a fully closed runtime.
         // 最后释放 home，在端点与 Journal 之后。此后启动的继任者必须看到一个完全关闭的运行时。
@@ -1052,6 +1082,66 @@ function publicConfig(config: Awaited<ReturnType<CloneConfigStore["get"]>>): Rec
       })),
     }),
   };
+}
+
+/** One profile as the settings API may show it: never the credential. 设置接口可展示的单个资料：绝不包含凭据。 */
+function publicProfile(profile: ModelProfile): Record<string, unknown> {
+  const { apiKey, ...rest } = profile;
+  return {
+    ...rest,
+    ...(apiKey === undefined ? {} : { hasApiKey: true }),
+  };
+}
+
+function profileLabelFor(profile: ModelProfile): string {
+  return profile.label?.trim() || profile.id;
+}
+
+function profileLegacyFields(profile: ModelProfile): {
+  mainAgentModel: string;
+  mainAgentBaseUrl: string;
+  mainAgentApiKey: string;
+} {
+  return {
+    mainAgentModel: profile.model,
+    mainAgentBaseUrl: profile.baseUrl,
+    mainAgentApiKey: profile.apiKey ?? "",
+  };
+}
+
+/** Enabled main-capable profiles' models as composite composer references. 把已启用主模型资料的模型生成为组合选择引用。 */
+function profileModelOptions(profiles: readonly ModelProfile[]): Array<{
+  id: string;
+  provider: string;
+  reference: string;
+  label: string;
+  contextWindow?: number;
+}> {
+  const seen = new Set<string>();
+  const options: Array<{
+    id: string;
+    provider: string;
+    reference: string;
+    label: string;
+    contextWindow?: number;
+  }> = [];
+  for (const profile of profiles) {
+    if (!profileSupportsUse(profile, "main")) continue;
+    const modelIds = profile.models !== undefined && profile.models.length > 0 ? profile.models : [profile.model];
+    for (const modelId of modelIds) {
+      const reference = profileModelReference(profile.id, modelId);
+      if (seen.has(reference)) continue;
+      seen.add(reference);
+      options.push({
+        id: modelId,
+        provider: profileLabelFor(profile),
+        reference,
+        label: modelId,
+        ...(profile.contextWindow === undefined ? {} : { contextWindow: profile.contextWindow }),
+      });
+    }
+  }
+  return options;
 }
 
 interface WorkbenchPayload {
@@ -1219,7 +1309,7 @@ async function readLatestProductReadiness(dataDirectory: string): Promise<Produc
 }
 
 function parseDeliverableKind(value: string | null): DeliverableKind | "all" {
-  const allowed = new Set<DeliverableKind | "all">(["all", "document", "image", "code", "data", "archive", "other"]);
+  const allowed = new Set<DeliverableKind | "all">(["all", "document", "image", "video", "code", "data", "archive", "other"]);
   return value !== null && allowed.has(value as DeliverableKind | "all") ? value as DeliverableKind | "all" : "all";
 }
 
@@ -1247,6 +1337,7 @@ async function handleRequest(
     startedAt: number;
     dataDirectory: string;
     workspacePath: string;
+    homeDirectory: string;
     paths: ClonePaths;
     config: CloneConfigStore;
     client: string;
@@ -1288,6 +1379,10 @@ async function handleRequest(
     ownerQuestions: OwnerQuestionBroker;
     /** Re-reads the owner's pinned worker concurrency after a settings change. 设置变更后重新读取所有者固定的 Worker 并发上限。 */
     refreshCapacityPin: () => Promise<void>;
+    /** SSE keepalive interval for an in-flight streaming turn. 在途流式回合的 SSE 保活间隔。 */
+    streamKeepaliveMs: number;
+    /** Holds a macOS idle-sleep assertion while a turn is in flight. 回合在途期间持有 macOS 空闲休眠断言。 */
+    idleSleepGuard: IdleSleepGuard;
   },
 ): Promise<void> {
   const url = new URL(request.url ?? "/", `http://${context.host === "::1" ? "[::1]" : context.host}`);
@@ -1334,6 +1429,9 @@ async function handleRequest(
       sendJson(response, 404, { error: "No context accounting has been recorded yet." });
       return;
     }
+    const checkpoint = latest.conversationId === undefined
+      ? undefined
+      : await readManualCompaction(context.dataDirectory, latest.conversationId);
     sendJson(response, 200, {
       turnId: latest.turnId,
       conversationId: latest.conversationId,
@@ -1343,7 +1441,52 @@ async function handleRequest(
       context: latest.context ?? null,
       compactions: latest.compactions,
       routeAttempts: latest.usage?.routeAttempts ?? [],
+      ...(checkpoint === undefined ? {} : {
+        manualCompaction: {
+          at: checkpoint.at,
+          droppedTurns: checkpoint.droppedTurns,
+          keptTurns: checkpoint.keptTurns,
+          throughTurnId: checkpoint.throughTurnId,
+          estimatedTokensBefore: checkpoint.estimatedTokensBefore,
+          estimatedTokensAfter: checkpoint.estimatedTokensAfter,
+        },
+      }),
     });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/context/compact") {
+    // Manual compaction behind the Context popover: summarise older completed
+    // turns deterministically and persist the cut so later turns rebuild a
+    // smaller history. The full transcript stays in the ledger.
+    // 上下文弹层里的手动压缩：对较早的已完成回合做确定性摘要并持久化切点，后续回合重建更小
+    // 的历史。完整转录仍留在台账。
+    const body = await readJsonBody(request);
+    const parsed = parseConversationId(body.conversationId);
+    if (!parsed.ok) {
+      sendJson(response, 400, { error: parsed.error });
+      return;
+    }
+    try {
+      const outcome = await compactMainAgentConversation(context.dataDirectory, parsed.id);
+      if (!outcome.ok) {
+        sendJson(response, 400, { error: outcome.error });
+        return;
+      }
+      const { checkpoint, droppedTurns, keptTurns, beforeTokens, afterTokens } = outcome.result;
+      sendJson(response, 200, {
+        ok: true,
+        conversationId: parsed.id,
+        droppedTurns,
+        keptTurns,
+        beforeTokens,
+        afterTokens,
+        savedTokens: Math.max(0, beforeTokens - afterTokens),
+        at: checkpoint.at,
+      });
+    } catch (error: unknown) {
+      sendJson(response, 500, { error: error instanceof Error ? error.message : "Manual compaction failed." });
+    }
     return;
   }
 
@@ -1384,6 +1527,29 @@ async function handleRequest(
 
   if (method === "GET" && url.pathname === "/api/storage") {
     sendJson(response, 200, await inspectStorage(context.dataDirectory));
+    return;
+  }
+  if (method === "GET" && url.pathname === "/api/voice/transcripts") {
+    // Owner-facing recording log: newest dictations with raw, preview and
+    // refined text. Read-only; the file lives in the clone home.
+    // 面向所有者的录音记录：最新听写的原始、预览与校对文本。只读；文件位于 clone home。
+    const limit = parseNonNegativeInteger(url.searchParams.get("limit")) ?? 20;
+    sendJson(response, 200, { records: await readVoiceTranscriptLog(context.dataDirectory, Math.min(limit, 200)) });
+    return;
+  }
+  if (method === "POST" && url.pathname === "/api/voice/refine") {
+    // The native transcriber posts every final transcript here; the model
+    // cleanup and the transcript log both happen server-side.
+    // 原生转写器把每段终稿 POST 到这里；模型校对与录音记录都在服务端完成。
+    const body = await readJsonBody(request);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (text.length === 0 || text.length > MAX_VOICE_REFINE_INPUT_CHARS) {
+      sendJson(response, 400, { error: `text must be a non-empty string up to ${MAX_VOICE_REFINE_INPUT_CHARS} characters.` });
+      return;
+    }
+    const preview = typeof body.preview === "string" ? body.preview : "";
+    const locale = typeof body.locale === "string" ? body.locale : "zh-CN";
+    sendJson(response, 200, await refineVoiceTranscript({ text, preview, locale }, { dataDirectory: context.dataDirectory }));
     return;
   }
   if (method === "POST" && url.pathname === "/api/storage/sweep") {
@@ -1574,7 +1740,10 @@ async function handleRequest(
 
   if (request.method === "GET" && url.pathname === "/api/options") {
     const current = await context.config.get();
-    const piModels = await listMainAgentModels().catch(() => []);
+    const mainProfiles = (current.modelProfiles ?? []).filter((profile) => profileSupportsUse(profile, "main"));
+    const piModels = mainProfiles.length > 0
+      ? profileModelOptions(mainProfiles)
+      : await listMainAgentModels().catch(() => []);
     sendJson(response, 200, {
       mainAgentModel: current.mainAgentModel,
       mainAgentEffort: current.mainAgentEffort,
@@ -2018,6 +2187,7 @@ async function handleRequest(
     }
     const update: {
       locale?: "zh-CN" | "en";
+      simpleExperience?: import("./config/clone-config.ts").SimpleExperienceConfig;
       mainAgentModel?: string;
       mainAgentEffort?: string | undefined;
       mainAgentBaseUrl?: string;
@@ -2029,6 +2199,22 @@ async function handleRequest(
       modelContextWindows?: Record<string, number>;
     } = {};
     if (body.locale === "zh-CN" || body.locale === "en") update.locale = body.locale;
+    if ("simpleExperience" in body) {
+      if (typeof body.simpleExperience !== "object" || body.simpleExperience === null || Array.isArray(body.simpleExperience)) {
+        sendJson(response, 400, { error: "simpleExperience must be an object of feature flags." });
+        return;
+      }
+      const raw = body.simpleExperience as Record<string, unknown>;
+      const flag = (key: string, fallback: boolean): boolean => typeof raw[key] === "boolean" ? raw[key] as boolean : fallback;
+      update.simpleExperience = {
+        voiceAutoSend: flag("voiceAutoSend", true),
+        schedules: flag("schedules", false),
+        workbench: flag("workbench", false),
+        mobile: flag("mobile", false),
+        memory: flag("memory", false),
+        advanced: flag("advanced", false),
+      };
+    }
     if ("mainAgentModel" in body) {
       if (typeof body.mainAgentModel !== "string") {
         sendJson(response, 400, { error: "mainAgentModel must be a string (empty clears it)." });
@@ -2122,7 +2308,7 @@ async function handleRequest(
       }
     }
     if (Object.keys(update).length === 0) {
-      sendJson(response, 400, { error: "Provide a locale, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, modelProfiles, contextWindow, or modelContextWindows to change." });
+      sendJson(response, 400, { error: "Provide a locale, simpleExperience, mainAgentModel, mainAgentEffort, mainAgentBaseUrl, mainAgentApiKey, maxConcurrentWorkers, maxConcurrentMainAgents, modelProfiles, contextWindow, or modelContextWindows to change." });
       return;
     }
     const config = await context.config.update({
@@ -2135,6 +2321,261 @@ async function handleRequest(
     // 容量读取中。
     await context.refreshCapacityPin().catch(() => undefined);
     sendJson(response, 200, { config: publicConfig(config) });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/model-providers") {
+    const current = await context.config.get();
+    const visible = publicConfig(current);
+    sendJson(response, 200, {
+      providers: MODEL_PROVIDER_PRESETS,
+      profiles: Array.isArray(visible.modelProfiles) ? visible.modelProfiles : [],
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/model-providers/discover") {
+    const body = await readJsonBody(request);
+    if (body.apiKey !== undefined && typeof body.apiKey !== "string") {
+      sendJson(response, 400, { error: "apiKey must be a string when provided." });
+      return;
+    }
+    const resolved = resolveDiscoveryProvider(body.providerId, body.baseUrl);
+    if (!resolved.ok) {
+      sendJson(response, 400, { error: resolved.error });
+      return;
+    }
+    const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+    const discovered = await fetchProviderModels(
+      resolved.provider.baseUrl,
+      apiKey.length > 0 ? apiKey : undefined,
+    );
+    if (!discovered.ok) {
+      sendJson(response, discovered.status, { error: discovered.error });
+      return;
+    }
+    sendJson(response, 200, {
+      provider: {
+        id: resolved.provider.id,
+        name: resolved.provider.name,
+        baseUrl: resolved.provider.baseUrl,
+      },
+      models: discovered.models,
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/model-providers/connect") {
+    const body = await readJsonBody(request);
+    if (body.baseUrl === undefined || typeof body.baseUrl !== "string" || body.baseUrl.trim().length === 0) {
+      sendJson(response, 400, { error: "请填写接口地址（Base URL）。" });
+      return;
+    }
+    if (!isHttpBaseUrl(body.baseUrl)) {
+      sendJson(response, 400, { error: "接口地址必须以 http:// 或 https:// 开头，且不能包含空格。" });
+      return;
+    }
+    if (typeof body.model !== "string" || body.model.trim().length === 0) {
+      sendJson(response, 400, { error: "请选择一个模型（model 不能为空）。" });
+      return;
+    }
+    if (body.label !== undefined && typeof body.label !== "string") {
+      sendJson(response, 400, { error: "label must be a string when provided." });
+      return;
+    }
+    if (body.apiKey !== undefined && typeof body.apiKey !== "string") {
+      sendJson(response, 400, { error: "apiKey must be a string when provided." });
+      return;
+    }
+    if (body.models !== undefined) {
+      if (!Array.isArray(body.models) || body.models.length > 200
+        || body.models.some((entry) => typeof entry !== "string" || entry.trim().length === 0)) {
+        sendJson(response, 400, { error: "models must be an array of at most 200 non-empty model ids." });
+        return;
+      }
+    }
+    const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+    if (/[\r\n]/.test(apiKey)) {
+      sendJson(response, 400, { error: "API Key 格式无效。" });
+      return;
+    }
+    const profileId = safeProviderProfileId(body.providerId);
+    const preset = providerPreset(profileId);
+    const baseUrl = normalizeBaseUrl(body.baseUrl);
+    const model = body.model.trim();
+    const label = (typeof body.label === "string" ? body.label.trim() : "") || preset?.name || profileId;
+    const profile: ModelProfile = {
+      id: profileId,
+      label,
+      baseUrl,
+      ...(apiKey.length === 0 ? {} : { apiKey }),
+      model,
+      models: normalizeProfileModels(body.models, model),
+      uses: ["main", "worker"],
+      enabled: true,
+    };
+    const current = await context.config.get();
+    const profiles = [profile, ...(current.modelProfiles ?? []).filter((entry) => entry.id !== profile.id)];
+    const config = await context.config.update({
+      modelProfiles: profiles,
+      ...profileLegacyFields(profile),
+    });
+    sendJson(response, 200, { config: publicConfig(config), profile: publicProfile(profile) });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/model-providers/import-magpie") {
+    const body = await readJsonBody(request);
+    if (body.baseUrl !== undefined && typeof body.baseUrl !== "string") {
+      sendJson(response, 400, { error: "baseUrl must be a string when provided." });
+      return;
+    }
+    if (body.apiKey !== undefined && typeof body.apiKey !== "string") {
+      sendJson(response, 400, { error: "apiKey must be a string when provided." });
+      return;
+    }
+    const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+    if (/[\r\n]/.test(apiKey)) {
+      sendJson(response, 400, { error: "API Key 格式无效。" });
+      return;
+    }
+    const requestedBase = typeof body.baseUrl === "string" ? normalizeBaseUrl(body.baseUrl) : "";
+    let baseUrl = "";
+    let models: Array<{ id: string; label?: string }> = [];
+    if (requestedBase.length > 0) {
+      if (!isHttpBaseUrl(requestedBase)) {
+        sendJson(response, 400, { error: "Magpie 接口地址必须以 http:// 或 https:// 开头，且不能包含空格。" });
+        return;
+      }
+      const discovered = await fetchProviderModels(requestedBase, apiKey.length > 0 ? apiKey : undefined);
+      if (!discovered.ok) {
+        sendJson(response, discovered.status, { error: discovered.error });
+        return;
+      }
+      baseUrl = requestedBase;
+      models = discovered.models;
+    } else {
+      const gateway = await inspectMagpieGateway();
+      if (!gateway.running) {
+        sendJson(response, 409, {
+          error: gateway.error
+            ? `Magpie 网关不可用：${gateway.error}`
+            : "Magpie 网关未运行，请先启动 Magpie 后再导入。",
+        });
+        return;
+      }
+      const hasCompatibilityFlags = gateway.models.some((entry) => typeof entry.compatible === "boolean");
+      const usable = hasCompatibilityFlags
+        ? gateway.models.filter((entry) => entry.compatible === true)
+        : gateway.models;
+      models = parseProviderModelList({ data: usable.map((entry) => ({ id: entry.id, name: entry.name })) });
+      if (models.length === 0) {
+        sendJson(response, 409, { error: "Magpie 当前没有可用的兼容模型，请先在 Magpie 中检查订阅和模型配置。" });
+        return;
+      }
+      baseUrl = gateway.endpoint;
+    }
+    if (models.length === 0) {
+      sendJson(response, 409, { error: "没有可导入的模型。" });
+      return;
+    }
+    const firstModel = models[0]!.id;
+    const profile: ModelProfile = {
+      id: "magpie",
+      label: "Magpie",
+      baseUrl,
+      ...(apiKey.length === 0 ? {} : { apiKey }),
+      model: firstModel,
+      models: models.map((entry) => entry.id),
+      uses: ["main", "worker"],
+      enabled: true,
+    };
+    const current = await context.config.get();
+    const profiles = [profile, ...(current.modelProfiles ?? []).filter((entry) => entry.id !== "magpie")];
+    const config = await context.config.update({
+      modelProfiles: profiles,
+      ...profileLegacyFields(profile),
+    });
+    sendJson(response, 200, {
+      config: publicConfig(config),
+      profile: publicProfile(profile),
+      imported: models.length,
+      models,
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/model-providers/select") {
+    const body = await readJsonBody(request);
+    if (typeof body.profileId !== "string" || body.profileId.trim().length === 0) {
+      sendJson(response, 400, { error: "profileId is required." });
+      return;
+    }
+    if (body.model !== undefined && (typeof body.model !== "string" || body.model.trim().length === 0)) {
+      sendJson(response, 400, { error: "model must be a non-empty string when provided." });
+      return;
+    }
+    const profileId = body.profileId.trim();
+    const current = await context.config.get();
+    const existing = (current.modelProfiles ?? []).find((entry) => entry.id === profileId);
+    if (existing === undefined) {
+      sendJson(response, 404, { error: `找不到模型连接 "${profileId}"。` });
+      return;
+    }
+    const selectedModel = typeof body.model === "string" ? body.model.trim() : existing.model;
+    const available = existing.models !== undefined && existing.models.length > 0 ? existing.models : [existing.model];
+    if (!available.includes(selectedModel)) {
+      sendJson(response, 400, {
+        error: `模型 "${selectedModel}" 不属于连接 "${profileId}" 的可用模型列表。`,
+      });
+      return;
+    }
+    const updated: ModelProfile = { ...existing, model: selectedModel };
+    const profiles = [updated, ...(current.modelProfiles ?? []).filter((entry) => entry.id !== profileId)];
+    const config = await context.config.update({
+      modelProfiles: profiles,
+      ...profileLegacyFields(updated),
+    });
+    sendJson(response, 200, { config: publicConfig(config), profile: publicProfile(updated) });
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/model-accounts") {
+    const current = await context.config.get();
+    const visible = publicConfig(current);
+    const platforms = await detectModelAccounts({ home: context.homeDirectory, env: process.env });
+    sendJson(response, 200, {
+      platforms,
+      providers: MODEL_PROVIDER_PRESETS,
+      profiles: Array.isArray(visible.modelProfiles) ? visible.modelProfiles : [],
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/model-accounts/import") {
+    const body = await readJsonBody(request);
+    const result = await importModelAccount(body.platform, { home: context.homeDirectory, env: process.env });
+    if (!result.ok || result.profile === undefined) {
+      sendJson(response, result.status ?? 409, {
+        error: result.error ?? "导入失败。",
+        ...(result.detection === undefined ? {} : { detection: result.detection }),
+      });
+      return;
+    }
+    const profile = result.profile;
+    const current = await context.config.get();
+    const profiles = [profile, ...(current.modelProfiles ?? []).filter((entry) => entry.id !== profile.id)];
+    const config = await context.config.update({
+      modelProfiles: profiles,
+      ...profileLegacyFields(profile),
+    });
+    const platforms = await detectModelAccounts({ home: context.homeDirectory, env: process.env });
+    sendJson(response, 200, {
+      config: publicConfig(config),
+      profile: publicProfile(profile),
+      detection: result.detection,
+      platforms,
+    });
     return;
   }
 
@@ -2202,10 +2643,21 @@ async function handleRequest(
       // Applying a gateway model also pins the endpoint: the model id alone was
       // not enough for an app whose environment is empty.
       // 应用网关模型时同时固定端点：对一台环境为空的 App，只有模型 id 是不够的。
+      const current = await context.config.get();
+      const existing = (current.modelProfiles ?? []).find((entry) => entry.id === "magpie" && entry.enabled !== false);
+      const updatedProfiles = existing === undefined
+        ? undefined
+        : [
+          { ...existing, model: reference },
+          ...(current.modelProfiles ?? []).filter((entry) => entry.id !== "magpie"),
+        ];
+      const legacyFields = updatedProfiles === undefined
+        ? { mainAgentModel: reference, mainAgentBaseUrl: gateway.endpoint }
+        : profileLegacyFields(updatedProfiles[0]!);
       sendJson(response, 200, {
         config: publicConfig(await context.config.update({
-          mainAgentModel: reference,
-          mainAgentBaseUrl: gateway.endpoint,
+          ...(updatedProfiles === undefined ? {} : { modelProfiles: updatedProfiles }),
+          ...legacyFields,
         })),
         gateway: await inspectMagpieGateway(),
       });
@@ -3604,6 +4056,21 @@ async function handleRequest(
     // 等待容量槽位是可见的：客户端收到 queued 事件（它也打开 SSE 流），并持续重置停滞计时器。
     let lastQueuedAt = 0;
     inFlightTurns.add(reservation);
+    const releaseIdleSleep = context.idleSleepGuard.acquire();
+    // While a streaming turn waits on a dispatched Worker or a long model call
+    // the SSE connection is silent. Keepalive comments prove the stream is
+    // alive without inventing tool or progress events; they begin only after
+    // the stream is open, so a busy request stays a readable JSON 409.
+    // 流式回合等待派发的 Worker 或长模型调用时 SSE 连接没有数据。保活注释证明流仍活着，
+    // 又不伪造工具或进度事件；它们只在流已打开后发送，因此忙碌请求仍是可读的 JSON 409。
+    let keepaliveTimer: NodeJS.Timeout | undefined;
+    if (streaming && context.streamKeepaliveMs > 0) {
+      keepaliveTimer = setInterval(() => {
+        if (!streamOpen || response.writableEnded || response.destroyed) return;
+        response.write(": keepalive\n\n");
+      }, context.streamKeepaliveMs);
+      keepaliveTimer.unref?.();
+    }
     try {
       const result = await runRecordedMainAgentTurn(context.dataDirectory, text, turnId, {
         conversationId: conversation.id,
@@ -3656,6 +4123,8 @@ async function handleRequest(
         errorGuidance: display.guidance,
       });
     } finally {
+      if (keepaliveTimer !== undefined) clearInterval(keepaliveTimer);
+      releaseIdleSleep();
       inFlightTurns.delete(reservation);
       response.off("close", abortOnClose);
       if (streamOpen) response.end();
@@ -3773,6 +4242,7 @@ async function handleRequest(
       sendJson(response, 200, await buildMainAgentConversation(context.dataDirectory, runId, {
         runIds: await context.sessions.deletedRunIds(),
         conversationIds: new Set((await context.sessions.deletedConversations()).map((entry) => entry.id)),
+          workspacePath: context.workspacePath,
       }, () => context.runtimeView.get()));
       return;
     }
@@ -3780,7 +4250,7 @@ async function handleRequest(
       sendJson(response, 404, { error: "This session was removed from the local conversation list." });
       return;
     }
-    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get(), () => context.runtimeView.get()));
+    sendJson(response, 200, await buildSession(context.dataDirectory, runId, await context.agentSettings.get(), () => context.runtimeView.get(), context.workspacePath));
     return;
   }
   if (request.method === "DELETE" && sessionMatch?.[1] !== undefined) {
@@ -4265,7 +4735,7 @@ async function buildDashboard(
           .at(0);
         return {
           id: entry.id,
-          title: latest === undefined ? "已隐藏的对话" : plainText(latest.text).slice(0, 80) || "已隐藏的对话",
+          title: latest === undefined ? "已隐藏的对话" : plainText(stripAttachmentManifest(latest.text)).slice(0, 80) || "已隐藏的对话",
           childCount: entry.childRunIds.length,
           at: entry.at,
         };
@@ -4355,7 +4825,7 @@ function summarizeOwnerConversation(
     : undefined;
   return {
     id: conversationId,
-    title: latestUser?.text.replace(/\s+/g, " ").trim().slice(0, 80) || "Main Agent 对话",
+    title: stripAttachmentManifest(latestUser?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || "Main Agent 对话",
     status: terminalAfterReply ? latestTurn.status === "started" ? "running" : "failed" : "completed",
     updatedAt: latestTurn !== undefined && Date.parse(latestTurn.completedAt ?? latestTurn.startedAt) > Date.parse(latestAt)
       ? latestTurn.completedAt ?? latestTurn.startedAt
@@ -4381,7 +4851,7 @@ function toMainAgentTurnSummary(
     : undefined;
   return {
     id: conversationId,
-    title: plainText(turn.text).slice(0, 80) || "Main Agent conversation",
+    title: plainText(stripAttachmentManifest(turn.text)).slice(0, 80) || (stripAttachmentManifest(turn.text).length < turn.text.length ? "附件对话" : "Main Agent conversation"),
     status: turn.status === "completed" ? "completed" : turn.status === "started" ? "running" : "failed",
     updatedAt,
     updatedAtMs: Date.parse(updatedAt),
@@ -4562,7 +5032,7 @@ function capSessionRows(sessions: readonly DashboardSession[], limit: number): D
 async function buildMainAgentConversation(
   dataDirectory: string,
   conversationId: string = MAIN_AGENT_SESSION_ID,
-  hidden: { runIds?: ReadonlySet<string>; conversationIds?: ReadonlySet<string> } = {},
+  options: { runIds?: ReadonlySet<string>; conversationIds?: ReadonlySet<string>; workspacePath?: string } = {},
   loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
 ): Promise<SessionView> {
   const [ownerHistory, turnRecords, runtimeView] = await Promise.all([
@@ -4580,8 +5050,8 @@ async function buildMainAgentConversation(
   // A hidden run, or a run whose whole conversation is hidden, is not this
   // conversation's control surface even if its record still exists.
   // 被隐藏的 Run，或其整个对话被隐藏的 Run，即使记录仍在，也不属于本对话的操作面。
-  const visibleRuns = runs.filter((run) => !(hidden.runIds?.has(run.id) ?? false)
-    && !(hidden.conversationIds?.has(derived.get(run.id) ?? "") ?? false));
+  const visibleRuns = runs.filter((run) => !(options.runIds?.has(run.id) ?? false)
+    && !(options.conversationIds?.has(derived.get(run.id) ?? "") ?? false));
   const visibleRunIds = new Set(visibleRuns.map((run) => run.id));
   const auditByTurn = new Map(projectTurnAudits(journalEvents).map((turn) => [turnAuditKey(turn.conversationId, turn.turnId), turn]));
   const runById = new Map(visibleRuns.map((run) => [run.id, run]));
@@ -4829,7 +5299,7 @@ async function buildMainAgentConversation(
     conversationRuns.map((run) => ({ status: run.status, updatedAtMs: Date.parse(run.updatedAt) })),
   );
   sessionSummary.childCount = conversationRuns.length;
-  sessionSummary.title = plainText(turns[0]?.text ?? sessionSummary.title).slice(0, 80) || sessionSummary.title;
+  sessionSummary.title = plainText(stripAttachmentManifest(turns[0]?.text ?? sessionSummary.title)).slice(0, 80) || sessionSummary.title;
   const latestRunAt = conversationRuns.reduce((latest, run) => Math.max(latest, Date.parse(run.updatedAt) || 0), 0);
   const updatedAtMs = Math.max(Date.parse(sessionSummary.updatedAt) || 0, latestRunAt);
   sessionSummary.updatedAt = new Date(updatedAtMs).toISOString();
@@ -4935,9 +5405,22 @@ async function buildMainAgentConversation(
           ? `${approvals.length} 个任务等待你的确认。`
           : `${reviews.length} 个任务等待你的复核。`,
       };
+  // What this conversation produced, scoped to its own runs so another
+  // conversation's artifacts never appear on its cards. A lookup failure
+  // leaves the cards empty instead of failing the session poll.
+  // 本对话产出的成果，只限它自己的 Run，使其他对话的产物不会出现在卡片上。读取失败时卡片
+  // 为空，而不是让会话轮询失败。
+  const deliverables = await sessionDeliverables({
+    events: journalEvents,
+    workspacePath: options.workspacePath,
+    runIds: conversationRunIds,
+    runTitles: new Map(conversationRuns.map((run) => [run.id, titleFor(run, tasks)])),
+    conversationByRun: derived,
+  });
   return {
     ...finalSummary,
     fileChanges: changeCards(dataDirectory, conversationRuns, run => titleFor(run, tasks)),
+    deliverables,
     query: latestUser?.text ?? turns.at(-1)?.text ?? "",
     evidenceCount: 0,
     evidence: [],
@@ -4997,6 +5480,7 @@ async function buildSession(
   runId: string,
   settings: { agents: Array<{ id: string; providerId: string }> },
   loadView: () => Promise<RuntimeView> = () => loadRuntimeView(dataDirectory),
+  workspacePath?: string,
 ): Promise<SessionView> {
   const { events, state, tasks, runs } = await loadView();
   const run = runs.find((candidate) => candidate.id === runId);
@@ -5092,9 +5576,20 @@ async function buildSession(
     ...(item.workOrderId === undefined ? {} : { workOrderId: item.workOrderId }),
     createdAt: item.createdAt,
   }));
+  // A task record lists only the files its own run produced; the scope also
+  // names that run so the card title matches the task record header.
+  // 任务记录只列出它自己 Run 产出的文件；作用域同时带上该 Run，使卡片标题与任务记录标题一致。
+  const deliverables = await sessionDeliverables({
+    events,
+    workspacePath,
+    runIds: new Set([run.id]),
+    runTitles: new Map([[run.id, titleFor(run, tasks)]]),
+    ...(conversationId === undefined ? {} : { conversationByRun: new Map([[run.id, conversationId]]) }),
+  });
   return {
     ...toSessionSummary(run, tasks, describeRunFailure(run, runEvents).reason),
     fileChanges: changeCards(dataDirectory, [run], item => titleFor(item, tasks)),
+    deliverables,
     ...(conversationId === undefined ? {} : { conversationId, parentId: conversationId }),
     ...(dispatchedBy === undefined ? {} : { dispatchedBy }),
     query,
@@ -5121,6 +5616,40 @@ async function buildSession(
     activity: runEvents.slice(-16).reverse().map(toTimelineItem),
     trace: runEvents.map(toTraceItem),
   };
+}
+
+/** How many deliverables one session card carries; the workbench holds the full page. 单张会话卡片携带的成果上限；完整分页在工作台。 */
+const SESSION_DELIVERABLE_LIMIT = 100;
+
+/**
+ * Deliverables for one session card, scoped to the runs that belong to the
+ * conversation or task record. The list projection never carries an absolute
+ * path, and a lookup failure yields an empty list so the session still loads.
+ *
+ * 单张会话卡片的成果，限定于属于该对话或任务记录的 Run。列表投影从不携带绝对路径；
+ * 读取失败时返回空列表，会话仍可加载。
+ */
+async function sessionDeliverables(scope: {
+  events: readonly JournalEvent[];
+  workspacePath?: string;
+  runIds: ReadonlySet<string>;
+  runTitles: ReadonlyMap<string, string>;
+  conversationByRun?: ReadonlyMap<string, string>;
+}): Promise<PublicDeliverable[]> {
+  const workspaceRoot = scope.workspacePath?.trim();
+  if (workspaceRoot === undefined || workspaceRoot.length === 0 || scope.runIds.size === 0) return [];
+  try {
+    const page = await buildDeliverablePage(scope.events, {
+      workspaceRoot,
+      runIds: scope.runIds,
+      runTitles: scope.runTitles,
+      ...(scope.conversationByRun === undefined ? {} : { conversationByRun: scope.conversationByRun }),
+      limit: SESSION_DELIVERABLE_LIMIT,
+    });
+    return page.items;
+  } catch {
+    return [];
+  }
 }
 
 const WORKBENCH_COMMAND_LIMIT = 50;
@@ -5872,6 +6401,8 @@ function asRecord(value: unknown): Record<string, unknown> {
  * 图片混合。32 KB 的上限会拒绝每张真实截图；40 MB 仍可能拒绝四个 10 MB 的 PDF。
  */
 const MAX_BODY_CHARACTERS = 60_000_000;
+/** Default SSE keepalive cadence for a streaming turn that is waiting quietly. 流式回合安静等待时的默认 SSE 保活节奏。 */
+const DEFAULT_STREAM_KEEPALIVE_MS = 10_000;
 /** A rendered conversation table is small; this bounds an owner-initiated CSV write. 对话表格很小；这限制所有者发起的 CSV 写入。 */
 const MAX_TABLE_CSV_BYTES = 5_000_000;
 
@@ -5974,6 +6505,14 @@ interface ConversationMessage {
 interface SessionView extends SessionSummary {
   query: string;
   fileChanges?: ReturnType<typeof changeCards>;
+  /**
+   * The files this conversation or task record produced, already scoped to its
+   * own runs and safe to render in a card: the list projection omits the
+   * absolute path. Never throws; a failed lookup yields an empty list.
+   * 本对话或任务记录产出的文件，已限定在其自身的 Run 内，可安全渲染在卡片上：列表投影
+   * 省略绝对路径。绝不抛错；读取失败返回空列表。
+   */
+  deliverables?: PublicDeliverable[];
   evidenceCount: number;  /**
    * What the run actually produced, not just how many items: the task record
    * lists these so the owner can see the files and reads behind a verdict.

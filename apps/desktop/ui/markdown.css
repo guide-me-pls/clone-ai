@@ -319,3 +319,15 @@ html[data-theme="dark"] .md-table-export {
   color: var(--qw-text-secondary);
   background: var(--qw-surface-raised);
 }
+
+/* Links — 链接 */
+.md-link {
+  color: var(--qw-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.md-link:hover {
+  color: var(--qw-accent-hover);
+}

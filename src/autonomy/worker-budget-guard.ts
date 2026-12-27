@@ -1,7 +1,9 @@
 /**
- * In-worker model guard: real-time token metering, budget circuit breaker before each
+ * In-worker model guard: real-time usage metering, cost/action budget circuit breaker before each
  * provider call, and AsyncLocalStorage-scoped dynamic effort override for adaptive escalation.
- * Worker 模型防护：实时 Token 计量、每次请求前的预算熔断，以及基于 AsyncLocalStorage 隔离的自适应强度覆盖。
+ * Token volume is never a ceiling: it is metered for diagnostics only.
+ * Worker 模型防护：实时计量、每次请求前的费用/次数预算熔断，以及基于 AsyncLocalStorage 隔离的自适应强度覆盖。
+ * token 用量只用于统计，不设上限。
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -62,23 +64,22 @@ async function pricingTable(): Promise<PricingTable> {
   return cachedPricing;
 }
 
-const windowUsageCache = new Map<string, { atMs: number; tokens: number; cost: number }>();
+const windowUsageCache = new Map<string, { atMs: number; cost: number }>();
 
-function bumpWindowCache(home: string, deltaTokens: number, deltaCost: number): void {
+function bumpWindowCache(home: string, deltaCost: number): void {
   const c = windowUsageCache.get(home);
   if (c) {
-    c.tokens += deltaTokens;
     c.cost += deltaCost;
     c.atMs = Date.now();
   }
 }
 
-async function currentWindowUsage(home: string, windowHours: number): Promise<{ tokens: number; cost: number }> {
+async function currentWindowUsage(home: string, windowHours: number): Promise<{ cost: number }> {
   const now = Date.now();
   const cached = windowUsageCache.get(home);
-  if (cached && now - cached.atMs < 1_500) return { tokens: cached.tokens, cost: cached.cost };
+  if (cached && now - cached.atMs < 1_500) return { cost: cached.cost };
   const snap = await meterFor(home).snapshot(now, windowHours * 3600_000, {});
-  const value = { tokens: snap.workerTokens, cost: snap.workerCostUsd };
+  const value = { cost: snap.workerCostUsd };
   windowUsageCache.set(home, { ...value, atMs: now });
   return value;
 }
@@ -102,10 +103,8 @@ export async function assertAutonomyBudgetAllowed(dataDirectory: string | undefi
   const config = await loadAutonomyConfig(dataDirectory);
   if (config.enabled || isUnattended) {
     const usage = await currentWindowUsage(dataDirectory, config.windowHours);
-    if (usage.tokens >= config.maxTokensPerWindow || usage.cost >= config.maxCostUsdPerWindow) {
-      const reason = usage.tokens >= config.maxTokensPerWindow
-        ? `Token 用量达到预算上限（实时已用 ${usage.tokens.toLocaleString()} / 上限 ${config.maxTokensPerWindow.toLocaleString()}）`
-        : `估算费用达到预算上限（实时已用 $${usage.cost.toFixed(2)} / 上限 $${config.maxCostUsdPerWindow.toFixed(2)}）`;
+    if (usage.cost >= config.maxCostUsdPerWindow) {
+      const reason = `估算费用达到预算上限（实时已用 $${usage.cost.toFixed(2)} / 上限 $${config.maxCostUsdPerWindow.toFixed(2)}）`;
       // Atomically trip unattended OFF on disk immediately so parallel workers & next restarts stop at once.
       // 立即原子落盘自动关闭标记：其它并行 Worker 与重启后的守护进程无需等 tick 即刻停止消耗。
       try {
@@ -156,7 +155,7 @@ export function wrapWorkerModelWithAutonomyGuard(input: {
         const modelId = input.modelId ?? exposedModel ?? "unknown";
         const table = await pricingTable();
         const cost = estimateTokenCostUsd(modelId, { inputTokens, outputTokens, cachedInputTokens }, table);
-        bumpWindowCache(input.dataDirectory, totalDelta, cost);
+        bumpWindowCache(input.dataDirectory, cost);
         void meterFor(input.dataDirectory).recordWorkerCall({
           callKey: `${input.sessionId}:r${round}`,
           modelId,

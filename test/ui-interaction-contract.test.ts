@@ -96,7 +96,7 @@ test("the command palette keeps eight recent sessions but searches all sessions 
     `const state = { selectedId: "main-agent-conversation", dashboard: { sessions } };
      ${app.slice(start, end)};
      ({ commandPaletteCommands, filterCommandPaletteItems })`,
-    { sessions },
+    { sessions, plainPreview: (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim() },
   ) as {
     commandPaletteCommands: (query?: string) => Array<{ id: string; label: string; detail: string; search?: string }>;
     filterCommandPaletteItems: (items: Array<{ id: string; label: string; detail: string; search?: string }>, query?: string) => Array<{ id: string }>;
@@ -570,6 +570,7 @@ test("the workbench commands tab renders the allowlist read-only and escapes val
      meta.textContent = "";
      const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
      const $ = (id) => id === "workbench-commands" ? host : meta;
+     const formatWorkbenchTime = (value) => value === "2026-12-01T00:00:00.000Z" ? "12月1日 08:00" : "—";
      ${app.slice(start, end)};
      ({ render: renderWorkbenchCommands, host, meta })`,
     {},
@@ -594,6 +595,8 @@ test("the workbench commands tab renders the allowlist read-only and escapes val
   assert.match(rendered.host.innerHTML, /aria-label="复制命令 test&lt;i&gt;"/);
   assert.match(rendered.host.innerHTML, /最近命令活动（1）/);
   assert.match(rendered.host.innerHTML, /42 ms/);
+  assert.match(rendered.host.innerHTML, /12月1日 08:00/);
+  assert.doesNotMatch(rendered.host.innerHTML, /2026-12-01T00:00:00\.000Z/);
   assert.match(rendered.meta.textContent, /命令白名单（1）/);
 
   rendered.render({ available: true, reason: "", commands: [], recent: [] });

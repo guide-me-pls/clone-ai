@@ -59,6 +59,7 @@ final class CloneWhisperTranscriber {
                         "id": requestID,
                         "audio": audioURL.path,
                         "locale": locale,
+                        "initial_prompt": CloneWhisperTranscriber.initialPrompt(for: locale),
                     ]
                     do {
                         var line = try JSONSerialization.data(withJSONObject: payload)
@@ -158,6 +159,33 @@ final class CloneWhisperTranscriber {
         for callback in callbacks {
             callback(.failure(CloneWhisperError.failed(message)))
         }
+    }
+
+    private static let defaultGlossary = [
+        "doc_translate",
+        "Clone AI",
+        "GitHub",
+        "MCP",
+        "DeepSeek",
+        "PDF",
+        "API",
+        "main",
+        "knowledge_base",
+        "workbuddy",
+        "Codex",
+        "Claude Code",
+    ]
+
+    private static func initialPrompt(for locale: String) -> String {
+        let environment = ProcessInfo.processInfo.environment
+        if let override = environment["CLONE_AI_WHISPER_GLOSSARY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !override.isEmpty {
+            return override
+        }
+        if locale.lowercased().hasPrefix("zh") {
+            return "以下是普通话技术讨论，可能涉及这些术语：" + defaultGlossary.joined(separator: "、") + "。"
+        }
+        return "Technical discussion, possibly mentioning these terms: " + defaultGlossary.joined(separator: ", ") + "."
     }
 
     private static func resolveConfiguration() -> Configuration? {

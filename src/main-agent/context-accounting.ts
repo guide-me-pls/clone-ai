@@ -29,6 +29,7 @@ export type ContextPartId =
   | "system-other"
   | "history"
   | "tools"
+  | "mcp-tools"
   | "user";
 
 export interface ContextPartAccounting {
@@ -82,12 +83,21 @@ export function accountContext(input: ContextAccountingInput): ContextAccounting
   const knownCharacters = knownSystem.reduce((total, part) => total + part.characters, 0);
   const history = countCharacters(input.history);
   const user = countCharacters([input.userMessage]);
-  const tools = countCharacters([], input.tools);
+  // MCP servers are exposed as `mcp__server__tool`; keeping their schemas in
+  // their own part lets the context popover show what MCP costs apart from the
+  // built-in tool table, like Claude Code desktop does.
+  // MCP 服务器以 `mcp__server__tool` 暴露；把它们的 Schema 单独记账，上下文弹层才能像
+  // Claude Code desktop 一样把 MCP 成本和内置工具表分开显示。
+  const mcpTools = input.tools.filter((tool) => tool.name.startsWith("mcp__"));
+  const builtinTools = input.tools.filter((tool) => !tool.name.startsWith("mcp__"));
+  const tools = countCharacters([], builtinTools);
+  const mcpToolCharacters = countCharacters([], mcpTools);
   const raw: RawPart[] = [
     ...knownSystem,
     { id: "system-other", characters: Math.max(0, system.characters - knownCharacters), images: 0 },
     { id: "history", characters: history.characters, images: history.images },
     { id: "tools", characters: tools.characters, images: 0 },
+    { id: "mcp-tools", characters: mcpToolCharacters.characters, images: 0 },
     { id: "user", characters: user.characters, images: user.images },
   ];
   const parts: ContextPartAccounting[] = raw

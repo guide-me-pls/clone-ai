@@ -1055,7 +1055,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
                     }
                     const { LiveUsageMeter } = await import("../autonomy/live-meter.ts");
                     const snap = await new LiveUsageMeter(home).snapshot(Date.now(), cfg.windowHours * 3600_000, {});
-                    if (snap.workerTokens / cfg.maxTokensPerWindow >= 0.8) return;
+                    if (snap.workerCostUsd / cfg.maxCostUsdPerWindow >= 0.8) return;
                     effortEscalated = true;
                     push({ type: "progress", message: "Adaptive escalation: worker reasoning effort upgraded to high under budget guard." });
                   }).catch(() => { effortEscalatedDisabled = true; });

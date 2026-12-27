@@ -46,6 +46,8 @@ test("title prompts include only completed turns with replies, newest kept", () 
   ];
   const source = titleSourceTurns(turns);
   assert.deepEqual(source.map((item) => item.text), ["第一问", "第四问"]);
+  const documentTurn = turn("t5", "总结附件\n\n[attached documents: notes.md (11 characters)]", "已总结", 5);
+  assert.deepEqual(titleSourceTurns([documentTurn]).map((item) => item.text), ["总结附件"]);
   const prompt = conversationTitlePrompt({ turns: source, currentTitle: "旧标题" });
   assert.match(prompt, /\[1\] 用户：第一问/);
   assert.match(prompt, /当前标题（可保留或改写）：旧标题/);

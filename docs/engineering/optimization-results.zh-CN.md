@@ -11,6 +11,72 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-28 —— 主 Agent 回合与无人值守自治去掉 token 上限，保留费用与次数上限
+
+- **主张。** 无人值守自治不再有 token 上限：超过旧窗口 5,000,000 的 token 用量既不会触发熔断、也不会拦截 Worker 模型调用（用量仍作计量展示）；$5 美元费用上限与 50 次自动动作上限保留，到顶仍会熔断并拒绝调用。主 Agent 回合预算不再带 2,000,000 Provider 报告总 token 的上限，报出超过 2M token 的长回合继续干活；轮次、工具调用与墙钟限制保留。旧 `autonomy.json` 里的 `maxTokensPerWindow` 会被忽略并在下一次写入时丢弃；隐藏的自治面板不再显示 token 进度条与 token 输入框。
+- **证据。** 新契约测试在旧代码上失败、变更后通过：`node --experimental-strip-types --test test/autonomy-budget-guard.test.ts test/main-agent-budgets-and-approval.test.ts` → 变更前 **10/14**（旧控制器 5.55M token 熔断并拒绝 Provider 调用；2M token 回合在第一次模型调用后被截断），变更后 **14/14**。聚焦套件（预算守卫、自治 HTTP/Worker 守卫、机会卡自动领取、事故回放、主 Agent 预算）→ **25/25 通过**。`node --experimental-strip-types benchmark/incident-replay/run.ts` → **6/6，0 次 guard breach**（变更前 HEAD 快照 4/6：两个 autonomy 用例因固定时钟老化与 token 门槛不再成立而失败，现改为费用门槛）。`npm run typecheck` 退出码 0；`npm run lint:tests` 350 文件 clean；`npm run gate` PASS，baseline 未变。`npm test`（沙箱外）→ 2561/2566；5 个失败是本次变更之外既有未提交改动带来的问题（manual-compaction 注释语言、ui-context-popover 的 VM realm 断言、voice-input 两条 Whisper/refinement 期望）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--主-agent-回合与无人值守自治不再设-token-上限) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--主-agent-回合与无人值守自治去掉-token-上限)
+
+## 2026-12-28 —— 「模型与账号」页面导入本机 CLI 账号并给出各平台 API 教程
+
+- **主张。** 模型管理从被否决的设置 → Agent「一键导入 Magpie」卡片向导迁到独立的设置分区「模型与账号」，渲染为一张扁平表格（Codex、Claude、Gemini、Kimi、GLM、Magpie），列为 订阅登录 / API 导入 / 状态。本机 CLI 账号只读检测后导入为 OpenAI 兼容模型连接（BigModel/Moonshot 的 Anthropic 根地址映射、Claude Code 后缀清理）；仅 OAuth 的协议如实提示并给出 API/Magpie 路径。Magpie 保留为直接 API 行并支持自定义端点，每个平台都有内联 API Key 表单与三步 API 教程，带版本段的根地址（GLM `/api/coding/paas/v4`、Gemini `/v1beta/openai`、Anthropic `/v1`）不再重复拼接 `/v1`。
+- **证据。** `node --experimental-strip-types --test test/model-accounts.test.ts test/model-providers.test.ts test/bilingual-documentation.test.ts test/regression/ui-voice-and-shell.test.ts test/ui-structure.test.ts test/ui-locale.test.ts` → **93/94 通过**（唯一失败是并发无关的 `src/main-agent/manual-compaction.ts` 注释）；`npm run browser:e2e -- --out /private/tmp/clone-browser-check-models2` → **35/38 检查、33 张截图、0 console error**，其中 `models-page` 通过（6 行平台、5 个 API 教程、Claude 账号导入成为当前模型、Kimi API 表单预填、Magpie 端点明细、移动端网格折叠、无溢出或无名控件），`settings-sections` 审计 8 个分区；其余 3 个失败来自并发无关工作（`context-popover`、暗色 `session-title` 对比度）。`npm run typecheck` 退出 0；`npm run gate` 通过。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--模型与账号独立表格页导入本机-cli-账号magpie-作为-api-选项并给出各平台-api-教程) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--模型与账号页面本机-cli-账号导入magpie-作为-api-行各平台-api-教程)
+
+## 2026-12-28 —— 回合在 Worker 长时间静默与熄屏下继续干活
+
+- **主张。** 流式 Main Agent 回合不再在派发长 Worker 后 180 秒被杀死：Daemon 在流打开后每 10 秒写入 `: keepalive` SSE 注释，输入区的停滞看门狗在合法静默期间能看到存活信号；看门狗把休眠级间隔视为页面冻结并重新计时而不是中止；Daemon 在回合在途期间持有 macOS 空闲系统休眠断言（`caffeinate -i`），使熄屏后机器不会在一分钟后休眠；Main Agent 的模型请求也改用与 Worker 客户端相同的休眠感知超时。
+- **证据。** `node --experimental-strip-types --test test/regression/turn-survives-silent-wait.test.ts test/regression/stream-stall-watchdog.test.ts test/idle-sleep-guard.test.ts test/native-main-agent.test.ts` → **17/17 通过**（被挂起的模型流收到 ≥2 条保活，守卫先持有后释放，休眠间隔重新计时，Main Agent 请求跨过模拟的 120 秒休眠）。把 `streamKeepaliveMs` 改成 0 的负向对照停在保活断言；新休眠用例改动前为 `aborted true !== false`。`npm run typecheck` 退出码 0，`npm run lint:tests` 350 文件 clean，`npm run gate` PASS，全量 `npm test` 2556/2561（5 个既有无关脏工作区失败）。根因证据：Journal 2026-12-27 23:54:49–23:57:57 CST 显示 Worker 一直在干活而 SSE 流无帧；UI 中断与 `The turn was cancelled.` 恰好出现在 `dispatch_task` 之后 180 秒。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 模型/强度选择器不再出现默认项，只显示具体选择
+
+- **主张。** 输入框的模型与强度选择器已移除空值“默认模型/使用模型默认”行，`/model`、`/effort` 同步移除“跟随设置”；触发器和菜单从已保存选择、配置默认、`/api/options` 或首个目录/已声明档位解析具体值，未知时仅显示“选择模型/选择强度”。打开选择器不会静默保存新选择。
+- **证据。** 真实 Chrome 的 `conversation-outcomes` 检查实际打开选择器，测得模型/强度 **9/9 个明确选项行**、空值模型/强度行均为 0，且无默认文案；本改动八文件聚焦套件 **45/45 通过**（`test/ui-structure.test.ts` 61/62，唯一失败为并发 autonomy 注释 `shutoff` 的无关扫描误报）；`npm run typecheck`、`npm run gate` 通过，`npm run lint:tests` 350 文件 clean。总浏览器运行为 35/38（其余 3 项为无关的 context-popover 与暗色 session-title 对比度并发问题）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 对话改显示用户成果卡，点击即看最终视频或网页
+
+- **主张。** 主对话与任务记录不再显示“已修改 N 个文件”、路径、+/- 统计或撤销按钮；对话只列出用户可理解的成果（文档、图片、演示视频、网页、数据、归档），源码/配置/测试文件被过滤。点击成果卡在聚焦弹窗中直接看到最终效果：视频用原生 `<video controls>` 播放，HTML 网页在 `sandbox="allow-scripts"` 的 opaque-origin iframe 中渲染；开发者的差异与撤销仍留在工作台/审计。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-outcomes-browser-4` 的 `conversation-outcomes` 通过：种子 Journal 中 3 个产物（源码+网页+mp4）只渲染 **2 张用户成果卡**，`.run-change-card` 与“查看差异/撤销本次”按钮均为 0；视频卡打开 data URL `<video controls>`，网页卡打开的 620px iframe 实际执行脚本显示结果，聚焦预览不显示内部路径/复制路径；截图 `conversation-outcomes.png`、`conversation-outcome-video.png`、`conversation-outcome-page.png`。本改动八文件聚焦套件 **45/45 通过**（含视频分类/MIME/25MiB 上限、会话范围隔离、HTML 沙箱与视频播放器回归）；整轮浏览器 35/38（其余 3 项为无关并发失败，0 console error）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 输入区变为对齐的 Claude Code 式工具轨：模型/强度合并单列，运行中仍可补充
+
+- **主张。** 桌面输入区现在是一条对齐的工具轨：克制的 36px 麦克风图标按钮、一个模型+强度触发器（打开模型在上、强度在下的单列弹层）、并排的停止与发送，以及 1.8 描边新图标（粗指针 44px 热区、暗色/移动端一致）。运行中的回合不再禁用语音或隐藏发送：文字与语音补充都通过现有 `/api/main-agent/queue` 排队，停止仍一键可用；空草稿发送保持禁用，附件仍延后，运行中提示说明可补充。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-composer` → **36/36 检查、30 张截图、19.9s、0 console error**（`rich-shell-restored`：8 个控件位于一条对齐 36px 工具轨，语音 36×36，旧 select 已移除；`composer-picker-column`：292px 单列含 8 个模型行 + 10 个强度行，支持选择/重置/Escape/焦点；`composer-running-followup`：运行时语音可用、发送可见且空草稿禁用，文字与语音补充各排队一次，停止键可见，done 后恢复空闲；390px 移动端动作 44px 且弹层不出视口）。改动前基线 `npm run browser:e2e -- --out /private/tmp/clone-browser-before-composer` → 33/34 检查（无关并发 tool-timeline 失败），截图仍显示 46px 语音块与药丸选择器。聚焦测试 **137/137 通过**；全量 `npm test` **2539/2539 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` 344 文件 clean；`npm run gate` PASS。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 实时工具时间线从 499px 折成一行 28px 摘要
+
+- **主张。** 对话中的实时工具时间线现在是默认收起的原生 disclosure：单行摘要显示调用次数，以及当前工具/状态或失败/拒绝总数；展开后在 220px 限高滚动面板里显示完整逐调用列表。它把 18 行工具从回答区移走，同时保留失败信息、调用身份、实时更新与既有审计轨迹。
+- **证据。** 改动前基线 `npm run browser:e2e -- --out /private/tmp/clone-browser-check-tool-timeline-before` 测得平铺 18 行时间线高 **499px**、18 行全部可见。改动后 `npm run browser:e2e -- --out /private/tmp/clone-browser-check-tool-timeline-after` → **34/34 检查、29 张截图、19.7s、0 console error**；`tool-timeline-disclosure` 报告折叠 **28px**（18 行经 `checkVisibility()` 判定隐藏）、展开 **251px** 且列表 220px/463px 可滚，第 19 次实时调用后仍保持展开，85 个文本节点无障碍审计通过。聚焦测试 `test/regression/tool-timeline-disclosure.test.ts` + `test/ui-interaction-contract.test.ts` → **24/24 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` 342 文件 clean；`npm run gate` PASS。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 傻瓜式模型/订阅导入、一键切换与隐藏无人值守栏框
+
+- **主张。** 主界面不再显示无人值守自治面板（后端/控制器保持接线）。设置 → Agent 新增 Magpie 一键导入（也支持手动粘贴 Magpie API 地址/Key）、8 个直接服务商 API 预设与 `/v1/models` 自动发现、一键模型切换；导入或连接的服务商以带模型列表的模型资料持久化，输入框可通过复合引用选择任意服务商模型。配置并发更新已串行化，不再互相覆盖。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-model` → **33/33 检查、27 张截图、19.6s、0 console error**（`autonomy-hidden`：开启后仍 display:none/aria-hidden、预算输入隐藏、无可见文字；`model-connect-ui`：8 个预设、Magpie 导入按钮/地址、DeepSeek 表单预填、快速切换区、无溢出/无名控件；`settings-focus-trap`、`context-window-settings` 通过）。全量 `npm test`（非沙箱回环）→ **2521/2521 通过**；模型服务商/UI 聚焦测试 **17/17**；`npm run typecheck` 退出码 0；`npm run lint:tests` 341 文件 clean；`npm run gate` PASS。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 恢复完整桌面界面、放大语音按钮、展开无人值守并移除连接手机入口
+
+- **主张。** 过度简化的极简外壳已撤回：桌面保留六段原生顶栏、侧栏定时/工作台入口、完整 composer 控件与七个设置分区（审计、Agent、工具与技能、记忆、上下文、权限与安全、情境与配置），语音按钮放大为 46×46px 主色控件，无人值守自治在启用时保持可见并展开预算设置，连接手机从所有可见入口移除。空草稿的语音 final 自动发送与 Magpie 首个兼容模型自动准备继续保留。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-restored` → **31/31 检查、25 张截图、18.1s、0 console error**（`rich-shell-restored`：语音 46×46px、8 个 composer 控件可见、7 个设置标签、手机入口隐藏、无溢出；`voice-button-autosend`：partial 回填、final 仅自动提交一次、重复 ignored；`autonomy-open`：PATCH 启用后显示“无人值守运行中”“立即关闭”与 3 个预算输入；移动端语音按钮 ≥44×44）。全量 `npm test`（非沙箱回环）→ **2505/2505 通过**；UI/语音聚焦测试 **101/101**；`npm run typecheck` 退出码 0；`npm run lint:tests` clean；`npm run gate` PASS。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 第二、三轮 UI 质量打磨：浮层、主题、附件与次级设置表单
+
+- **主张。** 桌面 UI 现在使用统一浮层阶梯（模态在开发抽屉之上、确认框在模态之上）；恢复对话阅读流、记忆/审计徽标与阻塞起点卡的暗色主题一致性；触屏悬停操作常显，浮动控件避开输入区/导航。空态更有目的（零 Run 审计、工具首次引导、居中工作台成果）；工作台健康面板可滚动且带状态色调与本地化时间；落定文档回合显示附件卡片，侧栏/顶栏标题保持干净。记忆页在召回测试折叠前只显示一个搜索框；手机上下文窗口变成长卡片且无横向滚动；情境偏好分组；手机绑定在必填字段齐备前禁用保存。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-final` → **28/28 检查、24 张截图、12.7s、0 console error**（含 `overlay-layers`：50 > 31 抽屉、40/50 层叠且控件命中测试通过；`workbench-polish`：成果空态 680px 居中，暗色阻塞起点亮度 0.020 且无障碍审计通过，健康面板滚动 874/487，前置横幅打开 Agent 设置；`settings-secondary-layout`：记忆页一个搜索框、偏好分组、手机 7 行上下文卡片无横向滚动、手机保存禁用→可用→禁用；`audit-empty-overview`：0 张 KPI 卡/0 张空图表；`navigation-journey` 断言附件卡和干净标题）。全量 `npm test` → **2498/2498 通过**；`npm run typecheck` 退出码 0；`npm run lint:tests` 338 文件 clean；`npm run gate` PASS 且 baseline 不变。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [第三轮取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
+## 2026-12-27 —— 设置与共享界面布局在桌面、紧凑和手机宽度下对齐
+
+- **主张。** Agent 设置页现在使用填满行的两列概览；网关列在宽屏均衡、1360px 以下堆叠，模型选择器与上下文窗口说明不再挤压；Worker 状态直接对齐且只保留一个刷新动作；空侧栏只有一个「新请求」动作；定时时间输入完整显示 `HH:MM`；审计统计卡填满每行；就绪状态/检查时间和技能目录更可读；390px 下设置在 3 列导航下折叠为单内容列，而不是被挤成 212px。
+- **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-after2` 通过 **23/23 检查、14 张截图、8.7s**（`settings-agent-layout`：宽屏 2/2、紧凑 2/1、无裁切控件，定时时间 112px，审计 2 行填满；`settings-mobile-layout`：外壳 1 列、导航 3 列、Agent 概览/网关 1/1 列、无溢出），对照改动前实测的 2 张卡 3 条概览轨道、261px 网关右列、6+1 审计卡、定时时间被裁和手机内容 212px。UI 聚焦测试 **80/80**，全量 `npm test` **2490/2490**，`npm run typecheck` 退出码 0，`npm run lint:tests` 338 文件 clean，`npm run gate` PASS。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+
 ## 2026-12-27 —— 取代者让当前真相保持在下游分数门槛之上
 
 - **主张。** `MdMemoryStore.recall` 现在让明确取代旧已匹配记忆的新记忆继承更强相关性分数，因此即使替代措辞词法更弱，当前真相仍高于下游分数门槛，`buildMemoryContext` 与 `pushRelevantMemories` 都只输出新事实。

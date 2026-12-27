@@ -41,6 +41,7 @@
  */
 import { memoryEvidenceKind } from "../main-agent/memory-context-builder.ts";
 import { readNativeMainAgentEndpoint } from "../main-agent/native-runtime.ts";
+import { chatCompletionsUrl } from "../workers/api-endpoint.ts";
 import type { MemoryEntry } from "./md-memory-store.ts";
 
 /** Below this many matches a list is already better than a paragraph. 命中少于此数时，列表本身已优于一段话。 */
@@ -203,7 +204,7 @@ export async function completeWithNativeEndpoint(
 ): Promise<string> {
   const { endpoint, missing } = readNativeMainAgentEndpoint(process.env, options.fallback ?? {});
   if (endpoint === undefined) throw new Error(`the endpoint is not configured (${missing.join(", ")})`);
-  const response = await fetch(`${endpoint.baseUrl}/v1/chat/completions`, {
+  const response = await fetch(chatCompletionsUrl(endpoint.baseUrl), {
     method: "POST",
     headers: {
       "content-type": "application/json",

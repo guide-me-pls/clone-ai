@@ -39,7 +39,6 @@ function parseConfigPatch(body: Record<string, unknown>): Partial<AutonomyConfig
   }
   const intRules: Array<[keyof AutonomyConfig, number, number]> = [
     ["windowHours", 1, 168],
-    ["maxTokensPerWindow", 10_000, 1_000_000_000],
     ["maxRunsPerWindow", 1, 100_000],
   ];
   for (const [field, min, max] of intRules) {

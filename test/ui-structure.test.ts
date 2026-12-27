@@ -1466,17 +1466,18 @@ test("the audit shows the history a turn searched", async () => {
   assert.match(auditCss, /\.au-assembly-searches/);
 });
 
-test("the effort picker offers declared levels first and the other known levels after them", async () => {
+test("the combined model/effort picker keeps declared levels first in one column", async () => {
   const app = await read("app.js");
-  const css = await read("components.css");
+  const css = await read("redesign.css");
   const start = app.indexOf('const EFFORT_LEVELS = ["none"');
   const mid = app.indexOf("/* ---------- Composer model and effort", start);
-  const markupStart = app.indexOf("function effortOptionsMarkup");
-  const markupEnd = app.indexOf("/** Render the composer pickers", markupStart);
+  const markupStart = app.indexOf("function effortShortLabel");
+  const markupEnd = app.indexOf("function composerChoiceAriaLabel", markupStart);
   assert.ok(start >= 0 && mid > start, "the effort vocabulary must live before the composer");
-  assert.ok(markupStart >= 0 && markupEnd > markupStart, "effortOptionsMarkup must exist");
+  assert.ok(markupStart >= 0 && markupEnd > markupStart, "the combined choice markup helpers must exist");
   const labels: Record<string, string> = {
-    "effort-default": "使用模型默认",
+    "composer-select-model": "选择模型",
+    "composer-select-effort": "选择强度",
     "composer-choice-current": "当前选择",
     "effort-group-declared": "模型声明",
     "effort-group-other": "其他已知 · 可能映射",
@@ -1492,8 +1493,13 @@ test("the effort picker offers declared levels first and the other known levels 
     "effort-level-max": "最高",
     "effort-level-ultra": "极限",
   };
-  const state = {
+  const state: {
+    config: { config: { mainAgentModel?: string; mainAgentEffort?: string } };
+    modelOptionDefaults: { model: string; effort: string };
+    gateways: Array<{ id: string; models: Array<{ id: string; reasoningLevels: string[] }> }>;
+  } = {
     config: { config: { mainAgentModel: "deepseek/deepseek-v4.1-flash" } },
+    modelOptionDefaults: { model: "", effort: "" },
     gateways: [{
       id: "magpie",
       models: [
@@ -1502,56 +1508,106 @@ test("the effort picker offers declared levels first and the other known levels 
       ],
     }],
   };
-  const effort = runInNewContext(
-    `${app.slice(start, mid)}\n${app.slice(markupStart, markupEnd)}; ({ effortLevelGroupsFor, effortLevelLabel, effortOptionsMarkup })`,
+  let selectable = [
+    { value: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
+    { value: "openai/gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  ];
+  const choice = runInNewContext(
+    `${app.slice(start, mid)}\n${app.slice(markupStart, markupEnd)}; ({ effortLevelGroupsFor, effortLevelLabel, composerChoiceModelMarkup, composerChoiceEffortMarkup, composerChoiceLabels, effectiveComposerChoice })`,
     {
       state,
+      selectableModels: () => selectable,
       t: (key: string) => labels[key] || key,
       escape: (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]!)),
     },
   ) as {
     effortLevelGroupsFor: (model: string) => Array<{ label: string; levels: string[] }>;
     effortLevelLabel: (level: string) => string;
-    effortOptionsMarkup: (groups: Array<{ label: string; levels: string[] }>, choice: string) => string;
+    composerChoiceModelMarkup: (choice: { model: string; effort: string }) => string;
+    composerChoiceEffortMarkup: (choice: { model: string; effort: string }) => string;
+    composerChoiceLabels: (choice: { model: string; effort: string }) => { model: string; effort: string; fullEffort: string };
+    effectiveComposerChoice: (choice: { model: string; effort: string }) => { model: string; effort: string };
   };
-  const groups = effort.effortLevelGroupsFor("deepseek/deepseek-v4.1-flash");
-  // The default model declares three levels; the picker still offers the six
+  const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+  const groups = choice.effortLevelGroupsFor("deepseek/deepseek-v4.1-flash");
+  // The configured model declares three levels; the picker still offers the six
   // other known levels, under a label that says they were not declared and may
   // be mapped.
-  // 默认模型声明三档；选择器仍提供其余六个已知档位，并在组名里说明它们未被声明、可能被映射。
+  // 配置的模型声明三档；选择器仍提供其余六个已知档位，并在组名里说明它们未被声明、可能被映射。
   assert.equal(groups.length, 2);
   assert.equal(groups[0]!.label, "模型声明");
   assert.equal(groups[0]!.levels.join(","), "low,high,max");
   assert.equal(groups[1]!.label, "其他已知 · 可能映射");
   assert.equal(groups[1]!.levels.join(","), "none,off,minimal,medium,xhigh,ultra");
   assert.equal([...groups[0]!.levels, ...groups[1]!.levels].join(","), "low,high,max,none,off,minimal,medium,xhigh,ultra");
-  assert.equal(effort.effortLevelLabel("low"), "低 · low");
-  const markup = effort.effortOptionsMarkup(groups, "");
-  assert.match(markup, /<optgroup label="模型声明"><option value="low">低 · low<\/option>/);
-  assert.match(markup, /<optgroup label="其他已知 · 可能映射"><option value="none">无 · none<\/option>/);
-  assert.equal((markup.match(/<option /g) || []).length, 1 + 3 + 6, "the default option plus three declared and six other levels");
+  assert.equal(choice.effortLevelLabel("low"), "低 · low");
+  const markup = choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "" });
+  // An empty saved effort checks the model's first declared level instead of
+  // rendering a "model default" row; no row carries an empty value.
+  // 已保存强度为空时勾选模型声明的第一档，不渲染"模型默认"行；没有任何行使用空值。
+  assert.match(markup, /role="radio" aria-checked="true" data-composer-choice-effort="low" tabindex="0"><span class="composer-choice-item-label">低 · low<\/span>/);
+  assert.doesNotMatch(markup, /data-composer-choice-effort=""/);
+  assert.doesNotMatch(markup, /使用模型默认|默认模型/);
+  assert.match(markup, /<div class="composer-choice-group-label">模型声明<\/div>/);
+  assert.match(markup, /<div class="composer-choice-group-label">其他已知 · 可能映射<\/div>/);
+  assert.match(markup, /data-composer-choice-effort="low"[^>]*><span class="composer-choice-item-label">低 · low<\/span>/);
+  assert.match(markup, /data-composer-choice-effort="none"[^>]*><span class="composer-choice-item-label">无 · none<\/span>/);
+  assert.equal((markup.match(/role="radio"/g) || []).length, 3 + 6, "three declared and six other levels, with no default row");
+  assert.ok(markup.indexOf('data-composer-choice-effort="low"') < markup.indexOf('data-composer-choice-effort="none"'), "declared levels precede other known levels");
   // A saved choice outside the offered vocabulary still appears as the current choice.
   // 已保存但不在提供范围内的选择仍作为当前选择出现。
-  assert.match(effort.effortOptionsMarkup(groups, "ultra"), /<option value="high">高 · high<\/option>/);
-  assert.match(effort.effortOptionsMarkup(groups, "custom"), /value="custom">custom · 当前选择/);
+  assert.match(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "ultra" }), /aria-checked="true" data-composer-choice-effort="ultra"[^>]*><span class="composer-choice-item-label">极限 · ultra<\/span>/);
+  assert.match(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" }), /aria-checked="true" data-composer-choice-effort="custom"[^>]*><span class="composer-choice-item-label">custom · 当前选择<\/span>/);
+  assert.doesNotMatch(choice.composerChoiceEffortMarkup({ model: "deepseek/deepseek-v4.1-flash", effort: "custom" }), /data-composer-choice-effort=""/);
+  const modelMarkup = choice.composerChoiceModelMarkup({ model: "", effort: "" });
+  assert.equal((modelMarkup.match(/role="radio"/g) || []).length, 2, "two selectable models, with no empty default row");
+  assert.doesNotMatch(modelMarkup, /data-composer-choice-model=""/);
+  assert.doesNotMatch(modelMarkup, /默认模型|使用模型默认/);
+  assert.match(modelMarkup, /aria-checked="true" data-composer-choice-model="deepseek\/deepseek-v4\.1-flash" tabindex="0"><span class="composer-choice-item-label">DeepSeek V4\.1 Flash<\/span>/);
+  assert.match(modelMarkup, /data-composer-choice-model="deepseek\/deepseek-v4.1-flash"[^>]*><span class="composer-choice-item-label">DeepSeek V4.1 Flash<\/span>/);
+  assert.match(choice.composerChoiceModelMarkup({ model: "outside/model", effort: "" }), /aria-checked="true" data-composer-choice-model="outside\/model"[^>]*><span class="composer-choice-item-label">outside\/model · 当前选择<\/span>/);
+  // Effective choice: saved choice, configured default, /api/options default,
+  // then the first model and its first level; nothing known yields prompts.
+  // 生效选择：保存的选择、配置默认值、/api/options 默认值、第一个模型及其第一档；
+  // 全无信息时显示提示文案。
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "low" });
+  assert.deepEqual(plain(choice.composerChoiceLabels({ model: "", effort: "" })), { model: "DeepSeek V4.1 Flash", effort: "低", fullEffort: "低 · low" });
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "openai/gpt-6.1-terra", effort: "max" })), { model: "openai/gpt-6.1-terra", effort: "max" });
+  state.config = { config: { mainAgentModel: "deepseek/deepseek-v4.1-flash", mainAgentEffort: "high" } };
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "deepseek/deepseek-v4.1-flash", effort: "high" });
+  assert.match(choice.composerChoiceEffortMarkup({ model: "", effort: "" }), /aria-checked="true" data-composer-choice-effort="high"[^>]*><span class="composer-choice-item-label">高 · high<\/span>/);
+  state.config = { config: {} };
+  state.modelOptionDefaults = { model: "openai/gpt-6.1-terra", effort: "max" };
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "openai/gpt-6.1-terra", effort: "max" });
+  assert.match(choice.composerChoiceModelMarkup({ model: "", effort: "" }), /aria-checked="true" data-composer-choice-model="openai\/gpt-6\.1-terra"/);
+  state.modelOptionDefaults = { model: "", effort: "" };
+  selectable = [];
+  assert.deepEqual(plain(choice.effectiveComposerChoice({ model: "", effort: "" })), { model: "", effort: "" });
+  assert.equal(choice.composerChoiceModelMarkup({ model: "", effort: "" }), "", "no model row is rendered when no model is known");
+  assert.deepEqual(plain(choice.composerChoiceLabels({ model: "", effort: "" })), { model: "选择模型", effort: "选择强度", fullEffort: "选择强度" });
   // A gateway that declares nothing gets one honest group, not a fake declaration.
   // 网关什么都没声明时，只给一个诚实的组，而不是伪造一份声明。
   state.gateways = [];
-  const unknown = effort.effortLevelGroupsFor("any-model");
+  const unknown = choice.effortLevelGroupsFor("any-model");
   assert.equal(unknown.length, 1);
   assert.equal(unknown[0]!.label, "已知 · 模型未声明");
   assert.equal(unknown[0]!.levels.length, 9);
-  // The closed control carries the pill shape and a custom chevron.
-  // 闭合态控件带药丸形状与自绘箭头。
-  assert.match(css, /\.composer-option select\s*\{[^}]*height:\s*25px/);
-  assert.match(css, /\.composer-option select\s*\{[^}]*border-radius:\s*999px/);
-  assert.match(css, /\.composer-option select\s*\{[^}]*background-image:\s*url\("data:image\/svg\+xml/);
-  assert.match(css, /\.composer-option select\s*\{[^}]*appearance:\s*none/);
-  // A mapped level is flagged in the closed state, where the group label cannot be seen.
-  // 映射档位在闭合态被标注出来，因为那里看不到分组标签。
-  assert.match(await read("app.js"), /\$\(\"composer-effort-caveat\"\)/);
-  assert.match(css, /\.composer-effort-caveat\s*\{[^}]*color:\s*#806b48/);
-  assert.match(await read("index.html"), /aria-describedby="composer-effort-caveat"/);
+  // One trigger opens one single-column popover with model and effort sections.
+  // 一个触发器打开单列弹层，里面纵向排列模型与强度分区。
+  assert.match(css, /\.composer-choice-trigger\s*\{[^}]*height:\s*34px/);
+  assert.match(css, /\.composer-choice-trigger\s*\{[^}]*border:\s*1px solid transparent/);
+  assert.match(css, /\.composer-choice-menu\s*\{[^}]*width:\s*292px/);
+  assert.match(css, /\.composer-choice-menu\s*\{[^}]*max-height:/);
+  assert.match(css, /\.composer-choice-item\[aria-checked="true"\]/);
+  // A mapped level is flagged inside the effort section.
+  // 映射档位在强度分区内标注。
+  assert.match(await read("app.js"), /\$\("composer-effort-caveat"\)/);
+  assert.match(css, /\.composer-effort-caveat\s*\{[^}]*color:\s*var\(--qw-warning\)/);
+  const index = await read("index.html");
+  assert.match(index, /aria-describedby="composer-effort-caveat"/);
+  assert.match(index, /id="composer-choice-model-label"[^>]*data-i18n="composer-select-model"[^>]*>选择模型</);
+  assert.match(index, /id="composer-choice-effort-label"[^>]*data-i18n="composer-select-effort"[^>]*>选择强度</);
+  assert.doesNotMatch(index, /默认模型|使用模型默认/);
 });
 
 test("a backlog of failed follow-ups is one summary row that expands to its cards", async () => {

@@ -181,6 +181,7 @@ body.workbench-dev-open .app-shell {
   padding: 8px 14px;
 }
 .workbench-viewer-head b {
+  min-width: 0;
   overflow: hidden;
   color: var(--qw-text);
   font-size: 12px;
@@ -240,6 +241,8 @@ body.workbench-dev-open .app-shell {
   font-size: 11px;
 }
 .workbench-diff-file summary code {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   color: var(--qw-text);
   font-family: var(--qw-font-mono);
@@ -267,8 +270,8 @@ body.workbench-dev-open .app-shell {
 .run-change-state,
 .run-change-paths { color: var(--qw-text-secondary); font-size: 12px; }
 .run-change-card p { margin: 6px 0; overflow-wrap: anywhere; }
-.run-change-paths { display: grid; gap: 3px; }
-.run-change-paths code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-change-paths { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; min-width: 0; }
+.run-change-paths code { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-change-actions { margin: 8px 0; }
 .run-change-card .run-change-actions { margin: 12px 0 0; }
 .workbench-diff-file .run-change-actions { margin: 6px 9px 9px; justify-content: flex-end; }
@@ -434,7 +437,7 @@ body.workbench-dev-open .app-shell {
   border-bottom: 1px solid var(--qw-border);
 }
 .workbench-trace-item b { color: var(--qw-text); font-size: 11.5px; font-weight: 600; }
-.workbench-trace-item span { color: var(--qw-text-secondary); font-size: 11px; line-height: 1.5; }
+.workbench-trace-item span { min-width: 0; overflow-wrap: anywhere; color: var(--qw-text-secondary); font-size: 11px; line-height: 1.5; }
 .workbench-trace-item time { color: var(--qw-text-tertiary); font-size: 10px; }
 
 .workbench-command-list,

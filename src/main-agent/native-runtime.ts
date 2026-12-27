@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 import type { ModelUsage, Run } from "../core/contracts.ts";
+import { sleepAwareTimeout } from "../core/sleep-aware-timeout.ts";
 import {
   estimateMessages,
   isRetryableModelError,
@@ -36,6 +37,7 @@ import { compileMainAgentPrompt } from "./prompt.ts";
 import { formatOwnerAnswer, type OwnerQuestionBroker } from "./owner-questions.ts";
 import { loadSkills, skillInvocation, skillListing, type SkillDefinition } from "../skills/skill-loader.ts";
 import { loadCommandHooks } from "../agent/command-hooks.ts";
+import { chatCompletionsUrl, modelsUrl } from "../workers/api-endpoint.ts";
 import {
   enabledServers,
   loadMcpConfigSync,
@@ -48,6 +50,7 @@ import { dispatchTaskTool, isDispatchParallelSafe } from "./tools/dispatch-task.
 import { createRunResultTool } from "./tools/run-result-tool.ts";
 import { verifyParallelTool } from "./tools/verify-parallel.ts";
 import { compactTranscript, contextLevels, type ContextLevels } from "./context-window.ts";
+import { compactionSummaryMessage, readManualCompaction } from "./manual-compaction.ts";
 import { accountContext } from "./context-accounting.ts";
 import { composeAttachedDocuments, type DocumentAttachment } from "./attachments.ts";
 import { TokenCalibrator } from "../agent/token-estimate.ts";
@@ -261,8 +264,8 @@ export const MAIN_AGENT_HISTORY_TURNS = 24;
  * - 256 tool calls: up to four parallel read calls per round on average;
  * - 15 minutes: longer than any configured benchmark turn ceiling, short
  *   enough that an owner notices a hung turn;
- * - 2,000,000 total tokens: provider-reported usage, including repeated
- *   context, so 128k-window loops cannot spend tens of millions of tokens.
+ * There is no token ceiling: provider-reported token usage is recorded for the
+ * usage ledger only and never stops a turn.
  * Missing or non-finite values fall back to these limits; explicit finite
  * values below 1 clamp to 1.
  *
@@ -272,20 +275,17 @@ export const MAIN_AGENT_HISTORY_TURNS = 24;
  * - 64 轮：高于 420 秒的长 computer-use 基准上限，同时能止住工具调用风暴；
  * - 256 次工具调用：平均每轮可并行读取四次；
  * - 15 分钟：长于已配置的基准回合上限，又短到所有者能及时发现卡死回合；
- * - 2,000,000 总 token：按 Provider 报告的用量（含重复上下文）计算，使 128k 窗口
- *   的循环无法消耗数千万 token。
+ * 不设 token 上限：Provider 报告的 token 用量只记入用量台账，不会中断回合。
  * 缺失或非有限值回退到这些上限；显式有限值小于 1 时按 1 截断。
  */
 export const DEFAULT_MAIN_AGENT_MAX_ROUNDS = 64;
 export const DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS = 256;
 export const DEFAULT_MAIN_AGENT_MAX_DURATION_MS = 15 * 60 * 1000;
-export const DEFAULT_MAIN_AGENT_MAX_TOTAL_TOKENS = 2_000_000;
 
 export interface MainAgentTurnBudgets {
   maxRounds: number;
   maxToolCalls: number;
   maxDurationMs: number;
-  maxTotalTokens: number;
 }
 
 function finiteBudget(value: number | undefined, fallback: number): number {
@@ -294,17 +294,18 @@ function finiteBudget(value: number | undefined, fallback: number): number {
 
 /**
  * Resolve the effective budgets for one turn. The native loop always receives
- * all four finite limits; there is no unbounded Main Agent turn.
- * 解析一个回合的有效预算。原生循环始终拿到四个有限上限，不存在无界主 Agent 回合。
+ * all three finite limits; there is no unbounded Main Agent turn and no token
+ * ceiling.
+ * 解析一个回合的有效预算。原生循环始终拿到三个有限上限，不存在无界主 Agent 回合，
+ * 也不设 token 上限。
  */
 export function resolveMainAgentTurnBudgets(
-  options: Pick<NativeMainAgentOptions, "maxRounds" | "maxToolCalls" | "maxDurationMs" | "maxTotalTokens">,
+  options: Pick<NativeMainAgentOptions, "maxRounds" | "maxToolCalls" | "maxDurationMs">,
 ): MainAgentTurnBudgets {
   return {
     maxRounds: finiteBudget(options.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS),
     maxToolCalls: finiteBudget(options.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS),
     maxDurationMs: finiteBudget(options.maxDurationMs, DEFAULT_MAIN_AGENT_MAX_DURATION_MS),
-    maxTotalTokens: finiteBudget(options.maxTotalTokens, DEFAULT_MAIN_AGENT_MAX_TOTAL_TOKENS),
   };
 }
 
@@ -338,8 +339,6 @@ export interface NativeMainAgentOptions {
   maxToolCalls?: number;
   /** Maximum wall-clock duration across the turn. 整个回合的最大墙钟时长。 */
   maxDurationMs?: number;
-  /** Maximum provider-reported total tokens across the turn. 整个回合 Provider 报告的最大总 token 数。 */
-  maxTotalTokens?: number;
   /** Cancels the turn and every in-flight tool. 取消回合与所有在途工具。 */
   signal?: AbortSignal;
   historyTurns?: number;
@@ -509,8 +508,7 @@ function positiveInt(value: unknown): number | undefined {
 }
 
 function modelsEndpointUrl(baseUrl: string): string {
-  const trimmed = baseUrl.replace(/\/+$/, "");
-  return trimmed.endsWith("/v1") ? `${trimmed}/models` : `${trimmed}/v1/models`;
+  return modelsUrl(baseUrl);
 }
 
 export async function queryModelWindow(
@@ -955,7 +953,6 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       maxRounds: budgets.maxRounds,
       maxToolCalls: budgets.maxToolCalls,
       maxDurationMs: budgets.maxDurationMs,
-      maxTotalTokens: budgets.maxTotalTokens,
       // With a round cap, reserve the last model call for answering the owner
       // rather than issuing one more tool call that ends as max_turns.
       // 有轮次上限时，把最后一次模型调用留给所有者作答，而不是再发一个导致 max_turns 的工具调用。
@@ -1440,6 +1437,10 @@ function nativeChatModel(
           if (delta.length > 0) emitted = true;
           request.onDelta?.(delta);
         };
+        // The provider request may be in flight across a machine sleep; a
+        // wall-clock timeout would abort it on wake.
+        // Provider 请求可能跨机器休眠；按墙钟计时的超时会在唤醒时把它中止。
+        const requestTimeout = sleepAwareTimeout(endpoint.timeoutMs ?? 120_000);
         try {
           const reply = await chat(
             endpoint,
@@ -1447,7 +1448,9 @@ function nativeChatModel(
             offeredTools,
             fetchImpl,
             onDelta,
-            request.signal,
+            request.signal === undefined
+              ? requestTimeout.signal
+              : AbortSignal.any([request.signal, requestTimeout.signal]),
             effort,
             sampling,
             requestTag,
@@ -1492,6 +1495,8 @@ function nativeChatModel(
           }
           lastError = failure;
           if (!retryable || index === endpoints.length - 1) throw failure;
+        } finally {
+          requestTimeout.dispose();
         }
       }
       throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -1598,8 +1603,8 @@ async function chat(
   messages: NativeMessage[],
   tools: readonly AgentToolSpec[],
   fetchImpl: typeof fetch,
-  onDelta?: (delta: string) => void,
-  signal?: AbortSignal,
+  onDelta: ((delta: string) => void) | undefined,
+  signal: AbortSignal,
   effort?: string,
   sampling?: BenchSamplingParameters,
   requestTag?: string,
@@ -1611,7 +1616,7 @@ async function chat(
   // 下面除非基准要求，否则不会新增字段：普通回合序列化的请求体与这些参数出现之前完全相同。
   const temperature = sampling?.temperature;
   const seed = sampling?.seed;
-  const response = await fetchImpl(`${endpoint.baseUrl}/v1/chat/completions`, {
+  const response = await fetchImpl(chatCompletionsUrl(endpoint.baseUrl), {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -1648,9 +1653,7 @@ async function chat(
       stream: true,
       stream_options: { include_usage: true },
     }),
-    signal: signal === undefined
-      ? AbortSignal.timeout(endpoint.timeoutMs ?? 120_000)
-      : AbortSignal.any([signal, AbortSignal.timeout(endpoint.timeoutMs ?? 120_000)]),
+    signal,
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
@@ -1983,7 +1986,7 @@ async function buildHistory(
   excludeTurnId: string,
   options: { turns: number; chars: number; conversationId: string },
 ): Promise<{ messages: AgentMessage[]; historyTurns: number }> {
-  const records = (await readMainAgentTurnRecords(dataDirectory))
+  let records = (await readMainAgentTurnRecords(dataDirectory))
     .filter((record) => record.id !== excludeTurnId && record.status === "completed" && (record.reply ?? "").trim().length > 0)
     // A task's model context is its own conversation. Rows written before the
     // ledger carried a conversation id belong to the main conversation, so an
@@ -1991,8 +1994,31 @@ async function buildHistory(
     // 任务的模型上下文就是它自己的对话。台账携带对话 id 之前写入的行属于主对话，因此升级后的
     // clone home 仍保有其历史。
     .filter((record) => conversationIdOf(record.conversationId) === options.conversationId)
-    .sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt))
-    .slice(-Math.max(1, options.turns));
+    .sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
+  // A manual compaction checkpoint replaces everything through its cut turn
+  // with one summary message; the full text stays in the ledger. Auto
+  // compaction remains per-turn and does not persist.
+  // 手动压缩检查点把切点及之前的回合替换为一条摘要消息；全文仍在台账。自动压缩仍是单回合
+  // 行为，不持久化。
+  const checkpoint = await readManualCompaction(dataDirectory, options.conversationId);
+  const compactedSummary: AgentMessage[] = [];
+  if (checkpoint !== undefined) {
+    const cutAt = records.findIndex((record) => record.id === checkpoint.throughTurnId);
+    if (cutAt >= 0) {
+      compactedSummary.push(compactionSummaryMessage(checkpoint));
+      records = records.slice(cutAt + 1);
+    } else {
+      const cutoff = Date.parse(checkpoint.throughStartedAt);
+      if (Number.isFinite(cutoff)) {
+        const newer = records.filter((record) => Date.parse(record.startedAt) > cutoff);
+        if (newer.length !== records.length) {
+          compactedSummary.push(compactionSummaryMessage(checkpoint));
+          records = newer;
+        }
+      }
+    }
+  }
+  records = records.slice(-Math.max(1, options.turns));
   // No per-record cap here either: a 15k-character turn truncated to 4k made
   // the loop's token estimate four times too small, so a transcript that
   // really exceeded the window never reached the compact threshold.
@@ -2009,7 +2035,9 @@ async function buildHistory(
   // could never be crossed and compaction never ran in production.
   // 按 token 压缩的调用方必须看到完整历史：这个字符预算过去先截断，使循环的 token 阈值永远
   // 无法触发，压缩在生产路径上从不执行。
-  if (options.chars === 0 || total <= budget) return { messages: flattenPairs(pairs), historyTurns: records.length };
+  if (options.chars === 0 || total <= budget) {
+    return { messages: [...compactedSummary, ...flattenPairs(pairs)], historyTurns: records.length };
+  }
 
   // Keep the newest pairs verbatim within two thirds of the budget; summarise
   // the rest into a bounded system note. The full text stays in the ledger.
@@ -2029,7 +2057,7 @@ async function buildHistory(
     .map((pair) => `${trim(pair.user, 160)} → ${trim(pair.assistant, 160)}`)
     .join("\n")
     .slice(0, 2_000);
-  const messages: AgentMessage[] = [];
+  const messages: AgentMessage[] = [...compactedSummary];
   if (summary.length > 0) {
     messages.push({
       role: "system",

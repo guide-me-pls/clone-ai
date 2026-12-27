@@ -10,7 +10,6 @@ import {
   DEFAULT_MAIN_AGENT_MAX_DURATION_MS,
   DEFAULT_MAIN_AGENT_MAX_ROUNDS,
   DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS,
-  DEFAULT_MAIN_AGENT_MAX_TOTAL_TOKENS,
   resolveMainAgentTurnBudgets,
   runNativeMainAgentTurn,
 } from "../src/main-agent/native-runtime.ts";
@@ -171,42 +170,44 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   return { directory, marker };
 }
 
-test("default Main Agent turn budgets are finite and explicit values override them", () => {
+test("default Main Agent turn budgets are finite, have no token ceiling, and explicit values override them", () => {
   const defaults = resolveMainAgentTurnBudgets({});
   assert.equal(defaults.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
   assert.equal(defaults.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS);
   assert.equal(defaults.maxDurationMs, DEFAULT_MAIN_AGENT_MAX_DURATION_MS);
-  assert.equal(defaults.maxTotalTokens, DEFAULT_MAIN_AGENT_MAX_TOTAL_TOKENS);
+  assert.equal("maxTotalTokens" in defaults, false);
   assert.ok(Object.values(defaults).every((limit) => Number.isFinite(limit) && limit > 0));
 
   const explicit = resolveMainAgentTurnBudgets({
     maxRounds: 2,
     maxToolCalls: 3,
     maxDurationMs: 4,
-    maxTotalTokens: 5,
   });
   assert.equal(explicit.maxRounds, 2);
   assert.equal(explicit.maxToolCalls, 3);
   assert.equal(explicit.maxDurationMs, 4);
-  assert.equal(explicit.maxTotalTokens, 5);
 
   const invalid = resolveMainAgentTurnBudgets({
     maxRounds: Number.POSITIVE_INFINITY,
     maxToolCalls: Number.NaN,
     maxDurationMs: -10,
-    maxTotalTokens: 0,
   });
   assert.equal(invalid.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
   assert.equal(invalid.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS);
   assert.equal(invalid.maxDurationMs, 1);
-  assert.equal(invalid.maxTotalTokens, 1);
 });
 
-test("default token budget stops a turn and preserves its partial reply", async (t) => {
+test("a turn reporting more than 2,000,000 total tokens is not stopped by a token budget", async (t) => {
   const { directory, marker } = await tempWorkspace(t);
   let calls = 0;
   const fetchImpl = (async () => {
     calls += 1;
+    if (calls > 1) {
+      return sseResponse([
+        { choices: [{ delta: { content: "Finished the work." } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }] },
+      ]);
+    }
     return sseResponse([
       { choices: [{ delta: { content: "Work so far. " } }] },
       toolCallChunk("token-1", toProviderToolName("cu.counter"), {}),
@@ -216,7 +217,7 @@ test("default token budget stops a turn and preserves its partial reply", async 
         usage: {
           prompt_tokens: 1_500_000,
           completion_tokens: 500_000,
-          total_tokens: DEFAULT_MAIN_AGENT_MAX_TOTAL_TOKENS,
+          total_tokens: 2_000_000,
         },
       },
     ]);
@@ -231,11 +232,11 @@ test("default token budget stops a turn and preserves its partial reply", async 
     cwd: directory,
     contextWindow: 128_000,
   });
-  assert.equal(calls, 1, "the default token limit must stop before another model call");
-  assert.equal(result.partial, true);
-  assert.equal(result.reply, "Work so far.");
-  assert.match(result.error ?? "", /2000000-token budget/);
-  assert.deepEqual(await markerNames(marker), [], "tool calls after a token-budget stop must not run");
+  assert.equal(calls, 2, "no token-count stop may end the turn after a 2,000,000-token model call");
+  assert.equal(result.error, undefined);
+  assert.equal(result.partial, undefined);
+  assert.equal(result.reply, "Work so far. Finished the work.");
+  assert.deepEqual(await markerNames(marker), ["counter"], "the tool call after the 2,000,000-token response still runs");
 });
 
 test("default round budget reaches its no-tools final round and finishes finitely", async (t) => {
