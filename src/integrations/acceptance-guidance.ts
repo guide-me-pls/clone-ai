@@ -40,16 +40,19 @@ export async function acceptanceGuidance(dataDirectory: string, workspacePath: s
   }
 
   const desktop = servers.find((server) => server.id === "computer-use" && server.enabled);
-  if (desktop?.tools?.some((tool) => tool.name === "snapshot" && tool.risk === "read")) {
+  if (desktop?.isolation === "isolated") {
     const observations = ["snapshot", "screenshot"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "read"));
-    const actions = ["press", "set_text", "click", "scroll", "press_key"].filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
-    guidance.push(`- The Worker can inspect the configured foreground macOS app with ${observations.map((name) => `computer-use.${name}`).join(", ")}. Session and OS permissions apply.`);
-    if (actions.length > 0) guidance.push(`- For authorized changes to the app, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the snapshot after actions. Your own mouse or keyboard input takes priority; an action is refused while you are active.`);
+    const actions = ["press", "set_text", "click", "type", "key", "scroll", "drag", "navigate", "press_key"]
+      .filter((name) => desktop.tools?.some((tool) => tool.name === name && tool.risk === "write"));
+    if (observations.length > 0 || actions.length > 0) {
+      guidance.push(`- computer-use runs in an isolated workspace (a disposable headless browser or a dedicated remote macOS guest) and never controls the user's live desktop or moves the user's mouse and keyboard. Inspect it${observations.length > 0 ? ` with ${observations.map((name) => `computer-use.${name}`).join(", ")}` : ""}; it only accepts its configured local origins or guest apps.`);
+    }
+    if (actions.length > 0) guidance.push(`- For authorized changes inside that isolated workspace, use ${actions.map((name) => `computer-use.${name}`).join(", ")} in a write-capable step and refresh the screenshot or snapshot after actions. Do not try to escape the isolated workspace back to the host desktop.`);
     if (desktop.tools?.some((tool) => tool.name === "act" && tool.risk === "write")) {
-      guidance.push("- When several actions are already known, send them in one computer-use.act call instead of one call per action: it runs them in order against the last snapshot and returns a fresh snapshot, so one model round covers the whole sequence.");
+      guidance.push("- When several actions are already known, send them in one computer-use.act call instead of one call per action: it runs them in order inside the isolated workspace and returns per-action results plus a fresh screenshot or snapshot, so one model round covers the whole sequence.");
     }
     if (desktop.tools?.some((tool) => tool.name === "highlight" && tool.risk === "read")) {
-      guidance.push("- Use computer-use.highlight to point at a control on the screen; the overlay never intercepts your mouse.");
+      guidance.push("- computer-use.highlight draws only inside the isolated guest window; the user's desktop is untouched.");
     }
   }
   return guidance;

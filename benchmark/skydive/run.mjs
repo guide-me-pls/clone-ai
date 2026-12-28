@@ -95,7 +95,7 @@ async function runOnce(scenario, attempt) {
       const mcpJson = join(dir, "mcp.json");
       await writeFile(mcpJson, JSON.stringify({
         servers: [{
-          id: "computer-use", enabled: true, transport: "stdio",
+          id: "computer-use", enabled: true, isolation: "isolated", transport: "stdio",
           command: process.execPath, args: serverArgs, cwd: cwdDir, timeoutMs: 15_000,
           tools: DECLARATIONS,
         }],

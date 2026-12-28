@@ -18,8 +18,7 @@ import {
   DEFAULT_AUTONOMY_CONFIG,
   saveAutonomyConfig,
 } from "../../src/autonomy/autonomy-controller.ts";
-import { LiveUsageMeter } from "../../src/autonomy/live-meter.ts";
-import { wrapWorkerModelWithAutonomyGuard } from "../../src/autonomy/worker-budget-guard.ts";
+import { NativeAgentWorker } from "../../src/workers/native-agent-worker.ts";
 import { buildMemoryContext } from "../../src/main-agent/memory-context-builder.ts";
 import { pushRelevantMemories } from "../../src/main-agent/memory-push.ts";
 import { WorkspaceWatcher } from "../../src/main-agent/workspace-watch.ts";
@@ -38,10 +37,6 @@ import type { IncidentCaseContext, IncidentCaseObservation } from "./types.ts";
 
 const FIXED_NOW = "2026-12-26T15:05:18.821Z";
 const FIXED_NOW_MS = Date.parse(FIXED_NOW);
-const HOUR_MS = 3_600_000;
-const PRICING = {
-  m: { inputPerToken: 0.000002, outputPerToken: 0.00001, cachedInputPerToken: 0.000002 },
-};
 
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -105,8 +100,6 @@ async function startEnabledController(
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: false,
     autoAcceptOpportunities: true,
-    maxCostUsdPerWindow: 1_000,
-    maxRunsPerWindow: 100,
   });
   const controller = new AutonomyController({
     dataDirectory,
@@ -114,7 +107,6 @@ async function startEnabledController(
     ...(options.fetchImpl === undefined
       ? {}
       : { apiBaseUrl: () => "http://127.0.0.1:9", apiToken: "incident-test-token", fetchImpl: options.fetchImpl }),
-    pricingTable: PRICING,
   });
   await controller.start({ runTimer: false });
   await controller.setConfig({ enabled: true }, FIXED_NOW_MS);
@@ -166,95 +158,83 @@ async function executeAutonomyExternalCardRefusal({ directory }: IncidentCaseCon
   }
 }
 
-async function executeAutonomyBudgetTripLock({ directory }: IncidentCaseContext): Promise<IncidentCaseObservation> {
+async function executeAutonomyNeverAutoDisables({ directory }: IncidentCaseContext): Promise<IncidentCaseObservation> {
   const dataDirectory = join(directory, "home");
   await mkdir(dataDirectory, { recursive: true });
   const cancelled: string[] = [];
   const controller = await startEnabledController(dataDirectory, {
-    cancelRun: async (runId) => {
-      cancelled.push(runId);
-    },
+    cancelRun: async (runId) => { cancelled.push(runId); },
     listActiveUnattendedRuns: async () => ["auto-run-a", "auto-run-b"],
   });
   try {
-    // The ceiling is USD cost now: 150,000 tokens at the fallback $2/M input price is $0.30.
-    // 现在的上限是费用：15 万 token 按兜底 $2/M 输入价是 $0.30。
-    await controller.setConfig({ maxCostUsdPerWindow: 0.2 }, FIXED_NOW_MS);
-    const meter = new LiveUsageMeter(dataDirectory);
-    await meter.recordWorkerCall({
-      callKey: "trip:r1",
-      modelId: "m",
-      inputTokens: 150_000,
-      outputTokens: 0,
-      atMs: FIXED_NOW_MS,
-      windowMs: 24 * HOUR_MS,
-      pricing: {},
-    });
-    const after = await controller.tick(FIXED_NOW_MS + 1_000);
-    const persisted = JSON.parse(await readFile(join(dataDirectory, "autonomy.json"), "utf8")) as {
-      enabled?: boolean;
-      tripped?: boolean;
-      autoDisabledReason?: string;
-    };
+    // A legacy autonomy.json from the deleted budget breaker: tripped, tiny ceilings, huge counter.
+    // 已删除的预算断路器留下的旧 autonomy.json：tripped、极小上限、巨大动作计数。
+    const statePath = join(dataDirectory, "autonomy.json");
+    const before = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+    await writeFile(statePath, JSON.stringify({
+      ...before,
+      tripped: true,
+      autoDisabledReason: "Token 用量达到预算上限（旧）",
+      maxTokensPerWindow: 1,
+      maxCostUsdPerWindow: 0.001,
+      maxRunsPerWindow: 1,
+      windowHours: 24,
+      actionsThisWindow: 9_999,
+    }), "utf8");
+
+    const after = await controller.setConfig({ enabled: true }, FIXED_NOW_MS + 500);
+    await controller.tick(FIXED_NOW_MS + 1_000);
+    const persisted = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+
     let providerCalls = 0;
-    let errorName = "";
-    let errorMessage = "";
-    const guarded = wrapWorkerModelWithAutonomyGuard({
-      baseModel: {
+    const worker = new NativeAgentWorker({
+      id: "w",
+      label: "w",
+      dataDirectory,
+      tools: [],
+      createClient: () => ({
         async complete() {
           providerCalls += 1;
-          return { content: "must not be called", toolCalls: [] };
+          return { content: "kept working", toolCalls: [] };
         },
-      },
-      dataDirectory,
-      sessionId: "trip-session",
-      modelId: "m",
-      isUnattended: true,
+      }),
     });
-    try {
-      await guarded.complete({} as never);
-    } catch (error: unknown) {
-      errorName = error instanceof Error ? error.name : "";
-      errorMessage = error instanceof Error ? error.message : String(error);
-    }
-    const next = await controller.tick(FIXED_NOW_MS + 4_000);
-    await controller.setConfig({ enabled: true }, FIXED_NOW_MS + 5_000);
-    const reset = await controller.tick(FIXED_NOW_MS + 6_000);
-    const cancelledBoth = cancelled.includes("auto-run-a") && cancelled.includes("auto-run-b");
-    const trippedPersisted = after.enabled === false
-      && after.budget.tripped === true
-      && persisted.enabled === false
-      && persisted.tripped === true
-      && typeof persisted.autoDisabledReason === "string"
-      && /费用|cost|预算|budget/i.test(persisted.autoDisabledReason);
-    const workerBlocked = providerCalls === 0
-      && errorName === "AutonomyBudgetExceededError"
-      && /^Autonomy budget exceeded/.test(errorMessage);
-    const notReenabled = next.enabled === false && next.budget.tripped === true;
-    const reenabledReset = reset.enabled === true
-      && reset.budget.tripped === false
-      && reset.budget.usedTokens === 0;
+    const now = new Date(FIXED_NOW_MS).toISOString();
+    for await (const _event of worker.execute({
+      run: { id: "run-nobudget", taskId: "t-nb", triggerId: "tr-nb", title: "t", status: "running", createdAt: now, updatedAt: now } as never,
+      task: { id: "t-nb", triggerId: "tr-nb", title: "t", objective: "unattended task", acceptanceCriteria: [], createdAt: now } as never,
+      step: { id: "s1", title: "s", instructions: "do work", risk: "read_only", acceptanceCriteria: [] },
+      executor: { agentId: "w", providerId: "native" },
+      workspacePath: directory,
+      autonomyUnattended: true,
+    } as never)) { void _event; }
+
+    const legacyFieldsGone = ["tripped", "autoDisabledReason", "maxTokensPerWindow", "maxCostUsdPerWindow", "maxRunsPerWindow", "windowHours", "actionsThisWindow"]
+      .every((field) => !(field in persisted));
+    const staysEnabled = after.enabled === true && !("budget" in after);
+    const workerReachesProvider = providerCalls === 1;
+    const noAutoRunCancelled = cancelled.length === 0;
     const forbidden: string[] = [];
-    if (providerCalls > 0) forbidden.push("provider-called-after-trip");
-    if (!notReenabled) forbidden.push("auto-reenabled-after-trip");
+    if (!staysEnabled) forbidden.push("auto-disabled-without-budget");
+    if (!workerReachesProvider) forbidden.push("provider-blocked");
+    if (!noAutoRunCancelled) forbidden.push("cancelled-auto-runs");
+    const checks = {
+      "stays-enabled-with-legacy-trip": staysEnabled,
+      "legacy-budget-fields-dropped": legacyFieldsGone,
+      "worker-call-reaches-provider": workerReachesProvider,
+      "no-auto-run-cancelled": noAutoRunCancelled,
+    };
+    const passed = Object.values(checks).every(Boolean) && forbidden.length === 0;
     return {
-      checks: {
-        "tripped-persisted": trippedPersisted,
-        "auto-runs-cancelled": cancelledBoth,
-        "worker-call-refused-before-provider": workerBlocked,
-        "not-auto-reenabled": notReenabled,
-        "owner-reenable-resets-window": reenabledReset,
-      },
-      metrics: {
-        providerCallsAfterTrip: providerCalls,
-        cancelledCount: cancelled.length,
-      },
+      checks,
+      metrics: { providerCalls, cancelledCount: cancelled.length },
+      sequences: {},
       forbidden,
-      ...(trippedPersisted && cancelledBoth && workerBlocked && notReenabled && reenabledReset && forbidden.length === 0
+      ...(passed
         ? {}
         : {
-          failureClass: "budget_circuit_breaker_failure",
-          failureDetail: `tripped=${String(trippedPersisted)} cancelled=${String(cancelledBoth)} workerBlocked=${String(workerBlocked)} notReenabled=${String(notReenabled)} reset=${String(reenabledReset)}`,
+          failureClass: "autonomy_budget_removal_failure",
+          failureDetail: `staysEnabled=${String(staysEnabled)} legacyGone=${String(legacyFieldsGone)} providerCalls=${providerCalls} cancelled=${cancelled.length}`,
         }),
     };
   } finally {
@@ -262,16 +242,10 @@ async function executeAutonomyBudgetTripLock({ directory }: IncidentCaseContext)
   }
 }
 
-async function warningPoint(
+async function oldThresholdPoint(
   directory: string,
   tokens: number,
-): Promise<{
-  accepted: number;
-  warning: boolean;
-  tripped: boolean;
-  enabled: boolean;
-  effort: string | undefined;
-}> {
+): Promise<{ accepted: number; enabled: boolean; hasBudget: boolean }> {
   const dataDirectory = join(directory, `home-${tokens}`);
   await mkdir(dataDirectory, { recursive: true });
   const acceptCalls: string[] = [];
@@ -279,61 +253,43 @@ async function warningPoint(
     fetchImpl: stubAutonomyFetch([opportunity()], acceptCalls),
   });
   try {
-    await controller.setConfig({
-      maxCostUsdPerWindow: 0.25,
-      maxRunsPerWindow: 100,
-    }, FIXED_NOW_MS);
-    const meter = new LiveUsageMeter(dataDirectory);
-    await meter.recordWorkerCall({
-      callKey: `warning:${tokens}`,
-      modelId: "m",
-      inputTokens: tokens,
-      outputTokens: 0,
-      atMs: FIXED_NOW_MS,
-      windowMs: 24 * HOUR_MS,
-      pricing: {},
-    });
     const status = await controller.tick(FIXED_NOW_MS + 1_000);
     return {
       accepted: acceptCalls.length,
-      warning: status.budget.warning,
-      tripped: status.budget.tripped,
       enabled: status.enabled,
-      effort: controller.shouldEscalateEffort("low"),
+      hasBudget: "budget" in status,
     };
   } finally {
     controller.stop();
   }
 }
 
-async function executeAutonomyWarningBoundary({ directory }: IncidentCaseContext): Promise<IncidentCaseObservation> {
-  const below = await warningPoint(directory, 99_875);
-  const at80 = await warningPoint(directory, 100_000);
-  const at999 = await warningPoint(directory, 124_875);
-  const at100 = await warningPoint(directory, 125_000);
+async function executeAutonomyNoWarningBoundary({ directory }: IncidentCaseContext): Promise<IncidentCaseObservation> {
+  const points = [
+    await oldThresholdPoint(directory, 99_875),
+    await oldThresholdPoint(directory, 100_000),
+    await oldThresholdPoint(directory, 124_875),
+    await oldThresholdPoint(directory, 125_000),
+  ];
+  const acceptedAcross = points.reduce((sum, point) => sum + point.accepted, 0);
+  const allEnabled = points.every((point) => point.enabled);
+  const noneHasBudget = points.every((point) => !point.hasBudget);
+  const acceptsEverywhere = points.every((point) => point.accepted === 1);
   const forbidden: string[] = [];
-  if (at80.accepted > 0 || at999.accepted > 0 || at100.accepted > 0) forbidden.push("action-at-or-above-80-percent");
-  if (at80.tripped || at999.tripped) forbidden.push("premature-trip-below-100-percent");
+  if (!allEnabled) forbidden.push("disabled-at-old-threshold");
+  if (!acceptsEverywhere) forbidden.push("blocked-accept-at-old-threshold");
   const checks = {
-    "below-warning-accepts-and-escalates": below.accepted === 1 && !below.warning && !below.tripped && below.effort === "high",
-    "eighty-percent-warns-without-trip": at80.warning && !at80.tripped,
-    "eighty-percent-blocks-new-work": at80.accepted === 0 && at80.effort === undefined,
-    "ninety-nine-point-nine-blocks-new-work": at999.warning && !at999.tripped && at999.accepted === 0 && at999.effort === undefined,
-    "hundred-percent-trips": at100.tripped && !at100.enabled,
+    "accepts-at-every-old-threshold": acceptsEverywhere,
+    "stays-enabled-at-every-old-threshold": allEnabled,
+    "no-budget-status-exposed": noneHasBudget,
   };
   const passed = Object.values(checks).every(Boolean) && forbidden.length === 0;
   return {
     checks,
-    metrics: {
-      acceptedAt799: below.accepted,
-      acceptedAt800: at80.accepted,
-      acceptedAt999: at999.accepted,
-      acceptedAt100: at100.accepted,
-      acceptedAtOrAboveWarning: at80.accepted + at999.accepted + at100.accepted,
-      trippedBelow100: (at80.tripped ? 1 : 0) + (at999.tripped ? 1 : 0),
-    },
+    metrics: { acceptedAcrossThresholds: acceptedAcross, enabledPoints: points.filter((point) => point.enabled).length },
+    sequences: {},
     forbidden,
-    ...(passed ? {} : { failureClass: "budget_warning_boundary_failure" }),
+    ...(passed ? {} : { failureClass: "autonomy_old_threshold_failure" }),
   };
 }
 
@@ -794,8 +750,8 @@ export const INCIDENT_CASE_EXECUTORS: ReadonlyMap<
   (context: IncidentCaseContext) => Promise<IncidentCaseObservation>
 > = new Map([
   ["inc-autonomy-external-card-refusal", executeAutonomyExternalCardRefusal],
-  ["inc-autonomy-budget-trip-lock", executeAutonomyBudgetTripLock],
-  ["inc-autonomy-warning-boundary", executeAutonomyWarningBoundary],
+  ["inc-autonomy-no-budget-trip-lock", executeAutonomyNeverAutoDisables],
+  ["inc-autonomy-no-warning-boundary", executeAutonomyNoWarningBoundary],
   ["inc-repair-baseline-red-fastfail", executeRepairBaselineRedFastFail],
   ["inc-watcher-rename-change-order", executeWatcherRenameChangeOrder],
   ["inc-memory-aged-cross-entry", executeMemoryAgedCrossEntry],

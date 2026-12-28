@@ -2391,7 +2391,7 @@ body.empty-conversation .conversation-inner:not(:has(.message)) > .welcome { fle
 /* Skydive-style live desktop activity: a compact floating strip, not a modal.
  * It appears only while an active Run reports a computer-use tool, and the
  * Stop button is the ordinary Run cancel endpoint.
- * 仿 Skydive 的实时电脑操作条：只在有活跃 Run 报告 computer-use 工具时显示，不遮挡输入区。 */
+ * 独立空间电脑操作条：只在有活跃 Run 报告 computer-use 工具时显示，不遮挡输入区。 */
 .skydive-hud {
   position: absolute;
   top: 62px;

@@ -111,18 +111,18 @@ export interface AgentHooks {
 const PROVIDER_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /**
- * A model that keeps making the same call with the same result is not making
- * progress, even though each round technically adds a request. The loop counts
- * every executed call's identity across the turn, warns at three occurrences and
- * stops at five. Counting adjacent batches was not enough: an A/B alternation
- * never repeats adjacently, and a changing call beside an identical poll
- * changed the whole batch. The external gateway that caught the 2026-11-19
- * polling loop used eight; a local guard must fire before a provider can
- * misreport the stop as a model answer.
- * 模型反复发出同一个调用、得到同样的结果，即使每一轮都多了一次请求，也没有进展。循环按回合
- * 统计每个已执行调用的身份，在第三次出现时提示、第五次时停下。只比较相邻批次不够：A/B 交替
- * 从不相邻重复，而相同轮询旁边一个变化的调用会改变整批。2026-11-19 的轮询循环被外部网关在
- * 第八次拦下；本机守卫必须更早，才能避免 Provider 把这次停止误报成模型回答。
+ * The only shape that counts as a dead loop is one tool call being issued over
+ * and over: the identity is the tool name plus its canonical arguments, and it
+ * is counted across every executed call of the turn. Result text and image
+ * payloads are deliberately NOT part of the identity — a poll whose answer
+ * keeps changing is still the same call being repeated. A failed call keeps
+ * its old identity (tool name + failure text), so the same refusal repeated
+ * with tweaked arguments still counts. Warn at three occurrences, stop at
+ * five; counts reset when compaction replaces the transcript.
+ * 唯一算死循环的形状是同一个工具调用被反复发出：身份是工具名加规范化参数，在回合内每次已
+ * 执行调用上累计。结果文本与图片负载刻意不参与身份——返回值一直在变的轮询仍然是同一个调用
+ * 在重复。失败调用保留旧身份（工具名 + 失败文本），因此换个参数仍得到同一拒绝的情况也计数。
+ * 第三次出现时提醒，第五次停止；压缩替换转录时计数归零。
  */
 const REPEAT_WARN_AT = 3;
 const REPEAT_STOP_AT = 5;
@@ -241,7 +241,7 @@ export type AgentLoopEvent =
     denied?: boolean;
   }
   | { type: "budget_exhausted"; kind: "rounds" | "tool_calls" | "tokens" | "duration"; limit: number }
-  /** The same call returned the same result too many times in a row. 同一调用连续返回同样结果太多次。 */
+  /** The same single-tool call was issued too many times in a row. 同一单工具调用反复发出太多次。 */
   | { type: "no_progress"; tool: string; repeats: number }
   | { type: "turn_completed"; reason: AgentTerminalReason; replyLength: number }
   | { type: "turn_failed"; reason: AgentTerminalReason; error: string };
@@ -398,16 +398,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let terminalError: string | undefined;
   let budgetNoticeSent = false;
   let finalRoundNoticeSent = false;
-  // Non-visual calls: each call's identity and how many times this turn produced it.
-  // 非视觉调用：每次调用的身份及其本回合出现次数。
-  // A model that alternates two identical polls, or hides one beside a changing
-  // read, is still making no progress; adjacent-batch equality saw neither.
-  // 本回合每个已执行调用的身份及其出现次数。模型在两个相同轮询之间交替、或把轮询藏在会变化的
-  // 读取旁边，仍然没有进展；相邻批次相等看不见这两种形状。
+  // Every executed call's dead-loop identity and how many times this turn produced it.
+  // 本回合每个已执行调用的死循环身份及其出现次数。
   const callRepeats = new Map<string, number>();
   const prunedToolCallIds = new Set<string>();
-  let lastImageFingerprint = "";
-  let lastImageStreak = 0;
 
   await emit(options, { type: "turn_started", ...(maxRounds === undefined ? {} : { maxRounds }) });
 
@@ -679,49 +673,39 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     toolCalls += batch.executed;
     messages.push(...batch.messages);
     if (!batch.budgetHit && batch.executed > 0) {
-      // Successful calls repeat by arguments and result; failures repeat by
-      // result even when arguments change. Counts persist across the turn, and
-      // a changed result is progress. Warn before stopping to allow a new approach.
-      // 成功调用按参数和结果判重；失败即使参数变化也按结果判重。计数贯穿整个回合，
-      // 结果变化即是进展。停止前先警告，让模型有机会改变做法。
+      // The only shape that counts as a dead loop: the same single tool call
+      // (tool name + canonical arguments) issued again and again. Results do not
+      // take part in the identity, so a poll whose answer keeps changing still
+      // counts; failed calls are identified by tool name + failure text.
+      // 唯一算死循环的形状：同一个工具调用（工具名 + 规范化参数）被反复发出。结果不参与
+      // 身份，所以返回值一直在变的轮询仍会计数；失败调用按 工具名 + 失败文本 计身份。
       let repeated = 0;
       let repeatedTool = "";
-      // Text-only results keep cumulative per-fingerprint counts so A/B polling
-      // loops are caught. Image-bearing observations use a consecutive streak so
-      // switching between views (returning to an unchanged screen) is not mistaken
-      // for being stuck; only 5 consecutive unchanged images stop the turn.
-      // 纯文本结果沿用按指纹累计次数（保住交替轮询保护）；带图像的观察使用“连续未变化”计数，
-      // 切换视图后画面重现不算卡死，只有连续 5 次画面都没变化才中止。
+      let repeatedFailure = false;
       for (const [index, call] of response.toolCalls.entries()) {
         const isFailure = batch.failures[index];
         if (isFailure === undefined) continue;
         const resultMsg = batch.messages[index];
-        const hasImage = resultMsg !== undefined && Array.isArray(resultMsg.content) && resultMsg.content.some((part) => part.type === "image_url");
-        const fingerprint = callFingerprint(call, resultMsg, isFailure);
-        let count: number;
-        if (hasImage && !isFailure) {
-          count = fingerprint === lastImageFingerprint ? lastImageStreak + 1 : 1;
-          lastImageFingerprint = fingerprint;
-          lastImageStreak = count;
-        } else {
-          count = (callRepeats.get(fingerprint) ?? 0) + 1;
-          callRepeats.set(fingerprint, count);
-          lastImageFingerprint = "";
-          lastImageStreak = 0;
-        }
+        const fingerprint = callIdentity(call, resultMsg, isFailure);
+        const count = (callRepeats.get(fingerprint) ?? 0) + 1;
+        callRepeats.set(fingerprint, count);
         if (count > repeated) {
           repeated = count;
           repeatedTool = call.name;
+          repeatedFailure = isFailure;
         }
       }
       if (repeated >= REPEAT_STOP_AT) {
         await emit(options, { type: "no_progress", tool: repeatedTool, repeats: repeated });
-        const noProgressError = `The agent called ${repeatedTool} ${repeated} times with the same result in this turn; `
-          + "the turn was stopped because it was making no progress.";
+        const noProgressError = repeatedFailure
+          ? `The agent called ${repeatedTool} ${repeated} times and got the same failure in this turn; `
+            + "the turn was stopped because it was making no progress."
+          : `The agent called ${repeatedTool} ${repeated} times with the same arguments in this turn; `
+            + "the turn was stopped because it was making no progress.";
         if (options.finalAnswerOnNoProgress === true && !isAborted(options.signal)) {
           const finalMessages: AgentMessage[] = [...messages, {
             role: "system",
-            content: "No progress: the same call kept returning the same result, so tools are no longer available. "
+            content: "No progress: the same tool call kept being repeated, so tools are no longer available. "
               + "Give your best final answer to the user's request right now using the information already gathered. "
               + "State what was completed, what failed, and what is still missing honestly instead of making a tool call.",
           }];
@@ -754,7 +738,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       if (repeated === REPEAT_WARN_AT) {
         messages.push({
           role: "system",
-          content: `No progress: ${repeatedTool} has returned the same result ${repeated} times in this turn. `
+          content: (repeatedFailure
+            ? `No progress: ${repeatedTool} was called ${repeated} times in this turn and got the same failure. `
+            : `No progress: ${repeatedTool} was called ${repeated} times in this turn with the same arguments. `)
             + "Repeating it cannot advance the work. Change the approach, use a different tool, "
             + "or answer with what you have now.",
         });
@@ -1113,38 +1099,22 @@ function cutToolResult(text: string, keep: number): string {
 }
 
 /**
- * Failures repeat by tool and result; successes also include canonical arguments.
- * This preserves distinct successful calls while catching reworded refusals.
- * 失败按工具和结果判重；成功还包括规范化参数。
- * 这既保留不同的成功调用，也能发现参数改写后的重复拒绝。
+ * The dead-loop identity of one executed call: tool name + canonical arguments.
+ * Result text and screenshot payloads are deliberately left out — a call that
+ * keeps being issued is the same call even when its answer changes. A failed
+ * call is identified by tool name + failure text instead (arguments ignored),
+ * so the same refusal repeated with tweaked arguments still counts.
+ * 一次已执行调用的死循环身份：工具名 + 规范化参数。结果文本与截图负载刻意不参与——同一个
+ * 调用反复发出时，答案变了也还是同一个调用。失败调用改为按 工具名 + 失败文本 计身份（不看
+ * 参数），因此换个参数仍得到同一拒绝的情况也计数。
  */
-function callFingerprint(call: AgentToolCall, result: AgentMessage | undefined, isFailure: boolean): string {
+function callIdentity(call: AgentToolCall, result: AgentMessage | undefined, isFailure: boolean): string {
+  if (!isFailure) return JSON.stringify(["call", call.name, canonicalArguments(call.arguments)]);
   const text = result === undefined ? "" : messageText(result);
   const failureText = result !== undefined && Array.isArray(result.content)
     ? result.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
     : text;
-  // Screenshots are observations too: two clicks on different tabs return the
-  // same text ("Clicked.") with different images. Hash image payloads so new
-  // visual states count as progress while truly unchanged screens do not.
-  // 截图同样是观察结果：点击不同标签页可能返回同样的文字却不同的截图。对图片负载做哈希，
-  // 让新画面算作进展，而画面真正未变时才判为重复。
-  const imageFingerprints: string[] = result !== undefined && Array.isArray(result.content)
-    ? result.content.filter((part) => part.type === "image_url").map((part) => imageDigest(part.image_url.url))
-    : [];
-  return isFailure
-    ? JSON.stringify(["failure", call.name, failureText])
-    : JSON.stringify(["success", call.name, canonicalArguments(call.arguments), text, imageFingerprints]);
-}
-
-/** Deterministic FNV-1a digest over a data URL; bounded cost, zero allocation. 对 data URL 计算确定性的 FNV-1a 摘要，开销小且不分配额外内存。 */
-function imageDigest(url: string): string {
-  const start = url.indexOf(",") + 1;
-  let hash = 0x811c9dc5;
-  for (let index = start; index < url.length; index += 1) {
-    hash ^= url.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `${url.length}:${(hash >>> 0).toString(16)}`;
+  return JSON.stringify(["failure", call.name, failureText]);
 }
 
 function isFailureText(text: string): boolean {

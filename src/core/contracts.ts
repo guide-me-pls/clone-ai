@@ -606,6 +606,13 @@ export interface ExecutionAssignment {
    */
   unrestrictedDomains?: Domain[];
   /**
+   * True when Auto allows an unscoped reversible write inside the task
+   * workspace. The worker adds only the workspace as a write root; `/` is not
+   * granted. 为 true 表示 Auto 允许任务工作区内的无 Scope 可逆写入，Worker 只加入
+   * 工作区写入根，不会获得 `/`。
+   */
+  workspaceWriteAllowed?: boolean;
+  /**
    * The owner or the model judge overrode a Kernel denial for this step. The
    * worker skips its protected-path, `.git` and `.rsi` checks; the override and
    * the approval that justifies it are in the journal.
@@ -760,6 +767,14 @@ export interface PolicyDecision {
   unrestrictedDomains?: Domain[];
   /** True when 全部放行 waived the external/irreversible risk gate. 为 true 表示「全部放行」豁免了外部/不可逆风险闸门。 */
   riskWaived?: boolean;
+  /**
+   * True when Auto allows a reversible local write that names no explicit
+   * target; the worker may write only inside the task workspace, never the
+   * whole filesystem. Protected locations still stop at the tool gate.
+   * 为 true 表示 Auto 允许没有显式目标的本地可逆写入；Worker 只能写任务工作区，
+   * 不能写整个文件系统。受保护位置仍在工具闸门处拒绝。
+   */
+  workspaceWriteAllowed?: boolean;
   /** Per-scope verdicts behind the outcome, for audit. 结论背后的逐 Scope 判定，供审计。 */
   scopeVerdicts?: Array<{ scope: Scope; outcome: "allowed" | "approval_required" | "denied"; reason: string }>;
 }

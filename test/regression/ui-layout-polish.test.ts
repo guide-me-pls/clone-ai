@@ -350,7 +350,6 @@ test("authority renders an overall risk summary and marks allow-all selectors", 
   const host = { innerHTML: "" };
   const state = {
     authority: { domains: { workspace: "allow_all", network: "act_auto" }, policies: [] },
-    authorityDecisions: [],
   };
   const renderAuthority = runInNewContext(
     `${app.slice(start, end)}; renderAuthority`,
@@ -359,7 +358,7 @@ test("authority renders an overall risk summary and marks allow-all selectors", 
       $: (id: string) => id === "authority-root" ? host : null,
       escape: (value: unknown) => String(value ?? ""),
       AUTHORITY_DOMAINS: [["workspace", "工作区", "读写本地文件"], ["network", "网络", "访问外部主机"]],
-      AUTHORITY_DEFAULT_LEVEL: "allow_all",
+      AUTHORITY_DEFAULT_LEVEL: "act_auto",
       AUTHORITY_ACCESS: [["read", "读取"], ["write", "写入"], ["exec", "执行"]],
       AUTHORITY_LEVEL_HINTS: { act_auto: "声明 Scope 后执行", allow_all: "不再确认" },
       authorityLevelLabel: (level: string) => level === "allow_all" ? "完全允许" : "Auto",
@@ -372,12 +371,15 @@ test("authority renders an overall risk summary and marks allow-all selectors", 
   assert.match(host.innerHTML, /1 个域为完全允许/);
   assert.match(host.innerHTML, /<select class="is-allow-all" data-authority-domain="workspace"/);
   assert.doesNotMatch(host.innerHTML, /<select class="is-allow-all" data-authority-domain="network"/);
+  assert.doesNotMatch(host.innerHTML, /authority-decisions|最近的权限判定/);
   state.authority.domains = { workspace: "act_auto", network: "act_auto" };
   renderAuthority();
   assert.match(host.innerHTML, /class="authority-summary"/);
   assert.doesNotMatch(host.innerHTML, /authority-summary is-warn/);
-  assert.match(host.innerHTML, /所有域均为 Auto：按 Scope 校验/);
+  assert.match(host.innerHTML, /所有域均为 Auto：除高危外自动执行/);
+  assert.match(host.innerHTML, /高危操作会先停下请求确认，确认后继续/);
   assert.doesNotMatch(host.innerHTML, /is-allow-all/);
+  assert.doesNotMatch(host.innerHTML, /authority-decisions|最近的权限判定/);
 });
 
 test("second visual pass keeps overlay, dark-theme, touch and empty-state contracts", async () => {

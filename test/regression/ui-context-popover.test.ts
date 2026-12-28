@@ -20,6 +20,8 @@ test("the shell ships the context trigger and popover inside the composer", asyn
   assert.match(form, /id="context-trigger-label"/);
   assert.match(form, /id="context-popover"[^>]*role="dialog"[^>]*aria-modal="false"[^>]*aria-labelledby="context-popover-title"[^>]*hidden/);
   assert.match(form, /id="context-popover-body"/);
+  assert.match(form, /id="context-popover-title"[^>]*data-i18n="context-popover-title"/);
+  assert.match(form, /id="context-popover-close"[^>]*data-i18n="context-popover-close"[^>]*data-i18n-attr="aria-label"/);
   assert.ok(form.indexOf('id="context-trigger"') < form.indexOf('id="context-popover"'), "trigger and popover must share the composer");
   // The Workbench drawer loses the redundant kicker so its header is one quiet line.
   // 工作台抽屉去掉多余的眉题，让头部只留一行安静的标题。
@@ -126,6 +128,7 @@ test("styles and bilingual strings cover the clarity pass and context popover", 
   for (const key of [
     "context-trigger-label",
     "context-popover-title",
+    "context-popover-close",
     "context-row-messages",
     "context-row-mcp-tools",
     "context-row-free",
@@ -135,6 +138,9 @@ test("styles and bilingual strings cover the clarity pass and context popover", 
     "context-empty",
     "workbench-group-workspace",
     "workbench-group-learned",
+    "workbench-files-loading",
+    "workbench-files-empty",
+    "workbench-files-error",
   ]) {
     const occurrences = locale.split(`"${key}":`).length - 1;
     assert.ok(occurrences >= 2, `locale key ${key} must exist in both zh-CN and en tables`);

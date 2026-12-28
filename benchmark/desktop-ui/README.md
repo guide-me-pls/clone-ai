@@ -33,7 +33,7 @@ pure negative control can still be run with `--case harness-negative-control`.
 expected contract, bucket, difficulty and provenance. It audits with zero
 warnings or errors; only the advisory below-smoke count info remains.
 
-## Current known result (Chrome 159, 2026-12-27)
+## Historical result (Chrome 159, 2026-12-27)
 
 The first run (`/private/tmp/desktop-ui-bench3.json`) reported **3/4 pass** and
 caught a real defect: `workbench-modal-focus-trap` failed
@@ -51,6 +51,21 @@ ran in 18.7 s and reported **4/4 pass**, exit 0, 0 console errors:
 - `harness-negative-control` — pass
 
 The guards still go red for the historical defect observations.
+
+## Current sidebar-contract result (Chrome 159, 2026-12-28)
+
+After `2026-12-26.desktop-ui.2` changed the Workbench case to require an
+interactive sidebar with only the covered workspace inert:
+
+`node --experimental-strip-types benchmark/desktop-ui/run.mjs --case workbench-modal-focus-trap --out /private/tmp/desktop-ui-sidebar.json`
+ran in 2.1 s and reported **1/1 pass**, exit 0, 0 console errors:
+`workspaceInertWhileOpen=true`, `sidebarInteractiveWhileOpen=true`, 24/24 Tab
+focus moves, 16/16 Shift+Tab moves, 0 focus escapes, and Escape restored focus
+to `#workbench-open`. A full four-case run
+(`node --experimental-strip-types benchmark/desktop-ui/run.mjs --out /private/tmp/desktop-ui-sidebar.json`)
+reported **3/4** with 0 console errors: the pre-existing
+`autonomy-inpage-confirm` case cannot find a visible `#autonomy-main-toggle`
+while the current worktree keeps the autonomy banner hidden.
 
 ## Report
 

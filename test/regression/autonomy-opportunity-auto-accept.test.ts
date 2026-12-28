@@ -10,14 +10,11 @@ import {
   saveAutonomyConfig,
   selectSafeOpportunityCard,
 } from "../../src/autonomy/autonomy-controller.ts";
-import { LiveUsageMeter } from "../../src/autonomy/live-meter.ts";
 import { startCompanionServer, type RunningCompanionServer } from "../../src/companion-server.ts";
 import { createJournalStore } from "../../src/core/sqlite-journal.ts";
 import type { OpportunityCard } from "../../src/opportunity/opportunity.ts";
 import { companionFetch } from "../helpers/companion-api.ts";
 import { pinEnv } from "../helpers/pinned-env.ts";
-
-const PRICING = { m: { inputPerToken: 0.000002, outputPerToken: 0.00001, cachedInputPerToken: 0.000002 } };
 
 function opportunity(overrides: Partial<OpportunityCard> = {}): OpportunityCard {
   return {
@@ -91,8 +88,6 @@ test("unattended tick auto-accepts at most one safe opportunity per tick, counts
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: true,
     autoAcceptOpportunities: true,
-    maxCostUsdPerWindow: 5,
-    maxRunsPerWindow: 50,
   });
   const safeA = opportunity({ id: "opp-safe-a" });
   const safeB = opportunity({ id: "opp-safe-b", title: "目标可能被搁置：整理本周笔记", source: "neglected_goal", whyNow: "该目标已活跃但近期没有任何推进。" });
@@ -110,7 +105,6 @@ test("unattended tick auto-accepts at most one safe opportunity per tick, counts
     dataDirectory: dir,
     apiBaseUrl: () => "http://127.0.0.1:9",
     apiToken: "secret-token",
-    pricingTable: PRICING,
     fetchImpl: stubFetch(cards, acceptCalls),
   });
   await controller.start({ runTimer: false });
@@ -121,109 +115,49 @@ test("unattended tick auto-accepts at most one safe opportunity per tick, counts
   assert.deepEqual(acceptCalls.map((call) => call.id), ["opp-safe-a"], "one accept per tick, safe card only");
   assert.equal(acceptCalls[0]?.authorization, "Bearer secret-token");
   assert.equal(first.stats.opportunitiesAuto, 1);
-  assert.equal(first.budget.usedRuns, 1);
   assert.ok(first.recentActions.some((action) => action.kind === "auto-accept-opportunity" && action.detail.includes("opp-safe-a")));
 
   const second = await controller.tick(nowMs);
   assert.deepEqual(acceptCalls.map((call) => call.id), ["opp-safe-a", "opp-safe-b"], "next tick moves to the next safe card");
   assert.equal(second.stats.opportunitiesAuto, 2);
-  assert.equal(second.budget.usedRuns, 2);
 
   const third = await controller.tick(nowMs);
   assert.equal(acceptCalls.length, 2, "already accepted cards are never accepted again");
   assert.equal(third.stats.opportunitiesAuto, 2);
-  assert.equal(third.budget.usedRuns, 2);
 
   const persisted = JSON.parse(await readFile(join(dir, "autonomy.json"), "utf8")) as {
     autoAcceptedOpportunityIds?: string[];
     autoApprovedRunIds?: string[];
-    actionsThisWindow?: number;
   };
   assert.deepEqual(persisted.autoAcceptedOpportunityIds, ["opp-safe-a", "opp-safe-b"]);
   assert.deepEqual(persisted.autoApprovedRunIds, ["run-auto-1", "run-auto-2"]);
-  assert.equal(persisted.actionsThisWindow, 2);
 });
 
-test("unattended tick does not accept opportunities when disabled, opted out, warning, or tripped", async (t) => {
+test("unattended tick does not accept opportunities when disabled or opted out", async (t) => {
   const cards = [opportunity()];
 
   for (const scenario of [
-    { name: "disabled", config: { enabled: false, autoAcceptOpportunities: true }, usageTokens: 0 },
-    { name: "opted-out", config: { enabled: true, autoAcceptOpportunities: false }, usageTokens: 0 },
-    { name: "warning", config: { enabled: true, autoAcceptOpportunities: true }, usageTokens: 105_000 },
-    { name: "tripped", config: { enabled: true, autoAcceptOpportunities: true }, usageTokens: 150_000 },
+    { name: "disabled", config: { enabled: false, autoAcceptOpportunities: true } },
+    { name: "opted-out", config: { enabled: true, autoAcceptOpportunities: false } },
   ] as const) {
     const dir = await tempDir(t, `clone-autonomy-opp-${scenario.name}-`);
     await saveAutonomyConfig(dir, {
       ...DEFAULT_AUTONOMY_CONFIG,
       ...scenario.config,
-      maxCostUsdPerWindow: 0.25,
-      maxRunsPerWindow: 100,
     });
     const acceptCalls: Array<{ id: string; authorization: string | null }> = [];
     const controller = new AutonomyController({
       dataDirectory: dir,
       apiBaseUrl: () => "http://127.0.0.1:9",
       apiToken: "secret-token",
-      pricingTable: PRICING,
       fetchImpl: stubFetch(cards, acceptCalls),
     });
     await controller.start({ runTimer: false });
     t.after(() => controller.stop());
-    const nowMs = Date.now();
-    if (scenario.usageTokens > 0) {
-      await new LiveUsageMeter(dir).recordWorkerCall({
-        callKey: `s:${scenario.name}`,
-        modelId: "m",
-        inputTokens: scenario.usageTokens,
-        outputTokens: 0,
-        atMs: nowMs,
-        windowMs: 24 * 3_600_000,
-        pricing: PRICING,
-      });
-    }
-    const status = await controller.tick(nowMs);
+    const status = await controller.tick(Date.now());
     assert.equal(acceptCalls.length, 0, `${scenario.name}: must not accept opportunities`);
     assert.equal(status.stats.opportunitiesAuto, 0, `${scenario.name}: counter unchanged`);
-    assert.equal(status.budget.usedRuns, 0, `${scenario.name}: action count unchanged`);
-    if (scenario.name === "warning") assert.equal(status.budget.warning, true);
-    if (scenario.name === "tripped") assert.equal(status.budget.tripped, true);
   }
-});
-
-test("below-warning budget still accepts a safe opportunity", async (t) => {
-  const dir = await tempDir(t, "clone-autonomy-opp-below-");
-  await saveAutonomyConfig(dir, {
-    ...DEFAULT_AUTONOMY_CONFIG,
-    enabled: true,
-    maxCostUsdPerWindow: 0.25,
-    maxRunsPerWindow: 100,
-  });
-  const acceptCalls: Array<{ id: string; authorization: string | null }> = [];
-  const controller = new AutonomyController({
-    dataDirectory: dir,
-    apiBaseUrl: () => "http://127.0.0.1:9",
-    apiToken: "secret-token",
-    pricingTable: PRICING,
-    fetchImpl: stubFetch([opportunity()], acceptCalls),
-  });
-  await controller.start({ runTimer: false });
-  t.after(() => controller.stop());
-  const nowMs = Date.now();
-  await new LiveUsageMeter(dir).recordWorkerCall({
-    callKey: "s:below",
-    modelId: "m",
-    inputTokens: 70_000,
-    outputTokens: 0,
-    atMs: nowMs,
-    windowMs: 24 * 3_600_000,
-    pricing: PRICING,
-  });
-  const status = await controller.tick(nowMs);
-  assert.ok(status.budget.usedTokens >= 70_000, `meter usage must be counted, got ${status.budget.usedTokens}`);
-  assert.equal(status.budget.warning, false);
-  assert.deepEqual(acceptCalls.map((call) => call.id), ["opp-commit-1-deadline-2026-12-27"]);
-  assert.equal(status.stats.opportunitiesAuto, 1);
 });
 
 test("autonomy controller accepts a real proposed opportunity through the companion API and resolves it", async (t) => {
@@ -242,8 +176,6 @@ test("autonomy controller accepts a real proposed opportunity through the compan
     ...DEFAULT_AUTONOMY_CONFIG,
     enabled: true,
     autoAcceptOpportunities: true,
-    maxCostUsdPerWindow: 5,
-    maxRunsPerWindow: 50,
   });
   let server: RunningCompanionServer | undefined;
   t.after(async () => {
@@ -255,7 +187,6 @@ test("autonomy controller accepts a real proposed opportunity through the compan
     dataDirectory,
     apiBaseUrl: () => server!.url,
     apiToken: server!.token,
-    pricingTable: PRICING,
   });
   await controller.start({ runTimer: false });
   t.after(() => controller.stop());

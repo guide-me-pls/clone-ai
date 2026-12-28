@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { cpus } from "node:os";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -296,6 +296,11 @@ test("writers waiting for the workspace lock do not consume capacity slots from 
 test("external work orders serialize even when their declared file scopes are disjoint", async (t) => {
   const { dataDirectory, workspacePath } = await tempHome(t);
   await pinWorkers(dataDirectory, 4);
+  await writeFile(join(dataDirectory, "policies.json"), JSON.stringify({
+    version: 1,
+    domains: { files: "allow_all", shell: "allow_all", network: "allow_all" },
+    policies: [],
+  }));
   const a = join(workspacePath, "a.txt");
   const b = join(workspacePath, "b.txt");
   let active = 0;

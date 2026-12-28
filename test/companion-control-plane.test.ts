@@ -130,6 +130,8 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   await writeFile(join(workspacePath, "notes.bin"), "\u0000\u0001binary");
   await writeFile(join(workspacePath, "huge.txt"), "a".repeat(1_000_001));
   await writeFile(join(workspacePath, "long.md"), "b".repeat(50_010));
+  await writeFile(join(workspacePath, ".gitignore"), "node_modules/\n.DS_Store\n");
+  await writeFile(join(workspacePath, "Dockerfile"), "FROM scratch\n");
   const docxFixture = (await readFile(join(process.cwd(), "test", "fixtures", "sample.docx.b64"), "utf8")).trim();
   await writeFile(join(workspacePath, "sample.docx"), Buffer.from(docxFixture, "base64"));
   const scannedFixture = (await readFile(join(process.cwd(), "test", "fixtures", "scanned.pdf.b64"), "utf8")).trim();
@@ -157,6 +159,19 @@ test("mention snapshots read bounded text from allowed roots and refuse escapes"
   const truncatedBody = await truncated.json() as { text: string; truncated: boolean };
   assert.equal(truncatedBody.truncated, true);
   assert.equal(truncatedBody.text.length, 50_000);
+
+  // The workbench viewer opens plain text files that are not attachment
+  // documents: dotfiles and extensionless files must not be refused.
+  // 工作台查看器打开的是普通文本文件而非附件文档：点文件与无扩展名文件不得被拒绝。
+  const dotfile = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=.gitignore`);
+  assert.equal(dotfile.status, 200);
+  const dotfileBody = await dotfile.json() as { text: string; truncated: boolean; mimeType: string };
+  assert.equal(dotfileBody.text, "node_modules/\n.DS_Store\n");
+  assert.equal(dotfileBody.truncated, false);
+  assert.equal(dotfileBody.mimeType, "text/plain");
+  const dockerfile = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=Dockerfile`);
+  assert.equal(dockerfile.status, 200);
+  assert.equal((await dockerfile.json() as { text: string }).text, "FROM scratch\n");
 
   const docx = await companionFetch(url, token, `/api/mentions/snapshot?root=${root}&path=sample.docx`);
   assert.equal(docx.status, 200);

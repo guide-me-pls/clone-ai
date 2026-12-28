@@ -858,6 +858,14 @@ export async function startCompanionServer(options: CompanionServerOptions = {})
         });
       });
     }
+    if (!shutdown.signal.aborted) {
+      await memoryGovernance.autoPromoteUsefulCandidates().catch((error: unknown) => {
+        if (shutdown.signal.aborted) return;
+        logJson("error", "Memory auto-promotion failed; useful candidates remain pending", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
   };
   let maintenanceInFlight: Promise<void> | undefined;
   let restatedCandidatesRetired = false;
@@ -1889,28 +1897,26 @@ async function handleRequest(
         });
         return;
       }
-      const text = await readFile(target, "utf8");
-      const truncated = text.length > MAX_DOCUMENT_CHARACTERS;
-      const parsed = parseAttachments([{
-        kind: "document",
-        name,
-        text: truncated ? text.slice(0, MAX_DOCUMENT_CHARACTERS) : text,
-      }]);
-      if (!parsed.ok) {
-        refuse(415, parsed.error);
-        return;
-      }
-      const document = parsed.documents[0];
-      if (document === undefined) {
+      // The workbench viewer reads ordinary text files, not just attachment
+      // documents: dotfiles such as `.gitignore` and extensionless files like
+      // `Dockerfile` must open too. A NUL byte in the first block is the
+      // binary signal; everything else is shown as UTF-8 text.
+      // 工作台查看器读取普通文本文件，而不只是附件文档：`.gitignore` 这类点文件与
+      // `Dockerfile` 这类无扩展名文件也必须能打开。前 8KB 中的 NUL 字节是二进制信号，
+      // 其余一律按 UTF-8 文本展示。
+      const buffer = await readFile(target);
+      if (buffer.subarray(0, 8192).includes(0)) {
         refuse(415, "The file is not a supported text document.");
         return;
       }
+      const text = buffer.toString("utf8");
+      const truncated = text.length > MAX_DOCUMENT_CHARACTERS;
       sendJson(response, 200, {
         path: relativePath,
-        name: document.name,
-        mimeType: document.mimeType,
-        text: document.text,
-        bytes: Buffer.byteLength(document.text, "utf8"),
+        name,
+        mimeType: "text/plain",
+        text: truncated ? text.slice(0, MAX_DOCUMENT_CHARACTERS) : text,
+        bytes: Buffer.byteLength(text, "utf8"),
         truncated,
         extracted: false,
       });
@@ -2554,7 +2560,8 @@ async function handleRequest(
 
   if (request.method === "POST" && url.pathname === "/api/model-accounts/import") {
     const body = await readJsonBody(request);
-    const result = await importModelAccount(body.platform, { home: context.homeDirectory, env: process.env });
+    const kind = body.kind === "subscription" ? "subscription" : "api";
+    const result = await importModelAccount(body.platform, { home: context.homeDirectory, env: process.env, kind });
     if (!result.ok || result.profile === undefined) {
       sendJson(response, result.status ?? 409, {
         error: result.error ?? "导入失败。",

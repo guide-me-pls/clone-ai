@@ -801,7 +801,10 @@ test("a repeated call is warned at three, and a later answer completes", async (
   assert.equal(warned, true, "the model gets one round to change approach or answer");
 });
 
-test("the same call with a changing result is progress, not a loop", async () => {
+test("the same call with a changing result is still the same call being repeated", async () => {
+  // The identity is tool name + arguments; a poll whose answer keeps changing
+  // is still one tool call being issued over and over.
+  // 身份是 工具名 + 参数；返回值一直在变的轮询仍然是同一个调用在反复发出。
   let polls = 0;
   const responses: Scripted[] = Array.from({ length: 6 }, (_, index) => ({
     content: "checking",
@@ -813,9 +816,10 @@ test("the same call with a changing result is progress, not a loop", async () =>
     tools: [tool("poll", async () => ({ content: `Run run-1: step ${++polls}` }), true)],
     messages: [userMessage("wait for it")],
   });
-  assert.equal(result.terminalReason, "completed");
-  assert.equal(result.toolCalls, 6);
-  assert.equal(polls, 6);
+  assert.equal(result.terminalReason, "no_progress");
+  assert.equal(result.toolCalls, 5);
+  assert.equal(polls, 5);
+  assert.match(result.error ?? "", /poll 5 times with the same arguments/);
 });
 
 test("a changed argument is a different call identity; four repeats still complete", async () => {
@@ -1623,10 +1627,10 @@ test("without a round limit the model decides when to stop after more than forty
   assert.equal(result.reply, "All checks complete.");
 });
 
-test("alternating two visual tabs with changing screens does not trip the no-progress guard", async () => {
-  // Two tabs A and B: alternating A -> B -> A -> B gives 2 occurrences of each
-  // (not 5 of any one), so with image-aware fingerprints the turn is not stopped.
-  // 交替切换两个视觉 Tab 时，每种画面各出现 2~3 次（而非同一结果累计 5 次），不会触发死循环中止。
+test("alternating two visual tabs with changing screens completes without a no-progress stop", async () => {
+  // Two tabs A and B: alternating click arguments never reach five occurrences,
+  // so the turn completes; the identity is the call arguments, not the screen.
+  // 交替切换两个视觉 Tab 时，两组点击参数各自都不到 5 次，回合完成；身份是调用参数，不是画面。
   const header = Buffer.alloc(2048, 66).toString("base64");
   let turn = 0;
   const frames = ["A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule", "A-key-4738", "B-rule"];
@@ -1648,7 +1652,7 @@ test("alternating two visual tabs with changing screens does not trip the no-pro
   };
   const result = await runAgentLoop({ model, tools: [visualTool], messages: [userMessage("switch views")] });
   assert.equal(result.terminalReason, "completed");
-  const found = result.messages.filter((message) => message.role === "system" && String(message.content).includes("No progress")); assert.equal(found.length, 0, "FOUND: " + JSON.stringify(found));
+  assert.match(result.reply, /Typed 14099/);
 });
 
 test("repeating the exact same screenshot and text still triggers no-progress", async () => {

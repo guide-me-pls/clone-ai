@@ -23,7 +23,8 @@ import { runTool as runAgentTool } from "../mcp/agent-tools-server.ts";
 import { FallbackAgentModel, resolveWorkerEndpoints } from "./model-routing.ts";
 import { NativeAgentWorker, type NativeToolSpec } from "./native-agent-worker.ts";
 import { OpenAiCompatibleClient } from "./openai-compatible-client.ts";
-import { ambientWorkerEffortResolver } from "../autonomy/worker-budget-guard.ts";
+import { createSubscriptionModel } from "./subscription-model.ts";
+import { ambientWorkerEffortResolver } from "../autonomy/worker-effort.ts";
 import { enabledServers, loadMcpConfigSync, McpClient, mcpToolSpecs, MCP_CONFIG_FILE } from "./mcp-client.ts";
 import { viewImageTool } from "./view-image-tool.ts";
 
@@ -887,15 +888,29 @@ function createWorker(
   const candidates = endpoints.map((endpoint) => ({
     profileId: endpoint.profileId,
     model: endpoint.model,
-    createModel: () => new OpenAiCompatibleClient({
-      baseUrl: endpoint.baseUrl,
-      model: endpoint.model,
-      ...(endpoint.apiKey === undefined ? {} : { apiKey: endpoint.apiKey }),
-      effortResolver: options.effortResolver ?? ambientWorkerEffortResolver,
-      ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
-      ...(effort === undefined ? {} : { reasoningEffort: effort }),
-      timeoutMs: endpoint.timeoutMs ?? Number(environment.CLONE_AI_NATIVE_TIMEOUT_MS ?? 120_000),
-    }),
+    createModel: () => {
+      const timeoutMs = endpoint.timeoutMs ?? Number(environment.CLONE_AI_NATIVE_TIMEOUT_MS ?? 120_000);
+      if (endpoint.oauth !== undefined) {
+        const resolvedEffort = (options.effortResolver ?? ambientWorkerEffortResolver)() ?? effort;
+        return createSubscriptionModel(endpoint.oauth, {
+          model: endpoint.model,
+          baseUrl: endpoint.baseUrl,
+          ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+          ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
+          timeoutMs,
+          env: environment,
+        });
+      }
+      return new OpenAiCompatibleClient({
+        baseUrl: endpoint.baseUrl,
+        model: endpoint.model,
+        ...(endpoint.apiKey === undefined ? {} : { apiKey: endpoint.apiKey }),
+        effortResolver: options.effortResolver ?? ambientWorkerEffortResolver,
+        ...(config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens }),
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+        timeoutMs,
+      });
+    },
   }));
   return new NativeAgentWorker({
     id: options.id ?? "native",

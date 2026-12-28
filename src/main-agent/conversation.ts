@@ -18,6 +18,15 @@
 export const MAIN_AGENT_DEFAULT_CONVERSATION_ID = "main-agent-conversation";
 
 /**
+ * How many completed turns the model's history carries by default. The desktop
+ * log shows this number beside the context assembly, and manual compaction
+ * must stay inside the same window so it can never add tokens to a request.
+ * 模型历史默认携带多少个已完成回合。桌面日志在上下文组装旁显示这个数字，手动压缩也必须
+ * 留在同一窗口内，才能保证不会给请求增加 token。
+ */
+export const MAIN_AGENT_HISTORY_TURNS = 24;
+
+/**
  * Conversation ids become lock-file names and ledger values, so they are
  * restricted to characters that need no quoting on disk or in a URL. They also
  * carry a namespace prefix: a bare run UUID must never become a conversation,

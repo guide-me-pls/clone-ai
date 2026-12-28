@@ -43,6 +43,8 @@ import { readJsonFile } from "../config/json-file.ts";
 import type { NativeToolRisk, NativeToolSpec } from "./native-agent-worker.ts";
 
 export const MCP_CONFIG_FILE = "mcp.json";
+export const COMPUTER_USE_SERVER_ID = "computer-use";
+export const COMPUTER_USE_ISOLATION = "isolated";
 
 export interface McpToolDeclaration {
   name: string;
@@ -78,6 +80,8 @@ export interface McpServerConfig {
   timeoutMs?: number;
   /** Explicitly allow the Main Agent to call this server's declared write/network tools directly. 显式允许主 Agent 直接调用该服务器声明的写/网络工具。 */
   directMainAgent?: boolean;
+  /** Required on `computer-use`: only an explicitly isolated browser or remote-desktop backend is admitted. `computer-use` 必须声明的隔离工作区类型；只允许隔离浏览器或远程桌面后端。 */
+  isolation?: typeof COMPUTER_USE_ISOLATION;
   tools?: McpToolDeclaration[];
 }
 
@@ -183,6 +187,7 @@ export function parseMcpConfig(raw: unknown, where = MCP_CONFIG_FILE): McpConfig
       ...(typeof record.cwd === "string" && record.cwd.trim().length > 0 ? { cwd: record.cwd.trim() } : {}),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(record.directMainAgent === true ? { directMainAgent: true } : {}),
+      ...(record.isolation === COMPUTER_USE_ISOLATION ? { isolation: COMPUTER_USE_ISOLATION } : {}),
       tools: parseToolDeclarations(record.tools, `${where}: server ${id}`, errors),
     };
     if (server.enabled && transport === "stdio" && server.command === undefined) {
@@ -192,6 +197,10 @@ export function parseMcpConfig(raw: unknown, where = MCP_CONFIG_FILE): McpConfig
     if (server.enabled && transport === "http" && server.url === undefined) {
       errors.push(`${where}: server ${id} is enabled but has no "url".`);
       continue;
+    }
+    if (server.enabled && id === COMPUTER_USE_SERVER_ID && server.isolation !== COMPUTER_USE_ISOLATION) {
+      server.enabled = false;
+      errors.push(`${where}: server "${COMPUTER_USE_SERVER_ID}" is disabled because it does not declare "isolation": "${COMPUTER_USE_ISOLATION}". Reinstall it with the isolated browser backend or a dedicated remote macOS guest; shared-host desktop control is not admitted.`);
     }
     if (servers.some((existing) => existing.id === id)) {
       // Two servers with one id would both register tools under one prefix and

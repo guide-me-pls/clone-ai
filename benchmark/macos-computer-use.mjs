@@ -10,7 +10,7 @@ assert.ok(helper, "Usage: node benchmark/macos-computer-use.mjs <helper> [--calc
 assert.ok(flags.length <= 1 && flags.every((flag) => ["--calculator", "--expect-denied", "--expect-closed", "--expect-background"].includes(flag)));
 const id = "computer-use";
 const bundleId = "com.apple.calculator";
-const client = new McpClient({ servers: [{ id, enabled: true, command: resolve(helper), args: [bundleId] }] });
+const client = new McpClient({ servers: [{ id, enabled: true, command: resolve(helper), args: [bundleId, "--isolated-guest"] }] });
 const started = performance.now();
 
 async function call(name, args = {}) {

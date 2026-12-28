@@ -48,12 +48,7 @@ import {
 } from "../agent/loop.ts";
 import { systemPrompt, workerBriefOf } from "./native-worker-prompt.ts";
 import { loadWorkerWorkspaceContext } from "./workspace-context.ts";
-import {
-  AutonomyBudgetExceededError,
-  assertAutonomyBudgetAllowed,
-  wrapWorkerModelWithAutonomyGuard,
-  workerEffortStorage,
-} from "../autonomy/worker-budget-guard.ts";
+import { workerEffortStorage } from "../autonomy/worker-effort.ts";
 import { loadAutonomyConfig } from "../autonomy/autonomy-controller.ts";
 
 export type NativeToolRisk = "read" | "write" | "network" | "external";
@@ -133,11 +128,6 @@ export interface NativeAgentWorkerConfig {
 }
 
 const DEFAULT_NATIVE_WORK = ["research", "filesystem_read", "filesystem_write"] as const;
-
-// A source-write Worker must stop reading and start writing after this many
-// pre-write read calls; otherwise an uncapped task explores forever.
-// 源码写入 Worker 在写入前读取这么多次后必须停止读取并开始写入；否则无轮次上限的任务会无限探索。
-const PRE_WRITE_READ_BUDGET = 24;
 
 export type ToolDecision = { allowed: true } | { allowed: false; reason: string };
 
@@ -317,6 +307,9 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // be widened by the step's allow-all files grant or an owned workspace.
     // 工作单级文件 Scope 收窄该 Worker 的写入根，不能被步骤的全部放行或可写工作区放宽。
     const orderFileWrites = input.workOrder?.scopes?.some((scope) => scope.domain === "files" && scope.access !== "read") === true;
+    const declaredFileWrites = (input.workOrder?.scopes ?? input.step.scopes ?? [])
+      .some((scope) => scope.domain === "files" && scope.access !== "read");
+    const allowWorkspaceWrite = !declaredFileWrites && input.workspaceWriteAllowed === true;
     const unrestrictedDomains = orderFileWrites && input.unrestrictedDomains !== undefined
       ? input.unrestrictedDomains.filter((domain) => domain !== "files")
       : input.unrestrictedDomains;
@@ -328,7 +321,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
       // worktree); the live owner tree never carries this flag.
       // 隔离副本是 Kernel 的沙箱，不是所有者的树，因此它是唯一无需计划 Scope 即可写的工作区。
       // 组装自身的工作区是沙箱时（修复 worktree）同理；所有者的活树绝不带此标记。
-      ...(orderFileWrites || sourceRoot !== undefined || (input.workspaceIsolation === undefined && input.workspaceWritable !== true) ? {} : { includeWorkspace: true }),
+      ...(orderFileWrites || sourceRoot !== undefined || (input.workspaceIsolation === undefined && input.workspaceWritable !== true && !allowWorkspaceWrite) ? {} : { includeWorkspace: true }),
       // 全部放行 grants the whole files domain, so a live execution that
       // declared no `files` write scope still receives `/` as a write root.
       // Only an isolated/repair execution must stay inside the sandbox the
@@ -384,11 +377,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
     // 之后的任何写入都会清除它。
     let verifiedGreenOnce = false;
     let greenStopPrompts = 0;
-    // Counts executed read calls made before the first write, and refused read
-    // attempts, so each refusal text stays unique and no_progress never fires.
-    // 统计首次写入前已执行的读取调用与被拒绝的读取尝试，使每次拒绝文本都唯一，从而不触发 no_progress。
-    let preWriteReadCalls = 0;
-    let preWriteBlockedAttempts = 0;
     const editExcerpts: string[] = [];
     const checkCalls = checks?.names.map((name) => `run_check({"name": ${JSON.stringify(name)}})`).join(", ");
     if (checks !== undefined) {
@@ -705,7 +693,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
           && roundLimit >= 10
           && offered.some((tool) => tool.risk === "write");
         const autonomyHome = this.#config.dataDirectory;
-        const isUnattended = (input as unknown as { autonomyUnattended?: boolean }).autonomyUnattended === true;
         let consecutiveReproFailures = 0;
         let reproRedSinceMs = 0;
         let lastNonTestSourceEditMs = Date.now();
@@ -716,14 +703,7 @@ export class NativeAgentWorker implements RuntimeAdapter {
         let effortEscalatedDisabled = false;
 
         const result = await workerEffortStorage.run({ currentEffort: () => (effortEscalated ? "high" : undefined) }, () => runAgentLoop({
-          model: autonomyHome !== undefined
-            ? wrapWorkerModelWithAutonomyGuard({
-                baseModel: this.#config.createClient(),
-                dataDirectory: autonomyHome,
-                sessionId,
-                isUnattended,
-              })
-            : this.#config.createClient(),
+          model: this.#config.createClient(),
           tools: (() => {
             return offered.map((tool) => {
             let spec = agentTool(tool, workspace, produced, missingInputs, namedInputs, history, sourceRoot === undefined ? undefined : (input, outcome) => {
@@ -735,40 +715,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
                 if (editExcerpts.length > 4) editExcerpts.shift();
               }
             });
-            if (sourceRoot !== undefined && tool.risk === "read" && offered.some((item) => item.risk === "write")) {
-              const readRun = spec.run;
-              spec = {
-                ...spec,
-                run: async (args, ctx) => {
-                  const outcome = await readRun(args, ctx);
-                  if (sourceWriteOccurred || outcome.isError) return outcome;
-                  preWriteReadCalls += 1;
-                  // An identical repeated successful read forges the same result
-                  // fingerprint, and the loop stops the turn as no_progress after
-                  // five of them. Tagging each pre-write observation keeps the
-                  // result distinct so only the hard budget can stop reading.
-                  // 重复的成功读取会产生相同的结果指纹，循环在第五次时以 no_progress 中止回合。
-                  // 给每次写入前的观察加上标记可保持结果互不相同，只有硬性额度才停止读取。
-                  const observed = {
-                    ...outcome,
-                    content: `${outcome.content}\n\n[observation ${preWriteReadCalls}/${PRE_WRITE_READ_BUDGET} before the first write]`,
-                  };
-                  if (roundLimit === undefined && (preWriteReadCalls === 8 || preWriteReadCalls === 16)) {
-                    return {
-                      ...observed,
-                      content: `${observed.content}\n\n[Progress checkpoint] ${preWriteReadCalls} read calls made and no file written yet. Stop broad exploration now: make your smallest complete edit with edit_file or create your reproduction test with write_file.`,
-                    };
-                  }
-                  if (preWriteReadCalls === PRE_WRITE_READ_BUDGET - 4) {
-                    return {
-                      ...observed,
-                      content: `${observed.content}\n\n[Read budget warning] ${preWriteReadCalls} read calls made with no file written. After ${PRE_WRITE_READ_BUDGET} read calls further reading is blocked until you write a file. Create your reproduction test with write_file or edit the source code with edit_file now.`,
-                    };
-                  }
-                  return observed;
-                },
-              };
-            }
             const testsTool = tool.name === "write_file" || tool.name === "edit_file"
               ? offered.find((candidate) => candidate.name === "run_tests")
               : undefined;
@@ -907,14 +853,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
             if (tool === undefined) {
               return deny(`No tool named ${request.call.name} is available to this step.`);
             }
-            // Once the pre-write read budget is spent, reading is refused until a
-            // write succeeds; write tools and the verification helpers stay open.
-            // 写入前的读取额度用尽后，读取被拒绝直到写入成功；写入工具与验证辅助仍可用。
-            if (sourceRoot !== undefined && !sourceWriteOccurred && preWriteReadCalls >= PRE_WRITE_READ_BUDGET
-              && tool.risk === "read" && tool.name !== "run_check" && tool.name !== "verify_reproduction") {
-              preWriteBlockedAttempts += 1;
-              return deny(`Exploration budget reached (blocked read attempt #${preWriteBlockedAttempts}, ${preWriteReadCalls} reads made with no file written). Create your reproduction test file with write_file or edit the source with edit_file now; reading unlocks again after your first write.`);
-            }
             // A tool that names a path but produced no readable value must be
             // refused: `pathOf` returning undefined used to skip the containment
             // check entirely, so an object-valued path argument bypassed the gate.
@@ -1043,23 +981,21 @@ export class NativeAgentWorker implements RuntimeAdapter {
           onEvent: (event) => {
             if (event.type === "model_call_started") {
               push({ type: "model_call" });
-              // Budget-gated adaptive escalation: only upgrade effort when unattended & budget allows.
-              // 预算门控的自适应升级：仅在无人值守开启且预算充足时，才把后续模型请求升到 high。
+              // Adaptive escalation: when stuck and unattended autonomy allows it, upgrade
+              // later model requests to high effort. There is no budget gate.
+              // 自适应升级：卡壳且无人值守自治允许时，把后续模型请求升到 high 强度。不再有预算门槛。
               if (!effortEscalated && !effortEscalatedDisabled && autonomyHome !== undefined) {
                 const triggerStuck = reproRedSinceMs > 0 && nonTestEditCount === 0 && Date.now() - reproRedSinceMs >= 90_000;
                 const triggerRepeatedFail = consecutiveReproFailures >= 2;
                 if (triggerStuck || triggerRepeatedFail) {
                   const home = autonomyHome;
-                  void loadAutonomyConfig(home).then(async (cfg) => {
+                  void loadAutonomyConfig(home).then((cfg) => {
                     if (!cfg.enabled || !cfg.adaptiveEscalation || effortEscalated) {
                       effortEscalatedDisabled = !cfg.enabled || !cfg.adaptiveEscalation;
                       return;
                     }
-                    const { LiveUsageMeter } = await import("../autonomy/live-meter.ts");
-                    const snap = await new LiveUsageMeter(home).snapshot(Date.now(), cfg.windowHours * 3600_000, {});
-                    if (snap.workerCostUsd / cfg.maxCostUsdPerWindow >= 0.8) return;
                     effortEscalated = true;
-                    push({ type: "progress", message: "Adaptive escalation: worker reasoning effort upgraded to high under budget guard." });
+                    push({ type: "progress", message: "Adaptive escalation: worker reasoning effort upgraded to high." });
                   }).catch(() => { effortEscalatedDisabled = true; });
                 }
               }
@@ -1117,16 +1053,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: budgetSignature(message), detail: message }, usage });
           return;
         }
-        if (result.terminalReason === "model_error" && result.error?.startsWith("Autonomy budget exceeded:")) {
-          const message = result.error;
-          push({ type: "progress", message: redactMemoryPii(message).text });
-          push({
-            type: "failed",
-            message: redactMemoryPii(message).text,
-            report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "autonomy-budget-exceeded", detail: message },
-          });
-          return;
-        }
         if (result.terminalReason === "model_error" && !(verifiedDelivery && answerMissing)) {
           const message = result.error ?? "The native worker's model call failed.";
           push({ type: "failed", message, report: { providerId: this.providerId, agentId: this.id, category: "unknown", signature: "native-worker-error", detail: message }, usage });
@@ -1175,15 +1101,6 @@ export class NativeAgentWorker implements RuntimeAdapter {
         push({ type: "completed", summary: reply.length > 0 ? reply : "The native worker finished without a final message.", usage });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
-        if (error instanceof AutonomyBudgetExceededError || message.startsWith("Autonomy budget exceeded:")) {
-          push({ type: "progress", message: redactMemoryPii(message).text });
-          push({
-            type: "failed",
-            message: redactMemoryPii(message).text,
-            report: { providerId: this.providerId, agentId: this.id, category: "budget_exceeded", signature: "autonomy-budget-exceeded", detail: message },
-          });
-          return;
-        }
         const timedOut = controller.signal.aborted;
         push({
           type: "failed",

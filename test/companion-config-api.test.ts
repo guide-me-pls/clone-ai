@@ -589,7 +589,7 @@ test("memory candidates can be listed and promoted through the API", async (t) =
     runId: "run-1",
     payload: {
       id: "c-1", runId: "run-1", sourceEvidenceIds: ["ev-1"],
-      summary: "用户偏好：发布前必须完成风险评审", confidence: "high", status: "proposed",
+      summary: "用户偏好：发布前必须完成风险评审", confidence: "medium", status: "proposed",
       createdAt: new Date().toISOString(), type: "preference", sensitivity: "private",
     },
   });
@@ -616,6 +616,66 @@ test("memory candidates can be listed and promoted through the API", async (t) =
 
   const after = await (await companionFetch(url, token, "/api/memory/candidates")).json() as { candidates: unknown[] };
   assert.equal(after.candidates.length, 0);
+});
+
+test("starting the server auto-promotes a high-confidence useful memory candidate", async (t) => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "clone-api-memory-auto-"));
+  const workspacePath = await mkdtemp(join(tmpdir(), "clone-api-memory-auto-ws-"));
+  let server: RunningCompanionServer | undefined;
+  t.after(async () => {
+    await server?.close();
+    await rm(dataDirectory, { recursive: true, force: true });
+    await rm(workspacePath, { recursive: true, force: true });
+  });
+  const journal = createJournalStore(dataDirectory);
+  await journal.append({
+    type: "evidence.recorded",
+    runId: "run-auto",
+    payload: {
+      id: "ev-auto", runId: "run-auto", stepId: "s1", producedBy: "worker", kind: "observation",
+      summary: "所有者说：所有汇报默认使用中文。", createdAt: new Date().toISOString(),
+    },
+  });
+  await journal.append({
+    type: "memory.candidate.proposed",
+    runId: "run-auto",
+    payload: {
+      id: "c-auto", runId: "run-auto", sourceEvidenceIds: ["ev-auto"],
+      summary: "所有汇报默认使用中文", confidence: "high", status: "proposed",
+      createdAt: new Date().toISOString(), type: "preference", sensitivity: "private",
+    },
+  });
+  (journal as { close?: () => void }).close?.();
+
+  server = await startCompanionServer({ port: 0, dataDirectory, workspacePath });
+  const deadline = Date.now() + 5_000;
+  let promotedBy: string | undefined;
+  let decisionReason: string | undefined;
+  while (true) {
+    const probe = createJournalStore(dataDirectory);
+    try {
+      const event = (await probe.list()).find((item) => item.type === "memory.candidate.promoted"
+        && (item.payload as { candidateId?: string }).candidateId === "c-auto");
+      if (event !== undefined) {
+        promotedBy = (event.payload as { decidedBy?: string }).decidedBy;
+        decisionReason = (event.payload as { reason?: string }).reason;
+        break;
+      }
+    } finally {
+      (probe as { close?: () => void }).close?.();
+    }
+    assert.ok(Date.now() < deadline, "the useful candidate was not auto-promoted");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(promotedBy, "auto");
+  assert.equal(decisionReason, "high_confidence");
+
+  const listed = await (await companionFetch(server.url, server.token, "/api/memory/candidates")).json() as { candidates: unknown[] };
+  assert.equal(listed.candidates.length, 0);
+  const governed = await (await companionFetch(server.url, server.token, "/api/memory/governed")).json() as {
+    memories: Array<{ summary: string }>;
+  };
+  assert.equal(governed.memories.some((memory) => memory.summary === "所有汇报默认使用中文"), true);
 });
 
 test("starting the server retires legacy objective-restatement candidates once", async (t) => {

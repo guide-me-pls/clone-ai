@@ -26,8 +26,10 @@
  *      covering policies)                              → allowed / approval / denied
  *      — a restriction is never defeated by a broader
  *        policy with a higher ceiling
- * `allow_all` is the default for files/shell/network: the whole domain is the
- * grant, and the worker receives `/` with the protected-path guard.
+ * `act_auto` is the default for files/shell/network: scoped local work runs
+ * automatically while external/irreversible work asks the owner. `allow_all` is
+ * an explicit opt-in: the whole domain is the grant, and the worker receives `/`
+ * with the protected-path guard.
  * An owner approval lifts 4 and the scoped reversible files write at 3;
  * never a protected location, an unenforced domain, or a `.git`/`.rsi` write.
  *
@@ -38,8 +40,9 @@
  * 记录一条策略审批，因此不变量仍成立；无 Scope 的可逆写入只有在 files 为 `allow_all` 且没有
  * 收紧策略时才 allowed；没有覆盖策略的 Scope 在 `act_auto` 或 `allow_all` 域下 allowed；
  * 有覆盖策略的 Scope 取 min(域档位, 覆盖策略中的最低上限) → allowed / 审批 / denied——
- * 更宽、上限更高的策略不会推翻一条显式限制。`allow_all` 是 files/shell/network 的默认值：
- * 整个域就是授权，Worker 拿到 `/`，但受保护路径守卫仍在。所有者审批能解除第 4 条与第 3 条
+ * 更宽、上限更高的策略不会推翻一条显式限制。`act_auto` 是 files/shell/network 的默认值：
+ * 带 Scope 的本地工作自动执行，外部/不可逆工作询问所有者；`allow_all` 是显式可选项，整个域
+ * 就是授权，Worker 拿到 `/`，但受保护路径守卫仍在。所有者审批能解除第 4 条与第 3 条
  * 中的带 Scope 可逆 files 写入，解除不了禁区、未实现强制的域、`.git`/`.rsi` 写入。
  */
 import type { PolicyDecision, PolicyEngine } from "../core/contracts.ts";
@@ -115,6 +118,10 @@ export class AuthorityPolicyEngine implements PolicyEngine {
     const config = this.#config();
     const now = this.#now();
     const unrestrictedDomains = unrestrictedDomainsFor(config, now);
+    const filesWritePolicies = config.policies.filter((policy) => policyIsActive(policy, now)
+      && policy.scopes.some((scope) => scope.domain === "files" && scope.access !== "read"));
+    const workspaceWriteAllowed = autonomyFor(config, "files") === "act_auto"
+      && !filesWritePolicies.some((policy) => autonomyRank(policy.maxAutonomy) < autonomyRank("act_auto"));
     const base = this.#base.evaluate({ ...input, approved: false });
     // A step that writes files in place must name where, unless the owner has
     // set 全部放行 on files with no narrowing policy: then the whole domain is
@@ -125,9 +132,19 @@ export class AuthorityPolicyEngine implements PolicyEngine {
       && !scopes.some((scope) => scope.access !== "read")
       && !this.#writableSandbox) {
       if (!unrestrictedDomains.includes("files")) {
+        if (workspaceWriteAllowed) {
+          return {
+            outcome: "allowed",
+            reason: "The files domain is act_auto, so a reversible write that names no target may use the task workspace; protected locations and .git/.rsi writes still stop.",
+            ...(unrestrictedDomains.length === 0 ? {} : { unrestrictedDomains }),
+            riskWaived: false,
+            workspaceWriteAllowed: true,
+            scopeVerdicts: [],
+          };
+        }
         return {
           outcome: "denied",
-          reason: "The step can write but names no write scope; name the exact target, or set the files domain to 全部放行 with no narrowing write policy.",
+          reason: "The step can write but names no write scope; name the exact target, set files to Auto to allow workspace writes, or set files to 全部放行 with no narrowing write policy.",
         };
       }
       return {

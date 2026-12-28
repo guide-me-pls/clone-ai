@@ -883,7 +883,7 @@ export function createKernelToolsExtension(host: KernelToolHost, options: Kernel
       + "A read_only subagent may only require observation or tool_result evidence; artifact and receipt contracts need a write-capable or external step. "
       + "Every step that writes declares a files write scope for each target: "
       + "[{domain: files|shell|network, resource, access: read|write|exec}] (files: absolute path; network: host). "
-      + "Name each target: at a narrower files autonomy an unscoped write is denied; at 全部放行 it is allowed, and the exact scope is what the audit shows. "
+      + "Name each target: at the default Auto an unscoped reversible write is limited to the task workspace and at narrower levels it is denied; only an explicit 全部放行 allows an unscoped write anywhere, and the exact scope is what the audit shows. "
       + "For edits to a discovered git project, first call create_workspace and set the edit step's sourceWorkspace to its workspacePath, with a files write scope on that worktree. "
       + "Reads need no scope: a worker may read any readable location on this computer except protected locations. "
       + "Every proposal states what the owner asked for: name the step that produces it as deliverableStepId, "

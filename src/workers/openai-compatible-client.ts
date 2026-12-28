@@ -31,6 +31,8 @@ export interface OpenAiCompatibleClientOptions {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  /** Resolve a fresh credential per call (for OAuth-backed OpenAI-compatible endpoints). 每次调用解析新凭据（用于 OAuth 支撑的 OpenAI 兼容端点）。 */
+  resolveApiKey?: () => Promise<string | undefined>;
   /** One completion's output cap; the shared loop owns the rounds. 单次补全的输出上限；回合由共享内核拥有。 */
   maxTokens?: number;
   /**
@@ -69,11 +71,14 @@ export class OpenAiCompatibleClient implements AgentModel {
     const timeout = sleepAwareTimeout(this.#options.timeoutMs ?? 120_000);
     const signal = AbortSignal.any([input.signal, timeout.signal]);
     try {
+      const apiKey = this.#options.apiKey ?? (this.#options.resolveApiKey === undefined
+        ? undefined
+        : await this.#options.resolveApiKey());
       const response = await this.#fetch(chatCompletionsUrl(this.#options.baseUrl), {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(this.#options.apiKey === undefined ? {} : { authorization: `Bearer ${this.#options.apiKey}` }),
+          ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
         },
         body: JSON.stringify({
           model: this.#options.model,

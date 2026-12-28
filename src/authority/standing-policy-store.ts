@@ -45,9 +45,9 @@ export interface StandingPolicy {
 export interface AuthorityConfig {
   version: 1;
   /**
-   * Owner-set autonomy levels. An absent enforced domain is `allow_all` (see
+   * Owner-set autonomy levels. An absent enforced domain is `act_auto` (see
    * DEFAULT_DOMAIN_AUTONOMY); an absent reserved domain is never grantable.
-   * 所有者设定的档位。已强制域缺省为 `allow_all`（见 DEFAULT_DOMAIN_AUTONOMY）；
+   * 所有者设定的档位。已强制域缺省为 `act_auto`（见 DEFAULT_DOMAIN_AUTONOMY）；
    * 保留域缺省也不可授予。
    */
   domains: Partial<Record<Domain, Autonomy>>;
@@ -57,35 +57,35 @@ export interface AuthorityConfig {
 /**
  * The level a domain has when `policies.json` does not name it.
  *
- * The owner chose 全部放行 as the standard for files, shell and network: the
- * model needs no per-target scope, and external/irreversible work does not stop
- * for a confirmation. Protected locations, unenforced domains and the
- * `.git`/`.rsi` write guards still hold. `observe`, `prepare` and
- * `act_with_approval` remain valid for legacy configs and for the corrupt-file
- * fail-closed value, but the UI offers only Auto (`act_auto`) and full allow
- * (`allow_all`).
+ * Auto (`act_auto`) is the standard for files, shell and network: scoped local
+ * reads, writes and commands run without an owner-authored policy, while
+ * external/irreversible work stops for confirmation and continues after the
+ * owner approves that exact step. Protected locations, unenforced domains and
+ * the `.git`/`.rsi` write guards still hold. `allow_all` remains an explicit
+ * opt-in, and `observe`, `prepare` and `act_with_approval` remain valid for
+ * legacy configs and for the corrupt-file fail-closed value.
  *
  * 当 `policies.json` 没有点名某个域时的自主档位。
  *
- * 所有者选择「全部放行」作为 files/shell/network 的标准：模型无需逐目标 Scope，外部与
- * 不可逆工作也不再停下确认。受保护位置、未实现强制的域、`.git`/`.rsi` 写入守卫仍然有效。
- * `observe`、`prepare` 与 `act_with_approval` 仍对旧配置和损坏文件的 fail-closed 值有效，
- * 但 UI 只提供 Auto（`act_auto`）与完全允许（`allow_all`）。
+ * Auto（`act_auto`）是 files/shell/network 的标准：带 Scope 的本地读、写、执行无需所有者
+ * 预设策略，外部与不可逆工作先停确认，经所有者批准该步骤后继续。受保护位置、未实现强制的
+ * 域、`.git`/`.rsi` 写入守卫仍然有效。`allow_all` 仍可显式选择，`observe`、`prepare` 与
+ * `act_with_approval` 仍对旧配置和损坏文件的 fail-closed 值有效。
  */
-export const DEFAULT_DOMAIN_AUTONOMY: Autonomy = "allow_all";
+export const DEFAULT_DOMAIN_AUTONOMY: Autonomy = "act_auto";
 
 /** The effective level for a domain: the owner's entry, else the default. 域的有效档位：所有者的显式值，否则默认值。 */
 export function autonomyFor(config: AuthorityConfig, domain: Domain): Autonomy {
   return config.domains[domain] ?? DEFAULT_DOMAIN_AUTONOMY;
 }
 
-/** No owner-authored policies. A fresh install still has the allow_all domain default. 没有所有者策略；新安装仍使用 allow_all 域默认值。 */
+/** No owner-authored policies. A fresh install still has the Auto domain default. 没有所有者策略；新安装仍使用 Auto 域默认值。 */
 export const EMPTY_AUTHORITY: AuthorityConfig = { version: 1, domains: {}, policies: [] };
 
 /**
  * A present but unreadable `policies.json` must fail closed. The default
- * `allow_all` is for an absent file; corruption is not the owner's silence.
- * 存在但无法读取的 `policies.json` 必须 fail closed。`allow_all` 默认值只用于文件不存在；
+ * `act_auto` is for an absent file; corruption is not the owner's silence.
+ * 存在但无法读取的 `policies.json` 必须 fail closed。`act_auto` 默认值只用于文件不存在；
  * 文件损坏不等于所有者没有表态。
  */
 const FAIL_CLOSED_AUTHORITY: AuthorityConfig = {
@@ -267,11 +267,11 @@ export class StandingPolicyStore {
 /**
  * Parse an owner-written config. It must fail loudly on a semantic problem:
  * silently dropping an invalid domain or a non-array `policies` used to mean
- * "observe", but with the `allow_all` default it would mean "unrestricted".
+ * "observe", but with a permissive default it would silently widen authority.
  * The live snapshot turns a thrown error into FAIL_CLOSED_AUTHORITY; startup
  * load and owner edits propagate it.
  * 解析所有者撰写的配置。语义错误必须显式失败：悄悄丢掉非法域或非数组的 `policies`
- * 过去等于"只观察"，但在 `allow_all` 默认值下会等于"无限制"。运行中的快照会把抛出的
+ * 过去等于"只观察"，但在宽松默认值下会悄悄扩大权限。运行中的快照会把抛出的
  * 错误转成 FAIL_CLOSED_AUTHORITY；启动加载与所有者编辑则直接抛出。
  */
 function normalize(value: Partial<AuthorityConfig> | undefined): AuthorityConfig {

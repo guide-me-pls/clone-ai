@@ -22,7 +22,7 @@ import { join } from "node:path";
 
 import type { AgentMessage } from "../agent/loop.ts";
 import { estimateMessages } from "../agent/loop.ts";
-import { conversationIdOf } from "./conversation.ts";
+import { conversationIdOf, MAIN_AGENT_HISTORY_TURNS } from "./conversation.ts";
 import { COMPACTION_PREAMBLE } from "./context-window.ts";
 import { readMainAgentTurnRecords } from "./turn-audit.ts";
 
@@ -122,12 +122,20 @@ function trim(text: string, limit: number): string {
 export async function compactMainAgentConversation(
   dataDirectory: string,
   conversationId: string,
+  options: { windowTurns?: number } = {},
 ): Promise<ManualCompactionOutcome> {
   const normalized = conversationIdOf(conversationId);
-  const records = (await readMainAgentTurnRecords(dataDirectory))
+  const allRecords = (await readMainAgentTurnRecords(dataDirectory))
     .filter((record) => conversationIdOf(record.conversationId) === normalized)
     .filter((record) => record.status === "completed" && (record.reply ?? "").trim().length > 0)
     .sort((left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt));
+  // Manual compaction must stay inside the window the model actually receives;
+  // summarising turns that the next request would slice away anyway would add
+  // a summary without shrinking anything.
+  // 手动压缩必须留在模型实际收到的窗口内；摘要那些下一回合本就会被截掉的回合，只会多出
+  // 一条摘要而不会缩小任何内容。
+  const windowTurns = Math.max(1, Math.trunc(options.windowTurns ?? MAIN_AGENT_HISTORY_TURNS));
+  const records = allRecords.slice(-windowTurns);
   if (records.length < 2) {
     return { ok: false, error: "At least two completed turns are needed before a manual compaction." };
   }
@@ -167,7 +175,7 @@ export async function compactMainAgentConversation(
     lines.unshift(line);
     used += line.length + 1;
   }
-  const summary = `${COMPACTION_PREAMBLE}\n${lines.join("\n")}`;
+  let summary = `${COMPACTION_PREAMBLE}\n${lines.join("\n")}`;
   const beforeMessages: AgentMessage[] = pairs.flatMap((pair) => [
     { role: "user" as const, content: pair.user },
     { role: "assistant" as const, content: pair.assistant },
@@ -180,7 +188,33 @@ export async function compactMainAgentConversation(
     ]),
   ];
   const beforeTokens = estimateMessages(beforeMessages);
-  const afterTokens = estimateMessages(afterMessages);
+  let afterTokens = estimateMessages(afterMessages);
+  // If the summary plus kept tail is not smaller (a tiny conversation can add
+  // more preamble than it removes), drop more tail turns until it shrinks or
+  // only the newest turn remains; refuse rather than store a no-gain checkpoint.
+  // 若摘要加保留尾部并未更小（很小的对话里前缀可能大于被删内容），继续压缩尾部直到变小或
+  // 只剩最新一回合；仍无收益则拒绝，不保存让上下文变大的检查点。
+  while (afterTokens >= beforeTokens && kept.length > 1) {
+    dropped.push(kept.shift()!);
+    const lines: string[] = [];
+    let used = 0;
+    for (let index = dropped.length - 1; index >= 0; index -= 1) {
+      const pair = dropped[index]!;
+      const line = `- ${trim(pair.user, 200)} → ${trim(pair.assistant, 240)}`;
+      if (lines.length > 0 && used + line.length + 1 > lineBudget) break;
+      lines.unshift(line);
+      used += line.length + 1;
+    }
+    summary = `${COMPACTION_PREAMBLE}\n${lines.join("\n")}`;
+    afterMessages.splice(0, afterMessages.length, { role: "system", content: summary }, ...kept.flatMap((pair) => [
+      { role: "user" as const, content: pair.user },
+      { role: "assistant" as const, content: pair.assistant },
+    ]));
+    afterTokens = estimateMessages(afterMessages);
+  }
+  if (afterTokens >= beforeTokens) {
+    return { ok: false, error: "There is no older history that would shrink the next request." };
+  }
   const lastDropped = dropped[dropped.length - 1]!.record;
   const checkpoint: ManualCompactionCheckpoint = {
     conversationId: normalized,

@@ -1108,7 +1108,7 @@ test("a Markdown table renders as a table and carries its CSV", async () => {
 test("a table's export control writes CSV through the owner-picked folder", async () => {
   const app = await read("app.js");
   const start = app.indexOf("function exportMarkdownTable(");
-  const end = app.indexOf("async function addConnector(", start);
+  const end = app.indexOf("function selectableModels(", start);
   assert.ok(start >= 0 && end > start, "exportMarkdownTable must be standalone");
   const source = app.slice(start, end);
 

@@ -146,3 +146,48 @@ test("POST /api/context/compact persists a checkpoint and reports savings", asyn
   });
   assert.equal(invalid.status, 400);
 });
+
+test("manual compaction stays inside the 24-turn window and never grows the next request", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "clone-manual-compact-window-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (let index = 0; index < 60; index += 1) {
+    const at = new Date(Date.now() - (60 - index) * 60_000).toISOString();
+    await appendMainAgentTurnRecord(directory, {
+      id: `window-turn-${index}`,
+      text: `question-${index} ${"u".repeat(120)}`,
+      status: "completed",
+      startedAt: at,
+      completedAt: at,
+      reply: `answer-${index} ${"a".repeat(120)}`,
+      conversationId: CONVERSATION,
+    });
+  }
+  const capture = async (): Promise<{ messages: Array<{ role: string; content?: unknown }>; chars: number }> => {
+    let body: { messages: Array<{ role: string; content?: unknown }> } | undefined;
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body)) as typeof body;
+      return sseAnswer();
+    }) as unknown as typeof fetch;
+    await runNativeMainAgentTurn({
+      dataDirectory: directory,
+      text: "window probe",
+      source: "cli",
+      conversationId: CONVERSATION,
+      endpoint: { baseUrl: "http://gateway", model: "m" },
+      fetchImpl,
+    });
+    assert.ok(body);
+    return { messages: body.messages, chars: JSON.stringify(body.messages).length };
+  };
+  const before = await capture();
+  assert.ok(before.messages.length <= 51, `baseline history should be bounded by the 24-turn window: ${before.messages.length} messages`);
+  const outcome = await compactMainAgentConversation(directory, CONVERSATION);
+  assert.equal(outcome.ok, true, outcome.ok ? "" : outcome.error);
+  if (!outcome.ok) return;
+  assert.ok(outcome.result.droppedTurns >= 1);
+  assert.ok(outcome.result.keptTurns < 24, `kept turns must stay below the 24-turn window, got ${outcome.result.keptTurns}`);
+  assert.ok(outcome.result.afterTokens < outcome.result.beforeTokens);
+  const after = await capture();
+  assert.ok(after.messages.length < before.messages.length, `compacted history must have fewer messages: ${after.messages.length} vs ${before.messages.length}`);
+  assert.ok(after.chars < before.chars, `compacted history must be smaller in characters: ${after.chars} vs ${before.chars}`);
+});

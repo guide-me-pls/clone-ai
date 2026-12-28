@@ -1,17 +1,19 @@
 /**
  * Local account detection and import for the Models & accounts page.
  *
- * The owner already signs in to Codex, Claude Code, Gemini CLI, Kimi Code and
- * GLM through those tools. This module reads their local configuration
- * (read-only, never echoing secrets) to tell the page whether an account is
- * present, and imports the account as an OpenAI-compatible model profile when
- * the tool's configured endpoint can be reached that way.
+ * Two different things live on this page and must not be mixed: an official
+ * subscription login (OAuth credentials written by the official CLI, reached
+ * through the platform's official login page) and a local API-key or
+ * custom-endpoint configuration (for example Codex or Claude Code pointed at
+ * Magpie). The module reads both read-only, never echoing secrets, and imports
+ * the local API configuration as an OpenAI-compatible model profile when its
+ * endpoint can be reached that way.
  *
  * 模型与账号页面的本机账号检测与导入。
  *
- * 所有者已经在 Codex、Claude Code、Gemini CLI、Kimi Code 与 GLM 中登录。本模块只读这些工具
- * 的本机配置（绝不回显密钥），告诉页面账号是否存在，并在工具配置的端点兼容 OpenAI 协议时把
- * 账号导入为模型 Profile。
+ * 这个页面上的两件事不能混为一谈：官方订阅登录（官方 CLI 写入的 OAuth 凭据，经平台官方登录页
+ * 完成）与本机 API Key / 自定义端点配置（例如指向 Magpie 的 Codex 或 Claude Code）。本模块
+ * 只读两者且绝不回显密钥，并在本机 API 配置的端点兼容 OpenAI 协议时把它导入为模型 Profile。
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -19,6 +21,12 @@ import { join } from "node:path";
 import type { ModelProfile } from "../config/clone-config.ts";
 import { normalizeProfileModels } from "./model-providers.ts";
 import { fetchProviderModels } from "./model-providers.ts";
+import type { ModelOAuthProvider } from "./oauth-credentials.ts";
+import {
+  SUBSCRIPTION_BASE_URLS,
+  SUBSCRIPTION_DEFAULT_MODELS,
+  discoverSubscriptionModels,
+} from "../workers/subscription-model.ts";
 
 export type ModelAccountPlatformId = "codex" | "claude" | "gemini" | "kimi" | "glm";
 
@@ -37,13 +45,28 @@ export interface ModelAccountPlatform {
   name: string;
   vendor: string;
   accountName: string;
+  /** Official login page opened in the browser. 在浏览器中打开的官方登录页。 */
+  loginUrl: string;
   loginCommand: string;
   loginHint: string;
   api: ModelAccountApiGuide;
 }
 
+/** Official subscription login (OAuth credential from the official CLI). 官方订阅登录（官方 CLI 的 OAuth 凭据）。 */
+export interface SubscriptionDetection {
+  detected: boolean;
+  /** Whether the official login can be imported as a subscription profile. 官方登录能否导入为订阅 Profile。 */
+  importable?: boolean;
+  account?: string;
+  source?: string;
+  detail?: string;
+  /** Why the detected official login cannot be imported, when it cannot. 检测到的官方登录不能导入时的原因。 */
+  reason?: string;
+}
+
 export interface DetectedModelAccount {
   platform: ModelAccountPlatformId;
+  /** Local API-key or custom-endpoint config found on this machine. 本机找到的 API Key 或自定义端点配置。 */
   detected: boolean;
   importable: boolean;
   account?: string;
@@ -53,6 +76,8 @@ export interface DetectedModelAccount {
   model?: string;
   models?: string[];
   reason?: string;
+  /** Official subscription login status, read only from official OAuth credential stores. 官方订阅登录状态，只读官方 OAuth 凭据库。 */
+  subscription: SubscriptionDetection;
   /** Internal only; stripped before any HTTP response. 仅内部使用；任何 HTTP 响应前移除。 */
   apiKey?: string;
 }
@@ -82,8 +107,9 @@ export const MODEL_ACCOUNT_PLATFORMS: readonly ModelAccountPlatform[] = Object.f
     name: "Codex",
     vendor: "OpenAI",
     accountName: "ChatGPT 账号",
+    loginUrl: "https://chatgpt.com/auth/login",
     loginCommand: "codex login",
-    loginHint: "在终端运行 codex login 登录 ChatGPT 账号，完成后回到这里导入。",
+    loginHint: "打开 ChatGPT 官方登录页登录；本机 CLI 授权运行 codex login（会打开同一官方登录页）。",
     api: Object.freeze({
       providerId: "openai",
       name: "OpenAI API",
@@ -102,8 +128,9 @@ export const MODEL_ACCOUNT_PLATFORMS: readonly ModelAccountPlatform[] = Object.f
     name: "Claude",
     vendor: "Anthropic",
     accountName: "Claude 账号",
+    loginUrl: "https://claude.ai/login",
     loginCommand: "claude",
-    loginHint: "在终端运行 claude 并执行 /login 登录 Claude 账号，完成后回到这里导入。",
+    loginHint: "打开 Claude 官方登录页登录；本机 CLI 授权运行 claude 后输入 /login。",
     api: Object.freeze({
       providerId: "anthropic",
       name: "Anthropic API",
@@ -122,8 +149,9 @@ export const MODEL_ACCOUNT_PLATFORMS: readonly ModelAccountPlatform[] = Object.f
     name: "Gemini",
     vendor: "Google",
     accountName: "Google 账号",
+    loginUrl: "https://gemini.google.com/",
     loginCommand: "gemini",
-    loginHint: "在终端运行 gemini 登录 Google 账号，完成后回到这里导入。",
+    loginHint: "打开 Gemini 官方登录页登录 Google 账号；本机 CLI 授权运行 gemini。",
     api: Object.freeze({
       providerId: "gemini",
       name: "Gemini API",
@@ -142,8 +170,9 @@ export const MODEL_ACCOUNT_PLATFORMS: readonly ModelAccountPlatform[] = Object.f
     name: "Kimi",
     vendor: "Moonshot",
     accountName: "Kimi 账号",
-    loginCommand: "kimi",
-    loginHint: "在终端运行 kimi 并执行 /login 登录 Kimi 账号，完成后回到这里导入。",
+    loginUrl: "https://www.kimi.com/",
+    loginCommand: "kimi login",
+    loginHint: "打开 Kimi 官方登录页登录；本机 CLI 授权运行 kimi login。",
     api: Object.freeze({
       providerId: "kimi",
       name: "Kimi API",
@@ -162,8 +191,9 @@ export const MODEL_ACCOUNT_PLATFORMS: readonly ModelAccountPlatform[] = Object.f
     name: "GLM",
     vendor: "智谱",
     accountName: "GLM 账号",
+    loginUrl: "https://bigmodel.cn/",
     loginCommand: "npx @z_ai/coding-helper",
-    loginHint: "在终端运行 npx @z_ai/coding-helper 配置 GLM Coding Plan，或直接粘贴 GLM Coding Plan 的 API Key。",
+    loginHint: "打开智谱开放平台登录；GLM Coding Plan 使用 API Key 接入，可运行 npx @z_ai/coding-helper 写入本机配置。",
     api: Object.freeze({
       providerId: "glm",
       name: "GLM Coding Plan API",
@@ -380,8 +410,12 @@ function detected(
   return { platform, detected: true, ...fields };
 }
 
-function missing(platform: ModelAccountPlatformId, detail?: string): DetectedModelAccount {
-  return { platform, detected: false, importable: false, ...(detail === undefined ? {} : { detail }) };
+function missing(
+  platform: ModelAccountPlatformId,
+  subscription: SubscriptionDetection,
+  detail?: string,
+): DetectedModelAccount {
+  return { platform, detected: false, importable: false, subscription, ...(detail === undefined ? {} : { detail }) };
 }
 
 async function detectCodex(home: string, env: NodeJS.ProcessEnv): Promise<DetectedModelAccount> {
@@ -399,6 +433,14 @@ async function detectCodex(home: string, env: NodeJS.ProcessEnv): Promise<Detect
   const envKey = envKeyName.length > 0 ? asString(env[envKeyName]) : "";
   const providerName = asString(provider?.name) || providerId;
   const model = asString(config?.model);
+  const subscription: SubscriptionDetection = oauthToken.length > 0
+    ? {
+      detected: true,
+      importable: true,
+      account: "ChatGPT 账号",
+      source: "~/.codex/auth.json",
+    }
+    : { detected: false };
 
   if (providerBase.length > 0) {
     const baseUrl = normalizeOpenAiBaseUrl(providerBase);
@@ -408,17 +450,19 @@ async function detectCodex(home: string, env: NodeJS.ProcessEnv): Promise<Detect
         account: providerName || "Codex CLI",
         source: "~/.codex/config.toml",
         reason: "Codex 配置的模型端点不是 HTTP(S) 地址，无法导入。",
+        subscription,
       });
     }
-    const token = providerToken || envKey || apiKey || oauthToken;
+    const token = providerToken || envKey || apiKey;
     return detected("codex", {
       importable: true,
-      account: providerName || (oauthToken.length > 0 ? "ChatGPT 账号" : "Codex CLI"),
+      account: providerName || "Codex CLI",
       source: "~/.codex/config.toml",
       ...(model.length > 0 ? { detail: `模型 ${model}` } : {}),
       baseUrl,
       ...(model.length > 0 ? { model } : {}),
       ...(token.length > 0 ? { apiKey: token } : {}),
+      subscription,
     });
   }
   if (apiKey.length > 0) {
@@ -429,17 +473,10 @@ async function detectCodex(home: string, env: NodeJS.ProcessEnv): Promise<Detect
       baseUrl: OPENAI_API_BASE,
       ...(model.length > 0 && !model.includes("/") ? { model } : {}),
       apiKey,
+      subscription,
     });
   }
-  if (oauthToken.length > 0) {
-    return detected("codex", {
-      importable: false,
-      account: "ChatGPT 账号",
-      source: "~/.codex/auth.json",
-      reason: "检测到 ChatGPT 账号登录；Codex 账号使用专用 Responses 接口，请通过 Magpie 网关或 OpenAI API Key 接入。",
-    });
-  }
-  return missing("codex");
+  return missing("codex", subscription);
 }
 
 async function detectClaude(home: string, env: NodeJS.ProcessEnv): Promise<DetectedModelAccount> {
@@ -460,6 +497,14 @@ async function detectClaude(home: string, env: NodeJS.ProcessEnv): Promise<Detec
   const globalConfig = await readJsonRecord(join(home, ".claude.json"));
   const oauthAccount = asRecord(globalConfig?.oauthAccount);
   const oauthEmail = asString(oauthAccount?.emailAddress);
+  const subscription: SubscriptionDetection = oauthToken.length > 0 || oauthEmail.length > 0
+    ? {
+      detected: true,
+      importable: true,
+      account: oauthEmail.length > 0 ? `Claude 账号（${oauthEmail}）` : "Claude 账号",
+      source: oauthToken.length > 0 ? "~/.claude/.credentials.json" : "~/.claude.json",
+    }
+    : { detected: false };
 
   if (baseRaw.length > 0 && token.length > 0) {
     const mapped = mapAnthropicBaseUrl(baseRaw);
@@ -469,6 +514,7 @@ async function detectClaude(home: string, env: NodeJS.ProcessEnv): Promise<Detec
         account: "Claude Code",
         source: "~/.claude/settings.json",
         reason: mapped.reason ?? "Claude 配置的端点无法导入。",
+        subscription,
       });
     }
     const model = cleanClaudeModelId(modelRaw);
@@ -495,17 +541,10 @@ async function detectClaude(home: string, env: NodeJS.ProcessEnv): Promise<Detec
       baseUrl: mapped.baseUrl,
       ...(model.length > 0 ? { model } : {}),
       apiKey: token,
+      subscription,
     });
   }
-  if (oauthToken.length > 0 || oauthEmail.length > 0) {
-    return detected("claude", {
-      importable: false,
-      account: oauthEmail.length > 0 ? `Claude 账号（${oauthEmail}）` : "Claude 账号",
-      source: oauthToken.length > 0 ? "~/.claude/.credentials.json" : "~/.claude.json",
-      reason: "检测到 Claude 账号登录；Anthropic 官方账号使用 Messages 协议，请通过 Magpie 网关或 Anthropic API Key 接入。",
-    });
-  }
-  return missing("claude");
+  return missing("claude", subscription);
 }
 
 async function detectGemini(home: string, env: NodeJS.ProcessEnv): Promise<DetectedModelAccount> {
@@ -520,6 +559,17 @@ async function detectGemini(home: string, env: NodeJS.ProcessEnv): Promise<Detec
   const oauth = await readJsonRecord(join(geminiDir, "oauth_creds.json"));
   const oauthToken = asString(oauth?.access_token);
   const selectedType = asString(asRecord(asRecord(settings?.security)?.auth)?.selectedType);
+  const subscription: SubscriptionDetection = oauthToken.length > 0
+    ? {
+      detected: true,
+      importable: true,
+      account: "Google 账号",
+      source: "~/.gemini/oauth_creds.json",
+    }
+    : {
+      detected: false,
+      ...(selectedType === "oauth-personal" ? { detail: "已选择 Google 账号登录，但尚未完成登录" } : {}),
+    };
 
   if (apiKey.length > 0) {
     return detected("gemini", {
@@ -528,17 +578,10 @@ async function detectGemini(home: string, env: NodeJS.ProcessEnv): Promise<Detec
       source: "~/.gemini/settings.json",
       baseUrl: GEMINI_OPENAI_BASE,
       apiKey,
+      subscription,
     });
   }
-  if (oauthToken.length > 0) {
-    return detected("gemini", {
-      importable: false,
-      account: "Google 账号",
-      source: "~/.gemini/oauth_creds.json",
-      reason: "检测到 Google 账号登录；Gemini 账号使用 Google 协议，请通过 Magpie 网关或 Gemini API Key 接入。",
-    });
-  }
-  return missing("gemini", selectedType === "oauth-personal" ? "已选择 Google 账号登录，但尚未完成登录" : undefined);
+  return missing("gemini", subscription);
 }
 
 interface KimiProvider {
@@ -583,13 +626,36 @@ function kimiDefaultModel(config: TomlTable | undefined, providerName: string): 
 
 async function detectKimi(home: string, env: NodeJS.ProcessEnv): Promise<DetectedModelAccount> {
   const kimiHome = asString(env.KIMI_CODE_HOME) || join(home, ".kimi-code");
+  const credentialCandidates = [
+    [join(kimiHome, "credentials", "kimi-code.json"), "~/.kimi-code/credentials/kimi-code.json"],
+    [join(home, ".kimi", "credentials", "kimi-code.json"), "~/.kimi/credentials/kimi-code.json"],
+  ] as const;
+  let oauthToken = "";
+  let oauthSource = "";
+  for (const [path, label] of credentialCandidates) {
+    const credentials = await readJsonRecord(path);
+    const token = asString(credentials?.access_token);
+    if (token.length > 0) {
+      oauthToken = token;
+      oauthSource = label;
+      break;
+    }
+  }
+  const subscription: SubscriptionDetection = oauthToken.length > 0
+    ? {
+      detected: true,
+      importable: true,
+      account: "Kimi 账号",
+      source: oauthSource,
+    }
+    : { detected: false };
   let config = await readTomlRecord(join(kimiHome, "config.toml"));
   let source = "~/.kimi-code/config.toml";
   if (config === undefined) {
     config = await readTomlRecord(join(home, ".kimi", "config.toml"));
     source = "~/.kimi/config.toml";
   }
-  if (config === undefined) return missing("kimi");
+  if (config === undefined) return missing("kimi", subscription);
   const providers = kimiProviders(config, env);
   const alias = asString(config?.default_model);
   const defaultProvider = asString(asRecord(asRecord(config?.models)?.[alias])?.provider);
@@ -610,9 +676,10 @@ async function detectKimi(home: string, env: NodeJS.ProcessEnv): Promise<Detecte
       baseUrl: mapped.baseUrl,
       ...(model.length > 0 ? { model } : {}),
       ...(provider.apiKey.length > 0 ? { apiKey: provider.apiKey } : {}),
+      subscription,
     });
   }
-  return missing("kimi", "已找到 Kimi Code 配置，但没有可导入的 OpenAI 兼容供应商");
+  return missing("kimi", subscription, "已找到 Kimi Code 配置，但没有可导入的 OpenAI 兼容供应商");
 }
 
 interface GlmCandidate {
@@ -700,7 +767,8 @@ async function detectGlm(home: string, env: NodeJS.ProcessEnv): Promise<Detected
     }
   }
   const found = candidates[0];
-  if (found === undefined) return missing("glm");
+  const subscription: SubscriptionDetection = { detected: false };
+  if (found === undefined) return missing("glm", subscription);
   return detected("glm", {
     importable: true,
     account: found.account,
@@ -709,6 +777,7 @@ async function detectGlm(home: string, env: NodeJS.ProcessEnv): Promise<Detected
     baseUrl: found.baseUrl,
     ...(found.model.length > 0 ? { model: found.model } : {}),
     apiKey: found.apiKey,
+    subscription,
   });
 }
 
@@ -755,9 +824,15 @@ export interface ImportModelAccountResult {
   profile?: ModelProfile;
 }
 
+export type ModelAccountImportKind = "api" | "subscription";
+
 export async function importModelAccount(
   platformId: unknown,
-  options: ModelAccountDetectionOptions & { discover?: typeof fetchProviderModels },
+  options: ModelAccountDetectionOptions & {
+    discover?: typeof fetchProviderModels;
+    discoverSubscription?: typeof discoverSubscriptionModels;
+    kind?: ModelAccountImportKind;
+  },
 ): Promise<ImportModelAccountResult> {
   const platform = modelAccountPlatform(platformId);
   if (platform === undefined) {
@@ -765,11 +840,14 @@ export async function importModelAccount(
   }
   const detection = await detectPlatform(platform.id, options);
   const publicView = publicDetection(detection);
+  if (options.kind === "subscription") {
+    return importSubscriptionAccount(platform, detection, publicView, options);
+  }
   if (!detection.detected) {
     return {
       ok: false,
       status: 409,
-      error: `未检测到 ${platform.name} 账号。${platform.loginHint}`,
+      error: `未检测到 ${platform.name} 的本机 API 配置。${platform.loginHint}`,
       detection: publicView,
     };
   }
@@ -777,7 +855,7 @@ export async function importModelAccount(
     return {
       ok: false,
       status: 409,
-      error: detection.reason ?? `无法直接导入 ${platform.name} 账号。`,
+      error: detection.reason ?? `无法直接导入 ${platform.name} 的本机 API 配置。`,
       detection: publicView,
     };
   }
@@ -804,6 +882,67 @@ export async function importModelAccount(
     label: `${platform.name} · ${detection.account || platform.accountName}`,
     baseUrl: detection.baseUrl,
     ...(detection.apiKey === undefined || detection.apiKey.length === 0 ? {} : { apiKey: detection.apiKey }),
+    model,
+    models: normalizeProfileModels(models, model),
+    uses: ["main", "worker"],
+    enabled: true,
+  };
+  return { ok: true, profile, detection: publicView };
+}
+
+/**
+ * Import an official OAuth login as a subscription profile: the profile stores
+ * the provider id and the client reads/refreshes the official CLI credential
+ * at call time. Model ids come from the provider's own listing when it has
+ * one, otherwise from a small default list.
+ *
+ * 把官方 OAuth 登录导入为订阅 Profile：Profile 保存提供方 id，客户端在调用时读取/刷新
+ * 官方 CLI 凭据。模型 id 优先来自提供方自己的模型列表，否则来自小默认列表。
+ */
+async function importSubscriptionAccount(
+  platform: ModelAccountPlatform,
+  detection: DetectedModelAccount,
+  publicView: ModelAccountDetection,
+  options: ModelAccountDetectionOptions & { discoverSubscription?: typeof discoverSubscriptionModels },
+): Promise<ImportModelAccountResult> {
+  const subscription = detection.subscription;
+  if (!subscription.detected) {
+    return {
+      ok: false,
+      status: 409,
+      error: `未检测到 ${platform.name} 的官方账号登录。${platform.loginHint}`,
+      detection: publicView,
+    };
+  }
+  if (subscription.importable === false) {
+    return {
+      ok: false,
+      status: 409,
+      error: subscription.reason ?? `无法导入 ${platform.name} 的官方账号。`,
+      detection: publicView,
+    };
+  }
+  const oauth = platform.id as ModelOAuthProvider;
+  const discover = options.discoverSubscription ?? discoverSubscriptionModels;
+  const discovered = await discover(oauth, { home: options.home, env: options.env });
+  const fallback = SUBSCRIPTION_DEFAULT_MODELS[oauth].map((id) => ({ id }));
+  const models = (discovered.ok && discovered.models.length > 0 ? discovered.models : fallback)
+    .map((entry) => entry.id)
+    .filter((id) => id.length > 0);
+  const model = models[0] ?? "";
+  if (model.length === 0) {
+    return {
+      ok: false,
+      status: 502,
+      error: `无法获取 ${platform.name} 订阅的可用模型。`,
+      detection: publicView,
+    };
+  }
+  const profile: ModelProfile = {
+    id: platform.id,
+    label: `${platform.name} · ${subscription.account || platform.accountName}`,
+    baseUrl: SUBSCRIPTION_BASE_URLS[oauth],
+    oauth,
     model,
     models: normalizeProfileModels(models, model),
     uses: ["main", "worker"],

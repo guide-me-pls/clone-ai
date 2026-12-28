@@ -30,21 +30,32 @@ function step(scopes: Scope[] | undefined, risk: PlanStep["risk"] = "reversible_
 }
 const ctx = { run: {} as never, task: {} as never };
 
-test("a write without scopes is denied below 全部放行; other risks keep the risk-based default", async () => {
+test("a write without scopes uses only the workspace at the default Auto and stays denied under observe", async () => {
   const f = await fixture();
   try {
-    // 全部放行 is the default and allows an unscoped write; this test pins the
-    // act_auto rule, so it opts into that level.
-    // 「全部放行」是默认值并允许无 Scope 写入；本测试钉住 act_auto 规则，因此显式设置它。
-    await f.store.setDomainLevel("files", "act_auto");
-    // There is no default folder: a write that names nowhere has nothing the
-    // owner could approve.
-    // 没有默认文件夹：没有点名目标的写入没有任何可供所有者批准的东西。
     const write = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
-    assert.equal(write.outcome, "denied");
-    assert.match(write.reason, /names no write scope/);
+    assert.equal(write.outcome, "allowed");
+    assert.equal(write.workspaceWriteAllowed, true);
+    assert.equal(write.unrestrictedDomains, undefined, "Auto grants only the workspace, not /");
+    assert.equal(f.store.snapshot().domains.files, undefined, "an absent domain entry stays absent");
+    await f.store.setDomainLevel("files", "observe");
+    const denied = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
+    assert.equal(denied.outcome, "denied");
+    assert.match(denied.reason, /names no write scope/);
     assert.equal(f.engine.evaluate({ ...ctx, step: step(undefined, "read_only"), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step(undefined, "irreversible"), approved: false }).outcome, "approval_required");
+    const { resolveGrants } = await import("../src/authority/path-gateway.ts");
+    const { decideTool } = await import("../src/workers/native-agent-worker.ts");
+    await f.store.setDomainLevel("files", "act_auto");
+    const workspace = join(f.home, "Workspace");
+    await mkdir(workspace, { recursive: true });
+    const auto = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
+    assert.equal(auto.workspaceWriteAllowed, true);
+    const grants = resolveGrants([], { workspace, home: f.home, includeWorkspace: auto.workspaceWriteAllowed === true });
+    assert.deepEqual(grants.writeRoots, [await canonicalPath(workspace, f.home)]);
+    assert.equal(decideTool({ risk: "write", grants, workspace, path: "inside.txt", home: f.home }).allowed, true);
+    assert.equal(decideTool({ risk: "write", grants, workspace, path: join(f.home, "Documents", "outside.txt"), home: f.home }).allowed, false);
+    assert.equal(decideTool({ risk: "write", grants, workspace, path: ".git/config", home: f.home }).allowed, false);
   } finally { await f.cleanup(); }
 });
 
@@ -137,7 +148,7 @@ test("the lowest covering policy ceiling wins, so an explicit restriction is nev
   } finally { await f.cleanup(); }
 });
 
-test("the default 全部放行 lets a declared scope through and waives the external gate", async () => {
+test("the default Auto lets a declared scope through and waits for high-risk confirmation", async () => {
   const f = await fixture();
   try {
     const directory = join(f.home, "Documents");
@@ -146,42 +157,47 @@ test("the default 全部放行 lets a declared scope through and waives the exte
     const shell: Scope = { domain: "shell", resource: "git", access: "exec" };
     const network: Scope = { domain: "network", resource: "example.com", access: "read" };
 
-    // No policies.json exists: the missing-domain default is 全部放行. The model
-    // needs no owner-authored policy, and a write need not name a target.
-    // 不存在 policies.json：缺省域为「全部放行」。模型无需所有者策略，写入也不必点名目标。
+    // No policies.json exists: the missing-domain default is Auto. The model's
+    // declared scope is the judgment; no owner-authored policy is required.
+    // 不存在 policies.json：缺省域为 Auto。模型声明的 Scope 就是判断，无需所有者预设策略。
     assert.equal(f.engine.evaluate({ ...ctx, step: step([write]), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step([read], "read_only"), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step([shell], "read_only"), approved: false }).outcome, "allowed");
     assert.equal(f.engine.evaluate({ ...ctx, step: step([network], "read_only"), approved: false }).outcome, "allowed");
     const unscoped = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
-    assert.equal(unscoped.outcome, "allowed", "an unscoped write is allowed at 全部放行");
-    // A reversible write waives no external/irreversible gate. The Runtime reads
-    // this flag to record a standing-policy approval, so it must stay false even
-    // though the step is allowed without naming a scope.
-    // 可逆写入没有豁免任何外部/不可逆闸门。Runtime 用这个标志决定是否记录策略审批，
-    // 所以即使步骤无需点名 Scope 即被放行，它也必须保持 false。
-    assert.equal(unscoped.riskWaived, false);
+    assert.equal(unscoped.outcome, "allowed", "an unscoped reversible write uses only the task workspace at Auto");
+    assert.equal(unscoped.workspaceWriteAllowed, true);
+    assert.equal(unscoped.unrestrictedDomains, undefined);
+    assert.notEqual(unscoped.riskWaived, true);
 
     const decision = f.engine.evaluate({ ...ctx, step: step([write]), approved: false });
-    assert.match(decision.reason, /全部放行/);
+    assert.match(decision.reason, /act_auto/);
     assert.equal(decision.policyIds, undefined, "no policy was consulted");
-    assert.deepEqual(decision.unrestrictedDomains, ["files", "shell", "network"]);
+    assert.equal(decision.unrestrictedDomains, undefined);
+    assert.equal(f.store.snapshot().domains.files, undefined, "an absent domain entry stays absent");
+    assert.equal(f.engine.evaluate({ ...ctx, step: step([write]), approved: false }).reason.includes("act_auto"), true);
 
-    // The external/irreversible gate is waived when every scope is at 全部放行.
-    // 当每个 Scope 都是「全部放行」时，外部/不可逆闸门被豁免。
+    // High-risk work pauses for confirmation at Auto, and the owner's approval
+    // lets that exact step continue.
+    // Auto 下高危工作停在确认前，所有者批准后该步骤可以继续。
     const external = f.engine.evaluate({ ...ctx, step: step([network], "external_side_effect"), approved: false });
-    assert.equal(external.outcome, "allowed");
-    assert.equal(external.riskWaived, true);
+    assert.equal(external.outcome, "approval_required");
+    assert.notEqual(external.riskWaived, true);
+    assert.equal(f.engine.evaluate({ ...ctx, step: step([network], "external_side_effect"), approved: true }).outcome, "allowed");
     const irreversible = f.engine.evaluate({ ...ctx, step: step([write], "irreversible"), approved: false });
-    assert.equal(irreversible.outcome, "allowed");
-    assert.equal(irreversible.riskWaived, true);
-    // Without a scope there is no domain to justify the waiver. 没有 Scope 就没有可据以
-    // 豁免的域。
+    assert.equal(irreversible.outcome, "approval_required");
+    assert.equal(f.engine.evaluate({ ...ctx, step: step([write], "irreversible"), approved: true }).outcome, "allowed");
+    // Without a scope there is still a high-risk gate. 没有 Scope 仍有高危闸门。
     assert.equal(f.engine.evaluate({ ...ctx, step: step(undefined, "external_side_effect"), approved: false }).outcome, "approval_required");
+    assert.equal(f.engine.evaluate({ ...ctx, step: step(undefined, "external_side_effect"), approved: true }).outcome, "allowed");
 
     // The hard boundaries are unchanged. 硬边界不变。
     const ssh: Scope = { domain: "files", resource: join(f.home, ".ssh", "config"), access: "write" };
     assert.equal(f.engine.evaluate({ ...ctx, step: step([ssh]), approved: false }).outcome, "denied");
+    assert.equal(f.engine.evaluate({ ...ctx, step: step([ssh]), approved: true }).outcome, "denied");
+    const unscopedApproved = f.engine.evaluate({ ...ctx, step: step(undefined), approved: true });
+    assert.equal(unscopedApproved.outcome, "allowed");
+    assert.equal(unscopedApproved.workspaceWriteAllowed, true, "owner approval still keeps an unscoped write inside the workspace");
   } finally { await f.cleanup(); }
 });
 
@@ -201,7 +217,7 @@ test("全部放行 with a narrowing write policy withholds the domain-wide grant
     // 收紧策略之外的路径仍由「全部放行」允许。
     const outside = f.engine.evaluate({ ...ctx, step: step([{ domain: "files", resource: join(f.home, "Other", "y.md"), access: "write" }]), approved: false });
     assert.equal(outside.outcome, "allowed");
-    assert.equal(outside.unrestrictedDomains?.includes("files"), false);
+    assert.notEqual(outside.unrestrictedDomains?.includes("files"), true);
   } finally { await f.cleanup(); }
 });
 
@@ -213,6 +229,9 @@ test("a policy whose ceiling is also 全部放行 does not narrow the domain", a
   // 未声明目标的写入仍得到整个域。
   const f = await fixture();
   try {
+    await f.store.setDomainLevel("files", "allow_all");
+    await f.store.setDomainLevel("shell", "allow_all");
+    await f.store.setDomainLevel("network", "allow_all");
     await f.store.addPolicy({ label: "docs are fine", scopes: [{ domain: "files", resource: join(f.home, "Documents"), access: "write" }], maxAutonomy: "allow_all" }, NOW);
     const decision = f.engine.evaluate({ ...ctx, step: step(undefined), approved: false });
     assert.equal(decision.outcome, "allowed");
@@ -228,6 +247,9 @@ test("全部放行 records a standing-policy approval before an external step ru
   const { createScriptedAgentRegistry } = await import("./fixtures/scripted-adapter.ts");
   const f = await fixture();
   try {
+    await f.store.setDomainLevel("files", "allow_all");
+    await f.store.setDomainLevel("shell", "allow_all");
+    await f.store.setDomainLevel("network", "allow_all");
     const runtime = new CloneRuntime({ journal: f.journal, policy: f.engine, verifier: new EvidenceVerifier(), memory: new MemoryPipeline(f.journal) });
     const { run } = await runtime.acceptTrigger({ kind: "query", summary: "external", payload: {} });
     await runtime.attachPlan(run.id, {
@@ -251,6 +273,53 @@ test("全部放行 records a standing-policy approval before an external step ru
     const approvalSequence = approval?.sequence ?? Number.POSITIVE_INFINITY;
     const started = events.find((event) => event.type === "execution.started");
     assert.ok((started?.sequence ?? 0) > approvalSequence, "the policy approval precedes execution");
+    assert.deepEqual(checkJournalInvariants(events), []);
+  } finally { await f.cleanup(); }
+});
+
+test("the default Auto runtime waits for approval on a high-risk step and continues after the owner confirms", async () => {
+  const { CloneRuntime } = await import("../src/core/runtime.ts");
+  const { EvidenceVerifier } = await import("../src/core/verification.ts");
+  const { MemoryPipeline } = await import("../src/memory/memory-pipeline.ts");
+  const { createScriptedAgentRegistry } = await import("./fixtures/scripted-adapter.ts");
+  const { checkJournalInvariants } = await import("../src/core/invariants.ts");
+  const f = await fixture();
+  try {
+    const registry = createScriptedAgentRegistry();
+    const runtime = new CloneRuntime({
+      journal: f.journal,
+      policy: f.engine,
+      verifier: new EvidenceVerifier(),
+      memory: new MemoryPipeline(f.journal),
+    });
+    const { run } = await runtime.acceptTrigger({ kind: "query", summary: "发布到外部系统", payload: {} });
+    await runtime.attachPlan(run.id, {
+      summary: "s",
+      steps: [{
+        id: "publish",
+        title: "Publish the result",
+        instructions: "Publish the result to the external service.",
+        risk: "external_side_effect",
+        acceptanceCriteria: ["x"],
+        agentId: "draft-maker",
+        requiredCapabilities: ["drafting"],
+        scopes: [{ domain: "network", resource: "example.com", access: "write" }],
+      }],
+    });
+    const first = await runtime.execute(run.id, registry);
+    assert.equal(first.status, "waiting_approval", "Auto must not run high-risk work without confirmation");
+    assert.equal(first.run.activeStepId, "publish");
+    const paused = await f.journal.list();
+    assert.equal(paused.some((event) => event.type === "execution.started"), false);
+    assert.equal(paused.some((event) => event.type === "policy.decided"
+      && (event.payload as { decision?: { outcome?: string } }).decision?.outcome === "approval_required"), true);
+
+    await runtime.grantApproval(run.id, "publish", "Owner approved the high-risk step.");
+    const second = await runtime.execute(run.id, registry);
+    assert.notEqual(second.status, "waiting_approval", "owner confirmation lets the high-risk step continue");
+    const events = await f.journal.list();
+    assert.equal(events.some((event) => event.type === "execution.started"), true);
+    assert.equal(events.some((event) => event.type === "approval.granted" && (event.payload as { grantedBy?: string }).grantedBy === "user"), true);
     assert.deepEqual(checkJournalInvariants(events), []);
   } finally { await f.cleanup(); }
 });
@@ -323,7 +392,7 @@ test("the Runtime notifies the owner for an approval and for a review", async ()
   } finally { await f.cleanup(); }
 });
 
-test("a corrupt policies.json (syntax or semantics) fails closed even though a missing one defaults to 全部放行", async () => {
+test("a corrupt policies.json (syntax or semantics) fails closed even though a missing one defaults to Auto", async () => {
   const f = await fixture();
   try {
     const scope: Scope = { domain: "files", resource: join(f.home, "Documents", "x.md"), access: "write" };

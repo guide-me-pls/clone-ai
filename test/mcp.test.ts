@@ -89,6 +89,50 @@ test("a server is disabled unless mcp.json says enabled", async (t) => {
   assert.match(broken.errors[0] ?? "", /no "command"/);
 });
 
+test("computer-use is admitted only with an explicit isolated workspace declaration", () => {
+  const legacy = parseMcpConfig({
+    servers: [{
+      id: "computer-use",
+      enabled: true,
+      command: "/usr/local/bin/CloneAIComputerUse",
+      tools: [{ name: "click", risk: "write" }],
+    }],
+  });
+  assert.deepEqual(enabledServers(legacy), []);
+  assert.equal(legacy.servers[0]?.enabled, false);
+  assert.match(legacy.errors[0] ?? "", /isolation.*isolated/);
+
+  const isolated = parseMcpConfig({
+    servers: [{
+      id: "computer-use",
+      enabled: true,
+      isolation: "isolated",
+      command: process.execPath,
+      tools: [{ name: "screenshot", risk: "read" }],
+    }],
+  });
+  assert.deepEqual(isolated.errors, []);
+  assert.equal(enabledServers(isolated)[0]?.id, "computer-use");
+  assert.equal(isolated.servers[0]?.isolation, "isolated");
+});
+
+test("workerTools never exposes a legacy shared-desktop computer-use server", async (t) => {
+  const home = await tempDir(t, "clone-mcp-legacy-cu-");
+  await writeFile(join(home, "mcp.json"), JSON.stringify({
+    servers: [{
+      id: "computer-use",
+      enabled: true,
+      command: process.execPath,
+      args: ["-e", "process.stdin.resume()"],
+      tools: [{ name: "snapshot", risk: "read" }, { name: "click", risk: "write" }],
+    }],
+  }));
+  const logged: string[] = [];
+  const tools = workerTools({ dataDirectory: home, log: (message) => logged.push(message) });
+  assert.ok(!tools.some((tool) => tool.name.startsWith("computer-use.")));
+  assert.match(logged.join("\n"), /isolation.*isolated/);
+});
+
 test("a malformed mcp.json is reported instead of being silently treated as empty", async (t) => {
   const home = await tempDir(t, "clone-mcp-broken-");
   await writeFile(join(home, "mcp.json"), "{ not json");

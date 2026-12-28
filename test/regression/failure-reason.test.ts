@@ -80,12 +80,12 @@ test("failed runs surface their policy or verification reason to readers", async
 
   await t.test("runQuery returns the denied write reason", async () => {
     const data = join(directory, "query");
-    // The default is 全部放行, which allows an unscoped write. Pin this case to
-    // act_auto so the "name a target" denial is still what it tests.
-    // 默认是「全部放行」，未声明目标的写入会被允许。把本用例钉在 act_auto，继续测试
-    // "必须点名目标"的拒绝理由。
+    // Auto allows an unscoped write inside the workspace; pin files to observe
+    // so this case still exercises the denied-write reason from runQuery.
+    // Auto 允许工作区内的无 Scope 写入；把 files 钉为只读，继续走 runQuery 的
+    // 写入被拒原因。
     await mkdir(data, { recursive: true });
-    await writeFile(join(data, "policies.json"), '{"version":1,"domains":{"files":"act_auto"},"policies":[]}\n', "utf8");
+    await writeFile(join(data, "policies.json"), '{"version":1,"domains":{"files":"observe"},"policies":[]}\n', "utf8");
     const result = await runQuery(data, "Write a report", {}, undefined, {
       agents: createScriptedAgentRegistry(), workspacePath: directory,
       policyJudge: async () => ({ decision: "deny", reason: "The request does not name a target." }),

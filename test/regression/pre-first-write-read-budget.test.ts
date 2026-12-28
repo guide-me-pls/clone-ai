@@ -9,23 +9,25 @@ import type { ExecutionAssignment, ExecutionEvent } from "../../src/core/contrac
 import { NativeAgentWorker, type NativeModelClient } from "../../src/workers/native-agent-worker.ts";
 import { fileTools } from "../../src/workers/native-worker-factory.ts";
 
-test("a source worker cannot read forever before its first write", async (t) => {
+test("a source worker reads past 24 pre-write files without a read-budget denial", async (t) => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "clone-ai-read-budget-")));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(join(directory, "a.txt"), "hello\n");
+  for (let index = 0; index < 30; index += 1) {
+    writeFileSync(join(directory, `a${index}.txt`), `hello ${index}\n`);
+  }
 
-  const read = (id: string): AgentModelResponse => ({
+  const read = (id: string, path: string): AgentModelResponse => ({
     content: null,
-    toolCalls: [{ id, name: "read_file", arguments: JSON.stringify({ path: "a.txt" }) }],
+    toolCalls: [{ id, name: "read_file", arguments: JSON.stringify({ path }) }],
   });
   const script: AgentModelResponse[] = [];
-  for (let index = 0; index < 30; index += 1) script.push(read(`read-${index}`));
+  for (let index = 0; index < 30; index += 1) script.push(read(`read-${index}`, `a${index}.txt`));
   script.push({
     content: null,
     toolCalls: [{ id: "write", name: "write_file", arguments: JSON.stringify({ path: "note.md", content: "hello" }) }],
   });
-  script.push(read("read-after-1"));
-  script.push(read("read-after-2"));
+  script.push(read("read-after-1", "a0.txt"));
+  script.push(read("read-after-2", "a1.txt"));
 
   const client: NativeModelClient = {
     async complete(_request: AgentModelRequest): Promise<AgentModelResponse> {
@@ -78,11 +80,13 @@ test("a source worker cannot read forever before its first write", async (t) => 
     .slice(writeIndex + 1)
     .filter((event) => event.tool === "read_file");
 
-  assert.equal(readsBeforeWrite.length <= 24, true,
-    `expected at most 24 executed reads before the first write, saw ${readsBeforeWrite.length}`);
-  assert.equal(completions[writeIndex]?.isError, false, "the write must succeed while reads are locked");
+  assert.equal(readsBeforeWrite.length, 30,
+    `expected all 30 distinct pre-write reads to execute, saw ${readsBeforeWrite.length}`);
+  assert.equal(completions.slice(0, writeIndex).every((event) => event.isError !== true), true,
+    "no pre-write read may be refused for a read budget");
+  assert.equal(completions[writeIndex]?.isError, false, "the write must succeed");
   assert.equal(readsAfterWrite.length >= 1 && readsAfterWrite.every((event) => event.isError !== true), true,
-    "reading must unlock after the first write");
+    "reading stays open after the first write");
   assert.equal(events.some((event) => event.type === "completed"), true,
     "the turn must finish instead of dying on no_progress");
 });

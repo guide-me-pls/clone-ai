@@ -4,7 +4,10 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-private let bundleArgument = CommandLine.arguments.count == 2 ? CommandLine.arguments[1] : ""
+private let isolatedGuestFlag = "--isolated-guest"
+private let isolatedGuestDeclared = CommandLine.arguments.dropFirst().contains(isolatedGuestFlag)
+private let positionalArguments = CommandLine.arguments.dropFirst().filter { $0 != isolatedGuestFlag }
+private let bundleArgument = positionalArguments.count == 1 ? positionalArguments[0] : ""
 private let allowedBundleIds: [String] = bundleArgument
     .split(separator: ",")
     .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -675,6 +678,11 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--overlay" {
     exit(runOverlay(CommandLine.arguments[2]))
 }
 
+if !isolatedGuestDeclared {
+    FileHandle.standardError.write(Data("Shared-host desktop control is disabled. Run CloneAIComputerUse only inside a dedicated isolated macOS guest with --isolated-guest.\n".utf8))
+    exit(2)
+}
+
 if allowedBundleIds.isEmpty || allowedBundleIds.contains(where: { $0.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) == nil }) {
     FileHandle.standardError.write(Data("Supply the owner-selected app bundle ID.\n".utf8))
     exit(2)
@@ -784,4 +792,3 @@ DispatchQueue.global(qos: .userInitiated).async {
 }
 
 RunLoop.main.run()
-  

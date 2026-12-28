@@ -64,7 +64,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 `, "utf8");
   await writeFile(join(dataDirectory, "mcp.json"), JSON.stringify({
     servers: [{
-      id: "computer-use", enabled: true, directMainAgent: true, command: process.execPath, args: [mcpScript],
+      id: "computer-use", enabled: true, directMainAgent: true, isolation: "isolated", command: process.execPath, args: [mcpScript],
       timeoutMs: 20_000,
       tools: [{ name: "act", risk: "write", description: "Run desktop batch actions. Args: {steps}." }],
     }],

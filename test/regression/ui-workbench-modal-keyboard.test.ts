@@ -104,11 +104,9 @@ test("the workbench page uses the shared overlay state and keeps its tab keyboar
   const trapEnd = app.indexOf("}, true);", trapStart);
   assert.ok(trapStart >= 0 && trapEnd > trapStart, "the global capture Tab trap must exist");
   const trap = app.slice(trapStart, trapEnd);
-  assert.doesNotMatch(
-    trap,
-    /workbench-modal|settings-modal|schedule-modal/,
-    "top-level pages leave natural Tab navigation to the sidebar and page",
-  );
+  assert.match(trap, /workbench-modal/, "the workbench page must participate in the shared Tab scope");
+  assert.match(trap, /const sidebar = document\.querySelector\("\.sidebar"\)/, "the page Tab scope must include the sidebar");
+  assert.match(trap, /\[sidebar, resizer, pageModal\]/, "Tab must cycle between the sidebar, resizer and active page");
   assert.doesNotMatch(
     app,
     /\$\("workbench-modal"\)\.addEventListener\("keydown"/,

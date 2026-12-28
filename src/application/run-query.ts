@@ -8,7 +8,8 @@ import { createRuntimeAssembly } from "../core/runtime-factory.ts";
 import { isAgentWorkspace } from "../core/agent-workspace.ts";
 import type { CloneRuntime, DispatchResult } from "../core/runtime.ts";
 import type { JournalStore } from "../core/journal.ts";
-import { GovernedMemorySource } from "../memory/md-memory-store.ts";
+import { GovernedMemorySource, MdMemoryStore } from "../memory/md-memory-store.ts";
+import { isAutoPromotableCandidate, MemoryGovernance } from "../memory/memory-governance.ts";
 import { buildFallbackPlan, buildResponsibilityPlan, isReadOnlyRequest, type DispatchResponsibility } from "../planning/fallback-planner.ts";
 import { readRunResult, readWorkOrderResults, type RunResultSummary, type WorkOrderResultSummary } from "../core/run-result.ts";
 import { attachMainAgentBrief, normalizeWorkerBrief } from "../planning/worker-brief.ts";
@@ -164,7 +165,9 @@ export async function executeQueryRunInline(
     const finalResult = result.status === "running" || result.status === "queued"
       ? await waitForRunSettled(runtime, run.id, options.inlineWaitMaxMs ?? 120_000, options.signal)
       : result;
-    const candidates = finalResult.status === "completed" ? await processMemorySafely(memory, finalResult.run.id, options.memorySignal) : [];
+    const candidates = finalResult.status === "completed"
+      ? await processMemorySafely(memory, finalResult.run.id, dataDirectory, assembly.journal, options.memorySignal)
+      : [];
     await reconcileCommitments(assembly.journal).catch(() => undefined);
     const runResult = await readRunResult(assembly.journal, finalResult.run.id).catch(() => undefined);
     const workOrderResults = await readWorkOrderResults(assembly.journal, finalResult.run.id).catch(() => []);
@@ -500,7 +503,9 @@ async function runQueryWithin(
     failureCatalog,
   });
   const result = await executeClaimingRun(journal, runtime, run.id, registry, options.signal);
-  const candidates = result.status === "completed" ? await processMemorySafely(memory, result.run.id, options.memorySignal) : [];
+  const candidates = result.status === "completed"
+    ? await processMemorySafely(memory, result.run.id, dataDirectory, journal, options.memorySignal)
+    : [];
   // The dispatch path reads this back to the Main Agent; a run that paused for
   // an approval or a review still has a durable answer worth handing over.
   // 派发路径把这条答复交回主 Agent；即使 Run 因审批或复核暂停，持久答复仍值得交回。
@@ -660,7 +665,9 @@ export async function approveQueryRun(
         failureCatalog,
       });
     const result = await executeClaimingRun(assembly.journal, runtime, run.id, registry);
-    const candidates = result.status === "completed" ? await processMemorySafely(memory, result.run.id) : [];
+    const candidates = result.status === "completed"
+      ? await processMemorySafely(memory, result.run.id, dataDirectory, assembly.journal)
+      : [];
     // An approved run can serve a stated commitment; settling it here is what
     // lets the owner see "met" (or the next occurrence) immediately after
     // approving, instead of on the next maintenance tick.
@@ -727,7 +734,9 @@ export async function reviewQueryRun(
     }
     await assembly.runtime.refresh();
     const result = await assembly.runtime.reviewVerification(runId, decision, ownsClaim ? { ownerId } : {});
-    const candidates = result.status === "completed" ? await processMemorySafely(assembly.memory, result.run.id) : [];
+    const candidates = result.status === "completed"
+      ? await processMemorySafely(assembly.memory, result.run.id, dataDirectory, assembly.journal)
+      : [];
     await reconcileCommitments(assembly.journal).catch(() => undefined);
     return toQueryResult(assembly.runtime, result, candidates.length);
   } finally {
@@ -779,9 +788,34 @@ function toQueryResult(runtime: CloneRuntime, result: DispatchResult, memoryCand
   };
 }
 
-async function processMemorySafely(memory: MemoryPipeline, runId: string, signal?: AbortSignal): Promise<MemoryCandidate[]> {
+async function processMemorySafely(
+  memory: MemoryPipeline,
+  runId: string,
+  dataDirectory: string,
+  journal: JournalStore,
+  signal?: AbortSignal,
+): Promise<MemoryCandidate[]> {
   try {
-    return await memory.processNext(runId, signal === undefined ? {} : { signal });
+    const candidates = await memory.processNext(runId, signal === undefined ? {} : { signal });
+    if (candidates.some((candidate) => isAutoPromotableCandidate(candidate))) {
+      const governance = new MemoryGovernance({
+        journal,
+        store: new MdMemoryStore({ dataDirectory }),
+        ...(signal === undefined ? {} : { signal }),
+      });
+      try {
+        await governance.autoPromoteUsefulCandidates();
+      } catch (error: unknown) {
+        if (!signal?.aborted) {
+          logJson("error", "Memory auto-promotion failed; useful candidates remain pending", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      } finally {
+        await governance.close();
+      }
+    }
+    return candidates;
   } catch (error: unknown) {
     // Shutdown ends this wait; the job stays journaled and the next start
     // rebuilds it. Logging an error here would report a cancelled wait as a

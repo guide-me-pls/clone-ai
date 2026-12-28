@@ -15,6 +15,7 @@
  */
 import { isRetryableModelError, type AgentModel } from "../agent/loop.ts";
 import type { ModelProfile } from "../config/clone-config.ts";
+import type { ModelOAuthProvider } from "../integrations/oauth-credentials.ts";
 
 export type ModelRouteUse = "main" | "worker";
 
@@ -24,6 +25,8 @@ export interface RouteEndpoint {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  /** Official subscription provider whose OAuth credential the client reads; omitted means `apiKey`. 客户端读取的官方订阅 OAuth 凭据来源；省略表示使用 `apiKey`。 */
+  oauth?: ModelOAuthProvider;
   timeoutMs?: number;
 }
 
@@ -92,6 +95,7 @@ export function endpointFromProfile(profile: ModelProfile, timeoutMs?: number): 
     baseUrl: profile.baseUrl.replace(/\/+$/, ""),
     model: profile.model,
     ...(profile.apiKey === undefined ? {} : { apiKey: profile.apiKey }),
+    ...(profile.oauth === undefined ? {} : { oauth: profile.oauth }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   };
 }
@@ -101,7 +105,7 @@ export function dedupeRouteEndpoints(endpoints: readonly RouteEndpoint[]): Route
   const seen = new Set<string>();
   const result: RouteEndpoint[] = [];
   for (const endpoint of endpoints) {
-    const key = `${endpoint.baseUrl.replace(/\/+$/, "")}\u0000${endpoint.model}`;
+    const key = `${endpoint.baseUrl.replace(/\/+$/, "")}\u0000${endpoint.model}\u0000${endpoint.oauth ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(endpoint);

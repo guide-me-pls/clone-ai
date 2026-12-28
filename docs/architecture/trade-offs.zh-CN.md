@@ -5,6 +5,68 @@
 只有把理由写下来，一个决定才算真正稳定。每条记录都说明决定了什么、依据是什么，以及在
 什么条件下后来者应当推翻它。
 
+## 2026-12-28 —— Computer Use 只在隔离工作区运行
+
+**决定。** 不再允许安装或使用共享宿主桌面的控制通道。`computer-use` MCP 服务器只有在 `mcp.json` 中声明 `"isolation": "isolated"` 时才生效；否则加载器返回配置错误并保持该服务器关闭。`scripts/install-computer-use.mjs` 只生成两种隔离后端：（a）隔离浏览器工作区——拥有一次性无头 Chrome 进程、临时独立 profile、固定视口和显式允许的 `http(s)` 来源，暴露像素工具（`screenshot`、`click`、`type`、`key`、`scroll`、`drag`、`wait`、`navigate`、`act`），不使用辅助功能、ScreenCaptureKit、全局 HID 事件、用户的 Chrome profile 或系统剪贴板；（b）远程 macOS 工作区——由 `/usr/bin/ssh -T` 在所有者准备的专用 Mac/VM 上带 `--isolated-guest` 启动 Swift 助手。Swift 助手缺少 `--isolated-guest` 时拒绝正常启动，安装器也拒绝没有 `--remote-host` 的 `--app-id` 调用。
+
+**依据。** 旧助手要求目标应用处于前台，通过 `.cghidEventTap` 发送全局鼠标键盘事件，在真实桌面绘制浮动标注，并只靠最近 300 毫秒输入检测被动让位。所有者实际的 `~/.clone/mcp.json` 为 `com.google.Chrome` 启用了该助手，因此代理回合可能在用户同时使用同一台 Mac 时抢占焦点、移动光标或键盘输入。macOS 不支持同一登录用户拥有两个互不干扰的 Aqua 桌面；独立 WindowServer 会话需要另一个用户会话或虚拟机。既有 headless Browser MCP 已证明隔离 Chrome 可行，但它不保留 `computer-use` 对任意已配置来源和远程原生 guest 的像素/动作契约。
+
+**否决的备选。** （a）在宿主上用后台 Accessibility 与按 PID 投递事件：仍共享应用状态、键盘焦点和剪贴板，且自绘/游戏类应用经常需要回退到前台输入。（b）更密集的用户活动暂停检查：竞态仍可能抢走一次点击或焦点，而且需求是并发时不干扰，不是更礼貌地让位。（c）同一用户会话里的独立 Space 或虚拟显示器：WindowServer 输入与当前桌面仍共享。（d）把本地共享桌面控制藏在环境开关后：遗留的 `mcp.json` 与直接调用仍能重新打开不安全路径。（e）连网页验证也强制使用 VM：一次性无头 Chrome 已经提供独立浏览器工作区，搭建成本低得多。
+
+**代价。** 浏览器模式只覆盖 web/UI 验证，不覆盖原生 Mac 应用；它基于像素交互，不保留用户 cookie/登录态，不提供剪贴板复制粘贴快捷键，只能导航到配置的来源。原生 macOS 应用验证需要所有者准备独立 VM/远程 Mac、在其中安装助手并授予辅助功能与屏幕录制权限、配置 SSH 密钥。升级后，旧的缺少 `"isolation": "isolated"` 的 `computer-use` 条目会停止提供，必须重新安装隔离后端。
+
+**推翻条件。** 只有在确实能提供每次运行独立的 guest 桌面或独立 OS 用户会话，并证明输入、剪贴板、应用状态与截图都无法越过所有者会话时，才重新考虑；且必须继续受隔离声明约束。旧助手仍依赖前台激活或全局 HID 事件时，不得恢复本地共享桌面回退。若隔离浏览器后端无法完成合法的允许来源网页验证，应修复等待/动作行为或改用远程 macOS 后端，而不是放宽成控制宿主桌面。
+
+## 2026-12-28 —— 自动确认高置信、已决定、非机密的记忆候选
+
+**决定。** `MemoryGovernance.autoPromoteUsefulCandidates()` 自动提升新提炼候选，条件是 `confidence: "high"`、已决定（`unresolved !== true`）、带类型、非 secret、无 PII，且至少引用一条真实证据；提升仍走完整的 Journal 化 `MemoryGovernance` 路径，并在 `memory.candidate.promoted` 中记入 `decidedBy: "auto"` 与 `reason: "high_confidence"`。低/中置信度、`unresolved`、`secret`、含 PII、无类型与证据无效的候选仍留在待确认列表。与现有活跃记忆重复的高置信候选以 `duplicate_existing_memory` 自动拒绝，避免永远重现。维护循环在排空任务与对话提炼后运行该方法；`run-query.ts` 在内联 Run 提炼后运行。桌面设置与情境总览不再展示观察来源；记忆路径不依赖观察来源。
+
+**被否决的备选。** （a）所有候选继续手动批准：所有者截图里的三条明显有用的高置信候选一直等着点击，所有者要求自动确认真正有用的记忆。（b）不看置信度或敏感性全部自动提升：低置信猜测、未决计划与 secret/PII 正需要所有者复核。（c）只在存在 Connector 观察时才自动确认：记忆提炼本来就引用对话与任务的 Journal 证据，要求观察来源会阻断没有配置来源时的有用记忆。（d）绕过 `MemoryGovernance.promote`：保留同一 Journal 写入路径，才能继续保证去重、PII 处理、取代、版本与撤销。
+
+**依据。** 所有者指示：“自动确认真正有用的记忆不需要观察来源”。改动前 `MemoryGovernance` 只有手动 `promote`，所有者截图中的三条高置信候选都停在待确认；新增 `isAutoPromotableCandidate` 与 `autoPromoteUsefulCandidates` 测试在改动前失败、改动后通过，同时中置信、secret、unresolved、含 PII 候选仍保持待确认；伴生服务启动测试确认高置信候选无需 API 点击即成为活跃记忆。
+
+**可推翻条件。** 若自动提升的记忆产生超过所有者可接受的假事实或误取代，就收窄规则（例如要求两条证据，或排除 `procedure`/取代）或关闭自动确认并恢复审核列表；若所有者希望中低置信候选也自动确认，先测量假阳性代价再放宽置信门槛。
+
+## 2026-12-28 —— 权限默认改回 Auto，高危确认后继续；设置选择框统一美化
+
+**决定。** `files`、`shell`、`network` 的缺省域档位从 `allow_all` 回到 `act_auto`（`DEFAULT_DOMAIN_AUTONOMY`、`AUTHORITY_DEFAULT_LEVEL`）。Auto 下带 Scope 的本地读/写/执行无需所有者预设策略即可自动运行，没有显式目标的本地可逆写入只允许落在任务工作区内（`workspaceWriteAllowed`，绝不授予 `/`；显式 Scope 仍按其范围收窄）；外部动作（`external_side_effect`）与不可逆操作停在 `approval_required`，确认该步骤后可继续（保留既有审批路径并新增 Runtime 回归）。受保护位置与 `.git`/`.rsi` 写入仍拒绝。`完全允许` 保留为显式可选项，兼容现有配置与主动选择的用户。设置 → 权限与安全不再获取或渲染「最近的权限判定（20 条）」列表。桌面所有 `<select>`（输入区既有模型药丸除外）统一使用亮暗主题 token 的自定义箭头样式（`appearance: none`、右侧留白、悬停/焦点状态）。设置 → 情境与配置中的观察来源选择/列表与情境总览里的观察卡片从桌面界面移除；后端 Connector API 保留以兼容既有数据与非 UI 测试。
+
+**被否决的备选。** （a）继续默认 `allow_all`：它会豁免高危确认，与所有者“除了高危操作，其他都可以做，而且高危操作人确认过也可以继续执行”不符。（b）高危操作即使批准也拒绝，或直接自动放行：所有者明确要求人工确认后可以继续。（c）保留原生选择框外观或只改界面语言/外观：所有者说选项框太丑，并要求其他地方的选择框也改好看。（d）隐藏 UI 同时删除 Connector 后端 API 与测试：没有必要承担迁移风险，所有者关心的是可见界面。
+
+**依据。** 所有者关于记忆与数据、情境与配置、权限与安全的截图及指示：“权限记录没必要看，都改成auto就行了，除了高危操作，其他都可以做，而且高危操作人确认过也可以继续执行”；“这种选项比如界面语言，这个选项框太丑了，这些选择框其他地方也得改的好看一些”。改动前 `DEFAULT_DOMAIN_AUTONOMY` 为 `allow_all`，`renderAuthority` 渲染权限判定折叠块，选择框使用原生箭头。改动后确定性权限测试覆盖新默认值、工作区限定下的 Auto 无 Scope 写入、带 Scope 的 Auto 放行、高危 `approval_required` 后确认继续、受保护位置拒绝；UI 契约测试钉住不显示权限历史、无观察来源区、默认 Auto 文案与全局选择框样式。
+
+**可推翻条件。** 若 Auto 的 Scope 要求经常阻断普通本地工作，导致所有者无法完成任务，优先改善 Scope 提示或对单域做显式例外，而不是让高危动作免确认。若所有者要求页内审计轨迹，恢复权限判定历史（Journal/API 仍保留记录）。若所有者需要重新管理观察来源，恢复该界面。若自定义选择框破坏键盘/读屏使用或原生弹出层契约，则回退该样式。
+
+## 2026-12-28 —— 官方订阅账号通过原生协议适配器运行（Responses、Anthropic Messages、Google GenAI、Kimi OAuth）
+
+**决定。** 扩展 2026-12-28「订阅登录跳转官方登录页」条目，让官方 OAuth 登录不只被检测到，还能真正使用：（a）`ModelProfile` 与 `RouteEndpoint` 增加 `oauth?: "codex" | "claude" | "gemini" | "kimi"`；导入的订阅 Profile 保存提供方 id 而不是复制 access token，客户端在调用时读取官方 CLI 凭据库（`~/.codex/auth.json`、`~/.claude/.credentials.json`、`~/.gemini/oauth_creds.json`、`~/.kimi-code|.kimi/credentials/kimi-code.json`），过期时刷新并把轮换后的 token 写回同一文件（0600、原子写入）。（b）共享 `AgentModel` 契约后的四条协议路径：ChatGPT 订阅 → `https://chatgpt.com/backend-api/codex/responses` 的 OpenAI Responses（`chatgpt-account-id`、`originator: codex_cli_rs`、`OpenAI-Beta: responses=experimental`、`stream: true`）；Claude 订阅 → `https://api.anthropic.com/v1/messages` 的 Anthropic Messages，`Authorization: Bearer` 加 `anthropic-beta: oauth-2025-04-20`；Gemini 订阅 → Cloud Code Assist `https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse` 并用 `loadCodeAssist` 发现 project；Kimi 订阅 → OpenAI 兼容的 `https://api.kimi.com/coding/v1` 加刷新后的 OAuth bearer。每个客户端都映射共享的消息/工具形状，通过 `onDelta` 流式回传 SSE，把 Provider 工具名映射回真实名，并在 401 刷新 token 后重试一次。（c）Main Agent（`nativeChatModel`）与 Worker（`createWorker`）都为 `oauth` 端点构建同一协议客户端，而不是 chat completions 客户端。（d）导入订阅 Profile 时，在提供方有模型列表接口的情况下自动发现模型（Codex `/backend-api/codex/models`、Claude `/v1/models`、Gemini `v1internal:fetchAvailableModels`、Kimi `/coding/v1/models`），失败时退回小默认列表；检测到官方 OAuth 凭据时「订阅登录」列提供「导入订阅账号」。
+
+**被否决的备选。** 只把订阅账号经 Magpie 路由（所有者要求在 Clone AI 内使用官方订阅账号；Magpie 保留为 API 路径）；把 access token 复制进 `config.json`（几小时就过期、在 CLI 凭据库之外重复保存密钥、丢失 refresh token 轮换）；在 Clone AI 内实现完整 OAuth 登录流程（官方 CLI 登录已写入凭据库；登录按钮打开官方页面并在旁边给出 CLI 命令）；读取浏览器 cookie（不会到达 Daemon）；四个平台共用一个 OpenAI 兼容客户端（ChatGPT Responses、Anthropic Messages 与 Google GenAI 是不同协议，会 404/400）。
+
+**依据。** 所有者在上一次官方登录链接改动后的回复：“需要的，你继续做就行了还有gemini”。协议细节已对照公开客户端实现与文档核实：Codex ChatGPT 后端（`chatgpt.com/backend-api/codex/responses`、`/models`、`chatgpt-account-id`、`originator: codex_cli_rs`、`OpenAI-Beta: responses=experimental`，刷新用 `auth.openai.com/oauth/token` 与 client `app_EMoamEEZ73f0CkXaXp7hrann`）；Claude Code OAuth（`oauth-2025-04-20`、`platform.claude.com/v1/oauth/token`、client `9d1c250a-e61b-44d9-88ed-5944d1962f5e`）；Gemini CLI（`cloudcode-pa.googleapis.com/v1internal:*`、`oauth_creds.json`、`oauth2.googleapis.com/token` 与公开的 CLI client id/secret）；Kimi CLI（`~/.kimi-code/credentials/kimi-code.json`、`auth.kimi.com/api/oauth/token`、`api.kimi.com/coding/v1`）。新增确定性测试为每个协议客户端与凭据刷新提供 fake fetch 夹具；`test/model-accounts.test.ts` 断言订阅导入生成 `oauth` Profile；真实浏览器 `models-page` 检查导入 Gemini OAuth 夹具。
+
+**可推翻条件。** 若某提供方更改其私有订阅端点或拒绝兼容头，更新该提供方的客户端（或退回 API/Magpie 路径），而不是删掉 `oauth` Profile 字段；若 token 刷新持续失败（refresh token 被吊销），提示“请重新登录”并禁用该 Profile，而不是无限重试；若把 `oauth` 存在 Profile 上让期待粘贴 API Key 的用户困惑，在 Profile 行显示凭据来源，并保持 API Key Profile 不变。
+
+## 2026-12-28 —— 「订阅登录」跳转官方登录页；本机 API/代理配置归入 API 导入，不再算订阅登录
+
+**决定。** 取代 2026-12-28「模型与账号」表格页中「订阅登录读取各 CLI 本机配置」的部分：（a）每个平台行的「订阅登录」列提供「打开官方登录」按钮，在浏览器打开该平台官方登录页（Codex → `https://chatgpt.com/auth/login`，Claude → `https://claude.ai/login`，Gemini → `https://gemini.google.com/`，Kimi → `https://www.kimi.com/`，GLM → `https://bigmodel.cn/`），并展示可复制的官方 CLI 登录命令（`codex login`、`claude` → `/login`、`gemini`、`kimi login`、`npx @z_ai/coding-helper`）。（b）订阅登录检测只读官方 OAuth 凭据库（`~/.codex/auth.json` 的 `tokens.access_token`、`~/.claude/.credentials.json` 的 `claudeAiOauth.accessToken` / `~/.claude.json` 的 `oauthAccount`、`~/.gemini/oauth_creds.json` 的 `access_token`、`~/.kimi-code/credentials/kimi-code.json` 或 `~/.kimi/credentials/kimi-code.json`）；API Key 与自定义端点配置（`~/.codex/config.toml` 的 `model_providers.*.base_url`、`~/.claude/settings.json` 的 `env.ANTHROPIC_BASE_URL`、`~/.gemini/settings.json` 的 `apiKey`、`~/.kimi-code/config.toml` 的 providers、GLM 配置）不再显示为订阅登录，而是留在「API 导入」列作为本机 API 配置，并提供「导入本机配置」。（c）仅 OAuth 的官方登录仍如实显示为“已登录官方账号但不可直接导入”，并说明原因（Clone AI 使用 OpenAI 兼容 chat completions；ChatGPT Responses / Anthropic Messages / Google GenAI 需要协议适配器或经 Magpie 接入）。
+
+**被否决的备选。** 继续把本机配置导入放在「订阅登录」下（所有者已否决：他的 Codex 配置是经 Magpie 的 API Key，不是订阅登录）；把浏览器登录 chatgpt.com/claude.ai 当作可用凭据（浏览器会话 cookie 不是 API token，也不会到达 Daemon）；本轮为五个平台实现 OAuth 流程与 Responses/Messages/GenAI 协议适配器（工作量大，且没有真实订阅账号无法验证）；删除本机 API 配置导入（复用本机已有的 Magpie/OpenAI 兼容配置仍然需要它）。
+
+**依据。** 所有者截图与消息：“我想做的是跳转官方的登入界面，来用官方的订阅账号，而不是导入codex的设置，因为codex我也是用的apikey，我是想用官方的订阅链接”。本机 `~/.codex/config.toml` 设置 `model_provider = "magpie"` 与 `base_url = "http://127.0.0.1:3425/v1"`，`~/.claude/settings.json` 设置 `ANTHROPIC_BASE_URL = "http://127.0.0.1:3425"`，而不存在 `~/.codex/auth.json`、`~/.claude/.credentials.json`、`~/.gemini/oauth_creds.json`——旧检测把 Codex 的「订阅登录」显示成“magpie / 重新导入”。`test/model-accounts.test.ts` 断言 API 配置不算订阅登录、官方 OAuth 夹具才算；真实浏览器 `models-page` 检查点击「打开官方登录」验证官方 URL 与本机 API 配置导入。
+
+**可推翻条件。** 若所有者希望「打开官方登录」直接启动应用内 OAuth 流程（本地回调、保存并刷新 token）并在 Clone AI 内使用订阅账号，则在 `ModelProfile` 后补上 OpenAI Responses / Anthropic Messages / Google GenAI 适配器，让这些 OAuth 登录可导入而不只是“已检测到”；若某平台发布 OpenAI 兼容的订阅端点，把它映射为可导入；若「API 导入」列里的本机 API 配置导入让人困惑，则并入 API Key 表单。
+
+## 2026-12-28 —— 拆掉所有上限：只留上下文自动压缩与单工具重复守卫
+
+**决定。** 移除所有会停止工作的剩余上限；唯一保留的自动停止只剩自动压缩与单工具重复调用守卫。（a）Main Agent 回合没有默认轮次、工具调用或墙钟上限：删除 `DEFAULT_MAIN_AGENT_MAX_ROUNDS`、`DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS` 与 `DEFAULT_MAIN_AGENT_MAX_DURATION_MS`；`resolveMainAgentTurnBudgets` 只返回调用方显式给出的有限覆盖值（向下钳制到 ≥ 1），否则循环不设限。（b）无人值守自治的预算断路器整体删除：`AutonomyConfig` 去掉 `windowHours`、`maxCostUsdPerWindow`、`maxRunsPerWindow`；`AutonomyBudgetStatus`、80% 预警、自动熔断/自动关闭、`assertAutonomyBudgetAllowed`、`AutonomyBudgetExceededError`、`checkModelCallAllowed`、`resetWindow`、`/api/autonomy/reset-window`、推理强度升级的预算门槛、token/费用计量（`live-meter.ts`、`pricing.ts`）与隐藏自治面板里的预算进度条和输入框全部移除。自治退化为普通开关集合（总开关 / 自动批准可逆步骤 / 自动接受已红绿验证的复核 / 自动领取安全机会卡 / 自动升级推理强度）。（c）Worker 的写入前读取预算（`PRE_WRITE_READ_BUDGET`，写入前读满 24 次就拒绝读取，连同它的观察标记与进度检查点）删除；读取永不被拦。（d）无进展守卫收窄为一个条件：同一个工具调用（工具名 + 规范化参数）反复出现——第 3 次提醒、第 5 次停止，计数贯穿本回合并在压缩时归零。结果文本与截图哈希不再参与身份，因此结果一直在变但同一个调用反复发出的轮询仍会计数；失败调用仍按 工具名 + 失败文本 计身份，换个说法反复被拒仍会计数。交替使用不同参数或调用其他工具不会累积。（e）保留：token 感知自动压缩（`compactThresholdTokens`、`windowPolicy`）、供 benchmark/测试显式使用的可选预算（`maxRounds`/`maxToolCalls`/`maxDurationMs` 参数、`WorkOrderBudget` 字段、`CLONE_AI_WORK_ORDER_MAX_DURATION_MS`）、单次网络请求超时，以及 WorkOrder 的 `maxAttempts` 重试策略。
+
+**被否决的备选。** （a）保留一个“非常大”的有限后备上限（如 1,000,000 轮 / 1,000,000 次工具调用）：所有者拒绝了任何上限，大数只是晚一点把到达它的工作停掉。（b）保留 $5 费用 / 50 次动作的自治断路器：它属于同一类会停掉工作的上限，会在任务中途再次自动关闭自治。（c）只按工具名判断死循环：Journal 里有 457 段连续 ≥5 次调用同一工具名（read_file 连续 24 轮）——正常读写会被误杀，身份必须包含规范化参数。（d）把结果文本留在身份里：轮询每次返回新文案就永远不算重复，可同一个调用确实一直在发出，正是“一个工具一直调用”。（e）连重复守卫也去掉：那样除了用户主动停止，任何卡死循环都不会结束。
+
+**依据。** 2026-12-28 所有者指示：“我只想保留自动压缩，不想有上限，所有上限都要拆掉，只有一个工具一直调用才认为是陷入死循环，改吧”。变更前 `resolveMainAgentTurnBudgets({})` 返回 `{ maxRounds: 1_000_000, maxToolCalls: 1_000_000, maxDurationMs: Infinity }`，自治默认 `{ maxCostUsdPerWindow: 5, maxRunsPerWindow: 50, windowHours: 24 }` 且会熔断，Worker 在首次写入前读满 24 次就拒绝读取。`~/.clone/journal.sqlite3`（1,994 条 `agent.tool_started`）说明了重复身份为什么需要参数：连续 ≥5 次的同工具名段有 457 段（例如 read_file 连续 24 轮），而按回合统计“同工具+同参数”达到 5 次的只有 2 个（2026-11-19 的 `get_run_status` 轮询 ×8，以及一次 `browser_snapshot` ×5）。新的确定性测试在旧代码上失败（自治按费用/动作拦截、写入前拒绝读取、`1,000,000` 默认值），改后通过。
+
+**可推翻条件。** 若某个无上限的回合真的失控（无界花费或挂起工具）而单工具重复守卫抓不到，在设置或显式 env/计划预算参数里加可选项，而不是恢复硬编码默认值。若合法的同一调用（同参数）需要重复五次，提高警告/停止阈值或把守卫改成可选；若想要其它只按工具名的判断，请保留参数感知的身份。只有观察到 Worker 永远只读不写、而重复守卫（同一路径读五次）没能止住它时，才恢复写入前读取阻断。
+
 ## 2026-12-28 —— Main Agent 回合与 Worker 工单不再有实际的时间或轮次上限
 
 **决定。** 把 2026-12-28「不设 token 上限」的决定扩展到时间与轮次，取代其中保留的 64 轮 / 256 次工具调用 / 15 分钟上限，以及 2026-12-25 的 WorkOrder 两小时上限。（a）Main Agent 回合不设墙钟时长上限：`DEFAULT_MAIN_AGENT_MAX_DURATION_MS` 为 `Number.POSITIVE_INFINITY`，循环不会武装截止计时器，工具后的时长检查也不会触发；benchmark 或测试显式传入的 `maxDurationMs` 仍只约束那个回合。（b）默认轮次与工具调用上限实际上等于不设上限：`DEFAULT_MAIN_AGENT_MAX_ROUNDS = 1_000_000`、`DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS = 1_000_000`；显式有限覆盖仍有效并向下钳制到 ≥ 1。（c）Worker 工单的默认时长上限被移除：`workOrderMaxDurationMs()` 在未显式设置 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 时返回 `undefined`；`WorkOrderBudget.maxDurationMs` 变为可选（存在时才校验）；两个规划器与并行验证都不再写入它；`NativeAgentWorker` 只在配置、工单或环境给出限制时才武装中止计时器。（d）空闲休眠断言的 `caffeinate` 子进程改为用 `-w <pid>` 跟随 Daemon 进程，而不是一小时 `-t 3600` 上限：Daemon 活着时长回合保持不睡，Daemon 崩溃也不会留下孤儿断言。
@@ -17,11 +79,11 @@
 
 ## 2026-12-28 —— 顶层页面保留侧栏可点击，新请求增加强调色
 
-**决定。** 把工作台、定时与设置当作占据工作区的顶层页面，而不是把整个外壳设为不可交互的模态对话框：它们打开时只有被覆盖的 `.workspace` 与开发者工作台栏变为 inert，`.app-shell` 与 `.sidebar` 保持可用，因此新请求、定时、工作台和最近会话行在所有页面都能点击；点击侧栏目标前先关闭当前页面再导航。页面表面改用有名称的 `region` 语义，不再声明 `role="dialog" aria-modal="true"`；只有阻断式浮层（确认框、命令面板）让整个外壳 inert 并捕获 Tab。侧栏 `#new-session` 在亮暗两套主题下都用现有强调色 token 着色，替换原先透明灰行。
+**决定。** 把工作台、定时与设置当作占据工作区的顶层页面，而不是把整个外壳设为不可交互的模态对话框：它们打开时只有被覆盖的 `.workspace`、开发者工作台栏与对话页的“跳到对话”链接变为 inert，`.app-shell` 与 `.sidebar` 保持可用，因此新请求、定时、工作台和最近会话行在所有页面都能点击；点击侧栏目标前先关闭当前页面再导航。页面表面改用有名称的 `region` 语义，不再声明 `role="dialog" aria-modal="true"`；Tab 只在侧栏、侧栏拖柄与当前页面之间循环（排除 hidden、CSS `display:none` 与 `tabindex=-1` 控件），阻断式浮层（确认框、命令面板）则让整个外壳 inert 并把 Tab 锁在浮层内。空工作台的搜索框被隐藏时，焦点回退到当前页签。侧栏 `#new-session` 在亮暗两套主题下都用现有强调色 token 着色，替换原先透明灰行。
 
 **被否决的备选。** 保持 `.app-shell` 为 inert、只依赖原生顶栏（所有者明确反馈离开对话页后左栏点不了）；把侧栏复制到 inert 子树之外（会产生两套渲染与焦点状态）；一边允许点击侧栏一边保留 `aria-modal="true"`（无障碍树自相矛盾）；恢复纯黑按钮或继续无色（所有者要求加点颜色，而刷新后的整体界面已用蓝色作为强调色）。
 
-**依据。** 所有者 2026-12-28 的工作台截图红框标出左侧栏，要求它不能只在对话页可以点击，并指出新请求还需要加点颜色。当前 `setModalInert()` 把工作台、定时、设置和阻断弹窗放在一起，打开任一个都会设 `.app-shell.inert = true`；三个全工作区页面都从侧栏右侧开始，因此可见的左栏被禁用。新增确定性回归 `test/regression/ui-persistent-sidebar.test.ts` 在改动前会因侧栏被阻断、页面语义与强调色断言失败；真实浏览器 `persistent-sidebar` 检查会在各顶层页面点击会话/新请求/定时/工作台目标，验证页面关闭且新请求有颜色。
+**依据。** 所有者 2026-12-28 的工作台截图红框标出左侧栏，要求它不能只在对话页可以点击，并指出新请求还需要加点颜色。改动前 `setModalInert()` 把工作台、定时、设置和阻断弹窗放在一起，打开任一个都会设 `.app-shell.inert = true`；三个全工作区页面都从侧栏右侧开始，因此可见的左栏被禁用。新增确定性回归 `test/regression/ui-persistent-sidebar.test.ts` 在改动前因侧栏被阻断、页面语义与强调色断言失败；真实浏览器 `persistent-sidebar` 检查在各顶层页面点击会话/新请求/定时/工作台目标，验证页面关闭且新请求有颜色。
 
 **可推翻条件。** 若顶层页面改回覆盖侧栏的居中对话框，或编辑途中误导航造成数据丢失，则为该页面恢复整壳 inert，或在丢弃未复核编辑前先确认。若强调色压过中性侧栏或任一主题对比度不达标，退回强调色图标/描边但保留非灰度提示。若窄屏不再显示常驻侧栏，则把此行为限定在桌面宽度，移动端抽屉继续按模态处理。
 
@@ -84,6 +146,16 @@
 **依据。** 用户截图在回复下方显示两张“已修改 N 个文件”卡片，带路径、+/- 统计、“查看差异”和“撤销本次”；用户明确表示小白只关心最终效果、跳转链接或演示视频。当前 `agentsMarkup()` 前置 `fileChangeCards(session)`，而 `/api/workbench` 已经从 Journal 的 artifact 证据派生成果并有预览弹窗。eval 将断言对话渲染成果卡且不出现文件改动卡，覆盖视频/页面预览，并验证纯代码任务不显示成果卡。
 
 **可推翻条件。** 若所有者重新需要在对话里做文件级恢复，应为工作台增加显式开发入口/链接而不是恢复常显卡片；若工作台无法预览某种成果，退化为清晰的“在 Finder 中显示”/打开文档动作而不是显示源码；若会话范围解析漏掉了有效成果，修正 run/conversation 映射；若视频超过内存预览上限，增加有界鉴权流式预览而不是无限提高内存上限。
+
+## 2026-12-28 —— 工作台改为结果优先：去掉 diff 面板、修好文件查看器，用链接与本地预览代替补丁
+
+**决定。** 把右侧工作台从「补丁优先」改为「结果优先」：（a）移除工作台抽屉里的「变更」（git diff）标签页，并不再在「轨迹」的运行详情中渲染「本次运行的改动」/差异详情；运行详情首先显示「最终效果」——该运行记录到的成果以链接行呈现（视频 → 播放视频、HTML 网页 → 本地预览、图片 → 查看图片、文档/数据 → 查看文本、代码 → 本地打开），每行附「复制链接」；没有成果时给出空态并提供「打开本地工作区」，让软件修改可以直接在本地调试而不是审 diff。原始开发者轨迹收进默认折叠的「执行过程」，过滤回显提示词与元事件（收到请求/创建任务/创建运行、消息增量、工具完成、用量、提示词快照），详情截成一行可读文本。（b）修好「文件」查看器：头部只显示文件名 + 相对路径（不再显示被截断的绝对路径），加入复制路径与紧凑返回按钮；长代码行自动换行（`white-space: pre-wrap; overflow-wrap: anywhere`）而不是右侧被裁掉；`/api/mentions/snapshot` 返回任意小型非二进制文本文件（`.gitignore`、`Dockerfile`、无扩展名脚本），不再按附件文档规则校验。（c）把沉重的激活标签下划线改为 Codex/Claude 风格的安静胶囊选中态。
+
+**被否决的备选。** 把 diff 标签页藏到折叠项里（所有者明确不希望在日常 Agent 界面看 diff，而且面板仍要加载和格式化 diff）；只给「本次运行的改动」卡片改 CSS（仍是黑盒补丁列表、被裁掉的撤销按钮和原始提示词回显）；直接删掉文件查看器（只读浏览工作区文件仍然有用）；继续用 `parseAttachments` 作为快照门槛（其扩展名白名单会拒绝 `.gitignore` 等真实文本文件）；完全隐藏轨迹详情（出错时一段有界且折叠的过程记录仍然有用）。
+
+**依据。** 所有者 2026-12-28 的截图红框标出「轨迹」标签/详情：其中显示「本次运行的改动（3）」、被裁掉的操作按钮，以及「收到请求」「创建任务」下重复的原始英文提示词；「文件」查看器红框显示被截到 `/Users/.../.gitigno…` 的绝对路径与正文 `Attachment 1 is not a supported text document`，以及右侧被裁掉长行的 shell 脚本。`src/companion-server.ts` 的快照处理器把纯文本交给 `parseAttachments` 校验，后者拒绝不在文本扩展名白名单里的文件名；`workbench-trace-item` 原样打印无界详情。所有者要求以最终效果代替 diff：生成视频应给出视频链接与文本链接；软件修改应在本地打开调试。
+
+**可推翻条件。** 若所有者确实需要文件级 diff 审计，应在「设置 → 审计与轨迹」里增加只读「差异」视图（或独立可选标签），而不是恢复回日常工作台；若软件运行需要一键本地预览，应以成果形式记录每个运行的预览命令/URL（例如 dev server 地址），而不是解析 diff；若折叠的执行过程隐藏了成果区没有说明的失败原因，应把失败摘要提到成果区并保持原始轨迹折叠；若快照文本回退让二进制文件漏过，应加强 NUL/UTF-8 检查而不是恢复附件扩展名白名单。
 
 ## 2026-12-28 —— 对齐 Claude Code desktop 视觉、重做工作台文件列表与上下文用量弹层
 

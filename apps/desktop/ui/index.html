@@ -42,34 +42,25 @@
         </header>
 
         <div class="skydive-hud" id="computer-use-hud" hidden role="status" aria-live="polite"></div>
-        <section class="autonomy-banner" id="autonomy-banner" aria-label="无人值守自治与预算保护" hidden aria-hidden="true">
+        <section class="autonomy-banner" id="autonomy-banner" aria-label="无人值守自治" hidden aria-hidden="true">
           <div class="autonomy-banner-main">
             <div class="autonomy-banner-head">
               <span class="autonomy-dot" id="autonomy-dot" aria-hidden="true"></span>
               <strong class="autonomy-title" id="autonomy-title">无人值守自治</strong>
               <span class="autonomy-state-pill" id="autonomy-state-pill">已关闭</span>
             </div>
-            <p class="autonomy-banner-desc" id="autonomy-banner-desc">开启后自动推进本地可逆任务；受费用预算硬保护，到额自动关闭。外部操作与不可逆步骤仍需你确认。</p>
-          </div>
-          <div class="autonomy-budget-meters" id="autonomy-budget-meters">
-            <div class="autonomy-meter-row">
-              <span class="autonomy-meter-label">估算费用 <b id="autonomy-cost-text">$0.00 / $5.00</b></span>
-              <div class="autonomy-meter-track" role="progressbar" id="autonomy-cost-bar" aria-label="费用预算使用比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="autonomy-cost-fill" class="autonomy-meter-fill"></span></div>
-            </div>
+            <p class="autonomy-banner-desc" id="autonomy-banner-desc">开启后自动推进本地可逆任务；外部操作与不可逆步骤仍需你确认。</p>
           </div>
           <div class="autonomy-banner-actions">
-            <button type="button" class="autonomy-btn autonomy-btn-details" id="autonomy-details-toggle" aria-expanded="false" aria-controls="autonomy-details-panel">预算设置</button>
+            <button type="button" class="autonomy-btn autonomy-btn-details" id="autonomy-details-toggle" aria-expanded="false" aria-controls="autonomy-details-panel">自治设置</button>
             <button type="button" class="autonomy-btn autonomy-btn-primary" id="autonomy-main-toggle" aria-pressed="false">开启无人值守</button>
           </div>
           <div class="autonomy-details" id="autonomy-details-panel" hidden>
-            <label class="autonomy-field">窗口美元上限 ($)<input id="autonomy-input-cost" type="number" min="0.1" step="0.5" value="5" /></label>
-            <label class="autonomy-field">窗口时长 (小时)<input id="autonomy-input-hours" type="number" min="1" max="168" step="1" value="24" /></label>
             <label class="autonomy-check"><input id="autonomy-check-approve" type="checkbox" checked /> 自动批准本地可逆修改（不含外部/不可逆）</label>
             <label class="autonomy-check"><input id="autonomy-check-review" type="checkbox" /> 自动接受红绿自检已通过的复核</label>
-            <label class="autonomy-check"><input id="autonomy-check-escalate" type="checkbox" checked /> 卡壳且预算低于 80% 时自动升级推理强度</label>
+            <label class="autonomy-check"><input id="autonomy-check-escalate" type="checkbox" checked /> 卡壳时自动升级推理强度</label>
             <div class="autonomy-details-actions">
-              <button type="button" class="autonomy-btn autonomy-btn-primary" id="autonomy-save-budget">保存预算配置</button>
-              <button type="button" class="autonomy-btn" id="autonomy-reset-window" hidden>重置预算窗口</button>
+              <button type="button" class="autonomy-btn autonomy-btn-primary" id="autonomy-save-budget">保存自治设置</button>
             </div>
           </div>
         </section>
@@ -91,7 +82,7 @@
             <div class="composer-toolbar">
               <div class="composer-toolbar-start">
                 <button class="attach" id="attach" type="button" aria-label="添加图片、视频或文档" title="添加图片、视频或文档 · 截图可粘贴 · 文件可拖入"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
-                <button class="context-trigger" id="context-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-popover" aria-label="查看上下文用量" title="上下文用量"><svg class="context-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="context-ring-track" cx="10" cy="10" r="7.2"/><circle class="context-ring-fill" id="context-ring-fill" cx="10" cy="10" r="7.2"/></svg><span class="context-trigger-label" id="context-trigger-label">上下文</span></button>
+                <button class="context-trigger" id="context-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="context-popover" aria-label="查看上下文用量" title="上下文用量" data-i18n="context-trigger-title" data-i18n-attr="title"><svg class="context-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="context-ring-track" cx="10" cy="10" r="7.2"/><circle class="context-ring-fill" id="context-ring-fill" cx="10" cy="10" r="7.2"/></svg><span class="context-trigger-label" id="context-trigger-label">上下文</span></button>
               </div>
               <div class="composer-toolbar-end">
                 <button class="voice" id="voice-input" type="button" aria-label="语音输入" title="语音输入" aria-pressed="false" data-i18n="voice-input" data-i18n-attr="aria-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
@@ -121,8 +112,8 @@
             </div>
             <div class="context-popover" id="context-popover" role="dialog" aria-modal="false" aria-labelledby="context-popover-title" hidden>
               <header class="context-popover-head">
-                <div class="context-popover-heading"><h2 id="context-popover-title">上下文</h2><span class="context-popover-sub" id="context-popover-sub"></span></div>
-                <button class="context-close" id="context-popover-close" type="button" aria-label="关闭上下文详情">×</button>
+                <div class="context-popover-heading"><h2 id="context-popover-title" data-i18n="context-popover-title">上下文</h2><span class="context-popover-sub" id="context-popover-sub"></span></div>
+                <button class="context-close" id="context-popover-close" type="button" aria-label="关闭上下文详情" data-i18n="context-popover-close" data-i18n-attr="aria-label">×</button>
               </header>
               <div class="context-popover-body" id="context-popover-body"></div>
             </div>
@@ -137,7 +128,6 @@
         </header>
         <div class="workbench-tabs workbench-dev-tabs" role="tablist" aria-label="工作台视图">
           <button type="button" role="tab" id="workbench-tab-files" data-workbench-dev-tab="files" aria-selected="true" aria-controls="workbench-panel-files" tabindex="0">文件</button>
-          <button type="button" role="tab" id="workbench-tab-changes" data-workbench-dev-tab="changes" aria-selected="false" aria-controls="workbench-panel-changes" tabindex="-1">变更</button>
           <button type="button" role="tab" id="workbench-tab-trace" data-workbench-dev-tab="trace" aria-selected="false" aria-controls="workbench-panel-trace" tabindex="-1">轨迹</button>
           <button type="button" role="tab" id="workbench-tab-commands" data-workbench-dev-tab="commands" aria-selected="false" aria-controls="workbench-panel-commands" tabindex="-1">命令</button>
         </div>
@@ -147,23 +137,28 @@
             <button type="button" class="workbench-refresh" id="workbench-files-refresh">刷新</button>
           </div>
           <div class="workbench-viewer" id="workbench-file-viewer" hidden>
-            <button type="button" class="workbench-back" id="workbench-file-back">← 文件列表</button>
-            <div class="workbench-viewer-head"><b id="workbench-file-name"></b><span id="workbench-file-meta"></span></div>
+            <div class="workbench-viewer-bar">
+              <button type="button" class="workbench-back workbench-back--icon" id="workbench-file-back" aria-label="返回文件列表" title="返回文件列表">←</button>
+              <div class="workbench-viewer-head"><b id="workbench-file-name"></b><span id="workbench-file-meta"></span></div>
+              <button type="button" class="workbench-viewer-copy" id="workbench-file-copy">复制路径</button>
+            </div>
+            <div class="workbench-viewer-path" id="workbench-file-path"></div>
             <pre class="workbench-code" id="workbench-file-content" tabindex="0"></pre>
           </div>
           <div class="workbench-list" id="workbench-file-list"><p class="workbench-empty">正在读取工作区文件…</p></div>
         </section>
-        <section class="workbench-panel workbench-dev-panel" id="workbench-panel-changes" role="tabpanel" aria-labelledby="workbench-tab-changes" data-workbench-dev-panel="changes" hidden>
-          <div class="workbench-panel-toolbar workbench-toolbar"><span class="workbench-meta" id="workbench-changes-meta">Git 工作区</span><button type="button" class="workbench-refresh" id="workbench-changes-refresh">刷新</button></div>
-          <div class="workbench-list" id="workbench-changes"><p class="workbench-empty">正在读取工作区变更…</p></div>
-        </section>
         <section class="workbench-panel workbench-dev-panel" id="workbench-panel-trace" role="tabpanel" aria-labelledby="workbench-tab-trace" data-workbench-dev-panel="trace" hidden>
           <div class="workbench-panel-toolbar workbench-toolbar"><span class="workbench-meta">最近运行</span><button type="button" class="workbench-refresh" id="workbench-trace-refresh">刷新</button></div>
           <div class="workbench-viewer" id="workbench-trace-viewer" hidden>
-            <button type="button" class="workbench-back" id="workbench-trace-back">← 运行列表</button>
-            <div class="workbench-viewer-head"><b id="workbench-trace-title"></b><span id="workbench-trace-meta"></span></div>
-            <div class="workbench-diff-list" id="workbench-trace-diff"></div>
-            <ol class="workbench-trace-items" id="workbench-trace-items"></ol>
+            <div class="workbench-viewer-bar">
+              <button type="button" class="workbench-back workbench-back--icon" id="workbench-trace-back" aria-label="返回运行列表" title="返回运行列表">←</button>
+              <div class="workbench-viewer-head"><b id="workbench-trace-title"></b><span id="workbench-trace-meta"></span></div>
+            </div>
+            <div class="workbench-outcome" id="workbench-trace-outcome"></div>
+            <details class="workbench-process" id="workbench-trace-process">
+              <summary><span id="workbench-trace-process-label">执行过程</span><span class="workbench-process-count" id="workbench-trace-count"></span></summary>
+              <ol class="workbench-trace-items" id="workbench-trace-items"></ol>
+            </details>
           </div>
           <div class="workbench-list" id="workbench-trace-list"><p class="workbench-empty">正在读取最近运行…</p></div>
         </section>
@@ -390,15 +385,15 @@
               <div class="memory-list" id="context-conversations"></div>
             </section>
             <section class="settings-panel" id="settings-panel-safety" role="tabpanel" aria-labelledby="settings-tab-safety" data-settings-panel="safety" hidden>
-              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；文件、Shell 与网络默认「完全允许」，受保护位置仍拒绝。</p>
+              <h3 data-i18n="safety-title">权限与安全</h3><p data-i18n="safety-lead">Kernel 对计划中的外部动作要求确认；原生 Worker 在进程内运行，工具调用逐次受 Scope 约束；文件、Shell 与网络默认 Auto，高危操作确认后可继续，受保护位置仍拒绝。</p>
               <div class="agent-section-label" data-i18n="authority-levels">自主档位</div>
-              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域只有两档：Auto（模型声明 Scope 后自动执行）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认「完全允许」；受保护位置默认拒绝。修改会写入 Journal，云舟与 Worker 没有任何工具能放宽权限。</p>
+              <p class="agent-runtime-note" data-i18n="authority-defaults-note">每个域有两档：Auto（模型声明 Scope 后自动执行；高危操作会停下等确认，确认后继续）与完全允许（不再要求 Scope，外部动作与不可逆步骤也不再确认）。默认 Auto；受保护位置默认拒绝。修改会写入 Journal，云舟与 Worker 没有任何工具能放宽权限。</p>
               <div id="authority-root"><p class="memory-empty">正在读取权限配置…</p></div>
-              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">Auto 档位下，已标记的外部动作等待确认；完全允许档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
+              <div class="settings-card"><h4 data-i18n="safety-external-title">外部动作确认</h4><p data-i18n="safety-external-body">Auto 档位下，已标记的外部或不可逆动作会先停下请求确认，你确认后继续；完全允许档位下不再确认，但会记录一条来自所有者授权的审批。</p><span class="settings-value" data-i18n="safety-external-value">按档位</span></div>
               <div class="settings-card"><h4 data-i18n="safety-child-title">子 Agent 边界</h4><p data-i18n="safety-child-body">原生 Worker 在进程内运行，每次工具调用都由 Kernel 按步骤 Scope 校验；它按步骤风险自动执行，只有确实需要你决定时才停下，并会在电脑上通知你。</p><span class="settings-value" data-i18n="safety-child-value">自动执行</span></div>
             </section>
             <section class="settings-panel" id="settings-panel-situation" role="tabpanel" aria-labelledby="settings-tab-situation" data-settings-panel="situation" hidden>
-              <h3 data-i18n="situation-title">当前情境</h3><p data-i18n="situation-lead">分身在每一轮开始时看到的东西：逾期与临近的承诺、进行中的目标、你声明过的边界，以及 Connector 观察到的内容。</p>
+              <h3 data-i18n="situation-title">当前情境</h3><p data-i18n="situation-lead">分身在每一轮开始时看到的东西：逾期与临近的承诺、进行中的目标，以及你声明过的边界。</p>
               <div class="situation-overview" id="situation-overview"></div>
               <div class="agent-section-label" data-i18n="data-location">数据位置</div>
               <div class="settings-card" id="config-paths"></div>
@@ -413,9 +408,6 @@
                   <select id="config-theme" aria-label="外观主题"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select>
                 </div>
               </div>
-              <div class="agent-section-label situation-section-head"><span data-i18n="observation-sources">观察来源</span><button class="provider-install" id="connector-add" type="button" data-i18n="choose-directory">选择目录…</button></div>
-              <div class="connector-list" id="connector-list"></div>
-              <p class="agent-runtime-note" data-i18n="connectors-note">观察来源只读取你点名的目录：每轮开始时读取其中的 .md / .txt 文件（最多 200 个，每份取前 400 字），把标题作为背景事实交给模型。它没有写入或执行权限，也不保存密钥。</p>
             </section>
           </div>
         </div>

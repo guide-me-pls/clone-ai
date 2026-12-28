@@ -1072,6 +1072,7 @@ export class CloneRuntime {
         ...(input.policyDecision.unrestrictedDomains === undefined || input.policyDecision.unrestrictedDomains.length === 0
           ? {}
           : { unrestrictedDomains: input.policyDecision.unrestrictedDomains }),
+        ...(input.policyDecision.workspaceWriteAllowed === true ? { workspaceWriteAllowed: true } : {}),
         ...(input.policyOverride === true ? { policyOverride: true } : {}),
         ...this.assignmentWorkspaceFields(workspace),
       };
@@ -1263,6 +1264,7 @@ export class CloneRuntime {
       ...(input.policyDecision.unrestrictedDomains === undefined || input.policyDecision.unrestrictedDomains.length === 0
         ? {}
         : { unrestrictedDomains: input.policyDecision.unrestrictedDomains }),
+      ...(input.policyDecision.workspaceWriteAllowed === true ? { workspaceWriteAllowed: true } : {}),
       ...(input.policyOverride === true ? { policyOverride: true } : {}),
     };
     let adapterCapabilities = await adapter.capabilities();

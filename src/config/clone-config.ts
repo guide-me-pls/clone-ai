@@ -1,6 +1,7 @@
 import { readJsonFile, writeJsonAtomic } from "./json-file.ts";
 import { normalizeEffort } from "../workers/effort.ts";
 import type { ClonePaths } from "./clone-home.ts";
+import type { ModelOAuthProvider } from "../integrations/oauth-credentials.ts";
 
 /**
  * Where one owner-configured model profile may be used.
@@ -23,6 +24,8 @@ export interface ModelProfile {
   /** Model ids available on this connection; omitted means only `model` is known. 该连接可用的模型 id；省略表示只知道 `model`。 */
   models?: string[];
   apiKey?: string;
+  /** Official subscription provider whose OAuth credential this profile uses; omitted means a pasted API key. 该 Profile 使用的官方订阅 OAuth 凭据来源；省略表示粘贴的 API Key。 */
+  oauth?: ModelOAuthProvider;
   uses?: ModelProfileUse[];
   enabled?: boolean;
   /** Optional context window in tokens; omitted or 0 = auto maximum from the endpoint. 可选上下文窗口（token）；省略或 0 = 自动取端点报告的最大值。 */
@@ -299,6 +302,9 @@ export function validateModelProfiles(value: unknown): string | undefined {
     if (record.apiKey !== undefined && typeof record.apiKey !== "string") {
       return `modelProfiles[${index}].apiKey must be a string when present.`;
     }
+    if (record.oauth !== undefined && !isModelOAuthProvider(record.oauth)) {
+      return `modelProfiles[${index}].oauth must be one of codex, claude, gemini, kimi.`;
+    }
     if (record.enabled !== undefined && typeof record.enabled !== "boolean") {
       return `modelProfiles[${index}].enabled must be a boolean when present.`;
     }
@@ -345,6 +351,7 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
         .filter((entry) => entry.length > 0))].slice(0, MAX_MODELS_PER_PROFILE)
       : [];
     const contextWindow = normalizeContextWindow(record.contextWindow);
+    const oauth = isModelOAuthProvider(record.oauth) ? record.oauth : undefined;
     const uses = Array.isArray(record.uses)
       ? [...new Set(record.uses.filter((use): use is ModelProfileUse => use === "main" || use === "worker"))]
       : [];
@@ -354,6 +361,7 @@ export function normalizeModelProfiles(value: unknown): ModelProfile[] | undefin
       model,
       ...(label === undefined ? {} : { label }),
       ...(apiKey === undefined ? {} : { apiKey }),
+      ...(oauth === undefined ? {} : { oauth }),
       ...(models.length === 0 ? {} : { models }),
       ...(uses.length === 0 ? {} : { uses }),
       ...(record.enabled === false ? { enabled: false } : {}),
@@ -369,4 +377,8 @@ function nonEmpty(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed.length === 0 ? undefined : trimmed;
+}
+
+function isModelOAuthProvider(value: unknown): value is ModelOAuthProvider {
+  return value === "codex" || value === "claude" || value === "gemini" || value === "kimi";
 }

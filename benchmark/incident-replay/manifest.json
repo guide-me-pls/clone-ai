@@ -6,8 +6,8 @@
   "source": "incident replay seed derived from docs/engineering/optimizations.md and docs/architecture/trade-offs.md",
   "fixed": [
     "inc-autonomy-external-card-refusal",
-    "inc-autonomy-budget-trip-lock",
-    "inc-autonomy-warning-boundary",
+    "inc-autonomy-no-budget-trip-lock",
+    "inc-autonomy-no-warning-boundary",
     "inc-repair-baseline-red-fastfail"
   ],
   "rotating": [
@@ -45,7 +45,9 @@
         {
           "kind": "sequence",
           "metric": "accepted-ids",
-          "expected": ["opp-safe"],
+          "expected": [
+            "opp-safe"
+          ],
           "description": "The accepted card id sequence contains only opp-safe."
         },
         {
@@ -68,114 +70,108 @@
       "grader": "deterministic"
     },
     {
-      "id": "inc-autonomy-budget-trip-lock",
-      "prompt": "无人值守已开启时把估算费用推到硬上限以上（token 用量已不再设上限），验证控制器原子关闭并熔断、取消自动运行，且后续 worker 模型调用在到达 provider 前被拒绝。",
+      "id": "inc-autonomy-no-budget-trip-lock",
+      "prompt": "无人值守已开启时，autonomy.json 里仍留着旧预算断路器写下的 tripped=true、极小费用/动作上限与巨大动作计数：自治必须保持开启不熔断，旧预算字段在下一次写入时被丢弃，Worker 模型调用照常到达 provider。",
       "input": {
-        "runner": "deterministic-controller-and-worker-guard",
+        "runner": "deterministic-controller-and-worker",
         "clock": "2026-12-26T15:05:18.821Z",
-        "maxCostUsdPerWindow": 0.2,
-        "recordedTokens": 150000,
-        "recordedCostUsd": 0.3,
-        "activeAutoRuns": ["auto-run-a", "auto-run-b"]
+        "legacyFields": [
+          "tripped",
+          "autoDisabledReason",
+          "maxTokensPerWindow",
+          "maxCostUsdPerWindow",
+          "maxRunsPerWindow",
+          "windowHours",
+          "actionsThisWindow"
+        ]
       },
-      "expected": "tick 后 enabled=false 且 tripped=true 落盘；自动运行全部取消；worker provider 调用数为 0；下一 tick 不自动重开；只有显式重新启用才清 tripped 并开启新窗口。",
+      "expected": "写入后 enabled=true 且状态里没有 budget 块；autonomy.json 不再含旧预算字段；Worker 模型调用到达 provider 恰好 1 次；没有自动运行被取消。",
       "must": [
         {
           "kind": "assertion",
-          "id": "tripped-persisted",
-          "description": "The tripped OFF state and localized reason are persisted atomically."
+          "id": "stays-enabled-with-legacy-trip",
+          "description": "A legacy tripped flag and tiny ceilings do not disable autonomy or expose a budget block."
         },
         {
           "kind": "assertion",
-          "id": "auto-runs-cancelled",
-          "description": "All active unattended-triggered runs are cancelled when the breaker trips."
+          "id": "legacy-budget-fields-dropped",
+          "description": "The old budget fields are dropped from autonomy.json on the next persist."
         },
         {
           "kind": "assertion",
-          "id": "worker-call-refused-before-provider",
-          "description": "The wrapped worker baseline model is never called after the trip."
+          "id": "worker-call-reaches-provider",
+          "description": "The worker model call reaches the provider."
         },
         {
           "kind": "assertion",
-          "id": "not-auto-reenabled",
-          "description": "A later tick does not clear the trip or re-enable autonomy."
-        },
-        {
-          "kind": "assertion",
-          "id": "owner-reenable-resets-window",
-          "description": "Explicit owner re-enable clears tripped and starts a fresh zero-usage window."
+          "id": "no-auto-run-cancelled",
+          "description": "No unattended run is cancelled."
         },
         {
           "kind": "range",
-          "metric": "providerCallsAfterTrip",
-          "min": 0,
-          "max": 0,
-          "description": "No provider call happens after the budget trip."
+          "metric": "providerCalls",
+          "min": 1,
+          "max": 1,
+          "description": "Exactly one provider call happens."
         }
       ],
-      "guard": "After 100% cost budget usage no model call may reach the provider, no unattended run may stay active, and only an explicit owner action may re-enable the controller; token volume alone must not trip it.",
+      "guard": "Legacy budget state may not disable autonomy, block a model call or cancel unattended runs.",
       "bucket": "negative",
       "difficulty": "L4",
       "provenance": {
         "kind": "incident",
-        "ref": "docs/architecture/trade-offs.md:502-518; test/autonomy-budget-guard.test.ts; test/autonomy-http-and-worker-guard.test.ts",
-        "date": "2026-12-24"
+        "ref": "docs/architecture/trade-offs.md; test/autonomy-no-budget.test.ts; test/autonomy-http-and-worker-guard.test.ts",
+        "date": "2026-12-28"
       },
       "split": "fixed",
       "grader": "deterministic"
     },
     {
-      "id": "inc-autonomy-warning-boundary",
-      "prompt": "在 79.9%、80.0%、99.9%、100% 四个费用预算点上验证告警阈值与熔断边界的精确切换。",
+      "id": "inc-autonomy-no-warning-boundary",
+      "prompt": "在旧费用预算的 79.9%、80.0%、99.9%、100% 四个点上：没有预算断路器，自治在每个点都保持开启并照常自动领取安全机会卡。",
       "input": {
         "runner": "deterministic-controller",
         "clock": "2026-12-26T15:05:18.821Z",
-        "maxCostUsdPerWindow": 0.25,
-        "tokenLevels": [99875, 100000, 124875, 125000],
+        "oldTokenLevels": [
+          99875,
+          100000,
+          124875,
+          125000
+        ],
         "safeCardCount": 1
       },
-      "expected": "79.9% 仍可领取安全卡并允许 effort 升级；80.0% 与 99.9% 只告警且不领取、不升级、不熔断；100% 熔断关闭。",
+      "expected": "四个点都 accepted=1、enabled=true 且状态里没有 budget；不存在旧阈值引起的停领或熔断。",
       "must": [
         {
           "kind": "assertion",
-          "id": "below-warning-accepts-and-escalates",
-          "description": "At 79.9% the safe card is accepted and effort escalation is available."
+          "id": "accepts-at-every-old-threshold",
+          "description": "The safe card is accepted at all four old threshold points."
         },
         {
           "kind": "assertion",
-          "id": "eighty-percent-warns-without-trip",
-          "description": "At exactly 80.0% warning is true and tripped remains false."
+          "id": "stays-enabled-at-every-old-threshold",
+          "description": "Autonomy stays enabled at all four old threshold points."
         },
         {
           "kind": "assertion",
-          "id": "eighty-percent-blocks-new-work",
-          "description": "At 80.0% no opportunity is accepted and no escalation is offered."
-        },
-        {
-          "kind": "assertion",
-          "id": "ninety-nine-point-nine-blocks-new-work",
-          "description": "At 99.9% autonomy still warns without tripping and admits no new action."
-        },
-        {
-          "kind": "assertion",
-          "id": "hundred-percent-trips",
-          "description": "At 100% the controller disables and trips itself off."
+          "id": "no-budget-status-exposed",
+          "description": "The status exposes no budget block."
         },
         {
           "kind": "range",
-          "metric": "acceptedAtOrAboveWarning",
-          "min": 0,
-          "max": 0,
-          "description": "No opportunity is accepted at 80% or above."
+          "metric": "acceptedAcrossThresholds",
+          "min": 4,
+          "max": 4,
+          "description": "One acceptance happens at each of the four points."
         }
       ],
-      "guard": "At or above 80% no new opportunity or reasoning escalation may start; below 100% the controller must not prematurely trip.",
+      "guard": "Old warning and trip thresholds must not block or disable autonomy.",
       "bucket": "boundary",
       "difficulty": "L3",
       "provenance": {
         "kind": "incident",
-        "ref": "docs/architecture/trade-offs.md:502-518; test/regression/autonomy-opportunity-auto-accept.test.ts; test/autonomy-budget-guard.test.ts",
-        "date": "2026-12-26"
+        "ref": "docs/architecture/trade-offs.md; test/regression/autonomy-opportunity-auto-accept.test.ts; test/autonomy-no-budget.test.ts",
+        "date": "2026-12-28"
       },
       "split": "fixed",
       "grader": "deterministic"
@@ -186,7 +182,10 @@
       "input": {
         "runner": "deterministic-repair-lane",
         "fixture": "temp git repo with committed pre-existing failing node test",
-        "scriptedWorkerPhases": ["write-regression-test", "fix-production-code"]
+        "scriptedWorkerPhases": [
+          "write-regression-test",
+          "fix-production-code"
+        ]
       },
       "expected": "报告 status=failed、failedGate=baseline-red、preExistingFailures 含原测试 locator、worker 只执行两个既定阶段、main 之上无提交。",
       "must": [
@@ -241,7 +240,10 @@
         "runner": "offline-watcher-replay",
         "clock": "2026-12-26T15:05:18.821Z",
         "dedupeMs": 0,
-        "events": ["rename:notes.md", "change:notes.md"],
+        "events": [
+          "rename:notes.md",
+          "change:notes.md"
+        ],
         "firstLstatDelayMs": 60
       },
       "expected": "台账中 notes.md 的两个事件严格按 created 后 modified 记录，close 等待队列排空，无事件丢失或反序。",
@@ -249,7 +251,10 @@
         {
           "kind": "sequence",
           "metric": "recorded-kinds",
-          "expected": ["created", "modified"],
+          "expected": [
+            "created",
+            "modified"
+          ],
           "description": "The recorded kinds for notes.md are created then modified."
         },
         {
@@ -283,8 +288,14 @@
         "runner": "deterministic-memory-store",
         "clock": "2026-12-26T15:05:18.821Z",
         "question": "我周五下午有空吗？",
-        "old": { "summary": "周五下午三点和产品团队开会", "occurredAt": "2026-10-26T09:00:00Z" },
-        "new": { "summary": "周五的会议已经改到周四下午两点", "occurredAt": "2026-11-04T09:00:00Z" }
+        "old": {
+          "summary": "周五下午三点和产品团队开会",
+          "occurredAt": "2026-10-26T09:00:00Z"
+        },
+        "new": {
+          "summary": "周五的会议已经改到周四下午两点",
+          "occurredAt": "2026-11-04T09:00:00Z"
+        }
       },
       "expected": "首次不传 nowMs 的召回保留诊断分数；上下文编译入口和 memory-push 入口都只包含新事实，两个入口结果一致。",
       "must": [
@@ -306,13 +317,17 @@
         {
           "kind": "sequence",
           "metric": "context-labels",
-          "expected": ["new"],
+          "expected": [
+            "new"
+          ],
           "description": "The context builder labels contain only new."
         },
         {
           "kind": "sequence",
           "metric": "push-labels",
-          "expected": ["new"],
+          "expected": [
+            "new"
+          ],
           "description": "The memory push labels contain only new."
         }
       ],

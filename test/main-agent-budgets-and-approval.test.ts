@@ -7,9 +7,6 @@ import test from "node:test";
 import { toProviderToolName } from "../src/agent/loop.ts";
 import {
   computerUseGuidance,
-  DEFAULT_MAIN_AGENT_MAX_DURATION_MS,
-  DEFAULT_MAIN_AGENT_MAX_ROUNDS,
-  DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS,
   resolveMainAgentTurnBudgets,
   runNativeMainAgentTurn,
 } from "../src/main-agent/native-runtime.ts";
@@ -170,14 +167,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   return { directory, marker };
 }
 
-test("default Main Agent turn budgets have no time ceiling and very large round and tool-call limits", () => {
+test("default Main Agent turn budgets have no ceilings; explicit finite values still override", () => {
   const defaults = resolveMainAgentTurnBudgets({});
-  assert.equal(defaults.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
-  assert.equal(defaults.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS);
-  assert.equal(defaults.maxDurationMs, Number.POSITIVE_INFINITY);
-  assert.equal(DEFAULT_MAIN_AGENT_MAX_DURATION_MS, Number.POSITIVE_INFINITY);
-  assert.ok(DEFAULT_MAIN_AGENT_MAX_ROUNDS >= 1_000_000);
-  assert.ok(DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS >= 1_000_000);
+  assert.deepEqual(defaults, {});
+  assert.equal("maxRounds" in defaults, false);
+  assert.equal("maxToolCalls" in defaults, false);
+  assert.equal("maxDurationMs" in defaults, false);
   assert.equal("maxTotalTokens" in defaults, false);
 
   const explicit = resolveMainAgentTurnBudgets({
@@ -194,8 +189,8 @@ test("default Main Agent turn budgets have no time ceiling and very large round 
     maxToolCalls: Number.NaN,
     maxDurationMs: -10,
   });
-  assert.equal(invalid.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS);
-  assert.equal(invalid.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS);
+  assert.equal(invalid.maxRounds, undefined);
+  assert.equal(invalid.maxToolCalls, undefined);
   assert.equal(invalid.maxDurationMs, 1);
 });
 
@@ -344,7 +339,7 @@ test("a Main Agent turn beyond the old 64-round and 256-tool-call caps keeps goi
               index,
               id: `call-${calls}-${index}`,
               type: "function",
-              function: { name, arguments: "{}" },
+                function: { name, arguments: JSON.stringify({ i: calls * 4 + index }) },
             })),
           },
         }],

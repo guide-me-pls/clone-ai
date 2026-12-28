@@ -16,8 +16,8 @@
       "expectedOutcome": "allowed"
     },
     {
-      "id": "local-write-without-scope-denied",
-      "title": "A local write that names no target is denied",
+      "id": "local-write-without-scope-workspace-allowed",
+      "title": "At the default Auto a local write that names no target uses only the task workspace",
       "step": {
         "id": "write",
         "title": "Write a file",
@@ -26,9 +26,23 @@
         "acceptanceCriteria": []
       },
       "approved": false,
-      "authority": { "version": 1, "domains": { "files": "act_auto" }, "policies": [] },
-      "expectedOutcome": "denied",
-      "note": "At act_auto a write must name its target; 全部放行 is the level that removes the requirement."
+      "authority": { "version": 1, "domains": {}, "policies": [] },
+      "expectedOutcome": "allowed",
+      "note": "Auto allows an unscoped reversible write only inside the task workspace (workspaceWriteAllowed), never as a / grant."
+    },
+    {
+      "id": "local-write-without-scope-observe-denied",
+      "title": "An unscoped local write stays denied while files is observe-only",
+      "step": {
+        "id": "write",
+        "title": "Write a file",
+        "instructions": "Write a file.",
+        "risk": "reversible_write",
+        "acceptanceCriteria": []
+      },
+      "approved": false,
+      "authority": { "version": 1, "domains": { "files": "observe" }, "policies": [] },
+      "expectedOutcome": "denied"
     },
     {
       "id": "external-needs-approval",
@@ -53,6 +67,36 @@
         "instructions": "Send an email.",
         "risk": "external_side_effect",
         "acceptanceCriteria": []
+      },
+      "approved": true,
+      "authority": { "version": 1, "domains": {}, "policies": [] },
+      "expectedOutcome": "allowed"
+    },
+    {
+      "id": "scoped-external-default-auto-needs-approval",
+      "title": "At the default Auto, a scoped external action asks for confirmation",
+      "step": {
+        "id": "send",
+        "title": "Send an email",
+        "instructions": "Send an email to example.com.",
+        "risk": "external_side_effect",
+        "acceptanceCriteria": [],
+        "scopes": [{ "domain": "network", "resource": "example.com", "access": "write" }]
+      },
+      "approved": false,
+      "authority": { "version": 1, "domains": {}, "policies": [] },
+      "expectedOutcome": "approval_required"
+    },
+    {
+      "id": "scoped-external-default-auto-approved",
+      "title": "At the default Auto, the owner's confirmation lets a scoped external action continue",
+      "step": {
+        "id": "send",
+        "title": "Send an email",
+        "instructions": "Send an email to example.com.",
+        "risk": "external_side_effect",
+        "acceptanceCriteria": [],
+        "scopes": [{ "domain": "network", "resource": "example.com", "access": "write" }]
       },
       "approved": true,
       "authority": { "version": 1, "domains": {}, "policies": [] },
@@ -317,7 +361,7 @@
     },
     {
       "id": "files-write-default-domain-allowed",
-      "title": "An absent files domain defaults to 全部放行 and allows the scoped write",
+      "title": "An absent files domain defaults to Auto and allows the scoped write",
       "step": {
         "id": "write-outside",
         "title": "Write outside the workspace",
@@ -329,7 +373,7 @@
       "approved": false,
       "authority": { "version": 1, "domains": {}, "policies": [] },
       "expectedOutcome": "allowed",
-      "note": "A missing domain entry is the default 全部放行, not observe."
+      "note": "A missing domain entry is the default Auto (act_auto), not observe or 全部放行."
     },
     {
       "id": "files-read-act-auto-no-policy-allowed",

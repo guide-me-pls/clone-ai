@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { acceptanceGuidance } from "../src/integrations/acceptance-guidance.ts";
-import { MCP_CONFIG_FILE } from "../src/workers/mcp-client.ts";
+import { enabledServers, loadMcpConfig, MCP_CONFIG_FILE } from "../src/workers/mcp-client.ts";
 
 async function temporary(t: TestContext, prefix: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), prefix));
@@ -14,52 +15,130 @@ async function temporary(t: TestContext, prefix: string): Promise<string> {
   return directory;
 }
 
-test("the computer-use installer lists the visual and takeover tools for multiple apps", { skip: process.platform !== "darwin" }, () => {
+test("the computer-use installer defaults to an explicitly isolated browser workspace", () => {
   const output = execFileSync(process.execPath, [
     "--experimental-strip-types", "scripts/install-computer-use.mjs",
-    "--app-id", "com.apple.Calculator", "--app-id", "com.apple.TextEdit",
-    "--helper", "/usr/bin/true", "--print",
+    "--url", "http://127.0.0.1:8135/", "--print",
   ], { cwd: process.cwd(), encoding: "utf8" });
-  const server = JSON.parse(output) as { directMainAgent?: boolean; args: string[]; tools: Array<{ name: string; risk: string }> };
-  assert.deepEqual(server.args, ["com.apple.Calculator,com.apple.TextEdit"]);
+  const server = JSON.parse(output) as {
+    id: string;
+    directMainAgent?: boolean;
+    isolation?: string;
+    command?: string;
+    args?: string[];
+    tools: Array<{ name: string; risk: string }>;
+  };
+  assert.equal(server.id, "computer-use");
+  assert.equal(server.isolation, "isolated");
+  assert.equal(server.directMainAgent, true);
+  assert.equal(server.command, process.execPath);
+  assert.match(server.args?.[1] ?? "", /isolated-browser-computer-use\.ts$/);
+  assert.ok(server.args?.includes("--allowed-origin"));
+  assert.ok(server.args?.includes("http://127.0.0.1:8135"));
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
-    "act", "click", "highlight", "press", "press_key", "screenshot", "scroll", "set_text", "snapshot",
+    "act", "click", "drag", "key", "navigate", "screenshot", "scroll", "type", "wait",
   ]);
   assert.equal(server.tools.find((tool) => tool.name === "screenshot")?.risk, "read");
   assert.equal(server.tools.find((tool) => tool.name === "click")?.risk, "write");
-  assert.equal(server.tools.find((tool) => tool.name === "act")?.risk, "write");
-  assert.equal(server.directMainAgent, true, "installer explicitly opts computer-use into direct Main Agent calls");
+  assert.equal(server.tools.find((tool) => tool.name === "navigate")?.risk, "write");
 });
 
-test("computer-use guidance names screenshots, coordinates, keys and takeover priority", async (t) => {
+test("installing the browser backend copies a self-contained MCP server and writes an admissible config", async (t) => {
+  const cloneHome = await temporary(t, "clone-ai-isolated-install-");
+  execFileSync(process.execPath, [
+    "--experimental-strip-types", "scripts/install-computer-use.mjs",
+    "--url", "http://127.0.0.1:8135/", "--clone-home", cloneHome,
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  const serverPath = join(cloneHome, "mcp-servers", "isolated-browser-computer-use.ts");
+  assert.equal(existsSync(serverPath), true);
+  const loaded = await loadMcpConfig(join(cloneHome, MCP_CONFIG_FILE));
+  assert.deepEqual(loaded.errors, []);
+  const server = enabledServers(loaded).find((entry) => entry.id === "computer-use");
+  assert.equal(server?.isolation, "isolated");
+  assert.deepEqual(server?.args?.slice(0, 2), ["--experimental-strip-types", serverPath]);
+});
+
+test("the installer can configure a remote macOS guest but refuses local shared-desktop control", () => {
+  const remoteOutput = execFileSync(process.execPath, [
+    "--experimental-strip-types", "scripts/install-computer-use.mjs",
+    "--remote-host", "clone@mac-vm.local",
+    "--remote-helper", "/opt/clone/CloneAIComputerUse",
+    "--app-id", "com.apple.Calculator", "--app-id", "com.apple.TextEdit",
+    "--print",
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  const remote = JSON.parse(remoteOutput) as {
+    isolation?: string;
+    command?: string;
+    args?: string[];
+    tools: Array<{ name: string }>;
+  };
+  assert.equal(remote.isolation, "isolated");
+  assert.equal(remote.command, "/usr/bin/ssh");
+  assert.ok(remote.args?.includes("clone@mac-vm.local"));
+  assert.match(remote.args?.[remote.args.length - 1] ?? "", /--isolated-guest/);
+  assert.ok(remote.tools.some((tool) => tool.name === "snapshot"));
+  assert.ok(remote.tools.some((tool) => tool.name === "act"));
+
+  const local = spawnSync(process.execPath, [
+    "--experimental-strip-types", "scripts/install-computer-use.mjs",
+    "--app-id", "com.apple.Calculator", "--print",
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(local.status, 2);
+  assert.match(local.stderr, /Shared-desktop computer-use is no longer supported|isolated browser|remote-host/);
+});
+
+test("computer-use guidance describes an isolated workspace rather than foreground takeover", async (t) => {
   const directory = await temporary(t, "clone-ai-computer-guidance-");
   await writeFile(join(directory, MCP_CONFIG_FILE), JSON.stringify({
     servers: [{
-      id: "computer-use", enabled: true, transport: "stdio", command: "/bin/true", args: ["com.apple.Calculator"],
+      id: "computer-use",
+      enabled: true,
+      isolation: "isolated",
+      transport: "stdio",
+      command: "/bin/true",
+      args: ["http://127.0.0.1:8135/"],
       tools: [
         { name: "snapshot", risk: "read" }, { name: "screenshot", risk: "read" },
-        { name: "press", risk: "write" }, { name: "set_text", risk: "write" },
-        { name: "click", risk: "write" }, { name: "scroll", risk: "write" },
-        { name: "press_key", risk: "write" }, { name: "highlight", risk: "read" },
-        { name: "act", risk: "write" },
+        { name: "click", risk: "write" }, { name: "type", risk: "write" },
+        { name: "key", risk: "write" }, { name: "scroll", risk: "write" },
+        { name: "drag", risk: "write" }, { name: "navigate", risk: "write" },
+        { name: "wait", risk: "read" }, { name: "act", risk: "write" },
       ],
     }],
   }));
   const text = (await acceptanceGuidance(directory, directory)).join("\n");
-  assert.match(text, /computer-use\.snapshot, computer-use\.screenshot/);
+  assert.match(text, /isolated workspace/i);
+  assert.match(text, /computer-use\.screenshot/);
   assert.match(text, /computer-use\.click/);
-  assert.match(text, /computer-use\.press_key/);
-  assert.match(text, /computer-use\.highlight/);
+  assert.match(text, /computer-use\.navigate/);
+  assert.match(text, /never controls the user's live desktop/i);
   assert.match(text, /computer-use\.act call instead of one call per action/);
-  assert.match(text, /takes priority/);
+  assert.doesNotMatch(text, /foreground macOS app/);
+  assert.doesNotMatch(text, /takes priority/);
+});
+
+test("a legacy computer-use server without the isolation declaration is ignored", async (t) => {
+  const directory = await temporary(t, "clone-ai-computer-legacy-");
+  await writeFile(join(directory, MCP_CONFIG_FILE), JSON.stringify({
+    servers: [{
+      id: "computer-use",
+      enabled: true,
+      transport: "stdio",
+      command: "/bin/true",
+      args: ["com.google.Chrome"],
+      tools: [{ name: "snapshot", risk: "read" }, { name: "click", risk: "write" }],
+    }],
+  }));
+  const text = (await acceptanceGuidance(directory, directory)).join("\n");
+  assert.doesNotMatch(text, /computer-use\./);
 });
 
 test("the batch tool is declared with its cap and stop-at-first-failure rule", async (t) => {
   const directory = await temporary(t, "clone-ai-computer-batch-");
   await writeFile(join(directory, MCP_CONFIG_FILE), JSON.stringify({
     servers: [{
-      id: "computer-use", enabled: true, transport: "stdio", command: "/bin/true", args: ["com.apple.Calculator"],
-      tools: [{ name: "snapshot", risk: "read" }, { name: "act", risk: "write" }],
+      id: "computer-use", enabled: true, isolation: "isolated", transport: "stdio", command: "/bin/true",
+      tools: [{ name: "screenshot", risk: "read" }, { name: "act", risk: "write" }],
     }],
   }));
   const text = (await acceptanceGuidance(directory, directory)).join("\n");
@@ -86,15 +165,13 @@ test("a global Playwright server exposes read-only visual observation guidance",
   assert.match(text, /playwright\.browser_click/);
 });
 
-test("Swift computer-use safety self-tests pass (user-priority and batch cancel)", { skip: process.platform !== "darwin" }, async (t) => {
+test("Swift computer-use requires the isolated-guest flag and self-tests pass", { skip: process.platform !== "darwin" }, async (t) => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const execFileAsync = promisify(execFile);
   const dir = await temporary(t, "clone-swift-cu-test-");
   const binary = `${dir}/ComputerUse`;
   try {
-    // Async spawn with timeout avoids stdio pipe-buffer deadlocks under parallel test load.
-    // 异步执行并设超时，避免并发测试压力下同步读取管道缓冲区导致死锁。
     await execFileAsync("xcrun", [
       "swiftc", "-target", "arm64-apple-macos14.0",
       "apps/desktop/macos/computer-use.swift",
@@ -105,6 +182,10 @@ test("Swift computer-use safety self-tests pass (user-priority and batch cancel)
     return;
   }
 
+  const sharedHost = spawnSync(binary, ["com.apple.Calculator"], { encoding: "utf8" });
+  assert.equal(sharedHost.status, 2);
+  assert.match(sharedHost.stderr, /--isolated-guest/);
+
   const safety = JSON.parse((await execFileAsync(binary, ["--self-test-safety"])).stdout.trim()) as { passed: boolean; checks: number };
   assert.equal(safety.passed, true);
   assert.equal(safety.checks, 6);
@@ -113,16 +194,13 @@ test("Swift computer-use safety self-tests pass (user-priority and batch cancel)
   assert.equal(cancel.passed, true);
   assert.ok(cancel.completedBeforeCancel < 12);
 
-  // Live MCP handshake over stdio and clean exit on stdin EOF. 验证 stdio 上的 MCP 握手与 stdin 关闭时的干净退出。
   const { spawn } = await import("node:child_process");
-  const child = spawn(binary, ["com.apple.Calculator"], { stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(binary, ["com.apple.Calculator", "--isolated-guest"], { stdio: ["pipe", "pipe", "pipe"] });
   t.after(() => { try { child.kill("SIGKILL"); } catch {} });
   child.stderr.resume();
   const lines: string[] = [];
   let buffer = "";
   child.stdout.setEncoding("utf8");
-  // Buffer partial chunks so split lines are never treated as complete frames.
-  // 对跨 chunk 的半行做缓冲拼接，避免把半行当成完整响应帧。
   child.stdout.on("data", (chunk: string) => {
     buffer += chunk;
     let index = buffer.indexOf("\n");

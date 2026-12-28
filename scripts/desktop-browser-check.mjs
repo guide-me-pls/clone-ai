@@ -789,11 +789,26 @@ async function run() {
       ANTHROPIC_DEFAULT_SONNET_MODEL: "360/anthropic/claude-fable-5-1:high[1m]",
     },
   }));
+  await mkdir(join(accountsHome, ".codex"), { recursive: true });
+  await writeFile(join(accountsHome, ".codex", "config.toml"), `
+model_provider = "magpie"
+model = "my-provider/deepseek/deepseek-v4.1-flash"
+
+[model_providers.magpie]
+name = "magpie"
+base_url = "http://127.0.0.1:3425/v1"
+`);
+  await mkdir(join(accountsHome, ".gemini"), { recursive: true });
+  await writeFile(join(accountsHome, ".gemini", "oauth_creds.json"), JSON.stringify({ access_token: "browser-check-oauth" }));
   await mkdir(join(workspacePath, "src", "features"), { recursive: true });
   await mkdir(join(workspacePath, "reports"), { recursive: true });
   await mkdir(join(workspacePath, "demo"), { recursive: true });
+  await mkdir(join(workspacePath, "scripts"), { recursive: true });
   await writeFile(join(workspacePath, "src", "features", "MentionPicker.ts"), "export const mentionPicker = false;\n");
   await writeFile(join(workspacePath, "README.md"), "# Browser check workspace\n");
+  await writeFile(join(workspacePath, ".gitignore"), "node_modules/\n.DS_Store\n");
+  const longDeployArgs = Array.from({ length: 24 }, (_, index) => `--flag-${index + 1}=value-${index + 1}`).join(" ");
+  await writeFile(join(workspacePath, "scripts", "deploy-long.sh"), `#!/bin/sh\necho "DEPLOY_LONG_LINE 构建输出 ${longDeployArgs}"\n`);
   await writeFile(join(workspacePath, "reports", "weekly.html"), "<!doctype html><html><body><h1>Weekly report</h1><p id=\"status\">Rendered result</p><script>document.getElementById('status').textContent='Rendered demo';</script></body></html>\n");
   await writeFile(join(workspacePath, "demo", "product-demo.mp4"), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00, 0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32]));
   execFileSync("git", ["init", "-q"], { cwd: workspacePath });
@@ -1462,13 +1477,13 @@ async function run() {
             return element.hidden !== true && style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
           };
           const banner = document.querySelector("#autonomy-banner");
-          const budgetInputs = ["#autonomy-input-cost", "#autonomy-input-hours"].map((selector) => ({ selector, visible: visible(document.querySelector(selector)) }));
+          const budgetInputsGone = ["#autonomy-input-cost", "#autonomy-input-hours", "#autonomy-input-tokens"].every((selector) => document.querySelector(selector) === null);
           return {
             bannerVisible: visible(banner),
             display: banner instanceof HTMLElement ? getComputedStyle(banner).display : "",
             ariaHidden: banner?.getAttribute("aria-hidden") ?? "",
             detailsVisible: visible(document.querySelector("#autonomy-details-panel")),
-            budgetInputs,
+            budgetInputsGone,
             visibleText: document.querySelector(".workspace")?.innerText ?? "",
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           };
@@ -1477,12 +1492,12 @@ async function run() {
         assert.equal(state.display, "none", "autonomy banner should be removed from layout");
         assert.equal(state.ariaHidden, "true");
         assert.equal(state.detailsVisible, false);
-        for (const input of state.budgetInputs) assert.equal(input.visible, false, `${input.selector} should stay hidden`);
+        assert.equal(state.budgetInputsGone, true, "all budget inputs are removed from the panel");
         assert.doesNotMatch(state.visibleText, /无人值守|预算设置|开启无人值守/);
         assert.ok(state.overflow <= 1, `hidden autonomy banner overflows by ${state.overflow}px`);
         const shot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-autonomy-hidden.png", baseline);
         assert.equal(decodePng(shot.buffer).width, 1440);
-        return `autonomy enabled via PATCH 200 and still display:none + aria-hidden, 2 budget inputs hidden, no visible autonomy text or overflow; desktop-autonomy-hidden.png (${shot.bytes} bytes)`;
+        return `autonomy enabled via PATCH 200 and still display:none + aria-hidden, budget inputs removed, no visible autonomy text or overflow; desktop-autonomy-hidden.png (${shot.bytes} bytes)`;
       } finally {
         let resetStatus = 0;
         try {
@@ -1527,6 +1542,13 @@ async function run() {
             platformNames: rows.map((row) => row.querySelector(".models-platform__copy strong")?.textContent?.trim() ?? ""),
             apiButtons: rows.filter((row) => row.querySelector("[data-api-platform]")).length,
             tutorialLinks: rows.filter((row) => row.querySelector("[data-api-tutorial]")).length,
+            officialLoginButtons: rows.filter((row) => row.querySelector("[data-official-login]")).length,
+            officialLoginUrls: rows.filter((row) => row.dataset.platform !== "magpie").map((row) => row.querySelector("[data-official-login]")?.dataset.loginUrl ?? ""),
+            codexSubscription: page.querySelector('tr[data-platform="codex"] .models-account-line')?.textContent?.trim() ?? "",
+            codexApiConfig: page.querySelector('tr[data-platform="codex"] .models-api-config')?.textContent?.replace(/\\s+/g, " ").trim() ?? "",
+            claudeSubscription: page.querySelector('tr[data-platform="claude"] .models-account-line')?.textContent?.trim() ?? "",
+            geminiSubscription: page.querySelector('tr[data-platform="gemini"] .models-account-line')?.textContent?.trim() ?? "",
+            geminiSubscriptionImport: visible(page.querySelector('[data-subscription-import="gemini"]')),
             claudeImport: visible(page.querySelector('[data-account-import="claude"]')),
             claudeStatus: page.querySelector('tr[data-platform="claude"] .models-status__line')?.textContent?.trim() ?? "",
             codexLogin: page.querySelector('tr[data-platform="codex"] .models-code')?.textContent?.trim() ?? "",
@@ -1545,14 +1567,53 @@ async function run() {
         }
         assert.equal(initial.apiButtons, 5, `API Key buttons: ${JSON.stringify(initial)}`);
         assert.equal(initial.tutorialLinks, 5, `tutorial links: ${JSON.stringify(initial)}`);
-        assert.equal(initial.claudeImport, true, `detected Claude account should offer import: ${JSON.stringify(initial)}`);
-        assert.match(initial.claudeStatus, /已检测到账号/);
+        assert.equal(initial.officialLoginButtons, 5, `official login buttons: ${JSON.stringify(initial)}`);
+        assert.deepEqual(initial.officialLoginUrls, [
+          "https://chatgpt.com/auth/login",
+          "https://claude.ai/login",
+          "https://gemini.google.com/",
+          "https://www.kimi.com/",
+          "https://bigmodel.cn/",
+        ]);
+        assert.equal(initial.codexSubscription, "未登录官方账号", `Codex Magpie config must not read as a subscription login: ${JSON.stringify(initial)}`);
+        assert.match(initial.codexApiConfig, /本机配置：magpie/, `Codex Magpie config belongs in the API column: ${JSON.stringify(initial)}`);
+        assert.equal(initial.claudeSubscription, "未登录官方账号", `Claude custom endpoint must not read as a subscription login: ${JSON.stringify(initial)}`);
+        assert.equal(initial.geminiSubscription, "已登录官方账号", `Gemini OAuth fixture should read as a subscription login: ${JSON.stringify(initial)}`);
+        assert.equal(initial.geminiSubscriptionImport, true, `detected Gemini OAuth login should offer subscription import: ${JSON.stringify(initial)}`);
+        assert.equal(initial.claudeImport, true, `detected Claude API config should offer import: ${JSON.stringify(initial)}`);
+        assert.equal(initial.claudeStatus, "未连接");
         assert.equal(initial.codexLogin, "codex login", `undetected Codex row should show its login command: ${JSON.stringify(initial)}`);
         assert.equal(initial.guides.length, 5, `tutorial guides: ${JSON.stringify(initial.guides)}`);
         assert.equal(initial.tutorialSteps, 15, `tutorial steps: ${JSON.stringify(initial.tutorialSteps)}`);
         assert.equal(initial.magpieButton, true);
         assert.equal(initial.magpieToggle, true);
         assert.ok(initial.overflow <= 1, `models page overflows by ${initial.overflow}px`);
+
+        await connection.evaluate('window.__officialLoginOpened = []; window.__originalOpen = window.open; window.open = (url) => { window.__officialLoginOpened.push(String(url)); return null; };');
+        await clickSelector(connection, '[data-official-login="codex"]');
+        await clickSelector(connection, '[data-official-login="claude"]');
+        const opened = await connection.evaluate('window.__officialLoginOpened');
+        assert.deepEqual(opened, ["https://chatgpt.com/auth/login", "https://claude.ai/login"], `official login buttons should open the official pages: ${JSON.stringify(opened)}`);
+        await connection.evaluate('window.open = window.__originalOpen; delete window.__originalOpen; delete window.__officialLoginOpened;');
+
+        await clickSelector(connection, '[data-subscription-import="gemini"]');
+        await waitFor(connection, 'document.querySelector(\'.models-source[data-switch-model^="profile::gemini::"]\') !== null', 15000);
+        await sleep(160);
+        const subscriptionImport = await connection.evaluate(`({
+          current: document.querySelector(".models-current__name")?.textContent?.trim() ?? "",
+          source: document.querySelector(".models-current__meta")?.textContent?.trim() ?? "",
+          geminiStatus: document.querySelector('tr[data-platform="gemini"] .models-status__line')?.textContent?.trim() ?? "",
+          notice: document.querySelector(".models-alert")?.textContent?.trim() ?? "",
+        })`);
+        assert.equal(subscriptionImport.current, "gemini-2.5-pro", `subscription import should become current: ${JSON.stringify(subscriptionImport)}`);
+        assert.match(subscriptionImport.source, /Gemini/);
+        assert.match(subscriptionImport.geminiStatus, /当前使用/);
+        assert.match(subscriptionImport.notice, /已导入 Gemini/);
+        const subscriptionConfig = await connection.evaluate(`fetch("/api/config", { headers: { "x-clone-ai-token": window.CLONE_AI_TOKEN } }).then((response) => response.json()).then((body) => ({ model: body.config?.mainAgentModel ?? "", profile: (body.config?.modelProfiles ?? [])[0] ?? null }))`);
+        assert.equal(subscriptionConfig.model, "gemini-2.5-pro");
+        assert.equal(subscriptionConfig.profile?.oauth, "gemini");
+        assert.equal(subscriptionConfig.profile?.baseUrl, "https://cloudcode-pa.googleapis.com");
+        assert.equal(subscriptionConfig.profile?.hasApiKey, undefined, "the subscription profile stores no copied token");
 
         await clickSelector(connection, '[data-api-platform="kimi"]');
         await waitFor(connection, 'document.querySelector("#provider-connect-form") !== null && document.querySelector("#provider-api-key") !== null', 3000);
@@ -1944,7 +2005,7 @@ async function run() {
       }
     });
 
-    await runCheck("workbench", "the right-side workbench lists files, changes and traces", async () => {
+    await runCheck("workbench", "the right-side workbench opens readable files and outcome-first traces", async () => {
       try {
         await focusComposer(connection);
         await connection.evaluate('document.querySelector("#workbench-dev-toggle").click()');
@@ -1954,6 +2015,7 @@ async function run() {
         assert.ok(files.some((file) => file.path === "src/features/MentionPicker.ts" && file.text.includes("MentionPicker.ts") && file.text.includes("src/features/")), `workbench files: ${JSON.stringify(files)}`);
         const groupLabels = await connection.evaluate(`[...document.querySelectorAll("#workbench-file-list .workbench-group-label")].map((node) => node.textContent.trim())`);
         assert.ok(groupLabels.includes("当前工作区"), `workbench groups: ${JSON.stringify(groupLabels)}`);
+        await connection.evaluate(`(() => { const notice = document.querySelector("#notice"); if (notice) { clearTimeout(notice.timer); notice.className = "notice"; notice.textContent = ""; } })()`);
         await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-files.png", baseline);
         const overflow = await connection.evaluate("document.documentElement.scrollWidth - window.innerWidth");
         assert.ok(overflow <= 1, `workbench added horizontal overflow: ${overflow}px`);
@@ -1964,35 +2026,121 @@ async function run() {
           button?.click();
         })()`);
         await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && (document.querySelector("#workbench-file-content")?.textContent ?? "").includes("export const mentionPicker = true;")', 5000);
+        const codeView = await connection.evaluate(`({
+          name: document.querySelector("#workbench-file-name")?.textContent ?? "",
+          path: document.querySelector("#workbench-file-path")?.textContent ?? "",
+          state: document.querySelector("#workbench-file-content")?.dataset.state ?? "",
+        })`);
+        assert.equal(codeView.name, "MentionPicker.ts");
+        assert.equal(codeView.path, "src/features/MentionPicker.ts");
+        assert.equal(codeView.state, "ready");
         const workbenchShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench.png", baseline);
         const workbenchPanel = assertRegionColor(decodePng(workbenchShot.buffer), { x: 1200, y: 650, width: 180, height: 100 }, [251, 251, 252], 4, "workbench surface");
         await connection.evaluate('document.querySelector("#workbench-file-back").click()');
         await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
-        await connection.evaluate(`document.querySelector('[data-workbench-dev-tab="changes"]').click()`);
-        await waitFor(connection, 'document.querySelector("#workbench-panel-changes")?.hidden === false && (document.querySelector("#workbench-changes")?.textContent ?? "").trim().length > 0 && !(document.querySelector("#workbench-changes")?.textContent ?? "").includes("正在读取")', 5000);
-        const changesText = await connection.evaluate('document.querySelector("#workbench-changes").textContent.trim()');
-        assert.match(changesText, /MentionPicker\.ts/);
-        await connection.evaluate(`document.querySelector('[data-workbench-dev-tab="trace"]').click()`);
+        await connection.evaluate(`(() => {
+          const button = document.querySelector('#workbench-file-list .workbench-item[data-workbench-path=".gitignore"]');
+          button?.click();
+        })()`);
+        await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && document.querySelector("#workbench-file-content")?.dataset.state === "ready"', 5000);
+        const dotfileView = await connection.evaluate(`({
+          name: document.querySelector("#workbench-file-name")?.textContent ?? "",
+          path: document.querySelector("#workbench-file-path")?.textContent ?? "",
+          text: document.querySelector("#workbench-file-content")?.textContent ?? "",
+        })`);
+        assert.equal(dotfileView.name, ".gitignore");
+        assert.equal(dotfileView.path, ".gitignore");
+        assert.match(dotfileView.text, /node_modules\//);
+        assert.doesNotMatch(dotfileView.text, /not a supported text document/i);
+        await connection.evaluate('document.querySelector("#workbench-file-back").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
+        await connection.evaluate(`(() => {
+          const button = document.querySelector('#workbench-file-list .workbench-item[data-workbench-path="scripts/deploy-long.sh"]');
+          button?.click();
+        })()`);
+        await waitFor(connection, 'document.querySelector("#workbench-file-viewer")?.hidden === false && document.querySelector("#workbench-file-content")?.dataset.state === "ready"', 5000);
+        const longView = await connection.evaluate(`(() => {
+          const content = document.querySelector("#workbench-file-content");
+          const path = document.querySelector("#workbench-file-path");
+          const contentStyle = getComputedStyle(content);
+          const pathStyle = getComputedStyle(path);
+          return {
+            name: document.querySelector("#workbench-file-name")?.textContent ?? "",
+            path: path?.textContent ?? "",
+            whiteSpace: contentStyle.whiteSpace,
+            overflowWrap: contentStyle.overflowWrap,
+            clipped: content.scrollWidth > content.clientWidth + 1,
+            pathClipped: path.scrollWidth > path.clientWidth + 1,
+            pathWhiteSpace: pathStyle.whiteSpace,
+            hasMarker: (content.textContent ?? "").includes("DEPLOY_LONG_LINE"),
+          };
+        })()`);
+        assert.equal(longView.name, "deploy-long.sh");
+        assert.equal(longView.path, "scripts/deploy-long.sh");
+        assert.equal(longView.hasMarker, true);
+        assert.equal(longView.whiteSpace, "pre-wrap");
+        assert.equal(longView.overflowWrap, "anywhere");
+        assert.equal(longView.clipped, false, "long shell lines must wrap instead of clipping");
+        assert.equal(longView.pathClipped, false, "the relative path must wrap instead of clipping");
+        assert.equal(longView.pathWhiteSpace, "normal");
+        const longFileShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-file.png", baseline);
+        await connection.evaluate('document.querySelector("#workbench-file-back").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-file-list")?.hidden === false', 3000);
+        await clickSelector(connection, '[data-workbench-dev-tab="trace"]');
         await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 5000);
-        await waitFor(connection, 'document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 3000);
         await connection.evaluate('document.querySelector("#workbench-trace-list .workbench-item").click()');
-        await waitFor(connection, 'document.querySelector("#workbench-trace-viewer")?.hidden === false && (document.querySelector("#workbench-trace-diff")?.textContent ?? "").includes("本次运行的改动") && (document.querySelector("#workbench-trace-diff")?.textContent ?? "").includes("MentionPicker.ts")', 5000);
-        const traceDiffText = await connection.evaluate('document.querySelector("#workbench-trace-diff").textContent.replace(/\\s+/g, " ").trim()');
-        const traceItems = await connection.evaluate('document.querySelectorAll("#workbench-trace-items .workbench-trace-item").length');
-        assert.ok(traceItems > 0, "the selected run has no trace items");
+        await waitFor(connection, 'document.querySelector("#workbench-trace-viewer")?.hidden === false && (document.querySelector("#workbench-trace-outcome")?.textContent ?? "").includes("最终效果") && !(document.querySelector("#workbench-trace-outcome")?.textContent ?? "").includes("正在读取")', 5000);
+        const trace = await connection.evaluate(`({
+          heading: document.querySelector("#workbench-trace-outcome .workbench-outcome-head b")?.textContent ?? "",
+          rows: [...document.querySelectorAll("#workbench-trace-outcome .workbench-outcome-row")].map((row) => ({
+            kind: row.dataset.outcomeKind ?? "",
+            title: row.querySelector(".workbench-outcome-copy b")?.textContent ?? "",
+            path: row.querySelector("code")?.textContent ?? "",
+            copy: row.querySelector("[data-outcome-copy]")?.textContent ?? "",
+            primary: row.querySelector(".workbench-outcome-btn--primary")?.textContent ?? "",
+          })),
+          hasWorkspace: document.querySelector('#workbench-trace-outcome [data-open-local-workspace]') !== null,
+          processOpen: document.querySelector("#workbench-trace-process")?.open === true,
+          processSummary: document.querySelector("#workbench-trace-process > summary")?.textContent ?? "",
+          hasDiff: document.querySelector("#workbench-trace-diff") !== null,
+          viewerText: document.querySelector("#workbench-trace-viewer")?.textContent ?? "",
+        })`);
+        assert.equal(trace.hasDiff, false, "the trace viewer must not render a diff panel");
+        assert.equal(trace.heading, "最终效果");
+        assert.deepEqual(trace.rows.map((row) => row.kind), ["video", "page", "code"], `trace outcomes: ${JSON.stringify(trace.rows)}`);
+        assert.deepEqual(trace.rows.map((row) => row.title), ["product-demo.mp4", "weekly.html", "MentionPicker.ts"]);
+        assert.match(trace.rows[0].path, /demo\/product-demo\.mp4$/);
+        assert.equal(trace.rows[0].primary, "播放视频");
+        assert.equal(trace.rows[0].copy, "复制链接");
+        assert.match(trace.rows[1].path, /reports\/weekly\.html$/);
+        assert.equal(trace.rows[1].primary, "本地预览");
+        assert.match(trace.rows[2].path, /src\/features\/MentionPicker\.ts$/);
+        assert.equal(trace.rows[2].primary, "本地打开");
+        assert.equal(trace.hasWorkspace, true);
+        assert.equal(trace.processOpen, false, "raw process stays folded by default");
+        assert.match(trace.processSummary, /执行过程/);
+        assert.doesNotMatch(trace.viewerText, /本次运行的改动|查看差异|撤销|收到请求|创建任务|Fix composer dictation/i);
+        const traceOutcomeShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-trace-outcome.png", baseline);
+        await connection.evaluate('document.querySelector("#workbench-trace-process > summary").click()');
+        await waitFor(connection, 'document.querySelector("#workbench-trace-process")?.open === true && document.querySelectorAll("#workbench-trace-items .workbench-trace-item").length > 0', 3000);
         const traceCopy = await connection.evaluate(`({
           list: document.querySelector("#workbench-trace-list")?.textContent ?? "",
           meta: document.querySelector("#workbench-trace-meta")?.textContent ?? "",
           items: document.querySelector("#workbench-trace-items")?.textContent ?? "",
+          outcome: document.querySelector("#workbench-trace-outcome")?.textContent ?? "",
+          count: document.querySelector("#workbench-trace-count")?.textContent ?? "",
         })`);
-        assert.doesNotMatch(`${traceCopy.list}\n${traceCopy.meta}\n${traceCopy.items}`, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/, "the developer drawer must format timestamps instead of exposing ISO strings");
-        const diffShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-diff.png", baseline);
+        assert.match(traceCopy.items, /创建执行计划|记录证据/, `trace process steps: ${traceCopy.items}`);
+        assert.doesNotMatch(traceCopy.items, /收到请求|创建任务|Fix composer dictation/i, "raw prompt echoes must stay out of the process list");
+        assert.match(traceCopy.count, /\d+ 步/);
+        assert.doesNotMatch(`${traceCopy.list}\n${traceCopy.meta}\n${traceCopy.items}\n${traceCopy.outcome}`, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/, "the developer drawer must format timestamps instead of exposing ISO strings");
+        const traceShot = await captureScreenshot(connection, outputDirectory, screenshots, "desktop-workbench-trace.png", baseline);
         await connection.evaluate('document.querySelector("#workbench-trace-back").click()');
         await waitFor(connection, 'document.querySelector("#workbench-trace-list")?.hidden === false', 3000);
         await pressKey(connection, "Escape", { windowsVirtualKeyCode: 27 });
         await waitFor(connection, 'document.querySelector("#workbench-dev")?.hidden === true && document.querySelector("#workbench-dev-toggle")?.getAttribute("aria-expanded") === "false"', 3000);
         await waitFor(connection, 'document.activeElement?.id === "workbench-dev-toggle"', 3000);
-        return `${files.length} files listed in ${groupLabels.length} group(s), snapshot viewer (${workbenchShot.bytes} bytes, panel ${workbenchPanel}), git changes, run trace with diff (${traceDiffText.slice(0, 80)}), Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
+        return `${files.length} files listed in ${groupLabels.length} group(s); MentionPicker, .gitignore and wrapped long script opened (${longFileShot.bytes} bytes); ${trace.rows.length} outcome rows with folded process ${traceCopy.count}; snapshot ${workbenchShot.bytes} bytes, panel ${workbenchPanel}; trace ${traceOutcomeShot.bytes}/${traceShot.bytes} bytes; Escape restored focus${assertBaselineDifference(workbenchShot, "desktop-workbench.png")}`;
       } finally {
         const stillOpen = await connection.evaluate('document.querySelector("#workbench-dev")?.hidden === false').catch(() => false);
         if (stillOpen) {
@@ -2060,6 +2208,7 @@ async function run() {
         assert.ok(popover.overflow <= 1, `context popover added horizontal overflow: ${popover.overflow}px`);
         const accessible = await connection.evaluate(accessibleNamesExpression());
         assert.equal(accessible.count, 0, `unnamed context controls: ${accessible.unnamed.join(", ")}`);
+        await connection.evaluate(`(() => { const notice = document.querySelector("#notice"); if (notice) { clearTimeout(notice.timer); notice.className = "notice"; notice.textContent = ""; } })()`);
         const shot = await captureScreenshot(connection, outputDirectory, screenshots, "context-popover.png", baseline);
         await connection.evaluate(`(() => {
           window.__compactCalls = [];
@@ -2779,18 +2928,18 @@ async function run() {
         await clickSelector(connection, '[data-workbench-dev-tab="files"]');
         await waitFor(connection, 'document.querySelector("#workbench-tab-files")?.getAttribute("aria-selected") === "true" && document.activeElement?.id === "workbench-tab-files" && document.querySelector("#workbench-panel-files")?.hidden === false && document.querySelectorAll("#workbench-file-list .workbench-item").length > 0', 5000);
         await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
-        await waitFor(connection, 'document.querySelector("#workbench-panel-changes")?.hidden === false && document.activeElement?.id === "workbench-tab-changes" && (document.querySelector("#workbench-changes")?.textContent ?? "").includes("MentionPicker.ts") && !(document.querySelector("#workbench-changes")?.textContent ?? "").includes("正在读取")', 5000);
-        await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
         await waitFor(connection, 'document.querySelector("#workbench-panel-trace")?.hidden === false && document.activeElement?.id === "workbench-tab-trace" && document.querySelectorAll("#workbench-trace-list .workbench-item").length > 0', 5000);
         const workbench = await connection.evaluate(`({
           selected: document.querySelector('.workbench-dev-tabs [role="tab"][aria-selected="true"]')?.id ?? "",
+          tabs: [...document.querySelectorAll('.workbench-dev-tabs [role="tab"]')].map((tab) => tab.dataset.workbenchDevTab ?? ""),
           files: document.querySelectorAll("#workbench-file-list .workbench-item").length,
-          changes: (document.querySelector("#workbench-changes")?.textContent ?? "").includes("MentionPicker.ts"),
+          changesPanel: document.querySelector("#workbench-panel-changes") !== null,
           traces: document.querySelectorAll("#workbench-trace-list .workbench-item").length,
         })`);
         assert.equal(workbench.selected, "workbench-tab-trace");
+        assert.deepEqual(workbench.tabs, ["files", "trace", "commands"]);
         assert.ok(workbench.files > 0);
-        assert.equal(workbench.changes, true);
+        assert.equal(workbench.changesPanel, false);
         assert.ok(workbench.traces > 0);
         await pressKey(connection, "ArrowRight", { code: "ArrowRight", windowsVirtualKeyCode: 39 });
         await waitFor(connection, 'document.querySelector("#workbench-panel-commands")?.hidden === false && document.activeElement?.id === "workbench-tab-commands" && (document.querySelector("#workbench-commands")?.textContent ?? "").includes("白名单命令") && !(document.querySelector("#workbench-commands")?.textContent ?? "").includes("正在读取")', 5000);
@@ -3092,6 +3241,7 @@ async function run() {
           await sleep(220);
           const layout = await connection.evaluate(`(() => {
             const panel = document.querySelector('[data-settings-panel="${section}"]');
+            const selectStyle = panel.querySelector("#config-locale") ? getComputedStyle(panel.querySelector("#config-locale")) : null;
             const clipped = [...panel.querySelectorAll("button, input, select, textarea, textarea, .settings-value, .memory-stat span")]
               .filter((element) => element.getClientRects().length > 0 && element.scrollWidth > element.clientWidth + 1)
               .map((element) => (element.id || element.textContent || element.tagName).trim().replace(/\\s+/g, " ").slice(0, 40));
@@ -3102,6 +3252,9 @@ async function run() {
               visibleSearchInputs: [...panel.querySelectorAll('input[type="search"], #memory-search-query')].filter((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().height > 0 && element.closest("details:not([open])") === null).length,
               situationPreferences: panel.querySelectorAll(".situation-preference-row").length,
               connectorHeader: panel.querySelector(".situation-section-head #connector-add") !== null,
+              selectAppearance: selectStyle?.appearance ?? "",
+              selectPaddingRight: selectStyle?.paddingRight ?? "",
+              selectChevron: (selectStyle?.backgroundImage ?? "").includes("data:image/svg+xml"),
             };
           })()`);
           assert.ok(layout.pageOverflow <= 1, `${section} adds page overflow: ${JSON.stringify(layout)}`);
@@ -3138,8 +3291,11 @@ async function run() {
         const situationLayout = measured.find((entry) => entry.section === "situation");
         assert.equal(memoryLayout?.visibleSearchInputs, 1, `memory should expose one search box until recall test is opened: ${JSON.stringify(memoryLayout)}`);
         assert.equal(situationLayout?.situationPreferences, 2, `situation should group language and appearance preferences: ${JSON.stringify(situationLayout)}`);
-        assert.equal(situationLayout?.connectorHeader, true, `connector add action should sit in the section header: ${JSON.stringify(situationLayout)}`);
-        return `memory has one visible search box; situation groups language and appearance preferences and keeps the connector add action in its section header; context cards ${mobileContextRows} rows with no horizontal scroll`;
+        assert.equal(situationLayout?.connectorHeader, false, `observation sources should no longer be shown: ${JSON.stringify(situationLayout)}`);
+        assert.equal(situationLayout?.selectAppearance, "none", `settings selects should use the shared custom control: ${JSON.stringify(situationLayout)}`);
+        assert.equal(situationLayout?.selectPaddingRight, "34px", `settings selects should reserve room for the chevron: ${JSON.stringify(situationLayout)}`);
+        assert.equal(situationLayout?.selectChevron, true, `settings selects should draw the custom chevron: ${JSON.stringify(situationLayout)}`);
+        return `memory has one visible search box; situation groups language and appearance with custom selects and no observation sources; context cards ${mobileContextRows} rows with no horizontal scroll`;
       } finally {
         await connection.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
         const open = await connection.evaluate('document.querySelector("#settings-modal")?.getAttribute("aria-hidden") === "false"').catch(() => false);

@@ -93,7 +93,7 @@ test("top-level pages inert the workspace without blocking the sidebar", async (
   assert.equal(result.regions.workspace.inert, true, "the underlying settings page must stay covered");
 });
 
-test("top-level pages are named regions and only blocking dialogs trap Tab", async () => {
+test("top-level pages are named regions and Tab cycles the sidebar plus the active page", async () => {
   const html = await readUi("index.html");
   const app = await readUi("app.js");
   for (const [className, label] of [
@@ -114,9 +114,88 @@ test("top-level pages are named regions and only blocking dialogs trap Tab", asy
   const trap = app.slice(trapStart, trapEnd);
   assert.match(trap, /state\.commandPaletteOpen/);
   assert.match(trap, /trapTabKey\(event, document\.querySelector\("\.command-palette__dialog"\)\)/);
-  assert.doesNotMatch(trap, /workbench-modal|settings-modal|schedule-modal/);
+  assert.match(trap, /workbench-modal/);
+  assert.match(trap, /settings-modal/);
+  assert.match(trap, /schedule-modal/);
+  assert.match(trap, /const sidebar = document\.querySelector\("\.sidebar"\)/);
+  assert.match(trap, /const resizer = \$\("sidebar-resizer"\)/);
+  assert.match(trap, /const scope = \[sidebar, resizer, pageModal\]\.filter\(\(candidate\) => candidate instanceof HTMLElement\)/);
+  assert.match(trap, /trapTabKey\(event, scope\.length > 0 \? scope : pageModal\)/);
+  const trapTabKey = sliceFunction(app, "trapTabKey");
+  assert.match(trapTabKey, /Array\.isArray\(root\) \? root : \[root\]/);
+  assert.match(trapTabKey, /rootElements\.flatMap\(\(candidate\) => focusableElements\(candidate\)\)/);
+  const focusableElements = sliceFunction(app, "focusableElements");
+  assert.match(focusableElements, /element\.tabIndex !== -1/, "tabindex=-1 controls must be excluded from Tab scope");
+  assert.match(focusableElements, /getClientRects\(\)\.length > 0/, "CSS display:none controls must be excluded from Tab scope");
+  assert.match(focusableElements, /getComputedStyle\(element\)\.visibility !== "hidden"/);
   const confirmDialog = sliceFunction(app, "confirmDialog");
   assert.match(confirmDialog, /trapTabKey\(event, modal\)/, "blocking confirmations must keep their own Tab trap");
+});
+
+test("trapTabKey wraps across the sidebar and active page roots without freezing focus", async () => {
+  const app = await readUi("app.js");
+  const source = [
+    sliceFunction(app, "focusableElements"),
+    sliceFunction(app, "trapTabKey"),
+  ].join("\n");
+  const result = runInNewContext(
+    `
+      class HTMLElement {
+        constructor(label) {
+          this.label = label; this.hidden = false; this.disabled = false; this.attrs = {};
+          this.focused = false; this.nodes = [];
+        }
+        getAttribute(name) { return this.attrs[name] ?? null; }
+        closest() { return null; }
+        contains(node) { return this.nodes.includes(node); }
+        querySelectorAll() { return this.nodes; }
+        focus() { this.focused = true; document.activeElement = this; }
+      }
+      const sidebarFirst = new HTMLElement("sidebar-first");
+      const sidebarLast = new HTMLElement("sidebar-last");
+      const sidebar = new HTMLElement("sidebar");
+      sidebar.nodes = [sidebarFirst, sidebarLast];
+      const pageFirst = new HTMLElement("page-first");
+      const pageLast = new HTMLElement("page-last");
+      const page = new HTMLElement("page");
+      page.nodes = [pageFirst, pageLast];
+      const document = { activeElement: pageLast };
+      ${source}
+      ({ trapTabKey, sidebar, page, sidebarFirst, sidebarLast, pageFirst, pageLast, document })
+    `,
+    {},
+  ) as {
+    trapTabKey: (event: { key: string; shiftKey: boolean; preventDefault: () => void }, root: unknown) => boolean;
+    sidebar: object;
+    page: object;
+    sidebarFirst: { focused: boolean };
+    sidebarLast: { focused: boolean };
+    pageFirst: { focused: boolean };
+    pageLast: { focused: boolean };
+    document: { activeElement: unknown };
+  };
+  const pressTab = (shiftKey = false) => {
+    let prevented = false;
+    const handled = result.trapTabKey(
+      { key: "Tab", shiftKey, preventDefault: () => { prevented = true; } },
+      [result.sidebar, result.page],
+    );
+    return { handled, prevented };
+  };
+
+  result.document.activeElement = result.pageLast;
+  let outcome = pressTab();
+  assert.deepEqual(outcome, { handled: true, prevented: true });
+  assert.equal(result.sidebarFirst.focused, true, "Tab from the last page control wraps to the first sidebar control");
+
+  result.document.activeElement = result.sidebarFirst;
+  outcome = pressTab(true);
+  assert.deepEqual(outcome, { handled: true, prevented: true });
+  assert.equal(result.pageLast.focused, true, "Shift+Tab from the first sidebar control wraps to the last page control");
+
+  result.document.activeElement = result.sidebarLast;
+  outcome = pressTab();
+  assert.deepEqual(outcome, { handled: false, prevented: false }, "Tab inside the combined scope keeps natural browser movement");
 });
 
 test("sidebar destinations dismiss open top-level pages before navigating", async () => {

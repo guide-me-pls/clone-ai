@@ -87,9 +87,7 @@ const state = {
   gatewayLoading: false,
   situation: null,
   config: null,
-  connectors: [],
   authority: null,
-  authorityDecisions: [],
   authorityLoading: false,
   exportDestination: null,
   whatsapp: null,
@@ -1346,7 +1344,7 @@ function setModalInert(active) {
   const anyOpen = blocking || page || active;
   const shell = document.querySelector(".app-shell");
   if (shell instanceof HTMLElement) shell.inert = blocking;
-  for (const selector of [".workspace", ".workbench"]) {
+  for (const selector of [".workspace", ".workbench", ".skip-link"]) {
     const region = document.querySelector(selector);
     if (region instanceof HTMLElement) region.inert = anyOpen;
   }
@@ -1355,22 +1353,31 @@ function setModalInert(active) {
 
 function focusableElements(root) {
   if (!(root instanceof HTMLElement)) return [];
-  return [...root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+  const selector = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
+  const candidates = [...root.querySelectorAll(selector)];
+  if (typeof root.matches === "function" && root.matches(selector)) candidates.unshift(root);
+  return candidates
     .filter((element) => element instanceof HTMLElement
       && !element.hidden
       && !(("disabled" in element) && element.disabled === true)
       && element.getAttribute("aria-hidden") !== "true"
-      && element.closest("[hidden], [inert]") === null);
+      && element.closest("[hidden], [inert]") === null
+      && element.tabIndex !== -1
+      && (typeof element.getClientRects !== "function" || element.getClientRects().length > 0)
+      && (typeof getComputedStyle !== "function" || getComputedStyle(element).visibility !== "hidden"));
 }
 
 function trapTabKey(event, root) {
   if (event.key !== "Tab") return false;
-  const focusable = focusableElements(root);
+  const roots = Array.isArray(root) ? root : [root];
+  const rootElements = roots.filter((candidate) => candidate instanceof HTMLElement);
+  const focusable = rootElements.flatMap((candidate) => focusableElements(candidate));
   if (focusable.length === 0) return false;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
   const active = document.activeElement;
-  if (!(active instanceof HTMLElement) || !(root instanceof HTMLElement) || !root.contains(active)) {
+  const activeInside = active instanceof HTMLElement && rootElements.some((candidate) => candidate.contains(active));
+  if (!(active instanceof HTMLElement) || rootElements.length === 0 || !activeInside) {
     event.preventDefault();
     (event.shiftKey ? last : first)?.focus();
     return true;
@@ -1393,6 +1400,20 @@ document.addEventListener("keydown", (event) => {
   if ($("confirm-modal")?.getAttribute("aria-hidden") === "false") return;
   if (state.commandPaletteOpen) {
     trapTabKey(event, document.querySelector(".command-palette__dialog"));
+    return;
+  }
+  const pageModal = $("workbench-modal")?.getAttribute("aria-hidden") === "false"
+    ? document.querySelector(".workbench-dialog")
+    : $("settings-modal")?.getAttribute("aria-hidden") === "false"
+      ? document.querySelector(".settings-dialog")
+      : $("schedule-modal")?.getAttribute("aria-hidden") === "false"
+        ? document.querySelector(".schedule-dialog")
+        : null;
+  if (pageModal instanceof HTMLElement) {
+    const sidebar = document.querySelector(".sidebar");
+    const resizer = $("sidebar-resizer");
+    const scope = [sidebar, resizer, pageModal].filter((candidate) => candidate instanceof HTMLElement);
+    trapTabKey(event, scope.length > 0 ? scope : pageModal);
   }
 }, true);
 
@@ -1839,7 +1860,9 @@ function openWorkbench(tab = "deliverables", { notify = true, outcomeFocus = fal
   if (typeof syncWorkbenchOutcomeFocus === "function") syncWorkbenchOutcomeFocus();
   if (state.workbench === null) void loadWorkbench();
   window.setTimeout(() => {
-    if (tab === "deliverables") $("workbench-search")?.focus();
+    const search = tab === "deliverables" ? $("workbench-search") : null;
+    const focusableSearch = search instanceof HTMLElement && search.offsetParent !== null;
+    if (focusableSearch) search.focus();
     else document.querySelector(`[data-workbench-tab="${tab}"]`)?.focus();
   }, 0);
 }
@@ -3173,7 +3196,7 @@ function renderModelsPage() {
   const previousFocusId = previousFocus?.id ?? "";
   const previousFocusAttr = previousFocus === null
     ? undefined
-    : ["data-account-import", "data-api-platform", "data-magpie-import", "data-magpie-toggle", "data-switch-model", "data-provider-discover", "data-api-close", "data-copy-text", "data-api-tutorial", "data-magpie-select-apply"].find((name) => previousFocus.hasAttribute(name));
+    : ["data-official-login", "data-subscription-import", "data-account-import", "data-api-platform", "data-magpie-import", "data-magpie-toggle", "data-switch-model", "data-provider-discover", "data-api-close", "data-copy-text", "data-api-tutorial", "data-magpie-select-apply"].find((name) => previousFocus.hasAttribute(name));
   const previousFocusValue = previousFocusAttr === undefined ? "" : previousFocus?.getAttribute(previousFocusAttr) ?? "";
   const loading = !state.modelAccountsLoaded && state.modelAccountsLoading;
   const busy = state.modelAccountBusy || "";
@@ -3182,26 +3205,44 @@ function renderModelsPage() {
   const rows = [];
   for (const platform of platforms) {
     const detection = platform.detection || {};
+    const subscription = detection.subscription || {};
     const profile = profiles.find((entry) => entry.id === platform.id);
     const connected = profile !== undefined;
     const isCurrent = Boolean(profile && mainAgentModel === profile.model);
     const apiOpen = state.providerForm.platform === platform.id;
-    const statusTone = isCurrent ? "is-current" : connected ? "is-connected" : detection.detected ? (detection.importable ? "is-detected" : "is-warning") : "is-idle";
-    const statusLabel = isCurrent ? "当前使用" : connected ? "已连接" : detection.detected ? (detection.importable ? "已检测到账号" : "已检测到登录") : "未连接";
-    const statusMeta = connected ? (profile.model || "") : detection.detected ? (detection.importable ? "可导入" : "需 API 接入") : "";
-    const accountCell = detection.detected
-      ? `<div class="models-account-line"><i class="models-dot ${detection.importable ? "is-ok" : "is-warn"}"></i><span>${escape(detection.account || platform.accountName)}</span></div>
-         ${detection.importable
-            ? `<button class="models-btn models-btn--secondary" type="button" data-account-import="${escape(platform.id)}" ${busy === platform.id ? "disabled" : ""}>${busy === platform.id ? "正在导入…" : connected ? "重新导入" : "导入账号"}</button>`
-            : `<span class="models-account-note">${escape(detection.reason || "请通过 API 接入")}</span>`}
-         <span class="models-account-meta">${escape([detection.source, detection.detail].filter(Boolean).join(" · "))}</span>`
-      : `<div class="models-account-line"><i class="models-dot"></i><span class="models-muted">未检测到登录</span></div>
-         <div class="models-command-row"><code class="models-code">${escape(platform.loginCommand)}</code><button class="models-link" type="button" data-copy-text="${escape(platform.loginCommand)}">复制</button></div>
-         ${detection.detail ? `<span class="models-account-meta">${escape(detection.detail)}</span>` : ""}`;
+    const statusTone = isCurrent ? "is-current" : connected ? "is-connected" : subscription.detected ? "is-detected" : "is-idle";
+    const statusLabel = isCurrent ? "当前使用" : connected ? "已连接" : "未连接";
+    const statusMeta = connected ? (profile.model || "") : subscription.detected ? "官方账号已登录" : "";
+    const loginUrl = typeof platform.loginUrl === "string" ? platform.loginUrl : "";
+    const officialLoginButton = loginUrl.length > 0
+      ? `<button class="models-btn models-btn--secondary" type="button" data-official-login="${escape(platform.id)}" data-login-url="${escape(loginUrl)}" aria-label="打开 ${escape(platform.name)} 官方登录">打开官方登录</button>`
+      : "";
+    const subscriptionImportable = subscription.detected && subscription.importable !== false;
+    const subscriptionImportButton = subscriptionImportable
+      ? `<button class="models-btn models-btn--secondary" type="button" data-subscription-import="${escape(platform.id)}" ${busy === platform.id ? "disabled" : ""} aria-label="导入 ${escape(platform.name)} 官方订阅账号">${busy === platform.id ? "正在导入…" : "导入订阅账号"}</button>`
+      : "";
+    const accountActions = [officialLoginButton, subscriptionImportButton].filter(Boolean).join("");
+    const subscriptionLine = subscription.detected
+      ? `<div class="models-account-line"><i class="models-dot is-ok"></i><span>已登录官方账号</span></div>`
+      : `<div class="models-account-line"><i class="models-dot"></i><span class="models-muted">未登录官方账号</span></div>`;
+    const subscriptionMeta = subscription.detected
+      ? [subscription.account, subscription.source].filter(Boolean).join(" · ")
+      : [subscription.detail, platform.loginHint].filter(Boolean).join(" · ");
+    const accountCell = `${subscriptionLine}
+      ${accountActions ? `<div class="models-actions">${accountActions}</div>` : ""}
+      <div class="models-command-row"><code class="models-code">${escape(platform.loginCommand)}</code><button class="models-link" type="button" data-copy-text="${escape(platform.loginCommand)}">复制</button></div>
+      ${subscriptionMeta ? `<span class="models-account-meta" title="${escape(subscriptionMeta)}">${escape(subscriptionMeta)}</span>` : ""}
+      ${subscription.detected && subscription.importable === false && subscription.reason ? `<span class="models-account-note" title="${escape(subscription.reason)}">${escape(subscription.reason)}</span>` : ""}`;
+    const apiConfig = detection.detected ? detection : null;
+    const apiConfigMeta = apiConfig === null ? "" : [apiConfig.account, apiConfig.source].filter(Boolean).join(" · ");
+    const apiCell = `<div class="models-actions"><button class="models-btn models-btn--secondary${apiOpen ? " is-open" : ""}" type="button" data-api-platform="${escape(platform.id)}" aria-expanded="${apiOpen}">API Key</button><a class="models-link" href="#models-guide-${escape(platform.id)}" data-api-tutorial="${escape(platform.id)}">教程</a></div>
+      ${apiConfig === null
+        ? ""
+        : `<div class="models-api-config"><span class="models-account-meta" title="${escape(apiConfigMeta)}">本机配置：${escape(apiConfig.account || platform.name)}</span><button class="models-link" type="button" data-account-import="${escape(platform.id)}" ${busy === platform.id ? "disabled" : ""} aria-label="导入 ${escape(platform.name)} 本机配置">${busy === platform.id ? "正在导入…" : "导入本机配置"}</button></div>`}`;
     rows.push(`<tr class="models-row${isCurrent ? " is-current" : ""}" data-platform="${escape(platform.id)}">
       <td class="models-platform"><div class="models-platform__inner"><span class="models-monogram">${escape(modelPlatformMonogram(platform.id))}</span><span class="models-platform__copy"><strong>${escape(platform.name)}</strong><small>${escape(platform.vendor)} · ${escape(platform.accountName)}</small></span></div></td>
       <td class="models-account" data-label="订阅登录"><div class="models-account__inner">${accountCell}</div></td>
-      <td class="models-api" data-label="API 导入"><div class="models-actions"><button class="models-btn models-btn--secondary${apiOpen ? " is-open" : ""}" type="button" data-api-platform="${escape(platform.id)}" aria-expanded="${apiOpen}">API Key</button><a class="models-link" href="#models-guide-${escape(platform.id)}" data-api-tutorial="${escape(platform.id)}">教程</a></div></td>
+      <td class="models-api" data-label="API 导入"><div class="models-api__inner">${apiCell}</div></td>
       <td class="models-status" data-label="状态"><div class="models-status__inner"><span class="models-status__line ${statusTone}"><i class="models-dot"></i>${escape(statusLabel)}</span>${statusMeta ? `<span class="models-status__meta">${escape(statusMeta)}</span>` : ""}</div></td>
     </tr>`);
     if (apiOpen) {
@@ -3251,7 +3292,7 @@ function renderModelsPage() {
     <header class="models-header">
       <div class="models-header__copy">
         <h2 id="models-title">模型与账号</h2>
-        <p class="models-lead">导入 Codex、Claude、Gemini、Kimi、GLM 的订阅账号或 API Key；也可以直接接入本机 Magpie。改动只影响之后的对话。</p>
+        <p class="models-lead">订阅登录打开各平台官方登录页，用官方订阅账号登录；API Key 或本机 API 配置在右侧导入，也可以直接接入本机 Magpie。改动只影响之后的对话。</p>
       </div>
       <div class="models-current" aria-live="polite">
         <span class="models-current__label">当前模型</span>
@@ -3261,7 +3302,7 @@ function renderModelsPage() {
     </header>
     ${state.modelAccountNotice ? `<div class="models-alert" role="status">${escape(state.modelAccountNotice)}</div>` : ""}
     <section class="models-section" aria-labelledby="models-platforms-title">
-      <div class="models-section__head"><h3 id="models-platforms-title">平台</h3><p>订阅账号从本机 CLI 登录读取；API Key 直接连接服务商。</p></div>
+      <div class="models-section__head"><h3 id="models-platforms-title">平台</h3><p>「打开官方登录」跳转各平台官方登录页；本机 API 配置与 API Key 在右侧导入。</p></div>
       <div class="models-table-wrap">
         <table class="models-table">
           <colgroup><col class="models-col--platform"><col class="models-col--account"><col class="models-col--api"><col class="models-col--status"></colgroup>
@@ -3276,7 +3317,7 @@ function renderModelsPage() {
     </section>
     <section class="models-section models-connected" aria-labelledby="models-connected-title">
       <div class="models-section__head"><h3 id="models-connected-title">已连接的来源</h3><p>点一下切换当前模型；输入框下方也可以按对话切换。</p></div>
-      <div class="models-sources">${sourceRows || magpieSource ? `${sourceRows}${magpieSource}` : `<p class="models-empty">还没有已连接的来源。导入账号或粘贴 API Key 后会出现在这里。</p>`}</div>
+      <div class="models-sources">${sourceRows || magpieSource ? `${sourceRows}${magpieSource}` : `<p class="models-empty">还没有已连接的来源。导入本机配置或粘贴 API Key 后会出现在这里。</p>`}</div>
     </section>
   </section>`;
   if (document.activeElement === document.body || document.activeElement === null) {
@@ -3319,7 +3360,7 @@ async function refreshModelProvidersAfterChange() {
   await loadModelAccounts({ force: true });
 }
 
-async function importModelAccountFromUi(platformId) {
+async function importModelAccountFromUi(platformId, kind = "api") {
   if (state.modelAccountBusy) return;
   state.modelAccountBusy = platformId;
   state.modelAccountNotice = "";
@@ -3329,7 +3370,7 @@ async function importModelAccountFromUi(platformId) {
     const result = await api("/api/model-accounts/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ platform: platformId }),
+      body: JSON.stringify({ platform: platformId, kind }),
     });
     if (result.config) state.config = { ...(state.config || {}), config: result.config };
     if (Array.isArray(result.platforms)) state.modelAccounts = result.platforms;
@@ -3693,8 +3734,6 @@ function renderSituation(situation, config) {
   if (dueSoon.length) rows.push(`<div class="settings-card"><h4>即将到期 (${dueSoon.length})</h4>${dueSoon.slice(0, 6).map((item) => `<p>${escape(item.title)} · ${escape(String(item.dueAt || "").slice(0, 10))}</p>`).join("")}</div>`);
   if (goals.length) rows.push(`<div class="settings-card"><h4>进行中的目标 (${goals.length})</h4>${goals.slice(0, 6).map((item) => `<p>${escape(item.title)}</p>`).join("")}</div>`);
   if (boundaries.length) rows.push(`<div class="settings-card"><h4>你声明过的边界 (${boundaries.length})</h4>${boundaries.slice(0, 6).map((item) => `<p>${escape(item.statement)}</p>`).join("")}</div>`);
-  const observed = situation.observations || [];
-  if (observed.length) rows.push(`<div class="settings-card"><h4>观察来源</h4>${observed.map((item) => `<p>${escape(item.connectorId)} · ${item.error ? `读取失败：${escape(item.error)}` : `${item.count} 条`}</p>`).join("")}</div>`);
   // Folders are long-term memory, not configuration: they are learned from the
   // owner's own requests, so this card is a record of use rather than a setting.
   // 文件夹是长期记忆而不是配置：它们从所有者自己的请求中学到，因此这张卡片是使用记录，不是设置。
@@ -3963,6 +4002,15 @@ function openMetaDeveloperConsole() {
   announce("当前窗口无法打开外部链接，请手动访问 developers.facebook.com/apps。", true);
 }
 
+function openExternalUrl(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return;
+  if (window.CloneNative?.openURL) {
+    window.CloneNative.openURL(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 async function loadModelOptions({ force = false } = {}) {
   if ((!force && state.modelOptionsLoaded) || state.modelOptionsLoading) return;
   state.modelOptionsLoading = true;
@@ -3984,10 +4032,6 @@ async function loadModelOptions({ force = false } = {}) {
   }
 }
 
-function renderConnectors(connectors) { state.connectors = connectors; const signature = JSON.stringify(connectors); if (state.signatures.connectors === signature) return; state.signatures.connectors = signature; $("connector-list").innerHTML = connectors.length ? connectors.map((connector) => `<article class="agent-setting"><div><h3>${escape(connector.id)}</h3><p>${escape(connector.target || "（未设置目录）")}</p><small>只读观察，绝不获得执行权限</small></div><label class="agent-switch" title="${connector.enabled ? "停用此来源" : "启用此来源"}"><input type="checkbox" data-connector-toggle="${escape(connector.id)}" ${connector.enabled ? "checked" : ""}/><span></span></label><button class="schedule-toggle" type="button" data-connector-remove="${escape(connector.id)}">移除</button></article>`).join("") : `<div class="memory-empty">还没有观察来源。选一个笔记目录后，分身每轮开始时会读取其中的 .md / .txt 文件，把标题作为背景事实——它只能看，不能改也不能执行。</div>`; }
-
-async function saveConnectors(connectors, message) { try { await api("/api/connectors", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ connectors }) }); await refresh(); announce(message); } catch (error) { announce(error.message, true); } }
-
 function chooseNativeDirectory(purpose, onChoose) {
   if (window.CloneNative?.chooseDirectory) {
     window.CloneNative.onDirectoryChosen = (selectedPurpose, path) => {
@@ -4006,7 +4050,7 @@ function chooseNativeDirectory(purpose, onChoose) {
 }
 
 /* ---------- Authority and owner-data export ---------- */
-const AUTHORITY_DEFAULT_LEVEL = "allow_all";
+const AUTHORITY_DEFAULT_LEVEL = "act_auto";
 const AUTHORITY_DOMAINS = [
   ["files", "文件", "读取或写入文件与目录"],
   ["shell", "Shell 命令", "在本机执行命令前缀，例如 git"],
@@ -4029,7 +4073,7 @@ const AUTHORITY_LEVEL_HINTS = {
   observe: "旧配置：写入与执行被拒绝；读取不受限。",
   prepare: "旧配置：写入与执行需要你确认。",
   act_with_approval: "旧配置：带 Scope 的写入与执行需要你确认；读取不受限。",
-  act_auto: "模型声明 Scope 后自动执行；外部/不可逆仍会停在确认前，受保护位置始终拒绝。",
+  act_auto: "除高危（外部/不可逆）外自动执行；高危会先请求确认，你确认后继续；受保护位置始终拒绝。",
   allow_all: "不再要求 Scope，外部/不可逆也不再确认；受保护位置仍拒绝。",
 };
 const AUTHORITY_ACCESS = [["read", "读取"], ["write", "写入"], ["exec", "执行"]];
@@ -4052,12 +4096,12 @@ function renderAuthority() {
   const domainLevels = AUTHORITY_DOMAINS.map(([domain]) => domains[domain] || AUTHORITY_DEFAULT_LEVEL);
   const allowAllCount = domainLevels.filter((level) => level === "allow_all").length;
   const summaryTitle = allowAllCount === 0
-    ? "所有域均为 Auto：按 Scope 校验"
+    ? "所有域均为 Auto：除高危外自动执行"
     : allowAllCount === domainLevels.length
       ? `${allowAllCount} 个域均为完全允许`
       : `${allowAllCount} 个域为完全允许`;
   const summaryDetail = allowAllCount === 0
-    ? "外部与不可逆动作仍会停在确认前。"
+    ? "高危操作会先停下请求确认，确认后继续；受保护位置始终拒绝。"
     : allowAllCount === domainLevels.length
       ? "受保护位置仍拒绝，但外部与不可逆动作不再确认。"
       : "部分域不再要求 Scope 或确认。";
@@ -4069,8 +4113,6 @@ function renderAuthority() {
   const policyRows = policies.length
     ? policies.map((policy) => `<article class="memory-card"><div class="memory-meta"><span>${escape(policy.label)}</span><span>最高 ${escape(authorityLevelLabel(policy.maxAutonomy))}</span></div><p class="context-summary">${policy.scopes.map((scope) => `${escape(scope.domain)}:${escape(scope.access)}:${escape(scope.resource)}`).join(" · ")}</p><small>${policy.validUntil ? `有效至 ${escape(policy.validUntil)}` : "长期有效"} · ${escape(policy.id)}</small><div class="memory-tool-row"><button class="secondary" type="button" data-authority-revoke="${escape(policy.id)}">撤销</button></div></article>`).join("")
     : `<div class="memory-empty">没有常设策略。自动执行不需要策略；常设策略只用于进一步收紧某个 Scope。</div>`;
-  const decisions = (state.authorityDecisions || []).slice(0, 20)
-    .map((event) => `<li><time>${escape(String(event.occurredAt || "").slice(0, 16).replace("T", " "))}</time><span>${escape(event.type)}</span></li>`).join("");
   host.innerHTML = `<div class="authority-summary${allowAllCount > 0 ? " is-warn" : ""}"><b>${escape(summaryTitle)}</b><span>${escape(summaryDetail)}</span></div><div class="authority-grid">${domainRows}</div>
     <details class="authority-advanced">
       <summary>高级：常设策略（可选）</summary>
@@ -4089,20 +4131,15 @@ function renderAuthority() {
           <button class="primary" type="submit">添加策略</button>
         </div>
       </form>
-    </details>
-    ${decisions ? `<details class="authority-decisions"><summary>最近的权限判定（${Math.min(state.authorityDecisions.length, 20)} 条）</summary><ul class="au-history">${decisions}</ul></details>` : ""}`;
+    </details>`;
 }
 
 async function refreshAuthority() {
   if (state.authorityLoading) return;
   state.authorityLoading = true;
   try {
-    const [config, decisions] = await Promise.all([
-      api("/api/authority"),
-      api("/api/authority/decisions").catch(() => ({ events: [] })),
-    ]);
+    const config = await api("/api/authority");
     state.authority = config.config;
-    state.authorityDecisions = decisions.events || [];
     renderAuthority();
   } catch (error) {
     const host = $("authority-root");
@@ -4216,22 +4253,6 @@ function exportMarkdownTable(csv) {
     } catch (error) { announce(error.message, true); }
   });
 }
-
-async function addConnector() {
-  chooseNativeDirectory("connector", async (target) => {
-    const existing = state.connectors || [];
-    if (existing.some((connector) => connector.target === target)) {
-      announce(t("connector-duplicate"));
-      return;
-    }
-    const id = `files:${Date.now().toString(36)}`;
-    await saveConnectors([...existing, { id, enabled: true, target }], t("connector-added"));
-  });
-}
-
-async function setConnectorEnabled(id, enabled) { const next = (state.connectors || []).map((connector) => connector.id === id ? { ...connector, enabled } : connector); await saveConnectors(next, enabled ? "观察来源已启用。" : "观察来源已停用。"); }
-
-async function removeConnector(id) { await saveConnectors((state.connectors || []).filter((connector) => connector.id !== id), "观察来源已移除。"); }
 
 /** Selectable Main Agent models, deduplicated and labeled like the Settings picker. 可选的 Main Agent 模型，去重并按设置页的方式标注。 */
 function selectableModels() {
@@ -4832,7 +4853,7 @@ function renderMemoryCandidates(candidates) {
   if (state.signatures.memoryCandidates === signature) return;
   state.signatures.memoryCandidates = signature;
   if (!candidates || !candidates.length) { $("memory-candidates").innerHTML = ""; return; }
-  $("memory-candidates").innerHTML = `<h4>待确认的记忆候选（${candidates.length}）</h4><p class="candidates-hint">配置的记忆提炼器从任务证据或对话中提出了这些候选；提升后会写入本地记忆库，拒绝则丢弃。</p>${candidates.map((candidate) => `<article class="memory-card candidate-card"><textarea readonly aria-label="候选记忆内容">${escape(candidate.summary)}</textarea><div class="memory-meta"><span>${escape(candidate.type || "fact")} · ${escape(candidate.confidence)} 置信度</span>${candidate.sensitivity ? `<span>${escape(candidate.sensitivity)}</span>` : ""}<span>引用 ${(candidate.sourceEvidenceIds || []).length} 条证据</span></div><div class="candidate-actions"><button class="approve" type="button" data-promote-candidate="${escape(candidate.id)}">提升为记忆</button><button class="secondary" type="button" data-reject-candidate="${escape(candidate.id)}">拒绝</button></div></article>`).join("")}`;
+  $("memory-candidates").innerHTML = `<h4>待确认的记忆候选（${candidates.length}）</h4><p class="candidates-hint">高置信、已决定且不含敏感信息的候选会自动写入本地记忆库；其余候选留在这里由你决定，提升后写入，拒绝则丢弃。</p>${candidates.map((candidate) => `<article class="memory-card candidate-card"><textarea readonly aria-label="候选记忆内容">${escape(candidate.summary)}</textarea><div class="memory-meta"><span>${escape(candidate.type || "fact")} · ${escape(candidate.confidence)} 置信度</span>${candidate.sensitivity ? `<span>${escape(candidate.sensitivity)}</span>` : ""}<span>引用 ${(candidate.sourceEvidenceIds || []).length} 条证据</span></div><div class="candidate-actions"><button class="approve" type="button" data-promote-candidate="${escape(candidate.id)}">提升为记忆</button><button class="secondary" type="button" data-reject-candidate="${escape(candidate.id)}">拒绝</button></div></article>`).join("")}`;
 }
 async function decideCandidate(id, action) { try { await api(`/api/memory/candidates/${encodeURIComponent(id)}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); await refresh(); announce(action === "promote" ? "候选已提升为正式记忆。" : "候选已拒绝。"); } catch (error) { announce(error.message, true); } }
 function renderMemorySearch(results) { $("memory-search-results").innerHTML = results.length ? results.map((match) => `<article class="memory-match"><div><b>${escape(match.summary)}</b><small>匹配：${escape((match.matchedTerms || []).join("、") || "相关上下文")}</small></div><span>${Math.round(match.score * 100)}%</span></article>`).join("") : `<div class="memory-empty">没有找到会被当前检索规则召回的使用中记忆。分身和子 Agent 看到的就是这些结果。</div>`; }
@@ -5786,70 +5807,6 @@ function agentFixHint(agent) {
   if (agent.status === "cancelled") return "已取消。重试前请先核对已写入的文件和命令记录。";
   return "";
 }
-function fileChangeCards(session) {
-  return (session.fileChanges || []).map(run => {
-    const files = Array.isArray(run.files) ? run.files : undefined;
-    const total = files ? files.length : Number(run.total) || 0;
-    const mutable = ["completed", "failed", "cancelled"].includes(run.status);
-    // Only exceptional states earn a label; a clean completed run speaks through the file rows.
-    // 只有异常状态才显示标签；正常完成的运行由文件行本身说明。
-    const status = run.pending ? "中断待核对" : total > 0 && run.undone === total ? "已全部撤销"
-      : run.undone ? `已撤销 ${run.undone} 个` : "";
-    const button = (action, label, extra = "") => `<button type="button" data-change-action="${action}"${extra}>${label}</button>`;
-    const actions = mutable && !run.pending
-      ? (run.undone < total ? button("undo", run.undone ? "撤销剩余改动" : "撤销本次") : "")
-        + (run.undone ? button("redo", "重做") : "")
-      : "";
-    const title = `data-change-title="${escape(run.title)}"`;
-    if (!files) {
-      const paths = Array.isArray(run.paths) ? run.paths : [];
-      return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" ${title}>
-      <div class="run-change-head"><span class="run-change-heading">已修改 ${total} 个文件</span>${status ? `<span class="run-change-state">${escape(status)}</span>` : ""}${button("view", "查看差异", ' class="run-change-view"')}</div>
-      <p>${escape(run.title)}</p>
-      <div class="run-change-paths">${paths.map(path => `<code title="${escape(path)}">${escape(path)}</code>`).join("")}${total > paths.length ? `<small>另有 ${total - paths.length} 个文件</small>` : ""}</div>
-      ${actions ? `<div class="run-change-actions run-change-actions-secondary">${actions}</div>` : ""}
-    </section>`;
-    }
-    const measurable = files.some(file => !file.binary && !file.truncated && file.state !== "untracked");
-    const totals = run.totals || {
-      additions: files.reduce((sum, file) => sum + (Number(file.additions) || 0), 0),
-      deletions: files.reduce((sum, file) => sum + (Number(file.deletions) || 0), 0),
-    };
-    const totalsMarkup = measurable
-      ? `<span class="run-change-totals"><span class="change-added">+${Number(totals.additions) || 0}</span><span class="change-removed">−${Number(totals.deletions) || 0}</span></span>`
-      : "";
-    // Bar lengths are normalized by the card's largest additions-plus-deletions total, so the
-    // widest row fills the track and every other row shows its churn relative to it.
-    // 条形长度按本卡片中最大的（新增 + 删除）归一化：改动最多的行占满轨道，其余行按比例显示。
-    const maxChurn = Math.max(0, ...files.map(file => (Number(file.additions) || 0) + (Number(file.deletions) || 0)));
-    const rows = files.slice(0, 20).map(file => {
-      const rawPath = String(file.path ?? "");
-      const segments = rawPath.split(/[\\/]/);
-      const base = segments.pop() || rawPath;
-      const dir = rawPath.slice(0, rawPath.length - base.length);
-      const state = ["applied", "undone", "pending", "untracked"].includes(file.state) ? file.state : "applied";
-      const additions = Math.max(0, Number(file.additions) || 0);
-      const deletions = Math.max(0, Number(file.deletions) || 0);
-      const note = file.binary ? "二进制/大文件" : file.truncated ? "差异过大" : state === "untracked" ? "未跟踪" : "";
-      const stateLabel = state === "pending" ? "待核对" : state === "undone" ? "已撤销" : "";
-      const addWidth = maxChurn > 0 ? Math.round((additions / maxChurn) * 100) : 0;
-      const delWidth = maxChurn > 0 ? Math.round((deletions / maxChurn) * 100) : 0;
-      const meta = note
-        ? `<span class="run-change-file-note">${note}</span>`
-        : `<span class="run-change-bar" aria-hidden="true"><i class="run-change-bar-add" style="width:${addWidth}%"></i><i class="run-change-bar-del" style="width:${delWidth}%"></i></span><span class="run-change-counts"><span class="change-added">+${additions}</span><span class="change-removed">−${deletions}</span></span>`;
-      const aria = note
-        ? `查看 ${rawPath} 的差异，${note}`
-        : `查看 ${rawPath} 的差异，新增 ${additions} 行，删除 ${deletions} 行`;
-      return `<li><button type="button" class="run-change-file" data-change-open-file="${Number(file.id)}" data-change-path="${escape(rawPath)}" data-change-state="${escape(state)}" title="${escape(rawPath)}" aria-label="${escape(aria)}"><span class="run-change-file-name">${dir ? `<span class="run-change-dir">${escape(dir)}</span>` : ""}<strong class="run-change-base">${escape(base)}</strong></span><span class="run-change-file-meta">${meta}${stateLabel ? `<span class="run-change-file-state">${stateLabel}</span>` : ""}</span></button></li>`;
-    }).join("");
-    const hidden = files.length - 20;
-    return `<section class="run-change-card" data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" ${title}>
-      <div class="run-change-head"><span class="run-change-heading">已修改 ${total} 个文件</span>${totalsMarkup}${status ? `<span class="run-change-state">${escape(status)}</span>` : ""}${button("view", "查看差异", ' class="run-change-view"')}</div>
-      <ul class="run-change-files">${rows}${hidden > 0 ? `<li class="run-change-more">另有 ${hidden} 个文件</li>` : ""}</ul>
-      ${actions ? `<div class="run-change-actions run-change-actions-secondary">${actions}</div>` : ""}
-    </section>`;
-  }).join("");
-}
 function outcomeCards(session) {
   const source = Array.isArray(session?.deliverables) ? session.deliverables : [];
   const candidates = [];
@@ -6475,7 +6432,7 @@ async function refresh({ preserveScroll = true, scrollToBottom = false } = {}) {
   // 慢的一次刷新不能与下一次重叠：两条刷新链会在同一主线程上重复十二个请求及其渲染。
   if (state.refreshing) return;
   state.refreshing = true;
-  const epoch = state.sessionEpoch; if (preserveScroll) { rememberCurrentScroll(); rememberDisclosureScrolls(); } try { const [dashboard, schedules, settings, candidates, situation, config, connectors, library, context, opportunities, mobile] = await Promise.all([api("/api/dashboard"), api("/api/schedules"), api("/api/settings"), api("/api/memory/candidates"), api("/api/situation"), api("/api/config"), api("/api/connectors"), api("/api/memory/governed"), api("/api/context"), api("/api/opportunities"), api("/api/mobile/whatsapp")]); if (epoch !== state.sessionEpoch) return; state.dashboard = dashboard; const servedChoices = {}; for (const session of dashboard.sessions || []) { const choiceId = session.kind === "conversation" ? session.id : (session.conversationId || session.parentId); if (choiceId && session.turnChoice) servedChoices[choiceId] = session.turnChoice; } state.turnChoices = servedChoices; applyChrome(config.ui?.locale || config.config?.locale || "zh-CN", config.ui?.strings); renderComputerUseHud(); renderSchedules(schedules.schedules || [], schedules.occurrences || [], schedules.reportDeliveries || [], schedules.reportError === true); renderSettings(settings); renderAudit(dashboard.sessions || []); renderLibrary(library); renderOpportunities(opportunities.opportunities || []); renderContext(context); renderMemoryCandidates(candidates.candidates || []); renderSituation(situation, config); renderWhatsApp(mobile.status); renderConnectors(connectors.connectors || []); if (!state.modelOptionsLoaded && !state.modelOptionsLoading) void loadModelOptions(); if (!state.gateways.length && !state.gatewayLoading) void refreshGateways(); const sessions = state.dashboard.sessions || []; const selectedIsConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false); if (!state.composingNew && (!state.selectedId || (!sessions.some((session) => session.id === state.selectedId) && !selectedIsConversation))) state.selectedId = sessions[0]?.id ?? null; renderSessions(sessions); if (state.composingNew) { state.selectedId = null; renderSession(null); } else if (state.selectedId) await selectSession(state.selectedId, { quiet: true, scrollToBottom, epoch }); else renderSession(null); requestAnimationFrame(() => { $("startup-screen").classList.add("ready"); document.querySelector(".app-shell").classList.add("ready"); }); } catch (error) { announce(error.message, true); const startupTip = document.querySelector("#startup-screen .startup-card span"); if (startupTip && !$("startup-screen").classList.contains("ready")) startupTip.textContent = `连接本地运行时失败：${error.message}（自动重试中…）`; } finally { state.refreshing = false; } }
+  const epoch = state.sessionEpoch; if (preserveScroll) { rememberCurrentScroll(); rememberDisclosureScrolls(); } try { const [dashboard, schedules, settings, candidates, situation, config, library, context, opportunities, mobile] = await Promise.all([api("/api/dashboard"), api("/api/schedules"), api("/api/settings"), api("/api/memory/candidates"), api("/api/situation"), api("/api/config"), api("/api/memory/governed"), api("/api/context"), api("/api/opportunities"), api("/api/mobile/whatsapp")]); if (epoch !== state.sessionEpoch) return; state.dashboard = dashboard; const servedChoices = {}; for (const session of dashboard.sessions || []) { const choiceId = session.kind === "conversation" ? session.id : (session.conversationId || session.parentId); if (choiceId && session.turnChoice) servedChoices[choiceId] = session.turnChoice; } state.turnChoices = servedChoices; applyChrome(config.ui?.locale || config.config?.locale || "zh-CN", config.ui?.strings); renderComputerUseHud(); renderSchedules(schedules.schedules || [], schedules.occurrences || [], schedules.reportDeliveries || [], schedules.reportError === true); renderSettings(settings); renderAudit(dashboard.sessions || []); renderLibrary(library); renderOpportunities(opportunities.opportunities || []); renderContext(context); renderMemoryCandidates(candidates.candidates || []); renderSituation(situation, config); renderWhatsApp(mobile.status); if (!state.modelOptionsLoaded && !state.modelOptionsLoading) void loadModelOptions(); if (!state.gateways.length && !state.gatewayLoading) void refreshGateways(); const sessions = state.dashboard.sessions || []; const selectedIsConversation = state.selectedId === MAIN_CONVERSATION_ID || (state.selectedId?.startsWith("conversation-") ?? false) || (state.selectedId?.startsWith("whatsapp:") ?? false); if (!state.composingNew && (!state.selectedId || (!sessions.some((session) => session.id === state.selectedId) && !selectedIsConversation))) state.selectedId = sessions[0]?.id ?? null; renderSessions(sessions); if (state.composingNew) { state.selectedId = null; renderSession(null); } else if (state.selectedId) await selectSession(state.selectedId, { quiet: true, scrollToBottom, epoch }); else renderSession(null); requestAnimationFrame(() => { $("startup-screen").classList.add("ready"); document.querySelector(".app-shell").classList.add("ready"); }); } catch (error) { announce(error.message, true); const startupTip = document.querySelector("#startup-screen .startup-card span"); if (startupTip && !$("startup-screen").classList.contains("ready")) startupTip.textContent = `连接本地运行时失败：${error.message}（自动重试中…）`; } finally { state.refreshing = false; } }
 function currentStream() {
   // The stream is keyed by the conversation, not by a task record opened from
   // it, so a child task and its parent share one send slot.
@@ -7839,7 +7796,7 @@ function setWorkbenchOpen(open) {
 }
 
 function selectWorkbenchTab(tab) {
-  const next = ["files", "changes", "trace", "commands"].includes(tab) ? tab : "files";
+  const next = ["files", "trace", "commands"].includes(tab) ? tab : "files";
   state.workbenchTab = next;
   for (const button of $("workbench-dev")?.querySelectorAll("[data-workbench-dev-tab]") ?? []) {
     const selected = button.dataset.workbenchDevTab === next;
@@ -7850,14 +7807,13 @@ function selectWorkbenchTab(tab) {
     panel.hidden = panel.dataset.workbenchDevPanel !== next;
   }
   if (next === "files" && !state.workbenchFilesLoaded) void loadWorkbenchFiles();
-  if (next === "changes") void loadWorkbenchChanges();
   if (next === "trace") void loadWorkbenchTrace();
   if (next === "commands") void loadWorkbenchCommands();
 }
 
 async function loadWorkbenchFiles(query = state.workbenchFileQuery) {
   const list = $("workbench-file-list");
-  if (list instanceof HTMLElement && !state.workbenchFilesLoaded) list.innerHTML = `<p class="workbench-empty">正在读取工作区文件…</p>`;
+  if (list instanceof HTMLElement && !state.workbenchFilesLoaded) list.innerHTML = `<p class="workbench-empty">${escape(t("workbench-files-loading"))}</p>`;
   try {
     const suffix = typeof query === "string" && query.trim().length > 0 ? `?q=${encodeURIComponent(query.trim())}` : "";
     const result = await api(`/api/mentions${suffix}`);
@@ -7866,7 +7822,7 @@ async function loadWorkbenchFiles(query = state.workbenchFileQuery) {
     state.workbenchFilesLoaded = true;
     renderWorkbenchFiles();
   } catch (error) {
-    if (list instanceof HTMLElement) list.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取工作区文件失败。")}</p>`;
+    if (list instanceof HTMLElement) list.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : t("workbench-files-error"))}</p>`;
   }
 }
 
@@ -7874,7 +7830,7 @@ function renderWorkbenchFiles() {
   const list = $("workbench-file-list");
   if (!(list instanceof HTMLElement)) return;
   if (state.workbenchFiles.length === 0) {
-    list.innerHTML = `<p class="workbench-empty">没有匹配的工作区文件。</p>`;
+    list.innerHTML = `<p class="workbench-empty">${escape(t("workbench-files-empty"))}</p>`;
     return;
   }
   const groups = new Map();
@@ -7924,68 +7880,53 @@ function workbenchFileIcon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>`;
 }
 
+let activeWorkbenchFile;
 async function openWorkbenchFile(index) {
   const item = state.workbenchFiles[index];
   const list = $("workbench-file-list");
   const viewer = $("workbench-file-viewer");
   const content = $("workbench-file-content");
   if (item === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
+  activeWorkbenchFile = item;
   list.hidden = true;
   viewer.hidden = false;
-  content.textContent = "正在读取文件…";
+  const relativePath = String(item.path || "");
+  const slash = relativePath.lastIndexOf("/");
+  const basename = slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
   const name = $("workbench-file-name");
   const meta = $("workbench-file-meta");
-  if (name instanceof HTMLElement) name.textContent = item.value ?? item.path;
+  const pathLine = $("workbench-file-path");
+  if (name instanceof HTMLElement) { name.textContent = basename; name.title = relativePath; }
+  if (pathLine instanceof HTMLElement) { pathLine.textContent = relativePath; pathLine.title = String(item.value ?? relativePath); }
   if (meta instanceof HTMLElement) meta.textContent = "";
+  content.textContent = t("workbench-file-loading");
+  content.dataset.state = "loading";
   try {
     const snapshot = await api(`/api/mentions/snapshot?root=${encodeURIComponent(item.root)}&path=${encodeURIComponent(item.path)}`);
+    if (activeWorkbenchFile !== item) return;
     content.textContent = snapshot.text;
-    if (meta instanceof HTMLElement) meta.textContent = `${formatBytes(snapshot.bytes)}${snapshot.truncated === true ? " · 已截断" : ""}`;
+    content.dataset.state = "ready";
+    if (meta instanceof HTMLElement) meta.textContent = `${formatBytes(snapshot.bytes)}${snapshot.truncated === true ? ` · ${t("workbench-file-truncated")}` : ""}`;
   } catch (error) {
-    content.textContent = error instanceof Error ? error.message : "读取文件失败。";
+    if (activeWorkbenchFile !== item) return;
+    content.dataset.state = "error";
+    const status = Number(error?.status);
+    content.textContent = status === 404
+      ? t("workbench-file-error-missing")
+      : status === 413
+        ? t("workbench-file-error-too-large")
+        : status === 415
+          ? t("workbench-file-error-binary")
+          : (error instanceof Error ? error.message : t("workbench-file-error"));
   }
 }
 
 function closeWorkbenchFile() {
+  activeWorkbenchFile = undefined;
   const list = $("workbench-file-list");
   const viewer = $("workbench-file-viewer");
   if (viewer instanceof HTMLElement) viewer.hidden = true;
   if (list instanceof HTMLElement) list.hidden = false;
-}
-
-async function loadWorkbenchChanges() {
-  const host = $("workbench-changes");
-  if (!(host instanceof HTMLElement)) return;
-  host.innerHTML = `<p class="workbench-empty">正在读取工作区变更…</p>`;
-  try {
-    renderWorkbenchChanges(await api("/api/workbench/changes"));
-  } catch (error) {
-    host.innerHTML = `<p class="workbench-empty">${escape(error instanceof Error ? error.message : "读取工作区变更失败。")}</p>`;
-  }
-}
-
-function renderWorkbenchChanges(result) {
-  const host = $("workbench-changes");
-  const meta = $("workbench-changes-meta");
-  if (!(host instanceof HTMLElement)) return;
-  if (result?.available !== true) {
-    if (meta instanceof HTMLElement) meta.textContent = "Git 工作区";
-    host.innerHTML = `<p class="workbench-empty">${escape(result?.reason || "当前工作区不是 Git 仓库，或 Git 不可用。")}</p>`;
-    return;
-  }
-  const status = String(result.status ?? "").trim();
-  if (meta instanceof HTMLElement) meta.textContent = status.length > 0 ? "工作区状态与差异" : "没有未提交的改动";
-  const sections = [];
-  if (status.length > 0) sections.push(`<section class="workbench-section"><h3>状态</h3><pre>${escape(status)}</pre></section>`);
-  const diff = String(result.diff ?? "");
-  if (diff.length > 0) sections.push(`<section class="workbench-section"><h3>工作区改动</h3><div class="workbench-diff">${diffMarkup(diff)}</div></section>`);
-  const staged = String(result.stagedDiff ?? "");
-  if (staged.length > 0) sections.push(`<section class="workbench-section"><h3>已暂存</h3><div class="workbench-diff">${diffMarkup(staged)}</div></section>`);
-  const log = String(result.log ?? "").trim();
-  if (log.length > 0) sections.push(`<section class="workbench-section"><h3>最近提交</h3><pre>${escape(log)}</pre></section>`);
-  host.innerHTML = sections.length === 0
-    ? `<p class="workbench-empty">工作区干净，没有未提交的改动。</p>`
-    : `${sections.join("")}${result.truncated === true ? `<p class="workbench-empty">部分输出过长已截断。</p>` : ""}`;
 }
 
 async function loadWorkbenchCommands() {
@@ -8069,194 +8010,149 @@ function renderWorkbenchTraceList() {
 }
 
 let activeWorkbenchTrace;
-let applyingChange = false;
+let workbenchTraceRequest = 0;
+const HIDDEN_WORKBENCH_TRACE_TYPES = new Set([
+  "trigger.received", "task.created", "run.created",
+  "agent.message_delta", "agent.tool_completed", "agent.tool_started",
+  "usage.recorded", "main_agent.prompt_snapshot",
+  "main_agent.turn_started", "main_agent.turn_completed",
+]);
+const WORKBENCH_OUTCOME_ORDER = { video: 0, page: 1, image: 2, document: 3, data: 4, archive: 5, code: 6, other: 7 };
+
+function workbenchOutcomeKind(item) {
+  const raw = String(item?.kind || "");
+  const extension = String(item?.extension || String(item?.path || "").split(".").pop() || "").toLowerCase();
+  if (raw === "code" && ["html", "htm", "xhtml"].includes(extension)) return "page";
+  return ["video", "image", "document", "data", "archive", "code"].includes(raw) ? raw : "other";
+}
+
+function workbenchTraceSteps(trace) {
+  return (Array.isArray(trace) ? trace : [])
+    .filter((item) => item && !HIDDEN_WORKBENCH_TRACE_TYPES.has(String(item.type || "")))
+    .map((item) => ({
+      label: String(item.label || item.type || t("workbench-process-step")),
+      detail: String(item.detail || "").replace(/\s+/g, " ").trim().slice(0, 160),
+      at: item.at || "",
+    }));
+}
+
+function renderWorkbenchTraceOutcome(items, run) {
+  const host = $("workbench-trace-outcome");
+  if (!(host instanceof HTMLElement)) return;
+  const rows = (Array.isArray(items) ? items : [])
+    .filter((item) => item && item.exists !== false)
+    .map((item) => ({ item, kind: workbenchOutcomeKind(item) }))
+    .sort((left, right) => (WORKBENCH_OUTCOME_ORDER[left.kind] ?? 9) - (WORKBENCH_OUTCOME_ORDER[right.kind] ?? 9));
+  const workspaceButton = `<button type="button" class="workbench-outcome-linkbtn" data-open-local-workspace>${escape(t("workbench-outcome-open-workspace"))}</button>`;
+  if (rows.length === 0) {
+    const failed = run && (run.status === "failed" || run.status === "cancelled");
+    host.innerHTML = `<div class="workbench-outcome-empty"><b>${escape(t(failed ? "workbench-outcome-empty-failed" : "workbench-outcome-empty"))}</b><span>${escape(t("workbench-outcome-empty-hint"))}</span>${workspaceButton}</div>`;
+    return;
+  }
+  const rowMarkup = ({ item, kind }) => {
+    const id = String(item.id || "");
+    const path = String(item.path || "");
+    const basename = path.split("/").filter(Boolean).pop() || path;
+    const title = basename || String(item.title || path);
+    const titleHint = String(item.title || path);
+    const kindLabel = kind === "code" ? t("workbench-outcome-kind-code") : t(`outcome-kind-${kind}`);
+    const action = kind === "video" ? t("workbench-outcome-action-video")
+      : kind === "page" ? t("workbench-outcome-action-page")
+        : kind === "image" ? t("workbench-outcome-action-image")
+          : kind === "code" ? t("workbench-outcome-action-code")
+            : kind === "document" || kind === "data" ? t("workbench-outcome-action-text")
+              : t("workbench-outcome-action-open");
+    const primary = kind === "code"
+      ? `<button type="button" class="workbench-outcome-btn workbench-outcome-btn--primary" data-outcome-reveal="${escape(id)}">${escape(action)}</button>`
+      : `<button type="button" class="workbench-outcome-btn workbench-outcome-btn--primary" data-outcome-open="${escape(id)}">${escape(action)}</button>`;
+    return `<div class="workbench-outcome-row" data-outcome-id="${escape(id)}" data-outcome-kind="${escape(kind)}"><span class="workbench-outcome-kind workbench-outcome-kind--${escape(kind)}">${escape(kindLabel)}</span><div class="workbench-outcome-copy"><b title="${escape(titleHint)}">${escape(title)}</b><code title="${escape(path)}">${escape(path)}</code></div><div class="workbench-outcome-actions"><button type="button" class="workbench-outcome-btn" data-outcome-copy="${escape(id)}">${escape(t("workbench-outcome-copy"))}</button>${primary}</div></div>`;
+  };
+  host.innerHTML = `<div class="workbench-outcome-head"><b>${escape(t("workbench-outcome-heading"))}</b><span>${escape(t("workbench-outcome-count").replace("{count}", String(rows.length)))}</span></div>${rows.map(rowMarkup).join("")}<div class="workbench-outcome-foot">${workspaceButton}</div>`;
+}
+
+function renderWorkbenchTraceSteps(steps, trace) {
+  const items = $("workbench-trace-items");
+  const count = $("workbench-trace-count");
+  const label = $("workbench-trace-process-label");
+  const rawCount = Array.isArray(trace) ? trace.length : steps.length;
+  if (label instanceof HTMLElement) label.textContent = t("workbench-process-title");
+  if (count instanceof HTMLElement) count.textContent = rawCount > 0 ? t("workbench-process-count").replace("{count}", String(steps.length)) : "";
+  if (!(items instanceof HTMLElement)) return;
+  items.innerHTML = steps.length === 0
+    ? `<li class="workbench-trace-item"><span>${escape(t("workbench-process-empty"))}</span></li>`
+    : steps.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label)}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at ? formatWorkbenchTime(item.at) : "")}</time></li>`).join("");
+}
+
 async function openWorkbenchTrace(index) {
   const run = typeof index === "number" ? state.workbenchTraces[index] : index;
   const list = $("workbench-trace-list");
   const viewer = $("workbench-trace-viewer");
   const items = $("workbench-trace-items");
-  if (run === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(items instanceof HTMLElement)) return;
+  const outcome = $("workbench-trace-outcome");
+  if (run === undefined || !(list instanceof HTMLElement) || !(viewer instanceof HTMLElement) || !(items instanceof HTMLElement) || !(outcome instanceof HTMLElement)) return;
   const selection = { ...run };
   activeWorkbenchTrace = selection;
+  const request = ++workbenchTraceRequest;
   list.hidden = true;
   viewer.hidden = false;
-  items.innerHTML = `<li class="workbench-trace-item"><span>正在读取轨迹…</span></li>`;
-  const diffHost = $("workbench-trace-diff");
-  if (diffHost instanceof HTMLElement) diffHost.innerHTML = `<p class="workbench-empty">正在读取本次运行的改动…</p>`;
+  const process = $("workbench-trace-process");
+  if (process instanceof HTMLDetailsElement) process.open = false;
+  outcome.innerHTML = `<p class="workbench-empty">${escape(t("workbench-outcome-loading"))}</p>`;
+  items.innerHTML = `<li class="workbench-trace-item"><span>${escape(t("workbench-trace-loading"))}</span></li>`;
   const title = $("workbench-trace-title");
   const meta = $("workbench-trace-meta");
-  if (title instanceof HTMLElement) title.textContent = run.title || run.runId;
+  if (title instanceof HTMLElement) { title.textContent = run.title || run.runId; title.title = run.title || run.runId; }
   if (meta instanceof HTMLElement) meta.textContent = run.status ? statusMeta(run.status).label : "";
   try {
-    const [result, diffResult] = await Promise.all([
+    const [result, workbench] = await Promise.all([
       api(`/api/runs/${encodeURIComponent(run.runId)}/trace`),
-      api(`/api/runs/${encodeURIComponent(run.runId)}/diff`).catch(error => ({ available: false, reason: error.message })),
+      api("/api/workbench?limit=200").catch(() => state.workbench),
     ]);
-    if (activeWorkbenchTrace !== selection) return;
-    if (diffResult.status && meta instanceof HTMLElement) meta.textContent = statusMeta(diffResult.status).label;
+    if (activeWorkbenchTrace !== selection || request !== workbenchTraceRequest) return;
+    if (workbench !== null && typeof workbench === "object") state.workbench = workbench;
+    const deliverables = Array.isArray(workbench?.deliverables?.items) ? workbench.deliverables.items : [];
+    const forRun = deliverables.filter((item) => item && (item.runId === run.runId || (Array.isArray(item.runIds) && item.runIds.includes(run.runId))));
+    renderWorkbenchTraceOutcome(forRun, selection);
     const trace = Array.isArray(result?.items) ? result.items : [];
-    items.innerHTML = trace.length === 0
-      ? `<li class="workbench-trace-item"><span>没有轨迹事件。</span></li>`
-      : trace.map((item) => `<li class="workbench-trace-item"><b>${escape(item.label || item.type || "事件")}</b>${item.detail ? `<span>${escape(item.detail)}</span>` : ""}<time>${escape(item.at ? formatWorkbenchTime(item.at) : "")}</time></li>`).join("");
-    renderWorkbenchRunDiff(diffResult, selection.fileId);
+    renderWorkbenchTraceSteps(workbenchTraceSteps(trace), trace);
   } catch (error) {
-    if (activeWorkbenchTrace !== selection) return;
-    items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : "读取轨迹失败。")}</span></li>`;
-    renderWorkbenchRunDiff(undefined);
+    if (activeWorkbenchTrace !== selection || request !== workbenchTraceRequest) return;
+    outcome.innerHTML = `<p class="workbench-empty">${escape(t("workbench-outcome-unavailable"))}</p>`;
+    items.innerHTML = `<li class="workbench-trace-item"><span>${escape(error instanceof Error ? error.message : t("workbench-trace-error"))}</span></li>`;
   }
 }
 
-function renderWorkbenchRunDiff(result, fileId) {
-  const host = $("workbench-trace-diff");
-  if (!(host instanceof HTMLElement)) return;
-  if (result === undefined) {
-    host.innerHTML = "";
-    return;
-  }
-  if (result?.available !== true) {
-    host.innerHTML = `<p class="workbench-empty">${escape(result?.reason || "当前工作区无法读取 git 差异。")}</p>`;
-    return;
-  }
-  const files = Array.isArray(result.files) ? result.files : [];
-  if (result.source === "recorded") {
-    host.innerHTML = recordedChangeMarkup(result, files, fileId);
-    const target = typeof host.querySelector === "function" ? host.querySelector(".workbench-diff-file.is-target") : null;
-    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
-    return;
-  }
-  if (files.length === 0) {
-    host.innerHTML = `<p class="workbench-empty">本次运行没有记录到仍在工作区中的文件改动。</p>`;
-    return;
-  }
-  const heading = result.source === "workspace" ? "当前 Git 差异" : "本次运行的改动";
-  const note = result.source === "workspace" ? '<p class="workbench-empty">旧记录仅提供关联文件的当前状态，本次运行的改动需结合轨迹核对。</p>' : "";
-  host.innerHTML = `<h3 class="workbench-diff-title">${heading}（${files.length}）</h3>` + note + files.map((file) => {
-    const body = file.untracked
-      ? `<p class="workbench-empty">新文件，尚未被 git 跟踪；可在“文件”标签查看内容。</p>`
-      : `${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}${file.stagedDiff ? `<div class="workbench-diff">${diffMarkup(file.stagedDiff)}</div>` : ""}${!file.diff && !file.stagedDiff ? `<p class="workbench-empty">当前没有文本差异。</p>` : ""}`;
-    return `<details class="workbench-diff-file" open><summary><code>${escape(file.path)}</code><span>${escape(file.status || "")}</span></summary>${body}</details>`;
-  }).join("");
-}
-
-function recordedChangeMarkup(run, files, focusFileId) {
-  if (!files.length) return '<p class="workbench-empty">本次写入的内容与开始时一致。</p>';
-  const focus = focusFileId === undefined || focusFileId === null ? undefined : Number(focusFileId);
-  const hasFocus = focus !== undefined && Number.isFinite(focus) && files.some(file => Number(file.id) === focus);
-  const button = (action, text, file) => `<button type="button" data-change-action="${action}"${file ? ` data-change-file="${Number(file.id)}"` : ""}>${text}</button>`;
-  const pending = files.some(file => file.state === "pending");
-  const applied = files.filter(file => file.state === "applied");
-  const undone = files.filter(file => file.state === "undone");
-  const all = [];
-  if (run.mutable && !pending) {
-    if (applied.length && !applied.some(file => file.conflict)) all.push(button("undo", undone.length ? "撤销剩余改动" : "撤销本次"));
-    if (undone.length && !undone.some(file => file.conflict)) all.push(button("redo", "重做已撤销项"));
-    all.push(button("reject-changes", "驳回并撤销"));
-  }
-  const rows = files.map(file => {
-    const state = file.state === "pending" ? "待核对" : file.state === "undone" ? "已撤销" : file.status === "A" ? "新增" : "修改";
-    const action = file.state === "pending" ? "recover" : file.state === "undone" ? "redo" : "undo";
-    const counts = file.truncated || file.additions === undefined ? "" : `<span class="change-added">+${Number(file.additions)}</span> <span class="change-removed">−${Number(file.deletions)}</span>`;
-    const controls = file.conflict ? `<p class="run-change-conflict">${escape(file.conflict)}</p>`
-      : run.mutable ? `<div class="run-change-actions">${button(action, { undo: "撤销此文件", redo: "重做此文件", recover: "核对中断写入" }[action], file)}</div>` : "";
-    // A focused file opens alone and is marked so the host can scroll it into view; an unknown
-    // id or no focus falls back to every file open.
-    // 聚焦文件单独展开并加标记，供宿主滚动到可见位置；未知 id 或无聚焦时回退为全部展开。
-    const isTarget = hasFocus && Number(file.id) === focus;
-    const open = hasFocus ? (isTarget ? " open" : "") : " open";
-    return `<details class="workbench-diff-file${isTarget ? " is-target" : ""}" data-change-file-id="${Number(file.id)}"${open}><summary><code title="${escape(file.path)}">${escape(file.path)}</code>${counts}<span>${state}</span></summary>
-      ${file.diff ? `<div class="workbench-diff">${diffMarkup(file.diff)}</div>` : ""}
-      ${file.truncated ? '<p class="workbench-empty">差异预览受大小或文件格式限制。操作会使用完整版本。</p>' : ""}${controls}</details>`;
-  }).join("");
-  const hint = pending ? "请先核对中断时的文件版本。" : run.status === "waiting_review" ? "请先在对话里复核结果。驳回后可在这里撤销写入。"
-    : run.status === "failed" || run.status === "cancelled" ? "任务已停止，请核对下列写入。" : "";
-  const commands = run.commands?.length ? `<p class="workbench-empty">单独核对命令和外部操作 · ${escape(run.commands.join("、"))}</p>` : "";
-  return `<div data-change-run="${escape(run.runId)}" data-change-revision="${Number(run.revision)}" data-change-title="${escape(run.title || "文件改动")}">
-    <h3 class="workbench-diff-title">本次运行的改动（${files.length}）</h3>
-    ${hint ? `<p class="workbench-empty">${hint}</p>` : ""}${commands}
-    ${all.length ? `<div class="run-change-actions">${all.join("")}</div>` : ""}${rows}</div>`;
-}
-
-async function handleChangeClick(event) {
-  const row = event.target.closest("[data-change-open-file]");
-  const button = event.target.closest("[data-change-action]");
-  const panel = (row || button)?.closest("[data-change-run]");
-  if (!panel || applyingChange) return;
-  const runId = panel.dataset.changeRun;
-  const title = panel.dataset.changeTitle || panel.querySelector("p")?.textContent || "文件改动";
-  const show = (fileId) => {
-    if (state.workbenchOpen) selectWorkbenchTab("trace");
-    else {
-      state.workbenchTab = "trace";
-      setWorkbenchOpen(true);
-    }
-    return openWorkbenchTrace({ runId, title, fileId });
-  };
-  if (row) {
-    const fileId = Number(row.dataset.changeOpenFile);
-    return show(Number.isFinite(fileId) ? fileId : undefined);
-  }
-  if (!button) return;
-  const action = button.dataset.changeAction;
-  if (action === "view") return show(undefined);
-  if (action === "reject-changes") {
-    const panelRun = activeWorkbenchTrace?.runId === runId ? activeWorkbenchTrace.runId : runId;
-    if (!(await confirmDialog("驳回这次交付（记为业务失败），并尽量撤销它的文件改动？你的后续手工修改会被保留，有冲突的文件会单独列出。", "驳回并撤销"))) return;
-    applyingChange = true;
+async function openLocalWorkspace() {
+  let root = (Array.isArray(state.workbenchRoots) ? state.workbenchRoots : []).find((item) => item && item.note === "workspace")?.path;
+  if (root === undefined || root.length === 0) {
     try {
-      const result = await api(`/api/runs/${encodeURIComponent(runId)}/reject-changes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
-      if (result.diff && activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result.diff, activeWorkbenchTrace?.fileId);
-      await refresh();
-      const undone = (result.undoneFiles || []).length;
-      const conflicts = result.conflicts || [];
-      announce(`已驳回并撤销 ${undone} 个文件${conflicts.length ? `；${conflicts.length} 个文件需手动核对` : ""}。`, conflicts.length > 0);
-      if (!result.diff && state.workbenchOpen) await openWorkbenchTrace({ runId: panelRun, title });
-    } catch (error) {
-      announce(error.message, true);
-    } finally {
-      applyingChange = false;
+      const result = await api("/api/mentions");
+      state.workbenchRoots = Array.isArray(result?.roots) ? result.roots : [];
+      root = state.workbenchRoots.find((item) => item && item.note === "workspace")?.path;
+    } catch {
+      root = undefined;
     }
+  }
+  if (typeof root !== "string" || root.length === 0) {
+    announce(t("local-request-failed"), true);
     return;
   }
-  const revision = Number(panel.dataset.changeRevision);
-  const fileId = button.dataset.changeFile ? Number(button.dataset.changeFile) : undefined;
-  const endpoint = `/api/runs/${encodeURIComponent(runId)}`;
-  applyingChange = true;
-  button.disabled = true;
-  try {
-    const current = await api(endpoint + "/diff");
-    if (current.revision !== revision) throw new Error("版本已更新，请核对后重试。");
-    const stateNeeded = { undo: "applied", redo: "undone", recover: "pending" }[action];
-    const selected = current.files.filter(file => (fileId === undefined || fileId === file.id) && file.state === stateNeeded);
-    const conflict = selected.find(file => file.conflict);
-    if (!selected.length || conflict) throw new Error(conflict?.conflict || "请刷新改动列表。");
-    const label = { undo: "撤销", redo: "重做", recover: "核对" }[action];
-    const deleted = action === "undo" ? selected.filter(file => file.status === "A").length : 0;
-    const target = selected.length === 1 ? selected[0].path : `${selected.length} 个文件`;
-    const message = action === "recover" ? `核对 ${target} 的磁盘内容并更新写入记录？`
-      : `${label} ${target} 的文件改动？${deleted ? `将移除 ${deleted} 个本次新建的文件。` : ""}命令和外部操作需单独处理。`;
-    if (!(await confirmDialog(message, label))) return;
-    const result = await api(`${endpoint}/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, fileId }) });
-    if (activeWorkbenchTrace?.runId === runId) renderWorkbenchRunDiff(result, activeWorkbenchTrace?.fileId);
-    state.workbenchFilesLoaded = false;
-    await refresh();
-    announce(`已${label} ${selected.length} 个文件。`);
-  } catch (error) {
-    announce(error.message, true);
-    if (activeWorkbenchTrace?.runId === runId) await openWorkbenchTrace(activeWorkbenchTrace);
-    else await show();
-    await refresh();
-  } finally {
-    button.disabled = false;
-    applyingChange = false;
+  if (typeof window.CloneNative?.revealInFinder === "function") {
+    window.CloneNative.revealInFinder(root);
+    return;
   }
+  void copyText(root, t("workbench-outcome-workspace-copied"));
 }
 
 function closeWorkbenchTrace() {
   activeWorkbenchTrace = undefined;
+  workbenchTraceRequest += 1;
   const list = $("workbench-trace-list");
   const viewer = $("workbench-trace-viewer");
-  const diffHost = $("workbench-trace-diff");
-  if (diffHost instanceof HTMLElement) diffHost.innerHTML = "";
+  const outcome = $("workbench-trace-outcome");
+  const items = $("workbench-trace-items");
+  if (outcome instanceof HTMLElement) outcome.innerHTML = "";
+  if (items instanceof HTMLElement) items.innerHTML = "";
   if (viewer instanceof HTMLElement) viewer.hidden = true;
   if (list instanceof HTMLElement) list.hidden = false;
 }
@@ -8483,9 +8379,6 @@ $("authority-root").addEventListener("submit", (event) => {
 $("data-export-choose").addEventListener("click", () => void exportOwnerDataFromDesktop());
 $("data-export-reveal").addEventListener("click", revealExport);
 $("config-locale")?.addEventListener("change", () => void saveLocale());
-$("connector-add").addEventListener("click", () => void addConnector());
-$("connector-list").addEventListener("click", (event) => { const remove = event.target.closest("[data-connector-remove]"); if (remove) void removeConnector(remove.dataset.connectorRemove); });
-$("connector-list").addEventListener("change", (event) => { const toggle = event.target.closest("[data-connector-toggle]"); if (toggle) void setConnectorEnabled(toggle.dataset.connectorToggle, toggle.checked); });
 $("schedule-open").addEventListener("click", openSchedules);
 $("mobile-open")?.addEventListener("click", openMobileBinding);
 $("schedule-close").addEventListener("click", closeSchedules);
@@ -8542,12 +8435,21 @@ $("workbench-file-query")?.addEventListener("input", (event) => {
   }, 160);
 });
 $("workbench-files-refresh")?.addEventListener("click", () => { state.workbenchFilesLoaded = false; void loadWorkbenchFiles(); });
-$("workbench-changes-refresh")?.addEventListener("click", () => { void loadWorkbenchChanges(); });
 $("workbench-trace-refresh")?.addEventListener("click", () => {
   if (activeWorkbenchTrace) void openWorkbenchTrace(activeWorkbenchTrace);
   else void loadWorkbenchTrace();
 });
-$("workbench-trace-diff")?.addEventListener("click", handleChangeClick);
+$("workbench-trace-outcome")?.addEventListener("click", (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  const open = target.closest("[data-outcome-open]");
+  if (open instanceof HTMLElement) { setWorkbenchOpen(false); void openOutcome(open.dataset.outcomeOpen || ""); return; }
+  const reveal = target.closest("[data-outcome-reveal]");
+  if (reveal instanceof HTMLElement) { void revealDeliverable(reveal.dataset.outcomeReveal || ""); return; }
+  const copy = target.closest("[data-outcome-copy]");
+  if (copy instanceof HTMLElement) { void copyDeliverablePath(copy.dataset.outcomeCopy || ""); return; }
+  if (target.closest("[data-open-local-workspace]")) void openLocalWorkspace();
+});
 $("workbench-commands-refresh")?.addEventListener("click", () => { void loadWorkbenchCommands(); });
 $("workbench-commands")?.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-copy-command]") : null;
@@ -8560,6 +8462,10 @@ $("workbench-file-list")?.addEventListener("click", (event) => {
   if (button instanceof HTMLElement) void openWorkbenchFile(Number(button.dataset.workbenchFile));
 });
 $("workbench-file-back")?.addEventListener("click", closeWorkbenchFile);
+$("workbench-file-copy")?.addEventListener("click", () => {
+  if (activeWorkbenchFile === undefined) return;
+  void copyText(String(activeWorkbenchFile.value ?? activeWorkbenchFile.path ?? ""), t("workbench-file-copied"));
+});
 $("workbench-trace-list")?.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-workbench-trace]") : null;
   if (button instanceof HTMLElement) void openWorkbenchTrace(Number(button.dataset.workbenchTrace));
@@ -8604,6 +8510,10 @@ $("agent-page").addEventListener("submit", (event) => {
 $("models-page")?.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
+  const officialLogin = target.closest("[data-official-login]");
+  if (officialLogin) { openExternalUrl(officialLogin.dataset.loginUrl || ""); return; }
+  const subscriptionImport = target.closest("[data-subscription-import]");
+  if (subscriptionImport) { void importModelAccountFromUi(subscriptionImport.dataset.subscriptionImport || "", "subscription"); return; }
   const accountImport = target.closest("[data-account-import]");
   if (accountImport) { void importModelAccountFromUi(accountImport.dataset.accountImport || ""); return; }
   const apiPlatform = target.closest("[data-api-platform]");
@@ -9195,8 +9105,9 @@ notifyDesktopNavigation("ready");
 window.setTimeout(() => { if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); }, 0);
 if (location.protocol === "http:" || location.protocol === "https:") { void refresh({ preserveScroll: false }); state.refreshTimer = setInterval(() => { if (!document.hidden) { void refresh(); if (state.workbench === null && !state.workbenchLoading) void loadWorkbench(); } }, 3000); }
 
-// Unattended autonomy switch with a cost hard ceiling and a self-tripping shutoff on overrun.
-// 无人值守自治开关：带费用硬预算上限与到额自动关闭保护（不设 token 上限）。
+// Unattended autonomy switches. No budget ceilings: nothing turns autonomy off
+// automatically or blocks worker model calls.
+// 无人值守自治开关。不设任何预算上限：不会自动关闭自治，也不会拦截 Worker 模型调用。
 (() => {
   const banner = $("autonomy-banner");
   if (!banner) return;
@@ -9205,37 +9116,29 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     "zh-CN": {
       off: "已关闭（默认安全）",
       on: "无人值守运行中",
-      warning: "预算预警",
-      tripped: "已自动关闭（触发预算保护）",
       turnOn: "开启无人值守",
       turnOff: "立即关闭",
       enableOk: "确认开启",
-      enableConfirm: "开启无人值守后：\n· 自动批准本地可逆代码修改（外部副作用与不可逆步骤仍由你确认）\n· 消耗受下方费用硬预算上限保护，达到 100% 会自动关闭并停止自动任务\n· 绝不自动重启，关闭后需你手动重新开启\n\n确认开启？",
-      descOff: "开启后自动推进本地可逆任务；受费用预算保护，到额自动关闭。外部操作与不可逆步骤仍需你确认。",
-      descOn: "正在自动批准本地可逆步骤并推进任务。费用预算达到 80% 暂停推理强度升级并预警，达到 100% 自动关闭并中止自动任务。",
-      descWarning: "费用预算消耗已达 80% 以上！已暂停自动推理强度升级；达到 100% 将立即自动关闭无人值守。可点击「立即关闭」手动停止。",
-      details: "预算设置",
+      enableConfirm: "开启无人值守后：\n· 自动批准本地可逆代码修改（外部副作用与不可逆步骤仍由你确认）\n· 绝不自动重启，关闭后需你手动重新开启\n\n确认开启？",
+      descOff: "开启后自动推进本地可逆任务；外部操作与不可逆步骤仍需你确认。",
+      descOn: "正在自动批准本地可逆步骤并推进任务。外部操作与不可逆步骤仍需你确认。",
+      details: "自治设置",
       hideDetails: "收起设置",
-      saved: "预算配置已保存",
-      savedReopen: "预算配置已保存并已开启新预算窗口",
+      saved: "自治设置已保存",
       unavailable: "当前守护进程未挂载自治接口",
     },
     en: {
       off: "Off (safe default)",
       on: "Unattended running",
-      warning: "Budget warning",
-      tripped: "Auto shutoff by budget guard",
       turnOn: "Enable unattended",
       turnOff: "Turn off now",
       enableOk: "Enable",
-      enableConfirm: "Turning on unattended autonomy will:\n· Auto-approve local reversible edits, not external or irreversible steps; those still need you\n· Enforce the hard USD cost budget below — hitting 100% auto-disables autonomy and stops auto tasks\n· Never re-enable itself; only you can turn it back on\n\nContinue?",
-      descOff: "Turn on to advance local reversible tasks automatically under a hard cost budget. External and irreversible steps still need you.",
-      descOn: "Auto-approving local reversible steps. At 80% of the cost budget, effort escalation pauses; at 100%, autonomy turns itself off and cancels auto tasks.",
-      descWarning: "Cost budget usage is above 80%! Effort escalation is paused; hitting 100% will immediately auto-disable unattended mode. Click 'Turn off now' to stop manually.",
-      details: "Budget settings",
+      enableConfirm: "Turning on unattended autonomy will:\n· Auto-approve local reversible edits, not external or irreversible steps; those still need you\n· Never re-enable itself; only you can turn it back on\n\nContinue?",
+      descOff: "Turn on to advance local reversible tasks automatically. External and irreversible steps still need you.",
+      descOn: "Auto-approving local reversible steps. External and irreversible steps still need you.",
+      details: "Autonomy settings",
       hideDetails: "Hide settings",
-      saved: "Budget settings saved",
-      savedReopen: "Budget settings saved with a fresh budget window",
+      saved: "Autonomy settings saved",
       unavailable: "Autonomy API not mounted",
     },
   };
@@ -9253,23 +9156,14 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     banner.hidden = false;
     stateAuto.data = data;
     const tAuto = langPack();
-    const budget = data.budget || {};
     const cfg = data.config || {};
-    banner.classList.remove("is-on", "is-warning", "is-tripped", "is-compact");
-    if (data.enabled) banner.classList.add(budget.warning ? "is-warning" : "is-on");
-    else if (budget.tripped) banner.classList.add("is-tripped");
-    const compact = !data.enabled && !budget.tripped && !budget.warning;
+    banner.classList.remove("is-on", "is-compact");
+    if (data.enabled) banner.classList.add("is-on");
+    const compact = !data.enabled;
     banner.classList.toggle("is-compact", compact);
 
-    $("autonomy-state-pill").textContent = !data.enabled ? (budget.tripped ? tAuto.tripped : tAuto.off) : (budget.warning ? tAuto.warning : tAuto.on);
-    $("autonomy-banner-desc").textContent = budget.tripped
-      ? `已自动关闭无人值守：${budget.autoDisabledReason || "达到预算上限"}。重新开启将开启全新的预算窗口。`
-      : (!data.enabled ? tAuto.descOff : (budget.warning ? tAuto.descWarning : tAuto.descOn));
-
-    const costPct = Math.min(100, Math.round((budget.costRatio || 0) * 100));
-    $("autonomy-cost-text").textContent = `$${Number(budget.usedCostUsd || 0).toFixed(2)} / $${Number(budget.maxCostUsd || 0).toFixed(2)} (${costPct}%)`;
-    $("autonomy-cost-fill").style.width = `${costPct}%`;
-    $("autonomy-cost-bar").setAttribute("aria-valuenow", String(costPct));
+    $("autonomy-state-pill").textContent = data.enabled ? tAuto.on : tAuto.off;
+    $("autonomy-banner-desc").textContent = data.enabled ? tAuto.descOn : tAuto.descOff;
 
     const mainBtn = $("autonomy-main-toggle");
     mainBtn.textContent = data.enabled ? tAuto.turnOff : tAuto.turnOn;
@@ -9280,10 +9174,7 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
     $("autonomy-details-toggle").setAttribute("aria-expanded", stateAuto.detailsOpen ? "true" : "false");
     $("autonomy-details-toggle").hidden = compact;
     $("autonomy-details-panel").hidden = compact || !stateAuto.detailsOpen;
-    $("autonomy-reset-window").hidden = data.enabled;
 
-    if (document.activeElement !== $("autonomy-input-cost")) $("autonomy-input-cost").value = String(cfg.maxCostUsdPerWindow ?? budget.maxCostUsd ?? 5);
-    if (document.activeElement !== $("autonomy-input-hours")) $("autonomy-input-hours").value = String(cfg.windowHours ?? 24);
     $("autonomy-check-approve").checked = cfg.autoApproveReversible !== false;
     $("autonomy-check-review").checked = cfg.autoAcceptReview === true;
     $("autonomy-check-escalate").checked = cfg.adaptiveEscalation !== false;
@@ -9339,16 +9230,12 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
   $("autonomy-save-budget").addEventListener("click", async () => {
     if (stateAuto.busy) return;
     const tAuto = langPack();
-    const maxCostUsdPerWindow = Number($("autonomy-input-cost").value);
-    const windowHours = Number($("autonomy-input-hours").value);
     stateAuto.busy = true;
     try {
       const next = await api("/api/autonomy", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          maxCostUsdPerWindow,
-          windowHours,
           autoApproveReversible: $("autonomy-check-approve").checked,
           autoAcceptReview: $("autonomy-check-review").checked,
           adaptiveEscalation: $("autonomy-check-escalate").checked,
@@ -9356,20 +9243,6 @@ if (location.protocol === "http:" || location.protocol === "https:") { void refr
       });
       renderAutonomy(next);
       announce(tAuto.saved, false);
-    } catch (err) {
-      announce(err.message || String(err), true);
-    } finally {
-      stateAuto.busy = false;
-    }
-  });
-
-  $("autonomy-reset-window").addEventListener("click", async () => {
-    if (stateAuto.busy) return;
-    stateAuto.busy = true;
-    try {
-      const next = await api("/api/autonomy/reset-window", { method: "POST" });
-      renderAutonomy(next);
-      announce(langPack().savedReopen, false);
     } catch (err) {
       announce(err.message || String(err), true);
     } finally {

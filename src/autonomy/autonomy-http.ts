@@ -37,23 +37,6 @@ function parseConfigPatch(body: Record<string, unknown>): Partial<AutonomyConfig
     if (typeof body[field] !== "boolean") return { error: `${field} must be a boolean.` };
     patch[field] = body[field];
   }
-  const intRules: Array<[keyof AutonomyConfig, number, number]> = [
-    ["windowHours", 1, 168],
-    ["maxRunsPerWindow", 1, 100_000],
-  ];
-  for (const [field, min, max] of intRules) {
-    if (!(field in body)) continue;
-    const v = body[field];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) return { error: `${String(field)} must be a number between ${min} and ${max}.` };
-    patch[field] = Math.floor(v) as never;
-  }
-  if ("maxCostUsdPerWindow" in body) {
-    const v = body.maxCostUsdPerWindow;
-    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > 1_000_000) {
-      return { error: "maxCostUsdPerWindow must be a positive number of US dollars." };
-    }
-    patch.maxCostUsdPerWindow = v;
-  }
   return patch;
 }
 
@@ -101,10 +84,6 @@ export async function handleAutonomyRequest(
     }
     if (request.method === "POST" && url.pathname === "/api/autonomy/disable") {
       sendJson(response, 200, await context.controller.disable());
-      return true;
-    }
-    if (request.method === "POST" && url.pathname === "/api/autonomy/reset-window") {
-      sendJson(response, 200, await context.controller.resetWindow());
       return true;
     }
     sendJson(response, 405, { error: "Method not allowed for this autonomy endpoint." });

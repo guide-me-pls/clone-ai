@@ -97,6 +97,7 @@ experimental_bearer_token = "secret-bearer"
   assert.equal(codex?.detection.baseUrl, "http://127.0.0.1:3425");
   assert.equal(codex?.detection.model, "my-provider/deepseek/deepseek-v4.1-flash");
   assert.equal(codex?.detection.source, "~/.codex/config.toml");
+  assert.equal(codex?.detection.subscription.detected, false, "a Magpie provider config is API config, not a subscription login");
   assert.equal(JSON.stringify(platforms).includes("secret-bearer"), false, "detection must not echo the token");
 
   const imported = await importModelAccount("codex", {
@@ -112,21 +113,35 @@ experimental_bearer_token = "secret-bearer"
   assert.equal(JSON.stringify(imported.detection).includes("secret-bearer"), false);
 });
 
-test("Codex OAuth-only login is reported without pretending it can be imported", async (t) => {
+test("Codex OAuth-only login is reported as subscription login without pretending it can be imported", async (t) => {
   const home = await tempHome(t);
   await writeFixture(home, ".codex/auth.json", JSON.stringify({
     tokens: { access_token: "oauth-access", refresh_token: "oauth-refresh", account_id: "acct" },
   }));
   const platforms = await detectModelAccounts({ home, env: {} });
   const codex = platforms.find((entry) => entry.id === "codex");
-  assert.equal(codex?.detection.detected, true);
+  assert.equal(codex?.detection.detected, false, "OAuth tokens are not an importable API config");
   assert.equal(codex?.detection.importable, false);
-  assert.equal(codex?.detection.account, "ChatGPT 账号");
-  assert.match(codex?.detection.reason ?? "", /Magpie|API Key/);
+  assert.equal(codex?.detection.subscription.detected, true);
+  assert.equal(codex?.detection.subscription.importable, true);
+  assert.equal(codex?.detection.subscription.account, "ChatGPT 账号");
+  assert.equal(codex?.detection.subscription.source, "~/.codex/auth.json");
   const imported = await importModelAccount("codex", { home, env: {} });
   assert.equal(imported.ok, false);
   assert.equal(imported.status, 409);
-  assert.match(imported.error ?? "", /Responses|Magpie/);
+  assert.match(imported.error ?? "", /未检测到 Codex 的本机 API 配置/);
+  const subscription = await importModelAccount("codex", {
+    home,
+    env: {},
+    kind: "subscription",
+    discoverSubscription: async () => ({ ok: true, models: [{ id: "gpt-5.6-terra" }, { id: "gpt-5.5" }] }),
+  });
+  assert.equal(subscription.ok, true);
+  assert.equal(subscription.profile?.oauth, "codex");
+  assert.equal(subscription.profile?.baseUrl, "https://chatgpt.com/backend-api/codex");
+  assert.equal(subscription.profile?.model, "gpt-5.6-terra");
+  assert.deepEqual(subscription.profile?.models, ["gpt-5.6-terra", "gpt-5.5"]);
+  assert.equal(subscription.profile?.apiKey, undefined, "subscription profiles keep the provider id, not a copied token");
 });
 
 test("Claude detection maps a local gateway and cleans Claude Code model suffixes", async (t) => {
@@ -145,6 +160,7 @@ test("Claude detection maps a local gateway and cleans Claude Code model suffixe
   assert.equal(claude?.detection.baseUrl, "http://127.0.0.1:3425");
   assert.equal(claude?.detection.model, "360/anthropic/claude-fable-5-1");
   assert.equal(claude?.detection.account, "Claude Code（自定义端点）");
+  assert.equal(claude?.detection.subscription.detected, false, "a custom endpoint in settings.json is API config, not a subscription login");
 });
 
 test("Claude and GLM detection map a BigModel Anthropic endpoint to the OpenAI-compatible endpoint", async (t) => {
@@ -176,15 +192,28 @@ test("Gemini detection prefers an API key and reports OAuth-only login honestly"
   assert.equal(gemini?.detection.detected, true);
   assert.equal(gemini?.detection.importable, true);
   assert.equal(gemini?.detection.baseUrl, "https://generativelanguage.googleapis.com/v1beta/openai");
+  assert.equal(gemini?.detection.subscription.detected, false);
 
   await rm(join(home, ".gemini"), { recursive: true, force: true });
   await writeFixture(home, ".gemini/oauth_creds.json", JSON.stringify({ access_token: "oauth-access-token" }));
   platforms = await detectModelAccounts({ home, env: {} });
   gemini = platforms.find((entry) => entry.id === "gemini");
-  assert.equal(gemini?.detection.detected, true);
+  assert.equal(gemini?.detection.detected, false, "OAuth credentials are not an importable API config");
   assert.equal(gemini?.detection.importable, false);
-  assert.equal(gemini?.detection.account, "Google 账号");
-  assert.match(gemini?.detection.reason ?? "", /Magpie|API Key/);
+  assert.equal(gemini?.detection.subscription.detected, true);
+  assert.equal(gemini?.detection.subscription.importable, true);
+  assert.equal(gemini?.detection.subscription.account, "Google 账号");
+  assert.equal(gemini?.detection.subscription.source, "~/.gemini/oauth_creds.json");
+  const subscription = await importModelAccount("gemini", {
+    home,
+    env: {},
+    kind: "subscription",
+    discoverSubscription: async () => ({ ok: false, models: [], error: "offline" }),
+  });
+  assert.equal(subscription.ok, true);
+  assert.equal(subscription.profile?.oauth, "gemini");
+  assert.equal(subscription.profile?.baseUrl, "https://cloudcode-pa.googleapis.com");
+  assert.equal(subscription.profile?.model, "gemini-2.5-pro", "a failed discovery falls back to the default model list");
 });
 
 test("Kimi detection reads the Kimi Code config providers and default model", async (t) => {
@@ -209,6 +238,50 @@ model = "k3"
   assert.equal(kimi?.detection.model, "k3");
   assert.equal(kimi?.detection.account, "Kimi Code");
   assert.equal(kimi?.detection.source, "~/.kimi-code/config.toml");
+  assert.equal(kimi?.detection.subscription.detected, false);
+});
+
+test("official OAuth credential stores are detected as subscription login for every platform", async (t) => {
+  const home = await tempHome(t);
+  await writeFixture(home, ".codex/auth.json", JSON.stringify({ tokens: { access_token: "codex-access" } }));
+  await writeFixture(home, ".claude/.credentials.json", JSON.stringify({ claudeAiOauth: { accessToken: "claude-access" } }));
+  await writeFixture(home, ".gemini/oauth_creds.json", JSON.stringify({ access_token: "gemini-access" }));
+  await writeFixture(home, ".kimi-code/credentials/kimi-code.json", JSON.stringify({ access_token: "kimi-access" }));
+  const platforms = await detectModelAccounts({ home, env: {} });
+  const byId = new Map(platforms.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get("codex")?.detection.subscription.detected, true);
+  assert.equal(byId.get("codex")?.detection.subscription.source, "~/.codex/auth.json");
+  assert.equal(byId.get("claude")?.detection.subscription.detected, true);
+  assert.equal(byId.get("claude")?.detection.subscription.source, "~/.claude/.credentials.json");
+  assert.equal(byId.get("gemini")?.detection.subscription.detected, true);
+  assert.equal(byId.get("kimi")?.detection.subscription.detected, true);
+  assert.equal(byId.get("kimi")?.detection.subscription.source, "~/.kimi-code/credentials/kimi-code.json");
+  assert.equal(byId.get("glm")?.detection.subscription.detected, false, "GLM Coding Plan is API-key based, with no OAuth subscription login");
+  for (const platform of platforms) {
+    assert.equal(platform.detection.detected, false, `${platform.id} OAuth credentials must not be reported as an API config`);
+    assert.equal(platform.detection.importable, false);
+  }
+  assert.equal(JSON.stringify(platforms).includes("codex-access"), false, "detection must not echo OAuth tokens");
+  assert.equal(JSON.stringify(platforms).includes("claude-access"), false, "detection must not echo OAuth tokens");
+  assert.equal(JSON.stringify(platforms).includes("kimi-access"), false, "detection must not echo OAuth tokens");
+});
+
+test("Claude oauthAccount metadata is a subscription login and every platform exposes an official login page", async (t) => {
+  const home = await tempHome(t);
+  await writeFixture(home, ".claude.json", JSON.stringify({ oauthAccount: { emailAddress: "owner@example.com" } }));
+  const platforms = await detectModelAccounts({ home, env: {} });
+  const claude = platforms.find((entry) => entry.id === "claude");
+  assert.equal(claude?.detection.subscription.detected, true);
+  assert.equal(claude?.detection.subscription.account, "Claude 账号（owner@example.com）");
+  assert.equal(claude?.detection.subscription.source, "~/.claude.json");
+  const loginUrls = Object.fromEntries(platforms.map((entry) => [entry.id, entry.loginUrl]));
+  assert.deepEqual(loginUrls, {
+    codex: "https://chatgpt.com/auth/login",
+    claude: "https://claude.ai/login",
+    gemini: "https://gemini.google.com/",
+    kimi: "https://www.kimi.com/",
+    glm: "https://bigmodel.cn/",
+  });
 });
 
 test("missing accounts report guidance instead of failing import silently", async (t) => {
@@ -218,6 +291,8 @@ test("missing accounts report guidance instead of failing import silently", asyn
   for (const platform of platforms) {
     assert.equal(platform.detection.detected, false);
     assert.equal(platform.detection.importable, false);
+    assert.equal(platform.detection.subscription.detected, false);
+    assert.ok(platform.loginUrl.startsWith("https://"));
     assert.ok(platform.loginCommand.length > 0);
     assert.ok(platform.api.steps.length >= 3);
     assert.ok(platform.api.keyUrl.startsWith("https://"));
@@ -225,7 +300,7 @@ test("missing accounts report guidance instead of failing import silently", asyn
   const imported = await importModelAccount("kimi", { home, env: {} });
   assert.equal(imported.ok, false);
   assert.equal(imported.status, 409);
-  assert.match(imported.error ?? "", /未检测到 Kimi 账号/);
+  assert.match(imported.error ?? "", /未检测到 Kimi 的本机 API 配置/);
   const unknown = await importModelAccount("nope", { home, env: {} });
   assert.equal(unknown.ok, false);
   assert.equal(unknown.status, 400);
@@ -256,6 +331,7 @@ test("publicDetection strips the credential before responses leave the server", 
     importable: true,
     baseUrl: "http://127.0.0.1:3425",
     apiKey: "secret",
+    subscription: { detected: false },
   });
   assert.equal("apiKey" in stripped, false);
   assert.equal(JSON.stringify(stripped).includes("secret"), false);
@@ -285,13 +361,17 @@ experimental_bearer_token = "secret-bearer"
   const listed = await companionFetch(server.url, server.token, "/api/model-accounts");
   assert.equal(listed.status, 200);
   const listBody = await listed.json() as {
-    platforms: Array<{ id: string; detection: { detected: boolean; importable: boolean; baseUrl?: string } }>;
+    platforms: Array<{
+      id: string;
+      detection: { detected: boolean; importable: boolean; baseUrl?: string; subscription: { detected: boolean } };
+    }>;
     providers: Array<{ id: string }>;
     profiles: unknown[];
   };
   assert.deepEqual(listBody.platforms.map((entry) => entry.id), ["codex", "claude", "gemini", "kimi", "glm"]);
   assert.equal(listBody.platforms[0]?.detection.detected, true);
   assert.equal(listBody.platforms[0]?.detection.baseUrl, "http://127.0.0.1:3425");
+  assert.equal(listBody.platforms[0]?.detection.subscription.detected, false);
   assert.equal(JSON.stringify(listBody).includes("secret-bearer"), false, "the list endpoint must not echo credentials");
   assert.ok(listBody.providers.some((entry) => entry.id === "glm"));
   assert.ok(listBody.providers.some((entry) => entry.id === "anthropic"));
@@ -321,5 +401,5 @@ experimental_bearer_token = "secret-bearer"
   });
   assert.equal(missing.status, 409);
   const missingBody = await missing.json() as { error: string };
-  assert.match(missingBody.error, /未检测到 GLM 账号/);
+  assert.match(missingBody.error, /未检测到 GLM 的本机 API 配置/);
 });

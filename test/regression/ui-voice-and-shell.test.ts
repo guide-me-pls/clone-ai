@@ -106,6 +106,10 @@ test("models page wires account import, API presets and one-click switching", as
   assert.match(html, /id="settings-tab-models"[^>]*data-settings-section="models"/);
   assert.match(html, /id="settings-panel-models"[^>]*data-settings-panel="models"/);
   assert.match(app, /function renderModelsPage\(\)/);
+  assert.match(app, /data-official-login=/);
+  assert.match(app, /data-login-url=/);
+  assert.match(app, /data-subscription-import=/);
+  assert.match(app, /function openExternalUrl\(url\)/);
   assert.match(app, /data-account-import=/);
   assert.match(app, /data-api-platform=/);
   assert.match(app, /data-magpie-import/);

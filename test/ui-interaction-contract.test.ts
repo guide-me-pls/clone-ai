@@ -154,6 +154,7 @@ test("theme changes sync the resolved preference and theme-color meta", () => {
 
 test("owner-facing authority offers only Auto and full allow", () => {
   const app = readFileSyncForTest();
+  assert.match(app, /const AUTHORITY_DEFAULT_LEVEL = "act_auto"/);
   const start = app.indexOf("const AUTHORITY_LEVELS");
   const end = app.indexOf("function renderAuthority", start);
   assert.ok(start >= 0 && end > start, "authority levels must exist");
@@ -178,7 +179,9 @@ test("owner-facing authority offers only Auto and full allow", () => {
   assert.match(legacySelected, /value="act_with_approval" selected/);
   assert.equal((legacySelected.match(/<option /g) ?? []).length, 3);
   const html = readFileSync(join(ui, "index.html"), "utf8");
-  assert.match(html, /Auto（模型声明 Scope 后自动执行）与完全允许/);
+  assert.match(html, /高危操作会停下等确认，确认后继续/);
+  assert.match(html, /默认 Auto/);
+  assert.doesNotMatch(html, /默认「完全允许」/);
   assert.doesNotMatch(html, /默认都是「全部放行」/);
 });
 
@@ -477,76 +480,55 @@ test("the desktop API client keeps the structured error code and status", async 
   });
 });
 
-test("the workbench switches tabs, hides panels and renders changes", () => {
+test("the workbench switches outcome-first tabs and has no diff tab", () => {
   const app = readFileSyncForTest();
   const html = readFileSync(join(ui, "index.html"), "utf8");
   assert.match(html, /id="workbench-dev"/);
   assert.match(html, /id="workbench-dev-toggle"[^>]*aria-controls="workbench-dev"[^>]*aria-expanded="false"/);
   assert.match(html, /data-workbench-dev-tab="files"/);
-  assert.match(html, /data-workbench-dev-tab="changes"/);
   assert.match(html, /data-workbench-dev-tab="trace"/);
   assert.match(html, /data-workbench-dev-tab="commands"/);
+  // The workbench shows outcomes, never a diff manager.
+  // 工作台只展示最终效果，不再是差异管理器。
+  assert.doesNotMatch(html, /workbench-tab-changes|workbench-panel-changes|id="workbench-changes"/);
+  assert.doesNotMatch(app, /renderWorkbenchChanges|loadWorkbenchChanges|renderWorkbenchRunDiff|recordedChangeMarkup|fileChangeCards|data-change-action/);
   const start = app.indexOf("function selectWorkbenchTab");
   const end = app.indexOf("async function loadWorkbenchFiles", start);
   assert.ok(start >= 0 && end > start, "selectWorkbenchTab must exist");
   const loaded: string[] = [];
   const state: { workbenchTab?: string; workbenchFilesLoaded?: boolean } = { workbenchFilesLoaded: true };
-  const buttons = ["files", "changes", "trace", "commands"].map((name) => ({
+  const buttons = ["files", "trace", "commands"].map((name) => ({
     dataset: { workbenchDevTab: name },
     attributes: {} as Record<string, string>,
     setAttribute(key: string, value: string) { this.attributes[key] = value; },
   }));
-  const panels = ["files", "changes", "trace", "commands"].map((name) => ({ dataset: { workbenchDevPanel: name }, hidden: name !== "files" }));
+  const panels = ["files", "trace", "commands"].map((name) => ({ dataset: { workbenchDevPanel: name }, hidden: name !== "files" }));
   const selectTab = runInNewContext(
     `const state = stateRef;
      const $ = () => ({ querySelectorAll(selector) { return selector === "[data-workbench-dev-tab]" ? buttons : panels; } });
      const loadWorkbenchFiles = async () => { loaded.push("files"); };
-     const loadWorkbenchChanges = async () => { loaded.push("changes"); };
      const loadWorkbenchTrace = async () => { loaded.push("trace"); };
      const loadWorkbenchCommands = async () => { loaded.push("commands"); };
      ${app.slice(start, end)};
      selectWorkbenchTab`,
     { stateRef: state, buttons, panels, loaded },
   ) as (tab: string) => void;
-  selectTab("changes");
-  assert.equal(state.workbenchTab, "changes");
-  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "true", "false", "false"]);
-  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "0", "-1", "-1"]);
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true, true]);
-  assert.deepEqual(loaded, ["changes"]);
+  selectTab("trace");
+  assert.equal(state.workbenchTab, "trace");
+  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "true", "false"]);
+  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "0", "-1"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, false, true]);
+  assert.deepEqual(loaded, ["trace"]);
   selectTab("commands");
   assert.equal(state.workbenchTab, "commands");
-  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "false", "false", "true"]);
-  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "-1", "-1", "0"]);
-  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, true, false]);
-  assert.deepEqual(loaded, ["changes", "commands"]);
-  selectTab("unknown");
+  assert.deepEqual(buttons.map((button) => button.attributes["aria-selected"]), ["false", "false", "true"]);
+  assert.deepEqual(buttons.map((button) => button.attributes.tabindex), ["-1", "-1", "0"]);
+  assert.deepEqual(panels.map((panel) => panel.hidden), [true, true, false]);
+  assert.deepEqual(loaded, ["trace", "commands"]);
+  state.workbenchFilesLoaded = false;
+  selectTab("changes");
   assert.equal(state.workbenchTab, "files");
-  assert.deepEqual(loaded, ["changes", "commands"]);
-
-  const renderStart = app.indexOf("function renderWorkbenchChanges");
-  const renderEnd = app.indexOf("async function loadWorkbenchTrace", renderStart);
-  assert.ok(renderStart >= 0 && renderEnd > renderStart, "renderWorkbenchChanges must exist");
-  const rendered = runInNewContext(
-    `class HTMLElement {}
-     const host = new HTMLElement();
-     host.innerHTML = "";
-     const meta = new HTMLElement();
-     meta.textContent = "";
-     const escape = (value) => String(value ?? "").replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[character]));
-     const diffMarkup = (code) => "<diff>" + code + "</diff>";
-     const $ = (id) => id === "workbench-changes" ? host : meta;
-     ${app.slice(renderStart, renderEnd)};
-     ({ render: renderWorkbenchChanges, host, meta })`,
-    {},
-  ) as { render: (result: Record<string, unknown>) => void; host: { innerHTML: string }; meta: { textContent: string } };
-  rendered.render({ available: true, status: " M tracked.txt", diff: "@@ -1 +1 @@\\n-a\\n+b", stagedDiff: "", log: "abc first", truncated: false });
-  assert.match(rendered.host.innerHTML, /<diff>/);
-  assert.match(rendered.host.innerHTML, /状态/);
-  assert.match(rendered.host.innerHTML, /最近提交/);
-  assert.match(rendered.meta.textContent, /工作区状态与差异/);
-  rendered.render({ available: false, reason: "not a git repository" });
-  assert.match(rendered.host.innerHTML, /not a git repository/);
+  assert.deepEqual(loaded, ["trace", "commands", "files"]);
 });
 
 test("the workbench commands tab renders the allowlist read-only and escapes values", () => {
@@ -619,36 +601,138 @@ test("a background gateway refresh restores focus after re-rendering the agent p
   assert.match(app, /if \(next instanceof HTMLElement && \(document\.activeElement === document\.body \|\| document\.activeElement === null\)\) next\.focus\(\)/);
 });
 
-test("a run trace renders its per-file diff", () => {
+test("a run trace shows final outcomes and folds raw process without diff echoes", () => {
   const app = readFileSyncForTest();
   const html = readFileSync(join(ui, "index.html"), "utf8");
-  assert.match(html, /id="workbench-trace-diff"/);
-  const start = app.indexOf("function renderWorkbenchRunDiff");
-  const end = app.indexOf("function closeWorkbenchTrace", start);
-  assert.ok(start >= 0 && end > start, "renderWorkbenchRunDiff must exist");
-  const rendered = runInNewContext(
-    `class HTMLElement {}
-     const host = new HTMLElement();
-     host.innerHTML = "";
-     const escape = (value) => String(value ?? "").replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[character]));
-     const diffMarkup = (code) => "<diff>" + code + "</diff>";
-     const $ = (id) => id === "workbench-trace-diff" ? host : null;
+  assert.match(html, /id="workbench-trace-outcome"/);
+  assert.match(html, /<details class="workbench-process" id="workbench-trace-process">/);
+  assert.match(html, /id="workbench-trace-process"[\s\S]*?执行过程[\s\S]*?id="workbench-trace-items"/);
+  assert.doesNotMatch(html, /workbench-trace-diff|本次运行的改动/);
+  const start = app.indexOf("const HIDDEN_WORKBENCH_TRACE_TYPES");
+  const end = app.indexOf("async function openWorkbenchTrace", start);
+  assert.ok(start >= 0 && end > start, "outcome-first trace helpers must exist");
+  class FakeElement {}
+  const vm = runInNewContext(
+    `const outcomeHost = new HTMLElement();
+     const itemsHost = new HTMLElement();
+     const countHost = new HTMLElement();
+     const labelHost = new HTMLElement();
+     outcomeHost.innerHTML = "";
+     itemsHost.innerHTML = "";
+     const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
+     const zh = {
+       "workbench-outcome-heading": "最终效果",
+       "workbench-outcome-count": "{count} 项",
+       "workbench-outcome-kind-code": "源码",
+       "workbench-outcome-action-video": "播放视频",
+       "workbench-outcome-action-page": "本地预览",
+       "workbench-outcome-action-image": "查看图片",
+       "workbench-outcome-action-text": "查看文本",
+       "workbench-outcome-action-code": "本地打开",
+       "workbench-outcome-action-open": "打开",
+       "workbench-outcome-copy": "复制链接",
+       "workbench-outcome-open-workspace": "打开本地工作区",
+       "workbench-outcome-empty": "这次运行没有可预览的成果。",
+       "workbench-outcome-empty-failed": "这次运行没有产出成果。",
+       "workbench-outcome-empty-hint": "如果是代码修改，可直接打开本地工作区调试。",
+       "outcome-kind-video": "演示视频",
+       "outcome-kind-page": "网页",
+       "outcome-kind-image": "图片",
+       "outcome-kind-document": "文档",
+       "outcome-kind-data": "数据",
+       "outcome-kind-archive": "压缩包",
+       "outcome-kind-other": "成果",
+       "workbench-process-title": "执行过程",
+       "workbench-process-count": "{count} 步",
+       "workbench-process-empty": "没有可显示的过程记录。",
+       "workbench-process-step": "步骤",
+     };
+     const t = (key) => zh[key] ?? key;
+     const formatWorkbenchTime = (value) => value === "2026-12-01T00:00:00.000Z" ? "12月1日 08:00" : "";
+     const $ = (id) => id === "workbench-trace-outcome" ? outcomeHost
+       : id === "workbench-trace-items" ? itemsHost
+         : id === "workbench-trace-count" ? countHost
+           : id === "workbench-trace-process-label" ? labelHost
+             : null;
      ${app.slice(start, end)};
-     ({ render: renderWorkbenchRunDiff, host })`,
-    {},
-  ) as { render: (result: Record<string, unknown> | undefined) => void; host: { innerHTML: string } };
-  rendered.render({ available: true, files: [{ path: "app.ts", status: "M", diff: "@@ -1 +1 @@\\n-a\\n+b", stagedDiff: "", untracked: false }] });
-  assert.match(rendered.host.innerHTML, /本次运行的改动（1）/);
-  assert.match(rendered.host.innerHTML, /<diff>/);
-  assert.match(rendered.host.innerHTML, /app\.ts/);
-  rendered.render({ available: true, files: [{ path: "new.ts", status: "??", diff: "", stagedDiff: "", untracked: true }] });
-  assert.match(rendered.host.innerHTML, /尚未被 git 跟踪/);
-  rendered.render({ available: true, files: [] });
-  assert.match(rendered.host.innerHTML, /没有记录到/);
-  rendered.render({ available: false, reason: "not a git repository" });
-  assert.match(rendered.host.innerHTML, /not a git repository/);
-  rendered.render(undefined);
-  assert.equal(rendered.host.innerHTML, "");
+     ({ workbenchOutcomeKind, workbenchTraceSteps, renderWorkbenchTraceOutcome, renderWorkbenchTraceSteps, outcomeHost, itemsHost, countHost, labelHost })`,
+    { HTMLElement: FakeElement },
+  ) as {
+    workbenchOutcomeKind: (item: Record<string, unknown>) => string;
+    workbenchTraceSteps: (trace: Array<Record<string, unknown>>) => Array<{ label: string; detail: string; at: string }>;
+    renderWorkbenchTraceOutcome: (items: Array<Record<string, unknown>>, run: Record<string, unknown>) => void;
+    renderWorkbenchTraceSteps: (steps: Array<Record<string, unknown>>, trace: Array<Record<string, unknown>>) => void;
+    outcomeHost: { innerHTML: string };
+    itemsHost: { innerHTML: string };
+    countHost: { textContent: string };
+    labelHost: { textContent: string };
+  };
+  assert.equal(vm.workbenchOutcomeKind({ kind: "code", path: "out/demo.html" }), "page");
+  assert.equal(vm.workbenchOutcomeKind({ kind: "code", path: "src/app.ts" }), "code");
+
+  vm.renderWorkbenchTraceOutcome([
+    { id: "code-1", kind: "code", path: "src/app.ts", title: "app.ts", exists: true },
+    { id: "data-1", kind: "data", path: "out/report.md", title: "报告", exists: true },
+    { id: "page-1", kind: "code", path: "out/demo.html", title: "最终页面", exists: true },
+    { id: "video-1", kind: "video", path: "out/final.mp4", title: "<成片>", exists: true },
+    { id: "gone-1", kind: "video", path: "out/gone.mp4", title: "已删除", exists: false },
+  ], { status: "completed" });
+  const outcome = vm.outcomeHost.innerHTML;
+  assert.match(outcome, /class="workbench-outcome-head"><b>最终效果<\/b><span>4 项<\/span>/);
+  assert.doesNotMatch(outcome, /查看差异|撤销|本次运行的改动|diff-|data-change-action/);
+  assert.match(outcome, /data-outcome-kind="video"[\s\S]*?演示视频[\s\S]*?&lt;成片&gt;[\s\S]*?out\/final\.mp4[\s\S]*?data-outcome-copy="video-1">复制链接[\s\S]*?data-outcome-open="video-1">播放视频/);
+  assert.match(outcome, /<b title="&lt;成片&gt;">final\.mp4<\/b>/);
+  assert.match(outcome, /data-outcome-kind="page"[\s\S]*?网页[\s\S]*?data-outcome-open="page-1">本地预览/);
+  assert.match(outcome, /data-outcome-kind="data"[\s\S]*?数据[\s\S]*?data-outcome-open="data-1">查看文本/);
+  assert.match(outcome, /data-outcome-kind="code"[\s\S]*?源码[\s\S]*?data-outcome-reveal="code-1">本地打开/);
+  assert.doesNotMatch(outcome, /gone-1|已删除/);
+  assert.ok(outcome.indexOf('data-outcome-id="video-1"') < outcome.indexOf('data-outcome-id="page-1"'));
+  assert.ok(outcome.indexOf('data-outcome-id="page-1"') < outcome.indexOf('data-outcome-id="data-1"'));
+  assert.ok(outcome.indexOf('data-outcome-id="data-1"') < outcome.indexOf('data-outcome-id="code-1"'));
+  assert.match(outcome, /data-open-local-workspace>打开本地工作区/);
+
+  vm.renderWorkbenchTraceOutcome([], { status: "failed" });
+  assert.match(vm.outcomeHost.innerHTML, /这次运行没有产出成果/);
+  assert.match(vm.outcomeHost.innerHTML, /如果是代码修改，可直接打开本地工作区调试/);
+  assert.match(vm.outcomeHost.innerHTML, /data-open-local-workspace/);
+
+  const longDetail = `运行 ${Array.from({ length: 60 }, (_, index) => `步骤${index + 1}`).join(" ")}`;
+  const trace = [
+    { type: "trigger.received", label: "收到触发", detail: "Fix composer dictation text loss: raw prompt echo", at: "2026-12-01T00:00:00.000Z" },
+    { type: "task.created", label: "创建任务", detail: "raw objective echo", at: "2026-12-01T00:00:00.000Z" },
+    { type: "run.created", label: "创建运行", detail: "run-1", at: "2026-12-01T00:00:00.000Z" },
+    { type: "main_agent.prompt_snapshot", label: "提示词快照", detail: "deepseek model prompt", at: "2026-12-01T00:00:00.000Z" },
+    { type: "main_agent.turn_started", label: "主 Agent 回合开始", detail: "Fix composer dictation text loss", at: "2026-12-01T00:00:00.000Z" },
+    { type: "agent.message_delta", label: "Agent 输出文字", detail: "我先看一下", at: "2026-12-01T00:00:00.000Z" },
+    { type: "agent.tool_started", label: "Agent 调用工具", detail: "run_shell", at: "2026-12-01T00:00:00.000Z" },
+    { type: "agent.tool_completed", label: "Agent 结束工具", detail: "run_shell", at: "2026-12-01T00:00:00.000Z" },
+    { type: "usage.recorded", label: "记录用量", detail: "1200 tokens", at: "2026-12-01T00:00:00.000Z" },
+    { type: "main_agent.turn_completed", label: "主 Agent 回合结束", detail: "completed", at: "2026-12-01T00:00:00.000Z" },
+    { type: "plan.created", label: "创建执行计划", detail: "2 个步骤：修改 → 验证", at: "2026-12-01T00:00:00.000Z" },
+    { type: "execution.started", label: "开始执行", detail: longDetail, at: "2026-12-01T00:00:00.000Z" },
+    { type: "evidence.recorded", label: "记录证据", detail: "video · out/final.mp4", at: "2026-12-01T00:00:00.000Z" },
+  ];
+  const steps = vm.workbenchTraceSteps(trace);
+  assert.deepEqual(steps.map((step) => step.label), ["创建执行计划", "开始执行", "记录证据"]);
+  assert.equal(steps[1]?.detail.length, 160);
+  assert.equal(steps[1]?.detail.includes("  "), false);
+  vm.renderWorkbenchTraceSteps(steps, trace);
+  assert.equal(vm.labelHost.textContent, "执行过程");
+  assert.equal(vm.countHost.textContent, "3 步");
+  assert.match(vm.itemsHost.innerHTML, /创建执行计划/);
+  assert.match(vm.itemsHost.innerHTML, /记录证据/);
+  assert.match(vm.itemsHost.innerHTML, /12月1日 08:00/);
+  assert.doesNotMatch(vm.itemsHost.innerHTML, /Fix composer dictation|raw prompt echo|deepseek model prompt|触发|创建任务|调用工具|记录用量/);
+
+  const openStart = app.indexOf("async function openWorkbenchTrace");
+  const openEnd = app.indexOf("async function openLocalWorkspace", openStart);
+  assert.ok(openStart >= 0 && openEnd > openStart, "openWorkbenchTrace must exist");
+  const openSource = app.slice(openStart, openEnd);
+  assert.match(openSource, /process\.open = false/);
+  assert.match(openSource, /api\(`\/api\/runs\/\$\{encodeURIComponent\(run\.runId\)\}\/trace`\)/);
+  assert.match(openSource, /renderWorkbenchTraceOutcome\(forRun, selection\)/);
+  assert.match(openSource, /renderWorkbenchTraceSteps\(workbenchTraceSteps\(trace\), trace\)/);
+  assert.doesNotMatch(openSource, /\/diff|reject-changes|undo|redo/);
 });
 
 test("slash menu Enter executes the highlighted command and Shift+Enter stays a newline", () => {

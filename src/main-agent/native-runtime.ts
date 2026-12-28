@@ -70,6 +70,8 @@ import {
 } from "./turn-audit.ts";
 import { recordUsage, type UsageRecord } from "../observability/usage.ts";
 import { parseUsage } from "../workers/openai-compatible-client.ts";
+import { createSubscriptionModel } from "../workers/subscription-model.ts";
+import type { ModelOAuthProvider } from "../integrations/oauth-credentials.ts";
 import { createJournalStore } from "../core/sqlite-journal.ts";
 import { mainAgentRunConversations } from "./run-triggers.ts";
 import { formatHistorySearch, searchOwnerHistory, type HistorySearchScope } from "./history-search.ts";
@@ -77,7 +79,8 @@ import { redactMemoryPii } from "../memory/memory-hygiene.ts";
 import { readMainAgentEffortPreference } from "./model-preferences.ts";
 import { CloneConfigStore, type ModelProfile } from "../config/clone-config.ts";
 import { resolveClonePaths } from "../config/clone-home.ts";
-import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID } from "./conversation.ts";
+import { conversationIdOf, MAIN_AGENT_DEFAULT_CONVERSATION_ID, MAIN_AGENT_HISTORY_TURNS } from "./conversation.ts";
+export { MAIN_AGENT_HISTORY_TURNS };
 import { imageAttachmentGuidance, MAX_VIEW_IMAGE_CROPS, viewImageTool } from "./tools/view-image.ts";
 import { boundedMessage, errorStatus, isRouteRetryableError, orderedProfiles, resolveMainAgentEndpoints, type ModelRouteAttempt, type RouteEndpoint, } from "../workers/model-routing.ts";
 import { logJson } from "../observability/json-log.ts";
@@ -197,6 +200,8 @@ export interface NativeMainAgentEndpoint {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  /** Official subscription provider whose OAuth credential the client reads; omitted means `apiKey`. 客户端读取的官方订阅 OAuth 凭据来源；省略表示使用 `apiKey`。 */
+  oauth?: ModelOAuthProvider;
   timeoutMs?: number;
   contextWindow?: number;
   /** Which owner profile this endpoint came from; absent means the explicit endpoint. 该端点来自哪个所有者 Profile；缺省表示显式端点。 */
@@ -246,64 +251,47 @@ function benchSamplingNumber(raw: string | undefined, name: string, integer: boo
 }
 
 /**
- * How many completed turns the model's history carries by default. The desktop
- * log shows this number beside the context assembly, so both sides name the
- * same window.
- * 模型历史默认携带多少个已完成回合。桌面日志在上下文组装旁显示这个数字，使两边指向同一个
- * 窗口。
+ * Optional explicit limits for one native Main Agent turn.
+ *
+ * There is no default ceiling: rounds, tool calls, wall-clock time and tokens
+ * are all unbounded, so only the model's own answer, the single-tool repeat
+ * guard, context auto-compaction or the owner's stop end a turn. Callers
+ * (benchmarks, tests) may still pass explicit finite `maxRounds`,
+ * `maxToolCalls` or `maxDurationMs` values; non-finite values mean no limit and
+ * finite values below 1 clamp to 1.
+ *
+ * 一个原生主 Agent 回合的显式可选上限。
+ *
+ * 默认没有任何上限：轮次、工具调用、墙钟时间与 token 都不设限，只有模型自己作答、
+ * 单工具重复调用守卫、上下文自动压缩或所有者停止才会结束回合。Benchmark 与测试仍可显式
+ * 传入有限的 `maxRounds`、`maxToolCalls`、`maxDurationMs`；非有限值表示不设限，有限值
+ * 小于 1 时按 1 截断。
  */
-export const MAIN_AGENT_HISTORY_TURNS = 24;
-
-/**
- * Default limits for one native Main Agent turn.
- *
- * The owner rejected time and round ceilings after a 15-minute wall killed a
- * long Worker-backed turn, so the defaults no longer stop work for time,
- * rounds, tool calls or tokens:
- * - no wall-clock ceiling: `Number.POSITIVE_INFINITY` means no deadline timer;
- * - 1,000,000 rounds and 1,000,000 tool calls: a very large finite backstop
- *   against a broken loop, far beyond any real task;
- * - no token ceiling: provider-reported usage is recorded for the ledger only.
- * Explicit finite overrides still work; missing or non-finite values fall back
- * to these defaults and explicit finite values below 1 clamp to 1.
- *
- * 一个原生主 Agent 回合的默认上限。
- *
- * 15 分钟墙在长 Worker 回合上误杀之后，所有者明确不要时间与轮次上限，因此默认值不再因
- * 时间、轮次、工具调用或 token 停止工作：
- * - 不设墙钟上限：`Number.POSITIVE_INFINITY` 表示不武装截止计时器；
- * - 1,000,000 轮与 1,000,000 次工具调用：非常大的有限后备上限，远超任何真实任务；
- * - 不设 token 上限：Provider 报告的用量只记入台账，不会中断回合。
- * 显式有限覆盖仍然有效；缺失或非有限值回退到默认值，显式有限值小于 1 时按 1 截断。
- */
-export const DEFAULT_MAIN_AGENT_MAX_ROUNDS = 1_000_000;
-export const DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS = 1_000_000;
-export const DEFAULT_MAIN_AGENT_MAX_DURATION_MS = Number.POSITIVE_INFINITY;
-
 export interface MainAgentTurnBudgets {
-  maxRounds: number;
-  maxToolCalls: number;
-  maxDurationMs: number;
+  maxRounds?: number;
+  maxToolCalls?: number;
+  maxDurationMs?: number;
 }
 
-function finiteBudget(value: number | undefined, fallback: number): number {
-  return value === undefined || !Number.isFinite(value) ? fallback : Math.max(1, Math.floor(value));
+function explicitLimit(value: number | undefined): number | undefined {
+  return value === undefined || !Number.isFinite(value) ? undefined : Math.max(1, Math.floor(value));
 }
 
 /**
- * Resolve the effective budgets for one turn. By default the turn has no time
- * or token ceiling and very large round/tool-call backstops; explicit finite
- * overrides still apply.
- * 解析一个回合的有效预算。默认回合不设时间与 token 上限，轮次/工具调用只有非常大的
- * 后备上限；显式有限覆盖仍然有效。
+ * Resolve the explicit budgets for one turn. Missing or non-finite values mean
+ * the turn is unbounded; only finite overrides are returned.
+ * 解析一个回合的显式预算。缺省或非有限值表示不设限；只返回有限的覆盖值。
  */
 export function resolveMainAgentTurnBudgets(
   options: Pick<NativeMainAgentOptions, "maxRounds" | "maxToolCalls" | "maxDurationMs">,
 ): MainAgentTurnBudgets {
+  const maxRounds = explicitLimit(options.maxRounds);
+  const maxToolCalls = explicitLimit(options.maxToolCalls);
+  const maxDurationMs = explicitLimit(options.maxDurationMs);
   return {
-    maxRounds: finiteBudget(options.maxRounds, DEFAULT_MAIN_AGENT_MAX_ROUNDS),
-    maxToolCalls: finiteBudget(options.maxToolCalls, DEFAULT_MAIN_AGENT_MAX_TOOL_CALLS),
-    maxDurationMs: finiteBudget(options.maxDurationMs, DEFAULT_MAIN_AGENT_MAX_DURATION_MS),
+    ...(maxRounds === undefined ? {} : { maxRounds }),
+    ...(maxToolCalls === undefined ? {} : { maxToolCalls }),
+    ...(maxDurationMs === undefined ? {} : { maxDurationMs }),
   };
 }
 
@@ -673,6 +661,7 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
     model: routeEndpoint.model,
     profileId: routeEndpoint.profileId,
     ...(routeEndpoint.apiKey === undefined ? {} : { apiKey: routeEndpoint.apiKey }),
+    ...(routeEndpoint.oauth === undefined ? {} : { oauth: routeEndpoint.oauth }),
     ...(routeEndpoint.timeoutMs === undefined ? {} : { timeoutMs: routeEndpoint.timeoutMs }),
   }));
   const endpoint = endpoints[0]!;
@@ -903,10 +892,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
   const activeInput = registerActiveTurnInput(options.dataDirectory, conversationId, turnId, undefined, options.signal);
   const turnSignal = activeInput.controller.signal;
   const startedAt = Date.now();
-  // Omitted limits use the documented Main Agent defaults above: no time
-  // ceiling, no token ceiling, and very large round/tool-call backstops.
-  // 缺省上限使用上面的主 Agent 默认值：不设时间与 token 上限，轮次/工具调用只有非常大
-  // 的后备上限。
+  // Omitted limits stay unbounded: only explicit finite callers set a round,
+  // tool-call or wall-clock ceiling.
+  // 缺省不设限：只有显式传入有限值的调用方才会设置轮次、工具调用或墙钟上限。
   const budgets = resolveMainAgentTurnBudgets(options);
   const windowPolicy = await resolveMainAgentContextLevels(endpoint, options.contextWindow, environment, options.fetchImpl ?? fetch, {
     ...(persistedRoute.contextWindow === undefined ? {} : { contextWindow: persistedRoute.contextWindow }),
@@ -949,9 +937,9 @@ export async function runNativeMainAgentTurn(options: NativeMainAgentOptions): P
       }, options.requestTag),
       tools: agentToolSpecs,
       messages,
-      maxRounds: budgets.maxRounds,
-      maxToolCalls: budgets.maxToolCalls,
-      maxDurationMs: budgets.maxDurationMs,
+      ...(budgets.maxRounds === undefined ? {} : { maxRounds: budgets.maxRounds }),
+      ...(budgets.maxToolCalls === undefined ? {} : { maxToolCalls: budgets.maxToolCalls }),
+      ...(budgets.maxDurationMs === undefined ? {} : { maxDurationMs: budgets.maxDurationMs }),
       // With a round cap, reserve the last model call for answering the owner
       // rather than issuing one more tool call that ends as max_turns.
       // 有轮次上限时，把最后一次模型调用留给所有者作答，而不是再发一个导致 max_turns 的工具调用。
@@ -1257,6 +1245,7 @@ export function computerUseGuidance(tools: ReadonlyArray<CoordinateToolShape>): 
   if (tools.some((tool) => hasNormalizedCoordinates(tool))) {
     return [
       "Closed-loop screen control rules (normalized window coordinates):",
+      "- These tools operate only inside the configured isolated computer-use workspace; never try to control the user's live desktop, pointer or keyboard.",
       "- Always call the screenshot or snapshot tool first to see the live window before acting, and inspect the image returned by every action tool.",
       "- Direct coordinates are normalized window fractions from 0 to 1 measured from the top-left corner of the captured window (x right, y down). They are not desktop positions. Prefer the control reference from the latest snapshot when the tool accepts one, and read any direct coordinates from the latest screenshot.",
       "- Focus a text field with click before calling type or set_text. For dropdowns, open with click and choose with press/click or arrow keys plus Return; verify the result on the next screenshot.",
@@ -1268,6 +1257,7 @@ export function computerUseGuidance(tools: ReadonlyArray<CoordinateToolShape>): 
   }
   return [
     "Closed-loop screen control rules:",
+    "- These tools operate only inside the configured isolated computer-use workspace; never try to control the user's live desktop, pointer or keyboard.",
     "- Always call the screenshot tool first to see the live screen before clicking, and inspect the screenshot returned by every action tool.",
     "- Screen coordinates are original screen pixels from the top-left corner (0, 0). Do not guess positions; read them from the latest screenshot.",
     "- Focus a text field with click before calling type. For dropdowns, click to open and use key (ArrowDown/Up + Enter or a letter prefix + Enter) or click the option; verify the selected text on the next screenshot.",
@@ -1441,19 +1431,30 @@ function nativeChatModel(
         // Provider 请求可能跨机器休眠；按墙钟计时的超时会在唤醒时把它中止。
         const requestTimeout = sleepAwareTimeout(endpoint.timeoutMs ?? 120_000);
         try {
-          const reply = await chat(
-            endpoint,
-            toNativeMessages(wireMessages),
-            offeredTools,
-            fetchImpl,
-            onDelta,
-            request.signal === undefined
-              ? requestTimeout.signal
-              : AbortSignal.any([request.signal, requestTimeout.signal]),
-            effort,
-            sampling,
-            requestTag,
-          );
+          const requestSignal = request.signal === undefined
+            ? requestTimeout.signal
+            : AbortSignal.any([request.signal, requestTimeout.signal]);
+          const reply = endpoint.oauth === undefined
+            ? await chat(
+              endpoint,
+              toNativeMessages(wireMessages),
+              offeredTools,
+              fetchImpl,
+              onDelta,
+              requestSignal,
+              effort,
+              sampling,
+              requestTag,
+            )
+            : await completeSubscriptionEndpoint(
+              endpoint,
+              wireMessages,
+              offeredTools,
+              fetchImpl,
+              onDelta,
+              requestSignal,
+              effort,
+            );
           onAttempt?.({
             profileId,
             model: endpoint.model,
@@ -1500,6 +1501,41 @@ function nativeChatModel(
       }
       throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
+  };
+}
+
+/**
+ * Run one Main Agent model call through an official subscription protocol
+ * client (ChatGPT Responses, Claude Messages, Gemini Cloud Code Assist or
+ * Kimi's OpenAI-compatible OAuth endpoint).
+ *
+ * 通过官方订阅协议客户端（ChatGPT Responses、Claude Messages、Gemini Cloud Code Assist
+ * 或 Kimi 的 OpenAI 兼容 OAuth 端点）执行一次 Main Agent 模型调用。
+ */
+async function completeSubscriptionEndpoint(
+  endpoint: NativeMainAgentEndpoint,
+  messages: readonly AgentMessage[],
+  tools: readonly AgentToolSpec[],
+  fetchImpl: typeof fetch,
+  onDelta: (delta: string) => void,
+  signal: AbortSignal,
+  effort?: string,
+): Promise<NativeReply> {
+  const model = createSubscriptionModel(endpoint.oauth!, {
+    model: endpoint.model,
+    baseUrl: endpoint.baseUrl,
+    ...(effort === undefined ? {} : { effort }),
+    ...(endpoint.timeoutMs === undefined ? {} : { timeoutMs: endpoint.timeoutMs }),
+    fetchImpl,
+  });
+  const reply = await model.complete({ messages: [...messages], tools: [...tools], signal, onDelta });
+  return {
+    content: reply.content,
+    toolCalls: reply.toolCalls,
+    ...(reply.reasoningContent === undefined ? {} : { reasoningContent: reply.reasoningContent }),
+    ...(reply.finishReason === undefined ? {} : { finishReason: reply.finishReason }),
+    ...(reply.usage === undefined ? {} : { usage: reply.usage }),
+    ...(reply.firstTokenMs === undefined ? {} : { firstTokenMs: reply.firstTokenMs }),
   };
 }
 

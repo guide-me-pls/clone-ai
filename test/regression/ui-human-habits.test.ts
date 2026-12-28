@@ -131,7 +131,7 @@ test("topbar and composer keep only essential chrome", async () => {
 test("autonomy collapses when off and completed agent work is a quiet disclosure", async () => {
   const app = await read("app.js");
   const redesign = await read("redesign.css");
-  assert.match(app, /const compact = !data\.enabled && !budget\.tripped && !budget\.warning/);
+  assert.match(app, /const compact = !data\.enabled;/);
   assert.match(app, /banner\.classList\.toggle\("is-compact", compact\)/);
   assert.match(redesign, /\.autonomy-banner\.is-compact \.autonomy-banner-desc/);
   assert.match(redesign, /\.autonomy-banner\.is-compact \.autonomy-budget-meters/);

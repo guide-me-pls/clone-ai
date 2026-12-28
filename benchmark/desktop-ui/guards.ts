@@ -164,8 +164,12 @@ export function evaluateWorkbenchModal(observation: unknown): GuardResult {
     ),
     check(
       "workbench-focus-tab-cycles",
-      obs.tabPresses === 24 && obs.shiftTabPresses === 16 && obs.focusEscapes === 0,
-      `Tab presses=${String(obs.tabPresses)}, Shift+Tab presses=${String(obs.shiftTabPresses)}, focus escapes=${String(obs.focusEscapes)}`,
+      obs.tabPresses === 24
+        && obs.shiftTabPresses === 16
+        && obs.tabFocusMoves >= 8
+        && obs.shiftTabFocusMoves >= 4
+        && obs.focusEscapes === 0,
+      `Tab presses=${String(obs.tabPresses)}, moves=${String(obs.tabFocusMoves)}; Shift+Tab presses=${String(obs.shiftTabPresses)}, moves=${String(obs.shiftTabFocusMoves)}; focus escapes=${String(obs.focusEscapes)}`,
     ),
     check(
       "workbench-tab-keyboard-sync",
@@ -270,6 +274,8 @@ export function historicalDefectObservations(): {
       focusEscapes: 3,
       tabPresses: 24,
       shiftTabPresses: 16,
+      tabFocusMoves: 0,
+      shiftTabFocusMoves: 0,
       tabSyncChecks: 6,
       tabSyncFailures: 4,
       escapeClosedModal: false,

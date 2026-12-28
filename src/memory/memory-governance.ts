@@ -22,7 +22,7 @@ import type { MemoryType } from "../core/contracts.ts";
 import { dayOf, resolveTemporal, toEffectiveInstant } from "./temporal.ts";
 import { workspaceExecutionLock } from "../core/workspace-lock.ts";
 import { readForRun, readTypes } from "../core/journal-types.ts";
-import { isTaskRestatement, memoryFingerprint, redactMemoryPii } from "./memory-hygiene.ts";
+import { isTaskRestatement, memoryFingerprint, redactMemoryPii, scanMemoryPii } from "./memory-hygiene.ts";
 
 /**
  * Default lifetime of a mined memory and the idle window after which any active
@@ -50,6 +50,31 @@ const MEMORY_DECISION_TYPES = [
   "memory.deleted",
   "memory.mutation.discarded",
 ] as const;
+
+export interface AutoPromotionResult {
+  promoted: MemoryEntry[];
+  rejected: string[];
+}
+
+/**
+ * A mined candidate is useful enough to commit without an owner click when the
+ * miner is confident, the statement is settled and typed, and no secret or PII
+ * is present. Everything else stays in the owner's review list.
+ * 提炼候选若要无需所有者点击直接提交，必须置信度高、已决定且有类型，并且不含机密或 PII；
+ * 其余候选保留在所有者审核列表。
+ */
+export function isAutoPromotableCandidate(
+  candidate: Pick<MemoryCandidate, "confidence" | "unresolved" | "sensitivity" | "summary" | "sourceEvidenceIds" | "type">,
+): boolean {
+  return typeof candidate.summary === "string"
+    && candidate.confidence === "high"
+    && candidate.unresolved !== true
+    && candidate.type !== undefined
+    && candidate.sensitivity !== "secret"
+    && Array.isArray(candidate.sourceEvidenceIds)
+    && candidate.sourceEvidenceIds.length > 0
+    && scanMemoryPii(candidate.summary).length === 0;
+}
 
 export interface MemoryGovernanceOptions {
   journal: JournalStore;
@@ -95,122 +120,169 @@ export class MemoryGovernance {
     return this.withLock(async () => {
       await this.recoverUnlocked();
       await this.#journal.reload?.();
-      const proposed = pendingFromEvents(await readTypes(this.#journal, MEMORY_DECISION_TYPES)).find((item) => item.id === candidate.id);
-      if (proposed === undefined) throw new Error("This memory candidate is not pending or was already decided.");
-      candidate = proposed;
-      await this.assertEvidenceExists(candidate.sourceEvidenceIds, candidate.runId);
-      const evidenceQuotes = await this.evidenceSummaries(candidate.sourceEvidenceIds, candidate.runId);
-      const occurredAt = await this.latestEvidenceTimestamp(candidate.sourceEvidenceIds, candidate.runId);
-      const fingerprint = memoryFingerprint(candidate.summary);
-      const duplicate = (await this.#store.list({ status: "active" }))
-        .find((entry) => memoryFingerprint(entry.summary) === fingerprint);
-      if (duplicate !== undefined) {
-        throw new Error(`This candidate matches an existing memory (${duplicate.id}).`);
-      }
-      const redactedSummary = redactMemoryPii(candidate.summary);
-      const sourceLine = `Source: ${candidate.sourceEvidenceIds.map((id) => `evidence:${id}`).join(", ")}`;
-      let sensitivity = overrides.sensitivity ?? candidate.sensitivity ?? "private";
-      // Public recall would serve the raw candidate to workers; PII stays secret.
-      // 公开召回会把原始候选交给 Worker；含 PII 的记忆保持 secret。
-      if (redactedSummary.kinds.length > 0 && sensitivity !== "secret") {
-        sensitivity = "secret";
-      }
-      // Content carries the cited evidence quotes (the owner's words) followed
-      // by the provenance line, skipping quotes that only repeat the summary.
-      // Raw quotes are stored only when the memory is secret; non-secret content
-      // is redacted with the same PII rules so read_memory never leaks PII.
-      // 正文先放被引用证据的原话（即所有者的表述），再放来源行，跳过只是重复摘要的引文。
-      // 原始引文只在记忆为 secret 时写入正文；非 secret 正文用同一套 PII 规则脱敏，
-      // 保证 read_memory 不会泄露 PII。
-      const quoteLines = candidate.sourceEvidenceIds
-        .map((id) => evidenceQuotes.get(id))
-        .filter((summary): summary is string => typeof summary === "string" && summary.trim().length > 0)
-        .map((summary) => summary.trim())
-        .filter((summary, index, all) => summary !== redactedSummary.text.trim() && all.indexOf(summary) === index)
-        .map((summary) => (sensitivity === "secret" ? summary : redactMemoryPii(summary).text));
-      const bodyContent = [...quoteLines, sourceLine].join("\n");
-      const contentText = sensitivity === "secret" ? bodyContent : redactMemoryPii(bodyContent).text;
-      const type = overrides.type ?? candidate.type ?? "fact";
-      // Only facts and procedures fade on a fixed 90-day clock by default;
-      // preferences, decisions and commitments last until explicitly expired
-      // or archived for idleness. An explicit expiry always wins.
-      // 默认只有 fact 与 procedure 按固定 90 天淡出；偏好、决定与承诺一直保留到显式过期
-      // 或因闲置被归档。显式给出的 expiresAt 始终优先。
-      const defaultExpiresAt = type === "fact" || type === "procedure"
-        ? new Date(Date.now() + MEMORY_LIFETIME_DAYS * DAY_MS).toISOString()
-        : undefined;
-      const expiresAt = candidate.expiresAt ?? defaultExpiresAt;
-      const entry = this.#store.prepareCommit({
-        summary: redactedSummary.text,
-        content: contentText,
-        type,
-        confidence: candidate.confidence,
-        sensitivity,
-        sourceRunId: candidate.runId,
-        sourceEvidenceIds: candidate.sourceEvidenceIds,
-        // `createdAt` is when the owner made the statement (the cited evidence's
-        // timestamp), not when they clicked promote; `updatedAt` keeps commit time.
-        // `createdAt` 是所有者说出这句话的时间（被引用证据的时间戳），不是点击批准的时间；
-        // `updatedAt` 仍保留提交时间。
-        ...(occurredAt === undefined ? {} : { occurredAt }),
-        ...(expiresAt === undefined ? {} : { expiresAt }),
-        ...(candidate.validFrom === undefined ? {} : { validFrom: candidate.validFrom }),
-        recordedAt: new Date().toISOString(),
-        ...(candidate.unresolved === true ? { unresolved: true } : {}),
-      });
-      // An explicit supersession declared by the miner is executed only here,
-      // after owner approval, under the governance lock: archive the old entry
-      // (status archived, reason retired, version kept for undo) after writing
-      // the promoted entry so a crash between the two leaves both present —
-      // never both missing — and replay applies each journaled mutation.
-      // 提炼器声明的显式取代只在所有者批准后的这里、在治理锁内执行：写入新记忆之后
-      // 再归档旧条目（status archived、reason retired，保留版本供 undo）。两次写之间
-      // 崩溃只会留下"两条都在"，绝不会"两条都不见"，重放会按 Journal 补齐状态。
-      // Future announcements and undecided items never retire today's active entry
-      // up front; `settleTemporalTransitions` retires the target once `validFrom` arrives.
-      // 未来预告与未决项绝不会提前退休今天的活跃条目；等 `validFrom` 到达后由 `settleTemporalTransitions` 取代目标。
-      let supersededEntry: MemoryEntry | undefined;
-      const nowIso = new Date().toISOString();
-      const canSupersedeNow = candidate.unresolved !== true
-        && (candidate.validFrom === undefined || dayOf(candidate.validFrom) <= dayOf(nowIso));
-      if (candidate.supersedesMemoryId !== undefined && candidate.supersedesMemoryId.length > 0 && canSupersedeNow) {
-        const old = await this.#store.get(candidate.supersedesMemoryId);
-        if (old !== undefined && old.status === "active" && old.id !== entry.id) {
-          supersededEntry = await this.#store.prepareUpdate(old.id, { status: "archived", supersededBy: entry.id });
+      return this.#promoteUnlocked(candidate, overrides);
+    });
+  }
+
+  /**
+   * Promotes high-confidence, settled, typed, non-secret and PII-free pending
+   * candidates. Others remain for owner review. Called by maintenance and by
+   * the inline run path after mining, so useful memories do not sit waiting.
+   * 自动提升高置信、已决定、有类型、非机密且无 PII 的待确认候选；其余留给所有者审核。
+   * 维护循环与内联运行在提炼之后调用，使有用记忆不再一直等待。
+   */
+  async autoPromoteUsefulCandidates(): Promise<AutoPromotionResult> {
+    return this.withLock(async () => {
+      await this.recoverUnlocked();
+      await this.#journal.reload?.();
+      const pending = pendingFromEvents(await readTypes(this.#journal, MEMORY_DECISION_TYPES));
+      const promoted: MemoryEntry[] = [];
+      const rejected: string[] = [];
+      for (const candidate of pending) {
+        if (!isAutoPromotableCandidate(candidate)) continue;
+        try {
+          promoted.push(await this.#promoteUnlocked(candidate, {}, { decidedBy: "auto", reason: "high_confidence" }));
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (/matches an existing memory/.test(message)) {
+            await this.#journal.append({
+              type: "memory.candidate.rejected",
+              payload: {
+                candidateId: candidate.id,
+                reason: "duplicate_existing_memory",
+                decidedBy: "auto",
+                decidedAt: new Date().toISOString(),
+              },
+            });
+            rejected.push(candidate.id);
+          }
         }
       }
-      await this.applyRecorded(entry, {
-        type: "memory.candidate.promoted",
-        runId: candidate.runId,
-        payload: {
-          candidateId: candidate.id,
-          memoryId: entry.id,
-          summary: entry.summary,
-          type: entry.type,
-          sensitivity: entry.sensitivity,
-          ...(candidate.supersedesMemoryId === undefined || candidate.supersedesMemoryId.length === 0
-            ? {}
-            : { supersedesMemoryId: supersededEntry?.id ?? candidate.supersedesMemoryId }),
-          fingerprint,
-          ...(redactedSummary.kinds.length === 0 ? {} : { piiRedacted: redactedSummary.kinds }),
-          decidedAt: new Date().toISOString(),
-        },
-      });
-      if (supersededEntry !== undefined) {
-        await this.applyRecorded(supersededEntry, {
-          type: "memory.archived",
-          payload: {
-            memoryId: supersededEntry.id,
-            reason: "retired",
-            supersededBy: entry.id,
-            archivedAt: new Date().toISOString(),
-          },
-        }, { recordVersionAs: "memory.archived:retired" });
-      }
-      await this.resolveSettledUnresolvedUnlocked(entry, supersededEntry?.id ?? candidate.supersedesMemoryId);
-      await this.settleTemporalTransitionsUnlocked(new Date().toISOString(), { skipExpiry: true });
-      return this.#store.get(entry.id).then((settled) => settled ?? entry);
+      return { promoted, rejected };
     });
+  }
+
+  async #promoteUnlocked(
+    candidate: MemoryCandidate,
+    overrides: { type?: MemoryType; sensitivity?: MemoryCandidate["sensitivity"] } = {},
+    decision?: { decidedBy: "auto"; reason: string },
+  ): Promise<MemoryEntry> {
+    const proposed = pendingFromEvents(await readTypes(this.#journal, MEMORY_DECISION_TYPES)).find((item) => item.id === candidate.id);
+    if (proposed === undefined) throw new Error("This memory candidate is not pending or was already decided.");
+    candidate = proposed;
+    await this.assertEvidenceExists(candidate.sourceEvidenceIds, candidate.runId);
+    const evidenceQuotes = await this.evidenceSummaries(candidate.sourceEvidenceIds, candidate.runId);
+    const occurredAt = await this.latestEvidenceTimestamp(candidate.sourceEvidenceIds, candidate.runId);
+    const fingerprint = memoryFingerprint(candidate.summary);
+    const duplicate = (await this.#store.list({ status: "active" }))
+      .find((entry) => memoryFingerprint(entry.summary) === fingerprint);
+    if (duplicate !== undefined) {
+      throw new Error(`This candidate matches an existing memory (${duplicate.id}).`);
+    }
+    const redactedSummary = redactMemoryPii(candidate.summary);
+    const sourceLine = `Source: ${candidate.sourceEvidenceIds.map((id) => `evidence:${id}`).join(", ")}`;
+    let sensitivity = overrides.sensitivity ?? candidate.sensitivity ?? "private";
+    // Public recall would serve the raw candidate to workers; PII stays secret.
+    // 公开召回会把原始候选交给 Worker；含 PII 的记忆保持 secret。
+    if (redactedSummary.kinds.length > 0 && sensitivity !== "secret") {
+      sensitivity = "secret";
+    }
+    // Content carries the cited evidence quotes (the owner's words) followed
+    // by the provenance line, skipping quotes that only repeat the summary.
+    // Raw quotes are stored only when the memory is secret; non-secret content
+    // is redacted with the same PII rules so read_memory never leaks PII.
+    // 正文先放被引用证据的原话（即所有者的表述），再放来源行，跳过只是重复摘要的引文。
+    // 原始引文只在记忆为 secret 时写入正文；非 secret 正文用同一套 PII 规则脱敏，
+    // 保证 read_memory 不会泄露 PII。
+    const quoteLines = candidate.sourceEvidenceIds
+      .map((id) => evidenceQuotes.get(id))
+      .filter((summary): summary is string => typeof summary === "string" && summary.trim().length > 0)
+      .map((summary) => summary.trim())
+      .filter((summary, index, all) => summary !== redactedSummary.text.trim() && all.indexOf(summary) === index)
+      .map((summary) => (sensitivity === "secret" ? summary : redactMemoryPii(summary).text));
+    const bodyContent = [...quoteLines, sourceLine].join("\n");
+    const contentText = sensitivity === "secret" ? bodyContent : redactMemoryPii(bodyContent).text;
+    const type = overrides.type ?? candidate.type ?? "fact";
+    // Only facts and procedures fade on a fixed 90-day clock by default;
+    // preferences, decisions and commitments last until explicitly expired
+    // or archived for idleness. An explicit expiry always wins.
+    // 默认只有 fact 与 procedure 按固定 90 天淡出；偏好、决定与承诺一直保留到显式过期
+    // 或因闲置被归档。显式给出的 expiresAt 始终优先。
+    const defaultExpiresAt = type === "fact" || type === "procedure"
+      ? new Date(Date.now() + MEMORY_LIFETIME_DAYS * DAY_MS).toISOString()
+      : undefined;
+    const expiresAt = candidate.expiresAt ?? defaultExpiresAt;
+    const entry = this.#store.prepareCommit({
+      summary: redactedSummary.text,
+      content: contentText,
+      type,
+      confidence: candidate.confidence,
+      sensitivity,
+      sourceRunId: candidate.runId,
+      sourceEvidenceIds: candidate.sourceEvidenceIds,
+      // `createdAt` is when the owner made the statement (the cited evidence's
+      // timestamp), not when they clicked promote; `updatedAt` keeps commit time.
+      // `createdAt` 是所有者说出这句话的时间（被引用证据的时间戳），不是点击批准的时间；
+      // `updatedAt` 仍保留提交时间。
+      ...(occurredAt === undefined ? {} : { occurredAt }),
+      ...(expiresAt === undefined ? {} : { expiresAt }),
+      ...(candidate.validFrom === undefined ? {} : { validFrom: candidate.validFrom }),
+      recordedAt: new Date().toISOString(),
+      ...(candidate.unresolved === true ? { unresolved: true } : {}),
+    });
+    // An explicit supersession declared by the miner is executed only here,
+    // after promotion (owner or auto-confirm), under the governance lock: archive the old entry
+    // (status archived, reason retired, version kept for undo) after writing
+    // the promoted entry so a crash between the two leaves both present —
+    // never both missing — and replay applies each journaled mutation.
+    // 提炼器声明的显式取代只在提升后的这里（所有者批准或自动确认）、在治理锁内执行：写入新记忆之后
+    // 再归档旧条目（status archived、reason retired，保留版本供 undo）。两次写之间
+    // 崩溃只会留下"两条都在"，绝不会"两条都不见"，重放会按 Journal 补齐状态。
+    // Future announcements and undecided items never retire today's active entry
+    // up front; `settleTemporalTransitions` retires the target once `validFrom` arrives.
+    // 未来预告与未决项绝不会提前退休今天的活跃条目；等 `validFrom` 到达后由 `settleTemporalTransitions` 取代目标。
+    let supersededEntry: MemoryEntry | undefined;
+    const nowIso = new Date().toISOString();
+    const canSupersedeNow = candidate.unresolved !== true
+      && (candidate.validFrom === undefined || dayOf(candidate.validFrom) <= dayOf(nowIso));
+    if (candidate.supersedesMemoryId !== undefined && candidate.supersedesMemoryId.length > 0 && canSupersedeNow) {
+      const old = await this.#store.get(candidate.supersedesMemoryId);
+      if (old !== undefined && old.status === "active" && old.id !== entry.id) {
+        supersededEntry = await this.#store.prepareUpdate(old.id, { status: "archived", supersededBy: entry.id });
+      }
+    }
+    await this.applyRecorded(entry, {
+      type: "memory.candidate.promoted",
+      runId: candidate.runId,
+      payload: {
+        candidateId: candidate.id,
+        memoryId: entry.id,
+        summary: entry.summary,
+        type: entry.type,
+        sensitivity: entry.sensitivity,
+        ...(candidate.supersedesMemoryId === undefined || candidate.supersedesMemoryId.length === 0
+          ? {}
+          : { supersedesMemoryId: supersededEntry?.id ?? candidate.supersedesMemoryId }),
+        fingerprint,
+        ...(redactedSummary.kinds.length === 0 ? {} : { piiRedacted: redactedSummary.kinds }),
+        ...(decision === undefined ? {} : { decidedBy: decision.decidedBy, reason: decision.reason }),
+        decidedAt: new Date().toISOString(),
+      },
+    });
+    if (supersededEntry !== undefined) {
+      await this.applyRecorded(supersededEntry, {
+        type: "memory.archived",
+        payload: {
+          memoryId: supersededEntry.id,
+          reason: "retired",
+          supersededBy: entry.id,
+          archivedAt: new Date().toISOString(),
+        },
+      }, { recordVersionAs: "memory.archived:retired" });
+    }
+    await this.resolveSettledUnresolvedUnlocked(entry, supersededEntry?.id ?? candidate.supersedesMemoryId);
+    await this.settleTemporalTransitionsUnlocked(new Date().toISOString(), { skipExpiry: true });
+    return this.#store.get(entry.id).then((settled) => settled ?? entry);
   }
 
   /**

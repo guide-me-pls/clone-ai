@@ -11,6 +11,54 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-28 —— 高置信且真正有用的记忆无需点击即可提交
+
+- **主张。** 新提炼的记忆候选中，高置信、已决定、有类型、非机密、无 PII 且引用真实证据的候选会经 Journal 化的 `MemoryGovernance` 路径自动提升，并记录 `decidedBy: "auto"` 与 `reason: "high_confidence"`（完全重复的候选以 `duplicate_existing_memory` 自动拒绝）；低/中置信、未决、secret、含 PII、无类型与非法候选仍留在审核列表。维护循环与内联 Run 提炼都会运行自动提升，因此有用记忆不再等待 API 点击，也不依赖观察来源。
+- **证据。** 新增 `test/memory-auto-confirm.test.ts` 并更新 `test/authority.test.ts`：改动前 **17/21 通过、4 失败**（缺少导出；旧默认权限期望），改动后 **22/22 通过**；记忆套件 **47/47 通过**；伴生集成（非沙箱回环）**60/60 通过**，启动测试确认高置信候选无需 API 点击即成为活跃记忆；`npm run gate` PASS（34 个策略用例，一致率 100%）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--自动确认高置信已决定非机密的记忆候选) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--自动确认高置信且真正有用的记忆候选)
+
+## 2026-12-28 —— 权限默认 Auto，高危确认后继续，设置控件统一清理
+
+- **主张。** files、shell 与 network 默认 Auto（`act_auto`）：带 Scope 的本地工作与工作区限定的无 Scope 可逆写入无需所有者预设策略即可运行；外部/不可逆操作停在 `approval_required`，所有者批准该步骤后继续；受保护位置与 `.git`/`.rsi` 写入仍拒绝。`完全允许` 保留为显式可选项。设置页不再显示权限判定历史与观察来源区，所有非输入区药丸的 `<select>` 在亮/暗/跟随系统主题下统一使用自定义箭头外观。
+- **证据。** 权限/记忆聚焦 `test/memory-auto-confirm.test.ts test/authority.test.ts` **22/22 通过**（此前 **17/21**）；权限/工作流/验证套件 **116/116 通过**；UI/设置套件 **103/103 通过**；`npm run gate` **34 个策略用例，一致率 100%，PASS**（基线已更新）；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-settings-cleanup` → **39/39 检查、39 张截图、25.3 秒、0 console error**，`settings-secondary-layout` 验证自定义选择框外观/留白/箭头与观察来源移除；`failure-reason.test.ts` **6/6 通过**；`npm run lint:tests` **356 文件 clean**；全量 `npm test` **2586/2589 通过**（3 个既有无关失败：`test/product-deliverables.test.ts` 英文注释、`test/voice-input.test.ts` 两个 Swift 断言）；`npm run typecheck` 仍有既有无关错误 `src/workers/google-genai-client.ts(236,34)`。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--权限默认改回-auto高危确认后继续设置选择框统一美化) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--权限默认回到-auto工作区本地写入与高危确认设置选择框统一美化)
+
+## 2026-12-28 —— 拆掉所有工作上限；只留上下文自动压缩与单工具重复守卫
+
+- **主张。** Main Agent 回合没有默认轮次、工具调用或墙钟上限；无人值守自治不再有任何预算（无 token、美元费用或动作次数上限，无预警、无自动熔断/自动关闭、不拦截 Worker 模型调用），隐藏面板不再显示预算进度条与输入框；Worker 不再在读满 24 次写入前读取后拒绝读取。唯一保留的自动停止只有 token 感知的上下文自动压缩与单工具重复守卫：同一个工具调用（工具名 + 规范化参数；失败按 工具名 + 失败文本）重复第 3 次提醒第 5 次停止，压缩时归零，结果文本与截图哈希不参与身份。
+- **证据。** 新契约测试在 HEAD 快照上失败、改后通过：`node --experimental-strip-types --test test/autonomy-no-budget.test.ts test/agent-loop.test.ts test/main-agent-budgets-and-approval.test.ts test/regression/pre-first-write-read-budget.test.ts` → 改前 **72/77**（5 失败），改后 **77/77**；回环自治/UI 批 **17/17**；`node --experimental-strip-types benchmark/incident-replay/run.ts` → **6/6，0 次 guard breach**（旧快照配新清单 4/6）；`npm run typecheck` 退出码 0；`npm run lint:tests` 356 文件 clean；`npm run gate` PASS 且 baseline 未变；全量 `npm test` **2585/2589**（4 个无关并行失败）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--拆掉所有上限只留上下文自动压缩与单工具重复守卫) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--拆掉全部剩余上限只留自动压缩与单工具重复守卫)
+
+## 2026-12-28 —— 工作台改为结果优先：成果在前、文本文件可读、不再有 diff 界面
+
+- **主张。** 工作台抽屉只保留 `文件`、`轨迹`、`命令` 三个页签；所有 diff 面板、`本次运行的改动` 卡片、撤销/重做/驳回控件与原始提示词回显都已移除。运行详情首先显示 `最终效果`：每条记录到的成果是一行链接，包含文件名、路径、复制链接 与直接动作（视频 → 播放视频、HTML 网页 → 本地预览、图片 → 查看图片、文档/数据 → 查看文本、代码 → 本地打开），并提供 `打开本地工作区` 便于本地调试；原始轨迹步骤收进默认折叠的 `执行过程`，只保留计划/证据/执行等事件并把详情截为 160 字符。文件查看器显示文件名 + 相对路径 + 复制路径并让长代码行换行；`/api/mentions/snapshot` 可以打开 `.gitignore`、`Dockerfile` 与无扩展名脚本等普通小型文本文件，同时仍拒绝二进制数据。
+- **证据。** `node --experimental-strip-types --test --test-name-pattern='mention snapshots' test/companion-control-plane.test.ts` → **1/1 通过**；`node --experimental-strip-types --test test/ui-interaction-contract.test.ts test/regression/ui-workbench-outcome.test.ts test/regression/ui-context-popover.test.ts` → **30/30 通过**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-workbench` → **39/39 检查、39 张截图、24.7 秒、0 console error**（`workbench`：`.gitignore` 以文本打开，`deploy-long.sh` 以 `white-space: pre-wrap`、`overflow-wrap: anywhere`、`scrollWidth <= clientWidth` 换行且路径换行，`product-demo.mp4` / `weekly.html` / `MentionPicker.ts` 三条成果行，折叠过程 4 步，无 diff/提示词回显；截图 `/private/tmp/clone-browser-workbench/desktop-workbench-file.png`、`desktop-workbench-trace-outcome.png`）；`npm run typecheck`、`npm run lint:tests`（356 文件）与 `npm run gate` 通过。全量 `npm test` 2583/2589，6 个失败为既有无关问题。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--工作台改为结果优先去掉-diff-面板修好文件查看器用链接与本地预览代替补丁) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--工作台改为结果优先去掉-diff-面板修复文件查看器并折叠执行过程)
+
+## 2026-12-28 —— Computer Use 只在隔离工作区获得准入
+
+- **主张。** Agent 的 computer-use 会话不再能与用户的真实桌面交互。缺少 `"isolation": "isolated"` 的 `computer-use` MCP 条目会带配置错误被禁用，主 Agent 与 Worker 都看不到它；安装器只生成一次性无头 Chrome 工作区（临时 profile、允许来源、像素工具、禁用剪贴板快捷键）或通过 SSH 连接远程 macOS guest 并在其中带 `--isolated-guest` 启动 Swift 助手。直接启动缺少该参数的 Swift 助手会报错退出。
+- **证据。** 聚焦套件 `node --experimental-strip-types --test test/computer-use.test.ts test/isolated-browser-computer-use.test.ts test/mcp.test.ts test/computer-use-hud.test.ts test/desktop-hud-stop.test.ts test/main-agent-computer-use.test.ts test/main-agent-prompt-briefing.test.ts test/desktop-shell.test.ts test/ui-locale.test.ts` → **52/52 通过**（真实无头 Chrome 回环夹具、stdio MCP 握手、独立 profile/进程、点击/输入/滚动/导航/批量动作、来源与剪贴板拒绝、profile 清理、安装复制与加载回环、旧配置拒绝、Swift 参数守卫与自检）。`npm run lint:tests` → 356 个文件 clean，`npm run gate` → PASS（baseline 未变），全量 `npm test` 2584/2589，5 个既有无关失败（authority、双语注释、两个既有未引用模块、voice-input）；`npm run typecheck` 在 computer-use 相关片段无错误，仅剩并发的无关订阅/Google GenAI 错误。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--computer-use-只在隔离工作区运行) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--computer-use-只在隔离工作区运行)
+
+## 2026-12-28 —— 官方订阅账号通过原生协议适配器运行
+
+- **主张。** 官方 OAuth 登录（Codex/ChatGPT、Claude、Gemini、Kimi）现在可导入为订阅 Profile，保存提供方 id（`oauth`）而不是复制 token；Main Agent 与 Worker 会说各提供方的协议（ChatGPT Responses、带 `oauth-2025-04-20` 的 Anthropic Messages、Gemini Cloud Code Assist、Kimi 的 OpenAI 兼容 OAuth 端点），调用时读取官方 CLI 凭据，过期时刷新并把轮换后的 token 写回，401 后重试一次。订阅导入在提供方有模型列表时自动发现，否则退回小默认列表；检测到官方 OAuth 凭据时「订阅登录」列提供「导入订阅账号」。
+- **证据。** `node --experimental-strip-types --test test/oauth-credentials.test.ts test/subscription-clients.test.ts test/model-accounts.test.ts test/model-providers.test.ts test/regression/ui-voice-and-shell.test.ts` → **42/42 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` 358 文件 clean；`npm run gate` PASS；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-check-models8` → **39/39 检查、0 console error**（`models-page` 把 Gemini OAuth 夹具导入为订阅 Profile：`oauth: "gemini"`、`baseUrl: https://cloudcode-pa.googleapis.com`、模型 `gemini-2.5-pro`、不复制密钥，随后把 Claude 本机 API 配置导入为当前模型；截图 `/private/tmp/clone-browser-check-models8/settings-models-page.png`）。无 Provider 调用（仅 fake fetch 夹具）。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--官方订阅账号通过原生协议适配器运行responsesanthropic-messagesgoogle-genaikimi-oauth) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--官方订阅账号通过原生协议适配器运行responsesanthropic-messagesgoogle-genaikimi-oauth)
+
+## 2026-12-28 —— 订阅登录跳转官方登录页，本机 API 配置移入 API 导入
+
+- **主张。** 每个平台行的「订阅登录」列现在提供「打开官方登录」按钮，打开该平台官方登录页（ChatGPT、Claude、Gemini、Kimi、智谱）并提供可复制的官方 CLI 登录命令；只有存在官方 OAuth 凭据库时才显示“已登录官方账号”。API Key 与自定义端点配置（例如指向 Magpie 的 Codex `config.toml` 与 Claude `settings.json`）不再被标为订阅登录，而是出现在「API 导入」列，显示“本机配置：…”并提供「导入本机配置」把它导入为 OpenAI 兼容 Profile。
+- **证据。** `node --experimental-strip-types --test test/model-accounts.test.ts` → **15/15 通过**（含各平台官方 OAuth 凭据库与官方登录 URL 的新测试）；聚焦套件 `test/model-accounts.test.ts test/model-providers.test.ts test/regression/ui-voice-and-shell.test.ts test/ui-locale.test.ts` → **33/33 通过**；`npm run typecheck` 退出 0；`npm run lint:tests` 354 文件 clean；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-check-models5` → **39/39 检查、37 张截图、0 console error**（`models-page`：五个官方登录按钮打开 `chatgpt.com/auth/login` 与 `claude.ai/login`，Codex/Claude 的 API 配置显示未登录官方账号且 API 列显示“本机配置：magpie”，Gemini OAuth 夹具显示已登录官方账号，Claude 本机 API 配置导入后成为当前模型；截图 `/private/tmp/clone-browser-check-models5/settings-models-page.png`）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--订阅登录跳转官方登录页本机-api代理配置归入-api-导入不再算订阅登录) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--订阅登录跳转官方登录页本机-api-配置移入-api-导入)
+
+## 2026-12-28 —— 顶层页面侧栏保持可点击，新请求增加强调色
+
+- **主张。** 工作台、定时与设置现在是占据工作区的顶层页面：浮层只把被覆盖的工作区、开发者工作台栏与对话“跳到对话”链接设为 inert，侧栏的新请求、定时、工作台与最近会话行在所有页面都可点击。点击侧栏目标会先关闭当前页面再导航，Tab 在侧栏、拖柄与当前页面间循环且不会进入 inert 工作区。`#new-session` 在亮暗主题下都有基于 token 的强调色背景、描边、文字与图标。
+- **证据。** `test/regression/ui-persistent-sidebar.test.ts` **0/4 → 5/5**；12 文件 UI/基准套件 **137/137 通过**；真实 Chrome `npm run browser:e2e -- --out /private/tmp/clone-browser-check-sidebar` → **39/39 检查、37 张截图、24.4s、0 console error**（`persistent-sidebar`、`settings-sidebar-access`、`overlay-layers`；亮色 `rgb(227,237,248)` 对比度 6.30:1、暗色 `rgb(44,58,77)` 5.16:1；`/private/tmp/clone-browser-check-sidebar/persistent-sidebar-workbench.png`）。更新后的 desktop-ui 案例 `workbench-modal-focus-trap` 在真实 Chrome 通过（workspaceInertWhileOpen=true、sidebarInteractiveWhileOpen=true、Tab 24/24 移动、Shift+Tab 16/16 移动、0 次焦点逃逸）。`npm run typecheck`、`npm run lint:tests`（353 文件）与 `npm run gate` 通过；全量 `npm test` 2574/2577（3 个既有无关失败）。无 Provider 调用。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-28--顶层页面保留侧栏可点击新请求增加强调色) · [执行链路](../engineering/optimizations.zh-CN.md#2026-12-28--顶层页面常驻可点击侧栏新请求增加强调色)
+
 ## 2026-12-28 —— Main Agent 回合与 Worker 工单不再有时间上限，轮次上限实际等于不设限
 
 - **主张。** Main Agent 默认回合不设墙钟时长上限（`DEFAULT_MAIN_AGENT_MAX_DURATION_MS = Number.POSITIVE_INFINITY`），轮次与工具调用各设 `1_000_000` 的巨大后备上限（显式有限覆盖仍生效）；越过旧 15 分钟或旧 64 轮 / 256 次工具调用的回合会继续并完成。Worker WorkOrder 不再带默认两小时上限：未显式设置 `CLONE_AI_WORK_ORDER_MAX_DURATION_MS` 时 `workOrderMaxDurationMs()` 返回 `undefined`，预算契约里 `maxDurationMs` 可选，规划器不写入它，Native Worker 只在配置/工单/环境给出限制时才武装中止计时器。空闲休眠辅助进程 `caffeinate` 用 `-w <pid>` 跟随 Daemon，而不是一小时过期。
@@ -22,6 +70,7 @@
 - **主张。** 桌面外壳在亮暗两套主题下都改用 Claude Code desktop 的中性视觉语言（白色画布、`#fafafa` 侧栏、`#191919` 墨色、发丝边框、安静的单行证据/轨迹折叠项、760px 阅读列）。工作台文件面板按 root 分组并本地化标题（例如 `常用文件夹 · 已学习 12 次`，不再每一行重复原始 `learned folder, 12 request(s)`），带文件类型图标与文件名/目录层级。输入区的紧凑圆环触发 `Context` 弹层，数据来自 `/api/context/ledger`（已用百分比、`已用 / 窗口` tokens、分段条、含独立 MCP 工具行的分类明细、自由空间、自动压缩阈值与余量、最后更新时间），其中「压缩会话」按钮通过 `POST /api/context/compact` 执行真实且持久化的手动压缩；Escape 与点击外部都会关闭弹层并恢复焦点。
 - **证据。** `npm run browser:e2e -- --out /private/tmp/clone-browser-pass5` → **38/38 检查、36 张截图、22.3s、0 console error**（`context-popover`：圆环 `上下文 13%`、352px 弹层、8 行/8 段、`132.4K / 1M`、`85% · 850K`、`距离自动压缩 717.6K`、一次 POST `/api/context/compact` 并显示提示、Escape 恢复焦点；`workbench`：4 个文件在 1 个本地化分组中并打开查看器）。聚焦测试 **129/129 通过**，包括新增 `test/regression/ui-context-popover.test.ts`、`test/manual-compaction.test.ts` 与 MCP 记账测试；`npm run typecheck` 退出码 0。无 Provider 调用。
 - **记录。** [取舍](../architecture/trade-offs.zh-CN.md) · [执行链路](../engineering/optimizations.zh-CN.md)
+- **QA 复核修复。** 独立只读测试子 Agent 复现了超过 24 回合时手动压缩可能只增加摘要而不缩小下一回合请求的问题；现在压缩窗口限定为 `MAIN_AGENT_HISTORY_TURNS`，摘要 + 尾部未变小时继续丢弃尾部，无收益则拒绝保存检查点，并新增 60 回合回归测试。弹层标题/关闭按钮与工作台文件状态已本地化，暗色截图不再受过渡影响；`npm run browser:e2e -- --out /private/tmp/clone-browser-pass6` → **39/39 检查、37 张截图、25.7s、0 console error**；聚焦测试 **131/131 通过**；`npm run typecheck` 退出码 0。
 
 ## 2026-12-28 —— 主 Agent 回合与无人值守自治去掉 token 上限，保留费用与次数上限
 
