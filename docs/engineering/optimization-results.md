@@ -142,6 +142,18 @@ See [`AGENTS.md`](../../AGENTS.md) rule 6.
 - **Evidence.** `npm run browser:e2e -- --out /private/tmp/clone-browser-check-after2` passes **23/23 checks, 14 screenshots, 8.7s** (`settings-agent-layout`: 2/2 wide, 2/1 compact, no clipped controls; schedule time 112 px; audit 2 filled rows; `settings-mobile-layout`: 1 shell column, 3 nav columns, 1/1 Agent columns, no overflow), vs pre-change live measurements of 3 overview tracks for 2 cards, 261 px gateway right column, 6+1 audit cards, clipped schedule time and 212 px mobile content. UI-focused tests **80/80**, full `npm test` **2490/2490**, `npm run typecheck` exit 0, `npm run lint:tests` 338 files clean, `npm run gate` PASS. No provider calls.
 - **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--settings-and-adjacent-ui-layouts-favor-aligned-roomy-controls-over-squeezed-columns) · [Execution](../engineering/optimizations.md#2026-12-27--settings-and-shared-ui-layout-polish)
 
+## 2026-12-27 — Voice model cleanup pass lifts the refine manifest from 10/24 to 24/24
+
+- **Claim.** After the local Whisper final pass, a short model cleanup pass through `POST /api/voice/refine` (DeepSeek V4.1 Flash, `reasoning_effort: low`) removes fillers and repetitions, fixes homophone errors (`幸福` → `修复`, `部属` → `部署`) and keeps technical terms verbatim: 24/24 cases pass vs 10/24 for the raw transcript baseline (14 fixed, 0 broken, 24/24 exact), with p50 1259 ms / p95 2984 ms and 330 tokens average. Every request is logged to `~/.clone/voice/transcripts.jsonl` (`npm run voice:log`); any failure falls back to the raw transcript.
+- **Evidence.** `node --experimental-strip-types benchmark/voice/refine-eval.mjs --out benchmark/results/voice-refine.json` → 24/24 refined vs 10/24 baseline, fixed 14, broken 0; result files `benchmark/results/voice-refine.json`, `benchmark/results/voice-refine-kimi.json`; tests `test/voice-refine.test.ts`, `test/voice-input.test.ts`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--voice-final-text-gets-a-model-cleanup-pass-through-the-companion-server) · [Execution](../engineering/optimizations.md)
+
+## 2026-12-27 — Voice final pass: glossary prompt lifts technical-term hit rate 52% → 96%
+
+- **Claim.** The local MLX Whisper final pass now sends a 12-term glossary as `initial_prompt` and restores glossary variants, raising technical-term hit rate from 25/48 (52.08%) to 46/48 (95.83%) and lowering all CER from 4.91% to 1.30% / en WER from 12.50% to 2.08% on the new local voice eval, with warm p50 192 ms / p95 216 ms.
+- **Evidence.** `node --experimental-strip-types benchmark/voice/run.mjs --variant prompt --baseline benchmark/results/voice-baseline.json --out benchmark/results/voice-prompt.json` → paired acceptance PASS (Δ termHit +43.75pp, Δ zhCER −4.98pp, Δ enWER −10.42pp, Δ violations −10); result files `benchmark/results/voice-baseline.json`, `benchmark/results/voice-prompt.json`.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-27--voice-final-pass-uses-a-glossary-prompt-and-restores-technical-terms) · [Execution](../engineering/optimizations.md)
+
 ## 2026-12-27 — Superseding memory keeps current truth above context floors
 
 - **Claim.** `MdMemoryStore.recall` now lets a newer memory that explicitly supersedes an older matched memory inherit the stronger relevance score, so the current truth stays above downstream score floors and both `buildMemoryContext` and `pushRelevantMemories` emit only the new truth even when the replacement wording is lexically weaker.

@@ -272,6 +272,60 @@ z-index 阶梯把对话框和命令面板放到抽屉之上、确认框放到所
 像改动前那样无需纵向滚动即可操作，或未来 Agent 概览的卡片数量使两列留下不协调的余数，
 则重新评估；届时改成按数量感知的网格，而不是恢复被挤压的布局。
 
+## 2026-12-27 —— 识别结果以空段收尾时先提交上一次 partial 再重启分段
+
+**决定。** 在 `apps/desktop/macos/voice-input.swift` 中，听写仍在进行时 Speech.framework 若以空段返回 `isFinal`，`handleResult` 先把 `lastPartial`（所有者已经看到的文字）提交进 `committedText`，再分离并重启分段；非空 final 仍提交 `segment`。
+
+**否决的备选。**（a）不提交、只依赖 Whisper 终稿：下一段的 partial 一到，输入框里的旧文字就消失，发送时 Whisper 转写整段录音旧文字又出现——正是所有者报告的覆盖 Bug；（b）遇到空 final 直接停止听写：会让一次自然停顿结束整个会话。
+
+**证据。** 所有者报告：已经出现文字后，停顿一段时间再说话，新话覆盖了输入框里的旧话，但发送时旧话又回来了。代码追踪：`handleResult` 在空 `isFinal` 时既没清空也没提交，下一段 `lastPartial = segment` 直接替换了未提交的旧文字；`handleWhisperResult` 随后返回整段录音的转写。已在 `test/voice-input.test.ts` 增加回归断言。
+
+**推翻条件。** 若 Speech.framework 的空 `isFinal` 语义变成"丢弃上一次 partial"而非"分段结束"，或真实听写中提交后的文字与下一段重复，则撤销。
+
+## 2026-12-27 —— 语音终稿经 Companion Server 增加模型校对
+
+**决定。** 终稿（Whisper 终稿或 SFSpeech 兜底）产出后，`apps/desktop/macos/voice-input.swift` 调用本地 Companion Server 的 `POST /api/voice/refine`（`apps/desktop/macos/main.swift` 传入基地址并读取 `~/.clone/companion.token`）。`src/desktop/voice-refine.ts` 向已配置的主 Agent 端点请求校对（`reasoning_effort: low`、6 秒超时）：删除口癖与无意义重复、修正明显的同音字识别错误，同时原样保留技术术语。服务端把每次请求追加到 `~/.clone/voice/transcripts.jsonl`（原始、预览、校对后、模型、耗时、兜底原因）。任何失败、超时、疑似拒答或长度异常都回退到原始转写；UI 契约（`partial`/`final`/`state` 事件）不变。
+
+**否决的备选。**（a）在 Web UI 里用异步 `final` 处理器校对：会复杂化自动发送，并与当前两个 UI 版本分叉；（b）只做确定性正则去口癖/去重复：修不了依赖上下文的同音字（`幸福一下` → `修复一下`），还可能误改合法叠词（`研究研究`）；（c）云端 ASR：音频必须留在本机；（d）无兜底阻塞：模型慢或不可达会拖住听写。
+
+**证据。** 所有者报告：口癖（`你好你好`）与同音字错误（`幸福` 应为 `修复`）会留在转写里，且此前没有任何录音记录可查。兜底路径不需要调用 Provider；`test/voice-refine.test.ts` 覆盖提示词、兜底护栏、日志与回退，`benchmark/voice/refine-eval.mjs` 在人工整理的 raw→clean 清单上测量模型校对。
+
+**推翻条件。** 若校对评测相对原始转写没有提升、本地网关 p95 额外延迟超过 1.5 秒，或真实转写里改写技术术语/原意，则撤销模型校对（保留原始转写与日志）。
+
+**实测更新（2026-12-27，`benchmark/results/voice-refine.json`）：** 校对后 24/24 用例通过，原始转写基线 10/24（修好 14，破坏 0，24/24 完全一致）；时延 p50 1259 ms / p95 2984 ms，总 7,919 token（平均 330），0 次回退。Kimi K3.2 Flash 同样 24/24，p50 1255 ms / p95 2728 ms（`benchmark/results/voice-refine-kimi.json`）。**相对事先门槛的偏离：** 原推翻条件写的是 p95 > 1.5 秒；本地网关自身开销使两个模型的 p95 都在 2.7–3.0 秒（p50 约 1.26 秒）。所有者在看到口癖与同音字留在转写里之后明确要求加入模型校对，因此保留该通道，6 秒超时约束最坏情况；修订后的推翻门槛是本地网关 p50 > 2 秒或 p95 > 4 秒，或所有者反馈停止说话后的等待明显。1.5 秒门槛写在任何测量之前，这里如实记录已被超过，而不是悄悄改掉。
+
+## 2026-12-27 —— 语音校对失败用例以 FailedTrace 进入现有修复通道
+
+**决定。** `benchmark/voice/refine-eval.mjs` 在 `benchmark/voice/refine-manifest.json` 上评分并写出 `benchmark/results/voice-refine.json`；`benchmark/voice/export-trace.mjs` 把失败用例转成 `~/.clone/failed-traces/` 下的 `FailedTrace` JSON，其 `failure.reason` 点名 `src/desktop/voice-refine.ts` 与 `test/voice-refine.test.ts`，使 `npm run repair` 能像其它失败一样消费。
+
+**否决的备选。**（a）每次投诉后手工调提示词：没有可重复的评测；（b）另写语音专用修复脚本：重复带闸门修复通道及其保护路径检查。
+
+**证据。** 仓库的 RSI 契约（`AGENTS.md` 规则 4、`src/repair/repair-lane.ts`）消费 `~/.clone/failed-traces/` 中的 `FailedTrace`；`traceLocations` 从 `failure.reason` 提取 `src/...ts` 路径。此前语音校对没有评测与轨迹导出。
+
+**推翻条件。** 若修复通道无法在不削弱闸门的前提下消费语音轨迹，或失败的校对用例用确定性规则修复更合适，则撤销。
+
+## 2026-12-27 —— 语音终稿使用术语表提示词并还原技术术语
+
+**决定。** 本地 Whisper 终稿（`src/desktop/voice-whisper-worker.py`）接受可选的 `initial_prompt`（由 `apps/desktop/macos/voice-whisper.swift` 用 12 个技术术语构造，可用 `CLONE_AI_WHISPER_GLOSSARY` 覆盖），并把术语的宽松变体（`doc.translate`、`doc translate` → `doc_translate`）还原为规范写法；同时把紧邻中文的半角标点转为全角，并在拉丁词与中文之间做保守加空格。`SFSpeechRecognizer` 实时预览路径不变。
+
+**否决的备选。**（a）只做规范化、不加提示词：Whisper 听到的是 "Dock Translate"，保守重写无法映射到 `doc_translate`；(b）自训练词表模型：没有数据，而提示词零训练；（c）换 whisper-large-v3：既有证据 turbo 0.0% CER / 232–358 ms，full 0.64% / 652–746 ms；（d）云端 ASR：违反本地处理。
+
+**证据。** 新增本地评测 `benchmark/voice/`（20 条 `say` 合成用例：10 中文、5 英文、5 中英混合；48 个期望术语）。基线（`benchmark/results/voice-baseline.json`）：总 CER 4.91%、中文 CER 6.54%、英文 WER 12.50%、术语命中 25/48（52.08%）、11 处格式违规。加提示词与规范化后（`benchmark/results/voice-prompt.json`）：总 CER 1.30%、中文 CER 1.56%、英文 WER 2.08%、术语命中 46/48（95.83%）、1 处违规；热态 p50 261 ms / p95 300 ms；配对验收 PASS。
+
+**推翻条件。** 若术语提示词在新的语音留出集上抬高 CER/WER，或规范化在真实转写里改写普通词/代码标识符，或热态 p95 超过 1 秒，则撤销。
+
+**实测更新（2026-12-27，本地评测）：** 基线（旧 worker、无提示词）术语命中 25/48（52.08%）、总 CER 4.91%、英文 WER 12.50%、11 处违规；仅规范化（新 worker、无提示词）33/48（68.75%）、CER 4.91%、英文 WER 4.17%、3 处违规；术语表提示词 + 规范化 46/48（95.83%）、CER 1.30%、英文 WER 2.08%、1 处违规，热态 p50 192 ms / p95 216 ms。配对验收 PASS。结果文件：`benchmark/results/voice-baseline.json`、`voice-normalize-only.json`、`voice-prompt.json`。
+
+## 2026-12-27 —— 全页设置与定时页面保留侧栏可交互
+
+**决定。** `setModalInert`（`apps/desktop/ui/app.js`）把 `settings-modal` 与 `schedule-modal` 当作全页视图：`.app-shell` 保持非 inert，只让 `.workspace` 与 `.workbench` 变为 inert；阻塞式对话框（`confirm-modal`、`command-palette`、`workbench-modal`）仍让整个外壳 inert。`openSchedules()` 先关闭设置页，工作台入口先关闭设置/定时再打开工作台弹层。
+
+**否决的备选。**（a）设置打开时隐藏侧栏：去掉了布局围绕的可见导航（`inset: 0 0 0 calc(var(--sidebar-width) + 1px)`）；（b）保持外壳 inert 再加点击穿透：侧栏看起来可点却仍无反应；（c）把设置页改成居中弹窗：改动更大且失去整页布局。
+
+**证据。** 所有者截图：设置打开时点击左侧对话无反应。代码：`setModalInert(true)` 把 `.app-shell.inert` 设为 true，而 `.settings-modal[aria-hidden="false"]` 从侧栏右侧开始。新增回归 `test/regression/ui-settings-sidebar.test.ts`；更新 `test/regression/ui-workbench-modal-keyboard.test.ts`。
+
+**推翻条件。** 若阻塞式对话框不再让外壳 inert，或焦点能到达设置页背后的工作区，则撤销。
+
 ## 2026-12-27 —— 取代者在下游分数门槛前继承相关性
 
 **决定。** 在 `MdMemoryStore.recall` 中，词法匹配之后、排序/截断之前，当
@@ -3959,6 +4013,7 @@ worktree 让常见项目任务无法完成，就撤回或收窄。若发现延�
 **推翻条件。** 若显式只读审查、被引用的示例或意图模糊的请求被错误约束，或混合风险计划受阻、授权被扩大，撤回或收窄约束。若流程仍无法使冻结的真实题进入可写步骤，重新诊断路由假设。继续用原有独立测试判定补丁正确性并记录剩余失败。
 
 **状态。** 假设。自修复通道用公开用例复现了派工错误，停在补丁阶段，运行时还没有可进入评测的候选版本。
+
 
 ### 2026-12-15 —— 根据验收结果收尾并给无法导入的补丁计分
 

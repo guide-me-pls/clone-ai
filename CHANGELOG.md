@@ -6,6 +6,21 @@ clone-ai 的可见变化记在这里。日期为北京时间。
 
 ## Unreleased
 
+### 2026-12-27 — 语音输入：空段 final 不再覆盖旧文字；模型校对 + 录音记录 + 自我 RSI 回路 / Voice input: empty final keeps committed text; model cleanup, transcript log and self-RSI loop
+
+- **修复停顿后新话覆盖旧话**：`apps/desktop/macos/voice-input.swift` 的 `handleResult` 在系统以空段返回 `isFinal` 时先提交 `lastPartial` 再重启分段，输入框里的旧文字不再消失、发送时也不会“旧话又回来”。
+- **模型校对**：终稿经 `POST /api/voice/refine` 交给已配置的主 Agent 端点（`reasoning_effort: low`，6 秒超时）删口癖/重复、修同音字（`幸福` → `修复`），技术术语原样保留；任何失败回退原始转写。新增 `src/desktop/voice-refine.ts`、`apps/desktop/macos/main.swift` 的 `refineVoiceTranscript`、`test/voice-refine.test.ts`。
+- **录音记录**：每次听写（原始、实时预览、校对文本、模型、耗时、回退原因）追加到 `~/.clone/voice/transcripts.jsonl`；`npm run voice:log` 打印记录，`GET /api/voice/transcripts` 可查询。
+- **自我 RSI**：新增 `benchmark/voice/refine-manifest.json`（24 条）、`refine-eval.mjs`、`export-trace.mjs`；评测 24/24 vs 基线 10/24（修好 14、破坏 0，p50 1259 ms / p95 2984 ms），失败用例可导出为 FailedTrace 交给 `npm run repair`。
+- **English**: `handleResult` in `apps/desktop/macos/voice-input.swift` now commits `lastPartial` when Speech.framework returns an empty `isFinal`, so a pause followed by new speech no longer replaces the text already in the composer. Final transcripts are refined through `POST /api/voice/refine` (configured Main Agent endpoint, `reasoning_effort: low`, 6 s timeout, raw fallback); every request is logged to `~/.clone/voice/transcripts.jsonl` (`npm run voice:log`). New `benchmark/voice/refine-manifest.json` + `refine-eval.mjs` + `export-trace.mjs` measure the pass (24/24 vs 10/24 baseline, 14 fixed, 0 broken) and feed failed cases to `npm run repair`.
+
+### 2026-12-27 — 语音输入：术语表提示词 + 规范化 + 本地语音评测；设置页侧栏可点击 / Voice input: glossary prompt + normalization + local voice eval; settings sidebar stays clickable
+
+- **语音终稿术语准确率**：`src/desktop/voice-whisper-worker.py` 接受可选 `initial_prompt` / `glossary`，把术语宽松变体还原为规范写法（`doc.translate` → `doc_translate`），紧邻中文的半角标点转全角并保守加空格；`apps/desktop/macos/voice-whisper.swift` 发送由 12 个术语构造的 `initial_prompt`（`CLONE_AI_WHISPER_GLOSSARY` 可覆盖）。
+- **本地语音评测**：新增 `benchmark/voice/`（20 条 `say` 合成用例：10 中文 / 5 英文 / 5 混合；CER/WER、术语命中率、格式违规、热态时延）。基线术语命中 25/48（52.08%）、总 CER 4.91%、英文 WER 12.50%；加提示词与规范化后 46/48（95.83%）、总 CER 1.30%、英文 WER 2.08%，配对验收 PASS（`benchmark/results/voice-baseline.json`、`voice-prompt.json`）。
+- **设置页侧栏可点击**：`setModalInert` 区分阻塞对话框与全页设置/定时页面——全页时 `.app-shell` 保持可交互、只让 `.workspace` 与 `.workbench` inert；`openSchedules()` 与工作台入口先关闭设置页。新增 `test/regression/ui-settings-sidebar.test.ts`。
+- **English**: Voice final pass accepts an optional `initial_prompt`/`glossary`, restores glossary variants (`doc.translate` → `doc_translate`) and fixes CJK punctuation/spacing; the Swift transcriber sends a 12-term glossary prompt (`CLONE_AI_WHISPER_GLOSSARY` overrides). New `benchmark/voice/` eval (20 `say`-synthesized cases) lifts technical-term hit rate 25/48 (52.08%) → 46/48 (95.83%), all CER 4.91% → 1.30%, en WER 12.50% → 2.08%. `setModalInert` now keeps the sidebar interactive while the full-page settings/schedule modal is open (only `.workspace`/`.workbench` inert), and 定时/工作台 entries close settings first.
+
 - **编排器命名 / Orchestrator naming**：桌面 UI、审计回合页、系统提示词（Charter v32）与公开文档中的编排器统一命名为 **云舟（Cloudark）**；Clone AI 产品名、内部标识符、API 路径与模块名保持不变。The desktop UI, audit turns view, system prompt (Charter v32) and public docs now consistently name the orchestrator **Cloudark (云舟)**; the Clone AI product name, internal identifiers, API paths, and module names are unchanged.
 
 ### 2026-12-28 — 自动确认有用记忆，权限默认 Auto，设置页与选择框清理 / Auto-confirm useful memories, Auto permissions and cleaner settings
