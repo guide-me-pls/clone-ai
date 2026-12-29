@@ -15,6 +15,12 @@ citing.
 
 See [`AGENTS.md`](../../AGENTS.md) rule 6.
 
+## 2026-12-29 — Daily deterministic self-check is wired to GitHub Actions
+
+- **Claim.** The repository now has a scheduled `.github/workflows/selfcheck.yml`: it runs daily at 10:00 Asia/Shanghai (`0 2 * * *` UTC) and on `workflow_dispatch`, executes `npm run selfcheck -- --full` on a clean Ubuntu runner with Node 26 and Python 3.12, fails the job on a red round, and uploads the round report, redacted failed traces and SQLite journal with `if: always()`. It uses `CLONE_AI_DATA_DIR=${{ github.workspace }}/.automation/selfcheck`, passes no `--repair`, needs no repository secrets, and leaves PR CI unchanged.
+- **Evidence.** New `test/selfcheck-workflow.test.ts` **0/2 → 2/2 pass**; with `test/self-check.test.ts` and `test/bilingual-documentation.test.ts` **8/8 pass**; `npm run lint:tests` clean; Ruby YAML parse reports `jobs: selfcheck`; exact command `CLONE_AI_DATA_DIR=/private/tmp/clone-ai-selfcheck-pr-data npm run selfcheck -- --full` → green, probes **11/11**, gate ok, tests **2778/2778** (60.8 s; report `/private/tmp/clone-ai-selfcheck-pr-data/selfcheck/round-20261229T064422.json`); `npm run typecheck` exit 0; `npm run gate` PASS (17/17 verdict, 34/34 policy, baseline unchanged). No provider calls. The first GitHub-hosted scheduled run is not yet observed before merge; the workflow contract and local execution are verified.
+- **Record.** [Trade-off](../architecture/trade-offs.md#2026-12-29--daily-self-check-runs-on-a-github-actions-schedule) · [Execution](optimizations.md#2026-12-29--daily-self-check-is-scheduled-on-github-actions)
+
 ## 2026-12-29 — Email connection wizard with provider presets and local secret map
 
 - **Claim.** Settings → Tools now includes a **连接邮箱** wizard for Gmail/Google, Outlook/Microsoft, QQ Mail, 163 Mail, iCloud and custom SMTP. Each preset opens the provider login and authorization-code page through the native `openURL` bridge, pre-fills SMTP host/port/TLS, saves the action declaration to `connectors.json`, and stores the authorization code in a 0600 `connectors-secrets.json` map. `/api/connectors/email` returns only sanitized status; the Runtime resolves `passwordEnv` from the environment first and the local secret map second.

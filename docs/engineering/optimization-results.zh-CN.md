@@ -11,6 +11,12 @@
 
 规则见 [`AGENTS.md`](../../AGENTS.md) 第 6 条。
 
+## 2026-12-29 —— 确定性每日自检接入 GitHub Actions
+
+- **主张。** 仓库现在有定时的 `.github/workflows/selfcheck.yml`：每天北京时间 10:00（UTC `0 2 * * *`）与 `workflow_dispatch` 触发，在干净的 Ubuntu runner 上用 Node 26 与 Python 3.12 执行 `npm run selfcheck -- --full`，红色回合使作业失败，并用 `if: always()` 上传本轮报告、脱敏失败轨迹与 SQLite Journal。它设置 `CLONE_AI_DATA_DIR=${{ github.workspace }}/.automation/selfcheck`，不传 `--repair`，不需要仓库密钥，且不改变 PR CI。
+- **证据。** 新增 `test/selfcheck-workflow.test.ts` **0/2 → 2/2 通过**；与 `test/self-check.test.ts` 和 `test/bilingual-documentation.test.ts` 合计 **8/8 通过**；`npm run lint:tests` clean；Ruby YAML 解析报告 `jobs: selfcheck`；精确命令 `CLONE_AI_DATA_DIR=/private/tmp/clone-ai-selfcheck-pr-data npm run selfcheck -- --full` → 绿色，探针 **11/11**、gate ok、测试 **2778/2778**（60.8 秒，报告 `/private/tmp/clone-ai-selfcheck-pr-data/selfcheck/round-20261229T064422.json`）；`npm run typecheck` 退出 0；`npm run gate` PASS（17/17 verdict、34/34 policy，baseline 未变）。无 Provider 调用。合并前尚未观察到 GitHub 托管 runner 的首次定时执行；工作流契约与本地执行已验证。
+- **记录。** [取舍](../architecture/trade-offs.zh-CN.md#2026-12-29--定时自检接入-github-actions) · [执行链路](optimizations.zh-CN.md#2026-12-29--定时自检接入-github-actions)
+
 ## 2026-12-29 —— 邮箱连接向导：Provider 预设与本地密钥表
 
 - **主张。** 设置 → 工具 现在包含 **连接邮箱** 向导，支持 Gmail/Google、Outlook/Microsoft、QQ 邮箱、163 邮箱、iCloud 与自定义 SMTP。每个预设通过原生 `openURL` 桥打开服务商登录与授权码页面，预填 SMTP host/port/TLS，把动作声明保存到 `connectors.json`，并把授权码存入 0600 的 `connectors-secrets.json` 密钥表。`/api/connectors/email` 只返回脱敏状态；Runtime 解析 `passwordEnv` 时先看环境变量，再看本地密钥表。
